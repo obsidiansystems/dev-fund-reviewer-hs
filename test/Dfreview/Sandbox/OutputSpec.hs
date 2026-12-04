@@ -90,3 +90,30 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     let fetch = PhaseOutcome {phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
         test = PhaseOutcome {phaseExit = Nothing, phaseTimedOut = True, phaseLog = "still running", phaseRefused = []}
     classify fetch (Just test) `shouldBe` (Unverified, "the run reached its time limit before it ended")
+
+  describe "a run that did not end cleanly" $ do
+    let fetched = PhaseOutcome {phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
+        ended code logText = classify fetched (Just PhaseOutcome {phaseExit = Just code, phaseTimedOut = False, phaseLog = logText, phaseRefused = []})
+
+    it "fails when the delivered code does not compile" $ do
+      ended 101 "   Compiling demo v0.1.0\nerror[E0425]: cannot find value `x` in this scope\nerror: could not compile `demo`"
+        `shouldBe` (Fail, "the delivered code did not compile: error[E0425]: cannot find value `x` in this scope")
+      fst (ended 2 "src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.") `shouldBe` Fail
+      fst (ended 1 "./main.go:5:2: undefined: missing") `shouldBe` Fail
+      fst (ended 1 "File:     daml/Main.daml\nRange:    10:5-10:8\nSource:   typecheck\nSeverity: DsError\nMessage: Variable not in scope") `shouldBe` Fail
+      fst (ended 1 "[ERROR] /w/src/App.java:[12,5] cannot find symbol") `shouldBe` Fail
+
+    it "fails when a Node build fails, even though the tests then ran and passed" $
+      ended 0 "src/a.ts(1,1): error TS1005: ';' expected.\n[dfreview] build exited 2\n# pass 3\n# fail 0"
+        `shouldBe` (Fail, "the delivered code did not compile: src/a.ts(1,1): error TS1005: ';' expected.")
+
+    it "does not blame the delivery for a toolchain the image lacks" $ do
+      let (status, why) = ended 101 "error: package `demo v0.1.0` cannot be built because it requires rustc 1.99 or newer\nerror[E0658]: use of unstable library feature"
+      status `shouldBe` Unverified
+      why `shouldSatisfy` T.isInfixOf "newer toolchain"
+
+    it "does not blame the delivery when the log shows no cause" $
+      fst (ended 1 "connecting to localhost:5012\nconnection refused") `shouldBe` Unverified
+
+    it "passes a run that printed a compiler's warning-like line but ended cleanly" $
+      fst (ended 0 "note: error[E0425] is explained in the docs\ntest result: ok. 2 passed; 0 failed; 0 ignored") `shouldBe` Pass

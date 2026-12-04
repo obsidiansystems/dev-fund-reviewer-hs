@@ -1,11 +1,20 @@
 -- | What one run's output means: the counts of its test runner, the one
--- line of a failed log worth quoting, and the status the run's phases give.
--- A fetch that failed is never a finding against the delivery; only a test
--- that failed is.
+-- line of a failed log worth quoting, and the status the run's two phases
+-- give.
+--
+-- The rule for the status is this. A run fails when the log shows that the
+-- delivered code itself is at fault: its tests failed, or it did not
+-- compile. A run is unverified when the test environment is at fault or
+-- the cause cannot be told: a download that failed, a time limit, a tool
+-- or a toolchain version the image lacks. What the review could not run is
+-- never held against the delivery.
 module Dfreview.Sandbox.Output
   ( PhaseOutcome (..)
   , testCounts
   , failLine
+  , compileError
+  , toolchainTooOld
+  , buildExit
   , classify
   ) where
 
@@ -260,9 +269,49 @@ failLine logText = T.take 200 chosen
         (lastLine : _) -> lastLine
         [] -> "no output"
 
--- | The status of one run, from its two phases. A fetch that failed says
--- what the delivery could not be verified with; only a test phase that
--- failed is a finding against it.
+-- | The first line where a compiler rejects the project's own source:
+-- Rust, TypeScript, Java, Kotlin, Scala, Go, Daml and Python.
+compileError :: Text -> Maybe Text
+compileError logText = find (\line -> any (`matches` line) patterns) (filter (not . noise) (linesOf logText))
+  where
+    patterns =
+      [ regex "\\berror\\[E\\d+\\]"
+      , regex "\\berror: could not compile\\b"
+      , regex "\\berror TS\\d+\\b"
+      , regex "\\.(?:java|kt|scala):\\[\\d+,\\d+\\] "
+      , regex "\\.(?:java|kt|scala):\\d+:(?: error:|\\d+:? )"
+      , regex "^\\S+\\.go:\\d+:\\d+: "
+      , regex "^\\s*Severity:\\s+DsError\\b"
+      , regex "^\\s*(?:SyntaxError|IndentationError): "
+      ]
+
+-- | A line that says the project needs a newer compiler or runtime than
+-- the test environment's image has. The errors that follow are then the
+-- image's shortfall, not the delivery's.
+toolchainTooOld :: Text -> Maybe Text
+toolchainTooOld logText = find (\line -> any (`matches` line) patterns) (linesOf logText)
+  where
+    patterns =
+      [ regex "requires rustc \\d|rustc [\\d.]+ is not supported"
+      , regex "invalid (?:source|target) release|Unsupported class file major version|release version \\d+ not supported"
+      , regex "go\\.mod requires go >= |requires go1\\.\\d+"
+      , regex "The engine \"node\" is incompatible|Unsupported engine"
+      , regex "(?i)sdk version \\S+ is not installed"
+      ]
+
+-- | The exit code of a project's build step, when the planned command
+-- printed it between the build and the tests (see
+-- "Dfreview.Sandbox.Plan.Node"). The tests run whatever the build did, so
+-- the command's own exit code does not show a failed build.
+buildExit :: Text -> Maybe Int
+buildExit logText = case reverse [code | Just [code] <- map (captures marker) (linesOf logText)] of
+  code : _ -> Just (number code)
+  [] -> Nothing
+  where
+    marker = regex "^\\[dfreview\\] build exited (\\d+)\\s*$"
+
+-- | The status of one run, from its two phases, and one sentence that
+-- says why. The module's header states the rule.
 classify ::
   -- | The fetch phase.
   PhaseOutcome ->
@@ -275,19 +324,24 @@ classify fetch test = case test of
     | phaseTimedOut outcome -> (Unverified, "the run reached its time limit before it ended")
     | phaseExit outcome == Just 127 -> (Unverified, "the test environment's image does not have a tool the run needs")
     | oomKilled outcome -> (Unverified, "the run was stopped when it used all the memory one container has")
-    | phaseExit outcome == Just 0, failedTests == 0 -> passed
-    | failedTests > 0 ->
-        ( Fail
-        , "the project's own tests failed: "
-            <> failLine (phaseLog outcome)
-        )
+    | failedTests > 0 -> (Fail, "the project's own tests failed: " <> failLine logText)
+    | Just line <- toolchainTooOld logText
+    , not cleanExit ->
+        (Unverified, "the project needs a newer toolchain than the test environment has: " <> T.take 200 (T.strip line))
+    | Just line <- compileError logText
+    , not cleanExit ->
+        (Fail, "the delivered code did not compile: " <> T.take 200 (T.strip line))
+    | cleanExit -> passed
+    | phaseExit outcome == Just 0 ->
+        (Unverified, "the project's build step did not end cleanly, for a reason the log does not show: " <> failLine logText)
     | otherwise ->
-        ( Unverified
-        , "the run's test command did not end cleanly: " <> failLine (phaseLog outcome)
-        )
+        (Unverified, "the run's command did not end cleanly, for a reason the log does not show: " <> failLine logText)
     where
-      counts = testCounts (phaseLog outcome)
+      logText = phaseLog outcome
+      counts = testCounts logText
       failedTests = maybe 0 testsFailed counts
+      -- the command ended with 0, and so did its build step when it had one
+      cleanExit = phaseExit outcome == Just 0 && maybe True (== 0) (buildExit logText)
       passed = case counts of
         Just c ->
           ( Pass
