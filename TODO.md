@@ -18,7 +18,7 @@ Everything in this section builds, and its pure functions have unit tests. None 
 - **The writer** (`Write.*`, `Board`). It has never been run with a GitHub App token. The GraphQL queries for the project board have never been sent to GitHub. The same is true of the GraphQL queries in `Gates.Board` and `Gates.Facts.readOpenPulls`.
 - **Event routing** (`Job.Route`). It has not been run on a real event payload or as the daily pass.
 - **The workflows** (`fund/workflows/` and `.github/workflows/ci.yml`). They have never been run in GitHub Actions. They rely on YAML anchors.
-- **`nix build`**. An optimized build takes about eleven minutes on one core. The workflows build the bot in every job, so they will need a binary cache to be practical.
+- **`nix build`** works locally. An optimized build, with its tests, takes about six minutes. The workflows build the bot in every job, so they will need a binary cache to be practical.
 
 What has been run: `dfreview review 554 --dry-run` with the model switched off, against the Fund's public repository. This exercised the start, checks, evidence, verify, publish (dry run) and manifest jobs.
 
@@ -35,6 +35,7 @@ What has been run: `dfreview review 554 --dry-run` with the model switched off, 
 - **A measurement can see text written after its cutoff.** If a comment was posted before the cutoff and edited afterwards, the bot reads the edited text. The prototype read the comment's edit history instead.
 - **Marks cannot be exported.** `dfreview marks` prints counts only; the prototype also wrote a `marks.jsonl` file.
 - **The randomness beacon's BLS signature is not verified.** `eval/METHOD.md` describes what is checked instead.
+- **The prompts have not been edited for clarity.** They keep some of the prototype's unusual phrasing (for example "carries a Met"). Edit them together with the first calibration round, since any change to a prompt needs a fresh evaluation score.
 - **The wording of the bot's comment has been edited only in a few places.** Most of it follows the prototype, and some sentences are still awkward.
 
 ## Not yet reviewed line by line

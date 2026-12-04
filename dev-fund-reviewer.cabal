@@ -318,4 +318,3 @@ test-suite spec
     Dfreview.Verify.WordingSpec
     Dfreview.WorkspaceSpec
     Dfreview.Write.CheckSpec
-    Probe
