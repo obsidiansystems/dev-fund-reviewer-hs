@@ -1,154 +1,81 @@
 {
-  "version": "2026-11-08",
-  "note": "Each rule quotes the Fund document it comes from: a file on the default branch of the Fund's repository. Rules with source null are the reviewer's own and say so in every report; the attestation rules are among them until the bot's own proposal, which they come from, is merged there. A rule whose quote no longer appears in its document is not applied. Changing a rule means a pull request to this file.",
-  "sources": {
-    "ai_policy": "https://github.com/canton-foundation/canton-dev-fund/blob/main/AI_POLICY.md",
-    "readme": "https://github.com/canton-foundation/canton-dev-fund/blob/main/README.md"
-  },
+  "version": "2026-12-04",
+  "note": "The rules for the code checks. Every check that the bot posts names the rule it belongs to. The severity given here is the severity of a failed check of that rule. To change a rule, open a pull request against this file.",
   "rules": [
     {
-      "id": "REF-QUOTE",
-      "kind": "check",
-      "severity": "major",
-      "title": "Text quoted next to a link appears at that link",
-      "source": "ai_policy",
-      "quote": "plausible-sounding but wrong"
-    },
-    {
       "id": "REF-HIDDEN",
-      "kind": "check",
       "severity": "major",
-      "title": "Text a reader cannot see: HTML comments, one that is never closed included, and zero-width, bidirectional control or Unicode tag characters",
-      "source": null,
-      "quote": null
+      "title": "Text a reader cannot see: HTML comments, one that is never closed included, and zero-width, bidirectional control or Unicode tag characters"
     },
     {
       "id": "MS-DELIVERY",
-      "kind": "check",
       "severity": "major",
-      "title": "A delivery report is posted on the milestone issue",
-      "source": "readme",
-      "quote": "Payments are milestone-based and released after acceptance"
+      "title": "A delivery report is posted on the milestone issue"
     },
     {
       "id": "MS-SPEC",
-      "kind": "check",
       "severity": "minor",
-      "title": "The milestone's deliverables and acceptance criteria can be read from the approved proposal, or from the issue",
-      "source": null,
-      "quote": null
+      "title": "The milestone's deliverables and acceptance criteria can be read from the approved proposal, or from the issue"
     },
     {
       "id": "MS-EVIDENCE",
-      "kind": "check",
       "severity": "major",
-      "title": "Every artifact the delivery report links opens, up to a set number of links a report; files in the grantee repository are in the delivered commit; a cited pull request was merged",
-      "source": null,
-      "quote": null
+      "title": "Every artifact the delivery report links opens, up to a set number of links a report; files in the grantee repository are in the delivered commit; a cited pull request was merged"
     },
     {
       "id": "MS-VERSION",
-      "kind": "check",
       "severity": "major",
-      "title": "Package versions the delivery report claims, and versions the milestone promises, were published by the delivery date",
-      "source": "ai_policy",
-      "quote": "referencing things that do not exist"
+      "title": "Package versions the delivery report claims, and versions the milestone promises, were published by the delivery date"
     },
     {
       "id": "MS-REF",
-      "kind": "check",
       "severity": "minor",
-      "title": "The release tag or commit the delivery report cites exists, and a time GitHub records shows it was there when the report was posted",
-      "source": null,
-      "quote": null
+      "title": "The release tag or commit the delivery report cites exists, and a time GitHub records shows it was there when the report was posted"
     },
     {
       "id": "MS-NAMES",
-      "kind": "check",
       "severity": "major",
-      "title": "Environment variables the delivery report or README tells users to set appear in the code at the delivered commit, and those the delivered tests skip or stop early without appear in the report or README",
-      "source": null,
-      "quote": null
+      "title": "Environment variables the delivery report or README tells users to set appear in the code at the delivered commit, and those the delivered tests skip or stop early without appear in the report or README"
     },
     {
       "id": "MS-FILES",
-      "kind": "check",
       "severity": "major",
-      "title": "Files and folders the delivery report names are in the delivered commit",
-      "source": null,
-      "quote": null
+      "title": "Files and folders the delivery report names are in the delivered commit"
     },
     {
       "id": "MS-CI",
-      "kind": "check",
       "severity": "minor",
-      "title": "The project's own CI result at the delivered commit (the team's CI, not an independent run)",
-      "source": null,
-      "quote": null
+      "title": "The project's own CI result at the delivered commit (the team's CI, not an independent run)"
     },
     {
       "id": "MS-CLAIM",
-      "kind": "check",
       "severity": "major",
-      "title": "Claims with numbers about usage, listed for a person to check",
-      "source": null,
-      "quote": null
-    },
-    {
-      "id": "MS-DEADLINE",
-      "kind": "heuristic",
-      "severity": "info",
-      "title": "Delivery date against the estimate, counted from the proposal merge (local report only)",
-      "source": null,
-      "quote": null
+      "title": "Claims with numbers about usage, listed for a person to check"
     },
     {
       "id": "MS-LICENSE",
-      "kind": "check",
       "severity": "minor",
-      "title": "A license file is in the grantee's repository at the delivered commit",
-      "source": null,
-      "quote": null
+      "title": "A license file is in the grantee's repository at the delivered commit"
     },
     {
       "id": "MS-RUN",
-      "kind": "check",
       "severity": "major",
-      "title": "The delivered commit builds and its own tests pass, or the claimed package versions install, in a clean container",
-      "source": null,
-      "quote": null
+      "title": "The delivered commit builds and its own tests pass, or the claimed package versions install, in a clean container"
     },
     {
       "id": "MS-ONCHAIN",
-      "kind": "check",
       "severity": "minor",
-      "title": "Update IDs cited as evidence exist on Scan",
-      "source": null,
-      "quote": null
+      "title": "Update IDs cited as evidence exist on Scan"
     },
     {
       "id": "AT-ATTEST",
-      "kind": "check",
       "severity": "major",
-      "title": "A third-party attestation the delivery report links exists, and the account the report names posted it; what it says is not judged",
-      "source": null,
-      "quote": null
+      "title": "A third-party attestation the delivery report links exists, and the account the report names posted it; what it says is not judged"
     },
     {
       "id": "AT-TRACE",
-      "kind": "check",
       "severity": "major",
-      "title": "A test log the team posts names a delivered commit, and the tests it lists are defined in the code at that commit",
-      "source": null,
-      "quote": null
-    },
-    {
-      "id": "RULES-STALE",
-      "kind": "check",
-      "severity": "info",
-      "title": "Rules whose quote no longer appears in the Fund's documents are not applied",
-      "source": null,
-      "quote": null
+      "title": "A test log the team posts names a delivered commit, and the tests it lists are defined in the code at that commit"
     }
   ]
 }

@@ -1,9 +1,124 @@
--- | STUB
+-- | MS-FILES, MS-LICENSE and MS-CI: the repository paths the delivery report
+-- names, a license file and the project's own CI, at each delivered commit.
+-- The three are read from the same delivered tree and reported together.
 module Dfreview.Checks.Files (fileChecks) where
 
-import Dfreview.Checks.Input (CheckInput)
-import Dfreview.Types.Check (Check)
+import Data.List (find)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.Checks.Ci (ciChecks)
+import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Paths (candidatePaths, licenseFile, pathInFiles)
+import Dfreview.Config (Rules, check)
+import Dfreview.Markdown (codeSpans, ownText)
+import Dfreview.Text (plural, sentenceList)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
+import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
+import Dfreview.Workspace (workspaceFiles)
 
--- | MS-FILES, MS-LICENSE and MS-CI: the paths the report names, a license file and the project's own CI, at each delivered commit.
+-- | The file, license and CI checks of the delivery.
 fileChecks :: CheckInput -> IO [Check]
-fileChecks = error "stub"
+fileChecks input = do
+  let readable = readableTrees input
+      paths = reportPaths input
+  ci <- ciChecks input
+  pure (pathChecks (inputRules input) paths readable <> licenseChecks (inputRules input) readable <> ci)
+
+-- | The delivered repositories whose files could be read, each with them.
+readableTrees :: CheckInput -> [(Target, [FilePath])]
+readableTrees input =
+  [ (target, files)
+  | target <- contextTargets (inputContext input)
+  , Just files <- [workspaceFiles (inputWorkspace input) (targetRepo target)]
+  ]
+
+-- | The paths the report names in code spans.
+reportPaths :: CheckInput -> [Text]
+reportPaths input =
+  candidatePaths
+    [ spanText
+    | comment <- contextDelivery (inputContext input)
+    , (_, spanText) <- codeSpans (ownText (reportBody comment))
+    ]
+
+-- | The paths named in the report, split into those a delivered tree holds
+-- and those it does not. A path may be written with the repository name in
+-- front; that prefix is not part of the path in the tree.
+pathChecks :: Rules -> [Text] -> [(Target, [FilePath])] -> [Check]
+pathChecks _ _ [] = []
+pathChecks rules named trees
+  | null named = []
+  | otherwise = passChecks <> failChecks
+  where
+    found = [path | path <- named, holds path]
+    missing = [path | path <- named, not (holds path)]
+    holds path = any (\(_, files) -> pathInFiles files (stripRepoPrefix path trees)) trees
+    at = deliveredAt trees
+    passChecks =
+      [ check rules "MS-FILES" Pass (plural (length found) "path") (mentioned found <> " found in " <> at <> ".")
+      | not (null found)
+      ]
+    failChecks =
+      [ ( check
+            rules
+            "MS-FILES"
+            Fail
+            (plural (length missing) "path")
+            ( "The delivery report names "
+                <> mentioned missing
+                <> ", which "
+                <> (if length missing == 1 then "is" else "are")
+                <> " not in "
+                <> at
+                <> "."
+            )
+        )
+          { checkCode = Just Absent
+          }
+      | not (null missing)
+      ]
+
+deliveredAt :: [(Target, [FilePath])] -> Text
+deliveredAt trees =
+  sentenceList [targetRepo target <> " at " <> T.take 12 (targetSha target) | (target, _) <- trees]
+
+-- | A report may write @owner\/name\/src\/A.hs@; the tree holds @src\/A.hs@.
+stripRepoPrefix :: Text -> [(Target, [FilePath])] -> Text
+stripRepoPrefix path trees =
+  case find (\target -> prefixOf (T.toLower (targetRepo target)) (T.toLower path)) (map fst trees) of
+    Just target -> T.drop (T.length (targetRepo target) + 1) path
+    Nothing -> path
+  where
+    prefixOf prefix text = (prefix <> "/") `T.isPrefixOf` text
+
+-- | The root license file of each delivered tree.
+licenseChecks :: Rules -> [(Target, [FilePath])] -> [Check]
+licenseChecks rules trees = concatMap one trees
+  where
+    one (target, files) =
+      let repo = targetRepo target
+          short = T.take 12 (targetSha target)
+       in case licenseFile files of
+            Just file ->
+              [ (check rules "MS-LICENSE" Pass repo (T.pack file <> " is in " <> repo <> " at " <> short <> "."))
+                  { checkUrl = Just ("https://github.com/" <> repo <> "/blob/" <> targetSha target <> "/" <> T.pack file)
+                  }
+              ]
+            Nothing ->
+              [ ( check
+                    rules
+                    "MS-LICENSE"
+                    Fail
+                    repo
+                    (repo <> " has no license file at the delivered commit " <> short <> ".")
+                )
+                  { checkSeverity = Minor
+                  , checkUrl = Just ("https://github.com/" <> repo <> "/tree/" <> targetSha target)
+                  }
+              ]
+
+-- | A list of paths as one sentence names them.
+mentioned :: [Text] -> Text
+mentioned paths
+  | length paths <= 8 = sentenceList paths
+  | otherwise = sentenceList (take 8 paths) <> " and " <> T.pack (show (length paths - 8)) <> " more"

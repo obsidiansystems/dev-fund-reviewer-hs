@@ -1,0 +1,135 @@
+-- | The verdict rules a consumer notices: what a Met may rest on, what a
+-- Can't verify needs, and what a Partly met may not blame on the review.
+module Dfreview.Verify.VerdictsSpec (spec) where
+
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..))
+import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
+import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..))
+import Dfreview.Verify.Verdicts (checkVerdict, checkSentence)
+import Test.Hspec
+
+spec :: Spec
+spec = do
+  describe "checkVerdict" $ do
+    it "refuses a criterion it does not know" $
+      verdict Met [reportClaim] `shouldSatisfy` refused
+
+    it "refuses a claim id that was not accepted" $
+      checkVerdict criteria Map.empty (item Met ["nope"]) `shouldSatisfy` refused
+
+    it "refuses a Met that rests only on the report" $
+      verdict Met [reportClaim] `shouldSatisfy` refused
+
+    it "refuses a Met that cites a failed claim" $
+      verdict Met [observedClaim, failedClaim] `shouldSatisfy` refused
+
+    it "accepts a Met on an Observed claim" $
+      verdict Met [observedClaim] `shouldBe` Right ()
+
+    it "refuses Can't verify without a NOT_VERIFIABLE claim" $
+      verdict CannotVerify [observedClaim] `shouldSatisfy` refused
+
+    it "accepts Can't verify with a NOT_VERIFIABLE claim" $
+      verdict CannotVerify [notFoundClaim] `shouldBe` Right ()
+
+    it "refuses a Partly met that cites a reason the review could not run" $
+      verdict Partly [runLimitClaim, observedClaim] `shouldSatisfy` refused
+
+    it "needs the report line for USAGE_OR_AFFILIATION" $
+      verdict CannotVerify [usageClaim] `shouldSatisfy` refused
+
+    it "accepts USAGE_OR_AFFILIATION with the report line" $
+      verdict CannotVerify [usageClaim, reportClaim] `shouldBe` Right ()
+
+    it "needs the failed run for LOCALNET_FAILED" $
+      verdict CannotVerify [localnetClaim] `shouldSatisfy` refused
+
+    it "accepts LOCALNET_FAILED with a run that is not Observed" $
+      verdict CannotVerify [localnetClaim, statedRunClaim] `shouldBe` Right ()
+
+    it "refuses a heads-up without what was checked" $
+      checkVerdict criteria claims ((item HeadsUp [claimId reportClaim]) {verdictChecked = Nothing}) `shouldSatisfy` refused
+
+    it "refuses a heads-up that only repeats the task text" $
+      checkVerdict criteria claims ((item HeadsUp [claimId specClaim]) {verdictChecked = Just "the proposal was read"}) `shouldSatisfy` refused
+
+    it "accepts a heads-up with a fact and what was checked" $
+      checkVerdict criteria claims ((item HeadsUp [claimId reportClaim]) {verdictChecked = Just "the report was read"}) `shouldBe` Right ()
+
+    it "refuses a reason with a link" $
+      verdictWith Met [observedClaim] "the file is at https://example.org" `shouldSatisfy` refused
+
+  describe "checkSentence is exported from the verdicts" $
+    it "refuses a quality word" $
+      checkSentence "a robust result" `shouldSatisfy` isLeft
+
+  where
+    isLeft (Left _) = True
+    isLeft (Right ()) = False
+
+refused :: Either Text () -> Bool
+refused = \case
+  Left _ -> True
+  Right () -> False
+
+criteria :: [Criterion]
+criteria = [Criterion "D1" Deliverable "The widget works." 1]
+
+verdict :: Verdict -> [VerifiedClaim] -> Either Text ()
+verdict kind cited = checkVerdict criteria claims (item kind (map claimId cited))
+
+verdictWith :: Verdict -> [VerifiedClaim] -> Text -> Either Text ()
+verdictWith kind cited reason = checkVerdict criteria claims ((item kind (map claimId cited)) {verdictReason = reason})
+
+item :: Verdict -> [Text] -> ItemVerdict
+item kind ids =
+  ItemVerdict
+    { verdictItem = "D1"
+    , verdictVerdict = kind
+    , verdictReason = "the source says what it says"
+    , verdictChecked = Just "the source was read"
+    , verdictClaims = ids
+    , verdictRefutation = Nothing
+    }
+
+claims :: Map.Map Text VerifiedClaim
+claims =
+  Map.fromList
+    [ (claimId c, c)
+    | c <-
+        [ observedClaim
+        , reportClaim
+        , failedClaim
+        , notFoundClaim
+        , runLimitClaim
+        , usageClaim
+        , localnetClaim
+        , statedRunClaim
+        , specClaim
+        ]
+    ]
+
+claim :: Text -> ClaimInput -> Trust -> Standing -> VerifiedClaim
+claim ident input trust standing =
+  VerifiedClaim
+    { claimId = ident
+    , claimInput = input
+    , claimTrust = trust
+    , claimStanding = standing
+    , claimSummary = "read"
+    , claimQuote = Nothing
+    , claimSources = []
+    }
+
+observedClaim, reportClaim, failedClaim, notFoundClaim, runLimitClaim, usageClaim, localnetClaim, statedRunClaim, specClaim :: VerifiedClaim
+observedClaim = claim "c1" (TextAtRef "acme/widget" "src/main.rs" 1 2) Harness Observed
+reportClaim = claim "c2" (ReportText 0 1 1) Grantee Stated
+failedClaim = claim "c3" (CodeCheck "f1") Independent Failed
+notFoundClaim = claim "c4" (NotVerifiable NotFoundAfterSearch ["i3"]) Independent Unverifiable
+runLimitClaim = claim "c5" (NotVerifiable RunNotAvailable []) Independent Unverifiable
+usageClaim = claim "c6" (NotVerifiable UsageOrAffiliation []) Independent Unverifiable
+localnetClaim = claim "c7" (NotVerifiable LocalnetFailed []) Independent Unverifiable
+statedRunClaim = claim "c8" (RunResult "a1") Harness Stated
+specClaim = claim "c9" (SpecText IssueBody 1 1) Independent Stated

@@ -1,0 +1,98 @@
+-- | What one comment is made from, gathered from the artifacts of the jobs
+-- before the verify job: the start, the code checks, the evidence check,
+-- the model passes, the test host's accepted result, and how the run ended
+-- for the board. The verify job builds this record once; the renderer and
+-- the posting policy read it and decide from it. Nothing here touches the
+-- network: every field is already on disk.
+module Dfreview.Post.Input
+  ( ReviewData (..)
+  , outcomeOf
+  , wasRefunded
+  , buildReviewData
+  ) where
+
+import Dfreview.Types.Artifacts
+  ( AssessArtifact (..)
+  , BoardOutcome (..)
+  , ChecksArtifact (..)
+  , EvidenceArtifact (..)
+  , InvestigateArtifact (..)
+  , StartArtifact (..)
+  )
+import Dfreview.Types.Evidence (Completeness (..))
+import Dfreview.Types.Run (Mode (..), RunInfo (..))
+import Dfreview.Types.Sandbox (SandboxResult)
+import Data.Maybe (isJust, isNothing)
+import Data.Text (Text)
+import Data.Text qualified as T
+
+-- | Everything the comment is made from. The accepted result is the test
+-- host's answer to this run's plan, or 'Nothing' with a note that says why
+-- it was not used.
+data ReviewData = ReviewData
+  { reviewStart :: StartArtifact
+  , reviewChecks :: ChecksArtifact
+  , reviewEvidence :: Maybe EvidenceArtifact
+  , reviewInvestigate :: Maybe InvestigateArtifact
+  , reviewAssess :: Maybe AssessArtifact
+  , reviewResult :: Maybe SandboxResult
+  , reviewSandboxNote :: Maybe Text
+  -- ^ Why the test host's result was not used, when it was not.
+  , reviewBoard :: Maybe BoardOutcome
+  -- ^ What the run's outcome asks of the board; 'Nothing' leaves the board
+  -- as it is.
+  }
+
+-- | The board outcome of a run: a measurement moves nothing, a review the
+-- evidence check stopped for wants the evidence-incomplete column, and a
+-- run whose model passes delivered an assessment wants the review-posted
+-- column. Anything else leaves the board as it is.
+outcomeOf :: Mode -> Maybe EvidenceArtifact -> Bool -> Maybe BoardOutcome
+outcomeOf mode evidence assessed
+  | mode == Measure = Nothing
+  | maybe False evidenceStop evidence = Just EvidenceIncomplete
+  | assessed = Just ReviewPosted
+  | otherwise = Nothing
+
+-- | Whether the run is refunded: it found no delivery report, or the AI
+-- review did not run. The grantee is not charged for either.
+wasRefunded :: ReviewData -> Bool
+wasRefunded review = case reviewEvidence review of
+  Just evidence
+    | completenessNoReport (evidenceCompleteness evidence) -> True
+    | Just why <- evidenceAiSkipped evidence -> noteOr why (evidenceStop evidence)
+  _ -> case reviewAssess review of
+    Just assess | isNothing (assessAssessment assess) -> True
+    _ -> False
+  where
+    -- A stop the evidence check itself asked for is no fault of the bot.
+    noteOr _ True = False
+    noteOr why False = not (T.null (T.strip why))
+
+-- | The record of a review, from the artifacts the jobs before verify
+-- wrote. The board outcome is 'outcomeOf' of the run's mode, the
+-- evidence check and whether an assessment was made.
+buildReviewData
+  :: StartArtifact
+  -> ChecksArtifact
+  -> Maybe EvidenceArtifact
+  -> Maybe InvestigateArtifact
+  -> Maybe AssessArtifact
+  -> Maybe SandboxResult
+  -> Maybe Text
+  -> ReviewData
+buildReviewData start checks evidence investigate assess result sandboxNote =
+  ReviewData
+    { reviewStart = start
+    , reviewChecks = checks
+    , reviewEvidence = evidence
+    , reviewInvestigate = investigate
+    , reviewAssess = assess
+    , reviewResult = result
+    , reviewSandboxNote = sandboxNote
+    , reviewBoard =
+        outcomeOf
+          (runMode (startRun start))
+          evidence
+          (maybe False (isJust . assessAssessment) assess)
+    }

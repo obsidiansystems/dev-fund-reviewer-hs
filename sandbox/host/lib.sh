@@ -1,4 +1,4 @@
-# Shared by setup.sh, cleanup.sh and follow-pin.sh. Sourced, not run.
+# Shared by setup.sh and cleanup.sh. Sourced, not run.
 
 # Names and start times of the running containers that are not ours, to prove
 # a Docker reload left them alone. On a host where no other container runs,

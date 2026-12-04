@@ -1,0 +1,132 @@
+-- | What a consumer notices of 'Dfreview.Checks.Report': which texts read
+-- as a delivery report, which comments are the report, and what a grantee
+-- said after it.
+module Dfreview.Checks.ReportSpec (spec) where
+
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Time (UTCTime)
+import Data.Time.Format.ISO8601 (iso8601ParseM)
+import Dfreview.Checks.Report (laterComments, looksLikeReport, pickReport)
+import Dfreview.GitHub (Comment (..), Issue (..))
+import Dfreview.Types.Milestone (ReportComment (..))
+import Test.Hspec (Spec, describe, it, shouldBe)
+
+at :: Text -> UTCTime
+at = maybe (error "bad time") id . iso8601ParseM . T.unpack
+
+comment :: Int -> Text -> Text -> Text -> Comment
+comment ident author created body =
+  Comment
+    { commentId = ident
+    , commentAuthor = author
+    , commentBody = body
+    , commentCreatedAt = at created
+    , commentUpdatedAt = at created
+    , commentUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-" <> T.pack (show ident)
+    }
+
+issue :: Text -> Text -> Issue
+issue author body =
+  Issue
+    { issueNumber = 1
+    , issueTitle = "Milestone 2"
+    , issueBody = body
+    , issueOpen = True
+    , issueAuthor = author
+    , issueLabels = []
+    , issueAssignees = []
+    , issueIsPull = False
+    , issueCreatedAt = at "2026-01-01T00:00:00Z"
+    , issueUpdatedAt = at "2026-01-01T00:00:00Z"
+    , issueClosedAt = Nothing
+    , issueUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1"
+    }
+
+-- A text that reads as a report: it says what was delivered and links it.
+sampleReport :: Text
+sampleReport =
+  T.unlines
+    [ "We delivered milestone 2 of the grant. The scanner now covers every node"
+    , "of a LocalNet, and the ledger keeps its state across a restart. The code"
+    , "is released at https://github.com/acme/sdk/tree/v1.2.0, and the packages"
+    , "were published as @acme/ledger@1.2.0 and @acme/scanner@1.2.0 the same day."
+    , "The evidence of each acceptance criterion is linked: the run of the suite"
+    , "of tests is at https://acme.example/report, and the third-party letters"
+    , "of support are linked from https://acme.example/letters."
+    ]
+
+spec :: Spec
+spec = do
+  describe "looksLikeReport" $ do
+    it "takes a text that says what was delivered and links it" $
+      looksLikeReport sampleReport `shouldBe` True
+    it "refuses a text with one link" $
+      looksLikeReport "We delivered the work. See https://acme.example/report." `shouldBe` False
+    it "refuses a text that quotes someone else" $
+      looksLikeReport ("Originally posted by @someone\n" <> sampleReport) `shouldBe` False
+    it "refuses a delivery word with no links" $
+      looksLikeReport "We delivered the work. The evidence went to the committee." `shouldBe` False
+
+  describe "pickReport" $ do
+    let isGrantee login = login `elem` ["acme", "alice"]
+        grantees' = isGrantee
+
+    it "takes the issue body when the author is a grantee and it reads as a report" $ do
+      let found = pickReport grantees' (issue "acme" sampleReport) []
+      map reportId found `shouldBe` [0]
+
+    it "does not take the body of an account outside the grantee set" $ do
+      let found = pickReport grantees' (issue "stranger" sampleReport) []
+      found `shouldBe` []
+
+    it "does not take a bot's body" $ do
+      let found = pickReport grantees' (issue "milestone-tracker[bot]" sampleReport) []
+      found `shouldBe` []
+
+    it "takes the grantee's report-like comments when the body is none" $ do
+      let first' = comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport
+          other = comment 12 "bob" "2026-01-06T10:00:00Z" sampleReport
+          found = pickReport grantees' (issue "someone" "The milestone's list is here.") [other, first']
+      map reportId found `shouldBe` [11]
+
+    it "keeps every report-like comment of the first author, oldest first" $ do
+      let one = comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport
+          two = comment 12 "acme" "2026-01-06T10:00:00Z" sampleReport
+          other = comment 13 "bob" "2026-01-07T10:00:00Z" sampleReport
+          found = pickReport grantees' (issue "someone" "Nothing to see.") [two, other, one]
+      map reportId found `shouldBe` [11, 12]
+
+    it "leaves out a comment that is mostly a quote of someone else" $ do
+      let quoted =
+            T.unlines
+              [ "> We will deliver next week, with the code at"
+              , "> https://github.com/acme/sdk and https://acme.example/evidence."
+              , "We delivered. See above for the links and the evidence."
+              ]
+          c = comment 11 "acme" "2026-01-05T10:00:00Z" quoted
+          found = pickReport grantees' (issue "someone" "Nothing here.") [c]
+      found `shouldBe` []
+
+  describe "reportEditedAt" $ do
+    it "is set when the comment was edited more than a second after it was created" $ do
+      let c = (comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport) {commentUpdatedAt = at "2026-01-05T11:00:00Z"}
+          found = pickReport (const True) (issue "someone" "Nothing here.") [c]
+      reportEditedAt <$> found `shouldBe` [Just (at "2026-01-05T11:00:00Z")]
+
+    it "is not set for a timestamp within a second of the creation" $ do
+      let c = (comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport) {commentUpdatedAt = at "2026-01-05T10:00:00.500Z"}
+          found = pickReport (const True) (issue "someone" "Nothing here.") [c]
+      reportEditedAt <$> found `shouldBe` [Nothing]
+
+  describe "laterComments" $ do
+    it "holds the report author's comments after the last comment of the report" $ do
+      let report = ReportComment 11 "acme" (at "2026-01-05T10:00:00Z") Nothing "" sampleReport
+          after = comment 12 "acme" "2026-01-06T10:00:00Z" "We also released the docs."
+          before = comment 10 "acme" "2026-01-04T10:00:00Z" "Working on it."
+          stranger = comment 13 "bob" "2026-01-06T11:00:00Z" "Looks good."
+          found = laterComments (const True) [report] [before, after, stranger]
+      map reportId found `shouldBe` [12]
+
+    it "holds none when the report is empty" $
+      laterComments (const True) [] [] `shouldBe` []

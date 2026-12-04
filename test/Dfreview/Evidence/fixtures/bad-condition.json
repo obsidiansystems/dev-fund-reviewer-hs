@@ -1,0 +1,15 @@
+{
+  "version": "2026-12-01",
+  "note": "A test fixture: one item whose blocks names a condition the code does not know.",
+  "items": [
+    {
+      "id": "EC-G1",
+      "title": "The delivered version",
+      "when": "the milestone delivers code",
+      "applies_to": ["code"],
+      "blocks": "allways",
+      "ask": "Name a release, a tag or a full commit for each repository.",
+      "present_if": ["named_version"]
+    }
+  ]
+}

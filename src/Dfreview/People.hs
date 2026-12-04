@@ -1,45 +1,254 @@
--- | STUB
+-- | The three Fund-side lists (their examples are in @fund/@) as the bot
+-- holds them, and what a login is on a grant: who is a listed reviewer, who
+-- is staff of one of the bot's two teams, and who counts as the grantee
+-- under the conflict rule. The lists live in the Fund's repository, under
+-- @.github/dev-fund-reviewer/@, and change by pull request.
 module Dfreview.People
   ( parseReviewers, parseTagging, parseGrants, loadFundLists
   , isReviewer, isTeamStaff, hasRole, sameOrg, capacity, tagsFor
   ) where
 
+import Control.Monad (when)
+import Data.Char (isAlphaNum)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, maybeToList)
+import Data.Set qualified as Set
 import Data.Text (Text)
-import Dfreview.GitHub (GitHub)
+import Data.Text.Encoding (encodeUtf8)
+import qualified Data.Text as T
+import Data.Yaml qualified as Yaml
+import Dfreview.Config (fundRepo)
+import Dfreview.GitHub (GitHub (..), GhError (..), describeError, ghRaw)
+import Dfreview.People.Lists qualified as L
+import Dfreview.People.Org qualified as Org
+import Dfreview.People.Sig (rosterRows)
+import Dfreview.People.Sig qualified as S
+import Dfreview.Regex (matches, regexI)
 import Dfreview.Types.People
 
 -- | @reviewers.yml@, with the text of the SIG directory when the file includes it.
 parseReviewers :: Text -> Maybe Text -> Either Text People
-parseReviewers = error "stub"
+parseReviewers yaml sigDirectory = do
+  file <- decodeYaml "reviewers.yml" yaml
+  roster <- case (L.reviewersIncludeSig file, sigDirectory) of
+    (Nothing, _) -> Right []
+    (Just path, Just md) -> checkSigPath path *> Right (rosterRows md)
+    (Just path, Nothing) -> Left ("reviewers.yml includes " <> path <> "; pass its text")
+  entries <- traverse checkEntry (L.reviewersEntries file)
+  excluded <- traverse checkLogin (L.reviewersExclude file)
+  pure (buildPeople (map (\(role, e) -> (roleOf role, e)) entries) excluded (L.reviewersTeams file) roster)
+  where
+    checkEntry (role, entry) = do
+      _ <- checkLogin (L.entryLogin entry)
+      pure (role, entry)
+    checkLogin login
+      | isLogin login = Right login
+      | otherwise = Left ("reviewers.yml: not a GitHub login: " <> login)
+    checkSigPath path
+      | sigDirectoryPathOk path = Right ()
+      | otherwise = Left ("reviewers.yml: " <> path <> " is not a path in the Fund repository")
 
+-- | Whether a relative path of the Fund repository may hold the SIG
+-- directory: a Markdown file that does not climb out of the repository.
+sigDirectoryPathOk :: Text -> Bool
+sigDirectoryPathOk path =
+  T.isSuffixOf ".md" path
+    && not (T.isInfixOf ".." path)
+    && T.all okChar path
+    && not (T.null path)
+  where
+    okChar c = isAlphaNum c || c `elem` ['.', '/', '-', '_']
+
+-- | Whether a text is a GitHub login: letters, digits and hyphens.
+isLogin :: Text -> Bool
+isLogin text = not (T.null text) && T.all isLoginChar text
+
+isLoginChar :: Char -> Bool
+isLoginChar c = isAlphaNum c || c == '-'
+
+-- | The role a group of reviewers.yml stands for.
+roleOf :: L.RoleTag -> Role
+roleOf = \case
+  L.RoleSig -> Sig
+  L.RoleFoundation -> Foundation
+  L.RoleDigitalAsset -> DigitalAsset
+  L.RoleCommittee -> Committee
+
+-- | The listed reviewers: the entries of reviewers.yml, then the rows of
+-- the SIG directory, which all carry role sig. A login on the exclude list
+-- is not listed.
+buildPeople :: [(Role, L.Entry)] -> [Text] -> Map L.TeamFlag [Text] -> [S.RosterRow] -> People
+buildPeople entries excluded teams roster =
+  People
+    { peopleByLogin =
+        Map.filterWithKey (\login _ -> not (Set.member login excludedSet)) byLogin
+    }
+  where
+    excludedSet = Set.fromList (map T.toLower excluded)
+    byLogin = foldl' addEntry (foldl' addRoster Map.empty roster) entries
+    addRoster acc row =
+      Map.insertWith merge (T.toLower (S.rowLogin row)) person acc
+      where
+        person =
+          Person
+            { personLogin = S.rowLogin row
+            , personName = S.rowName row
+            , personRoles = [Sig]
+            , personOrgs = maybeToList (S.rowOrg row)
+            , personTeam = teamOfOrgs teams (maybeToList (S.rowOrg row))
+            }
+    merge new old =
+      Person
+        { personLogin = personLogin old
+        , personName = maybe (personName old) Just (personName new)
+        , personRoles = personRoles old
+        , personOrgs = addOrgs (personOrgs new) (personOrgs old)
+        , personTeam = personTeam new
+        }
+    addEntry acc (role, entry) =
+      Map.insertWith merge (T.toLower (L.entryLogin entry)) person acc
+      where
+        person =
+          Person
+            { personLogin = L.entryLogin entry
+            , personName = Nothing
+            , personRoles = [role]
+            , personOrgs = maybeToList (L.entryOrg entry)
+            , personTeam = teamOfOrgs teams (maybeToList (L.entryOrg entry))
+            }
+    addOrgs more onto = onto <> [o | o <- more, not (any (sameOrg o) onto)]
+
+-- | The team of a person whose organizations are one of the two teams': the
+-- teams map of reviewers.yml, read with 'sameOrg'.
+teamOfOrgs :: Map L.TeamFlag [Text] -> [Text] -> Maybe Team
+teamOfOrgs teams orgs =
+  case [(team, names) | (flag, names) <- Map.toList teams, Just team <- [teamFlag flag], any (\o -> any (sameOrg o) names) orgs] of
+    ((team, _) : _) -> Just team
+    [] -> Nothing
+
+-- | The team a @team:@ value names.
+teamFlag :: L.TeamFlag -> Maybe Team
+teamFlag = \case
+  L.FlagFtp -> Just Ftp
+  L.FlagObsidian -> Just Obsidian
+
+-- | The tagging list: the only people, besides the milestone's champion,
+-- whom the bot may tag.
 parseTagging :: Text -> Either Text Tagging
-parseTagging = error "stub"
+parseTagging yaml = do
+  file <- decodeYaml "tagging.yml" yaml
+  when (not (L.taggingMaxTags file >= 1 && L.taggingMaxTags file <= 3)) $
+    Left "tagging.yml: max_tags is at least 1 and at most 3"
+  topics <- traverse checkTopic (L.taggingTopics file)
+  pure
+    Tagging
+      { taggingMaxTags = L.taggingMaxTags file
+      , taggingAreas = Map.map (map tagLogin) (L.taggingAreas file)
+      , taggingTopics = topics
+      , taggingNever = map T.toLower (L.taggingNever file)
+      }
+  where
+    checkTopic topic =
+      let pattern = regexI (L.topicMatch topic)
+       in pattern `seq` Right TagRule {tagRuleMatch = L.topicMatch topic, tagRuleLogins = map tagLogin (L.topicTags topic)}
+    tagLogin tag = L.tagEntryLogin tag
 
--- | @grantees.yml@
+-- | Extra grantee logins and organizations for one grant, by its proposal PR.
 parseGrants :: Text -> Either Text [Grant]
-parseGrants = error "stub"
+parseGrants yaml = do
+  file <- decodeYaml "grantees.yml" yaml
+  grants <- traverse checkGrant (L.granteesGrants file)
+  when (not (distinct (map L.grantEntryPr (L.granteesGrants file)))) $
+    Left "grantees.yml: a PR is listed twice"
+  pure grants
+  where
+    checkGrant grant = do
+      when (not (L.grantEntryPr grant > 0)) $ Left "grantees.yml: a grant's pr is a positive number"
+      when (null (L.grantEntryLogins grant)) $ Left "grantees.yml: a grant names at least one login"
+      when (not (distinct (map T.toLower (L.grantEntryLogins grant)))) $
+        Left "grantees.yml: a grant names a login twice"
+      pure
+        Grant
+          { grantPr = L.grantEntryPr grant
+          , grantLogins = L.grantEntryLogins grant
+          , grantOrgs = L.grantEntryOrgs grant
+          }
+    distinct xs = length (map T.pack (show <$> xs)) == length (Set.fromList (T.pack . show <$> xs))
+
+-- | A YAML text as the type it should name, or why it is not.
+decodeYaml :: Yaml.FromJSON a => Text -> Text -> Either Text a
+decodeYaml file yaml = case Yaml.decodeEither' (encodeUtf8 yaml) of
+  Left why -> Left (file <> ": not valid YAML: " <> T.pack (Yaml.prettyPrintParseException why))
+  Right value -> Right value
 
 -- | The three lists from the default branch of the Fund's repository. A list that is not there is empty.
 loadFundLists :: GitHub -> IO (Either Text FundLists)
-loadFundLists = error "stub"
+loadFundLists gh = do
+  reviewers <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/reviewers.yml"
+  tagging <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/tagging.yml"
+  grants <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/grantees.yml"
+  pure $ do
+    people <- case reviewers of
+      Right yaml -> parseReviewers yaml Nothing
+      Left GhNotFound -> Right (People Map.empty)
+      Left why -> Left (describeError why)
+    tags <- case tagging of
+      Right yaml -> parseTagging yaml
+      Left GhNotFound -> Right noTagging
+      Left why -> Left (describeError why)
+    grantList <- case grants of
+      Right yaml -> parseGrants yaml
+      Left GhNotFound -> Right []
+      Left why -> Left (describeError why)
+    pure FundLists {listsPeople = people, listsTagging = tags, listsGrants = grantList}
 
+-- | Whether a login is a listed reviewer. Logins match without case.
 isReviewer :: People -> Text -> Bool
-isReviewer = error "stub"
+isReviewer people login = Map.member (T.toLower login) (peopleByLogin people)
 
+-- | Whether a login is staff of one of the bot's two teams: their runs and
+-- marks count toward no measurement.
 isTeamStaff :: People -> Text -> Bool
-isTeamStaff = error "stub"
+isTeamStaff people login = maybe False (\p -> case personTeam p of Just _ -> True; Nothing -> False) (personOf people login)
 
+-- | Whether a listed reviewer has one role.
 hasRole :: People -> Role -> Text -> Bool
-hasRole = error "stub"
+hasRole people role login = maybe False (elem role . personRoles) (personOf people login)
+
+-- | The listed reviewer a login names, when it is one.
+personOf :: People -> Text -> Maybe Person
+personOf people login = Map.lookup (T.toLower login) (peopleByLogin people)
 
 -- | Whether two organization names are the same: without case, accents or a legal form.
 sameOrg :: Text -> Text -> Bool
-sameOrg = error "stub"
+sameOrg = Org.sameOrg
 
 -- | What a login is on an issue, given the grantee logins and the grant's organizations.
 capacity :: People -> [Text] -> [Text] -> Text -> Capacity
-capacity = error "stub"
+capacity people granteeLogins grantOrgs login
+  | isGrantee = AsGrantee
+  | isReviewer people login = AsReviewer
+  | otherwise = AsOther
+  where
+    isGrantee =
+      Set.member (T.toLower login) (Set.fromList (map T.toLower granteeLogins))
+        || case personOf people login of
+          Just person -> any (\org -> any (sameOrg org) grantOrgs) (personOrgs person)
+          Nothing -> False
 
 -- | The logins to tag for heads-ups: tagging list, the proposal's areas, the texts of the criteria with a heads-up.
 tagsFor :: Tagging -> [Text] -> [Text] -> [Text]
-tagsFor = error "stub"
+tagsFor tagging areas texts =
+  take (taggingMaxTags tagging) (foldl' addLogins [] (areaLogins <> topicLogins))
+  where
+    areaLogins = concatMap (\area -> fromMaybe [] (Map.lookup (T.toLower area) (taggingAreas tagging))) areas
+    topicLogins = concatMap topicLoginsOf (taggingTopics tagging)
+    topicLoginsOf rule
+      | any (matches (regexI (tagRuleMatch rule))) texts = tagRuleLogins rule
+      | otherwise = []
+    addLogins acc login
+      | Set.member (T.toLower login) neverSet = acc
+      | Set.member (T.toLower login) (Set.fromList (map T.toLower acc)) = acc
+      | otherwise = acc <> [T.toLower login]
+    neverSet = Set.fromList (taggingNever tagging)

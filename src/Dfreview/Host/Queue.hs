@@ -1,0 +1,143 @@
+-- | The plans the test host has taken, and the rules that decide what it
+-- does with a new one: the same body again finds the plan it took, one plan
+-- per run attempt, and at most six plans of one issue per UTC day. The
+-- worker's order is here too, so that all of it can be tested without a
+-- clock, a folder or a thread.
+module Dfreview.Host.Queue
+  ( -- * What the host keeps of a plan
+    PlanState (..)
+  , PlanRecord (..)
+  , stateWord
+    -- * Taking a plan
+  , plansPerIssuePerDay
+  , dailyRefusal
+  , takePlan
+    -- * Running plans in order
+  , startNext
+  , finishPlan
+    -- * Serving a result's files
+  , servableLog
+  ) where
+
+import Data.List (find, sortOn)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Time (UTCTime, utctDay)
+import Dfreview.Types.Sandbox (LogFile (..), RunRecord (recordLog), SandboxResult (..))
+
+-- | A plan's state, as @GET /v1/plans\/\<id\>@ reports it.
+data PlanState
+  = -- | Taken, and waiting for the worker.
+    Queued
+  | -- | The worker is running it.
+    Running
+  | -- | The run wrote its result.
+    Done
+  | -- | The run wrote none; 'planRecordError' says why.
+    Failed
+  deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+-- | The word the route answers with.
+stateWord :: PlanState -> Text
+stateWord = \case
+  Queued -> "queued"
+  Running -> "running"
+  Done -> "done"
+  Failed -> "failed"
+
+-- | What the host keeps of a plan it took: what arrived, when, and how far
+-- it got.
+data PlanRecord = PlanRecord
+  { planRecordId :: Text
+  -- ^ The first 32 hex characters of the body's sha256.
+  , planRecordIssue :: Int
+  , planRecordRun :: Int
+  , planRecordAttempt :: Int
+  , planRecordBodySha256 :: Text
+  , planRecordAcceptedAt :: UTCTime
+  , planRecordState :: PlanState
+  , planRecordError :: Maybe Text
+  }
+  deriving stock (Eq, Show)
+
+-- | The plans of one issue the host takes in a UTC day.
+plansPerIssuePerDay :: Int
+plansPerIssuePerDay = 6
+
+-- | Why another plan of an issue is not taken today: the host's own words
+-- for the answer, or nothing when the day has room.
+dailyRefusal :: Int -> Int -> Maybe Text
+dailyRefusal taken cap
+  | taken >= cap =
+      Just
+        ( "The test host has taken "
+            <> T.pack (show cap)
+            <> " plan"
+            <> plural cap
+            <> " of this issue today (UTC), its limit per issue."
+        )
+  | otherwise = Nothing
+  where
+    plural 1 = ""
+    plural _ = "s"
+
+-- | The plans of one issue accepted on the given plan's UTC day.
+takenToday :: Map Text PlanRecord -> Int -> UTCTime -> Int
+takenToday plans issue now =
+  length
+    [ r
+    | r <- Map.elems plans
+    , planRecordIssue r == issue
+    , utctDay (planRecordAcceptedAt r) == utctDay now
+    ]
+
+-- | The plan a request makes: the same run attempt with the same body
+-- again finds the plan the host took the first time; another body for that
+-- attempt is refused; a new plan is taken only within the day's limit.
+takePlan :: Map Text PlanRecord -> Int -> Int -> Int -> Text -> UTCTime -> Either Text PlanRecord
+takePlan plans issue run attempt bodySha256 now =
+  case [r | r <- Map.elems plans, planRecordRun r == run, planRecordAttempt r == attempt] of
+    [taken]
+      | planRecordBodySha256 taken == bodySha256 -> Right taken
+      | otherwise -> Left "This run attempt has already sent another plan."
+    [] -> case dailyRefusal (takenToday plans issue now) plansPerIssuePerDay of
+      Just refusal -> Left refusal
+      Nothing ->
+        Right
+          PlanRecord
+            { planRecordId = T.take 32 bodySha256
+            , planRecordIssue = issue
+            , planRecordRun = run
+            , planRecordAttempt = attempt
+            , planRecordBodySha256 = bodySha256
+            , planRecordAcceptedAt = now
+            , planRecordState = Queued
+            , planRecordError = Nothing
+            }
+    _ -> Left "This run attempt has already sent a plan."
+
+-- | The waiting plan the host took first, marked as running, and the map
+-- with it. Nothing when no plan waits.
+startNext :: Map Text PlanRecord -> (Map Text PlanRecord, Maybe PlanRecord)
+startNext plans =
+  case sortOn planRecordAcceptedAt [r | r <- Map.elems plans, planRecordState r == Queued] of
+    [] -> (plans, Nothing)
+    (next : _) ->
+      let running = next {planRecordState = Running}
+       in (Map.insert (planRecordId running) running plans, Just running)
+
+-- | What became of a plan: 'Nothing' when it wrote its result, or the reason
+-- it wrote none.
+finishPlan :: Text -> Maybe Text -> Map Text PlanRecord -> Map Text PlanRecord
+finishPlan planId outcome =
+  Map.adjust
+    (\r -> r {planRecordState = maybe Done (const Failed) outcome, planRecordError = outcome})
+    planId
+
+-- | The file a result names, when it names one of that name. The route
+-- serves no other name, whatever is on disk.
+servableLog :: SandboxResult -> Text -> Maybe LogFile
+servableLog result name =
+  find ((== name) . logName) [l | Just l <- map recordLog (resultRuns result)]

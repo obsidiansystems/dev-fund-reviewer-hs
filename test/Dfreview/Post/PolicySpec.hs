@@ -1,0 +1,82 @@
+-- | The posting policy's pure decisions: the links a comment keeps, who a
+-- run tags, and what refuses a comment.
+module Dfreview.Post.PolicySpec (spec) where
+
+import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.Config (commentMarker)
+import Dfreview.Post.Policy
+import Dfreview.State (withState)
+import Dfreview.Types.State (emptyState)
+import Dfreview.Types.People (Tagging (..))
+import Test.Hspec
+
+tagging :: Tagging
+tagging =
+  Tagging
+    { taggingMaxTags = 3
+    , taggingAreas = Map.fromList [("sig", ["listed-one", "grantee-one"])]
+    , taggingTopics = []
+    , taggingNever = ["never-one"]
+    }
+
+validBody :: Text
+validBody = withState (emptyState 12) "\n## Milestone review"
+
+spec :: Spec
+spec = do
+  describe "linkProblems" $ do
+    let allowed = Set.fromList ["https://allowed.example/x"]
+
+    it "finds nothing in a comment that links only confirmed sources and shows other addresses as code" $
+      linkProblems allowed "see [the docs](<https://allowed.example/x>) and `https://evil.example/y`" `shouldBe` []
+
+    it "names a Markdown link and a bare address that are not confirmed sources" $ do
+      let problems = linkProblems allowed "line one\nsee [evil](https://evil.example/y)\nand https://bare.example/z here"
+      length problems `shouldBe` 2
+      problems `shouldSatisfy` any (T.isInfixOf "line 2 links https://evil.example/y")
+      problems `shouldSatisfy` any (T.isInfixOf "https://bare.example/z")
+
+  describe "chooseTags" $ do
+    it "puts a champion first, leaves the grantee out, and skips who was tagged before" $ do
+      let plan =
+            chooseTags
+              tagging
+              ["champ-one"]
+              ["grantee-one"]
+              ["listed-one"]
+              ["sig"]
+              [("A1", "The tool handles errors.")]
+      tagPlanTags plan `shouldBe` ["champ-one", "listed-one"]
+      tagPlanFresh plan `shouldBe` ["champ-one"]
+      tagPlanItems plan `shouldBe` ["A1"]
+
+    it "tags at most three people" $ do
+      let plan =
+            chooseTags
+              tagging
+              ["champ-one", "champ-two", "champ-three", "champ-four"]
+              []
+              []
+              []
+              []
+      length (tagPlanTags plan) `shouldBe` 3
+      tagPlanTags plan `shouldBe` ["champ-one", "champ-two", "champ-three"]
+
+  describe "checkPublish" $ do
+    it "accepts a comment that starts with the marker, names the issue and mentions nobody" $
+      checkPublish 12 ["champ-one"] validBody Nothing `shouldBe` []
+
+    it "refuses a comment without the marker" $
+      checkPublish 12 ["champ-one"] (T.replace commentMarker "not the marker" validBody) Nothing
+        `shouldSatisfy` any (T.isInfixOf "marker")
+
+    it "refuses a live mention" $
+      checkPublish 12 ["champ-one"] (validBody <> "\nHello @someone.") Nothing
+        `shouldSatisfy` any (T.isInfixOf "mentions")
+
+    it "refuses a line that starts with a command" $
+      checkPublish 12 ["champ-one"] (validBody <> "\n/verify") Nothing
+        `shouldSatisfy` any (T.isInfixOf "command")

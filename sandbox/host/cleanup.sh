@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Remove what this package put on the test host. Run as root.
 #
-#   sandbox/host/cleanup.sh sessions   every session's LocalNet, containers, networks and workspaces
+#   sandbox/host/cleanup.sh sessions   every session's containers, networks and workspaces
 #                                      now, whatever their deadline; logs and manifests stay
 #   sandbox/host/cleanup.sh all        also the units, the egress network and its rules, the
 #                                      images and the Nix volume, the runtime runsc-dfr-kvm and
@@ -20,13 +20,12 @@ WORK=${DFREVIEW_WORK:-/srv/dfreview/sandbox}
 NIX_IMAGE=nixos/nix@sha256:f159a58f390677f41e8e900a74b6e2f9c7f27b364122ae6acf7a652ce6c551c0
 
 sessions() {
-  # a session's LocalNet first: its database is in the session's workspace
-  "${NODE:-node}" "$REPO/src/localnet/reap.ts" --all || echo "the LocalNet reaper left something; see above" >&2
+  # every container and network this package labelled, whatever a session left
   docker ps -a --filter label=dfreview.session --format '{{.ID}} {{.Names}}' | while read -r id name; do
-    if [[ $name == dfr-sbx-* ]]; then docker rm -f "$id" >/dev/null; echo "removed container $name"; fi
+    if [[ $name == dfr-* ]]; then docker rm -f "$id" >/dev/null; echo "removed container $name"; fi
   done
   docker network ls --filter label=dfreview.session --format '{{.ID}} {{.Name}}' | while read -r id name; do
-    if [[ $name == dfr-sbx-s* ]]; then docker network rm "$id" >/dev/null; echo "removed network $name"; fi
+    if [[ $name == dfr-* ]]; then docker network rm "$id" >/dev/null; echo "removed network $name"; fi
   done
   for d in "$WORK"/sessions/dfr-sbx-s*; do
     [ -d "$d" ] || continue

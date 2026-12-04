@@ -1,0 +1,195 @@
+-- | The @dfreview@ command: one subcommand per job of a review, the whole
+-- review on one machine, and the tools around it.
+--
+-- This program never writes to GitHub. The writer is @dfreview-write@.
+module Main (main) where
+
+import Control.Monad (join, void)
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Time (UTCTime, getCurrentTime)
+import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import Data.Time.Format.ISO8601 (iso8601ParseM)
+import Dfreview.Artifact (Digests, Name)
+import Dfreview.Config (findRoot)
+import Data.Maybe (fromMaybe)
+import Data.Text.IO qualified as TIO
+import Dfreview.Eval.Cli (evalCommand)
+import Dfreview.GitHub (newGitHub)
+import Dfreview.Job.Assess (assessJob)
+import Dfreview.Job.Checks (checksJob)
+import Dfreview.Job.Env (Env, newEnv)
+import Dfreview.Job.Evidence (evidenceJob)
+import Dfreview.Job.Investigate (investigateJob)
+import Dfreview.Job.Manifest (manifestJob)
+import Dfreview.Job.Publish (publishDryRun)
+import Dfreview.Job.Review (reviewChain)
+import Dfreview.Job.Route (routeJob)
+import Dfreview.Job.Sandbox (sandboxJob)
+import Dfreview.Job.Start (StartOptions (..), startJob)
+import Dfreview.Job.Verify (verifyJob)
+import Dfreview.Config (Limits (..), ReviewLimits (..), loadLimits)
+import Dfreview.Marks (KindStats (..), MarkSummary (..), marksOfIssue)
+import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, readFacts)
+import Dfreview.Types.People (FundLists (..))
+import Dfreview.Types.Run (Mode (..), Trigger (..))
+import Options.Applicative
+import System.Environment (lookupEnv)
+import Text.Read (readMaybe)
+
+main :: IO ()
+main = join (customExecParser (prefs showHelpOnEmpty) (info (commands <**> helper) description))
+  where
+    description = progDesc "Milestone Review Bot for the Canton Development Fund"
+
+commands :: Parser (IO ())
+commands =
+  hsubparser . mconcat $
+    [ job "route" "Decide what an event of the Fund's repository starts (the events workflow)" (pure route)
+    , job "start" "Decide whether a run goes on, and write start.json" (start <$> runFolder <*> startOptions)
+    , job "checks" "Run the gates and the code checks, and write checks.json" (onFolder checksJob <$> jobFolder)
+    , job "evidence" "Check that the evidence is complete, and write evidence.json" (onFolder evidenceJob <$> jobFolder)
+    , job "investigate" "The first model pass: draft verdicts, and the runs it asks for" (onFolder investigateJob <$> jobFolder)
+    , job "sandbox" "Build and test the delivered code on this machine, unsigned" (onFolder (`sandboxJob` Nothing) <$> jobFolder)
+    , job "assess" "The passes that read the runs and try to disprove each verdict" (assess <$> jobFolder <*> allowUnsigned)
+    , job "verify" "Open every cited source again and write the comment; no model" (verify <$> jobFolder <*> allowUnsigned)
+    , job "publish" "List what the writer would write; writes nothing" (onFolder publishDryRun <$> jobFolder <* dryRun)
+    , job "manifest" "Write the record of the run from whatever it left" (onFolder manifestJob <$> jobFolder)
+    , job "review" "Run a whole review on this machine and write nothing to GitHub" (review <$> optional runFolder <*> testEnvironment <*> startOptions <* dryRun)
+    , job "marks" "Count the /wrong marks on the report of an issue" (marks <$> issueArgument)
+    , job "eval" "The held-out eval: pool, draw, guard, sheets, score, gate" evalCommand
+    ]
+  where
+    job name summary parser = command name (info parser (progDesc summary))
+
+-- Running a job ----------------------------------------------------------
+
+-- | A run folder with the digests given for the artifacts in it.
+type JobFolder = (FilePath, Digests)
+
+onFolder :: (Env -> IO a) -> JobFolder -> IO ()
+onFolder run (dir, digests) = newEnv dir digests >>= void . run
+
+route :: IO ()
+route = do
+  root <- findRoot
+  gitHub <- newGitHub
+  routeJob root gitHub
+
+start :: FilePath -> StartOptions -> IO ()
+start dir given = do
+  options <- completeOptions given
+  env <- newEnv dir mempty
+  void (startJob env options)
+
+assess :: JobFolder -> Bool -> IO ()
+assess folder unsigned = onFolder (`assessJob` unsigned) folder
+
+verify :: JobFolder -> Bool -> IO ()
+verify folder unsigned = onFolder (`verifyJob` unsigned) folder
+
+review :: Maybe FilePath -> Bool -> StartOptions -> IO ()
+review givenDir withTestEnvironment given = do
+  options <- completeOptions given
+  let dir = fromMaybe ("out/review-" <> show (optIssue options) <> "-" <> show (optRunId options)) givenDir
+  reviewChain dir withTestEnvironment options
+
+-- | Fill in what the command line left out: the run's id and attempt from
+-- the environment GitHub Actions sets (a local run takes the time as its
+-- id), and the App's slug from @DFREVIEW_APP_SLUG@.
+completeOptions :: StartOptions -> IO StartOptions
+completeOptions options = do
+  now <- getCurrentTime
+  runId <- numberFrom "GITHUB_RUN_ID"
+  attempt <- numberFrom "GITHUB_RUN_ATTEMPT"
+  slug <- appSlug
+  pure
+    options
+      { optRunId = if optRunId options /= 0 then optRunId options else fromMaybe (round (utcTimeToPOSIXSeconds now)) runId
+      , optRunAttempt = if optRunAttempt options /= 1 then optRunAttempt options else fromMaybe 1 attempt
+      , optAppSlug = if T.null (optAppSlug options) then slug else optAppSlug options
+      }
+  where
+    numberFrom name = (>>= readMaybe) <$> lookupEnv name
+
+-- | The App's slug, which gives the bot's login.
+appSlug :: IO Text
+appSlug = maybe "dev-fund-reviewer" T.pack <$> lookupEnv "DFREVIEW_APP_SLUG"
+
+marks :: Int -> IO ()
+marks issue = do
+  root <- findRoot
+  limits <- loadLimits root
+  gitHub <- newGitHub
+  now <- getCurrentTime
+  botLogin <- botLoginFor <$> appSlug
+  facts <-
+    readFacts
+      gitHub
+      FactOptions
+        { factIssue = issue
+        , factBotLogin = botLogin
+        , factStartLabel = ""
+        , factNow = now
+        , factAsOf = Nothing
+        , factMode = Review
+        , factRunsPerDay = reviewRunsPerDay (limitsReview limits)
+        }
+  summary <- marksOfIssue gitHub (listsPeople (factsLists facts)) botLogin (factsGrantees facts) issue
+  mapM_ (TIO.putStrLn . statsLine) (summaryKinds summary)
+  where
+    statsLine stats =
+      T.pack (show (statsKind stats))
+        <> ": "
+        <> T.pack (show (statsMarked stats))
+        <> " of "
+        <> T.pack (show (statsPosted stats))
+        <> " lines marked wrong"
+
+-- Options ----------------------------------------------------------------
+
+runFolder :: Parser FilePath
+runFolder = strOption (long "dir" <> metavar "DIR" <> help "The run folder")
+
+jobFolder :: Parser JobFolder
+jobFolder = (,) <$> runFolder <*> (Map.fromList <$> many expectedDigest)
+
+-- | @--expect checks=<sha256>@: the digest of an artifact the job reads.
+-- The workflow gives digests in @DFREVIEW_DIGEST_<NAME>@ instead.
+expectedDigest :: Parser (Name, Text)
+expectedDigest = option (eitherReader parse) (long "expect" <> metavar "NAME=SHA256" <> help "The digest of an artifact the job reads")
+  where
+    parse text = case break (== '=') text of
+      (name, '=' : digest) | Just artifact <- artifactNamed name -> Right (artifact, T.pack digest)
+      _ -> Left "expected <artifact>=<sha256>, such as checks=0123..."
+    artifactNamed name = lookup name [(map toLowerAscii (show artifact), artifact) | artifact <- [minBound .. maxBound]]
+    toLowerAscii c = if c >= 'A' && c <= 'Z' then toEnum (fromEnum c + 32) else c
+
+allowUnsigned :: Parser Bool
+allowUnsigned = switch (long "allow-unsigned" <> help "Use a test result no host key signed; refused in GitHub Actions")
+
+dryRun :: Parser ()
+dryRun = flag' () (long "dry-run" <> help "Required: this command writes nothing to GitHub")
+
+testEnvironment :: Parser Bool
+testEnvironment = switch (long "sandbox" <> help "Build and test the delivered code on this machine; it runs third-party code")
+
+issueArgument :: Parser Int
+issueArgument = argument auto (metavar "ISSUE" <> help "The number of the milestone issue")
+
+startOptions :: Parser StartOptions
+startOptions =
+  StartOptions
+    <$> issueArgument
+    <*> option (maybeReader triggerNamed) (long "trigger" <> metavar "TRIGGER" <> value ByManual <> help "report, report-edit, command, label, daily or manual")
+    <*> optional (strOption (long "actor" <> metavar "LOGIN" <> help "Who started the run"))
+    <*> optional (option auto (long "comment" <> metavar "ID" <> help "The comment that started the run"))
+    <*> option (maybeReader modeNamed) (long "mode" <> metavar "MODE" <> value Review <> help "review or measure")
+    <*> option auto (long "run-id" <> metavar "N" <> value 0 <> help "The workflow run; a local run gets the time as its id")
+    <*> option auto (long "run-attempt" <> metavar "N" <> value 1)
+    <*> strOption (long "app" <> metavar "SLUG" <> value "" <> help "The GitHub App's slug; DFREVIEW_APP_SLUG when not given")
+    <*> optional (option (maybeReader (iso8601ParseM :: String -> Maybe UTCTime)) (long "as-of" <> metavar "TIME" <> help "See the issue only up to this time"))
+  where
+    triggerNamed = flip lookup [("report", ByReport), ("report-edit", ByReportEdit), ("command", ByCommand), ("label", ByLabel), ("daily", ByDaily), ("manual", ByManual)]
+    modeNamed = flip lookup [("review", Review), ("measure", Measure)]

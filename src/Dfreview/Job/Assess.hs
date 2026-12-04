@@ -1,0 +1,106 @@
+-- | The job that reads the runs and tries to break each verdict: it reads
+-- the start, the code checks, the investigate artifact and, when there is
+-- one, the test host's signed result; it runs the runs pass when anything
+-- ran, then the refute pass, and writes @assess.json@ from the pure
+-- 'finishAssessment'.
+module Dfreview.Job.Assess (assessJob) where
+
+import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe)
+import Dfreview.Agent.Budget (budgetFor, capsFor, passCostOf)
+import Dfreview.Agent.Loop (Model (..), PassResult (..), modelFromEnv)
+import Dfreview.Agent.Passes (finishAssessment, refutePass, runsPass)
+import Dfreview.Agent.State (AgentState (..), emptyState)
+import Dfreview.Config (loadThirdParties)
+import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
+import Dfreview.Artifact (Name (..))
+import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
+import Dfreview.Job.Sandbox (planOf)
+import Dfreview.Sandbox.Signing (acceptResult)
+import Dfreview.Config (loadHostKeys)
+import Dfreview.Types.Artifacts
+  ( AssessArtifact (..)
+  , ChecksArtifact (..)
+  , InvestigateArtifact (..)
+  , addPass
+  , StartArtifact (..)
+  )
+import Dfreview.Types.Claim (VerifiedClaim (..))
+import Dfreview.Types.Sandbox (RunRecord (..), SandboxResult (..))
+import Dfreview.Types.Verdict (ItemVerdict (..))
+import Dfreview.Verify.Sources (Facts (..), liveSources)
+
+-- | The passes that read the runs and try to disprove each verdict.
+assessJob :: Env -> Bool -> IO AssessArtifact
+assessJob env allowUnsigned = do
+  start <- readInput env Start
+  checks <- readInput env Checks
+  investigate <- readInput env Investigate
+  let spend = investigateSpend investigate
+  -- The test host's result, signed for this review's plan; an unsigned one
+  -- only where a run outside GitHub Actions allows it.
+  signed <- readOptionalInput env Sandbox
+  hostKeys <- loadHostKeys (envRoot env)
+  let queued = investigateQueued investigate
+      plan = planOf start checks queued
+      accepted = maybe (Left "The test host gave no result.") (acceptResult hostKeys allowUnsigned plan) signed
+      sandboxNote = either Just (const Nothing) accepted
+      runs = either (const []) resultRuns accepted
+  modelOr <- modelFromEnv (envRoot env) (envLimits env)
+  case modelOr of
+    Left why -> writeSkipped spend sandboxNote why
+    Right model -> do
+      runsCaps <- capsFor (envLimits env) "runs"
+      refuteCaps <- capsFor (envLimits env) "refute"
+      facts <- factsOf env checks runs
+      sources <- liveSources (envGitHub env) (envHttp env) (envDir env) facts
+      let state0 =
+            (emptyState sources facts False)
+              { agentClaims = Map.fromList [(claimId c, c) | c <- investigateClaims investigate]
+              , agentVerdicts = Map.fromList [(verdictItem v, v) | v <- investigateVerdicts investigate]
+              }
+          deadline = startDeadline start
+      -- The runs pass only when something ran; the refute pass always.
+      runsResult <- runsPass (envRoot env) model (budgetFor (envLimits env) deadline spend) runsCaps (checksChecks checks) runs state0
+      let afterRuns = maybe state0 resultState runsResult
+          spendAfterRuns = maybe spend (\result -> addPass (passCostOf "runs" result) spend) runsResult
+      refute <- refutePass (envRoot env) model (budgetFor (envLimits env) deadline spendAfterRuns) refuteCaps afterRuns
+      let afterRefute = maybe afterRuns resultState refute
+          spendAfterRefute = maybe spendAfterRuns (\result -> addPass (passCostOf "refute" result) spendAfterRuns) refute
+          stopped = listToMaybe [why | Just why <- [resultStopped =<< runsResult, resultStopped =<< refute]]
+          artifact =
+            AssessArtifact
+              { assessAssessment =
+                  Just (finishAssessment (criteriaOf checks) (agentClaims afterRefute) (agentVerdicts afterRefute) (modelId model) stopped)
+              , assessAiSkipped = Nothing
+              , assessSandboxRefused = sandboxNote
+              , assessSpend = spendAfterRefute
+              }
+      _ <- writeResult env Assess artifact
+      pure artifact
+  where
+    writeSkipped spend note why = do
+      let artifact =
+            AssessArtifact
+              { assessAssessment = Nothing
+              , assessAiSkipped = Just why
+              , assessSandboxRefused = note
+              , assessSpend = spend
+              }
+      _ <- writeResult env Assess artifact
+      pure artifact
+
+-- | What the passes read: the context, the checks and the runs that happened.
+factsOf :: Env -> ChecksArtifact -> [RunRecord] -> IO Facts
+factsOf env checks runs = do
+  thirdParties <- loadThirdParties (envRoot env)
+  pure
+    Facts
+      { factsContext = checksContext checks
+      , factsChecks = checksChecks checks
+      , factsRuns = runs
+      , factsThirdParties = thirdParties
+      }
+
+criteriaOf :: ChecksArtifact -> [Dfreview.Types.Milestone.Criterion]
+criteriaOf checks = specCriteria (contextSpec (checksContext checks))

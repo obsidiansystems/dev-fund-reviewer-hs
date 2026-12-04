@@ -1,34 +1,263 @@
--- | STUB
+-- | The delivered code on disk: each target's repository unpacked once at
+-- its delivered commit, read by path and searched by words. Nothing in a
+-- workspace is run; a read that leaves the repository folder is refused.
 module Dfreview.Workspace
-  ( Workspace, openWorkspace, workspaceFiles, workspaceRead, workspaceSearch, workspaceProblems, Hit (..)
+  ( Workspace
+  , openWorkspace
+  , localWorkspace
+  , workspaceFiles
+  , workspaceRead
+  , workspaceSearch
+  , workspaceProblems
+  , Hit (..)
   ) where
 
+import Control.Exception (SomeException, try)
+import Control.Monad (forM)
+import Data.ByteString qualified as BS
+import Data.List (sort)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Dfreview.Http (Http)
-import Dfreview.Types.Milestone (Target)
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Dfreview.Http (Http (..), Response (..), httpGet)
+import Dfreview.Types.Milestone (Target (..))
+import System.Directory
+  ( createDirectoryIfMissing
+  , doesDirectoryExist
+  , doesFileExist
+  , getFileSize
+  , listDirectory
+  , pathIsSymbolicLink
+  , removeFile
+  , renameDirectory
+  )
+import System.FilePath ((</>), isAbsolute)
+import System.Process (callProcess)
 
--- | The delivered repositories, each unpacked on disk at its delivered commit.
+-- | The bytes of one archive GitHub serves at most; an archive larger than
+-- this is refused, so that a repository cannot fill the disk.
+archiveCap :: Int
+archiveCap = 150 * 1024 * 1024
+
+-- | A text file a read or a search takes, at most; larger files are build
+-- outputs or data, not code to read.
+fileCap :: Integer
+fileCap = 1024 * 1024
+
+-- | Folders of build output, dependencies and caches, which a search
+-- skips, by name at any depth.
+skipFolders :: [FilePath]
+skipFolders = ["node_modules", "target", "dist", "build", "vendor", ".git"]
+
+-- | The most hits a search returns.
+searchCap :: Int
+searchCap = 200
+
+-- | The delivered repositories, each unpacked on disk at its delivered
+-- commit, with why a repository could not be read.
 data Workspace = Workspace
+  { workspaceRoot :: FilePath
+  , workspaceByRepo :: Map Text FilePath
+  -- ^ The folder each delivered repository was unpacked into.
+  , workspaceFilesOf :: Map Text [FilePath]
+  -- ^ The paths of each repository, read when it was unpacked.
+  , workspaceWhy :: Map Text Text
+  -- ^ Why a repository could not be read, in words.
+  }
 
--- | Download each target's archive into a folder, once.
+-- | Download each target's archive into a folder, once. A repository whose
+-- folder is already there is not downloaded again, so a second call of a
+-- review reads what the first unpacked.
 openWorkspace :: Http -> FilePath -> [Target] -> IO Workspace
-openWorkspace = error "stub"
+openWorkspace http dir targets = do
+  createDirectoryIfMissing True dir
+  outcomes <- forM targets $ \target -> do
+    let repo = targetRepo target
+        folder = repoFolder dir repo
+    here <- doesDirectoryExist folder
+    unpacked <-
+      if here
+        then pure (Right folder)
+        else do
+          outcome <- unpack http folder repo (targetSha target)
+          pure (fmap (const folder) outcome)
+    pure (repo, unpacked)
+  workspace <- localWorkspace dir [(repo, folder) | (repo, Right folder) <- outcomes]
+  pure workspace {workspaceWhy = Map.fromList [(repo, why) | (repo, Left why) <- outcomes]}
 
--- | The paths of a delivered repository; 'Nothing' for a repository that is not delivered or could not be read.
+-- | A workspace over folders that are already on disk, each given by its
+-- repository name. The files of each folder are indexed now, so a read
+-- needs no further listing.
+localWorkspace :: FilePath -> [(Text, FilePath)] -> IO Workspace
+localWorkspace dir pairs = do
+  indexed <- forM pairs $ \(repo, folder) -> do
+    paths <- walkFrom False folder
+    pure (repo, folder, paths)
+  pure
+    Workspace
+      { workspaceRoot = dir
+      , workspaceByRepo = Map.fromList [(repo, folder) | (repo, folder, _) <- indexed]
+      , workspaceFilesOf = Map.fromList [(repo, paths) | (repo, _, paths) <- indexed]
+      , workspaceWhy = Map.empty
+      }
+
+-- | The folder of one delivered repository in the run folder.
+repoFolder :: FilePath -> Text -> FilePath
+repoFolder dir repo = dir </> T.unpack (T.replace "/" "-" repo)
+
+-- | One repository: download the archive and unpack it into the folder.
+-- The archive holds one top folder, which is stripped, so its content
+-- becomes the repository folder. The archive is unpacked beside the folder
+-- and renamed into place, so a folder that is there is a whole one.
+unpack :: Http -> FilePath -> Text -> Text -> IO (Either Text ())
+unpack http folder repo sha = do
+  createDirectoryIfMissing True staging
+  downloaded <- httpGet http {httpMaxBytes = archiveCap} (archiveUrl repo sha)
+  case downloaded of
+    Left why -> pure (Left why)
+    Right response
+      | responseStatus response /= 200 ->
+          pure (Left ("codeload answered " <> T.pack (show (responseStatus response))))
+      | responseCut response -> pure (Left "the archive is larger than the review reads")
+      | otherwise -> do
+          BS.writeFile archive (responseBody response)
+          unpacked <- try (callProcess "tar" tarArguments)
+          removeFile archive
+          case unpacked of
+            Left (err :: SomeException) ->
+              pure (Left ("could not unpack the archive: " <> T.pack (takeWhile (/= '\n') (show err))))
+            Right () -> Right () <$ renameDirectory staging folder
+  where
+    staging = folder <> ".partial"
+    archive = folder <> ".tar.gz"
+    tarArguments =
+      [ "-xzf"
+      , archive
+      , "-C"
+      , staging
+      , "--no-same-owner"
+      , "--no-same-permissions"
+      , "--strip-components=1"
+      ]
+
+-- | The archive of a repository at a commit.
+archiveUrl :: Text -> Text -> Text
+archiveUrl repo sha = "https://codeload.github.com/" <> repo <> "/tar.gz/" <> sha
+
+-- | The entries of a folder, sorted.
+entriesOf :: FilePath -> IO [FilePath]
+entriesOf dir = do
+  outcome <- try (listDirectory dir)
+  pure $ case outcome of
+    Left (_ :: SomeException) -> []
+    Right entries -> sort entries
+
+-- | The paths under a folder, relative to it, sorted; links left out, and
+-- the folders a search skips when @skips@ says so.
+walkFrom :: Bool -> FilePath -> IO [FilePath]
+walkFrom skips folder = walk ""
+  where
+    walk relative = do
+      names <- entriesOf (folder </> relative)
+      concat <$> mapM (entry relative) names
+    entry relative name
+      | skips && name `elem` skipFolders = pure []
+      | otherwise = do
+          let path = if null relative then name else relative </> name
+              absolute = folder </> path
+          isLink <- pathIsSymbolicLink absolute
+          isDir <- doesDirectoryExist absolute
+          if isLink
+            then pure []
+            else
+              if isDir
+                then walk path
+                else pure [path]
+
+-- | The paths of a delivered repository, relative to its folder; 'Nothing'
+-- for a repository that is not delivered or could not be read.
 workspaceFiles :: Workspace -> Text -> Maybe [FilePath]
-workspaceFiles = error "stub"
+workspaceFiles ws repo = Map.lookup repo (workspaceFilesOf ws)
 
--- | A text file of a delivered repository, up to 1 MB.
+-- | Whether a relative path stays in the repository folder: no absolute
+-- path and no step out of it.
+inside :: FilePath -> FilePath -> Bool
+inside _folder path =
+  not (null path)
+    && not (isAbsolute path)
+    && not (".." `elem` segments)
+  where
+    segments = filter (not . null) (splitOnSlash path)
+    splitOnSlash = foldr step []
+    step c acc
+      | c == '/' = [] : acc
+      | otherwise = case acc of
+          (current : rest) -> (c : current) : rest
+          [] -> [[c]]
+
+-- | A text file of a delivered repository, up to 1 MB, decoded; 'Nothing'
+-- when the repository is not delivered, the path leaves the folder, the
+-- file is a link or a directory, larger than 1 MB, or holds a null byte
+-- (which a text file does not).
 workspaceRead :: Workspace -> Text -> FilePath -> IO (Maybe Text)
-workspaceRead = error "stub"
+workspaceRead ws repo path
+  | not (inside (Map.findWithDefault "" repo (workspaceByRepo ws)) path) = pure Nothing
+  | otherwise = case Map.lookup repo (workspaceByRepo ws) of
+      Nothing -> pure Nothing
+      Just folder -> readIn folder path
+  where
+    readIn folder relative = do
+      let absolute = folder </> relative
+      exists <- doesFileExist absolute
+      if not exists
+        then pure Nothing
+        else do
+          isLink <- pathIsSymbolicLink absolute
+          size <-
+            if isLink
+              then pure (fileCap + 1)
+              else do
+                outcome <- try (getFileSize absolute)
+                pure $ case outcome of
+                  Left (_ :: SomeException) -> fileCap + 1
+                  Right n -> n
+          if isLink || size > fileCap
+            then pure Nothing
+            else do
+              outcome <- try (BS.readFile absolute)
+              pure $ case outcome of
+                Left (_ :: SomeException) -> Nothing
+                Right bytes | BS.elem 0 bytes -> Nothing
+                Right bytes -> Just (TE.decodeUtf8Lenient bytes)
 
+-- | A line that holds the words, with its path and number.
 data Hit = Hit {hitPath :: FilePath, hitLine :: Int, hitText :: Text}
   deriving stock (Eq, Show)
 
--- | Every line of a repository's text files that holds the words, without case; at most 200 hits.
+-- | Every line of a repository's text files that holds the words, without
+-- case; at most 200 hits, paths in their sorted order. Text files of the
+-- repository, up to 1 MB, links and skipped folders left out.
 workspaceSearch :: Workspace -> Text -> Text -> IO [Hit]
-workspaceSearch = error "stub"
+workspaceSearch ws repo words' = case Map.lookup repo (workspaceByRepo ws) of
+  Nothing -> pure []
+  Just folder -> do
+    paths <- walkFrom True folder
+    hits <- concat <$> mapM (hitsIn folder) paths
+    pure (take searchCap hits)
+  where
+    wanted = T.toLower words'
+    hitsIn _folder relative = do
+      text <- workspaceRead ws repo relative
+      pure $ case text of
+        Nothing -> []
+        Just content ->
+          [ Hit relative n line
+          | (n, line) <- zip [1 :: Int ..] (T.lines content)
+          , wanted `T.isInfixOf` T.toLower line
+          ]
 
 -- | Repositories that could not be read, each with why.
 workspaceProblems :: Workspace -> [(Text, Text)]
-workspaceProblems = error "stub"
+workspaceProblems = Map.toList . workspaceWhy

@@ -1,0 +1,283 @@
+-- | The review workflow's start job: it decides whether the run that was
+-- dispatched goes on, and writes @start.json@.
+--
+-- The start does not trust the dispatch: it reads the issue, its comments,
+-- the bot's state, the Fund's lists and the grantee set again, and decides
+-- again who the starter is to the grant and whether they may start, with
+-- the same pure rule the routing used ('Dfreview.Trigger.redecide'). A run
+-- that starts counts itself on the state, sets the review's deadline, and
+-- leaves the writer the bot comment's new status line, the comment to post
+-- if the run fails, and the reaction the starting comment gets.
+module Dfreview.Job.Start
+  ( StartOptions (..)
+  , StartFacts (..)
+  , startArtifact
+  , startJob
+  ) where
+
+import Data.List (find)
+import Data.Maybe (fromMaybe)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Time (UTCTime, addUTCTime, getCurrentTime)
+import Data.Time.Format.ISO8601 (iso8601Show)
+import Dfreview.Artifact (inGitHubActions, writeOutput)
+import Dfreview.Artifact qualified as Artifact
+import Dfreview.Config (Limits (..), ReviewLimits (..), fundRepo, toolVersion)
+import Dfreview.GitHub (Comment (..))
+import Dfreview.Job.Env (Env (..), writeResult)
+import Dfreview.State (recordRun, refundRun)
+import Dfreview.Trigger (Decision (..), Refusal (..), StartRequest (..), reactionWord, redecide)
+import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, proposalAreas, readFacts)
+import Dfreview.Trigger.Status (statusLine, withStatusAndState, withStatusLine)
+import Dfreview.Types.Artifacts (CommentWrite (..), Reaction (..), StartArtifact (..))
+import Dfreview.Types.People (FundLists (..), Tagging (..))
+import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger)
+import Dfreview.Types.State (BotState (..), RunEntry (..))
+import System.Environment (lookupEnv)
+
+-- | What the workflow gives the start: the issue, what the dispatch says
+-- started the run, and the run itself.
+data StartOptions = StartOptions
+  { optIssue :: Int
+  , optTrigger :: Trigger
+  , optActor :: Maybe Text
+  -- ^ Who the dispatch names as the starter; nobody for the daily pass.
+  , optComment :: Maybe Int
+  -- ^ The comment that started the run, which gets the reaction.
+  , optMode :: Mode
+  , optRunId :: Int
+  , optRunAttempt :: Int
+  , optAppSlug :: Text
+  , optAsOf :: Maybe UTCTime
+  -- ^ For a measurement of a past milestone: the review sees the issue only
+  -- up to this time.
+  }
+
+-- | Everything the pure 'startArtifact' needs, read by 'startJob'.
+data StartFacts = StartFacts
+  { startFactsOptions :: StartOptions
+  , startFactsAt :: UTCTime
+  , startFactsLocal :: Bool
+  -- ^ The run is outside GitHub Actions, so it has no page to link.
+  , startFactsReviewMinutes :: Int
+  , startFactsBotComment :: Maybe Comment
+  , startFactsState :: BotState
+  , startFactsGrantees :: [Text]
+  , startFactsChampions :: [Text]
+  , startFactsReviewers :: [Text]
+  , startFactsTagging :: Tagging
+  , startFactsAreas :: [Text]
+  , startFactsBot :: BotInfo
+  , startFactsRunUrl :: Maybe Text
+  }
+
+-- | Read the world, decide the run, and write @start.json@ with its
+-- outputs.
+startJob :: Env -> StartOptions -> IO StartArtifact
+startJob env options = do
+  now <- getCurrentTime
+  local <- not <$> inGitHubActions
+  slug <- appSlug (optAppSlug options)
+  label <- environment "DFREVIEW_LABEL" ""
+  commit <- environment "DFREVIEW_TOOL_COMMIT" ""
+  let botLogin = botLoginFor slug
+      factOptions =
+        FactOptions
+          { factIssue = optIssue options
+          , factBotLogin = botLogin
+          , factStartLabel = label
+          , factNow = now
+          , factAsOf = optAsOf options
+          , factMode = optMode options
+          , factRunsPerDay = reviewRunsPerDay (limitsReview (envLimits env))
+          }
+  facts <- readFacts (envGitHub env) factOptions
+  let tagging = listsTagging (factsLists facts)
+  areas <- proposalAreas (envGitHub env) (factsSpec facts) tagging
+  let startFacts =
+        StartFacts
+          { startFactsOptions = options
+          , startFactsAt = now
+          , startFactsLocal = local
+          , startFactsReviewMinutes = reviewMinutes (limitsReview (envLimits env))
+          , startFactsBotComment = factsBotComment facts
+          , startFactsState = factsState facts
+          , startFactsGrantees = factsGrantees facts
+          , startFactsChampions = factsChampions facts
+          , startFactsReviewers = factsReviewers facts
+          , startFactsTagging = tagging
+          , startFactsAreas = areas
+          , startFactsBot = BotInfo botLogin commit toolVersion
+          , startFactsRunUrl =
+              if local
+                then Nothing
+                else Just ("https://github.com/" <> fundRepo <> "/actions/runs/" <> T.pack (show (optRunId options)))
+          }
+      comment = startingComment (optActor options) (factsComments facts) (optComment options)
+      decision = redecide (factsWho facts) (optTrigger options) (optActor options) comment (optMode options)
+      artifact = startArtifact startFacts decision
+  _digest <- writeResult env Artifact.Start artifact
+  writeOutput "run" (if startGo artifact then "true" else "false")
+  writeOutput "mode" (modeWord (runMode (startRun artifact)))
+  writeOutput "deadline" (T.pack (iso8601Show (startDeadline artifact)))
+  pure artifact
+
+-- | The comment the dispatch names, when its author is the dispatch's
+-- actor: a command of someone else is no command of this run.
+startingComment :: Maybe Text -> [Comment] -> Maybe Int -> Maybe (Int, Text)
+startingComment actor comments wanted = do
+  login <- actor
+  cid <- wanted
+  comment <- find ((== cid) . commentId) comments
+  if T.toLower login == T.toLower (commentAuthor comment)
+    then Just (commentId comment, commentBody comment)
+    else Nothing
+
+-- | The App's slug: the option, else @DFREVIEW_APP_SLUG@, else the default.
+appSlug :: Text -> IO Text
+appSlug given
+  | not (T.null given) = pure given
+  | otherwise = do
+      fromEnvironment <- environment "DFREVIEW_APP_SLUG" ""
+      pure (if T.null fromEnvironment then "dev-fund-reviewer" else fromEnvironment)
+
+environment :: String -> Text -> IO Text
+environment name fallback = T.pack . fromMaybe (T.unpack fallback) <$> lookupEnv name
+
+-- The artifact ------------------------------------------------------------
+
+-- | Everything the start writes, from its reads and the pure decision.
+startArtifact :: StartFacts -> Decision -> StartArtifact
+startArtifact facts decision = case decision of
+  Start request -> started facts request
+  No refusal -> refused facts (refusalReason refusal)
+  Marked _ -> refused facts "A mark was acknowledged."
+
+-- | The artifact of a run that goes on: its entry on the state, the comment
+-- with the new status line, the comment to post if a later job fails, and
+-- the reaction.
+started :: StartFacts -> StartRequest -> StartArtifact
+started facts request =
+  (baseArtifact facts run True (requestReason request))
+    { startState = counted
+    , startComment = comment
+    , startOnFailure = onFailure
+    , startReaction = reaction
+    , startGrantees = addLogins (requestLink request) (startFactsGrantees facts)
+    }
+  where
+    options = startFactsOptions facts
+    run = runInfo facts request
+    counted = recordRun (entryOf facts request) (linkedState facts (requestLink request))
+    posting = requestMode request == Review
+    oldBody = maybe "" commentBody (startFactsBotComment facts)
+    comment
+      | posting = Just (CommentWrite (commentId <$> startFactsBotComment facts) (withStatusAndState counted (statusLine run (startFactsRunUrl facts)) oldBody))
+      | otherwise = Nothing
+    onFailure
+      | posting = Just (CommentWrite (commentId <$> startFactsBotComment facts) (withStatusAndState (refundRun (optRunId options) counted) failureText oldBody))
+      | otherwise = Nothing
+    failureText =
+      "The latest run ("
+        <> T.pack (show (optRunId options))
+        <> ") could not finish. An earlier review, if any, stays below."
+    reaction = do
+      word <- reactionWord <$> requestReaction request
+      cid <- requestCommentId request
+      pure (Reaction cid word)
+
+-- | The artifact of a run that does not go on: no state entry, and the bot
+-- comment, when there is one, shows the refusal in its status line. A
+-- refusal posts no new comment.
+refused :: StartFacts -> Text -> StartArtifact
+refused facts reason =
+  (baseArtifact facts (dispatchRunInfo facts) False reason)
+    { startComment = fmap showRefusal (startFactsBotComment facts)
+    }
+  where
+    showRefusal comment = CommentWrite (Just (commentId comment)) (withStatusLine reason (commentBody comment))
+
+-- | The fields every start artifact shares; the two outcomes add the rest.
+baseArtifact :: StartFacts -> RunInfo -> Bool -> Text -> StartArtifact
+baseArtifact facts run go reason =
+  StartArtifact
+    { startIssue = optIssue options
+    , startRun = run
+    , startGo = go
+    , startReason = reason
+    , startDeadline = addUTCTime (fromIntegral (startFactsReviewMinutes facts) * 60) (startFactsAt facts)
+    , startAsOf = optAsOf options
+    , startBot = startFactsBot facts
+    , startState = startFactsState facts
+    , startComment = Nothing
+    , startOnFailure = Nothing
+    , startReaction = Nothing
+    , startGrantees = startFactsGrantees facts
+    , startChampions = startFactsChampions facts
+    , startReviewers = startFactsReviewers facts
+    , startTagging = startFactsTagging facts
+    , startAreas = startFactsAreas facts
+    }
+  where
+    options = startFactsOptions facts
+
+-- | The run's entry on the state.
+entryOf :: StartFacts -> StartRequest -> RunEntry
+entryOf facts request =
+  RunEntry
+    { entryRun = optRunId (startFactsOptions facts)
+    , entryAt = startFactsAt facts
+    , entryBy = requestStarter request
+    , entryVia = requestTrigger request
+    , entryCharged = requestCharged request
+    , entryRefunded = False
+    }
+
+-- | The run the start admits, with the decision's charge, force and
+-- starter.
+runInfo :: StartFacts -> StartRequest -> RunInfo
+runInfo facts request =
+  (dispatchRunInfo facts)
+    { runTrigger = requestTrigger request
+    , runMode = requestMode request
+    , runStarter = requestStarter request
+    , runForce = requestForce request
+    , runCharged = requestCharged request
+    , runCommentId = requestCommentId request
+    }
+
+-- | The run as the dispatch names it, before a decision changes it.
+dispatchRunInfo :: StartFacts -> RunInfo
+dispatchRunInfo facts =
+  RunInfo
+    { runId = optRunId options
+    , runAttempt = optRunAttempt options
+    , runAt = startFactsAt facts
+    , runTrigger = optTrigger options
+    , runMode = optMode options
+    , runStarter = optActor options
+    , runForce = False
+    , runCharged = False
+    , runCommentId = optComment options
+    , runLocal = startFactsLocal facts
+    }
+  where
+    options = startFactsOptions facts
+
+-- | The state with the report authors this run links added to its links.
+linkedState :: StartFacts -> [Text] -> BotState
+linkedState facts links =
+  (startFactsState facts) {stateLinked = addLogins links (stateLinked (startFactsState facts))}
+
+-- | Logins added to a list, without case, each once.
+addLogins :: [Text] -> [Text] -> [Text]
+addLogins more base = base <> [login | login <- more, T.toLower login `notElem` map T.toLower base]
+
+-- | @review@ or @measure@, as the workflow's output names it.
+modeWord :: Mode -> Text
+modeWord = \case
+  Review -> "review"
+  Measure -> "measure"
+
+-- The reads the start makes with them ------------------------------------

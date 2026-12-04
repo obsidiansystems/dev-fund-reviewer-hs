@@ -204,6 +204,9 @@ data FinalArtifact = FinalArtifact
   , finalBoard :: Maybe BoardOutcome
   , finalReaction :: Maybe Reaction
   , finalState :: BotState
+  , finalReportChangedAt :: Maybe UTCTime
+  -- ^ When the delivery report last changed. A person's move of the board
+  -- Status stands until the report changes after it.
   }
   deriving stock (Eq, Show, Generic)
 

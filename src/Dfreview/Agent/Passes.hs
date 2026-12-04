@@ -1,0 +1,261 @@
+-- | The three passes of the assessment: the first pass gives every item a
+-- verdict or heads-up, the runs pass reads the test environment's results
+-- and revises only what a run changes, and the refute pass tries to break
+-- each verdict. 'finishAssessment' is pure: it makes Can't verify of every
+-- verdict the refute pass never checked or never reached, and keeps only
+-- the claims a verdict cites.
+module Dfreview.Agent.Passes
+  ( investigatePass
+  , runsPass
+  , refutePass
+  , finishAssessment
+  , notRefuted
+  , notReached
+  ) where
+
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.Agent.Instructions (instructionsOf, knowledgeOf)
+import Dfreview.Agent.Loop (Budget, Model (..), Pass (..), PassResult (..), Tool (..), runPass)
+import Dfreview.Agent.State (AgentState (..))
+import Dfreview.Agent.Tools.Decide (decisionTools)
+import Dfreview.Agent.Tools.Read (readTools)
+import Dfreview.Config (PassCaps, Root)
+import Dfreview.Types.Check (Check (..), Status (..), findingId)
+import Dfreview.Agent.Loop qualified as Loop
+import Dfreview.Types.Claim (VerifiedClaim (..), claimInput, claimType)
+import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Spec (..), SpecSource (..))
+import Dfreview.Types.Sandbox (RunRecord (..), networkWords)
+import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..))
+import Dfreview.Verify.Sources (Facts (..))
+
+-- | The name of the not-refuted reason: a verdict the refute pass did not check.
+notRefuted :: Text
+notRefuted = "The second pass did not check this verdict."
+
+-- | The name of the not-reached reason: a criterion no pass gave a verdict.
+notReached :: Text
+notReached = "The review did not reach this criterion."
+
+-- | The tools of the first pass: everything but confirm and revise.
+investigateTools :: [Tool AgentState]
+investigateTools = readTools <> [t | t <- decisionTools, toolName t `notElem` ["confirm_verdict", "revise_verdict"]]
+
+-- | The tools of the runs pass: the same, so it can set a verdict again.
+runsTools :: [Tool AgentState]
+runsTools = investigateTools
+
+-- | The tools of the refute pass: the reads, the claims, confirm, revise and finish.
+refuteTools :: [Tool AgentState]
+refuteTools = readTools <> [t | t <- decisionTools, toolName t /= "request_run", toolName t /= "set_evidence"]
+
+-- | The first pass: every item a verdict or heads-up.
+investigatePass :: Root -> Model -> Budget -> PassCaps -> AgentState -> IO (PassResult AgentState)
+investigatePass root model budget caps state = do
+  system <- instructionsOf root "investigate"
+  knowledge <- knowledgeOf root
+  runPass
+    model
+    budget
+    Loop.Pass
+      { passName = "investigate"
+      , passSystem = system : knowledge
+      , passFirstMessage = investigateFirst (agentFacts state)
+      , passTools = investigateTools
+      , passCaps = caps
+      , passFinished = agentFinished
+      }
+    state
+
+-- | The pass that reads the runs; 'Nothing' when nothing ran.
+runsPass
+  :: Root
+  -> Model
+  -> Budget
+  -> PassCaps
+  -> [Check]
+  -> [RunRecord]
+  -> AgentState
+  -> IO (Maybe (PassResult AgentState))
+runsPass root model budget caps checks runs state
+  | null checks && null runs = pure Nothing
+  | otherwise = do
+      system <- instructionsOf root "runs"
+      knowledge <- knowledgeOf root
+      result <-
+        runPass
+          model
+          budget
+          Loop.Pass
+            { passName = "runs"
+            , passSystem = system : knowledge
+            , passFirstMessage = runsFirst (agentFacts state) checks runs standing
+            , passTools = runsTools
+            , passCaps = caps
+            , passFinished = agentFinished
+            }
+          state
+      pure (Just result)
+  where
+    standing = agentVerdicts state
+
+-- | The pass that tries to break each verdict; 'Nothing' when none stand.
+refutePass :: Root -> Model -> Budget -> PassCaps -> AgentState -> IO (Maybe (PassResult AgentState))
+refutePass root model budget caps state
+  | Map.null (agentVerdicts state) = pure Nothing
+  | otherwise = do
+      system <- instructionsOf root "refute"
+      knowledge <- knowledgeOf root
+      result <-
+        runPass
+          model
+          budget
+          Loop.Pass
+            { passName = "refute"
+            , passSystem = system : knowledge
+            , passFirstMessage = refuteFirst (agentFacts state) (agentClaims state) (agentVerdicts state)
+            , passTools = refuteTools
+            , passCaps = caps
+            , passFinished = agentFinished
+            }
+          state
+      pure (Just result)
+
+-- The first messages -------------------------------------------------
+
+-- | The first pass's message: the items to judge and where the criteria come from.
+investigateFirst :: Dfreview.Verify.Sources.Facts -> Text
+investigateFirst facts =
+  T.unlines
+    ( [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
+      , "Items to judge: " <> T.intercalate ", " (map criterionId items) <> "."
+      , "The criteria come from " <> sourceOf (contextSpec context) <> "."
+      , "Start with read_milestone and get_code_checks."
+      ]
+    )
+  where
+    context = factsContext facts
+    issue = contextIssue context
+    items = specCriteria (contextSpec context)
+
+sourceOf :: Spec -> Text
+sourceOf spec = case specSource spec of
+  FromProposal -> "the approved proposal"
+  FromIssue why -> "the issue body, because " <> why
+
+-- | The runs pass's message: what ran, and the verdicts as they stand.
+runsFirst
+  :: Dfreview.Verify.Sources.Facts
+  -> [Check]
+  -> [RunRecord]
+  -> Map Text ItemVerdict
+  -> Text
+runsFirst facts checks runs standing =
+  T.unlines
+    ( [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
+      , "The test environment has run this review's builds and tests."
+      ]
+        <> [ "The code checks' runs (get_code_checks; cite them as CODE_CHECK):" ]
+        <> [ "  " <> findingId check <> " " <> checkSubject check <> ": " <> statusWord (checkStatus check)
+           | check <- checks
+           ]
+        <> [ "The runs you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):" ]
+        <> [ "  " <> recordLine run | run <- runs ]
+        <> [ "The verdicts the earlier pass gave, which stand unless a run changes them:" ]
+        <> [ "  " <> standingLine v | v <- Map.elems standing ]
+    )
+  where
+    context = factsContext facts
+    issue = contextIssue context
+
+statusWord :: Status -> Text
+statusWord = \case
+  Dfreview.Types.Check.Pass -> "pass"
+  Dfreview.Types.Check.Fail -> "fail"
+  Dfreview.Types.Check.Unverified -> "unverified"
+
+recordLine :: RunRecord -> Text
+recordLine run =
+  recordId run <> ": " <> recordCommand run <> " on " <> recordRepo run <> ", exit "
+    <> maybe "unknown" (T.pack . show) (recordExit run)
+    <> (if recordTimedOut run then ", timed out" else "")
+    <> ", " <> networkWords (recordNetwork run)
+
+standingLine :: ItemVerdict -> Text
+standingLine verdict =
+  verdictItem verdict <> ": " <> T.pack (show (verdictVerdict verdict)) <> " — " <> verdictReason verdict
+
+-- | The refute pass's message: each verdict with its claims.
+refuteFirst
+  :: Dfreview.Verify.Sources.Facts
+  -> Map Text VerifiedClaim
+  -> Map Text ItemVerdict
+  -> Text
+refuteFirst facts claims verdicts =
+  T.unlines
+    ( [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
+      , "The verdicts to check, with the claims they cite. Confirm the ones that stand with confirm_verdict, and revise the rest with revise_verdict. Then call finish."
+      ]
+        <> [ verdictLine claims v | v <- Map.elems verdicts ]
+    )
+  where
+    issue = contextIssue (factsContext facts)
+
+verdictLine :: Map Text VerifiedClaim -> ItemVerdict -> Text
+verdictLine claims verdict =
+  T.unlines
+    ( [ verdictItem verdict <> ": " <> T.pack (show (verdictVerdict verdict)) <> " — " <> verdictReason verdict
+      , "  claims: " <> T.intercalate ", " (map claimLine (verdictClaims verdict))
+      ]
+    )
+  where
+    claimLine ident = case Map.lookup ident claims of
+      Nothing -> ident
+      Just claim -> ident <> " (" <> claimType (claimInput claim) <> ")"
+
+-- The pure end of the passes ----------------------------------------
+
+-- | The assessment from what the passes left: a verdict the refute pass
+-- neither confirmed nor revised, and a criterion no pass reached, become
+-- Can't verify; only the claims the verdicts cite are kept.
+finishAssessment
+  :: [Criterion]
+  -> Map Text VerifiedClaim
+  -> Map Text ItemVerdict
+  -> Text
+  -- ^ The model that served the passes.
+  -> Maybe Text
+  -- ^ Why a pass stopped early, when one did.
+  -> Assessment
+finishAssessment criteria claims verdicts model stopped =
+  Assessment
+    { assessmentVerdicts = map demote items
+    , assessmentClaims = [claim | claim <- Map.elems claims, claimId claim `elem` cited]
+    , assessmentModel = model
+    , assessmentStopped = stopped
+    }
+  where
+    items = map criterionId criteria
+    demote item = case Map.lookup item verdicts of
+      Nothing -> unreached item
+      Just verdict
+        | verdictRefutation verdict == Nothing -> unrefuted verdict
+        | otherwise -> verdict
+    unrefuted verdict =
+      verdict
+        { verdictVerdict = CannotVerify
+        , verdictReason = notRefuted
+        , verdictChecked = Nothing
+        }
+    unreached item =
+      ItemVerdict
+        { verdictItem = item
+        , verdictVerdict = CannotVerify
+        , verdictReason = notReached
+        , verdictChecked = Nothing
+        , verdictClaims = []
+        , verdictRefutation = Nothing
+        }
+    cited = concatMap verdictClaims (map demote items)

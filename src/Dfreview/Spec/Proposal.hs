@@ -1,0 +1,203 @@
+-- | Reading the proposal file a PR changes: the files of the PR that could hold a
+-- proposal, the text at the merge commit or at the PR's head, and the Champion
+-- and Organization fields of an approved text. The deciding rules for which
+-- files count and what to read are pure; the reads themselves are thin.
+module Dfreview.Spec.Proposal
+  ( Loaded (..)
+  , ReadResult (..)
+  , readProposal
+  ) where
+
+import Data.Aeson (FromJSON (..), withObject, (.:))
+import Data.Char (chr, isAlphaNum, ord)
+import Data.Maybe (isJust)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Time (UTCTime, defaultTimeLocale, formatTime)
+import Dfreview.GitHub
+  ( GhError (..)
+  , GitHub
+  , Pull (..)
+  , describeError
+  , getPull
+  , ghGet
+  , ghGetAll
+  , ghRaw
+  )
+import Dfreview.Spec.Proposal.File (proposalFiles)
+import Dfreview.Types.Milestone (Proposal (..))
+
+-- | The Fund's own repository.
+fundRepository :: Text
+fundRepository = "canton-foundation/canton-dev-fund"
+
+newtype CommitRef = CommitRef {commitRefSha :: Text}
+
+instance FromJSON CommitRef where
+  parseJSON = withObject "commit" $ \o -> CommitRef <$> o .: "sha"
+
+-- | A proposal file read.
+newtype Loaded = Loaded
+  { loadedProposal :: Proposal
+  -- ^ The file, with its section still to be tied.
+  }
+  deriving stock (Eq, Show)
+
+-- | What a PR the issue names gave: its proposal files, or why it gave none.
+data ReadResult
+  = -- | The proposal files read, and the notes their reading made.
+    ReadFiles [Loaded] [Text]
+  | -- | Why there is no proposal file, and the notes made on the way.
+    ReadNone Text [Text]
+
+-- | Read the proposal files of one PR. With a cutoff, a merged file is read at
+-- its newest commit up to then; the head of an unmerged PR is not read.
+readProposal :: GitHub -> Maybe UTCTime -> Int -> IO ReadResult
+readProposal gh cutoff n = do
+  pullResult <- getPull gh fundRepository n
+  case pullResult of
+    Left GhNotFound -> pure (ReadNone ("PR #" <> number n <> " was not found") [])
+    Left err -> failRead ("PR #" <> number n) err
+    Right pull -> do
+      let merged = isJust (pullMergedAt pull) && isJust (pullMergeCommit pull)
+      if not merged && isJust cutoff
+        then
+          pure
+            ( ReadNone
+                ("PR #" <> number n <> " is not merged, and the text its head had at the cutoff is not read")
+                []
+            )
+        else do
+          listed <- ghGetAll gh 3 ("repos/" <> fundRepository <> "/pulls/" <> number n <> "/files")
+          case listed of
+            Left err -> case err of
+              GhFailed message
+                | "longer than" `T.isInfixOf` message ->
+                    pure
+                      ( ReadNone
+                          ( "PR #" <> number n
+                              <> " changes at least 300 files, so the bot cannot tell which of them is the grant's proposal"
+                          )
+                          []
+                      )
+              _ -> failRead ("the files of PR #" <> number n) err
+            Right files -> do
+              let paths = proposalFiles files
+              if null paths
+                then pure (ReadNone ("PR #" <> number n <> " changes no proposal file") [])
+                else
+                  if length paths > 3
+                    then
+                      pure
+                        ( ReadNone
+                            ( "PR #" <> number n <> " changes " <> number (length paths)
+                                <> " proposal files, more than the 3 the bot reads, so it cannot tell which is the grant's"
+                            )
+                            []
+                        )
+                    else do
+                      results <- mapM (readFileAt gh cutoff pull merged) paths
+                      let loads = [l | (Just l, _) <- results]
+                          notes = concat [ns | (_, ns) <- results]
+                      if null loads
+                        then pure (ReadNone ("the proposal file of PR #" <> number n <> " could not be read") notes)
+                        else pure (ReadFiles loads notes)
+
+-- | Read one file at the place the PR says: the merge commit or the default
+-- branch's current text, or the PR's head.
+readFileAt :: GitHub -> Maybe UTCTime -> Pull -> Bool -> Text -> IO (Maybe Loaded, [Text])
+readFileAt gh cutoff pull merged path
+  | merged = do
+      (found, notes) <- readMerged gh cutoff pull path
+      pure (fmap (\(txt, commit) -> makeProposal pull path commit txt) found, notes)
+  | otherwise = do
+      let headSha = pullHeadSha pull
+      answer <- ghRaw gh fundRepository headSha (T.unpack path)
+      case answer of
+        Right txt -> pure (Just (makeProposal pull path headSha txt), [nobodyApproved (pullNumber pull) headSha])
+        Left GhNotFound -> do
+          answer' <- ghRaw gh fundRepository ("refs/pull/" <> number (pullNumber pull) <> "/head") (T.unpack path)
+          case answer' of
+            Right txt ->
+              pure
+                ( Just (makeProposal pull path ("refs/pull/" <> number (pullNumber pull) <> "/head") txt)
+                , [nobodyApproved (pullNumber pull) headSha]
+                )
+            Left GhNotFound -> pure (Nothing, [path <> " could not be read at the head of PR #" <> number (pullNumber pull)])
+            Left err -> failRead path err
+        Left err -> failRead path err
+
+readMerged :: GitHub -> Maybe UTCTime -> Pull -> Text -> IO (Maybe (Text, Text), [Text])
+readMerged gh cutoff pull path = do
+  commits <- ghGet gh (commitsPath path cutoff)
+  case commits of
+    Left err -> failRead ("the commits of " <> path) err
+    Right (c : _) -> readAt (commitRefSha c)
+    Right [] -> case cutoff of
+      Nothing -> readAt "HEAD"
+      Just _ -> pure (Nothing, ["no commit of " <> path <> " is at or before the cutoff"])
+  where
+    readAt ref = do
+      answer <- ghRaw gh fundRepository ref (T.unpack path)
+      case answer of
+        Right txt -> pure (Just (txt, ref), [])
+        Left GhNotFound -> fallback []
+        Left err -> failRead path err
+
+    fallback notes = case pullMergeCommit pull of
+      Nothing -> pure (Nothing, notes)
+      Just sha -> do
+        answer <- ghRaw gh fundRepository sha (T.unpack path)
+        case answer of
+          Right txt ->
+            pure
+              ( Just (txt, sha)
+              , notes <> ["the file is not on the default branch, so the merge commit is read"]
+              )
+          Left GhNotFound -> pure (Nothing, notes)
+          Left err -> failRead path err
+
+makeProposal :: Pull -> Text -> Text -> Text -> Loaded
+makeProposal pull path commit txt =
+  Loaded
+    { loadedProposal =
+        Proposal
+          { proposalPr = pullNumber pull
+          , proposalPath = T.unpack path
+          , proposalCommit = commit
+          , proposalText = txt
+          , proposalAuthor = pullAuthor pull
+          , proposalMergedAt = pullMergedAt pull
+          , proposalSection = Nothing
+          }
+    }
+
+commitsPath :: Text -> Maybe UTCTime -> Text
+commitsPath path cutoff =
+  "repos/" <> fundRepository <> "/commits?path=" <> encodeQuery path
+    <> maybe "" (\t -> "&until=" <> encodeQuery (isoTime t)) cutoff
+    <> "&per_page=1"
+
+isoTime :: UTCTime -> Text
+isoTime = T.pack . formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%SZ"
+
+encodeQuery :: Text -> Text
+encodeQuery = T.concatMap encodeChar
+  where
+    encodeChar c
+      | isAlphaNum c || c `elem` ("-._~/" :: String) = T.singleton c
+      | otherwise = "%" <> hexDigit (ord c `div` 16) <> hexDigit (ord c `mod` 16)
+    hexDigit n
+      | n < 10 = T.singleton (chr (ord '0' + n))
+      | otherwise = T.singleton (chr (ord 'A' + n - 10))
+
+nobodyApproved :: Int -> Text -> Text
+nobodyApproved n commit =
+  "PR #" <> number n <> " is not merged: the text at " <> T.take 12 commit
+    <> " is read, and nobody has approved it"
+
+number :: Int -> Text
+number = T.pack . show
+
+failRead :: Text -> GhError -> IO a
+failRead what err = fail (T.unpack (what <> ": " <> describeError err))

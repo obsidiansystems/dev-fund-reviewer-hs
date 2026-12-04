@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Remove what a crashed orchestrator left behind: the LocalNets, containers and
-# networks of sessions whose deadline passed more than MARGIN seconds ago, their
-# loop mounted workspaces, their workspace files and the proxy's throwaway key. Logs and manifests stay.
-# It touches only resources labelled dfreview.session (sandbox.ts and
-# src/localnet/localnet.ts set the label on everything they create) and session
-# directories named dfr-sbx-s*. LocalNet goes first: its database is in the workspace.
+# Remove what a crashed orchestrator left behind: the containers and networks
+# of sessions whose deadline passed more than MARGIN seconds ago, their loop
+# mounted workspaces, their workspace files and the proxy's throwaway key. Logs
+# and manifests stay. It touches only resources labelled dfreview.session and
+# session directories named dfr-sbx-s*.
 #
 #   sandbox/host/reap.sh [--dry-run]
 #
@@ -14,19 +13,10 @@ set -euo pipefail
 ROOT=${DFREVIEW_SANDBOX_DIR:-/srv/dfreview/sandbox/sessions}
 MARGIN=${DFREVIEW_REAP_MARGIN:-900}
 HERE=$(cd "$(dirname "$0")" && pwd)
-NODE=${NODE:-node}
 dry=0
 [ "${1:-}" = --dry-run ] && dry=1
 now=$(date +%s)
 do_() { if [ $dry = 1 ]; then echo "would run: $*"; else "$@"; fi; }
-
-# LocalNet's containers, volumes and networks (labelled dfreview.role=localnet), by the same deadline
-if command -v "$NODE" >/dev/null; then
-  if [ $dry = 1 ]; then DFREVIEW_REAP_MARGIN=$MARGIN "$NODE" "$HERE/../../src/localnet/reap.ts" --dry-run
-  else DFREVIEW_REAP_MARGIN=$MARGIN "$NODE" "$HERE/../../src/localnet/reap.ts" || echo "the LocalNet reaper left something; see above" >&2; fi
-else
-  echo "no $NODE: LocalNets past their deadline are not removed (set NODE to Node 22.18 or newer)" >&2
-fi
 
 expired() { [[ $1 =~ ^[0-9]+$ ]] && [ $((now - $1)) -gt "$MARGIN" ]; }
 

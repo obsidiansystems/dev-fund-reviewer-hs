@@ -1,20 +1,21 @@
 [Unit]
 Description=Milestone Review Bot: the test host service, which runs a review's plan and signs its result
-# setup.sh service installs it and starts nothing: follow-pin.sh moves the checkout below to the commit the Fund's
-# review workflow pins (REVIEWER_SHA) and starts the service at it. It takes plans only when that checkout is clean
-# at that commit, and after a move of the checkout none until it is restarted, which follow-pin.sh does.
 After=network-online.target docker.service dfr-sbx-egress.service
 Wants=network-online.target
 Requires=docker.service
 
 [Service]
 Type=simple
-# the orchestrator runs as root or as a user in the docker group, which is root-equivalent (docs/threat-model.md T26)
+# the service runs as root or as a user in the docker group, which is root-equivalent (docs/threat-model.md T26)
 User=root
 # settings, from sandbox/host/dfreview-host.env.example; the signing key is the file it names
 EnvironmentFile=/etc/dfreview/host.env
-# Node 22.18 or newer, from the checkout the orchestrator runs from
-ExecStart=/usr/bin/node /srv/dfreview/sandbox/repo/src/host/server.ts
+# dfreview-host is installed by `nix build` or `nix profile install` of the bot's flake (sandbox/README.md).
+# The PATH names both profiles so that the unit finds it wherever it was installed.
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/nix/var/nix/profiles/default/bin:/root/.nix-profile/bin
+# the jobs read their limits and rules from config/ under this root (setup.sh service copies it)
+Environment=DFREVIEW_ROOT=/srv/dfreview/host
+ExecStart=/usr/bin/env dfreview-host
 WorkingDirectory=-/srv/dfreview/host
 # No UMask: the runs inherit it, and the session proxy (uid 65534) and the run containers (uid 1000) read files the
 # run writes for them, such as squid.conf and localnet.env. The service keeps its plans in a folder only root opens.

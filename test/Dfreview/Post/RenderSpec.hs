@@ -1,0 +1,297 @@
+-- | What a reader of the posted comment sees: the criteria, the evidence
+-- ask, the gates, the runs, the counts and the footer, with the text a
+-- submission or the model wrote shown safely.
+module Dfreview.Post.RenderSpec (spec) where
+
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Time (UTCTime (..), fromGregorian)
+import Dfreview.Config (disclaimer)
+import Dfreview.Post.Input (ReviewData (..))
+import Dfreview.Post.Recheck (Rechecked (..))
+import Dfreview.Post.Render
+import Dfreview.Post.Render.Notices (notices)
+import Dfreview.Types.Artifacts
+  ( AssessArtifact (..)
+  , BoardOutcome (..)
+  , ChecksArtifact (..)
+  , EvidenceArtifact (..)
+  , Spend
+  , StartArtifact (..)
+  , noSpend
+  )
+import Dfreview.Types.Check (Status (..), TestCounts (..))
+import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), ItemState (..))
+import Dfreview.Types.Gate (GateResult (..), Level (..))
+import Dfreview.Types.Milestone
+  ( Context (..)
+  , Criterion (..)
+  , CriterionKind (..)
+  , IssueRef (..)
+  , IssueState (..)
+  , Spec (..)
+  , SpecSource (..)
+  )
+import Dfreview.Types.Milestone qualified as Milestone
+import Dfreview.Types.People (noTagging)
+import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
+import Dfreview.Types.Sandbox (Network (..), RunRecord (..), SandboxResult (..))
+import Dfreview.Types.State (emptyState)
+import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
+import Test.Hspec
+import Test.Hspec qualified as H
+
+at :: UTCTime
+at = UTCTime (fromGregorian 2026 1 1) 0
+
+criterion :: Text -> Text -> Criterion
+criterion ident text = Criterion {criterionId = ident, criterionKind = Acceptance, criterionText = text, criterionLine = 1}
+
+issueRef :: IssueState -> IssueRef
+issueRef state = IssueRef {issueRefNumber = 12, issueRefTitle = "Milestone 1", issueRefUrl = "https://example.test/issues/12", issueRefState = state, issueRefBody = ""}
+
+specification :: Milestone.Spec
+specification =
+  Milestone.Spec
+    { specSource = FromProposal
+    , specMilestone = Just "1"
+    , specCriteria = [criterion "A1" "The tool runs.", criterion "A2" "Errors are explained."]
+    , specNotJudged = ["D9"]
+    , specProposal = Nothing
+    , specChampionLine = Nothing
+    , specOrganization = Nothing
+    , specNotes = []
+    }
+
+start :: StartArtifact
+start =
+  StartArtifact
+    { startIssue = 12
+    , startRun =
+        RunInfo
+          { runId = 3
+          , runAttempt = 1
+          , runAt = at
+          , runTrigger = ByCommand
+          , runMode = Review
+          , runStarter = Just "alice"
+          , runForce = False
+          , runCharged = True
+          , runCommentId = Nothing
+          , runLocal = False
+          }
+    , startGo = True
+    , startReason = ""
+    , startDeadline = at
+    , startAsOf = Nothing
+    , startBot = BotInfo {botLogin = "bot[bot]", botCommit = "0123456789abcdef", botVersion = "0.3.0"}
+    , startState = emptyState 12
+    , startComment = Nothing
+    , startOnFailure = Nothing
+    , startReaction = Nothing
+    , startGrantees = ["grantee-one"]
+    , startChampions = ["champ-one"]
+    , startReviewers = []
+    , startTagging = noTagging
+    , startAreas = []
+    }
+
+checks :: IssueState -> ChecksArtifact
+checks state =
+  ChecksArtifact
+    { checksContext = Context {contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextTargets = []}
+    , checksChecks = []
+    , checksGates = [GateResult {gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}]
+    , checksNotes = []
+    , checksReportHash = "hash"
+    , checksUnchanged = False
+    }
+
+evidence :: EvidenceArtifact
+evidence =
+  EvidenceArtifact
+    { evidenceCompleteness =
+        Completeness
+          { completenessNoReport = False
+          , completenessItems =
+              [ CheckedItem
+                  { checkedId = "EC-1"
+                  , checkedTitle = "A public link"
+                  , checkedState = Missing
+                  , checkedBlocks = True
+                  , checkedWhy = Just "The report does not link it."
+                  , checkedAsk = "Add a link to the delivered work"
+                  }
+              ]
+          , completenessCriteria = []
+          , completenessChecklist = "1"
+          , completenessNotes = []
+          }
+    , evidenceMap = Nothing
+    , evidenceStop = True
+    , evidenceAiSkipped = Nothing
+    , evidenceSpend = memptySpend
+    }
+
+memptySpend :: Spend
+memptySpend = noSpend
+
+claim :: VerifiedClaim
+claim =
+  VerifiedClaim
+    { claimId = "abc123"
+    , claimInput = TextAtRef "example/repo" "README.md" 1 2
+    , claimTrust = Harness
+    , claimStanding = Observed
+    , claimSummary = "README says it runs"
+    , claimQuote = Nothing
+    , claimSources = ["https://source.example/readme"]
+    }
+
+verdict :: Text -> Verdict -> Text -> ItemVerdict
+verdict ident kind reason =
+  ItemVerdict
+    { verdictItem = ident
+    , verdictVerdict = kind
+    , verdictReason = reason
+    , verdictChecked = if kind == HeadsUp then Just "The parser reports errors." else Nothing
+    , verdictClaims = ["abc123"]
+    , verdictRefutation = Just Confirmed
+    }
+
+assessment :: [ItemVerdict] -> Assessment
+assessment verdicts = Assessment {assessmentVerdicts = verdicts, assessmentClaims = [claim], assessmentModel = "test-model", assessmentStopped = Nothing}
+
+rechecked :: [ItemVerdict] -> Rechecked
+rechecked verdicts = Rechecked {recheckedVerdicts = verdicts, recheckedClaims = Map.fromList [(claimId claim, claim)], recheckedDropped = []}
+
+runRecord :: RunRecord
+runRecord =
+  RunRecord
+    { recordId = "a1"
+    , recordRepo = "example/repo"
+    , recordSha = "0123456789abcdef0123"
+    , recordCommand = "cargo test"
+    , recordStatus = Pass
+    , recordDetail = "The tests passed."
+    , recordExit = Just 0
+    , recordTimedOut = False
+    , recordNetwork = Offline
+    , recordTests = Just (TestCounts {testsPassed = 3, testsFailed = 1, testsSkipped = 1, testsPrintedSkip = 1})
+    , recordLog = Nothing
+    }
+
+result :: SandboxResult
+result = SandboxResult {resultPlanSha256 = "plan", resultIssue = 12, resultRun = 3, resultRuns = [runRecord], resultNotes = []}
+
+review :: IssueState -> [ItemVerdict] -> ReviewData
+review state verdicts =
+  ReviewData
+    { reviewStart = start
+    , reviewChecks = checks state
+    , reviewEvidence = Just evidence
+    , reviewInvestigate = Nothing
+    , reviewAssess = Just (AssessArtifact {assessAssessment = Just (assessment verdicts), assessAiSkipped = Nothing, assessSandboxRefused = Nothing, assessSpend = memptySpend})
+    , reviewResult = Just result
+    , reviewSandboxNote = Nothing
+    , reviewBoard = Just EvidenceIncomplete
+    }
+
+spec :: H.Spec
+spec = do
+  describe "renderComment" $ do
+    let verdicts = [verdict "A1" Met "The README shows the command.", verdict "A2" HeadsUp "The parser reports errors."]
+        body = renderComment (review Open verdicts) (rechecked verdicts)
+
+    it "writes a criterion line with its id, verdict and sources" $ do
+      body `shouldSatisfy` T.isInfixOf "**A1**"
+      body `shouldSatisfy` T.isInfixOf "**Met**"
+      body `shouldSatisfy` T.isInfixOf "README says it runs"
+
+    it "writes a heads-up line" $
+      body `shouldSatisfy` T.isInfixOf "**Heads-up**"
+
+    it "writes the evidence-incomplete section with an ask" $ do
+      body `shouldSatisfy` T.isInfixOf "### Evidence check: incomplete"
+      body `shouldSatisfy` T.isInfixOf "Add a link to the delivered work."
+
+    it "writes a gate line" $ do
+      body `shouldSatisfy` T.isInfixOf "**Gate one**"
+      body `shouldSatisfy` T.isInfixOf "Pass"
+
+    it "states the test counts of a run" $ do
+      body `shouldSatisfy` T.isInfixOf "2 passed"
+      body `shouldSatisfy` T.isInfixOf "1 failed"
+      body `shouldSatisfy` T.isInfixOf "1 skipped"
+      body `shouldSatisfy` T.isInfixOf "1 printed a skip"
+
+    it "keeps the counts line, the disclaimer and the footer, and gives no overall label" $ do
+      body `shouldSatisfy` T.isInfixOf "**Counts per verdict:**"
+      body `shouldSatisfy` T.isInfixOf disclaimer
+      body `shouldSatisfy` T.isInfixOf "To mark a line wrong"
+      body `shouldSatisfy` (not . T.isInfixOf "Overall")
+
+    it "lists the criteria not judged at this milestone" $
+      body `shouldSatisfy` T.isInfixOf "so they are not judged here:\n\n- D9"
+
+    it "escapes hostile text but keeps a backquoted span as code" $ do
+      let hostile = "@someone #12 <img> [link](https://evil.example)"
+          hostileCriterion = criterion "A1" hostile
+          hostileSpec = specification {specCriteria = [hostileCriterion]}
+          hostileChecks =
+            (checks Open)
+              { checksContext = (checksContext (checks Open)) {contextSpec = hostileSpec}
+              }
+          hostileVerdict = verdict "A1" Met "The value is `foo` and @someone #12 <img> [link](https://evil.example)."
+          hostileReview = (review Open [hostileVerdict]) {reviewChecks = hostileChecks}
+          hostileBody = renderComment hostileReview (rechecked [hostileVerdict])
+      hostileBody `shouldSatisfy` (not . T.isInfixOf "@someone")
+      hostileBody `shouldSatisfy` T.isInfixOf "@\x200dsomeone"
+      hostileBody `shouldSatisfy` (not . T.isInfixOf "#12")
+      hostileBody `shouldSatisfy` (not . T.isInfixOf "<img>")
+      hostileBody `shouldSatisfy` T.isInfixOf "&lt;img&gt;"
+      hostileBody `shouldSatisfy` (not . T.isInfixOf "](https://evil.example)")
+      hostileBody `shouldSatisfy` T.isInfixOf "`foo`"
+
+    it "says a closed issue is retrospective, and tags nobody" $ do
+      let closedBody = renderComment (review Closed [verdict "A1" Met "The README shows the command."]) (rechecked [verdict "A1" Met "The README shows the command."])
+          note = "This issue is closed, so this review is retrospective: it tags nobody and leaves the board as it is."
+      closedBody `shouldSatisfy` T.isInfixOf note
+      countOccurrences "@champ-one" closedBody `shouldBe` 0
+      notices (review Closed []) `shouldSatisfy` elem note
+
+  describe "fitComment" $ do
+    it "closes an open fold and code fence before the cut note, keeping the counts and footer" $ do
+      let long = "LONG" <> T.replicate 70_000 "x"
+          body =
+            T.intercalate
+              "\n"
+              [ "Intro"
+              , "<details><summary>Passed checks (1)</summary>"
+              , ""
+              , "```"
+              , "a line"
+              , long
+              , ""
+              , "**Counts per verdict:** Met 1 · Partly met 0."
+              , ""
+              , "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"
+              ]
+          fitted = fitComment body
+      fitted `shouldSatisfy` T.isInfixOf "</details>\n\n_Cut to fit a comment."
+      fitted `shouldSatisfy` T.isInfixOf "**Counts per verdict:**"
+      fitted `shouldSatisfy` T.isInfixOf "To mark a line wrong"
+      fitted `shouldSatisfy` (not . T.isInfixOf "LONG")
+      T.length fitted `shouldSatisfy` (< maxChars)
+
+-- | How often a text occurs in another, counted without overlapping.
+countOccurrences :: Text -> Text -> Int
+countOccurrences needle hay
+  | T.null needle = 0
+  | otherwise = go 0 hay
+  where
+    go n text = case T.breakOn needle text of
+      (_, rest) | T.null rest -> n
+      (_, rest) -> go (n + 1) (T.drop (T.length needle) rest)

@@ -1,0 +1,54 @@
+-- | What a consumer notices of 'Dfreview.Workspace': the files of a
+-- workspace, a read inside it, the refusals of a path that leaves it, and a
+-- search that skips build output.
+module Dfreview.WorkspaceSpec (spec) where
+
+import Data.Text qualified as T
+import Dfreview.Workspace (Hit (..), localWorkspace, workspaceFiles, workspaceRead, workspaceSearch)
+import System.Directory (createDirectoryIfMissing, createFileLink)
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
+
+readText :: FilePath -> T.Text -> IO ()
+readText path content = writeFile path (T.unpack content)
+
+spec :: Spec
+spec = describe "a workspace over a folder on disk" $ do
+  it "lists the files of a repository and reads one of them" $
+    withSystemTempDirectory "dfreview-workspace" $ \root -> do
+      let folder = root </> "sdk"
+      createDirectoryIfMissing True (folder </> "src")
+      readText (folder </> "README.md") "hello world\n"
+      readText (folder </> "src" </> "Main.hs") "main = hello\n"
+      ws <- localWorkspace root [("acme/sdk", folder)]
+      workspaceFiles ws "acme/sdk" `shouldBe` Just ["README.md", "src/Main.hs"]
+      workspaceRead ws "acme/sdk" "src/Main.hs" `shouldReturn` Just "main = hello\n"
+
+  it "refuses a path that steps out of the repository" $
+    withSystemTempDirectory "dfreview-workspace" $ \root -> do
+      let folder = root </> "sdk"
+      createDirectoryIfMissing True folder
+      readText (root </> "outside.txt") "secret\n"
+      readText (folder </> "README.md") "hello\n"
+      ws <- localWorkspace root [("acme/sdk", folder)]
+      workspaceRead ws "acme/sdk" "../outside.txt" `shouldReturn` Nothing
+
+  it "refuses a symlink that leaves the repository" $
+    withSystemTempDirectory "dfreview-workspace" $ \root -> do
+      let folder = root </> "sdk"
+      createDirectoryIfMissing True folder
+      readText (root </> "outside.txt") "secret\n"
+      createFileLink "../outside.txt" (folder </> "link.txt")
+      ws <- localWorkspace root [("acme/sdk", folder)]
+      workspaceRead ws "acme/sdk" "link.txt" `shouldReturn` Nothing
+
+  it "searches text files and skips node_modules" $
+    withSystemTempDirectory "dfreview-workspace" $ \root -> do
+      let folder = root </> "sdk"
+      createDirectoryIfMissing True (folder </> "node_modules" </> "pkg")
+      readText (folder </> "README.md") "A hello example.\n"
+      readText (folder </> "node_modules" </> "pkg" </> "index.js") "hello dependency\n"
+      ws <- localWorkspace root [("acme/sdk", folder)]
+      hits <- workspaceSearch ws "acme/sdk" "hello"
+      map hitPath hits `shouldBe` ["README.md"]

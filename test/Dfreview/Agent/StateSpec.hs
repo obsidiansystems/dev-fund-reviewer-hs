@@ -1,0 +1,105 @@
+-- | What a consumer notices of the shared state: a second answer for an
+-- item replaces the first, a run is queued only on the end, and the
+-- refute pass's confirm and revise mark the verdict they looked at.
+module Dfreview.Agent.StateSpec (spec) where
+
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Dfreview.Agent.State
+import Dfreview.Verify.Sources (Facts (..), Sources (..))
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), SpecSource (..))
+import Dfreview.Types.Milestone qualified as MS
+import Dfreview.Config (ThirdParties (..))
+import Dfreview.Types.Evidence (Mapping (..), MapStatus (..))
+import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
+import Dfreview.Types.Verdict (ItemVerdict (..), Refutation (..), Verdict (..))
+import Test.Hspec
+
+spec :: Spec
+spec = do
+  describe "setEvidence" $
+    it "replaces an earlier mapping for the same item" $
+      let state = setEvidence "D1" (mapping "D1" MapEvidence) (emptyState' {agentMappings = [mapping "D1" MapNone]})
+       in map mappingItem (agentMappings state) `shouldBe` ["D1"]
+
+  describe "setVerdict and reviseVerdict" $ do
+    it "records a verdict by item" $
+      fmap (const ()) (Map.lookup "D1" (agentVerdicts (setVerdict (verdictOf "D1") emptyState')))
+        `shouldBe` Just ()
+
+    it "marks a revision with what broke the old one" $
+      let state = reviseVerdict "D1" "the run failed" (verdictOf "D1") (setVerdict (verdictOf "D1") emptyState')
+       in fmap verdictRefutation (Map.lookup "D1" (agentVerdicts state))
+            `shouldBe` Just (Just (Revised "the run failed"))
+
+  describe "confirmVerdict" $
+    it "marks the verdict confirmed" $
+      let state = confirmVerdict "D1" (setVerdict (verdictOf "D1") emptyState')
+       in fmap verdictRefutation (Map.lookup "D1" (agentVerdicts state))
+            `shouldBe` Just (Just Confirmed)
+
+  describe "queueRun and nextRunId" $ do
+    it "names the next run a1, a2, ..." $ do
+      nextRunId [] `shouldBe` "a1"
+      nextRunId [runOf "a1"] `shouldBe` "a2"
+
+    it "appends the run to the queue" $
+      map queuedId (agentQueued (queueRun (runOf "a1") emptyState')) `shouldBe` ["a1"]
+
+emptyState' :: AgentState
+emptyState' = emptyState noSources noFacts True
+
+noSources :: Sources
+noSources =
+  Sources
+    { sourceFiles = \_ -> Nothing
+    , sourceFile = \_ _ -> pure Nothing
+    , sourceSearch = \_ _ -> pure []
+    , sourcePage = \_ -> pure (Left "not read")
+    , sourceVersions = \_ _ -> pure (Right [])
+    , sourceReleases = \_ -> pure (Right [])
+    , sourceScan = \_ -> pure (Left "not read")
+    , sourceLog = \_ -> pure Nothing
+    }
+
+noFacts :: Facts
+noFacts =
+  Facts
+    { factsContext = Context issue emptySpec [] [] []
+    , factsChecks = []
+    , factsRuns = []
+    , factsThirdParties = ThirdParties [] []
+    }
+
+issue :: IssueRef
+issue = IssueRef 7 "Milestone 2" "https://example.org" Open ""
+
+emptySpec :: MS.Spec
+emptySpec =
+  MS.Spec
+    { specSource = FromIssue "the issue names no proposal"
+    , specMilestone = Nothing
+    , specCriteria = []
+    , specNotJudged = []
+    , specProposal = Nothing
+    , specChampionLine = Nothing
+    , specOrganization = Nothing
+    , specNotes = []
+    }
+
+mapping :: Text -> MapStatus -> Mapping
+mapping item status = Mapping {mappingItem = item, mappingStatus = status, mappingClaims = []}
+
+verdictOf :: Text -> ItemVerdict
+verdictOf item =
+  ItemVerdict
+    { verdictItem = item
+    , verdictVerdict = Met
+    , verdictReason = "the source says so"
+    , verdictChecked = Nothing
+    , verdictClaims = []
+    , verdictRefutation = Nothing
+    }
+
+runOf :: Text -> QueuedRun
+runOf ident = QueuedRun {queuedId = ident, queuedRepo = "acme/widget", queuedTemplate = CargoTest, queuedArgs = [], queuedLocalnet = False}

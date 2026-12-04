@@ -1,0 +1,166 @@
+# Design
+
+This project is a Haskell rewrite of FTP's TypeScript prototype of the Milestone Review Bot. The prototype had about 83,000 lines of source code and 250,000 lines of tests. The rewrite keeps the behaviour that the approved grant proposal asks for and drops the rest. A copy of the proposal is in `test/fixtures/proposal-table-style.md`.
+
+This document covers:
+
+1. what the bot does,
+2. what was dropped from the prototype, and why,
+3. the coding conventions,
+4. the module layout,
+5. the design decisions that differ from the prototype, and
+6. the security properties the design is meant to guarantee.
+
+## 1. What the bot does
+
+A review is a sequence of jobs. All the jobs of one review share a folder, called the *run folder*. Each job reads the JSON files that earlier jobs wrote there and writes one file of its own. Before reading a file, a job checks the file's SHA-256 digest against the digest that the writing job published.
+
+| Job | Output | What it does |
+|---|---|---|
+| route | (none) | Looks at an event in the Fund's repository and decides whether it starts a review. |
+| start | `start.json` | Works out who started the run, whether the run limit allows it, who the grantees and the champion are, and when the review must finish. |
+| write start | (a GitHub comment) | The writer posts a status line saying that a review has started. |
+| checks | `checks.json` | Runs the committee's gates and then the code checks. No model is involved. |
+| evidence | `evidence.json` | Decides whether the delivery report contains enough evidence to review. It uses one short model pass plus code. If evidence is missing, the review stops here. |
+| investigate | `investigate.json`, `queued.json` | The model gives each criterion a draft verdict. Every fact it relies on must be cited as a location. The model can also ask for builds and tests to be run. |
+| sandbox | `sandbox.json` | The test host builds and tests the delivered code and returns a signed result. |
+| assess | `assess.json` | One model pass reads the results of the builds and tests. A second pass tries to disprove each verdict. |
+| verify | `final.json`, `final.md` | Opens every cited location again, writes the comment, and applies the posting policy. No model is involved. |
+| write publish | (GitHub comments, board Status) | The writer posts the comment and sets the Status on the project board. |
+| manifest | `manifest.json` | Records what happened in the run. |
+
+The bot is split into three programs because each one is trusted with something different:
+
+- **`dfreview`** runs every job above except the two that write to GitHub. It never holds a write credential.
+- **`dfreview-write`** is the writer. It is the only program that runs with the GitHub App's token. It calls no model. It posts the contents of `start.json` and `final.json` after checking them again.
+- **`dfreview-host`** is the service that runs on the test host. It holds the key that signs test results. It holds no GitHub credential.
+
+### Terms
+
+- **Champion**: the committee member who sponsors a grant and reviews its milestones first.
+- **Grantee set**: the GitHub accounts that count as the team delivering the milestone.
+- **Listed reviewer**: a person named in the Fund's `reviewers.yml`. Listed reviewers can start and rerun reviews.
+- **Claim**: a location that the model cites as the source of a fact, such as a range of lines in a file, a package version on a registry, or a line of a test log.
+- **Heads-up**: what the bot reports instead of a verdict when a criterion needs a human quality judgement, for example "the documentation is clear".
+- **Gate**: a check of the committee's process, such as whether the champion has endorsed the delivery. Gates report a result but never stop a review.
+
+## 2. What was dropped, and why
+
+| Dropped from the prototype | Reason |
+|---|---|
+| The hand-written Markdown parser (8,000 lines), the HTML tokenizer and the Unicode tables | The rewrite uses `cmark-gfm`, which is GitHub's own Markdown parser. |
+| The machinery that compared every text against GitHub's rendered HTML page (`held.ts`, `page.ts`, the page recorder and watcher, the emoji table) | This existed to double-check the hand-written parser. With GitHub's own parser, it is no longer needed. |
+| The "gates-only refresh" mode, deferred runs, the global daily cap, and the merging of cancelled runs | The proposal does not ask for these. The daily pass now simply reviews a report that has changed and skips one that has not. |
+| The division of a verdict into "parts", "gaps" and "overlaps", and the comparison against the code as it was when the grant was approved | The proposal asks for one verdict and a one-line reason for each criterion. |
+| The grammar that detected "decision words", the tables of look-alike characters, and the per-language comment lexers | A simpler check enforces the same rule: one plain sentence, with no links and no words that judge quality or recommend a decision. |
+| The rules MS-DEADLINE, REF-QUOTE and RULES-STALE, the coverage report, and the local Markdown report | These were either heuristics used only in local runs, or are covered by the model's `URL_TEXT` claims, which code re-opens. |
+| Treating a report's author as a grantee because they committed to a linked repository | A listed reviewer can link an author to the grant with `/verify @login`. |
+| The test host re-planning the shell commands it was sent and comparing the two | The plan sent to the host no longer contains any commands (see section 5). |
+| The on-disk HTTP cache, the JSON Schemas generated from zod, the `check-step` command, and the pre-flight checks | These were either reimplementations of standard library features or developer tooling that is not part of a review. |
+| The BLS pairing check of the randomness beacon (600 lines) | The rewrite requires two relays to agree and checks that `randomness = sha256(signature)`. |
+| Importing GitHub Actions run artifacts into the evaluation, and file-name folding for macOS and Windows checkouts | These hardened the evaluation gate beyond what the method requires. |
+| 250,000 lines of tests | Replaced by tests of the pure functions whose behaviour a user of the code would notice. |
+
+## 3. Conventions
+
+**Language.** The code uses GHC2024 with `OverloadedStrings`. It does not use `OverloadedRecordDot`, `DuplicateRecordFields`, `RecordWildCards`, `NamedFieldPuns`, Template Haskell, lenses, monad transformers, effect systems or type-level programming. Record fields have a prefix that names their type (`checkRule`, `checkStatus`) and are read with ordinary accessor functions.
+
+**Pure core, thin IO.** Pure functions make the decisions. Small `IO` functions read from the outside world and pass what they read to the pure functions. When a function needs to read several things, it takes them as arguments or takes a record of `IO` actions (see `Dfreview.Verify.Sources`), so that the decision logic can be tested without a network.
+
+**Errors.** A failure that is part of the domain is represented as `Either Text a` or as a domain value such as `Unverified` or `GateUnknown`. A job that cannot continue throws an exception with `fail`.
+
+**No partial functions.** The code does not use `head`, `fromJust`, incomplete pattern matches or `error`.
+
+**Documentation.** Every module starts with a Haddock paragraph that explains, in plain language, what the module is for. Every exported name has a Haddock comment that explains what it means rather than how it works. Comments inside a function explain why the code does something, where that is not obvious from the code itself.
+
+**Size.** A function should do one thing. If a function is longer than a screen, split it. If a module is much longer than 250 lines, split it.
+
+**Imports.** `Data.Text` is imported as `import Data.Text (Text)` and `import Data.Text qualified as T`. The same pattern is used for `Map`, `Set` and `ByteString`. Other imports list the names they use.
+
+**Regular expressions and Markdown.** All regular expressions go through `Dfreview.Regex`, which wraps PCRE. Prefer functions from `Data.Text` where they are just as clear. All Markdown parsing goes through `Dfreview.Markdown`, which wraps `cmark-gfm`. No other module parses Markdown or HTML comments.
+
+**JSON.** JSON instances are derived with `recordOptions` and `enumOptions` from `Dfreview.Json`.
+
+**The bot's wording.** Text that the bot posts follows the prototype's wording where the behaviour is unchanged. It uses plain sentences, does not praise, and does not advise the committee on how to decide.
+
+**Tests.** Tests use `hspec`. There is one spec file per tested module (`test/Dfreview/.../FooSpec.hs`), and each exports `spec :: Spec`. A test should check behaviour of a pure function that a caller would notice. Do not test wiring, text that merely repeats its input, or default values.
+
+**Tools.** `./check <files>` type-checks the given files without producing build output. `./spec Dfreview.FooSpec` runs one spec. `cabal test`, inside `nix develop`, runs all of them.
+
+## 4. Modules
+
+All modules are under `src/Dfreview/`.
+
+### Types
+
+| Module | Contents |
+|---|---|
+| `Types.Check` | `Check`, `Status`, `Severity`, `TestCounts`, `findingId` |
+| `Types.Milestone` | `Criterion`, `Spec`, `Proposal`, `ReportComment`, `Target`, `Context` |
+| `Types.Run` | `Trigger`, `Mode`, `RunInfo`, `BotInfo` |
+| `Types.State` | `BotState`, `RunEntry` |
+| `Types.People` | `People`, `Person`, `Tagging`, `Grant`, `Capacity` |
+| `Types.Gate` | `GateResult`, `Level` |
+| `Types.Claim` | `ClaimInput`, `VerifiedClaim`, `Trust`, `Standing`, `Reason` |
+| `Types.Verdict` | `Verdict`, `ItemVerdict`, `Assessment` |
+| `Types.Evidence` | `EvidenceMap`, `Completeness` |
+| `Types.Sandbox` | `Plan`, `QueuedRun`, `PlannedRun`, `RunRecord`, `SandboxResult`, `Signed` |
+| `Types.Artifacts` | One record for each file in the run folder |
+
+### Shared foundations
+
+`Json`, `Regex`, `Text`, `Markdown`, `Config`, `Artifact`, `GitHub`, `Http` and `Job.Env`.
+
+### Everything else
+
+| Module or folder | Contents | Where to start reading |
+|---|---|---|
+| `Job/` | One module for each job of a review. `Job.Review` runs the whole sequence in one process. | `Job.Review.reviewChain` |
+| `Trigger`, `Trigger/` | Decides whether an event starts a run, and whether the run counts against the grantee's daily limit. | `Trigger.decide` |
+| `People`, `State`, `Kind`, `Grantees`, `Champion` | Works out who is who on an issue. Reads and writes the bot's state, which is stored in a hidden line of its own comment. | `Trigger.Facts.readFacts` |
+| `Spec`, `Spec/` | Reads the milestone's criteria from the approved proposal. | `Spec.loadSpec` |
+| `Gates`, `Gates/` | The committee's gates, which are configured in `config/gates.yml`. | `Gates.runGates` |
+| `Checks/`, `Workspace`, `Registry` | The code checks that are run on a delivery. | `Job.Checks.checksJob` |
+| `Evidence/` | Checks the report against `criteria/evidence-checklist.json`. | `Evidence.Decide.decideWith` |
+| `Agent/` | The loop that talks to the model, the tools the model can call, and the four model passes. | `Agent.Loop.runPass` |
+| `Verify/` | Confirms the model's claims and applies the rules that a verdict must satisfy. | `Verify.Claims.verifyClaim`, `Verify.Verdicts.checkVerdict` |
+| `Sandbox/` | Plans builds and tests, and runs them in Docker containers under gVisor. | `Sandbox.Plan.planAll`, `Sandbox.Session.runSession` |
+| `Host/` | The service that runs on the test host. | `Host.Server` |
+| `Post/` | Re-checks every cited source, writes the comment, and applies the posting policy. | `Job.Verify.verifyJob` |
+| `Write/`, `Board` | The writer, and the code that sets the Status on the project board. | `Write.Main` |
+| `Marks` | Counts the `/wrong` marks that reviewers leave on a report. | `Marks.summarize` |
+| `Eval/` | The held-out evaluation. | `eval/METHOD.md` |
+
+## 5. Design decisions that differ from the prototype
+
+**Each confirmed claim records what it can support.** When code confirms a claim, it also assigns the claim a *standing*:
+
+- `Observed`: a fact the bot read or ran itself, which existed at a time the team could not have altered afterwards.
+- `Failed`: the source shows a failure, such as a failing test or a version published after the report.
+- `Stated`: somebody's word, such as a sentence in the delivery report.
+- `Unverifiable`: the model's explanation of why something could not be checked.
+
+The verdict rules look only at standing. A "Met" verdict needs at least one `Observed` claim and no `Failed` or `Unverifiable` claims. A "Can't verify" verdict needs an `Unverifiable` claim. "Partly met" and "Not met" cannot rest on something that the review itself was unable to run.
+
+**A delivered commit must be shown to predate the report.** Commit dates are set by the committer and prove nothing. For each delivered commit, the bot looks for a time recorded by GitHub (a push, a check suite or a merge) that shows the commit existed when the report was posted. The result is stored in `Target.targetBeforeReport`. If no such time is found, claims about that commit are `Stated` rather than `Observed`, so they cannot support a "Met" verdict.
+
+**The plan sent to the test host contains no commands.** The jobs on GitHub send the test host only the delivered commits and the runs the model asked for. Each requested run is a template name plus arguments (`QueuedRun`). The host builds every command itself (`Sandbox.Plan`). The prototype sent shell commands and had the host rebuild and compare them; that step is no longer needed.
+
+**Web pages are read through a single function.** The model's `read_page` tool and the claim checker both use `Sources.sourcePage`. The verify job reads each cited page again.
+
+**There are two run modes.** `review` is a normal review. `measure` checks every criterion but posts nothing; it is used for the evaluation. A run counts against the daily limit when someone in the grantee set started it. The limit is three such runs per issue per UTC day.
+
+**The test host's key is stored as raw bytes.** Each entry in `config/test-host.json` contains the 32 bytes of an Ed25519 public key, encoded in base64.
+
+**Links are checked after the comment is written.** The code that writes the comment creates a link only for a source that the final check confirmed, and shows every other address as inline code. `Post.Policy.linkProblems` then parses the finished comment the way GitHub would. If the comment would link to anything else, the verify job fails.
+
+## 6. Security properties
+
+The design is meant to guarantee the following.
+
+- **No job holds both model access and a write credential.** The writer is a separate program. It posts what `start.json` and `final.json` contain, after checking them again.
+- **A job cannot silently alter another job's output.** A job reads another job's file only if the file matches the digest that the other job published as its output.
+- **The model cannot assert a fact.** It can only name a location. Code opens the location to confirm the fact, and the verify job opens it a second time before anything is posted.
+- **Text from a submission or from the model cannot inject content into the comment.** All such text is escaped. The comment begins with an HTML comment marker, so it cannot trigger a command in another bot. The main comment mentions nobody. Only the short "cc" comment tags people, and only the champion or people on the tagging list.
+- **The bot's write to the project board is narrow.** It is a single mutation of a single field. The bot never moves an item into or out of the columns that `config/board.json` forbids, and it never overrides a change that a person made after the bot's last write.
+- **The test host is never sent a command.** It receives only commits and template names, and it signs each result for one specific plan.

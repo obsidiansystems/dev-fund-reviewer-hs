@@ -1,39 +1,29 @@
-# Dev Fund Reviewer: one review of a milestone issue (template)
+# Dev Fund Reviewer: one review of one milestone issue.
 #
-# The Fund copies this file to .github/workflows/dfreview-review.yml in
-# canton-foundation/canton-dev-fund, next to dfreview-events.yml, and sets
-# REVIEWER_SHA below. The events workflow dispatches one run per review; people
-# with write access can also dispatch one by hand. docs/pipeline.md has each job's
-# command and artifacts, docs/threat-model.md what each job holds (its job table),
-# and docs/deploy.md the App, the environments and the variables.
+# This is a template. Copy it to .github/workflows/dfreview-review.yml in
+# canton-foundation/canton-dev-fund and set REVIEWER_SHA.
 #
-# Security model
-# - permissions: {} at the top: a job holds only what its own block lists.
-# - The App key is a secret of the environment dfreview-write. Only start-write and
-#   publish name it. They check out only the writer's files at REVIEWER_SHA, install
-#   nothing, and have no id-token: write (T9, T11).
-# - Model access comes from GitHub's OIDC token through Anthropic's workload
-#   identity federation, in the environment dfreview-model. No model key is stored,
-#   and the model jobs hold read scopes only (T10). Without those settings or a
-#   token, a model job warns and runs without the model.
-# - The sandbox job runs no bot code. It sends the plan's artifacts to the test host
-#   with an OIDC token whose audience names the plan's digest, and brings back the
-#   host's signed result (T12, T27). It then fetches the logs the result names,
-#   checks each against the result's sha256 and uploads them as dfreview-logs-<attempt>:
-#   the one artifact no job reads, which the comment links for people.
-# - Jobs pass data as artifacts. Each job that makes one outputs its sha256, and
-#   every job that reads one is given that digest and refuses other bytes (T8).
-# - Inputs, and the outputs of jobs that run bot code, reach scripts only through
-#   environment variables, and each is checked before use (T5). The trigger and the
-#   starter come from the inputs only when the events workflow dispatched the run;
-#   any other dispatch is a manual run by whoever dispatched it (T7).
+# The jobs run in this order:
+#
+#   start -> start-write -> checks -> evidence -> investigate -> sandbox -> assess -> verify -> publish
+#
+# If the evidence check finds that evidence is missing, the review skips from
+# "evidence" straight to "verify". The "manifest" job always runs last.
+#
+# Each job writes one JSON file and publishes the file's SHA-256 digest as a
+# job output. A later job receives that digest in DFREVIEW_DIGEST_<NAME> and
+# reads the file only if the file matches it. This matters because any job
+# can overwrite another job's artifact, but a job can set only its own outputs.
+#
+# No job has both access to the model and a credential that can write:
+#
+#   start, checks, verify           read-only permissions of the workflow token
+#   evidence, investigate, assess   the model's key (environment dfreview-model)
+#   sandbox                         none of the bot's code; an identity token for the test host
+#   start-write, publish            the App's token (environment dfreview-write); these run only the writer
 
 name: Dev Fund Reviewer (review)
-
-# what the start step uses: the inputs' trigger and starter when the events workflow dispatched the run, else a
-# manual run by whoever dispatched it, and after a manual run's starter its mode. Today's runs of an issue are found
-# by this line, and a later start takes in a manual run that a newer dispatch replaced while it waited, in this mode
-run-name: "dfreview #${{ inputs.issue }} · ${{ github.event.sender.login == 'github-actions[bot]' && inputs.trigger || 'manual' }} by ${{ github.event.sender.login == 'github-actions[bot]' && inputs.actor || github.event.sender.login }}${{ (github.event.sender.login == 'github-actions[bot]' && inputs.trigger || 'manual') == 'manual' && ' · ' || '' }}${{ (github.event.sender.login == 'github-actions[bot]' && inputs.trigger || 'manual') == 'manual' && inputs.mode || '' }}"
+run-name: "dfreview #${{ inputs.issue }} · ${{ inputs.trigger }}"
 
 on:
   workflow_dispatch:
@@ -56,26 +46,24 @@ on:
         type: string
         default: ''
       mode:
-        description: review, gates (a refresh of the gates only) or measure (posts nothing)
+        description: review, or measure (every criterion is checked and nothing is posted)
         type: choice
-        options: [review, gates, measure]
+        options: [review, measure]
         default: review
       as_of:
-        description: In mode measure only, the cutoff of a past delivery - the delivery comment's id, or an ISO time with its offset
+        description: In mode measure only, an ISO time - the review sees the issue only up to it
         type: string
         default: ''
 
 permissions: {}
 
 env:
-  # The reviewer's code: a public repository and a full commit SHA, the same in
-  # dfreview-events.yml. The Fund changes them by pull request, after reading the
-  # diff between the old and the new commit. The SHA stays quoted: unquoted, YAML
-  # reads one of digits only, such as the placeholder, as a number.
+  # The bot's code is identified by a public repository and a full commit SHA.
+  # Use the same values in dfreview-events.yml.
   REVIEWER_REPOSITORY: canton-foundation/dev-fund-reviewer
   REVIEWER_SHA: '0000000000000000000000000000000000000000'
 
-# One review at a time per issue. A newer run waits, and replaces a run that is still waiting.
+# Only one review runs for an issue at a time.
 concurrency:
   group: dfreview-${{ inputs.issue }}
   cancel-in-progress: false
@@ -84,48 +72,31 @@ defaults:
   run:
     shell: bash
 
-# Each job that makes an artifact uploads it as dfreview-<job>-<attempt> and outputs its attempt, so that after a
-# re-run of failed jobs the jobs that run again read what the earlier attempt's jobs wrote.
 jobs:
   start:
-    # Decides the run again on the issue and the bot's state as they are now (docs/pipeline.md, "The start"). It
-    # writes nothing to GitHub: start.json holds what start-write writes.
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
-      contents: read # the Fund-side lists and the proposal
-      issues: read # the issue, its comments and the bot's state
-      # today's runs of this workflow: the global cap, the run count when the state cannot be used, and the runs of the
-      # issue that a newer dispatch replaced while they waited, which the start folds in
-      actions: read
+      contents: read
+      issues: read
     outputs:
-      attempt: ${{ github.run_attempt }}
       start_sha256: ${{ steps.start.outputs.start_sha256 }}
       run: ${{ steps.start.outputs.run }}
       mode: ${{ steps.start.outputs.mode }}
       deadline: ${{ steps.start.outputs.deadline }}
-      # when the test host's result is due, which leaves the assess job the review's last minutes (config/limits.json)
-      result_by: ${{ steps.start.outputs.result_by }}
     steps:
-      - name: Require a full commit SHA for the reviewer
-        run: '[[ $REVIEWER_SHA =~ ^[0-9a-f]{40}$ && $REVIEWER_SHA != 0000000000000000000000000000000000000000 ]] || { echo "::error::REVIEWER_SHA must be set to a 40-character commit SHA."; exit 1; }'
-      - name: Check out the reviewer
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ env.REVIEWER_REPOSITORY }}
-          ref: ${{ env.REVIEWER_SHA }}
-          path: reviewer
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: '22'
-          package-manager-cache: false
-      - name: Install
-        working-directory: reviewer
-        run: npm ci --omit=dev --ignore-scripts
+      - &nix
+        name: Install Nix
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - &build
+        name: Build the reviewer at the pinned commit
+        run: |
+          [[ $REVIEWER_SHA =~ ^[0-9a-f]{40}$ && $REVIEWER_SHA != 0000000000000000000000000000000000000000 ]] \
+            || { echo '::error::REVIEWER_SHA must be set to a 40-character commit SHA.'; exit 1; }
+          nix build "github:$REVIEWER_REPOSITORY/$REVIEWER_SHA" --out-link "$RUNNER_TEMP/reviewer"
+          echo "$RUNNER_TEMP/reviewer/bin" >> "$GITHUB_PATH"
       - name: Decide the run
         id: start
-        working-directory: reviewer
         env:
           ISSUE: ${{ inputs.issue }}
           TRIGGER: ${{ inputs.trigger }}
@@ -134,66 +105,40 @@ jobs:
           MODE: ${{ inputs.mode }}
           AS_OF: ${{ inputs.as_of }}
           SENDER: ${{ github.event.sender.login }}
-          # the sandbox job's own condition, which reads the variable without regard to case
-          SANDBOX: ${{ vars.DFREVIEW_SANDBOX != 'off' }}
           GITHUB_TOKEN: ${{ github.token }}
           DFREVIEW_APP_SLUG: ${{ vars.DFREVIEW_APP_SLUG }}
           DFREVIEW_LABEL: ${{ vars.DFREVIEW_LABEL }}
-          DFREVIEW_MAX_RUNS_PER_DAY: ${{ vars.DFREVIEW_MAX_RUNS_PER_DAY }}
           DFREVIEW_TOOL_COMMIT: ${{ env.REVIEWER_SHA }}
         run: |
-          # Every input is checked here before it is used. The trigger and the starter come from the inputs only
-          # when the events workflow dispatched the run; any other dispatch is a manual run by its sender, who
-          # needs write access to dispatch at all.
-          export LC_ALL=C
+          # Validate every input before using it. The trigger and the starter
+          # are taken from the inputs only when the events workflow dispatched
+          # this run. Any other dispatch is treated as a manual run by the
+          # person who dispatched it (which requires write access). The start
+          # job then works out for itself what role that person has.
           fail() { echo "::error::$1"; exit 1; }
-          re_issue='^[1-9][0-9]{0,6}$'
-          re_comment='^[1-9][0-9]{0,14}$'
-          re_login='^[A-Za-z0-9](-?[A-Za-z0-9]){0,38}$'
-          re_trigger='^(report|report-edit|command|label|daily|manual)$'
-          re_mode='^(review|gates|measure)$'
-          re_time='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$'
-          [[ $ISSUE =~ $re_issue ]] || fail 'The issue must be a number.'
-          [[ $MODE =~ $re_mode ]] || fail 'The mode must be review, gates or measure.'
-          [[ -z $COMMENT_ID || $COMMENT_ID =~ $re_comment ]] || fail 'The comment must be a comment id.'
-          # a measurement as of a past delivery: the checks review the issue as it read then, and the start takes the
-          # grantee set from before it (eval/METHOD.md section 7)
-          [[ -z $AS_OF || $MODE == measure ]] || fail 'A cutoff (as_of) is for a measurement only: dispatch with the mode measure.'
-          [[ -z $AS_OF || $AS_OF =~ $re_comment || $AS_OF =~ $re_time ]] || fail 'The cutoff must be a comment id or an ISO time with its offset, such as 2026-07-01T10:00:00Z.'
-          if [ "$SENDER" = 'github-actions[bot]' ]; then
-            trigger=$TRIGGER
-            actor=$ACTOR
-          else
-            [[ $SENDER =~ $re_login ]] || fail 'Only a person or the events workflow can dispatch a review.'
-            trigger=manual
-            actor=$SENDER
-          fi
-          [[ $trigger =~ $re_trigger ]] || fail 'The trigger must be one of report, report-edit, command, label, daily and manual.'
-          [[ -z $actor || ( $actor =~ $re_login && ${#actor} -le 39 ) ]] || fail 'The starter must be a GitHub login.'
-          args=(start "$ISSUE" --dir ../run --trigger "$trigger" --mode "$MODE" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT")
+          [[ $ISSUE =~ ^[1-9][0-9]{0,6}$ ]] || fail 'The issue must be a number.'
+          [[ -z $COMMENT_ID || $COMMENT_ID =~ ^[1-9][0-9]{0,14}$ ]] || fail 'The comment must be a comment id.'
+          [[ -z $AS_OF || $MODE == measure ]] || fail 'A cutoff (as_of) is for a measurement only.'
+          [[ -z $AS_OF || $AS_OF =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$ ]] || fail 'The cutoff must be an ISO time in UTC, such as 2026-07-01T10:00:00Z.'
+          if [ "$SENDER" = 'github-actions[bot]' ]; then trigger=$TRIGGER actor=$ACTOR; else trigger=manual actor=$SENDER; fi
+          [[ -z $actor || $actor =~ ^[A-Za-z0-9](-?[A-Za-z0-9]){0,38}$ ]] || fail 'The starter must be a GitHub login.'
+          args=(start "$ISSUE" --dir run --trigger "$trigger" --mode "$MODE" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT")
           if [ -n "$actor" ]; then args+=(--actor "$actor"); fi
           if [ -n "$COMMENT_ID" ]; then args+=(--comment "$COMMENT_ID"); fi
           if [ -n "$AS_OF" ]; then args+=(--as-of "$AS_OF"); fi
-          # the review has a test environment unless the repository variable DFREVIEW_SANDBOX is off, exactly when the
-          # sandbox job runs
-          if [ "$SANDBOX" = true ]; then args+=(--sandbox); fi
-          node src/cli.ts "${args[@]}"
+          dfreview "${args[@]}"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: dfreview-start-${{ github.run_attempt }}
-          path: |
-            run/start.json
-            run/start.json.sha256
+          name: dfreview-start
+          path: run/start.json
           retention-days: 90
           if-no-files-found: error
 
   start-write:
-    # Writes start.json's status line and state into the bot comment, and its reaction. Only the writer runs here,
-    # and it checks start.json against the start's digest first. A measurement writes nothing.
     needs: start
     if: needs.start.outputs.mode != 'measure'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     environment:
       name: dfreview-write
       deployment: false
@@ -201,32 +146,13 @@ jobs:
     env:
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}
     steps:
-      - name: Require a full commit SHA for the reviewer
-        run: '[[ $REVIEWER_SHA =~ ^[0-9a-f]{40}$ && $REVIEWER_SHA != 0000000000000000000000000000000000000000 ]] || { echo "::error::REVIEWER_SHA must be set to a 40-character commit SHA."; exit 1; }'
-      - name: Check out the writer
-        # the writer, the two files it imports, the board names it reads, and package.json for "type": "module"
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *nix
+      - *build
+      - &get-start
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          repository: ${{ env.REVIEWER_REPOSITORY }}
-          ref: ${{ env.REVIEWER_SHA }}
-          path: reviewer
-          persist-credentials: false
-          sparse-checkout: |
-            /src/write/
-            /src/board.ts
-            /src/milestone/kind.ts
-            /config/board.json
-            /package.json
-          sparse-checkout-cone-mode: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: '22'
-          package-manager-cache: false
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-start-${{ needs.start.outputs.attempt }}
+          name: dfreview-start
           path: run
-      # the token is minted last, after every other action of the job has run
       - name: Mint the App token
         id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
@@ -235,884 +161,358 @@ jobs:
           private-key: ${{ secrets.DFREVIEW_APP_PRIVATE_KEY }}
           permission-issues: write
       - name: Write the status line and the reaction
-        working-directory: reviewer
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          TOKEN_APP_SLUG: ${{ steps.app.outputs.app-slug }}
           DFREVIEW_APP_SLUG: ${{ vars.DFREVIEW_APP_SLUG }}
-        run: |
-          fail() { echo "::error::$1"; exit 1; }
-          re_hex='^[0-9a-f]{64}$'
-          [[ $DFREVIEW_DIGEST_START =~ $re_hex ]] || fail 'The start job gave no digest for start.json.'
-          # the bot comment is found by the App's login, so the variable must name the App whose key this is
-          [ "$TOKEN_APP_SLUG" = "$DFREVIEW_APP_SLUG" ] || fail 'DFREVIEW_APP_SLUG does not name the App whose key is in dfreview-write.'
-          node src/write/main.ts start --dir ../run
+        run: dfreview-write start --dir run
 
   checks:
-    # The gates, the code checks and the attestation checks, with read scopes. The install and test runs it plans
-    # wait for the sandbox job. A gates-only refresh runs the gates alone. A run of the daily pass that finds the input
-    # hash and the gate hash as the state has them outputs unchanged=true: no later job runs but the manifest.
     needs: [start, start-write]
-    if: ${{ !cancelled() && needs.start.result == 'success' && needs.start.outputs.run == 'true' && (needs.start-write.result == 'success' || needs.start-write.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.start.outputs.run == 'true' && (needs.start-write.result == 'success' || needs.start-write.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
       issues: read
+    env:
+      DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}
     outputs:
-      attempt: ${{ github.run_attempt }}
       checks_sha256: ${{ steps.checks.outputs.checks_sha256 }}
       no_report: ${{ steps.checks.outputs.no_report }}
       unchanged: ${{ steps.checks.outputs.unchanged }}
-    env:
-      DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}
     steps:
-      - name: Require a full commit SHA for the reviewer
-        run: '[[ $REVIEWER_SHA =~ ^[0-9a-f]{40}$ && $REVIEWER_SHA != 0000000000000000000000000000000000000000 ]] || { echo "::error::REVIEWER_SHA must be set to a 40-character commit SHA."; exit 1; }'
-      - name: Check out the reviewer
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ env.REVIEWER_REPOSITORY }}
-          ref: ${{ env.REVIEWER_SHA }}
-          path: reviewer
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: '22'
-          package-manager-cache: false
-      - name: Install
-        working-directory: reviewer
-        run: npm ci --omit=dev --ignore-scripts
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-start-${{ needs.start.outputs.attempt }}
-          path: run
-      - name: The checks
+      - *nix
+      - *build
+      - *get-start
+      - name: The gates and the code checks
         id: checks
-        working-directory: reviewer
         env:
-          AS_OF: ${{ inputs.as_of }}
           GITHUB_TOKEN: ${{ github.token }}
           DFREVIEW_SCAN_URL: ${{ vars.DFREVIEW_SCAN_URL }}
-          DFREVIEW_TOOL_COMMIT: ${{ env.REVIEWER_SHA }}
-        run: |
-          # a measurement's cutoff, as the start step checked it and gave it to the start; checked again before it is used
-          re_comment='^[1-9][0-9]{0,14}$'
-          re_time='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$'
-          args=(checks --dir ../run)
-          if [ -n "$AS_OF" ]; then
-            [[ $AS_OF =~ $re_comment || $AS_OF =~ $re_time ]] || { echo '::error::The cutoff must be a comment id or an ISO time with its offset.'; exit 1; }
-            args+=(--as-of "$AS_OF")
-          fi
-          node src/cli.ts "${args[@]}"
+        run: dfreview checks --dir run
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: dfreview-checks-${{ github.run_attempt }}
-          path: |
-            run/checks.json
-            run/checks.json.sha256
+          name: dfreview-checks
+          path: run/checks.json
           retention-days: 90
           if-no-files-found: error
 
   evidence:
-    # The evidence check. When the evidence falls short in an ordinary review, or there is no report, it outputs
-    # stop=true and the review goes straight to verify and publish.
     needs: [start, checks]
-    if: ${{ !cancelled() && needs.checks.result == 'success' && needs.checks.outputs.unchanged != 'true' && needs.start.outputs.mode != 'gates' }}
+    if: ${{ !cancelled() && needs.checks.result == 'success' && needs.checks.outputs.unchanged != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 125
+    timeout-minutes: 30
     environment:
       name: dfreview-model
       deployment: false
     permissions:
       contents: read
-      id-token: write # an identity token for the model only, with the audience the federation rule names
-    outputs:
-      attempt: ${{ github.run_attempt }}
-      evidence_sha256: ${{ steps.pass.outputs.evidence_sha256 }}
-      stop: ${{ steps.pass.outputs.stop }}
     env:
+      GITHUB_TOKEN: ${{ github.token }}
+      # The model's key is a secret of the environment dfreview-model. Only
+      # the three model jobs use that environment. If DFREVIEW_AGENT is "off"
+      # or no key is set, these jobs run without the model: the code decides
+      # what it can, and the comment says that the AI review did not run.
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      DFREVIEW_AGENT: ${{ vars.DFREVIEW_AGENT }}
+      DFREVIEW_SCAN_URL: ${{ vars.DFREVIEW_SCAN_URL }}
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}
       DFREVIEW_DIGEST_CHECKS: ${{ needs.checks.outputs.checks_sha256 }}
+    outputs:
+      evidence_sha256: ${{ steps.evidence.outputs.evidence_sha256 }}
+      stop: ${{ steps.evidence.outputs.stop }}
     steps:
-      - name: Require a full commit SHA for the reviewer
-        run: '[[ $REVIEWER_SHA =~ ^[0-9a-f]{40}$ && $REVIEWER_SHA != 0000000000000000000000000000000000000000 ]] || { echo "::error::REVIEWER_SHA must be set to a 40-character commit SHA."; exit 1; }'
-      - name: Check out the reviewer
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *nix
+      - *build
+      - *get-start
+      - &get-checks
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          repository: ${{ env.REVIEWER_REPOSITORY }}
-          ref: ${{ env.REVIEWER_SHA }}
-          path: reviewer
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: '22'
-          package-manager-cache: false
-      - name: Install
-        working-directory: reviewer
-        run: npm ci --omit=dev --ignore-scripts
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-start-${{ needs.start.outputs.attempt }}
-          path: run
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-checks-${{ needs.checks.outputs.attempt }}
+          name: dfreview-checks
           path: run
       - name: The evidence check
-        id: pass
-        working-directory: reviewer
-        env:
-          JOB: evidence
-          GITHUB_TOKEN: ${{ github.token }}
-          DFREVIEW_AGENT: ${{ vars.DFREVIEW_AGENT }}
-          DFREVIEW_SCAN_URL: ${{ vars.DFREVIEW_SCAN_URL }}
-          MODEL_AUDIENCE: ${{ vars.DFREVIEW_MODEL_AUDIENCE }}
-          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
-          ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
-          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
-          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
-          ANTHROPIC_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/anthropic-identity-token
-        run: |
-          # The model's credential is GitHub's OIDC token, which the SDK exchanges through the federation rule. It
-          # reads the token file at every exchange, and GitHub's tokens last about five minutes and are taken once,
-          # so the file gets a fresh one every two minutes while the pass runs. DFREVIEW_AGENT=off runs the job
-          # without the model: code decides what it can, and the comment says the AI review did not run. So does a
-          # job whose environment lacks the federation settings, or that GitHub gives no identity token: it warns,
-          # and DFREVIEW_AGENT_OFF tells the comment which, so the run posts the code checks and the gates and is
-          # refunded instead of failing.
-          umask 077
-          unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_PROFILE DFREVIEW_AGENT_OFF
-          off() { echo "::warning::$2 This pass runs without the model, and the comment says that the AI review did not run."; export DFREVIEW_AGENT=off DFREVIEW_AGENT_OFF="$1"; }
-          if [ "$DFREVIEW_AGENT" != off ]; then
-            re_audience='^[A-Za-z0-9:/._~%-]+$'
-            if ! [[ $MODEL_AUDIENCE =~ $re_audience && -n $ANTHROPIC_FEDERATION_RULE_ID && -n $ANTHROPIC_ORGANIZATION_ID ]]; then
-              off settings 'The environment dfreview-model needs DFREVIEW_MODEL_AUDIENCE, ANTHROPIC_FEDERATION_RULE_ID and ANTHROPIC_ORGANIZATION_ID; set the repository variable DFREVIEW_AGENT to off to run without the model on purpose.'
-            elif [ -z "$ACTIONS_ID_TOKEN_REQUEST_URL" ]; then
-              off token 'This job cannot request an identity token.'
-            else
-              url="$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$(jq -rn --arg a "$MODEL_AUDIENCE" '$a | @uri')"
-              identity() {
-                curl -sSf --retry 3 --max-time 30 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$url" | jq -er .value > "$ANTHROPIC_IDENTITY_TOKEN_FILE.new" && mv -f "$ANTHROPIC_IDENTITY_TOKEN_FILE.new" "$ANTHROPIC_IDENTITY_TOKEN_FILE"
-              }
-              if identity; then
-                (while sleep 120; do identity || echo '::warning::The identity token could not be refreshed.'; done) &
-                refresher=$!
-                trap 'kill "$refresher" 2> /dev/null || true' EXIT
-              else
-                off token 'GitHub gave no identity token for the model.'
-              fi
-            fi
-          fi
-          node src/cli.ts "$JOB" --dir ../run
+        id: evidence
+        run: dfreview evidence --dir run
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: dfreview-evidence-${{ github.run_attempt }}
-          path: |
-            run/evidence.json
-            run/evidence.json.sha256
-            run/evidence.transcript.jsonl
+          name: dfreview-evidence
+          path: run/evidence.json
           retention-days: 90
           if-no-files-found: error
 
   investigate:
-    # The agent's first pass, and the runs it asks for, which wait for the sandbox job.
     needs: [start, checks, evidence]
     if: ${{ !cancelled() && needs.evidence.result == 'success' && needs.evidence.outputs.stop != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 125
+    timeout-minutes: 90
     environment:
       name: dfreview-model
       deployment: false
     permissions:
       contents: read
-      id-token: write # an identity token for the model only, with the audience the federation rule names
-    outputs:
-      attempt: ${{ github.run_attempt }}
-      investigate_sha256: ${{ steps.pass.outputs.investigate_sha256 }}
-      # the runs the agent asked for, the one part of investigate.json the test host reads, in a file of their own
-      queued_sha256: ${{ steps.pass.outputs.queued_sha256 }}
     env:
+      GITHUB_TOKEN: ${{ github.token }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      DFREVIEW_AGENT: ${{ vars.DFREVIEW_AGENT }}
+      DFREVIEW_SCAN_URL: ${{ vars.DFREVIEW_SCAN_URL }}
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}
       DFREVIEW_DIGEST_CHECKS: ${{ needs.checks.outputs.checks_sha256 }}
       DFREVIEW_DIGEST_EVIDENCE: ${{ needs.evidence.outputs.evidence_sha256 }}
+    outputs:
+      investigate_sha256: ${{ steps.investigate.outputs.investigate_sha256 }}
+      queued_sha256: ${{ steps.investigate.outputs.queued_sha256 }}
     steps:
-      - name: Require a full commit SHA for the reviewer
-        run: '[[ $REVIEWER_SHA =~ ^[0-9a-f]{40}$ && $REVIEWER_SHA != 0000000000000000000000000000000000000000 ]] || { echo "::error::REVIEWER_SHA must be set to a 40-character commit SHA."; exit 1; }'
-      - name: Check out the reviewer
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *nix
+      - *build
+      - *get-start
+      - *get-checks
+      - &get-evidence
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          repository: ${{ env.REVIEWER_REPOSITORY }}
-          ref: ${{ env.REVIEWER_SHA }}
-          path: reviewer
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: '22'
-          package-manager-cache: false
-      - name: Install
-        working-directory: reviewer
-        run: npm ci --omit=dev --ignore-scripts
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-start-${{ needs.start.outputs.attempt }}
-          path: run
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-checks-${{ needs.checks.outputs.attempt }}
-          path: run
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-evidence-${{ needs.evidence.outputs.attempt }}
+          name: dfreview-evidence
           path: run
       - name: The investigate pass
-        id: pass
-        working-directory: reviewer
-        env:
-          JOB: investigate
-          GITHUB_TOKEN: ${{ github.token }}
-          DFREVIEW_AGENT: ${{ vars.DFREVIEW_AGENT }}
-          DFREVIEW_SCAN_URL: ${{ vars.DFREVIEW_SCAN_URL }}
-          MODEL_AUDIENCE: ${{ vars.DFREVIEW_MODEL_AUDIENCE }}
-          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
-          ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
-          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
-          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
-          ANTHROPIC_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/anthropic-identity-token
-        run: |
-          # The model's credential is GitHub's OIDC token, which the SDK exchanges through the federation rule. It
-          # reads the token file at every exchange, and GitHub's tokens last about five minutes and are taken once,
-          # so the file gets a fresh one every two minutes while the pass runs. DFREVIEW_AGENT=off runs the job
-          # without the model: code decides what it can, and the comment says the AI review did not run. So does a
-          # job whose environment lacks the federation settings, or that GitHub gives no identity token: it warns,
-          # and DFREVIEW_AGENT_OFF tells the comment which, so the run posts the code checks and the gates and is
-          # refunded instead of failing.
-          umask 077
-          unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_PROFILE DFREVIEW_AGENT_OFF
-          off() { echo "::warning::$2 This pass runs without the model, and the comment says that the AI review did not run."; export DFREVIEW_AGENT=off DFREVIEW_AGENT_OFF="$1"; }
-          if [ "$DFREVIEW_AGENT" != off ]; then
-            re_audience='^[A-Za-z0-9:/._~%-]+$'
-            if ! [[ $MODEL_AUDIENCE =~ $re_audience && -n $ANTHROPIC_FEDERATION_RULE_ID && -n $ANTHROPIC_ORGANIZATION_ID ]]; then
-              off settings 'The environment dfreview-model needs DFREVIEW_MODEL_AUDIENCE, ANTHROPIC_FEDERATION_RULE_ID and ANTHROPIC_ORGANIZATION_ID; set the repository variable DFREVIEW_AGENT to off to run without the model on purpose.'
-            elif [ -z "$ACTIONS_ID_TOKEN_REQUEST_URL" ]; then
-              off token 'This job cannot request an identity token.'
-            else
-              url="$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$(jq -rn --arg a "$MODEL_AUDIENCE" '$a | @uri')"
-              identity() {
-                curl -sSf --retry 3 --max-time 30 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$url" | jq -er .value > "$ANTHROPIC_IDENTITY_TOKEN_FILE.new" && mv -f "$ANTHROPIC_IDENTITY_TOKEN_FILE.new" "$ANTHROPIC_IDENTITY_TOKEN_FILE"
-              }
-              if identity; then
-                (while sleep 120; do identity || echo '::warning::The identity token could not be refreshed.'; done) &
-                refresher=$!
-                trap 'kill "$refresher" 2> /dev/null || true' EXIT
-              else
-                off token 'GitHub gave no identity token for the model.'
-              fi
-            fi
-          fi
-          node src/cli.ts "$JOB" --dir ../run
+        id: investigate
+        run: dfreview investigate --dir run
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: dfreview-investigate-${{ github.run_attempt }}
+          name: dfreview-investigate
           path: |
             run/investigate.json
-            run/investigate.json.sha256
             run/queued.json
-            run/queued.json.sha256
-            run/investigate.transcript.jsonl
           retention-days: 90
           if-no-files-found: error
 
   sandbox:
-    # The test host's client: bash, curl and jq, no checkout and no bot code (docs/pipeline.md, "The test host"). It
-    # sends the plan's four artifacts, each checked against its job's digest (of the investigate job's, the runs it
-    # queued, queued.json, which is all the host reads of it), with an identity token whose audience names the body's
-    # sha256, so the token is good for this plan only, and saves the host's signed result as it comes. It waits for the
-    # result until the start's result_by, which leaves the assess job the review's last minutes. When the host is
-    # down, refuses the plan or has not finished by then, this job fails and assess goes on without the runs. Once the
-    # result is uploaded, it fetches the files of the test session that the result names, its full logs and its
-    # manifest, keeps those whose sha256 is the result's, and uploads them as dfreview-logs-<attempt> for people to
-    # read. A file it cannot fetch is left out and fails nothing: the verify job is told which, and the comment says so.
-    # Nor does an upload of the logs that fails or does not end fail the job: assess, verify and the manifest read the
-    # result only from a job that succeeded, and the comment then says that the logs are on the test host.
-    needs: [start, checks, evidence, investigate]
+    # This job runs none of the bot's code. Using only bash, curl and jq, it
+    # sends the plan to the test host, waits for the signed result, and
+    # downloads the logs that the result names. The request carries an identity
+    # token whose audience contains the plan's SHA-256 digest. If this job
+    # fails, the review continues: assess and verify run without test results.
+    needs: [start, checks, investigate]
     if: ${{ !cancelled() && needs.investigate.result == 'success' && vars.DFREVIEW_SANDBOX != 'off' }}
     runs-on: ubuntu-latest
-    # the host answers within the review's 120 minutes, but for its last answer; the logs take five more at most to
-    # fetch and seven to upload
-    timeout-minutes: 135
+    timeout-minutes: 100
     environment:
       name: dfreview-sandbox
       deployment: false
     permissions:
       id-token: write # an identity token for the test host only, bound to the plan
-    outputs:
-      attempt: ${{ github.run_attempt }}
-      sandbox_sha256: ${{ steps.host.outputs.sandbox_sha256 }}
-      # the logs artifact's address, as upload-artifact gives it, empty when none was uploaded, and the files of the
-      # result that are not in it, by their place in the result's list
-      logs_url: ${{ steps.logs-artifact.outputs.artifact-url }}
-      logs_missing: ${{ steps.logs.outputs.missing }}
     env:
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}
       DFREVIEW_DIGEST_CHECKS: ${{ needs.checks.outputs.checks_sha256 }}
-      DFREVIEW_DIGEST_EVIDENCE: ${{ needs.evidence.outputs.evidence_sha256 }}
       DFREVIEW_DIGEST_QUEUED: ${{ needs.investigate.outputs.queued_sha256 }}
+    outputs:
+      sandbox_sha256: ${{ steps.host.outputs.sandbox_sha256 }}
     steps:
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - *get-start
+      - *get-checks
+      - &get-investigate
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: dfreview-start-${{ needs.start.outputs.attempt }}
-          path: run
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-checks-${{ needs.checks.outputs.attempt }}
-          path: run
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-evidence-${{ needs.evidence.outputs.attempt }}
-          path: run
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-investigate-${{ needs.investigate.outputs.attempt }}
+          name: dfreview-investigate
           path: run
       - name: Send the plan to the test host and bring back its result
         id: host
         env:
           ISSUE: ${{ inputs.issue }}
-          RESULT_BY: ${{ needs.start.outputs.result_by }}
+          DEADLINE: ${{ needs.start.outputs.deadline }}
           HOST_URL: ${{ vars.DFREVIEW_HOST_URL }}
           HOST_AUDIENCE: ${{ vars.DFREVIEW_HOST_AUDIENCE }}
         run: |
           export LC_ALL=C
           fail() { echo "::error::$1"; exit 1; }
-          # the host's own words, without anything a log would read as a workflow command
+          # Print the host's error message, with any characters removed that the log could interpret as a workflow command.
           said() { jq -r '.error // "no reason given" | tostring | gsub("[^A-Za-z0-9 .,:;()/_-]"; " ") | .[0:300]' "$1" 2> /dev/null || echo 'no reason given'; }
-          re_issue='^[1-9][0-9]{0,6}$'
-          re_count='^[1-9][0-9]{0,19}$'
-          re_hex='^[0-9a-f]{64}$'
-          re_url='^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~%-]+)*/?$'
-          re_audience='^[A-Za-z0-9:/._~%-]+$'
-          re_id='^[A-Za-z0-9_-]{16,128}$'
-          re_time='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,3})?Z$'
-          [[ $ISSUE =~ $re_issue ]] || fail 'The issue must be a number.'
-          [[ $GITHUB_RUN_ID =~ $re_count && $GITHUB_RUN_ATTEMPT =~ $re_count ]] || fail 'The run id and attempt must be numbers.'
-          [[ $HOST_URL =~ $re_url ]] || fail 'DFREVIEW_HOST_URL in the environment dfreview-sandbox must be an https URL.'
-          [[ $HOST_AUDIENCE =~ $re_audience ]] || fail 'DFREVIEW_HOST_AUDIENCE in the environment dfreview-sandbox is not set.'
-          [[ $RESULT_BY =~ $re_time ]] || fail 'The start job gave no time by which the test host must give its result.'
+          [[ $HOST_URL =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$ ]] || fail 'DFREVIEW_HOST_URL in the environment dfreview-sandbox must be an https URL.'
+          [[ $HOST_AUDIENCE =~ ^[A-Za-z0-9:/._~%-]+$ ]] || fail 'DFREVIEW_HOST_AUDIENCE in the environment dfreview-sandbox is not set.'
           [ -n "$ACTIONS_ID_TOKEN_REQUEST_URL" ] || fail 'This job cannot request an identity token.'
           host=${HOST_URL%/}
-          end=$(jq -rn --arg d "$RESULT_BY" '$d | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601')
+          end=$(date -d "$DEADLINE" +%s) || fail 'The start job gave no deadline.'
 
-          # the body: each artifact's text with the digest its job gave, checked here before it is sent
+          # Build the request body: the text of each artifact with the digest its job published. Each digest is checked before sending.
           args=(--argjson issue "$ISSUE" --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT")
-          for name in start checks evidence queued; do
+          for name in start checks queued; do
             var=DFREVIEW_DIGEST_$(tr 'a-z' 'A-Z' <<< "$name")
-            want=${!var}
-            [[ $want =~ $re_hex ]] || fail "No digest was given for $name.json."
-            [ "$(sha256sum < "run/$name.json" | cut -d' ' -f1)" = "$want" ] || fail "$name.json is not the one its job wrote."
-            args+=(--arg "${name}_sha256" "$want" --rawfile "${name}_text" "run/$name.json")
+            [ "$(sha256sum < "run/$name.json" | cut -d' ' -f1)" = "${!var}" ] || fail "$name.json is not the one its job wrote."
+            args+=(--arg "${name}_sha256" "${!var}" --rawfile "${name}_text" "run/$name.json")
           done
-          jq -cn "${args[@]}" '{v: 1, issue: $issue, run: $run, attempt: $attempt, artifacts: {
+          jq -cn "${args[@]}" '{issue: $issue, run: $run, attempt: $attempt, artifacts: {
             start: {sha256: $start_sha256, text: $start_text}, checks: {sha256: $checks_sha256, text: $checks_text},
-            evidence: {sha256: $evidence_sha256, text: $evidence_text}, queued: {sha256: $queued_sha256, text: $queued_text}}}' > plan.json
+            queued: {sha256: $queued_sha256, text: $queued_text}}}' > plan.json
           plan=$(sha256sum < plan.json | cut -d' ' -f1)
 
           audience=$(jq -rn --arg a "$HOST_AUDIENCE/plan/sha256:$plan" '$a | @uri')
-          token=$(curl -sSf --retry 3 --max-time 30 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$audience" | jq -er .value) || fail 'GitHub gave no identity token for the test host.'
+          token=$(curl -sSf --retry 3 --max-time 30 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$audience" | jq -er .value) \
+            || fail 'GitHub gave no identity token for the test host.'
           echo "::add-mask::$token"
-          # a 503 is the host's "not now", such as for the minute after it could not read GitHub's keys: the same token
-          # and body go again, up to three times 30 seconds apart, and the host answers a plan it took with that plan
-          sent=0
-          while :; do
-            code=$(curl -sS --max-time 120 -o answer.json -w '%{http_code}' -X POST -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data-binary @plan.json "$host/v1/plans") || fail 'The test host could not be reached.'
-            sent=$(( sent + 1 ))
-            if [ "$code" != 503 ] || [ "$sent" -gt 3 ]; then break; fi
-            echo "::warning::The test host answered HTTP 503 ($(said answer.json)); the plan is sent again in 30 seconds."
-            sleep 30
-          done
+          code=$(curl -sS --max-time 120 -o answer.json -w '%{http_code}' -X POST -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data-binary @plan.json "$host/v1/plans") \
+            || fail 'The test host could not be reached.'
           [ "$code" = 202 ] || fail "The test host refused the plan (HTTP $code): $(said answer.json)"
-          id=$(jq -r '.id // ""' answer.json 2> /dev/null) || id=''
-          [[ $id =~ $re_id ]] || fail 'The test host answered with a plan id of an unknown form.'
-          # whoever holds the id reads the plan's result and its session's logs from the host: it stays out of the job's log
+          id=$(jq -r '.id // ""' answer.json)
+          [[ $id =~ ^[0-9a-f]{32}$ ]] || fail 'The test host answered with a plan id of an unknown form.'
+          # Anyone who knows the plan id can read the plan's result and logs from the host, so keep it out of the job's log.
           echo "::add-mask::$id"
 
-          # the host runs every run of the review in one session; it is asked again every 30 seconds, until the time
-          # its result is due (result_by): its session ends five minutes before that, and assess has the rest
+          # The host runs all of the review's builds and tests in one session. Poll every 30 seconds until it finishes.
           while :; do
             code=$(curl -sS --max-time 60 -o state.json -w '%{http_code}' "$host/v1/plans/$id") || code=000
             if [ "$code" = 200 ]; then
-              state=$(jq -r '.state // ""' state.json 2> /dev/null) || state=''
-              case $state in
+              case $(jq -r '.state // ""' state.json) in
                 done) break ;;
                 failed) fail "The test host could not run the plan: $(said state.json)" ;;
                 queued | running) ;;
                 *) fail 'The test host answered with a state of an unknown form.' ;;
               esac
             elif [ "$code" = 404 ]; then
-              fail "The test host does not know the plan $id."
-            else
-              echo "::warning::The test host answered HTTP $code; asking again."
+              fail 'The test host does not know the plan.'
             fi
-            [ "$(date +%s)" -lt "$end" ] || fail "The time for this review's runs is over, and the test host has not finished."
+            [ "$(date +%s)" -lt "$end" ] || fail 'The time for this review is over, and the test host has not finished.'
             sleep 30
           done
           jq -e '.sandbox | type == "string"' state.json > /dev/null || fail 'The test host gave no result.'
-          # saved as the host wrote it: assess and verify check the host's signature in it
+          # Save the result exactly as the host wrote it. The assess and verify jobs check the host's signature.
           jq -j '.sandbox' state.json > run/sandbox.json
-          digest=$(sha256sum < run/sandbox.json | cut -d' ' -f1)
-          echo "$digest" > run/sandbox.json.sha256
-          echo "sandbox_sha256=$digest" >> "$GITHUB_OUTPUT"
-          # for the step that fetches the session's logs: the host serves a plan's files under its id
-          echo "plan=$id" >> "$GITHUB_OUTPUT"
+          echo "sandbox_sha256=$(sha256sum < run/sandbox.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+          # Download the logs that the result names. Keep a log only if it
+          # matches the digest in the result. The jobs that read a log check
+          # it against the signed result again.
+          mkdir -p run/logs
+          jq -r '.payload | fromjson | .runs[] | .log // empty | [.name, .sha256] | @tsv' run/sandbox.json | while IFS=$'\t' read -r name digest; do
+            [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ && $digest =~ ^[0-9a-f]{64}$ ]] || continue
+            if curl -sSf --max-time 300 --max-filesize 60000000 -o "run/logs/$name" "$host/v1/plans/$id/logs/$name" \
+              && [ "$(sha256sum < "run/logs/$name" | cut -d' ' -f1)" = "$digest" ]; then :; else
+              rm -f "run/logs/$name"
+              echo "::warning::A log of the test session could not be fetched."
+            fi
+          done
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: dfreview-sandbox-${{ github.run_attempt }}
+          name: dfreview-sandbox
           path: |
             run/sandbox.json
-            run/sandbox.json.sha256
-          retention-days: 90
-          if-no-files-found: error
-      - name: Fetch the logs the result names
-        id: logs
-        env:
-          HOST_URL: ${{ vars.DFREVIEW_HOST_URL }}
-          PLAN: ${{ steps.host.outputs.plan }}
-        run: |
-          # The files the test session kept, by the names, digests and sizes the host's result gives them: its full
-          # logs and its manifest. The result is saved and uploaded by now, and only assess and verify check its
-          # signature, so every name, digest and size is text of the host's here, held to its form before it is used.
-          # Nothing fails the job: a file that cannot be fetched, that is not the one the result names or that does
-          # not fit is left out, and the verify job is told which, by its place in the result's list.
-          export LC_ALL=C
-          ended() { echo "count=$1" >> "$GITHUB_OUTPUT"; echo "missing=$2" >> "$GITHUB_OUTPUT"; exit 0; }
-          none() { echo "::warning::$1 No log of the test session is published."; ended 0 ''; }
-          re_url='^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~%-]+)*/?$'
-          re_id='^[A-Za-z0-9_-]{16,128}$'
-          re_hex='^[0-9a-f]{64}$'
-          re_name='^[A-Za-z0-9][A-Za-z0-9._-]{0,99}(/[A-Za-z0-9][A-Za-z0-9._-]{0,99}){0,4}$'
-          re_size='^(0|[1-9][0-9]{0,11})$'
-          re_place='^(0|[1-9][0-9]{0,3})$'
-          [[ $HOST_URL =~ $re_url ]] || none 'DFREVIEW_HOST_URL is not an https URL.'
-          [[ $PLAN =~ $re_id ]] || none 'The host step gave no plan id.'
-          host=${HOST_URL%/}
-          # one line a file: its place in the list, its name, its sha256 and its size, "?" for one that is no text or no number
-          if ! jq -r '.payload | fromjson | .logs // [] | if type == "array" then . else error("no list") end | to_entries[] | [.key, (.value.name | if type == "string" and . != "" then . else "?" end), (.value.sha256 | if type == "string" and . != "" then . else "?" end), (.value.bytes | if type == "number" then tostring else "?" end)] | @tsv' run/sandbox.json > logs.tsv 2> /dev/null; then
-            none 'The result names its files in a form this job does not read.'
-          fi
-          # what the artifact takes: 200 files, 256 MiB a file and 2 GiB in all, by the sizes the result names, fetched
-          # within five minutes
-          max_files=200
-          max_file=268435456
-          max_total=2147483648
-          end=$(( $(date +%s) + 300 ))
-          count=0
-          total=0
-          missing=''
-          re_code='^[0-9]{3}$'
-          mkdir -p session
-          # the list on a descriptor of its own: nothing in the loop reads it by mistake
-          while IFS=$'\t' read -r place name sha bytes <&3; do
-            [[ $place =~ $re_place ]] || none 'The result names its files in a form this job does not read.'
-            why=''
-            if ! [[ $name =~ $re_name && $sha =~ $re_hex && $bytes =~ $re_size ]]; then
-              why='its name, its sha256 or its size is not of the form a result gives'
-            elif [ -e "session/$name" ]; then
-              why='the result names it twice, or as the folder of another file'
-            elif [ "$count" -ge "$max_files" ]; then
-              why="the artifact takes $max_files files"
-            elif [ "$bytes" -gt "$max_file" ]; then
-              why='it is larger than the 256 MiB a file of the artifact may have'
-            elif [ $(( total + bytes )) -gt "$max_total" ]; then
-              why='the artifact takes 2 GiB in all, and the files before it leave no room for it'
-            else
-              left=$(( end - $(date +%s) ))
-              folder=session
-              case $name in */*) folder="session/${name%/*}" ;; esac
-              if [ "$left" -le 0 ]; then
-                why='the five minutes for fetching logs are over'
-              elif ! { [ -d "$folder" ] || mkdir -p "$folder" 2> /dev/null; }; then
-                why='the result names another file as its folder'
-              else
-                # no more than the result names, and no longer than the time that is left; curl gives the status it read
-                # also when it breaks off, as it does on an answer longer than that
-                whole=1
-                code=$(curl -sS --max-time "$left" --max-filesize "$(( bytes > 0 ? bytes : 1 ))" -o "session/$name" -w '%{http_code}' "$host/v1/plans/$PLAN/logs/$name" 2> /dev/null) || whole=''
-                [[ $code =~ $re_code ]] || code=000
-                if [ "$code" = 000 ]; then
-                  why='the test host could not be reached'
-                elif [ "$code" != 200 ]; then
-                  why="the test host answered HTTP $code"
-                elif [ -z "$whole" ]; then
-                  why='the test host sent more than the result names, or broke off'
-                else
-                  got=$(sha256sum < "session/$name") || got=''
-                  if [ "${got%% *}" != "$sha" ]; then why='its bytes do not have the sha256 the result names'; fi
-                fi
-                if [ -n "$why" ]; then rm -f "session/$name" 2> /dev/null || true; fi
-              fi
-            fi
-            if [ -z "$why" ]; then
-              count=$(( count + 1 ))
-              total=$(( total + bytes ))
-            else
-              # by its place alone: its name is the host's text
-              missing="$missing${missing:+,}$place"
-              echo "::warning::File $(( place + 1 )) of the test session is not in the logs artifact: $why."
-            fi
-          done 3< logs.tsv
-          echo "$count files of the test session are in the logs artifact."
-          ended "$count" "$missing"
-      - name: Upload the logs
-        id: logs-artifact
-        # only when a file is there: a review whose session kept none, or whose host served none, has no logs artifact
-        if: steps.logs.outputs.count != '' && steps.logs.outputs.count != '0'
-        # The one step of this workflow that may fail without failing its job. It is the job's last and no check: the
-        # result is uploaded by now, and the jobs after this one read it only from a sandbox job that succeeded. An
-        # upload that fails gives no address, and one that does not end is stopped here as one that failed, before the
-        # job's own time is over: a job stopped at its time limit is no success either.
-        continue-on-error: true
-        timeout-minutes: 7
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: dfreview-logs-${{ github.run_attempt }}
-          path: session/
+            run/logs
           retention-days: 90
           if-no-files-found: error
 
   assess:
-    # The pass that reads the runs, the refute pass and the last check by code. It goes on when the sandbox job did
-    # not finish: then it has no result, and the runs it would have carried are Can't verify.
-    needs: [start, checks, investigate, sandbox]
+    needs: [start, checks, evidence, investigate, sandbox]
     if: ${{ !cancelled() && needs.investigate.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 125
+    timeout-minutes: 60
     environment:
       name: dfreview-model
       deployment: false
     permissions:
       contents: read
-      id-token: write # an identity token for the model only, with the audience the federation rule names
-    outputs:
-      attempt: ${{ github.run_attempt }}
-      assess_sha256: ${{ steps.pass.outputs.assess_sha256 }}
     env:
+      GITHUB_TOKEN: ${{ github.token }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      DFREVIEW_AGENT: ${{ vars.DFREVIEW_AGENT }}
+      DFREVIEW_SCAN_URL: ${{ vars.DFREVIEW_SCAN_URL }}
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}
       DFREVIEW_DIGEST_CHECKS: ${{ needs.checks.outputs.checks_sha256 }}
+      DFREVIEW_DIGEST_EVIDENCE: ${{ needs.evidence.outputs.evidence_sha256 }}
       DFREVIEW_DIGEST_INVESTIGATE: ${{ needs.investigate.outputs.investigate_sha256 }}
-      # no digest when the sandbox job did not finish or did not run: then there is no result to read
-      DFREVIEW_DIGEST_SANDBOX: ${{ needs.sandbox.result == 'success' && needs.sandbox.outputs.sandbox_sha256 || '' }}
+      DFREVIEW_DIGEST_QUEUED: ${{ needs.investigate.outputs.queued_sha256 }}
+      DFREVIEW_DIGEST_SANDBOX: ${{ needs.sandbox.outputs.sandbox_sha256 }}
+    outputs:
+      assess_sha256: ${{ steps.assess.outputs.assess_sha256 }}
     steps:
-      - name: Require a full commit SHA for the reviewer
-        run: '[[ $REVIEWER_SHA =~ ^[0-9a-f]{40}$ && $REVIEWER_SHA != 0000000000000000000000000000000000000000 ]] || { echo "::error::REVIEWER_SHA must be set to a 40-character commit SHA."; exit 1; }'
-      - name: Check out the reviewer
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ env.REVIEWER_REPOSITORY }}
-          ref: ${{ env.REVIEWER_SHA }}
-          path: reviewer
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: '22'
-          package-manager-cache: false
-      - name: Install
-        working-directory: reviewer
-        run: npm ci --omit=dev --ignore-scripts
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-start-${{ needs.start.outputs.attempt }}
-          path: run
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-checks-${{ needs.checks.outputs.attempt }}
-          path: run
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-investigate-${{ needs.investigate.outputs.attempt }}
-          path: run
-      - if: needs.sandbox.result == 'success'
+      - *nix
+      - *build
+      - *get-start
+      - *get-checks
+      - *get-evidence
+      - *get-investigate
+      - &get-sandbox
+        if: needs.sandbox.outputs.sandbox_sha256 != ''
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: dfreview-sandbox-${{ needs.sandbox.outputs.attempt }}
+          name: dfreview-sandbox
           path: run
-      - name: Download the earlier attempts' assess artifacts
-        # A re-run of failed jobs runs no start again, and runs this job again on the same investigate artifact: the
-        # assess artifacts of the run's earlier attempts say what their passes spent of the review's one limit. They
-        # have no digest this job can check, and each must read as one of this issue and run (earlierSpend()).
-        if: github.run_attempt != needs.start.outputs.attempt
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          pattern: dfreview-assess-*
-          path: run/attempts
-      - name: The runs, refute and the last check
-        id: pass
-        working-directory: reviewer
-        env:
-          JOB: assess
-          GITHUB_TOKEN: ${{ github.token }}
-          DFREVIEW_AGENT: ${{ vars.DFREVIEW_AGENT }}
-          DFREVIEW_SCAN_URL: ${{ vars.DFREVIEW_SCAN_URL }}
-          MODEL_AUDIENCE: ${{ vars.DFREVIEW_MODEL_AUDIENCE }}
-          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
-          ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
-          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
-          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
-          ANTHROPIC_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/anthropic-identity-token
-        run: |
-          # The model's credential is GitHub's OIDC token, which the SDK exchanges through the federation rule. It
-          # reads the token file at every exchange, and GitHub's tokens last about five minutes and are taken once,
-          # so the file gets a fresh one every two minutes while the pass runs. DFREVIEW_AGENT=off runs the job
-          # without the model: code decides what it can, and the comment says the AI review did not run. So does a
-          # job whose environment lacks the federation settings, or that GitHub gives no identity token: it warns,
-          # and DFREVIEW_AGENT_OFF tells the comment which, so the run posts the code checks and the gates and is
-          # refunded instead of failing.
-          umask 077
-          unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_PROFILE DFREVIEW_AGENT_OFF
-          off() { echo "::warning::$2 This pass runs without the model, and the comment says that the AI review did not run."; export DFREVIEW_AGENT=off DFREVIEW_AGENT_OFF="$1"; }
-          if [ "$DFREVIEW_AGENT" != off ]; then
-            re_audience='^[A-Za-z0-9:/._~%-]+$'
-            if ! [[ $MODEL_AUDIENCE =~ $re_audience && -n $ANTHROPIC_FEDERATION_RULE_ID && -n $ANTHROPIC_ORGANIZATION_ID ]]; then
-              off settings 'The environment dfreview-model needs DFREVIEW_MODEL_AUDIENCE, ANTHROPIC_FEDERATION_RULE_ID and ANTHROPIC_ORGANIZATION_ID; set the repository variable DFREVIEW_AGENT to off to run without the model on purpose.'
-            elif [ -z "$ACTIONS_ID_TOKEN_REQUEST_URL" ]; then
-              off token 'This job cannot request an identity token.'
-            else
-              url="$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$(jq -rn --arg a "$MODEL_AUDIENCE" '$a | @uri')"
-              identity() {
-                curl -sSf --retry 3 --max-time 30 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$url" | jq -er .value > "$ANTHROPIC_IDENTITY_TOKEN_FILE.new" && mv -f "$ANTHROPIC_IDENTITY_TOKEN_FILE.new" "$ANTHROPIC_IDENTITY_TOKEN_FILE"
-              }
-              if identity; then
-                (while sleep 120; do identity || echo '::warning::The identity token could not be refreshed.'; done) &
-                refresher=$!
-                trap 'kill "$refresher" 2> /dev/null || true' EXIT
-              else
-                off token 'GitHub gave no identity token for the model.'
-              fi
-            fi
-          fi
-          node src/cli.ts "$JOB" --dir ../run
+      - name: The pass that reads the runs, and the pass that tries to disprove each verdict
+        id: assess
+        run: dfreview assess --dir run
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: dfreview-assess-${{ github.run_attempt }}
-          path: |
-            run/assess.json
-            run/assess.json.sha256
-            run/assess.transcript.jsonl
+          name: dfreview-assess
+          path: run/assess.json
           retention-days: 90
           if-no-files-found: error
 
   verify:
-    # No model and no write credential: every cited source is opened again, and the comment is rendered and held to
-    # the posting policy. A review that stopped at the evidence check skips the agent's jobs; a gates-only refresh
-    # keeps the verdicts of the run the state names.
+    # This job has no access to the model and no write credential. It opens
+    # every cited source again, drops anything it cannot confirm, and writes
+    # everything that the publish job will post.
     needs: [start, checks, evidence, investigate, sandbox, assess]
-    if: ${{ !cancelled() && needs.checks.result == 'success' && needs.checks.outputs.unchanged != 'true' && (needs.start.outputs.mode == 'gates' || (needs.evidence.result == 'success' && (needs.evidence.outputs.stop == 'true' || needs.assess.result == 'success'))) }}
+    if: ${{ !cancelled() && needs.evidence.result == 'success' && (needs.evidence.outputs.stop == 'true' || needs.assess.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
       issues: read
-      actions: read # used in a gates-only refresh only: the post input of the run the state names
-    outputs:
-      attempt: ${{ github.run_attempt }}
-      post_input_sha256: ${{ steps.verify.outputs.post_input_sha256 }}
-      final_sha256: ${{ steps.verify.outputs.final_sha256 }}
-      manifest_sha256: ${{ steps.verify.outputs.manifest_sha256 }}
-      post: ${{ steps.verify.outputs.post }}
     env:
+      GITHUB_TOKEN: ${{ github.token }}
+      DFREVIEW_SCAN_URL: ${{ vars.DFREVIEW_SCAN_URL }}
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}
       DFREVIEW_DIGEST_CHECKS: ${{ needs.checks.outputs.checks_sha256 }}
       DFREVIEW_DIGEST_EVIDENCE: ${{ needs.evidence.outputs.evidence_sha256 }}
       DFREVIEW_DIGEST_INVESTIGATE: ${{ needs.investigate.outputs.investigate_sha256 }}
-      # no digest when the sandbox job did not finish or did not run: then there is no result to read
-      DFREVIEW_DIGEST_SANDBOX: ${{ needs.sandbox.result == 'success' && needs.sandbox.outputs.sandbox_sha256 || '' }}
+      DFREVIEW_DIGEST_QUEUED: ${{ needs.investigate.outputs.queued_sha256 }}
+      DFREVIEW_DIGEST_SANDBOX: ${{ needs.sandbox.outputs.sandbox_sha256 }}
       DFREVIEW_DIGEST_ASSESS: ${{ needs.assess.outputs.assess_sha256 }}
+    outputs:
+      final_sha256: ${{ steps.verify.outputs.final_sha256 }}
+      post: ${{ steps.verify.outputs.post }}
     steps:
-      - name: Require a full commit SHA for the reviewer
-        run: '[[ $REVIEWER_SHA =~ ^[0-9a-f]{40}$ && $REVIEWER_SHA != 0000000000000000000000000000000000000000 ]] || { echo "::error::REVIEWER_SHA must be set to a 40-character commit SHA."; exit 1; }'
-      - name: Check out the reviewer
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ env.REVIEWER_REPOSITORY }}
-          ref: ${{ env.REVIEWER_SHA }}
-          path: reviewer
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: '22'
-          package-manager-cache: false
-      - name: Install
-        working-directory: reviewer
-        run: npm ci --omit=dev --ignore-scripts
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-start-${{ needs.start.outputs.attempt }}
-          path: run
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-checks-${{ needs.checks.outputs.attempt }}
-          path: run
-      - if: needs.evidence.result == 'success'
+      - *nix
+      - *build
+      - name: Take every artifact of the run so far
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: dfreview-evidence-${{ needs.evidence.outputs.attempt }}
+          pattern: dfreview-*
           path: run
-      - if: needs.investigate.result == 'success'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-investigate-${{ needs.investigate.outputs.attempt }}
-          path: run
-      - if: needs.sandbox.result == 'success'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-sandbox-${{ needs.sandbox.outputs.attempt }}
-          path: run
-      - if: needs.assess.result == 'success'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-assess-${{ needs.assess.outputs.attempt }}
-          path: run
-      - name: Find the run whose verdicts the refresh keeps
-        id: last
-        if: needs.start.outputs.mode == 'gates'
-        run: |
-          # start.json is read here before the verify command checks it, so this step checks it first (T8). The state,
-          # which only the bot writes, names the earlier run and the sha256 of its post input.
-          fail() { echo "::error::$1"; exit 1; }
-          re_hex='^[0-9a-f]{64}$'
-          re_run='^[1-9][0-9]{0,19}$'
-          [[ $DFREVIEW_DIGEST_START =~ $re_hex ]] || fail 'The start job gave no digest for start.json.'
-          [ "$(sha256sum < run/start.json | cut -d' ' -f1)" = "$DFREVIEW_DIGEST_START" ] || fail 'start.json is not the one the start job wrote.'
-          run=$(jq -r '.state.lastRun // ""' run/start.json)
-          digest=$(jq -r '.state.lastPostInput // ""' run/start.json)
-          [[ $run =~ $re_run ]] || fail 'The state names no earlier run whose verdicts the refresh could keep.'
-          [[ $digest =~ $re_hex ]] || fail 'The state names no digest of the post input of that run.'
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
-      - name: Download the earlier run's post input
-        if: needs.start.outputs.mode == 'gates'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          pattern: dfreview-verify-*
-          run-id: ${{ steps.last.outputs.run }}
-          github-token: ${{ github.token }}
-          path: last-run
-      - name: Take the post input the state names
-        if: needs.start.outputs.mode == 'gates'
-        env:
-          LAST_RUN: ${{ steps.last.outputs.run }}
-          LAST_SHA256: ${{ steps.last.outputs.sha256 }}
-        run: |
-          # each attempt of the earlier run has an artifact of its own; the posted one has the bytes the state names
-          fail() { echo "::error::$1"; exit 1; }
-          mkdir -p last
-          for f in last-run/*/post-input.json last-run/post-input.json; do
-            if [ -f "$f" ] && [ "$(sha256sum < "$f" | cut -d' ' -f1)" = "$LAST_SHA256" ]; then
-              cp "$f" last/post-input.json
-              break
-            fi
-          done
-          [ -f last/post-input.json ] || fail "No post input of run $LAST_RUN has the sha256 the state names: its artifacts may have expired."
+          merge-multiple: true
       - name: Verify
         id: verify
-        working-directory: reviewer
-        env:
-          MODE: ${{ needs.start.outputs.mode }}
-          GITHUB_TOKEN: ${{ github.token }}
-          DFREVIEW_SCAN_URL: ${{ vars.DFREVIEW_SCAN_URL }}
-          # what a sandbox job that finished said of the logs artifact it uploaded: its address, the files of the result
-          # that are not in it, and the attempt that names it
-          LOGS_URL: ${{ needs.sandbox.result == 'success' && needs.sandbox.outputs.logs_url || '' }}
-          LOGS_MISSING: ${{ needs.sandbox.result == 'success' && needs.sandbox.outputs.logs_missing || '' }}
-          LOGS_ATTEMPT: ${{ needs.sandbox.outputs.attempt }}
-        run: |
-          args=(verify --dir ../run)
-          if [ "$MODE" = gates ]; then args+=(--last ../last/post-input.json); fi
-          # The comment links the logs only as an artifact of this run: the address is held to that form here, and
-          # again by the verify command. Values of another form are dropped, and the comment then says that the logs
-          # are on the test host.
-          if [ -n "$LOGS_URL" ]; then
-            re_artifact='^[1-9][0-9]{0,19}$'
-            re_attempt='^[1-9][0-9]{0,5}$'
-            re_missing='^([0-9]{1,4}(,[0-9]{1,4})*)?$'
-            # This run's artifacts, with which the address must begin, and what follows them in it: an artifact's id.
-            # Taking them off its start leaves a value that never began with them as it is, so the start is tested by
-            # itself: a number alone is no address.
-            ours="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts/"
-            artifact=${LOGS_URL#"$ours"}
-            # read as ASCII, for these tests alone: the verify command runs in the job's own locale, as before
-            if ( LC_ALL=C; [[ $LOGS_URL == "$ours"* && $artifact =~ $re_artifact && $LOGS_ATTEMPT =~ $re_attempt && $LOGS_MISSING =~ $re_missing ]] ); then
-              export DFREVIEW_LOGS_URL="$LOGS_URL" DFREVIEW_LOGS_ATTEMPT="$LOGS_ATTEMPT" DFREVIEW_LOGS_MISSING="$LOGS_MISSING"
-            else
-              echo '::warning::The sandbox job named no logs artifact of this run in a form this job reads, so the comment links none.'
-            fi
-          fi
-          node src/cli.ts "${args[@]}"
+        run: dfreview verify --dir run
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: dfreview-verify-${{ github.run_attempt }}
+          name: dfreview-final
           path: |
-            run/post-input.json
-            run/post-input.json.sha256
             run/final.json
-            run/final.json.sha256
             run/final.md
-            run/manifest.json
-            run/manifest.json.sha256
           retention-days: 90
           if-no-files-found: error
 
   publish:
-    # Writes final.json: the bot comment, at most one cc comment, the rocket and the board Status. When verify did not
-    # finish, the final digest is empty and the writer writes start.json's onFailure body instead. Only the writer
-    # runs here, and it checks what it writes against the digests first. A measurement posts nothing, and nor does a
-    # run whose checks job found nothing changed; one whose checks job failed writes the failure body.
+    # This job also runs when an earlier job has failed. In that case the
+    # writer posts the text that the start job prepared for a failure, which
+    # says that the run could not finish.
     needs: [start, checks, verify]
-    if: ${{ always() && needs.start.result == 'success' && needs.start.outputs.run == 'true' && needs.start.outputs.mode != 'measure' && (needs.checks.result != 'success' || needs.checks.outputs.unchanged != 'true') && needs.verify.outputs.post != 'false' }}
+    if: ${{ always() && needs.start.outputs.run == 'true' && needs.start.outputs.mode != 'measure' && needs.checks.outputs.unchanged != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
       name: dfreview-write
       deployment: false
     permissions: {}
-    outputs:
-      attempt: ${{ github.run_attempt }}
-      # given only with the record this run holds: the writer writes publish.json and its digest also when it fails
-      publish_sha256: ${{ steps.upload.outcome == 'success' && steps.publish.outputs.publish_sha256 || '' }}
     env:
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}
-      DFREVIEW_DIGEST_FINAL: ${{ needs.verify.result == 'success' && needs.verify.outputs.final_sha256 || '' }}
+      DFREVIEW_DIGEST_FINAL: ${{ needs.verify.outputs.final_sha256 }}
+    outputs:
+      publish_sha256: ${{ steps.publish.outputs.publish_sha256 }}
     steps:
-      - name: Require a full commit SHA for the reviewer
-        run: '[[ $REVIEWER_SHA =~ ^[0-9a-f]{40}$ && $REVIEWER_SHA != 0000000000000000000000000000000000000000 ]] || { echo "::error::REVIEWER_SHA must be set to a 40-character commit SHA."; exit 1; }'
-      - name: Check out the writer
-        # the writer, the two files it imports, the board names it reads, and package.json for "type": "module"
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ env.REVIEWER_REPOSITORY }}
-          ref: ${{ env.REVIEWER_SHA }}
-          path: reviewer
-          persist-credentials: false
-          sparse-checkout: |
-            /src/write/
-            /src/board.ts
-            /src/milestone/kind.ts
-            /config/board.json
-            /package.json
-          sparse-checkout-cone-mode: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: '22'
-          package-manager-cache: false
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: dfreview-start-${{ needs.start.outputs.attempt }}
-          path: run
-      - if: needs.verify.result == 'success'
+      - *nix
+      - *build
+      - *get-start
+      - if: needs.verify.outputs.final_sha256 != ''
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: dfreview-verify-${{ needs.verify.outputs.attempt }}
+          name: dfreview-final
           path: run
-      # the tokens are minted last, after every other action of the job has run
       - name: Mint the App token for the comments
         id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
@@ -1121,7 +521,7 @@ jobs:
           private-key: ${{ secrets.DFREVIEW_APP_PRIVATE_KEY }}
           permission-issues: write
       - name: Mint the App token for the board
-        # a token of its own, with the Projects permission only; a failed run writes no Status, so it gets none
+        # The board write uses a separate token that has only the Projects permission.
         id: board
         if: needs.verify.result == 'success'
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
@@ -1131,130 +531,50 @@ jobs:
           permission-organization-projects: write
       - name: Publish
         id: publish
-        working-directory: reviewer
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           DFREVIEW_BOARD_TOKEN: ${{ steps.board.outputs.token }}
-          TOKEN_APP_SLUG: ${{ steps.app.outputs.app-slug }}
           DFREVIEW_APP_SLUG: ${{ vars.DFREVIEW_APP_SLUG }}
-        run: |
-          fail() { echo "::error::$1"; exit 1; }
-          re_hex='^[0-9a-f]{64}$'
-          [[ $DFREVIEW_DIGEST_START =~ $re_hex ]] || fail 'The start job gave no digest for start.json.'
-          # empty when verify did not finish: the writer then writes start.json's onFailure body
-          [[ -z $DFREVIEW_DIGEST_FINAL || $DFREVIEW_DIGEST_FINAL =~ $re_hex ]] || fail 'The digest given for final.json is not a sha256.'
-          # the bot comment is found by the App's login, so the variable must name the App whose key this is
-          [ "$TOKEN_APP_SLUG" = "$DFREVIEW_APP_SLUG" ] || fail 'DFREVIEW_APP_SLUG does not name the App whose key is in dfreview-write.'
-          node src/write/main.ts publish --dir ../run
-      - id: upload
-        # also after a publish that failed once it wrote its record, which the manifest reads
-        if: ${{ !cancelled() && steps.publish.outputs.publish_sha256 != '' }}
+        run: dfreview-write publish --dir run
+      - if: ${{ !cancelled() && steps.publish.outputs.publish_sha256 != '' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: dfreview-publish-${{ github.run_attempt }}
-          path: |
-            run/publish.json
-            run/publish.json.sha256
+          name: dfreview-publish
+          path: run/publish.json
           retention-days: 90
-          if-no-files-found: error
 
   manifest:
-    # The run manifest, from whatever artifacts the run made: what the monthly totals count (docs/pipeline.md, "The
-    # run manifest"). It runs once the start admitted the run, whatever happened after, and reads only artifacts
-    # whose bytes their jobs gave, but for what the model jobs of every attempt cost: that it takes from their
-    # artifacts as they are, and the manifest names each one it counted by its sha256.
-    needs: [start, start-write, checks, evidence, investigate, sandbox, assess, verify, publish]
-    if: ${{ always() && needs.start.result == 'success' && needs.start.outputs.run == 'true' }}
+    # Records what happened in the run, using whatever artifacts exist.
+    # Monthly totals of runs, builds and model spend are computed from these records.
+    needs: [start, checks, evidence, investigate, sandbox, assess, verify, publish]
+    if: ${{ always() && needs.start.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {}
-    outputs:
-      attempt: ${{ github.run_attempt }}
-      manifest_sha256: ${{ steps.manifest.outputs.manifest_sha256 }}
     env:
-      # a job that did not finish gives no digest, and its artifact is not read
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}
-      DFREVIEW_DIGEST_CHECKS: ${{ needs.checks.result == 'success' && needs.checks.outputs.checks_sha256 || '' }}
-      DFREVIEW_DIGEST_EVIDENCE: ${{ needs.evidence.result == 'success' && needs.evidence.outputs.evidence_sha256 || '' }}
-      DFREVIEW_DIGEST_INVESTIGATE: ${{ needs.investigate.result == 'success' && needs.investigate.outputs.investigate_sha256 || '' }}
-      DFREVIEW_DIGEST_SANDBOX: ${{ needs.sandbox.result == 'success' && needs.sandbox.outputs.sandbox_sha256 || '' }}
-      DFREVIEW_DIGEST_ASSESS: ${{ needs.assess.result == 'success' && needs.assess.outputs.assess_sha256 || '' }}
-      DFREVIEW_DIGEST_POST_INPUT: ${{ needs.verify.result == 'success' && needs.verify.outputs.post_input_sha256 || '' }}
-      DFREVIEW_DIGEST_FINAL: ${{ needs.verify.result == 'success' && needs.verify.outputs.final_sha256 || '' }}
-      # publish's record also when publish failed after writing it, as the writer does when GitHub does not take the
-      # review; publish gives its digest only once the record is uploaded
+      DFREVIEW_DIGEST_CHECKS: ${{ needs.checks.outputs.checks_sha256 }}
+      DFREVIEW_DIGEST_EVIDENCE: ${{ needs.evidence.outputs.evidence_sha256 }}
+      DFREVIEW_DIGEST_INVESTIGATE: ${{ needs.investigate.outputs.investigate_sha256 }}
+      DFREVIEW_DIGEST_QUEUED: ${{ needs.investigate.outputs.queued_sha256 }}
+      DFREVIEW_DIGEST_SANDBOX: ${{ needs.sandbox.outputs.sandbox_sha256 }}
+      DFREVIEW_DIGEST_ASSESS: ${{ needs.assess.outputs.assess_sha256 }}
+      DFREVIEW_DIGEST_FINAL: ${{ needs.verify.outputs.final_sha256 }}
       DFREVIEW_DIGEST_PUBLISH: ${{ needs.publish.outputs.publish_sha256 }}
     steps:
-      - name: Require a full commit SHA for the reviewer
-        run: '[[ $REVIEWER_SHA =~ ^[0-9a-f]{40}$ && $REVIEWER_SHA != 0000000000000000000000000000000000000000 ]] || { echo "::error::REVIEWER_SHA must be set to a 40-character commit SHA."; exit 1; }'
-      - name: Check out the reviewer
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ env.REVIEWER_REPOSITORY }}
-          ref: ${{ env.REVIEWER_SHA }}
-          path: reviewer
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: '22'
-          package-manager-cache: false
-      - name: Install
-        working-directory: reviewer
-        run: npm ci --omit=dev --ignore-scripts
-      - name: Download every artifact of the run
-        # every job's but the sandbox job's logs, which no job reads and which can be large
+      - *nix
+      - *build
+      - name: Take every artifact of the run
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: 'dfreview-!(logs)-*'
-          path: all
-      - name: Take the artifacts whose bytes their jobs gave
-        run: |
-          # of every attempt's artifacts, the one with the digest its job output names; a job that finished but whose
-          # bytes are in no artifact of the run fails this job (T8). Each artifact is in a folder named after it, but a
-          # run that made one artifact has its files straight in all/, as the pattern's only match.
-          fail() { echo "::error::$1"; exit 1; }
-          re_hex='^[0-9a-f]{64}$'
-          mkdir -p run
-          for name in start checks evidence investigate sandbox assess post-input final publish; do
-            var=DFREVIEW_DIGEST_$(tr 'a-z-' 'A-Z_' <<< "$name")
-            want=${!var}
-            if [ -z "$want" ]; then continue; fi
-            [[ $want =~ $re_hex ]] || fail "The digest given for $name.json is not a sha256."
-            found=''
-            for f in all/*/"$name.json" all/"$name.json"; do
-              if [ -f "$f" ] && [ "$(sha256sum < "$f" | cut -d' ' -f1)" = "$want" ]; then
-                found=$f
-                break
-              fi
-            done
-            [ -n "$found" ] || fail "No artifact of this run holds the $name.json its job wrote."
-            cp "$found" "run/$name.json"
-          done
-          # and every attempt's model artifacts, each in a folder named after it, whose own costs the manifest counts
-          # once each: a re-run of failed jobs runs assess again on the same investigate artifact, and a re-run of all
-          # jobs runs every job again. An earlier attempt's have no digest this job can check, so the manifest names
-          # each one it counted by its artifact and sha256
-          for kind in evidence investigate assess; do
-            for f in all/dfreview-"$kind"-*/"$kind.json"; do
-              [ -f "$f" ] || continue
-              artifact=${f#all/}
-              artifact=${artifact%%/*}
-              mkdir -p "run/attempts/$artifact"
-              cp "$f" "run/attempts/$artifact/$kind.json"
-            done
-          done
+          pattern: dfreview-*
+          path: run
+          merge-multiple: true
       - name: The run manifest
-        id: manifest
-        working-directory: reviewer
-        env:
-          # a publish job that failed or was cancelled with no record, at its App token's step say, posted nothing
-          DFREVIEW_PUBLISH_RESULT: ${{ needs.publish.result }}
-        run: node src/cli.ts manifest --dir ../run
+        run: dfreview manifest --dir run
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: dfreview-manifest-${{ github.run_attempt }}
-          path: |
-            run/manifest.json
-            run/manifest.json.sha256
+          name: dfreview-manifest
+          path: run/manifest.json
           retention-days: 90
           if-no-files-found: error

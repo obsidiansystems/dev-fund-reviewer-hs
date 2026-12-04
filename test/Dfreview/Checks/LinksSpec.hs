@@ -1,0 +1,59 @@
+-- | Tests of reading the addresses a report cites.
+module Dfreview.Checks.LinksSpec (spec) where
+
+import Dfreview.Checks.Url (LinkKind (..), classifyLink)
+import Test.Hspec (Spec, describe, it, shouldBe)
+
+spec :: Spec
+spec = describe "classifyLink" $ do
+  it "reads a repository page" $
+    classifyLink "https://github.com/acme/tool"
+      `shouldBe` LinkRepo "acme/tool"
+  it "reads a file at a ref, with its path" $
+    classifyLink "https://github.com/acme/tool/blob/main/src/Main.hs"
+      `shouldBe` LinkBlob "acme/tool" "main" "src/Main.hs"
+  it "reads a folder at a ref" $
+    classifyLink "https://github.com/acme/tool/tree/v1.0.0/docs"
+      `shouldBe` LinkTree "acme/tool" "v1.0.0" "docs"
+  it "reads a commit" $
+    classifyLink "https://github.com/acme/tool/commit/abc1234"
+      `shouldBe` LinkCommit "acme/tool" "abc1234"
+  it "reads a release tag" $
+    classifyLink "https://github.com/acme/tool/releases/tag/v1.2.0"
+      `shouldBe` LinkRelease "acme/tool" "v1.2.0"
+  it "reads a pull request" $
+    classifyLink "https://github.com/acme/tool/pull/17"
+      `shouldBe` LinkPull "acme/tool" 17
+  it "reads an issue" $
+    classifyLink "https://github.com/acme/tool/issues/3"
+      `shouldBe` LinkIssue "acme/tool" 3
+  it "reads an issue comment by its fragment" $
+    classifyLink "https://github.com/acme/tool/issues/3#issuecomment-99"
+      `shouldBe` LinkIssueComment "acme/tool" 99
+  it "reads an actions run" $
+    classifyLink "https://github.com/acme/tool/actions/runs/12345"
+      `shouldBe` LinkActionRun "acme/tool" 12345
+  it "reads a scoped npm page with its version" $
+    classifyLink "https://www.npmjs.com/package/@acme/tool/v/1.2.3"
+      `shouldBe` LinkNpm "@acme/tool"
+  it "reads an unscoped npm page" $
+    classifyLink "https://www.npmjs.com/package/left-pad"
+      `shouldBe` LinkNpm "left-pad"
+  it "reads a crate page" $
+    classifyLink "https://crates.io/crates/serde"
+      `shouldBe` LinkCrates "serde"
+  it "reads a PyPI project page" $
+    classifyLink "https://pypi.org/project/requests"
+      `shouldBe` LinkPypi "requests"
+  it "leaves other addresses as web pages" $
+    classifyLink "https://example.com/report"
+      `shouldBe` LinkWeb
+  it "skips a mailto link" $
+    classifyLink "mailto:someone@example.com"
+      `shouldBe` LinkSkip "a mailto link"
+  it "skips an anchor into the same page" $
+    classifyLink "#the-delivery"
+      `shouldBe` LinkSkip "an anchor into the same page"
+  it "skips a link into the Fund's own repository" $
+    classifyLink "https://github.com/canton-foundation/canton-dev-fund/issues/12"
+      `shouldBe` LinkSkip "a link into the Fund's own repository"

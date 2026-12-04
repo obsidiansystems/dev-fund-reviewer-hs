@@ -1,0 +1,152 @@
+-- | Claims about runs of the test environment and about code checks: what a
+-- run ended with, lines of its log, and what a check found. The records
+-- come from the review; a run's log is read again and must match the
+-- digest the host signed.
+module Dfreview.Verify.Claims.Runs
+  ( verifyRunResult
+  , verifyRunLines
+  , verifyCodeCheck
+  ) where
+
+import Data.List (find)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.Types.Check (Check (..), Status (..), TestCounts (..), countedTests, findingId)
+import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim)
+import Dfreview.Types.Milestone (Target (..), contextTargets)
+import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), networkWords)
+import Dfreview.Verify.Claims.Common
+import Dfreview.Verify.Sources (Facts (..), Sources (..))
+
+-- | What a run ended with: its exit, its test counts and the network it had.
+verifyRunResult :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
+verifyRunResult _ facts input@(RunResult runId) = pure $ case runOf facts runId of
+  Nothing -> Left ("no run " <> runId <> " in this review")
+  Just record
+    | not (runStarted record) -> Left ("run " <> runId <> " did not start, so it has no result to cite")
+    | otherwise ->
+        Right
+          ( verified
+              input
+              Harness
+              (runStanding facts record)
+              (runSummary record)
+              Nothing
+              ["run " <> runId]
+          )
+verifyRunResult _ _ _ = pure (Left "a RUN_RESULT claim names a run")
+
+-- | Lines of the log a run kept, at most 60.
+verifyRunLines :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
+verifyRunLines sources facts input@(RunLines runId from to) = case runOf facts runId of
+  Nothing -> pure (Left ("no run " <> runId <> " in this review"))
+  Just record -> case recordLog record of
+    Nothing -> pure (Left ("run " <> runId <> " did not start, so it has no log"))
+    Just logFile -> do
+      content <- sourceLog sources (logName logFile)
+      pure $ case content of
+        Nothing -> Left ("the log of run " <> runId <> " is not there with the digest the test host signed")
+        Just text -> do
+          sliced <- lineSlice from to text
+          pure
+            ( verified
+                input
+                Grantee
+                Stated
+                ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " of the log of run " <> runId)
+                (quoteText sliced)
+                ["run " <> runId <> " log L" <> T.pack (show from) <> "-L" <> T.pack (show to)]
+            )
+verifyRunLines _ _ _ = pure (Left "a RUN_LINES claim names lines of a run's log")
+
+-- | One code check, by the id the comment gives it.
+verifyCodeCheck :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
+verifyCodeCheck _ facts input@(CodeCheck ident) = pure $ case find ((== ident) . findingId) (factsChecks facts) of
+  Nothing -> Left ("no code check with id " <> ident)
+  Just check ->
+    Right
+      ( verified
+          input
+          (checkTrust check)
+          (checkStanding check)
+          (checkRule check <> " " <> statusWord (checkStatus check) <> ": " <> checkDetail check)
+          Nothing
+          (maybe ["code check " <> ident] (\url -> [url]) (checkUrl check))
+      )
+verifyCodeCheck _ _ _ = pure (Left "a CODE_CHECK claim names a finding")
+
+runOf :: Facts -> Text -> Maybe RunRecord
+runOf facts runId = find ((== runId) . recordId) (factsRuns facts)
+
+-- | A run can carry a Met only when it passed, counted tests or built the
+-- code, and its commit was there when the report was posted.
+runStanding :: Facts -> RunRecord -> Standing
+runStanding facts record = case recordStatus record of
+  Fail -> Failed
+  Unverified -> Stated
+  Pass
+    | passedOrBuilt && beforeReport -> Observed
+    | otherwise -> Stated
+  where
+    passedOrBuilt =
+      maybe False (\tests -> countedTests tests > 0 && testsFailed tests == 0) (recordTests record)
+        || buildCommand (recordCommand record)
+    beforeReport = maybe False targetBeforeReport (runTarget facts record)
+
+runTarget :: Facts -> RunRecord -> Maybe Target
+runTarget facts record =
+  find
+    (\target -> T.toLower (targetRepo target) == T.toLower (recordRepo record) && targetSha target == recordSha record)
+    (contextTargets (factsContext facts))
+
+-- | One line: the command, its exit, its counts and its network.
+runSummary :: RunRecord -> Text
+runSummary record =
+  T.intercalate ", " . filter (not . T.null) $
+    [ "run " <> recordId record <> " (" <> recordCommand record <> ")"
+    , "exit " <> maybe "unknown" (T.pack . show) (recordExit record)
+    , if recordTimedOut record then "timed out" else ""
+    , maybe "" testsWords (recordTests record)
+    , networkWords (recordNetwork record)
+    ]
+
+testsWords :: TestCounts -> Text
+testsWords tests =
+  T.pack (show (testsPassed tests)) <> " passed, "
+    <> T.pack (show (testsFailed tests)) <> " failed, "
+    <> T.pack (show (testsSkipped tests)) <> " skipped"
+
+-- | The rules whose pass shows the delivered work itself.
+observingRule :: Text -> Bool
+observingRule rule =
+  rule `elem` ["MS-EVIDENCE", "MS-FILES", "MS-VERSION", "MS-NAMES", "MS-LICENSE", "MS-ONCHAIN"]
+
+-- | A check can carry a Met only when it passed, at a commit the report
+-- names, and when its rule observes the work rather than a report or a CI.
+checkStanding :: Check -> Standing
+checkStanding check = case checkStatus check of
+  Fail -> Failed
+  Pass
+    | observes && not (checkAtGuess check) -> Observed
+    | otherwise -> Stated
+  Unverified -> Stated
+  where
+    observes = observingRule (checkRule check) || (checkRule check == "MS-RUN" && countedCheck check)
+
+-- | Whether an MS-RUN check counted a test that passed and did not print
+-- that it skipped.
+countedCheck :: Check -> Bool
+countedCheck check = maybe False (\tests -> countedTests tests > 0 && testsFailed tests == 0) (checkTests check)
+
+-- | Who controls what a code check rests on.
+checkTrust :: Check -> Trust
+checkTrust check
+  | checkRule check == "MS-RUN" = Harness
+  | checkRule check `elem` ["MS-DELIVERY", "MS-CLAIM", "MS-CI"] = Grantee
+  | otherwise = Independent
+
+statusWord :: Status -> Text
+statusWord = \case
+  Pass -> "passed"
+  Fail -> "failed"
+  Unverified -> "could not be verified"

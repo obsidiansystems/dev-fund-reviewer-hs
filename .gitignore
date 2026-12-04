@@ -1,0 +1,9 @@
+dist-newstyle/
+result
+result-*
+.direnv/
+out/
+*.hi
+*.o
+*.dyn_hi
+*.dyn_o

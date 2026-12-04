@@ -1,0 +1,61 @@
+-- | Reading a posted test log: the commit it says it built, and the tests it
+-- says passed. This is a parser, so it is pure and sits apart from the
+-- checks that look the names up in the delivered code.
+module Dfreview.Checks.Trace
+  ( looksLikeTestLog
+  , logCommits
+  , logTests
+  , testIdent
+  ) where
+
+import Data.List (nub)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.Regex (Regex, allCaptures, matches, regex)
+
+-- | The commit hashes a log names after @commit@, @HEAD is now at@ or
+-- @checkout@.
+logCommits :: Text -> [Text]
+logCommits text =
+  nub
+    [ T.toLower sha
+    | groups <- allCaptures commitLine text
+    , sha <- take 1 (filter (not . T.null) groups)
+    ]
+
+commitLine :: Regex
+commitLine =
+  regex
+    "(?m)(?:\\bcommit\\s+([0-9a-f]{7,40})\\b|HEAD is now at\\s+([0-9a-f]{7,40})\\b|\\bcheckout\\s+(?:-b\\s+\\S+\\s+)?([0-9a-f]{7,40})\\b)"
+
+-- | The names of the tests a log says passed, in the forms cargo, Go and
+-- pytest print them. Other runners' check-mark lines are not read.
+logTests :: Text -> [Text]
+logTests text =
+  nub
+    [ name
+    | groups <- allCaptures testLine text
+    , name <- take 1 (filter (not . T.null) groups)
+    ]
+
+testLine :: Regex
+testLine =
+  regex
+    "(?m)(?:^test\\s+(\\S+)\\s+\\.\\.\\.\\s+ok|^--- PASS:\\s+(\\S+)|^(\\S+\\.py::\\S+)\\s+PASSED)"
+
+-- | Whether a block reads as test output at all.
+looksLikeTestLog :: Text -> Bool
+looksLikeTestLog text =
+  not (null (logTests text)) || matches summaryLine text
+
+summaryLine :: Regex
+summaryLine = regex "(?m)(test result:|--- PASS:|\\bPASSED\\b|\\bpassed\\b.*\\bin [0-9.]+s)"
+
+-- | The name a search for a test should look for: the last part of a path or
+-- class name, without pytest's parameters.
+testIdent :: Text -> Text
+testIdent name = T.takeWhile (/= '[') lastPart
+  where
+    lastPart = case reverse (T.splitOn "::" name) of
+      (part : _) -> part
+      [] -> name

@@ -1,11 +1,80 @@
--- | STUB
-module Dfreview.Champion (findChampions) where
+-- | The milestone's champions: the listed reviewers who answer for it, the
+-- grantees of the grant, and the spec. 'championOf' holds the rule and is
+-- where the tests are.
+module Dfreview.Champion
+  ( findChampions
+  , championOf
+  , nameLogin
+  , assigneeChampions
+  ) where
 
+import Data.Maybe (fromMaybe)
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Dfreview.GitHub (GitHub)
-import Dfreview.Types.Milestone (Spec)
-import Dfreview.Types.People (People)
+import qualified Data.Text as T
+import Dfreview.Config (fundRepo)
+import Dfreview.GitHub (GitHub (..), Pull (..), getPull, isBotLogin)
+import Dfreview.Markdown (mentions)
+import Dfreview.Types.Milestone (Proposal (..), Spec (..))
+import Dfreview.Types.People (People (..), Person (..), Role (..))
 
--- | The milestone's champions: listed reviewers, grantee logins, the spec.
+-- | The milestone's champions, by the first rule that names someone:
+--
+--  * (a) the @\@login@s on the proposal's @Champion:@ line;
+--  * (b) the line's name, when exactly one listed reviewer has it;
+--  * (c) the assignees of the proposal PR, other than its author and the
+--    grantees, who are listed reviewers with role committee or foundation.
 findChampions :: GitHub -> People -> [Text] -> Spec -> IO [Text]
-findChampions = error "stub"
+findChampions gh people grantees spec =
+  case championOf people grantees spec of
+    Just logins -> pure logins
+    Nothing -> case specProposal spec of
+      Nothing -> pure []
+      Just proposal -> do
+        answer <- getPull gh fundRepo (proposalPr proposal)
+        pure (assigneeChampions people grantees (proposalAuthor proposal) (either (const []) pullAssignees answer))
+
+-- | The rule, without the read of the proposal PR's assignees.
+championOf :: People -> [Text] -> Spec -> Maybe [Text]
+championOf people _grantees spec = case specChampionLine spec of
+  Nothing -> Nothing
+  Just line ->
+    let lineMentions = [login | login <- mentions line, not (isBotLogin login)]
+     in case (lineMentions, nameLogin people line) of
+          ([], Nothing) -> Nothing
+          ([], Just login) -> Just [login]
+          (logins, _) -> Just logins
+  where
+
+-- | The listed reviewer whose name the Champion line gives, when exactly
+-- one has it. A name of one word, as a login alone is, names nobody.
+nameLogin :: People -> Text -> Maybe Text
+nameLogin people line
+  | length (T.words line) < 2 = Nothing
+  | otherwise = case nameMatches of
+  [person] -> Just (personLogin person)
+  _ -> Nothing
+  where
+    nameMatches =
+      [person | person <- everyone people, nameKey (personName person) == nameKeyLine line]
+    nameKeyLine text = nameKey (Just (T.strip text))
+    nameKey name = T.words (T.toLower (fromMaybe "" name))
+
+-- | The assignees of the proposal PR who may be its champion: listed
+-- reviewers with role committee or foundation, other than the PR's author
+-- and the grantees.
+assigneeChampions :: People -> [Text] -> Text -> [Text] -> [Text]
+assigneeChampions people grantees author assignees =
+  [ T.toLower login
+  | login <- assignees
+  , not (isBotLogin login)
+  , T.toLower login /= T.toLower author
+  , not (elem (T.toLower login) (map T.toLower grantees))
+  , hasRole people Committee login || hasRole people Foundation login
+  ]
+  where
+    hasRole ppl role login = maybe False (elem role . personRoles) (Map.lookup (T.toLower login) (peopleByLogin ppl))
+
+-- | The listed reviewers, in the map's order.
+everyone :: People -> [Person]
+everyone = foldr (:) [] . peopleByLogin

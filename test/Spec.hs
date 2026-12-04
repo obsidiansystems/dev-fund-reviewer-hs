@@ -1,0 +1,154 @@
+-- | Every spec of the project, in one program. A new spec module is added
+-- here and to the test suite of the cabal file.
+module Main (main) where
+
+import Dfreview.Agent.LoopSpec qualified
+import Dfreview.Agent.PassesSpec qualified
+import Dfreview.Agent.StateSpec qualified
+import Dfreview.BoardSpec qualified
+import Dfreview.ChampionSpec qualified
+import Dfreview.Checks.AttestationsSpec qualified
+import Dfreview.Checks.DeliveredSpec qualified
+import Dfreview.Checks.FilesSpec qualified
+import Dfreview.Checks.HiddenSpec qualified
+import Dfreview.Checks.LinksSpec qualified
+import Dfreview.Checks.NamesSpec qualified
+import Dfreview.Checks.OnChainSpec qualified
+import Dfreview.Checks.ReportSpec qualified
+import Dfreview.Checks.ReposSpec qualified
+import Dfreview.Checks.UsageSpec qualified
+import Dfreview.Checks.VersionsSpec qualified
+import Dfreview.Eval.BeaconSpec qualified
+import Dfreview.Eval.DrawSpec qualified
+import Dfreview.Eval.FrameSpec qualified
+import Dfreview.Eval.GateSpec qualified
+import Dfreview.Eval.GuardSpec qualified
+import Dfreview.Eval.LedgerSpec qualified
+import Dfreview.Eval.RunSpec qualified
+import Dfreview.Eval.ScoreSpec qualified
+import Dfreview.Eval.SheetSpec qualified
+import Dfreview.Evidence.ArtifactsSpec qualified
+import Dfreview.Evidence.ChecklistSpec qualified
+import Dfreview.Evidence.DecideSpec qualified
+import Dfreview.FingerprintSpec qualified
+import Dfreview.Gates.ChampionSpec qualified
+import Dfreview.Gates.ConfigSpec qualified
+import Dfreview.Gates.DepsSpec qualified
+import Dfreview.Gates.VoteSpec qualified
+import Dfreview.Host.OidcSpec qualified
+import Dfreview.Host.PlanSpec qualified
+import Dfreview.Host.QueueSpec qualified
+import Dfreview.Job.ChecksSpec qualified
+import Dfreview.Job.ManifestSpec qualified
+import Dfreview.Job.StartSpec qualified
+import Dfreview.KindSpec qualified
+import Dfreview.MarkdownSpec qualified
+import Dfreview.MarksSpec qualified
+import Dfreview.PageSpec qualified
+import Dfreview.PeopleSpec qualified
+import Dfreview.Post.PolicySpec qualified
+import Dfreview.Post.RecheckSpec qualified
+import Dfreview.Post.RenderSpec qualified
+import Dfreview.RegexSpec qualified
+import Dfreview.RegistrySpec qualified
+import Dfreview.Sandbox.DockerSpec qualified
+import Dfreview.Sandbox.LocalnetSpec qualified
+import Dfreview.Sandbox.OutputSpec qualified
+import Dfreview.Sandbox.PlanSpec qualified
+import Dfreview.Sandbox.ProxySpec qualified
+import Dfreview.Sandbox.SigningSpec qualified
+import Dfreview.Sandbox.TemplatesSpec qualified
+import Dfreview.Spec.CriteriaSpec qualified
+import Dfreview.Spec.ProposalFileSpec qualified
+import Dfreview.Spec.ReferenceSpec qualified
+import Dfreview.Spec.ScopeSpec qualified
+import Dfreview.Spec.SectionsSpec qualified
+import Dfreview.Spec.SentencesSpec qualified
+import Dfreview.StateSpec qualified
+import Dfreview.Trigger.CommandsSpec qualified
+import Dfreview.Trigger.RedecideSpec qualified
+import Dfreview.Trigger.StatusSpec qualified
+import Dfreview.TriggerSpec qualified
+import Dfreview.Verify.ClaimsSpec qualified
+import Dfreview.Verify.TrustSpec qualified
+import Dfreview.Verify.VerdictsSpec qualified
+import Dfreview.Verify.WordingSpec qualified
+import Dfreview.WorkspaceSpec qualified
+import Dfreview.Write.CheckSpec qualified
+import Test.Hspec (hspec)
+
+main :: IO ()
+main = hspec $ do
+  Dfreview.Agent.LoopSpec.spec
+  Dfreview.Agent.PassesSpec.spec
+  Dfreview.Agent.StateSpec.spec
+  Dfreview.BoardSpec.spec
+  Dfreview.ChampionSpec.spec
+  Dfreview.Checks.AttestationsSpec.spec
+  Dfreview.Checks.DeliveredSpec.spec
+  Dfreview.Checks.FilesSpec.spec
+  Dfreview.Checks.HiddenSpec.spec
+  Dfreview.Checks.LinksSpec.spec
+  Dfreview.Checks.NamesSpec.spec
+  Dfreview.Checks.OnChainSpec.spec
+  Dfreview.Checks.ReportSpec.spec
+  Dfreview.Checks.ReposSpec.spec
+  Dfreview.Checks.UsageSpec.spec
+  Dfreview.Checks.VersionsSpec.spec
+  Dfreview.Eval.BeaconSpec.spec
+  Dfreview.Eval.DrawSpec.spec
+  Dfreview.Eval.FrameSpec.spec
+  Dfreview.Eval.GateSpec.spec
+  Dfreview.Eval.GuardSpec.spec
+  Dfreview.Eval.LedgerSpec.spec
+  Dfreview.Eval.RunSpec.spec
+  Dfreview.Eval.ScoreSpec.spec
+  Dfreview.Eval.SheetSpec.spec
+  Dfreview.Evidence.ArtifactsSpec.spec
+  Dfreview.Evidence.ChecklistSpec.spec
+  Dfreview.Evidence.DecideSpec.spec
+  Dfreview.FingerprintSpec.spec
+  Dfreview.Gates.ChampionSpec.spec
+  Dfreview.Gates.ConfigSpec.spec
+  Dfreview.Gates.DepsSpec.spec
+  Dfreview.Gates.VoteSpec.spec
+  Dfreview.Host.OidcSpec.spec
+  Dfreview.Host.PlanSpec.spec
+  Dfreview.Host.QueueSpec.spec
+  Dfreview.Job.ChecksSpec.spec
+  Dfreview.Job.ManifestSpec.spec
+  Dfreview.Job.StartSpec.spec
+  Dfreview.KindSpec.spec
+  Dfreview.MarkdownSpec.spec
+  Dfreview.MarksSpec.spec
+  Dfreview.PageSpec.spec
+  Dfreview.PeopleSpec.spec
+  Dfreview.Post.PolicySpec.spec
+  Dfreview.Post.RecheckSpec.spec
+  Dfreview.Post.RenderSpec.spec
+  Dfreview.RegexSpec.spec
+  Dfreview.RegistrySpec.spec
+  Dfreview.Sandbox.DockerSpec.spec
+  Dfreview.Sandbox.LocalnetSpec.spec
+  Dfreview.Sandbox.OutputSpec.spec
+  Dfreview.Sandbox.PlanSpec.spec
+  Dfreview.Sandbox.ProxySpec.spec
+  Dfreview.Sandbox.SigningSpec.spec
+  Dfreview.Sandbox.TemplatesSpec.spec
+  Dfreview.Spec.CriteriaSpec.spec
+  Dfreview.Spec.ProposalFileSpec.spec
+  Dfreview.Spec.ReferenceSpec.spec
+  Dfreview.Spec.ScopeSpec.spec
+  Dfreview.Spec.SectionsSpec.spec
+  Dfreview.Spec.SentencesSpec.spec
+  Dfreview.StateSpec.spec
+  Dfreview.Trigger.CommandsSpec.spec
+  Dfreview.Trigger.RedecideSpec.spec
+  Dfreview.Trigger.StatusSpec.spec
+  Dfreview.TriggerSpec.spec
+  Dfreview.Verify.ClaimsSpec.spec
+  Dfreview.Verify.TrustSpec.spec
+  Dfreview.Verify.VerdictsSpec.spec
+  Dfreview.Verify.WordingSpec.spec
+  Dfreview.WorkspaceSpec.spec
+  Dfreview.Write.CheckSpec.spec

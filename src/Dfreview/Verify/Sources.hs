@@ -1,31 +1,69 @@
--- | STUB
-module Dfreview.Verify.Sources (Sources (..), Release (..), Facts (..), liveSources) where
+-- | Every way the verify job reads the world: the delivered code, pages,
+-- package registries, GitHub releases and tags, Scan and the logs of runs.
+--
+-- The job builds one 'Sources' record and hands it to the claim checker.
+-- Each answer is read once and remembered, so a claim and the sentence
+-- that cites it see the same bytes.
+module Dfreview.Verify.Sources
+  ( Sources (..)
+  , Release (..)
+  , Facts (..)
+  , liveSources
+  ) where
 
-import Data.Aeson (Value)
+import Control.Exception (IOException, try)
+import Data.Aeson (FromJSON (..), Value, eitherDecodeStrict', withObject, (.:), (.:?), (.!=))
+import Data.ByteString qualified as BS
+import Data.IORef (IORef, newIORef, readIORef, modifyIORef')
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime)
 import Dfreview.Config (ThirdParties)
-import Dfreview.GitHub (GitHub)
-import Dfreview.Http (Http)
-import Dfreview.Registry (Published)
+import Dfreview.GitHub (GitHub, describeError, ghGet)
+import Dfreview.Http (Http, Response (..), httpGet)
+import Dfreview.Json (sha256Hex)
+import Dfreview.Page (pageText)
+import Dfreview.Regex (Regex, matches, regex)
+import Dfreview.Registry (Published, versionHistory)
 import Dfreview.Types.Check (Check)
 import Dfreview.Types.Claim (Ecosystem)
-import Dfreview.Types.Milestone (Context)
-import Dfreview.Types.Sandbox (RunRecord)
-import Dfreview.Workspace (Hit)
+import Dfreview.Types.Milestone (Context, contextTargets)
+import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..))
+import Dfreview.Workspace (Hit, openWorkspace, workspaceFiles, workspaceRead, workspaceSearch)
+import System.Directory (doesFileExist)
+import System.Environment (lookupEnv)
+import System.FilePath ((</>), takeFileName)
 
-data Release = Release {releaseTag :: Text, releaseAt :: Maybe UTCTime, releaseIsRelease :: Bool}
+-- | A release or a tag of a repository, as GitHub lists it.
+data Release = Release
+  { releaseTag :: Text
+  -- ^ The tag name, as GitHub writes it.
+  , releaseAt :: Maybe UTCTime
+  -- ^ When a release was published; 'Nothing' for a tag with no release.
+  , releaseIsRelease :: Bool
+  -- ^ Whether GitHub lists a release of this name, not only a tag.
+  }
   deriving stock (Eq, Show)
 
 -- | Every way the claim checker reads the world. Tests give canned answers.
 data Sources = Sources
   { sourceFiles :: Text -> Maybe [FilePath]
+  -- ^ The paths of a delivered repository, or 'Nothing' when it was not read.
   , sourceFile :: Text -> FilePath -> IO (Maybe Text)
+  -- ^ A text file of a delivered repository.
   , sourceSearch :: Text -> Text -> IO [Hit]
+  -- ^ The lines of a delivered repository that hold the words.
   , sourcePage :: Text -> IO (Either Text Text)
+  -- ^ The text a reader sees on a web page.
   , sourceVersions :: Ecosystem -> Text -> IO (Either Text [Published])
+  -- ^ Every version of a package on its registry.
   , sourceReleases :: Text -> IO (Either Text [Release])
+  -- ^ The releases and tags of a repository.
   , sourceScan :: Text -> IO (Either Text Value)
+  -- ^ A Scan answer to a path.
   , sourceLog :: Text -> IO (Maybe Text)
   -- ^ A run's log, by the name its record gives, when its bytes have the digest the host signed.
   }
@@ -33,12 +71,155 @@ data Sources = Sources
 -- | What a review already knows, which claims may point into.
 data Facts = Facts
   { factsContext :: Context
+  -- ^ The promise, the report and the delivered commits.
   , factsChecks :: [Check]
+  -- ^ What the checks job found.
   , factsRuns :: [RunRecord]
+  -- ^ What the test environment ran.
   , factsThirdParties :: ThirdParties
+  -- ^ The GitHub accounts and hosts whose word is a third party's.
   }
 
 -- | Sources that read GitHub, the web, the registries, the delivered code on disk, Scan (when @DFREVIEW_SCAN_URL@ is set)
 -- and the logs folder of a run folder. Each answer is read once and remembered.
 liveSources :: GitHub -> Http -> FilePath -> Facts -> IO Sources
-liveSources = error "stub"
+liveSources gh http runFolder facts = do
+  workspace <- openWorkspace http (runFolder </> "workspace") (contextTargets (factsContext facts))
+  scanBase <- fmap (fmap (T.strip . T.pack)) (lookupEnv "DFREVIEW_SCAN_URL")
+  let scanUrl = case scanBase of
+        Just url | not (T.null url) -> Just url
+        _ -> Nothing
+  memo <- newMemo
+  pure
+    Sources
+      { sourceFiles = workspaceFiles workspace
+      , sourceFile = \repo path -> remember (memoFilesOf memo) (repo, path) (workspaceRead workspace repo path)
+      , sourceSearch = \repo name -> remember (memoSearches memo) (repo, name) (workspaceSearch workspace repo name)
+      , sourcePage = \url -> remember (memoPages memo) url (pageText http url)
+      , sourceVersions = \eco name -> remember (memoVersions memo) (eco, name) (versionHistory http eco name)
+      , sourceReleases = \repo -> remember (memoReleases memo) repo (releaseList gh repo)
+      , sourceScan = \path -> remember (memoScans memo) path (scanAnswer http scanUrl path)
+      , sourceLog = \name -> remember (memoLogs memo) name (logAnswer runFolder facts name)
+      }
+
+-- | One 'IORef' per kind of answer, so that a record's fields keep their
+-- own types. A key is what the answer depends on.
+data Memo = Memo
+  { memoFilesOf :: IORef (Map (Text, FilePath) (Maybe Text))
+  , memoSearches :: IORef (Map (Text, Text) [Hit])
+  , memoPages :: IORef (Map Text (Either Text Text))
+  , memoVersions :: IORef (Map (Ecosystem, Text) (Either Text [Published]))
+  , memoReleases :: IORef (Map Text (Either Text [Release]))
+  , memoScans :: IORef (Map Text (Either Text Value))
+  , memoLogs :: IORef (Map Text (Maybe Text))
+  }
+
+newMemo :: IO Memo
+newMemo =
+  Memo
+    <$> newIORef Map.empty
+    <*> newIORef Map.empty
+    <*> newIORef Map.empty
+    <*> newIORef Map.empty
+    <*> newIORef Map.empty
+    <*> newIORef Map.empty
+    <*> newIORef Map.empty
+
+-- | The answer for a key, read once. The second call returns what the first
+-- stored, even when the answer was a failure.
+remember :: Ord k => IORef (Map k v) -> k -> IO v -> IO v
+remember cell key compute = do
+  stored <- readIORef cell
+  case Map.lookup key stored of
+    Just answer -> pure answer
+    Nothing -> do
+      answer <- compute
+      modifyIORef' cell (Map.insert key answer)
+      pure answer
+
+-- GitHub releases and tags ----------------------------------------------
+
+data ReleaseEntry = ReleaseEntry
+  { releaseEntryTag :: Text
+  , releaseEntryAt :: Maybe UTCTime
+  , releaseEntryDraft :: Bool
+  }
+  deriving stock (Eq, Show)
+
+instance FromJSON ReleaseEntry where
+  parseJSON = withObject "release" $ \o ->
+    ReleaseEntry
+      <$> o .: "tag_name"
+      <*> o .:? "published_at"
+      <*> o .:? "draft" .!= False
+
+newtype TagEntry = TagEntry {tagEntryName :: Text}
+  deriving stock (Eq, Show)
+
+instance FromJSON TagEntry where
+  parseJSON = withObject "tag" $ \o -> TagEntry <$> o .: "name"
+
+-- | The first page of a repository's releases and of its tags. A draft is
+-- not published, so it is left out of the releases.
+releaseList :: GitHub -> Text -> IO (Either Text [Release])
+releaseList gh repo = do
+  releases <- ghGet gh ("repos/" <> repo <> "/releases?per_page=100&page=1")
+  tags <- ghGet gh ("repos/" <> repo <> "/tags?per_page=100&page=1")
+  pure $ case (releases, tags) of
+    (Left err, _) -> Left (describeError err)
+    (_, Left err) -> Left (describeError err)
+    (Right rs, Right ts) -> Right (map asRelease (filter (not . releaseEntryDraft) rs) <> map asTag ts)
+  where
+    asRelease entry = Release {releaseTag = releaseEntryTag entry, releaseAt = releaseEntryAt entry, releaseIsRelease = True}
+    asTag (TagEntry name) = Release {releaseTag = name, releaseAt = Nothing, releaseIsRelease = False}
+
+-- Scan -------------------------------------------------------------------
+
+-- | The paths the bot may ask Scan for: a versioned API path of at most
+-- 300 characters, and no step back up the tree.
+scanPath :: Regex
+scanPath = regex "^/v[0-9]/[\\w\\-./:%]{1,300}$"
+
+-- | One GET of a Scan answer, as JSON.
+scanAnswer :: Http -> Maybe Text -> Text -> IO (Either Text Value)
+scanAnswer http base path
+  | not (matches scanPath path) || ".." `T.isInfixOf` path =
+      pure (Left ("a Scan path looks like /v1/... and does not step back up the tree: " <> path))
+  | otherwise = case base of
+      Nothing -> pure (Left "Scan is not configured for this review")
+      Just url -> do
+        answer <- httpGet http (T.dropWhileEnd (== '/') url <> path)
+        pure $ case answer of
+          Left why -> Left ("the Scan request to " <> path <> " failed: " <> why)
+          Right response
+            | responseStatus response /= 200 ->
+                Left ("Scan answered " <> T.pack (show (responseStatus response)) <> " for " <> path)
+            | otherwise -> case eitherDecodeStrict' (responseBody response) of
+                Left err -> Left ("the Scan answer to " <> path <> " could not be read: " <> T.pack err)
+                Right value -> Right value
+
+-- Logs -------------------------------------------------------------------
+
+-- | The bytes of a run's log, when a run record names that log and the
+-- file has the sha256 the host signed for it.
+logAnswer :: FilePath -> Facts -> Text -> IO (Maybe Text)
+logAnswer runFolder facts name = case namedLogs of
+  [] -> pure Nothing
+  logFile : _ -> do
+    let fileName = T.unpack name
+        path = runFolder </> "logs" </> fileName
+    if takeFileName fileName /= fileName || fileName `elem` [".", ".."]
+      then pure Nothing
+      else do
+        present <- doesFileExist path
+        if not present
+          then pure Nothing
+          else do
+            outcome <- try (BS.readFile path) :: IO (Either IOException BS.ByteString)
+            pure $ case outcome of
+              Left (_ :: IOException) -> Nothing
+              Right bytes
+                | sha256Hex bytes == logSha256 logFile -> Just (TE.decodeUtf8Lenient bytes)
+                | otherwise -> Nothing
+  where
+    namedLogs = [lf | record <- factsRuns facts, Just lf <- [recordLog record], logName lf == name]

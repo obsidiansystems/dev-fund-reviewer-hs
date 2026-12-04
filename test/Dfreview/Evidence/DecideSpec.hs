@@ -1,0 +1,212 @@
+-- | The evidence decision: the no-report case, the criteria's evidence
+-- states from the map, and the checklist items from their signals — the
+-- cases that decide whether the review stops.
+module Dfreview.Evidence.DecideSpec (spec) where
+
+import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.Evidence.Checklist (Checklist (..), loadChecklist)
+import Dfreview.Evidence.Decide (decide)
+import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
+import Dfreview.Types.Evidence
+  ( CheckedItem (..)
+  , Completeness (..)
+  , EvidenceMap (..)
+  , ItemState (..)
+  , MapStatus (..)
+  , Mapping (..)
+  , missingItems
+  )
+import Dfreview.Types.Milestone qualified as M
+import Dfreview.Types.Milestone
+  ( Context (..)
+  , Criterion (..)
+  , CriterionKind (..)
+  , IssueRef (..)
+  , IssueState (..)
+  , ReportComment (..)
+  , SpecSource (..)
+  , Target (..)
+  )
+import Test.Hspec
+
+-- | Two criteria: D1 delivers code, A1 asks for reproducible steps.
+theCriteria :: [Criterion]
+theCriteria =
+  [ Criterion {criterionId = "D1", criterionKind = Deliverable, criterionText = "Deliver an SDK, a library of Daml code, with tests.", criterionLine = 1}
+  , Criterion {criterionId = "A1", criterionKind = Acceptance, criterionText = "The system processes transactions correctly.", criterionLine = 2}
+  ]
+
+-- | A spec read from the proposal.
+theSpec :: M.Spec
+theSpec =
+  M.Spec
+    { specSource = FromProposal
+    , specMilestone = Just "1"
+    , specCriteria = theCriteria
+    , specNotJudged = []
+    , specProposal = Nothing
+    , specChampionLine = Nothing
+    , specOrganization = Nothing
+    , specNotes = []
+    }
+
+-- | The delivery report's text: a link, a path and a package version for
+-- D1, and a plain sentence for A1.
+theBody :: Text
+theBody =
+  T.unlines
+    [ "Delivery of milestone 1."
+    , "The SDK is released at https://github.com/acme/sdk/releases/tag/v1.0.0"
+    , "Read the guide at `docs/guide.md`; the crate `acme-core@1.2.3` is on crates.io."
+    , "The quick start was followed, and it worked."
+    ]
+
+-- | A context whose report says what the lines above say.
+theContext :: Context
+theContext =
+  Context
+    { contextIssue = anIssue
+    , contextSpec = theSpec
+    , contextDelivery = [aComment]
+    , contextLater = []
+    , contextTargets = [aTarget]
+    }
+
+anIssue :: IssueRef
+anIssue =
+  IssueRef
+    { issueRefNumber = 42
+    , issueRefTitle = "Milestone 1"
+    , issueRefUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/42"
+    , issueRefState = Open
+    , issueRefBody = ""
+    }
+
+aComment :: ReportComment
+aComment =
+  ReportComment
+    { reportId = 0
+    , reportAuthor = "acme-dev"
+    , reportCreatedAt = read "2026-01-10 10:00:00 UTC"
+    , reportEditedAt = Nothing
+    , reportUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/42"
+    , reportBody = theBody
+    }
+
+-- | The delivered repository, at a commit the report names by a link.
+aTarget :: Target
+aTarget =
+  Target
+    { targetRepo = "acme/sdk"
+    , targetSha = "abc1234def5678"
+    , targetHow = "release v1.0.0 linked in the report"
+    , targetGuessed = False
+    , targetBeforeReport = True
+    }
+
+-- | A guessed target: the report names no version.
+aGuessedTarget :: Target
+aGuessedTarget =
+  Target
+    { targetRepo = "acme/sdk"
+    , targetSha = "abc1234def5678"
+    , targetHow = "the branch head at the report"
+    , targetGuessed = True
+    , targetBeforeReport = False
+    }
+
+-- | A claim code accepted, citing the report's lines.
+aClaim :: Text -> ClaimInput -> VerifiedClaim
+aClaim ident input =
+  VerifiedClaim
+    { claimId = ident
+    , claimInput = input
+    , claimTrust = minBound
+    , claimStanding = minBound
+    , claimSummary = ""
+    , claimQuote = Nothing
+    , claimSources = []
+    }
+
+-- | A finished map: D1's evidence is the report's lines with a link, and
+-- A1's is a statement only.
+aFinishedMap :: EvidenceMap
+aFinishedMap =
+  EvidenceMap
+    { evidenceMapFinished = True
+    , evidenceMapMappings =
+        [ Mapping {mappingItem = "D1", mappingStatus = MapEvidence, mappingClaims = ["d1e001"]}
+        , Mapping {mappingItem = "A1", mappingStatus = MapStatement, mappingClaims = ["a1s001"]}
+        ]
+    , evidenceMapClaims =
+        [aClaim "d1e001" (ReportText 0 2 2), aClaim "a1s001" (ReportText 0 4 4)]
+    }
+
+-- | An unfinished map.
+anUnfinishedMap :: EvidenceMap
+anUnfinishedMap = aFinishedMap {evidenceMapFinished = False}
+
+-- | The shipped checklist, loaded once.
+theChecklist :: IO Checklist
+theChecklist = do
+  loaded <- loadChecklist "criteria/evidence-checklist.json"
+  either (fail . T.unpack) pure loaded
+
+-- | The state an id was decided in.
+stateOfId :: Checklist -> Text -> IO ItemState
+stateOfId list ident = do
+  let complete = decide list theContext [] (Just aFinishedMap)
+  case [item | item <- completenessItems complete, checkedId item == ident] of
+    (item : _) -> pure (checkedState item)
+    [] -> expectationFailure ("no item " <> T.unpack ident) >> pure NotApplicable
+
+spec :: Spec
+spec = describe "Dfreview.Evidence.Decide" $ do
+  it "decides no report: EC-G2 is missing, and nothing else is asked" $ do
+    list <- theChecklist
+    let complete = decide list theContext {contextDelivery = [], contextLater = []} [] Nothing
+    completenessNoReport complete `shouldBe` True
+    map checkedId (missingItems complete) `shouldBe` ["EC-G2"]
+    case completenessItems complete of
+      (item : _) -> checkedWhy item `shouldBe` Just "No delivery report was found on this issue, so there is no evidence to check yet."
+      [] -> expectationFailure "no item at all"
+
+  it "decides a finished map where one criterion has only a statement: EC-G2 is missing" $ do
+    list <- theChecklist
+    let complete = decide list theContext [] (Just aFinishedMap)
+    case [item | item <- completenessItems complete, checkedId item == "EC-G2"] of
+      (item : _) -> do
+        checkedState item `shouldBe` Missing
+        checkedBlocks item `shouldBe` True
+      [] -> expectationFailure "no EC-G2"
+
+  it "decides an unfinished map: EC-G2 is NotDecided and nothing blocks" $ do
+    list <- theChecklist
+    let complete = decide list theContext [] (Just anUnfinishedMap)
+    case [item | item <- completenessItems complete, checkedId item == "EC-G2"] of
+      (item : _) -> checkedState item `shouldBe` NotDecided
+      [] -> expectationFailure "no EC-G2"
+    missingItems complete `shouldBe` []
+
+  it "decides a guessed target: EC-G1 is missing" $ do
+    list <- theChecklist
+    let guessed = theContext {contextTargets = [aGuessedTarget]}
+        complete = decide list guessed [] Nothing
+    case [item | item <- completenessItems complete, checkedId item == "EC-G1"] of
+      (item : _) -> do
+        checkedState item `shouldBe` Missing
+        checkedBlocks item `shouldBe` True
+      [] -> expectationFailure "no EC-G1"
+
+  it "decides an item whose kind does not apply as NotApplicable" $ do
+    list <- theChecklist
+    -- EC-12 asks for a docs entry, and this milestone delivers no docs.
+    stateOfId list "EC-12" >>= (`shouldBe` NotApplicable)
+
+  it "decides an item that is present: EC-G3, whose links all open" $ do
+    list <- theChecklist
+    let complete = decide list theContext [] (Just aFinishedMap)
+    case [item | item <- completenessItems complete, checkedId item == "EC-G3"] of
+      (item : _) -> checkedState item `shouldBe` Present
+      [] -> expectationFailure "no EC-G3"

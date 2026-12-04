@@ -1,4 +1,4 @@
 {
-  "comment": "Public keys of the test host that signs the results of build and test runs (docs/pipeline.md). The assess and verify jobs use a result only when one of these keys signed it. Each key is an Ed25519 public key in PEM (SPKI); its id is the first 16 hex characters of the sha256 of the key's DER bytes (keyId() in src/pipeline/signing.ts). Obsidian adds its host key here by pull request when the host is set up. Until then the list is empty: a GitHub run uses no run results, and only a local run with --allow-unsigned does.",
+  "comment": "The public keys of the test host, which signs the results of builds and tests. The assess and verify jobs use a result only if one of these keys signed it. Each entry has a publicKey (the 32 bytes of an Ed25519 public key, in base64) and an id (the first 16 hexadecimal characters of the SHA-256 hash of those bytes). dfreview-host prints both when it starts. Obsidian adds the host key here by pull request when the host is set up. Until then the list is empty, so reviews on GitHub use no build or test results. A local run can use an unsigned result with --allow-unsigned.",
   "keys": []
 }

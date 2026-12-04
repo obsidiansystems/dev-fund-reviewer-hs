@@ -1,0 +1,72 @@
+-- | The job that runs the first model pass: it reads the start, the code
+-- checks and the evidence check, builds the facts and the sources the
+-- tools read, and runs the investigate pass with the budget the review has
+-- left. It writes @investigate.json@ and the @queued.json@ the test host
+-- reads.
+module Dfreview.Job.Investigate (investigateJob) where
+
+import Data.Map.Strict qualified as Map
+import Dfreview.Agent.Budget (budgetFor, capsFor, passCostOf)
+import Dfreview.Agent.Loop (PassResult (..), modelFromEnv)
+import Dfreview.Agent.Passes (investigatePass)
+import Dfreview.Agent.State (AgentState (..), emptyState)
+import Dfreview.Config (loadThirdParties)
+import Dfreview.Artifact (Name (..))
+import Dfreview.Job.Env (Env (..), readInput, writeResult)
+import Dfreview.Types.Artifacts
+  ( ChecksArtifact (..)
+  , EvidenceArtifact (..)
+  , InvestigateArtifact (..)
+  , addPass
+  , StartArtifact (..)
+  )
+import Dfreview.Verify.Sources (Facts (..), liveSources)
+
+-- | The first model pass: draft verdicts, and the runs the model asks for.
+investigateJob :: Env -> IO InvestigateArtifact
+investigateJob env = do
+  start <- readInput env Start
+  checks <- readInput env Checks
+  evidence <- readInput env Evidence
+  let spend = evidenceSpend evidence
+  modelOr <- modelFromEnv (envRoot env) (envLimits env)
+  case modelOr of
+    Left why -> writeSkipped spend why
+    Right model -> do
+      caps <- capsFor (envLimits env) "investigate"
+      facts <- factsOf env checks
+      sources <- liveSources (envGitHub env) (envHttp env) (envDir env) facts
+      let budget = budgetFor (envLimits env) (startDeadline start) spend
+      result <- investigatePass (envRoot env) model budget caps (emptyState sources facts True)
+      let state = resultState result
+          artifact =
+            InvestigateArtifact
+              { investigateVerdicts = Map.elems (agentVerdicts state)
+              , investigateClaims = Map.elems (agentClaims state)
+              , investigateQueued = agentQueued state
+              , investigateAiSkipped = Nothing
+              , investigateSpend = addPass (passCostOf "investigate" result) spend
+              }
+      _ <- writeResult env Investigate artifact
+      _ <- writeResult env Queued (agentQueued state)
+      pure artifact
+  where
+    -- Without a model the job still writes its files: the jobs after it
+    -- read them, and the comment says why the AI review did not run.
+    writeSkipped spend why = do
+      let artifact = InvestigateArtifact [] [] [] (Just why) spend
+      _ <- writeResult env Investigate artifact
+      _ <- writeResult env Queued (investigateQueued artifact)
+      pure artifact
+
+-- | What the review already knows: the context, the checks, no runs yet.
+factsOf :: Env -> ChecksArtifact -> IO Facts
+factsOf env checks = do
+  thirdParties <- loadThirdParties (envRoot env)
+  pure
+    Facts
+      { factsContext = checksContext checks
+      , factsChecks = checksChecks checks
+      , factsRuns = []
+      , factsThirdParties = thirdParties
+      }

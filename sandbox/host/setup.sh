@@ -14,10 +14,12 @@
 #   sandbox/host/setup.sh units     install the egress unit and the reaper timer
 #   sandbox/host/setup.sh localnet  pull every LocalNet version sandbox/localnet pins (sandbox/localnet/pull.sh)
 #   sandbox/host/setup.sh all       every part above, in that order, then check
-#   sandbox/host/setup.sh service   the test host service (docs/deploy.md), which is no part of `all`: its settings in
-#                                   /etc/dfreview/host.env, from the example, its key, and its unit with the two that
-#                                   follow the Fund's pin, each only where the host has none. It prints the key's entry
-#                                   for config/test-host.json and starts nothing: sandbox/host/follow-pin.sh does
+#   sandbox/host/setup.sh service   the test host service, which is no part of `all`: its settings in
+#                                   /etc/dfreview/host.env, from the example, its key, and its unit, each only where the
+#                                   host has none. It prints the key's entry for config/test-host.json and starts nothing
+#
+# dfreview-host is not built here: install it with `nix build` or `nix profile
+# install` of the bot's flake (sandbox/README.md).
 #
 # Never restarts dockerd. Every daemon.json change is backed up, validated and
 # applied with `systemctl reload docker` (lib.sh). Firewall rules go into
@@ -31,6 +33,10 @@ REPO=$(cd "$HERE/../.." && pwd)
 . "$HERE/lib.sh"
 GVISOR_SUITE=${GVISOR_SUITE:-20261026}
 WORK=${DFREVIEW_WORK:-/srv/dfreview/sandbox}
+
+# dfreview-host, installed by `nix build` or `nix profile install` of the
+# bot's flake.
+host_bin() { "${DFREVIEW_HOST_BIN:-dfreview-host}" "$@"; }
 
 check() {
   local bad=0 v ok u e a
@@ -118,12 +124,10 @@ check() {
   [ $bad = 0 ] && echo "ready" || { echo "not ready"; return 1; }
 }
 
-# What check shows of the test host service, which `service` below sets up and follow-pin.sh starts: its unit, its
-# settings, its key and its checkout against the commit the Fund pins. On a host that has the unit, each is held to
-# what a host that takes plans has. On one without it, as a host that has only the test environment is, they are
-# shown and hold the host to nothing. It only reads, as check does, and uses check's say and need.
+# What check shows of the test host service `service` below sets up: its unit,
+# its settings and its key. It only reads, and uses check's say and need.
 service_rows() {
-  local row=say e a ok v example at key entry id
+  local row=say e a ok v example key entry id
   e=$(systemctl is-enabled dfreview-host.service 2>/dev/null || true)
   a=$(systemctl is-active dfreview-host.service 2>/dev/null || true)
   case $e in
@@ -132,69 +136,37 @@ service_rows() {
     *)
       row=need
       ok=$([ "$e" = enabled ] && [ "$a" = active ] && echo ok || true)
-      v="$e, ${a:-inactive}"
-      # a stop keeps it so until this host is set up for the checkout's commit; else follow-pin.sh starts it
-      if [ -z "$ok" ] && [ -e /etc/dfreview/parts-commit ]; then v="$v: stopped until this host is set up for the checkout's commit (/etc/dfreview/parts-commit; docs/deploy.md)"
-      elif [ -z "$ok" ]; then v="$v (sandbox/host/follow-pin.sh starts it)"; fi
-      need "unit dfreview-host.service" "$v" "$ok"
+      need "unit dfreview-host.service" "$e, ${a:-inactive}" "$ok"
       ;;
   esac
-  # its settings: the runs are in the slice whose limits check holds above, which is also where they are with no such
-  # line; the audience is no longer the example's, which no token of the Fund names; and the checkout the service
-  # takes plans from is this one, which follow-pin.sh moves, as it is with no such line
   if [ -r "$HOST_SETTINGS" ]; then
     ok=ok
-    v=$(host_setting DFREVIEW_CGROUP_PARENT)
-    if grep -q '^[[:space:]]*DFREVIEW_CGROUP_PARENT[[:space:]]*=' "$HOST_SETTINGS" && [ "$v" != dfreview.slice ]; then
-      ok=
-      v="its runs are in ${v:-no slice}, not in dfreview.slice, whose limits this check holds"
-    else
-      v="its runs are in dfreview.slice"
-    fi
+    v="the settings the service reads"
     example=$(sed -n 's/^DFREVIEW_HOST_AUDIENCE=//p' "$HERE/dfreview-host.env.example" 2>/dev/null || true)
     if [ -n "$example" ] && [ "$(host_setting DFREVIEW_HOST_AUDIENCE)" = "$example" ]; then
       ok=
       v="$v; DFREVIEW_HOST_AUDIENCE is still the example's, not the Fund's"
     fi
-    at=$(host_setting DFREVIEW_HOST_CHECKOUT)
-    if [ -n "$at" ] && [ "$(cd "$at" 2>/dev/null && pwd -P)" != "$(cd "$REPO" && pwd -P)" ]; then
-      ok=
-      v="$v; DFREVIEW_HOST_CHECKOUT names $at, not this checkout, which sandbox/host/follow-pin.sh moves"
-    fi
     $row "service settings" "$HOST_SETTINGS: $v" "$ok"
   else
     $row "service settings" "no $HOST_SETTINGS (setup.sh service installs it from the example)" no
   fi
-  # its key, read as the service reads it (sandbox/host/key-entry.ts): a file that others than its owner have access
-  # to is refused in the service's own words. A review uses a result only under a key the pinned commit lists
+  # its key: the service refuses a file that group or others may read, and a
+  # review uses a result only under a key config/test-host.json lists
   key=$(host_setting DFREVIEW_HOST_KEY_FILE)
   if [ -z "$key" ]; then
     $row "host key" "no key file named: $HOST_SETTINGS sets no DFREVIEW_HOST_KEY_FILE" no
   elif [ ! -e "$key" ]; then
     $row "host key" "no $key (setup.sh service makes it)" no
-  elif entry=$("${NODE:-node}" "$REPO/sandbox/host/key-entry.ts" "$key" 2>/dev/null) && id=$(jq -er .id <<<"$entry" 2>/dev/null); then
-    v="$key, mode 0$(stat -c %a "$key" 2>/dev/null || stat -f %Lp "$key" 2>/dev/null || echo '?'): the key $id, which config/test-host.json of this checkout"
+  elif entry=$(host_bin keygen "$key" 2>/dev/null) && id=$(jq -er .id <<<"$entry" 2>/dev/null); then
+    v="$key, mode 0$(stat -c %a "$key" 2>/dev/null || stat -f %Lp "$key" 2>/dev/null || echo '?'): the key $id, which config/test-host.json of this repository"
     if jq -e --arg id "$id" '.keys | any(.id == $id)' "$REPO/config/test-host.json" >/dev/null 2>&1; then
       $row "host key" "$v lists" ok
     else
       $row "host key" "$v does not list: a review uses no result this host signs" no
     fi
   else
-    v=$("${NODE:-node}" "$REPO/sandbox/host/key-entry.ts" "$key" 2>&1 >/dev/null | sed -n 's/^key-entry: //p' | head -n 1) || true
-    $row "host key" "${v:-$key could not be read as the service reads it}" no
-  fi
-  # its checkout against the pin, as follow-pin.sh reads both: at the pin and clean, or the line says what it is
-  if v=$("$HERE/follow-pin.sh" --check 2>/dev/null); then ok=ok; else ok=; fi
-  v=${v#The checkout is }
-  $row checkout "${v:-not read: sandbox/host/follow-pin.sh --check said nothing}" "$ok"
-  # the timer that runs follow-pin.sh is the operator's choice
-  e=$(systemctl is-enabled dfreview-host-follow.timer 2>/dev/null || true)
-  a=$(systemctl is-active dfreview-host-follow.timer 2>/dev/null || true)
-  case $e in '' | not-found) e='not installed' ;; esac
-  if [ "$e" = enabled ] && [ "$a" = active ]; then
-    say "follow timer" "on: dfreview-host-follow.timer runs sandbox/host/follow-pin.sh every few minutes"
-  else
-    say "follow timer" "off ($e, ${a:-inactive}); optional: systemctl enable --now dfreview-host-follow.timer has this host follow the Fund's pin by itself"
+    $row "host key" "$key could not be read by dfreview-host (setup.sh service; check the file's mode)" no
   fi
 }
 
@@ -308,53 +280,54 @@ localnet() {
   done
 }
 
-# The test host service (src/host/server.ts), for a host that takes the Fund's plans. Each of its files is made only
-# where the host has none, so a second run changes nothing, and what the operator wrote or made stays. Nothing is
-# enabled or started: follow-pin.sh starts the service, once the checkout is at the commit the Fund pins.
+# The test host service, dfreview-host, installed by `nix build` or
+# `nix profile install` of the bot's flake (sandbox/README.md). Each of its
+# files is made only where the host has none, so a second run changes
+# nothing. Nothing is enabled or started.
 service() {
-  local key u to example new=0 plain='^[A-Za-z0-9/._-]+$'
-  # the settings and the units name this checkout by its path, which sed writes into them, where & | and \ mean
-  # something of their own, and systemd splits ExecStart= at a blank and reads % and $ in it: from a path with
-  # another character they would name another checkout, or none, so nothing is written
-  if ! [[ $REPO =~ $plain ]]; then
-    echo "setup.sh service: the path of this checkout, $REPO, has a character other than letters, digits and / . _ -, which sed or systemd would read as something else in the settings and the units that name it. Move the checkout to a path without one, such as /srv/dfreview/sandbox/repo, and run this again." >&2
-    return 1
-  fi
-  # its settings: the example's, with this checkout's path, in a file and a folder of root's alone. A file that is
-  # there is the operator's, and a link in its place is not written through
+  local key to example new=0 bin
+  bin=${DFREVIEW_HOST_BIN:-dfreview-host}
+  command -v "$bin" >/dev/null 2>&1 || { echo "$bin is not installed: nix build or nix profile install the bot's flake (sandbox/README.md)" >&2; return 1; }
+  # its settings, in a file and a folder of root's alone. A file that is there
+  # is the operator's, and a link in its place is not written through
   if [ -e "$HOST_SETTINGS" ] || [ -L "$HOST_SETTINGS" ]; then
     echo "$HOST_SETTINGS exists: it is kept"
   else
     [ -d "$(dirname "$HOST_SETTINGS")" ] || install -d -m 0700 "$(dirname "$HOST_SETTINGS")"
-    (umask 077 && sed "s|/srv/dfreview/sandbox/repo|$REPO|g" "$HERE/dfreview-host.env.example" > "$HOST_SETTINGS.new")
+    (umask 077 && cp "$HERE/dfreview-host.env.example" "$HOST_SETTINGS.new")
     mv "$HOST_SETTINGS.new" "$HOST_SETTINGS"
     echo "installed $HOST_SETTINGS from sandbox/host/dfreview-host.env.example, for root alone"
   fi
-  # its key, in the file the settings name: made only where nothing is, and never repaired, since others may have read
-  # a key that was open to them (key-entry.ts). The entry is what config/test-host.json lists the key as
+  # its key, in the file the settings name: made only where nothing is, and
+  # never repaired, since others may have read a key that was open to them
   key=$(host_setting DFREVIEW_HOST_KEY_FILE)
   if [ -z "$key" ]; then
     echo "$HOST_SETTINGS sets no DFREVIEW_HOST_KEY_FILE: the service does not start without the file of its key" >&2
     return 1
   fi
-  "${NODE:-node}" "$REPO/sandbox/host/key-entry.ts" --make "$key"
-  # its unit and the two that run follow-pin.sh, with this checkout's path, as `units` writes the others. A unit that
-  # is there is kept, as `slice` keeps the slice it finds: it may be the operator's own, or one the operator masked
-  for u in "$HERE"/systemd/dfreview-host.service "$HERE"/systemd/dfreview-host-follow.service "$HERE"/systemd/dfreview-host-follow.timer
-  do
-    to=/etc/systemd/system/${u##*/}
-    if [ ! -e "$to" ] && [ ! -L "$to" ]; then
-      sed "s|/srv/dfreview/sandbox/repo|$REPO|g" "$u" > "$to.new"
-      chmod 0644 "$to.new"
-      mv "$to.new" "$to"
-      echo "installed $to"
-      new=1
-    elif sed "s|/srv/dfreview/sandbox/repo|$REPO|g" "$u" | cmp -s - "$to"; then
-      echo "$to exists: it is kept"
-    else
-      echo "$to exists and is not what this checkout installs: it is kept. To install this checkout's, remove it and run setup.sh service again"
-    fi
-  done
+  [ -d "$(dirname "$key")" ] || install -d -m 0700 "$(dirname "$key")"
+  entry=$("$bin" keygen "$key") || return 1
+  # the jobs read their limits and rules from DFREVIEW_ROOT's config: keep a
+  # copy at the fixed root the unit names, whatever DFREVIEW_HOST_DATA is
+  root=/srv/dfreview/host
+  install -d -m 0700 "$root"
+  if [ ! -e "$root/config" ]; then
+    cp -a "$REPO/config" "$root/config"
+    echo "copied $REPO/config to $root/config"
+  fi
+  echo
+  echo "The host key's entry for config/test-host.json:"
+  echo "  $entry"
+  # its unit. A unit that is there is kept, as `slice` keeps the slice it
+  # finds: it may be the operator's own, or one the operator masked
+  to=/etc/systemd/system/dfreview-host.service
+  if [ ! -e "$to" ] && [ ! -L "$to" ]; then
+    install -m 0644 "$HERE/systemd/dfreview-host.service" "$to"
+    echo "installed $to"
+    new=1
+  else
+    echo "$to exists: it is kept"
+  fi
   [ $new = 0 ] || systemctl daemon-reload
   echo
   echo "The test host service is set up, and not started. What is left:"
@@ -362,9 +335,9 @@ service() {
   if [ "$(host_setting DFREVIEW_HOST_AUDIENCE)" = "$example" ]; then
     echo "  - In $HOST_SETTINGS, DFREVIEW_HOST_AUDIENCE is still the example's: set it to the value of the Fund's variable of that name."
   fi
-  echo "  - Add the entry above to \"keys\" of config/test-host.json in the bot repository, by pull request. Until a commit the Fund pins lists it, a review uses no result this host signs."
-  echo "  - sandbox/host/follow-pin.sh moves this checkout to the commit the Fund pins and starts the service; run it again after each new pin, or have the host run it every few minutes: systemctl enable --now dfreview-host-follow.timer"
-  echo "  - sandbox/host/setup.sh check shows the service, its key and the checkout against the pin. docs/deploy.md (\"The test host\") says what the operator's TLS proxy forwards to the service."
+  echo "  - Add the entry above to \"keys\" of config/test-host.json in the bot repository, by pull request."
+  echo "  - systemctl enable --now dfreview-host.service"
+  echo "  - sandbox/host/setup.sh check shows the service, its settings and its key."
 }
 
 mkdir -p "$WORK/sessions"

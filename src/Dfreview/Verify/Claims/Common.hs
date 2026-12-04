@@ -1,0 +1,206 @@
+-- | The small pieces every kind of claim shares: finding the delivered
+-- commit a claim points into, the addresses a reader can open, reading a
+-- range of lines and checking that a name occurs as a word.
+module Dfreview.Verify.Claims.Common
+  ( verified
+  , targetOf
+  , blobUrl
+  , treeUrl
+  , lineSlice
+  , quoteText
+  , oneLine
+  , standingAt
+  , runStarted
+  , buildCommand
+  , wholeWordHits
+  , quoteSpan
+  , jsonPointer
+  , scalarText
+  , normalizePath
+  ) where
+
+import Data.Aeson (Value (..))
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Char (isAlphaNum, isSpace)
+import Data.List (find)
+import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Vector qualified as V
+import Dfreview.Regex (matches, regexI)
+import Dfreview.Text (lineRange)
+import Dfreview.Types.Claim (ClaimInput, Standing (..), Trust, VerifiedClaim (..), claimIdOf)
+import Dfreview.Types.Milestone (Context (..), Target (..))
+import Dfreview.Types.Sandbox (RunRecord (..))
+import Dfreview.Verify.Sources (Facts (..))
+import Dfreview.Workspace (Hit (..))
+import Text.Read (readMaybe)
+
+-- | A claim code has read and confirmed.
+verified :: ClaimInput -> Trust -> Standing -> Text -> Maybe Text -> [Text] -> VerifiedClaim
+verified input trust standing summary quote sources =
+  VerifiedClaim
+    { claimId = claimIdOf input
+    , claimInput = input
+    , claimTrust = trust
+    , claimStanding = standing
+    , claimSummary = oneLine summary
+    , claimQuote = quote
+    , claimSources = sources
+    }
+
+-- | The delivered commit a claim names, matched without case.
+targetOf :: Facts -> Text -> Maybe Target
+targetOf facts repo = find ((== T.toLower repo) . T.toLower . targetRepo) (contextTargets (factsContext facts))
+
+-- | GitHub's page of a file at a commit, with a line range when one is cited.
+blobUrl :: Text -> Text -> Text -> Maybe (Int, Int) -> Text
+blobUrl repo sha path range =
+  "https://github.com/" <> repo <> "/blob/" <> sha <> "/" <> encoded
+    <> maybe "" (\(from, to) -> "#L" <> T.pack (show from) <> "-L" <> T.pack (show to)) range
+  where
+    encoded = T.intercalate "/" (map encodePart (T.splitOn "/" path))
+    encodePart part = T.replace "#" "%23" (T.replace "?" "%3F" (T.replace " " "%20" part))
+
+-- | GitHub's page of a folder at a commit.
+treeUrl :: Text -> Text -> Text
+treeUrl repo sha = "https://github.com/" <> repo <> "/tree/" <> sha
+
+-- | Lines @from@ to @to@ of a text, refusing a range that is not there or
+-- is longer than 60 lines.
+lineSlice :: Int -> Int -> Text -> Either Text Text
+lineSlice from to text
+  | from < 1 || to < from = Left ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " are not a range that starts at 1")
+  | to - from + 1 > 60 = Left "a claim reads at most 60 lines: cite a shorter range"
+  | otherwise = case lineRange from to text of
+      Just sliced -> Right sliced
+      Nothing -> Left ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " are not in that text")
+
+-- | The text read, cut to what a comment can hold, or 'Nothing' when it is
+-- blank.
+quoteText :: Text -> Maybe Text
+quoteText text
+  | T.null (T.strip text) = Nothing
+  | otherwise = Just (T.take 1500 text)
+
+-- | One line, with runs of white space made single spaces.
+oneLine :: Text -> Text
+oneLine = T.unwords . T.words
+
+-- | A fact at a delivered commit is observed only when a time the team
+-- cannot set shows the commit was there when the report was posted.
+standingAt :: Target -> Standing
+standingAt target = if targetBeforeReport target then Observed else Stated
+
+-- | Whether a run started: the host keeps a log for every run it started.
+runStarted :: RunRecord -> Bool
+runStarted record = case recordLog record of
+  Just _ -> True
+  Nothing -> False
+
+-- | Whether a command is one whose exit 0 alone shows that the code builds.
+buildCommand :: Text -> Bool
+buildCommand command = any (`T.isPrefixOf` plain) ["cargo build --offline", "npm run 'build'", "corepack pnpm run 'build'", "dpm build"]
+  where
+    afterExport = case T.stripPrefix "export " command of
+      Just rest -> case T.breakOn " && " rest of
+        (_, after) | not (T.null after) -> T.drop 4 after
+        _ -> rest
+      Nothing -> command
+    plain = case T.breakOn " && " afterExport of
+      (before, rest)
+        | not (T.null rest), "cd '" `T.isPrefixOf` before -> T.drop 4 rest
+        | otherwise -> afterExport
+
+-- | The hits that hold the name as a whole word: not joined to another
+-- letter, digit or underscore.
+wholeWordHits :: Text -> [Hit] -> [Hit]
+wholeWordHits name = filter holds
+  where
+    holds hit = matches (regexI ("(?<![A-Za-z0-9_])" <> escapeRegex name <> "(?![A-Za-z0-9_])")) (hitText hit)
+
+escapeRegex :: Text -> Text
+escapeRegex = T.concatMap (\c -> if isAlphaNum c then T.singleton c else "\\" <> T.singleton c)
+
+-- | The text of a page between the first and last words of a quote, with
+-- white space collapsed for the comparison and the page's own characters
+-- kept in the answer.
+quoteSpan :: Text -> Text -> Maybe Text
+quoteSpan quote page = do
+  let (collapsedPage, positions) = collapse page
+      (collapsedQuote, _) = collapse (T.strip quote)
+  start <- findIndex collapsedQuote collapsedPage
+  first <- listToMaybe (drop start positions)
+  lastOne <- listToMaybe (drop (start + T.length collapsedQuote - 1) positions)
+  if lastOne < first then Nothing else Just (T.take (lastOne - first + 1) (T.drop first page))
+
+-- | A text with each run of white space made one space, and the position in
+-- the original text of each character kept.
+collapse :: Text -> (Text, [Int])
+collapse text = (T.pack characters, positions)
+  where
+    (characters, positions) = go 0 (T.unpack text)
+    go _ [] = ([], [])
+    go at word@(c : cs)
+      | isSpace c =
+          let (spaces, rest) = span isSpace word
+              (restCharacters, restPositions) = go (at + length spaces) rest
+           in (' ' : restCharacters, at : restPositions)
+      | otherwise =
+          let (restCharacters, restPositions) = go (at + 1) cs
+           in (c : restCharacters, at : restPositions)
+
+findIndex :: Text -> Text -> Maybe Int
+findIndex needle haystack
+  | T.null needle = Nothing
+  | otherwise = case T.breakOn needle haystack of
+      (_, rest) | T.null rest -> Nothing
+      (before, _) -> Just (T.length before)
+
+-- | The value a JSON pointer names, if it names one. An empty pointer names
+-- the whole answer.
+jsonPointer :: Text -> Value -> Maybe Value
+jsonPointer pointer value
+  | T.null pointer = Just value
+  | not ("/" `T.isPrefixOf` pointer) = Nothing
+  | otherwise = go (T.splitOn "/" (T.drop 1 pointer)) value
+  where
+    go [] current = Just current
+    go (raw : rest) current = do
+      token <- unescape raw
+      next <- case current of
+        Object object -> KeyMap.lookup (Key.fromText token) object
+        Array array -> do
+          index <- readMaybe (T.unpack token)
+          array V.!? index
+        _ -> Nothing
+      go rest next
+    unescape = Just . T.replace "~0" "~" . T.replace "~1" "/"
+
+-- | A JSON string, number or boolean as the text a comment shows.
+scalarText :: Value -> Maybe Text
+scalarText = \case
+  String text -> Just text
+  Number number -> Just (dropPointZero (T.pack (show number)))
+  Bool value -> Just (if value then "true" else "false")
+  _ -> Nothing
+
+dropPointZero :: Text -> Text
+dropPointZero shown = fromMaybe shown (T.stripSuffix ".0" shown)
+
+-- | A path inside a delivered tree, without a leading @./@ or a trailing
+-- slash; 'Nothing' for the root and for a path that steps back up.
+normalizePath :: FilePath -> Maybe FilePath
+normalizePath given
+  | "/" `T.isPrefixOf` text = Nothing
+  | any (== "..") (T.splitOn "/" text) = Nothing
+  | null plain || plain == "." = Nothing
+  | otherwise = Just plain
+  where
+    text = T.pack given
+    withoutDots = stripDots text
+    plain = T.unpack (T.dropWhileEnd (== '/') withoutDots)
+    stripDots value = case T.stripPrefix "./" value of
+      Just rest -> stripDots rest
+      Nothing -> value

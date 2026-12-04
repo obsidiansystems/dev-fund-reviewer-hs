@@ -1,22 +1,19 @@
 # The committee gates of the Milestone Review Bot.
 #
-# DRAFT, 2026-10-29. The Tech & Ops Committee has not confirmed this list. The
-# Fund has no written milestone process, so this file is the first written form
-# of the committee's milestone gates. The committee confirms each gate, then
-# deletes "draft: true".
-#
-# The gate script runs these gates in this order, before any model call. A gate
-# never stops the review. Each result is pass, flag or unknown, and the review
-# shows it with the links the gate used. A gate the bot does not know, settings
-# it cannot read, or a read from GitHub that fails give unknown.
+# The gate script runs these gates in this order, before any model call. A
+# gate never stops the review. Each result is pass, flag or unknown, and the
+# review shows it with the links the gate used. A gate the bot does not
+# know, settings it cannot read, or a read from GitHub that fails give
+# unknown.
 #
 # The committee changes this file by pull request. Names in quotes are exact
 # names read from GitHub on 2026-10-28. Regular expressions use JavaScript
 # syntax and match without case. The bot only reads: it never posts a GitVote
 # command, never reacts to a vote and never changes a label.
 #
-# No issue or PR number of the Fund repository is written here, not even in a
-# comment: the held-out eval guards this folder. Examples are described in words.
+# No issue or PR number of the Fund repository is written here, not even in
+# a comment: the held-out eval guards this folder. Examples are described in
+# words.
 
 version: 1
 draft: true
@@ -25,118 +22,33 @@ gates:
   # Gate 1. The board column "Ready for Vote" reads "Champion reviewed evidence
   # and ready for voting members". Nothing else records the champion's review.
   #
-  # The trigger, the review and the grantee set find the champion by one rule
-  # (docs/design-m1.md §4):
-  # 1. The login on the merged proposal's Champion line, when the spec loader
-  #    takes one. It takes none from a link whose text does not show the login
-  #    it goes to, nor from a line that names a login where the page does not
-  #    show it, or beside a tag, a picture, a link or a mark of emphasis that
-  #    may join it to more text on the page, nor from a line of raw HTML that
-  #    names other logins read as a browser reads it than read as Markdown,
-  #    nor from a login with a mark after it that ends no login or a
-  #    character that the bot's reading leaves out though a browser may
-  #    draw it, such as a Hangul filler, nor from a line that a
-  #    bidirectional control may show in another order.
-  # 2. Else the person the line names without a login, when one row of
-  #    sig-directory.md has that name. A GitHub profile name is its owner's
-  #    own word and names nobody.
-  # 3. Else the one word the line holds in the form of a login, written
-  #    without an @, when that login is among the assignees, other than its
-  #    author, of the PR that added the proposal file: a name of one word
-  #    looks the same, and the assignment tells the login apart.
-  # 4. Else the assignees of the PR that added the proposal file, each one
-  #    whom a listed reviewer outside the grantee set assigned last, when that
-  #    reviewer is a committee member or Foundation staff. A pick by the PR's
-  #    author, another grantee, a listed reviewer from the grant's
-  #    organization, a SIG member (sig-directory.md says SIG membership alone
-  #    gives no champion status), or anyone who is not a listed reviewer
-  #    (reviewers.yml) does not count. When the Fund repository has no
-  #    reviewers.yml, nobody is a listed reviewer, and the sentence says so.
-  #
-  # The Champion line is read in the approved text as it is now or, when a
-  # later change removed it, in the newest earlier version that has one, back
-  # to the text the proposal PR merged; the gate's sentence says that a later
-  # change removed it, and which one when the bot read the versions on both
-  # sides of it. The bot reads at most ten earlier versions, the newest and
-  # always the text the proposal PR merged. An earlier version it cannot
-  # read, or one it passes when the merged text has no line either, gives no
-  # line: the notes say which, and so does the sentence when the rule then
-  # names nobody.
-  #
-  # Neither a login nor a name comes from a Champion line that stands after a
-  # <details> tag, since the bot does not read where a folded block ends, nor
-  # from one after a <video> tag, whose fallback the page never shows, nor
-  # from one that a link's title, a picture's text or a tag that an earlier
-  # line opens may hold, nor from one in raw HTML that runs on over blank
-  # lines, such as a <pre> block.
-  #
-  # The line's logins, or its name, stand only where GitHub's page of that
-  # version of the proposal shows the same in its first Champion field, and
-  # no other Champion field there names someone else. The page takes a login
-  # away and never gives one; a page the bot cannot read leaves the line
-  # neither. The Champion fields of the proposal PR's and the issue's bodies
-  # are reported as sources only where the bot takes a login from them and
-  # their pages agree.
-  #
-  # When a tracker issue names a later PR that only renamed the file, the PR
-  # that added it counts, never an earlier proposal that the same path held.
-  # A PR that put the same file back after a removal is read with the PR that
-  # added it, since the same text merged again by a later PR looks the same
-  # in the file's history (one put back with other text is a new file). When
-  # one of the two names a champion, or both name the same, that champion
-  # counts; when they name different ones, nobody is the champion.
-  #
-  # pass: the champion moved the milestone into the endorsed column or past it,
-  #   or commented after the latest delivery report. The bot does not judge
-  #   what the comment says, and only a move on the board is called an
+  # pass: the champion moved the milestone into the endorsed column or past
+  #   it, or commented after the latest delivery report. The bot does not
+  #   judge what the comment says, and only a move on the board is called an
   #   endorsement.
   # flag: the board shows the endorsed column or a later one, set by someone
   #   else, and the champion has not commented since the report; or there is
   #   no sign of the champion at all.
-  # unknown: the bot cannot tell who the champion is, or found no delivery
-  #   report to compare the champion's comments with. With no champion known,
-  #   the sentence names the assignees the rule set aside, other than the author
-  #   of their PR, as text and never as a mention, with the PR of each when the
-  #   rule read more than one.
+  # unknown: no champion is known, or no delivery report was found to
+  #   compare the champion's comments with. The sentence says when a
+  #   champion is in the grantee set.
   #
-  # Reading the board needs Projects read access. Without it the gate uses the
-  # comments only, and its sentence says so.
-  #
-  # Always reported: sources that name different champions, a champion who is
-  # a binding voter (their vote reaction is a vote, not an endorsement; the
-  # sentence says so), a champion in the grantee set, and who added the
-  # confirmed label below.
+  # Reading the board needs Projects read access. Without it the gate uses
+  # the comments only, and its sentence says so.
   - id: champion-endorsement
     title: "Champion's endorsement of this delivery"
     endorsed_status: "Ready for Vote"
     later_statuses: ["Milestone Approved", "Payment under way", "Done"]
-    # A workflow, since removed, added this label to proposal PRs by matching
-    # organization names on the Champion line. It is reported, never used.
-    confirmed_label: "champion-confirmed"
 
   # Gate 2. Votes run on GitVote, in the milestone issue itself. The terms of
-  # each vote are read from its own "## Vote created" comment, not from today's
-  # GitVote config: the duration and the early close changed over time.
+  # each vote are read from its own "## Vote created" comment, not from
+  # today's GitVote config: the duration and the early close changed over
+  # time. When no comment of the vote app was read, the gitvote labels give
+  # the state; a label that disagrees with the comments flags.
   #
-  # The gate reports the state and never infers acceptance. Staff have combined
-  # rounds, paid before a vote closed, and left a failed label on a paid
-  # milestone.
-  #
-  # An issue closed while its last vote was open, and still closed when the
-  # vote closed, is said with GitHub's reason for the close, the day of the
-  # close and the day the vote closed, from the issue's timeline, and with the
-  # share in favor that GitVote's last status before the close gave. A close
-  # that was reopened before the vote closed is not said. It flags nothing.
-  #
-  # A vote that closed with no binding vote cast is said with its summary
-  # table (in favor, against, abstaining, not voted), not as a vote that did
-  # not pass. Its level is still that of a failed vote.
-  #
-  # It reads the result of the champion's endorsement gate, so it comes after
-  # that gate in this list. When that gate is unknown, or does not run first,
-  # the bot does not check whether the vote was opened before the endorsement:
-  # the gate's sentence says so, and the gate is unknown unless the state or
-  # another condition below flags it.
+  # The gate reports the state and never infers acceptance. It reads the
+  # result of the champion's endorsement gate, so it comes after that gate
+  # in this list.
   - id: open-vote
     title: "GitVote vote on this milestone"
     app: "git-vote[bot]"
@@ -154,104 +66,43 @@ gates:
     # read the result.
     levels: {none: pass, open: flag, passed: pass, failed: flag, closed: unknown, cancelled: pass}
     # Each of these makes the gate flag, whatever the state's level. A
-    # condition the bot could not check, because a read from GitHub failed or
-    # the endorsement gate is unknown, makes the gate unknown unless the state
-    # or another condition flags it, and the gate's sentence says which.
+    # condition the bot does not know makes the gate unknown, and is named
+    # in its sentence.
     also_flag:
       - opened_before_delivery_report
-      - opened_before_champion_endorsement
-      - open_on_proposal_pr          # the proposal PR has its own open vote
-      - open_on_sibling_issue        # another issue of a milestone this issue names has an open vote
       - labels_disagree_with_comments
-      - paid_while_open_or_failed
-      # Off: staff often pay before the 21 days are up. The gate's sentence
-      # names a payment note posted before the vote closed, or while it is
-      # open, either way. A note counts as one before a close only when it
-      # read as it does now before that close, with no vote passed by then; a
-      # note edited after a close is said with its edit. While the vote is
-      # open or after it did not pass, a note after the votes before it is
-      # said with where it stands to them.
-      # - paid_before_close
-    # Notes by Foundation staff after the vote opened, quoted and never read
-    # as a decision. They are read only when reviewers.yml lists Foundation
-    # staff; otherwise the gate's sentence says that the bot could not tell
-    # who is staff, and why: the Fund repository has no reviewers.yml, or it
-    # lists no Foundation staff.
-    staff_note_regex: '\bcombin(ing|ed) (the )?votes\b'
-    paid_regex: '\b(paid (via|as evidenced)|payment complete)\b'
+      - open_on_proposal_pr          # the proposal PR carries the open label
 
-  # Gate 3. Six forms of dependency found in real milestone issues. Each is a
-  # check; the gate flags when any check flags.
+  # Gate 3. Five forms of dependency found in real milestone issues. Each is
+  # a check; the gate flags when any check flags, is unknown when one could
+  # not be read, and otherwise passes. Its summary joins what the checks
+  # that did not pass say.
   #   proposal-pr: the proposal PR is not merged. Seen while a vote on one of
   #     its milestone issues was open.
-  #   open-amendments: an open PR's own changes, from the commit where its
-  #     branch parted from the branch it would merge into to its head, change
-  #     this milestone's section or its criteria, as the spec loader reads the
-  #     proposal file that holds them; or the PR names the proposal PR and is
-  #     an amendment, unless the bot read its own changes to that file (one
-  #     such PR changed no file at all). An open PR whose own changes leave
-  #     the milestone as it was, such as one that changes only the header or
-  #     another proposal file of the proposal PR, is said, never a flag, also
-  #     when the milestone changed on that branch after the PR's branch
-  #     parted. When the bot cannot read a PR's own changes, the check is
-  #     unknown, and its sentence says what the bot read, that the PR changes
-  #     the proposal file, and what it could not read.
-  #   changes-since-issue: a merged PR changed the proposal after the issue was
-  #     opened, so the issue body may be stale. Reported, never a flag: the
-  #     review reads the current file, or the issue body when the criteria come
-  #     from it, and the gate's sentence says which. When the issue body still
-  #     holds the milestone's section whole, up to where the spec loader ends
-  #     it there, the PR renamed the file or changed another part, and the gate
-  #     says the section is unchanged.
+  #   open-amendments: an open PR of the Fund repository changes the
+  #     proposal's file, so this milestone's words may change with it.
   #   prior-milestones: the milestone names a prior milestone that shows no
-  #     sign of acceptance.
-  #   blocked-by: GitHub "blocked by" links to open issues, some of them in
-  #     repositories the bot cannot see.
-  #   linked-prs: an upstream PR that the acceptance criteria require to be
-  #     merged is not: a PR the milestone's section or its other criteria in
-  #     the proposal link, by its address or its owner/repo#n reference,
-  #     whether or not the delivery report cites it, or one on or under a line
-  #     about merging or upstream work. A reference or an /issues/ address
-  #     that GitHub answers as an issue, or not at all, counts for nothing. A
-  #     PR the report names only under such a line, or only on a line that may
-  #     run on to one, is said as that, not as one the milestone depends on.
-  #     Other PRs the delivery report cites, such as an adopter's, are listed
-  #     and decide nothing. When the bot has no section of the milestone to
-  #     read, every PR the report cites counts.
+  #     sign of acceptance: an accepted label, or the issue closed.
+  #   blocked-by: GitHub "blocked by" links to open issues.
+  #   linked-prs: a PR the milestone's criteria or the report's lines about
+  #     merging link is not merged. At most max_pr_links links are read;
+  #     more than that leave the check unknown.
   - id: unmerged-dependencies
     title: "Unmerged or unaccepted dependencies"
-    checks: [proposal-pr, open-amendments, changes-since-issue, prior-milestones, blocked-by, linked-prs]
-    # Only reported: a few proposals were merged without it.
-    approved_label: "Approved"
-    amendment_label: "amendment"
-    amendment_title_regex: '\bamend'
-    # Read in the milestone's section of the current proposal and in the issue
-    # body. A group named issue holds an issue number; a group named num holds
-    # a milestone number of the same proposal.
+    checks: [proposal-pr, open-amendments, prior-milestones, blocked-by, linked-prs]
     prior_milestone_patterns:
       - 'prior milestone:\**\s*#(?<issue>\d+)'
       - '(after|following|upon)\s+(the\s+)?(successful\s+)?(acceptance|completion|approval|delivery)\s+of\s+(M|Milestone\s*)(?<num>\d+[a-z]?)'
-      - '(after|following)\s+(M|Milestone\s*)(?<num>\d+[a-z]?)\s+(acceptance|completion|approval|delivery)'
     # Lines about payment name a milestone without depending on it.
     ignore_line_regex: '\b(paid|payment|payable)\b'
-    # A prior milestone shows acceptance when any of these holds: one of the
-    # labels; a board status below; or it is closed with a payment note by
-    # Foundation staff.
+    # A prior milestone shows acceptance when it carries one of these
+    # labels, or its issue is closed.
     accepted_labels: ["gitvote/passed"]
-    accepted_statuses: ["Milestone Approved", "Payment under way", "Done"]
-    paid_regex: '\b(paid (via|as evidenced)|payment complete)\b'
     # A PR's address in every form GitHub links: https or http, with or
     # without www.
     pr_link_regex: '(?:https?://(?:www\.)?|\bwww\.)github\.com/(?<owner>[\w.-]+)/(?<repo>[\w.-]+)/pull/(?<n>\d+)'
-    # A cited PR is a dependency, as is one the milestone's section or its
-    # criteria in the proposal-wide acceptance section link, when a line that
-    # matches this is one of:
-    # - its own line, or a line its sentence runs on to or may run on to;
-    # - a line it sits under: an earlier line of its paragraph or list item,
-    #   the lead-in or a parent item of its list, the header row or the
-    #   lead-in of its table, the heading of a section it is in, a line wholly
-    #   in bold wherever it stands, or a lead-in over such lines.
-    # A reference link is read on the line that uses it. Both words count in
-    # every form, such as unmerged, mergeable, upstreamed and upstreaming.
+    # A PR is a dependency when its line, or a line it sits under, is about
+    # merging or upstream work. Both words count in every form, such as
+    # unmerged, mergeable, upstreamed and upstreaming.
     criterion_line_regex: '\b(un)?merg(e[ds]?|ing|eable)\b|\bupstream(ed|ing|s)?\b'
     max_pr_links: 30

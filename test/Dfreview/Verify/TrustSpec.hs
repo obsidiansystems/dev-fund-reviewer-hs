@@ -1,0 +1,50 @@
+-- | Whose word an address is: a known third party's file or release, the
+-- Fund's own repository, a delivered repository, a writable GitHub page, or
+-- just another page.
+module Dfreview.Verify.TrustSpec (spec) where
+
+import Dfreview.Config (ThirdParties (..))
+import Dfreview.Types.Claim (Trust (..))
+import Dfreview.Verify.Trust (trustOfUrl)
+import Test.Hspec
+
+spec :: Spec
+spec = describe "trustOfUrl" $ do
+  let parties = ThirdParties ["thirdparty"] ["example.org"]
+      delivered = ["acme/widget", "other/delivered"]
+
+  it "is Independent for a listed owner's file at a branch" $
+    trustOfUrl parties delivered "https://github.com/thirdparty/lib/blob/main/src/lib.rs"
+      `shouldBe` Independent
+
+  it "is Independent for a listed owner's release" $
+    trustOfUrl parties delivered "https://github.com/thirdparty/lib/releases/tag/v1.0.0"
+      `shouldBe` Independent
+
+  it "is Web for a listed file with a query" $
+    trustOfUrl parties delivered "https://github.com/thirdparty/lib/blob/main/README.md?plain=1"
+      `shouldBe` Web
+
+  it "is Grantee for the Fund's own repository" $
+    trustOfUrl parties delivered "https://github.com/canton-foundation/canton-dev-fund/issues/7"
+      `shouldBe` Grantee
+
+  it "is Grantee for a delivered repository's own pages" $
+    trustOfUrl parties delivered "https://github.com/acme/widget/blob/main/src/main.rs"
+      `shouldBe` Grantee
+
+  it "is Grantee for an issue page, whatever the owner" $
+    trustOfUrl parties delivered "https://github.com/thirdparty/lib/issues/7"
+      `shouldBe` Grantee
+
+  it "is Grantee for an owner that owns a delivered repository" $
+    trustOfUrl parties delivered "https://github.com/acme/other/blob/main/x.rs"
+      `shouldBe` Grantee
+
+  it "is Independent for a page on a listed host" $
+    trustOfUrl parties delivered "https://example.org/page"
+      `shouldBe` Independent
+
+  it "is Web for a page on another host" $
+    trustOfUrl parties delivered "https://elsewhere.example/page"
+      `shouldBe` Web

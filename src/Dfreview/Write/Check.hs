@@ -1,0 +1,159 @@
+-- | The checks the writer makes on the text it is about to post, and on the
+-- bot comment it is about to write over. Nothing here writes: every refusal
+-- is a 'Left' in words, and the writer stops before its first call.
+--
+-- The writer runs where the App's token is, so it keeps its own small reader
+-- for the few things it must not trust: a live mention, a command on a line
+-- of its own, and the state line a later run may have written.
+module Dfreview.Write.Check
+  ( checkComment
+  , checkCc
+  , movedOn
+  , firstLine
+  , markerFirst
+  , liveMentions
+  ) where
+
+import Data.Char (isAlphaNum)
+import Data.List (find)
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.Config (commentMarker)
+import Dfreview.Types.Artifacts (StartArtifact (..))
+import Dfreview.Types.Run (RunInfo (..))
+import Dfreview.Types.State (BotState (..), RunEntry (..))
+
+-- | The first line of a comment, without a CR a Windows client left.
+firstLine :: Text -> Text
+firstLine body = case T.splitOn "\n" body of
+  [] -> ""
+  line : _ -> T.dropWhileEnd (== '\r') line
+
+-- | Whether a comment starts with the bot's marker, so that no other bot
+-- reads it as a command.
+markerFirst :: Text -> Bool
+markerFirst body = firstLine body == commentMarker
+
+-- | The longest comment GitHub takes, in characters. Every comment the
+-- writer posts is checked against it.
+maxChars :: Int
+maxChars = 64_000
+
+-- | The checks of the posting policy on a comment that is not a cc comment:
+-- it starts with the marker, its second line is a state line, it fits, it
+-- mentions nobody outside code, and no line of it starts a command.
+checkComment :: Text -> Either Text ()
+checkComment body = do
+  if markerFirst body then Right () else Left "the comment does not start with the marker"
+  case T.splitOn "\n" body of
+    _ : second : _ -> checkStateLine (T.dropWhileEnd (== '\r') second)
+    _ -> Left "the comment has no state line under the marker"
+  if T.length body <= maxChars
+    then Right ()
+    else Left ("the comment is " <> T.pack (show (T.length body)) <> " characters, more than GitHub takes")
+  case liveMentions body of
+    [] -> Right ()
+    mentions -> Left ("the comment mentions " <> T.intercalate ", " (map ("@" <>) mentions))
+  case find (\line -> T.isPrefixOf "/" (T.stripStart line)) (T.splitOn "\n" body) of
+    Nothing -> Right ()
+    Just _ -> Left "a line of the comment starts with a command"
+  where
+    checkStateLine line
+      | T.isPrefixOf stateLineStart line && " -->" `T.isSuffixOf` line = Right ()
+      | otherwise = Left "the second line of the comment is not a state line"
+
+-- | How a state line begins. The writer checks the shape only; the state's
+-- own reader does the rest where it is read.
+stateLineStart :: Text
+stateLineStart = "<!-- dfreview:state "
+
+-- | The checks of a cc comment: one line that says @cc @a @b@, one to three
+-- logins, each one the verify job allowed, and no mention below it.
+checkCc :: [Text] -> Text -> Either Text ()
+checkCc allowed body = do
+  let (first, rest) = case T.splitOn "\n" body of
+        [] -> ("", [])
+        line : more -> (T.dropWhileEnd (== '\r') line, more)
+      logins = mentionsIn first
+      allowedSet = Set.fromList (map T.toLower allowed)
+  if not (ccFirstLine first) then Left "the cc comment does not start with \"cc @\"" else Right ()
+  if length logins >= 1 && length logins <= 3
+    then Right ()
+    else Left ("the cc comment tags " <> T.pack (show (length logins)) <> " people, not one to three")
+  case filter (\login -> not (Set.member (T.toLower login) allowedSet)) logins of
+    [] -> Right ()
+    refused -> Left ("the cc comment tags " <> T.intercalate ", " refused <> ", which the verify job did not allow")
+  if any (T.isInfixOf "@") rest
+    then Left "the cc comment has an \"@\" past its first line"
+    else Right ()
+  if T.length body <= maxChars
+    then Right ()
+    else Left "the cc comment is longer than GitHub takes"
+
+-- | The first line of a cc comment: @cc@ and one to three logins, nothing else.
+ccFirstLine :: Text -> Bool
+ccFirstLine line = not (null logins) && T.strip line == "cc " <> T.intercalate " " (map ("@" <>) logins)
+  where
+    logins = mentionsIn line
+
+-- | Whether the bot comment has moved on since this run's start. The live
+-- state names a run newer than this one that the start did not know: another
+-- run wrote here, so this run must not overwrite it.
+movedOn :: BotState -> StartArtifact -> Bool
+movedOn live start = any newer liveRuns
+  where
+    thisRun = runId (startRun start)
+    known :: Set Int
+    known = Set.fromList (thisRun : map entryRun (stateRuns (startState start)))
+    liveRuns = maybe [] (: []) (stateLastRun live) <> map entryRun (stateRuns live)
+    newer run = run > thisRun && not (Set.member run known)
+
+-- | The logins mentioned by @\@login@ outside inline and fenced code.
+liveMentions :: Text -> [Text]
+liveMentions body = concatMap mentionsIn (outsideFences (T.splitOn "\n" body))
+
+-- | The lines of a comment that are not inside a fenced code block.
+outsideFences :: [Text] -> [Text]
+outsideFences = go False
+  where
+    go _ [] = []
+    go inside (line : rest)
+      | isFence line = go (not inside) rest
+      | inside = go inside rest
+      | T.isPrefixOf "<!--" (T.stripStart line) = go inside rest
+      | otherwise = line : go inside rest
+    isFence line =
+      let stripped = T.dropWhile (== ' ') line
+       in T.isPrefixOf "```" stripped || T.isPrefixOf "~~~" stripped
+
+-- | The logins mentioned by @\@login@ outside inline code on one line.
+mentionsIn :: Text -> [Text]
+mentionsIn line = go (withoutCodeSpans line)
+  where
+    go text = case T.breakOn "@" text of
+      (_, rest) | T.null rest -> []
+      (before, rest) ->
+        let after = T.drop 1 rest
+            (login, rest') = T.span isLoginChar after
+            okay = not (T.null login) && isAlphaNum (T.head login) && not (afterLogin before)
+         in (if okay then [login] else []) <> go rest'
+    isLoginChar c = isAlphaNum c || c == '-' || c == '_'
+    afterLogin before = case T.unsnoc before of
+      Nothing -> False
+      Just (_, c) -> isLoginChar c || c == '@'
+
+-- | The text with every inline code span blanked out. An unclosed run of
+-- backticks is taken as code to its end, as GitHub renders it.
+withoutCodeSpans :: Text -> Text
+withoutCodeSpans = go
+  where
+    go text = case T.breakOn "`" text of
+      (before, rest)
+        | T.null rest -> before
+        | otherwise ->
+            let (ticks, afterTicks) = T.span (== '`') rest
+                closing = T.replicate (T.length ticks) "`"
+                (_, afterCode) = T.breakOn closing afterTicks
+             in before <> " " <> go (T.drop (T.length closing) afterCode)

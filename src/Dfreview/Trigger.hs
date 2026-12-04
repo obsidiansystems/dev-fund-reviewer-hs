@@ -1,0 +1,190 @@
+-- | Whether an event of the Fund's repository starts a review, and with
+-- what charge, force and reaction.
+--
+-- This is the decision alone, as pure functions: the caller
+-- ('Dfreview.Job.Route', 'Dfreview.Job.Start') reads GitHub, resolves who
+-- is who, and hands the facts in as a 'Who'. The same rules decide an
+-- event twice: once when it arrives ('decide'), and again at the start of
+-- the run the decision dispatched, which does not trust its dispatch
+-- ('redecide').
+--
+-- The event and the decision's shapes are in "Dfreview.Trigger.Event" and
+-- "Dfreview.Trigger.Decision"; the commands and the status line have their
+-- own modules.
+module Dfreview.Trigger
+  ( -- * The event
+    Sender (..)
+  , Event (..)
+  , senderOf
+    -- * The facts of one issue
+  , Who (..)
+  , whoByBot
+  , whoStartable
+  , chargedToday
+    -- * The decision
+  , Code (..)
+  , Reaction (..)
+  , reactionWord
+  , Mark (..)
+  , Decision (..)
+  , StartRequest (..)
+  , Refusal (..)
+  , decide
+  , dailyDecision
+  , redecide
+    -- * The commands' first lines
+  , isMarkLine
+  , markLine
+  , isVerifyLine
+  , verifyNamed
+    -- * The status line
+  , statusLine
+  , withStatusLine
+  , statusLineOf
+  ) where
+
+import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.Trigger.Commands (isMarkLine, isVerifyLine, markLine, verifyNamed)
+import Dfreview.Trigger.Decision
+import Dfreview.Trigger.Event
+import Dfreview.Trigger.Facts (Who (..), chargedToday, whoStartable)
+import Dfreview.Trigger.Status (statusLine, statusLineOf, withStatusLine)
+import Dfreview.Types.Run (Mode (..), Trigger (..))
+import Dfreview.Types.State (BotState (..))
+
+-- | Whether an event is from a bot account: the payload says so, the login
+-- ends in @[bot]@, or it is the bot's own.
+whoByBot :: Who -> Sender -> Bool
+whoByBot who sender =
+  senderBot sender
+    || "[bot]" `T.isSuffixOf` T.toLower (senderLogin sender)
+    || T.toLower (senderLogin sender) == T.toLower (whoBotLogin who)
+
+-- The event matrix --------------------------------------------------------
+
+-- | Decide one event, by the matrix of the review's design:
+--
+--  * an event from a bot account starts nothing;
+--  * a comment whose first line is @/wrong \<id\> [reason]@ is a mark;
+--  * a comment whose first line is @/verify [@login...]@ is a start
+--    request, and so is the start label;
+--  * a comment or issue body that reads as a delivery report starts a run
+--    when the grantee set wrote it;
+--  * a manual dispatch starts a run for whoever dispatched it;
+--  * the daily pass is 'dailyDecision'.
+decide :: Who -> Event -> Decision
+decide who event
+  | Just sender <- senderOf event
+  , whoByBot who sender =
+      No (Refusal CodeBot ("Events from bot accounts start nothing (`" <> senderLogin sender <> "`).") Nothing)
+  | otherwise = case event of
+      CommentCreated _ cid body author
+        | Just mark <- markLine who (senderLogin author) body -> Marked mark
+        | Just named <- verifyNamed body -> startRequest who ByCommand (senderLogin author) (Just cid) named
+        | not (whoMilestone who) -> notMilestone
+        | not (whoCouldBeReport who body) -> notReport
+        | otherwise -> reportChange who ByReport (senderLogin author) (Just cid)
+      CommentEdited _ cid body author changed
+        | not (whoMilestone who) -> notMilestone
+        | not changed -> nothingChanged
+        | not (whoCouldBeReport who body) -> notReport
+        | otherwise -> reportChange who ByReportEdit (senderLogin author) (Just cid)
+      IssueOpened _ body author
+        | not (whoMilestone who) -> notMilestone
+        | not (whoCouldBeReport who body) -> notReport
+        | otherwise -> reportChange who ByReport (senderLogin author) Nothing
+      IssueEdited _ body author changed
+        | not (whoMilestone who) -> notMilestone
+        | not changed -> nothingChanged
+        | not (whoCouldBeReport who body) -> notReport
+        | otherwise -> reportChange who ByReportEdit (senderLogin author) Nothing
+      IssueLabeled _ by label
+        | T.toLower label /= T.toLower (whoStartLabel who) ->
+            No (Refusal CodeIgnored "Only the start label starts a review." Nothing)
+        | otherwise -> startRequest who ByLabel by Nothing []
+      Daily -> dailyDecision who (whoReportHash who)
+      ManualDispatch _ actor mode commentId -> manualDispatch who actor mode commentId
+
+-- The start's own decision ------------------------------------------------
+
+-- | Decide the run a dispatch admits again, by the rule its trigger had,
+-- and not as a manual run: a command is the comment the dispatch names
+-- (which must read @/verify@), a label is the label by the actor, a report
+-- is a report change by the actor, the daily pass is 'dailyDecision', and a
+-- manual dispatch is the manual rule. A measurement is always a forced,
+-- uncharged start, whatever its trigger.
+redecide :: Who -> Trigger -> Maybe Text -> Maybe (Int, Text) -> Mode -> Decision
+redecide who trigger actor comment mode
+  | mode == Measure = Start (measurement trigger actor comment)
+  | otherwise = case trigger of
+      ByCommand -> case (actor, comment) of
+        (Just by, Just (cid, body))
+          | Just named <- verifyNamed body -> startRequest who ByCommand by (Just cid) named
+        _ -> No (Refusal CodeIgnored "The run names no `/verify` comment of its starter." Nothing)
+      ByLabel -> startRequest who ByLabel (namedBy actor) Nothing []
+      ByReport -> reportRedecide who ByReport actor comment
+      ByReportEdit -> reportRedecide who ByReportEdit actor comment
+      ByDaily -> dailyDecision who (whoReportHash who)
+      ByManual -> manualDispatch who actor mode (fst <$> comment)
+
+-- | The actor a start names. A dispatch without one cannot have made a
+-- command, so the command's rule refuses it.
+namedBy :: Maybe Text -> Text
+namedBy = maybe "" id
+
+-- | A report change the start decides again. The comment the dispatch names
+-- must read as a report when it is there; the issue body is the report when
+-- it is not.
+reportRedecide :: Who -> Trigger -> Maybe Text -> Maybe (Int, Text) -> Decision
+reportRedecide who trigger actor comment = case comment of
+  Nothing -> reportChange who trigger (namedBy actor) Nothing
+  Just (cid, body)
+    | whoCouldBeReport who body -> reportChange who trigger (namedBy actor) (Just cid)
+    | otherwise -> No (Refusal CodeNotReport "The comment is not a delivery report." Nothing)
+
+-- | A measurement: forced and uncharged whoever dispatched it, and of no
+-- trigger's rule.
+measurement :: Trigger -> Maybe Text -> Maybe (Int, Text) -> StartRequest
+measurement trigger actor comment =
+  StartRequest
+    { requestTrigger = trigger
+    , requestStarter = actor
+    , requestCharged = False
+    , requestForce = True
+    , requestCommentId = fst <$> comment
+    , requestLink = []
+    , requestReaction = Nothing
+    , requestMode = Measure
+    , requestReason = "Measurement run" <> maybe "" (\name -> " by `" <> name <> "`") actor
+    }
+
+-- The daily pass ----------------------------------------------------------
+
+-- | The daily pass's decision for one issue. It reviews the report when the
+-- hash of what the posted review read differs from the report as the issue
+-- stands now, or when no review was posted yet; an unchanged report is
+-- skipped, with a closed or non-milestone issue and an issue without a
+-- report of the grantee set.
+dailyDecision :: Who -> Text -> Decision
+dailyDecision who hash
+  | not (whoMilestone who) = No (Refusal CodeNotMilestone "Not a milestone issue." Nothing)
+  | not (whoOpen who) = No (Refusal CodeClosed "The daily pass skips closed issues." Nothing)
+  | not (whoReported who) = No (Refusal CodeNoReport "Daily pass: no delivery report on this issue." Nothing)
+  | unchanged = No (Refusal CodeUnchanged "Daily pass: nothing changed since the review the comment shows." Nothing)
+  | otherwise =
+      admit
+        who
+        StartRequest
+          { requestTrigger = ByDaily
+          , requestStarter = Nothing
+          , requestCharged = False
+          , requestForce = False
+          , requestCommentId = Nothing
+          , requestLink = []
+          , requestReaction = Nothing
+          , requestMode = Review
+          , requestReason = "Daily pass: the delivery report changed."
+          }
+  where
+    unchanged = stateReportHash (whoState who) == Just hash

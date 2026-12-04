@@ -1,0 +1,167 @@
+-- | Tests of the champion gate's pure decision.
+module Dfreview.Gates.ChampionSpec (spec) where
+
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Time.Clock (UTCTime)
+import Data.Time.Format (defaultTimeLocale, parseTimeOrError)
+import Dfreview.Gates.Board (BoardMove (..), BoardRead (..))
+import Dfreview.Gates.Champion (ChampionFacts (..), ChampionSettings (..), decide)
+import Dfreview.Types.Gate (GateResult (..), Level (..))
+import Test.Hspec (Spec, describe, it, shouldBe)
+
+spec :: Spec
+spec = do
+  describe "decide" $ do
+    it "passes when a champion moved the milestone to the endorsed status" $ do
+      let facts =
+            factsWith
+              { champBoard =
+                  Just
+                    readableBoard
+                      { boardStatus = Just "Ready for Vote"
+                      , boardMoves =
+                          [ move "2026-11-01T10:00:00Z" "In Progress" "Ready for Vote" "champion"
+                          ]
+                      }
+              }
+          result = decide settings facts
+       in do
+            gateLevel result `shouldBe` GatePass
+            gateSummary result `shouldBe` "champion, the champion, moved this milestone to Ready for Vote on 2026-11-01."
+
+    it "passes when a champion moved it to a later status" $ do
+      let facts =
+            factsWith
+              { champBoard =
+                  Just
+                    readableBoard
+                      { boardStatus = Just "Milestone Approved"
+                      , boardMoves =
+                          [ move "2026-11-01T10:00:00Z" "Ready for Vote" "Milestone Approved" "champion"
+                          , move "2026-10-31T10:00:00Z" "In Progress" "Ready for Vote" "champion"
+                          ]
+                      }
+              }
+       in gateLevel (decide settings facts) `shouldBe` GatePass
+
+    it "passes when a champion commented after the delivery report" $ do
+      let facts =
+            factsWith
+              { champBoard = Just readableBoard {boardStatus = Just "In Progress", boardMoves = []}
+              , champComments = [("champion", at "2026-11-05T09:00:00Z"), ("grantee", at "2026-11-04T09:00:00Z")]
+              }
+          result = decide settings facts
+       in do
+            gateLevel result `shouldBe` GatePass
+            "after the delivery report of 2026-11-04" `T.isInfixOf` gateSummary result `shouldBe` True
+            "does not judge what the comment says" `T.isInfixOf` gateSummary result `shouldBe` True
+
+    it "flags when someone else set the endorsed status and no champion commented" $ do
+      let facts =
+            factsWith
+              { champBoard =
+                  Just
+                    readableBoard
+                      { boardStatus = Just "Ready for Vote"
+                      , boardMoves = [move "2026-11-01T10:00:00Z" "In Progress" "Ready for Vote" "someone-else"]
+                      }
+              }
+          result = decide settings facts
+       in do
+            gateLevel result `shouldBe` GateFlag
+            "who is not the champion" `T.isInfixOf` gateSummary result `shouldBe` True
+
+    it "is unknown when no champion is known" $ do
+      gateLevel (decide settings factsWith {champChampions = []}) `shouldBe` GateUnknown
+
+    it "is unknown when there is no delivery report and no board move" $ do
+      let result = decide settings factsWith {champLatestReport = Nothing, champBoard = Just unreadableBoard}
+       in do
+            gateLevel result `shouldBe` GateUnknown
+            "No delivery report was found" `T.isInfixOf` gateSummary result `shouldBe` True
+
+    it "is unknown without a report when the board could not be read" $ do
+      let result = decide settings factsWith {champLatestReport = Nothing, champBoard = Just unreadableBoard}
+       in do
+            gateLevel result `shouldBe` GateUnknown
+            "No delivery report was found" `T.isInfixOf` gateSummary result `shouldBe` True
+            "no Projects read access" `T.isInfixOf` gateSummary result `shouldBe` True
+
+    it "flags with a report and no champion comment when the board could not be read" $ do
+      let result =
+            decide
+              settings
+              factsWith
+                { champBoard = Just unreadableBoard
+                , champComments = [("grantee", at "2026-11-05T09:00:00Z")]
+                }
+       in do
+            gateLevel result `shouldBe` GateFlag
+            "could not read the board" `T.isInfixOf` gateSummary result `shouldBe` True
+
+    it "says when a champion is in the grantee set" $ do
+      let facts =
+            factsWith
+              { champGrantees = Just ["champion"]
+              , champBoard =
+                  Just
+                    readableBoard
+                      { boardStatus = Just "Ready for Vote"
+                      , boardMoves = [move "2026-11-01T10:00:00Z" "In Progress" "Ready for Vote" "champion"]
+                      }
+              }
+       in "champion is also in the grantee set" `T.isInfixOf` gateSummary (decide settings facts) `shouldBe` True
+
+    it "flags with no sign of the champion at all" $ do
+      let result = decide settings factsWith
+       in do
+            gateLevel result `shouldBe` GateFlag
+            "No sign that the champion (champion)" `T.isInfixOf` gateSummary result `shouldBe` True
+
+-- The settings, the facts and their pieces ------------------------------
+
+settings :: ChampionSettings
+settings =
+  ChampionSettings
+    { champEndorsedStatus = "Ready for Vote"
+    , champLaterStatuses = ["Milestone Approved", "Payment under way", "Done"]
+    }
+
+-- A report on 2026-11-04, one champion, one comment by someone else.
+factsWith :: ChampionFacts
+factsWith =
+  ChampionFacts
+    { champChampions = ["champion"]
+    , champBoard = Just readableBoard
+    , champLatestReport = Just (at "2026-11-04T09:00:00Z")
+    , champComments = [("grantee", at "2026-11-03T09:00:00Z")]
+    , champGrantees = Just []
+    }
+
+readableBoard :: BoardRead
+readableBoard =
+  BoardRead
+    { boardReadable = True
+    , boardProblem = Nothing
+    , boardOnBoard = True
+    , boardStatus = Just "In Progress"
+    , boardMoves = []
+    }
+
+unreadableBoard :: BoardRead
+unreadableBoard =
+  BoardRead
+    { boardReadable = False
+    , boardProblem = Just "the token cannot read the board (no Projects read access)"
+    , boardOnBoard = False
+    , boardStatus = Nothing
+    , boardMoves = []
+    }
+
+move :: Text -> Text -> Text -> Text -> BoardMove
+move at_ from to by =
+  BoardMove {boardMoveAt = at at_, boardMoveBy = Just by, boardMoveFrom = Just from, boardMoveTo = to}
+
+at :: Text -> UTCTime
+at stamp = parseTimeOrError True defaultTimeLocale "%FT%TZ" (T.unpack stamp)

@@ -1,0 +1,201 @@
+-- | What a reviewer can open in the report's lines, and what the code says
+-- of the model's map: the statuses a map may name, and the refusals when
+-- its claims do not say what the status says.
+module Dfreview.Evidence.ArtifactsSpec (spec) where
+
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.Evidence.Artifacts
+import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
+import Dfreview.Types.Evidence (Mapping (..), MapStatus (..))
+import Dfreview.Types.Milestone
+  ( Context (..)
+  , IssueRef (..)
+  , IssueState (..)
+  , ReportComment (..)
+  , Target (..)
+  )
+import Test.Hspec
+
+-- | A delivery report of two comments, whose lines the claims cite.
+theContext :: Context
+theContext =
+  Context
+    { contextIssue = anIssue 42
+    , contextSpec = error "the artifacts read no criterion"
+    , contextDelivery = [aComment 0 10 (T.unlines reportLines), aComment 5 20 (T.unlines laterLines)]
+    , contextLater = []
+    , contextTargets = [aTarget "acme/sdk"]
+    }
+
+anIssue :: Int -> Dfreview.Types.Milestone.IssueRef
+anIssue number =
+  IssueRef
+    { issueRefNumber = number
+    , issueRefTitle = "Milestone 1"
+    , issueRefUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/42"
+    , issueRefState = Open
+    , issueRefBody = ""
+    }
+
+-- | The first comment's lines, which the report claims cite.
+reportLines :: [Text]
+reportLines =
+  [ "Delivery of milestone 1."
+  , "The SDK is released: https://github.com/acme/sdk/releases/tag/v1.0.0"
+  , "Read the guide at `docs/guide.md`, and the crate `acme-core@1.2.3` is on crates.io."
+  , "See acme/other#7 for the upstream change."
+  , "The parties on the ledger are alice::1220abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456, and the update 1220abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789 was posted."
+  , "The commit is `acme/sdk` | `abc1234`."
+  , "The tests pass: 42 passed, 0 failed."
+  , "This line holds nothing a reviewer can open."
+  , "The evidence went to the committee only."
+  , "A7 was deferred to the next milestone."
+  ]
+
+-- | The second comment's lines.
+laterLines :: [Text]
+laterLines =
+  [ "A later note."
+  , "The demo is live at https://demo.acme.example/"
+  ]
+
+-- | One comment of the report, at an id and a time of its own.
+aComment :: Int -> Int -> Text -> ReportComment
+aComment ident day body =
+  ReportComment
+    { reportId = ident
+    , reportAuthor = "acme-dev"
+    , reportCreatedAt = read ("2026-01-" <> show (10 + day :: Int) <> " 10:00:00 UTC")
+    , reportEditedAt = Nothing
+    , reportUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/42#issuecomment-" <> T.pack (show ident)
+    , reportBody = body
+    }
+
+-- | The delivered repository, at a commit the report names.
+aTarget :: Text -> Target
+aTarget repo =
+  Target
+    { targetRepo = repo
+    , targetSha = "abc1234def5678"
+    , targetHow = "tag v1.0.0 named in the report"
+    , targetGuessed = False
+    , targetBeforeReport = True
+    }
+
+-- | The lines of comment 0, from 1 to 10.
+comment0 :: Int -> Int -> ClaimInput
+comment0 = ReportText 0
+
+spec :: Spec
+spec = describe "Dfreview.Evidence.Artifacts" $ do
+  describe "artifactsIn" $ do
+    it "finds a link" $
+      artifactsIn (line 2) `shouldBe` [Artifact KindUrl "https://github.com/acme/sdk/releases/tag/v1.0.0"]
+
+    it "finds a backticked path and a package version on the same line" $
+      artifactsIn (line 3)
+        `shouldMatchList` [Artifact KindPath "docs/guide.md", Artifact KindPackage "acme-core@1.2.3"]
+
+    it "finds a short pull request reference" $
+      artifactsIn (line 4) `shouldBe` [Artifact KindPull "acme/other#7"]
+
+    it "finds a party ID and an update ID, and no update in the party's fingerprint" $
+      artifactsIn (line 5)
+        `shouldContain` [Artifact KindUpdate "1220abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"]
+
+    it "finds a pinned commit" $
+      artifactsIn (line 6) `shouldContain` [Artifact KindPin "abc1234"]
+
+    it "finds a pasted test log" $
+      artifactsIn (line 7) `shouldBe` [Artifact KindLog "test output"]
+
+    it "finds nothing in a plain sentence" $
+      artifactsIn (line 8) `shouldBe` []
+
+    it "finds no Fund pull request, which is the proposal, and no link of its own" $
+      artifactsIn "The proposal is at https://github.com/canton-foundation/canton-dev-fund/pull/7."
+        `shouldBe` []
+
+  describe "judgeMapping" $ do
+    it "accepts none with no claims" $
+      judgeMapping theContext [] Map.empty (Mapping "A1" MapNone []) `shouldBe` Right ()
+
+    it "refuses none with claims" $ do
+      let accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 8 8))
+      judgeMapping theContext [] accepted (Mapping "A1" MapNone ["abc123"])
+        `shouldSatisfy` refusedWith "none cites no claims"
+
+    it "accepts a statement whose lines hold nothing to open" $ do
+      let accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 8 8))
+      judgeMapping theContext [] accepted (Mapping "A1" MapStatement ["abc123"]) `shouldBe` Right ()
+
+    it "refuses a statement whose lines hold a link" $ do
+      let accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 2 2))
+      judgeMapping theContext [] accepted (Mapping "A1" MapStatement ["abc123"])
+        `shouldSatisfy` refusedWith "the cited lines hold something"
+
+    it "refuses a statement whose lines say the evidence is private" $ do
+      let accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 9 9))
+      judgeMapping theContext [] accepted (Mapping "A1" MapStatement ["abc123"])
+        `shouldSatisfy` refusedWith "went to the committee only"
+
+    it "accepts not_delivered whose lines say it was deferred" $ do
+      let accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 10 10))
+      judgeMapping theContext [] accepted (Mapping "A1" MapNotDelivered ["abc123"]) `shouldBe` Right ()
+
+    it "refuses not_delivered whose lines say nothing of a deferral" $ do
+      let accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 8 8))
+      judgeMapping theContext [] accepted (Mapping "A1" MapNotDelivered ["abc123"])
+        `shouldSatisfy` refusedWith "deferred, changed or not delivered"
+
+    it "accepts private whose lines say the evidence went to the committee" $ do
+      let accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 9 9))
+      judgeMapping theContext [] accepted (Mapping "A1" MapPrivate ["abc123"]) `shouldBe` Right ()
+
+    it "accepts evidence whose lines hold a link" $ do
+      let accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 2 2))
+      judgeMapping theContext [] accepted (Mapping "A1" MapEvidence ["abc123"]) `shouldBe` Right ()
+
+    it "refuses evidence whose lines hold nothing a reviewer can open" $ do
+      let accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 8 8))
+      judgeMapping theContext [] accepted (Mapping "A1" MapEvidence ["abc123"])
+        `shouldSatisfy` refusedWith "hold nothing a reviewer can open"
+
+    it "refuses a claim the code did not accept" $ do
+      judgeMapping theContext [] Map.empty (Mapping "A1" MapEvidence ["zzz999"])
+        `shouldSatisfy` refusedWith "not accepted claims"
+
+    it "refuses evidence that cites a claim of a kind the pass does not use" $ do
+      let accepted = Map.singleton "abc123" (aClaim "abc123" (TextAtRef "acme/sdk" "src/Main.hs" 1 5))
+      judgeMapping theContext [] accepted (Mapping "A1" MapEvidence ["abc123"])
+        `shouldSatisfy` refusedWith "claims are not used here"
+
+-- | One line of the first comment, by its number.
+line :: Int -> Text
+line n = T.lines (reportCommentBody 0) !! (n - 1)
+
+-- | The body of one comment of the context.
+reportCommentBody :: Int -> Text
+reportCommentBody ident =
+  T.concat [reportBody comment | comment <- contextDelivery theContext, reportId comment == ident]
+
+-- | One claim code accepted, with its id and input.
+aClaim :: Text -> ClaimInput -> VerifiedClaim
+aClaim ident input =
+  VerifiedClaim
+    { claimId = ident
+    , claimInput = input
+    , claimTrust = minBound
+    , claimStanding = minBound
+    , claimSummary = ""
+    , claimQuote = Nothing
+    , claimSources = []
+    }
+
+-- | Whether the answer is a refusal that says these words.
+refusedWith :: Text -> Either Text () -> Bool
+refusedWith said = \case
+  Left why -> said `T.isInfixOf` why
+  Right () -> False

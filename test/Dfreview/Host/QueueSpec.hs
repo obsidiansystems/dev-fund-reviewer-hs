@@ -1,0 +1,134 @@
+-- | The pure rules of "Dfreview.Host.Queue": the daily limit, one plan per
+-- run attempt, the worker's order, and the names a signed result lets the
+-- log route serve.
+module Dfreview.Host.QueueSpec (spec) where
+
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Time (UTCTime (..), addUTCTime)
+import Dfreview.Host.Queue
+import Dfreview.Types.Check (Status (..))
+import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..), SandboxResult (..))
+import Test.Hspec
+
+-- A day and the plans of it ------------------------------------------------
+
+today :: UTCTime
+today = UTCTime (toEnum 0) 0
+
+later :: Int -> UTCTime
+later hours = addUTCTime (fromIntegral (hours * 3600)) today
+
+-- | A plan of an issue, taken at a time, with an id of its own.
+taken :: Text -> Int -> UTCTime -> PlanRecord
+taken planId issue acceptedAt =
+  PlanRecord
+    { planRecordId = planId
+    , planRecordIssue = issue
+    , planRecordRun = 1
+    , planRecordAttempt = 1
+    , planRecordBodySha256 = planId
+    , planRecordAcceptedAt = acceptedAt
+    , planRecordState = Queued
+    , planRecordError = Nothing
+    }
+
+plansWith :: [PlanRecord] -> Map.Map Text PlanRecord
+plansWith records = Map.fromList [(planRecordId r, r) | r <- records]
+
+dayOfSix :: Map.Map Text PlanRecord
+dayOfSix = plansWith [taken (T.pack ("plan" <> show n)) 7 (later n) | n <- [1 .. 6 :: Int]]
+
+-- A result and one of its runs ---------------------------------------------
+
+logFile :: LogFile
+logFile = LogFile {logName = "run-1.log", logBytes = 5, logSha256 = "abc"}
+
+run :: Maybe LogFile -> RunRecord
+run logged =
+  RunRecord
+    { recordId = "run-1"
+    , recordRepo = "owner/repo"
+    , recordSha = "0123456789abcdef0123456789abcdef01234567"
+    , recordCommand = "cargo test"
+    , recordStatus = Pass
+    , recordDetail = "it ended"
+    , recordExit = Just 0
+    , recordTimedOut = False
+    , recordNetwork = Offline
+    , recordTests = Nothing
+    , recordLog = logged
+    }
+
+result :: SandboxResult
+result =
+  SandboxResult
+    { resultPlanSha256 = "plan"
+    , resultIssue = 7
+    , resultRun = 1
+    , resultRuns = [run (Just logFile), run Nothing]
+    , resultNotes = []
+    }
+
+spec :: Spec
+spec = do
+  describe "takePlan" $ do
+    it "takes a plan of an issue with room in the day" $
+      takePlan dayOfSix 8 2 1 "new-body" (later 7)
+        `shouldSatisfy` either (const False) (\r -> planRecordState r == Queued && planRecordIssue r == 8)
+
+    it "refuses a seventh plan of one issue on one day" $
+      takePlan dayOfSix 7 2 1 "new-body" (later 7) `shouldSatisfy` isLeftWith "limit"
+
+    it "counts the day in UTC: yesterday's plans leave room today" $ do
+      let yesterday = plansWith [taken (T.pack ("plan" <> show n)) 7 (addUTCTime (-86400) today) | n <- [1 .. 6 :: Int]]
+      takePlan yesterday 7 2 1 "new-body" (later 7) `shouldSatisfy` isRight
+
+    it "gives the same body of the same run attempt the plan it took first" $ do
+      let plans = plansWith [taken "plan1" 7 (later 1)]
+          first = case takePlan plans 7 1 1 "plan1" (later 1) of
+            Left problem -> problem
+            Right record -> planRecordId record
+      takePlan plans 7 1 1 "plan1" (later 9) `shouldSatisfy` either (const False) ((== first) . planRecordId)
+
+    it "refuses another body for a run attempt that sent one" $
+      takePlan (plansWith [taken "plan1" 7 (later 1)]) 7 1 1 "another-body" (later 2)
+        `shouldSatisfy` isLeftWith "already sent"
+
+  describe "startNext" $ do
+    it "has nothing to run when no plan waits" $ do
+      startNext Map.empty `shouldBe` (Map.empty, Nothing)
+
+    it "marks the waiting plan it took first as running" $ do
+      let first = taken "first" 7 (later 1)
+          second = taken "second" 7 (later 2)
+          (plans, next) = startNext (plansWith [second, first])
+      fmap planRecordId next `shouldBe` Just "first"
+      fmap planRecordState (Map.lookup "first" plans) `shouldBe` Just Running
+      fmap planRecordState (Map.lookup "second" plans) `shouldBe` Just Queued
+
+  describe "finishPlan" $ do
+    it "marks a plan done when it wrote its result" $ do
+      let plans = finishPlan "first" Nothing (plansWith [taken "first" 7 (later 1)])
+      fmap planRecordState (Map.lookup "first" plans) `shouldBe` Just Done
+
+    it "marks a failed plan with the reason it gave" $ do
+      let plans = finishPlan "first" (Just "it broke") (plansWith [taken "first" 7 (later 1)])
+      fmap planRecordState (Map.lookup "first" plans) `shouldBe` Just Failed
+      fmap planRecordError (Map.lookup "first" plans) `shouldBe` Just (Just "it broke")
+
+  describe "servableLog" $ do
+    it "serves a file the result names" $
+      fmap logName (servableLog result "run-1.log") `shouldBe` Just "run-1.log"
+
+    it "serves no file the result does not name" $
+      servableLog result "another.log" `shouldBe` Nothing
+
+isLeftWith :: Text -> Either Text a -> Bool
+isLeftWith word outcome = case outcome of
+  Left problem -> word `T.isInfixOf` problem
+  Right _ -> False
+
+isRight :: Either Text a -> Bool
+isRight = either (const False) (const True)

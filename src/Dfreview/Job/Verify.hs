@@ -1,0 +1,171 @@
+-- | The verify job: open every cited source again, drop what the second
+-- read does not confirm, render the one comment, apply the posting
+-- policy, and write what the publish job and the writer post. The job
+-- holds no model and no write credential.
+module Dfreview.Job.Verify (verifyJob) where
+
+import Control.Monad (unless)
+import Data.List (find, nub)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.IO qualified as TIO
+import Dfreview.Artifact (Name (..), writeOutput)
+import Dfreview.Config (ThirdParties, loadHostKeys, loadThirdParties)
+import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
+import Dfreview.Job.Sandbox (planOf)
+import Dfreview.Post.Input (ReviewData (..), buildReviewData, wasRefunded)
+import Dfreview.Post.Policy (TagPlan (..), allowedLinks, ccComment, checkPublish, chooseTags, linkProblems)
+import Dfreview.Post.Recheck (Rechecked (..), recheck)
+import Dfreview.Post.Render (fitComment, renderComment)
+import Dfreview.Sandbox.Signing (acceptResult)
+import Dfreview.State (refundRun, withState)
+import Dfreview.Types.Artifacts
+  ( AssessArtifact (..)
+  , ChecksArtifact (..)
+  , CommentWrite (..)
+  , FinalArtifact (..)
+  , InvestigateArtifact (..)
+  , Reaction (..)
+  , StartArtifact (..)
+  )
+import Dfreview.Types.Milestone (Criterion (..), IssueRef (..), IssueState (..), Spec (..), contextIssue, contextReportTime, contextSpec)
+import Dfreview.Types.Run (Mode (..), RunInfo (..))
+import Dfreview.Types.Sandbox (Plan, SandboxResult (..), Signed (..))
+import Dfreview.Types.State (BotState (..))
+import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..))
+import Dfreview.Verify.Sources (Facts (..), liveSources)
+import System.FilePath ((</>))
+
+-- | The comment of one review, checked once more and written as
+-- @final.json@ and @final.md@. A comment that breaks the posting policy
+-- fails the job, so nothing of this run is written past its inputs.
+verifyJob :: Env -> Bool -> IO FinalArtifact
+verifyJob env allowUnsigned = do
+  start <- readInput env Start
+  checks <- readInput env Checks
+  evidence <- readOptionalInput env Evidence
+  investigate <- readOptionalInput env Investigate
+  assess <- readOptionalInput env Assess
+  sandbox <- readOptionalInput env Sandbox
+  let plan' = planOf start checks (maybe [] investigateQueued investigate)
+  accepted <- traverse (acceptSandbox env allowUnsigned plan') sandbox
+  let (result, note) = case accepted of
+        Just (Right ok) -> (Just ok, Nothing)
+        Just (Left why) -> (Nothing, Just why)
+        Nothing -> (Nothing, Nothing)
+      review = buildReviewData start checks evidence investigate assess result note
+  rechecked <- recheckedOf env review
+  let plan = if retrospective review then TagPlan [] [] [] else tagsOf review rechecked
+      cc = ccComment plan
+      state = nextState review (tagPlanFresh plan)
+      body = withState state (fitComment (renderComment review rechecked))
+      post = not (isMeasurement review)
+      board = if retrospective review then Nothing else reviewBoard review
+      problems =
+        checkPublish (startIssue start) (tagPlanTags plan) body cc
+          <> linkProblems (allowedLinks review rechecked) body
+  unless (null problems) $
+    fail (T.unpack ("the comment breaks the posting policy: " <> T.intercalate "; " problems))
+  let final =
+        FinalArtifact
+          { finalIssue = startIssue start
+          , finalRun = runId (startRun start)
+          , finalPost = post
+          , finalComment = CommentWrite (startComment start >>= commentWriteId) body
+          , finalCc = cc
+          , finalAllowTags = tagPlanTags plan
+          , finalBoard = board
+          , finalReaction =
+              if post
+                then Reaction <$> runCommentId (startRun start) <*> Just "rocket"
+                else Nothing
+          , finalState = state
+          , finalReportChangedAt = contextReportTime (checksContext checks)
+          }
+  _ <- writeResult env Final final
+  TIO.writeFile (envDir env </> "final.md") (body <> "\n")
+  writeOutput "post" (if post then "true" else "false")
+  pure final
+
+-- | Whether this run is a measurement, which posts nothing.
+isMeasurement :: ReviewData -> Bool
+isMeasurement review = reviewBoard review == Nothing && runMode (startRun (reviewStart review)) == Measure
+
+-- | Whether the issue is closed. Such a review is retrospective: it tags
+-- nobody and leaves the board as it is.
+retrospective :: ReviewData -> Bool
+retrospective review = issueRefState (contextIssue (checksContext (reviewChecks review))) == Closed
+
+-- | The second read: the sources and facts of the review, then the
+-- recheck of every cited claim.
+recheckedOf :: Env -> ReviewData -> IO Rechecked
+recheckedOf env review = do
+  thirdParties <- loadThirdParties (envRoot env)
+  let facts = factsOf review thirdParties
+  sources <- liveSources (envGitHub env) (envHttp env) (envDir env) facts
+  recheck sources facts (criteriaOf review) (maybe emptyAssessment id (assessmentOf review))
+
+-- | An assessment the passes did not make: no verdicts, no claims.
+emptyAssessment :: Assessment
+emptyAssessment = Assessment [] [] "" Nothing
+
+-- | What the review already knows, which the claims may point into.
+factsOf :: ReviewData -> ThirdParties -> Facts
+factsOf review thirdParties =
+  Facts
+    { factsContext = checksContext (reviewChecks review)
+    , factsChecks = checksChecks (reviewChecks review)
+    , factsRuns = maybe [] resultRuns (reviewResult review)
+    , factsThirdParties = thirdParties
+    }
+
+-- | The criteria this milestone is judged by.
+criteriaOf :: ReviewData -> [Criterion]
+criteriaOf = specCriteria . contextSpec . checksContext . reviewChecks
+
+-- | The assessment the model passes made, when one was made.
+assessmentOf :: ReviewData -> Maybe Assessment
+assessmentOf review = reviewAssess review >>= assessAssessment
+
+-- | The test host's result, when one of the host's keys signed it for
+-- this run's plan. An unsigned one is taken only when the run allows it.
+acceptSandbox :: Env -> Bool -> Plan -> Signed -> IO (Either Text SandboxResult)
+acceptSandbox env allowUnsigned plan signed = do
+  keys <- loadHostKeys (envRoot env)
+  pure (acceptResult keys allowUnsigned plan signed)
+
+-- | Who a run asks for a look: the champions, then the tagging list, for
+-- the criteria with a heads-up.
+tagsOf :: ReviewData -> Rechecked -> TagPlan
+tagsOf review rechecked =
+  chooseTags
+    (startTagging (reviewStart review))
+    (startChampions (reviewStart review))
+    (startGrantees (reviewStart review))
+    (stateTagged (startState (reviewStart review)))
+    (startAreas (reviewStart review))
+    headsUps
+  where
+    headsUps =
+      [ (verdictItem v, criterionTextOf (verdictItem v))
+      | v <- recheckedVerdicts rechecked
+      , verdictVerdict v == HeadsUp
+      ]
+    criterionTextOf ident = maybe "" criterionText (find ((== ident) . criterionId) criteria)
+    criteria = specCriteria (contextSpec (checksContext (reviewChecks review)))
+
+-- | The state the comment carries: the start's, with this run as the last
+-- one, the hash of the report the checks read, and everyone the bot has
+-- tagged on the issue, this run's first tags included, at most a hundred. A run that found no report, or whose
+-- AI review did not run, is refunded.
+nextState :: ReviewData -> [Text] -> BotState
+nextState review tagged = charged
+  where
+    start = reviewStart review
+    entered =
+      (startState start)
+        { stateReportHash = Just (checksReportHash (reviewChecks review))
+        , stateLastRun = Just (runId (startRun start))
+        , stateTagged = take 100 (nub (stateTagged (startState start) <> tagged))
+        }
+    charged = if wasRefunded review then refundRun (runId (startRun start)) entered else entered

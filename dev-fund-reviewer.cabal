@@ -25,15 +25,17 @@ common shared
     , http-client
     , http-client-tls
     , http-types
-    , memory
     , network
     , optparse-applicative
     , pcre2
     , process
+    , ram
+    , scientific
     , tagsoup
     , temporary
     , text
     , time
+    , unix
     , vector
     , wai
     , warp
@@ -42,7 +44,196 @@ common shared
 library
   import:          shared
   hs-source-dirs:  src
-  exposed-modules: Dfreview.Json
+  exposed-modules:
+    Dfreview.Agent.Budget
+    Dfreview.Agent.EvidencePass
+    Dfreview.Agent.Instructions
+    Dfreview.Agent.Loop
+    Dfreview.Agent.Passes
+    Dfreview.Agent.State
+    Dfreview.Agent.Tools.Decide
+    Dfreview.Agent.Tools.Read
+    Dfreview.Artifact
+    Dfreview.Board
+    Dfreview.Champion
+    Dfreview.Checks.Attestations
+    Dfreview.Checks.Ci
+    Dfreview.Checks.Delivered
+    Dfreview.Checks.Files
+    Dfreview.Checks.Hidden
+    Dfreview.Checks.Input
+    Dfreview.Checks.Links
+    Dfreview.Checks.Names
+    Dfreview.Checks.OnChain
+    Dfreview.Checks.Paths
+    Dfreview.Checks.Report
+    Dfreview.Checks.Repos
+    Dfreview.Checks.Trace
+    Dfreview.Checks.Url
+    Dfreview.Checks.Usage
+    Dfreview.Checks.Versions
+    Dfreview.Config
+    Dfreview.Eval.Beacon
+    Dfreview.Eval.Cli
+    Dfreview.Eval.Commands
+    Dfreview.Eval.Draw
+    Dfreview.Eval.Frame
+    Dfreview.Eval.Gate
+    Dfreview.Eval.Guard
+    Dfreview.Eval.Ledger
+    Dfreview.Eval.Run
+    Dfreview.Eval.Score
+    Dfreview.Eval.Sheet
+    Dfreview.Evidence.Artifacts
+    Dfreview.Evidence.Checklist
+    Dfreview.Evidence.Decide
+    Dfreview.Evidence.Kinds
+    Dfreview.Evidence.Signals
+    Dfreview.Fingerprint
+    Dfreview.Gates
+    Dfreview.Gates.Board
+    Dfreview.Gates.Champion
+    Dfreview.Gates.Config
+    Dfreview.Gates.Deps
+    Dfreview.Gates.Deps.Find
+    Dfreview.Gates.Deps.Settings
+    Dfreview.Gates.Deps.Types
+    Dfreview.Gates.Facts
+    Dfreview.Gates.Vote
+    Dfreview.Gates.Vote.Read
+    Dfreview.Gates.Vote.Settings
+    Dfreview.Gates.Vote.Types
+    Dfreview.GitHub
+    Dfreview.Grantees
+    Dfreview.Host.Config
+    Dfreview.Host.Oidc
+    Dfreview.Host.Plan
+    Dfreview.Host.Queue
+    Dfreview.Host.Run
+    Dfreview.Host.Server
+    Dfreview.Http
+    Dfreview.Job.Assess
+    Dfreview.Job.Checks
+    Dfreview.Job.Env
+    Dfreview.Job.Evidence
+    Dfreview.Job.Investigate
+    Dfreview.Job.Manifest
+    Dfreview.Job.Publish
+    Dfreview.Job.Review
+    Dfreview.Job.Route
+    Dfreview.Job.Sandbox
+    Dfreview.Job.Start
+    Dfreview.Job.Verify
+    Dfreview.Json
+    Dfreview.Kind
+    Dfreview.Markdown
+    Dfreview.Markdown.Hidden
+    Dfreview.Markdown.Node
+    Dfreview.Marks
+    Dfreview.Page
+    Dfreview.People
+    Dfreview.People.Lists
+    Dfreview.People.Org
+    Dfreview.People.Sig
+    Dfreview.Post.Escape
+    Dfreview.Post.Input
+    Dfreview.Post.Policy
+    Dfreview.Post.Recheck
+    Dfreview.Post.Render
+    Dfreview.Post.Render.Checks
+    Dfreview.Post.Render.Criteria
+    Dfreview.Post.Render.Evidence
+    Dfreview.Post.Render.Gates
+    Dfreview.Post.Render.Header
+    Dfreview.Post.Render.Notices
+    Dfreview.Post.Render.Runs
+    Dfreview.Post.Render.Sentence
+    Dfreview.Post.Render.Sources
+    Dfreview.Regex
+    Dfreview.Registry
+    Dfreview.Sandbox.Docker
+    Dfreview.Sandbox.Localnet
+    Dfreview.Sandbox.Output
+    Dfreview.Sandbox.Plan
+    Dfreview.Sandbox.Plan.Common
+    Dfreview.Sandbox.Plan.Daml
+    Dfreview.Sandbox.Plan.Go
+    Dfreview.Sandbox.Plan.Jvm
+    Dfreview.Sandbox.Plan.Node
+    Dfreview.Sandbox.Plan.PyProject
+    Dfreview.Sandbox.Plan.Python
+    Dfreview.Sandbox.Plan.Rust
+    Dfreview.Sandbox.Project
+    Dfreview.Sandbox.Proxy
+    Dfreview.Sandbox.Session
+    Dfreview.Sandbox.Shell
+    Dfreview.Sandbox.Signing
+    Dfreview.Sandbox.Templates
+    Dfreview.Spec
+    Dfreview.Spec.Criteria
+    Dfreview.Spec.Proposal
+    Dfreview.Spec.Proposal.File
+    Dfreview.Spec.Reference
+    Dfreview.Spec.Scope
+    Dfreview.Spec.Sections
+    Dfreview.Spec.Sentences
+    Dfreview.State
+    Dfreview.Text
+    Dfreview.Trigger
+    Dfreview.Trigger.Commands
+    Dfreview.Trigger.Decision
+    Dfreview.Trigger.Event
+    Dfreview.Trigger.Facts
+    Dfreview.Trigger.Status
+    Dfreview.Types.Artifacts
+    Dfreview.Types.Check
+    Dfreview.Types.Claim
+    Dfreview.Types.Evidence
+    Dfreview.Types.Gate
+    Dfreview.Types.Milestone
+    Dfreview.Types.People
+    Dfreview.Types.Run
+    Dfreview.Types.Sandbox
+    Dfreview.Types.State
+    Dfreview.Types.Verdict
+    Dfreview.Verify.Claims
+    Dfreview.Verify.Claims.Common
+    Dfreview.Verify.Claims.Facts
+    Dfreview.Verify.Claims.Repo
+    Dfreview.Verify.Claims.Runs
+    Dfreview.Verify.Claims.Texts
+    Dfreview.Verify.Sources
+    Dfreview.Verify.Trust
+    Dfreview.Verify.Verdicts
+    Dfreview.Verify.Wording
+    Dfreview.Workspace
+    Dfreview.Write.Check
+    Dfreview.Write.GitHub
+    Dfreview.Write.Main
+
+-- Every job of a review except the writes. It holds no write credential.
+executable dfreview
+  import:          shared
+  hs-source-dirs:  app/dfreview
+  main-is:         Main.hs
+  build-depends:   dev-fund-reviewer
+  ghc-options:     -threaded
+
+-- The writer: the only program that runs where the GitHub App's token is.
+executable dfreview-write
+  import:          shared
+  hs-source-dirs:  app/dfreview-write
+  main-is:         Main.hs
+  build-depends:   dev-fund-reviewer
+  ghc-options:     -threaded
+
+-- The test host's service. It holds the signing key and no GitHub credential.
+executable dfreview-host
+  import:          shared
+  hs-source-dirs:  app/dfreview-host
+  main-is:         Main.hs
+  build-depends:   dev-fund-reviewer
+  ghc-options:     -threaded
 
 test-suite spec
   import:          shared
@@ -53,3 +244,78 @@ test-suite spec
     , dev-fund-reviewer
     , hspec
     , QuickCheck
+  other-modules:
+    Dfreview.Agent.LoopSpec
+    Dfreview.Agent.PassesSpec
+    Dfreview.Agent.StateSpec
+    Dfreview.BoardSpec
+    Dfreview.ChampionSpec
+    Dfreview.Checks.AttestationsSpec
+    Dfreview.Checks.DeliveredSpec
+    Dfreview.Checks.FilesSpec
+    Dfreview.Checks.HiddenSpec
+    Dfreview.Checks.LinksSpec
+    Dfreview.Checks.NamesSpec
+    Dfreview.Checks.OnChainSpec
+    Dfreview.Checks.ReportSpec
+    Dfreview.Checks.ReposSpec
+    Dfreview.Checks.UsageSpec
+    Dfreview.Checks.VersionsSpec
+    Dfreview.Eval.BeaconSpec
+    Dfreview.Eval.DrawSpec
+    Dfreview.Eval.FrameSpec
+    Dfreview.Eval.GateSpec
+    Dfreview.Eval.GuardSpec
+    Dfreview.Eval.LedgerSpec
+    Dfreview.Eval.RunSpec
+    Dfreview.Eval.ScoreSpec
+    Dfreview.Eval.SheetSpec
+    Dfreview.Evidence.ArtifactsSpec
+    Dfreview.Evidence.ChecklistSpec
+    Dfreview.Evidence.DecideSpec
+    Dfreview.FingerprintSpec
+    Dfreview.Gates.ChampionSpec
+    Dfreview.Gates.ConfigSpec
+    Dfreview.Gates.DepsSpec
+    Dfreview.Gates.VoteSpec
+    Dfreview.Host.OidcSpec
+    Dfreview.Host.PlanSpec
+    Dfreview.Host.QueueSpec
+    Dfreview.Job.ChecksSpec
+    Dfreview.Job.ManifestSpec
+    Dfreview.Job.StartSpec
+    Dfreview.KindSpec
+    Dfreview.MarkdownSpec
+    Dfreview.MarksSpec
+    Dfreview.PageSpec
+    Dfreview.PeopleSpec
+    Dfreview.Post.PolicySpec
+    Dfreview.Post.RecheckSpec
+    Dfreview.Post.RenderSpec
+    Dfreview.RegexSpec
+    Dfreview.RegistrySpec
+    Dfreview.Sandbox.DockerSpec
+    Dfreview.Sandbox.LocalnetSpec
+    Dfreview.Sandbox.OutputSpec
+    Dfreview.Sandbox.PlanSpec
+    Dfreview.Sandbox.ProxySpec
+    Dfreview.Sandbox.SigningSpec
+    Dfreview.Sandbox.TemplatesSpec
+    Dfreview.Spec.CriteriaSpec
+    Dfreview.Spec.ProposalFileSpec
+    Dfreview.Spec.ReferenceSpec
+    Dfreview.Spec.ScopeSpec
+    Dfreview.Spec.SectionsSpec
+    Dfreview.Spec.SentencesSpec
+    Dfreview.StateSpec
+    Dfreview.Trigger.CommandsSpec
+    Dfreview.Trigger.RedecideSpec
+    Dfreview.Trigger.StatusSpec
+    Dfreview.TriggerSpec
+    Dfreview.Verify.ClaimsSpec
+    Dfreview.Verify.TrustSpec
+    Dfreview.Verify.VerdictsSpec
+    Dfreview.Verify.WordingSpec
+    Dfreview.WorkspaceSpec
+    Dfreview.Write.CheckSpec
+    Probe

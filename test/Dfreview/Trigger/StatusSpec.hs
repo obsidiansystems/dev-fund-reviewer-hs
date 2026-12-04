@@ -1,0 +1,63 @@
+-- | The status line of the bot's comment, and the body it sits in.
+module Dfreview.Trigger.StatusSpec (spec) where
+
+import Data.Time.Calendar (fromGregorian)
+import Data.Text (Text)
+import Data.Time.Clock (UTCTime (..))
+import Dfreview.Config (commentMarker)
+import Dfreview.Trigger.Status (statusLine, statusLineOf, withStatusLine)
+import Dfreview.Types.Run (Mode (..), RunInfo (..), Trigger (..))
+import Test.Hspec
+
+at :: Int -> Int -> UTCTime
+at hour minute' = UTCTime (fromGregorian 2026 10 28) (fromRational (fromIntegral (hour * 60 + minute') * 60))
+
+run :: Trigger -> Maybe Text -> RunInfo
+run trigger starter =
+  RunInfo
+    { runId = 9
+    , runAttempt = 1
+    , runAt = at 10 1
+    , runTrigger = trigger
+    , runMode = Review
+    , runStarter = starter
+    , runForce = False
+    , runCharged = False
+    , runCommentId = Nothing
+    , runLocal = False
+    }
+
+spec :: Spec
+spec = do
+  describe "statusLine" $ do
+    it "names the starter, the trigger, the time and the run" $
+      statusLine (run ByCommand (Just "reviewer")) (Just "https://github.com/x/actions/runs/9")
+        `shouldBe` "**Status:** Review started by `reviewer` (`/verify`) at 2026-10-28 10:01 UTC, run [9](https://github.com/x/actions/runs/9)."
+
+    it "names the daily pass by itself, and a local run without a link" $
+      statusLine (run ByDaily Nothing) Nothing
+        `shouldBe` "**Status:** Review started by the daily pass at 2026-10-28 10:01 UTC, run 9."
+
+    it "names a measurement as a measurement" $
+      statusLine ((run ByManual (Just "other")) {runMode = Measure}) Nothing
+        `shouldBe` "**Status:** Measurement run started by `other` (manual run) at 2026-10-28 10:01 UTC, run 9."
+
+    it "names a local run as one outside GitHub Actions" $
+      statusLine ((run ByReport (Just "grantee")) {runLocal = True}) Nothing
+        `shouldBe` "**Status:** Review started by `grantee` (delivery report) at 2026-10-28 10:01 UTC, run 9, a local run outside GitHub Actions."
+
+  describe "withStatusLine" $ do
+    it "sets the line after the marker and the state line, keeping the report" $
+      withStatusLine "New." (commentMarker <> "\nstate\n**Status:** Old.\nReport.")
+        `shouldBe` commentMarker <> "\nstate\n**Status:** New.\nReport."
+
+    it "gives a body without the marker one" $
+      withStatusLine "New." "Report."
+        `shouldBe` commentMarker <> "\nReport.\n**Status:** New."
+
+  describe "statusLineOf" $ do
+    it "reads the status line under the marker and the state line" $
+      statusLineOf (commentMarker <> "\nstate\n**Status:** New.\nReport.") `shouldBe` "New."
+
+    it "is empty when the body has no status line there" $
+      statusLineOf "Report." `shouldBe` ""

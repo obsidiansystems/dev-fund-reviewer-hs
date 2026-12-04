@@ -1,15 +1,162 @@
--- | STUB
-module Dfreview.Job.Sandbox (planOf, sandboxJob) where
+-- | The sandbox job: it reads the review's plan, has the test environment
+-- run it in one session, and writes @sandbox.json@, signed when the host's
+-- key is given. With no test environment, every run is a record that says
+-- the run was not started.
+module Dfreview.Job.Sandbox
+  ( planOf
+  , sandboxJob
+  ) where
 
 import Data.ByteString (ByteString)
-import Dfreview.Job.Env (Env)
-import Dfreview.Types.Artifacts (ChecksArtifact, StartArtifact)
-import Dfreview.Types.Sandbox (Plan, QueuedRun, Signed)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Dfreview.Artifact (Name (..))
+import Dfreview.Config (Limits (..), Root (..))
+import Dfreview.GitHub (GhError (..), describeError, ghRaw)
+import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
+import Dfreview.Json (sha1Hex)
+import Dfreview.Sandbox.Docker (loadImages)
+import Dfreview.Sandbox.Localnet (loadVersions)
+import Dfreview.Sandbox.Plan (planAll)
+import Dfreview.Sandbox.Project (ProjectFiles, filesFound, wantedFiles)
+import Dfreview.Sandbox.Proxy (loadHostGroups)
+import Dfreview.Sandbox.Session (SessionConfig (..), runSession)
+import Dfreview.Sandbox.Signing (planDigest, signResult)
+import Dfreview.Types.Artifacts (ChecksArtifact (..), StartArtifact (..))
+import Dfreview.Types.Check (Status (..))
+import Dfreview.Types.Milestone (Context (..), Target (..))
+import Dfreview.Types.Run (RunInfo (..))
+import Dfreview.Types.Sandbox (Network (..), Plan (..), PlannedRun (..), QueuedRun (..), RunRecord (..), SandboxResult (..), Signed)
+import System.Environment (lookupEnv)
+import System.FilePath ((</>))
 
--- | What a review asks the test host to run.
+-- | What a review asks the test host to run: the plan's own fields, the
+-- digest of which names it to every other job.
 planOf :: StartArtifact -> ChecksArtifact -> [QueuedRun] -> Plan
-planOf = error "stub"
+planOf start checks queued =
+  Plan
+    { planIssue = startIssue start
+    , planRun = runId (startRun start)
+    , planAttempt = runAttempt (startRun start)
+    , planDeadline = startDeadline start
+    , planTargets = contextTargets (checksContext checks)
+    , planQueued = queued
+    }
 
--- | Run the plan of a run folder in the test environment and write @sandbox.json@, signed when given the host's secret key.
+-- | The files of one target's build, read at its commit from GitHub. A file
+-- GitHub does not have is simply absent; any other failed read is an error
+-- the target's record names.
+filesAt :: Env -> Target -> IO (Either Text ProjectFiles)
+filesAt env target = do
+  found <- mapM readOne wantedFiles
+  pure $ case [problem | Left problem <- found] of
+    (problem : _) -> Left problem
+    [] -> Right (filesFound [(path, either (const Nothing) id result) | (path, result) <- zip wantedFiles found])
+  where
+    readOne path = do
+      answer <- ghRaw (envGitHub env) (targetRepo target) (targetSha target) path
+      pure $ case answer of
+        Right text -> Right (Just text)
+        Left GhNotFound -> Right Nothing
+        Left problem -> Left (describeError problem)
+
+-- | Run the plan of a run folder in the test environment and write
+-- @sandbox.json@, signed when given the host's secret key.
 sandboxJob :: Env -> Maybe ByteString -> IO Signed
-sandboxJob = error "stub"
+sandboxJob env secretKey = do
+  start <- readInput env Start
+  checks <- readInput env Checks
+  queued <- readOptionalInput env Queued
+  let plan = planOf start checks (fromMaybe [] queued)
+      targets = planTargets plan
+      limits = limitsTestEnvironment (envLimits env)
+      rootDir = case envRoot env of Root dir -> dir
+  readFiles <- mapM (filesAt env) targets
+  versions <- loadVersions rootDir
+  images <- loadImages (envRoot env)
+  groups <- loadHostGroups rootDir
+  let found = Map.fromList [((targetRepo target, targetSha target), files) | (target, files) <- zip targets readFiles]
+      filesOf' target = case Map.lookup (targetRepo target, targetSha target) found of
+        Just (Right files) -> Just files
+        _ -> Nothing
+      planned = planAll limits versions filesOf' targets (planQueued plan)
+      unread = [(target, problem) | (target, Left problem) <- zip targets readFiles]
+      failedTargets = [unreadRecord target problem | (target, problem) <- unread]
+  off <- lookupEnv "DFREVIEW_RUN"
+  records <- case (off, images) of
+    (Just "1", Right loaded) -> do
+      let config =
+            SessionConfig
+              { sessionId = T.intercalate "-" (map (T.pack . show) [planIssue plan, planRun plan, planAttempt plan])
+              , sessionDir = envDir env </> "sandbox"
+              , sessionLogDir = envDir env </> "logs"
+              , sessionLimits = limits
+              , sessionDeadline = planDeadline plan
+              , sessionImages = loaded
+              , sessionHostGroups = groups
+              , sessionLocalnetRoot = rootDir
+              }
+      sessionRecords <- runSession config planned
+      pure (sessionRecords <> failedTargets)
+    (Just "1", Left problem) ->
+      pure (map (notStart ("the test environment's images are not there: " <> problem)) planned <> failedTargets)
+    _ ->
+      pure (map (notStart "the test environment is off, so no build or test was started") planned <> failedTargets)
+  let result =
+        SandboxResult
+          { resultPlanSha256 = planDigest plan
+          , resultIssue = planIssue plan
+          , resultRun = planRun plan
+          , resultRuns = records
+          , resultNotes = notesOf records
+          }
+  let signed = signResult secretKey result
+  _ <- writeResult env Sandbox signed
+  pure signed
+
+-- | A planned run that was never started, with the reason.
+notStart :: Text -> PlannedRun -> RunRecord
+notStart why run =
+  RunRecord
+    { recordId = plannedId run
+    , recordRepo = plannedRepo run
+    , recordSha = plannedSha run
+    , recordCommand = plannedCommand run
+    , recordStatus = Unverified
+    , recordDetail = "not run: " <> why
+    , recordExit = Nothing
+    , recordTimedOut = False
+    , recordNetwork = Offline
+    , recordTests = Nothing
+    , recordLog = Nothing
+    }
+
+-- | One target whose build files could not be read, before any run of it
+-- was planned.
+unreadRecord :: Target -> Text -> RunRecord
+unreadRecord target problem =
+  RunRecord
+    { recordId = "repo-" <> T.take 8 (sha1Hex (TE.encodeUtf8 (targetRepo target <> " at " <> targetSha target)))
+    , recordRepo = targetRepo target <> " at " <> targetSha target
+    , recordSha = targetSha target
+    , recordCommand = ""
+    , recordStatus = Unverified
+    , recordDetail = "not run: the build files of " <> targetRepo target <> " at " <> targetSha target <> " could not be read: " <> problem
+    , recordExit = Nothing
+    , recordTimedOut = False
+    , recordNetwork = Offline
+    , recordTests = Nothing
+    , recordLog = Nothing
+    }
+
+-- | The notes a result carries: what the review's reader must know about
+-- the runs it names.
+notesOf :: [RunRecord] -> [Text]
+notesOf records = mapMaybe noteOf records
+  where
+    noteOf record = case recordStatus record of
+      Unverified -> Just (recordDetail record)
+      _ -> Nothing

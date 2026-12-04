@@ -1,0 +1,255 @@
+-- | The IO shells of @dfreview eval@: each reads the files a tool needs,
+-- calls the pure function that decides, and writes or prints the result.
+-- The option parsers stay in "Dfreview.Eval.Cli", so the commands read the
+-- same here as they do from the command line.
+module Dfreview.Eval.Commands
+  ( runPool
+  , runDraw
+  , runGuard
+  , runBlind
+  , runReveal
+  , runScore
+  , runGate
+  ) where
+
+import Control.Monad (filterM, forM)
+import Data.Aeson (FromJSON, ToJSON)
+import qualified Data.ByteString as BS
+import Data.List (sort)
+import qualified Data.Set as Set
+import Data.Text (Text)
+import qualified Data.Text as T
+import qualified Data.Text.IO as TIO
+import Data.Time (getCurrentTime)
+import Dfreview.Config (Root (..), findRoot, limitsTolerance, loadLimits, rootFile)
+import Dfreview.Eval.Beacon (quicknet, readBeacon, roundOneDayAfter)
+import Dfreview.Eval.Draw
+import Dfreview.Eval.Frame
+import Dfreview.Eval.Gate
+import Dfreview.Eval.Guard (Hit (..), guardRoot)
+import Dfreview.Eval.Ledger (Ledger, readLedger)
+import Dfreview.Eval.Run (EvalRecord, evalRecordIssue, readRecord)
+import Dfreview.Eval.Score
+import Dfreview.Eval.Sheet
+import Dfreview.Http (newHttp)
+import Dfreview.Json (encodePretty, readJsonFile)
+import System.Directory (doesDirectoryExist, doesFileExist, listDirectory)
+import System.Exit (ExitCode (..), exitWith)
+import System.FilePath ((</>))
+
+-- Files -----------------------------------------------------------------
+
+readJson :: FromJSON a => FilePath -> IO a
+readJson path = readJsonFile path >>= either (fail . T.unpack) pure
+
+writeJson :: ToJSON a => FilePath -> a -> IO ()
+writeJson path x = BS.writeFile path (encodePretty x)
+
+frameOf :: IO Frame
+frameOf = do
+  root <- findRoot
+  readFrame (rootFile root "eval/labels.json") >>= either (fail . T.unpack) pure
+
+ledgerOf :: IO Ledger
+ledgerOf = do
+  root <- findRoot
+  readLedger (rootFile root "eval/exclusions.json") >>= either (fail . T.unpack) pure
+
+readRun :: FilePath -> IO EvalRecord
+readRun dir = readRecord dir >>= either (fail . T.unpack) pure
+
+numbers :: [Int] -> Text
+numbers = T.intercalate ", " . map (T.pack . show)
+
+-- Pool ------------------------------------------------------------------
+
+-- | Print the eligible issues of each stratum and the sizes.
+runPool :: IO ()
+runPool = do
+  frame <- frameOf
+  ledger <- ledgerOf
+  let p = pool defaultPlan frame ledger
+  TIO.putStrLn ("accepted: " <> numbers (map frameIssueNumber (poolAccepted p)))
+  TIO.putStrLn ("sent-back: " <> numbers (map frameIssueNumber (poolSentBack p)))
+  case sizes defaultPlan (Sizes (length (poolAccepted p)) (length (poolSentBack p))) of
+    Right z -> TIO.putStrLn ("sizes: " <> T.pack (show (sizesAccepted z)) <> " accepted, " <> T.pack (show (sizesSentBack z)) <> " sent back")
+    Left why -> TIO.putStrLn ("sizes: the draw stops: " <> why)
+  mapM_ (TIO.putStrLn . refusedLine) (poolRefused p)
+  where
+    refusedLine r =
+      "#" <> T.pack (show (refusedNumber r)) <> ": " <> refusalName (refusedReason r)
+        <> maybe "" ((", " <>) . T.intercalate ", ") (refusedDetail r)
+
+-- Draw ------------------------------------------------------------------
+
+-- | Print the draw for a seed, or for the beacon round one day after a
+-- merge time.
+runDraw :: Maybe Text -> Maybe Text -> IO ()
+runDraw mseed mmerged = case (mseed, mmerged) of
+  (Just seed, _) -> printDraw seed
+  (_, Just merged) -> do
+    at <- maybe (fail "not an ISO time with Z or an offset") pure (parseInstant merged)
+    http <- newHttp 4096
+    readBeacon http quicknet (roundOneDayAfter quicknet at) >>= either (fail . T.unpack) printDraw
+  _ -> fail "give --seed or --merged-at"
+  where
+    printDraw seed = do
+      frame <- frameOf
+      ledger <- ledgerOf
+      case draw seed frame ledger of
+        Left why -> fail (T.unpack why)
+        Right held -> do
+          TIO.putStrLn ("seed: " <> heldOutSeed held)
+          TIO.putStrLn ("sizes: " <> T.pack (show (sizesAccepted (heldOutSizes held))) <> " accepted, " <> T.pack (show (sizesSentBack (heldOutSizes held))) <> " sent back")
+          TIO.putStrLn ("held out, accepted: " <> numbers (heldOutAccepted held))
+          TIO.putStrLn ("held out, sent-back: " <> numbers (heldOutSentBack held))
+          TIO.putStrLn ("guard: " <> numbers (heldOutGuard held))
+          TIO.putStrLn ("order, accepted: " <> numbers (heldOutOrderAccepted held))
+          TIO.putStrLn ("order, sent-back: " <> numbers (heldOutOrderSentBack held))
+
+-- Guard -----------------------------------------------------------------
+
+-- | Fail, listing every hit, if a held-out number appears in what the bot
+-- learns from. With no draw yet there is nothing to guard.
+runGuard :: Maybe FilePath -> Maybe FilePath -> IO ()
+runGuard given root = do
+  base <- findRoot
+  let path = maybe (rootFile base "eval/heldout.json") id given
+  exists <- doesFileExist path
+  if not exists
+    then TIO.putStrLn ("guard: there is no draw at " <> T.pack path <> " yet; nothing to guard")
+    else do
+      held <- readJson path :: IO HeldOut
+      outcome <- guardRoot (maybe (rootPath base) id root) (Set.fromList (heldOutGuard held))
+      case outcome of
+        Left why -> TIO.putStrLn why >> exitWith (ExitFailure 2)
+        Right [] -> TIO.putStrLn "guard: no held-out issue in the folders the bot learns from"
+        Right hits -> mapM_ (TIO.putStrLn . hitLine) hits >> exitWith (ExitFailure 1)
+  where
+    rootPath (Root r) = r
+    hitLine h =
+      T.pack (hitFile h) <> ":" <> T.pack (show (hitLine h)) <> "  #" <> T.pack (show (hitNumber h)) <> "  (" <> hitMatch h <> ")"
+
+-- Sheets ----------------------------------------------------------------
+
+-- | Write step 1 from a run folder: no verdict, checks or notes of the
+-- bot's are in it.
+runBlind :: FilePath -> FilePath -> IO ()
+runBlind dir out = do
+  rec <- readRun dir
+  input <- either (fail . T.unpack) pure (blindInputOf rec)
+  frame <- frameOf
+  salt <- newSalt
+  writeJson out (blindSheet salt input (stratumOfFrame frame (evalRecordIssue rec)) [])
+
+-- | Write step 2 from a complete step 1 and the run's own lines.
+runReveal :: FilePath -> FilePath -> FilePath -> IO ()
+runReveal dir step1Path out = do
+  step1 <- readJson step1Path
+  rec <- readRun dir
+  now <- getCurrentTime
+  step2 <- either (fail . T.unpack) pure (revealSheet step1 rec now [])
+  writeJson out step2
+
+stratumOfFrame :: Frame -> Int -> Maybe Stratum
+stratumOfFrame frame n = case [i | i <- frameIssues frame, frameIssueNumber i == n] of
+  (i : _) -> case frameIssueLabel i of
+    Just LabelAccepted -> Just Accepted
+    Just LabelSentBack -> Just SentBack
+    _ -> Nothing
+  [] -> Nothing
+
+-- Score -----------------------------------------------------------------
+
+-- | Score one run folder per issue against the sheets, write the summary,
+-- and print the figures the teams read.
+runScore :: FilePath -> FilePath -> FilePath -> IO ()
+runScore runsDir sheetsDir out = do
+  frame <- frameOf
+  ledger <- ledgerOf
+  let p = pool defaultPlan frame ledger
+      weights = Weights (length (poolAccepted p)) (length (poolSentBack p))
+  dirs <- subdirs runsDir
+  scored <- forM dirs (scoreOne sheetsDir)
+  let scores = map fst scored
+      m1 = [counts | (_, Just counts) <- scored]
+      summary = summarizeWithM1 (if null m1 then Nothing else Just (m1Totals m1)) weights scores
+  writeJson out summary
+  report summary
+
+scoreOne :: FilePath -> FilePath -> IO (MilestoneScore, Maybe M1Counts)
+scoreOne sheetsDir dir = do
+  rec <- readRun dir
+  let issue = evalRecordIssue rec
+  step1 <- readSheet sheetsDir issue "step1" >>= maybe (fail ("no step1 sheet for issue " <> show issue)) pure
+  step2 <- readSheet sheetsDir issue "step2"
+  counts <- case step2 of
+    Nothing -> pure Nothing
+    Just reveal -> Just <$> either (fail . T.unpack) pure (m1Milestone step1 reveal rec)
+  pure (scoreMilestone step1 rec, counts)
+
+readSheet :: FromJSON a => FilePath -> Int -> String -> IO (Maybe a)
+readSheet base issue name = do
+  let candidates = [base </> show issue </> (name <> ".json"), base </> (show issue <> "." <> name <> ".json")]
+  found <- filterM doesFileExist candidates
+  case found of
+    (path : _) -> Just <$> readJson path
+    [] -> pure Nothing
+
+subdirs :: FilePath -> IO [FilePath]
+subdirs dir = do
+  entries <- listDirectory dir
+  fmap (map (dir </>) . sort) (filterM (doesDirectoryExist . (dir </>)) entries)
+
+report :: Summary -> IO ()
+report s = do
+  TIO.putStrLn ("agreement, accepted: " <> rateText (summaryAccepted s))
+  TIO.putStrLn ("agreement, sent-back: " <> rateText (summarySentBack s))
+  TIO.putStrLn ("agreement, overall: " <> maybe "not computable" percent (summaryOverall s))
+  let (k, n) = summaryCaught s
+  TIO.putStrLn ("caught " <> T.pack (show k) <> " of " <> T.pack (show n) <> " sent-back milestones")
+  case summaryM1 s of
+    Nothing -> TIO.putStrLn "Milestone 1: not scored (no step-2 sheets)"
+    Just t ->
+      TIO.putStrLn
+        ( "Milestone 1: " <> countText (m1TotalsAll t) <> " correct, "
+            <> (if m1TotalsMeetsBar t then "meets" else "does not meet") <> " the "
+            <> percent m1Bar <> " bar"
+        )
+  where
+    rateText m = maybe "no criteria" (\r -> percent r <> " (" <> T.pack (show (metricsAgree m)) <> " of " <> T.pack (show (metricsCriteria m)) <> ")") (metricsRate m)
+    countText c = T.pack (show (countCorrect c)) <> " of " <> T.pack (show (countTotal c))
+    percent r = T.pack (show (fromIntegral (round (r * 1000) :: Int) / 10 :: Double)) <> "%"
+
+-- Gate ------------------------------------------------------------------
+
+-- | Hold a summary to the baseline, and ask for a score where a change
+-- needs one. Exit 0 when there is nothing to hold, 1 on a fail or a
+-- missing needed score, 2 when the two do not compare.
+runGate :: FilePath -> Maybe FilePath -> [FilePath] -> IO ()
+runGate summaryPath given changedFiles = do
+  root <- findRoot
+  let baselinePath = maybe (rootFile root "eval/baseline.json") id given
+  hasBaselineFile <- doesFileExist baselinePath
+  baseline <- if hasBaselineFile then baselineFileBaseline <$> readJson baselinePath else pure Nothing
+  case baseline of
+    Nothing -> TIO.putStrLn ("gate: no baseline in " <> T.pack baselinePath <> " yet; nothing to hold this score to")
+    Just b -> do
+      changed <- concat <$> mapM changedPaths changedFiles
+      if not (needsScore changed)
+        then TIO.putStrLn "gate: no changed path needs a fresh score; nothing to hold"
+        else do
+          exists <- doesFileExist summaryPath
+          if not exists
+            then TIO.putStrLn ("gate: the change needs a fresh score, but " <> T.pack summaryPath <> " is missing") >> exitWith (ExitFailure 1)
+            else do
+              summary <- readJson summaryPath
+              limits <- loadLimits root
+              case toleranceGate (limitsTolerance limits) (Just b) summary of
+                GatePass -> TIO.putStrLn "gate: the score is held to the baseline and passes"
+                GateFail why -> mapM_ TIO.putStrLn why >> exitWith (ExitFailure 1)
+                GateRefuse why -> mapM_ TIO.putStrLn why >> exitWith (ExitFailure 2)
+  where
+    changedPaths path = do
+      text <- TIO.readFile path
+      pure (filter (not . T.null) (map T.strip (T.lines text)))

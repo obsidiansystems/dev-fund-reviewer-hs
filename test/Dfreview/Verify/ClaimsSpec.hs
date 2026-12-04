@@ -1,0 +1,277 @@
+-- | What a consumer notices of claim checking: each kind of claim is read
+-- from its source, accepted with the standing code decided, or refused with
+-- a sentence that says where to look instead.
+module Dfreview.Verify.ClaimsSpec (spec) where
+
+import Data.Aeson (object, (.=))
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Time (UTCTime (..), fromGregorian)
+import Dfreview.Config (ThirdParties (..))
+import Dfreview.Registry (Published (..))
+import Dfreview.Types.Check (Check (..), Status (..), Severity (..), TestCounts (..), findingId)
+import Dfreview.Types.Claim
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), ReportComment (..), SpecSource (..), Target (..))
+import Dfreview.Types.Milestone qualified as Milestone
+import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..))
+import Dfreview.Types.Verdict ()
+import Dfreview.Verify.Claims (verifyClaim)
+import Dfreview.Verify.Sources (Facts (..), Release (..), Sources (..))
+import Dfreview.Workspace (Hit (..))
+import Test.Hspec
+
+spec :: Spec
+spec = do
+  describe "TEXT_AT_REF" $ do
+    it "reads the cited lines at the delivered commit" $ do
+      claim <- expectRight =<< verifyClaim sources facts (TextAtRef "acme/widget" "src/main.rs" 1 2)
+      claimStanding claim `shouldBe` Observed
+      claimTrust claim `shouldBe` Harness
+      claimQuote claim `shouldBe` Just "line one\nlet x = Widget;"
+      claimSources claim `shouldBe` [blob "#L1-L2"]
+    it "is Stated when the commit was not shown to be there at the report" $ do
+      claim <- expectRight =<< verifyClaim sources facts (TextAtRef "acme/late" "src/main.rs" 1 2)
+      claimStanding claim `shouldBe` Stated
+    it "refuses a range the file does not have" $ do
+      refused =<< verifyClaim sources facts (TextAtRef "acme/widget" "src/main.rs" 90 95)
+    it "refuses a repository that was not delivered" $ do
+      refused =<< verifyClaim sources facts (TextAtRef "other/project" "src/main.rs" 1 2)
+
+  describe "FILE_AT_REF" $ do
+    it "counts a folder in the tree as present" $ do
+      claim <- expectRight =<< verifyClaim sources facts (FileAtRef "acme/widget" "docs" True)
+      claimStanding claim `shouldBe` Observed
+    it "refuses a path whose presence is the other way" $ do
+      refused =<< verifyClaim sources facts (FileAtRef "acme/widget" "src/missing.rs" True)
+
+  describe "NAME_AT_REF" $ do
+    it "quotes the first whole-word hits" $ do
+      claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "Widget" True)
+      claimQuote claim `shouldBe` Just "2: let x = Widget;"
+      claimSources claim `shouldBe` [blobAt 2]
+    it "refuses a present name that is only part of another word" $ do
+      refused =<< verifyClaim sources facts (NameAtRef "acme/widget" "idget" True)
+    it "accepts a name that occurs nowhere" $ do
+      claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "Missing" False)
+      claimStanding claim `shouldBe` Observed
+    it "refuses an absence when a hit is there" $ do
+      refused =<< verifyClaim sources facts (NameAtRef "acme/widget" "Widgets" False)
+
+  describe "PACKAGE_AT_DATE" $ do
+    it "accepts a version published before the report" $ do
+      claim <- expectRight =<< verifyClaim sources facts (PackageAtDate Crates "widget" "0.1.0")
+      claimStanding claim `shouldBe` Observed
+      claimTrust claim `shouldBe` Independent
+    it "marks a version published after the report Failed" $ do
+      claim <- expectRight =<< verifyClaim sources facts (PackageAtDate Crates "widget" "0.2.0")
+      claimStanding claim `shouldBe` Failed
+    it "refuses a version the registry does not have" $ do
+      refused =<< verifyClaim sources facts (PackageAtDate Crates "widget" "9.9.9")
+
+  describe "RELEASE_AT_DATE" $ do
+    it "accepts a release that is there" $ do
+      claim <- expectRight =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "v1.0.0" True)
+      claimStanding claim `shouldBe` Observed
+    it "refuses present false when a release is there" $ do
+      refused =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "v1.0.0" False)
+
+  describe "RUN_RESULT" $ do
+    it "accepts a passing run with counted tests" $ do
+      claim <- expectRight =<< verifyClaim sources facts (RunResult "a1")
+      claimStanding claim `shouldBe` Observed
+      claimTrust claim `shouldBe` Harness
+    it "marks a failing run Failed" $ do
+      claim <- expectRight =<< verifyClaim sources facts (RunResult "a2")
+      claimStanding claim `shouldBe` Failed
+    it "refuses a run the review does not have" $ do
+      refused =<< verifyClaim sources facts (RunResult "a9")
+
+  describe "RUN_LINES" $ do
+    it "reads lines of the run's log as the team's word" $ do
+      claim <- expectRight =<< verifyClaim sources facts (RunLines "a1" 1 2)
+      claimStanding claim `shouldBe` Stated
+      claimTrust claim `shouldBe` Grantee
+    it "refuses lines the log does not have" $ do
+      refused =<< verifyClaim sources facts (RunLines "a1" 40 42)
+
+  describe "URL_TEXT" $ do
+    it "reads a quote on a listed third party's page" $ do
+      claim <- expectRight =<< verifyClaim sources facts (UrlText "https://example.org/page" "uses the Widget daily")
+      claimTrust claim `shouldBe` Independent
+      claimStanding claim `shouldBe` Observed
+    it "refuses a quote the page does not hold" $ do
+      refused =<< verifyClaim sources facts (UrlText "https://example.org/page" "not anywhere on this page")
+
+  describe "REPORT_TEXT" $ do
+    it "reads lines of the delivery comment as the team's word" $ do
+      claim <- expectRight =<< verifyClaim sources facts (ReportText 0 1 2)
+      claimStanding claim `shouldBe` Stated
+      claimTrust claim `shouldBe` Grantee
+    it "refuses a comment that is not the grantee's" $ do
+      refused =<< verifyClaim sources facts (ReportText 99 1 1)
+
+  describe "SPEC_TEXT" $ do
+    it "reads lines of the issue body" $ do
+      claim <- expectRight =<< verifyClaim sources facts (SpecText IssueBody 1 1)
+      claimStanding claim `shouldBe` Stated
+      claimTrust claim `shouldBe` Independent
+    it "refuses lines the issue body does not have" $ do
+      refused =<< verifyClaim sources facts (SpecText IssueBody 90 91)
+
+  describe "SCAN_FACT" $ do
+    it "reads a number from a Scan answer" $ do
+      claim <- expectRight =<< verifyClaim sources facts (ScanFact "/v1/contracts/abc" "/count")
+      claimStanding claim `shouldBe` Observed
+      claimQuote claim `shouldBe` Just "3"
+    it "refuses a pointer that is not a single value" $ do
+      refused =<< verifyClaim sources facts (ScanFact "/v1/contracts/abc" "/nested")
+
+  describe "CODE_CHECK" $ do
+    it "accepts a passing check that observes the work" $ do
+      claim <- expectRight =<< verifyClaim sources facts (CodeCheck (findingId filesCheck))
+      claimStanding claim `shouldBe` Observed
+    it "is Stated for the team's own CI" $ do
+      claim <- expectRight =<< verifyClaim sources facts (CodeCheck (findingId ciCheck))
+      claimStanding claim `shouldBe` Stated
+      claimTrust claim `shouldBe` Grantee
+    it "marks a failing check Failed" $ do
+      claim <- expectRight =<< verifyClaim sources facts (CodeCheck (findingId failingCheck))
+      claimStanding claim `shouldBe` Failed
+    it "refuses an id no check has" $ do
+      refused =<< verifyClaim sources facts (CodeCheck "000000")
+
+  describe "NOT_VERIFIABLE" $ do
+    it "accepts a search that found nothing" $ do
+      claim <- expectRight =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["i3"])
+      claimStanding claim `shouldBe` Unverifiable
+    it "refuses a search that names no search" $ do
+      refused =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch [])
+
+-- Canned world -----------------------------------------------------------
+
+sources :: Sources
+sources =
+  Sources
+    { sourceFiles = filesOf
+    , sourceFile = \repo path -> pure (lookup (repo, path) documents)
+    , sourceSearch = searchOf
+    , sourcePage = \url -> pure $ case url of
+        "https://example.org/page" -> Right "The lab uses the Widget daily.\nNothing else."
+        _ -> Left "not found"
+    , sourceVersions = \ecosystem name -> pure $ case (ecosystem, name) of
+        (Crates, "widget") -> Right [Published "0.1.0" (time 2026 9 20), Published "0.2.0" (time 2026 10 10)]
+        _ -> Right []
+    , sourceReleases = \repo -> pure $ case repo of
+        "acme/widget" -> Right [Release "v1.0.0" (Just (time 2026 9 1)) True, Release "v2.0.0" (Just (time 2026 10 20)) True, Release "nightly" Nothing False]
+        _ -> Left "not found"
+    , sourceScan = \path -> pure $ case path of
+        "/v1/contracts/abc" -> Right (object ["count" .= (3 :: Int), "name" .= ("Widget" :: Text), "nested" .= object []])
+        _ -> Left "not found"
+    , sourceLog = \name -> pure $ if name == "a1.log" then Just "test one\ntest two\nok" else Nothing
+    }
+  where
+    filesOf repo = if repo `elem` ["acme/widget", "acme/late"] then Just ["src/main.rs", "docs/guide.md", "docs/deep/a.md"] else Nothing
+    documents =
+      [ (("acme/widget", "src/main.rs"), "line one\nlet x = Widget;\nline three")
+      , (("acme/late", "src/main.rs"), "line one\nlet x = Widget;\nline three")
+      , (("acme/widget", "docs/guide.md"), "# Guide\n\nRead it.")
+      ]
+    searchOf repo name = pure $ case (repo, name) of
+      ("acme/widget", "Widget") -> [Hit "src/main.rs" 2 "let x = Widget;"]
+      ("acme/widget", "idget") -> [Hit "src/main.rs" 2 "let x = Widget;"]
+      ("acme/widget", "Widgets") -> [Hit "src/main.rs" 1 "Widgets are here"]
+      _ -> []
+
+time :: Integer -> Int -> Int -> UTCTime
+time year month dayOfMonth = UTCTime (fromGregorian year month dayOfMonth) 0
+
+sha :: Text
+sha = T.replicate 40 "a"
+
+blob :: Text -> Text
+blob suffix = "https://github.com/acme/widget/blob/" <> sha <> "/src/main.rs" <> suffix
+
+blobAt :: Int -> Text
+blobAt line = "https://github.com/acme/widget/blob/" <> sha <> "/src/main.rs#L" <> T.pack (show line) <> "-L" <> T.pack (show line)
+
+facts :: Facts
+facts =
+  Facts
+    { factsContext = reviewContext
+    , factsChecks = [filesCheck, ciCheck, failingCheck]
+    , factsRuns = [passingRun, failingRun]
+    , factsThirdParties = ThirdParties ["thirdparty"] ["example.org"]
+    }
+
+reviewContext :: Context
+reviewContext =
+  Context
+    { contextIssue = IssueRef 7 "Milestone 2" "https://github.com/canton-foundation/canton-dev-fund/issues/7" Open "Milestone 2 body\nline two"
+    , contextSpec = Milestone.Spec FromProposal Nothing [] [] Nothing Nothing Nothing []
+    , contextDelivery = [ReportComment 0 "alice" reportTime Nothing "https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-1" "Delivery report\nWe shipped it."]
+    , contextLater = []
+    , contextTargets =
+        [ Target "acme/widget" sha "tag v1.0.0" False True
+        , Target "acme/late" (T.replicate 40 "b") "branch head" True False
+        ]
+    }
+  where
+    reportTime = time 2026 10 5
+
+filesCheck :: Check
+filesCheck = check "MS-FILES" Pass False
+
+ciCheck :: Check
+ciCheck = check "MS-CI" Pass False
+
+failingCheck :: Check
+failingCheck = (check "MS-FILES" Fail False) {checkLine = Just 2}
+
+check :: Text -> Status -> Bool -> Check
+check rule status atGuess =
+  Check
+    { checkRule = rule
+    , checkStatus = status
+    , checkSubject = "acme/widget@" <> T.take 12 sha
+    , checkDetail = "the check ran"
+    , checkSeverity = Minor
+    , checkUrl = Nothing
+    , checkLine = Nothing
+    , checkCode = Nothing
+    , checkAtGuess = atGuess
+    , checkTests = Nothing
+    }
+
+passingRun :: RunRecord
+passingRun = run "a1" Pass (Just (TestCounts 5 0 0 0)) (Just 0)
+
+failingRun :: RunRecord
+failingRun = run "a2" Fail (Just (TestCounts 1 3 0 0)) (Just 1)
+
+run :: Text -> Status -> Maybe TestCounts -> Maybe Int -> RunRecord
+run ident status tests exit =
+  RunRecord
+    { recordId = ident
+    , recordRepo = "acme/widget"
+    , recordSha = sha
+    , recordCommand = "cargo test"
+    , recordStatus = status
+    , recordDetail = "the run ended"
+    , recordExit = exit
+    , recordTimedOut = False
+    , recordNetwork = Offline
+    , recordTests = tests
+    , recordLog = Just (LogFile (ident <> ".log") 20 "digest")
+    }
+
+expectRight :: Either Text a -> IO a
+expectRight = \case
+  Right value -> pure value
+  Left why -> do
+    expectationFailure ("expected a verified claim, got: " <> T.unpack why)
+    fail "expected Right"
+
+refused :: Either Text a -> Expectation
+refused = \case
+  Left why -> T.unpack why `shouldSatisfy` (not . null)
+  Right _ -> expectationFailure "expected the claim to be refused"

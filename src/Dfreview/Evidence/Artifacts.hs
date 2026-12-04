@@ -1,13 +1,504 @@
--- | STUB
-module Dfreview.Evidence.Artifacts (judgeMapping) where
+-- | The artifacts a line of a delivery report points at: what a reviewer
+-- can open. The model names, for each criterion, where the report gives
+-- its evidence; this module decides whether those lines hold what the
+-- named status says. Nothing reads the network here: what the code checks
+-- found about each artifact is already in @checks.json@, and this module
+-- reads only that.
+module Dfreview.Evidence.Artifacts
+  ( -- * Artifacts in a text
+    Artifact (..)
+  , ArtifactKind (..)
+  , artifactKindWord
+  , artifactsIn
+    -- * What the checks found about one
+  , ArtifactState (..)
+  , stateOf
+    -- * The code's reading of the model's map
+  , judgeMapping
+    -- * What the report's words say
+  , saysPrivate
+  , saysDeferred
+  , saysChanged
+  ) where
 
+import Data.List (find, nub)
 import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
-import Dfreview.Types.Check (Check)
-import Dfreview.Types.Claim (VerifiedClaim)
-import Dfreview.Types.Evidence (Mapping)
-import Dfreview.Types.Milestone (Context)
+import Data.Text qualified as T
+import Text.Read (readMaybe)
+import Dfreview.Checks.Report (ownText)
+import Dfreview.Config (fundRepo)
+import Dfreview.Markdown (Link (..), links)
+import Dfreview.Regex (Regex, captures, matches, regex, regexI, replaceAll)
+import Dfreview.Regex qualified as R
+import Dfreview.Text (lineRange)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingId)
+import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), claimType)
+import Dfreview.Types.Evidence (Mapping (..), MapStatus (..))
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), ReportComment (..))
 
--- | Whether the lines a mapping cites hold what its status says, or why the mapping is refused.
+-- | What a reviewer can open.
+data ArtifactKind
+  = -- | An address, or the Fund's own issue a bare @#12@ names.
+    KindUrl
+  | -- | A file path at the delivered commit, in backticks.
+    KindPath
+  | -- | A package version, @name@1.2.3.
+    KindPackage
+  | -- | A pull request, @owner/repo#N@.
+    KindPull
+  | -- | An update ID, @1220…@, of a transaction on a network.
+    KindUpdate
+  | -- | A party ID, @name::1220…@.
+    KindParty
+  | -- | A commit the report pins a repository to.
+    KindPin
+  | -- | A test run's output, pasted or linked.
+    KindLog
+  deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+-- | The kind in words, for a refusal that says what the cited lines hold.
+artifactKindWord :: ArtifactKind -> Text
+artifactKindWord = \case
+  KindUrl -> "a link"
+  KindPath -> "a file path"
+  KindPackage -> "a package version"
+  KindPull -> "a pull request"
+  KindUpdate -> "an update ID"
+  KindParty -> "a party ID"
+  KindPin -> "a commit"
+  KindLog -> "a test log"
+
+-- | One artifact, as the text names it.
+data Artifact = Artifact
+  { artifactKind :: ArtifactKind
+  , artifactRef :: Text
+  }
+  deriving stock (Eq, Ord, Show)
+
+-- | An address without its trailing slashes, as the checks key it.
+normaliseUrl :: Text -> Text
+normaliseUrl = T.dropWhileEnd (== '/')
+
+isWeb :: Text -> Bool
+isWeb = matches (regexI "^https?://")
+
+-- | A link to a pull request of the Fund: the proposal or an amendment,
+-- not evidence of the delivery.
+fundPullPattern :: Regex
+fundPullPattern = regexI "https://github\\.com/canton-foundation/canton-dev-fund/pulls?/\\d+"
+
+-- | The backticked paths a reviewer can open: a file whose name ends in
+-- an extension of source or documents, or a folder with its trailing
+-- slash.
+pathPattern :: Regex
+pathPattern =
+  regex
+    ( "`((?:\\.{0,2}/)?(?:[\\w@.-]+/)*(?:[\\w@.-]+\\.(?:md|markdown|txt|rst|adoc|ts|tsx|js|mjs|rs|go|py"
+        <> "|daml|scala|java|kt|cs|sol|json|ya?ml|toml|sh|proto|pdf)))"
+        <> "|`((?:\\.{0,2}/)?(?:[\\w@.-]+/)+)`"
+    )
+
+-- | A path that names no file or folder a reviewer opens: a package name
+-- with a version, an address with a dot in its host.
+notAPath :: Text -> Bool
+notAPath p
+  | matches (regexI "[\\w.-]+\\.(?:com|io|org|net|dev|xyz)/") p = True
+  | matches (regex "@[\\w-]+$") p = True
+  | otherwise = not (T.any (== '/') p) && not (T.any (== '.') p)
+
+-- | A package version in backticks: @npm name@1.2.3@, @crate name@1.2.3@,
+-- or @name@1.2.3@.
+packagePattern :: Regex
+packagePattern = regex "`((?:(?:npm|crate) )?(?:@?[\\w.-]+/)?[\\w.-]+@\\d+\\.\\d+\\.\\d+[\\w.-]*)`"
+
+-- | A pull request written short: @owner/repo#N@.
+shortPullPattern :: Regex
+shortPullPattern = regex "(?<![\\w/.@-])([\\w.-]+/[\\w.-]+)#(\\d+)\\b"
+
+-- | A bare issue number, which GitHub links to the Fund's own repository.
+bareRefPattern :: Regex
+bareRefPattern = regex "(?<![\\w/&#])#(\\d{1,5})\\b"
+
+-- | A word that names a milestone or a phase, not an issue: a bare number
+-- after one is none, though GitHub would link it to the Fund's issues.
+notAnIssue :: Regex
+notAnIssue =
+  regexI
+    "(?:milestones?|phases?|steps?|items?|criteri(?:on|a)|deliverables?|parts?|tiers?|sections?|no\\.?|number)\\s*$"
+
+-- | A party ID: a name, then the fingerprint of its key.
+partyPattern :: Regex
+partyPattern = regex "\\b([A-Za-z0-9_.:-]{1,185})::(1220[0-9a-f]{64})\\b"
+
+-- | An update ID, which is not the fingerprint of a party ID.
+updatePattern :: Regex
+updatePattern = regex "(?<!::)\\b(1220[0-9a-f]{64})\\b"
+
+-- | A commit a report pins a repository to: two backticked cells of a
+-- table, @`owner/repo` | `sha`@, or a full SHA in the text.
+pinPattern :: Regex
+pinPattern = regex "`([\\w.-]+/[\\w.-]+)`\\s*\\|\\s*`([0-9a-f]{7,40})`|(?<![\\w/.-])([0-9a-f]{40})(?![\\w/.-])"
+
+-- | A test run's output, pasted in the report: a runner's own words for a
+-- count of what passed. A count in a sentence is the team's word about a
+-- run, not a log.
+testLogPattern :: Regex
+testLogPattern =
+  regexI
+    ( "\\btest result: ok\\b|\\b\\d+ (?:passed|passing)\\b|\\bTests run: \\d+\\b"
+        <> "|\\b\\d+ tests? pass\\w*\\b|\\b\\d+ tests?, \\d+ failed\\b"
+    )
+
+-- | A Markdown link or image, whole, and a bare address: the text with
+-- neither names no issue of its own through a link's label or a page's
+-- address.
+withoutLinks :: Text -> Text
+withoutLinks = replaceAll bareUrl " " . replaceAll markdownLink " "
+  where
+    markdownLink = regex "\\[[^\\]]*\\]\\([^)]*\\)"
+    bareUrl = regex "https?://\\S+"
+
+-- | The words right before a bare issue number, on its own line, cut to
+-- the length the 'notAnIssue' window reads.
+wordsBefore :: Text -> Text -> Text
+wordsBefore text number = case map before (T.lines text) of
+  (found : _) -> found
+  [] -> ""
+  where
+    needle = "#" <> number
+    before line
+      | T.isInfixOf needle line = T.take 24 (T.dropWhileEnd isWordChar (fst (T.breakOn needle line)))
+      | otherwise = ""
+    isWordChar c = c /= ' ' && c /= '\t'
+
+-- | One of each, by kind and what it names: a link read twice names once.
+artifactsIn :: Text -> [Artifact]
+artifactsIn text =
+  nub
+    ( urlArtifacts
+        <> pathArtifacts
+        <> packageArtifacts
+        <> pullArtifacts
+        <> bareRefArtifacts
+        <> partyArtifacts
+        <> updateArtifacts
+        <> pinArtifacts
+        <> logArtifacts
+    )
+  where
+    urlArtifacts =
+      [Artifact KindUrl (normaliseUrl url) | url <- urls, isWeb url, not (matches fundPullPattern url)]
+    urls = map linkUrl (links text) <> bareAddresses text
+    pathArtifacts =
+      [ Artifact KindPath p
+      | groups <- groupsOf pathPattern text
+      , Just p <- [firstFull groups]
+      , not (notAPath p)
+      ]
+    packageArtifacts =
+      [Artifact KindPackage p | groups <- groupsOf packagePattern text, Just p <- [firstFull groups]]
+    pullArtifacts =
+      [ Artifact KindPull (owner <> "#" <> number)
+      | [owner, number] <- groupsOf shortPullPattern text
+      ]
+    bareRefArtifacts =
+      [ Artifact KindUrl ("https://github.com/" <> fundRepo <> "/issues/" <> number)
+      | prose <- [withoutLinks text]
+      , [number] <- groupsOf bareRefPattern prose
+      , not (matches notAnIssue (wordsBefore prose number))
+      ]
+    partyArtifacts =
+      [ Artifact KindParty (name <> "::" <> ident)
+      | [name, ident] <- groupsOf partyPattern text
+      ]
+    updateArtifacts =
+      [Artifact KindUpdate ident | [ident] <- groupsOf updatePattern text]
+    pinArtifacts =
+      [ Artifact KindPin ref
+      | groups <- groupsOf pinPattern text
+      , Just ref <- [firstFull (drop 1 groups)]
+      ]
+    logArtifacts = [Artifact KindLog "test output" | matches testLogPattern text]
+
+-- | The addresses in the text, those in code too, which 'links' leaves out.
+bareAddresses :: Text -> [Text]
+bareAddresses text = [address | line <- T.lines text, address <- bareAddressesOfLine line]
+  where
+    bareAddressesOfLine line = go line
+      where
+        go rest = case T.breakOn "http" rest of
+          (before, after)
+            | T.null after -> []
+            | startsWord before -> go (T.drop 4 after)
+            | otherwise ->
+                let url = T.takeWhile (not . isEnd) after
+                 in url : go (T.drop (T.length url) after)
+        startsWord before = case T.unsnoc before of
+          Just (_, c) -> isWordChar c
+          Nothing -> False
+        isEnd c = c `elem` (" \t)]<>\"'" :: String)
+        isWordChar c = c `elem` ['a' .. 'z'] || c `elem` ['A' .. 'Z'] || c `elem` ['0' .. '9'] || c `elem` ("_./-@" :: String)
+
+-- | The first group of a match that captured anything, where at most one
+-- of the alternatives did.
+firstFull :: [Text] -> Maybe Text
+firstFull = find (not . T.null)
+
+-- | The groups of every match that captured anything, without the whole
+-- match: 'R.allCaptures' gives an empty text for a group that captured
+-- nothing.
+groupsOf :: Regex -> Text -> [[Text]]
+groupsOf pattern text = filter (any (not . T.null)) (R.allCaptures pattern text)
+
+-- | What the checks found about one artifact: it opens, the thing is not
+-- there, or it may exist but cannot be opened from outside.
+data ArtifactState
+  = -- | The checks opened it, or found nothing against it.
+    ArtifactOk
+  | -- | A check shows the thing does not exist.
+    ArtifactDead
+  | -- | It may exist, but the bot cannot open it: a private repository, a
+    -- sign-in, another Fund issue, an update another network holds.
+    ArtifactUnreachable
+  deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+-- | The checks that open links.
+evidenceChecks :: [Check] -> [Check]
+evidenceChecks = filter ((== "MS-EVIDENCE") . checkRule)
+
+-- | The milestone's own issue: a link into its thread is read like any
+-- other link, while another issue of the Fund is another milestone.
+milestoneIssue :: Context -> Maybe Int
+milestoneIssue context = Just (issueRefNumber (contextIssue context))
+
+-- | The lines a reviewer reads of a comment: what the grantee wrote, not
+-- what they quote from someone else.
+linesOf :: ReportComment -> Text
+linesOf comment = ownText (reportBody comment)
+
+-- | The lines a report claim cites, as the reviewer reads them.
+linesCited :: Context -> ClaimInput -> Text
+linesCited context (ReportText commentId from to) = case find ((== commentId) . reportId) comments of
+  Nothing -> ""
+  Just comment -> fromMaybe "" (lineRange from to (linesOf comment))
+  where
+    comments = contextDelivery context <> contextLater context
+linesCited _ _ = ""
+
+-- | Whether the report says the evidence went to the committee only, or is
+-- private: what such evidence covers is Can't verify, never missing.
+saysPrivate :: Text -> Bool
+saysPrivate = matches privatePattern
+
+privatePattern :: Regex
+privatePattern =
+  regexI
+    ( "\\b(confidential\\w*|privately|private (?:repo\\w*|data|channel)|by e-?mail|e-?mailed"
+        <> "|directly with the (?:T&O|tech (?:&|and) ops|committee|foundation)"
+        <> "|(?:to|with) the committee only|committee[- ]only|under (?:an )?NDA|via Slack|on Slack)\\b"
+    )
+
+-- | Whether the text says a criterion is not delivered now: deferred,
+-- descoped, moved or dropped. "Instead of", "replaced" and "moved to" may
+-- as well say how a delivered item was built, so they are no deferral.
+saysDeferred :: Text -> Bool
+saysDeferred = matches deferredPattern
+
+deferredPattern :: Regex
+deferredPattern =
+  regexI
+    ( "\\b(deferred|defer(?:ring)?|descoped|de-?prioriti[sz]ed|postponed|not (?:yet )?delivered"
+        <> "|not part of this|out of scope|removed from (?:the )?scope"
+        <> "|will (?:be )?(?:deliver|ship|complet)\\w* (?:in|with|as part of))\\b"
+    )
+
+-- | Whether the text says a criterion changed: any of the deferral words,
+-- and the words of a change that delivered something else instead.
+saysChanged :: Text -> Bool
+saysChanged = matches changedPattern
+
+changedPattern :: Regex
+changedPattern =
+  regexI
+    ( "\\b(deferred|defer(?:ring)?|descoped|de-?prioriti[sz]ed|postponed|not (?:yet )?delivered"
+        <> "|not part of this|out of scope|instead of|replaced|moved to|dropped"
+        <> "|removed from (?:the )?scope|will (?:be )?(?:deliver|ship|complet)\\w* (?:in|with|as part of)"
+        <> "|amend\\w*|scope (?:change|adjustment|flexibility))\\b"
+    )
+
+-- | Whether a failed check shows the thing it looked at does not exist, as
+-- against a check that could not be completed or found it closed to the
+-- bot. A 404 from an API path that only takes POST is no absence.
+showsAbsence :: Check -> Bool
+showsAbsence check
+  | checkStatus check /= Fail || checkCode check /= Just Absent = False
+  | checkRule check `elem` ["MS-FILES", "MS-REF"] = True
+  | checkRule check == "MS-EVIDENCE" = not (apiPath (checkSubject check))
+  | otherwise = False
+  where
+    apiPath subject = matches (regexI "/api/|/v\\d+/") subject
+
+-- | Whether a failed check found the thing may exist, but cannot be opened
+-- from outside: a private repository, a sign-in, an update another network
+-- holds.
+cannotOpen :: Check -> Bool
+cannotOpen check
+  | checkRule check == "MS-EVIDENCE" =
+      checkCode check `elem` [Just MaybePrivate, Just SignIn]
+  | checkRule check == "MS-ONCHAIN" = checkStatus check == Fail
+  | otherwise = False
+
+-- | What the code checks found about one artifact. A link into another
+-- issue of the Fund names another milestone, which the checks do not open.
+stateOf :: Context -> [Check] -> Artifact -> (ArtifactState, Maybe Text)
+stateOf context checks artifact = case artifactKind artifact of
+  KindUrl -> firstFound (map ofCheck (evidenceChecks checks))
+  KindPath -> firstFound (map ofCheck (filter ((== "MS-FILES") . checkRule) checks))
+  KindPackage -> firstFound (map ofCheck (filter ((== "MS-VERSION") . checkRule) checks))
+  KindUpdate -> firstFound (map ofCheck (filter ((== "MS-ONCHAIN") . checkRule) checks))
+  _ -> (ArtifactOk, Nothing)
+  where
+    ref = artifactRef artifact
+    otherIssue = case captures fundIssueOf ref of
+      Just [number] | Just number' <- readMaybe (T.unpack number), number' /= milestoneIssue context -> Just number'
+      _ -> Nothing
+    fundIssueOf = regexI "^https://github\\.com/canton-foundation/canton-dev-fund/issues/(\\d+)$"
+    ofCheck check
+      | Just _ <- otherIssue, checkUrl check == Just ref || checkSubject check == ref =
+          Just (ArtifactUnreachable, "it is another issue of the Fund, which this review does not open")
+      | normaliseUrl (checkSubject check) == ref && cannotOpen check = Just (ArtifactUnreachable, checkDetail check)
+      | normaliseUrl (checkSubject check) == ref && showsAbsence check = Just (ArtifactDead, checkDetail check)
+      | artifactKind artifact == KindPath
+          && checkStatus check == Fail
+          && showsAbsence check
+          && subjectNames check =
+          Just (ArtifactDead, checkDetail check)
+      | artifactKind artifact == KindUpdate
+          && checkStatus check == Fail
+          && T.isInfixOf ref (checkDetail check) =
+          Just (ArtifactUnreachable, checkDetail check)
+      | otherwise = Nothing
+    subjectNames check = ref `T.isInfixOf` checkSubject check || ref `T.isInfixOf` checkDetail check
+
+-- | The first finding, in the checks' order.
+firstFound :: [Maybe (ArtifactState, Text)] -> (ArtifactState, Maybe Text)
+firstFound findings = case mapMaybe id findings of
+  (state, why) : _ -> (state, Just why)
+  [] -> (ArtifactOk, Nothing)
+
+-- | The claims the map may cite: report lines, a quote on a page it read,
+-- and a code check. Every other kind names a place no one re-reads.
+mapClaimKinds :: [Text]
+mapClaimKinds = ["REPORT_TEXT", "URL_TEXT", "CODE_CHECK"]
+
+-- | The rules whose pass is a fact about the delivered work, which a code
+-- check claim may cite as evidence. A check of the report itself names the
+-- report, not the delivery.
+observingRules :: [Text]
+observingRules = ["MS-EVIDENCE", "MS-FILES", "MS-VERSION", "MS-REF", "MS-NAMES", "MS-LICENSE", "MS-ONCHAIN"]
+
+-- | The code's reading of what the completeness pass set for one criterion,
+-- or why it is refused. The model names a status and the claims; code
+-- checks that every claim is one it accepted, of a kind this pass uses,
+-- and that they say what the status says they say.
 judgeMapping :: Context -> [Check] -> Map Text VerifiedClaim -> Mapping -> Either Text ()
-judgeMapping = error "stub"
+judgeMapping context checks accepted mapping
+  | Just ident <- firstUnknown = Left ("not accepted claims: " <> ident)
+  | Just wrong <- firstWrongKind = Left (wrong <> " claims are not used here; cite REPORT_TEXT, URL_TEXT or CODE_CHECK claims")
+  | otherwise = case mappingStatus mapping of
+      MapNone
+        | not (null claims) -> Left noneRefusal
+      MapStatement -> statement
+      MapNotDelivered
+        | not (any (saysChanged . citedWords) cited) -> Left notDeliveredRefusal
+      MapPrivate
+        | not (any saysPrivateOrWalled cited) -> Left privateRefusal
+      MapEvidence
+        | null cited -> Left "evidence needs at least one accepted claim"
+        | not (any holdsSomething cited) -> Left noArtifactRefusal
+      _ -> Right ()
+  where
+    claims = mappingClaims mapping
+    cited = mapMaybe (`Map.lookup` accepted) claims
+    firstUnknown = find (`Map.notMember` accepted) claims
+    firstWrongKind = find (`notElem` mapClaimKinds) (map (claimType . claimInput) cited)
+    citedWords claim = citedLines context (claimInput claim)
+    statement
+      | null cited = Left statementEmptyRefusal
+      | not (all isReportText cited) = Left statementReportOnlyRefusal
+      | not (null held) = Left (heldRefusal held)
+      | saysPrivate (T.unlines (map citedWords cited)) = Left statementPrivateRefusal
+      | saysDeferred (T.unlines (map citedWords cited)) = Left statementDeferredRefusal
+      | otherwise = Right ()
+    held =
+      nub
+        [ artifactKindWord (artifactKind artifact)
+        | claim <- cited
+        , artifact <- artifactsIn (citedWords claim)
+        ]
+    isReportText claim = case claimInput claim of
+      ReportText {} -> True
+      _ -> False
+    saysPrivateOrWalled claim = case claimInput claim of
+      ReportText {} -> saysPrivate (citedWords claim)
+      CodeCheck ident -> case find ((== ident) . findingId) checks of
+        Just check -> checkRule check == "MS-EVIDENCE" && cannotOpen check
+        Nothing -> False
+      _ -> False
+    holdsSomething claim = case claimInput claim of
+      ReportText {} -> not (null (artifactsIn (citedWords claim)))
+      UrlText {} -> True
+      CodeCheck ident -> case find ((== ident) . findingId) checks of
+        Just check ->
+          checkRule check `elem` observingRules && not (showsAbsence check) && not (cannotOpen check)
+        Nothing -> False
+      _ -> False
+
+citedLines :: Context -> ClaimInput -> Text
+citedLines context = linesCited context
+
+-- | The refusals, in the words the model is told.
+noneRefusal, statementEmptyRefusal, statementReportOnlyRefusal, statementPrivateRefusal, statementDeferredRefusal :: Text
+noneRefusal =
+  "none cites no claims: set evidence, statement, not_delivered or private"
+    <> " if a claim shows what the report gives for the item"
+statementEmptyRefusal =
+  "a statement cites the REPORT_TEXT claims of the report lines that speak of the item;"
+    <> " where the report gives nothing for it, set none"
+statementReportOnlyRefusal =
+  "a statement cites report lines only, and another kind of claim is something a reviewer"
+    <> " can open: set evidence if it shows what the item asks, else cite only the lines of the statement"
+statementPrivateRefusal =
+  "the cited lines say that evidence went to the committee only or is private, which private"
+    <> " records: set private if they say so of this item's evidence; if they say it of another thing,"
+    <> " cite the statement's lines without those words, or set none where they share a line with the statement"
+statementDeferredRefusal =
+  "the cited lines say that something is deferred or not delivered, which not_delivered records:"
+    <> " set not_delivered if they say so of this item; if they say it of another thing, cite the"
+    <> " statement's lines without those words, or set none where they share a line with the statement"
+
+-- | What the cited lines hold, in the refusal that says a statement holds
+-- nothing to open.
+heldRefusal :: [Text] -> Text
+heldRefusal kinds =
+  "the cited lines hold something a reviewer can open: "
+    <> T.intercalate ", " kinds
+    <> ". A statement holds nothing to open: set evidence if it shows what the item asks;"
+    <> " if it shows another thing, cite the statement's lines without it, or set none where it"
+    <> " shares a line with the statement"
+
+notDeliveredRefusal, privateRefusal, noArtifactRefusal :: Text
+notDeliveredRefusal =
+  "cite the report line that says the item was deferred, changed or not delivered;"
+    <> " the cited lines do not say so"
+privateRefusal =
+  "cite the report line that says the evidence went to the committee only or is private,"
+    <> " or the code check that found the links private"
+noArtifactRefusal =
+  "the cited report lines hold nothing a reviewer can open: no link, file path, package version,"
+    <> " pull request, update ID or test log, which is a run's output pasted in code. Cite lines that"
+    <> " do where what they hold shows what the item asks; where the report gives only these lines for"
+    <> " the item, set statement; or set none"

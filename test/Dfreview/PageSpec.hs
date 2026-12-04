@@ -1,0 +1,17 @@
+module Dfreview.PageSpec (spec) where
+
+import Dfreview.Page (htmlToText)
+import Test.Hspec
+
+spec :: Spec
+spec = describe "htmlToText" $ do
+  it "keeps the words a reader sees and drops head, script and style" $
+    htmlToText "<html><head><title>T</title></head><body><h1>Title</h1><p>Some   words &amp; more</p><script>bad()</script><style>p{}</style>tail</body></html>"
+      `shouldBe` "Title\nSome words & more\ntail"
+  it "puts each list item and each table cell on its own line" $
+    htmlToText "<ul><li>one</li><li>two</li></ul><table><tr><td>a</td><td>b</td></tr></table>"
+      `shouldBe` "one\ntwo\na\nb"
+  it "decodes a non-breaking space and collapses it like a space" $
+    htmlToText "<p>a&nbsp;b</p>" `shouldBe` "a b"
+  it "has no text for a page that holds none" $
+    htmlToText "<html><body><script>var x = 1;</script></body></html>" `shouldBe` ""

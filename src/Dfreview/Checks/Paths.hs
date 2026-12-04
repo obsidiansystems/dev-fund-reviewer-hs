@@ -1,0 +1,125 @@
+-- | Reading repository paths and the special root files out of the delivery
+-- report and a delivered tree. Kept apart from the checks so that the
+-- decisions can be read without the network.
+module Dfreview.Checks.Paths
+  ( candidatePaths
+  , pathInFiles
+  , licenseFile
+  , isReadme
+  , isCodePath
+  ) where
+
+import Data.List (nub)
+import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.Regex (matches, regexI)
+import System.FilePath (takeExtension)
+
+-- | The repository paths a piece of report text names in code spans. A span
+-- that holds a command contributes the path-shaped words of that command.
+-- Paths that only look like paths (a domain, a package scope, a line with
+-- @..@) are left out.
+candidatePaths :: [Text] -> [Text]
+candidatePaths = nub . concatMap (mapMaybe cleanPath . T.words . T.replace "\n" " ")
+
+cleanPath :: Text -> Maybe Text
+cleanPath token
+  | T.null word = Nothing
+  | "://" `T.isInfixOf` word = Nothing
+  | "…" `T.isInfixOf` word = Nothing
+  | any dottedSegment segments = Nothing
+  | isFundDocument word = Nothing
+  | "@" `T.isPrefixOf` word = Nothing
+  | looksLikeDomain word = Nothing
+  | isDirectory = Just path
+  | isKnownFile path = Just path
+  | otherwise = Nothing
+  where
+    word = trimPunctuation token
+    withoutPrefix = dropDotSlash word
+    isDirectory = "/" `T.isSuffixOf` withoutPrefix
+    path = T.dropWhileEnd (== '/') withoutPrefix
+    segments = T.splitOn "/" path
+
+-- | The words around a path in prose: quotes, brackets and a full stop.
+trimPunctuation :: Text -> Text
+trimPunctuation =
+  T.dropAround (\c -> c `elem` (".,;:()[]{}<>\"'" :: String))
+    . T.strip
+
+dropDotSlash :: Text -> Text
+dropDotSlash text =
+  case T.stripPrefix "./" text of
+    Just rest -> dropDotSlash rest
+    Nothing -> text
+
+isKnownFile :: Text -> Bool
+isKnownFile path =
+  let ext = T.drop 1 (T.toLower (T.pack (takeExtension (T.unpack path))))
+      name = T.takeWhileEnd (/= '/') path
+   in ext `elem` knownExtensions && T.length name > T.length ext + 1
+
+knownExtensions :: [Text]
+knownExtensions =
+  [ "md", "markdown", "txt", "ts", "tsx", "js", "mjs", "rs", "go", "py"
+  , "hs", "lhs", "daml", "scala", "java", "kt", "cs", "sol", "json"
+  , "yaml", "yml", "toml", "sh", "proto", "pdf"
+  ]
+
+-- | A segment that only shortens a path with dots, like @...@ or @..@.
+dottedSegment :: Text -> Bool
+dottedSegment segment = segment == "." || (T.length segment >= 2 && T.all (== '.') segment)
+
+isFundDocument :: Text -> Bool
+isFundDocument path = any (`T.isPrefixOf` path) ["proposals/", "rfps/", ".well-known/"]
+
+looksLikeDomain :: Text -> Bool
+looksLikeDomain path =
+  case T.splitOn "/" path of
+    (head' : _) -> matches (regexI "^[A-Za-z0-9-]+\\.(com|io|org|net|dev|xyz|ai)$") head'
+    [] -> False
+
+-- | Whether a tree with these files holds the path, exactly, as the tail of
+-- a longer path, or as a folder that some file lies in. A report may write
+-- @src\/Foo.hs@ for @services\/a\/src\/Foo.hs@, and @docs\/@ for a folder.
+pathInFiles :: [FilePath] -> Text -> Bool
+pathInFiles files path = any holds files
+  where
+    target = norm path
+    directory = target <> "/"
+    holds file =
+      let filePath = norm (T.pack file)
+       in filePath == target
+            || ("/" <> target) `T.isSuffixOf` filePath
+            || directory `T.isPrefixOf` filePath
+            || ("/" <> directory) `T.isInfixOf` filePath
+
+norm :: Text -> Text
+norm = T.dropWhile (== '/')
+
+-- | The root license file of a tree, if it has one. Any extension counts:
+-- @LICENSE@, @LICENCE.md@, @COPYING.LESSER@.
+licenseFile :: [FilePath] -> Maybe FilePath
+licenseFile files = listToMaybe [file | file <- files, not ('/' `elem` file), isLicense (T.pack file)]
+
+isLicense :: Text -> Bool
+isLicense name = matches (regexI "^(licen[cs]e|copying)([.-][^/]*)?$") name
+
+-- | A root README of a repository.
+isReadme :: FilePath -> Bool
+isReadme path = not ('/' `elem` path) && T.toLower (T.pack path) `elem` readmeNames
+
+readmeNames :: [Text]
+readmeNames = ["readme", "readme.md", "readme.markdown", "readme.txt", "readme.rst"]
+
+-- | A file of a delivered repository that may read a setting. READMEs,
+-- documentation and example files only tell a reader about the setting,
+-- so a name found there alone is not read by the code.
+isCodePath :: FilePath -> Bool
+isCodePath path =
+  let parts = map T.toLower (T.splitOn "/" (T.pack path))
+      base = if null parts then "" else last parts
+   in not (isReadme path)
+        && base `notElem` readmeNames
+        && all (`notElem` ["docs", "doc", "example", "examples"]) parts
