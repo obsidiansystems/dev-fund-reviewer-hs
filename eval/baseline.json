@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "note": "The baseline of the held-out eval: the score that node eval/guard.ts compares each later run of the held-out 20 with (docs/design-m1.md section 12, eval/METHOD.md section 8). It is null until the first graded run. node eval/guard.ts --write-baseline sets it from that run's score, in a pull request of its own that a reviewer from outside both teams approves; so does every later update.",
+  "baseline": null
+}

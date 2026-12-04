@@ -1,0 +1,107 @@
+-- | JSON conventions shared by every record the bot writes to disk, and the
+-- digests taken of them.
+--
+-- Records name their fields with a prefix (@checkRule@, @checkStatus@); the
+-- JSON drops it (@rule@, @status@). Enumerations name their constructors in
+-- CamelCase, sometimes with a prefix; the JSON is lower case with a separator.
+module Dfreview.Json
+  ( -- * Generic options
+    recordOptions
+  , enumOptions
+    -- * Canonical form and digests
+  , canonicalJson
+  , sha256Hex
+  , sha1Hex
+  , digestOfJson
+    -- * Reading and writing files
+  , encodePretty
+  , readJsonFile
+  ) where
+
+import Crypto.Hash (Digest, SHA1, SHA256, hash)
+import Data.Aeson (FromJSON, Options (..), ToJSON, Value (..), defaultOptions, eitherDecodeStrict', toJSON)
+import Data.Aeson qualified as Aeson
+import Data.Aeson.Encode.Pretty qualified as Pretty
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
+import Data.ByteString.Builder (Builder)
+import Data.ByteString.Builder qualified as Builder
+import Data.ByteString.Lazy qualified as BL
+import Data.Char (isUpper, toLower)
+import Data.List (intersperse, sortOn)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Vector qualified as V
+
+-- | Options for a record whose fields all start with @prefix@:
+-- @recordOptions "check"@ turns @checkRule@ into @"rule"@. A 'Nothing' field
+-- is left out of the object.
+recordOptions :: String -> Options
+recordOptions prefix =
+  defaultOptions
+    { fieldLabelModifier = lowerFirst . drop (length prefix)
+    , omitNothingFields = True
+    }
+
+-- | Options for an enumeration of nullary constructors, written as strings:
+-- @enumOptions "Gate" '-'@ turns @GateUnknown@ into @"unknown"@, and
+-- @enumOptions "" '_'@ turns @CannotVerify@ into @"cannot_verify"@.
+enumOptions :: String -> Char -> Options
+enumOptions prefix separator =
+  defaultOptions
+    { constructorTagModifier = separateWords separator . drop (length prefix)
+    , allNullaryToStringTag = True
+    }
+
+lowerFirst :: String -> String
+lowerFirst [] = []
+lowerFirst (c : cs) = toLower c : cs
+
+-- | @separateWords '-' "MaybePrivate" == "maybe-private"@
+separateWords :: Char -> String -> String
+separateWords separator = go . lowerFirst
+  where
+    go [] = []
+    go (c : cs)
+      | isUpper c = separator : toLower c : go cs
+      | otherwise = c : go cs
+
+-- | A JSON text that depends only on the value: object keys in order, no
+-- white space. Two jobs that hash the same value get the same digest.
+canonicalJson :: Value -> ByteString
+canonicalJson = BL.toStrict . Builder.toLazyByteString . build
+  where
+    build :: Value -> Builder
+    build = \case
+      Object o ->
+        let member (k, v) = Builder.lazyByteString (Aeson.encode (Key.toText k)) <> ":" <> build v
+         in "{" <> commaSeparated (map member (sortOn fst (KeyMap.toList o))) <> "}"
+      Array a -> "[" <> commaSeparated (map build (V.toList a)) <> "]"
+      scalar -> Builder.lazyByteString (Aeson.encode scalar)
+    commaSeparated = mconcat . intersperse ","
+
+sha256Hex :: ByteString -> Text
+sha256Hex bytes = T.pack (show (hash bytes :: Digest SHA256))
+
+sha1Hex :: ByteString -> Text
+sha1Hex bytes = T.pack (show (hash bytes :: Digest SHA1))
+
+-- | The sha256 of a value's canonical JSON.
+digestOfJson :: ToJSON a => a -> Text
+digestOfJson = sha256Hex . canonicalJson . toJSON
+
+-- | Two-space indented JSON with keys in order and a final newline: the form
+-- of every file in a run folder.
+encodePretty :: ToJSON a => a -> ByteString
+encodePretty value = BL.toStrict (Pretty.encodePretty' config value) <> "\n"
+  where
+    config = Pretty.defConfig {Pretty.confIndent = Pretty.Spaces 2, Pretty.confCompare = compare}
+
+readJsonFile :: FromJSON a => FilePath -> IO (Either Text a)
+readJsonFile path = do
+  bytes <- BS.readFile path
+  pure $ case eitherDecodeStrict' bytes of
+    Left err -> Left (T.pack path <> ": " <> T.pack err)
+    Right value -> Right value

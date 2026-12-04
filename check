@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Type-check Haskell sources without building: ./check [file.hs ...]
+# With no argument it checks every module under src/, app/ and test/.
+set -euo pipefail
+cd "$(dirname "$0")"
+files=("$@")
+if [ ${#files[@]} -eq 0 ]; then
+  mapfile -t files < <(find src app test -name '*.hs' | sort)
+fi
+run() { ghc -fno-code -XGHC2024 -XOverloadedStrings -Wall -Wno-unused-top-binds -isrc -itest -iapp "${files[@]}"; }
+if command -v ghc >/dev/null && ghc-pkg list aeson 2>/dev/null | grep -q aeson; then run; else nix develop -c bash -c "$(declare -f run); files=($(printf '%q ' "${files[@]}")); run"; fi

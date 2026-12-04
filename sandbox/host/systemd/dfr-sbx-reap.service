@@ -1,0 +1,9 @@
+[Unit]
+Description=Milestone Review Bot: remove test environment sessions past their deadline
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# the repository checkout the orchestrator runs from
+ExecStart=/srv/dfreview/sandbox/repo/sandbox/host/reap.sh

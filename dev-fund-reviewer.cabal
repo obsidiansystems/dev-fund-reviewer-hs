@@ -1,0 +1,55 @@
+cabal-version:      3.0
+name:               dev-fund-reviewer
+version:            0.3.0
+synopsis:           Milestone Review Bot for the Canton Development Fund
+license:            Apache-2.0
+license-file:       LICENSE
+build-type:         Simple
+
+common shared
+  default-language:   GHC2024
+  default-extensions: OverloadedStrings
+  ghc-options:        -Wall
+  build-depends:
+    , aeson
+    , aeson-pretty
+    , async
+    , base
+    , base64
+    , bytestring
+    , cmark-gfm
+    , containers
+    , crypton
+    , directory
+    , filepath
+    , http-client
+    , http-client-tls
+    , http-types
+    , memory
+    , network
+    , optparse-applicative
+    , pcre2
+    , process
+    , tagsoup
+    , temporary
+    , text
+    , time
+    , vector
+    , wai
+    , warp
+    , yaml
+
+library
+  import:          shared
+  hs-source-dirs:  src
+  exposed-modules: Dfreview.Json
+
+test-suite spec
+  import:          shared
+  type:            exitcode-stdio-1.0
+  hs-source-dirs:  test
+  main-is:         Spec.hs
+  build-depends:
+    , dev-fund-reviewer
+    , hspec
+    , QuickCheck

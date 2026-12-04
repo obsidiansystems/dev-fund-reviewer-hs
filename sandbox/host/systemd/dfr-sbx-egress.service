@@ -1,0 +1,14 @@
+[Unit]
+Description=Milestone Review Bot: egress network and its DOCKER-USER rules
+# iptables rules do not survive a reboot; they are applied after Docker has set up its own chains
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/srv/dfreview/sandbox/repo/sandbox/egress/network.sh up
+
+[Install]
+WantedBy=docker.service

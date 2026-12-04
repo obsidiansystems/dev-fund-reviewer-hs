@@ -1,0 +1,14 @@
+{
+  "note": "The only board and field the bot writes. Names, not ids: the bot resolves every name on each run and writes nothing if one does not resolve. Changing this file means a pull request.",
+  "org": "canton-foundation",
+  "repository": "canton-foundation/canton-dev-fund",
+  "projectNumber": 5,
+  "projectTitle": "Dev Fund Milestones",
+  "field": "Status",
+  "targets": {
+    "evidence-incomplete": "Ready for evidence",
+    "review-posted": "Ready for Milestone Review"
+  },
+  "mayChangeFrom": [null, "In Progress", "Ready for evidence", "Ready for Milestone Review"],
+  "forbidden": ["Ready for Vote", "Milestone Approved", "Payment under way", "Done"]
+}

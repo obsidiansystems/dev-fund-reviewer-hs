@@ -1,0 +1,4 @@
+{
+  "comment": "Public keys of the test host that signs the results of build and test runs (docs/pipeline.md). The assess and verify jobs use a result only when one of these keys signed it. Each key is an Ed25519 public key in PEM (SPKI); its id is the first 16 hex characters of the sha256 of the key's DER bytes (keyId() in src/pipeline/signing.ts). Obsidian adds its host key here by pull request when the host is set up. Until then the list is empty: a GitHub run uses no run results, and only a local run with --allow-unsigned does.",
+  "keys": []
+}

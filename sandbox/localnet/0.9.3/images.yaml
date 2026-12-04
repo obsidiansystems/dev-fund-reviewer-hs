@@ -1,0 +1,27 @@
+# Splice LocalNet 0.9.3, every image pinned by its index digest: pulled by tag on 2026-11-08
+# by pull.sh --pin and recorded by the digest each tag resolved to. The tag stays in each
+# reference for readability; Docker resolves the digest. pull.sh pulls these references; the
+# runner starts LocalNet with --pull never.
+services:
+  ans-web-ui-app-provider:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/ans-web-ui:0.9.3@sha256:e25f7e7805638c7335e7bf2e7bde2a3568d0e7357a6578b2bcb8d8ca04b06296
+  ans-web-ui-app-user:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/ans-web-ui:0.9.3@sha256:e25f7e7805638c7335e7bf2e7bde2a3568d0e7357a6578b2bcb8d8ca04b06296
+  canton:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/canton:0.9.3@sha256:db5feea7a976903d2ada157ef40aa0e2af183ec95cf1aca9f1db709558655d2c
+  nginx:
+    image: nginx:1.27.0@sha256:98f8ec75657d21b924fe4f69b6b9bff2f6550ea48838af479d8894a852000e40
+  postgres:
+    image: postgres:14.24-trixie@sha256:834a046089d76edd1d2e81c4741f3ad5d1853646ededc86c2708936aad31c1ed
+  scan-web-ui:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/scan-web-ui:0.9.3@sha256:eb9dc172d765bed90b83b0ffaca62996eca9c6e073ac3da6961d7ec4bc12cb0a
+  splice:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/splice-app:0.9.3@sha256:466408ba2254d1df97da48c1dccadec3c4c148b3d89baca34d7b5c78e5c8cb8c
+  sv-web-ui:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/sv-web-ui:0.9.3@sha256:113826b550e1565047d10367e8b22890473222106f8069859514e2ef48e6ff14
+  wallet-web-ui-app-provider:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/wallet-web-ui:0.9.3@sha256:ca5fb96e3f45e4e73394340d4abb7c06602746f923934eac67a7de79a6320726
+  wallet-web-ui-app-user:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/wallet-web-ui:0.9.3@sha256:ca5fb96e3f45e4e73394340d4abb7c06602746f923934eac67a7de79a6320726
+  wallet-web-ui-sv:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/wallet-web-ui:0.9.3@sha256:ca5fb96e3f45e4e73394340d4abb7c06602746f923934eac67a7de79a6320726

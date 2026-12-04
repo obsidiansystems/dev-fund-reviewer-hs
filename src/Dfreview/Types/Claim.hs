@@ -1,0 +1,237 @@
+-- | A claim is a location. The model never states a fact directly: it names
+-- where the fact can be read, code opens that place, and what code read
+-- there is the fact ("Dfreview.Verify.Claims").
+module Dfreview.Types.Claim
+  ( Ecosystem (..)
+  , ecosystemName
+  , SpecDoc (..)
+  , Reason (..)
+  , reasonCode
+  , isRunLimit
+  , ClaimInput (..)
+  , claimType
+  , claimIdOf
+  , Trust (..)
+  , Standing (..)
+  , VerifiedClaim (..)
+  ) where
+
+import Data.Aeson (FromJSON (..), ToJSON (..), Value, genericParseJSON, genericToJSON, object, withObject, withText, (.:), (.:?), (.!=), (.=))
+import Data.Aeson.Types (Parser)
+import Data.List (find)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.Json (canonicalJson, enumOptions, recordOptions, sha1Hex)
+import GHC.Generics (Generic)
+
+-- | A package registry.
+data Ecosystem = Npm | Crates | Pypi
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON Ecosystem where toJSON = genericToJSON (enumOptions "" '-')
+instance FromJSON Ecosystem where parseJSON = genericParseJSON (enumOptions "" '-')
+
+ecosystemName :: Ecosystem -> Text
+ecosystemName = \case
+  Npm -> "npm"
+  Crates -> "crates.io"
+  Pypi -> "PyPI"
+
+-- | The two texts that say what the milestone promised.
+data SpecDoc = IssueBody | ProposalText
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON SpecDoc where
+  toJSON = \case
+    IssueBody -> "issue"
+    ProposalText -> "proposal"
+
+instance FromJSON SpecDoc where
+  parseJSON = withText "SpecDoc" $ \case
+    "issue" -> pure IssueBody
+    "proposal" -> pure ProposalText
+    other -> fail ("unknown spec source " <> T.unpack other)
+
+-- | Why something could not be verified.
+data Reason
+  = NeedsDevice
+  | -- | The step needs TestNet, DevNet or MainNet.
+    NeedsSharedNetwork
+  | -- | The bot tried the step on its LocalNet and could not run it.
+    LocalnetFailed
+  | -- | The step needs what the review's LocalNet does not have.
+    LocalnetLacks
+  | NeedsCredentials
+  | PrivateRepository
+  | PrivateData
+  | LoginOrBotWall
+  | -- | Usage, adoption and affiliation are not assessed.
+    UsageOrAffiliation
+  | NotFoundAfterSearch
+  | -- | The review has no result of the run: the test host was down, or
+    -- its result was not signed for this review.
+    RunNotAvailable
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+-- | The code the model writes and the comment shows: @NEEDS_DEVICE@.
+reasonCode :: Reason -> Text
+reasonCode = T.toUpper . T.pack . snake . show
+  where
+    snake [] = []
+    snake (c : cs) = c : concatMap (\x -> if x `elem` ['A' .. 'Z'] then ['_', x] else [x]) cs
+
+instance ToJSON Reason where toJSON = toJSON . reasonCode
+
+instance FromJSON Reason where
+  parseJSON = withText "Reason" $ \code ->
+    maybe (fail ("unknown reason " <> T.unpack code)) pure (find ((== code) . reasonCode) [minBound .. maxBound])
+
+-- | Reasons that say what the review itself could not run. They are the
+-- review's limit, never a shortfall of the delivery.
+isRunLimit :: Reason -> Bool
+isRunLimit r = r `elem` [RunNotAvailable, LocalnetFailed, LocalnetLacks]
+
+-- | Where a fact can be read. Line numbers start at 1 and ranges include
+-- both ends.
+data ClaimInput
+  = -- | Lines of a file at the delivered commit: repository, path, first and last line.
+    TextAtRef Text FilePath Int Int
+  | -- | Whether a path is in the delivered commit: repository, path, present.
+    FileAtRef Text FilePath Bool
+  | -- | Whether a name occurs anywhere in the delivered code: repository, name, present.
+    NameAtRef Text Text Bool
+  | -- | A version on a registry: ecosystem, package, version.
+    PackageAtDate Ecosystem Text Text
+  | -- | Whether a repository has a release or tag: repository, tag, present.
+    ReleaseAtDate Text Text Bool
+  | -- | The outcome of a run in the test environment, by its id.
+    RunResult Text
+  | -- | Lines of a run's log: run id, first and last line.
+    RunLines Text Int Int
+  | -- | A quote on a web page: address, quote.
+    UrlText Text Text
+  | -- | Lines of a delivery comment: comment id (0 is the issue body), first and last line.
+    ReportText Int Int Int
+  | -- | Lines of the issue body or the proposal.
+    SpecText SpecDoc Int Int
+  | -- | A value in a Scan answer: request path, JSON pointer.
+    ScanFact Text Text
+  | -- | A code check, by its finding id.
+    CodeCheck Text
+  | -- | Why the item cannot be verified, with the ids of the searches made.
+    NotVerifiable Reason [Text]
+  deriving stock (Eq, Show, Generic)
+
+-- | The name the model and the comment use for a kind of claim.
+claimType :: ClaimInput -> Text
+claimType = \case
+  TextAtRef {} -> "TEXT_AT_REF"
+  FileAtRef {} -> "FILE_AT_REF"
+  NameAtRef {} -> "NAME_AT_REF"
+  PackageAtDate {} -> "PACKAGE_AT_DATE"
+  ReleaseAtDate {} -> "RELEASE_AT_DATE"
+  RunResult {} -> "RUN_RESULT"
+  RunLines {} -> "RUN_LINES"
+  UrlText {} -> "URL_TEXT"
+  ReportText {} -> "REPORT_TEXT"
+  SpecText {} -> "SPEC_TEXT"
+  ScanFact {} -> "SCAN_FACT"
+  CodeCheck {} -> "CODE_CHECK"
+  NotVerifiable {} -> "NOT_VERIFIABLE"
+
+instance ToJSON ClaimInput where
+  toJSON input = object (("type" .= claimType input) : fields)
+    where
+      fields = case input of
+        TextAtRef repo path from to -> ["repo" .= repo, "path" .= path, "start_line" .= from, "end_line" .= to]
+        FileAtRef repo path present -> ["repo" .= repo, "path" .= path, "present" .= present]
+        NameAtRef repo name present -> ["repo" .= repo, "name" .= name, "present" .= present]
+        PackageAtDate eco name version -> ["ecosystem" .= eco, "name" .= name, "version" .= version]
+        ReleaseAtDate repo tag present -> ["repo" .= repo, "tag" .= tag, "present" .= present]
+        RunResult run -> ["run_id" .= run]
+        RunLines run from to -> ["run_id" .= run, "start_line" .= from, "end_line" .= to]
+        UrlText url quote -> ["url" .= url, "quote" .= quote]
+        ReportText comment from to -> ["comment" .= comment, "start_line" .= from, "end_line" .= to]
+        SpecText doc from to -> ["source" .= doc, "start_line" .= from, "end_line" .= to]
+        ScanFact path pointer -> ["path" .= path, "pointer" .= pointer]
+        CodeCheck finding -> ["finding" .= finding]
+        NotVerifiable reason searched -> ["reason" .= reason, "searched" .= searched]
+
+instance FromJSON ClaimInput where
+  parseJSON = withObject "ClaimInput" $ \o -> do
+    kind <- o .: "type" :: Parser Text
+    case kind of
+      "TEXT_AT_REF" -> TextAtRef <$> o .: "repo" <*> o .: "path" <*> o .: "start_line" <*> o .: "end_line"
+      "FILE_AT_REF" -> FileAtRef <$> o .: "repo" <*> o .: "path" <*> o .: "present"
+      "NAME_AT_REF" -> NameAtRef <$> o .: "repo" <*> o .: "name" <*> o .: "present"
+      "PACKAGE_AT_DATE" -> PackageAtDate <$> o .: "ecosystem" <*> o .: "name" <*> o .: "version"
+      "RELEASE_AT_DATE" -> ReleaseAtDate <$> o .: "repo" <*> o .: "tag" <*> o .: "present"
+      "RUN_RESULT" -> RunResult <$> o .: "run_id"
+      "RUN_LINES" -> RunLines <$> o .: "run_id" <*> o .: "start_line" <*> o .: "end_line"
+      "URL_TEXT" -> UrlText <$> o .: "url" <*> o .: "quote"
+      "REPORT_TEXT" -> ReportText <$> o .: "comment" <*> o .: "start_line" <*> o .: "end_line"
+      "SPEC_TEXT" -> SpecText <$> o .: "source" <*> o .: "start_line" <*> o .: "end_line"
+      "SCAN_FACT" -> ScanFact <$> o .: "path" <*> o .: "pointer"
+      "CODE_CHECK" -> CodeCheck <$> o .: "finding"
+      "NOT_VERIFIABLE" -> NotVerifiable <$> o .: "reason" <*> o .:? "searched" .!= []
+      other -> fail ("unknown claim type " <> T.unpack other)
+
+-- | Six hex characters that name a claim. They depend only on the location,
+-- so the verify job can tell that a claim it is handed is the one cited.
+claimIdOf :: ClaimInput -> Text
+claimIdOf = T.take 6 . sha1Hex . canonicalJson . (toJSON :: ClaimInput -> Value)
+
+-- | Whose word a source is.
+data Trust
+  = -- | Only a third party can write it: a registry's record, GitHub's own
+    -- times, a page of a known third party, Scan.
+    Independent
+  | -- | The bot produced it: a run in the test environment, a code check.
+    Harness
+  | -- | The team wrote it or could have: the report, their repository's
+    -- pages, an issue, a wiki.
+    Grantee
+  | -- | Any other web page.
+    Web
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON Trust where toJSON = genericToJSON (enumOptions "" '-')
+instance FromJSON Trust where parseJSON = genericParseJSON (enumOptions "" '-')
+
+-- | What a confirmed claim can do for a verdict. The claim checker decides
+-- it when it opens the source; the verdict rules read nothing else.
+data Standing
+  = -- | A fact the bot read or ran itself, at a time the team cannot set:
+    -- it can carry a Met.
+    Observed
+  | -- | The source shows a failure: a check that did not pass, a run that
+    -- failed, a version published after the report.
+    Failed
+  | -- | Somebody's word, or the promise itself: it shows what was said,
+    -- not that it is so.
+    Stated
+  | -- | A @NOT_VERIFIABLE@ claim.
+    Unverifiable
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON Standing where toJSON = genericToJSON (enumOptions "" '-')
+instance FromJSON Standing where parseJSON = genericParseJSON (enumOptions "" '-')
+
+-- | A claim code has opened and confirmed.
+data VerifiedClaim = VerifiedClaim
+  { claimId :: Text
+  , claimInput :: ClaimInput
+  , claimTrust :: Trust
+  , claimStanding :: Standing
+  , claimSummary :: Text
+  -- ^ One line: what code read there.
+  , claimQuote :: Maybe Text
+  -- ^ The text code read, cut to a length a comment can hold.
+  , claimSources :: [Text]
+  -- ^ Addresses a reader can open to see the same thing. The comment
+  -- links nothing else.
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON VerifiedClaim where toJSON = genericToJSON (recordOptions "claim")
+instance FromJSON VerifiedClaim where parseJSON = genericParseJSON (recordOptions "claim")

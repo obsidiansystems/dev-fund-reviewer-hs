@@ -1,0 +1,134 @@
+# Override for the Splice LocalNet compose (splice-node/docker-compose/localnet of a pinned bundle).
+# src/localnet/localnet.ts uses it after compose.yaml and resource-constraints.yaml, and with the
+# images.yaml of the version. Taken from the LocalNet spike's override (docs/history/localnet-spike.md), with three
+# changes: the network is made by the runner, its bridge has no address through inhibit_ipv4 (as the
+# sandbox's networks), and every container and volume carries the session's labels.
+#
+# What it changes:
+# - LocalNet's own network is external: the runner creates it internal, with no address on the host
+#   side of its bridge (com.docker.network.bridge.inhibit_ipv4), a subnet in 10.232.0.0/16 and the
+#   session's labels. No route out, and no way to the host.
+# - No host ports at all.
+# - No fixed container names, so several LocalNets can run on one host.
+# - Every container runs in the cgroup parent of the sandbox (dfreview.slice).
+# - No restart policy: a LocalNet belongs to one review and must not come back by itself.
+# - A cap on each container's log: canton and splice log at DEBUG (canton wrote 299 MB in its
+#   first 4.5 minutes on 0.6.11), and Docker's log files sit outside every cgroup limit and the
+#   session's disk cap. The local driver keeps 3 files of 64 MB, at most 192 MB of each
+#   container's log, and compresses the rotated ones. The runner follows each container's log
+#   from its start (docker logs -f), so what rotates out of these files is still counted, and its
+#   copy in the session folder keeps at most 128 MB of each, the first 32 MB and the last 96 MB
+#   (logMiB in src/localnet/localnet.ts).
+# - The Postgres volume is a bind of DFR_LN_PG_DATA, a folder on the session's disk-capped
+#   workspace, so the database counts toward the review's disk cap.
+# - Labels dfreview.session, dfreview.deadline and dfreview.role=localnet on every container and
+#   volume: the teardown and the reaper find them by label.
+#
+# What it does not change: what the containers write inside themselves, in their writable layers,
+# which are outside the session's disk cap too. Docker caps a writable layer only on some storage
+# setups (overlay2 on xfs mounted with pquota), so this file sets no cap. The runner reads their
+# size with docker ps --size every 10 seconds and in each health check, and stops LocalNet once
+# they hold more than testEnvironment.localnet.layersGiB of config/limits.json in all.
+#
+# Variables (set by the runner in the environment of every compose call):
+#   DOCKER_NETWORK      LocalNet's own network, dfr-ln-<session>, created before `up`
+#   DFR_LN_PG_DATA      the folder for Postgres's data
+#   DFR_CGROUP_PARENT   the cgroup parent of the sandbox
+#   DFR_SESSION         the session id
+#   DFR_DEADLINE        the session's deadline, epoch seconds
+#
+# The build container does not join this network. At phase 2 the runner connects canton, splice
+# and nginx to the session's LocalNet run network with fixed addresses. Postgres and the web UIs
+# stay on this network only.
+
+x-dfr-logging: &dfr-logging
+  driver: local
+  options:
+    max-size: "64m"
+    max-file: "3"
+
+x-dfr-labels: &dfr-labels
+  dfreview.session: ${DFR_SESSION:?DFR_SESSION is required}
+  dfreview.deadline: ${DFR_DEADLINE:?DFR_DEADLINE is required}
+  dfreview.role: localnet
+
+volumes:
+  postgres:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${DFR_LN_PG_DATA:?DFR_LN_PG_DATA is required}
+    labels: *dfr-labels
+  domain-upgrade-dump:
+    labels: *dfr-labels
+
+networks:
+  default:
+    name: ${DOCKER_NETWORK}
+    external: true
+    driver: !reset null
+
+services:
+  postgres:
+    container_name: !reset null
+    ports: !reset []
+    cgroup_parent: ${DFR_CGROUP_PARENT:?DFR_CGROUP_PARENT is required}
+    logging: *dfr-logging
+    labels: *dfr-labels
+  canton:
+    container_name: !reset null
+    ports: !reset []
+    restart: "no"
+    cgroup_parent: ${DFR_CGROUP_PARENT}
+    logging: *dfr-logging
+    labels: *dfr-labels
+  splice:
+    container_name: !reset null
+    ports: !reset []
+    restart: "no"
+    cgroup_parent: ${DFR_CGROUP_PARENT}
+    logging: *dfr-logging
+    labels: *dfr-labels
+  nginx:
+    container_name: !reset null
+    ports: !reset []
+    restart: "no"
+    cgroup_parent: ${DFR_CGROUP_PARENT}
+    logging: *dfr-logging
+    labels: *dfr-labels
+  wallet-web-ui-app-user:
+    container_name: !reset null
+    cgroup_parent: ${DFR_CGROUP_PARENT}
+    logging: *dfr-logging
+    labels: *dfr-labels
+  ans-web-ui-app-user:
+    container_name: !reset null
+    cgroup_parent: ${DFR_CGROUP_PARENT}
+    logging: *dfr-logging
+    labels: *dfr-labels
+  wallet-web-ui-app-provider:
+    container_name: !reset null
+    cgroup_parent: ${DFR_CGROUP_PARENT}
+    logging: *dfr-logging
+    labels: *dfr-labels
+  ans-web-ui-app-provider:
+    container_name: !reset null
+    cgroup_parent: ${DFR_CGROUP_PARENT}
+    logging: *dfr-logging
+    labels: *dfr-labels
+  wallet-web-ui-sv:
+    container_name: !reset null
+    cgroup_parent: ${DFR_CGROUP_PARENT}
+    logging: *dfr-logging
+    labels: *dfr-labels
+  sv-web-ui:
+    container_name: !reset null
+    cgroup_parent: ${DFR_CGROUP_PARENT}
+    logging: *dfr-logging
+    labels: *dfr-labels
+  scan-web-ui:
+    container_name: !reset null
+    cgroup_parent: ${DFR_CGROUP_PARENT}
+    logging: *dfr-logging
+    labels: *dfr-labels

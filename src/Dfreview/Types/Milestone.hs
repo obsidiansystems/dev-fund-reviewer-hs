@@ -1,0 +1,175 @@
+-- | What a milestone promised, what was delivered, and where both were read.
+module Dfreview.Types.Milestone
+  ( -- * The promise
+    CriterionKind (..)
+  , Criterion (..)
+  , Proposal (..)
+  , SpecSource (..)
+  , Spec (..)
+    -- * The delivery
+  , ReportComment (..)
+  , reportTime
+  , Target (..)
+    -- * The issue
+  , IssueState (..)
+  , IssueRef (..)
+    -- * Everything the code checks read
+  , Context (..)
+  , contextReportTime
+  ) where
+
+import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
+import Data.Maybe (fromMaybe)
+import Data.Text (Text)
+import Data.Time (UTCTime)
+import Dfreview.Json (enumOptions, recordOptions)
+import GHC.Generics (Generic)
+
+data CriterionKind = Deliverable | Acceptance
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON CriterionKind where toJSON = genericToJSON (enumOptions "" '-')
+instance FromJSON CriterionKind where parseJSON = genericParseJSON (enumOptions "" '-')
+
+-- | One thing the milestone is judged by. Deliverables are @D1@, @D2@, ...
+-- and acceptance criteria @A1@, @A2@, ...
+data Criterion = Criterion
+  { criterionId :: Text
+  , criterionKind :: CriterionKind
+  , criterionText :: Text
+  , criterionLine :: Int
+  -- ^ Its first line in the document it was read from.
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON Criterion where toJSON = genericToJSON (recordOptions "criterion")
+instance FromJSON Criterion where parseJSON = genericParseJSON (recordOptions "criterion")
+
+-- | The proposal file of the grant, as the Fund's repository holds it.
+data Proposal = Proposal
+  { proposalPr :: Int
+  , proposalPath :: FilePath
+  , proposalCommit :: Text
+  -- ^ The commit the text was read at.
+  , proposalText :: Text
+  , proposalAuthor :: Text
+  -- ^ The login that opened the proposal PR.
+  , proposalMergedAt :: Maybe UTCTime
+  -- ^ When the grant was approved. 'Nothing' for a PR that is not merged:
+  -- nobody has approved its text.
+  , proposalSection :: Maybe (Int, Int)
+  -- ^ The first and last line of this milestone's section.
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON Proposal where toJSON = genericToJSON (recordOptions "proposal")
+instance FromJSON Proposal where parseJSON = genericParseJSON (recordOptions "proposal")
+
+-- | Where the criteria were read from.
+data SpecSource
+  = -- | The milestone's section of the approved proposal.
+    FromProposal
+  | -- | The issue body, with why the proposal was not used.
+    FromIssue Text
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON SpecSource
+instance FromJSON SpecSource
+
+data Spec = Spec
+  { specSource :: SpecSource
+  , specMilestone :: Maybe Text
+  -- ^ The milestone's number as the issue title writes it: @"2"@, @"3a"@.
+  , specCriteria :: [Criterion]
+  , specNotJudged :: [Text]
+  -- ^ Criteria of the proposal that are set for another milestone or for
+  -- the whole grant, and so get no verdict here.
+  , specProposal :: Maybe Proposal
+  , specChampionLine :: Maybe Text
+  -- ^ The value of the proposal's Champion field, as written.
+  , specOrganization :: Maybe Text
+  -- ^ The value of the proposal's Organization field, as written.
+  , specNotes :: [Text]
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON Spec where toJSON = genericToJSON (recordOptions "spec")
+instance FromJSON Spec where parseJSON = genericParseJSON (recordOptions "spec")
+
+-- | A comment that is part of the delivery report. Id 0 is the issue body.
+data ReportComment = ReportComment
+  { reportId :: Int
+  , reportAuthor :: Text
+  , reportCreatedAt :: UTCTime
+  , reportEditedAt :: Maybe UTCTime
+  , reportUrl :: Text
+  , reportBody :: Text
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON ReportComment where toJSON = genericToJSON (recordOptions "report")
+instance FromJSON ReportComment where parseJSON = genericParseJSON (recordOptions "report")
+
+-- | When the comment last said what it says now.
+reportTime :: ReportComment -> UTCTime
+reportTime c = fromMaybe (reportCreatedAt c) (reportEditedAt c)
+
+-- | A delivered repository at the commit the review takes as delivered.
+data Target = Target
+  { targetRepo :: Text
+  -- ^ @owner/name@
+  , targetSha :: Text
+  , targetHow :: Text
+  -- ^ How the commit was chosen, in words: @"tag v1.2.0 named in the report"@.
+  , targetGuessed :: Bool
+  -- ^ The report names no version, so this is the branch head at the report.
+  , targetBeforeReport :: Bool
+  -- ^ A time the team cannot set (a push, a check suite, a merge) shows the
+  -- commit was there when the report was posted. Without it, nothing at
+  -- this commit carries a Met.
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON Target where toJSON = genericToJSON (recordOptions "target")
+instance FromJSON Target where parseJSON = genericParseJSON (recordOptions "target")
+
+data IssueState = Open | Closed
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON IssueState where toJSON = genericToJSON (enumOptions "" '-')
+instance FromJSON IssueState where parseJSON = genericParseJSON (enumOptions "" '-')
+
+data IssueRef = IssueRef
+  { issueRefNumber :: Int
+  , issueRefTitle :: Text
+  , issueRefUrl :: Text
+  , issueRefState :: IssueState
+  , issueRefBody :: Text
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON IssueRef where toJSON = genericToJSON (recordOptions "issueRef")
+instance FromJSON IssueRef where parseJSON = genericParseJSON (recordOptions "issueRef")
+
+-- | What the checks job read. The model passes and the verify job work from
+-- this record, so every job judges the same inputs.
+data Context = Context
+  { contextIssue :: IssueRef
+  , contextSpec :: Spec
+  , contextDelivery :: [ReportComment]
+  -- ^ The delivery report: one comment or several by the same author, oldest first.
+  , contextLater :: [ReportComment]
+  -- ^ The grantee's comments after the report.
+  , contextTargets :: [Target]
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON Context where toJSON = genericToJSON (recordOptions "context")
+instance FromJSON Context where parseJSON = genericParseJSON (recordOptions "context")
+
+-- | When the report was posted or last edited: the time delivered work is
+-- held to. 'Nothing' when there is no report.
+contextReportTime :: Context -> Maybe UTCTime
+contextReportTime ctx = case contextDelivery ctx of
+  [] -> Nothing
+  comments -> Just (maximum (map reportTime comments))

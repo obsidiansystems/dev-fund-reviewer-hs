@@ -1,0 +1,45 @@
+{
+  "note": "Hosts the session proxy lets phase 1 reach on port 443, per ecosystem. A session gets the source group plus the groups of the ecosystems in its plan. Exact names only: a leading dot or an IP address is refused. Changes go through a pull request.",
+  "groups": {
+    "source": {
+      "why": "Cloning the delivered ref; GitHub archive and release downloads redirect to codeload and release-assets",
+      "hosts": ["github.com", "codeload.github.com", "release-assets.githubusercontent.com"]
+    },
+    "npm": {
+      "why": "npm and pnpm registry; corepack downloads pnpm from it. npm lockfiles often resolve to registry.yarnpkg.com, which serves the same packages, and npm fetches the URL the lockfile names",
+      "hosts": ["registry.npmjs.org", "registry.yarnpkg.com"]
+    },
+    "yarn": {
+      "why": "Yarn 1 and Yarn 2+ registries and corepack's Yarn downloads",
+      "hosts": ["registry.yarnpkg.com", "repo.yarnpkg.com"]
+    },
+    "rust": {
+      "why": "crates.io sparse index and downloads; rustup toolchains for projects that pin one",
+      "hosts": ["index.crates.io", "static.crates.io", "crates.io", "static.rust-lang.org"]
+    },
+    "python": {
+      "why": "PyPI index and files",
+      "hosts": ["pypi.org", "files.pythonhosted.org"]
+    },
+    "go": {
+      "why": "Go module proxy and checksum database; large module and toolchain zips redirect to storage.googleapis.com",
+      "hosts": ["proxy.golang.org", "sum.golang.org", "storage.googleapis.com"]
+    },
+    "maven": {
+      "why": "Maven Central under both names tools default to",
+      "hosts": ["repo.maven.apache.org", "repo1.maven.org"]
+    },
+    "gradle": {
+      "why": "Gradle plugin portal and wrapper distributions; wrapper zips redirect to GitHub release hosts",
+      "hosts": ["plugins.gradle.org", "plugins-artifacts.gradle.org", "services.gradle.org", "repo.maven.apache.org", "repo1.maven.org", "github.com", "release-assets.githubusercontent.com"]
+    },
+    "sbt": {
+      "why": "sbt plugin and release repositories",
+      "hosts": ["repo.scala-sbt.org", "scala.jfrog.io", "repo1.maven.org"]
+    },
+    "daml": {
+      "why": "dpm install of a Daml SDK that is not baked into the run image (OCI registry and its token endpoint)",
+      "hosts": ["europe-docker.pkg.dev"]
+    }
+  }
+}

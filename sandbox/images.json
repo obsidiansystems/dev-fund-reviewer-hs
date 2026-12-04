@@ -1,0 +1,20 @@
+{
+  "note": "Images of the test environment, built by sandbox/nix/build.sh from sandbox/nix/flake.nix and flake.lock. Containers start from the id, the sha256 of the image configuration. build.sh --out rewrites id, tag and bytes for the host it ran on.",
+  "run": {
+    "tag": "dfreview-run:jnq4gfv5x494g2h8mf4j2k256jm6s4gs",
+    "id": "sha256:5f109d54f35d479b12ee1910a8e02acbdeca24762678712ca1d3887f4f31a049",
+    "bytes": 8979939935,
+    "daml": [
+      "3.6.3"
+    ]
+  },
+  "proxy": {
+    "tag": "dfreview-proxy:j9lz6w8zacq70b2niv321x4k42f9dnda",
+    "id": "sha256:837662a28fa46bf05b0bc748f7290713f930642f8388a777f11e62f10a5149d1",
+    "bytes": 278980842
+  },
+  "builtWith": {
+    "nixImage": "nixos/nix:2.35.4@sha256:f159a58f390677f41e8e900a74b6e2f9c7f27b364122ae6acf7a652ce6c551c0",
+    "nixpkgs": "718f670e845328e9c2cecdd832835712b2cbd065"
+  }
+}

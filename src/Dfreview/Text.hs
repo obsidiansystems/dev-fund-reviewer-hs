@@ -1,0 +1,70 @@
+-- | Small helpers on text that several modules share.
+module Dfreview.Text
+  ( linesOf
+  , lineRange
+  , numberLines
+  , cut
+  , plural
+  , code
+  , day
+  , minute
+  , sentenceList
+  , lower
+  ) where
+
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Time (UTCTime, defaultTimeLocale, formatTime)
+
+-- | The lines of a text, whichever line ending it uses.
+linesOf :: Text -> [Text]
+linesOf = map (T.dropWhileEnd (== '\r')) . T.splitOn "\n"
+
+-- | Lines @from@ to @to@ of a text, counted from 1, both included;
+-- 'Nothing' when the text does not have them.
+lineRange :: Int -> Int -> Text -> Maybe Text
+lineRange from to text
+  | from < 1 || to < from || to > length ls = Nothing
+  | otherwise = Just (T.intercalate "\n" (take (to - from + 1) (drop (from - 1) ls)))
+  where
+    ls = linesOf text
+
+-- | A text with its line numbers in front, as the model is shown it, so
+-- that the model can cite lines.
+numberLines :: Text -> Text
+numberLines text = T.intercalate "\n" (zipWith number [1 :: Int ..] (linesOf text))
+  where
+    number n line = T.justifyRight 5 ' ' (T.pack (show n)) <> "| " <> line
+
+-- | At most @n@ characters, with an ellipsis where the text was cut.
+cut :: Int -> Text -> Text
+cut n text
+  | T.length text <= n = text
+  | otherwise = T.take (n - 1) text <> "…"
+
+-- | @plural 1 "comment" == "1 comment"@, @plural 3 "comment" == "3 comments"@
+plural :: Int -> Text -> Text
+plural n word = T.pack (show n) <> " " <> word <> (if n == 1 then "" else "s")
+
+-- | Inline code in Markdown. What a submission or the model wrote is shown
+-- this way, so that nothing in it is read as Markdown.
+code :: Text -> Text
+code text = "`" <> T.replace "`" "'" text <> "`"
+
+-- | @2026-10-28@
+day :: UTCTime -> Text
+day = T.pack . formatTime defaultTimeLocale "%F"
+
+-- | @2026-10-28 10:01 UTC@
+minute :: UTCTime -> Text
+minute = T.pack . formatTime defaultTimeLocale "%F %R UTC"
+
+-- | @sentenceList ["a", "b", "c"] == "a, b and c"@
+sentenceList :: [Text] -> Text
+sentenceList = \case
+  [] -> ""
+  [x] -> x
+  xs -> T.intercalate ", " (init xs) <> " and " <> last xs
+
+lower :: Text -> Text
+lower = T.toLower

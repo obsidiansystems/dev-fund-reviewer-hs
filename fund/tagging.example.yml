@@ -1,0 +1,65 @@
+# Tagging list of the Milestone Review Bot. DRAFT.
+#
+# Copy this file to .github/dev-fund-reviewer/tagging.yml in
+# canton-foundation/canton-dev-fund. Foundation staff change it by pull request,
+# and CODEOWNERS (@canton-foundation/admins) reviews every change. The bot reads
+# it from the default branch only.
+#
+# When an acceptance criterion likely needs someone's sign-off, the bot tags the
+# milestone's champion first, then the people listed for the proposal's SIG
+# area, then the people whose topic matches the criterion. It tags at most
+# max_tags people per run, and never more than 3. The posting job removes any
+# tag of a login that is neither the champion nor listed here.
+#
+# Every entry below is a draft taken from public evidence on GitHub on
+# 2026-10-28: who was tagged on past milestones, or who reviewed them. Each entry
+# says why. Foundation staff and the people listed confirm each entry, then
+# delete "draft: true". Regular expressions use JavaScript syntax and match
+# without case.
+
+version: 1
+draft: true
+max_tags: 3
+
+# Keys are the SIG labels in SIG_LABELS of .github/workflows/sig-label-check.yml.
+# The bot takes the proposal's "Label:" line, else the proposal PR's SIG labels.
+areas:
+  daml-tooling:
+    - {login: hrischuk-da, why: "champion of Daml tooling proposals; tagged for DPM reviews"}
+    - {login: mziolekda, why: "tagged to review deliveries on behalf of the champion"}
+  dar-app-management:
+    - {login: hrischuk-da, why: "DAR Package Management & App Lifecycle SIG"}
+  wallet-apps:
+    - {login: joel-da, why: "checked the evidence of a wallet milestone"}
+    - {login: mjuchli-da, why: "owns the acceptance issues in canton-network/wallet that DA wallet milestones wait for"}
+  dapp-integration:
+    - {login: joel-da, why: "dApp Integration SIG"}
+  onchain-governance:
+    - {login: waynecollier-da, why: "champion of a proposal; Onchain Governance Modeling SIG"}
+    - {login: isegall-da, why: "champion of a proposal; consulted on SV governance scope"}
+  attestor-pools-daos-multisig: []
+  canton-apis: []
+  canton-protocol-multi-synchronizer: []
+  defi-liquidity: []
+  defi-protocols: []
+  financial-workflows-composability: []
+  global-synchronizer-scaling: []
+  node-deployment-operations: []
+  party-portability-data-resilience: []
+  regulatory-compliance: []
+  token-asset-standards: []
+  tokenomics: []
+
+# Topics match the text of the acceptance criterion.
+topics:
+  security:
+    match: '\b(audit|security review|threat model|vulnerab|pen(etration)? test)'
+    tags:
+      - {login: nycnewman, why: "Security SIG; applies the Security/* labels on proposal PRs"}
+  foundation-testing:
+    match: '\b(hands-on|reproduce|demo|install)'
+    tags:
+      - {login: Jatinp26, why: "runs most hands-on milestone tests for the Foundation"}
+
+# Never tagged, whatever the sources say.
+never: ["git-vote[bot]", "github-actions[bot]"]

@@ -1,0 +1,132 @@
+-- | The evidence check: does the delivery report hold what a reviewer needs
+-- to open before the review is worth running?
+module Dfreview.Types.Evidence
+  ( -- * The model's map from criteria to report lines
+    MapStatus (..)
+  , Mapping (..)
+  , EvidenceMap (..)
+    -- * What code decides
+  , ItemState (..)
+  , CheckedItem (..)
+  , CriterionState (..)
+  , CriterionEvidence (..)
+  , Completeness (..)
+  , missingItems
+  ) where
+
+import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
+import Data.Text (Text)
+import Dfreview.Json (enumOptions, recordOptions)
+import Dfreview.Types.Claim (VerifiedClaim)
+import GHC.Generics (Generic)
+
+-- | What the report gives for one criterion, as the model reads it. Code
+-- checks each answer against the lines it cites
+-- ("Dfreview.Evidence.Artifacts").
+data MapStatus
+  = -- | Something a reviewer can open that shows what the criterion asks.
+    MapEvidence
+  | -- | A sentence only, with nothing to open.
+    MapStatement
+  | -- | The report says the criterion was deferred, changed or not delivered.
+    MapNotDelivered
+  | -- | The report says the evidence went to the committee only.
+    MapPrivate
+  | MapNone
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON MapStatus where toJSON = genericToJSON (enumOptions "Map" '_')
+instance FromJSON MapStatus where parseJSON = genericParseJSON (enumOptions "Map" '_')
+
+data Mapping = Mapping
+  { mappingItem :: Text
+  , mappingStatus :: MapStatus
+  , mappingClaims :: [Text]
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON Mapping where toJSON = genericToJSON (recordOptions "mapping")
+instance FromJSON Mapping where parseJSON = genericParseJSON (recordOptions "mapping")
+
+data EvidenceMap = EvidenceMap
+  { evidenceMapFinished :: Bool
+  -- ^ The pass ended by its own @finish@. Only then does a criterion with
+  -- no mapping count as one with no evidence.
+  , evidenceMapMappings :: [Mapping]
+  , evidenceMapClaims :: [VerifiedClaim]
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON EvidenceMap where toJSON = genericToJSON (recordOptions "evidenceMap")
+instance FromJSON EvidenceMap where parseJSON = genericParseJSON (recordOptions "evidenceMap")
+
+-- | The state of one item of the evidence checklist.
+data ItemState
+  = Present
+  | Missing
+  | -- | Code could not tell either way.
+    NotDecided
+  | -- | The item is not asked of this kind of milestone.
+    NotApplicable
+  | -- | The evidence is declared private, so its absence is no shortfall.
+    CantVerify
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON ItemState where toJSON = genericToJSON (enumOptions "" '_')
+instance FromJSON ItemState where parseJSON = genericParseJSON (enumOptions "" '_')
+
+data CheckedItem = CheckedItem
+  { checkedId :: Text
+  -- ^ The checklist item: @EC-G1@, @EC-04@.
+  , checkedTitle :: Text
+  , checkedState :: ItemState
+  , checkedBlocks :: Bool
+  -- ^ A miss of this item stops the review on this milestone.
+  , checkedWhy :: Maybe Text
+  , checkedAsk :: Text
+  -- ^ What the grantee is asked to add.
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON CheckedItem where toJSON = genericToJSON (recordOptions "checked")
+instance FromJSON CheckedItem where parseJSON = genericParseJSON (recordOptions "checked")
+
+data CriterionState
+  = HasEvidence
+  | NoEvidence
+  | NotDelivered
+  | PrivateEvidence
+  | -- | The model's map is missing or unfinished.
+    Undecided
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON CriterionState where toJSON = genericToJSON (enumOptions "" '_')
+instance FromJSON CriterionState where parseJSON = genericParseJSON (enumOptions "" '_')
+
+data CriterionEvidence = CriterionEvidence
+  { criterionEvidenceItem :: Text
+  , criterionEvidenceState :: CriterionState
+  , criterionEvidenceWhy :: Maybe Text
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON CriterionEvidence where toJSON = genericToJSON (recordOptions "criterionEvidence")
+instance FromJSON CriterionEvidence where parseJSON = genericParseJSON (recordOptions "criterionEvidence")
+
+data Completeness = Completeness
+  { completenessNoReport :: Bool
+  , completenessItems :: [CheckedItem]
+  , completenessCriteria :: [CriterionEvidence]
+  , completenessChecklist :: Text
+  -- ^ The checklist's version.
+  , completenessNotes :: [Text]
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON Completeness where toJSON = genericToJSON (recordOptions "completeness")
+instance FromJSON Completeness where parseJSON = genericParseJSON (recordOptions "completeness")
+
+-- | The items whose absence stops an ordinary review. The evidence is
+-- complete when there are none.
+missingItems :: Completeness -> [CheckedItem]
+missingItems c = [item | item <- completenessItems c, checkedState item == Missing, checkedBlocks item]

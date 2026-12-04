@@ -1,0 +1,440 @@
+{
+  "version": "2026-10-29",
+  "note": "What reviewers ask for on each kind of milestone, built from their comments on past milestones (the proposal, section 2). A delivery report is checked against it before the review goes on. Each item cites the comments it comes from; only the closed milestone issues the playbook was built from are cited (knowledge/README.md), never a held-out issue. present_if, trigger and blocks name checks in src/evidence/complete.ts, and a name the code does not know stops the load. Kept current each quarter from reviewer comments on milestones closed since the last update, outside the held-out 20 and both teams' milestones. Every change reruns the held-out eval. Changing an item means a pull request to this file. Answers to committee question 10 are added as items or as answered_in entries of an item, each with a row in docs/requirements-m1.md.",
+  "types": {
+    "code": "code, a library, an SDK or a Daml package",
+    "deployed": "a deployed service or app",
+    "docs": "documentation, research, design or training",
+    "integration": "an integration with another product, an upstream contribution or a CIP",
+    "audit": "an audit or a security review",
+    "usage": "usage or adoption, as the milestone's own items say: not a criterion of the whole grant",
+    "node": "steps that need a running node or a LocalNet",
+    "maintenance": "a maintenance period, as the milestone's own items say: not a criterion of the whole grant",
+    "performance": "a performance or benchmark run"
+  },
+  "items": [
+    {
+      "id": "EC-G1",
+      "title": "The delivered version",
+      "applies_to": ["code", "deployed", "integration", "docs"],
+      "when": "the milestone delivers code, packages, a deployment or docs in a repository",
+      "trigger": "versioned_delivery",
+      "blocks": "always",
+      "ask": "Name a release, a tag or a full commit for each repository, and the exact version of each package.",
+      "report_should_contain": ["a release URL, a tag or a full commit SHA for each repository, or links pinned to one", "the exact version of each package", "for a deployment, the commit it runs", "for an upstream contribution, the pull request URLs"],
+      "present_if": ["named_version"],
+      "not_missing_if": ["a link to a branch such as main is no fixed version, but it is not missing evidence", "a version named only in text counts once it resolves as a tag of that repository", "a delivery made of pull requests needs no tag", "a version given in a later comment by the grantee counts", "a full commit SHA named in the text counts", "a report that links no repository or package has nothing to pin"],
+      "asked_in": [
+        {"issue": 274, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/274#issuecomment-5909063088", "summary": "The report named no version, so the reviewer cloned the default branch to test it."},
+        {"issue": 539, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/539#issuecomment-5790712158", "summary": "The report named a branch, and the reviewer checked out that branch."},
+        {"issue": 478, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/478#issuecomment-5338959520", "summary": "The reviewer read the version file of both deployments to find the commit they run."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, sections 2 and 3.1"]
+    },
+    {
+      "id": "EC-G2",
+      "title": "Evidence for each acceptance criterion",
+      "applies_to": ["all"],
+      "when": "every delivery",
+      "blocks": "always",
+      "ask": "Under each criterion, give at least one thing a reviewer can open: a link, a file path at the delivered version, a package version, a pull request, an update ID or a test log. For a criterion that was not delivered, say so and why.",
+      "report_should_contain": ["every deliverable and acceptance criterion of the milestone, as amended", "under each one, at least one link, file path at the delivered version, package version, pull request, update ID or test log", "for a criterion that was not delivered, the reason and the amendment"],
+      "present_if": ["evidence_map"],
+      "not_missing_if": ["backticked file paths count as evidence", "evidence on a page the report links is read", "later comments by the grantee are read", "a table cell with several bullets is split", "a deferred criterion with an amendment counts as answered", "evidence given to the committee only is can't verify (EC-19)", "a repository GitHub may hide as private, or an update another network may hold, is can't verify"],
+      "asked_in": [
+        {"issue": 287, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/287#issuecomment-5425901763", "summary": "A reviewer asked the grantee to map a criterion to a new pull request, since the cited one had closed without merge."},
+        {"issue": 770, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/770#issuecomment-5794287999", "summary": "The champion asked whether there was any evidence of completion; no report had been posted when the vote opened."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 2"]
+    },
+    {
+      "id": "EC-G3",
+      "title": "Links a reviewer can open, pointing where they say",
+      "applies_to": ["all"],
+      "when": "every delivery",
+      "blocks": "never",
+      "ask": "Use full URLs that open while logged out, and say how a reviewer gets into a closed platform without a manual approval.",
+      "report_should_contain": ["links that open while logged out", "full URLs, not a bare issue number, which GitHub links to the Fund's own repository", "for a closed platform, how a reviewer gets access without a manual approval"],
+      "present_if": ["links_open"],
+      "not_missing_if": ["a site that rejects scripts but opens in a browser", "a Scan endpoint that refuses an address it does not allow", "an API path that only takes POST", "a video attached to a GitHub comment"],
+      "asked_in": [
+        {"issue": 287, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/287#issuecomment-5694266319", "summary": "A reviewer found that the report's links pointed to the wrong repository."},
+        {"issue": 546, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/546#issuecomment-5189687837", "summary": "The reviewer found that the extension needs a sign-in and a manual approval."},
+        {"issue": 200, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/200#issuecomment-5499963770", "summary": "Reviewers could not open the course modules the report linked."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, sections 2 and 3.6"]
+    },
+    {
+      "id": "EC-G4",
+      "title": "Scope as amended",
+      "applies_to": ["all"],
+      "when": "the report says a criterion was deferred, replaced or changed",
+      "trigger": "change_words",
+      "blocks": "never",
+      "ask": "Link the merged amendment to the proposal, and map the evidence to the amended text.",
+      "report_should_contain": ["the amendment pull request to the proposal file", "an evidence map against the amended text"],
+      "present_if": ["amendment"],
+      "not_missing_if": ["an amendment posted by someone other than the report's author", "an issue body that was not updated after the amendment merged", "a change word that is not about scope, such as review findings that were deferred"],
+      "asked_in": [
+        {"issue": 286, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/286#issuecomment-4608687757", "summary": "The vote paused until the scope was updated, and an amendment followed."},
+        {"issue": 770, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/770#issuecomment-5916153896", "summary": "Staff closed the issue because an amendment was needed."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 1"]
+    },
+    {
+      "id": "EC-01",
+      "title": "Build and test steps, with expected results",
+      "applies_to": ["code"],
+      "when": "the milestone delivers code",
+      "blocks": "criteria_say_reproducible",
+      "ask": "Give the commands from a clean clone at the delivered version (install, build, test and any demo) and what a pass looks like, or link the README section that holds them.",
+      "report_should_contain": ["the exact commands from a clean clone at the delivered version", "what a pass looks like: test counts, artifact names or success lines"],
+      "present_if": ["test_steps"],
+      "not_missing_if": ["the steps are in a README section or on a docs page the report links", "install or upgrade commands alone are not test steps", "a green CI run is evidence of tests, not run instructions"],
+      "asked_in": [
+        {"issue": 446, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/446#issuecomment-5003484553", "summary": "The only command given was a build; a dependency step failed, so the Daml build and tests could not run."},
+        {"issue": 274, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/274#issuecomment-5909063088", "summary": "The reviewer ran the tests himself; the report gave test counts but no command."},
+        {"issue": 478, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/478#issuecomment-5338959520", "summary": "The report claimed reproducible builds but listed no commands; the reviewer ran a fresh clone, build and tests."}
+      ],
+      "examples": [
+        {"issue": 539, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/539#issuecomment-5790712158", "summary": "A report that gave the commands and the expected results; the reviewer ran exactly those."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 3.1"]
+    },
+    {
+      "id": "EC-02",
+      "title": "Required and supported versions",
+      "applies_to": ["code", "node"],
+      "when": "the milestone delivers code or steps that need a node",
+      "blocks": "never",
+      "ask": "State the Daml SDK or dpm version, the Canton and Daml-LF versions supported and the language toolchain, as the code pins them.",
+      "report_should_contain": ["the Daml SDK or dpm version", "the Canton, Splice and Daml-LF versions supported", "the language toolchain, such as the Rust, Node or Go version"],
+      "present_if": ["versions_stated"],
+      "not_missing_if": ["a compatibility matrix document", "a docs site that states them"],
+      "asked_in": [
+        {"issue": 789, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/789#issuecomment-5908622359", "summary": "A daml.yaml pinned an SDK version the report did not state, and a newer dpm failed on it."},
+        {"issue": 215, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/215#issuecomment-4674465262", "summary": "A reviewer found no support for the Daml-LF version that ships with the current Canton."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 3.1"]
+    },
+    {
+      "id": "EC-03",
+      "title": "Every file the report names exists at the delivered version",
+      "applies_to": ["code", "docs", "audit"],
+      "when": "the report names files",
+      "blocks": "only_evidence",
+      "ask": "Make sure each file the report names is in the delivered commit, or link where it is.",
+      "report_should_contain": ["file paths that exist at the delivered version"],
+      "present_if": ["named_files"],
+      "not_missing_if": ["a file added after the tag but before the report", "a file moved after the report", "a file in another delivered repository", "a file published on the docs site instead"],
+      "asked_in": [
+        {"issue": 446, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/446#issuecomment-5003484553", "summary": "Two files the report named as evidence were not in the repository."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 2"]
+    },
+    {
+      "id": "EC-04",
+      "title": "Package or release at the promised version",
+      "applies_to": ["code"],
+      "when": "the milestone publishes a package",
+      "trigger": "publishes_package",
+      "blocks": "criteria_promise_version",
+      "ask": "Give the registry URL and the exact version of each package, published by the day of the report, with an install line.",
+      "report_should_contain": ["the registry URL and the exact version of each package", "a publish date on or before the report", "an install line"],
+      "present_if": ["package_published"],
+      "not_missing_if": ["a promise of v2.0 is met by any 2.0.x release", "a later minor release in the same major counts", "a release on GitHub at the version", "another package the report names, which the criteria do not promise"],
+      "asked_in": [
+        {"issue": 478, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/478#issuecomment-5338959520", "summary": "The criteria promised a version of a package, but the registry showed only an earlier version."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 3.2"]
+    },
+    {
+      "id": "EC-05",
+      "title": "Sample output that shows each output field the criteria name",
+      "applies_to": ["code"],
+      "when": "the criteria list the fields or features a tool outputs",
+      "trigger": "criteria_name_outputs",
+      "blocks": "never",
+      "ask": "Show one sample run, the command and its output, or a screenshot with each field the criteria name.",
+      "report_should_contain": ["one sample run or screenshot that shows each output field the criteria name"],
+      "present_if": ["sample_output"],
+      "not_missing_if": ["a screenshot that shows the fields"],
+      "asked_in": [
+        {"issue": 215, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/215#issuecomment-4664196724", "summary": "The tool gave no source file or line numbers, which the criteria name; it was accepted, since the input format lacks that data."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 3.1"]
+    },
+    {
+      "id": "EC-06",
+      "title": "What the tests prove",
+      "applies_to": ["code", "audit"],
+      "when": "the milestone delivers code with tests",
+      "blocks": "never",
+      "ask": "Say which scenarios or properties the tests cover, mapped to the criteria or the threat model, where they run, and the counts.",
+      "report_should_contain": ["the scenarios or properties the tests cover, mapped to the criteria or the threat model", "where the tests run, such as a CI link at the delivered commit", "the test counts"],
+      "present_if": ["tests_explained"],
+      "not_missing_if": ["a CI run at the delivered commit with its counts"],
+      "asked_in": [
+        {"issue": 446, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/446#issuecomment-4980789044", "summary": "A reviewer asked for a fuller description of what the tests prove, to compare it with the threat model."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 3.1"]
+    },
+    {
+      "id": "EC-07",
+      "title": "Docs agree with the delivery",
+      "applies_to": ["code", "docs"],
+      "when": "the milestone delivers code or docs",
+      "blocks": "never",
+      "ask": "Make the README's status lines and environment variable names match the delivery and the code.",
+      "report_should_contain": ["a README whose status and limitation lines agree with the delivery", "environment variable names that match the code"],
+      "present_if": ["docs_match"],
+      "not_missing_if": ["variables the code reads that no documented command uses and no delivered test skips or stops early without, such as an optional setting"],
+      "asked_in": [
+        {"issue": 554, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/554#issuecomment-5190797107", "summary": "The README still named a release as the remaining step, its variable names differed from the code, and one variable was undocumented."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, sections 3.1 and 3.6"]
+    },
+    {
+      "id": "EC-08",
+      "title": "Steps that need a node, and proof they ran",
+      "applies_to": ["node"],
+      "when": "the criteria name LocalNet, a sandbox, DevNet, TestNet, MainNet, an end-to-end flow or an on-ledger step for the delivery's own steps, not only in a clause that says where others use the work (\"three partner apps run the library on MainNet\")",
+      "trigger": "criteria_name_network",
+      "blocks": "criteria_name_network",
+      "ask": "Say which network and how it starts, which parties to use, the commands, the variables and the expected output, and link a log or CI run that shows the node tests ran, or give the update IDs of the transactions they made.",
+      "report_should_contain": ["which network, and how it is started", "the parties and participants involved", "the commands, the variables and the expected output", "a log or CI run that shows the node tests ran", "for DevNet, TestNet or MainNet, the update IDs of the claimed transactions"],
+      "present_if": ["node_steps"],
+      "not_missing_if": ["a log, a CI run or update IDs in a later comment by the grantee", "a deployment on DevNet, TestNet or MainNet that the report links as one, which the review checks there; a docs page or a guide is none", "steps named in the report, a README section, a docs page or a script are no proof that they ran", "a log, a pasted run or a CI run is proof only where the report ties it to those steps: its paragraph, list item or section heading, or the paragraph before a pasted run, names the network, a participant or the live suite; a run of the tests that need no node is none", "a party ID is not an update ID"],
+      "asked_in": [
+        {"issue": 388, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/388#issuecomment-5340978982", "summary": "The reviewer ran the LocalNet token flow himself and found a failing step; the report gave file paths only."},
+        {"issue": 554, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/554#issuecomment-5268102996", "summary": "An outside review found no CI run or log for the claimed LocalNet run, and live tests that skip silently."},
+        {"issue": 313, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/313#issuecomment-5264482087", "summary": "The reviewer ran a TestNet integration script himself; the report gave no command."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, sections 3.1 and 3.3"]
+    },
+    {
+      "id": "EC-09",
+      "title": "Deployed URL, network, deployed version, and how a reviewer gets in",
+      "applies_to": ["deployed"],
+      "when": "the milestone delivers a deployed service or app",
+      "blocks": "criteria_say_live",
+      "ask": "Give the public URL, the network it runs on, the deployed commit or version, and how a reviewer gets a party, an account or test funds.",
+      "report_should_contain": ["the public URL", "the network it runs on", "the deployed commit or version", "how a reviewer gets a party, an account or test funds"],
+      "present_if": ["deployment_url"],
+      "not_missing_if": ["a URL in a later comment by the grantee", "a milestone delivered only on LocalNet needs no URL", "live data in an app, such as live balances, is no deployment"],
+      "asked_in": [
+        {"issue": 312, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/312#issuecomment-4854653169", "summary": "The champion wanted outside teams to review on the public TestNet, which the report had deferred."}
+      ],
+      "examples": [
+        {"issue": 446, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/446#issuecomment-4840250072", "summary": "The TestNet URL and the demo came in a later comment by the grantee, and the reviewers tested there."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 3.3"]
+    },
+    {
+      "id": "EC-10",
+      "title": "CIP-0103 wallet flow, shown working",
+      "applies_to": ["deployed", "integration"],
+      "when": "the criteria name a wallet, CIP-0103, connecting or signing",
+      "trigger": "criteria_name_wallet",
+      "blocks": "never",
+      "ask": "Say which wallets the flow was tested with and on which network, and show connect, sign and the result.",
+      "report_should_contain": ["the wallets the flow was tested with", "the network", "steps or a recording of connect, sign and the result"],
+      "present_if": ["wallet_shown"],
+      "not_missing_if": ["a mock wallet library needs no live wallet unless the criteria say so"],
+      "asked_in": [
+        {"issue": 446, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/446#issuecomment-4978904234", "summary": "A wallet integration failed for the reviewer."},
+        {"issue": 313, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/313#issuecomment-5264482087", "summary": "The reviewer found no real wallet integration on the TestNet site."},
+        {"issue": 312, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/312#issuecomment-4843103653", "summary": "The reviewer said the wallet integration needed more work."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, sections 3.3 and 3.5"]
+    },
+    {
+      "id": "EC-11",
+      "title": "A recording of flows a script cannot run",
+      "applies_to": ["deployed"],
+      "when": "the milestone delivers a device, UI or IDE flow",
+      "blocks": "never",
+      "ask": "Add a video or screenshots of each claimed feature, with timestamps, for device, UI and IDE flows.",
+      "report_should_contain": ["a video or screenshots of each claimed feature, with timestamps"],
+      "present_if": ["recording"],
+      "not_missing_if": ["a video attached to a GitHub comment is a video, not a broken link"],
+      "asked_in": [
+        {"issue": 221, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/221#issuecomment-5794552572", "summary": "The install with push notifications stayed unverified until a reviewer tried it on a phone."},
+        {"issue": 546, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/546#issuecomment-5189687837", "summary": "The reviewer said the video did not show one feature; a timestamp would have helped."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 3.3"]
+    },
+    {
+      "id": "EC-12",
+      "title": "One hosted docs entry point",
+      "applies_to": ["docs"],
+      "when": "the milestone delivers documentation",
+      "blocks": "never",
+      "ask": "Give one docs URL or one index page that links every guide the milestone promises.",
+      "report_should_contain": ["one docs URL or index page that links every guide the milestone promises", "the commit the docs are built from"],
+      "present_if": ["docs_entry"],
+      "not_missing_if": ["Markdown in the repository when the criteria only ask for docs there"],
+      "asked_in": [
+        {"issue": 446, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/446#issuecomment-4978941223", "summary": "The reviewer found no hosted docs, only Markdown files across the repository."},
+        {"issue": 312, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/312#issuecomment-4843103653", "summary": "The reviewer asked for the docs to be brought together in one place."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 3.6"]
+    },
+    {
+      "id": "EC-13",
+      "title": "Upstream pull requests: URL, state and the criterion each serves",
+      "applies_to": ["integration"],
+      "when": "the criteria name a pull request, a merge, a CIP or an upstream repository",
+      "trigger": "criteria_name_prs",
+      "blocks": "criteria_name_prs",
+      "ask": "Give each pull request's full URL, its state, the criterion it serves, and the replacement for any that closed.",
+      "report_should_contain": ["each pull request's full URL", "its state, approvals and CI", "the criterion it serves", "the replacement for a pull request that closed"],
+      "present_if": ["upstream_prs"],
+      "not_missing_if": ["short references such as owner/repo#N", "a pull request list in an issue body the grantee wrote", "an open pull request is evidence; whether it had to be merged is decided in the criterion check", "a contribution to the ecosystem is no pull request"],
+      "asked_in": [
+        {"issue": 529, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/529#issuecomment-5038292939", "summary": "Reviewers waited for pull requests that the criteria require merged."},
+        {"issue": 287, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/287#issuecomment-5425901763", "summary": "A reviewer waited on an open pull request and on a cited one that had closed without merge."},
+        {"issue": 286, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/286#issuecomment-4730641809", "summary": "The champion accepted an open pull request, since the criteria only asked for one to be opened."}
+      ],
+      "examples": [
+        {"issue": 286, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/286#issuecomment-4512828223", "summary": "A report that gave its upstream pull request and its CIP only as short references."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 3.5"]
+    },
+    {
+      "id": "EC-14",
+      "title": "Security review: method, findings and fixes",
+      "applies_to": ["code", "audit"],
+      "when": "the criteria make security claims",
+      "trigger": "security_claims",
+      "blocks": "never",
+      "ask": "Say how security was reviewed, by whom and at which commit, what was found, and which commits fixed it.",
+      "report_should_contain": ["how security was reviewed, by whom and at which commit", "the findings", "the fix commits", "what is left to an audit milestone"],
+      "present_if": ["security_review"],
+      "not_missing_if": ["a security review deferred to a later audit milestone, when the report says so"],
+      "asked_in": [
+        {"issue": 446, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/446#issuecomment-5045635912", "summary": "A reviewer asked how the security review was done and what it found."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 3.7"]
+    },
+    {
+      "id": "EC-15",
+      "title": "Audit evidence: auditor, scope, audited commit, report and fixes",
+      "applies_to": ["audit"],
+      "when": "the milestone delivers an audit or pays for one",
+      "blocks": "audit_milestone",
+      "ask": "Name the auditor and link the scope (on-ledger and off-ledger parts), the audited commit, the report with its findings and severities, and the fix commits. When the milestone pays for the audit, link the Security Subcommittee's acceptance of the scope and the amount.",
+      "report_should_contain": ["the auditor", "a scope that lists the on-ledger Daml packages and the off-ledger components", "the audited commit", "the report, with findings, severities and IDs", "the fix commits and the patched release", "when the milestone pays for the audit, the quote and the Security Subcommittee's acceptance of scope and amount"],
+      "present_if": ["audit_report"],
+      "not_missing_if": ["work the Security Subcommittee commissioned and discloses later is can't verify", "getting the code ready for an audit is no audit milestone"],
+      "asked_in": [
+        {"issue": 770, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/770#issuecomment-5794516598", "summary": "The champion wanted evidence that the Security Subcommittee accepts the audit's scope and amount."},
+        {"issue": 770, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/770#issuecomment-5877814994", "summary": "A reviewer found one quote covered only off-chain components and asked for an explicit scope."}
+      ],
+      "examples": [
+        {"issue": 273, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/273#issuecomment-5370179905", "summary": "A report that gave the auditor, the scope, the report, the severities and the fix release up front."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 3.7"]
+    },
+    {
+      "id": "EC-16",
+      "title": "Adopters and evaluators named, linked and confirming on the issue",
+      "applies_to": ["usage"],
+      "when": "the milestone is about usage or adoption",
+      "blocks": "criteria_count_adopters",
+      "ask": "Name each adopter or evaluator with a link to their repository, announcement or feedback, and ask each to post on the issue what they use and how. Give party IDs when the criteria count apps or validators.",
+      "report_should_contain": ["each adopter or evaluator by name, with a link to their repository, announcement or feedback", "a comment by each on the issue", "party IDs when the criteria count apps or validators"],
+      "present_if": ["adopters"],
+      "not_missing_if": ["adopter comments posted before the report", "comments on another milestone issue of the same grant", "affiliation is not assessed"],
+      "asked_in": [
+        {"issue": 312, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/312#issuecomment-4854653169", "summary": "The champion wanted two outside teams to comment after reviewing on the public TestNet."},
+        {"issue": 274, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/274#issuecomment-5916222766", "summary": "Staff listed each Featured App with its party ID and the adopter's own words."},
+        {"issue": 446, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/446#issuecomment-4843357531", "summary": "The champion asked supporters and intended users to post their assessment on the issue."}
+      ],
+      "examples": [
+        {"issue": 312, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/312#issuecomment-5167742285", "summary": "A later comment by the grantee, with no delivery words, that holds the live TestNet URL and the adopter links."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 3.8"]
+    },
+    {
+      "id": "EC-17",
+      "title": "A source for each usage number",
+      "applies_to": ["usage"],
+      "when": "the report states usage numbers",
+      "blocks": "never",
+      "ask": "For each usage number, say what it counts and for which period, and link a source a reviewer can query.",
+      "report_should_contain": ["what each usage number counts: accounts, Canton parties or transactions", "the period", "a source a reviewer can query: a public feed, a dashboard, or party and update IDs"],
+      "present_if": ["usage_sources"],
+      "not_missing_if": ["the bot checks only that a source is named; it never assesses the number"],
+      "asked_in": [
+        {"issue": 220, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/220#issuecomment-5180813470", "summary": "The reviewer asked how to verify the user-growth figure and whether the users are real Canton parties."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, sections 3.4 and 3.8"]
+    },
+    {
+      "id": "EC-18",
+      "title": "Which part, period or tier is claimed, and the amount",
+      "applies_to": ["usage", "maintenance", "performance"],
+      "when": "the payment has several rows, tiers or per-unit amounts",
+      "trigger": "tiered_payment",
+      "blocks": "never",
+      "ask": "Say which part, period or tier is claimed, the amount, and the count or measurement that triggers it.",
+      "report_should_contain": ["the part, period or tier claimed", "the amount in CC", "the count or measurement that triggers it"],
+      "present_if": ["part_claimed"],
+      "not_missing_if": ["a milestone with one payment needs no tier"],
+      "asked_in": [
+        {"issue": 274, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/274#issuecomment-5910765799", "summary": "The champion asked whether the vote was for the full amount or only part."},
+        {"issue": 281, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/281#issuecomment-4980663185", "summary": "Staff noted that the vote covered the first tier only."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, sections 3.9 and 3.10"]
+    },
+    {
+      "id": "EC-19",
+      "title": "Committee-only or private evidence declared",
+      "applies_to": ["all"],
+      "when": "some evidence went to the committee only, or sits where the public cannot read it",
+      "blocks": "cant_verify",
+      "ask": "Say what went to the committee only, to whom and when.",
+      "report_should_contain": ["what went to the committee only, to whom and when"],
+      "present_if": ["private_declared"],
+      "not_missing_if": ["it is never missing: a criterion with such evidence is can't verify", "an item asked for only for such criteria is can't verify too"],
+      "asked_in": [],
+      "examples": [
+        {"issue": 438, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/438#issuecomment-6002234010", "summary": "Staff reviewed confidential evidence sent by email and posted an assessment on the issue."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 1"]
+    },
+    {
+      "id": "EC-20",
+      "title": "Maintenance period: one line per committed SLA, with links",
+      "applies_to": ["maintenance"],
+      "when": "the milestone is a maintenance period",
+      "blocks": "never",
+      "ask": "Give the period and one line per committed SLA, with links to releases, pull requests, CI runs and advisories.",
+      "report_should_contain": ["the period", "one line per committed SLA, such as green CI, open vulnerabilities, patch times and response times", "links to releases, pull requests, CI runs and advisories"],
+      "present_if": ["maintenance_lines"],
+      "not_missing_if": ["counts with few links have been accepted"],
+      "asked_in": [],
+      "examples": [
+        {"issue": 464, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/464", "summary": "A maintenance quarter that was approved from counts with few links."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 3.10"]
+    },
+    {
+      "id": "EC-21",
+      "title": "Performance run: metric, value, duration, environment and logs",
+      "applies_to": ["performance"],
+      "when": "the milestone delivers a performance or benchmark run",
+      "blocks": "never",
+      "ask": "Give the target metric, the configured values, the environment, the run duration, and logs or a dashboard.",
+      "report_should_contain": ["the target metric and the configured values", "the environment and the run duration", "logs or a dashboard"],
+      "present_if": ["performance_run"],
+      "not_missing_if": ["a public excerpt of a private dashboard"],
+      "asked_in": [],
+      "examples": [
+        {"issue": 281, "url": "https://github.com/canton-foundation/canton-dev-fund/issues/281", "summary": "A sustained run the criteria asked for, with no evidence of it in the report."}
+      ],
+      "sources": ["knowledge/canton/milestone-verification-playbook-by-type.md, section 3.9"]
+    }
+  ]
+}

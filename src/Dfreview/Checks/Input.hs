@@ -1,0 +1,21 @@
+-- | What every code check is given.
+module Dfreview.Checks.Input (CheckInput (..)) where
+
+import Data.Text (Text)
+import Dfreview.Config (ReadLimits, Rules)
+import Dfreview.GitHub (GitHub)
+import Dfreview.Http (Http)
+import Dfreview.Types.Milestone (Context)
+import Dfreview.Workspace (Workspace)
+
+data CheckInput = CheckInput
+  { inputRules :: Rules
+  , inputLimits :: ReadLimits
+  , inputGitHub :: GitHub
+  , inputHttp :: Http
+  , inputContext :: Context
+  -- ^ The issue, the criteria, the delivery report and the delivered commits.
+  , inputWorkspace :: Workspace
+  -- ^ The delivered code on disk.
+  , inputGrantees :: [Text]
+  }

@@ -1,0 +1,28 @@
+# Splice LocalNet 0.9.4 (Canton 3.6.4), every image pinned by its index digest.
+# From the LocalNet spike's images-0.9.4.yaml (docs/history/localnet-spike.md): digests read with `docker image inspect` after the
+# pull on 2026-10-28. The tag stays in each reference for readability; Docker resolves the digest.
+# postgres:14.24-trixie is a moving tag, so the digest is the pin. sandbox/localnet/pull.sh pulls
+# these references; the runner starts LocalNet with --pull never.
+services:
+  postgres:
+    image: postgres:14.24-trixie@sha256:0472f5295d05c211cc42b3daa5e84a128e390c5267b60ced9fe044bcf4edfdb8
+  nginx:
+    image: nginx:1.27.0@sha256:98f8ec75657d21b924fe4f69b6b9bff2f6550ea48838af479d8894a852000e40
+  canton:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/canton:0.9.4@sha256:a7922b3c2b1ef5e9523de30b2521a077d53e2fc21d416169bd334b94faed1ab7
+  splice:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/splice-app:0.9.4@sha256:b3d58a8b4b04b2c408267b32e32e84cc44869690807a64ff44b94f07dddef0ec
+  wallet-web-ui-app-user:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/wallet-web-ui:0.9.4@sha256:8ad8e22f3642013d181483eea3ac9cdcf72262afde286f5f7374fb7757deb299
+  wallet-web-ui-app-provider:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/wallet-web-ui:0.9.4@sha256:8ad8e22f3642013d181483eea3ac9cdcf72262afde286f5f7374fb7757deb299
+  wallet-web-ui-sv:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/wallet-web-ui:0.9.4@sha256:8ad8e22f3642013d181483eea3ac9cdcf72262afde286f5f7374fb7757deb299
+  ans-web-ui-app-user:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/ans-web-ui:0.9.4@sha256:3d7e929d440997728fb05ed89826c0101a2768d4d7e0adc42ae754cad8088c7d
+  ans-web-ui-app-provider:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/ans-web-ui:0.9.4@sha256:3d7e929d440997728fb05ed89826c0101a2768d4d7e0adc42ae754cad8088c7d
+  sv-web-ui:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/sv-web-ui:0.9.4@sha256:bbfc15ac79b6bf0569f26b698880e207fcc9d4cf23ffd5c3ad479263f7de4d0e
+  scan-web-ui:
+    image: ghcr.io/digital-asset/decentralized-canton-sync/docker/scan-web-ui:0.9.4@sha256:aa1d8d1170709b7b4682229fbcc492140336d6cdc3b82ec2d74b2c2fc062fcab

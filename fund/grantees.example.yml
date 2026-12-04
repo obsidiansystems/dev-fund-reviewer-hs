@@ -1,0 +1,27 @@
+# Extra grantee logins for the Milestone Review Bot. Optional. DRAFT.
+#
+# Copy this file to .github/dev-fund-reviewer/grantees.yml in
+# canton-foundation/canton-dev-fund only when it is needed. Foundation staff
+# change it by pull request, and CODEOWNERS (@canton-foundation/admins) reviews
+# every change. The bot reads it from the default branch only.
+#
+# The bot finds most grantees itself: the proposal PR's author and the authors
+# of its commits, and a report author with a commit in a repository the merged
+# proposal links. List here the team members it cannot find that way, such as a
+# colleague who posts the delivery reports from an account with no commits.
+# A grantee may start reviews on the grant's open milestone issues. All
+# grantees of a milestone share its 3 runs a day.
+#
+# orgs names the grantee's organizations when the proposal's Organization field
+# does not. A listed reviewer from one of them counts as grantee on that grant.
+
+version: 1
+draft: true
+
+# One entry per proposal PR, for example:
+#
+#   - pr: <number of the proposal PR>
+#     logins: [alice-dev, bob-dev]
+#     orgs: ["Example Labs"]
+#     why: "bob-dev posts the delivery reports for Example Labs"
+grants: []

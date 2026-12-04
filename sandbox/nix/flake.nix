@@ -1,0 +1,140 @@
+{
+  description = "Test environment images of the Milestone Review Bot: dfreview-run and dfreview-proxy";
+
+  # nixos-26.05 as of 2026-10-26; flake.lock adds its hash. build.sh builds both images
+  # inside a pinned nixos/nix container.
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/718f670e845328e9c2cecdd832835712b2cbd065";
+
+  outputs = { self, nixpkgs }:
+    let
+      system = "x86_64-linux";
+      pkgs = nixpkgs.legacyPackages.${system};
+      inherit (pkgs) lib dockerTools;
+
+      # A Daml SDK bootstrapped at build time, as digital-asset/cn-quickstart nix/dpm.nix does it.
+      # DA's files stay unchanged (no patchelf); nix-ld lets their prebuilt binaries start.
+      damlSdk = { version, hash }: pkgs.stdenvNoCC.mkDerivation {
+        pname = "dpm-sdk";
+        inherit version;
+        src = pkgs.fetchurl {
+          name = "dpm-sdk-${version}-linux-amd64.tar.gz";
+          url = "https://get.digitalasset.com/install/dpm-sdk/dpm-${version}-linux-amd64.tar.gz";
+          inherit hash;
+        };
+        dontUnpack = true;
+        dontFixup = true;
+        installPhase = ''
+          mkdir -p $out
+          tar --strip-components=1 --no-same-owner -C $out -xzf $src
+          chmod -R u+w $out
+          DPM_HOME=$out $out/bin/dpm bootstrap $out
+          # bin/dpm points into the embedded registry, which bootstrap no longer needs
+          cp --remove-destination "$(readlink -f $out/bin/dpm)" $out/bin/dpm.real
+          mv $out/bin/dpm.real $out/bin/dpm
+          chmod 0555 $out/bin/dpm
+          # damlc looks for the script service next to itself (cn-quickstart does the same)
+          for d in $out/cache/components/damlc/*/damlc-dist-dpm; do
+            jar=$(ls $out/cache/components/daml-script/*/script-service.jar 2>/dev/null | head -n 1)
+            if [ -n "$jar" ]; then mkdir -p $d/lib/resources && ln -sf $jar $d/lib/resources/script-service.jar; fi
+          done
+          rm -rf $out/oci-registry $out/cache/oci-layout/*
+        '';
+      };
+
+      # one SDK is baked in; other versions are installed by `dpm install` in phase 1, through the proxy
+      sdks = {
+        "3.6.3" = damlSdk { version = "3.6.3"; hash = "sha256-zaTyBs57TigcHWlW7mPxDNMdIuAljh6kKuMbxoQfKlQ="; };
+      };
+
+      py = p: p.withPackages (ps: [ ps.pip ps.setuptools ps.wheel ]);
+
+      # Alternate toolchains. The planner puts /opt/toolchains/<name>/bin first on PATH.
+      toolchains = pkgs.runCommand "dfr-toolchains" { } (''
+        mkdir -p $out/opt/toolchains $out/opt/dpm
+        ln -s ${pkgs.nodejs_22} $out/opt/toolchains/node22
+        ln -s ${pkgs.nodejs_24} $out/opt/toolchains/node24
+        ln -s ${pkgs.yarn} $out/opt/toolchains/yarn1
+        ln -s ${pkgs.yarn-berry_4} $out/opt/toolchains/yarn4
+        ln -s ${pkgs.rustup} $out/opt/toolchains/rustup
+        ln -s ${py pkgs.python312} $out/opt/toolchains/python312
+        ln -s ${py pkgs.python313} $out/opt/toolchains/python313
+        ln -s ${pkgs.go_1_25} $out/opt/toolchains/go125
+        ln -s ${pkgs.go_1_26} $out/opt/toolchains/go126
+        ln -s ${pkgs.jdk17_headless.home} $out/opt/toolchains/jdk17
+        ln -s ${pkgs.jdk21.home} $out/opt/toolchains/jdk21
+        ln -s ${pkgs.jdk25_headless.home} $out/opt/toolchains/jdk25
+        ln -s ${pkgs.gradle_8} $out/opt/toolchains/gradle8
+        ln -s ${pkgs.gradle_9} $out/opt/toolchains/gradle9
+      '' + lib.concatStrings (lib.mapAttrsToList (v: sdk: "ln -s ${sdk} $out/opt/dpm/${v}\n") sdks));
+
+      user = dockerTools.fakeNss.override {
+        extraPasswdLines = [ "dfr:x:1000:1000:dfreview run:/w/home:/bin/sh" ];
+        extraGroupLines = [ "dfr:x:1000:" ];
+      };
+
+      # libraries for prebuilt binaries started through nix-ld (DA's components, downloaded tools)
+      ldLibs = with pkgs; [ stdenv.cc.cc.lib zlib openssl gmp ncurses libffi ];
+      ca = "/etc/ssl/certs/ca-bundle.crt";
+
+      runImage = dockerTools.streamLayeredImage {
+        name = "dfreview-run";
+        maxLayers = 120;
+        contents = with pkgs; [
+          user dockerTools.caCertificates dockerTools.usrBinEnv dockerTools.binSh toolchains
+          bashInteractive coreutils findutils gnugrep gnused gawk diffutils gnutar gzip xz zstd unzip zip which file procps
+          git curl jq socat tini cacert gcc gnumake pkg-config cmake protobuf openssl.dev zlib.dev
+          nodejs_22 corepack_22 (py python313) uv poetry cargo rustc clippy rustfmt go_1_26 jdk21 maven gradle_9 sbt nix-ld
+        ];
+        extraCommands = ''
+          mkdir -p lib64 tmp w
+          chmod 1777 tmp
+          ln -s ${pkgs.nix-ld}/libexec/nix-ld lib64/ld-linux-x86-64.so.2
+        '';
+        config = {
+          User = "1000:1000";
+          WorkingDir = "/w";
+          Entrypoint = [ "${pkgs.tini}/bin/tini" "--" ];
+          Env = [
+            # the JDK's bin is a symlink in nixpkgs, so it does not merge into /bin
+            "PATH=/bin:/opt/toolchains/jdk21/bin"
+            "HOME=/w/home"
+            "LANG=C.UTF-8"
+            "SSL_CERT_FILE=${ca}" "NIX_SSL_CERT_FILE=${ca}" "CURL_CA_BUNDLE=${ca}" "GIT_SSL_CAINFO=${ca}"
+            "CARGO_HTTP_CAINFO=${ca}" "PIP_CERT=${ca}" "REQUESTS_CA_BUNDLE=${ca}"
+            "JAVA_HOME=/opt/toolchains/jdk21"
+            "JDK17=/opt/toolchains/jdk17" "JDK21=/opt/toolchains/jdk21" "JDK25=/opt/toolchains/jdk25"
+            "PKG_CONFIG_PATH=${pkgs.openssl.dev}/lib/pkgconfig:${pkgs.zlib.dev}/lib/pkgconfig"
+            "PROTOC=${pkgs.protobuf}/bin/protoc"
+            "NIX_LD=${pkgs.stdenv.cc.bintools.dynamicLinker}"
+            "NIX_LD_LIBRARY_PATH=${lib.makeLibraryPath ldLibs}"
+          ];
+          Labels = {
+            "org.opencontainers.image.title" = "dfreview-run";
+            "org.opencontainers.image.description" = "Run image of the Milestone Review Bot test environment";
+          };
+        };
+      };
+
+      proxyImage = dockerTools.streamLayeredImage {
+        name = "dfreview-proxy";
+        contents = [ pkgs.squid dockerTools.fakeNss dockerTools.caCertificates ];
+        extraCommands = ''
+          mkdir -p tmp var/log/squid etc/dfreview/squid
+          chmod 1777 tmp
+        '';
+        config = {
+          User = "65534:65534";
+          Entrypoint = [ "${pkgs.squid}/bin/squid" "-N" "-d" "1" "-f" "/etc/dfreview/squid/squid.conf" ];
+          Labels = {
+            "org.opencontainers.image.title" = "dfreview-proxy";
+            "org.opencontainers.image.description" = "Allowlisting HTTPS proxy of the Milestone Review Bot test environment";
+          };
+        };
+      };
+    in {
+      packages.${system} = {
+        inherit runImage proxyImage;
+        daml-sdk-3_6_3 = sdks."3.6.3";
+      };
+    };
+}

@@ -1,0 +1,17 @@
+{
+  "name": "dev-fund-reviewer",
+  "url": "https://github.com/canton-foundation/dev-fund-reviewer",
+  "description": "Posts the Milestone Review Bot's advisory review on milestone issues of canton-foundation/canton-dev-fund and sets their Status on the Dev Fund Milestones board. It never labels, closes, approves or votes.",
+  "public": false,
+  "default_permissions": {
+    "issues": "write",
+    "metadata": "read",
+    "organization_projects": "write"
+  },
+  "default_events": [],
+  "hook_attributes": {
+    "url": "https://github.com/canton-foundation/dev-fund-reviewer",
+    "active": false
+  },
+  "redirect_url": "http://127.0.0.1:8765/"
+}

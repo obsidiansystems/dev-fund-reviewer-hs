@@ -1,0 +1,39 @@
+{
+  "comment": "Limits of one review. All values are provisional: measured values replace them before the Milestone 1 measurement. Past a limit no model turn and no build starts; the verify and publish jobs still run, so the result is posted.",
+  "review": {
+    "minutes": 120,
+    "runsPerDay": 3,
+    "comment": "minutes: wall clock of one review from its start. runsPerDay: charged runs per milestone issue per UTC day; a run is charged when someone in the grantee set started it, report edits included."
+  },
+  "reads": {
+    "linksPerReport": 80,
+    "reposPerReport": 6,
+    "bodyBytes": 16000000,
+    "comment": "What one review reads at most: links opened of a report (the rest are listed as not checked), delivered repositories read, and bytes of one answer."
+  },
+  "testEnvironment": {
+    "minutesPerReview": 60,
+    "minutesPerStep": 15,
+    "plannedRuns": 8,
+    "agentRuns": 4,
+    "container": { "cpus": 4, "memoryGiB": 8, "pids": 4096, "tmpGiB": 2, "logMiB": 50 },
+    "comment": "Builds and tests of one review, all in one session with at most one LocalNet. No step starts after the session's end, and a running step is stopped at it."
+  },
+  "model": {
+    "name": "claude-opus-5-5",
+    "usdPerReview": 15,
+    "maxOutputTokens": 32000,
+    "passes": {
+      "evidence": { "turns": 15, "toolCalls": 60, "inputTokens": 600000, "outputTokens": 20000 },
+      "investigate": { "turns": 60, "toolCalls": 180, "inputTokens": 10000000, "outputTokens": 120000 },
+      "runs": { "turns": 60, "toolCalls": 180, "inputTokens": 12000000, "outputTokens": 60000 },
+      "refute": { "turns": 60, "toolCalls": 180, "inputTokens": 12000000, "outputTokens": 60000 }
+    },
+    "comment": "usdPerReview is shared by all model passes of a review: each pass gets what the earlier ones left. A pass stops at the first of its own caps it reaches. The model's price is in config/prices.json; a model without a price there is never called."
+  },
+  "tolerance": {
+    "agreementPoints": 5,
+    "fewerCaught": 2,
+    "comment": "The eval gate fails a change to the instructions or the model when agreement per criterion drops more than agreementPoints percentage points below the baseline, or when the bot catches fewerCaught or more fewer sent-back milestones than the baseline."
+  }
+}

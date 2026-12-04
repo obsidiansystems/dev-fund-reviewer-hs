@@ -1,0 +1,105 @@
+-- | A 'Check' is one thing code looked at, with what it found. Everything
+-- the bot states without a model is a 'Check', so a review can always say
+-- what was checked and what was not.
+module Dfreview.Types.Check
+  ( Status (..)
+  , Severity (..)
+  , CheckCode (..)
+  , TestCounts (..)
+  , countedTests
+  , Check (..)
+  , RuleId
+  , findingId
+  ) where
+
+import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Dfreview.Json (enumOptions, recordOptions, sha1Hex)
+import GHC.Generics (Generic)
+
+-- | 'Unverified' means the check could not be completed. It is never a
+-- finding against the delivery.
+data Status = Pass | Fail | Unverified
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON Status where toJSON = genericToJSON (enumOptions "" '-')
+instance FromJSON Status where parseJSON = genericParseJSON (enumOptions "" '-')
+
+data Severity = Blocker | Major | Minor | Info
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON Severity where toJSON = genericToJSON (enumOptions "" '-')
+instance FromJSON Severity where parseJSON = genericParseJSON (enumOptions "" '-')
+
+-- | Why a check has its status, for code to read. Nothing parses
+-- 'checkDetail'.
+data CheckCode
+  = -- | The cited thing does not exist: a dead link, a missing file, version or tag.
+    Absent
+  | -- | GitHub answers a private repository as a missing one.
+    MaybePrivate
+  | -- | The link asks for a sign-in.
+    SignIn
+  | -- | Left unopened past the review's caps.
+    NotChecked
+  | -- | The only time known for it is one the committer set.
+    NoServerTime
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON CheckCode where toJSON = genericToJSON (enumOptions "" '-')
+instance FromJSON CheckCode where parseJSON = genericParseJSON (enumOptions "" '-')
+
+-- | What a test runner reported. 'testsPrintedSkip' counts tests that passed
+-- but printed that they skipped their work, such as a test that returns
+-- early when no node is reachable.
+data TestCounts = TestCounts
+  { testsPassed :: Int
+  , testsFailed :: Int
+  , testsSkipped :: Int
+  , testsPrintedSkip :: Int
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON TestCounts where toJSON = genericToJSON (recordOptions "tests")
+instance FromJSON TestCounts where parseJSON = genericParseJSON (recordOptions "tests")
+
+-- | Tests that ran their work and passed.
+countedTests :: TestCounts -> Int
+countedTests counts = testsPassed counts - testsPrintedSkip counts
+
+-- | The id of a rule in @criteria/dev-fund.json@, such as @MS-FILES@.
+type RuleId = Text
+
+data Check = Check
+  { checkRule :: RuleId
+  , checkStatus :: Status
+  , checkSubject :: Text
+  -- ^ What was looked at: a URL, a path, a repository at a commit.
+  , checkDetail :: Text
+  -- ^ One plain sentence: what was found.
+  , checkSeverity :: Severity
+  , checkUrl :: Maybe Text
+  -- ^ Where a reader can see it.
+  , checkLine :: Maybe Int
+  -- ^ The line of the delivery report the check is about.
+  , checkCode :: Maybe CheckCode
+  , checkAtGuess :: Bool
+  -- ^ The check ran at a commit the bot took as delivered because the
+  -- report names none. A failure there says nothing sure of the delivery.
+  , checkTests :: Maybe TestCounts
+  -- ^ For MS-RUN: what the test runner counted.
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON Check where toJSON = genericToJSON (recordOptions "check")
+instance FromJSON Check where parseJSON = genericParseJSON (recordOptions "check")
+
+-- | The six hex characters that name a check in the posted comment, which a
+-- @CODE_CHECK@ claim cites and a @/wrong@ mark names. It depends only on
+-- what the check is about, so it is the same on every run.
+findingId :: Check -> Text
+findingId c =
+  T.take 6 . sha1Hex . TE.encodeUtf8 $
+    T.intercalate "|" [checkRule c, checkSubject c, maybe "" (T.pack . show) (checkLine c)]

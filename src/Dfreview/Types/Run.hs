@@ -1,0 +1,88 @@
+-- | One run of the review workflow: what started it and how it is counted.
+module Dfreview.Types.Run
+  ( Trigger (..)
+  , triggerWords
+  , Mode (..)
+  , RunInfo (..)
+  , BotInfo (..)
+  ) where
+
+import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
+import Data.Text (Text)
+import Data.Time (UTCTime)
+import Dfreview.Json (enumOptions, recordOptions)
+import GHC.Generics (Generic)
+
+-- | What started a run.
+data Trigger
+  = -- | A delivery report was posted.
+    ByReport
+  | -- | A delivery report was edited.
+    ByReportEdit
+  | -- | Someone commented @/verify@.
+    ByCommand
+  | -- | Someone added the start label.
+    ByLabel
+  | -- | The daily pass found a report no run had reviewed.
+    ByDaily
+  | -- | Someone dispatched the workflow by hand.
+    ByManual
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON Trigger where toJSON = genericToJSON (enumOptions "By" '-')
+instance FromJSON Trigger where parseJSON = genericParseJSON (enumOptions "By" '-')
+
+-- | How the comment names a trigger.
+triggerWords :: Trigger -> Text
+triggerWords = \case
+  ByReport -> "delivery report"
+  ByReportEdit -> "report edit"
+  ByCommand -> "`/verify`"
+  ByLabel -> "start label"
+  ByDaily -> "daily pass"
+  ByManual -> "manual run"
+
+data Mode
+  = -- | An ordinary review: it posts its comment and sets the board.
+    Review
+  | -- | A measurement on a past milestone: every criterion is checked,
+    -- nothing is posted and the board is left alone.
+    Measure
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON Mode where toJSON = genericToJSON (enumOptions "" '-')
+instance FromJSON Mode where parseJSON = genericParseJSON (enumOptions "" '-')
+
+data RunInfo = RunInfo
+  { runId :: Int
+  , runAttempt :: Int
+  , runAt :: UTCTime
+  , runTrigger :: Trigger
+  , runMode :: Mode
+  , runStarter :: Maybe Text
+  -- ^ The login that started it; nobody for the daily pass.
+  , runForce :: Bool
+  -- ^ The run goes on past an incomplete evidence check: a listed
+  -- reviewer started it, or it is a measurement.
+  , runCharged :: Bool
+  -- ^ The run counts toward the grantee's runs of the day.
+  , runCommentId :: Maybe Int
+  -- ^ The comment that started it, which gets the reaction.
+  , runLocal :: Bool
+  -- ^ The run is outside GitHub Actions, so it has no run page to link.
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON RunInfo where toJSON = genericToJSON (recordOptions "run")
+instance FromJSON RunInfo where parseJSON = genericParseJSON (recordOptions "run")
+
+-- | The bot as it ran: the GitHub App's login and the code's version.
+data BotInfo = BotInfo
+  { botLogin :: Text
+  , botCommit :: Text
+  , botVersion :: Text
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON BotInfo where toJSON = genericToJSON (recordOptions "bot")
+instance FromJSON BotInfo where parseJSON = genericParseJSON (recordOptions "bot")

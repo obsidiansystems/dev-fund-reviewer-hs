@@ -1,0 +1,65 @@
+# Listed reviewers of the Milestone Review Bot. DRAFT.
+#
+# Copy this file to .github/dev-fund-reviewer/reviewers.yml in
+# canton-foundation/canton-dev-fund. Foundation staff change it by pull request,
+# and CODEOWNERS (@canton-foundation/admins) reviews every change. The bot reads
+# it from the default branch only.
+#
+# A listed reviewer may start or rerun a review on any milestone with /verify or
+# the start label. Those runs are not charged to the grantee's 3 runs a day, and
+# they go past a failed evidence check. Marks with /wrong by listed reviewers
+# count toward Milestone 3.
+#
+# Every entry below is a draft taken from public evidence on GitHub on
+# 2026-10-28. Foundation staff confirm each entry, then delete "draft: true".
+# Logins are not case sensitive. Quote a login that YAML would read as a number.
+
+version: 1
+draft: true
+
+# Every GitHub login in the SIG tables of sig-directory.md is a listed reviewer
+# with role sig. Rows without a login are skipped and named in the bot's log.
+include:
+  sig_directory: sig-directory.md
+
+# The two teams that build the bot. Their staff may start runs, but their runs
+# and marks never count toward a measurement or Milestone 3. Anyone whose
+# organization, here or in sig-directory.md, is one of these is team staff:
+# among them the authors of the bot's proposal from both teams.
+teams:
+  ftp: ["FTP"]
+  obsidian: ["Obsidian Systems"]
+
+# Each entry has a login, an org (null while unknown) and, for team staff, a team
+# (ftp or obsidian). vote is the person's GitVote role. The org is used by the
+# conflict rule: a reviewer from the grantee's organization counts as grantee on
+# that grant, so the run is charged and does not go past the evidence check.
+# Organizations match without case, accents or a legal form such as "LLC", and
+# a short name matches the longer name it starts: "Obsidian" is "Obsidian Systems".
+# A person in two groups has both roles.
+reviewers:
+  # Binding voters and alternates. The bot cannot read team members, so they
+  # are listed here.
+  committee:
+    - {login: EduardoFromTheFuture, org: "T-RIZE Group", vote: binding, why: "binding voter in GitVote's tables; organization not confirmed"}
+    - {login: ali-abrar, org: "Obsidian Systems", team: obsidian, vote: binding, why: "binding voter; Obsidian Systems per the bot's own proposal"}
+    - {login: heslin-zenith, org: "Zenith", vote: binding, why: "binding voter in GitVote's tables; organization not confirmed"}
+    - {login: jonathan-ieu, org: "IntellectEU", vote: binding, why: "binding voter in GitVote's tables; IntellectEU in sig-directory.md"}
+    - {login: shaul-da, org: "Digital Asset", vote: binding, why: "binding voter in GitVote's tables; Digital Asset in sig-directory.md"}
+    - {login: Jatinp26, org: "Canton Foundation", vote: alternate, why: "alternate in GitVote's tables"}
+    - {login: alexatdrw, org: null, vote: alternate, why: "alternate in GitVote's tables; organization not confirmed"}
+  foundation:
+    - {login: hythloda, org: "Canton Foundation", why: "opens the votes and records payments; GitHub profile names the Canton Foundation"}
+    - {login: pedrodneves, org: "Canton Foundation", why: "opens milestone issues; GitHub profile company is @canton-foundation"}
+    - {login: Jatinp26, org: "Canton Foundation", why: "runs hands-on milestone tests; named as Canton Foundation in a proposal file"}
+    - {login: vivdiwakar, org: "Canton Foundation", why: "named as the Canton Foundation champion in a milestone issue"}
+    - {login: Teagan0x, org: "Canton Foundation", why: "named as Canton Foundation in a proposal PR"}
+  # Digital Asset staff who review deliveries and are not in a SIG table. DA
+  # staff in the SIG tables come in through include.sig_directory.
+  digital-asset:
+    - {login: guillaumedejenlis-da, org: "Digital Asset", why: "posts Digital Asset's evidence on DA grants and moves DA items on the board"}
+  # SIG members missing from sig-directory.md. Empty while the directory is complete.
+  sig: []
+
+# Logins never treated as listed reviewers, even when a source above lists them.
+exclude: []
