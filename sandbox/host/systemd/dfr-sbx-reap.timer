@@ -1,5 +1,5 @@
 [Unit]
-Description=Run dfr-sbx-reap every 5 minutes
+Description=Milestone Review Bot: run the reaper every five minutes
 
 [Timer]
 OnBootSec=5min

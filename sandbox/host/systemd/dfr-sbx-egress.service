@@ -1,6 +1,7 @@
 [Unit]
-Description=Milestone Review Bot: egress network and its DOCKER-USER rules
-# iptables rules do not survive a reboot; they are applied after Docker has set up its own chains
+Description=Milestone Review Bot: the egress network and its firewall rules
+# Firewall rules do not survive a reboot. They are applied again each time
+# Docker starts, after Docker has set up its own chains.
 After=docker.service
 Requires=docker.service
 PartOf=docker.service
@@ -8,7 +9,11 @@ PartOf=docker.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/srv/dfreview/sandbox/repo/sandbox/egress/network.sh up
+# dfreview-host is installed with Nix; the PATH names both profiles it may be in.
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/nix/var/nix/profiles/default/bin:/root/.nix-profile/bin
+# The same settings as the service, for DFREVIEW_PROXY_DNS. The file may be absent.
+EnvironmentFile=-/etc/dfreview/host.env
+ExecStart=/usr/bin/env dfreview-host network up
 
 [Install]
 WantedBy=docker.service

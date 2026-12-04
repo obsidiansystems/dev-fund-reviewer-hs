@@ -1,9 +1,12 @@
 [Unit]
-Description=Milestone Review Bot: remove test environment sessions past their deadline
+Description=Milestone Review Bot: remove what test sessions past their deadline left behind
 After=docker.service
 Requires=docker.service
 
 [Service]
 Type=oneshot
-# the repository checkout the orchestrator runs from
-ExecStart=/srv/dfreview/sandbox/repo/sandbox/host/reap.sh
+# dfreview-host is installed with Nix; the PATH names both profiles it may be in.
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/nix/var/nix/profiles/default/bin:/root/.nix-profile/bin
+# The same settings as the service, for DFREVIEW_SANDBOX_DIR. The file may be absent.
+EnvironmentFile=-/etc/dfreview/host.env
+ExecStart=/usr/bin/env dfreview-host reap

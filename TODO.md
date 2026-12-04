@@ -8,17 +8,23 @@ Most of the code was first written by fast language models, working from a fixed
 
 Everything in this section builds, and its pure functions have unit tests. None of it has been run end to end.
 
-- **The test environment** (`Sandbox.Session`, `Sandbox.Proxy`, `Sandbox.Localnet`, `Job.Sandbox`). It has never been run against Docker and gVisor. Known gaps:
-  - A run's working folder (`<run folder>/sandbox/<run id>`) is not deleted when the session ends, and its files are owned by the container's user.
-  - A log is truncated only after its phase has finished. A build that writes output continuously could fill the disk before it reaches its time limit.
-  - The host names of a LocalNet are not passed to the test container (`networkHosts` is always empty), and no test parties are created.
-  - The proxy's access log is not read. When the proxy blocks a download from an unapproved host, the result does not say which host was blocked.
+- **The test environment** (`Sandbox.Session`, `Sandbox.Proxy`, `Sandbox.Localnet`, `Sandbox.Disk`, `Job.Sandbox`). It has never been run against Docker and gVisor. Known gaps:
+  - A log is truncated only after its phase has finished, and logs are kept outside the session's disk. A build that writes output continuously could fill the host's disk before it reaches its time limit.
+  - LocalNet is only started. The session does not yet connect the LocalNet's services to a separate network for the test container, pass their host names to it (`networkHosts` is always empty), check what the container can reach (`sandbox/localnet/probe.sh`), create test parties (`provision.sh`), or start the loopback forwarders (`forwarders.sh`). Until then a test container on LocalNet joins LocalNet's own network, where it can also reach Postgres. These three scripts are the only shell left in `sandbox/`; they run inside containers.
+  - Nothing limits what LocalNet's containers write into their own writable layers.
+  - The proxy's access log is not read. When the proxy blocks a download from an unapproved host, the result does not say which host was blocked. The session also does not check that Squid started with TLS name inspection.
+  - The session's total CPU time and download volume are not limited; only each container and each step are.
+- **The host commands** (`Host.Admin.*`: `dfreview-host check`, `setup`, `network`, `reap`, `cleanup`, `localnet`). They are a translation of the prototype's shell scripts, which had been run on FTP's host. The translation has not been run on any host. Its pure parts are tested: the firewall rules, the reading of `iptables` output, the slice limits, the pins, the Docker command lines. The parts that run commands as root are not. Three deliberate differences from the scripts:
+  - The images are built with the host's own Nix instead of inside a `nixos/nix` container, since the host needs Nix anyway to install the bot.
+  - The session's disk is mounted by the service itself, which runs as root, instead of by a helper script called through `sudo`.
+  - `localnet pull` no longer falls back to the GitHub API when a release download fails, and it keeps no log file of its own.
 - **The test host service** (`Host.*`, `dfreview-host`). It has not been run behind TLS or with a real GitHub OIDC token. It keeps its queue of plans in memory, so a restart loses them.
+- **A threat model has not been written.** The prototype had one for the Security SIG's review; it described the prototype's code and was not carried over. `SECURITY.md` points to `docs/design.md` and `sandbox/README.md` in the meantime.
 - **The model passes** (`Agent.*`). The loop has been tested only with a scripted stand-in for the model. No request has been sent to the real API. The prompts were rewritten to match the simplified verdict rules and have not been calibrated.
 - **The writer** (`Write.*`, `Board`). It has never been run with a GitHub App token. The GraphQL queries for the project board have never been sent to GitHub. The same is true of the GraphQL queries in `Gates.Board` and `Gates.Facts.readOpenPulls`.
 - **Event routing** (`Job.Route`). It has not been run on a real event payload or as the daily pass.
 - **The workflows** (`fund/workflows/` and `.github/workflows/ci.yml`). They have never been run in GitHub Actions. They rely on YAML anchors.
-- **`nix build`** works locally. An optimized build, with its tests, takes about six minutes. The workflows build the bot in every job, so they will need a binary cache to be practical.
+- **`nix build`** works locally. An optimized build, with its tests, takes four to six minutes. The workflows build the bot in every job, so they will need a binary cache to be practical.
 
 What has been run: `dfreview review 554 --dry-run` with the model switched off, against the Fund's public repository. This exercised the start, checks, evidence, verify, publish (dry run) and manifest jobs.
 
@@ -51,7 +57,6 @@ What has been run: `dfreview review 554 --dry-run` with the model switched off, 
 - There are two functions that find `@mentions`: `Write.Check.liveMentions`, which is hand-written so that the writer has few dependencies, and `Markdown.mentions`.
 - In `Verify.Claims.*`, each function is called only after a dispatch on the claim's constructor, yet matches on the constructor again and has an unreachable fallback case.
 - Imports are not in a consistent order, and no formatter has been run.
-- `Sandbox.Session.onePhase` and `Sandbox.Docker.containerArgs` take many positional arguments.
 
 ## Defects fixed during review
 
@@ -67,3 +72,7 @@ These are recorded so that a reader knows what kinds of mistakes to look for in 
 - `Registry.packagePath` rejected every crate name and every PyPI name.
 - `Post.Policy.filterLinks` and the code that writes the comment disagreed about how a link is written. `filterLinks` has been replaced by `linkProblems`, which parses the finished comment the way GitHub would and reports any link that is not allowed.
 - The blocks of the comment were joined without blank lines, so separate paragraphs ran together.
+- `Sandbox.Proxy` started the proxy on the session's internal network only, so it could reach nothing, and wrote its certificate and key to files that Squid's configuration does not read. The proxy is now created on the egress network and connected to the session's network.
+- `Sandbox.Localnet.loadVersions` could not parse `versions.json` at all, so the sandbox job failed before it started. It also looked for the compose files in the bot's repository, where only the pins are.
+- `Job.Sandbox` ran nothing unless an undocumented variable, `DFREVIEW_RUN`, was set.
+- Containers and networks carried no labels and were not in the slice, so neither the reaper nor the slice's limits applied to them. A run's folder was created so that the container's user could not write to it, and nothing limited a session's disk.

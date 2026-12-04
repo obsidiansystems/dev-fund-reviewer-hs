@@ -1,23 +1,26 @@
 -- | The docker command line of a run's two phases: the isolation flags, the
--- limits, and the network each phase joins.
+-- limits, the labels, and the network each phase joins.
 module Dfreview.Sandbox.DockerSpec (spec) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Config (ContainerLimits (..))
-import Dfreview.Sandbox.Docker (NetworkPlan (..), Phase (..), containerArgs)
+import Dfreview.Sandbox.Docker
+import Dfreview.Sandbox.Names (Labels (..))
 import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Sandbox.Docker" $ do
-  let argsOf phase = containerArgs limits "runsc" "sha256:run" "dfr-sbx-a1" "/tmp/a1" phase "true" network
-      onLocalnet = containerArgs limits "runsc" "sha256:run" "dfr-sbx-a1" "/tmp/a1" Test "true" network {networkTest = "dfr-ln-session"}
+  let argsOf phase = containerArgs limits container {containerPhase = phase}
+      onLocalnet = containerArgs limits container {containerPhase = Test, containerNetwork = network {networkTest = "dfr-ln-session"}}
 
   it "runs under the gVisor runtime without privileges" $ do
     let args = argsOf Fetch
     args `shouldSatisfy` hasPair "--runtime" "runsc"
     args `shouldSatisfy` hasPair "--cap-drop" "ALL"
     args `shouldSatisfy` hasPair "--security-opt" "no-new-privileges"
+    args `shouldSatisfy` hasPair "--user" "1000:1000"
     args `shouldSatisfy` elem "--read-only"
     args `shouldSatisfy` notElem "--privileged"
 
@@ -28,22 +31,56 @@ spec = describe "Dfreview.Sandbox.Docker" $ do
     args `shouldSatisfy` hasPair "--cpus" "4"
     args `shouldSatisfy` hasPair "--pids-limit" "4096"
 
-  it "fetches on the proxy network of the session" $ do
+  it "puts the container in the slice that caps all runs" $
+    argsOf Test `shouldSatisfy` hasPair "--cgroup-parent" "dfreview.slice"
+
+  it "labels the container so that the reaper can find it" $ do
+    let args = argsOf Test
+    args `shouldSatisfy` hasPair "--label" "dfreview.session=s0123456789ab"
+    args `shouldSatisfy` hasPair "--label" "dfreview.deadline=1800000000"
+    args `shouldSatisfy` hasPair "--label" "dfreview.role=test"
+
+  it "fetches on the proxy network of the session" $
     valueAfter (argsOf Fetch) "--network" `shouldBe` Just "dfr-sbx-session"
 
-  it "tests with no network when the run has no LocalNet" $ do
+  it "tests with no network when the run has no LocalNet" $
     valueAfter (argsOf Test) "--network" `shouldBe` Just "none"
 
-  it "tests on the LocalNet network when the run has one" $ do
+  it "tests on the LocalNet network when the run has one" $
     valueAfter onLocalnet "--network" `shouldBe` Just "dfr-ln-session"
 
-  it "points phase 1's tools at the session's proxy" $ do
-    let args = argsOf Fetch
-    args `shouldSatisfy` hasPair "-e" ("HTTPS_PROXY=" <> T.unpack proxyUrl)
-    args `shouldSatisfy` hasPair "-e" ("https_proxy=" <> T.unpack proxyUrl)
+  it "points phase 1's tools at the session's proxy, and phase 2's at nothing" $ do
+    argsOf Fetch `shouldSatisfy` hasPair "-e" ("HTTPS_PROXY=" <> T.unpack proxyUrl)
+    argsOf Fetch `shouldSatisfy` hasPair "-e" ("https_proxy=" <> T.unpack proxyUrl)
+    argsOf Test `shouldSatisfy` (not . any (T.isInfixOf "PROXY=http" . T.pack))
+
+  it "makes a session's network internal, with no host address on its bridge" $ do
+    let args = networkCreateArgs labels (InternalNetwork "dfr-sbx-s0123456789ab" "dfr-sbx-4" "10.231.4.0/24" "session")
+    args `shouldSatisfy` elem "--internal"
+    args `shouldSatisfy` hasPair "--subnet" "10.231.4.0/24"
+    args `shouldSatisfy` hasPair "--opt" "com.docker.network.bridge.name=dfr-sbx-4"
+    args `shouldSatisfy` hasPair "--opt" "com.docker.network.bridge.inhibit_ipv4=true"
+    args `shouldSatisfy` hasPair "--label" "dfreview.session=s0123456789ab"
+    last args `shouldBe` "dfr-sbx-s0123456789ab"
 
 limits :: ContainerLimits
 limits = ContainerLimits {containerCpus = 4, containerMemoryGiB = 8, containerPids = 4096, containerTmpGiB = 2, containerLogMiB = 50}
+
+labels :: Labels
+labels = Labels {labelsSession = "s0123456789ab", labelsDeadline = posixSecondsToUTCTime 1800000000}
+
+container :: Container
+container =
+  Container
+    { containerName = "dfr-sbx-s0123456789ab-a1-fetch"
+    , containerImage = "sha256:run"
+    , containerRuntime = "runsc"
+    , containerLabels = labels
+    , containerDir = "/tmp/a1"
+    , containerPhase = Fetch
+    , containerCommand = "true"
+    , containerNetwork = network
+    }
 
 proxyUrl :: Text
 proxyUrl = "http://10.231.4.2:3128"
@@ -57,19 +94,12 @@ network =
     , networkHosts = []
     }
 
+-- | The argument that follows the first occurrence of a flag.
 valueAfter :: [String] -> String -> Maybe String
-valueAfter [] _ = Nothing
-valueAfter (flag : value : rest) wanted
-  | flag == wanted = Just value
-  | otherwise = valueAfter (value : rest) wanted
-valueAfter [_] _ = Nothing
+valueAfter args wanted = case dropWhile (/= wanted) args of
+  _ : value : _ -> Just value
+  _ -> Nothing
 
+-- | Whether a flag is somewhere followed directly by the value.
 hasPair :: String -> String -> [String] -> Bool
-hasPair flag value = go
-  where
-    go [] = False
-    go (arg : rest)
-      | arg == flag = case rest of
-          (next : _) -> next == value || go rest
-          [] -> False
-      | otherwise = go rest
+hasPair flag value args = (flag, value) `elem` zip args (drop 1 args)

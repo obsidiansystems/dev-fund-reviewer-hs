@@ -1,6 +1,7 @@
 #!/bin/sh
 # Loopback forwarders inside a build container that runs a step against LocalNet, before the team's
-# commands. From the LocalNet spike's forwarders.sh (docs/history/localnet-spike.md).
+# commands. It runs inside the container, so it is a shell script and not part of dfreview-host
+# (sandbox/README.md).
 #
 # gVisor keeps loopback inside the sandbox, so "localhost:<port>" cannot reach LocalNet by itself.
 # Each forwarder listens on 127.0.0.1 and [::1] and connects to the LocalNet service by the name the

@@ -123,6 +123,8 @@ data TestLimits = TestLimits
   , testPlannedRuns :: Int
   , testAgentRuns :: Int
   , testContainer :: ContainerLimits
+  , testDiskGiB :: Int
+  -- ^ The size of the disk all runs of one review share.
   }
   deriving stock (Eq, Show, Generic)
 

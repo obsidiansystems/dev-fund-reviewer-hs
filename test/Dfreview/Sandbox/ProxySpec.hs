@@ -1,20 +1,13 @@
--- | The session's network address and the proxy's allow list and rendered
--- configuration.
+-- | The proxy's list of allowed hosts and its rendered configuration.
 module Dfreview.Sandbox.ProxySpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Dfreview.Sandbox.Proxy (HostGroups (..), approvedHosts, squidConf)
-import Dfreview.Sandbox.Session (subnetOf)
 import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Sandbox.Proxy" $ do
-  it "gives each session number a subnet of its own" $ do
-    subnetOf 4 `shouldBe` "10.231.4.0/24"
-    subnetOf 200 `shouldBe` "10.231.200.0/24"
-    subnetOf 4 `shouldNotBe` subnetOf 5
-
   it "allows exactly the hosts of the groups the runs need" $ do
     approvedHosts hostGroups ["npm"]
       `shouldBe` ["github.com", "registry.npmjs.org"]

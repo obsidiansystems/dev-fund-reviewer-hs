@@ -11,8 +11,8 @@ module Dfreview.Sandbox.Proxy
   , withProxy
   ) where
 
-import Control.Exception (SomeException, bracket, try)
-import Control.Monad (when)
+import Control.Exception (IOException, bracket, try)
+import Control.Monad (forM_)
 import Data.Aeson (FromJSON (..), eitherDecodeStrict', withObject, (.:))
 import Data.ByteString qualified as BS
 import Data.List (sort)
@@ -21,13 +21,13 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Dfreview.Sandbox.Docker (runDocker)
-import System.Directory (createDirectoryIfMissing, doesFileExist)
+import Dfreview.Process (cmd, run)
+import Dfreview.Sandbox.Docker (containerRemoveArgs, runDocker)
+import Dfreview.Sandbox.Names (Labels, egressNetwork, labelArgs, resolvers, sliceName)
+import System.Directory (createDirectoryIfMissing, removeFile, removePathForcibly)
 import System.Environment (lookupEnv)
-import System.Exit (ExitCode)
 import System.FilePath ((</>))
 import System.Posix.Files (setFileMode)
-import System.Process (proc, readCreateProcessWithExitCode)
 
 -- | The approved hosts of @sandbox/egress/approved-hosts.json@, by group.
 newtype HostGroups = HostGroups (Map Text [Text])
@@ -97,27 +97,32 @@ validHost host =
 -- | Where one session's proxy lives and what it allows.
 data ProxyConfig = ProxyConfig
   { proxyDir :: FilePath
-  -- ^ Where the session keeps the generated configuration.
+  -- ^ The session's folder, where the generated configuration is kept.
   , proxyName :: Text
   -- ^ The proxy container's name.
+  , proxyLabels :: Labels
+  -- ^ The session the container belongs to.
   , proxyNetwork :: Text
   -- ^ The session's internal network.
   , proxyAddress :: Text
-  -- ^ The proxy's own address on it, where it listens.
+  -- ^ The proxy's own address on that network, where it listens.
   , proxySubnet :: Text
-  -- ^ The session's subnet, which alone may use the proxy.
+  -- ^ The session's subnet. Only clients from it may use the proxy.
   , proxyHosts :: [Text]
-  -- ^ The hosts it allows, one a line.
+  -- ^ The hosts the proxy allows.
   , proxyImage :: Text
   -- ^ The proxy image, by its id.
   }
   deriving stock (Eq, Show)
 
--- | The proxy container of one session, on its internal network, started
--- before the first run and stopped after the last, whether or not a run
--- throws. The callback gets the proxy's URL.
+-- | Run an action while the session's proxy is up. The proxy is started
+-- before the action and removed after it, whether or not the action
+-- fails. The action is given the proxy's URL.
+--
+-- A proxy that fails to start is not reported here: the first fetch then
+-- fails to connect, and the run's own result says so.
 withProxy :: ProxyConfig -> (Text -> IO a) -> IO a
-withProxy config run = bracket start stop run
+withProxy config = bracket start stop
   where
     start = do
       createDirectoryIfMissing True confDir
@@ -125,81 +130,80 @@ withProxy config run = bracket start stop run
       TIO.writeFile (confDir </> "approved-hosts.txt") (T.unlines (filter validHost (proxyHosts config)))
       makeCertificate confDir
       startProxy config
-      pure proxyUrl
-    stop _ = stopProxy (proxyName config)
-    confDir = proxyDir config </> "proxy-conf"
-    proxyUrl = "http://" <> proxyAddress config <> ":3128"
+      pure ("http://" <> proxyAddress config <> ":3128")
+    stop _ = do
+      _ <- runDocker (containerRemoveArgs (proxyName config)) 30 "/dev/null"
+      removePathForcibly confDir
+    confDir = proxyConfDir config
 
--- | Make the throwaway certificate squid shows only to a client whose
--- tunnel it refused. It is never trusted; it only lets squid start with the
--- TLS-name check. A host without openssl leaves the proxy to fail, which
--- the run's result then says.
+-- | The folder mounted into the proxy container as its configuration.
+proxyConfDir :: ProxyConfig -> FilePath
+proxyConfDir config = proxyDir config </> "proxy-conf"
+
+-- | Make the throwaway certificate and key that Squid needs before it will
+-- inspect the server name of a TLS connection. Squid shows the certificate
+-- only to a client whose connection it refuses, and nothing ever trusts
+-- it. Both go into one file, @proxy.pem@, which the container's
+-- unprivileged user must be able to read.
 makeCertificate :: FilePath -> IO ()
 makeCertificate confDir = do
-  _ <- try (readCreateProcessWithExitCode (proc "openssl" arguments) "") :: IO (Either SomeException (ExitCode, String, String))
-  mapM_ readable [confDir </> "proxy.key", confDir </> "proxy.pem"]
+  _ <- run (cmd "openssl" arguments)
+  parts <- try (mapM BS.readFile [certificate, key])
+  case parts of
+    Left (_ :: IOException) -> pure ()
+    Right contents -> do
+      BS.writeFile combined (BS.concat contents)
+      setFileMode combined 0o444
+      forM_ [certificate, key] removeFile
   where
+    certificate = confDir </> "proxy.crt"
+    key = confDir </> "proxy.key"
+    combined = confDir </> "proxy.pem"
     arguments =
       [ "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256"
       , "-nodes", "-days", "1", "-subj", "/CN=dfreview-proxy"
-      , "-keyout", confDir </> "proxy.key"
-      , "-out", confDir </> "proxy.pem"
+      , "-keyout", key
+      , "-out", certificate
       ]
-    readable path = do
-      present <- doesFileExist path
-      when present (setFileMode path 0o444)
 
--- | The @squid.conf@ of one session, from the repository's template.
+-- | Write the session's @squid.conf@ from the template in the bot's
+-- repository.
 writeSquidConf :: ProxyConfig -> IO ()
 writeSquidConf config = do
   root <- maybe "." id <$> lookupEnv "DFREVIEW_ROOT"
-  let confDir = proxyDir config </> "proxy-conf"
-      templatePath = root </> "sandbox" </> "egress" </> "squid.conf"
-  present <- doesFileExist templatePath
-  template <- if present then TIO.readFile templatePath else pure defaultTemplate
-  dns <- maybe "1.1.1.1 8.8.8.8" T.pack <$> lookupEnv "DFREVIEW_PROXY_DNS"
+  template <- TIO.readFile (root </> "sandbox" </> "egress" </> "squid.conf")
+  dns <- resolvers
   TIO.writeFile
-    (confDir </> "squid.conf")
-    (squidConf template (proxyAddress config) (proxySubnet config) dns)
+    (proxyConfDir config </> "squid.conf")
+    (squidConf template (proxyAddress config) (proxySubnet config) (T.unwords dns))
 
--- The session's own template, when the repository's is not there: the same
--- rules, without the TLS name check the run image's proxy does.
-defaultTemplate :: Text
-defaultTemplate =
-  "http_port {{PROXY_IP}}:3128\n\
-  \acl run_net src {{RUN_NET}}\n\
-  \acl CONNECT method CONNECT\n\
-  \acl tls_port port 443\n\
-  \acl approved dstdomain \"/etc/dfreview/squid/approved-hosts.txt\"\n\
-  \http_access deny !run_net\n\
-  \http_access deny !CONNECT\n\
-  \http_access deny !tls_port\n\
-  \http_access deny !approved\n\
-  \http_access allow run_net\n\
-  \http_access deny all\n"
+-- | The arguments of @docker create@ for the proxy container. It is
+-- created on the egress network, the only network with a route to the
+-- internet. Its file system is read-only, it has no capabilities, it runs
+-- as @nobody@, and it gets a small share of the host's resources.
+proxyCreateArgs :: ProxyConfig -> [String]
+proxyCreateArgs config =
+  concat
+    [ ["create", "--name", T.unpack (proxyName config)]
+    , labelArgs (proxyLabels config) "proxy"
+    , ["--cgroup-parent", T.unpack sliceName]
+    , ["--network", T.unpack egressNetwork]
+    , ["--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m"]
+    , ["--tmpfs", "/var/log/squid:rw,nosuid,nodev,size=256m"]
+    , ["--tmpfs", "/var/cache/squid:rw,nosuid,nodev,size=64m"]
+    , ["--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "65534:65534"]
+    , ["--cpus", "1", "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "256"]
+    , ["-v", proxyConfDir config <> ":/etc/dfreview/squid:ro"]
+    , [T.unpack (proxyImage config)]
+    ]
 
--- | Start the proxy container on the session's network: read-only, without
--- capabilities, as @nobody@, with a small share of the session's resources.
+-- | Create the proxy on the egress network, connect it to the session's
+-- network at its fixed address, and start it. Squid listens on that
+-- address only, so the container must be on both networks before it
+-- starts.
 startProxy :: ProxyConfig -> IO ()
 startProxy config = do
-  let confDir = proxyDir config </> "proxy-conf"
-      args =
-        concat
-          [ ["run", "-d", "--name", T.unpack (proxyName config)]
-          , ["--network", T.unpack (proxyNetwork config), "--ip", T.unpack (proxyAddress config)]
-          , ["--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m"]
-          , ["--tmpfs", "/var/log/squid:rw,nosuid,nodev,size=256m"]
-          , ["--tmpfs", "/var/cache/squid:rw,nosuid,nodev,size=64m"]
-          , ["--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "65534:65534"]
-          , ["--cpus", "1", "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "256"]
-          , ["-v", confDir <> ":/etc/dfreview/squid:ro"]
-          , [T.unpack (proxyImage config)]
-          ]
-  _ <- runDocker args 30 "/dev/null"
-  pure ()
-
--- | Stop the proxy container, by name, and remove it.
-stopProxy :: Text -> IO ()
-stopProxy name = do
-  _ <- runDocker ["rm", "-f", T.unpack name] 30 "/dev/null"
-  pure ()
+  let name = T.unpack (proxyName config)
+      connect = ["network", "connect", "--ip", T.unpack (proxyAddress config), T.unpack (proxyNetwork config), name]
+  forM_ [proxyCreateArgs config, connect, ["start", name]] $ \args ->
+    runDocker args 30 "/dev/null"

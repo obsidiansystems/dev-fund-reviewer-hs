@@ -18,8 +18,9 @@ import Dfreview.Config (Limits (..), Root (..))
 import Dfreview.GitHub (GhError (..), describeError, ghRaw)
 import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
 import Dfreview.Json (sha1Hex)
-import Dfreview.Sandbox.Docker (loadImages)
+import Dfreview.Sandbox.Images (loadImages)
 import Dfreview.Sandbox.Localnet (loadVersions)
+import Dfreview.Sandbox.Names (sandboxRoot, sessionDirName, sessionTag)
 import Dfreview.Sandbox.Plan (planAll)
 import Dfreview.Sandbox.Project (ProjectFiles, filesFound, wantedFiles)
 import Dfreview.Sandbox.Proxy (loadHostGroups)
@@ -30,7 +31,6 @@ import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Milestone (Context (..), Target (..))
 import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.Sandbox (Network (..), Plan (..), PlannedRun (..), QueuedRun (..), RunRecord (..), SandboxResult (..), Signed)
-import System.Environment (lookupEnv)
 import System.FilePath ((</>))
 
 -- | What a review asks the test host to run: the plan's own fields, the
@@ -85,26 +85,30 @@ sandboxJob env secretKey = do
       planned = planAll limits versions filesOf' targets (planQueued plan)
       unread = [(target, problem) | (target, Left problem) <- zip targets readFiles]
       failedTargets = [unreadRecord target problem | (target, problem) <- unread]
-  off <- lookupEnv "DFREVIEW_RUN"
-  records <- case (off, images) of
-    (Just "1", Right loaded) -> do
+  -- The test host keeps every session under one folder, where its reaper
+  -- looks for what a crashed session left. A developer's unsigned run keeps
+  -- its session in the run folder.
+  sessionRoot <- case secretKey of
+    Just _ -> sandboxRoot
+    Nothing -> pure (envDir env </> "sandbox")
+  let session = T.intercalate "-" (map (T.pack . show) [planIssue plan, planRun plan, planAttempt plan])
+  records <- case images of
+    Right loaded -> do
       let config =
             SessionConfig
-              { sessionId = T.intercalate "-" (map (T.pack . show) [planIssue plan, planRun plan, planAttempt plan])
-              , sessionDir = envDir env </> "sandbox"
+              { sessionId = session
+              , sessionDir = sessionRoot </> sessionDirName (sessionTag session)
               , sessionLogDir = envDir env </> "logs"
               , sessionLimits = limits
               , sessionDeadline = planDeadline plan
               , sessionImages = loaded
               , sessionHostGroups = groups
-              , sessionLocalnetRoot = rootDir
+              , sessionRepository = rootDir
               }
       sessionRecords <- runSession config planned
       pure (sessionRecords <> failedTargets)
-    (Just "1", Left problem) ->
+    Left problem ->
       pure (map (notStart ("the test environment's images are not there: " <> problem)) planned <> failedTargets)
-    _ ->
-      pure (map (notStart "the test environment is off, so no build or test was started") planned <> failedTargets)
   let result =
         SandboxResult
           { resultPlanSha256 = planDigest plan

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Test parties, users and Canton Coin on a fresh LocalNet. Runs in a gVisor container from the run
 # image on the session's LocalNet run network, with the host entries canton, splice and nginx;
-# src/localnet/localnet.ts starts it after LocalNet is attached, and reads what it prints. From
-# the LocalNet spike's provision.sh (docs/history/localnet-spike.md).
+# so it is a shell script and not part of dfreview-host (sandbox/README.md). The session reads
+# what it prints.
 #
 # The tokens come in the environment (LN_JWT_ADMIN, LN_JWT_APP_PROVIDER, LN_JWT_APP_USER, LN_JWT_SV,
 # LN_JWT_ALICE, LN_JWT_BOB, LN_JWT_CAROL): HS256 tokens signed with LocalNet's public secret

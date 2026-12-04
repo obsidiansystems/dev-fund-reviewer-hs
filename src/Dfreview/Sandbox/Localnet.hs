@@ -1,87 +1,89 @@
 -- | The LocalNet a run may need: which Splice version the delivered commit
--- asks for, and the compose invocation that starts it, one per session at
--- most.
+-- asks for, and the @docker compose@ invocation that starts it. A session
+-- starts at most one.
 module Dfreview.Sandbox.Localnet
   ( Versions (..)
+  , Bundle (..)
   , loadVersions
   , pickVersion
-  , composeArgs
   , LocalnetConfig (..)
+  , composeArgs
+  , composeEnv
   , withLocalnet
   ) where
 
 import Control.Exception (finally)
-import Data.Aeson (eitherDecodeStrict')
-import Data.ByteString qualified as BS
+import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time (UTCTime)
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
+import Dfreview.Json (readJsonFile)
 import Dfreview.Regex (captures, matches, regex)
-import Dfreview.Sandbox.Docker (networkCreateArgs, networkRemoveArgs, runDocker, runDockerWithEnv)
+import Dfreview.Sandbox.Docker (InternalNetwork (..), networkCreateArgs, networkRemoveArgs, runDocker, runDockerWithEnv)
+import Dfreview.Sandbox.Localnet.Tree (imagesFile, pinsDir, treeDir, treeProblem)
+import Dfreview.Sandbox.Names (Labels (..), sliceName)
 import Dfreview.Sandbox.Project (ProjectFiles, filesOf)
-import System.Directory (createDirectoryIfMissing, doesDirectoryExist)
-import System.FilePath (takeDirectory, (</>))
+import System.Directory (createDirectoryIfMissing, doesFileExist)
+import System.FilePath ((</>))
 
--- | The versions of @sandbox/localnet/versions.json@: the MainNet version,
--- the Canton version of each Splice release, and the bundles that are on
--- the host.
+-- | What @sandbox\/localnet\/versions.json@ says: the Splice version MainNet
+-- runs, and the release bundle of every version the bot pins.
 data Versions = Versions
   { versionsMainnet :: Text
-  , versionsCanton :: Map Text Text
-  -- ^ By Canton version: the Splice release that runs it.
-  , versionsPinned :: [Text]
-  -- ^ The Splice versions whose compose tree is in @sandbox/localnet/@.
+  , versionsPinned :: Map Text Bundle
+  -- ^ By Splice version.
   }
   deriving stock (Eq, Show)
 
--- The `canton` member of versions.json, whose `versions` maps Canton
--- versions to the Splice releases that run them.
-rawCantonVersions :: Map Text (Map Text (Map Text Text)) -> Map Text Text
-rawCantonVersions raw = fromMaybe Map.empty (Map.lookup "versions" =<< Map.lookup "canton" raw)
+-- | A release bundle: where to download it and the SHA-256 it must have.
+data Bundle = Bundle
+  { bundleUrl :: Text
+  , bundleSha256 :: Text
+  }
+  deriving stock (Eq, Show)
 
--- | The versions, from the repository's @sandbox/localnet/@ folder.
+instance FromJSON Versions where
+  parseJSON = withObject "LocalNet versions" $ \o -> do
+    mainnet <- o .: "mainnet" >>= withObject "mainnet" (.: "splice")
+    pinned <- o .: "pinned"
+    pure (Versions mainnet pinned)
+
+instance FromJSON Bundle where
+  parseJSON = withObject "pinned version" $ \o ->
+    o .: "bundle" >>= withObject "bundle" (\b -> Bundle <$> b .: "url" <*> b .: "sha256")
+
+-- | The versions, from the @sandbox\/localnet\/@ folder of the bot's
+-- repository.
 loadVersions :: FilePath -> IO Versions
 loadVersions root = do
-  let path = root </> "sandbox" </> "localnet" </> "versions.json"
-  bytes <- BS.readFile path
-  raw <- case eitherDecodeStrict' bytes of
-    Right value -> pure value
-    Left err -> fail (path <> ": " <> err)
-  let mainnet = fromMaybe "" (mainnetOf raw)
-      canton = rawCantonVersions raw
-      pinned = Map.keys (fromMaybe Map.empty (Map.lookup "pinned" raw))
-  pure Versions {versionsMainnet = mainnet, versionsCanton = canton, versionsPinned = pinned}
-  where
-    mainnetOf :: Map Text (Map Text (Map Text Text)) -> Maybe Text
-    mainnetOf rawOuter = Map.lookup "splice" (fromMaybe Map.empty (Map.lookup "mainnet" (fromMaybe Map.empty (Map.lookup "mainnet" rawOuter))))
+  loaded <- readJsonFile (pinsDir root </> "versions.json")
+  either (fail . T.unpack) pure loaded
 
--- | The Splice version a repository's own files pin, else the MainNet
--- version when a README names the LocalNet endpoints a test would use.
--- 'Nothing' when the delivery says nothing about a LocalNet.
+-- | The Splice version a LocalNet for this repository should run.
+--
+-- It is the version the repository's own files pin, preferring one the bot
+-- has pinned too. When the files pin none but a README names LocalNet's
+-- ports, hosts or variables, it is the version MainNet runs. 'Nothing'
+-- means the delivery says nothing about a LocalNet.
 pickVersion :: ProjectFiles -> Versions -> Maybe Text
-pickVersion files versions
-  | not (null pins) = preferPinned pins
-  | any namesLocalnet readmeTexts = mainnet
-  | otherwise = Nothing
+pickVersion files versions = case pins of
+  [] | any namesLocalnet readmeTexts -> mainnet
+  [] -> Nothing
+  first : _ -> case filter (`Map.member` versionsPinned versions) pins of
+    known : _ -> Just known
+    [] -> Just first
   where
-    pins = concatMap (splicePins . snd) (fileTexts versionFilePaths)
+    pins = concatMap splicePins (mapMaybe (`filesOf` files) versionFilePaths)
     readmeTexts = mapMaybe (`filesOf` files) readmePaths
     mainnet =
       if T.null (versionsMainnet versions)
         then Nothing
         else Just (versionsMainnet versions)
-    preferPinned found = case filter (`elem` versionsPinned versions) found of
-      (first_ : _) -> Just first_
-      [] -> case found of
-        (first_ : _) -> Just first_
-        [] -> Nothing
-    fileTexts paths = mapMaybe (\p -> (,) p <$> filesOf p files) paths
 
--- The files that may pin a Splice version, in the order they are read.
+-- | The files that may pin a Splice version, in the order they are read.
 versionFilePaths :: [FilePath]
 versionFilePaths =
   [ ".env"
@@ -93,16 +95,16 @@ versionFilePaths =
   , "scripts/src/lib/version-config.json"
   ]
 
--- The files whose text may name the LocalNet endpoints a test uses.
+-- | The files whose text may name the LocalNet endpoints a test uses.
 readmePaths :: [FilePath]
 readmePaths = ["README.md", "README.rst", "README.adoc", "readme.md", "Readme.md"]
 
--- | The Splice versions one file pins, as the LocalNet tooling does.
+-- | The Splice versions one file pins, in the forms the LocalNet tooling
+-- itself uses.
 splicePins :: Text -> [Text]
-splicePins text =
-  mapMaybe (`pinOf` text) pinPatterns
+splicePins text = mapMaybe pinOf pinPatterns
   where
-    pinOf pattern_ source = case captures pattern_ source of
+    pinOf pattern_ = case captures pattern_ text of
       Just (version : _) -> Just version
       _ -> Nothing
     pinPatterns =
@@ -111,82 +113,6 @@ splicePins text =
       , regex "\\b(\\d+\\.\\d+\\.\\d+)_splice-node\\.tar\\.gz\\b"
       ]
 
--- | The arguments of @docker compose@ for one LocalNet: its project name,
--- the tree of the pinned version, and the override that keeps its network
--- internal and its containers in the session.
-composeArgs :: Text -> FilePath -> [String]
-composeArgs project tree =
-  concat
-    [ ["compose", "-p", T.unpack project, "--project-directory", tree]
-    , ["-f", tree </> "compose.yaml"]
-    , ["-f", tree </> "resource-constraints.yaml"]
-    , ["-f", takeDirectory tree </> "dfr-ln-override.yaml"]
-    , ["-f", tree </> "images.yaml"]
-    , ["up", "-d", "--wait", "--wait-timeout", "300", "--pull", "never", "--no-build"]
-    ]
-
--- | Where one session's LocalNet runs and how it is labelled.
-data LocalnetConfig = LocalnetConfig
-  { localnetRoot :: FilePath
-  -- ^ The repository whose @sandbox/localnet/@ holds the compose trees.
-  , localnetVersion :: Text
-  -- ^ The Splice version to start.
-  , localnetNetwork :: Text
-  -- ^ The network the runner makes for it.
-  , localnetSubnet :: Text
-  -- ^ That network's subnet.
-  , localnetProject :: Text
-  -- ^ Its compose project name.
-  , localnetSession :: Text
-  -- ^ The session id its containers carry.
-  , localnetDeadline :: UTCTime
-  -- ^ The session's deadline, as its containers carry it.
-  , localnetDataDir :: FilePath
-  -- ^ Postgres's data folder on the session's disk.
-  , localnetLog :: FilePath
-  -- ^ Where docker compose's own output is kept.
-  }
-  deriving stock (Eq, Show)
-
--- | The LocalNet of one session, at most one: started with the compose
--- tree of the pinned version, on its own internal network, and taken down
--- with its volumes after the last run. 'Nothing' when the version has no
--- tree on the host or compose would not start it, which the run's result
--- says.
-withLocalnet :: LocalnetConfig -> IO a -> IO (Maybe a)
-withLocalnet config run = do
-  let tree = localnetRoot config </> "sandbox" </> "localnet" </> T.unpack (localnetVersion config)
-  present <- doesDirectoryExist tree
-  if not present
-    then pure Nothing
-    else do
-      createDirectoryIfMissing True (localnetDataDir config)
-      (made, _) <- runDocker (networkCreateArgs (localnetNetwork config) (localnetSubnet config)) 60 "/dev/null"
-      if made /= Just 0
-        then pure Nothing
-        else do
-          (started, _) <- runDockerWithEnv (composeEnv config) (composeArgs (localnetProject config) tree) 360 (localnetLog config)
-          if started /= Just 0
-            then close config >> pure Nothing
-            else Just <$> (run `finally` close config)
-
--- | The variables the compose override reads.
-composeEnv :: LocalnetConfig -> [(Text, Text)]
-composeEnv config =
-  [ ("DOCKER_NETWORK", localnetNetwork config)
-  , ("DFR_SESSION", localnetSession config)
-  , ("DFR_DEADLINE", T.pack (show (floor (utcTimeToPOSIXSeconds (localnetDeadline config)) :: Integer)))
-  , ("DFR_CGROUP_PARENT", "dfreview.slice")
-  , ("DFR_LN_PG_DATA", T.pack (localnetDataDir config))
-  ]
-
--- | Take the LocalNet down, with its volumes, and remove its network.
-close :: LocalnetConfig -> IO ()
-close config = do
-  _ <- runDocker ["compose", "-p", T.unpack (localnetProject config), "down", "-v"] 120 "/dev/null"
-  _ <- runDocker (networkRemoveArgs (localnetNetwork config)) 30 "/dev/null"
-  pure ()
-
 -- | Whether a README names the LocalNet ports, hosts or variables a test
 -- would use.
 namesLocalnet :: Text -> Bool
@@ -194,3 +120,89 @@ namesLocalnet text =
   matches (regex "\\b(?:localhost|127\\.0\\.0\\.1):(?:2901|2902|2903|2961|2975|3901|5012|5014)\\b") text
     || matches (regex "\\b(?:wallet|scan|sv|ans|json-ledger-api|grpc-ledger-api)\\.localhost\\b") text
     || matches (regex "\\b(?:CANTON_TEST_ENDPOINT|CANTON_JSON_LEDGER_API_URL|LOCALNET_[A-Z0-9_]+)\\b") text
+
+-- | Where one session's LocalNet runs and how it is labelled.
+data LocalnetConfig = LocalnetConfig
+  { localnetRepository :: FilePath
+  -- ^ The bot's repository, whose @sandbox\/localnet\/@ holds the pins.
+  , localnetBundles :: FilePath
+  -- ^ The host's folder of pulled versions.
+  , localnetVersion :: Text
+  -- ^ The Splice version to start.
+  , localnetNetwork :: InternalNetwork
+  -- ^ The LocalNet's own network. Its name is also the compose project.
+  , localnetLabels :: Labels
+  -- ^ The session its containers and volumes belong to.
+  , localnetDataDir :: FilePath
+  -- ^ The folder for Postgres's data, on the session's disk.
+  , localnetLog :: FilePath
+  -- ^ Where the output of @docker compose@ is kept.
+  }
+  deriving stock (Eq, Show)
+
+-- | The arguments of @docker compose up@ for one LocalNet: the release's
+-- own compose files, then the bot's override, which removes every
+-- published port and puts the containers on the session's network, then
+-- the images by digest. Compose may neither pull nor build an image.
+composeArgs :: LocalnetConfig -> Bool -> [String]
+composeArgs config hasConstraints =
+  concat
+    [ ["compose", "-p", T.unpack (internalName (localnetNetwork config)), "--project-directory", tree]
+    , ["--env-file", tree </> "compose.env", "--env-file", tree </> "env" </> "common.env"]
+    , ["-f", tree </> "compose.yaml"]
+    , concat [["-f", tree </> "resource-constraints.yaml"] | hasConstraints]
+    , ["-f", pins </> "dfr-ln-override.yaml"]
+    , ["-f", imagesFile pins (localnetVersion config)]
+    , ["--profile", "sv", "--profile", "app-provider", "--profile", "app-user"]
+    , ["up", "-d", "--wait", "--wait-timeout", "300", "--pull", "never", "--no-build"]
+    ]
+  where
+    tree = treeDir (localnetBundles config) (localnetVersion config)
+    pins = pinsDir (localnetRepository config)
+
+-- | The variables the release's compose files and the bot's override read.
+composeEnv :: LocalnetConfig -> [(Text, Text)]
+composeEnv config =
+  [ ("LOCALNET_DIR", T.pack (treeDir (localnetBundles config) (localnetVersion config)))
+  , ("IMAGE_TAG", localnetVersion config)
+  , ("PARTY_HINT", "localnet-localparty-1")
+  , ("DOCKER_NETWORK", internalName (localnetNetwork config))
+  , ("DFR_SESSION", labelsSession labels)
+  , ("DFR_DEADLINE", T.pack (show (floor (utcTimeToPOSIXSeconds (labelsDeadline labels)) :: Integer)))
+  , ("DFR_CGROUP_PARENT", sliceName)
+  , ("DFR_LN_PG_DATA", T.pack (localnetDataDir config))
+  ]
+  where
+    labels = localnetLabels config
+
+-- | Run an action while the session's LocalNet is up, and take the
+-- LocalNet down afterwards, with its volumes and its network. 'Left' says
+-- why the LocalNet did not start; the action is then not run.
+--
+-- The compose tree on the host is checked against the pinned checksum list
+-- first, so a LocalNet never starts from files the bot's repository does
+-- not vouch for.
+withLocalnet :: LocalnetConfig -> IO a -> IO (Either Text a)
+withLocalnet config action = do
+  problem <- treeProblem (pinsDir (localnetRepository config)) (localnetBundles config) (localnetVersion config)
+  case problem of
+    Just why -> pure (Left why)
+    Nothing -> do
+      createDirectoryIfMissing True (localnetDataDir config)
+      (made, _) <- runDocker (networkCreateArgs (localnetLabels config) (localnetNetwork config)) 60 "/dev/null"
+      if made /= Just 0
+        then pure (Left "its network could not be created")
+        else do
+          hasConstraints <- doesFileExist (treeDir (localnetBundles config) (localnetVersion config) </> "resource-constraints.yaml")
+          (started, _) <- runDockerWithEnv (composeEnv config) (composeArgs config hasConstraints) 360 (localnetLog config)
+          if started /= Just 0
+            then close config >> pure (Left "docker compose did not bring it up in time")
+            else Right <$> (action `finally` close config)
+
+-- | Take the LocalNet down, with its volumes, and remove its network.
+close :: LocalnetConfig -> IO ()
+close config = do
+  let project = T.unpack (internalName (localnetNetwork config))
+  _ <- runDocker ["compose", "-p", project, "down", "-v"] 120 "/dev/null"
+  _ <- runDocker (networkRemoveArgs (internalName (localnetNetwork config))) 30 "/dev/null"
+  pure ()

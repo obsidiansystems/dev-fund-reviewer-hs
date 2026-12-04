@@ -4,7 +4,7 @@
 module Dfreview.Host.OidcSpec (spec) where
 
 import Crypto.Hash (SHA256 (..))
-import Crypto.PubKey.RSA (PrivateKey, PublicKey (..), generate)
+import Crypto.PubKey.RSA (PrivateKey (..), PublicKey (..))
 import Crypto.PubKey.RSA.PKCS15 qualified as PKCS15
 import Data.Aeson (Value, encode, object, (.=))
 import Data.ByteString (ByteString)
@@ -18,6 +18,7 @@ import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime (..), addUTCTime)
 import Dfreview.Config (fundRepo)
 import Dfreview.Host.Oidc
+import Dfreview.Host.TestKeys (otherTestKey, testKey)
 import Test.Hspec
 
 -- The clock the tokens name ------------------------------------------------
@@ -96,9 +97,9 @@ jwkOf public = Jwk "test-key" (public_n public) (public_e public)
 
 spec :: Spec
 spec = do
-  (public, private) <- runIO (generate 2048 65537)
-  (_, otherPrivate) <- runIO (generate 2048 65537)
-  let keys = [jwkOf public]
+  let private = testKey
+      otherPrivate = otherTestKey
+      keys = [jwkOf (private_pub private)]
       refused token = verifyToken expected keys now token `shouldSatisfy` isLeft
 
   describe "verifyToken" $ do

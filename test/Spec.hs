@@ -35,6 +35,12 @@ import Dfreview.Gates.ChampionSpec qualified
 import Dfreview.Gates.ConfigSpec qualified
 import Dfreview.Gates.DepsSpec qualified
 import Dfreview.Gates.VoteSpec qualified
+import Dfreview.Host.Admin.CheckSpec qualified
+import Dfreview.Host.Admin.EgressSpec qualified
+import Dfreview.Host.Admin.IptablesSpec qualified
+import Dfreview.Host.Admin.LocalnetPullSpec qualified
+import Dfreview.Host.Admin.ReapSpec qualified
+import Dfreview.Host.Admin.SliceSpec qualified
 import Dfreview.Host.OidcSpec qualified
 import Dfreview.Host.PlanSpec qualified
 import Dfreview.Host.QueueSpec qualified
@@ -53,6 +59,8 @@ import Dfreview.RegexSpec qualified
 import Dfreview.RegistrySpec qualified
 import Dfreview.Sandbox.DockerSpec qualified
 import Dfreview.Sandbox.LocalnetSpec qualified
+import Dfreview.Sandbox.Localnet.TreeSpec qualified
+import Dfreview.Sandbox.NamesSpec qualified
 import Dfreview.Sandbox.OutputSpec qualified
 import Dfreview.Sandbox.PlanSpec qualified
 import Dfreview.Sandbox.ProxySpec qualified
@@ -112,6 +120,12 @@ main = hspec $ do
   Dfreview.Gates.ConfigSpec.spec
   Dfreview.Gates.DepsSpec.spec
   Dfreview.Gates.VoteSpec.spec
+  Dfreview.Host.Admin.CheckSpec.spec
+  Dfreview.Host.Admin.EgressSpec.spec
+  Dfreview.Host.Admin.IptablesSpec.spec
+  Dfreview.Host.Admin.LocalnetPullSpec.spec
+  Dfreview.Host.Admin.ReapSpec.spec
+  Dfreview.Host.Admin.SliceSpec.spec
   Dfreview.Host.OidcSpec.spec
   Dfreview.Host.PlanSpec.spec
   Dfreview.Host.QueueSpec.spec
@@ -130,6 +144,8 @@ main = hspec $ do
   Dfreview.RegistrySpec.spec
   Dfreview.Sandbox.DockerSpec.spec
   Dfreview.Sandbox.LocalnetSpec.spec
+  Dfreview.Sandbox.Localnet.TreeSpec.spec
+  Dfreview.Sandbox.NamesSpec.spec
   Dfreview.Sandbox.OutputSpec.spec
   Dfreview.Sandbox.PlanSpec.spec
   Dfreview.Sandbox.ProxySpec.spec

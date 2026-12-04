@@ -4,7 +4,10 @@ module Dfreview.Sandbox.LocalnetSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Dfreview.Sandbox.Localnet (Versions (..), composeArgs, pickVersion)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Dfreview.Sandbox.Docker (InternalNetwork (..))
+import Dfreview.Sandbox.Localnet
+import Dfreview.Sandbox.Names (Labels (..))
 import Dfreview.Sandbox.Project (ProjectFiles (..))
 import Test.Hspec
 
@@ -14,8 +17,8 @@ spec = describe "Dfreview.Sandbox.Localnet" $ do
     let files = filesWith [(".env", "SPLICE_VERSION=0.9.4\n"), ("README.md", "connect to localhost:2901")]
     pickVersion files versions `shouldBe` Just "0.9.4"
 
-  it "prefers a pin whose compose tree is on the host" $ do
-    let files = filesWith [(".env", "SPLICE_VERSION=0.9.3\n"), ("Makefile", "SPLICE_VERSION := 0.7.0\n")]
+  it "prefers a pin that the bot has pinned too" $ do
+    let files = filesWith [(".env", "SPLICE_VERSION=0.7.0\n"), ("Makefile", "SPLICE_VERSION := 0.9.3\n")]
     pickVersion files versions `shouldBe` Just "0.9.3"
 
   it "takes the MainNet version when a README names the LocalNet endpoints" $ do
@@ -26,14 +29,51 @@ spec = describe "Dfreview.Sandbox.Localnet" $ do
     let files = filesWith [("README.md", "A library with no node of its own.")]
     pickVersion files versions `shouldBe` Nothing
 
-  it "runs compose with the tree, its override and no build" $ do
-    let args = composeArgs "dfr-ln-session" "/repo/sandbox/localnet/0.9.3"
-    args `shouldSatisfy` containsInOrder ["compose", "-p", "dfr-ln-session"]
-    args `shouldSatisfy` elem "/repo/sandbox/localnet/0.9.3/compose.yaml"
-    args `shouldSatisfy` elem "/repo/sandbox/localnet/dfr-ln-override.yaml"
-    args `shouldSatisfy` elem "/repo/sandbox/localnet/0.9.3/images.yaml"
-    args `shouldSatisfy` elem "--no-build"
-    args `shouldSatisfy` elem "--pull"
+  describe "composeArgs" $ do
+    let args = composeArgs config True
+
+    it "starts the release's own compose files from the pulled tree" $ do
+      args `shouldSatisfy` containsInOrder ["compose", "-p", "dfr-ln-s0123456789ab", "--project-directory", tree]
+      args `shouldSatisfy` containsInOrder ["-f", tree <> "/compose.yaml", "-f", tree <> "/resource-constraints.yaml"]
+
+    it "applies the bot's override and the images by digest after them" $
+      args
+        `shouldSatisfy` containsInOrder
+          [ tree <> "/compose.yaml"
+          , "/repo/sandbox/localnet/dfr-ln-override.yaml"
+          , "/repo/sandbox/localnet/0.9.3/images.yaml"
+          , "up"
+          ]
+
+    it "lets compose neither pull nor build an image" $ do
+      args `shouldSatisfy` containsInOrder ["--pull", "never"]
+      args `shouldSatisfy` elem "--no-build"
+
+    it "leaves out the constraints file when the release has none" $
+      composeArgs config False `shouldSatisfy` notElem (tree <> "/resource-constraints.yaml")
+
+  it "gives compose the session's labels and the slice" $ do
+    let env = composeEnv config
+    lookup "DFR_SESSION" env `shouldBe` Just "s0123456789ab"
+    lookup "DFR_DEADLINE" env `shouldBe` Just "1800000000"
+    lookup "DFR_CGROUP_PARENT" env `shouldBe` Just "dfreview.slice"
+    lookup "DOCKER_NETWORK" env `shouldBe` Just "dfr-ln-s0123456789ab"
+    lookup "IMAGE_TAG" env `shouldBe` Just "0.9.3"
+
+tree :: FilePath
+tree = "/srv/bundle/0.9.3/splice-node/docker-compose/localnet"
+
+config :: LocalnetConfig
+config =
+  LocalnetConfig
+    { localnetRepository = "/repo"
+    , localnetBundles = "/srv/bundle"
+    , localnetVersion = "0.9.3"
+    , localnetNetwork = InternalNetwork "dfr-ln-s0123456789ab" "dfrln4" "10.232.4.0/24" "localnet"
+    , localnetLabels = Labels "s0123456789ab" (posixSecondsToUTCTime 1800000000)
+    , localnetDataDir = "/srv/sessions/s/w/localnet-pg"
+    , localnetLog = "/run/logs/localnet.log"
+    }
 
 filesWith :: [(FilePath, Text)] -> ProjectFiles
 filesWith = ProjectFiles . Map.fromList
@@ -42,8 +82,7 @@ versions :: Versions
 versions =
   Versions
     { versionsMainnet = "0.9.3"
-    , versionsCanton = Map.fromList [("3.6.3", "0.9.3"), ("3.6.4", "0.9.4")]
-    , versionsPinned = ["0.6.11", "0.9.3"]
+    , versionsPinned = Map.fromList [(version, Bundle "https://example.org/bundle.tar.gz" "") | version <- ["0.6.11", "0.9.3"]]
     }
 
 containsInOrder :: [String] -> [String] -> Bool

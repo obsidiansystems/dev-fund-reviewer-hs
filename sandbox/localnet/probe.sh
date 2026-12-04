@@ -1,8 +1,8 @@
 #!/bin/bash
 # What a container on the session's LocalNet run network can and cannot reach, checked before any
 # team code runs there. Runs in a gVisor container from the run image, with the host entries canton,
-# splice and nginx; src/localnet/localnet.ts starts it and works out the arguments. A short form of
-# the LocalNet spike's probe.sh (docs/history/localnet-spike.md).
+# splice and nginx. It runs inside the container, so it is a shell script and not part of
+# dfreview-host (sandbox/README.md).
 #
 # Usage: probe.sh <postgres address on LocalNet's own network> <the run subnet's .1> [<host address>]
 #   The host's address is printed as <host-public>, never as itself; "-" skips that check.

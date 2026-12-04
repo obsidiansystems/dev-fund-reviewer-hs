@@ -6,7 +6,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import qualified Data.Text as T
 import Dfreview.Config (ContainerLimits (..), TestLimits (..))
-import Dfreview.Sandbox.Localnet (Versions (..))
+import Dfreview.Sandbox.Localnet (Bundle (..), Versions (..))
 import Dfreview.Sandbox.Plan
 import Dfreview.Sandbox.Project
 import Dfreview.Types.Milestone (Target (..))
@@ -110,12 +110,12 @@ defaultLimits =
     , testPlannedRuns = 8
     , testAgentRuns = 4
     , testContainer = ContainerLimits 4 8 4096 2 50
+    , testDiskGiB = 30
     }
 
 versions :: Versions
 versions =
   Versions
     { versionsMainnet = "0.9.3"
-    , versionsCanton = Map.fromList [("3.6.3", "0.9.3")]
-    , versionsPinned = ["0.6.11", "0.9.3", "0.9.4"]
+    , versionsPinned = Map.fromList [(version, Bundle "https://example.org/bundle.tar.gz" "") | version <- ["0.6.11", "0.9.3", "0.9.4"]]
     }

@@ -1,8 +1,8 @@
 {
   description = "Test environment images of the Milestone Review Bot: dfreview-run and dfreview-proxy";
 
-  # nixos-26.05 as of 2026-10-26; flake.lock adds its hash. build.sh builds both images
-  # inside a pinned nixos/nix container.
+  # nixos-26.05 as of 2026-10-26; flake.lock adds its hash. `dfreview-host setup images` builds
+  # both images and loads them into Docker.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/718f670e845328e9c2cecdd832835712b2cbd065";
 
   outputs = { self, nixpkgs }:

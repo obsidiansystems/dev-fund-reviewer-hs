@@ -14,6 +14,7 @@ module Dfreview.Host.Config
   , keyIdOf
   , base64Of
   , keyEntry
+  , ensureKey
   ) where
 
 import Control.Monad (when)
@@ -33,6 +34,7 @@ import Data.Text.Encoding qualified as TE
 import Dfreview.Json (sha256Hex)
 import System.Environment (lookupEnv)
 import System.Posix.Files (fileMode, getFileStatus, setFileCreationMask, setFileMode)
+import System.Directory (doesFileExist)
 import Text.Read (readMaybe)
 
 -- | The service's settings.
@@ -74,6 +76,20 @@ publicBytes bytes =
 keyEntry :: ByteString -> Text
 keyEntry public =
   TE.decodeUtf8 (BL.toStrict (encode (object ["id" .= keyIdOf public, "publicKey" .= base64Of public])))
+
+-- | The public entry of the key in a file. When the file is not there, a
+-- new key is made and written first. An existing key is never replaced.
+ensureKey :: FilePath -> IO Text
+ensureKey path = do
+  there <- doesFileExist path
+  bytes <-
+    if there
+      then readKeyFile path
+      else do
+        fresh <- newSecretKey
+        writeSecretKey path fresh
+        pure fresh
+  keyEntry <$> either (fail . T.unpack) pure (publicBytes bytes)
 
 -- | A new Ed25519 secret key, as the 32 bytes its file holds.
 newSecretKey :: IO ByteString

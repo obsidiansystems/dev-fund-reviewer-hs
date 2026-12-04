@@ -23,7 +23,8 @@
       "tmpGiB": 2,
       "logMiB": 50
     },
-    "comment": "Limits on the builds and tests of one review. They all run in one session, with at most one LocalNet. No step starts after the session has ended, and a step that is still running at that point is stopped."
+    "diskGiB": 30,
+    "comment": "Limits on the builds and tests of one review. They all run in one session, with at most one LocalNet and one disk of diskGiB. No step starts after the session has ended, and a step that is still running at that point is stopped."
   },
   "model": {
     "name": "claude-opus-5-5",

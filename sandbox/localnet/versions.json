@@ -1,5 +1,5 @@
 {
-  "comment": "Splice LocalNet versions for the test environment (src/localnet/plan.ts). A review runs LocalNet at the version the delivered commit pins, else at the one whose Canton version the delivery states, else at the MainNet version below. Only a version listed under pinned, with <version>/images.yaml and <version>/localnet.sha256sums in this folder, runs; sandbox/localnet/pull.sh <version> puts it on a host. Changes by pull request.",
+  "comment": "Splice LocalNet versions for the test environment (Dfreview.Sandbox.Localnet). A review runs LocalNet at the version the delivered commit pins, or else at the MainNet version below. Only a version listed under pinned, with <version>/images.yaml and <version>/localnet.sha256sums in this folder, can run; `dfreview-host localnet pull <version>` puts it on a host. Changes are made by pull request.",
   "mainnet": {
     "splice": "0.9.3",
     "readOn": "2026-11-08",
@@ -39,7 +39,7 @@
         "bytes": 848415685
       },
       "tag": "canton-network/splice 0.9.3 at de3724016885ba7c88cb8bf8b94c47682386b5f5",
-      "read": "2026-11-08: the sha256 is the digest GitHub lists for the release asset; images and tree from pull.sh --pin on the test host"
+      "read": "2026-11-08: the sha256 is the digest GitHub lists for the release asset; images and tree were pinned on the test host"
     },
     "0.9.4": {
       "bundle": {
@@ -48,7 +48,7 @@
         "bytes": 848420158
       },
       "tag": "canton-network/splice 0.9.4 at 190d95a4703f8b4e6f115df29d24bf27fbfdf65c",
-      "read": "2026-10-28: the sha256 is the digest GitHub lists for the release asset; images and tree from the LocalNet spike (docs/history/localnet-spike.md)"
+      "read": "2026-10-28: the sha256 is the digest GitHub lists for the release asset; images and tree were pinned on the test host"
     }
   }
 }

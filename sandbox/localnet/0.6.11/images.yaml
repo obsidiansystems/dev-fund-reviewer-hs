@@ -1,7 +1,7 @@
 # Splice LocalNet 0.6.11, every image pinned by its index digest: pulled by tag on 2026-10-29
-# by pull.sh --pin and recorded by the digest each tag resolved to. The tag stays in each
-# reference for readability; Docker resolves the digest. pull.sh pulls these references; the
-# runner starts LocalNet with --pull never.
+# and recorded by the digest that each tag resolved to. The tag stays in each reference for
+# readability; Docker uses the digest. `dfreview-host localnet pull` pulls these references, and
+# a LocalNet is started with --pull never.
 services:
   ans-web-ui-app-provider:
     image: ghcr.io/digital-asset/decentralized-canton-sync/docker/ans-web-ui:0.6.11@sha256:978f7386433f99df66fa3ad8a777264ccf0c9ddac613c6c6f4a21dad204c9a92

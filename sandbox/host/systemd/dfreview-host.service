@@ -6,26 +6,31 @@ Requires=docker.service
 
 [Service]
 Type=simple
-# the service runs as root or as a user in the docker group, which is root-equivalent (docs/threat-model.md T26)
+# The service runs as root. It mounts each session's disk, and it controls
+# Docker, which is equivalent to root in any case.
 User=root
-# settings, from sandbox/host/dfreview-host.env.example; the signing key is the file it names
+# The settings, copied from sandbox/host/dfreview-host.env.example. The
+# signing key is the file that DFREVIEW_HOST_KEY_FILE names there.
 EnvironmentFile=/etc/dfreview/host.env
-# dfreview-host is installed by `nix build` or `nix profile install` of the bot's flake (sandbox/README.md).
-# The PATH names both profiles so that the unit finds it wherever it was installed.
+# dfreview-host is installed with Nix; the PATH names both profiles it may be in.
+# The program finds the bot's own settings (limits, approved package sources,
+# pinned images) next to itself in the Nix store, so they always belong to the
+# same commit as the program.
 Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/nix/var/nix/profiles/default/bin:/root/.nix-profile/bin
-# the jobs read their limits and rules from config/ under this root (setup.sh service copies it)
-Environment=DFREVIEW_ROOT=/srv/dfreview/host
 ExecStart=/usr/bin/env dfreview-host
 WorkingDirectory=-/srv/dfreview/host
-# No UMask: the runs inherit it, and the session proxy (uid 65534) and the run containers (uid 1000) read files the
-# run writes for them, such as squid.conf and localnet.env. The service keeps its plans in a folder only root opens.
+# No UMask is set. Containers run as other users (the proxy as 65534, a run
+# as 1000) and must be able to read the files the service writes for them.
+# The service keeps its plans in a folder that only root can open.
 Restart=on-failure
 RestartSec=10s
-# stopping the service stops the runs, whose plans are then failed; the reaper removes what their sessions left
+# Stopping the service stops its runs. The reaper removes what their
+# sessions leave behind.
 KillMode=control-group
 TimeoutStopSec=60s
-# No ProtectSystem, PrivateTmp or other setting that gives the service a mount namespace of its own: the
-# workspace helper mounts each session's disk, and dockerd must see that mount.
+# No ProtectSystem, PrivateTmp or other setting that would give the service
+# a mount namespace of its own: Docker must see the session disks that the
+# service mounts.
 
 [Install]
 WantedBy=multi-user.target

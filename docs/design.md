@@ -33,7 +33,7 @@ The bot is split into three programs because each one is trusted with something 
 
 - **`dfreview`** runs every job above except the two that write to GitHub. It never holds a write credential.
 - **`dfreview-write`** is the writer. It is the only program that runs with the GitHub App's token. It calls no model. It posts the contents of `start.json` and `final.json` after checking them again.
-- **`dfreview-host`** is the service that runs on the test host. It holds the key that signs test results. It holds no GitHub credential.
+- **`dfreview-host`** is the service that runs on the test host. It holds the key that signs test results. It holds no GitHub credential. The same program sets up and checks the host it runs on; those commands run as root, which the service does too.
 
 ### Terms
 
@@ -124,8 +124,9 @@ All modules are under `src/Dfreview/`.
 | `Evidence/` | Checks the report against `criteria/evidence-checklist.json`. | `Evidence.Decide.decideWith` |
 | `Agent/` | The loop that talks to the model, the tools the model can call, and the four model passes. | `Agent.Loop.runPass` |
 | `Verify/` | Confirms the model's claims and applies the rules that a verdict must satisfy. | `Verify.Claims.verifyClaim`, `Verify.Verdicts.checkVerdict` |
-| `Sandbox/` | Plans builds and tests, and runs them in Docker containers under gVisor. | `Sandbox.Plan.planAll`, `Sandbox.Session.runSession` |
+| `Sandbox/` | Plans builds and tests, and runs them in Docker containers under gVisor. `Sandbox.Names` holds the names, labels and addresses that the session and the host commands share. | `Sandbox.Plan.planAll`, `Sandbox.Session.runSession` |
 | `Host/` | The service that runs on the test host. | `Host.Server` |
+| `Host/Admin/` | The commands that set up, check and clean the test host: the firewall, the slice, the images, the reaper, the LocalNet pins. Pure functions decide; a thin layer runs `docker`, `iptables` and `systemctl`, never through a shell. | `Host.Admin.Setup.setup`, `Host.Admin.Check.checkHost` |
 | `Post/` | Re-checks every cited source, writes the comment, and applies the posting policy. | `Job.Verify.verifyJob` |
 | `Write/`, `Board` | The writer, and the code that sets the Status on the project board. | `Write.Main` |
 | `Marks` | Counts the `/wrong` marks that reviewers leave on a report. | `Marks.summarize` |

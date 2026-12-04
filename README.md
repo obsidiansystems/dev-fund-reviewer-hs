@@ -34,7 +34,7 @@ Alternatively, `nix build` builds all three programs and runs the tests. The pro
 |---|---|
 | `dfreview` | Runs every job of a review except the ones that write to GitHub. It can also run a whole review on one machine, and it contains the evaluation tools. It never holds a write credential. |
 | `dfreview-write` | The writer. This is the only program that runs with the GitHub App's token. It posts what the other jobs prepared, after checking it again. |
-| `dfreview-host` | The service that runs on the test host. It accepts a plan authenticated by a GitHub OIDC token, runs the builds and tests, and signs the result. |
+| `dfreview-host` | The service that runs on the test host. It accepts a plan authenticated by a GitHub OIDC token, runs the builds and tests, and signs the result. The same program has the commands that set up, check and clean the host (`dfreview-host --help`). |
 
 ## Running a review on one machine
 
@@ -64,7 +64,7 @@ Before you run the bot on a past milestone, add that milestone to `eval/exclusio
 | `criteria/` | The rules for the code checks and the evidence checklist. |
 | `prompts/`, `knowledge/` | The instructions for the model passes, and the Canton knowledge pack that is given to them. |
 | `eval/` | The held-out evaluation: its method, the list of past milestones, the exclusion ledger and the baseline. |
-| `sandbox/` | Everything for the test host: setup scripts, systemd units, the egress proxy, the image that builds run in, and the pinned LocalNet versions. |
+| `sandbox/` | The files the test host needs: systemd units, the egress proxy's configuration, the flake for the image that builds run in, and the pinned LocalNet versions. `sandbox/README.md` explains how a run is isolated and how to set up a host with `dfreview-host`. |
 | `fund/` | The files the Fund adds to its own repository: the two workflows, the GitHub App manifest, and drafts of the lists of people. |
 | `docs/` | `design.md`, `deploy.md` and `calibration.md`. |
 

@@ -8,36 +8,78 @@ The host holds exactly one secret: the Ed25519 key that it signs results with. I
 
 A review's `sandbox` job sends the host a *plan*: the commits to build and the test runs that the model asked for. The plan never contains shell commands; the host works out the commands itself. Each plan arrives with a short-lived GitHub Actions OIDC token. The token's audience contains the SHA-256 hash of the plan, which ties the token to that plan and nothing else. The host runs one plan at a time.
 
+## How a run is isolated
+
+All runs of one review share a *session*. A session has:
+
+- **A disk of a fixed size.** It is an ext4 file system inside a file, mounted for the session. A run that fills it gets "no space left on device" and cannot fill the host's disk.
+- **An internal network.** It has no route out, and the host has no address on it.
+- **A proxy.** It is the only container that is also on the *egress network*, which does have a route out. The proxy lets through HTTPS connections to the approved package sources in `egress/approved-hosts.json` and refuses everything else. Firewall rules on the host limit the egress network to DNS and to port 443 at public addresses.
+
+Each run is two containers from the same image. Both run under gVisor, as an unprivileged user, with no capabilities and a read-only root file system.
+
+1. The first container clones the repository and downloads dependencies, through the proxy.
+2. The second container builds and tests with no network at all, or on the session's LocalNet when the run needs a node.
+
+Every container is in the systemd slice `dfreview.slice`, whose limits cap what all runs together may use. Every container and network carries labels with its session and the session's deadline. A session removes everything it made when it ends. If the service is killed first, the *reaper*, which a timer runs every five minutes, removes what is left once the deadline has passed.
+
+## The commands
+
+The same program that runs the service also sets up, checks and cleans the host. These commands replace the shell scripts of the prototype, so that the code that runs as root is typed, tested and reviewed like the rest of the bot.
+
+| Command | What it does |
+|---|---|
+| `dfreview-host` | Runs the service. |
+| `dfreview-host check` | Inspects the host and reports anything that is missing. It changes nothing. |
+| `dfreview-host setup <part>` | Sets up one part of the host: `runsc`, `kvm`, `slice`, `network`, `images`, `units`, `localnet` or `service`. `all` runs every part except `service`, then `check`. |
+| `dfreview-host network up\|down\|show` | Applies, removes or prints the egress network and its firewall rules. A systemd unit runs `up` each time Docker starts. |
+| `dfreview-host reap [--dry-run]` | Removes what sessions past their deadline left behind. |
+| `dfreview-host cleanup sessions\|all` | Removes every session's resources now; `all` also removes the units, the egress network and the images. |
+| `dfreview-host localnet pull <version>` | Downloads a pinned LocalNet version and checks it against its pins. |
+| `dfreview-host localnet pin <version> --checkout <dir>` | For maintainers: writes the pins of a new version into a checkout, for review. |
+| `dfreview-host keygen <file>` | Makes a signing key, or reads an existing one, and prints its public entry. |
+
+Every command except `check` and `keygen` must be run as root. None of them restarts Docker. A change to Docker's settings is backed up, validated, and applied with a reload; afterwards the command checks that Docker is the same process and that no other container on the host was restarted.
+
 ## Setting up a host from scratch
 
-Run these steps as root, from a checkout of the bot's repository.
+Run these steps as root.
 
 1. Install Docker 26 or newer. Do not use the snap package.
-2. Install gVisor: `sandbox/host/setup.sh runsc`. On bare metal with `/dev/kvm`, also run `sandbox/host/setup.sh kvm`.
-3. Build the two container images: `sandbox/nix/build.sh --out sandbox/images.json`.
-4. Install the service from the bot's flake: run `nix build`, then `nix profile install .` into root's profile, which is where the systemd unit looks for it.
-5. Run `sandbox/host/setup.sh helper`, then `slice`, `network` and `units`. If reviews will use LocalNet, also run `sandbox/host/setup.sh localnet`.
-6. Run `sandbox/host/setup.sh service`. This creates `/etc/dfreview/host.env` from the example file, generates the signing key at `/etc/dfreview/host-key`, installs the systemd unit, and prints the key's public entry. It does not start the service.
-7. In `/etc/dfreview/host.env`, set `DFREVIEW_HOST_AUDIENCE` to the value of the variable with the same name in the Fund's repository. The value in the example file is a placeholder.
-8. Publish the key. Open a pull request against the bot's repository that adds the printed entry (`id` and `publicKey`) to the `keys` list in `config/test-host.json`. Reviews ignore this host's results until the Fund's workflows use a commit that lists the key.
-9. Start the service: `systemctl enable --now dfreview-host.service`.
-10. Put a TLS reverse proxy in front of the service. The service listens on the loopback port named in its settings. The proxy must forward `/v1/plans`, `/v1/plans/<id>` and `/v1/plans/<id>/logs/<name>`.
-11. Run `sandbox/host/setup.sh check`. It inspects the whole host and reports anything that is missing.
+2. Install Nix, and install the bot from its flake into root's profile: `nix profile install github:<owner>/<repository>/<commit>`. This provides `dfreview-host`, together with the settings and pins of that commit.
+3. Install gVisor: `dfreview-host setup runsc`. On bare metal with `/dev/kvm`, also run `dfreview-host setup kvm`.
+4. Create the slice: `dfreview-host setup slice`. The limits it writes suit a machine with 16 CPUs and 64 GiB of memory. On a smaller machine, write `/etc/systemd/system/dfreview.slice` yourself with lower limits; the setup keeps a slice that exists.
+5. Create the egress network: `dfreview-host setup network --input-drop 1`. The option records this host's choice about one extra firewall rule, which drops what the egress network sends to the host itself. Choose `0` only if the host's owner allows no rule outside Docker's `DOCKER-USER` chain.
+6. Build the two container images: `dfreview-host setup images`. It prints the image ids, which must be the ones in `sandbox/images.json` of the installed commit; `dfreview-host check` compares them.
+7. Install the maintenance units: `dfreview-host setup units`.
+8. If reviews will use LocalNet, run `dfreview-host setup localnet`.
+9. Run `dfreview-host setup service`. This creates `/etc/dfreview/host.env` from the example file, generates the signing key at `/etc/dfreview/host-key`, installs the systemd unit, and prints the key's public entry. It does not start the service.
+10. In `/etc/dfreview/host.env`, set `DFREVIEW_HOST_AUDIENCE` to the value of the variable with the same name in the Fund's repository. The value in the example file is a placeholder.
+11. Publish the key. Open a pull request against the bot's repository that adds the printed entry (`id` and `publicKey`) to the `keys` list in `config/test-host.json`. Reviews ignore this host's results until the Fund's workflows use a commit that lists the key. Install that commit on the host too (step 2).
+12. Start the service: `systemctl enable --now dfreview-host.service`.
+13. Put a TLS reverse proxy in front of the service. The service listens on the loopback port named in its settings. The proxy must forward `/v1/plans`, `/v1/plans/<id>` and `/v1/plans/<id>/logs/<name>`.
+14. Run `dfreview-host check`.
 
-`sandbox/host/cleanup.sh` removes anything that a test session left behind.
+## Changing the images
+
+The images are defined by the flake in `nix/`. After changing it, a maintainer runs `dfreview-host setup images --record sandbox/images.json` from a checkout, on a machine with Docker and Nix, and commits the new ids. Each host then installs that commit and runs `dfreview-host setup images`.
 
 ## Replacing the signing key
 
-The key is generated once and is never repaired in place. The service refuses to start if the key file is readable by the group or by others, because the key may already have been copied. To replace a key, generate a new file with `dfreview-host keygen <file>`, publish its public entry as in step 8, and point `DFREVIEW_HOST_KEY_FILE` at the new file.
+The key is generated once and is never repaired in place. The service refuses to start if the key file is readable by the group or by others, because the key may already have been copied. To replace a key, generate a new file with `dfreview-host keygen <file>`, publish its public entry as in step 11, and point `DFREVIEW_HOST_KEY_FILE` at the new file.
 
 ## Contents of `sandbox/`
 
 | Path | Contents |
 |---|---|
-| `host/` | Scripts and settings for the host machine: `setup.sh`, `cleanup.sh`, `reap.sh`, the disk-quota helper `dfr-sbx-ws`, the systemd units, and `dfreview-host.env.example`, which lists every variable the service reads. |
-| `egress/` | The network that containers use to download dependencies: its firewall rules, the proxy configuration, and the list of package sources that downloads are allowed to reach. |
-| `localnet/` | The pinned versions of the Splice LocalNet, their container images, and the scripts that download, test and provision them. |
-| `nix/` | The Nix flake that builds the two container images, and `build.sh`, which loads them into the host's Docker. |
-| `images.json` | The IDs of the images from the most recent build. Test runs use these. |
+| `host/` | The systemd units, and `dfreview-host.env.example`, which lists every variable the service reads. |
+| `egress/` | The proxy's configuration template and the list of package sources that downloads are allowed to reach. |
+| `localnet/` | The pinned versions of the Splice LocalNet: for each, its images by digest and the checksums of its compose files. Also the bot's compose override, and three shell scripts that run inside containers (see below). |
+| `nix/` | The Nix flake that builds the two container images. |
+| `images.json` | The ids of the two images. Test runs start containers by these ids. |
 
-**This setup has not yet been run on a real host.** See `TODO.md` in the repository root.
+### The remaining shell scripts
+
+Three scripts in `localnet/` are still shell: `probe.sh`, `provision.sh` and `forwarders.sh`. Each runs *inside* a sandbox container, on the LocalNet's network, where the only tools are those of the run image (`bash`, `curl`, `jq`, `socat`). They cannot be part of `dfreview-host`, because that program is deliberately absent from the containers that run delivered code. The session does not use them yet; see `TODO.md`.
+
+**None of this has been run on a real host yet.** The pure parts have unit tests: the firewall rules, the reading of `iptables` output, the slice limits, the pins, and every Docker command line. The commands themselves need a first run on a test machine. See `TODO.md` in the repository root.

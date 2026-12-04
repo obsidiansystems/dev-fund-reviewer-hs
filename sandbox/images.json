@@ -1,5 +1,5 @@
 {
-  "note": "Images of the test environment, built by sandbox/nix/build.sh from sandbox/nix/flake.nix and flake.lock. Containers start from the id, the sha256 of the image configuration. build.sh --out rewrites id, tag and bytes for the host it ran on.",
+  "note": "The images of the test environment, built from sandbox/nix/flake.nix and its flake.lock. Containers are started by id, which is the SHA-256 of the image's configuration. `dfreview-host setup images --record sandbox/images.json` rewrites id, tag and bytes.",
   "run": {
     "tag": "dfreview-run:jnq4gfv5x494g2h8mf4j2k256jm6s4gs",
     "id": "sha256:5f109d54f35d479b12ee1910a8e02acbdeca24762678712ca1d3887f4f31a049",

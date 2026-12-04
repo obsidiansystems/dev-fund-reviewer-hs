@@ -1,8 +1,8 @@
 # Splice LocalNet 0.9.4 (Canton 3.6.4), every image pinned by its index digest.
-# From the LocalNet spike's images-0.9.4.yaml (docs/history/localnet-spike.md): digests read with `docker image inspect` after the
-# pull on 2026-10-28. The tag stays in each reference for readability; Docker resolves the digest.
-# postgres:14.24-trixie is a moving tag, so the digest is the pin. sandbox/localnet/pull.sh pulls
-# these references; the runner starts LocalNet with --pull never.
+# The digests were read with `docker image inspect` after a pull by tag on 2026-10-28. The tag
+# stays in each reference for readability; Docker uses the digest. postgres:14.24-trixie is a
+# moving tag, so its digest is the pin. `dfreview-host localnet pull` pulls these references, and
+# a LocalNet is started with --pull never.
 services:
   postgres:
     image: postgres:14.24-trixie@sha256:0472f5295d05c211cc42b3daa5e84a128e390c5267b60ced9fe044bcf4edfdb8
