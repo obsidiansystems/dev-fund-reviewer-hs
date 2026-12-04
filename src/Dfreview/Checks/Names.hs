@@ -11,7 +11,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Paths (isCodePath, isReadme)
-import Dfreview.Config (check)
+import Dfreview.Config (Rules, check)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..))
@@ -121,50 +121,30 @@ orderedUnique = go Set.empty
       | Set.member x seen = go seen xs
       | otherwise = x : go (Set.insert x seen) xs
 
--- | MS-NAMES of each delivered repository that has a root README.
+-- | MS-NAMES of each delivered repository that has a root README which
+-- names settings.
 nameChecks :: CheckInput -> IO [Check]
-nameChecks input = fmap concat (mapM (oneTarget input) (contextTargets (inputContext input)))
-
-oneTarget :: CheckInput -> Target -> IO [Check]
-oneTarget input target =
-  case workspaceFiles workspace repo of
-    Nothing -> pure []
-    Just files -> case find isReadme files of
-      Nothing -> pure []
-      Just readme -> do
-        text <- workspaceRead workspace repo readme
-        case text of
-          Nothing -> pure []
-          Just readmeText -> do
-            let names = settingNames readmeText
-                rules = inputRules input
-            if null names
-              then pure []
-              else do
-                searched <-
-                  mapM
-                    ( \name -> do
-                        hits <- workspaceSearch workspace repo name
-                        pure (name, hits)
-                    )
-                    names
-                let notRead = [name | (name, hits) <- searched, not (any (isCodePath . hitPath) hits)]
-                    found = [name | name <- names, name `notElem` notRead]
-                pure
-                  [ if null notRead
-                      then
-                        check rules "MS-NAMES" Pass repo ("The README's settings are read by the code: " <> sentenceList found <> ".")
-                      else
-                        check
-                          rules
-                          "MS-NAMES"
-                          Fail
-                          repo
-                          ( "The README tells users to set "
-                              <> sentenceList notRead
-                              <> ", which the delivered code does not read."
-                          )
-                  ]
+nameChecks input = concat <$> mapM oneTarget (contextTargets (inputContext input))
   where
-    repo = targetRepo target
     workspace = inputWorkspace input
+    oneTarget target = do
+      let repo = targetRepo target
+      names <- maybe [] settingNames <$> readmeOf repo
+      searched <- mapM (\name -> (,) name <$> workspaceSearch workspace repo name) names
+      pure (namesVerdict (inputRules input) repo [(name, any (isCodePath . hitPath) hits) | (name, hits) <- searched])
+    readmeOf repo = case workspaceFiles workspace repo >>= find isReadme of
+      Nothing -> pure Nothing
+      Just readme -> workspaceRead workspace repo readme
+
+-- | The check for one repository, given each setting its README names and
+-- whether the delivered code mentions that name outside documentation. A
+-- README that names no settings gives no check.
+namesVerdict :: Rules -> Text -> [(Text, Bool)] -> [Check]
+namesVerdict rules repo settings
+  | null settings = []
+  | null notRead =
+      [check rules "MS-NAMES" Pass repo ("The README's settings are read by the code: " <> sentenceList (map fst settings) <> ".")]
+  | otherwise =
+      [check rules "MS-NAMES" Fail repo ("The README tells users to set " <> sentenceList notRead <> ", which the delivered code does not read.")]
+  where
+    notRead = [name | (name, readByCode) <- settings, not readByCode]

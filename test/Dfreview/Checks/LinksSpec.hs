@@ -54,6 +54,6 @@ spec = describe "classifyLink" $ do
   it "skips an anchor into the same page" $
     classifyLink "#the-delivery"
       `shouldBe` LinkSkip "an anchor into the same page"
-  it "skips a link into the Fund's own repository" $
-    classifyLink "https://github.com/canton-foundation/canton-dev-fund/issues/12"
-      `shouldBe` LinkSkip "a link into the Fund's own repository"
+  it "reads a comment on the Fund's own issue, where attestations are often posted" $
+    classifyLink "https://github.com/canton-foundation/canton-dev-fund/issues/12#issuecomment-345"
+      `shouldBe` LinkIssueComment "canton-foundation/canton-dev-fund" 345

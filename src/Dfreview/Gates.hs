@@ -107,8 +107,7 @@ runEntry env (entry, repeated)
 runGate :: GateEnv -> GateEntry -> IO GateResult
 runGate env entry = case gateEntryId entry of
   "champion-endorsement" -> do
-    facts <- championFacts env
-    championGate entry facts
+    championGate entry <$> championFacts env
   "open-vote" -> voteGate entry =<< voteFactsOf env
   "unmerged-dependencies" -> depsGate entry =<< depsFactsOf env
   other -> fail ("no gate named " <> T.unpack other)
@@ -142,7 +141,6 @@ voteFactsOf env = do
       , voteFactsComments = Just (gateComments env)
       , voteFactsProposalPr = (\p -> (pullUrl p, pullLabels p)) <$> pr
       , voteFactsLatestReport = latestReport (gateDelivery env)
-      , voteFactsChampion = Nothing
       }
 
 -- | The dependencies gate's facts: everything its checks read.

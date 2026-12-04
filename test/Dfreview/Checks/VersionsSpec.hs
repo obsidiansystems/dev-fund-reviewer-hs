@@ -19,6 +19,9 @@ spec = describe "claimedPackages" $ do
   it "reads a crate page that carries its version" $
     claimedPackages "Pinned at https://crates.io/crates/serde/1.0.200."
       `shouldBe` [(Crates, "serde", "1.0.200")]
+  it "reads a PyPI page that carries its version" $
+    claimedPackages "Released as https://pypi.org/project/acme-tool/0.4.1/."
+      `shouldBe` [(Pypi, "acme-tool", "0.4.1")]
   it "does not claim a package with no version" $
     claimedPackages "It uses `@acme/tool` and https://crates.io/crates/serde."
       `shouldBe` []

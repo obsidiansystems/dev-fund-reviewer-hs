@@ -5,11 +5,11 @@
 module Dfreview.Checks.Url
   ( LinkKind (..)
   , classifyLink
+  , linkRepo
   ) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Config (fundRepo)
 import Text.Read (readMaybe)
 
 -- | The kinds of address a delivery report cites, with the parts a check
@@ -44,6 +44,20 @@ data LinkKind
   | -- | An address the checks leave alone, with why.
     LinkSkip Text
   deriving stock (Eq, Show)
+
+-- | The repository a GitHub address is in.
+linkRepo :: LinkKind -> Maybe Text
+linkRepo = \case
+  LinkRepo repo -> Just repo
+  LinkBlob repo _ _ -> Just repo
+  LinkTree repo _ _ -> Just repo
+  LinkCommit repo _ -> Just repo
+  LinkRelease repo _ -> Just repo
+  LinkPull repo _ -> Just repo
+  LinkIssue repo _ -> Just repo
+  LinkIssueComment repo _ -> Just repo
+  LinkActionRun repo _ -> Just repo
+  _ -> Nothing
 
 -- | Read an address as one of the kinds above. Only the address is read,
 -- never the network.
@@ -95,7 +109,6 @@ kindOf host segments fragment =
       | Just commentId <- readSome idText = LinkIssueComment (owner <> "/" <> name) commentId
     githubKind (owner : name : rest)
       | T.null owner || T.null name = LinkSkip "a GitHub address with no repository"
-      | T.toLower (owner <> "/" <> name) == T.toLower fundRepo = LinkSkip "a link into the Fund's own repository"
       | otherwise = githubPage (owner <> "/" <> name) rest
     githubKind _ = LinkSkip "a GitHub address with no repository"
 

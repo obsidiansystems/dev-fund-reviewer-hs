@@ -8,11 +8,13 @@ import Data.Text qualified as T
 import Data.Time.Clock (UTCTime, addUTCTime)
 import Data.Time.Format (defaultTimeLocale, parseTimeOrError)
 import Dfreview.Gates.Config (GateEntry (..))
+import Dfreview.Gates.Vote (decide)
 import Dfreview.Gates.Vote.Read (labelState, readVote, readVoteComments)
 import Dfreview.Gates.Vote.Settings (compileVoteSettings)
-import Dfreview.Gates.Vote.Types (VoteRound (..), VoteSettings (..), VoteState (..), VoteView (..))
+import Dfreview.Gates.Vote.Types (VoteFacts (..), VoteRound (..), VoteSettings (..), VoteState (..), VoteView (..))
 import Dfreview.GitHub (Comment (..))
-import Test.Hspec (Spec, describe, it, runIO, shouldBe)
+import Dfreview.Types.Gate (GateResult (..), Level (..))
+import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldSatisfy)
 
 spec :: Spec
 spec = do
@@ -56,6 +58,40 @@ spec = do
       labelState (voteLabels settings) ["gitvote", "gitvote/passed"] `shouldBe` VotePassed
       labelState (voteLabels settings) ["gitvote"] `shouldBe` VoteCancelled
       labelState (voteLabels settings) [] `shouldBe` VoteNone
+
+  describe "decide" $ do
+    let factsOf labels given = VoteFacts {voteFactsLabels = labels, voteFactsComments = Just given, voteFactsProposalPr = Nothing, voteFactsLatestReport = Nothing}
+
+    it "gives an open vote the level of the gate list, and says its terms in whole sentences" $ do
+      let result = decide settings (factsOf ["gitvote", "gitvote/open"] [created, status])
+      gateLevel result `shouldBe` GateFlag
+      gateSummary result
+        `shouldBe` "A vote is open on this issue, opened by alice on 2026-11-01. It closes by 2026-11-22 at the latest. It runs for 21days and passes if at least 50% of the binding votes are in favor."
+
+    it "passes a vote that passed, with the share in favor" $ do
+      let result = decide settings (factsOf ["gitvote", "gitvote/passed"] [created, status, closedPassed])
+      gateLevel result `shouldBe` GatePass
+      gateSummary result `shouldBe` "The last vote on this issue passed on 2026-11-22 (75.00% in favor)."
+
+    it "flags labels that disagree with the comments" $ do
+      let result = decide settings (factsOf ["gitvote", "gitvote/open"] [created, closedPassed])
+      gateLevel result `shouldBe` GateFlag
+      gateSummary result `shouldSatisfy` T.isInfixOf "The gitvote labels say open, but the vote comments say passed."
+
+    it "flags a vote that was opened before the latest delivery report" $ do
+      let facts = (factsOf ["gitvote", "gitvote/passed"] [created, closedPassed]) {voteFactsLatestReport = Just t1}
+          result = decide settings facts
+      gateLevel result `shouldBe` GateFlag
+      gateSummary result `shouldSatisfy` T.isInfixOf "The vote was opened on 2026-11-01, before the latest delivery report of 2026-11-08."
+
+    it "flags an open vote on the proposal's pull request" $ do
+      let facts = (factsOf [] []) {voteFactsProposalPr = Just ("https://github.com/canton-foundation/canton-dev-fund/pull/9", ["gitvote/open"])}
+      gateLevel (decide settings facts) `shouldBe` GateFlag
+
+    it "is unknown when the gate list names a condition it does not know" $ do
+      let result = decide settings {voteAlsoFlag = ["opened_on_a_tuesday"]} (factsOf [] [])
+      gateLevel result `shouldBe` GateUnknown
+      gateSummary result `shouldSatisfy` T.isInfixOf "opened_on_a_tuesday"
 
 -- The settings, the comments and their pieces ---------------------------
 

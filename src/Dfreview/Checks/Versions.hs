@@ -16,26 +16,20 @@ import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (
 import Dfreview.Types.Claim (Ecosystem (..), ecosystemName)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), contextReportTime)
 
--- | The package versions a text claims: backticked @name\@1.2.3@ pairs, and
--- npm and crates.io addresses that carry a version.
+-- | The package versions a text claims. A pair in backticks, such as
+-- @`name\@1.2.3`@, is read as an npm package, since that is npm's own way
+-- of writing one. An address on npm, crates.io or PyPI is read when it
+-- carries a version.
 claimedPackages :: Text -> [(Ecosystem, Text, Text)]
-claimedPackages text = nub (backticked <> npmLinks <> crateLinks)
+claimedPackages text =
+  nub (linked Npm backtickClaim <> linked Npm npmClaim <> linked Crates crateClaim <> linked Pypi pypiClaim)
   where
-    backticked = [(ecosystemOf name, clean name, clean version) | (name : version : _) <- allCaptures backtickClaim text]
-    npmLinks =
-      [ (Npm, clean name, clean version)
-      | (name : version : _) <- allCaptures npmClaim text
-      , not (T.null version)
-      ]
-    crateLinks =
-      [ (Crates, clean name, clean version)
-      | (name : version : _) <- allCaptures crateClaim text
+    linked ecosystem pattern =
+      [ (ecosystem, clean name, clean version)
+      | (name : version : _) <- allCaptures pattern text
       , not (T.null version)
       ]
     clean = T.dropWhileEnd (\c -> c `elem` (".;,:)" :: String))
-
-ecosystemOf :: Text -> Ecosystem
-ecosystemOf _ = Npm
 
 backtickClaim :: Regex
 backtickClaim =
@@ -51,11 +45,13 @@ crateClaim :: Regex
 crateClaim =
   regex "https?://crates\\.io/crates/([\\w-]+)(?:/(\\d+\\.\\d+\\.\\d+[\\w.-]*))?"
 
+pypiClaim :: Regex
+pypiClaim =
+  regex "https?://pypi\\.org/project/([\\w.-]+)(?:/(\\d+(?:\\.\\d+)+[\\w.-]*))?"
+
 -- | One check per claimed version, at the day of the report.
 versionChecks :: CheckInput -> IO [Check]
-versionChecks input = do
-  checks <- mapM one (claimedPackages (reportText (inputContext input)))
-  pure checks
+versionChecks input = mapM one (claimedPackages (reportText (inputContext input)))
   where
     reportDay = day <$> contextReportTime (inputContext input)
     one (ecosystem, name, version) = do

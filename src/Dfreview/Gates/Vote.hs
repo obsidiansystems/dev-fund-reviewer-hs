@@ -1,27 +1,30 @@
--- | Gate 2: the GitVote vote on the milestone issue, its decision and reads.
+-- | The gate that reports the state of the GitVote vote on a milestone
+-- issue.
 --
--- The vote app (@git-vote[bot]@) posts a @## Vote created@ comment when a
--- vote opens and a @## Vote closed@ or @## Vote cancelled@ one when it
--- ends, and sets the @gitvote/...@ labels. The gate reads the state of the
--- last round from those comments, and falls back to the labels when no
--- comment of the app was read. It reports the state and never infers
--- acceptance: whether an open vote is a flag is the committee's call, which
--- the level table in the gate list holds.
+-- The vote app (@git-vote[bot]@) posts a comment headed @## Vote created@
+-- when a vote opens and one headed @## Vote closed@ or @## Vote cancelled@
+-- when it ends, and it sets @gitvote/...@ labels on the issue. The gate
+-- reads the state of the last round from those comments, and from the
+-- labels when the comments were not read.
 --
--- "Dfreview.Gates.Vote.Read" reads the comments and "Dfreview.Gates.Vote.Types"
--- holds the values; this module decides and gathers.
+-- The gate reports the state. It does not decide what the state means:
+-- the gate list holds a table that gives each state a level, and a list of
+-- extra conditions that each raise a flag. Both are the committee's to
+-- edit.
+--
+-- "Dfreview.Gates.Vote.Read" reads the comments, and
+-- "Dfreview.Gates.Vote.Types" holds the types.
 module Dfreview.Gates.Vote
   ( decide
-  , gather
+  , conditionHolds
   , voteGate
   ) where
 
-import Data.Map.Strict (Map)
+import Data.Either (lefts, rights)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (catMaybes, fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time.Clock (UTCTime)
 import Dfreview.Gates.Config (GateEntry (..), knownGateTitle)
 import Dfreview.Gates.Vote.Read (readVote)
 import Dfreview.Gates.Vote.Settings (compileVoteSettings)
@@ -33,102 +36,120 @@ import Dfreview.Gates.Vote.Types
   , VoteView (..)
   , voteStateName
   )
-import Dfreview.GitHub (Comment (..), GitHub, Issue (..), Pull (..), getPull)
-import Dfreview.Text (day)
+import Dfreview.Text (day, sentenceList)
 import Dfreview.Types.Gate (GateLink (..), GateResult (..), Level (..), unknownGate)
-import Dfreview.Types.Milestone (ReportComment (..), reportTime)
 
--- | The level a state name names in the level table, or unknown when the
--- table does not list it.
-levelFor :: Map Text Level -> VoteState -> Level
-levelFor levels state = fromMaybe GateUnknown (Map.lookup (voteStateName state) levels)
-
--- | The gate's result on the facts it read: the state's level from the
--- level table, a flag for a disagreeing label, and the sentences that say
--- the state, who opened the vote and its terms.
-decide :: VoteSettings -> VoteView -> GateResult
-decide settings view =
+-- | The gate's result for the facts it was given.
+--
+-- The level is the one the level table gives the vote's state, unless an
+-- extra condition holds, which makes it a flag. A condition the gate list
+-- names but this code does not know makes the gate unknown, and the
+-- summary names it, so that a typing mistake in the gate list cannot
+-- silently switch a condition off.
+decide :: VoteSettings -> VoteFacts -> GateResult
+decide settings facts =
   GateResult
     { gateId = "open-vote"
     , gateTitle = knownGateTitle "open-vote"
     , gateLevel = level
-    , gateSummary = T.unwords sentences
-    , gateLinks = links
+    , gateSummary = T.unwords (stateSentences view <> held <> unknownSentence)
+    , gateLinks = linksOf view
     }
   where
-    state = voteViewState view
-    level
-      | voteViewMismatch view && "labels_disagree_with_comments" `elem` voteAlsoFlag settings = GateFlag
-      | otherwise = levelFor (voteLevels settings) state
-    sentences = stateSentence : conditionSentences
-    stateSentence = case state of
-      VoteNone -> "No GitVote vote on this issue."
-      VoteOpen ->
-        "A vote is open on this issue, opened"
-          <> maybe "" by (voteRoundOpenedBy =<< voteViewRound view)
-          <> maybe "" (\at -> " on " <> day at) (voteRoundOpenedAt <$> voteViewRound view)
-          <> maybe "" (\at -> ". It closes by " <> day at <> " at the latest.") (voteRoundEndsBy =<< voteViewRound view)
-          <> maybe "" (\d -> " Terms: the vote will be open for " <> d <> ".") (voteRoundDuration =<< voteViewRound view)
-          <> maybe "" (\s -> " It will pass if at least " <> s <> " of the binding votes are in favor.") (voteRoundThreshold =<< voteViewRound view)
-          <> "."
-      VotePassed ->
-        "The last vote on this issue passed"
-          <> maybe "" (\at -> " on " <> day at) (voteViewClosedAt view)
-          <> maybe "" (\pct -> " (" <> pct <> " in favor).") (voteViewInFavor view)
-      VoteFailed ->
-        "The last vote on this issue did not pass"
-          <> maybe "" (\at -> " on " <> day at) (voteViewClosedAt view)
-          <> maybe "" (\pct -> " (" <> pct <> " in favor).") (voteViewInFavor view)
-      VoteClosed ->
-        "The last vote on this issue closed"
-          <> maybe "" (\at -> " on " <> day at) (voteViewClosedAt view)
-          <> "; the bot could not read its result."
-      VoteCancelled ->
-        "The last vote on this issue was cancelled"
-          <> maybe "" (\at -> " on " <> day at) (voteViewCancelledAt view)
-          <> "."
-    by who = " by " <> who
-    conditionSentences =
-      [ "The gitvote labels say " <> voteStateName (voteViewFromLabels view)
-          <> "; the vote comments say "
-          <> voteStateName (fromMaybe VoteNone (voteViewFromComments view))
-          <> "."
-      | voteViewMismatch view
+    view = readVote settings (voteFactsLabels facts) (voteFactsComments facts)
+    conditions = map (conditionHolds settings facts view) (voteAlsoFlag settings)
+    held = catMaybes (rights conditions)
+    unknownNames = lefts conditions
+    unknownSentence =
+      [ "The gate list names " <> sentenceList unknownNames <> " under also_flag, which the bot does not know."
+      | not (null unknownNames)
       ]
-    links =
-      maybe [] (\url -> [GateLink url "vote result"]) (voteViewClosedUrl view)
-        <> maybe [] (\url -> [GateLink url "vote cancellation"]) (voteViewCancelledUrl view)
-        <> maybe [] (\r -> [GateLink url "vote comment" | Just url <- [voteRoundUrl r]]) (voteViewRound view)
+    level
+      | not (null unknownNames) = GateUnknown
+      | not (null held) = GateFlag
+      | otherwise = fromMaybe GateUnknown (Map.lookup (voteStateName (voteViewState view)) (voteLevels settings))
 
--- | Gather the facts: the issue's labels and comments are given, the
--- proposal PR is read once.
-gather :: GitHub -> Issue -> [Comment] -> [ReportComment] -> Maybe Int -> IO VoteFacts
-gather gh issue comments reports proposalPr = do
-  pr <- case proposalPr of
-    Nothing -> pure Nothing
-    Just n -> do
-      answer <- getPull gh "canton-foundation/canton-dev-fund" n
-      pure (either (const Nothing) Just answer)
-  pure
-    VoteFacts
-      { voteFactsLabels = issueLabels issue
-      , voteFactsComments = Just comments
-      , voteFactsProposalPr = (\p -> (pullUrl p, pullLabels p)) <$> pr
-      , voteFactsLatestReport = latestReportTime reports
-      , voteFactsChampion = Nothing
-      }
+-- | Whether one extra condition of the gate list holds. 'Right' with a
+-- sentence when it does, 'Right' with nothing when it does not, and 'Left'
+-- with the name when the name is not a condition this code knows.
+conditionHolds :: VoteSettings -> VoteFacts -> VoteView -> Text -> Either Text (Maybe Text)
+conditionHolds settings facts view name = case name of
+  "labels_disagree_with_comments" ->
+    Right $
+      if voteViewMismatch view
+        then
+          Just $
+            "The gitvote labels say "
+              <> voteStateName (voteViewFromLabels view)
+              <> ", but the vote comments say "
+              <> voteStateName (fromMaybe VoteNone (voteViewFromComments view))
+              <> "."
+        else Nothing
+  "opened_before_delivery_report" ->
+    Right $ case (voteViewRound view, voteFactsLatestReport facts) of
+      (Just votingRound, Just reportAt)
+        | voteViewState view `elem` [VoteOpen, VotePassed, VoteFailed, VoteClosed]
+        , voteRoundOpenedAt votingRound < reportAt ->
+            Just $
+              "The vote was opened on "
+                <> day (voteRoundOpenedAt votingRound)
+                <> ", before the latest delivery report of "
+                <> day reportAt
+                <> "."
+      _ -> Nothing
+  "open_on_proposal_pr" ->
+    Right $ case voteFactsProposalPr facts of
+      Just (_, labels)
+        | Just openLabel <- Map.lookup "open" (voteLabels settings)
+        , T.toLower openLabel `elem` map T.toLower labels ->
+            Just "A vote is open on the proposal's pull request."
+      _ -> Nothing
+  other -> Left other
 
--- | The gate: the settings, then the pure decision over the gathered facts.
+-- | The sentences that say the state of the vote, with what the comments
+-- gave of its dates, its terms and its result.
+stateSentences :: VoteView -> [Text]
+stateSentences view = case voteViewState view of
+  VoteNone -> ["No GitVote vote on this issue."]
+  VoteOpen ->
+    catMaybes
+      [ Just ("A vote is open on this issue" <> opened <> ".")
+      , (\at -> "It closes by " <> day at <> " at the latest.") <$> (votingRound >>= voteRoundEndsBy)
+      , terms
+      ]
+  VotePassed -> ["The last vote on this issue passed" <> on (voteViewClosedAt view) <> inFavor <> "."]
+  VoteFailed -> ["The last vote on this issue did not pass" <> on (voteViewClosedAt view) <> inFavor <> "."]
+  VoteClosed -> ["The last vote on this issue closed" <> on (voteViewClosedAt view) <> "; the bot could not read its result."]
+  VoteCancelled -> ["The last vote on this issue was cancelled" <> on (voteViewCancelledAt view) <> "."]
+  where
+    votingRound = voteViewRound view
+    on = maybe "" (\at -> " on " <> day at)
+    inFavor = maybe "" (\share -> " (" <> share <> " in favor)") (voteViewInFavor view)
+    opened =
+      maybe "" (", opened by " <>) (votingRound >>= voteRoundOpenedBy)
+        <> on (voteRoundOpenedAt <$> votingRound)
+    terms = do
+      current <- votingRound
+      duration <- voteRoundDuration current
+      threshold <- voteRoundThreshold current
+      pure ("It runs for " <> duration <> " and passes if at least " <> threshold <> " of the binding votes are in favor.")
+
+-- | The vote app's comments that the summary speaks of.
+linksOf :: VoteView -> [GateLink]
+linksOf view =
+  catMaybes
+    [ (`GateLink` "vote result") <$> voteViewClosedUrl view
+    , (`GateLink` "vote cancellation") <$> voteViewCancelledUrl view
+    , (`GateLink` "vote comment") <$> (voteViewRound view >>= voteRoundUrl)
+    ]
+
+-- | The gate's result under the title the gate list gives it. Settings
+-- that cannot be read make the gate unknown.
 voteGate :: GateEntry -> VoteFacts -> IO GateResult
 voteGate entry facts = do
   settings <- compileVoteSettings entry
   pure $ case settings of
-    Left why -> unknownGate (gateEntryId entry) (gateTitleOf entry) ("its settings in the gate list are not valid: " <> why)
-    Right ok -> decide ok (readVote ok (voteFactsLabels facts) (voteFactsComments facts))
+    Left why -> unknownGate (gateEntryId entry) title ("its settings in the gate list are not valid: " <> why)
+    Right compiled -> (decide compiled facts) {gateTitle = title}
   where
-    gateTitleOf e = fromMaybe (knownGateTitle (gateEntryId e)) (gateEntryTitle e)
-
--- | The latest delivery report's time, for the vote's own condition.
-latestReportTime :: [ReportComment] -> Maybe UTCTime
-latestReportTime [] = Nothing
-latestReportTime reports = Just (maximum (map reportTime reports))
+    title = fromMaybe (knownGateTitle (gateEntryId entry)) (gateEntryTitle entry)

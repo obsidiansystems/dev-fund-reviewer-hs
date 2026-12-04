@@ -11,7 +11,7 @@ module Dfreview.Job.Checks
   , specChecks
   ) where
 
-import Control.Exception (SomeException, try)
+import Control.Exception (SomeException, displayException, try)
 import Control.Monad (forM)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -30,12 +30,12 @@ import Dfreview.Checks.Report (laterComments, pickReport)
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, upstreamOwners)
 import Dfreview.Checks.Usage (usageChecks)
 import Dfreview.Checks.Versions (versionChecks)
-import Dfreview.Config (fundRepo, limitsReads)
+import Dfreview.Config (check, fundRepo, limitsReads)
 import Dfreview.Fingerprint (reportHash)
 import Dfreview.Gates (GateEnv (..), runGates)
 import Dfreview.GitHub (Comment (..), Issue (..), describeError, getComments, getIssue)
 import Dfreview.Job.Env (Env (..), readInput, writeResult)
-import Dfreview.Markdown (linkUrl, links)
+import Dfreview.Markdown (linkUrl, links, ownText)
 import Dfreview.People (loadFundLists)
 import Dfreview.Spec (loadSpec)
 import Dfreview.Text (day, lower, plural, sentenceList)
@@ -143,31 +143,36 @@ deliveredOf env reportAt reportLinks reportText reports repo = do
     , msRef
     )
 
--- | The report's time, or the issue's last change when there is no report.
+-- | The time the delivered work is held to: when the report was posted or
+-- last changed. With no report, the issue's last change.
 reportTimeOf :: [ReportComment] -> Issue -> UTCTime
 reportTimeOf reports issue = case reports of
-  (first : _) -> reportTime first
   [] -> issueUpdatedAt issue
+  _ -> maximum (map reportTime reports)
 
--- | The code checks that read the web and the workspace, concatenated. A
--- run that throws anyway gives no checks rather than ending the job.
+-- | The code checks that read the web and the delivered code. If a group
+-- of checks stops with an error, the review goes on, and one unverified
+-- check under the group's rule says that the checks could not be run.
 readChecks :: CheckInput -> IO [Check]
-readChecks input = do
-  linked <- safeChecks (linkChecks input)
-  files <- safeChecks (fileChecks input)
-  versions <- safeChecks (versionChecks input)
-  names <- safeChecks (nameChecks input)
-  onChain <- safeChecks (onChainChecks input)
-  attestations <- safeChecks (attestationChecks input)
-  pure (linked <> files <> versions <> names <> onChain <> attestations)
-
--- | A check run that never throws: a read that fails gives no checks.
-safeChecks :: IO [Check] -> IO [Check]
-safeChecks run = do
-  outcome <- try run
-  pure $ case outcome of
-    Left (_ :: SomeException) -> []
-    Right checks -> checks
+readChecks input =
+  concat
+    <$> sequence
+      [ run "MS-EVIDENCE" "Links of the delivery report" (linkChecks input)
+      , run "MS-FILES" "Files, license and CI" (fileChecks input)
+      , run "MS-VERSION" "Package versions" (versionChecks input)
+      , run "MS-NAMES" "Settings the README names" (nameChecks input)
+      , run "MS-ONCHAIN" "Update IDs" (onChainChecks input)
+      , run "AT-ATTEST" "Attestations and test logs" (attestationChecks input)
+      ]
+  where
+    run rule subject checks = do
+      outcome <- try checks
+      pure $ case outcome of
+        Right found -> found
+        Left (problem :: SomeException) ->
+          [ check (inputRules input) rule Unverified subject $
+              "These checks could not be run: " <> T.takeWhile (/= '\n') (T.pack (displayException problem))
+          ]
 
 -- | The gates of the run, with a note when they are not run. A measurement
 -- with a cutoff runs none, since the gates read the issue as it is now.
@@ -267,7 +272,7 @@ atGuess targets c
     guessed = [targetRepo t | t <- targets, targetGuessed t]
     namesGuessedRepo = any (\repo -> lower repo `T.isInfixOf` lower (checkSubject c)) guessed
     everyTargetGuessed = not (null targets) && all targetGuessed targets
-    unverified check = check {checkStatus = Unverified}
+    unverified found = found {checkStatus = Unverified}
 
 -- | The rules whose check reads the delivered tree at the target commit,
 -- and so is a guess whenever every target is.
@@ -297,8 +302,9 @@ issueRefOf issue =
     }
 
 -- | The links of one report comment, in the order its text holds them.
+-- Links inside text the comment quotes from someone else are left out.
 linksOfReport :: ReportComment -> [Text]
-linksOfReport report = map linkUrl (links (reportBody report))
+linksOfReport report = map linkUrl (links (ownText (reportBody report)))
 
 -- | The proposal text the criteria were read from, if a proposal was read.
 proposalTextOf :: Spec -> Text

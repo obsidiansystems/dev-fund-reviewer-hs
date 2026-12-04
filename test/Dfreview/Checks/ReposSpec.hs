@@ -55,6 +55,15 @@ spec = do
     it "leaves out a repository of an upstream organization nobody else links" $
       deliveredRepos upstreamOwners noProposal noIssue (linksOf sample) ["nobody"] `shouldBe` ["acme/sdk", "acme/docs"]
 
+    it "does not take a repository as delivered because the report links one of its issues" $ do
+      let links' = ["https://github.com/acme/sdk/tree/v1.0.0", "https://github.com/other/tool/issues/7", "https://github.com/other/tool/pull/9"]
+      deliveredRepos upstreamOwners noProposal noIssue links' [] `shouldBe` ["acme/sdk"]
+
+    it "never takes the Fund's own repository as delivered" $ do
+      let links' = ["https://github.com/acme/sdk", "https://github.com/canton-foundation/canton-dev-fund/blob/main/proposals/acme.md"]
+          proposal = "Tracked in https://github.com/canton-foundation/canton-dev-fund."
+      deliveredRepos upstreamOwners proposal noIssue links' [] `shouldBe` ["acme/sdk"]
+
   describe "capRepos" $
     it "keeps at most the limit, first linked first" $
       capRepos limits ["a/one", "b/two", "c/three", "d/four"] `shouldBe` ["a/one", "b/two", "c/three"]

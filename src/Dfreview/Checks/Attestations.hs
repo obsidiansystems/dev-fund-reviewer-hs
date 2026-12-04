@@ -34,15 +34,15 @@ data Attestation = Attestation
   }
   deriving stock (Eq, Show)
 
--- | The links of a report that read as an attestation: a GitHub issue, pull
--- request or comment, in a sentence or under a label about attestation,
--- testimonial, endorsement, confirmation, feedback or a letter of support,
--- naming the account that gave it.
+-- | The links of a report that read as an attestation. Such a link points
+-- to a GitHub issue, pull request or comment; its label or its line speaks
+-- of an attestation, testimonial, endorsement, confirmation, feedback or a
+-- letter of support; and the same text names the account that gave it.
 findAttestations :: Text -> [Link] -> [Attestation]
-findAttestations text = nub . concatMap mapMaybeAttestation . filter linkedItem
+findAttestations text = nub . concatMap attestationOf . filter linkedItem
   where
     linkedItem link = isItemLink (classifyLink (linkUrl link))
-    mapMaybeAttestation link =
+    attestationOf link =
       case namedLogin (contextOf link) of
         Just login
           | matches attestationWords (contextOf link) ->
@@ -162,41 +162,22 @@ traceCheck input (blockLine, blockText) = do
   missing <- missingTests input targets testNames
   pure (commitCheck : missingCheck (inputRules input) blockLine missing)
 
+-- | Whether the commits a test log names include a delivered one.
 commitVerdict :: Rules -> Int -> [Target] -> [Text] -> Check
-commitVerdict rules line targets commits
-  | null commits =
-      (check rules "AT-TRACE" Unverified "Test log" "The posted test log names no commit.")
-        { checkLine = Just line
-        }
-  | any delivered commits =
-      ( check
-          rules
-          "AT-TRACE"
-          Pass
-          "Test log"
-          ("The test log names commit " <> T.take 12 (firstOf commits) <> ", which is a delivered commit.")
-      )
-        { checkLine = Just line
-        }
-  | otherwise =
-      ( check
-          rules
-          "AT-TRACE"
-          Fail
-          "Test log"
-          ( "The test log names "
-              <> sentenceList (map (T.take 12) commits)
-              <> ", which "
-              <> (if length commits == 1 then "is" else "are")
-              <> " not a delivered commit."
-          )
-      )
-        { checkLine = Just line
-        }
+commitVerdict rules line targets commits = (check rules "AT-TRACE" status "Test log" detail) {checkLine = Just line}
   where
     delivered sha = any (\target -> T.toLower sha `T.isPrefixOf` T.toLower (targetSha target)) targets
-    firstOf (commit : _) = commit
-    firstOf [] = ""
+    (status, detail) = case filter delivered commits of
+      _ | null commits -> (Unverified, "The posted test log names no commit.")
+      commit : _ -> (Pass, "The test log names commit " <> T.take 12 commit <> ", which is a delivered commit.")
+      [] ->
+        ( Fail
+        , "The test log names "
+            <> sentenceList (map (T.take 12) commits)
+            <> ", which "
+            <> (if length commits == 1 then "is" else "are")
+            <> " not a delivered commit."
+        )
 
 missingTests :: CheckInput -> [Target] -> [Text] -> IO [Text]
 missingTests input targets names = fmap concat (mapM missingOne names)

@@ -28,9 +28,8 @@ import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Text.Read (readMaybe)
-import Dfreview.Checks.Report (ownText)
 import Dfreview.Config (fundRepo)
-import Dfreview.Markdown (Link (..), links)
+import Dfreview.Markdown (Link (..), links, ownText)
 import Dfreview.Regex (Regex, captures, matches, regex, regexI, replaceAll)
 import Dfreview.Regex qualified as R
 import Dfreview.Text (lineRange)

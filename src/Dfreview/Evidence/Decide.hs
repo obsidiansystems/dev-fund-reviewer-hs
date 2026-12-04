@@ -19,7 +19,7 @@ import Data.Map.Strict qualified as Map
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Report (ownText)
+import Dfreview.Markdown (ownText)
 import Dfreview.Evidence.Checklist
   ( Checklist (..)
   , ChecklistItem (..)

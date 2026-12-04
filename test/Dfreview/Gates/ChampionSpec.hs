@@ -6,7 +6,7 @@ import Data.Text qualified as T
 import Data.Time.Clock (UTCTime)
 import Data.Time.Format (defaultTimeLocale, parseTimeOrError)
 import Dfreview.Gates.Board (BoardMove (..), BoardRead (..))
-import Dfreview.Gates.Champion (ChampionFacts (..), ChampionSettings (..), decide)
+import Dfreview.Gates.Champion (ChampionFacts (..), ChampionSettings (..), decide, entryMove)
 import Dfreview.Types.Gate (GateResult (..), Level (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
@@ -70,7 +70,36 @@ spec = do
           result = decide settings facts
        in do
             gateLevel result `shouldBe` GateFlag
-            "who is not the champion" `T.isInfixOf` gateSummary result `shouldBe` True
+            "someone-else moved the milestone to Ready for Vote on 2026-11-01 and is not the champion" `T.isInfixOf` gateSummary result `shouldBe` True
+            "No champion has commented since the delivery report." `T.isInfixOf` gateSummary result `shouldBe` True
+
+    it "passes on a champion's comment even when someone else moved the milestone" $ do
+      let facts =
+            factsWith
+              { champBoard =
+                  Just
+                    readableBoard
+                      { boardStatus = Just "Ready for Vote"
+                      , boardMoves = [move "2026-11-01T10:00:00Z" "In Progress" "Ready for Vote" "someone-else"]
+                      }
+              , champComments = [("champion", at "2026-11-05T09:00:00Z")]
+              }
+       in gateLevel (decide settings facts) `shouldBe` GatePass
+
+    it "credits the champion's move when staff later moved the milestone on" $ do
+      let facts =
+            factsWith
+              { champBoard =
+                  Just
+                    readableBoard
+                      { boardStatus = Just "Milestone Approved"
+                      , boardMoves =
+                          [ move "2026-11-01T10:00:00Z" "In Progress" "Ready for Vote" "champion"
+                          , move "2026-11-09T10:00:00Z" "Ready for Vote" "Milestone Approved" "staff"
+                          ]
+                      }
+              }
+       in gateLevel (decide settings facts) `shouldBe` GatePass
 
     it "is unknown when no champion is known" $ do
       gateLevel (decide settings factsWith {champChampions = []}) `shouldBe` GateUnknown
@@ -118,6 +147,18 @@ spec = do
        in do
             gateLevel result `shouldBe` GateFlag
             "No sign that the champion (champion)" `T.isInfixOf` gateSummary result `shouldBe` True
+
+  describe "entryMove" $ do
+    let columns = ["Ready for Vote", "Milestone Approved"]
+        entered = move "2026-11-01T10:00:00Z" "In Progress" "Ready for Vote" "champion"
+        onward = move "2026-11-09T10:00:00Z" "Ready for Vote" "Milestone Approved" "staff"
+        back = move "2026-11-10T10:00:00Z" "Milestone Approved" "In Progress" "staff"
+
+    it "finds the move that began the current stay, in whatever order the moves come" $
+      entryMove columns [onward, entered] `shouldBe` Just entered
+
+    it "finds nothing when the milestone has left the columns again" $
+      entryMove columns [entered, onward, back] `shouldBe` Nothing
 
 -- The settings, the facts and their pieces ------------------------------
 

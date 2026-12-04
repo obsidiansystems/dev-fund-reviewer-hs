@@ -20,6 +20,7 @@ import Data.Time.Clock (UTCTime, addUTCTime)
 import Dfreview.Gates.Vote.Types (VoteRound (..), VoteSettings (..), VoteState (..), VoteView (..))
 import Dfreview.GitHub (Comment (..))
 import Dfreview.Regex (Regex, namedCaptures)
+import Text.Read (readMaybe)
 
 -- | One comment of the vote app, with which kind of comment it is.
 data VoteComment = VoteComment
@@ -139,7 +140,7 @@ durationSeconds text = sum <$> mapM parse (T.words (T.toLower text))
       (digits, unitName)
         | not (T.null digits)
         , Just seconds <- Map.lookup (T.toLower unitName) units ->
-            Just (read (T.unpack digits) * seconds)
+            (* seconds) <$> readMaybe (T.unpack digits)
       _ -> Nothing
     units =
       Map.fromList

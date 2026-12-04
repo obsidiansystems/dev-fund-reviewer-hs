@@ -8,8 +8,8 @@ import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs)
-import Test.Hspec (Spec, describe, it, shouldBe)
+import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, whyGuessed)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 -- | A test time, or the epoch-like fallback when the text is not one.
 at :: Text -> UTCTime
@@ -57,6 +57,19 @@ spec = do
 
     it "takes nothing when every citation was made after the report" $
       chooseRef (at "2026-01-05T00:00:00Z") [pick "v1.4.0" "ccc" (at "2026-01-10T00:00:00Z")] `shouldBe` Nothing
+
+  describe "whyGuessed" $ do
+    let cited = [CitedRef "v1.4.0" "tag v1.4.0"]
+
+    it "says when the report names no tag or commit" $
+      whyGuessed "acme/sdk" [] [] `shouldSatisfy` T.isInfixOf "names no tag or commit"
+
+    it "says when the repository has none of the tags or commits the report names" $
+      whyGuessed "acme/sdk" cited [] `shouldBe` "The delivery report names tag v1.4.0, but acme/sdk has no such tag or commit."
+
+    it "says when the named commit was made after the report" $
+      whyGuessed "acme/sdk" cited [pick "v1.4.0" "ccc" (at "2026-01-10T00:00:00Z")]
+        `shouldBe` "The delivery report names tag v1.4.0, but the commit there was made after the report."
   where
     pick name sha when' =
       ResolvedRef (CitedRef name ("tag " <> name)) sha when'

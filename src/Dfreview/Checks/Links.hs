@@ -1,7 +1,9 @@
--- | MS-EVIDENCE: every link the delivery report cites is opened, and the
--- links that point into the delivered code are looked up in the delivered
--- commit rather than on the branch. One check per link; the lines past the
--- read limit become one check that says how many were not read.
+-- | MS-EVIDENCE: every link the delivery report cites is opened. A link
+-- into the delivered code is looked up in the delivered commit rather than
+-- on the branch, whatever branch or tag the link itself names. There is one
+-- check per link. Links past the read limit become one check that says how
+-- many were not read. Links into the Fund's own repository are not
+-- checked: they point at the issue and the proposal, not at evidence.
 module Dfreview.Checks.Links (linkChecks) where
 
 import Data.List (find)
@@ -9,8 +11,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Paths (pathInFiles)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink)
-import Dfreview.Config (ReadLimits (..), check)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo)
+import Dfreview.Config (ReadLimits (..), check, fundRepo)
 import Dfreview.GitHub (Pull (..), PullState (..), describeError, getPull, ghExists)
 import Dfreview.Http (Response (..), httpGet)
 import Dfreview.Markdown (Link (..), links, ownText)
@@ -37,11 +39,12 @@ linkChecks input = do
   pure (checks <> notChecked input (length leftOut))
 
 linkCheck :: CheckInput -> (Link, LinkKind) -> IO [Check]
-linkCheck input (link, kind) =
-  case kind of
+linkCheck input (link, kind)
+  | fmap T.toLower (linkRepo kind) == Just (T.toLower fundRepo) = pure []
+  | otherwise = case kind of
     LinkSkip _ -> pure []
-    LinkBlob repo _ path -> deliveredOr input link repo (\target files -> blobCheck input link target path files)
-    LinkTree repo _ path -> deliveredOr input link repo (\target files -> treeCheck input link target path files)
+    LinkBlob repo _ path -> deliveredOr input link repo (\target -> deliveredPath input link target path)
+    LinkTree repo _ path -> deliveredOr input link repo (\target -> deliveredPath input link target path)
     LinkPull repo number -> pullCheck input link repo number
     LinkRepo repo -> existsCheck input link kind ("repos/" <> repo)
     LinkCommit repo sha -> existsCheck input link kind ("repos/" <> repo <> "/commits/" <> sha)
@@ -64,18 +67,10 @@ deliveredOr input link repo whenDelivered =
     Just target -> whenDelivered target (workspaceFiles (inputWorkspace input) (targetRepo target))
     Nothing -> existsCheck input link (LinkRepo repo) ("repos/" <> repo)
 
-blobCheck :: CheckInput -> Link -> Target -> Text -> Maybe [FilePath] -> IO [Check]
-blobCheck input link target path files
-  | T.null path =
-      existsCheck input link (LinkRepo (targetRepo target)) ("repos/" <> targetRepo target)
-  | otherwise =
-      maybe
-        (pure [unread input link "the delivered code could not be read"])
-        (pathCheck input link target path)
-        files
-
-treeCheck :: CheckInput -> Link -> Target -> Text -> Maybe [FilePath] -> IO [Check]
-treeCheck input link target path files
+-- | A link to a file or folder of a delivered repository. A link with no
+-- path is a link to the repository itself.
+deliveredPath :: CheckInput -> Link -> Target -> Text -> Maybe [FilePath] -> IO [Check]
+deliveredPath input link target path files
   | T.null path =
       existsCheck input link (LinkRepo (targetRepo target)) ("repos/" <> targetRepo target)
   | otherwise =

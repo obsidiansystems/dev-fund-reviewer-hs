@@ -4,8 +4,6 @@
 module Dfreview.Checks.Report
   ( -- * Is this a report?
     looksLikeReport
-  , ownLines
-  , ownText
     -- * Which comments are the report
   , pickReport
   , laterComments
@@ -17,7 +15,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock (diffUTCTime)
 import Dfreview.GitHub (Comment (..), Issue (..), isBotLogin)
-import Dfreview.Markdown (links, linkUrl)
+import Dfreview.Markdown (links, linkUrl, ownText)
 import Dfreview.Regex (Regex, matches, regexI)
 import Dfreview.Types.Milestone (ReportComment (..))
 import Dfreview.Text (lower)
@@ -42,20 +40,6 @@ quotesOtherPattern = regexI "originally posted by"
 
 quotesOther :: Text -> Bool
 quotesOther = matches quotesOtherPattern
-
--- | A comment's own lines: without the blocks it quotes from others (a
--- line that starts with a quote mark). What a reply quotes is someone
--- else's words, not the grantee's delivery.
-ownLines :: Text -> [Text]
-ownLines = filter (not . isQuoted) . T.splitOn "\n" . normalise
-  where
-    isQuoted line = ">" `T.isPrefixOf` T.stripStart line
-    normalise text = T.replace "\r" "" (lf text)
-    lf = T.intercalate "\n" . T.splitOn "\r\n"
-
--- | The text 'ownLines' keeps, joined.
-ownText :: Text -> Text
-ownText = T.intercalate "\n" . ownLines
 
 -- | Whether a text reads as a delivery report: it says something was
 -- delivered, holds at least two links, and is nobody else's words quoted.
@@ -99,7 +83,7 @@ reportLikeComment isGrantee c =
     && not (quotesOther (commentBody c))
     && T.length (ownText (commentBody c)) > 300
     && deliveryWord (ownText (commentBody c))
-    && any (isWeb . linkUrl) (links (commentBody c))
+    && any (isWeb . linkUrl) (links (ownText (commentBody c)))
   where
     isWeb url = "http://" `T.isPrefixOf` url || "https://" `T.isPrefixOf` url
 

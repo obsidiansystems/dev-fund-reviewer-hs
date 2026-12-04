@@ -101,5 +101,5 @@ data VoteFacts = VoteFacts
   , voteFactsProposalPr :: Maybe (Text, [Text])
   -- ^ The proposal PR's address and its labels, when it was read.
   , voteFactsLatestReport :: Maybe UTCTime
-  , voteFactsChampion :: Maybe Level
+  -- ^ When the delivery report was posted or last changed.
   }

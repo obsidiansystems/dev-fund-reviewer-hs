@@ -11,26 +11,23 @@ module Dfreview.Checks.Delivered
   , chooseRef
     -- * The target
   , deliveredTarget
+  , whyGuessed
   , targetBeforeReport
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
-import Data.Maybe (catMaybes)
+import Data.List (sortOn)
+import Data.Maybe (catMaybes, listToMaybe)
+import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime)
 import Dfreview.Config (Rules, check)
 import Dfreview.GitHub (GitHub (..), GhError (..), ghGet)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
+import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check, Status (..))
 import Dfreview.Types.Milestone (ReportComment (..), Target (..))
-
--- | The list in words: @a@, @a and b@, @a, b and c@.
-sentenceList :: [Text] -> Text
-sentenceList = \case
-  [] -> ""
-  [x] -> x
-  xs -> T.intercalate ", " (init xs) <> " and " <> last xs
 
 -- | A tag or commit the report names, and how the report says it:
 -- @release v1.2.0@, @commit abc012345678@, @tag v1.2.0@.
@@ -99,18 +96,13 @@ data ResolvedRef = ResolvedRef
   }
   deriving stock (Eq, Show)
 
--- | The citation the report delivers: the newest one whose commit was made
--- by the time the report was written. A citation whose commit came later
--- was re-pointed, so no citation fixes the code and the branch head is
--- taken instead. 'Nothing' when no citation is at or before the report.
+-- | The citation that fixes the delivered code: the newest one whose
+-- commit was made by the time of the report. A citation whose commit was
+-- made after the report cannot be what the report delivered, for example
+-- a tag that was moved later. 'Nothing' when no citation is left.
 chooseRef :: UTCTime -> [ResolvedRef] -> Maybe ResolvedRef
-chooseRef reportAt resolved = case madeByReport of
-  [] -> Nothing
-  refs -> Just (newest refs)
-  where
-    madeByReport = filter ((<= reportAt) . resolvedCommitterAt) resolved
-    newest = foldr1 newer
-    newer a b = if resolvedCommitterAt a >= resolvedCommitterAt b then a else b
+chooseRef reportAt =
+  listToMaybe . sortOn (Down . resolvedCommitterAt) . filter ((<= reportAt) . resolvedCommitterAt)
 
 -- | A commit of the API, with the date its committer set.
 data CommitAnswer = CommitAnswer
@@ -202,104 +194,89 @@ data SuiteAnswer = SuiteAnswer {suiteCreatedAt :: Maybe UTCTime}
 instance FromJSON SuiteAnswer where
   parseJSON = withObject "check suite" $ \o -> SuiteAnswer <$> o .:? "created_at"
 
--- | The repository's delivered commit, with the MS-REF check that says how
--- it was fixed. A citation GitHub resolves and shows was there (the report
--- names it, or GitHub's own times do) is the delivery. None cited, or none
--- that resolves: the branch head at the report, and every check at it is a
--- guess the report did not fix.
+-- | The commit a repository delivers, and the MS-REF check that says how
+-- it was determined.
+--
+-- When the report cites a tag or commit that the repository has, that is
+-- the delivery. The check passes only if something the team cannot set
+-- shows the commit was there by the time of the report; the date in the
+-- commit itself can be set to anything.
+--
+-- When the report cites nothing usable, the review takes the head of the
+-- default branch at the time of the report. That is a guess, and the
+-- target is marked as one.
 deliveredTarget :: Rules -> GitHub -> UTCTime -> Text -> [Text] -> Text -> [ReportComment] -> IO (Target, Check)
 deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
-  resolved <- catMaybes <$> mapM (lookupRef gh repo) (citedRefs reportLinks reportText)
+  let cited = citedRefs reportLinks reportText
+  resolved <- catMaybes <$> mapM (lookupRef gh repo) cited
   case chooseRef reportAt resolved of
-    Just pick -> shownTarget pick resolved
-    Nothing -> guessedTarget resolved
+    Just pick -> do
+      shownByGitHub <- commitShownBeforeReport gh reportAt repo (resolvedSha pick)
+      pure (citedTarget rules repo pick (shownByGitHub || reportNamesSha reports (resolvedSha pick)))
+    Nothing -> guessedTarget rules repo cited resolved <$> headAtReport gh repo reportAt
+
+-- | Whether a report comment contains the commit's full hash. Nobody can
+-- write a commit's hash before the commit exists, so a report that
+-- contains it shows the commit was there when the report was last changed.
+reportNamesSha :: [ReportComment] -> Text -> Bool
+reportNamesSha reports sha =
+  not (T.null sha) && any (matches pattern . reportBody) reports
   where
-    named = reportNamesSha reports
+    pattern = regexI ("(^|[^0-9a-f])" <> sha <> "($|[^0-9a-f])")
 
-    -- Whether a report comment holds the commit's full sha, which the team
-    -- wrote when the report was posted: the one time they cannot edit.
-    reportNamesSha reps targetSha =
-      not (T.null targetSha)
-        && any (\c -> matches (shaPattern targetSha) (reportBody c)) reps
+-- | The target and check for a citation the repository has. The flag says
+-- whether something other than the commit's own date shows it was there
+-- by the time of the report.
+citedTarget :: Rules -> Text -> ResolvedRef -> Bool -> (Target, Check)
+citedTarget rules repo pick shown =
+  ( Target
+      { targetRepo = repo
+      , targetSha = sha
+      , targetHow = how <> " named in the delivery report"
+      , targetGuessed = False
+      , targetBeforeReport = shown
+      }
+  , check rules "MS-REF" (if shown then Pass else Unverified) repo (how <> " of " <> repo <> " is commit " <> T.take 12 sha <> evidence)
+  )
+  where
+    sha = resolvedSha pick
+    how = citedRefHow (resolvedCited pick)
+    evidence
+      | shown = ", and GitHub's own records show it was there when the report was posted."
+      | otherwise = ", and only the date its committer set shows it was there before the report, which anyone can set."
 
-    shaPattern sha = regexI ("(^|[^0-9a-f])" <> sha <> "($|[^0-9a-f])")
+-- | The target and check when no citation fixes the code: the head of the
+-- default branch at the time of the report, if it could be read.
+guessedTarget :: Rules -> Text -> [CitedRef] -> [ResolvedRef] -> Maybe Text -> (Target, Check)
+guessedTarget rules repo cited resolved = \case
+  Nothing ->
+    ( guess "" "no commit before the report could be read"
+    , check rules "MS-REF" Unverified repo "No commit of the repository before the delivery report could be read."
+    )
+  Just sha ->
+    ( guess sha "last commit before the delivery report"
+    , check rules "MS-REF" Unverified repo (whyGuessed repo cited resolved <> " Checks use the branch head at the report, " <> T.take 12 sha <> ".")
+    )
+  where
+    guess sha how =
+      Target
+        { targetRepo = repo
+        , targetSha = sha
+        , targetHow = how
+        , targetGuessed = True
+        , targetBeforeReport = False
+        }
 
-    shownTarget pick _citedOthers = do
-      let sha = resolvedSha pick
-          cited = resolvedCited pick
-      before <- commitShownBeforeReport gh reportAt repo sha
-      let namedFull = named sha
-          shown = before || namedFull
-      pure
-        ( Target
-            { targetRepo = repo
-            , targetSha = sha
-            , targetHow = citedRefHow cited <> " named in the delivery report"
-            , targetGuessed = False
-            , targetBeforeReport = shown
-            }
-        , check rules "MS-REF" (statusOf shown) repo (detailOf cited sha shown)
-        )
-
-    statusOf shown = if shown then Pass else Unverified
-
-    detailOf cited sha shown
-      | shown =
-          citedRefHow cited
-            <> " of "
-            <> repo
-            <> " is commit "
-            <> T.take 12 sha
-            <> ", and GitHub's own times show it was there when the report was posted."
-      | otherwise =
-          citedRefHow cited
-            <> " of "
-            <> repo
-            <> " is commit "
-            <> T.take 12 sha
-            <> ", and only the date its committer set shows it was there before the report, which anyone can set."
-
-    guessedTarget citedOthers = do
-      headSha <- headAtReport gh repo reportAt
-      pure $ case headSha of
-        Nothing ->
-          ( Target
-              { targetRepo = repo
-              , targetSha = ""
-              , targetHow = "no commit before the report could be read"
-              , targetGuessed = True
-              , targetBeforeReport = False
-              }
-          , check rules "MS-REF" Unverified repo "No commit of the repository before the delivery report could be read."
-          )
-        Just sha ->
-          ( Target
-              { targetRepo = repo
-              , targetSha = sha
-              , targetHow = "last commit before the delivery report"
-              , targetGuessed = True
-              , targetBeforeReport = False
-              }
-          , check rules "MS-REF" Unverified repo (guessDetail citedOthers sha)
-          )
-
-    guessDetail citedOthers sha
-      | null (citedRefs reportLinks reportText) =
-          "The delivery report names no tag or commit for "
-            <> repo
-            <> ", so the delivered version is not fixed. Checks use the branch head at the report, "
-            <> T.take 12 sha
-            <> "."
-      | otherwise =
-          "The delivery report names "
-            <> namedWords citedOthers
-            <> ", which "
-            <> (if length citedOthers == 1 then "does not exist" else "do not exist")
-            <> " in "
-            <> repo
-            <> ". Checks use the branch head at the report, "
-            <> T.take 12 sha
-            <> "."
-
-    namedWords [] = "no tag or commit"
-    namedWords refs = sentenceList (map (citedRefHow . resolvedCited) refs)
+-- | Why the report's citations do not fix the delivered code: there are
+-- none, the repository has none of them, or the commits they name were
+-- made after the report.
+whyGuessed :: Text -> [CitedRef] -> [ResolvedRef] -> Text
+whyGuessed repo cited resolved
+  | null cited =
+      "The delivery report names no tag or commit for " <> repo <> ", so the delivered version is not fixed."
+  | null resolved =
+      "The delivery report names " <> sentenceList (map citedRefHow cited) <> ", but " <> repo <> " has no such tag or commit."
+  | otherwise =
+      "The delivery report names "
+        <> sentenceList (map (citedRefHow . resolvedCited) resolved)
+        <> ", but the commit there was made after the report."
