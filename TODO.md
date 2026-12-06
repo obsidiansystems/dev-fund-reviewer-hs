@@ -61,11 +61,11 @@ The candidates, grouped by the job they run in:
 - **Check rules** (`Checks.Report` delivery-claim words, `Checks.Names` "variable/env"; checks job).
 - **Deferred or changed work** (`Evidence.Artifacts.deferralWords`; evidence job).
 
-Open decisions:
+Decided (not yet started):
 
-- Where the calls run. One option is a new "interpret" job before checks, which holds the key and writes `interpretations.json`; checks and evidence read that file, and verify and the eval replay it. The other is to give the checks job the key.
-- What happens without a model: either the item reads "not decided" with the reason shown, or the regexes stay as a fallback, which means two code paths.
-- A cost limit per review for these calls, and a fresh evaluation score afterwards, since the change alters what the bot reads.
+- The calls run in a new "interpret" job before checks. It holds the model key and writes `interpretations.json`; the checks and evidence jobs read that file, and the verify job and the evaluation replay it. The checks job stays without a key.
+- Without a model, each affected item reads "not decided" with the reason shown. The regexes are removed, not kept as a fallback.
+- These calls get their own limit of USD 2 per review. The change needs a fresh evaluation score afterwards, since it alters what the bot reads.
 
 ## From the comparison with the prototype
 
