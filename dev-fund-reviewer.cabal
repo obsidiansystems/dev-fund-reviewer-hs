@@ -203,6 +203,7 @@ library
     Dfreview.Sandbox.Templates
     Dfreview.Spec
     Dfreview.Spec.Criteria
+    Dfreview.Spec.Labels
     Dfreview.Spec.Proposal
     Dfreview.Spec.Proposal.File
     Dfreview.Spec.Reference
@@ -351,6 +352,7 @@ test-suite spec
     Dfreview.Sandbox.TemplatesSpec
     Dfreview.Spec.CriteriaSpec
     Dfreview.Spec.ProposalFileSpec
+    Dfreview.Spec.RealProposalsSpec
     Dfreview.Spec.ReferenceSpec
     Dfreview.Spec.ScopeSpec
     Dfreview.Spec.SectionsSpec

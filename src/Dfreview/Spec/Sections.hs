@@ -12,13 +12,15 @@ module Dfreview.Spec.Sections
   ) where
 
 import Data.List (dropWhileEnd, find, findIndex, sortOn)
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
-import Dfreview.Regex (Regex, captures, matches, regexI)
+import Dfreview.Regex (Regex, captures, firstMatch, matches, regexI)
+import Dfreview.Spec.Labels (columnKind)
 import Dfreview.Spec.Reference (numKey)
 import Dfreview.Text (linesOf)
+import Dfreview.Types.Milestone (CriterionKind)
 
 -- | The last line that holds more than blanks.
 lastContentLine :: Text -> Int
@@ -45,8 +47,13 @@ data Section = Section
   -- ^ Its last line, 1-based.
   , sectionStyle :: SectionStyle
   -- ^ Whether a heading or a table row gave it.
-  , sectionCells :: [Text]
-  -- ^ The criteria cells of a table row; empty for a heading section.
+  , sectionCells :: [(CriterionKind, Text)]
+  -- ^ The criteria cells of a table row, each with the kind its column
+  -- holds; empty for a heading section.
+  , sectionReplacement :: Bool
+  -- ^ An amendment wrote it in place of the milestone's first section:
+  -- its heading says so (@Replacement Milestone 1@, @Milestone 2
+  -- (Amended)@), or it stands under a heading that names an amendment.
   }
   deriving stock (Eq, Show)
 
@@ -63,7 +70,17 @@ data Block = Block
 
 -- | Every milestone section of a text, in line order.
 milestoneSections :: Text -> [Section]
-milestoneSections text = sortOn sectionStart (headingSections text <> tableSections text)
+milestoneSections text = map underAmendment (sortOn sectionStart (headingSections text <> tableSections text))
+  where
+    hs = Md.headings text
+    amendments =
+      [ (Md.headingLine h, maybe (lastContentLine text) (subtract 1) (nextHeading hs h))
+      | h <- hs
+      , matches amendmentHeading (Md.headingText h)
+      ]
+    underAmendment s
+      | any (\(from, to) -> from < sectionStart s && sectionStart s <= to) amendments = s{sectionReplacement = True}
+      | otherwise = s
 
 headingSections :: Text -> [Section]
 headingSections text =
@@ -74,9 +91,10 @@ headingSections text =
       , sectionEnd = end
       , sectionStyle = HeadingSection
       , sectionCells = []
+      , sectionReplacement = replaces
       }
   | h <- hs
-  , Just (number, title) <- [headingMilestone (Md.headingText h)]
+  , Just (number, title, replaces) <- [headingMilestone (Md.headingText h)]
   , let line = Md.headingLine h
         end = maybe total (subtract 1) (nextHeading hs h)
   ]
@@ -94,16 +112,20 @@ nextHeading hs h =
     ]
 
 -- | @"## Milestone 2 (Performance Based): SDK"@ gives @"2"@ and @"SDK"@.
-headingMilestone :: Text -> Maybe (Text, Text)
+-- The last part says whether the heading names a replacement:
+-- @"Replacement Milestone 1: ..."@ or @"Milestone 2 (Amended): ..."@.
+headingMilestone :: Text -> Maybe (Text, Text, Bool)
 headingMilestone raw =
-  case captures headingRegex (clean raw) of
+  case captures headingRegex heading of
     Just [number, rest]
       | separator (T.stripStart rest)
       , not (rangeFollows (T.stripStart rest)) ->
-          Just (numKey number, titleFrom rest)
+          Just (numKey number, titleFrom rest, isJust replacing || matches replacementNote rest)
     _ -> Nothing
   where
-    separator r = T.null r || T.head r `elem` (":.-–—(" :: String)
+    separator r = maybe True ((`elem` (":.-–—(" :: String)) . fst) (T.uncons r)
+    replacing = firstMatch replacementWord (clean raw)
+    heading = maybe (clean raw) (\word -> T.drop (T.length word) (clean raw)) replacing
 
 tableSections :: Text -> [Section]
 tableSections text =
@@ -113,11 +135,12 @@ tableSections text =
       , sectionStart = Md.rowLine r
       , sectionEnd = Md.rowLine r
       , sectionStyle = TableRow
-      , sectionCells = [cellAt i (Md.rowCells r) | i <- criteria]
+      , sectionCells = [(kind, cellAt i (Md.rowCells r)) | (i, kind) <- criteria]
+      , sectionReplacement = False
       }
   | t <- Md.tables text
   , Just milestoneAt <- [findIndex (matches milestoneHeader) (Md.tableHeader t)]
-  , let criteria = [i | (i, h) <- zip [0 :: Int ..] (Md.tableHeader t), i /= milestoneAt, isCriteriaColumn h]
+  , let criteria = [(i, kind) | (i, h) <- zip [0 :: Int ..] (Md.tableHeader t), i /= milestoneAt, Just kind <- [columnKind h]]
   , not (null criteria)
   , r <- Md.tableRows t
   , let cell = cellAt milestoneAt (Md.rowCells r)
@@ -149,29 +172,21 @@ cellAt i cells = fromMaybe "" (listToMaybe (drop i cells))
 milestoneHeader :: Regex
 milestoneHeader = regexI "^(?:mileston(?:e)?s?|m|phase|stage|tranche)\\b"
 
--- | Whether a table column holds criteria: an acceptance-like column, or a
--- deliverables column. Payment, deadline and amount columns do not.
-isCriteriaColumn :: Text -> Bool
-isCriteriaColumn header =
-  not (matches reject header)
-    && (matches acceptance header || matches deliverable header)
-  where
-    reject = regexI "\\b(?:payments?|paid|amount|funding|budget|price|cost|payout|deadline|date|timeline|cc)\\b"
-    acceptance =
-      regexI "^(?:acceptance|done when|definition of done|success criteria|exit criteria|verification)\\b|acceptance criteria"
-    deliverable = regexI "\\bdeliverables?\\b(?! ?(?:type|format|category))"
-
 -- | The section of the milestone an issue names, when exactly one section has
 -- its number. A table row inside that milestone's own heading is part of it,
--- not a second section.
+-- not a second section. Where an amendment replaced the milestone, the
+-- replacement is its section.
 findSection :: Text -> [Section] -> Maybe Section
 findSection number sections =
-  case filter (not . insideSameHeading) same of
-    [one] -> Just one
-    _ -> Nothing
+  case filter sectionReplacement own of
+    [replacement] -> Just replacement
+    _ -> case filter (not . sectionReplacement) own of
+      [one] -> Just one
+      _ -> Nothing
   where
     key = numKey number
     same = filter ((== key) . numKey . sectionNumber) sections
+    own = filter (not . insideSameHeading) same
     insideSameHeading s =
       sectionStyle s == TableRow
         && any
@@ -212,6 +227,19 @@ headingRange text line = do
     hs = Md.headings text
 
 -- Patterns ---------------------------------------------------------------
+
+-- | A word before @Milestone N@ in a heading that says the section
+-- replaces the milestone's first one.
+replacementWord :: Regex
+replacementWord = regexI "^(?:replacement|replacing|amended|revised|updated|new)\\s+(?=(?:mileston(?:e)?s?|phase|stage|tranche|m)\\s*#?\\s*[A-LN-Z]?\\d)"
+
+-- | The same, written after the number: @Milestone 2 (Amended)@.
+replacementNote :: Regex
+replacementNote = regexI "^\\s*\\((?:replacement|amended|revised|updated)\\)"
+
+-- | A heading that names an amendment.
+amendmentHeading :: Regex
+amendmentHeading = regexI "\\bamend(?:ment|ments|ed)?\\b"
 
 headingRegex :: Regex
 headingRegex =

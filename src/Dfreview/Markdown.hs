@@ -16,6 +16,7 @@ module Dfreview.Markdown
   , tables
   , Item (..)
   , listItems
+  , paragraphSpans
   , codeSpans
   , codeBlocks
   , plain
@@ -32,7 +33,7 @@ import Data.List (nub)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown.Hidden (Hidden (..), hidden, visible)
-import Dfreview.Markdown.Node (Node, childrenOf, everyNode, inlineText, lineOf, parse, typeOf)
+import Dfreview.Markdown.Node (Node, childrenOf, everyNode, inlineText, lastLineOf, lineOf, parse, typeOf)
 import Dfreview.Regex (Regex, allCaptures, regex)
 
 -- | A link a reader can follow: a Markdown link, an autolink or a bare
@@ -115,6 +116,11 @@ listItems text = concatMap itemsOf (outerLists (parse text))
       ITEM -> [itemOf node]
       LIST _ -> [itemOf item | item <- childrenOf node, ITEM <- [typeOf item]]
       _ -> concatMap childItems (childrenOf node)
+
+-- | The first and last line of each paragraph that is in no list, quote
+-- or table: the running text of the document itself.
+paragraphSpans :: Text -> [(Int, Int)]
+paragraphSpans text = [(lineOf node, lastLineOf node) | node <- childrenOf (parse text), PARAGRAPH <- [typeOf node]]
 
 -- | Each inline code span, with its line.
 codeSpans :: Text -> [(Int, Text)]

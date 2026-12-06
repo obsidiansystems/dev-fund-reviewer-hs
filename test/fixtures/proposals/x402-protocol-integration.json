@@ -1,0 +1,222 @@
+{
+ "name": "x402-protocol-integration",
+ "text": "## Development Fund Proposal — x402 Protocol Integration for Canton\n\n| Field | Value |\n| :---- | :---- |\n| Author | the FTP contact |\n| Org | FTP |\n| Status | Approved |\n| Created | 2026-03-12 |\n| Approved | 2026-05-21 |\n| PR | [#78](https://github.com/canton-foundation/canton-dev-fund/pull/78) | \n\n---\n\n## Abstract\n\nx402 is an open HTTP payment protocol that has already processed 75M+ transactions across $24M+ in volume. It allows any server to require payment for any API response using a single middleware line, with no accounts, API keys, or manual billing flows. It is purpose-built for autonomous AI agents. Every major EVM chain, Solana, and several others already have live x402 facilitators. Canton does not.\n\nThis proposal delivers:\n\n1. A Canton x402 Facilitator — the /verify and /settle service, accompanied by a formal scheme specification submitted upstream to the x402 repository, enabling Canton Coin to appear as a selectable payment scheme in any x402 accepts array\n\n2. A Canton x402 Client SDK - a library for the payer side (developers and autonomous agents) to interact with Canton-settled x402 endpoints.\n\n3. A Canton x402 Resource Server Middleware - drop-in server-side middleware so Canton builders can gate any API endpoint behind Canton Coin payment in minutes.\n\n4. CanTrustAI as the canonical reference implementation - a live, production deployment of a Canton-settled x402 resource server, demonstrating the full stack end-to-end.\n\nCanTrustAI's infrastructure was already deployed (smart contracts, on-chain payment settlement, production UI), which serves as the empirical foundation for this proposal. Forward development is funded across four milestones at 150,000 CC / 250,000 CC / 300,000 CC / 400,000 CC, for a total of 1,100,000 CC.\n\n---\n\n# Motivation\n\n## The x402 Opportunity\n\nx402 reuses HTTP's dormant 402 Payment Required status code to embed payment flows natively into API requests. A server that wants to charge per request responds with a 402 containing payment requirements; the client pays and retries; the server verifies and fulfills. No accounts. No API keys. No billing relationships. The entire flow is stateless and machine-readable by design — which is why it is rapidly becoming the default payment layer for autonomous AI agents.\n\nThe protocol is already live at scale. It is chain-agnostic by specification: the accepts field in a 402 response can enumerate any number of networks and payment schemes. The facilitator architecture means a new chain does not require changes to the core protocol — it requires only a new facilitator implementation that speaks to the target chain's settlement layer.\n\n## Canton Is Currently Absent\n\nCanton Coin is not listed among x402's supported networks. This means:\n\n- Canton builders cannot add x402 payment middleware to their APIs without writing custom facilitator infrastructure from scratch.\n- AI agents with Canton wallets cannot pay for x402-gated services.\n- Canton Coin is absent from an emerging machine-payment ecosystem that is already at production scale on competing chains.\n\nThis is a concrete, remediable gap. The x402 facilitator interface is well-specified. The Canton ledger API is well-specified. The integration work is tractable and has a clear output: Canton Coin becomes a selectable payment scheme in any x402 accepts array.\n\n## Why the Development Fund Should Care\n\nCIP-0082 names \"dev tools, reference implementations, and critical infra\" as explicit targets for the development fund. A Canton x402 facilitator is squarely in all three categories:\n\n- It is developer tooling — a Canton builder can add one middleware line and accept Canton Coin for any API.\n- It is a reference implementation — CanTrustAI demonstrates the full stack in production with real transaction history.\n- It is critical infrastructure — without it, Canton Coin is structurally excluded from x402's agent payment economy, which is the payment layer most likely to drive sustained, programmatic on-chain volume at scale.\n\n---\n\n# Specification\n\n## 1. Objective\n\nProblem: Canton Coin has no x402 facilitator. As x402 becomes the default payment protocol for AI agent infrastructure and API monetisation, Canton's absence means:\n\n- Canton builders cannot monetise APIs in a way that is compatible with the emerging agent-payment ecosystem.\n- AI agents that hold Canton wallets cannot access x402-gated services.\n- The Canton network misses a growing source of programmatic, usage-driven transaction volume.\n\nOutcome: A complete, maintained Canton x402 integration stack — facilitator, client SDK, resource server middleware — that is protocol-compliant with the x402 spec, listed in the x402 ecosystem directory, and demonstrably functional via CanTrustAI in production.\n\nSuccess looks like:\n\n- Canton Coin is a selectable scheme in x402's accepts field, supported by a live facilitator with documented uptime.\n- A Canton builder can gate an API endpoint behind Canton Coin payment by adding a single middleware import and configuration block.\n- An autonomous AI agent holding a Canton wallet can access any x402-endpoint that accepts Canton Coin, with no human intervention.\n- CanTrustAI serves as a publicly documented, production-grade reference implementation of the full stack.\n- Canton is listed in the x402 ecosystem directory as a supported network with a live facilitator.\n\n---\n\n## 2. Delivered Work \n\nBefore this grant program existed, the following was built and deployed:\n\n### CanTrustAI v1 — Live on Canton Mainnet https://www.cantrustai.xyz/\n\n- On-chain payment settlement: Smart contracts deployed on Canton mainnet handling payment authorisation and settlement in Canton Coin and supported stablecoins. Each inference request is a settled Canton ledger transaction.\n\n- Unified AI gateway: A production API gateway routing inference requests to Claude (Anthropic), Gemini (Google), and GPT-4/OpenAI, with per-provider authentication, billing, and response normalisation.\n\n- Production frontend: A working user interface for developers and end users to manage balances, submit inference requests, and monitor usage.\n\nVisualization of the architecture - https://cdn.ftptech.xyz/cantrustai_architecture.html\n\nThis deployment is the empirical proof that Canton Coin can function as a payment settlement layer for per-request API access — the exact model x402 formalises at the protocol level.\n\n---\n\n## 3. Forward Development Workstreams\n\n### Workstream A — Canton x402 Facilitator (Milestone 1.1)\n\nThe facilitator is the server-side service that sits between a resource server and the Canton ledger. It exposes two endpoints per the x402 spec:\n\n- POST /verify — validates a client's payment payload against the resource server's declared payment requirements, without yet settling.\n\n- POST /settle — submits the validated payment payload to the Canton ledger and returns a settlement response.\n\nBy running this facilitator, any resource server can accept Canton Coin payments without maintaining its own Canton node, implementing Canton gRPC client logic, or handling ledger-level payment verification.\n\nKey design decisions:\n\n- Duplicate settlement protection (equivalent to the settlement cache pattern in the x402 SVM reference implementation).\n- Configurable Canton node endpoint, party ID, and settlement timeout.\n- Public facilitator deployment operated by FTP for ecosystem use, plus open-source code so any party can self-host.\n\nAlongside the facilitator implementation, we will produce a formal scheme specification (scheme_exact_canton.md) following the structure established by the SVM integration, and submit it upstream to the x402 repository as the canonical description of Canton's payment scheme.\n\n---\n\n### Workstream B — Canton x402 Client SDK (Milestone 1.2)\n\nA client-side library for developers and autonomous agents that want to pay for x402-gated services using Canton Coin. The client handles:\n\n- Detecting a 402 Payment Required response and parsing the PAYMENT-REQUIRED header.\n- Selecting the Canton Coin payment scheme from the server's accepts field.\n- Constructing and signing a Canton Coin payment payload.\n- Retrying the original request with the PAYMENT-SIGNATURE header.\n- Handling PAYMENT-RESPONSE and exposing settlement metadata to the caller.\n\nThe SDK is designed to be usable both by human developers (standard async library) and by autonomous AI agents (no interactive steps, fully programmatic).\n\n---\n\n### Workstream C — Resource Server Middleware (Milestone 1.2)\n\nA drop-in middleware package for Canton builders to add x402 payment gating to any HTTP API endpoint. Mirrors the ergonomics of the existing x402 TypeScript middleware:\n\n```javascript\napp.use(\n  cantonPaymentMiddleware({\n    \"GET /api/data\": {\n      accepts: [cantonCoinScheme],\n      price: \"1.0\",\n      description: \"Access to dataset endpoint\",\n    },\n  })\n);\n```\n\nThe middleware handles the full x402 flow server-side: emitting 402 responses with correct PAYMENT-REQUIRED headers, delegating verification and settlement to the Canton facilitator, and releasing the response on successful payment.\n\n---\n\n### Workstream D — CanTrustAI Reference Implementation (Milestone 1.3)\n\nCanTrustAI is refactored and documented as the canonical end-to-end reference implementation of the Canton x402 stack.\n\n---\n\n# Milestones and Deliverables\n\n## Milestone 1.1: Canton x402 Facilitator\n\nEstimated Delivery: 2026-06-15  \nFunding: 0,00 CC upon committee acceptance of delivery\n\nDeliverables:\n\n- Canton x402 facilitator live at a public endpoint, with /verify and /settle compliant with the x402 facilitator spec.\n- Open-source facilitator repository with deployment documentation.\n- Compatibility matrix: tested against current Canton ledger API version and documented supported Canton Coin denominations.\n- Canton x402 payment scheme specification (specs/schemes/exact/scheme_exact_canton.md) covering Canton's payment model and transaction semantics, payload structure, signing and verification flow, and how Canton maps to the x402 scheme/network abstraction — submitted as part of an upstream PR to the x402 repository.\n- General submission to the x402 ecosystem directory for inclusion as a supported Canton network facilitator.\n\nAcceptance criteria:\n\n- /verify and /settle endpoints behave per the x402 facilitator spec under normal and error conditions.\n- A committee member or delegate can send a test payment payload to the live facilitator and receive a valid verification and settlement response.\n\n---\n\n## Milestone 1.2: Canton x402 Client SDK + Resource Server Middleware\n\nEstimated Delivery: 2026-07-30  \nFunding: 0,00 CC upon committee acceptance of delivery\n\nDeliverables:\n\n- Canton x402 client SDK published to a public package registry.\n- Canton x402 resource server middleware published.\n- Developer tutorial.\n- End-to-end integration test.\n\n---\n\n## Milestone 1.3: CanTrustAI Reference Implementation + Ecosystem Close-out\n\nEstimated Delivery: 2026-08-15  \nFunding: 150,000 CC upon committee acceptance of delivery\n\nDeliverables:\n\n- CanTrustAI migrated to use the Canton x402 facilitator and middleware.\n- Public reference guide.\n- Mainnet transaction demonstrating end-to-end x402 payment flow.\n- Maintenance playbook.\n\n---\n\n\n## Milestone 2 (Performance Based)\n\n### Target\n850 MB of total network traffic burned on the Canton Network. At current network conditions, this is estimated to correspond to approximately 380,000 $CC burned, though the actual amount of $CC required may vary over time.\nTraffic counted toward this milestone must originate from real usage by users/companies not affiliated with the FTP team.\n\n\n### Funding\n250,000 CC upon committee acceptance of delivery.\n\n---\n\n## Milestone 3 (Performance Based)\n\n### Target\n1.85 GB of total network traffic burned on the Canton Network. At current network conditions, this is estimated to correspond to approximately 820,000 $CC burned, though the actual amount of $CC required may vary over time.\nTraffic counted toward this milestone must originate from real usage by users/companies not affiliated with the FTP team.\n\n\n### Funding\n300,000 CC upon committee acceptance of delivery.\n\n---\n\n## Milestone 4 (Performance Based)\n\n### Target\n3.1 GB of total network traffic burned on the Canton Network. At current network conditions, this is estimated to correspond to approximately 1,370,000 $CC burned, though the actual amount of $CC required may vary over time.\nTraffic counted toward this milestone must originate from real usage by users/companies not affiliated with the FTP team.\n\n### Funding\n400,000 CC upon committee acceptance of delivery.\n\n---\n\n## PPS Measurement Specification\n\nFor all performance-based milestones, PPS metrics are calculated using only successfully finalized x402 payment flows executed through the Canton x402 facilitator infrastructure.\n\nA qualifying payment flow must include:\n- a valid 402 Payment Required negotiation,\n- successful /verify execution,\n- successful /settle execution,\n- and finalized on-ledger settlement on Canton.\n\nExcluded activity includes:\n- failed settlement attempts,\n- replayed requests,\n- internal health checks,\n- synthetic traffic not disclosed to the committee,\n- and non-settled verification calls.\n\nPerformance verification may use:\n- facilitator settlement logs,\n- Canton ledger transaction records,\n- and aggregate settlement metrics exported from the facilitator infrastructure.\n\nThe committee or its delegates may request:\n- transaction samples,\n- aggregate statistics,\n- or independent endpoint verification.\n\nAll performance-based milestones must be achieved within **18 months** of approval of the proposal.\n\n---\n\n\n# Architectural Alignment\n\nThe Canton x402 stack aligns with Canton architecture at several levels.\n\nLedger settlement as the source of truth.\n\nPrivacy-preserving payment flows.\n\nAgent compatibility.\n\nOpen standard, not vendor lock-in.\n\n---\n\n# Backward Compatibility\n\nThe Canton x402 facilitator is additive to the Canton ecosystem. It does not require changes to Canton core, Splice, or Daml.\n\n---\n\n# Funding\n\nTotal Funding Request: **1,100,000 CC**\n\n\nMilestone 1.1 — Canton x402 Facilitator  \n0,00 CC\n\nMilestone 1.2 — Client SDK + Resource Server Middleware  \n0,00 CC\n\nMilestone 1.3 — CanTrustAI Reference Implementation + Ecosystem Close-out  \n150,000 CC\n\nMilestone 2 (Performance based):\n\n250000 $CC\n\n\nMilestone 3 (Performance based):\n\n300000 $CC\n\n\nMilestone 4 (Performance based):\n\n400000 $CC\n\n---\n\n### Security & Audit\n\nGiven the use of escrow and on-ledger settlement, a formal external security audit is planned prior to broader production scaling.\n\nBudget Allocation:\n- Security Audit - $30,000–$40,000  \n  External audit of escrow contracts, settlement flows, replay protection, and multi-party authorization logic.  \n  This may be funded upon approval or submitted as a separate funding request to the Canton ecosystem, depending on the preferred process.\n\n---\n\n# Volatility Stipulation\n\nPer CIP-0100:\n\n- Milestone 1,1-1,3 funding fixed in Canton Coin.\n- Milestones 2 , 3 and 4 subject to renegotiation if CC/USD moves ±40%.\n\n---\n\n# Co-Marketing\n\nUpon each milestone delivery, FTP will collaborate with the Canton Foundation.\n\nMilestone 1.3 announcement & developer tutorial promotion.\n\nMilestone 4 announcement\n\n---\n\n# Rationale\n\nWhy x402 specifically?  \nx402 is the credibly neutral, open-source standard for machine-to-machine HTTP payments.\n\nWhy a facilitator rather than a Canton-specific payment protocol?  \nThe facilitator pattern is precisely designed for new chain integrations.\n\nWhy is CanTrustAI the right reference implementation?  \nBecause it is already live.\n\nWhy does this serve the broader Canton ecosystem, not just FTP?  \nThe facilitator, client SDK, and middleware are open-source general-purpose infrastructure.\n",
+ "milestones": [
+  {
+   "milestone": "1.1",
+   "title": "Canton x402 Facilitator",
+   "found": true,
+   "start": 164,
+   "end": 183,
+   "style": "tracker",
+   "items": [
+    {
+     "id": "D1",
+     "kind": "deliverable",
+     "line": 171,
+     "text": "Canton x402 facilitator live at a public endpoint, with /verify and /settle compliant with the x402 facilitator spec."
+    },
+    {
+     "id": "D2",
+     "kind": "deliverable",
+     "line": 172,
+     "text": "Open-source facilitator repository with deployment documentation."
+    },
+    {
+     "id": "D3",
+     "kind": "deliverable",
+     "line": 173,
+     "text": "Compatibility matrix: tested against current Canton ledger API version and documented supported Canton Coin denominations."
+    },
+    {
+     "id": "D4",
+     "kind": "deliverable",
+     "line": 174,
+     "text": "Canton x402 payment scheme specification (specs/schemes/exact/scheme_exact_canton.md) covering Canton's payment model and transaction semantics, payload structure, signing and verification flow, and how Canton maps to the x402 scheme/network abstraction — submitted as part of an upstream PR to the x402 repository."
+    },
+    {
+     "id": "D5",
+     "kind": "deliverable",
+     "line": 175,
+     "text": "General submission to the x402 ecosystem directory for inclusion as a supported Canton network facilitator."
+    },
+    {
+     "id": "A1",
+     "kind": "acceptance",
+     "line": 179,
+     "text": "/verify and /settle endpoints behave per the x402 facilitator spec under normal and error conditions."
+    },
+    {
+     "id": "A2",
+     "kind": "acceptance",
+     "line": 180,
+     "text": "A committee member or delegate can send a test payment payload to the live facilitator and receive a valid verification and settlement response."
+    }
+   ],
+   "notJudged": [],
+   "process": []
+  },
+  {
+   "milestone": "1.2",
+   "title": "Canton x402 Client SDK + Resource Server Middleware",
+   "found": true,
+   "start": 184,
+   "end": 197,
+   "style": "tracker",
+   "items": [
+    {
+     "id": "D1",
+     "kind": "deliverable",
+     "line": 191,
+     "text": "Canton x402 client SDK published to a public package registry."
+    },
+    {
+     "id": "D2",
+     "kind": "deliverable",
+     "line": 192,
+     "text": "Canton x402 resource server middleware published."
+    },
+    {
+     "id": "D3",
+     "kind": "deliverable",
+     "line": 193,
+     "text": "Developer tutorial."
+    },
+    {
+     "id": "D4",
+     "kind": "deliverable",
+     "line": 194,
+     "text": "End-to-end integration test."
+    }
+   ],
+   "notJudged": [],
+   "process": []
+  },
+  {
+   "milestone": "1.3",
+   "title": "CanTrustAI Reference Implementation + Ecosystem Close-out",
+   "found": true,
+   "start": 198,
+   "end": 212,
+   "style": "tracker",
+   "items": [
+    {
+     "id": "D1",
+     "kind": "deliverable",
+     "line": 205,
+     "text": "CanTrustAI migrated to use the Canton x402 facilitator and middleware."
+    },
+    {
+     "id": "D2",
+     "kind": "deliverable",
+     "line": 206,
+     "text": "Public reference guide."
+    },
+    {
+     "id": "D3",
+     "kind": "deliverable",
+     "line": 207,
+     "text": "Mainnet transaction demonstrating end-to-end x402 payment flow."
+    },
+    {
+     "id": "D4",
+     "kind": "deliverable",
+     "line": 208,
+     "text": "Maintenance playbook."
+    }
+   ],
+   "notJudged": [],
+   "process": []
+  },
+  {
+   "milestone": "2",
+   "title": "Performance Based",
+   "found": true,
+   "start": 213,
+   "end": 224,
+   "style": "heading",
+   "items": [
+    {
+     "id": "A1",
+     "kind": "acceptance",
+     "line": 216,
+     "text": "850 MB of total network traffic burned on the Canton Network."
+    },
+    {
+     "id": "A2",
+     "kind": "acceptance",
+     "line": 216,
+     "text": "At current network conditions, this is estimated to correspond to approximately 380,000 $CC burned, though the actual amount of $CC required may vary over time."
+    },
+    {
+     "id": "A3",
+     "kind": "acceptance",
+     "line": 217,
+     "text": "Traffic counted toward this milestone must originate from real usage by users/companies not affiliated with the FTP team."
+    }
+   ],
+   "notJudged": [],
+   "process": []
+  },
+  {
+   "milestone": "3",
+   "title": "Performance Based",
+   "found": true,
+   "start": 225,
+   "end": 236,
+   "style": "heading",
+   "items": [
+    {
+     "id": "A1",
+     "kind": "acceptance",
+     "line": 228,
+     "text": "1.85 GB of total network traffic burned on the Canton Network."
+    },
+    {
+     "id": "A2",
+     "kind": "acceptance",
+     "line": 228,
+     "text": "At current network conditions, this is estimated to correspond to approximately 820,000 $CC burned, though the actual amount of $CC required may vary over time."
+    },
+    {
+     "id": "A3",
+     "kind": "acceptance",
+     "line": 229,
+     "text": "Traffic counted toward this milestone must originate from real usage by users/companies not affiliated with the FTP team."
+    }
+   ],
+   "notJudged": [],
+   "process": []
+  },
+  {
+   "milestone": "4",
+   "title": "Performance Based",
+   "found": true,
+   "start": 237,
+   "end": 247,
+   "style": "heading",
+   "items": [
+    {
+     "id": "A1",
+     "kind": "acceptance",
+     "line": 240,
+     "text": "3.1 GB of total network traffic burned on the Canton Network."
+    },
+    {
+     "id": "A2",
+     "kind": "acceptance",
+     "line": 240,
+     "text": "At current network conditions, this is estimated to correspond to approximately 1,370,000 $CC burned, though the actual amount of $CC required may vary over time."
+    },
+    {
+     "id": "A3",
+     "kind": "acceptance",
+     "line": 241,
+     "text": "Traffic counted toward this milestone must originate from real usage by users/companies not affiliated with the FTP team."
+    }
+   ],
+   "notJudged": [],
+   "process": []
+  }
+ ]
+}

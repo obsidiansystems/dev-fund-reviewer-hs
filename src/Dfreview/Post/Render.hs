@@ -1,5 +1,5 @@
 -- | The comment the bot posts: the body under the marker and the state
--- line, in the prototype's layout. The sections are in 'Dfreview.Post.Render.Header',
+-- line. The sections are in 'Dfreview.Post.Render.Header',
 -- 'Dfreview.Post.Render.Notices', 'Dfreview.Post.Render.Gates',
 -- 'Dfreview.Post.Render.Evidence', 'Dfreview.Post.Render.Criteria',
 -- 'Dfreview.Post.Render.Checks' and 'Dfreview.Post.Render.Runs'; this

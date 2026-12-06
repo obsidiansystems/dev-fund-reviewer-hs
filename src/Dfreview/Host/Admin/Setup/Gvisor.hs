@@ -99,7 +99,7 @@ kvmRuntime = "runsc-dfr-kvm"
 
 -- | Register 'kvmRuntime' on a machine that is not itself virtual and has
 -- @\/dev\/kvm@. On such a machine gVisor's KVM platform is faster than its
--- default: on FTP's test host a build with tests took about 27 seconds
+-- default: on one test host a build with tests took about 27 seconds
 -- instead of about 39. Elsewhere this does nothing.
 registerKvm :: IO ()
 registerKvm = do

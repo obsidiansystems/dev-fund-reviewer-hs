@@ -2,6 +2,10 @@
 -- An item is this milestone's when it says so, every milestone's when it says
 -- that, and otherwise the whole grant's, which only the proposal's last milestone
 -- is judged by. Items set for another milestone are kept aside, not judged.
+--
+-- The proposal's last milestone is the one with the highest number. A row
+-- of a table inside another milestone's section is not a milestone of the
+-- proposal, whatever number it holds.
 module Dfreview.Spec.Scope
   ( Scoped (..)
   , scope
@@ -14,12 +18,13 @@ import Data.Text qualified as T
 import Dfreview.Regex (Regex, captures, firstMatch, matches, regexI)
 import Dfreview.Spec.Criteria (Draft (..), blockDrafts)
 import Dfreview.Spec.Reference (compareNumbers, numKey)
-import Dfreview.Spec.Sections (Section (..), acceptanceBlocks)
+import Dfreview.Spec.Sections (Section (..), SectionStyle (..), acceptanceBlocks)
 
 -- | The proposal-wide criteria this milestone is judged by, and the ones it is not.
 data Scoped = Scoped
   { scopedJudged :: [Draft]
-  -- ^ Items this milestone is judged by.
+  -- ^ Items this milestone is judged by: those that name it, then those
+  -- for every milestone, then those for the whole grant.
   , scopedNotJudged :: [Text]
   -- ^ Items set for another milestone or for the whole grant, which get no verdict here.
   , scopedDropped :: Int
@@ -32,7 +37,7 @@ data Scoped = Scoped
 scope :: Text -> [Section] -> Text -> Scoped
 scope text sections number =
   Scoped
-    { scopedJudged = [d | (d, Judged) <- classified]
+    { scopedJudged = concat [[d | (d, place) <- classified, place == wanted] | wanted <- [Named, Every, Grant]]
     , scopedNotJudged = [draftText d | (d, NotJudged) <- classified]
     , scopedDropped = length [() | (_, Dropped) <- classified]
     }
@@ -42,27 +47,50 @@ scope text sections number =
       | block <- acceptanceBlocks text sections
       , d <- blockDrafts text block
       ]
-    numbers = nub (sortBy compareNumbers (map sectionNumber sections))
+    numbers = nub (sortBy compareNumbers (map sectionNumber (filter (not . rowInside) sections)))
     lastNumber = listToMaybe (reverse numbers)
     oneMilestone = length numbers <= 1
+    rowInside s =
+      sectionStyle s == TableRow
+        && any
+          ( \h ->
+              sectionStyle h == HeadingSection
+                && sectionStart h < sectionStart s
+                && sectionStart s <= sectionEnd h
+                && numKey (sectionNumber h) /= numKey (sectionNumber s)
+          )
+          sections
 
     classify d
       | isProcess (draftText d) = Dropped
-      | oneMilestone = Judged
-      | numKey number `elem` map numKey named = Judged
-      | mentionsEvery (draftText d) = Judged
+      | oneMilestone = Named
+      | numKey number `elem` map numKey named = Named
+      | mentionsEvery (draftText d) = Every
       | not (null named) = NotJudged
-      | fmap numKey lastNumber == Just (numKey number) = Judged
+      | fmap numKey lastNumber == Just (numKey number) = Grant
       | otherwise = NotJudged
       where
         named = scopedMentions numbers (draftText d)
 
-data Place = Judged | NotJudged | Dropped
+-- | What a proposal-wide criterion is at one milestone.
+data Place
+  = -- | It names the milestone.
+    Named
+  | -- | It says it holds for every milestone.
+    Every
+  | -- | It is set for the whole grant, and this is the last milestone.
+    Grant
+  | -- | It is set for another milestone, or for the whole grant.
+    NotJudged
+  | -- | It says how the Fund decides.
+    Dropped
+  deriving stock Eq
 
 -- Mentions ---------------------------------------------------------------
 
 -- | The milestones an item names as its scope: a range from one, or the one a
--- preposition, a leading @Milestone N:@ or a bracketed @(MN)@ names.
+-- preposition, a leading @Milestone N:@, a bracketed @(MN)@ or a phrase
+-- like @the Milestone 4 adoption gate@ names.
 scopedMentions :: [Text] -> Text -> [Text]
 scopedMentions numbers text = nub (concatMap scopeOf (milestoneMentions text))
   where
@@ -70,6 +98,7 @@ scopedMentions numbers text = nub (concatMap scopeOf (milestoneMentions text))
       | fromPrefix before = fromMilestone numbers n
       | prepPrefix before = [n]
       | atStart before || bracket before after = [n]
+      | matches theBefore before && matches ownPart after = [n]
       | otherwise = []
       where
         before = T.toLower (T.take at text)
@@ -78,6 +107,18 @@ scopedMentions numbers text = nub (concatMap scopeOf (milestoneMentions text))
     atStart before = T.null (T.strip before) || T.isSuffixOf ":" (T.strip before)
     bracket before after =
       T.isSuffixOf "(" (T.stripEnd before) && T.isPrefixOf ")" (T.stripStart after)
+
+theBefore :: Regex
+theBefore = regexI "(?:^|\\s)the\\s+$"
+
+-- | What follows @the Milestone 4@ when the words name something that is
+-- the milestone's own: its gate, its tranches, its review.
+ownPart :: Regex
+ownPart =
+  regexI
+    ( "^(?:['’]s)?\\s+(?:[\\w-]+\\s+){0,2}?(?:gates?|tranches?|payments?|payouts?|acceptance|reviews?|reports?"
+        <> "|deliver(?:y|ables?)|submissions?|completion|sign-?off|deadline)\\b"
+    )
 
 fromPrefix :: Text -> Bool
 fromPrefix =

@@ -1,4 +1,5 @@
--- | Perl-compatible regular expressions over 'Text'.
+-- | Perl-compatible regular expressions over 'Text': a thin layer over the
+-- @pcre2@ package, which binds the PCRE2 library.
 --
 -- The gate list (@config/gates.yml@) and the tagging list hold patterns the
 -- committee writes, with named groups, so the bot needs a regex engine that
@@ -19,12 +20,11 @@ module Dfreview.Regex
   , namedCaptures
   , replaceAll
 
-    -- * Writing and reading a pattern
+    -- * Writing a pattern
   , literal
-  , groupNames
   ) where
 
-import Control.Exception (SomeException, evaluate, try)
+import Control.Exception (try)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -41,6 +41,9 @@ data Regex = Regex
   , regexOption :: Pcre.Option
   , regexCaptures :: Text -> [NonEmpty Text]
   -- ^ Every match in a text: the whole match, then each group ("" when unset).
+  , regexNames :: [(Text, Int)]
+  -- ^ The named groups with their numbers, as PCRE reports them. Known
+  -- only for a pattern that 'compileRegex' read.
   }
 
 instance Show Regex where
@@ -56,17 +59,18 @@ regexI = build (Pcre.Multiline <> Pcre.Ucp <> Pcre.Caseless)
 
 build :: Pcre.Option -> Text -> Regex
 build option source =
-  Regex{regexSource = source, regexOption = option, regexCaptures = Pcre.capturesOpt option source}
+  Regex{regexSource = source, regexOption = option, regexCaptures = Pcre.capturesOpt option source, regexNames = []}
 
 -- | Compile a pattern that came from a file, case-insensitively, and say why
--- when it is not one.
+-- when it is not one. PCRE also says which of its groups have names, which
+-- 'namedCaptures' needs.
 compileRegex :: Text -> IO (Either Text Regex)
 compileRegex source = do
   let compiled = regexI source
-  outcome <- try (evaluate (matches compiled ""))
+  outcome <- try (Pcre.predictCapturesInfo (regexOption compiled) source)
   pure $ case outcome of
-    Left (err :: SomeException) -> Left ("bad pattern " <> source <> ": " <> T.pack (show err))
-    Right _ -> Right compiled
+    Left (err :: Pcre.SomePcre2Exception) -> Left ("bad pattern " <> source <> ": " <> T.pack (show err))
+    Right (_, names) -> Right compiled{regexNames = names}
 
 -- | Whether the pattern matches anywhere in the text.
 matches :: Regex -> Text -> Bool
@@ -88,11 +92,13 @@ captures r = fmap NonEmpty.tail . listToMaybe . regexCaptures r
 allCaptures :: Regex -> Text -> [[Text]]
 allCaptures r = map NonEmpty.tail . regexCaptures r
 
--- | The named groups of the first match: @(?<pct>\\d+)@ gives @pct@.
+-- | The named groups of the first match: @(?<pct>\\d+)@ gives @pct@. The
+-- pattern must be one that 'compileRegex' read; a pattern written in the
+-- code has no names here, and its groups are read by position ('captures').
 namedCaptures :: Regex -> Text -> Maybe (Map Text Text)
 namedCaptures r text = do
   groups <- captures r text
-  pure (Map.fromList [(name, value) | (Just name, value) <- zip (groupNames (regexSource r)) groups])
+  pure (Map.fromList [(name, value) | (name, number) <- regexNames r, value <- take 1 (drop (number - 1) groups)])
 
 -- | Replace every match. In the replacement, @$1@ is the first group.
 replaceAll :: Regex -> Text -> Text -> Text
@@ -102,26 +108,3 @@ replaceAll r = Pcre.subOpt (regexOption r <> Pcre.SubGlobal) (regexSource r)
 -- means something in a pattern gets a backslash.
 literal :: Text -> Text
 literal = T.concatMap (\c -> if c `elem` (".^$*+?()[]{}|\\/-" :: String) then T.pack ['\\', c] else T.singleton c)
-
--- | The capturing groups of a pattern in order, each with its name if it has
--- one. @groupNames "(a)(?:b)(?<n>c)" == [Nothing, Just "n"]@
-groupNames :: Text -> [Maybe Text]
-groupNames = go . T.unpack
-  where
-    go [] = []
-    go ('\\' : _ : rest) = go rest
-    go ('[' : rest) = go (afterClass rest)
-    go ('(' : '?' : '<' : c : rest)
-      | c /= '=' && c /= '!' = let (name, rest') = span (/= '>') (c : rest) in Just (T.pack name) : go rest'
-    go ('(' : '?' : rest) = go rest
-    go ('(' : '*' : rest) = go rest
-    go ('(' : rest) = Nothing : go rest
-    go (_ : rest) = go rest
-
-    -- Skip to the end of a character class, where a bracket opens no group.
-    afterClass (']' : rest) = afterClass' rest -- a leading ] is a literal
-    afterClass rest = afterClass' rest
-    afterClass' [] = []
-    afterClass' ('\\' : _ : rest) = afterClass' rest
-    afterClass' (']' : rest) = rest
-    afterClass' (_ : rest) = afterClass' rest

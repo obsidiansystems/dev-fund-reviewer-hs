@@ -1,0 +1,54 @@
+{
+ "name": "two-milestones",
+ "text": "# Ledger Kit\n\n## Development Fund Proposal\n\n**Author:** Alice Example (@alice-dev)\n**Status:** Approved\n**Created:** 2026-07-01\n\n## Abstract\n\nA ledger client kit for Canton, made up for the gate tests.\n\n## Milestones and Deliverables\n\n### Milestone 1: Core library\n\n- **Estimated Delivery:** 2026-09\n- **Deliverables:**\n  - Core ledger client with transaction streaming.\n- **Acceptance:**\n  - The test suite passes against a LocalNet.\n\n### Milestone 2: Client SDK\n\n- **Estimated Delivery:** 2026-10\n- **Deliverables:**\n  - Client SDK published on npm.\n- **Acceptance:**\n  - The SDK installs from npm and its tests pass.\n\n## Funding\n\n| Milestone | CC |\n|---|---|\n| 1 | 100,000 |\n| 2 | 100,000 |\n",
+ "milestones": [
+  {
+   "milestone": "1",
+   "title": "Core library",
+   "found": true,
+   "start": 15,
+   "end": 22,
+   "style": "tracker",
+   "items": [
+    {
+     "id": "D1",
+     "kind": "deliverable",
+     "line": 19,
+     "text": "Core ledger client with transaction streaming."
+    },
+    {
+     "id": "A1",
+     "kind": "acceptance",
+     "line": 21,
+     "text": "The test suite passes against a LocalNet."
+    }
+   ],
+   "notJudged": [],
+   "process": []
+  },
+  {
+   "milestone": "2",
+   "title": "Client SDK",
+   "found": true,
+   "start": 23,
+   "end": 30,
+   "style": "tracker",
+   "items": [
+    {
+     "id": "D1",
+     "kind": "deliverable",
+     "line": 27,
+     "text": "Client SDK published on npm."
+    },
+    {
+     "id": "A1",
+     "kind": "acceptance",
+     "line": 29,
+     "text": "The SDK installs from npm and its tests pass."
+    }
+   ],
+   "notJudged": [],
+   "process": []
+  }
+ ]
+}

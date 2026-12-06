@@ -14,14 +14,14 @@ Sizes are rough: **S** is about a day and up to 150 lines, **M** is a few days a
 
 ## Status
 
-Phase A is written, except A6. A1 to A5 are in the code with unit tests of their pure parts, and none of them has run against a real system. What each item ended up as, where it differs from the plan below:
+Phase A is written. A1 to A5 are in the code with unit tests of their pure parts, and none of them has run against a real system. A6 is tested against the prototype's own reader. What each item ended up as, where it differs from the plan below:
 
 - **A1:** done as planned in `Sandbox.Localnet.Attach` and `Sandbox.Localnet.Provision`, apart from the limit on LocalNet's own writable layers, which is still open. Added: a requested run on LocalNet can give variables of the project's own the values of `localnet.env`.
 - **A2:** the five templates are in. A requested run is not held to a cited line (`docs/extraneous.md`, entry 16).
 - **A3:** `Eval.Composition`. Whether LocalNet steps ran is read from the run folder, not asked of the grader.
 - **A4:** done. The gates are still not run under a cutoff, since they read the issue as it is now.
 - **A5:** done, for the run as a whole: the commit and result GitHub records for a linked Actions run.
-- **A6:** open; it is the planned move to model calls in `TODO.md`.
+- **A6:** done as a comparison, not as the move to model calls, which is a separate change that comes after parity. `Dfreview.Spec.RealProposalsSpec` holds this reader to what the prototype's reader gives for 36 milestones of seven proposals and two issue bodies (`test/fixtures/proposals/`). At first 18 of the 36 were read differently; all 36 now agree. The differences were rules of layout that the first version had not carried over: labels that are not criteria, bold labels without a colon, criteria written as sentences under a heading, tables of criteria inside a section, an amendment's replacement section, and which milestone is the proposal's last.
 
 ## Phase A: required by the proposal
 
@@ -68,12 +68,13 @@ Phase A is written, except A6. A1 to A5 are in the code with unit tests of their
 - **To do:** when the report links a GitHub Actions run or job, read its `head_sha` from the API and use it as the commit the log belongs to. The posted text then only has to supply the test names.
 - **Proof:** `Checks.TraceSpec` with a recorded run answer.
 
-### A6. Reading the proposal's criteria correctly (L)
+### A6. Reading the proposal's criteria as the prototype does (M)
 
 - **Proposal:** "it checks every acceptance criterion in the approved proposal."
-- **Now:** both versions read English with keyword patterns. The prototype has more patterns and so fails less often; the Haskell reader takes schedule bullets as deliverables on issue 554.
-- **To do:** the planned move to model calls with structured output, with the decisions recorded in `TODO.md` (an "interpret" job, "not decided" without a model, USD 2 a review). This replaces parity pattern by pattern, which would only import the prototype's weakest code.
-- **Proof:** the criteria read from the twelve backtest issues match a hand-made list; a fresh evaluation score.
+- **Was:** the first version of this reader took schedule and payment bullets for deliverables (issue 554), and no test compared the two readers.
+- **Done:** the prototype's reader was run on every proposal text among its fixtures, and its output is this reader's test (`test/fixtures/proposals/README.md` says how). The reader was changed until it gave the same criteria.
+- **Not covered:** the fixtures hold seven proposals. The prototype's own tests of this reader (`test/milestone/spec*.test.ts`, 8,400 lines) cover many more wordings, among them ranges ("each milestone after Milestone 1") and participles ("the crates built in M1"), which this reader's scope rules do not all have. Porting those cases as fixtures is the next step of Phase E.
+- **Separate from parity:** replacing the wording rules with model calls (`TODO.md`). Both readers decide by keyword what a criterion is set for, so that change is an improvement on both, and comes after this comparison.
 
 ## Phase B: first runs against real systems
 

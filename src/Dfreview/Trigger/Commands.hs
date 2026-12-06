@@ -18,9 +18,8 @@ import Dfreview.Trigger.Decision (Mark (..))
 import Dfreview.Trigger.Facts (Who (..))
 import Dfreview.Types.People (Capacity (..))
 
--- | A mark's first line, the writer's copy of the prototype's pattern. The
--- id is a posted line's six hex characters, in any case, or a criterion
--- label such as @A2@.
+-- | A mark's first line. The id is a posted line's six hex characters, in
+-- any case, or a criterion label such as @A2@.
 wrongRegex :: Regex
 wrongRegex = regexI "^/wrong\\s+[#`]*([0-9a-f]{6}|[ad][1-9][0-9]{0,2})[`:,.;)]*(?:\\s+(.*))?$"
 

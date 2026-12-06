@@ -6,12 +6,14 @@ import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Regex" $ do
-  it "names the capturing groups of a pattern in order" $
-    groupNames "(a)(?:b)(?<n>c)[(](?<=x)\\(" `shouldBe` [Nothing, Just "n"]
+  it "reads the named groups of a pattern from a file, among groups without a name" $ do
+    compiled <- compileRegex "(in favor): `(?<pct>\\d+(?:\\.\\d+)?)%`(?: of (?<of>\\d+))?"
+    fmap (\r -> namedCaptures r "In favor: `66.7%` of 12 so far") compiled
+      `shouldBe` Right (Just (Map.fromList [("pct", "66.7"), ("of", "12")]))
 
-  it "reads the named groups of the gate list's patterns" $
-    namedCaptures (regexI "In favor: `(?<pct>\\d+(?:\\.\\d+)?)%`") "in favor: `66.7%` so far"
-      `shouldBe` Just (Map.fromList [("pct", "66.7")])
+  it "says why a pattern from a file is not one" $ do
+    compiled <- compileRegex "(unclosed"
+    either (const True) (const False) compiled `shouldBe` True
 
   it "matches without case only when asked to" $ do
     matches (regexI "\\bmilestone\\b") "Milestone 2" `shouldBe` True

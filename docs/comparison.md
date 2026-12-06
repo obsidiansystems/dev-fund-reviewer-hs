@@ -36,7 +36,7 @@ The last two rows are the most important difference. The prototype is large and 
 | Fund-side lists: reviewers, tagging, grantees | Required | Yes | Yes |
 | Grantee from commit authorship | Extraneous | Yes | No; `/verify @login` instead |
 | Gates: champion, vote, dependencies, from `config/gates.yml` | Required | Yes | Yes |
-| Reading the approved proposal's criteria | Required | Yes, by keyword | Yes, by keyword (planned to move to model calls) |
+| Reading the approved proposal's criteria | Required | Yes, by layout and keyword | Yes, the same on 36 real milestones; fewer wording rules |
 | Code checks: links, files, license, CI, versions, README settings | Required | Yes | Yes |
 | Attestations exist and come from the named account (AT-ATTEST) | Required (REQ-3) | Yes | Yes |
 | Test logs trace to the delivered commit (AT-TRACE) | Required (REQ-4) | Yes, also from the CI record | Yes, also from the CI record |
@@ -107,10 +107,11 @@ The last two rows are the most important difference. The prototype is large and 
 **Required.** P: "it checks every acceptance criterion in the approved proposal against the delivered work."
 
 - **Prototype** (`spec/*`, about 4,100 lines): finds the milestone's section in tracker tables, headings or bullets; numbers the criteria; decides which apply by scope phrases ("each milestone", participles, prepositions).
-- **Haskell** (`Spec`, `Spec.Sections`, `Spec.Criteria`, `Spec.Scope`; about 1,300 lines): the same approach with fewer phrase rules.
-- Both decide what English means with keyword patterns. On issue 554 the Haskell reader takes "Estimated delivery" and "Estimated effort" as deliverables.
+- **Haskell** (`Spec`, `Spec.Sections`, `Spec.Labels`, `Spec.Criteria`, `Spec.Scope`; about 1,500 lines): the same approach. Sections, labels, lists, tables and amendments are read from the tree that `cmark-gfm` gives.
+- **Measured.** The prototype's reader was run on the seven proposals and two issue bodies among its fixtures, and its output is now a test of this reader (`Spec.RealProposalsSpec`). The first comparison found 18 of 36 milestones read differently, the milestone of issue 554 among them: this reader took "Estimated delivery" and "Payment" bullets for deliverables, missed criteria written as sentences or in a table, and did not know an amendment's replacement section. All 36 now agree, by id, kind, line and words.
+- **Not measured.** How a criterion's wording sets it for one milestone, every milestone or the whole grant ("each milestone after Milestone 1", "the crates built in M1"). The prototype has more of these rules, with 8,400 lines of tests; this reader has the main ones.
 
-**Quality.** This is the weakest part of both versions, for the same reason: it reads natural language with regular expressions, so every new phrasing needs a new pattern. The planned change in `TODO.md` replaces these patterns with model calls that return structured output, which code then checks. **Reviewability: Haskell better, at a third of the size. Robustness: poor in both.**
+**Quality.** The layout rules are now the same in both, and in Haskell they are four small modules over a real Markdown tree. The wording rules are the weak part of both versions: they read English with regular expressions, so every new phrasing needs a new pattern. A change planned for after parity replaces them with model calls that return structured output, which code then checks. **Reviewability: Haskell better, at a third of the size. Agreement on real proposals: the same on all that were compared. Robustness of the wording rules: poor in both.**
 
 ### 5. Code checks
 
@@ -233,4 +234,4 @@ The rewrite delivers what its design aimed at: code that a reviewer can read. Ar
 
 The cost is confidence. The prototype's defences were often excessive, but many were learned from real data, and its test suite is 25 times larger. The Haskell code was first written by fast models, and hand review then found a serious defect in nearly every part it read. Several would have stopped the bot from working at all: the comment without its marker, the evidence pass with no working tools, and the sandbox job that ran nothing. Parts that have not yet had the same line-by-line reading deserve the same caution.
 
-The required pieces are now written: the LocalNet wiring, the runs for demo steps, the measurement's composition check and the issue as it was under a cutoff. What the Haskell bot still lacks before Milestone 1 can be claimed is a reader of the proposal's criteria that does not depend on keyword patterns, and its first end-to-end runs: a model call, an App token, a gVisor host with a LocalNet, and the workflows.
+The required pieces are now written: the LocalNet wiring, the runs for demo steps, the measurement's composition check, the issue as it was under a cutoff, and a reader of proposals that agrees with the prototype's on every proposal compared. What the Haskell bot still lacks before Milestone 1 can be claimed is its first end-to-end runs: a model call, an App token, a gVisor host with a LocalNet, and the workflows.

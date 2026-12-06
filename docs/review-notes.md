@@ -66,3 +66,24 @@ Everything here was written in one sitting and has only unit tests of its pure p
 - **The issue under a cutoff** (`AsOf.issueAsOf`). The title is the one the first rename after the cutoff replaced. The body is read at its last revision by the cutoff, and left empty with a note when that cannot be read or when GitHub lists more than 100 revisions. The start job finds the milestone by the title the issue had then.
 - **AT-TRACE and CI runs** (`Checks.Attestations`). Each linked Actions run gives a check of its own: pass when GitHub records a delivered commit and the conclusion `success`. The first ten linked runs of a comment are read.
 - **`Sandbox.Session` was split**: the session's opening and closing stay, and one run's two phases moved to `Sandbox.Session.Run`.
+
+## The proposal reader, compared with the prototype's
+
+The prototype's reader was run on the proposal texts among its fixtures, and its output is now the test `Spec.RealProposalsSpec` (`test/fixtures/proposals/README.md`). Of 36 milestones, 18 were read differently at first. Each change below closed some of them; check each against proposals the fixtures do not hold.
+
+- **Labels that are not criteria** (`Spec.Labels`, `Other`). A bullet such as `- **Estimated delivery:** Month 2` or `- **Payment:** ...` was a deliverable. It now gives no criterion and ends the list before it. The list of such labels is the prototype's.
+- **A section with labels reads only what is under them** (`Spec.Criteria.labelledDrafts`). Bullets under no label of criteria were deliverables by default. They are now criteria only in a section that has no label of criteria at all (`plainDrafts`).
+- **Bold labels need no colon.** `**Acceptance Criteria.** Demonstrated on DevNet:` is a label, and the text after it is a criterion.
+- **Sentences under a label** are criteria, not only list items: a paragraph under `### Target` gives one criterion per sentence, each with its own line.
+- **Tables inside a section.** A table with a deliverables or an acceptance column gives a criterion per cell: the deliverable cell as it stands, the acceptance cell by sentence. A table-row section now keeps the kind of each cell (`sectionCells`); before, every cell was acceptance.
+- **Nested items after a colon** follow the item with a space, not a semicolon.
+- **Replacement sections** (`Spec.Sections`). `### Replacement Milestone 1: ...`, `Milestone 2 (Amended)`, and any milestone section under a heading that names an amendment, replace the milestone's first section in `findSection`.
+- **The proposal's last milestone** (`Spec.Scope`) no longer counts a table row inside another milestone's section, so the criteria for the whole grant are judged with the real last milestone. The judged proposal-wide criteria are ordered: those that name the milestone, those for every milestone, those for the whole grant. `the Milestone 4 adoption gate` now names Milestone 4.
+- **The line of a proposal-wide sentence** was 0 for every sentence on a paragraph's first line (`proseDrafts`).
+
+Two things are the same in both readers and look wrong: both take the rows of a tranche table for milestone sections numbered after the amounts in its payout column, and both take a lead-in such as "Demonstrated on DevNet:" for a criterion.
+
+## Other changes of the same round
+
+- **No source file names the prototype any more.** Comments that did were reworded; where a fixture comes from is in its folder's README.
+- **Named groups come from PCRE** (`Dfreview.Regex.compileRegex`). A hand-written scanner of pattern syntax found the names of a pattern's groups. `compileRegex` now asks the `pcre2` package, which also says why a pattern does not compile. `namedCaptures` therefore works only for a pattern read by `compileRegex`, which every pattern of the gate list is.

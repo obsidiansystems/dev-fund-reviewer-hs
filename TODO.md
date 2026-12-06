@@ -38,7 +38,9 @@ What has been run: `dfreview review 554 --dry-run` with the model switched off, 
 ## Open questions and known differences
 
 - **Model credentials.** The prototype used workload identity federation and stored no API key. This version reads `ANTHROPIC_API_KEY` from the `dfreview-model` environment.
-- **The proposal reader accepts too much.** On issue 554 it treated "Estimated delivery: Month 1.5" and "Estimated effort" as deliverables, because the bullets in that section have no label. This is left for the planned move to model calls (below) rather than another keyword pattern.
+- **The proposal reader has been compared on seven proposals only.** `Spec.RealProposalsSpec` holds it to the prototype's reading of 36 milestones (`test/fixtures/proposals/`). The prototype's own tests cover many more wordings of scope ("each milestone after Milestone 1", "from Milestone 2 onward", "the crates built in M1") that this reader does not all have. Turn those test cases into fixtures next.
+- **Things done by hand that a library could do.** `Host.Oidc` verifies GitHub's OIDC token itself (JWKS, RS256, claims; `jose` does this); `Sandbox.Localnet.Provision.jwt` signs LocalNet's development tokens by hand; `Http` classifies private and loopback addresses by hand (`iproute`); `Checks.Url` classifies links by pattern (`network-uri` for the parsing). `Host.Oidc` matters most, since it guards the test host.
+- **Regular expressions may give way to a parser library.** Patterns with several capture groups are hard to read. The code has about 280 patterns in 45 modules, all through `Dfreview.Regex`. A parser combinator library such as `attoparsec` is under consideration for them, most of all where groups are read by position. The patterns the committee writes in `config/gates.yml` stay regular expressions.
 - **The measurement's composition is checked, but from weaker evidence than the prototype's.** `Eval.Composition` holds a Milestone 1 measurement to REQ-2: this grant's own delivery, at least ten scored milestones of other grants outside the held-out issues and the two teams' grants, at least three of those with a LocalNet run, and no milestone without a second sheet. "A LocalNet run" is read from the run folder: a run on LocalNet in a test-host result that the assess job accepted, which started and ended as a pass or a failure. The prototype had the grader record on the sheet whether the LocalNet steps were needed and run; this version does not ask the grader.
 - **A requested run needs no line of the delivery that tells a reader to run it.** The prototype held every requested run to a cited line of a file at the delivered commit. Here the checks are these: a script must be a file of the repository, a make target must have a rule in the root Makefile, and the other templates take only listed flags. `docs/extraneous.md` (entry 16) says why, and what would change it.
 - **Gate sources are shown as inline code rather than links.** Only the sources of confirmed claims are linked.
@@ -53,11 +55,13 @@ What has been run: `dfreview review 554 --dry-run` with the model switched off, 
 
 ## Planned design change: model calls instead of English keyword patterns
 
+This change is separate from parity with the prototype and comes after it: both versions decide these things by keyword, so the comparison in `docs/comparison.md` does not depend on it.
+
 Several parts of the code decide what a piece of English means by matching keywords with regular expressions. This is brittle: a grantee who writes "shipped" where the pattern expects "released" is read differently. These should become model calls that return structured output (JSON with a schema), which the code then parses and checks. Patterns that match structure (links, commit hashes, versions, Party IDs, Markdown) stay as they are. So does `Verify.Wording`, because its list of banned words in the bot's own output is the specification.
 
 The candidates, grouped by the job they run in:
 
-- **Reading the proposal** (`Spec.Sections`, `Spec.Criteria`, `Spec.Scope`; checks job, which holds no model key). This covers which headings mean deliverables, acceptance or payment, phrases like "each milestone", and schedule bullets that are taken as deliverables (issue 554).
+- **Reading the proposal** (`Spec.Labels`, `Spec.Scope`; checks job, which holds no model key). This covers which labels and headings mean deliverables, acceptance or something else, and what a criterion's wording sets it for ("each milestone", "by Milestone 2", "the Milestone 4 adoption gate").
 - **Evidence signals** (`Evidence.Signals.*`, `Evidence.Kinds`; evidence job, which holds the key). This covers criterion conditions (security, preparation, publishing a version), the kind of evidence (deployed, wallet, audit, load test, "on request"), "remaining" or "todo", integration words and the negation window.
 - **Check rules** (`Checks.Report` delivery-claim words, `Checks.Names` "variable/env"; checks job).
 - **Deferred or changed work** (`Evidence.Artifacts.deferralWords`; evidence job).

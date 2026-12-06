@@ -1,8 +1,8 @@
 -- | The seed of the draw, from the drand beacon (eval/METHOD.md section
 -- 6). The round is computed from the time of the freeze pull request's
 -- merge; the round is read from two relays that must both serve it and
--- agree; and the randomness must be sha256 of the signature. The BLS
--- pairing check of the prototype is dropped (docs/design.md section 2): two
+-- agree; and the randomness must be sha256 of the signature. The
+-- signature itself is not verified (docs/design.md section 2): two
 -- independent relays agreeing on both fields, and a value no relay can
 -- choose without breaking the hash, are what the seed rests on here.
 module Dfreview.Eval.Beacon

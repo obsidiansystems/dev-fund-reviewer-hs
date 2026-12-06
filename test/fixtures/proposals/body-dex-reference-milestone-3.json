@@ -1,0 +1,51 @@
+{
+ "name": "body-dex-reference-milestone-3",
+ "text": "### Milestone 3: Reuse Proof Points, Builder Guide, and Integration Readiness\n\n- **Estimated Delivery:** 4 weeks after Milestone 2\n- **Focus:** Extend the reference from pool-only trading to prefunded orders\n  and turn it into something builders can realistically adopt or extend.\n- **Deliverables / Value Metrics:**\n  - order placement, match, partial fill, and cancel workflows backed by\n    `V2.Allocation`\n  - builder guide explaining workflow choices and Daml contract boundaries\n  - guide for adding a new trading pair\n  - guide for issuing a new LP token or lifecycle-rich instrument\n  - architecture note explaining what is intentionally not included in the\n    reference and why\n  - at least one concrete reuse proof point\n    - example: external integration, external fork, or documented partner pilot\n  - a published summary of ecosystem feedback and resulting design changes\n\n",
+ "body": {
+  "milestone": "3",
+  "items": [
+   {
+    "id": "D1",
+    "kind": "deliverable",
+    "line": 7,
+    "text": "order placement, match, partial fill, and cancel workflows backed by V2.Allocation"
+   },
+   {
+    "id": "D2",
+    "kind": "deliverable",
+    "line": 9,
+    "text": "builder guide explaining workflow choices and Daml contract boundaries"
+   },
+   {
+    "id": "D3",
+    "kind": "deliverable",
+    "line": 10,
+    "text": "guide for adding a new trading pair"
+   },
+   {
+    "id": "D4",
+    "kind": "deliverable",
+    "line": 11,
+    "text": "guide for issuing a new LP token or lifecycle-rich instrument"
+   },
+   {
+    "id": "D5",
+    "kind": "deliverable",
+    "line": 12,
+    "text": "architecture note explaining what is intentionally not included in the reference and why"
+   },
+   {
+    "id": "D6",
+    "kind": "deliverable",
+    "line": 14,
+    "text": "at least one concrete reuse proof point; example: external integration, external fork, or documented partner pilot"
+   },
+   {
+    "id": "D7",
+    "kind": "deliverable",
+    "line": 16,
+    "text": "a published summary of ecosystem feedback and resulting design changes"
+   }
+  ]
+ }
+}

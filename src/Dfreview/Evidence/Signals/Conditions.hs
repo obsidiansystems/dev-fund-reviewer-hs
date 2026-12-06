@@ -187,9 +187,7 @@ tieredPattern =
         <> "|bonus|quarterly payments?|monthly payments?)\\b"
     )
 
--- | A criterion that names what a program prints. (The prototype's
--- pattern was ported with "\b" written as a backspace character, so this
--- condition never held; it now uses word boundaries.)
+-- | A criterion that names what a program prints.
 outputsPattern :: Regex
 outputsPattern =
   regexI

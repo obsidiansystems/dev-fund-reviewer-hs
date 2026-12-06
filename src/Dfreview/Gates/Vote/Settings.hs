@@ -19,8 +19,8 @@ import Dfreview.Gates.Vote.Types (VoteSettings (..))
 import Dfreview.Regex (compileRegex)
 import Dfreview.Types.Gate (Level (..))
 
--- | Read the gate's settings from its entry, with the defaults of the
--- prototype's gate list. A pattern that is not a regular expression says
+-- | Read the gate's settings from its entry, with a default for each one
+-- the entry leaves out. A pattern that is not a regular expression says
 -- why.
 compileVoteSettings :: GateEntry -> IO (Either Text VoteSettings)
 compileVoteSettings entry = case entryKeys (gateEntrySettings entry) of

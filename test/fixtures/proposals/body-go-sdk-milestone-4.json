@@ -1,0 +1,51 @@
+{
+ "name": "body-go-sdk-milestone-4",
+ "text": "### Milestone 4: Production Hardening + Ecosystem Adoption\n\n- **Payment:** 700,000 CC total — 100,000 CC per Featured App upon each app's mainnet deployment (up to 5 apps = 500,000 CC), plus 200,000 CC upon completion of the full milestone.\n- **Deadline:** 8 months after grant approval\n- **Focus:** Reduce production risk, expand test coverage, and support ecosystem adoption of the SDKs, including use by Featured Apps in production on mainnet.\n- **Deliverables / Value Metrics:**\n  - At least 5 Featured Apps using the Go SDK in production on mainnet.\n  - Expand unit/integration tests for Go codegen determinism, schema edge cases, and topology/admin operations.\n  - Add at least 2 end-to-end reference examples using generated types and ledger interactions.\n  - Upgrade playbook: documented procedure to update libraries for new Canton/DAML-LF/protobuf versions.\n  - At least one upstream coordination cycle (DAZL follow-ups and CIP-adjacent wallet/dApp interoperability alignment).\n  - Organize ecosystem enablement activities (workshops, walkthroughs, or office hours).\n  - Final maintenance report: issues resolved, release notes, known limitations, and roadmap suggestions.\n\n---\n\n",
+ "body": {
+  "milestone": "4",
+  "items": [
+   {
+    "id": "D1",
+    "kind": "deliverable",
+    "line": 7,
+    "text": "At least 5 Featured Apps using the Go SDK in production on mainnet."
+   },
+   {
+    "id": "D2",
+    "kind": "deliverable",
+    "line": 8,
+    "text": "Expand unit/integration tests for Go codegen determinism, schema edge cases, and topology/admin operations."
+   },
+   {
+    "id": "D3",
+    "kind": "deliverable",
+    "line": 9,
+    "text": "Add at least 2 end-to-end reference examples using generated types and ledger interactions."
+   },
+   {
+    "id": "D4",
+    "kind": "deliverable",
+    "line": 10,
+    "text": "Upgrade playbook: documented procedure to update libraries for new Canton/DAML-LF/protobuf versions."
+   },
+   {
+    "id": "D5",
+    "kind": "deliverable",
+    "line": 11,
+    "text": "At least one upstream coordination cycle (DAZL follow-ups and CIP-adjacent wallet/dApp interoperability alignment)."
+   },
+   {
+    "id": "D6",
+    "kind": "deliverable",
+    "line": 12,
+    "text": "Organize ecosystem enablement activities (workshops, walkthroughs, or office hours)."
+   },
+   {
+    "id": "D7",
+    "kind": "deliverable",
+    "line": 13,
+    "text": "Final maintenance report: issues resolved, release notes, known limitations, and roadmap suggestions."
+   }
+  ]
+ }
+}

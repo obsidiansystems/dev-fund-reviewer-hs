@@ -1,6 +1,16 @@
--- | The criteria of a section: the bullets under a deliverables label, the bullets
--- under an acceptance label, and the sentences of a table row's criteria cell.
--- Nested bullets belong to the item above them, and short items are left out.
+-- | The criteria of a milestone's section.
+--
+-- A section written under a heading holds labels ("Dfreview.Spec.Labels").
+-- Under a label of criteria, each list item is a criterion, with the items
+-- nested under it joined in; a sentence written there without a list is
+-- one too. A table in the section gives a criterion for each cell of its
+-- deliverables and acceptance columns. What stands under no label of
+-- criteria is none.
+--
+-- A section with no label of criteria at all is read as a plain list:
+-- every item is a deliverable.
+--
+-- A section that is a table row gives the sentences of its criteria cells.
 module Dfreview.Spec.Criteria
   ( Draft (..)
   , sectionDrafts
@@ -9,11 +19,11 @@ module Dfreview.Spec.Criteria
   ) where
 
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
-import Dfreview.Regex (Regex, matches, regexI)
+import Dfreview.Spec.Labels (Label (..), columnKind, itemLabel, kindOfLabel, lineLabel)
 import Dfreview.Spec.Sections (Block (..), Section (..), SectionStyle (..))
 import Dfreview.Spec.Sentences (sentences)
 import Dfreview.Text (linesOf)
@@ -30,12 +40,15 @@ data Draft = Draft
   }
   deriving stock (Eq, Show)
 
--- | The criteria a section holds: a table row's cells as acceptance sentences,
--- or the lists under its labels.
+-- | The criteria a section holds.
 sectionDrafts :: Text -> Section -> [Draft]
 sectionDrafts text section = case sectionStyle section of
-  TableRow -> concatMap (draftsOfText Acceptance (sectionStart section)) (sectionCells section)
-  HeadingSection -> bulletDrafts True Deliverable text (sectionStart section + 1) (sectionEnd section)
+  TableRow -> concat [cellDrafts kind (sectionStart section) cell | (kind, cell) <- sectionCells section]
+  HeadingSection ->
+    let from = sectionStart section + 1
+        to = sectionEnd section
+        labelled = labelledDrafts text from to
+     in if null labelled then plainDrafts text from to else labelled
 
 -- | The criteria a proposal-wide acceptance section holds: its list items when it
 -- has a list, else the sentences of its prose.
@@ -43,80 +56,112 @@ blockDrafts :: Text -> Block -> [Draft]
 blockDrafts text block =
   let from = blockStart block + 1
       to = blockEnd block
-      items = bulletDrafts False Acceptance text from to
+      items = map (itemDraft Acceptance) (topItems text from to)
    in if null items then proseDrafts Acceptance text from to else items
 
--- | The bullets between two lines, each with the label it falls under. With
--- @labelAware@, a label line or heading changes the kind of the items after it;
--- without it, every item takes the default kind.
-bulletDrafts :: Bool -> CriterionKind -> Text -> Int -> Int -> [Draft]
-bulletDrafts labelAware defaultKind text from to
+-- | The top-level list items that start between two lines.
+topItems :: Text -> Int -> Int -> [Md.Item]
+topItems text from to = [item | item <- Md.listItems text, from <= Md.itemLine item, Md.itemLine item <= to]
+
+-- | A section with no label of criteria: every item is a deliverable,
+-- except one that is itself a label of something else.
+plainDrafts :: Text -> Int -> Int -> [Draft]
+plainDrafts text from to =
+  [ itemDraft Deliverable item
+  | item <- topItems text from to
+  , isNothing (itemLabel (lineAt (linesOf text) (Md.itemLine item)) (Md.itemText item))
+  ]
+
+-- | The criteria under the labels of a section, between two lines. The
+-- walk goes line by line and remembers which kind of list is open, if any.
+labelledDrafts :: Text -> Int -> Int -> [Draft]
+labelledDrafts text from to
   | from > to = []
   | otherwise = go from Nothing []
   where
-    lineTexts = linesOf text
+    sourceLines = linesOf text
     headingsAt = Map.fromList [(Md.headingLine h, h) | h <- Md.headings text]
-    itemsAt = Map.fromList [(Md.itemLine i, i) | i <- Md.listItems text, inRange (Md.itemLine i)]
-    inRange n = from <= n && n <= to
+    itemsAt = Map.fromList [(Md.itemLine i, i) | i <- topItems text from to]
+    -- for each line of a paragraph outside every list, the paragraph's last line
+    paragraphEnd = Map.fromList [(n, end) | (start, end) <- Md.paragraphSpans text, n <- [start .. end]]
+    rowsAt = Map.fromList [(line, cells) | (line, cells) <- criteriaRows text, from <= line, line <= to]
+    raw n = lineAt sourceLines n
 
-    go n kind acc
+    go :: Int -> Maybe CriterionKind -> [Draft] -> [Draft]
+    go n open acc
       | n > to = reverse acc
-      | otherwise = case Map.lookup n itemsAt of
-          Just item -> itemStep n kind acc item
-          Nothing -> lineStep n kind acc
+      | Just item <- Map.lookup n itemsAt = case itemLabel (raw n) (Md.itemText item) of
+          Just (Criteria kind, rest) ->
+            let said = cellDrafts kind n rest
+                nested = map (itemDraft kind) (Md.itemChildren item)
+             in go (n + 1) (Just kind) (reverse (said <> nested) <> acc)
+          Just (Other, _) -> go (n + 1) Nothing acc
+          Nothing -> go (n + 1) open (maybe acc (\kind -> itemDraft kind item : acc) open)
+      | Just heading <- Map.lookup n headingsAt = go (n + 1) (kindOfLabel (Md.headingText heading)) acc
+      | Just cells <- Map.lookup n rowsAt =
+          go (n + 1) open (reverse (concat [cellDrafts kind n cell | (kind, cell) <- cells]) <> acc)
+      | Just (label, rest) <- lineLabel (raw n) = case label of
+          Criteria kind -> go (n + 1) (Just kind) (reverse (cellDrafts kind n rest) <> acc)
+          Other -> go (n + 1) Nothing acc
+      | Just kind <- open
+      , Just end <- Map.lookup n paragraphEnd =
+          -- sentences written under the label without a list, as far as
+          -- the paragraph goes or the next label in it
+          let lastLine = last' n (takeWhile (isNothing . lineLabel . raw) [n + 1 .. min end to])
+           in go (lastLine + 1) open (reverse (proseDrafts kind text n lastLine) <> acc)
+      | otherwise = go (n + 1) open acc
 
-    itemStep n kind acc item
-      | not labelAware =
-          go (n + 1) kind (itemDraft defaultKind item : acc)
-      | otherwise =
-          case labelOfText (Md.itemText item) of
-            Just (found, rest) ->
-              let kindHere = found
-                  said = if T.null (T.strip rest) then [] else draftsOfText found n rest
-                  nested = map (itemDraft found) (Md.itemChildren item)
-               in go (n + 1) (Just kindHere) (reverse (said <> nested) <> acc)
-            Nothing ->
-              let d = itemDraft (fromMaybe defaultKind kind) item
-               in go (n + 1) kind (d : acc)
+    last' fallback = foldl' (\_ x -> x) fallback
 
-    lineStep n kind acc
-      | not labelAware = go (n + 1) kind acc
-      | Just heading <- Map.lookup n headingsAt =
-          go (n + 1) (kindOfLabel (Md.headingText heading)) acc
-      | otherwise =
-          case labelOfText (Md.plain (lineAt n)) of
-            Just (found, rest) ->
-              let said = if T.null (T.strip rest) then [] else draftsOfText found n rest
-               in go (n + 1) (Just found) (reverse said <> acc)
-            Nothing -> go (n + 1) kind acc
+-- | The rows of every table that has a column of deliverables or of
+-- acceptance criteria: each row's line, and its cells in those columns
+-- with their kinds.
+criteriaRows :: Text -> [(Int, [(CriterionKind, Text)])]
+criteriaRows text =
+  [ (Md.rowLine row, [(kind, cell) | (Just kind, cell) <- zip kinds (Md.rowCells row)])
+  | table <- Md.tables text
+  , let kinds = map columnKind (Md.tableHeader table)
+  , any isJust kinds
+  , row <- Md.tableRows table
+  ]
 
-    lineAt n = fromMaybe "" (atIndex (n - 1) lineTexts)
+-- | The criteria of a table cell, or of the text after a label on its
+-- line: a deliverable is the cell as it stands, and acceptance criteria
+-- are its sentences.
+cellDrafts :: CriterionKind -> Int -> Text -> [Draft]
+cellDrafts kind line cell = case kind of
+  Deliverable -> [Draft{draftKind = kind, draftText = whole, draftLine = line} | not (T.null whole)]
+  Acceptance ->
+    [ Draft{draftKind = kind, draftText = sentence, draftLine = line}
+    | sentence <- sentences whole
+    , not (T.null (T.strip sentence))
+    ]
+  where
+    whole = normalize cell
 
-atIndex :: Int -> [a] -> Maybe a
-atIndex i xs
-  | i < 0 = Nothing
-  | otherwise = case drop i xs of
-      (x : _) -> Just x
-      [] -> Nothing
+lineAt :: [Text] -> Int -> Text
+lineAt sourceLines n
+  | n < 1 = ""
+  | otherwise = fromMaybe "" (listToMaybe (drop (n - 1) sourceLines))
 
 itemDraft :: CriterionKind -> Md.Item -> Draft
 itemDraft kind item = Draft{draftKind = kind, draftText = itemWords item, draftLine = Md.itemLine item}
 
+-- | An item's words with those of the items nested under it. The nested
+-- items are set apart by semicolons; after an item that ends in a colon,
+-- the first of them simply follows.
 itemWords :: Md.Item -> Text
-itemWords item =
-  T.intercalate "; " (filter (not . T.null) (own : map itemWords (Md.itemChildren item)))
+itemWords item
+  | T.null nested = own
+  | T.null own = nested
+  | ":" `T.isSuffixOf` own = own <> " " <> nested
+  | otherwise = own <> "; " <> nested
   where
     own = normalize (Md.itemText item)
+    nested = T.intercalate "; " (filter (not . T.null) (map itemWords (Md.itemChildren item)))
 
 normalize :: Text -> Text
 normalize = T.unwords . T.words
-
-draftsOfText :: CriterionKind -> Int -> Text -> [Draft]
-draftsOfText kind line txt =
-  [ Draft{draftKind = kind, draftText = sentence, draftLine = line}
-  | sentence <- sentences (normalize txt)
-  , not (T.null (T.strip sentence))
-  ]
 
 -- | The criteria numbered @D1@, @D2@, ... and then @A1@, @A2@, ... Items
 -- shorter than eight characters are left out.
@@ -135,6 +180,8 @@ numberDrafts drafts =
         , criterionLine = draftLine d
         }
 
+-- | The sentences of the prose between two lines, each with the line it
+-- starts on. Headings and table rows are not prose.
 proseDrafts :: CriterionKind -> Text -> Int -> Int -> [Draft]
 proseDrafts kind text from to
   | from > to = []
@@ -150,7 +197,8 @@ proseDrafts kind text from to
             , not ("|" `T.isPrefixOf` T.strip t)
             ]
           joined = T.intercalate " " (map snd parts)
-          starts = scanl (\(offset, _) (line, t) -> (offset + T.length t + 1, line)) (0, 0) parts
+          -- where each line starts in the joined paragraph
+          starts = zip (scanl (\offset (_, t) -> offset + T.length t + 1) 0 parts) (map fst parts)
           lineFor offset = foldl' (\current (o, line) -> if o <= offset then line else current) 0 starts
           go _ [] = []
           go offset (s : rest) =
@@ -165,42 +213,3 @@ paragraphs rows =
   let (part, rest) = break (T.null . T.strip . snd) rows
       rest' = dropWhile (T.null . T.strip . snd) rest
    in [part | not (null part)] <> paragraphs rest'
-
--- Labels -----------------------------------------------------------------
-
--- | @"Deliverables:"@ gives deliverables with no text; @"Acceptance Criteria: x"@
--- gives acceptance criteria and the text @x@.
-labelOfText :: Text -> Maybe (CriterionKind, Text)
-labelOfText txt =
-  case T.breakOn ":" txt of
-    (name, rest)
-      | not (T.null rest) ->
-          case kindOfLabel name of
-            Just kind -> Just (kind, T.strip (T.drop 1 rest))
-            Nothing -> Nothing
-    _ -> Nothing
-
-kindOfLabel :: Text -> Maybe CriterionKind
-kindOfLabel raw
-  | matches acceptanceLabel name = Just Acceptance
-  | matches deliverableLabel name = Just Deliverable
-  | otherwise = Nothing
-  where
-    name = cleanName raw
-
-cleanName :: Text -> Text
-cleanName = T.strip . T.dropWhile isMark . T.dropWhileEnd (\c -> isMark c || c == ':') . T.strip
-  where
-    isMark c = c == '*' || c == '_'
-
-acceptanceLabel :: Regex
-acceptanceLabel =
-  regexI
-    ( "^(?:(?:delivery|technical|functional|final|key|core|milestone|(?:milestone|project)[- ]specific)\\s+)?"
-        <> "(?:acceptance(?:\\s+(?:criteria|conditions))?|adoption criteria|verification|success criteria"
-        <> "|exit criteria|value metrics|done when|definition of done|kpis?|targets?)\\b"
-    )
-
-deliverableLabel :: Regex
-deliverableLabel =
-  regexI "^(?:(?:additional|other|core|key|technical|main)\\s+)?(?:deliverables?|outputs?)\\b(?!\\s+(?:type|format|category))"

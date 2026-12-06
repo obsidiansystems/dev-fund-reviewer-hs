@@ -2,7 +2,11 @@
 -- from the issue body when the issue names no proposal or no section of one is
 -- tied to it. The pure parts are in @Dfreview.Spec.*@; this module ties them to
 -- the few GitHub reads that the proposal needs.
-module Dfreview.Spec (loadSpec) where
+module Dfreview.Spec
+  ( loadSpec
+  , proposalCriteria
+  , issueCriteria
+  ) where
 
 import Data.List (nub)
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
@@ -105,8 +109,7 @@ fromProposal pr loaded found notes number =
     text = proposalText proposal0
     proposal = proposal0{proposalSection = Just (sectionStart found, sectionEnd found)}
     numberText = fromMaybe "" number
-    scoped = scope text (milestoneSections text) numberText
-    criteria = numberDrafts (sectionDrafts text found <> scopedJudged scoped)
+    (criteria, scoped) = proposalCriteria text found numberText
     merged = isMerged proposal0
     champion = if merged then fieldValue "Champion" text else Nothing
     organization = if merged then fieldValue "Organization" text else Nothing
@@ -177,14 +180,7 @@ fromIssue reason number body notes =
           <> missingNote
     }
   where
-    sections = milestoneSections body
-    found = number >>= \n -> findSection n sections
-    drafts = case found of
-      Just section -> sectionDrafts body section
-      Nothing
-        | null sections -> sectionDrafts body (wholeBody body)
-        | otherwise -> []
-    criteria = numberDrafts drafts
+    criteria = issueCriteria number body
     deliverables = length [c | c <- criteria, criterionKind c == Deliverable]
     acceptances = length [c | c <- criteria, criterionKind c == Acceptance]
     countNote
@@ -205,6 +201,28 @@ fromIssue reason number body notes =
           ["The issue body holds no criteria for " <> milestoneLabel number <> "."]
       | otherwise = []
 
+-- | The criteria a proposal's text gives one milestone: those of the
+-- milestone's own section, then those of the proposal-wide acceptance
+-- section that are judged at this milestone. Also what became of the rest
+-- of that section.
+proposalCriteria :: Text -> Section -> Text -> ([Criterion], Scoped)
+proposalCriteria text found number = (numberDrafts (sectionDrafts text found <> scopedJudged scoped), scoped)
+  where
+    scoped = scope text (milestoneSections text) number
+
+-- | The criteria an issue body gives a milestone: those of the body's
+-- section for it, or of the whole body when the body has no milestone
+-- sections at all.
+issueCriteria :: Maybe Text -> Text -> [Criterion]
+issueCriteria number body = numberDrafts drafts
+  where
+    sections = milestoneSections body
+    drafts = case number >>= \n -> findSection n sections of
+      Just section -> sectionDrafts body section
+      Nothing
+        | null sections -> sectionDrafts body (wholeBody body)
+        | otherwise -> []
+
 wholeBody :: Text -> Section
 wholeBody body =
   Section
@@ -214,6 +232,7 @@ wholeBody body =
     , sectionEnd = length (linesOf body)
     , sectionStyle = HeadingSection
     , sectionCells = []
+    , sectionReplacement = False
     }
 
 -- | The first PR in order whose proposal file holds the milestone's section.

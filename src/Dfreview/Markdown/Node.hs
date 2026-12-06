@@ -9,6 +9,7 @@ module Dfreview.Markdown.Node
   , typeOf
   , childrenOf
   , lineOf
+  , lastLineOf
   , everyNode
   , inlineText
   ) where
@@ -44,6 +45,11 @@ childrenOf (Node _ _ children) = children
 lineOf :: Node -> Int
 lineOf (Node (Just position) _ _) = startLine position
 lineOf (Node Nothing _ _) = 1
+
+-- | The line this node ends on, counted from 1.
+lastLineOf :: Node -> Int
+lastLineOf (Node (Just position) _ _) = endLine position
+lastLineOf (Node Nothing _ _) = 1
 
 -- | This node and every node under it, in document order.
 everyNode :: Node -> [Node]

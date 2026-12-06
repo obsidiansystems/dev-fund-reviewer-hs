@@ -74,6 +74,7 @@ import Dfreview.Sandbox.SigningSpec qualified
 import Dfreview.Sandbox.TemplatesSpec qualified
 import Dfreview.Spec.CriteriaSpec qualified
 import Dfreview.Spec.ProposalFileSpec qualified
+import Dfreview.Spec.RealProposalsSpec qualified
 import Dfreview.Spec.ReferenceSpec qualified
 import Dfreview.Spec.ScopeSpec qualified
 import Dfreview.Spec.SectionsSpec qualified
@@ -165,6 +166,7 @@ main = hspec $ do
   Dfreview.Sandbox.TemplatesSpec.spec
   Dfreview.Spec.CriteriaSpec.spec
   Dfreview.Spec.ProposalFileSpec.spec
+  Dfreview.Spec.RealProposalsSpec.spec
   Dfreview.Spec.ReferenceSpec.spec
   Dfreview.Spec.ScopeSpec.spec
   Dfreview.Spec.SectionsSpec.spec

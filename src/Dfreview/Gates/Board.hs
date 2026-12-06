@@ -71,7 +71,7 @@ readBoard gh config number = do
         , boardMoves = []
         }
     -- describeError keeps the GraphQL failure text, which names the scope
-    -- problem; the prototype reads it from the failure's type field.
+    -- problem.
     problemOf shown err = case err of
       GhFailed why
         | "INSUFFICIENT_SCOPES" `T.isInfixOf` why || "FORBIDDEN" `T.isInfixOf` why ->
