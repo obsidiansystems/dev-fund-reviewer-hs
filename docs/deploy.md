@@ -91,4 +91,4 @@ Each job builds the bot with `nix build` at the pinned commit. If a binary cache
 
 A reviewer can mark a line of the bot's report as wrong by commenting `/wrong <id> [reason]` on the issue.
 
-`dfreview marks <issue>` counts the marks on an issue's report. For each kind of line, it prints how many lines were posted and how many were marked wrong by listed reviewers who belong to neither team and are not grantees. Milestone 3 of the grant counts a report only if fewer than 20% of its verdicts and findings were marked wrong.
+`dfreview marks <issue>` counts the marks on an issue's report. For each kind of line, it prints how many lines were posted and how many were marked wrong. Only marks by listed reviewers who belong to neither team and are not grantees are counted. Milestone 3 of the grant counts a report only if fewer than 20% of its verdicts and findings were marked wrong.

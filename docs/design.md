@@ -1,6 +1,6 @@
 # Design
 
-This project is a Haskell rewrite of FTP's TypeScript prototype of the Milestone Review Bot. The prototype had about 83,000 lines of source code and 250,000 lines of tests. The rewrite keeps the behaviour that the approved grant proposal asks for and drops the rest. A copy of the proposal is in `test/fixtures/proposal-table-style.md`.
+This project is a Haskell rewrite of FTP's TypeScript prototype of the Milestone Review Bot. The prototype had about 92,000 lines of source code and 222,000 lines of tests. The rewrite keeps the behaviour that the approved grant proposal asks for and drops the rest. A copy of the proposal is in `test/fixtures/proposal-table-style.md`. `docs/comparison.md` compares the two versions feature by feature.
 
 This document covers:
 
@@ -33,7 +33,7 @@ The bot is split into three programs because each one is trusted with something 
 
 - **`dfreview`** runs every job above except the two that write to GitHub. It never holds a write credential.
 - **`dfreview-write`** is the writer. It is the only program that runs with the GitHub App's token. It calls no model. It posts the contents of `start.json` and `final.json` after checking them again.
-- **`dfreview-host`** is the service that runs on the test host. It holds the key that signs test results. It holds no GitHub credential. The same program sets up and checks the host it runs on; those commands run as root, which the service does too.
+- **`dfreview-host`** is the service that runs on the test host. It holds the key that signs test results and no GitHub credential. The same program sets up and checks the host it runs on; those commands run as root, as the service does.
 
 ### Terms
 
@@ -53,13 +53,13 @@ The bot is split into three programs because each one is trusted with something 
 | The "gates-only refresh" mode, deferred runs, the global daily cap, and the merging of cancelled runs | The proposal does not ask for these. The daily pass now simply reviews a report that has changed and skips one that has not. |
 | The division of a verdict into "parts", "gaps" and "overlaps", and the comparison against the code as it was when the grant was approved | The proposal asks for one verdict and a one-line reason for each criterion. |
 | The grammar that detected "decision words", the tables of look-alike characters, and the per-language comment lexers | A simpler check enforces the same rule: one plain sentence, with no links and no words that judge quality or recommend a decision. |
-| The rules MS-DEADLINE, REF-QUOTE and RULES-STALE, the coverage report, and the local Markdown report | These were either heuristics used only in local runs, or are covered by the model's `URL_TEXT` claims, which code re-opens. |
+| The rules MS-DEADLINE, REF-QUOTE and RULES-STALE, the coverage report, and the local Markdown report | These were heuristics used only in local runs, or are now covered by the model's `URL_TEXT` claims, which code re-opens. |
 | Treating a report's author as a grantee because they committed to a linked repository | A listed reviewer can link an author to the grant with `/verify @login`. |
 | The test host re-planning the shell commands it was sent and comparing the two | The plan sent to the host no longer contains any commands (see section 5). |
 | The on-disk HTTP cache, the JSON Schemas generated from zod, the `check-step` command, and the pre-flight checks | These were either reimplementations of standard library features or developer tooling that is not part of a review. |
 | The BLS pairing check of the randomness beacon (600 lines) | The rewrite requires two relays to agree and checks that `randomness = sha256(signature)`. |
 | Importing GitHub Actions run artifacts into the evaluation, and file-name folding for macOS and Windows checkouts | These hardened the evaluation gate beyond what the method requires. |
-| 250,000 lines of tests | Replaced by tests of the pure functions whose behaviour a user of the code would notice. |
+| 222,000 lines of tests | Replaced by tests of the pure functions whose behaviour a user of the code would notice. |
 
 ## 3. Conventions
 
@@ -136,7 +136,7 @@ All modules are under `src/Dfreview/`.
 
 **Each confirmed claim records what it can support.** When code confirms a claim, it also assigns the claim a *standing*:
 
-- `Observed`: a fact the bot read or ran itself, which existed at a time the team could not have altered afterwards.
+- `Observed`: a fact the bot read or ran itself, from a source that the team could not have changed after the report.
 - `Failed`: the source shows a failure, such as a failing test or a version published after the report.
 - `Stated`: somebody's word, such as a sentence in the delivery report.
 - `Unverifiable`: the model's explanation of why something could not be checked.

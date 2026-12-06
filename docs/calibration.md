@@ -9,7 +9,7 @@ There are two sources of calibration data:
 
 ## Rules
 
-**Never use a held-out issue.** Nothing used for calibration may come from, quote or name a held-out issue or a twin of one. (A twin is another issue for the same milestone.) The command `dfreview eval guard` reads this document and the instruction folders, and fails if it finds a reference to a held-out issue. It also matches bare numbers, so avoid writing other numbers in this document.
+**Never use a held-out issue.** Nothing used for calibration may come from, quote or name a held-out issue or a twin of one. (A twin is another issue for the same milestone.) The command `dfreview eval guard` reads this document and the instruction folders, and fails if it finds a reference to a held-out issue. It also matches bare numbers, so do not write any other numbers in this document.
 
 **Record every issue you use.** Before you read the review comments on a past issue, or run the bot on it, add the issue to `eval/exclusions.json`. An issue on that ledger can never be held out, and the ledger only grows. Run `dfreview eval pool` to see how the change affects the pool.
 
@@ -21,7 +21,7 @@ There are two sources of calibration data:
 
 `dfreview marks <issue>` reads an issue's comments and counts the marks on the bot's report. For each kind of line (verdict, heads-up, gate, evidence item, code check, run) it prints how many lines the report has and how many were marked wrong.
 
-Only marks from listed reviewers who belong to neither team and are not grantees are counted. These are the marks that matter for the grant's third milestone.
+Only marks from listed reviewers who belong to neither team and are not grantees count. These are the marks that matter for the grant's third milestone.
 
 Exporting marks to a file for later analysis is not implemented yet.
 

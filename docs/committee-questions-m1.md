@@ -1,10 +1,10 @@
 # Questions for committee members and Foundation reviewers
 
-Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a link. Each question states what this version of the bot does today, so a short "yes" or a correction is enough. The questions are FTP's, from the prototype; the defaults have been checked against this code, and changed where the code differs.
+Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a link. Each question states what this version of the bot does today, so a short "yes" or a correction is enough. The questions are FTP's, from the prototype. Their defaults have been checked against this code and corrected where it differs.
 
 ## Gates
 
-1. **Champion's endorsement.** No label or field records it. Default (`Gates.Champion.decide`, first rule that applies): the gate passes when the champion moved the item into an endorsed column (Ready for Vote or later), or when the champion commented after the latest delivery report. It flags an item that reached those columns through someone else's move, and an item with no sign of the champion. It is unknown when no champion is known or there is no delivery report. A board move counts even if it came before the latest report; a comment must come after it. Should a move made before the latest report count? If endorsement should be a label or a command instead, which one?
+1. **Champion's endorsement.** No label or field records it. Default (`Gates.Champion.decide`, first rule that applies): the gate passes when the champion moved the item into an endorsed column (Ready for Vote or later), or when the champion commented after the latest delivery report. It flags an item that reached those columns through someone else's move, and an item with no sign of the champion. The result is unknown when no champion is known or there is no delivery report. A board move counts even if it came before the latest report, but a comment must come after it. Should a move made before the latest report count? If endorsement should be a label or a command instead, which one?
 2. **Unmerged dependencies.** Default (`config/gates.yml`, `Gates.Deps`): the gate flags an unmerged proposal PR; any open PR that changes the proposal's file; a prior milestone the criteria name that shows no sign of acceptance (an accepted label, or closed); an open GitHub "blocked by" link; and an unmerged PR that the criteria, or the report's lines about merging, depend on. The prototype flagged only open PRs that change this milestone's section; this version flags any open PR that changes the file. Anything to add or drop, and is the wider amendment rule acceptable?
 3. **Open vote.** Default (`Gates.Vote`): the gate reads the vote app's comments and labels. It flags a vote opened before the delivery report, an open label on the proposal PR, and labels that disagree with the vote app's comments. It changes nothing on the board. Should an open vote change anything else?
 
@@ -18,19 +18,19 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## Evidence and stops
 
-9. **Stops.** Default (`criteria/evidence-checklist.json`, `Evidence.Decide`): the review stops, with a list of what is missing, only when a checklist item whose `blocks` condition holds for this milestone is missing: for example no delivered version, no evidence for an acceptance criterion, or a promised package version, deployed address, run on a node, audit report or adopter confirmation that is not there. Every other gap is listed without stopping. Is that the right line?
+9. **Stops.** Default (`criteria/evidence-checklist.json`, `Evidence.Decide`): the review stops, with a list of what is missing, only when a checklist item is missing whose `blocks` condition holds for this milestone. Examples: no delivered version; no evidence for an acceptance criterion; or a promised package version, deployed address, run on a node, audit report or adopter confirmation that is not there. Every other gap is listed without stopping the review. Is that the right line?
 10. **The evidence checklist.** It was built from reviewer comments on past milestones. Are there things you always ask for that it should include?
 
 ## People and tags
 
 11. **Listed reviewers.** The proposal names SIG members and Foundation and Digital Asset staff, listed in the Fund's `reviewers.yml`. Committee members who are not in a SIG are not on the list. Should they be added?
 12. **Tagging list.** Default (`Post.Policy.chooseTags`): the bot tags the milestone's champion, plus people from `tagging.yml` for the criterion's area or topic, at most `max_tags` (three) in all, and only when a criterion needs their attention. Who should be on the list for each area?
-13. **Grantee.** Default (`Grantees`): the grantee set is the merged proposal PR's author and commit authors, the people `grantees.yml` lists for the grant, and any account a listed reviewer links with `/verify @login` when it has a report on the issue. A listed reviewer from the grant's own organization counts as a grantee, not as a reviewer. Unlike the prototype, a report author who committed to a linked repository is not a grantee unless a reviewer links them. Is anyone else a grantee for the run limit?
+13. **Grantee.** Default (`Grantees`): the grantee set is the merged proposal PR's author and commit authors, the people `grantees.yml` lists for the grant, and any account with a report on the issue that a listed reviewer links with `/verify @login`. A listed reviewer from the grant's own organization counts as a grantee, not as a reviewer. Unlike in the prototype, a report author who committed to a linked repository is not a grantee unless a reviewer links them. Is anyone else a grantee for the purpose of the run limit?
 
 ## Verdicts and the report
 
 14. **Heads-ups.** Default: criteria that need a quality judgement (design quality, clarity of documentation, fitness for purpose) get a heads-up that says what the bot checked and found, not a verdict. Which other kinds of criteria should get a heads-up?
-15. **Format.** The report is one comment per milestone, with a line per criterion, at most 200 characters of reason each, and counts instead of an overall label. What do you read first? Is anything missing or too long?
+15. **Format.** The report is one comment per milestone, with one line per criterion, a reason of at most 200 characters on each, and counts instead of an overall label. What do you read first? Is anything missing or too long?
 
 ## Runs and limits
 
@@ -49,7 +49,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## The Milestone 3 share
 
-22. **What counts.** A Milestone 3 report needs listed reviewers to mark fewer than 20% of its verdicts and findings wrong. Default (`Marks.summarize`): marks are counted per kind of line (verdicts, heads-ups, gates, evidence items, code checks, runs), once per line however many reviewers marked it, and only marks by listed reviewers who are neither team staff nor grantees count. Gates, evidence items and runs are not verdicts or findings. Should heads-ups count toward the share?
+22. **What counts.** A Milestone 3 report needs listed reviewers to mark fewer than 20% of its verdicts and findings wrong. Default (`Marks.summarize`): marks are counted per kind of line (verdicts, heads-ups, gates, evidence items, code checks, runs), once per line however many reviewers marked it, and only marks by listed reviewers who are neither team staff nor grantees count. Gates, evidence items and runs are neither verdicts nor findings. Should heads-ups count toward the share?
 23. **A report with nothing to mark.** A report that stopped at the evidence check while every code check passed has no verdict and no failed finding. Should such a report count toward Milestone 3?
 
 ## Monthly limits
@@ -62,7 +62,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## Example runs
 
-26. **An example that exits 0.** The bot can run the delivered code's tests and builds in the test environment (`Sandbox.Templates`). Default: only a build that passes, or a test run that passes with at least one test counted, is a fact that can support Met (`Verify.Claims.Runs`). An example that runs and exits 0 is supporting evidence only. Should such an example be enough for Met, and only when the bot also confirms what it did on that run's LocalNet?
+26. **An example that exits 0.** The bot can run the delivered code's tests and builds in the test environment (`Sandbox.Templates`). Default: only a build that passes, or a test run that passes with at least one test counted, is a fact that can support Met (`Verify.Claims.Runs`). An example that runs and exits 0 is only supporting evidence. Should such an example be enough for Met? If so, only when the bot also confirms what it did on that run's LocalNet?
 
 ## Staff notes
 
