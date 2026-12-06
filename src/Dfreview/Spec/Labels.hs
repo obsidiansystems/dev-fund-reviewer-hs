@@ -9,97 +9,93 @@
 -- > - **Verification:** the committee confirms that the tests pass
 --
 -- A /criteria label/ (\"Deliverables\", \"Acceptance criteria\",
--- \"Verification\") opens a list of criteria of its kind. The labels of this
--- module's 'Other' list say when the work is due, what it costs or what it
--- is about. Such a label yields no criterion, and it closes whichever list
--- of criteria was open. A label is recognised by its form (it is bold, or
--- a colon follows it) and by its first words.
+-- \"Verification\") opens a list of criteria of its kind ('kindOf'). A
+-- /closing label/ says when the work is due, what it costs or what it is
+-- about ('closes'): it yields no criterion, and it closes whichever list of
+-- criteria was open. Any other label with a colon is the title of a part
+-- (@**API Endpoints:**@).
 module Dfreview.Spec.Labels
   ( Label (..)
-  , itemLabel
-  , lineLabel
-  , kindOfLabel
+  , labelOf
+  , isLabel
+  , kindOf
+  , closes
   , columnKind
   ) where
 
+import Control.Applicative ((<|>))
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
 import Dfreview.Regex (Regex, captures, matches, regex, regexI)
 import Dfreview.Types.Milestone (CriterionKind (..))
 
--- | What a label opens.
-data Label
-  = -- | A list of deliverables or of acceptance criteria.
-    Criteria CriterionKind
-  | -- | Nothing that is judged: a date, an amount, a description.
-    Other
+-- | A label at the start of a line.
+data Label = Label
+  { labelName :: Text
+  -- ^ Its words, without marks of emphasis and without its colon.
+  , labelRest :: Text
+  -- ^ The text after it on the line, as written.
+  , labelColon :: Bool
+  -- ^ Whether a colon ends it. @**Scope**@ has none: it is a title inside
+  -- a list, not a label that ends the list.
+  }
   deriving stock (Eq, Show)
 
--- | The label a list item starts with, and the text after it. The item is
--- given as its first line in the source and as the text a reader sees.
+-- | The label a line starts with. The first argument says whether the line
+-- is the first of a list item; the second is the line, or the item's text
+-- after its marker.
 --
--- An item is a label in three cases: it starts with a label in bold
--- (@- **Payment:** 100 CC@); it starts with a criteria label and a colon
--- (@- Deliverables: a client library@); or it consists of an 'Other' label
--- and nothing else (@- Payment:@). An item that merely starts with a word
--- of the 'Other' list, such as @- Release: v1.0 is on crates.io@, is an
--- ordinary item.
-itemLabel :: Text -> Text -> Maybe (Label, Text)
-itemLabel rawLine seen = case boldLead rawLine seen of
-  Just lead -> classified lead
-  Nothing -> case colonLead seen of
-    Just (name, rest)
-      | Just kind <- kindOfLabel name -> Just (Criteria kind, rest)
-      | T.null rest && matches otherLabel name -> Just (Other, "")
-    _ -> Nothing
-
--- | The label a line outside a list starts with, and the text after it.
--- The label is either bold or plain text before a colon
--- (@Funding: 300,000 CC@). A line of a nested list is never a label.
-lineLabel :: Text -> Maybe (Label, Text)
-lineLabel rawLine
-  | matches bulletStart rawLine = Nothing
-  | otherwise = case boldLead rawLine seen of
-      Just lead -> classified lead
-      Nothing -> colonLead seen >>= classified
+-- These are labels: bold words with a colon inside or after them
+-- (@**Deliverables:** text@, @**Deliverables**: text@), bold words alone,
+-- and a capitalised name with a colon that is the whole line
+-- (@Deliverables:@). Outside a list item two more are: words in single
+-- asterisks or underscores with their colon (@*Acceptance:* text@), and a
+-- criteria label or a closing label before its text
+-- (@Acceptance criteria: text@, @Funding: 300,000 CC@). In a list item
+-- those two are ordinary text, as @- Repository: ...@ is an item.
+labelOf :: Bool -> Text -> Maybe Label
+labelOf bullet line = bold <|> whole <|> (if bullet then Nothing else emphasised <|> inline)
   where
-    seen = Md.plain rawLine
+    bold = case captures boldLabel line of
+      Just [name, inside, after, rest] ->
+        Just Label{labelName = T.strip name, labelRest = rest, labelColon = not (T.null inside && T.null after)}
+      _ -> Nothing
+    seen = Md.plain line
+    -- the line as written must end in the colon too: a tag after it, which
+    -- a reader does not see, makes the line more than a label
+    written = T.dropWhileEnd (`elem` ("*_`" :: String)) (T.stripEnd line)
+    whole
+      | matches wholeLabel seen && ":" `T.isSuffixOf` written =
+          Just Label{labelName = T.strip (T.dropEnd 1 seen), labelRest = "", labelColon = True}
+      | otherwise = Nothing
+    emphasised = case captures colonInside line <|> captures colonAfter line of
+      Just [_, name, rest] -> Just Label{labelName = T.strip name, labelRest = rest, labelColon = True}
+      _ -> Nothing
+    inline = case captures inlineLabel line of
+      Just [name, rest]
+        | isJust (kindOf name) || closes name ->
+            Just Label{labelName = T.strip name, labelRest = rest, labelColon = True}
+      _ -> Nothing
 
-classified :: (Text, Text) -> Maybe (Label, Text)
-classified (name, rest)
-  | Just kind <- kindOfLabel name = Just (Criteria kind, rest)
-  | matches otherLabel name = Just (Other, rest)
-  | otherwise = Nothing
+-- | Whether what 'labelOf' found is a label that the reader acts on: it has
+-- a colon, or it is a criteria label or a closing label. A bold title with
+-- no colon (@**Session layer**@) heads a group inside a list, and is text.
+isLabel :: Label -> Bool
+isLabel label = labelColon label || isJust (kindOf (labelName label)) || closes (labelName label)
 
--- | The bold words a line starts with, after a list marker if it has one,
--- and what a reader sees after them. A colon or a full stop that ends the
--- bold words, or a colon right after them, belongs to neither.
-boldLead :: Text -> Text -> Maybe (Text, Text)
-boldLead rawLine seen = case captures boldStart rawLine of
-  Just [_, bold] ->
-    let name = Md.plain bold
-        rest = maybe "" (T.strip . T.dropWhile (== ':') . T.stripStart) (T.stripPrefix name (T.stripStart seen))
-     in Just (cleanName name, rest)
-  _ -> Nothing
-
--- | The words before a line's first colon, when they can be a label, and
--- the text after the colon.
-colonLead :: Text -> Maybe (Text, Text)
-colonLead seen = case T.breakOn ":" seen of
-  (name, rest)
-    | not (T.null rest) && matches labelWords (T.strip name) -> Just (cleanName name, T.strip (T.drop 1 rest))
-  _ -> Nothing
-
--- | Whether a label, or a heading, opens a list of deliverables or of
--- acceptance criteria.
-kindOfLabel :: Text -> Maybe CriterionKind
-kindOfLabel raw
-  | matches acceptanceLabel name = Just Acceptance
+-- | The kind of criteria that a label or a heading opens a list of.
+kindOf :: Text -> Maybe CriterionKind
+kindOf name
   | matches deliverableLabel name = Just Deliverable
+  | matches acceptanceLabel name = Just Acceptance
   | otherwise = Nothing
-  where
-    name = cleanName raw
+
+-- | Whether a label or a heading closes a list of criteria: it names a
+-- date, an amount, a description or the like.
+closes :: Text -> Bool
+closes = matches closingLabel
 
 -- | Whether a table column holds criteria, by its header: deliverables,
 -- or acceptance criteria. A column of payments, amounts or dates holds
@@ -111,28 +107,22 @@ columnKind header
   | matches deliverableColumn header = Just Deliverable
   | otherwise = Nothing
 
--- | A label without its marks of emphasis and the colon or full stop that
--- ends it.
-cleanName :: Text -> Text
-cleanName = T.strip . T.dropWhile isMark . T.dropWhileEnd (\c -> isMark c || c == ':' || c == '.') . T.strip
-  where
-    isMark c = c == '*' || c == '_'
+-- Patterns ---------------------------------------------------------------
+
+deliverableLabel :: Regex
+deliverableLabel = regexI "^(?:(?:additional|other|core|key|technical|main) )?(?:deliverables?|outputs?)\\b"
 
 acceptanceLabel :: Regex
 acceptanceLabel =
   regexI
-    ( "^(?:(?:delivery|technical|functional|final|key|core|milestone|(?:milestone|project)[- ]specific)\\s+)?"
-        <> "(?:acceptance(?:\\s+(?:criteria|conditions))?|adoption criteria|verification|success criteria"
-        <> "|exit criteria|value metrics|done when|definition of done|kpis?|targets?(?! date))\\b"
+    ( "^(?:(?:(?:delivery|technical|functional|final|key|core|milestone|(?:milestone|project)[- ]specific) )?"
+        <> "(?:acceptance(?: criteria| conditions)?|adoption criteria)"
+        <> "|verification|success criteria|exit criteria|value metrics|done when|definition of done"
+        <> "|kpis?|targets?(?! date))\\b"
     )
 
-deliverableLabel :: Regex
-deliverableLabel =
-  regexI "^(?:(?:additional|other|core|key|technical|main)\\s+)?(?:deliverables?|outputs?)\\b(?!\\s+(?:type|format|category))"
-
--- | The labels that are not criteria labels.
-otherLabel :: Regex
-otherLabel =
+closingLabel :: Regex
+closingLabel =
   regexI
     ( "^(?:estimated|hard deadline|deadline|target date|due|focus|timeline|duration|payment|funding"
         <> "|amount|budget|effort|description|notes?|status|repo|repository|release|dependencies|risks?)\\b"
@@ -148,14 +138,23 @@ acceptanceColumn =
 deliverableColumn :: Regex
 deliverableColumn = regexI "\\bdeliverables?\\b(?! ?(?:type|format|category))"
 
--- | The start of a line that begins with bold words: the mark, and the words.
-boldStart :: Regex
-boldStart = regex "^\\s*(?:(?:[-*+]|\\d+[.)])\\s+)?(\\*\\*|__)(.{1,80}?)\\1"
+-- | Bold words at the start: the words, a colon inside the marks, a colon
+-- after them, and the rest of the line.
+boldLabel :: Regex
+boldLabel = regex "^\\*\\*([^*]{2,60}?)(:?)\\*\\*(:?)\\s*(.*)$"
 
--- | What the words before a colon must look like to be a label: a few
--- words that start with a letter.
-labelWords :: Regex
-labelWords = regex "^[A-Za-z][\\w /&()-]{1,40}$"
+-- | A capitalised name of a few words with its colon, and nothing else.
+wholeLabel :: Regex
+wholeLabel = regex "^[A-Z][\\w /&()-]{2,40}:$"
 
-bulletStart :: Regex
-bulletStart = regex "^\\s*(?:[-*+]|\\d+[.)])\\s"
+-- | Words in single marks of emphasis with the colon inside the marks.
+colonInside :: Regex
+colonInside = regex "^([*_])([^*_]{2,60}?):\\1\\s*(.*)$"
+
+-- | The same with the colon after the closing mark.
+colonAfter :: Regex
+colonAfter = regex "^([*_])([^*_]{2,60}?)\\1:\\s*(.*)$"
+
+-- | A capitalised name of a few words, its colon, and text after it.
+inlineLabel :: Regex
+inlineLabel = regex "^([A-Z][\\w /&()-]{2,40}):\\s+(.+)$"

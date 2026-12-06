@@ -2,34 +2,47 @@ module Dfreview.Spec.SectionsSpec (spec) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Spec.Find (Found (..), Matched (..), Tie (..), findSection, sectionOf)
 import Dfreview.Spec.Page (pageOf)
+import Dfreview.Spec.Reference (milestoneOf)
 import Dfreview.Spec.Sections
 import Test.Hspec
 
+-- | The section that an issue with this title is tied to.
+tied :: Text -> Text -> Maybe Found
+tied text title = findSection page (layoutOf page) (milestoneOf title)
+  where
+    page = pageOf text
+
+sectionsOf :: Text -> [Section]
+sectionsOf = layoutSections . layoutOf . pageOf
+
 spec :: Spec
 spec = describe "Dfreview.Spec.Sections" $ do
-  text <- runIO (pageOf <$> sampleText)
+  text <- runIO sampleText
   it "reads this grant's three milestone rows, and no funding row" $ do
-    let sections = milestoneSections text
-    map (\s -> (sectionNumber s, sectionTitle s, sectionStart s, sectionStyle s)) sections
+    map (\s -> (sectionNumber s, sectionTitle s, sectionStart s, sectionStyle s)) (sectionsOf text)
       `shouldBe` [ ("1", "Report Bot on LocalNet", 64, TableRow)
                  , ("2", "Code and UI Review", 65, TableRow)
                  , ("3", "Adoption", 66, TableRow)
                  ]
-    fmap sectionStart (findSection "2" sections) `shouldBe` Just 65
-    findSection "4" sections `shouldBe` Nothing
+    fmap (sectionStart . foundSection) (tied text "Milestone 2") `shouldBe` Just 65
+    tied text "Milestone 4" `shouldBe` Nothing
 
-  it "reads heading sections and their line ranges" $ do
-    let sections = milestoneSections (pageOf headingStyle)
-    map (\s -> (sectionNumber s, sectionTitle s, sectionStart s, sectionEnd s)) sections
-      `shouldBe` [("1", "Alpha", 1, 6), ("2", "Beta", 7, 11), ("3", "Gamma", 12, 14)]
-    fmap sectionStyle (findSection "2" sections) `shouldBe` Just HeadingSection
+  it "reads heading sections and their line ranges, and tells the tracker's headings from others" $
+    map (\s -> (sectionNumber s, sectionTitle s, sectionStart s, sectionStyle s)) (sectionsOf headingStyle)
+      `shouldBe` [ ("1", "Alpha", 1, TrackerHeading)
+                 , ("2", "Beta", 7, TrackerHeading)
+                 , ("3", "Gamma", 12, OtherHeading)
+                 ]
 
-  it "ties no section when two headings name one milestone" $
-    findSection "1" (milestoneSections (pageOf "## Milestone 1: One\n\nText.\n\n## Milestone 1: Two\n\nText.\n"))
-      `shouldBe` Nothing
+  it "ties the first of two headings with one number, unless the title says which" $ do
+    let twice = "## Milestone 1: One\n\nText.\n\n## Milestone 1: Two\n\nText.\n"
+    fmap (\f -> (sectionStart (foundSection f), foundMatched f)) (tied twice "Milestone 1") `shouldBe` Just (1, Number)
+    fmap (\f -> (sectionStart (foundSection f), foundMatched f)) (tied twice "Milestone 1: Two")
+      `shouldBe` Just (5, NumberAndTitle)
 
-  it "treats a row inside the milestone's own heading as part of that heading" $ do
+  it "ties the milestone's heading before a row of a table inside it" $ do
     let doc =
           T.unlines
             [ "## Milestone 1: Alpha"
@@ -38,25 +51,30 @@ spec = describe "Dfreview.Spec.Sections" $ do
             , "|---|---|"
             , "| 1. Alpha | It works. |"
             ]
-        sections = milestoneSections (pageOf doc)
-    length sections `shouldBe` 2
-    fmap sectionStyle (findSection "1" sections) `shouldBe` Just HeadingSection
+    length (sectionsOf doc) `shouldBe` 2
+    fmap (sectionStyle . foundSection) (tied doc "Milestone 1") `shouldBe` Just TrackerHeading
 
-  it "reads a Deliverables column and a Success criteria column as criteria" $ do
-    let table =
-          T.unlines
-            [ "| Milestone | Deliverables | Success criteria |"
-            , "|---|---|---|"
-            , "| 2. Beta | A beta for every user. | It works for every user. |"
-            ]
-        sections = milestoneSections (pageOf table)
-    map (\s -> (sectionNumber s, sectionTitle s, length (sectionCells s))) sections
-      `shouldBe` [("2", "Beta", 2)]
+  it "gives a section to each milestone of a heading that names several" $ do
+    let doc = "### Milestone 1-2: Core\n\n- A client.\n\n### Milestone 3: Docs\n\n- A guide.\n"
+    map (\s -> (sectionNumber s, sectionNames s, sectionStart s)) (sectionsOf doc)
+      `shouldBe` [("1", ["1", "2"], 1), ("2", ["1", "2"], 1), ("3", [], 5)]
+    fmap (sectionStart . foundSection) (tied doc "Milestone 2") `shouldBe` Just 1
 
-  it "finds the proposal-wide acceptance section outside the milestone sections" $ do
-    let blocks = acceptanceBlocks text (milestoneSections text)
-    map (\b -> (blockStart b, blockEnd b, blockTitle b)) blocks
-      `shouldBe` [(76, 79, "Acceptance Criteria")]
+  it "leaves it a guess when two headings each name the milestone with others" $ do
+    let doc = "### Milestone 1-2: Core\n\n- A client.\n\n### Milestone 2-3: Docs\n\n- A guide.\n"
+        page = pageOf doc
+    case sectionOf page (layoutOf page) (milestoneOf "Milestone 2") of
+      Guess sections -> map sectionStart sections `shouldBe` [1, 5]
+      other -> expectationFailure (show other)
+
+  it "takes the replacement that an amendment wrote for the milestone's section" $ do
+    let doc = "## Milestone 1: Alpha\n\n- The old plan.\n\n## Amendment 1\n\n### Milestone 1: Alpha\n\n- The new plan.\n"
+    fmap (\f -> (sectionStart (foundSection f), fmap sectionStart (foundReplaced f))) (tied doc "Milestone 1")
+      `shouldBe` Just (7, Just 1)
+
+  it "finds the proposal-wide acceptance section outside the milestone sections" $
+    map (\b -> (blockStart b, blockHeading b)) (layoutWide (layoutOf (pageOf text)))
+      `shouldBe` [(76, "Acceptance Criteria")]
 
 sampleText :: IO Text
 sampleText = T.pack <$> readFile "test/fixtures/proposal-table-style.md"

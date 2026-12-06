@@ -9,6 +9,7 @@ module Dfreview.Markdown.Node
   , typeOf
   , childrenOf
   , lineOf
+  , knownLine
   , lastLineOf
   , everyNode
   , inlineText
@@ -45,6 +46,11 @@ childrenOf (Node _ _ children) = children
 lineOf :: Node -> Int
 lineOf (Node (Just position) _ _) = startLine position
 lineOf (Node Nothing _ _) = 1
+
+-- | The line this node starts on, when the parser says. It says for every
+-- block and for most inline nodes, and not for a line break.
+knownLine :: Node -> Maybe Int
+knownLine (Node position _ _) = fmap startLine position
 
 -- | The line this node ends on, counted from 1.
 lastLineOf :: Node -> Int

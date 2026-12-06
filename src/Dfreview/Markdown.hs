@@ -2,10 +2,10 @@
 -- only Markdown reader of the project.
 --
 -- Several questions are asked of the same parsed tree: what a reader sees
--- ('plain', 'headings', 'links', 'tables', 'listItems', 'fields'), and what
--- a reader does not see but the source holds ('hidden', 'visible'). Every
--- function here is a small fold over the tree; none keeps state and none
--- needs a network.
+-- ('plain', 'headings', 'links', 'tables', 'fields'), and what a reader
+-- does not see but the source holds ('hidden', 'visible'). Every function
+-- here is a small fold over the tree; none keeps state and none needs a
+-- network. 'outline' answers several of these questions from one parse.
 module Dfreview.Markdown
   ( Link (..)
   , links
@@ -14,9 +14,9 @@ module Dfreview.Markdown
   , Row (..)
   , Table (..)
   , tables
-  , Item (..)
-  , listItems
-  , paragraphSpans
+  , Seen (..)
+  , seen
+  , seenWithLines
   , Outline (..)
   , outline
   , codeSpans
@@ -35,7 +35,20 @@ import Data.List (nub)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown.Hidden (Hidden (..), hidden, visible)
-import Dfreview.Markdown.Node (Node, childrenOf, everyNode, inlineText, lastLineOf, lineOf, parse, typeOf)
+import Dfreview.Markdown.Blocks
+  ( Heading (..)
+  , Row (..)
+  , Seen (..)
+  , Table (..)
+  , codeBlocksIn
+  , headingsIn
+  , itemLinesIn
+  , ruleLinesIn
+  , seenOf
+  , seenLines
+  , tablesIn
+  )
+import Dfreview.Markdown.Node (Node, childrenOf, everyNode, inlineText, lineOf, parse, typeOf)
 import Dfreview.Regex (Regex, allCaptures, regex)
 
 -- | A link a reader can follow: a Markdown link, an autolink or a bare
@@ -59,109 +72,52 @@ followable node = case typeOf node of
   LINK _ _ -> node : concatMap followable (childrenOf node)
   _ -> concatMap followable (childrenOf node)
 
--- | A heading: its level, its reader-visible text, and the line it starts on.
-data Heading = Heading {headingLevel :: Int, headingText :: Text, headingLine :: Int}
-  deriving stock (Eq, Show)
-
 -- | Every heading, in document order.
 headings :: Text -> [Heading]
 headings = headingsIn . parse
-
-headingsIn :: Node -> [Heading]
-headingsIn root =
-  [ Heading{headingLevel = level, headingText = T.strip (inlineText (childrenOf node)), headingLine = lineOf node}
-  | node <- everyNode root
-  , HEADING level <- [typeOf node]
-  ]
-
--- | One row of a table, with the line it starts on.
-data Row = Row {rowCells :: [Text], rowLine :: Int}
-  deriving stock (Eq, Show)
-
--- | A table: the plain text of its header cells and of each row's cells.
-data Table = Table {tableHeader :: [Text], tableRows :: [Row]}
-  deriving stock (Eq, Show)
 
 -- | Every table, in document order. The first row is the header.
 tables :: Text -> [Table]
 tables = tablesIn . parse
 
-tablesIn :: Node -> [Table]
-tablesIn root =
-  [ tableOf node
-  | node <- everyNode root
-  , TABLE _ <- [typeOf node]
-  ]
-  where
-    tableOf node = case map rowOf (childrenOf node) of
-      [] -> Table{tableHeader = [], tableRows = []}
-      header : rows -> Table{tableHeader = rowCells header, tableRows = rows}
-    rowOf node = Row{rowCells = map cellOf (childrenOf node), rowLine = lineOf node}
-    cellOf cell = T.strip (inlineText (childrenOf cell))
-
--- | A list item: the plain text of its own paragraphs, and the items nested under it.
-data Item = Item {itemText :: Text, itemLine :: Int, itemChildren :: [Item]}
-  deriving stock (Eq, Show)
-
--- | The top-level items of every list, in document order.
-listItems :: Text -> [Item]
-listItems = itemsIn . parse
-
-itemsIn :: Node -> [Item]
-itemsIn = concatMap itemsOf . outerLists
-  where
-    outerLists node = case typeOf node of
-      ITEM -> []
-      LIST _ -> [node]
-      _ -> concatMap outerLists (childrenOf node)
-    itemsOf list = [itemOf node | node <- childrenOf list, ITEM <- [typeOf node]]
-    itemOf item =
-      Item
-        (T.strip (T.intercalate " " (concatMap paragraphText (childrenOf item))))
-        (lineOf item)
-        (concatMap childItems (childrenOf item))
-    paragraphText node = case typeOf node of
-      PARAGRAPH -> [T.strip (inlineText (childrenOf node))]
-      _ -> []
-    childItems node = case typeOf node of
-      ITEM -> [itemOf node]
-      LIST _ -> [itemOf item | item <- childrenOf node, ITEM <- [typeOf item]]
-      _ -> concatMap childItems (childrenOf node)
-
--- | The first and last line of each paragraph that is in no list, quote
--- or table: the running text of the document itself.
-paragraphSpans :: Text -> [(Int, Int)]
-paragraphSpans = paragraphsIn . parse
-
-paragraphsIn :: Node -> [(Int, Int)]
-paragraphsIn root = [(lineOf node, lastLineOf node) | node <- childrenOf root, PARAGRAPH <- [typeOf node]]
-
--- | The blocks of a text that a reader of its layout asks for. Each field
--- holds what the function named in its comment gives, and all four come
--- from one parse of the text.
+-- | The blocks of a text that a reader of its layout asks for, all from
+-- one parse of the text.
 data Outline = Outline
   { outlineHeadings :: [Heading]
-  -- ^ 'headings'
+  -- ^ Every heading, in document order.
   , outlineTables :: [Table]
-  -- ^ 'tables'
-  , outlineItems :: [Item]
-  -- ^ 'listItems'
-  , outlineParagraphs :: [(Int, Int)]
-  -- ^ 'paragraphSpans'
+  -- ^ Every table, in document order.
+  , outlineItemLines :: [Int]
+  -- ^ The lines on which a list item starts, at any depth.
+  , outlineRuleLines :: [Int]
+  -- ^ The lines that are thematic breaks.
+  , outlineCodeBlocks :: [(Int, Int)]
+  -- ^ The first and last line of each code block.
   }
 
--- | Parse a text once and read its headings, tables, list items and
--- paragraphs.
+-- | Parse a text once and read its blocks.
 outline :: Text -> Outline
 outline text =
   Outline
     { outlineHeadings = headingsIn root
     , outlineTables = tablesIn root
-    , outlineItems = itemsIn root
-    , outlineParagraphs = paragraphsIn root
+    , outlineItemLines = itemLinesIn root
+    , outlineRuleLines = ruleLinesIn root
+    , outlineCodeBlocks = codeBlocksIn root
     }
   where
     root = parse text
+
+-- | What a reader sees of a piece of Markdown, and the same with its
+-- inline code blanked ('Seen').
+seen :: Text -> Seen
+seen = seenOf . pure . parse
+
+-- | 'seen', and where the lines of the Markdown are in what a reader
+-- sees: for each piece of it, the place where the piece starts and the
+-- line it is on, counted from 1. The places come in order.
+seenWithLines :: Text -> (Seen, [(Int, Int)])
+seenWithLines = seenLines . pure . parse
 
 -- | Each inline code span, with its line.
 codeSpans :: Text -> [(Int, Text)]

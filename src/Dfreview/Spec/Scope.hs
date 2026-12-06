@@ -1,229 +1,217 @@
--- | Which criteria of a proposal-wide acceptance section a milestone is judged by.
+-- | For whom a criterion of the proposal-wide acceptance section is set:
+-- the milestones it names as its scope, or every milestone.
 --
--- An item that names this milestone applies to it. An item that says it
--- holds for every milestone applies to each. Any other item applies to
--- the grant as a whole, and is judged only at the proposal's last
--- milestone. Items that apply to another milestone are kept aside and
--- not judged.
---
--- The proposal's last milestone is the one with the highest number. A row
--- of a table inside another milestone's section is not a milestone of the
--- proposal, whatever number it holds.
+-- A milestone that a text names is its scope only where it is written as
+-- one: at the start of the text or of a sentence (@Milestone 2: ...@), in
+-- brackets on its own (@(M3)@), after a word of time
+-- (@In Milestone 2, ...@, @... on crates.io by M3@), as a range
+-- (@each milestone after Milestone 1@, @from Milestone 2 onward@), or as
+-- the owner of a part of the review (@the Milestone 4 adoption gate@). A
+-- milestone named in passing (@the crates built in M1@,
+-- @code from Milestone 1@) is no scope.
 module Dfreview.Spec.Scope
-  ( Scoped (..)
-  , scope
+  ( Scope (..)
+  , scopeIn
   ) where
 
-import Data.Containers.ListUtils (nubOrd)
-import Data.List (nub, sortBy)
-import Data.Maybe (listToMaybe)
+import Data.Containers.ListUtils (nubOrdOn)
+import Data.List (sortOn, unsnoc)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (Regex, captures, firstMatch, matches, regexI)
-import Dfreview.Spec.Criteria (Draft (..), blockDrafts)
-import Dfreview.Spec.Page (Page)
-import Dfreview.Spec.Reference (compareNumbers, numKey)
-import Dfreview.Spec.Sections (Section (..), SectionStyle (..), acceptanceBlocks, enclosing)
+import Dfreview.Regex (Regex, captures, located, matches, regex, regexI)
+import Dfreview.Spec.Plan (Plan (..))
+import Dfreview.Spec.Reference (Several (..), compareNumbers, listAfter, milestoneWord, numKey, numberPattern)
 
--- | The proposal-wide criteria this milestone is judged by, and the ones it is not.
-data Scoped = Scoped
-  { scopedJudged :: [Draft]
-  -- ^ Items this milestone is judged by: those that name it, then those
-  -- for every milestone, then those for the whole grant.
-  , scopedNotJudged :: [Text]
-  -- ^ Items that apply to another milestone, or to the whole grant when
-  -- this is not the last milestone. They get no verdict here.
-  , scopedDropped :: Int
-  -- ^ Sentences about how the Fund decides, which are not criteria.
-  }
+-- | For whom a criterion is set.
+data Scope
+  = -- | Every milestone.
+    Every
+  | -- | The milestones it names.
+    Named [Text]
   deriving stock (Eq, Show)
 
--- | The wide acceptance items that belong to the milestone @number@, given the
--- proposal's milestone sections.
-scope :: Page -> [Section] -> Text -> Scoped
-scope page sections number =
-  Scoped
-    { scopedJudged = concat [[d | (d, place) <- classified, place == wanted] | wanted <- [Named, Every, Grant]]
-    , scopedNotJudged = [draftText d | (d, NotJudged) <- classified]
-    , scopedDropped = length [() | (_, Dropped) <- classified]
-    }
+-- | The scope that a text gives, if it gives one. A range takes its
+-- milestones from the plan.
+scopeIn :: Plan -> Text -> Maybe Scope
+scopeIn plan text
+  -- a range with no milestone in it ("each milestone after the last one") still says for whom the text is set
+  | not (null scopes) = Just (Named (nubOrdOn numKey (concat scopes)))
+  | Just (_, final) <- unsnoc (planOrder plan), matches (planFinal plan) text = Just (Named [final])
+  | any everyMilestone (located (planEvery plan) text) = Just Every
+  | otherwise = Nothing
   where
-    classified =
-      [ (d, classify d)
-      | block <- acceptanceBlocks page sections
-      , d <- blockDrafts page block
-      ]
-    numbers = nubOrd (sortBy compareNumbers [sectionNumber s | (s, around) <- enclosing sections, not (rowInside s around)])
-    lastNumber = listToMaybe (reverse numbers)
-    oneMilestone = length numbers <= 1
-    -- a table row inside the section of a milestone with another number
-    rowInside s around =
-      sectionStyle s == TableRow
-        && any ((/= numKey (sectionNumber s)) . numKey . sectionNumber) around
+    scopes = mapMaybe (scopeOf plan text) (mentionsIn plan text)
+    -- "all milestones" after "upon completion of" is the end of the grant, not each milestone
+    everyMilestone (at, whole, _) =
+      not (matches (regexI "\\Aall\\b") whole)
+        || not (matches doneBefore (T.take (min 40 at) (T.drop (max 0 (at - 40)) text)))
 
-    classify d
-      | isProcess (draftText d) = Dropped
-      | oneMilestone = Named
-      | numKey number `elem` map numKey named = Named
-      | mentionsEvery (draftText d) = Every
-      | not (null named) = NotJudged
-      | fmap numKey lastNumber == Just (numKey number) = Grant
-      | otherwise = NotJudged
-      where
-        named = scopedMentions numbers (draftText d)
+-- | A place where a text names milestones.
+data Mention = Mention
+  { mentionAt :: Int
+  , mentionEnd :: Int
+  -- ^ Where it ends, with the range or the list after its first number.
+  , mentionNumbers :: [Text]
+  , mentionLater :: Bool
+  -- ^ @Milestone 3+@: that milestone and the later ones.
+  }
 
--- | How a proposal-wide criterion stands to one milestone.
-data Place
-  = -- | It names the milestone.
-    Named
-  | -- | It says it holds for every milestone.
-    Every
-  | -- | It applies to the whole grant, and this is the last milestone.
-    Grant
-  | -- | It applies to another milestone, or to the whole grant when this
-    -- is not the last milestone.
-    NotJudged
-  | -- | It says how the Fund decides.
-    Dropped
-  deriving stock Eq
+-- | How much of a text after a milestone's number its range or its list
+-- is read in.
+listRoom :: Int
+listRoom = 240
 
--- Mentions ---------------------------------------------------------------
-
--- | The milestones an item names as its scope. An item names a milestone
--- by a range (@from Milestone 2@), by a preposition (@by Milestone 2@), by
--- a leading @Milestone N:@, by a bracketed @(MN)@, or by a phrase like
--- @the Milestone 4 adoption gate@.
-scopedMentions :: [Text] -> Text -> [Text]
-scopedMentions numbers text = nub (concatMap scopeOf (milestoneMentions text))
+-- | Where a text names milestones, in order: a milestone word with its
+-- number; @M@ with its number where the proposal has that milestone, since
+-- @M1@ may as well name a chip; and a phase, a stage or a tranche with its
+-- number where the proposal's section is written with that word. A range
+-- or a list that the bot cannot read names its first milestone.
+mentionsIn :: Plan -> Text -> [Mention]
+mentionsIn plan text = sortOn mentionAt (both <> phases)
   where
-    scopeOf (at, end, n)
-      | fromPrefix before = fromMilestone numbers n
-      | prepPrefix before = [n]
-      | atStart before || bracket before after = [n]
-      | matches theBefore before && matches ownPart after = [n]
-      | otherwise = []
+    wordMentions = readAll (located milestoneNamed text) [] (\gs -> at 1 gs) (\gs -> "s" `T.isSuffixOf` T.toLower (at 0 gs)) (\_ _ -> True)
+    short = readAll (located shortNamed text) wordMentions (at 0) (const False) (\n _ -> Set.member (numKey n) (planKeys plan))
+    both = sortOn mentionAt (wordMentions <> short)
+    phases
+      | Map.null (planWords plan) = []
+      | otherwise =
+          readAll
+            (located phaseNamed text)
+            both
+            (at 2)
+            (not . T.null . at 1)
+            (\n gs -> maybe False (Set.member (T.toLower (at 0 gs))) (Map.lookup (numKey n) (planWords plan)))
+    at i groups = fromMaybe "" (lookup i (zip [0 :: Int ..] groups))
+
+    -- One kind of mention, in the text's order. A match inside the list of
+    -- a mention before it, or inside a mention of another kind, is that
+    -- mention's.
+    readAll found taken first plural keep = go found taken 0
       where
-        before = T.toLower (T.take at text)
-        after = T.drop end text
+        go [] _ _ = []
+        go ((place, whole, groups) : more) others reached =
+          let others' = dropWhile ((<= place) . mentionEnd) others
+              inside = place < reached || maybe False ((<= place) . mentionAt) (fmap fst (uncons' others'))
+              end = place + T.length whole
+              list = listAfter (first groups) (T.take listRoom (T.drop end text)) (plural groups)
+              reached' = end + maybe 0 severalLength list
+              numbers = filter (`keep` groups) (fromMaybe [first groups] (list >>= severalNumbers))
+              later = charAt (reached' - 1) == "+" || charAt reached' == "+"
+              made = Mention{mentionAt = place, mentionEnd = reached', mentionNumbers = numbers, mentionLater = later}
+           in if inside
+                then go more others' reached
+                else [made | not (null numbers)] <> go more others' reached'
+    uncons' xs = case xs of
+      x : rest -> Just (x, rest)
+      [] -> Nothing
+    charAt i = if i < 0 then "" else T.take 1 (T.drop i text)
 
-    atStart before = T.null (T.strip before) || T.isSuffixOf ":" (T.strip before)
-    bracket before after =
-      T.isSuffixOf "(" (T.stripEnd before) && T.isPrefixOf ")" (T.stripStart after)
+-- | The milestones that a mention sets a text for, by the words around
+-- it; nothing where it names no scope.
+scopeOf :: Plan -> Text -> Mention -> Maybe [Text]
+scopeOf plan text m
+  -- "each milestone after Milestone 1", "every milestone up to Milestone 3"
+  | Just [word] <- captures (planRange plan) before = Just (ranged (T.toLower word))
+  | Just [word] <- captures fromBefore before =
+      if T.toLower word /= "from" || mentionLater m || matches onward after
+        then Just (from first True)
+        else -- "from Milestone 2 to Milestone 4" is a range; "code from Milestone 1" names no scope
+          if length (mentionNumbers m) > 1 then Just (mentionNumbers m) else Nothing
+  | matches startsClause before || (matches (regex "[(\\[]\\s*\\z") before && matches (regex "\\A\\s*[)\\]]") after) = Just onwardNumbers
+  -- "... is live — Milestone 4."
+  | matches (regex "\\s[—–-]\\s*\\z") before && matches (regex "\\A\\s*[.;]?\\s*\\z") after = Just (mentionNumbers m)
+  | (place, _, _) : _ <- located preposition before =
+      let wordsBefore = T.words (T.take place before)
+          (w3, w2, w1) = case reverse wordsBefore of
+            a : b : c : _ -> (c, b, a)
+            [a, b] -> ("", b, a)
+            [a] -> ("", "", a)
+            [] -> ("", "", "")
+       in if matches participle w1 && not (matches be w2) && not ("ly" `T.isSuffixOf` T.toLower w2 && matches be w3)
+            then Nothing
+            else Just onwardNumbers
+  | matches (regexI "(?:\\A|\\s)the\\s+\\z") before && matches ownPart after = Just (mentionNumbers m)
+  | otherwise = Nothing
+  where
+    -- cut from a longer text, what is before starts with a mark that no
+    -- pattern reads as the start of the text
+    before
+      | mentionAt m <= 120 = T.take (mentionAt m) text
+      | otherwise = "\0" <> T.take 120 (T.drop (mentionAt m - 120) text)
+    after = T.take 120 (T.drop (mentionEnd m) text)
+    numbers = mentionNumbers m
+    first = fromMaybe "" (fmap fst (uncons'' numbers))
+    final = maybe "" snd (unsnoc numbers)
+    uncons'' xs = case xs of
+      x : rest -> Just (x, rest)
+      [] -> Nothing
+    from n inclusive = [x | x <- planOrder plan, let c = compareNumbers x n, c == GT || (inclusive && c == EQ)]
+    upTo n inclusive = [x | x <- planOrder plan, let c = compareNumbers x n, c == LT || (inclusive && c == EQ)]
+    -- "Milestone 3+", "Milestone 2 onward": the later milestones too
+    onwardNumbers
+      | mentionLater m || matches onward after = nubOrdOn numKey (numbers <> from final False)
+      | otherwise = numbers
+    ranged word
+      | word `elem` ["after", "following"] = from final False
+      | word `elem` ["before", "until", "till"] = upTo first False
+      | word == "through" || "up" `T.isPrefixOf` word = upTo final True
+      | otherwise = from first True
 
-theBefore :: Regex
-theBefore = regexI "(?:^|\\s)the\\s+$"
+-- Patterns ---------------------------------------------------------------
 
--- | The words that may follow @the Milestone 4@ to name something that
--- belongs to the milestone: its gate, its tranches, its review.
+milestoneNamed :: Regex
+milestoneNamed = regexI ("\\b(" <> milestoneWord <> ")\\s*#?\\s*(" <> numberPattern <> ")\\+?(?=\\W|\\z)")
+
+-- | A milestone shortened to a capital M and its number (@M4@, @M2\/M3@).
+-- At most a small letter follows the digits, so @M2M@ is none.
+shortNamed :: Regex
+shortNamed = regex "\\bM(\\d+(?:\\.\\d+)?[a-z]?)(?=\\W|\\z)"
+
+-- | A phase, a stage or a tranche with its number.
+phaseNamed :: Regex
+phaseNamed = regexI ("\\b(phase|stage|tranche)(s?)\\s*#?\\s*(" <> numberPattern <> ")\\+?(?=\\W|\\z)")
+
+-- | The start of the text or of one of its sentences or clauses, with
+-- quotation marks and marks of emphasis left aside.
+startsClause :: Regex
+startsClause = regex "(?:\\A|[.;:!?]\\s)[\\s\"'“‘*_]*\\z"
+
+-- | A word that makes the milestone after it the time of what is said.
+preposition :: Regex
+preposition = regexI "(?<=\\A|[\\s(,;:])(?:at|for|in|by|during|within|upon)\\s+\\z"
+
+-- | "built" in "the crates built in M1": with no form of "be" before it,
+-- a participle that describes the word before it.
+participle :: Regex
+participle =
+  regexI
+    ( "\\A(?:\\w+ed|built|made|done|written|run|begun|given|shown|taken|grown|known|drawn|set|put|kept|held"
+        <> "|sent|spent|paid|found|brought|bought|sold|told|won|led|met|left)\\z"
+    )
+
+be :: Regex
+be = regexI "\\A(?:is|are|was|were|be|been|being|gets?|got|becomes?)\\z"
+
+-- | What "the Milestone 4" names when it is the milestone's own:
+-- @the Milestone 4 adoption gate@, @the Milestone 2 review@.
 ownPart :: Regex
 ownPart =
   regexI
-    ( "^(?:['’]s)?\\s+(?:[\\w-]+\\s+){0,2}?(?:gates?|tranches?|payments?|payouts?|acceptance|reviews?|reports?"
+    ( "\\A(?:['’]s)?\\s+(?:[\\w-]+\\s+){0,2}?(?:gates?|tranches?|payments?|payouts?|acceptance|reviews?|reports?"
         <> "|deliver(?:y|ables?)|submissions?|completion|sign-?off|deadline)\\b"
     )
 
-fromPrefix :: Text -> Bool
-fromPrefix =
-  matches (regexI "(?:^|[\\s(])(?:from|since|starting\\s+(?:with|from))\\s+$")
+-- | @from Milestone 2 onward@, @Milestone 3 and later@.
+onward :: Regex
+onward = regexI "\\A\\s*(?:on(?:wards?)?|forward|and\\s+(?:later|beyond|after|on(?:wards?)?))\\b"
 
-prepPrefix :: Text -> Bool
-prepPrefix =
-  matches (regexI "(?:^|[\\s(,])(?:at|for|in|by|during|within|upon)\\s+$")
+-- | "from" or "since" before a milestone.
+fromBefore :: Regex
+fromBefore = regexI "(?<=\\A|[\\s(,;:])(from|since|starting\\s+(?:with|from|at)|beginning\\s+(?:with|at))\\s+\\z"
 
-fromMilestone :: [Text] -> Text -> [Text]
-fromMilestone numbers n = filter (\x -> compareNumbers x n /= LT) numbers
-
--- | Each milestone a text names, with the place it is named at and where that
--- mention ends.
-milestoneMentions :: Text -> [(Int, Int, Text)]
-milestoneMentions text =
-  [ (at, at + T.length matched, numKey n)
-  | (at, matched) <- occurrences mentionRegex text
-  , Just [n] <- [captures mentionRegex matched]
-  ]
-
-mentionRegex :: Regex
-mentionRegex =
-  regexI
-    ( "\\b(?:(?:mileston(?:e)?s?|phase|stage|tranche)\\s*#?\\s*|m(?=\\d)\\s*#?\\s*)"
-        <> "([A-LN-Z]?\\d+(?:\\.\\d+)?[a-z]?)"
-    )
-
--- | Whether the item says it holds for every milestone. @all milestones@ after
--- @upon completion of@ names the end of the grant, not each milestone.
-mentionsEvery :: Text -> Bool
-mentionsEvery text =
-  any notAfterCompletion (occurrences everyRegex lowered)
-  where
-    lowered = T.toLower text
-    notAfterCompletion (at, _) =
-      not
-        ( "upon completion of"
-            `T.isInfixOf` T.take 40 (T.drop (max 0 (at - 40)) lowered)
-        )
-
-everyRegex :: Regex
-everyRegex =
-  regexI "\\b(?:each|every|all|per)\\s+(?:of\\s+)?(?:the\\s+)?(?:[a-z]+\\s+)?milestones?\\b"
-
--- | The matches of a pattern in a text, with the offset each starts at.
-occurrences :: Regex -> Text -> [(Int, Text)]
-occurrences r text = go 0 text
-  where
-    go offset s =
-      case firstMatch r s of
-        Nothing -> []
-        Just matched ->
-          let (before, after) = T.breakOn matched s
-              at = offset + T.length before
-           in (at, matched) : go (at + T.length matched) (T.drop (T.length matched) after)
-
--- | Whether a sentence only says how the Fund decides, and names no work.
-isProcess :: Text -> Bool
-isProcess text =
-  not (matches workRegex t)
-    && ( matches deciderActsRegex t
-           || (matches decidedRegex t && matches deciderWordRegex t)
-           || matches acceptanceIsRegex t
-           || matches paymentIsRegex t
-       )
-  where
-    t = T.strip text
-
-workRegex :: Regex
-workRegex =
-  regexI
-    ( "\\b(?:publish\\w*|deliver\\w*|implement\\w*|merg\\w*|deploy\\w*|document\\w*|tests?|tested"
-        <> "|open[- ]source\\w*|provid\\w*|complet\\w*|ship\\w*|build\\w*|built|demo\\w*|integrat\\w*"
-        <> "|code|sdk|library|repositor\\w*|api|licen[cs]\\w*|release[sd]?\\s+(?:on|to|as|under|in)\\b)"
-    )
-
-deciderActsRegex :: Regex
-deciderActsRegex =
-  regexI
-    ( "\\b(?:committee|foundation|reviewers?|voters?|fund)\\b[^.]{0,80}"
-        <> "\\b(?:accepts?|approves?|reviews?|evaluates?|assesses?|judges?|decides?|votes?)\\b"
-    )
-
-decidedRegex :: Regex
-decidedRegex =
-  regexI
-    ( "^\\s*(?:(?:each|every|all|the|this|a)\\s+)?(?:(?:milestones?|tranches?|payments?|funds?|deliverables?)"
-        <> "\\s+(?:is|are|will\\s+be|shall\\s+be|gets?|got)\\s+"
-        <> "(?:accepted|approved|reviewed|evaluated|assessed|voted\\s+on|paid|released|disbursed))\\b"
-    )
-
-deciderWordRegex :: Regex
-deciderWordRegex = regexI "\\b(?:committee|foundation|reviewers?|voters?|fund)\\b"
-
-paymentIsRegex :: Regex
-paymentIsRegex =
-  regexI "^\\s*(?:payments?|funds?)\\s+(?:is|are|will\\s+be)\\s+(?:released|paid|disbursed)\\b"
-
-acceptanceIsRegex :: Regex
-acceptanceIsRegex =
-  regexI
-    ( "^\\s*acceptance\\s+(?:of\\s+[^.]{1,60}?\\s+)?"
-        <> "(?:depends|rests|is\\s+(?:decided|determined|granted|given|based)"
-        <> "|will\\s+be\\s+(?:decided|determined|granted|given|based))\\b"
-    )
+-- | Words before "all milestones" that make it the end of the grant.
+doneBefore :: Regex
+doneBefore = regexI "\\b(?:after|upon|once|when|until|before|following|(?:end|completion|close|conclusion)\\s+of)\\s+(?:the\\s+)?\\z"

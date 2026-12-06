@@ -152,6 +152,7 @@ library
     Dfreview.Json
     Dfreview.Kind
     Dfreview.Markdown
+    Dfreview.Markdown.Blocks
     Dfreview.Markdown.Hidden
     Dfreview.Markdown.Node
     Dfreview.Marks
@@ -202,15 +203,23 @@ library
     Dfreview.Sandbox.Signing
     Dfreview.Sandbox.Templates
     Dfreview.Spec
+    Dfreview.Spec.Bare
     Dfreview.Spec.Criteria
+    Dfreview.Spec.Draft
+    Dfreview.Spec.Find
     Dfreview.Spec.Labels
+    Dfreview.Spec.Milestone
     Dfreview.Spec.Page
+    Dfreview.Spec.Plan
+    Dfreview.Spec.Process
     Dfreview.Spec.Proposal
     Dfreview.Spec.Proposal.File
     Dfreview.Spec.Reference
     Dfreview.Spec.Scope
     Dfreview.Spec.Sections
     Dfreview.Spec.Sentences
+    Dfreview.Spec.Tables
+    Dfreview.Spec.Walk
     Dfreview.State
     Dfreview.Text
     Dfreview.Toml

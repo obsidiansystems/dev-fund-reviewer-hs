@@ -2,71 +2,62 @@ module Dfreview.Spec.ScopeSpec (spec) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Spec.Criteria (Draft (..))
 import Dfreview.Spec.Page (pageOf)
+import Dfreview.Spec.Plan (planOf)
+import Dfreview.Spec.Process (isProcess)
 import Dfreview.Spec.Scope
-import Dfreview.Spec.Sections (milestoneSections)
+import Dfreview.Spec.Sections (layoutOf)
 import Test.Hspec
+
+-- | The scope a sentence gives in a proposal with three milestones.
+scopeOf :: Text -> Maybe Scope
+scopeOf = scopeIn (planOf page (layoutOf page))
+  where
+    page = pageOf threeMilestones
 
 spec :: Spec
 spec = describe "Dfreview.Spec.Scope" $ do
-  sample <- runIO (pageOf <$> sampleText)
-  it "judges this grant's dogfooding clause at every milestone and drops how the Fund decides" $ do
-    let sections = milestoneSections sample
-        atOne = scope sample sections "1"
-        atThree = scope sample sections "3"
-        dogfooding =
-          "The bot reviews every milestone of this grant itself, using what has been delivered up to that point, and the grader checks that report with the rest."
-    map draftText (scopedJudged atOne) `shouldBe` [dogfooding]
-    scopedNotJudged atOne `shouldBe` []
-    scopedDropped atOne `shouldBe` 2
-    map draftText (scopedJudged atThree) `shouldBe` [dogfooding]
-    scopedNotJudged atThree `shouldBe` []
-    scopedDropped atThree `shouldBe` 2
+  it "sets a sentence for every milestone when it says so" $ do
+    scopeOf "Each milestone is accepted when its deliverables are merged." `shouldBe` Just Every
+    scopeOf "All code of every milestone is published under Apache 2.0." `shouldBe` Just Every
 
-  it "sends items that name no milestone to the last milestone, and not to milestone 1" $ do
-    let wide = pageOf wideStyle
-        sections = milestoneSections wide
-        atOne = scope wide sections "1"
-        atThree = scope wide sections "3"
-        grantWide = "The final report covers the whole grant."
-    map draftText (scopedJudged atOne)
-      `shouldMatchList` [ "Each milestone is accepted when its deliverables are merged."
-                        , "(M1) The wallet signs transfers for every user."
-                        ]
-    scopedNotJudged atOne
-      `shouldMatchList` [ grantWide
-                        , "Milestone 2: the beta API is live for every user."
-                        , "At Milestone 3, the adoption count is 10."
-                        , "From Milestone 2 onward, each release has notes."
-                        , "Upon completion of all milestones, the final report is published."
-                        ]
-    map draftText (scopedJudged atThree)
-      `shouldMatchList` [ "Each milestone is accepted when its deliverables are merged."
-                        , grantWide
-                        , "At Milestone 3, the adoption count is 10."
-                        , "From Milestone 2 onward, each release has notes."
-                        , "Upon completion of all milestones, the final report is published."
-                        ]
-    scopedNotJudged atThree
-      `shouldMatchList` [ "Milestone 2: the beta API is live for every user."
-                        , "(M1) The wallet signs transfers for every user."
-                        ]
-    scopedDropped atOne `shouldBe` 2
+  it "gives no scope to a sentence that names no milestone" $
+    scopeOf "The final report covers the whole grant." `shouldBe` Nothing
 
-  it "makes every item this milestone's when the proposal has one milestone" $ do
-    let page = pageOf oneMilestone
-        sections = milestoneSections page
-        result = scope page sections "1"
-    map draftText (scopedJudged result)
-      `shouldBe` ["The final report covers the whole grant."]
-    scopedNotJudged result `shouldBe` []
+  it "reads a milestone at the start, in brackets, and after a word of time as the scope" $ do
+    scopeOf "Milestone 2: the beta API is live for every user." `shouldBe` Just (Named ["2"])
+    scopeOf "(M1) The wallet signs transfers for every user." `shouldBe` Just (Named ["1"])
+    scopeOf "At Milestone 3, the adoption count is 10." `shouldBe` Just (Named ["3"])
+    scopeOf "The client is on crates.io by M2." `shouldBe` Just (Named ["2"])
 
-sampleText :: IO Text
-sampleText = T.pack <$> readFile "test/fixtures/proposal-table-style.md"
+  it "reads a range of milestones from the proposal's own milestones" $ do
+    scopeOf "From Milestone 2 onward, each release has notes." `shouldBe` Just (Named ["2", "3"])
+    scopeOf "Each milestone after Milestone 1 ships release notes." `shouldBe` Just (Named ["2", "3"])
+    scopeOf "Every milestone up to Milestone 2 is reviewed by the grader." `shouldBe` Just (Named ["1", "2"])
+    scopeOf "Milestones 1-2: all code has tests." `shouldBe` Just (Named ["1", "2"])
 
-wideStyle :: Text
-wideStyle =
+  it "gives no scope to a milestone named in passing" $ do
+    scopeOf "The crates built in M1 are documented." `shouldBe` Nothing
+    scopeOf "The audit covers code from Milestone 1." `shouldBe` Nothing
+
+  it "reads a part of the review that is the milestone's own" $
+    scopeOf "The Milestone 3 adoption gate is met." `shouldBe` Just (Named ["3"])
+
+  it "reads the last milestone by its place" $
+    scopeOf "The final milestone includes a security audit." `shouldBe` Just (Named ["3"])
+
+  it "takes all milestones after their completion for the end of the grant" $
+    scopeOf "Upon completion of all milestones, the final report is published." `shouldBe` Nothing
+
+  it "tells sentences about how the Fund decides from criteria" $ do
+    isProcess "The Tech & Ops Committee accepts each milestone against the criteria above." `shouldBe` True
+    isProcess "Payment is released upon acceptance." `shouldBe` True
+    isProcess "Each milestone will be reviewed and accepted by the committee." `shouldBe` True
+    isProcess "The committee reviews the published SDK." `shouldBe` False
+    isProcess "Each milestone is reviewed by an independent auditor." `shouldBe` False
+
+threeMilestones :: Text
+threeMilestones =
   T.unlines
     [ "## Milestone 1: Alpha"
     , "- **Deliverables:** A wallet for every user."
@@ -76,35 +67,4 @@ wideStyle =
     , ""
     , "## Milestone 3: Gamma"
     , "- **Deliverables:** A report for every user."
-    , ""
-    , "## Acceptance Criteria"
-    , ""
-    , "Each milestone is accepted when its deliverables are merged."
-    , ""
-    , "The final report covers the whole grant."
-    , ""
-    , "Milestone 2: the beta API is live for every user."
-    , ""
-    , "At Milestone 3, the adoption count is 10."
-    , ""
-    , "(M1) The wallet signs transfers for every user."
-    , ""
-    , "From Milestone 2 onward, each release has notes."
-    , ""
-    , "The Tech & Ops Committee accepts each milestone against the criteria above."
-    , ""
-    , "Upon completion of all milestones, the final report is published."
-    , ""
-    , "Payment is released upon acceptance."
-    ]
-
-oneMilestone :: Text
-oneMilestone =
-  T.unlines
-    [ "## Milestone 1: Alpha"
-    , "- **Deliverables:** A wallet for every user."
-    , ""
-    , "## Acceptance Criteria"
-    , ""
-    , "The final report covers the whole grant."
     ]

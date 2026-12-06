@@ -1,24 +1,54 @@
 module Dfreview.Spec.ReferenceSpec (spec) where
 
+import Data.Text (Text)
 import Dfreview.Spec.Reference
 import Test.Hspec
+
+numberOf :: Text -> Maybe Text
+numberOf = refNumber . milestoneOf
 
 spec :: Spec
 spec = describe "Dfreview.Spec.Reference" $ do
   it "reads the milestone number from the title forms proposals use" $ do
-    milestoneNumber "Milestone 2" `shouldBe` Just "2"
-    milestoneNumber "M1" `shouldBe` Just "1"
-    milestoneNumber "Milestone 3b" `shouldBe` Just "3b"
-    milestoneNumber "Phase 2: Rollout" `shouldBe` Just "2"
-    milestoneNumber "Mileston 2" `shouldBe` Just "2"
-    milestoneNumber "Some grant #912 - Milestone 1: Report Bot on LocalNet" `shouldBe` Just "1"
+    numberOf "Milestone 2" `shouldBe` Just "2"
+    numberOf "M1" `shouldBe` Just "1"
+    numberOf "Milestone 3b" `shouldBe` Just "3b"
+    numberOf "Phase 2: Rollout" `shouldBe` Just "2"
+    numberOf "Mileston 2" `shouldBe` Just "2"
+    numberOf "Some grant #912 - Milestone 1: Report Bot on LocalNet" `shouldBe` Just "1"
 
-  it "names no milestone when the title names several or none" $ do
-    milestoneNumber "Milestones 1-3: Core" `shouldBe` Nothing
-    milestoneNumber "Milestone 1 and Milestone 2" `shouldBe` Nothing
-    milestoneNumber "M1/M2" `shouldBe` Nothing
-    milestoneNumber "Milestones and Deliverables" `shouldBe` Nothing
-    milestoneNumber "Some grant" `shouldBe` Nothing
+  it "reads the milestone's name after its number" $ do
+    refTitle (milestoneOf "Some grant #912 - Milestone 1: Report Bot on LocalNet") `shouldBe` Just "Report Bot on LocalNet"
+    refTitle (milestoneOf "Milestone 2 (Performance Based): SDK") `shouldBe` Just "SDK"
+    refTitle (milestoneOf "Milestone 2") `shouldBe` Nothing
+
+  it "reads the words after the PR's number first, since a grant's own name can hold a phase" $
+    numberOf "Wallet Phase 2 #912 - Milestone 1: Core" `shouldBe` Just "1"
+
+  it "names no single milestone when the title names several" $ do
+    refSeveral (milestoneOf "Milestones 1-3: Core") `shouldBe` ["1", "2", "3"]
+    refSeveral (milestoneOf "Milestone 1 and Milestone 2") `shouldBe` ["1", "2"]
+    refSeveral (milestoneOf "M1/M2") `shouldBe` ["1", "2"]
+    numberOf "Milestones 1-3: Core" `shouldBe` Nothing
+
+  it "takes a hyphen between blanks for a range only after a plural or before another milestone" $ do
+    numberOf "Milestone 2 - 4 weeks of work" `shouldBe` Just "2"
+    refSeveral (milestoneOf "Milestones 2 - 4") `shouldBe` ["2", "3", "4"]
+
+  it "takes no amount and no year after a comma for a milestone" $
+    numberOf "Milestone 4, 100,000 CC" `shouldBe` Just "4"
+
+  it "says so when the title has the word and no number it can read" $ do
+    refUnread (milestoneOf "Milestones and Deliverables") `shouldBe` True
+    refUnread (milestoneOf "Some grant") `shouldBe` False
+    numberOf "Some grant" `shouldBe` Nothing
+
+  it "holds two writings of one number equal, and sorts numbers as a reader would" $ do
+    numKey "01.2" `shouldBe` numKey "1.2"
+    numKey "3B" `shouldBe` numKey "3b"
+    compareNumbers "2" "10" `shouldBe` LT
+    compareNumbers "1.2" "1.10" `shouldBe` LT
+    compareNumbers "3a" "3b" `shouldBe` LT
 
   it "reads the PRs an issue names, the title's first" $
     proposalPrs

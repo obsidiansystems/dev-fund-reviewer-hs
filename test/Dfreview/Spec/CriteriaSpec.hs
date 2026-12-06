@@ -3,9 +3,11 @@ module Dfreview.Spec.CriteriaSpec (spec) where
 import Control.Exception (evaluate)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Spec.Criteria
+import Dfreview.Spec.Find (findSection)
+import Dfreview.Spec.Milestone (Reading (..), milestoneReading, readingCriteria)
 import Dfreview.Spec.Page (pageOf)
-import Dfreview.Spec.Sections
+import Dfreview.Spec.Reference (milestoneOf)
+import Dfreview.Spec.Sections (layoutOf)
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
 import System.Timeout (timeout)
 import Test.Hspec
@@ -14,7 +16,7 @@ spec :: Spec
 spec = describe "Dfreview.Spec.Criteria" $ do
   text <- runIO sampleText
   it "makes one acceptance criterion per sentence of Milestone 2's Done when cell" $ do
-    let criteria = draftsFor text "2"
+    let criteria = maybe [] readingItems (readingFor text "2")
     map criterionId criteria `shouldBe` ["A1", "A2", "A3", "A4", "A5", "A6"]
     map criterionKind criteria `shouldBe` replicate 6 Acceptance
     map criterionText criteria
@@ -26,10 +28,10 @@ spec = describe "Dfreview.Spec.Criteria" $ do
                  , "Findings and how often the two runs agree are reported separately."
                  ]
 
-  it "reads eight acceptance criteria from Milestone 1's Done when cell" $ do
-    let criteria = draftsFor text "1"
-    length criteria `shouldBe` 8
-    map criterionId criteria `shouldBe` ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8"]
+  it "reads eight acceptance criteria from Milestone 1's Done when cell, and one more that holds for every milestone" $ do
+    let reading = readingFor text "1"
+    fmap (map criterionId . readingItems) reading `shouldBe` Just ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8"]
+    fmap (map criterionId . readingGeneral) reading `shouldBe` Just ["A9"]
 
   it "reads labelled bullets, joins nested bullets and drops short items" $ do
     let criteria = criteriaOf headingStyle "1"
@@ -54,15 +56,23 @@ spec = describe "Dfreview.Spec.Criteria" $ do
 
   it "reads one paragraph of sixteen thousand lines in a time that grows with their number" $ do
     let long = "## Milestone 1: Alpha\n\nDeliverables:\n" <> T.replicate 16000 "a\n"
-    timeout 10000000 (evaluate (length (draftsFor long "1"))) `shouldReturn` Just 1
+    -- one criterion of 32,000 characters is past the bound, which leaves the milestone none
+    timeout 10000000 (evaluate (length (draftsFor long "1"))) `shouldReturn` Just 0
+
+  it "gives a milestone no criteria, and says why, when one of them runs past the bound" $ do
+    let long = "## Milestone 1: Alpha\n\n- **Deliverables:**\n  - A client.\n  - " <> T.replicate 9000 "x" <> "\n"
+        reading = readingFor long "1"
+    readingCriteria <$> reading `shouldBe` Just []
+    fmap (any ("runs past 8000 characters" `T.isInfixOf`) . readingNotes) reading `shouldBe` Just True
 
 draftsFor :: Text -> Text -> [Criterion]
-draftsFor text number =
-  case findSection number (milestoneSections page) of
-    Nothing -> []
-    Just section -> numberDrafts (sectionDrafts page section)
+draftsFor text number = maybe [] readingCriteria (readingFor text number)
+
+readingFor :: Text -> Text -> Maybe Reading
+readingFor text number = milestoneReading page layout <$> findSection page layout (milestoneOf ("Milestone " <> number))
   where
     page = pageOf text
+    layout = layoutOf page
 
 criteriaOf :: Text -> Text -> [Criterion]
 criteriaOf = draftsFor

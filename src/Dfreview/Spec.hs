@@ -4,29 +4,21 @@
 -- the few GitHub reads that the proposal needs.
 module Dfreview.Spec
   ( loadSpec
-  , proposalCriteria
-  , issueCriteria
   ) where
 
-import Data.List (nub)
-import Data.Maybe (fromMaybe, isJust, listToMaybe)
+import Data.Containers.ListUtils (nubOrd)
+import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
-import Data.Vector qualified as V
 import Dfreview.GitHub (GitHub, Issue (..))
-import Dfreview.Spec.Criteria (numberDrafts, sectionDrafts)
-import Dfreview.Spec.Page (Page (..), pageOf)
+import Dfreview.Spec.Find (Found (..), findSection)
+import Dfreview.Spec.Milestone (NotJudged (..), Reading (..), bodyReading, linesText, milestoneReading, readingCriteria)
+import Dfreview.Spec.Page (Page, pageOf)
 import Dfreview.Spec.Proposal (Loaded (..), ReadResult (..), readProposal)
 import Dfreview.Spec.Proposal.File (fieldValue)
-import Dfreview.Spec.Reference (milestoneNumber, proposalPrs)
-import Dfreview.Spec.Scope (Scoped (..), scope)
-import Dfreview.Spec.Sections
-  ( Section (..)
-  , SectionStyle (..)
-  , findSection
-  , milestoneSections
-  )
+import Dfreview.Spec.Reference (MilestoneRef (..), milestoneOf, proposalPrs)
+import Dfreview.Spec.Sections (Layout, Section (..), layoutOf)
 import Dfreview.Types.Milestone
   ( Criterion (..)
   , CriterionKind (..)
@@ -42,75 +34,88 @@ loadSpec :: GitHub -> Maybe UTCTime -> Issue -> IO Spec
 loadSpec gh cutoff issue = do
   let title = issueTitle issue
       body = issueBody issue
-      number = milestoneNumber title
+      ref = milestoneOf title
+      number = refNumber ref
       prs = proposalPrs title body
   if null prs
-    then pure (fromIssue "the issue names no proposal PR" number body [])
+    then pure (fromIssue "the issue names no proposal PR" number body)
     else case number of
-      Nothing -> pure (fromIssue "the issue title names no single milestone" Nothing body [])
+      Nothing -> pure (fromIssue "the issue title names no single milestone" Nothing body)
       Just n -> do
-        (tied, reasons) <- tryPrs gh cutoff n prs
+        (tied, reasons) <- tryPrs gh cutoff ref n prs
         case tied of
-          Just (pr, loaded, found, notes) -> pure (fromProposal pr loaded found notes (Just n))
-          Nothing -> pure (fromIssue (noSectionReason n reasons) number body [])
+          Just (pr, tie, notes) -> pure (fromProposal pr tie notes (Just n))
+          Nothing -> pure (fromIssue (noSectionReason n reasons) number body)
+
+-- | A proposal file with the section it holds for the milestone.
+data Tie = Tie
+  { tieLoaded :: Loaded
+  , tiePage :: Page
+  , tieLayout :: Layout
+  , tieFound :: Found
+  }
 
 -- | Try each PR in order; an approved text wins over the head of a PR that is not
 -- merged, so a tie on the head is kept until a merged PR ties or the list ends.
 tryPrs
   :: GitHub
   -> Maybe UTCTime
+  -> MilestoneRef
   -> Text
   -> [Int]
-  -> IO (Maybe (Int, Loaded, Section, [Text]), [(Int, Text, [Text])])
-tryPrs gh cutoff n prs = go [] Nothing prs
+  -> IO (Maybe (Int, Tie, [Text]), [(Int, Text, [Text])])
+tryPrs gh cutoff ref n = go [] Nothing
   where
     go reasons open [] = pure (open, reverse reasons)
     go reasons open (pr : rest) = do
       result <- readProposal gh cutoff pr
       case result of
         ReadNone why notes -> go ((pr, why, notes) : reasons) open rest
-        ReadFiles loads notes -> case firstSection n loads of
+        ReadFiles loads notes -> case firstSection loads of
           Nothing ->
             go
               ((pr, "PR #" <> showText pr <> " has no section for Milestone " <> n, notes) : reasons)
               open
               rest
-          Just (loaded, found)
-            | isMerged (loadedProposal loaded) -> pure (Just (pr, loaded, found, notes), reverse reasons)
+          Just tie
+            | isMerged (loadedProposal (tieLoaded tie)) -> pure (Just (pr, tie, notes), reverse reasons)
             | otherwise ->
                 go
                   ((pr, "PR #" <> showText pr <> " is not merged", notes) : reasons)
-                  (Just (pr, loaded, found, notes))
+                  (Just (pr, tie, notes))
                   rest
 
-    firstSection number loads =
+    firstSection loads =
       listToMaybe
-        [ (loaded, found)
+        [ Tie{tieLoaded = loaded, tiePage = page, tieLayout = layout, tieFound = found}
         | loaded <- loads
-        , Just found <- [findSection number (milestoneSections (pageOf (proposalText (loadedProposal loaded))))]
+        , let page = pageOf (proposalText (loadedProposal loaded))
+        , let layout = layoutOf page
+        , Just found <- [findSection page layout ref]
         ]
 
 isMerged :: Proposal -> Bool
 isMerged proposal = isJust (proposalMergedAt proposal)
 
-fromProposal :: Int -> Loaded -> Section -> [Text] -> Maybe Text -> Spec
-fromProposal pr loaded found notes number =
+fromProposal :: Int -> Tie -> [Text] -> Maybe Text -> Spec
+fromProposal pr tie notes number =
   Spec
     { specSource = FromProposal
     , specMilestone = number
     , specCriteria = criteria
-    , specNotJudged = scopedNotJudged scoped
+    , specNotJudged = map notJudgedText (readingNotJudged reading)
     , specProposal = Just proposal
     , specChampionLine = champion
     , specOrganization = organization
-    , specNotes = sourceNote <> countNote <> notJudgedNote <> droppedNote <> notes
+    , specNotes = sourceNote <> countNote criteria "The section and the proposal's acceptance criteria give " <> readingNotes reading <> notes
     }
   where
-    proposal0 = loadedProposal loaded
+    proposal0 = loadedProposal (tieLoaded tie)
     text = proposalText proposal0
-    proposal = proposal0{proposalSection = Just (sectionStart found, sectionEnd found)}
-    numberText = fromMaybe "" number
-    (criteria, scoped) = proposalCriteria (pageOf text) found numberText
+    section = foundSection (tieFound tie)
+    proposal = proposal0{proposalSection = Just (sectionStart section, sectionEnd section)}
+    reading = milestoneReading (tiePage tie) (tieLayout tie) (tieFound tie)
+    criteria = readingCriteria reading
     merged = isMerged proposal0
     champion = if merged then fieldValue "Champion" text else Nothing
     organization = if merged then fieldValue "Organization" text else Nothing
@@ -121,51 +126,21 @@ fromProposal pr loaded found notes number =
       | merged = "the merged text of PR #" <> showText pr
       | otherwise = "the head of PR #" <> showText pr <> ", which nobody has approved"
     sourceNote =
-      ["The criteria are read from " <> path <> " at " <> commit <> " (" <> how <> "), " <> linesText found <> "."]
-
-    deliverables = length [c | c <- criteria, criterionKind c == Deliverable]
-    acceptances = length [c | c <- criteria, criterionKind c == Acceptance]
-    countNote =
-      [ "The section and the proposal's acceptance criteria give "
-          <> showText deliverables
-          <> " "
-          <> pluralWord deliverables "deliverable" "deliverables"
-          <> " and "
-          <> showText acceptances
-          <> " "
-          <> pluralWord acceptances "acceptance criterion" "acceptance criteria"
+      [ "The criteria are read from "
+          <> path
+          <> " at "
+          <> commit
+          <> " ("
+          <> how
+          <> "), "
+          <> linesText [(sectionStart section, sectionEnd section)]
           <> "."
       ]
 
-    notJudgedNote
-      | null (scopedNotJudged scoped) = []
-      | otherwise =
-          [ "Of the proposal's acceptance criteria, "
-              <> showText (length (scopedNotJudged scoped))
-              <> " "
-              <> (if length (scopedNotJudged scoped) == 1 then "is" else "are")
-              <> " set for another milestone or for the whole grant, so "
-              <> (if length (scopedNotJudged scoped) == 1 then "it is" else "they are")
-              <> " not judged at this milestone."
-          ]
-
-    droppedNote
-      | scopedDropped scoped == 0 = []
-      | otherwise =
-          [ showText (scopedDropped scoped)
-              <> " "
-              <> (if scopedDropped scoped == 1 then "sentence" else "sentences")
-              <> " of the proposal's acceptance criteria "
-              <> (if scopedDropped scoped == 1 then "says" else "say")
-              <> " how the Fund decides and "
-              <> (if scopedDropped scoped == 1 then "is" else "are")
-              <> " not criteria."
-          ]
-
 -- | Criteria read from an issue body, when the issue names no proposal PR or no
 -- PR's proposal holds the milestone's section.
-fromIssue :: Text -> Maybe Text -> Text -> [Text] -> Spec
-fromIssue reason number body notes =
+fromIssue :: Text -> Maybe Text -> Text -> Spec
+fromIssue reason number body =
   Spec
     { specSource = FromIssue reason
     , specMilestone = number
@@ -176,80 +151,43 @@ fromIssue reason number body notes =
     , specOrganization = Nothing
     , specNotes =
         ["The criteria are read from the issue body, because " <> reason <> "."]
-          <> notes
-          <> countNote
+          <> countNote criteria "The issue body gives "
+          <> readingNotes reading
           <> missingNote
     }
   where
-    criteria = issueCriteria body
-    deliverables = length [c | c <- criteria, criterionKind c == Deliverable]
-    acceptances = length [c | c <- criteria, criterionKind c == Acceptance]
-    countNote
-      | null criteria = []
-      | otherwise =
-          [ "The issue body gives "
-              <> showText deliverables
-              <> " "
-              <> pluralWord deliverables "deliverable" "deliverables"
-              <> " and "
-              <> showText acceptances
-              <> " "
-              <> pluralWord acceptances "acceptance criterion" "acceptance criteria"
-              <> "."
-          ]
+    reading = bodyReading (pageOf body)
+    criteria = readingCriteria reading
     missingNote
-      | null criteria =
-          ["The issue body holds no criteria for " <> milestoneLabel number <> "."]
+      | null criteria && null (readingNotes reading) =
+          ["The issue body holds no criteria for " <> maybe "this milestone" ("Milestone " <>) number <> "."]
       | otherwise = []
 
--- | The criteria a proposal gives one milestone: those of the milestone's
--- own section, then those of the proposal-wide acceptance section that
--- are judged at this milestone. Also what became of the rest of that
--- section.
-proposalCriteria :: Page -> Section -> Text -> ([Criterion], Scoped)
-proposalCriteria page found number = (numberDrafts (sectionDrafts page found <> scopedJudged scoped), scoped)
+-- | How many deliverables and acceptance criteria were read; nothing when none was.
+countNote :: [Criterion] -> Text -> [Text]
+countNote criteria start
+  | null criteria = []
+  | otherwise =
+      [ start
+          <> showText deliverables
+          <> " "
+          <> (if deliverables == 1 then "deliverable" else "deliverables")
+          <> " and "
+          <> showText acceptances
+          <> " "
+          <> (if acceptances == 1 then "acceptance criterion" else "acceptance criteria")
+          <> "."
+      ]
   where
-    scoped = scope page (milestoneSections page) number
+    deliverables = length [c | c <- criteria, criterionKind c == Deliverable]
+    acceptances = length [c | c <- criteria, criterionKind c == Acceptance]
 
--- | The criteria an issue body gives: those of the whole body, read as one
--- section. The body of an issue that the Fund's tracker opened is a copy
--- of one milestone's section of the proposal.
-issueCriteria :: Text -> [Criterion]
-issueCriteria body = numberDrafts (sectionDrafts page (wholeBody page))
-  where
-    page = pageOf body
-
-wholeBody :: Page -> Section
-wholeBody page =
-  Section
-    { sectionNumber = ""
-    , sectionTitle = ""
-    , sectionStart = 0
-    , sectionEnd = V.length (pageLines page)
-    , sectionStyle = HeadingSection
-    , sectionCells = []
-    , sectionReplacement = False
-    }
-
--- | The first PR in order whose proposal file holds the milestone's section.
+-- | Why no PR that the issue names gave the milestone's section.
 noSectionReason :: Text -> [(Int, Text, [Text])] -> Text
 noSectionReason n reasons =
-  case nub [why | (_, why, _) <- reasons] of
+  case nubOrd [why | (_, why, _) <- reasons] of
     [] -> "no PR the issue names holds Milestone " <> n
-    why : more -> T.intercalate "; " (why : more)
-
-milestoneLabel :: Maybe Text -> Text
-milestoneLabel Nothing = "this milestone"
-milestoneLabel (Just n) = "Milestone " <> n
-
-linesText :: Section -> Text
-linesText section
-  | sectionStart section == sectionEnd section = "line " <> showText (sectionStart section)
-  | otherwise =
-      "lines " <> showText (sectionStart section) <> "-" <> showText (sectionEnd section)
-
-pluralWord :: Int -> Text -> Text -> Text
-pluralWord n one many = if n == 1 then one else many
+    whys -> T.intercalate "; " whys
 
 showText :: Show a => a -> Text
 showText = T.pack . show

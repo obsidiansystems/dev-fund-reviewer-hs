@@ -22,10 +22,11 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Spec (issueCriteria, proposalCriteria)
+import Dfreview.Spec.Find (findSection)
+import Dfreview.Spec.Milestone (Reading (..), bodyReading, milestoneReading, readingCriteria)
 import Dfreview.Spec.Page (pageOf)
-import Dfreview.Spec.Scope (Scoped (..))
-import Dfreview.Spec.Sections (findSection, milestoneSections)
+import Dfreview.Spec.Reference (milestoneOf)
+import Dfreview.Spec.Sections (layoutOf)
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
 import Test.Hspec
 
@@ -42,8 +43,10 @@ data Fixture = Fixture
 -- | One milestone of a proposal.
 data Milestone = Milestone
   { milestoneNumber :: Text
+  , milestoneTitle :: Text
+  -- ^ The milestone's name, as the issue of its delivery would carry it.
   , milestoneFound :: Bool
-  -- ^ Whether the proposal has a section that is this milestone's alone.
+  -- ^ Whether the proposal ties a section to this milestone.
   , milestoneItems :: [Item]
   -- ^ The criteria it is judged by, in order.
   , milestoneNotJudged :: Int
@@ -78,6 +81,7 @@ instance FromJSON Fixture where
 instance FromJSON Milestone where
   parseJSON = withObject "milestone" $ \o -> do
     number <- o .: "milestone"
+    title <- o .:? "title" .!= ""
     found <- o .: "found"
     items <- o .:? "items" .!= []
     notJudged <- o .:? "notJudged" .!= ([] :: [Unread])
@@ -85,6 +89,7 @@ instance FromJSON Milestone where
     pure
       Milestone
         { milestoneNumber = number
+        , milestoneTitle = title
         , milestoneFound = found
         , milestoneItems = items
         , milestoneNotJudged = length notJudged
@@ -126,14 +131,14 @@ shown item = (itemId item, itemKind item, itemLine item, wordsOf (itemText item)
     wordsOf = T.unwords . T.words . T.filter (`notElem` ("`*_\\" :: String))
 
 -- | What a reader makes of one milestone, as far as it is compared.
-data Reading = Reading
-  { readingFound :: Bool
-  -- ^ Whether the proposal has a section that is this milestone's alone.
-  , readingItems :: [(Text, CriterionKind, Int, Text)]
+data Compared = Compared
+  { comparedFound :: Bool
+  -- ^ Whether the proposal ties a section to this milestone.
+  , comparedItems :: [(Text, CriterionKind, Int, Text)]
   -- ^ The criteria the milestone is judged by, in order.
-  , readingNotJudged :: Int
+  , comparedNotJudged :: Int
   -- ^ How many proposal-wide criteria it is not judged by.
-  , readingProcess :: Int
+  , comparedProcess :: Int
   -- ^ How many proposal-wide sentences say how the Fund decides.
   }
   deriving stock (Eq, Show)
@@ -197,30 +202,31 @@ fixtureSpec :: Map Text Text -> Text -> Fixture -> Spec
 fixtureSpec known name fixture = do
   forM_ (fixtureMilestones fixture) $ \milestone ->
     it ("Milestone " <> T.unpack (milestoneNumber milestone)) $
-      agrees known (name <> "/" <> milestoneNumber milestone) (readingOf (milestoneNumber milestone)) (expected milestone)
+      agrees known (name <> "/" <> milestoneNumber milestone) (readingOf milestone) (expected milestone)
   forM_ (fixtureBody fixture) $ \body ->
     it "the body" $
-      agrees known name (map (shown . itemOf) (issueCriteria text)) (map shown (bodyItems body))
+      agrees known name (map (shown . itemOf) (readingCriteria (bodyReading page))) (map shown (bodyItems body))
   where
-    text = fixtureText fixture
-    page = pageOf text
-    sections = milestoneSections page
-    readingOf number = case findSection number sections of
-      Nothing -> Reading{readingFound = False, readingItems = [], readingNotJudged = 0, readingProcess = 0}
-      Just section ->
-        let (criteria, scoped) = proposalCriteria page section number
-         in Reading
-              { readingFound = True
-              , readingItems = map (shown . itemOf) criteria
-              , readingNotJudged = length (scopedNotJudged scoped)
-              , readingProcess = scopedDropped scoped
+    page = pageOf (fixtureText fixture)
+    layout = layoutOf page
+    -- the section is looked for as an issue titled "Milestone N: name" would look for it
+    wanted milestone = milestoneOf ("Milestone " <> milestoneNumber milestone <> ": " <> milestoneTitle milestone)
+    readingOf milestone = case findSection page layout (wanted milestone) of
+      Nothing -> Compared{comparedFound = False, comparedItems = [], comparedNotJudged = 0, comparedProcess = 0}
+      Just found ->
+        let reading = milestoneReading page layout found
+         in Compared
+              { comparedFound = True
+              , comparedItems = map (shown . itemOf) (readingCriteria reading)
+              , comparedNotJudged = length (readingNotJudged reading)
+              , comparedProcess = length (readingProcess reading)
               }
     expected milestone =
-      Reading
-        { readingFound = milestoneFound milestone
-        , readingItems = map shown (milestoneItems milestone)
-        , readingNotJudged = milestoneNotJudged milestone
-        , readingProcess = milestoneProcess milestone
+      Compared
+        { comparedFound = milestoneFound milestone
+        , comparedItems = map shown (milestoneItems milestone)
+        , comparedNotJudged = milestoneNotJudged milestone
+        , comparedProcess = milestoneProcess milestone
         }
 
 -- | A reading agrees with the fixture, unless the case is a listed

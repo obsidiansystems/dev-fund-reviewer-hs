@@ -16,7 +16,9 @@ module Dfreview.Regex
   , firstMatch
   , allMatches
   , captures
+  , firstGroups
   , allCaptures
+  , located
   , namedCaptures
   , replaceAll
 
@@ -41,6 +43,9 @@ data Regex = Regex
   , regexOption :: Pcre.Option
   , regexCaptures :: Text -> [NonEmpty Text]
   -- ^ Every match in a text: the whole match, then each group ("" when unset).
+  , regexGapped :: Text -> [NonEmpty Text]
+  -- ^ The same for the pattern with a group before it that takes the text
+  -- from the last match to this one ('located').
   , regexNames :: [(Text, Int)]
   -- ^ The named groups with their numbers, as PCRE reports them. Known
   -- only for a pattern that 'compileRegex' read.
@@ -59,7 +64,14 @@ regexI = build (Pcre.Multiline <> Pcre.Ucp <> Pcre.Caseless)
 
 build :: Pcre.Option -> Text -> Regex
 build option source =
-  Regex{regexSource = source, regexOption = option, regexCaptures = Pcre.capturesOpt option source, regexNames = []}
+  Regex
+    { regexSource = source
+    , regexOption = option
+    , regexCaptures = Pcre.capturesOpt option source
+    , -- the added group starts where the last match ended, so the text is read once
+      regexGapped = Pcre.capturesOpt option ("\\G([\\s\\S]*?)(?:" <> source <> ")")
+    , regexNames = []
+    }
 
 -- | Compile a pattern that came from a file, case-insensitively, and say why
 -- when it is not one. PCRE also says which of its groups have names, which
@@ -88,9 +100,29 @@ allMatches r = map NonEmpty.head . regexCaptures r
 captures :: Regex -> Text -> Maybe [Text]
 captures r = fmap NonEmpty.tail . listToMaybe . regexCaptures r
 
+-- | The first match: the whole of it, and its groups.
+firstGroups :: Regex -> Text -> Maybe (Text, [Text])
+firstGroups r = fmap (\found -> (NonEmpty.head found, NonEmpty.tail found)) . listToMaybe . regexCaptures r
+
 -- | The groups of every match.
 allCaptures :: Regex -> Text -> [[Text]]
 allCaptures r = map NonEmpty.tail . regexCaptures r
+
+-- | Every match with the place it starts at, counted in characters from
+-- the start of the text: the place, the whole match, and its groups.
+--
+-- The place is found by matching the pattern with one more group in front
+-- of it, which takes the text between two matches. So a pattern that is
+-- used here must not refer back to a group by its number.
+located :: Regex -> Text -> [(Int, Text, [Text])]
+located r = go 0 . regexGapped r
+  where
+    go _ [] = []
+    go from (found : more) = case NonEmpty.toList found of
+      whole : gap : groups ->
+        let at = from + T.length gap
+         in (at, T.drop (T.length gap) whole, groups) : go (from + T.length whole) more
+      _ -> go from more
 
 -- | The named groups of the first match: @(?<pct>\\d+)@ gives @pct@. The
 -- pattern must be one that 'compileRegex' read; a pattern written in the

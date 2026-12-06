@@ -25,18 +25,20 @@ spec = do
 
   describe "tables" $ do
     it "reads the header and the rows, each with its line" $
-      tables "| A | B |\n|---|---|\n| one | two |\n| **three** | four |\n"
-        `shouldBe` [Table ["A", "B"] [Row ["one", "two"] 3, Row ["three", "four"] 4]]
+      map (\t -> (tableHeader t, [(rowCells r, rowLine r) | r <- tableRows t])) (tables "| A | B |\n|---|---|\n| one | two |\n| **three** | four |\n")
+        `shouldBe` [(["A", "B"], [(["one", "two"], 3), (["three", "four"], 4)])]
     it "leaves Markdown marks out of a cell" $
-      tables "| **Champion** | alice |\n|---|---|\n"
-        `shouldBe` [Table ["Champion", "alice"] []]
+      map (\t -> (tableHeader t, length (tableRows t))) (tables "| **Champion** | alice |\n|---|---|\n")
+        `shouldBe` [(["Champion", "alice"], 0)]
+    it "divides a cell at its <br> tags, and blanks inline code in the masked text" $
+      concatMap (concatMap rowParts . tableRows) (tables "| A |\n|---|\n| one.<br>`a.b` two |\n")
+        `shouldBe` [[Seen "one." "one.", Seen "a.b two" "    two"]]
 
-  describe "listItems" $
-    it "keeps the items nested under their parent, in document order" $
-      listItems "- one\n  - child\n  - child two\n- two\n"
-        `shouldBe` [ Item "one" 1 [Item "child" 2 [], Item "child two" 3 []]
-                   , Item "two" 4 []
-                   ]
+  describe "outline" $
+    it "gives the lines of list items at every depth, of rules and of code blocks" $ do
+      let blocks = outline "- one\n  - child\n- two\n\n---\n\n```\n- not an item\n```\n"
+      (outlineItemLines blocks, outlineRuleLines blocks, outlineCodeBlocks blocks)
+        `shouldBe` ([1, 2, 3], [5], [(7, 9)])
 
   describe "fields" $ do
     it "reads a bold label line in both colon forms and a two-cell table row" $

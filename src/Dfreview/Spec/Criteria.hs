@@ -1,214 +1,181 @@
--- | The criteria of a milestone's section.
+-- | The criteria of a milestone's section, of an issue body, and of the
+-- proposal-wide acceptance section.
 --
--- A section written under a heading holds labels ("Dfreview.Spec.Labels").
--- Under a criteria label, each list item is a criterion, and the items
--- nested under it are joined into its text. A sentence written under the
--- label without a list is a criterion too. A table in the section gives a
--- criterion for each cell of its deliverables and acceptance columns.
--- Anything that is not under a criteria label is not a criterion.
---
--- A section with no criteria label at all is read as a plain list: every
--- item is a deliverable.
---
--- A section that is a table row gives the sentences of its criteria cells.
+-- A section is read by its labels ("Dfreview.Spec.Walk"). Where that gives
+-- nothing, its list is read as a plain list of deliverables
+-- ("Dfreview.Spec.Bare"). A section that is a row of a table gives the
+-- criteria of the row's cells ("Dfreview.Spec.Tables").
 module Dfreview.Spec.Criteria
-  ( Draft (..)
-  , sectionDrafts
-  , blockDrafts
-  , numberDrafts
+  ( sectionDrafts
+  , bodyDrafts
+  , Entry (..)
+  , wideEntries
+  , wideRest
   ) where
 
+import Data.List (find, sortOn)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (isJust)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
-import Dfreview.Spec.Labels (Label (..), columnKind, itemLabel, kindOfLabel, lineLabel)
-import Dfreview.Spec.Page (Page (..), lineAt)
-import Dfreview.Spec.Sections (Block (..), Section (..), SectionStyle (..))
-import Dfreview.Spec.Sentences (sentences)
-import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
+import Dfreview.Regex (Regex, captures, matches, regex)
+import Dfreview.Spec.Bare (bareBullets, labelUnderItem)
+import Dfreview.Spec.Draft (Draft (..))
+import Dfreview.Spec.Labels (Label (..), labelOf)
+import Dfreview.Spec.Page (Item (..), Line (..), Page (..), leadOf, lineCount)
+import Dfreview.Spec.Sections (Block (..), Layout (..), Section (..), SectionStyle (..), refOf, within)
+import Dfreview.Spec.Tables (tableDrafts)
+import Dfreview.Spec.Walk (Source, sourceOf, walk)
+import Dfreview.Types.Milestone (CriterionKind (..))
 
--- | One criterion before it is numbered.
-data Draft = Draft
-  { draftKind :: CriterionKind
-  -- ^ Whether it is a deliverable or an acceptance criterion.
-  , draftText :: Text
-  -- ^ What a reader sees, with nested bullets joined in.
-  , draftLine :: Int
-  -- ^ The line it starts on.
+-- | The criteria of a section. Under the proposal-wide acceptance heading
+-- every one is an acceptance criterion.
+sectionDrafts :: Page -> Layout -> Section -> [Draft]
+sectionDrafts page layout section
+  | accept = [d{draftKind = Acceptance} | d <- drafts]
+  | otherwise = drafts
+  where
+    accept = any (`within` sectionStart section) (layoutWide layout)
+    source = sourceOf page
+    from = sectionStart section + 1
+    to = sectionEnd section
+    drafts = case sectionStyle section of
+      TableRow -> maybe [] (\table -> tableDrafts table (Just (sectionStart section))) (Map.lookup (sectionStart section) (pageTableLines page))
+      _ ->
+        let walked
+              | not accept && labelUnderItem source from to = []
+              | otherwise = walk source from to (if accept then Just Acceptance else Nothing) Set.empty
+         in if null walked then bareBullets source from to True else walked
+
+-- | The criteria an issue body lists: those of the whole body, read as one
+-- section.
+bodyDrafts :: Page -> [Draft]
+bodyDrafts page = if null walked then bareBullets source 1 to False else walked
+  where
+    source = sourceOf page
+    to = lineCount page
+    walked
+      | labelUnderItem source 1 to = []
+      | otherwise = walk source 1 to Nothing Set.empty
+
+-- | A part of the proposal-wide acceptance section that is one
+-- milestone's own.
+data Entry = Entry
+  { entryNumber :: Text
+  , entryStart :: Int
+  , entryEnd :: Int
+  , entryDrafts :: [Draft]
   }
-  deriving stock (Eq, Show)
 
--- | The criteria a section holds.
-sectionDrafts :: Page -> Section -> [Draft]
-sectionDrafts page section = case sectionStyle section of
-  TableRow -> concat [cellDrafts kind (sectionStart section) cell | (kind, cell) <- sectionCells section]
-  HeadingSection ->
-    let from = sectionStart section + 1
-        to = sectionEnd section
-        labelled = labelledDrafts page from to
-     in if null labelled then plainDrafts page from to else labelled
+-- | The milestones' own entries in a proposal-wide acceptance section:
+-- the milestone sections under it (@## Milestone 1: ...@,
+-- @**M1 (keys repository):**@), and the list items and labels that start
+-- with one milestone (@- **Milestone 2:** ...@, @- Milestone 3 demonstrates ...@).
+--
+-- The milestone's name is not part of the criterion:
+-- @- **Milestone 2:** text@ is read as @- text@, and @- **Milestone 2:**@
+-- alone as the list nested under it.
+wideEntries :: Page -> Layout -> Block -> [Entry]
+wideEntries page layout block = sortOn entryStart (sections <> labelled 0 labels)
+  where
+    source = sourceOf page
+    sections =
+      [ Entry{entryNumber = sectionNumber s, entryStart = sectionStart s, entryEnd = min (sectionEnd s) (blockEnd block), entryDrafts = sectionDrafts page layout s}
+      | s <- layoutSections layout
+      , block `within` sectionStart s
+      ]
+    covered n = any (\e -> entryStart e <= n && n <= entryEnd e) sections
+    labels =
+      [ found
+      | n <- [blockStart block + 1 .. blockEnd block]
+      , not (covered n)
+      , Just found <- [entryLabel n (source n)]
+      ]
+    starts = Set.fromList (map entryStart sections <> [n | (n, _, _, _) <- labels])
 
--- | The criteria a proposal-wide acceptance section holds: its list items when it
--- has a list, else the sentences of its prose.
-blockDrafts :: Page -> Block -> [Draft]
-blockDrafts page block =
-  let from = blockStart block + 1
-      to = blockEnd block
-      items = map (itemDraft Acceptance) (topItems page from to)
-   in if null items then proseDrafts Acceptance page from to else items
+    labelled _ [] = []
+    labelled reached ((n, indent, number, rest) : more)
+      -- a label inside the entry before it is part of that entry
+      | n <= reached = labelled reached more
+      | otherwise =
+          let end = entryEndOf source n (blockEnd block) indent starts
+              edited m
+                | m == n = case rest of
+                    Nothing -> source m
+                    Just text
+                      | T.null (T.strip text) -> ("", Blank)
+                      | otherwise ->
+                          let line = T.replicate indent " " <> "- " <> text
+                           in (line, Bullet Item{itemIndent = indent, itemColumn = indent + 2, itemContent = text})
+                | otherwise = source m
+              drafts = [d{draftKind = Acceptance} | d <- walk edited n end (Just Acceptance) Set.empty]
+           in Entry{entryNumber = number, entryStart = n, entryEnd = end, entryDrafts = drafts} : labelled end more
 
--- | The top-level list items that start between two lines.
-topItems :: Page -> Int -> Int -> [Md.Item]
-topItems page from to = [item | item <- pageItems page, from <= Md.itemLine item, Md.itemLine item <= to]
+-- | A list item or a line that starts with one milestone: its line, how
+-- far in it stands, the milestone, and for a bold name the text after it.
+entryLabel :: Int -> (Text, Line) -> Maybe (Int, Int, Text, Maybe Text)
+entryLabel n (raw, what) = case what of
+  Bullet item -> named (itemIndent item) (itemContent item) True
+  Words -> named (leadOf raw) (T.strip raw) False
+  _ -> Nothing
+  where
+    named indent body bullet = case captures boldName body of
+      Just [name, rest] -> fmap (\number -> (n, indent, number, Just rest)) (refOf (Md.plain name))
+      _
+        | bullet -> fmap (\number -> (n, indent, number, Nothing)) (refOf (Md.plain (T.take 120 body)))
+        | otherwise -> Nothing
 
--- | A section with no criteria label: every item is a deliverable, unless
--- the item is itself a label of some other kind.
-plainDrafts :: Page -> Int -> Int -> [Draft]
-plainDrafts page from to =
-  [ itemDraft Deliverable item
-  | item <- topItems page from to
-  , isNothing (itemLabel (lineAt page (Md.itemLine item)) (Md.itemText item))
+-- | Bold words at the start, an optional colon, and the rest.
+boldName :: Regex
+boldName = regex "\\A\\*\\*([^*]{1,80}?)\\*\\*:?\\s*([\\s\\S]*)\\z"
+
+-- | The last line of the list item or label on a line: the lines it wraps
+-- onto and the items nested under it.
+entryEndOf :: Source -> Int -> Int -> Int -> Set.Set Int -> Int
+entryEndOf source a to indent starts = go (a + 1) a False
+  where
+    go n end blank
+      | n > to = end
+      | otherwise = case source n of
+          (_, Blank) -> go (n + 1) end True
+          _ | Set.member n starts -> end
+          (_, Heading _) -> end
+          (_, Rule) -> end
+          (_, TableHead _) -> end
+          (_, TableRest) -> end
+          (raw, what)
+            | leadOf raw <= indent && (isBullet what || blank || isJust (labelOf (isBullet what) (contentOf raw what))) -> end
+            | otherwise -> go (n + 1) n False
+    isBullet what = case what of
+      Bullet _ -> True
+      _ -> False
+    contentOf raw what = case what of
+      Bullet item -> itemContent item
+      _ -> raw
+
+-- | The rest of a proposal-wide acceptance section: the criteria that are
+-- no milestone's entry. Each says in its own words for whom it is set, if
+-- it says so at all. Where the section has a list or labelled lines, its
+-- prose is an introduction and gives no criteria.
+wideRest :: Page -> Block -> [Entry] -> [Draft]
+wideRest page block entries =
+  [ d{draftKind = Acceptance}
+  | d <- walk source (blockStart block + 1) (blockEnd block) (Just Acceptance) skip
+  , T.length (draftText d) >= 8
+  , not (hasList && draftProse d)
+  , not (matches labelAlone (draftRaw d))
   ]
-
--- | The criteria under the labels of a section, between two lines. The
--- walk goes line by line and remembers which kind of list is open, if any.
-labelledDrafts :: Page -> Int -> Int -> [Draft]
-labelledDrafts page from to
-  | from > to = []
-  | otherwise = go from Nothing []
   where
-    headingsAt = pageHeadings page
-    itemsAt = Map.fromList [(Md.itemLine i, i) | i <- topItems page from to]
-    -- for each line of a paragraph outside every list, the paragraph's last line
-    paragraphEnd = Map.fromList [(n, end) | (start, end) <- pageParagraphs page, n <- [start .. end]]
-    rowsAt = Map.fromList [(line, cells) | (line, cells) <- criteriaRows page, from <= line, line <= to]
-    raw = lineAt page
+    source = sourceOf page
+    skip = Set.fromList [n | e <- entries, n <- [entryStart e .. entryEnd e]]
+    hasList = isJust (find listed [blockStart block + 1 .. blockEnd block])
+    listed n = case source n of
+      (_, Bullet _) -> True
+      (raw, Words) -> maybe False (not . T.null . labelRest) (labelOf False raw)
+      _ -> False
 
-    go :: Int -> Maybe CriterionKind -> [Draft] -> [Draft]
-    go n open acc
-      | n > to = reverse acc
-      | Just item <- Map.lookup n itemsAt = case itemLabel (raw n) (Md.itemText item) of
-          Just (Criteria kind, rest) ->
-            let said = cellDrafts kind n rest
-                nested = map (itemDraft kind) (Md.itemChildren item)
-             in go (n + 1) (Just kind) (reverse (said <> nested) <> acc)
-          Just (Other, _) -> go (n + 1) Nothing acc
-          Nothing -> go (n + 1) open (maybe acc (\kind -> itemDraft kind item : acc) open)
-      | Just heading <- Map.lookup n headingsAt = go (n + 1) (kindOfLabel (Md.headingText heading)) acc
-      | Just cells <- Map.lookup n rowsAt =
-          go (n + 1) open (reverse (concat [cellDrafts kind n cell | (kind, cell) <- cells]) <> acc)
-      | Just (label, rest) <- lineLabel (raw n) = case label of
-          Criteria kind -> go (n + 1) (Just kind) (reverse (cellDrafts kind n rest) <> acc)
-          Other -> go (n + 1) Nothing acc
-      | Just kind <- open
-      , Just end <- Map.lookup n paragraphEnd =
-          -- sentences written under the label without a list, as far as
-          -- the paragraph goes or the next label in it
-          let lastLine = last' n (takeWhile (isNothing . lineLabel . raw) [n + 1 .. min end to])
-           in go (lastLine + 1) open (reverse (proseDrafts kind page n lastLine) <> acc)
-      | otherwise = go (n + 1) open acc
-
-    last' fallback = foldl' (\_ x -> x) fallback
-
--- | The rows of every table that has a column of deliverables or of
--- acceptance criteria: each row's line, and its cells in those columns
--- with their kinds.
-criteriaRows :: Page -> [(Int, [(CriterionKind, Text)])]
-criteriaRows page =
-  [ (Md.rowLine row, [(kind, cell) | (Just kind, cell) <- zip kinds (Md.rowCells row)])
-  | table <- pageTables page
-  , let kinds = map columnKind (Md.tableHeader table)
-  , any isJust kinds
-  , row <- Md.tableRows table
-  ]
-
--- | The criteria of a table cell, or of the text after a label on its
--- line: a deliverable is the cell as it stands, and acceptance criteria
--- are its sentences.
-cellDrafts :: CriterionKind -> Int -> Text -> [Draft]
-cellDrafts kind line cell = case kind of
-  Deliverable -> [Draft{draftKind = kind, draftText = whole, draftLine = line} | not (T.null whole)]
-  Acceptance ->
-    [ Draft{draftKind = kind, draftText = sentence, draftLine = line}
-    | sentence <- sentences whole
-    , not (T.null (T.strip sentence))
-    ]
-  where
-    whole = normalize cell
-
-itemDraft :: CriterionKind -> Md.Item -> Draft
-itemDraft kind item = Draft{draftKind = kind, draftText = itemWords item, draftLine = Md.itemLine item}
-
--- | An item's words, followed by those of the items nested under it. The
--- nested items are separated from the item and from each other by
--- semicolons. When the item ends in a colon, a space separates it from
--- the first nested item instead.
-itemWords :: Md.Item -> Text
-itemWords item
-  | T.null nested = own
-  | T.null own = nested
-  | ":" `T.isSuffixOf` own = own <> " " <> nested
-  | otherwise = own <> "; " <> nested
-  where
-    own = normalize (Md.itemText item)
-    nested = T.intercalate "; " (filter (not . T.null) (map itemWords (Md.itemChildren item)))
-
-normalize :: Text -> Text
-normalize = T.unwords . T.words
-
--- | The criteria numbered @D1@, @D2@, ... and then @A1@, @A2@, ... Items
--- shorter than eight characters are left out.
-numberDrafts :: [Draft] -> [Criterion]
-numberDrafts drafts =
-  ofKind Deliverable "D" <> ofKind Acceptance "A"
-  where
-    kept = filter (\d -> T.length (T.strip (draftText d)) >= 8) drafts
-    ofKind kind prefix =
-      zipWith (make kind prefix) [1 :: Int ..] (filter ((== kind) . draftKind) kept)
-    make kind prefix i d =
-      Criterion
-        { criterionId = prefix <> T.pack (show i)
-        , criterionKind = kind
-        , criterionText = draftText d
-        , criterionLine = draftLine d
-        }
-
--- | The sentences of the prose between two lines, each with the line it
--- starts on. Headings and table rows are not prose.
-proseDrafts :: CriterionKind -> Page -> Int -> Int -> [Draft]
-proseDrafts kind page from to = concatMap paragraph (paragraphs [(n, lineAt page n) | n <- [from .. to]])
-  where
-    paragraph part =
-      let parts =
-            [ (line, T.strip (Md.plain t))
-            | (line, t) <- part
-            , not (T.null (T.strip t))
-            , not (Map.member line (pageHeadings page))
-            , not ("|" `T.isPrefixOf` T.strip t)
-            ]
-          joined = T.intercalate " " (map snd parts)
-          -- the offset in the joined paragraph at which each line starts
-          starts = zip (scanl (\offset (_, t) -> offset + T.length t + 1) 0 parts) (map fst parts)
-       in located 0 0 starts joined (sentences joined)
-
-    -- Each sentence with its line. The arguments are the offset reached in
-    -- the paragraph, the line reached, the line starts still ahead, and
-    -- the rest of the paragraph.
-    located :: Int -> Int -> [(Int, Int)] -> Text -> [Text] -> [Draft]
-    located _ _ _ _ [] = []
-    located offset line starts rest (s : more) =
-      let (before, found) = T.breakOn s rest
-          at = offset + T.length before
-          (passed, ahead) = span ((<= at) . fst) starts
-          line' = foldl' (\_ (_, n) -> n) line passed
-       in Draft{draftKind = kind, draftText = s, draftLine = line'}
-            : located (at + T.length s) line' ahead (T.drop (T.length s) found) more
-
-paragraphs :: [(Int, Text)] -> [[(Int, Text)]]
-paragraphs [] = []
-paragraphs rows =
-  let (part, rest) = break (T.null . T.strip . snd) rows
-      rest' = dropWhile (T.null . T.strip . snd) rest
-   in [part | not (null part)] <> paragraphs rest'
+-- | A bold label and nothing else (@**Milestone-specific criteria:**@).
+labelAlone :: Regex
+labelAlone = regex "\\A\\*\\*[^*]+:\\*\\*\\z|\\A\\*\\*[^*]+\\*\\*:\\z"

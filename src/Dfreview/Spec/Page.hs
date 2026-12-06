@@ -1,26 +1,34 @@
--- | A proposal file or an issue body as the reader of criteria looks things
--- up in it: by line, and by the blocks that Markdown makes of it.
+-- | A proposal file or an issue body as the reader of criteria goes
+-- through it: line by line, with what GitHub's Markdown parser makes of
+-- each line.
 --
--- The text is parsed once, when the page is made. Every question the
--- modules of @Dfreview.Spec@ ask of a text is then answered from the page,
--- so reading a milestone's criteria costs one parse however many of those
--- modules take part.
+-- The text is parsed once, when the page is made. What a reader does not
+-- see is taken out first ('Dfreview.Markdown.visible'), and the lines of
+-- fenced code are blanked, so neither is read as a criterion. Line numbers
+-- stay those of the text.
 module Dfreview.Spec.Page
   ( Page (..)
   , pageOf
   , lineAt
+  , lineCount
   , lastContentLine
+  , Line (..)
+  , Item (..)
+  , classify
+  , leadOf
   ) where
 
+import Data.Char (isDigit, isSpace)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector (Vector)
 import Data.Vector qualified as V
 import Dfreview.Markdown qualified as Md
-import Dfreview.Text (linesOf)
 
 -- | A text and the blocks of it.
 data Page = Page
@@ -28,34 +36,119 @@ data Page = Page
   -- ^ The lines in order. Line 1 is at index 0.
   , pageHeadings :: Map Int Md.Heading
   -- ^ Each heading, under the line it is on.
-  , pageItems :: [Md.Item]
-  -- ^ The top-level items of every list, in order.
   , pageTables :: [Md.Table]
   -- ^ Every table, in order.
-  , pageParagraphs :: [(Int, Int)]
-  -- ^ The first and last line of each paragraph that is in no list, quote
-  -- or table.
+  , pageTableLines :: Map Int Md.Table
+  -- ^ Each line of a table, with the table it is of.
+  , pageItemLines :: Set Int
+  -- ^ The lines on which a list item starts, at any depth.
+  , pageRuleLines :: Set Int
+  -- ^ The lines that are thematic breaks.
   }
 
 -- | Parse a text.
 pageOf :: Text -> Page
 pageOf text =
   Page
-    { pageLines = V.fromList (linesOf text)
+    { pageLines = V.imap mask shown
     , pageHeadings = Map.fromList [(Md.headingLine h, h) | h <- Md.outlineHeadings blocks]
-    , pageItems = Md.outlineItems blocks
-    , pageTables = Md.outlineTables blocks
-    , pageParagraphs = Md.outlineParagraphs blocks
+    , pageTables = tables
+    , pageTableLines = Map.fromList [(n, t) | t <- tables, n <- [Md.tableLine t .. lastLineOf t]]
+    , pageItemLines = Set.fromList (Md.outlineItemLines blocks)
+    , pageRuleLines = Set.fromList (Md.outlineRuleLines blocks)
     }
   where
-    blocks = Md.outline text
+    -- the two Unicode line separators would end a line in the middle of a sentence
+    view = T.map (\c -> if c == '\x2028' || c == '\x2029' then ' ' else c) (Md.visible text)
+    shown = V.fromList (map (T.dropWhileEnd (== '\r')) (T.splitOn "\n" view))
+    blocks = Md.outline view
+    tables = Md.outlineTables blocks
+    -- a table with no rows still has the line under its header
+    lastLineOf t = foldl' max (Md.tableLine t + 1) (map Md.rowLine (Md.tableRows t))
+    -- an indented code block is left as text; a fenced one is blanked
+    fenced =
+      Set.fromList
+        [ n
+        | (from, to) <- Md.outlineCodeBlocks blocks
+        , opensFence (fromMaybe "" (shown V.!? (from - 1)))
+        , n <- [from .. to]
+        ]
+    mask index line = if Set.member (index + 1) fenced then "" else line
+    opensFence line = any (`T.isPrefixOf` T.stripStart line) ["```", "~~~"]
 
 -- | A line by its number, counted from 1. It is empty when the page has
 -- no such line.
 lineAt :: Page -> Int -> Text
 lineAt page n = fromMaybe "" (pageLines page V.!? (n - 1))
 
+-- | How many lines the page has.
+lineCount :: Page -> Int
+lineCount = V.length . pageLines
+
 -- | The number of the last line that holds more than blanks, or 0 when
 -- every line is blank.
 lastContentLine :: Page -> Int
 lastContentLine page = maybe 0 (+ 1) (V.findIndexR (not . T.null . T.strip) (pageLines page))
+
+-- | What a line is, as the reader of criteria tells lines apart.
+data Line
+  = -- | Nothing but blanks, or a line of fenced code.
+    Blank
+  | Heading Md.Heading
+  | -- | A thematic break, or a line that starts with a pipe and is in no table.
+    Rule
+  | -- | The header line of a table.
+    TableHead Md.Table
+  | -- | Any other line of a table.
+    TableRest
+  | -- | The first line of a list item.
+    Bullet Item
+  | -- | Any other line: the text of a paragraph, or a line that a list item
+    -- or a paragraph wraps onto.
+    Words
+
+-- | The first line of a list item.
+data Item = Item
+  { itemIndent :: Int
+  -- ^ How many blanks stand before its marker.
+  , itemColumn :: Int
+  -- ^ How many characters stand before its text: a paragraph indented
+  -- that far is part of the item.
+  , itemContent :: Text
+  -- ^ The text after the marker.
+  }
+
+-- | What the line with this number is.
+classify :: Page -> Int -> Line
+classify page n
+  | Just table <- Map.lookup n (pageTableLines page) = if Md.tableLine table == n then TableHead table else TableRest
+  | T.null trimmed = Blank
+  | Just heading <- Map.lookup n (pageHeadings page) = Heading heading
+  | Set.member n (pageRuleLines page) || "|" `T.isPrefixOf` trimmed = Rule
+  | Set.member n (pageItemLines page)
+  , Just content <- afterMarker (T.stripStart raw) =
+      Bullet Item{itemIndent = leadOf raw, itemColumn = T.length raw - T.length content, itemContent = content}
+  | otherwise = Words
+  where
+    raw = lineAt page n
+    trimmed = T.strip raw
+
+-- | How many blanks a line starts with.
+leadOf :: Text -> Int
+leadOf = T.length . T.takeWhile isSpace
+
+-- | What follows the marker of a list item on its first line: a hyphen, a
+-- plus sign or an asterisk, or a number with a full stop or a bracket.
+afterMarker :: Text -> Maybe Text
+afterMarker line = case T.uncons line of
+  Just (c, rest) | c `elem` ("-+*" :: String) -> content rest
+  _ -> case T.uncons afterDigits of
+    Just (c, rest) | not (T.null digits), c `elem` (".)" :: String) -> content rest
+    _ -> Nothing
+  where
+    (digits, afterDigits) = T.span isDigit line
+    content rest = case T.uncons rest of
+      Nothing -> Just ""
+      Just (c, _)
+        | isSpace c -> Just (T.stripStart rest)
+        | otherwise -> Nothing
