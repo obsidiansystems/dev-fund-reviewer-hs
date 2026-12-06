@@ -3,6 +3,7 @@ module Dfreview.Text
   ( linesOf
   , lineRange
   , numberLines
+  , numberLinesFrom
   , cut
   , plural
   , code
@@ -32,7 +33,12 @@ lineRange from to text
 -- | A text with its line numbers in front, as the model is shown it, so
 -- that the model can cite lines.
 numberLines :: Text -> Text
-numberLines text = T.intercalate "\n" (zipWith number [1 :: Int ..] (linesOf text))
+numberLines = numberLinesFrom 1
+
+-- | Like 'numberLines', for a part of a text whose first line is line @n@
+-- of the whole, so that the numbers shown are the ones a claim cites.
+numberLinesFrom :: Int -> Text -> Text
+numberLinesFrom first text = T.intercalate "\n" (zipWith number [first ..] (linesOf text))
   where
     number n line = T.justifyRight 5 ' ' (T.pack (show n)) <> "| " <> line
 

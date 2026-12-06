@@ -10,7 +10,6 @@ module Dfreview.Agent.State
   , reviseVerdict
   , queueRun
   , nextRunId
-  , searchesLeft
   ) where
 
 import Data.Map.Strict (Map)
@@ -77,15 +76,11 @@ reviseVerdict :: Text -> Text -> ItemVerdict -> AgentState -> AgentState
 reviseVerdict item why verdict state =
   setVerdict verdict {verdictRefutation = Just (Revised why)} state {agentVerdicts = Map.delete item (agentVerdicts state)}
 
--- | Add a run the model asked for, when the queue is open.
+-- | Add a run the model asked for. The tool checks first that runs are
+-- still taken and that the review has not used all of them.
 queueRun :: QueuedRun -> AgentState -> AgentState
 queueRun run state = state {agentQueued = agentQueued state <> [run]}
 
 -- | The id of the next run the model may ask for: @a1@, @a2@, ...
 nextRunId :: [QueuedRun] -> Text
 nextRunId queued = T.pack ("a" <> show (length queued + 1))
-
--- | How many searches the review may still make; a NOT_VERIFIABLE claim
--- names the searches it made, and code counts them against this.
-searchesLeft :: Int -> Int
-searchesLeft cap = cap
