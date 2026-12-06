@@ -151,12 +151,13 @@ composeServices tree version = do
 -- ordered by service.
 composeImages :: Value -> Maybe [(Text, Text)]
 composeImages = \case
-  Object top | Just (Object services) <- KeyMap.lookup "services" top ->
-    Just . sortOn fst $
-      [ (Key.toText name, image)
-      | (name, Object service) <- KeyMap.toList services
-      , Just (String image) <- [KeyMap.lookup "image" service]
-      ]
+  Object top
+    | Just (Object services) <- KeyMap.lookup "services" top ->
+        Just . sortOn fst $
+          [ (Key.toText name, image)
+          | (name, Object service) <- KeyMap.toList services
+          , Just (String image) <- [KeyMap.lookup "image" service]
+          ]
   _ -> Nothing
 
 -- | Pull an image by its tag and return its reference with the digest the

@@ -11,7 +11,7 @@ import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..
 import Test.Hspec
 
 criterion :: Criterion
-criterion = Criterion {criterionId = "A1", criterionKind = Acceptance, criterionText = "The tool runs.", criterionLine = 1}
+criterion = Criterion{criterionId = "A1", criterionKind = Acceptance, criterionText = "The tool runs.", criterionLine = 1}
 
 claim :: VerifiedClaim
 claim =
@@ -37,12 +37,12 @@ verdict refutation =
     }
 
 assessment :: Assessment
-assessment = Assessment {assessmentVerdicts = [verdict (Just Confirmed)], assessmentClaims = [claim], assessmentModel = "test-model", assessmentStopped = Nothing}
+assessment = Assessment{assessmentVerdicts = [verdict (Just Confirmed)], assessmentClaims = [claim], assessmentModel = "test-model", assessmentStopped = Nothing}
 
 recheckWith :: [VerifiedClaim] -> [Dropped] -> [ItemVerdict]
 recheckWith passed dropped =
   recheckedVerdicts $
-    applyRecheck [criterion] (assessment {assessmentVerdicts = [verdict (Just Confirmed)]}) (Map.fromList [(claimId c, c) | c <- passed]) dropped
+    applyRecheck [criterion] (assessment{assessmentVerdicts = [verdict (Just Confirmed)]}) (Map.fromList [(claimId c, c) | c <- passed]) dropped
 
 spec :: Spec
 spec = do
@@ -60,7 +60,7 @@ spec = do
         other -> expectationFailure ("expected one verdict, got " <> show (length other))
 
     it "demotes a verdict the refute pass never looked at" $
-      case recheckedVerdicts (applyRecheck [criterion] (assessment {assessmentVerdicts = [verdict Nothing]}) (Map.fromList [("abc123", claim)]) []) of
+      case recheckedVerdicts (applyRecheck [criterion] (assessment{assessmentVerdicts = [verdict Nothing]}) (Map.fromList [("abc123", claim)]) []) of
         [demoted] -> do
           verdictVerdict demoted `shouldBe` CannotVerify
           verdictReason demoted `shouldBe` notRefuted

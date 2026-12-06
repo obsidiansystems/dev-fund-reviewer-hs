@@ -16,11 +16,13 @@ module Dfreview.Trigger
     Sender (..)
   , Event (..)
   , senderOf
+
     -- * The facts of one issue
   , Who (..)
   , whoByBot
   , whoStartable
   , chargedToday
+
     -- * The decision
   , Code (..)
   , Reaction (..)
@@ -32,11 +34,13 @@ module Dfreview.Trigger
   , decide
   , dailyDecision
   , redecide
+
     -- * The commands' first lines
   , isMarkLine
   , markLine
   , isVerifyLine
   , verifyNamed
+
     -- * The status line
   , statusLine
   , withStatusLine

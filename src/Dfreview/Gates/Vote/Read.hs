@@ -36,13 +36,14 @@ data VoteComment = VoteComment
 -- line begins with one of the headings in the settings.
 readVoteComments :: VoteSettings -> [Comment] -> [VoteComment]
 readVoteComments settings comments =
-  sortOn vcAt
+  sortOn
+    vcAt
     [ VoteComment
-      { vcKind = kind
-      , vcAt = commentCreatedAt c
-      , vcUrl = Just (commentUrl c)
-      , vcBody = commentBody c
-      }
+        { vcKind = kind
+        , vcAt = commentCreatedAt c
+        , vcUrl = Just (commentUrl c)
+        , vcBody = commentBody c
+        }
     | c <- comments
     , commentAuthor c == voteApp settings
     , kind <- mapMaybe (headingOf (commentBody c)) (Map.toList (voteHeadings settings))

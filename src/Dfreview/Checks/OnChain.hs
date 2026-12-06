@@ -10,10 +10,10 @@ import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Config (Rules, check)
 import Dfreview.Http (Response (..), httpGet)
+import Dfreview.Markdown (ownText)
 import Dfreview.Regex (Regex, allCaptures, allMatches, regex)
 import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..))
-import Dfreview.Markdown (ownText)
 import System.Environment (lookupEnv)
 
 -- | The update IDs a text cites: @1220@ and 64 hex characters, unless the

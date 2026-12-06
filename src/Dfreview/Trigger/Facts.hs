@@ -10,6 +10,7 @@ module Dfreview.Trigger.Facts
     Who (..)
   , whoStartable
   , chargedToday
+
     -- * Building them
   , FactOptions (..)
   , Facts (..)

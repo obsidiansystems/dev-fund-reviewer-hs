@@ -12,6 +12,7 @@ module Dfreview.Eval.Beacon
   , defaultChain
   , roundAt
   , roundOneDayAfter
+
     -- * The round as a relay serves it
   , Beacon (..)
   , seedFrom
@@ -23,7 +24,7 @@ import Data.Aeson (FromJSON (..), eitherDecodeStrict', withObject, (.:), (.:?))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime)
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Dfreview.Http (Http (..), Response (..), httpGet)
@@ -106,7 +107,7 @@ seedFrom beacon
   | not (isHex64 (beaconRandomness beacon)) =
       Left "the randomness is not 64 lower-case hex digits, as the beacon writes it"
   | Just sig <- fromHex (beaconSignature beacon)
-    , sha256Hex sig == T.toLower (beaconRandomness beacon) =
+  , sha256Hex sig == T.toLower (beaconRandomness beacon) =
       Right (beaconRandomness beacon)
   | otherwise = Left "the randomness is not sha256 of its signature"
 
@@ -160,7 +161,9 @@ readBeacon http chain wanted
               || beaconSignature first' /= beaconSignature second'
               || beaconPreviousSignature first' /= beaconPreviousSignature second' ->
               Left
-                ( "the relays give different values for round " <> T.pack (show wanted) <> " of "
+                ( "the relays give different values for round "
+                    <> T.pack (show wanted)
+                    <> " of "
                     <> chainName chain
                     <> ", so at least one of them is not serving the beacon's"
                 )
@@ -181,7 +184,13 @@ readBeacon http chain wanted
                     Left (url <> " answered with another round than " <> T.pack (show wanted))
                 | otherwise -> Right beacon
     bothFail a b =
-      "round " <> T.pack (show wanted) <> " of " <> chainName chain
-        <> " is taken only from two relays that both serve it: " <> firstLine a <> "; " <> firstLine b
+      "round "
+        <> T.pack (show wanted)
+        <> " of "
+        <> chainName chain
+        <> " is taken only from two relays that both serve it: "
+        <> firstLine a
+        <> "; "
+        <> firstLine b
         <> ". If neither serves it seven days after its time, the method's fallback is the default chain"
     firstLine = T.take 200 . T.takeWhile (/= '\n')

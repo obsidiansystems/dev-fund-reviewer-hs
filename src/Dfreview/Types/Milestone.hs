@@ -6,13 +6,16 @@ module Dfreview.Types.Milestone
   , Proposal (..)
   , SpecSource (..)
   , Spec (..)
+
     -- * The delivery
   , ReportComment (..)
   , reportTime
   , Target (..)
+
     -- * The issue
   , IssueState (..)
   , IssueRef (..)
+
     -- * Everything the code checks read
   , Context (..)
   , contextReportTime

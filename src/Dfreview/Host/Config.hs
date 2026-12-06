@@ -6,6 +6,7 @@ module Dfreview.Host.Config
   ( -- * Settings
     HostConfig (..)
   , readHostConfig
+
     -- * The signing key
   , newSecretKey
   , writeSecretKey
@@ -32,9 +33,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Dfreview.Json (sha256Hex)
+import System.Directory (doesFileExist)
 import System.Environment (lookupEnv)
 import System.Posix.Files (fileMode, getFileStatus, setFileCreationMask, setFileMode)
-import System.Directory (doesFileExist)
 import Text.Read (readMaybe)
 
 -- | The service's settings.

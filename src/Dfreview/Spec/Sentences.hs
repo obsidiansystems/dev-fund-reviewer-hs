@@ -49,6 +49,20 @@ sentenceEnd text = search 0
 
 abbreviations :: [Text]
 abbreviations =
-  [ "vs", "cf", "approx", "incl", "excl", "esp", "mr", "mrs", "ms", "dr"
-  , "prof", "st", "no", "nr", "fig", "ca"
+  [ "vs"
+  , "cf"
+  , "approx"
+  , "incl"
+  , "excl"
+  , "esp"
+  , "mr"
+  , "mrs"
+  , "ms"
+  , "dr"
+  , "prof"
+  , "st"
+  , "no"
+  , "nr"
+  , "fig"
+  , "ca"
   ]

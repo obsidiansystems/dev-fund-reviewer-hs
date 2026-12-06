@@ -96,7 +96,7 @@ attestationCheck input attestation = do
   author <- authorOf input (classifyLink (attestationUrl attestation))
   pure $ case author of
     Left GhNotFound ->
-      ( finding input "AT-ATTEST" attestation Unverified "the comment could not be read: GitHub does not have it" )
+      (finding input "AT-ATTEST" attestation Unverified "the comment could not be read: GitHub does not have it")
         { checkCode = Just Absent
         }
     Left err -> finding input "AT-ATTEST" attestation Unverified ("the comment could not be read: " <> describeError err)
@@ -143,7 +143,8 @@ authorOf input kind = case kind of
 -- output, held to the delivered commits and to the delivered test code.
 traceChecks :: CheckInput -> IO [Check]
 traceChecks input =
-  fmap concat
+  fmap
+    concat
     ( mapM
         (traceCheck input)
         [ (blockLine, blockText)
@@ -164,7 +165,7 @@ traceCheck input (blockLine, blockText) = do
 
 -- | Whether the commits a test log names include a delivered one.
 commitVerdict :: Rules -> Int -> [Target] -> [Text] -> Check
-commitVerdict rules line targets commits = (check rules "AT-TRACE" status "Test log" detail) {checkLine = Just line}
+commitVerdict rules line targets commits = (check rules "AT-TRACE" status "Test log" detail){checkLine = Just line}
   where
     delivered sha = any (\target -> T.toLower sha `T.isPrefixOf` T.toLower (targetSha target)) targets
     (status, detail) = case filter delivered commits of

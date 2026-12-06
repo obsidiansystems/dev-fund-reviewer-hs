@@ -86,7 +86,7 @@ recordClaimTool =
           pure $ case outcome of
             Left why -> (state, refusal why)
             Right verified ->
-              ( state {agentClaims = Map.insert (claimId verified) verified (agentClaims state)}
+              ( state{agentClaims = Map.insert (claimId verified) verified (agentClaims state)}
               , object
                   [ "claim" .= claimId verified
                   , "type" .= claimType (claimInput verified)
@@ -195,7 +195,7 @@ setEvidenceTool =
               Just status
                 | status == MapNone && not (null claims) -> (state, refusal "none cites no claims")
                 | otherwise ->
-                    let mapping = Mapping {mappingItem = item, mappingStatus = status, mappingClaims = claims}
+                    let mapping = Mapping{mappingItem = item, mappingStatus = status, mappingClaims = claims}
                      in case judgeMapping (factsContext facts) (factsChecks facts) (agentClaims state) mapping of
                           Left why -> (state, refusal why)
                           Right () -> (setEvidence item mapping state, accepted)
@@ -217,8 +217,8 @@ runsRefusal checks claims standing now
         )
   where
     ofRun claim = case claimInput claim of
-      RunResult {} -> True
-      RunLines {} -> True
+      RunResult{} -> True
+      RunLines{} -> True
       CodeCheck finding -> any (\check -> findingId check == finding && checkRule check == "MS-RUN") checks
       NotVerifiable reason _ -> reason == RunNotAvailable
       _ -> False
@@ -286,4 +286,4 @@ finishTool =
     "End this pass, once every item has what its prompt asks for."
     []
     True
-    (\state _ -> pure (state {agentFinished = True}, accepted))
+    (\state _ -> pure (state{agentFinished = True}, accepted))

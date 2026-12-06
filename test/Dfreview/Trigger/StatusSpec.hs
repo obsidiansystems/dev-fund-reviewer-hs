@@ -1,8 +1,8 @@
 -- | The status line of the bot's comment, and the body it sits in.
 module Dfreview.Trigger.StatusSpec (spec) where
 
-import Data.Time.Calendar (fromGregorian)
 import Data.Text (Text)
+import Data.Time.Calendar (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Dfreview.Config (commentMarker)
 import Dfreview.Trigger.Status (statusLine, statusLineOf, withStatusLine)
@@ -39,11 +39,11 @@ spec = do
         `shouldBe` "**Status:** Review started by the daily pass at 2026-10-28 10:01 UTC, run 9."
 
     it "names a measurement as a measurement" $
-      statusLine ((run ByManual (Just "other")) {runMode = Measure}) Nothing
+      statusLine ((run ByManual (Just "other")){runMode = Measure}) Nothing
         `shouldBe` "**Status:** Measurement run started by `other` (manual run) at 2026-10-28 10:01 UTC, run 9."
 
     it "names a local run as one outside GitHub Actions" $
-      statusLine ((run ByReport (Just "grantee")) {runLocal = True}) Nothing
+      statusLine ((run ByReport (Just "grantee")){runLocal = True}) Nothing
         `shouldBe` "**Status:** Review started by `grantee` (delivery report) at 2026-10-28 10:01 UTC, run 9, a local run outside GitHub Actions."
 
   describe "withStatusLine" $ do

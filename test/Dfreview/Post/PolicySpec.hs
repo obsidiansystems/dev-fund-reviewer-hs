@@ -9,8 +9,8 @@ import Data.Text qualified as T
 import Dfreview.Config (commentMarker)
 import Dfreview.Post.Policy
 import Dfreview.State (withState)
-import Dfreview.Types.State (emptyState)
 import Dfreview.Types.People (Tagging (..))
+import Dfreview.Types.State (emptyState)
 import Test.Hspec
 
 tagging :: Tagging

@@ -48,7 +48,7 @@ spec = do
     it "passes when a champion commented after the delivery report" $ do
       let facts =
             factsWith
-              { champBoard = Just readableBoard {boardStatus = Just "In Progress", boardMoves = []}
+              { champBoard = Just readableBoard{boardStatus = Just "In Progress", boardMoves = []}
               , champComments = [("champion", at "2026-11-05T09:00:00Z"), ("grantee", at "2026-11-04T09:00:00Z")]
               }
           result = decide settings facts
@@ -102,16 +102,16 @@ spec = do
        in gateLevel (decide settings facts) `shouldBe` GatePass
 
     it "is unknown when no champion is known" $ do
-      gateLevel (decide settings factsWith {champChampions = []}) `shouldBe` GateUnknown
+      gateLevel (decide settings factsWith{champChampions = []}) `shouldBe` GateUnknown
 
     it "is unknown when there is no delivery report and no board move" $ do
-      let result = decide settings factsWith {champLatestReport = Nothing, champBoard = Just unreadableBoard}
+      let result = decide settings factsWith{champLatestReport = Nothing, champBoard = Just unreadableBoard}
        in do
             gateLevel result `shouldBe` GateUnknown
             "No delivery report was found" `T.isInfixOf` gateSummary result `shouldBe` True
 
     it "is unknown without a report when the board could not be read" $ do
-      let result = decide settings factsWith {champLatestReport = Nothing, champBoard = Just unreadableBoard}
+      let result = decide settings factsWith{champLatestReport = Nothing, champBoard = Just unreadableBoard}
        in do
             gateLevel result `shouldBe` GateUnknown
             "No delivery report was found" `T.isInfixOf` gateSummary result `shouldBe` True
@@ -202,7 +202,7 @@ unreadableBoard =
 
 move :: Text -> Text -> Text -> Text -> BoardMove
 move at_ from to by =
-  BoardMove {boardMoveAt = at at_, boardMoveBy = Just by, boardMoveFrom = Just from, boardMoveTo = to}
+  BoardMove{boardMoveAt = at at_, boardMoveBy = Just by, boardMoveFrom = Just from, boardMoveTo = to}
 
 at :: Text -> UTCTime
 at stamp = parseTimeOrError True defaultTimeLocale "%FT%TZ" (T.unpack stamp)

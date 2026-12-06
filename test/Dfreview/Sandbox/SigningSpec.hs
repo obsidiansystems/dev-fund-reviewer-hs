@@ -29,14 +29,14 @@ spec = describe "Dfreview.Sandbox.Signing" $ do
   it "refuses a result whose payload was changed after signing" $
     withKey $ \secret key -> do
       let signed = signResult (Just secret) sampleResult
-          tampered = signed {signedPayload = T.replace "\"run\":1" "\"run\":2" (signedPayload signed)}
+          tampered = signed{signedPayload = T.replace "\"run\":1" "\"run\":2" (signedPayload signed)}
       case acceptResult [key] False samplePlan tampered of
         Left reason -> reason `shouldSatisfy` T.isInfixOf "does not verify"
         Right _ -> expectationFailure "a tampered result was taken"
 
   it "refuses a result made for another plan" $
     withKey $ \secret key -> do
-      let other = sampleResult {resultPlanSha256 = T.replicate 64 "0"}
+      let other = sampleResult{resultPlanSha256 = T.replicate 64 "0"}
           signed = signResult (Just secret) other
       case acceptResult [key] False samplePlan signed of
         Left reason -> reason `shouldSatisfy` T.isInfixOf "another plan"
@@ -68,7 +68,7 @@ withKey check = do
 hostKeyOf :: Ed.SecretKey -> HostKey
 hostKeyOf secret =
   let public = BA.convert (Ed.toPublic secret) :: ByteString
-   in HostKey {hostKeyId = keyIdOf public, hostKeyPublicKey = base64Of public}
+   in HostKey{hostKeyId = keyIdOf public, hostKeyPublicKey = base64Of public}
 
 base64Of :: ByteString -> Text
 base64Of = extractBase64 . Base64.encodeBase64

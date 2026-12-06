@@ -150,6 +150,6 @@ voteGate entry facts = do
   settings <- compileVoteSettings entry
   pure $ case settings of
     Left why -> unknownGate (gateEntryId entry) title ("its settings in the gate list are not valid: " <> why)
-    Right compiled -> (decide compiled facts) {gateTitle = title}
+    Right compiled -> (decide compiled facts){gateTitle = title}
   where
     title = fromMaybe (knownGateTitle (gateEntryId entry)) (gateEntryTitle entry)

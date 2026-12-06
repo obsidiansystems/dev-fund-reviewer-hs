@@ -12,6 +12,7 @@ module Dfreview.Evidence.Decide
     Checklist (..)
   , ChecklistItem (..)
   , loadChecklist
+
     -- * The decision
   , decide
   , decideWith
@@ -46,7 +47,7 @@ import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), Target
 -- a job that has them calls 'decideWith'.
 decide :: Checklist -> Context -> [Check] -> Maybe EvidenceMap -> Completeness
 decide checklist context checks maybeMap =
-  decideWith checklist (factsOf context checks) {factsMap = maybeMap}
+  decideWith checklist (factsOf context checks){factsMap = maybeMap}
 
 -- | The decision, with the READMEs and the map already in the facts. This
 -- is what the evidence job calls.
@@ -64,7 +65,7 @@ decideWith checklist facts
     criteriaTexts = map criterionText (specCriteria (contextSpec (factsContext facts)))
     kinds = milestoneKinds criteriaTexts (allText facts) (map targetRepo (contextTargets (factsContext facts)))
     criteria = criterionStates facts
-    decided = facts {factsKinds = kinds, factsCriteria = criteria}
+    decided = facts{factsKinds = kinds, factsCriteria = criteria}
 
 -- | With no delivery comment there is no evidence to check yet. One item
 -- is missing: the checklist's EC-G2, evidence for each criterion.
@@ -99,7 +100,7 @@ criterionStates facts = case factsMap facts of
   where
     criteria = specCriteria (contextSpec (factsContext facts))
     state found why criterion =
-      CriterionEvidence {criterionEvidenceItem = criterionId criterion, criterionEvidenceState = found, criterionEvidenceWhy = why}
+      CriterionEvidence{criterionEvidenceItem = criterionId criterion, criterionEvidenceState = found, criterionEvidenceWhy = why}
     decided criterion = case mappingStatus <$> Map.lookup (criterionId criterion) (mappingsOf facts) of
       Nothing -> state NoEvidence (Just "no evidence for it was found in the report") criterion
       Just MapNone -> state NoEvidence (Just "the report gives no link, file, package version, pull request or test log that shows it") criterion

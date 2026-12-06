@@ -4,8 +4,16 @@
 -- under the conflict rule. The lists live in the Fund's repository, under
 -- @.github/dev-fund-reviewer/@, and change by pull request.
 module Dfreview.People
-  ( parseReviewers, parseTagging, parseGrants, loadFundLists
-  , isReviewer, isTeamStaff, hasRole, sameOrg, capacity, tagsFor
+  ( parseReviewers
+  , parseTagging
+  , parseGrants
+  , loadFundLists
+  , isReviewer
+  , isTeamStaff
+  , hasRole
+  , sameOrg
+  , capacity
+  , tagsFor
   ) where
 
 import Control.Monad (when)
@@ -15,11 +23,11 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, maybeToList)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
-import qualified Data.Text as T
 import Data.Yaml qualified as Yaml
 import Dfreview.Config (fundRepo)
-import Dfreview.GitHub (GitHub (..), GhError (..), describeError, ghRaw)
+import Dfreview.GitHub (GhError (..), GitHub (..), describeError, ghRaw)
 import Dfreview.People.Lists qualified as L
 import Dfreview.People.Org qualified as Org
 import Dfreview.People.Sig (rosterRows)
@@ -146,7 +154,7 @@ parseTagging yaml = do
       { taggingMaxTags = L.taggingMaxTags file
       , taggingAreas = Map.map (map L.tagEntryLogin) (L.taggingAreas file)
       , taggingTopics =
-          [ TagRule {tagRuleMatch = L.topicMatch topic, tagRuleLogins = map L.tagEntryLogin (L.topicTags topic)}
+          [ TagRule{tagRuleMatch = L.topicMatch topic, tagRuleLogins = map L.tagEntryLogin (L.topicTags topic)}
           | topic <- L.taggingTopics file
           ]
       , taggingNever = map T.toLower (L.taggingNever file)
@@ -200,7 +208,7 @@ loadFundLists gh = do
       Right yaml -> parseGrants yaml
       Left GhNotFound -> Right []
       Left why -> Left (describeError why)
-    pure FundLists {listsPeople = people, listsTagging = tagList, listsGrants = grantList}
+    pure FundLists{listsPeople = people, listsTagging = tagList, listsGrants = grantList}
   where
     -- every topic's pattern must compile, or the list is refused
     checkedTopics found = do

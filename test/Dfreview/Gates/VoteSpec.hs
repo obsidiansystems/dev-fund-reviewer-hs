@@ -60,7 +60,7 @@ spec = do
       labelState (voteLabels settings) [] `shouldBe` VoteNone
 
   describe "decide" $ do
-    let factsOf labels given = VoteFacts {voteFactsLabels = labels, voteFactsComments = Just given, voteFactsProposalPr = Nothing, voteFactsLatestReport = Nothing}
+    let factsOf labels given = VoteFacts{voteFactsLabels = labels, voteFactsComments = Just given, voteFactsProposalPr = Nothing, voteFactsLatestReport = Nothing}
 
     it "gives an open vote the level of the gate list, and says its terms in whole sentences" $ do
       let result = decide settings (factsOf ["gitvote", "gitvote/open"] [created, status])
@@ -79,17 +79,17 @@ spec = do
       gateSummary result `shouldSatisfy` T.isInfixOf "The gitvote labels say open, but the vote comments say passed."
 
     it "flags a vote that was opened before the latest delivery report" $ do
-      let facts = (factsOf ["gitvote", "gitvote/passed"] [created, closedPassed]) {voteFactsLatestReport = Just t1}
+      let facts = (factsOf ["gitvote", "gitvote/passed"] [created, closedPassed]){voteFactsLatestReport = Just t1}
           result = decide settings facts
       gateLevel result `shouldBe` GateFlag
       gateSummary result `shouldSatisfy` T.isInfixOf "The vote was opened on 2026-11-01, before the latest delivery report of 2026-11-08."
 
     it "flags an open vote on the proposal's pull request" $ do
-      let facts = (factsOf [] []) {voteFactsProposalPr = Just ("https://github.com/canton-foundation/canton-dev-fund/pull/9", ["gitvote/open"])}
+      let facts = (factsOf [] []){voteFactsProposalPr = Just ("https://github.com/canton-foundation/canton-dev-fund/pull/9", ["gitvote/open"])}
       gateLevel (decide settings facts) `shouldBe` GateFlag
 
     it "is unknown when the gate list names a condition it does not know" $ do
-      let result = decide settings {voteAlsoFlag = ["opened_on_a_tuesday"]} (factsOf [] [])
+      let result = decide settings{voteAlsoFlag = ["opened_on_a_tuesday"]} (factsOf [] [])
       gateLevel result `shouldBe` GateUnknown
       gateSummary result `shouldSatisfy` T.isInfixOf "opened_on_a_tuesday"
 
@@ -117,20 +117,17 @@ createdBody =
     , ""
     , "The vote will be open for `21days`. It will pass if at least `50%` of the binding votes are in favor."
     ]
-
 statusBody =
   T.unlines
     [ "## Vote status"
     , "In favor: `60.00%`"
     ]
-
 closedPassedBody =
   T.unlines
     [ "## Vote closed (issue)"
     , "The vote **passed** with 75.00% in favor."
     , "In favor: `75.00%`"
     ]
-
 cancelledBody =
   T.unlines
     [ "## Vote cancelled (issue)"

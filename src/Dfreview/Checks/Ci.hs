@@ -34,7 +34,7 @@ instance FromJSON CheckRun where
   parseJSON = withObject "check run" $ \object -> do
     name <- object .: "name"
     conclusion <- object .:? "conclusion"
-    pure (CheckRun {ciRunName = name, ciRunConclusion = conclusion})
+    pure (CheckRun{ciRunName = name, ciRunConclusion = conclusion})
 
 -- | The check runs GitHub lists for a commit, at most 100.
 data CheckRuns = CheckRuns

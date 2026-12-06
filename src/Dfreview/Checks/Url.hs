@@ -138,7 +138,8 @@ kindOf host segments fragment =
     registryKind make word (word' : name : version : _)
       | word' == word
       , "@" `T.isPrefixOf` name
-      , version /= "v" = make (name <> "/" <> version)
+      , version /= "v" =
+          make (name <> "/" <> version)
     registryKind make word (word' : name : _)
       | word' == word = make name
     registryKind _ _ _ = LinkWeb

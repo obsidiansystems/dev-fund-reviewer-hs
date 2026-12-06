@@ -12,9 +12,9 @@ module Dfreview.Verify.Sources
   ) where
 
 import Control.Exception (IOException, try)
-import Data.Aeson (FromJSON (..), Value, eitherDecodeStrict', withObject, (.:), (.:?), (.!=))
+import Data.Aeson (FromJSON (..), Value, eitherDecodeStrict', withObject, (.!=), (.:), (.:?))
 import Data.ByteString qualified as BS
-import Data.IORef (IORef, newIORef, readIORef, modifyIORef')
+import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -35,7 +35,7 @@ import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..))
 import Dfreview.Workspace (Hit, openWorkspace, workspaceFiles, workspaceRead, workspaceSearch)
 import System.Directory (doesFileExist)
 import System.Environment (lookupEnv)
-import System.FilePath ((</>), takeFileName)
+import System.FilePath (takeFileName, (</>))
 
 -- | A release or a tag of a repository, as GitHub lists it.
 data Release = Release
@@ -170,8 +170,8 @@ releaseList gh repo = do
     (_, Left err) -> Left (describeError err)
     (Right rs, Right ts) -> Right (map asRelease (filter (not . releaseEntryDraft) rs) <> map asTag ts)
   where
-    asRelease entry = Release {releaseTag = releaseEntryTag entry, releaseAt = releaseEntryAt entry, releaseIsRelease = True}
-    asTag (TagEntry name) = Release {releaseTag = name, releaseAt = Nothing, releaseIsRelease = False}
+    asRelease entry = Release{releaseTag = releaseEntryTag entry, releaseAt = releaseEntryAt entry, releaseIsRelease = True}
+    asTag (TagEntry name) = Release{releaseTag = name, releaseAt = Nothing, releaseIsRelease = False}
 
 -- Scan -------------------------------------------------------------------
 

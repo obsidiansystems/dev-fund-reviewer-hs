@@ -18,15 +18,15 @@ module Dfreview.Evidence.Signals.Kinds
   , performanceRun
   ) where
 
+import Data.List (find)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.List (find)
 import Dfreview.Evidence.Artifacts (saysPrivate)
+import Dfreview.Evidence.Signals.Facts
 import Dfreview.Regex (Regex, allMatches, firstMatch, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
-import Dfreview.Evidence.Signals.Facts
 
 -- | The steps that need a node: update IDs, a CI run or log tied to the
 -- network words, or a deployment on a shared network.
@@ -207,7 +207,6 @@ findingIdPattern = regexI "\\b[A-Z]{2,6}-\\d{2}-\\d{3}\\b|\\b(?:critical|high|me
 -- | The words on an audit.
 auditWordsPattern :: Regex
 auditWordsPattern = regexI "\\b(audit\\w*|auditors?)\\b"
-
 
 -- | The adopters, with links, or a comment by another account.
 adopters :: Facts -> Answer

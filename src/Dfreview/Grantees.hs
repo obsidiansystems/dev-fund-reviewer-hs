@@ -9,7 +9,7 @@ module Dfreview.Grantees
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.GitHub (Comment (..), GitHub (..), Issue (..), ghGet, isBotLogin)
 import Dfreview.People (isReviewer)
@@ -43,7 +43,10 @@ commitAuthors gh pr = go (1 :: Int) []
           answer <-
             ghGet
               gh
-              ( "repos/" <> fundRepo <> "/pulls/" <> T.pack (show pr)
+              ( "repos/"
+                  <> fundRepo
+                  <> "/pulls/"
+                  <> T.pack (show pr)
                   <> "/commits?per_page=100&page="
                   <> T.pack (show page)
               )

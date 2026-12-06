@@ -14,12 +14,12 @@ module Dfreview.Sandbox.Proxy
   ) where
 
 import Control.Exception (IOException, bracket, try)
-import Data.Maybe (fromMaybe)
 import Control.Monad (forM_)
 import Data.Aeson (FromJSON (..), eitherDecodeStrict', withObject, (.:))
 import Data.ByteString qualified as BS
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -145,10 +145,21 @@ makeCertificate confDir = do
     key = confDir </> "proxy.key"
     combined = confDir </> "proxy.pem"
     arguments =
-      [ "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256"
-      , "-nodes", "-days", "1", "-subj", "/CN=dfreview-proxy"
-      , "-keyout", key
-      , "-out", certificate
+      [ "req"
+      , "-x509"
+      , "-newkey"
+      , "ec"
+      , "-pkeyopt"
+      , "ec_paramgen_curve:P-256"
+      , "-nodes"
+      , "-days"
+      , "1"
+      , "-subj"
+      , "/CN=dfreview-proxy"
+      , "-keyout"
+      , key
+      , "-out"
+      , certificate
       ]
 
 -- | Write the session's @squid.conf@ from the template in the bot's

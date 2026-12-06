@@ -8,6 +8,7 @@ module Dfreview.GitHub
   , gitHubWithToken
   , GhError (..)
   , describeError
+
     -- * Requests
   , ghGet
   , ghGetAll
@@ -16,6 +17,7 @@ module Dfreview.GitHub
   , ghGraphql
   , ghRaw
   , ghExists
+
     -- * Issues, comments and pull requests
   , Issue (..)
   , Comment (..)
@@ -28,7 +30,7 @@ module Dfreview.GitHub
   ) where
 
 import Control.Exception (SomeException, try)
-import Data.Aeson (FromJSON (..), ToJSON, Value, eitherDecode', encode, object, withObject, (.:), (.:?), (.!=), (.=))
+import Data.Aeson (FromJSON (..), ToJSON, Value, eitherDecode', encode, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser)
 import Data.ByteString.Lazy qualified as BL
 import Data.Maybe (isJust)
@@ -51,7 +53,7 @@ newGitHub :: IO GitHub
 newGitHub = do
   token <- firstSet ["GITHUB_TOKEN", "GH_TOKEN"]
   manager <- newTlsManager
-  pure GitHub {gitHubManager = manager, gitHubToken = T.pack <$> token}
+  pure GitHub{gitHubManager = manager, gitHubToken = T.pack <$> token}
   where
     firstSet [] = pure Nothing
     firstSet (name : rest) = lookupEnv name >>= maybe (firstSet rest) (\v -> if null v then firstSet rest else pure (Just v))
@@ -60,7 +62,7 @@ newGitHub = do
 gitHubWithToken :: Text -> IO GitHub
 gitHubWithToken token = do
   manager <- newTlsManager
-  pure GitHub {gitHubManager = manager, gitHubToken = Just token}
+  pure GitHub{gitHubManager = manager, gitHubToken = Just token}
 
 data GhError
   = -- | 404 or 410. GitHub also answers this way for a private repository.
@@ -158,7 +160,7 @@ ghRaw :: GitHub -> Text -> Text -> FilePath -> IO (Either GhError Text)
 ghRaw gh repo ref path = do
   outcome <- try $ do
     req <- Client.parseRequest (T.unpack ("https://raw.githubusercontent.com/" <> repo <> "/" <> ref <> "/" <> T.pack path))
-    Client.httpLbs req {Client.requestHeaders = [("User-Agent", "dev-fund-reviewer")]} (gitHubManager gh)
+    Client.httpLbs req{Client.requestHeaders = [("User-Agent", "dev-fund-reviewer")]} (gitHubManager gh)
   pure $ case outcome of
     Left (err :: SomeException) -> Left (GhFailed (T.pack (takeWhile (/= '\n') (show err))))
     Right response -> case statusCode (Client.responseStatus response) of

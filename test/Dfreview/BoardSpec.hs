@@ -56,24 +56,24 @@ spec = do
     it "leaves the Status when the run moves no column" $
       decideStatus config base Nothing `shouldBe` Leave NoTarget
     it "leaves a closed issue" $
-      decideStatus config base {viewIssueOpen = False} (Just ReviewPosted) `shouldBe` Leave IssueClosed
+      decideStatus config base{viewIssueOpen = False} (Just ReviewPosted) `shouldBe` Leave IssueClosed
     it "leaves an issue that is not a milestone" $
-      decideStatus config base {viewMilestoneIssue = False} (Just ReviewPosted) `shouldBe` Leave NotMilestoneIssue
+      decideStatus config base{viewMilestoneIssue = False} (Just ReviewPosted) `shouldBe` Leave NotMilestoneIssue
     it "leaves an issue that is not on the board, and never adds it" $
-      decideStatus config base {viewOnBoard = False, viewCurrentStatus = Nothing} (Just ReviewPosted) `shouldBe` Leave NotOnBoard
+      decideStatus config base{viewOnBoard = False, viewCurrentStatus = Nothing} (Just ReviewPosted) `shouldBe` Leave NotOnBoard
     it "leaves an archived item" $
-      decideStatus config base {viewArchived = True} (Just ReviewPosted) `shouldBe` Leave ItemArchived
+      decideStatus config base{viewArchived = True} (Just ReviewPosted) `shouldBe` Leave ItemArchived
     it "leaves a Status it may never change" $
-      decideStatus config base {viewCurrentStatus = Just "Ready for Vote"} (Just ReviewPosted) `shouldBe` Leave StatusForbidden
+      decideStatus config base{viewCurrentStatus = Just "Ready for Vote"} (Just ReviewPosted) `shouldBe` Leave StatusForbidden
     it "leaves a Status it may not change from" $
-      decideStatus config base {viewCurrentStatus = Just "Blocked"} (Just ReviewPosted) `shouldBe` Leave StatusNotAllowed
+      decideStatus config base{viewCurrentStatus = Just "Blocked"} (Just ReviewPosted) `shouldBe` Leave StatusNotAllowed
     it "leaves a target the config forbids" $
-      decideStatus config {boardForbidden = "Ready for Milestone Review" : boardForbidden config} base (Just ReviewPosted)
+      decideStatus config{boardForbidden = "Ready for Milestone Review" : boardForbidden config} base (Just ReviewPosted)
         `shouldBe` Leave TargetNotAllowed
     it "leaves an item that already has the target" $
-      decideStatus config base {viewCurrentStatus = Just "Ready for Milestone Review"} (Just ReviewPosted) `shouldBe` Leave AlreadySet
+      decideStatus config base{viewCurrentStatus = Just "Ready for Milestone Review"} (Just ReviewPosted) `shouldBe` Leave AlreadySet
     it "leaves a person's move while the report is unchanged" $
-      decideStatus config base {viewLastStatusChange = Just (change 20 False False), viewBotWroteAt = Just (at 10)} (Just ReviewPosted)
+      decideStatus config base{viewLastStatusChange = Just (change 20 False False), viewBotWroteAt = Just (at 10)} (Just ReviewPosted)
         `shouldBe` Leave SetByPerson
     it "still moves the item when the report changed after the person's move" $
       decideStatus
@@ -86,10 +86,10 @@ spec = do
         (Just ReviewPosted)
         `shouldBe` SetStatus "Ready for Milestone Review"
     it "still moves the item when the last change was the board's automation" $
-      decideStatus config base {viewLastStatusChange = Just (change 20 False True), viewBotWroteAt = Just (at 20)} (Just ReviewPosted)
+      decideStatus config base{viewLastStatusChange = Just (change 20 False True), viewBotWroteAt = Just (at 20)} (Just ReviewPosted)
         `shouldBe` SetStatus "Ready for Milestone Review"
     it "still moves the item when the last change was the bot's" $
-      decideStatus config base {viewLastStatusChange = Just (change 20 True False), viewBotWroteAt = Just (at 20)} (Just ReviewPosted)
+      decideStatus config base{viewLastStatusChange = Just (change 20 True False), viewBotWroteAt = Just (at 20)} (Just ReviewPosted)
         `shouldBe` SetStatus "Ready for Milestone Review"
 
   describe "config/board.json" $ do

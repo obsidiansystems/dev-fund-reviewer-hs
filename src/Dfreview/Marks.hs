@@ -11,9 +11,11 @@ module Dfreview.Marks
   , allLineKinds
   , PostedLine (..)
   , postedLines
+
     -- * A mark
   , Mark (..)
   , parseMark
+
     -- * The measure
   , KindStats (..)
   , MarkSummary (..)
@@ -104,13 +106,14 @@ postedLines body = reverse (snd (foldl' step (start, []) numbered))
     start = Scan Nothing False Set.empty
 
     step (scan@(Scan section fence seen), acc) (_, line)
-      | isFence line = (scan {scanFence = not fence}, acc)
+      | isFence line = (scan{scanFence = not fence}, acc)
       | fence = (scan, acc)
       | T.isPrefixOf "<!--" (T.stripStart line) = (scan, acc)
-      | Just newSection <- headingSection line = (scan {scanSection = newSection}, acc)
-      | Just ident <- leadingId line, not (Set.member ident seen) =
+      | Just newSection <- headingSection line = (scan{scanSection = newSection}, acc)
+      | Just ident <- leadingId line
+      , not (Set.member ident seen) =
           let kind = kindOf section line
-           in (scan {scanSeen = Set.insert ident seen}, PostedLine ident kind (labelOf line) : acc)
+           in (scan{scanSeen = Set.insert ident seen}, PostedLine ident kind (labelOf line) : acc)
       | otherwise = (scan, acc)
 
 -- | The section a heading starts, or 'Nothing' when the line is no heading.

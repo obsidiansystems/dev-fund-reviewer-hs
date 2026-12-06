@@ -10,11 +10,14 @@ module Dfreview.Evidence.Artifacts
   , ArtifactKind (..)
   , artifactKindWord
   , artifactsIn
+
     -- * What the checks found about one
   , ArtifactState (..)
   , stateOf
+
     -- * The code's reading of the model's map
   , judgeMapping
+
     -- * What the report's words say
   , saysPrivate
   , saysDeferred
@@ -27,7 +30,6 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Text.Read (readMaybe)
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (Link (..), links, ownText)
 import Dfreview.Regex (Regex, captures, matches, regex, regexI, replaceAll)
@@ -35,8 +37,9 @@ import Dfreview.Regex qualified as R
 import Dfreview.Text (lineRange)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), claimType)
-import Dfreview.Types.Evidence (Mapping (..), MapStatus (..))
+import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), ReportComment (..))
+import Text.Read (readMaybe)
 
 -- | What a reviewer can open.
 data ArtifactKind
@@ -430,23 +433,22 @@ judgeMapping context checks accepted mapping
         , artifact <- artifactsIn (citedWords claim)
         ]
     isReportText claim = case claimInput claim of
-      ReportText {} -> True
+      ReportText{} -> True
       _ -> False
     saysPrivateOrWalled claim = case claimInput claim of
-      ReportText {} -> saysPrivate (citedWords claim)
+      ReportText{} -> saysPrivate (citedWords claim)
       CodeCheck ident -> case find ((== ident) . findingId) checks of
         Just check -> checkRule check == "MS-EVIDENCE" && cannotOpen check
         Nothing -> False
       _ -> False
     holdsSomething claim = case claimInput claim of
-      ReportText {} -> not (null (artifactsIn (citedWords claim)))
-      UrlText {} -> True
+      ReportText{} -> not (null (artifactsIn (citedWords claim)))
+      UrlText{} -> True
       CodeCheck ident -> case find ((== ident) . findingId) checks of
         Just check ->
           checkRule check `elem` observingRules && not (showsAbsence check) && not (cannotOpen check)
         Nothing -> False
       _ -> False
-
 
 -- | The refusals, in the words the model is told.
 noneRefusal, statementEmptyRefusal, statementReportOnlyRefusal, statementPrivateRefusal, statementDeferredRefusal :: Text

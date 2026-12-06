@@ -2,7 +2,7 @@
 -- counts, printed skips, and the statuses of a run's two phases.
 module Dfreview.Sandbox.OutputSpec (spec) where
 
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Dfreview.Sandbox.Output
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Test.Hspec
@@ -18,11 +18,11 @@ spec = describe "Dfreview.Sandbox.Output" $ do
           , "test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out"
           ]
       )
-      `shouldBe` Just TestCounts {testsPassed = 2, testsFailed = 0, testsSkipped = 1, testsPrintedSkip = 0}
+      `shouldBe` Just TestCounts{testsPassed = 2, testsFailed = 0, testsSkipped = 1, testsPrintedSkip = 0}
 
   it "counts pytest's framed last line" $
     testCounts "tests/a.py .sF\n============ 1 failed, 10 passed, 1 skipped in 1.20s ============"
-      `shouldBe` Just TestCounts {testsPassed = 10, testsFailed = 1, testsSkipped = 1, testsPrintedSkip = 0}
+      `shouldBe` Just TestCounts{testsPassed = 10, testsFailed = 1, testsSkipped = 1, testsPrintedSkip = 0}
 
   it "counts go test -v's lines per test" $
     testCounts
@@ -33,11 +33,11 @@ spec = describe "Dfreview.Sandbox.Output" $ do
           , "--- FAIL: TestTwo (0.00s)"
           ]
       )
-      `shouldBe` Just TestCounts {testsPassed = 1, testsFailed = 1, testsSkipped = 0, testsPrintedSkip = 0}
+      `shouldBe` Just TestCounts{testsPassed = 1, testsFailed = 1, testsSkipped = 0, testsPrintedSkip = 0}
 
   it "counts jest's summary" $
     testCounts "Tests: 1 failed, 2 skipped, 5 passed, 8 total"
-      `shouldBe` Just TestCounts {testsPassed = 5, testsFailed = 1, testsSkipped = 2, testsPrintedSkip = 0}
+      `shouldBe` Just TestCounts{testsPassed = 5, testsFailed = 1, testsSkipped = 2, testsPrintedSkip = 0}
 
   it "counts a passing test that printed it skipped its work" $
     testCounts
@@ -50,7 +50,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
           , "test result: ok. 1 passed; 0 failed; 0 ignored"
           ]
       )
-      `shouldBe` Just TestCounts {testsPassed = 1, testsFailed = 0, testsSkipped = 0, testsPrintedSkip = 1}
+      `shouldBe` Just TestCounts{testsPassed = 1, testsFailed = 0, testsSkipped = 0, testsPrintedSkip = 1}
 
   it "gives no counts when no runner printed a summary" $
     testCounts "hello world" `shouldBe` Nothing
@@ -60,26 +60,26 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       `shouldSatisfy` (T.isInfixOf "Test failed")
 
   it "never reads a failed fetch as a finding, and names the hosts the proxy refused" $ do
-    let refused = PhaseOutcome {phaseExit = Just 1, phaseTimedOut = False, phaseLog = "", phaseRefused = ["registry.example.com"]}
+    let refused = PhaseOutcome{phaseExit = Just 1, phaseTimedOut = False, phaseLog = "", phaseRefused = ["registry.example.com"]}
     classify refused Nothing
       `shouldBe` ( Unverified
                  , "the fetch needed registry.example.com, which is not an approved package source"
                  )
 
   it "passes a fetch that ended well although a host was refused on the way" $ do
-    let fetched = PhaseOutcome {phaseExit = Just 0, phaseTimedOut = False, phaseLog = "", phaseRefused = ["telemetry.example.com"]}
+    let fetched = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "", phaseRefused = ["telemetry.example.com"]}
     fst (classify fetched Nothing) `shouldBe` Pass
 
   it "passes a run whose tests passed" $ do
-    let fetch = PhaseOutcome {phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
-        test = PhaseOutcome {phaseExit = Just 0, phaseTimedOut = False, phaseLog = "test result: ok. 3 passed; 0 failed; 0 ignored", phaseRefused = []}
+    let fetch = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
+        test = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "test result: ok. 3 passed; 0 failed; 0 ignored", phaseRefused = []}
     classify fetch (Just test)
       `shouldBe` ( Pass
                  , "the project's own tests passed: 3 passed, 0 of them printed that they skipped their work"
                  )
 
   it "fails a run whose tests failed, quoting the failure" $ do
-    let fetch = PhaseOutcome {phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
+    let fetch = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
         test =
           PhaseOutcome
             { phaseExit = Just 1
@@ -91,13 +91,13 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       `shouldBe` (Fail, "the project's own tests failed: errors: the delivery is wrong")
 
   it "cannot verify a run that reached its time limit" $ do
-    let fetch = PhaseOutcome {phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
-        test = PhaseOutcome {phaseExit = Nothing, phaseTimedOut = True, phaseLog = "still running", phaseRefused = []}
+    let fetch = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
+        test = PhaseOutcome{phaseExit = Nothing, phaseTimedOut = True, phaseLog = "still running", phaseRefused = []}
     classify fetch (Just test) `shouldBe` (Unverified, "the run reached its time limit before it ended")
 
   describe "a run that did not end cleanly" $ do
-    let fetched = PhaseOutcome {phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
-        ended code logText = classify fetched (Just PhaseOutcome {phaseExit = Just code, phaseTimedOut = False, phaseLog = logText, phaseRefused = []})
+    let fetched = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
+        ended code logText = classify fetched (Just PhaseOutcome{phaseExit = Just code, phaseTimedOut = False, phaseLog = logText, phaseRefused = []})
 
     it "fails when the delivered code does not compile" $ do
       ended 101 "   Compiling demo v0.1.0\nerror[E0425]: cannot find value `x` in this scope\nerror: could not compile `demo`"

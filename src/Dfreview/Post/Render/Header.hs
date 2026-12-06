@@ -9,9 +9,9 @@ import Dfreview.Config (disclaimer)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Text (code)
+import Dfreview.Types.Artifacts (AssessArtifact (..), ChecksArtifact (..), StartArtifact (..))
 import Dfreview.Types.Milestone (IssueRef (..), Spec (..), Target (..), contextIssue, contextSpec, contextTargets)
 import Dfreview.Types.Run (BotInfo (..), RunInfo (..), triggerWords)
-import Dfreview.Types.Artifacts (AssessArtifact (..), StartArtifact (..), ChecksArtifact (..))
 import Dfreview.Types.Verdict (Assessment (..))
 
 -- | The first lines of the body: the title, a blank line, the meta line,
@@ -50,7 +50,10 @@ deliveredLine review = "Delivered: " <> listed
       | otherwise = T.intercalate ", " (map atCommit targets)
     targets = contextTargets (checksContext (reviewChecks review))
     atCommit target =
-      code (targetRepo target) <> " at `" <> T.take 12 (targetSha target) <> "` ("
+      code (targetRepo target)
+        <> " at `"
+        <> T.take 12 (targetSha target)
+        <> "` ("
         <> plain 400 (targetHow target)
         <> (if targetGuessed target then ", a guess" else "")
         <> ")"

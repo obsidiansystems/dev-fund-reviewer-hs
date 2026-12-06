@@ -64,10 +64,10 @@ toolchainPin text = case T.lines (T.strip text) of
         targets = fromMaybe [] (textsAt ["toolchain", "targets"] table)
         known = ["channel", "components", "targets", "profile"]
     if all (`elem` known) (keysAt ["toolchain"] table) && all validName (channel : components <> targets)
-      then Just ToolchainPin {pinChannel = channel, pinComponents = components, pinTargets = targets}
+      then Just ToolchainPin{pinChannel = channel, pinComponents = components, pinTargets = targets}
       else Nothing
   where
-    plain channel = ToolchainPin {pinChannel = channel, pinComponents = [], pinTargets = []}
+    plain channel = ToolchainPin{pinChannel = channel, pinComponents = [], pinTargets = []}
 
 -- | The toolchain to install with rustup, if the image's own Rust will not
 -- do: the one a toolchain file pins, or else the @rust-version@ of
@@ -78,7 +78,7 @@ wantedToolchain files = case mapMaybe (`filesOf` files) ["rust-toolchain.toml", 
   [] -> do
     version <- filesOf "Cargo.toml" files >>= parseToml >>= textAt ["package", "rust-version"]
     if validName version && numbers version > numbers imageRust
-      then Just ToolchainPin {pinChannel = version, pinComponents = [], pinTargets = []}
+      then Just ToolchainPin{pinChannel = version, pinComponents = [], pinTargets = []}
       else Nothing
   where
     numbers :: Text -> [Int]

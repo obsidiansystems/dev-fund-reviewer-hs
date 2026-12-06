@@ -6,20 +6,20 @@ module Dfreview.Agent.StateSpec (spec) where
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Dfreview.Agent.State
-import Dfreview.Verify.Sources (Facts (..), Sources (..))
+import Dfreview.Config (ThirdParties (..))
+import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), SpecSource (..))
 import Dfreview.Types.Milestone qualified as MS
-import Dfreview.Config (ThirdParties (..))
-import Dfreview.Types.Evidence (Mapping (..), MapStatus (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Dfreview.Types.Verdict (ItemVerdict (..), Refutation (..), Verdict (..))
+import Dfreview.Verify.Sources (Facts (..), Sources (..))
 import Test.Hspec
 
 spec :: Spec
 spec = do
   describe "setEvidence" $
     it "replaces an earlier mapping for the same item" $
-      let state = setEvidence "D1" (mapping "D1" MapEvidence) (emptyState' {agentMappings = [mapping "D1" MapNone]})
+      let state = setEvidence "D1" (mapping "D1" MapEvidence) (emptyState'{agentMappings = [mapping "D1" MapNone]})
        in map mappingItem (agentMappings state) `shouldBe` ["D1"]
 
   describe "setVerdict and reviseVerdict" $ do
@@ -88,7 +88,7 @@ emptySpec =
     }
 
 mapping :: Text -> MapStatus -> Mapping
-mapping item status = Mapping {mappingItem = item, mappingStatus = status, mappingClaims = []}
+mapping item status = Mapping{mappingItem = item, mappingStatus = status, mappingClaims = []}
 
 verdictOf :: Text -> ItemVerdict
 verdictOf item =
@@ -102,4 +102,4 @@ verdictOf item =
     }
 
 runOf :: Text -> QueuedRun
-runOf ident = QueuedRun {queuedId = ident, queuedRepo = "acme/widget", queuedTemplate = CargoTest, queuedArgs = [], queuedLocalnet = False}
+runOf ident = QueuedRun{queuedId = ident, queuedRepo = "acme/widget", queuedTemplate = CargoTest, queuedArgs = [], queuedLocalnet = False}

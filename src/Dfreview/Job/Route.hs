@@ -21,12 +21,12 @@ import Data.Text.Encoding (decodeUtf8)
 import Data.Time (UTCTime, addUTCTime, getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Artifact (writeOutput)
-import Dfreview.Markdown (ownText)
 import Dfreview.Config (Limits (..), ReviewLimits (..), Root, fundRepo, loadLimits)
 import Dfreview.Fingerprint (normalize)
 import Dfreview.GitHub (GitHub, Issue (..), describeError, ghGetAll)
 import Dfreview.Json (encodePretty)
 import Dfreview.Kind (isMilestoneIssue)
+import Dfreview.Markdown (ownText)
 import Dfreview.People (loadFundLists)
 import Dfreview.Trigger
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, readFacts, readFactsWithLists)
@@ -75,7 +75,8 @@ routeDaily gh now botLogin label runsPerDay = do
   let candidates = [issue | issue <- issues, isMilestoneIssue issue, issueUpdatedAt issue >= since]
   facts <- mapM (\issue -> readFactsWithLists gh (factOptions (issueNumber issue) now botLogin label runsPerDay) lists) candidates
   let runs =
-        take 50
+        take
+          50
           [ runValue (whoIssue (factsWho f)) start
           | f <- facts
           , Start start <- [dailyDecision (factsWho f) (whoReportHash (factsWho f))]

@@ -63,10 +63,10 @@ damlPlan :: [Text] -> ProjectFiles -> LangPlan
 damlPlan imageSdks files = case (damlSdk files, newest imageSdks) of
   (Just pinned, _)
     | T.isPrefixOf "2." pinned ->
-        emptyPlan {langSkip = Just ("the project pins Daml SDK " <> pinned <> ", and the test environment runs SDK 3 only")}
+        emptyPlan{langSkip = Just ("the project pins Daml SDK " <> pinned <> ", and the test environment runs SDK 3 only")}
     | not (plainVersion pinned) ->
-        emptyPlan {langSkip = Just "the project pins a Daml SDK version that the review could not read"}
-  (_, Nothing) -> emptyPlan {langSkip = Just "the test environment's image has no Daml SDK"}
+        emptyPlan{langSkip = Just "the project pins a Daml SDK version that the review could not read"}
+  (_, Nothing) -> emptyPlan{langSkip = Just "the test environment's image has no Daml SDK"}
   (pinned, Just imageSdk) ->
     let installed = [sdk | Just sdk <- [pinned], sdk `notElem` imageSdks]
         home = case pinned of

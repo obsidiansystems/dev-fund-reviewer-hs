@@ -11,9 +11,11 @@ module Dfreview.Gates.Config
     GateEntry (..)
   , GateList (..)
   , parseGateList
+
     -- * The gates the bot knows
   , knownGateIds
   , knownGateTitle
+
     -- * Readers for gate settings
   , entryKeys
   , textAt
@@ -84,7 +86,7 @@ parseGateList text = do
       gatesValue <- maybe (Left "the key gates is missing") Right (KeyMap.lookup (Key.fromText "gates") keys)
       gates <- asArray "gates" gatesValue
       entries <- mapM entryOf gates
-      pure GateList {gateListVersion = version, gateListDraft = draft, gateListGates = entries}
+      pure GateList{gateListVersion = version, gateListDraft = draft, gateListGates = entries}
   where
     entryOf gate = do
       keys <- entryKeys gate
@@ -93,7 +95,7 @@ parseGateList text = do
         then Left "an entry has an empty id"
         else do
           title <- textAt "title" keys
-          pure GateEntry {gateEntryId = ident, gateEntryTitle = title, gateEntrySettings = gate}
+          pure GateEntry{gateEntryId = ident, gateEntryTitle = title, gateEntrySettings = gate}
 
 -- | The keys of a mapping, or why the value is not one.
 entryKeys :: Value -> Either Text (KeyMap Value)

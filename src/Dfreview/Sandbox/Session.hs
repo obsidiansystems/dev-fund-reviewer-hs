@@ -68,7 +68,7 @@ tagOf :: SessionConfig -> Text
 tagOf = sessionTag . sessionId
 
 labelsOf :: SessionConfig -> Labels
-labelsOf config = Labels {labelsSession = tagOf config, labelsDeadline = sessionDeadline config}
+labelsOf config = Labels{labelsSession = tagOf config, labelsDeadline = sessionDeadline config}
 
 -- | Run every run of a review in one session.
 --
@@ -178,7 +178,7 @@ oneRun open localnet run = do
           , recordTimedOut = phaseTimedOut final
           , recordNetwork = if T.null (networkTest network) then Offline else Localnet
           , recordTests = testCounts (phaseLog final)
-          , recordLog = Just LogFile {logName = name, logBytes = T.length bytes, logSha256 = sha256Hex (TE.encodeUtf8 bytes)}
+          , recordLog = Just LogFile{logName = name, logBytes = T.length bytes, logSha256 = sha256Hex (TE.encodeUtf8 bytes)}
           }
   where
     config = openConfig open
@@ -226,7 +226,7 @@ onePhase open network run phase = do
       `finally` runDocker (containerRemoveArgs (containerName container)) 60 "/dev/null"
   refused <- refusedHosts . drop before <$> proxyLog
   logged <- readLog logFile
-  pure PhaseOutcome {phaseExit = code, phaseTimedOut = timedOut, phaseLog = logged, phaseRefused = refused}
+  pure PhaseOutcome{phaseExit = code, phaseTimedOut = timedOut, phaseLog = logged, phaseRefused = refused}
 
 -- | A phase's log, read back from its file, which 'runDocker' kept to at
 -- most 'logCapBytes'. Bytes that are not UTF-8 become U+FFFD, since a cut

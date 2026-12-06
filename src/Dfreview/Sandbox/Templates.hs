@@ -7,7 +7,6 @@ module Dfreview.Sandbox.Templates
   , describeTemplates
   ) where
 
-
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Sandbox.Shell (shellQuote, validArg)

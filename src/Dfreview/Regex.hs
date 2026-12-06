@@ -9,6 +9,7 @@ module Dfreview.Regex
   , regex
   , regexI
   , compileRegex
+
     -- * Matching
   , matches
   , firstMatch
@@ -17,6 +18,7 @@ module Dfreview.Regex
   , allCaptures
   , namedCaptures
   , replaceAll
+
     -- * Writing and reading a pattern
   , literal
   , groupNames
@@ -54,7 +56,7 @@ regexI = build (Pcre.Multiline <> Pcre.Ucp <> Pcre.Caseless)
 
 build :: Pcre.Option -> Text -> Regex
 build option source =
-  Regex {regexSource = source, regexOption = option, regexCaptures = Pcre.capturesOpt option source}
+  Regex{regexSource = source, regexOption = option, regexCaptures = Pcre.capturesOpt option source}
 
 -- | Compile a pattern that came from a file, case-insensitively, and say why
 -- when it is not one.

@@ -110,8 +110,8 @@ spec = do
 -- The facts the checks read ---------------------------------------------
 
 factsWithFlag, factsWithUnknown, factsAllPass :: DepsFacts
-factsWithFlag = baseFacts {depsFactOpenPulls = Right [amendment]}
-factsWithUnknown = baseFacts {depsFactPriors = [Left "GitHub answered 500"]}
+factsWithFlag = baseFacts{depsFactOpenPulls = Right [amendment]}
+factsWithUnknown = baseFacts{depsFactPriors = [Left "GitHub answered 500"]}
 factsAllPass = baseFacts
 
 baseFacts :: DepsFacts
@@ -155,7 +155,7 @@ mergedProposal =
     , proposalMergedAt = Just (at "2026-10-01T10:00:00Z")
     , proposalSection = Just (1, 2)
     }
-openProposal = mergedProposal {proposalMergedAt = Nothing}
+openProposal = mergedProposal{proposalMergedAt = Nothing}
 
 amendment, unrelated :: OpenPull
 amendment = OpenPull 9 "Amend the grant" "https://github.com/canton-foundation/canton-dev-fund/pull/9" ["proposals/grant.md"]

@@ -120,10 +120,10 @@ inherit command = do
 -- return what the second printed. Both have to exit with 0.
 pipeInto :: Cmd -> Cmd -> IO Text
 pipeInto producer consumer = do
-  (_, producerOut, _, producerProcess) <- createProcess (processOf producer) {std_out = CreatePipe}
+  (_, producerOut, _, producerProcess) <- createProcess (processOf producer){std_out = CreatePipe}
   pipe <- maybe (fail (T.unpack (render producer) <> ": no output pipe")) pure producerOut
   (_, consumerOut, _, consumerProcess) <-
-    createProcess (processOf consumer) {std_in = UseHandle pipe, std_out = CreatePipe}
+    createProcess (processOf consumer){std_in = UseHandle pipe, std_out = CreatePipe}
   printed <- maybe (pure "") TIO.hGetContents consumerOut
   consumerCode <- waitForProcess consumerProcess
   producerCode <- waitForProcess producerProcess

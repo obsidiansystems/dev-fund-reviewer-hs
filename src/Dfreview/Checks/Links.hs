@@ -42,22 +42,22 @@ linkCheck :: CheckInput -> (Link, LinkKind) -> IO [Check]
 linkCheck input (link, kind)
   | fmap T.toLower (linkRepo kind) == Just (T.toLower fundRepo) = pure []
   | otherwise = case kind of
-    LinkSkip _ -> pure []
-    LinkBlob repo _ path -> deliveredOr input link repo (\target -> deliveredPath input link target path)
-    LinkTree repo _ path -> deliveredOr input link repo (\target -> deliveredPath input link target path)
-    LinkPull repo number -> pullCheck input link repo number
-    LinkRepo repo -> existsCheck input link kind ("repos/" <> repo)
-    LinkCommit repo sha -> existsCheck input link kind ("repos/" <> repo <> "/commits/" <> sha)
-    LinkRelease repo tag -> existsCheck input link kind ("repos/" <> repo <> "/releases/tags/" <> tag)
-    LinkIssue repo number -> existsCheck input link kind ("repos/" <> repo <> "/issues/" <> T.pack (show number))
-    LinkIssueComment repo ident ->
-      existsCheck input link kind ("repos/" <> repo <> "/issues/comments/" <> T.pack (show ident))
-    LinkActionRun repo ident ->
-      existsCheck input link kind ("repos/" <> repo <> "/actions/runs/" <> T.pack (show ident))
-    LinkNpm name -> registryCheck input link "npm" Npm name
-    LinkCrates name -> registryCheck input link "crates.io" Crates name
-    LinkPypi name -> registryCheck input link "PyPI" Pypi name
-    LinkWeb -> webCheck input link
+      LinkSkip _ -> pure []
+      LinkBlob repo _ path -> deliveredOr input link repo (\target -> deliveredPath input link target path)
+      LinkTree repo _ path -> deliveredOr input link repo (\target -> deliveredPath input link target path)
+      LinkPull repo number -> pullCheck input link repo number
+      LinkRepo repo -> existsCheck input link kind ("repos/" <> repo)
+      LinkCommit repo sha -> existsCheck input link kind ("repos/" <> repo <> "/commits/" <> sha)
+      LinkRelease repo tag -> existsCheck input link kind ("repos/" <> repo <> "/releases/tags/" <> tag)
+      LinkIssue repo number -> existsCheck input link kind ("repos/" <> repo <> "/issues/" <> T.pack (show number))
+      LinkIssueComment repo ident ->
+        existsCheck input link kind ("repos/" <> repo <> "/issues/comments/" <> T.pack (show ident))
+      LinkActionRun repo ident ->
+        existsCheck input link kind ("repos/" <> repo <> "/actions/runs/" <> T.pack (show ident))
+      LinkNpm name -> registryCheck input link "npm" Npm name
+      LinkCrates name -> registryCheck input link "crates.io" Crates name
+      LinkPypi name -> registryCheck input link "PyPI" Pypi name
+      LinkWeb -> webCheck input link
 
 -- | A link into a repository the review delivered is checked against the
 -- files on disk; any other repository is checked through the API.

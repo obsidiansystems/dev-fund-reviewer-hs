@@ -43,9 +43,13 @@ proposalFiles files =
     rank (i, f) =
       ( if pullFileStatus f == "added"
           then 0 :: Int
-          else if Just i == firstProposals then 1
-          else if pullFileStatus f == "renamed" then 2
-          else 3
+          else
+            if Just i == firstProposals
+              then 1
+              else
+                if pullFileStatus f == "renamed"
+                  then 2
+                  else 3
       , i
       )
 
@@ -68,4 +72,3 @@ cleanLabel =
     . T.dropWhileEnd (\c -> c == ':' || c == '*' || c == '_')
     . T.dropWhile (\c -> c == '*' || c == '_')
     . T.strip
-

@@ -7,7 +7,7 @@
 -- id names one posted line for a @/wrong@ mark.
 module Dfreview.Fingerprint (normalize, reportHash, lineId) where
 
-import Data.Aeson ((.=), object)
+import Data.Aeson (object, (.=))
 import Data.List (sortOn)
 import Data.Text (Text)
 import Data.Text qualified as T

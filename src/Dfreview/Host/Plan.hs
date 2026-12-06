@@ -79,7 +79,7 @@ instance FromJSON PlanBody where
     start <- artifacts .: "start" >>= artifactMember "start.json" 1_000_000
     checks <- artifacts .: "checks" >>= artifactMember "checks.json" 4_000_000
     queued <- artifacts .: "queued" >>= artifactMember "queued.json" 1_000_000
-    pure PlanBody {bodyIssue = issue, bodyRun = run, bodyAttempt = attempt, bodyStart = start, bodyChecks = checks, bodyQueued = queued}
+    pure PlanBody{bodyIssue = issue, bodyRun = run, bodyAttempt = attempt, bodyStart = start, bodyChecks = checks, bodyQueued = queued}
 
 -- | Parses a plan's body and checks it: the sandbox job's fields, its
 -- numbers in range, and each artifact's text with the digest its job gave.

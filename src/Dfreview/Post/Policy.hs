@@ -11,6 +11,7 @@ module Dfreview.Post.Policy
   , TagPlan (..)
   , chooseTags
   , ccComment
+
     -- * What forbids posting
   , allowedLinks
   , linkProblems

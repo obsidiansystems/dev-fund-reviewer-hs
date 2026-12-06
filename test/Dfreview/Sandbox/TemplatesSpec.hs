@@ -2,7 +2,7 @@
 -- list, and every argument that would start a shell construct.
 module Dfreview.Sandbox.TemplatesSpec (spec) where
 
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Dfreview.Sandbox.Templates
 import Dfreview.Types.Sandbox (RunTemplate (..))
 import Test.Hspec

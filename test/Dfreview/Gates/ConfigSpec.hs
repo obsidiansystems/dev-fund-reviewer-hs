@@ -95,16 +95,15 @@ spec = do
       Right depsKeys <- pure (entryKeys (gateEntrySettings deps))
       intAt "max_pr_links" depsKeys `shouldBe` Right (Just 30)
       textListAt "checks" depsKeys
-        `shouldBe`
-          Right
-            ( Just
-                [ "proposal-pr"
-                , "open-amendments"
-                , "prior-milestones"
-                , "blocked-by"
-                , "linked-prs"
-                ]
-            )
+        `shouldBe` Right
+          ( Just
+              [ "proposal-pr"
+              , "open-amendments"
+              , "prior-milestones"
+              , "blocked-by"
+              , "linked-prs"
+              ]
+          )
 
   describe "levelOfText" $ do
     it "reads the three levels and nothing else" $ do

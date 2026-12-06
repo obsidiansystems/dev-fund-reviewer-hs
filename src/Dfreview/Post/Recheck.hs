@@ -93,9 +93,13 @@ recheck sources facts criteria assessment = do
               Right fresh
                 | claimStanding fresh /= claimStanding claim ->
                     Left
-                      ( Dropped ident
-                          ("its standing changed from " <> T.pack (show (claimStanding claim))
-                             <> " to " <> T.pack (show (claimStanding fresh)))
+                      ( Dropped
+                          ident
+                          ( "its standing changed from "
+                              <> T.pack (show (claimStanding claim))
+                              <> " to "
+                              <> T.pack (show (claimStanding fresh))
+                          )
                       )
                 | otherwise -> Right fresh
 

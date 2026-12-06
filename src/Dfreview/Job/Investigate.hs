@@ -10,15 +10,15 @@ import Dfreview.Agent.Budget (budgetFor, capsFor, passCostOf)
 import Dfreview.Agent.Loop (PassResult (..), modelFromEnv)
 import Dfreview.Agent.Passes (investigatePass)
 import Dfreview.Agent.State (AgentState (..), emptyState)
-import Dfreview.Config (loadThirdParties)
 import Dfreview.Artifact (Name (..))
+import Dfreview.Config (loadThirdParties)
 import Dfreview.Job.Env (Env (..), readInput, writeResult)
 import Dfreview.Types.Artifacts
   ( ChecksArtifact (..)
   , EvidenceArtifact (..)
   , InvestigateArtifact (..)
-  , addPass
   , StartArtifact (..)
+  , addPass
   )
 import Dfreview.Verify.Sources (Facts (..), liveSources)
 

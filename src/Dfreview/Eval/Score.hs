@@ -7,22 +7,27 @@ module Dfreview.Eval.Score
     Outcome (..)
   , outcomeName
   , botOutcome
+
     -- * What agrees
   , Acceptable (..)
   , acceptable
   , agrees
+
     -- * Per milestone
   , CriterionScore (..)
   , MilestoneScore (..)
   , scoreMilestone
+
     -- * Agreement
   , Metrics (..)
   , metricsOf
   , Weights (..)
   , overallRate
+
     -- * The catch rule
   , caughtBy
   , flaggedAny
+
     -- * The Milestone 1 grader score
   , Count (..)
   , atBar
@@ -31,6 +36,7 @@ module Dfreview.Eval.Score
   , m1Milestone
   , M1Totals (..)
   , m1Totals
+
     -- * The summary
   , Summary (..)
   , summarize
@@ -41,7 +47,7 @@ import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.List (find, nub)
 import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Dfreview.Eval.Frame (Stratum (..))
 import Dfreview.Eval.Run (EvalRecord (..))
 import Dfreview.Eval.Sheet (GraderVerdict (..), JudgedLine (..), Judgment (..), LineKind (..), Problem (..), SheetCriterion (..), Step1 (..), Step2 (..), botLines, linesHash, orderProblem)
@@ -345,11 +351,12 @@ m1Milestone sheet reveal rec = case orderProblem sheet reveal of
   where
     verdicts = maybe [] assessmentVerdicts (recordAssessment rec)
     goodJudgment l = judgedLineJudgment l `elem` [Just JudgmentCorrect, Just JudgmentNotUseful]
-    verdictCorrect l = goodJudgment l && case judgedLineItem l of
-      Nothing -> False
-      Just item -> case find ((== item) . sheetCriterionId) (step1Criteria sheet) of
+    verdictCorrect l =
+      goodJudgment l && case judgedLineItem l of
         Nothing -> False
-        Just ref -> agrees (acceptable ref) (botOutcome (verdictFor verdicts item))
+        Just item -> case find ((== item) . sheetCriterionId) (step1Criteria sheet) of
+          Nothing -> False
+          Just ref -> agrees (acceptable ref) (botOutcome (verdictFor verdicts item))
     judged = step2Lines reveal
     verdictLines = [l | l <- judged, judgedLineKind l == VerdictLine]
     evidenceLines = [l | l <- judged, judgedLineKind l /= VerdictLine]
@@ -358,8 +365,8 @@ m1Milestone sheet reveal rec = case orderProblem sheet reveal of
       | c <- step1Criteria sheet
       , not (any (\l -> judgedLineItem l == Just (sheetCriterionId c)) verdictLines)
       ]
-    verdictCount = Count {countCorrect = length (filter verdictCorrect verdictLines), countTotal = length verdictLines + length missingCriteria}
-    evidenceCount = Count {countCorrect = length (filter goodJudgment evidenceLines), countTotal = length evidenceLines}
+    verdictCount = Count{countCorrect = length (filter verdictCorrect verdictLines), countTotal = length verdictLines + length missingCriteria}
+    evidenceCount = Count{countCorrect = length (filter goodJudgment evidenceLines), countTotal = length evidenceLines}
     counts =
       M1Counts
         { m1CountAll = sumCounts [verdictCount, evidenceCount]
@@ -407,7 +414,7 @@ m1Totals counts =
 
 -- | The sum of counts.
 sumCounts :: [Count] -> Count
-sumCounts cs = Count {countCorrect = sum (map countCorrect cs), countTotal = sum (map countTotal cs)}
+sumCounts cs = Count{countCorrect = sum (map countCorrect cs), countTotal = sum (map countTotal cs)}
 
 -- | The score of a whole run, as @eval/summary.json@ holds it.
 data Summary = Summary

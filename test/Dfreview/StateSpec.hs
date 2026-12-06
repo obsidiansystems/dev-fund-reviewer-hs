@@ -3,7 +3,7 @@
 module Dfreview.StateSpec (spec) where
 
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Time.Format (defaultTimeLocale, parseTimeOrError)
 import Dfreview.Config (commentMarker)
@@ -31,13 +31,13 @@ spec :: Spec
 spec = do
   describe "Dfreview.State" $ do
     it "round-trips a state through its line" $ do
-      let state = (emptyState 7) {stateRuns = [chargedRun 11 "2026-10-28T10:01:00Z" "alice"]}
+      let state = (emptyState 7){stateRuns = [chargedRun 11 "2026-10-28T10:01:00Z" "alice"]}
       case parseStateLine (stateLine state) of
         Nothing -> fail "the line the bot writes is not read back"
         Just state' -> state' `shouldBe` state
 
     it "refuses a line that holds a raw @, <, >, &, # or /" $ do
-      let state = (emptyState 7) {stateTagged = ["a@b"]}
+      let state = (emptyState 7){stateTagged = ["a@b"]}
       parseStateLine (T.replace "\\u0040" "@" (stateLine state)) `shouldBe` Nothing
 
     it "refuses a line that is not the state line" $ do
@@ -53,8 +53,8 @@ spec = do
 
     it "replaces the state line of a comment that has one" $ do
       let state = emptyState 7
-          again = withState (state {stateLastRun = Just 3}) (withState state "status")
-      readState 7 again `shouldBe` Just (state {stateLastRun = Just 3})
+          again = withState (state{stateLastRun = Just 3}) (withState state "status")
+      readState 7 again `shouldBe` Just (state{stateLastRun = Just 3})
 
     it "finds the oldest comment by the bot that starts with the marker" $ do
       let time = at "2026-10-28T10:00:00Z"
@@ -81,7 +81,7 @@ spec = do
               { stateRuns =
                   [ chargedRun 1 "2026-10-28T09:00:00Z" "alice"
                   , chargedRun 2 "2026-10-28T23:59:00Z" "alice"
-                  , (chargedRun 3 "2026-10-28T12:00:00Z" "alice") {entryRefunded = True}
+                  , (chargedRun 3 "2026-10-28T12:00:00Z" "alice"){entryRefunded = True}
                   , chargedRun 4 "2026-10-27T23:00:00Z" "alice"
                   , chargedRun 5 "2026-10-29T00:00:01Z" "alice"
                   ]
@@ -91,7 +91,7 @@ spec = do
     it "charges a refunded run again when its day and the state's differ" $ do
       let state =
             (emptyState 7)
-              { stateRuns = [(chargedRun 1 "2026-10-28T23:59:00Z" "alice") {entryRefunded = True}]
+              { stateRuns = [(chargedRun 1 "2026-10-28T23:59:00Z" "alice"){entryRefunded = True}]
               }
       chargedToday (at "2026-10-29T00:00:01Z") state `shouldBe` 0
 

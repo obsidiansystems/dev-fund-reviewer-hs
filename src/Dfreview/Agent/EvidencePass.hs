@@ -5,6 +5,8 @@
 -- when the pass ended by its own @finish@ and no limit stopped it.
 module Dfreview.Agent.EvidencePass (runEvidencePass) where
 
+import Data.Aeson (Value (..), object, (.=))
+import Data.Aeson.Types (Pair)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -13,8 +15,6 @@ import Dfreview.Agent.Instructions (instructionsOf)
 import Dfreview.Agent.Loop (Budget (..), Model (..), Pass (..), PassResult (..), Tool (..), runPass)
 import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Config (Limits, Root)
-import Data.Aeson (Value (..), object, (.=))
-import Data.Aeson.Types (Pair)
 import Dfreview.Types.Artifacts (PassCost (..))
 import Dfreview.Types.Evidence (EvidenceMap (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Spec (..), SpecSource (..))

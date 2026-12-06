@@ -7,6 +7,7 @@ module Dfreview.Eval.Draw
   ( -- * The plan
     Plan (..)
   , defaultPlan
+
     -- * The pool
   , RefusalReason (..)
   , refusalName
@@ -16,6 +17,7 @@ module Dfreview.Eval.Draw
   , pool
   , Sizes (..)
   , sizes
+
     -- * The draw
   , rank
   , order
@@ -28,12 +30,12 @@ module Dfreview.Eval.Draw
 import Crypto.Hash (Digest, SHA256, hash)
 import Data.Aeson (FromJSON (..), ToJSON (..), Value (String), genericParseJSON, genericToJSON, object, withObject, withText, (.:), (.=))
 import Data.List (sort, sortOn)
-import qualified Data.Map.Strict as Map
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
-import qualified Data.Set as Set
+import Data.Set qualified as Set
 import Data.Text (Text)
-import qualified Data.Text as T
-import qualified Data.Text.Encoding as TE
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Dfreview.Eval.Frame
 import Dfreview.Eval.Ledger
 import Dfreview.Json (recordOptions)
@@ -137,12 +139,14 @@ data Pool = Pool
 -- number order, and each is refused with its first reason.
 pool :: Plan -> Frame -> Ledger -> Pool
 pool plan frame ledger =
-  foldl step Pool {poolAccepted = [], poolSentBack = [], poolRefused = []} (sortOn frameIssueNumber (frameIssues frame))
+  foldl step Pool{poolAccepted = [], poolSentBack = [], poolRefused = []} (sortOn frameIssueNumber (frameIssues frame))
   where
     excl = exclusionsOf ledger
     usedSet = used ledger
-    twins = Map.fromListWith (<>)
-      [(k, [frameIssueNumber i]) | i <- frameIssues frame, Just k <- [frameIssueMilestone i]]
+    twins =
+      Map.fromListWith
+        (<>)
+        [(k, [frameIssueNumber i]) | i <- frameIssues frame, Just k <- [frameIssueMilestone i]]
     step p issue
       | Just cats <- Map.lookup n excl = refuse RefExcluded (Just cats)
       | not (null via) = refuse RefSameMilestone (Just (map (T.pack . show) via))
@@ -151,11 +155,11 @@ pool plan frame ledger =
       | otherwise = case stratumOf plan issue of
           Nothing -> refuse RefLowConfidence (Just [confName])
           Just _ | not delivered -> refuse RefNoDelivery Nothing
-          Just Accepted -> p {poolAccepted = poolAccepted p <> [issue]}
-          Just SentBack -> p {poolSentBack = poolSentBack p <> [issue]}
+          Just Accepted -> p{poolAccepted = poolAccepted p <> [issue]}
+          Just SentBack -> p{poolSentBack = poolSentBack p <> [issue]}
       where
         refuse reason detail =
-          p {poolRefused = poolRefused p <> [Refused {refusedNumber = n, refusedReason = reason, refusedDetail = detail}]}
+          p{poolRefused = poolRefused p <> [Refused{refusedNumber = n, refusedReason = reason, refusedDetail = detail}]}
         n = frameIssueNumber issue
         via = [t | Just k <- [frameIssueMilestone issue], t <- fromMaybe [] (Map.lookup k twins), t /= n, Set.member t usedSet]
         kindName = case frameIssueKind issue of
@@ -192,18 +196,27 @@ sizes :: Plan -> Sizes -> Either Text Sizes
 sizes plan eligible
   | sentBack < planSentBackMin plan =
       Left
-        ( "the frame has " <> count (sizesSentBack eligible) <> " eligible sent-back issues; the draw needs at least "
+        ( "the frame has "
+            <> count (sizesSentBack eligible)
+            <> " eligible sent-back issues; the draw needs at least "
             <> count (planSentBackMin plan)
             <> ", or the eval has no catch share. See eval/METHOD.md section 5."
         )
   | accepted > sizesAccepted eligible =
       Left
-        ( "the frame has " <> count (sizesSentBack eligible) <> " eligible sent-back and "
+        ( "the frame has "
+            <> count (sizesSentBack eligible)
+            <> " eligible sent-back and "
             <> count (sizesAccepted eligible)
-            <> " eligible accepted issues; " <> count (planTotal plan) <> " are needed ("
-            <> count sentBack <> " sent-back and " <> count accepted <> " accepted). See eval/METHOD.md section 5."
+            <> " eligible accepted issues; "
+            <> count (planTotal plan)
+            <> " are needed ("
+            <> count sentBack
+            <> " sent-back and "
+            <> count accepted
+            <> " accepted). See eval/METHOD.md section 5."
         )
-  | otherwise = Right Sizes {sizesAccepted = accepted, sizesSentBack = sentBack}
+  | otherwise = Right Sizes{sizesAccepted = accepted, sizesSentBack = sentBack}
   where
     sentBack = min (planSentBackCap plan) (sizesSentBack eligible)
     accepted = planTotal plan - sentBack
@@ -324,7 +337,7 @@ drawWithPlan plan seed frame ledger
   | not (validSeed seed) = Left "no seed: the draw needs the published beacon value (eval/METHOD.md section 6)"
   | otherwise = do
       let p = pool plan frame ledger
-      z <- sizes plan Sizes {sizesAccepted = length (poolAccepted p), sizesSentBack = length (poolSentBack p)}
+      z <- sizes plan Sizes{sizesAccepted = length (poolAccepted p), sizesSentBack = length (poolSentBack p)}
       let ordA = order seed (map frameIssueNumber (poolAccepted p))
           ordS = order seed (map frameIssueNumber (poolSentBack p))
           heldA = sort (take (sizesAccepted z) ordA)

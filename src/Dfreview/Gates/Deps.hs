@@ -132,7 +132,9 @@ checkBlockedBy answer = case answer of
         sentences
           | null open = [if null blockers then "No open GitHub \"blocked by\" link." else "Every blocker is closed."]
           | otherwise =
-              [ "Blocked by " <> plural (length open) "open issue" <> ": "
+              [ "Blocked by "
+                  <> plural (length open) "open issue"
+                  <> ": "
                   <> sentenceList [blockerRepo b <> "#" <> T.pack (show (blockerNumber b)) | b <- open]
                   <> "."
               ]

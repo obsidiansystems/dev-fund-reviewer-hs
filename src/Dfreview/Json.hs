@@ -8,11 +8,13 @@ module Dfreview.Json
   ( -- * Generic options
     recordOptions
   , enumOptions
+
     -- * Canonical form and digests
   , canonicalJson
   , sha256Hex
   , sha1Hex
   , digestOfJson
+
     -- * Reading and writing files
   , encodePretty
   , readJsonFile
@@ -99,7 +101,7 @@ digestOfJson = sha256Hex . canonicalJson . toJSON
 encodePretty :: ToJSON a => a -> ByteString
 encodePretty value = BL.toStrict (Pretty.encodePretty' config value) <> "\n"
   where
-    config = Pretty.defConfig {Pretty.confIndent = Pretty.Spaces 2, Pretty.confCompare = compare}
+    config = Pretty.defConfig{Pretty.confIndent = Pretty.Spaces 2, Pretty.confCompare = compare}
 
 -- | A JSON file read as a value, or why it could not be.
 readJsonFile :: FromJSON a => FilePath -> IO (Either Text a)

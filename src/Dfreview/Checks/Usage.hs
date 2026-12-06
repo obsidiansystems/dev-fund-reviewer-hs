@@ -86,7 +86,10 @@ one rules (number, sentence) =
       "MS-CLAIM"
       Unverified
       ("Claim on line " <> T.pack (show number) <> " of the delivery report")
-      ( "The report states \"" <> cut 200 sentence <> "\" on line " <> T.pack (show number)
+      ( "The report states \""
+          <> cut 200 sentence
+          <> "\" on line "
+          <> T.pack (show number)
           <> ". It is listed for a person to check; usage is not assessed."
       )
   )

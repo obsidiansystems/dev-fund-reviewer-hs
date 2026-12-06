@@ -8,10 +8,10 @@ import Data.Text (Text)
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
-import Dfreview.Types.Artifacts (EvidenceArtifact (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), missingItems)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (plural)
+import Dfreview.Types.Artifacts (EvidenceArtifact (..))
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), missingItems)
 
 -- | The section, as lines. A review with no evidence check has no section.
 evidenceSection :: Int -> ReviewData -> [Text]

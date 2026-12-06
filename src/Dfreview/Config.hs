@@ -5,11 +5,13 @@ module Dfreview.Config
     Root (..)
   , findRoot
   , rootFile
+
     -- * Fixed names
   , fundRepo
   , commentMarker
   , toolVersion
   , disclaimer
+
     -- * Limits
   , ReviewLimits (..)
   , ReadLimits (..)
@@ -20,29 +22,34 @@ module Dfreview.Config
   , Tolerance (..)
   , Limits (..)
   , loadLimits
+
     -- * Model prices
   , Price (..)
   , loadPrice
   , costUsd
   , Usage (..)
+
     -- * The rules of the code checks
   , Rule (..)
   , Rules
   , loadRules
   , ruleOf
   , check
+
     -- * The board
   , BoardConfig (..)
   , loadBoardConfig
+
     -- * Third parties
   , ThirdParties (..)
   , loadThirdParties
+
     -- * The test host's keys
   , HostKey (..)
   , loadHostKeys
   ) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, withObject, (.:), (.:?), (.!=))
+import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, withObject, (.!=), (.:), (.:?))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)

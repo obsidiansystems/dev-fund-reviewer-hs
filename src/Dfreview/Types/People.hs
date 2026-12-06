@@ -82,7 +82,7 @@ instance FromJSON Tagging where parseJSON = genericParseJSON (recordOptions "tag
 
 -- | The tagging settings when the Fund lists none: at most three tags.
 noTagging :: Tagging
-noTagging = Tagging {taggingMaxTags = 3, taggingAreas = mempty, taggingTopics = [], taggingNever = []}
+noTagging = Tagging{taggingMaxTags = 3, taggingAreas = mempty, taggingTopics = [], taggingNever = []}
 
 -- | Extra grantee logins and organizations for one grant, by its proposal PR.
 data Grant = Grant

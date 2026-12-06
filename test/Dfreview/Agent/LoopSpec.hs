@@ -4,11 +4,11 @@
 module Dfreview.Agent.LoopSpec (spec) where
 
 import Data.Aeson (Value (..), object, (.=))
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Text (Text)
-import Data.Time (UTCTime (..), Day (..), addUTCTime)
+import Data.Time (Day (..), UTCTime (..), addUTCTime)
 import Dfreview.Agent.Loop
 import Dfreview.Config (PassCaps (..), Price (..))
-import Data.IORef (newIORef, readIORef, writeIORef)
 import Test.Hspec
 
 spec :: Spec
@@ -27,7 +27,7 @@ spec = do
 
     it "stops at the turn cap" $ do
       model <- scripted (repeat (turnAnswer [ask "t1" "read" Null]))
-      result <- runPass model (budget 100) (countingPass {passCaps = caps 2 10}) (state 0)
+      result <- runPass model (budget 100) (countingPass{passCaps = caps 2 10}) (state 0)
       resultStopped result `shouldBe` Just "turn limit (2)"
 
     it "stops at the cost cap while a decision tool still runs" $ do
@@ -38,7 +38,7 @@ spec = do
 
     it "nudges once after an answer with no tool call, then stops" $ do
       model <- scripted (repeat (turnAnswer []))
-      let pass = countingPass {passCaps = caps 5 10}
+      let pass = countingPass{passCaps = caps 5 10}
       result <- runPass model (budget 100) pass (state 0)
       resultStopped result `shouldBe` Just "ended without finish"
 
@@ -130,7 +130,7 @@ countingPass =
         , toolDescription = "read"
         , toolSchema = object []
         , toolDecision = False
-        , toolRun = \s _ -> pure (s {testCount = testCount s + 1}, object [])
+        , toolRun = \s _ -> pure (s{testCount = testCount s + 1}, object [])
         }
     finishTool =
       Tool
@@ -138,5 +138,5 @@ countingPass =
         , toolDescription = "finish"
         , toolSchema = object []
         , toolDecision = True
-        , toolRun = \s _ -> pure (s {testDone = True}, object [])
+        , toolRun = \s _ -> pure (s{testDone = True}, object [])
         }

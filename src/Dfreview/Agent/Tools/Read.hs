@@ -209,7 +209,7 @@ searchCodeTool =
         hits <- sourceSearch (agentSources state) (textField input "repo") (textField input "words")
         let searches = agentSearches state + 1
             ident = T.pack ("s" <> show searches)
-        pure (state {agentSearches = searches}, searchAnswer ident hits)
+        pure (state{agentSearches = searches}, searchAnswer ident hits)
     )
 
 -- | The published versions of a package, with their publish times.

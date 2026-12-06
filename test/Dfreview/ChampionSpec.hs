@@ -16,7 +16,8 @@ people =
   People
     { peopleByLogin =
         Map.fromList
-          [ ( "alice-dev"
+          [
+            ( "alice-dev"
             , Person
                 { personLogin = "alice-dev"
                 , personName = Just "Alice Dev"
@@ -25,7 +26,8 @@ people =
                 , personTeam = Nothing
                 }
             )
-          , ( "bob-foundation"
+          ,
+            ( "bob-foundation"
             , Person
                 { personLogin = "bob-foundation"
                 , personName = Just "Bob Foundation"
@@ -48,19 +50,19 @@ spec = do
       championOf people [] spec' `shouldBe` Just ["Alice-Dev", "bob-foundation"]
 
     it "takes the line's name when exactly one listed reviewer has it" $ do
-      let spec' = emptyMilestone {M.specChampionLine = Just "Alice Dev"}
+      let spec' = emptyMilestone{M.specChampionLine = Just "Alice Dev"}
       championOf people [] spec' `shouldBe` Just ["alice-dev"]
 
     it "takes a name of one word for nobody" $ do
-      let spec' = emptyMilestone {M.specChampionLine = Just "Alice"}
+      let spec' = emptyMilestone{M.specChampionLine = Just "Alice"}
       championOf people [] spec' `shouldBe` Nothing
 
     it "takes nobody when the name is not a listed reviewer's" $ do
-      let spec' = emptyMilestone {M.specChampionLine = Just "Carol Missing"}
+      let spec' = emptyMilestone{M.specChampionLine = Just "Carol Missing"}
       championOf people [] spec' `shouldBe` Nothing
 
     it "takes a line that names nothing for no champion, so the assignees rule reads" $ do
-      let spec' = emptyMilestone {M.specChampionLine = Just "the proposal's authors"}
+      let spec' = emptyMilestone{M.specChampionLine = Just "the proposal's authors"}
       championOf people [] spec' `shouldBe` Nothing
 
     it "takes the proposal PR's assignees who are committee or foundation" $ do

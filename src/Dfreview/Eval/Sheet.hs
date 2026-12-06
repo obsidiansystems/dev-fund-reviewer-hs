@@ -17,6 +17,7 @@ module Dfreview.Eval.Sheet
   , newSalt
   , step1Gaps
   , step1Hash
+
     -- * Step 2, the reveal
   , Judgment (..)
   , LineKind (..)
@@ -32,12 +33,12 @@ module Dfreview.Eval.Sheet
 import Crypto.Random (getRandomBytes)
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, withText)
 import Data.ByteArray.Encoding (Base (Base16), convertToBase)
-import qualified Data.ByteString as BS
+import Data.ByteString qualified as BS
 import Data.List (nub, sort)
 import Data.Maybe (isNothing)
 import Data.Text (Text)
-import qualified Data.Text as T
-import qualified Data.Text.Encoding as TE
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime, defaultTimeLocale, formatTime)
 import Dfreview.Eval.Frame (Stratum (..), formatInstant)
 import Dfreview.Eval.Run (EvalRecord (..), evalRecordCutoff, evalRecordIssue)
@@ -47,7 +48,7 @@ import Dfreview.Types.Artifacts (ChecksArtifact (..), EvidenceArtifact (..))
 import Dfreview.Types.Check (Check (..), Status (..), findingId)
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), ItemState (..))
 import Dfreview.Types.Gate (GateResult (..), levelWord)
-import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..), Context (..), IssueRef (..), ReportComment (..), Spec (..), SpecSource (..), reportTime)
+import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), ReportComment (..), Spec (..), SpecSource (..), reportTime)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..))
 import GHC.Generics (Generic)
 
@@ -168,16 +169,16 @@ blindInputOf rec = case recordChecks rec of
           FromIssue why -> "the issue body, because " <> why
         criteria =
           [ SheetCriterion
-            { sheetCriterionId = criterionId c
-            , sheetCriterionKind = kindName (criterionKind c)
-            , sheetCriterionText = criterionText c
-            , sheetCriterionLine = Just (criterionLine c)
-            , sheetCriterionVerdict = Nothing
-            , sheetCriterionCheckable = Nothing
-            , sheetCriterionWhy = Nothing
-            , sheetCriterionQualityCall = Nothing
-            , sheetCriterionNote = ""
-            }
+              { sheetCriterionId = criterionId c
+              , sheetCriterionKind = kindName (criterionKind c)
+              , sheetCriterionText = criterionText c
+              , sheetCriterionLine = Just (criterionLine c)
+              , sheetCriterionVerdict = Nothing
+              , sheetCriterionCheckable = Nothing
+              , sheetCriterionWhy = Nothing
+              , sheetCriterionQualityCall = Nothing
+              , sheetCriterionNote = ""
+              }
           | c <- specCriteria spec
           ]
      in Right
@@ -214,11 +215,11 @@ blindSheet salt b stratum flags =
     , step1Delivery = [(u, t) | (u, t, _) <- blindDelivery b]
     , step1Links =
         [ SheetLink
-          { sheetLinkUrl = T.dropWhileEnd (== '/') (linkUrl link)
-          , sheetLinkText = shortText (linkLabel link) 200
-          , sheetLinkComment = k
-          , sheetLinkLine = linkLine link
-          }
+            { sheetLinkUrl = T.dropWhileEnd (== '/') (linkUrl link)
+            , sheetLinkText = shortText (linkLabel link) 200
+            , sheetLinkComment = k
+            , sheetLinkLine = linkLine link
+            }
         | (k, (_, _, body)) <- zip [1 ..] (blindDelivery b)
         , link <- links body
         ]
@@ -347,9 +348,12 @@ orderProblem :: Step1 -> Step2 -> Maybe Text
 orderProblem s1 s2
   | step2Step1Sha256 s2 /= step1Hash s1 =
       Just
-        ( "step 1 of " <> T.pack (show (step1Issue s1))
+        ( "step 1 of "
+            <> T.pack (show (step1Issue s1))
             <> " is not the one step 2 was revealed from (sha256 "
-            <> step1Hash s1 <> ", step 2 names " <> step2Step1Sha256 s2
+            <> step1Hash s1
+            <> ", step 2 names "
+            <> step2Step1Sha256 s2
             <> "): step 1 changed after the reveal"
         )
   | otherwise = Nothing
@@ -361,7 +365,8 @@ revealSheet :: Step1 -> EvalRecord -> UTCTime -> [Text] -> Either Text Step2
 revealSheet s1 rec now flags
   | not (null gaps) =
       Left
-        ( "step 1 of " <> T.pack (show (step1Issue s1))
+        ( "step 1 of "
+            <> T.pack (show (step1Issue s1))
             <> " is not complete, so the bot's lines stay hidden:\n  "
             <> T.intercalate "\n  " gaps
         )
@@ -380,13 +385,13 @@ revealSheet s1 rec now flags
           , step2RevealSha256 = revealHash (evalRecordIssue rec) (step1Hash s1) (linesHash revealedLines) revealedAt shownFlags
           , step2Lines =
               [ JudgedLine
-                { judgedLineId = botLineId l
-                , judgedLineKind = botLineKind l
-                , judgedLineItem = botLineItem l
-                , judgedLineText = botLineText l
-                , judgedLineJudgment = Nothing
-                , judgedLineNote = ""
-                }
+                  { judgedLineId = botLineId l
+                  , judgedLineKind = botLineKind l
+                  , judgedLineItem = botLineItem l
+                  , judgedLineText = botLineText l
+                  , judgedLineJudgment = Nothing
+                  , judgedLineNote = ""
+                  }
               | l <- revealedLines
               ]
           }
@@ -408,24 +413,26 @@ botLines rec =
   where
     verdictLines verdicts =
       [ BotLine
-        { botLineId = "verdict:" <> verdictItem v
-        , botLineKind = VerdictLine
-        , botLineItem = Just (verdictItem v)
-        , botLineText = shortText (verdictReason v) 400
-        }
+          { botLineId = "verdict:" <> verdictItem v
+          , botLineKind = VerdictLine
+          , botLineItem = Just (verdictItem v)
+          , botLineText = shortText (verdictReason v) 400
+          }
       | v <- verdicts
       ]
     evidenceLines = case recordEvidence rec of
       Nothing -> []
       Just evidence ->
         [ BotLine
-          { botLineId = "evidence:" <> checkedId item
-          , botLineKind = EvidenceLine
-          , botLineItem = Just (checkedId item)
-          , botLineText =
-              checkedTitle item <> ": " <> stateWord (checkedState item)
-                <> maybe "" (\w -> ". " <> shortText w 200) (checkedWhy item)
-          }
+            { botLineId = "evidence:" <> checkedId item
+            , botLineKind = EvidenceLine
+            , botLineItem = Just (checkedId item)
+            , botLineText =
+                checkedTitle item
+                  <> ": "
+                  <> stateWord (checkedState item)
+                  <> maybe "" (\w -> ". " <> shortText w 200) (checkedWhy item)
+            }
         | item <- completenessItems (evidenceCompleteness evidence)
         ]
     stateWord = \case
@@ -436,20 +443,20 @@ botLines rec =
       CantVerify -> "can't verify"
     gateLines =
       [ BotLine
-        { botLineId = "gate:" <> gateId g
-        , botLineKind = GateLine
-        , botLineItem = Just (gateId g)
-        , botLineText = gateTitle g <> ": " <> levelWord (gateLevel g) <> ". " <> shortText (gateSummary g) 300
-        }
+          { botLineId = "gate:" <> gateId g
+          , botLineKind = GateLine
+          , botLineItem = Just (gateId g)
+          , botLineText = gateTitle g <> ": " <> levelWord (gateLevel g) <> ". " <> shortText (gateSummary g) 300
+          }
       | g <- maybe [] checksGates (recordChecks rec)
       ]
     checkLines =
       [ BotLine
-        { botLineId = "check:" <> findingId c
-        , botLineKind = CheckLine
-        , botLineItem = Nothing
-        , botLineText = checkRule c <> " " <> statusWord (checkStatus c) <> ": " <> shortText (checkSubject c) 300 <> ". " <> shortText (checkDetail c) 300
-        }
+          { botLineId = "check:" <> findingId c
+          , botLineKind = CheckLine
+          , botLineItem = Nothing
+          , botLineText = checkRule c <> " " <> statusWord (checkStatus c) <> ": " <> shortText (checkSubject c) 300 <> ". " <> shortText (checkDetail c) 300
+          }
       | c <- maybe [] checksChecks (recordChecks rec)
       ]
     statusWord = \case
@@ -465,4 +472,3 @@ shortText t n
   | otherwise = T.take (n - 1) t' <> "…"
   where
     t' = T.unwords (T.words (T.map (\c -> if c < ' ' then ' ' else c) t))
-

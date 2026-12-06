@@ -14,7 +14,7 @@ module Dfreview.People.Lists
   , GranteesFile (..)
   ) where
 
-import Data.Aeson (FromJSON (..), Value, parseJSON, withObject, withText, (.:), (.:?), (.!=))
+import Data.Aeson (FromJSON (..), Value, parseJSON, withObject, withText, (.!=), (.:), (.:?))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Parser, parseEither)
@@ -86,7 +86,7 @@ instance FromJSON ReviewersFile where
       Nothing -> pure []
       Just rvs -> withObject "reviewer groups" (\g -> entriesOf g) rvs
     reviewersExclude <- o .:? "exclude" .!= []
-    pure ReviewersFile {reviewersIncludeSig, reviewersTeams, reviewersEntries, reviewersExclude}
+    pure ReviewersFile{reviewersIncludeSig, reviewersTeams, reviewersEntries, reviewersExclude}
 
 -- | A @login, why@ entry of tagging.yml.
 data TagEntry = TagEntry
@@ -127,12 +127,13 @@ instance FromJSON TaggingFile where
       Nothing -> pure []
       Just (tv :: Value) -> withObject "topics" (pure . topicsOf) tv
     taggingNever <- o .:? "never" .!= []
-    pure TaggingFile {taggingMaxTags, taggingAreas, taggingTopics, taggingNever}
+    pure TaggingFile{taggingMaxTags, taggingAreas, taggingTopics, taggingNever}
 
 -- | The four role groups of reviewers.yml, in the order the file names them.
 entriesOf :: KeyMap.KeyMap Value -> Parser [(RoleTag, Entry)]
-entriesOf g = fmap concat . traverse readRole $
-  [ (RoleSig, "sig"), (RoleFoundation, "foundation"), (RoleDigitalAsset, "digital-asset"), (RoleCommittee, "committee") ]
+entriesOf g =
+  fmap concat . traverse readRole $
+    [(RoleSig, "sig"), (RoleFoundation, "foundation"), (RoleDigitalAsset, "digital-asset"), (RoleCommittee, "committee")]
   where
     readRole (role, key) = do
       entries <- g .:? key
@@ -141,7 +142,7 @@ entriesOf g = fmap concat . traverse readRole $
 -- | One entry per key of the topics object.
 topicsOf :: KeyMap.KeyMap Value -> [Topic]
 topicsOf topics =
-  [ Topic {topicKey = Key.toText k, topicMatch = match, topicTags = tags}
+  [ Topic{topicKey = Key.toText k, topicMatch = match, topicTags = tags}
   | (k, v) <- KeyMap.toList topics
   , (match, tags) <- maybeToList (readTopic v)
   ]

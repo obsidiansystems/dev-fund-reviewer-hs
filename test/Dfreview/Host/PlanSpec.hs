@@ -34,8 +34,8 @@ planValue start checks queued =
     [ "issue" .= (7 :: Int)
     , "run" .= (42 :: Int)
     , "attempt" .= (2 :: Int)
-    , "artifacts" .=
-        object
+    , "artifacts"
+        .= object
           [ "start" .= start
           , "checks" .= checks
           , "queued" .= queued

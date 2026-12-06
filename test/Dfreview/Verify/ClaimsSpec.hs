@@ -9,7 +9,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.Registry (Published (..))
-import Dfreview.Types.Check (Check (..), Status (..), Severity (..), TestCounts (..), findingId)
+import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..), findingId)
 import Dfreview.Types.Claim
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), ReportComment (..), SpecSource (..), Target (..))
 import Dfreview.Types.Milestone qualified as Milestone
@@ -225,7 +225,7 @@ ciCheck :: Check
 ciCheck = check "MS-CI" Pass False
 
 failingCheck :: Check
-failingCheck = (check "MS-FILES" Fail False) {checkLine = Just 2}
+failingCheck = (check "MS-FILES" Fail False){checkLine = Just 2}
 
 check :: Text -> Status -> Bool -> Check
 check rule status atGuess =

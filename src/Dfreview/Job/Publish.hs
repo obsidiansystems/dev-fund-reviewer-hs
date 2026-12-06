@@ -17,7 +17,7 @@ import Dfreview.Types.Artifacts
   ( BoardOutcome (..)
   , CommentWrite (..)
   , FinalArtifact (..)
-  , PublishRecord (publishIssue, publishRun, publishWrites, publishBoard, publishError)
+  , PublishRecord (publishBoard, publishError, publishIssue, publishRun, publishWrites)
   , Reaction (..)
   , StartArtifact (..)
   )

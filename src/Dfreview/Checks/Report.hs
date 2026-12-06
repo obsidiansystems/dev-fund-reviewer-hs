@@ -4,6 +4,7 @@
 module Dfreview.Checks.Report
   ( -- * Is this a report?
     looksLikeReport
+
     -- * Which comments are the report
   , pickReport
   , laterComments
@@ -15,10 +16,10 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock (diffUTCTime)
 import Dfreview.GitHub (Comment (..), Issue (..), isBotLogin)
-import Dfreview.Markdown (links, linkUrl, ownText)
+import Dfreview.Markdown (linkUrl, links, ownText)
 import Dfreview.Regex (Regex, matches, regexI)
-import Dfreview.Types.Milestone (ReportComment (..))
 import Dfreview.Text (lower)
+import Dfreview.Types.Milestone (ReportComment (..))
 
 -- | A bot account besides a GitHub App: the vote bot and the workflow's.
 isBotAuthor :: Text -> Bool

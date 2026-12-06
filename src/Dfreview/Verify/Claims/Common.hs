@@ -57,7 +57,12 @@ targetOf facts repo = find ((== T.toLower repo) . T.toLower . targetRepo) (conte
 -- | GitHub's page of a file at a commit, with a line range when one is cited.
 blobUrl :: Text -> Text -> Text -> Maybe (Int, Int) -> Text
 blobUrl repo sha path range =
-  "https://github.com/" <> repo <> "/blob/" <> sha <> "/" <> encoded
+  "https://github.com/"
+    <> repo
+    <> "/blob/"
+    <> sha
+    <> "/"
+    <> encoded
     <> maybe "" (\(from, to) -> "#L" <> T.pack (show from) <> "-L" <> T.pack (show to)) range
   where
     encoded = T.intercalate "/" (map encodePart (T.splitOn "/" path))

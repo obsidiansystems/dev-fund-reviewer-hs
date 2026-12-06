@@ -23,7 +23,7 @@ budgetLeft limits (Spend passes) =
 -- | The budget of the next pass: what is left of the cost limit, and the
 -- review's deadline.
 budgetFor :: Limits -> UTCTime -> Spend -> Budget
-budgetFor limits deadline spend = Budget {budgetUsd = budgetLeft limits spend, budgetDeadline = deadline}
+budgetFor limits deadline spend = Budget{budgetUsd = budgetLeft limits spend, budgetDeadline = deadline}
 
 -- | The caps of one pass from @config/limits.json@. A pass the file does
 -- not name cannot run, so the job fails.

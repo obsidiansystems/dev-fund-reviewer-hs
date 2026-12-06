@@ -14,13 +14,13 @@ import Dfreview.Spec.Criteria (numberDrafts, sectionDrafts)
 import Dfreview.Spec.Proposal (Loaded (..), ReadResult (..), readProposal)
 import Dfreview.Spec.Proposal.File (fieldValue)
 import Dfreview.Spec.Reference (milestoneNumber, proposalPrs)
+import Dfreview.Spec.Scope (Scoped (..), scope)
 import Dfreview.Spec.Sections
   ( Section (..)
   , SectionStyle (..)
   , findSection
   , milestoneSections
   )
-import Dfreview.Spec.Scope (Scoped (..), scope)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.Milestone
   ( Criterion (..)
@@ -103,7 +103,7 @@ fromProposal pr loaded found notes number =
   where
     proposal0 = loadedProposal loaded
     text = proposalText proposal0
-    proposal = proposal0 {proposalSection = Just (sectionStart found, sectionEnd found)}
+    proposal = proposal0{proposalSection = Just (sectionStart found, sectionEnd found)}
     numberText = fromMaybe "" number
     scoped = scope text (milestoneSections text) numberText
     criteria = numberDrafts (sectionDrafts text found <> scopedJudged scoped)
@@ -123,16 +123,23 @@ fromProposal pr loaded found notes number =
     acceptances = length [c | c <- criteria, criterionKind c == Acceptance]
     countNote =
       [ "The section and the proposal's acceptance criteria give "
-          <> showText deliverables <> " " <> pluralWord deliverables "deliverable" "deliverables"
-          <> " and " <> showText acceptances <> " " <> pluralWord acceptances "acceptance criterion" "acceptance criteria"
+          <> showText deliverables
+          <> " "
+          <> pluralWord deliverables "deliverable" "deliverables"
+          <> " and "
+          <> showText acceptances
+          <> " "
+          <> pluralWord acceptances "acceptance criterion" "acceptance criteria"
           <> "."
       ]
 
     notJudgedNote
       | null (scopedNotJudged scoped) = []
       | otherwise =
-          [ "Of the proposal's acceptance criteria, " <> showText (length (scopedNotJudged scoped))
-              <> " " <> (if length (scopedNotJudged scoped) == 1 then "is" else "are")
+          [ "Of the proposal's acceptance criteria, "
+              <> showText (length (scopedNotJudged scoped))
+              <> " "
+              <> (if length (scopedNotJudged scoped) == 1 then "is" else "are")
               <> " set for another milestone or for the whole grant, so "
               <> (if length (scopedNotJudged scoped) == 1 then "it is" else "they are")
               <> " not judged at this milestone."
@@ -141,11 +148,13 @@ fromProposal pr loaded found notes number =
     droppedNote
       | scopedDropped scoped == 0 = []
       | otherwise =
-          [ showText (scopedDropped scoped) <> " "
+          [ showText (scopedDropped scoped)
+              <> " "
               <> (if scopedDropped scoped == 1 then "sentence" else "sentences")
               <> " of the proposal's acceptance criteria "
               <> (if scopedDropped scoped == 1 then "says" else "say")
-              <> " how the Fund decides and " <> (if scopedDropped scoped == 1 then "is" else "are")
+              <> " how the Fund decides and "
+              <> (if scopedDropped scoped == 1 then "is" else "are")
               <> " not criteria."
           ]
 
@@ -181,14 +190,19 @@ fromIssue reason number body notes =
     countNote
       | null criteria = []
       | otherwise =
-          [ "The issue body gives " <> showText deliverables <> " "
+          [ "The issue body gives "
+              <> showText deliverables
+              <> " "
               <> pluralWord deliverables "deliverable" "deliverables"
-              <> " and " <> showText acceptances <> " "
-              <> pluralWord acceptances "acceptance criterion" "acceptance criteria" <> "."
+              <> " and "
+              <> showText acceptances
+              <> " "
+              <> pluralWord acceptances "acceptance criterion" "acceptance criteria"
+              <> "."
           ]
     missingNote
       | null criteria =
-          [ "The issue body holds no criteria for " <> milestoneLabel number <> "." ]
+          ["The issue body holds no criteria for " <> milestoneLabel number <> "."]
       | otherwise = []
 
 wholeBody :: Text -> Section

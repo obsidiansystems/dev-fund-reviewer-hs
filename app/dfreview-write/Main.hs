@@ -10,7 +10,6 @@ import Dfreview.Types.Artifacts (PublishRecord (..))
 import Dfreview.Write.Main (writeAck, writePublish, writeStart)
 import Options.Applicative
   ( Parser
-  , (<**>)
   , ParserInfo
   , auto
   , command
@@ -26,6 +25,7 @@ import Options.Applicative
   , progDesc
   , strOption
   , subparser
+  , (<**>)
   )
 import System.Environment (lookupEnv)
 import System.Exit (exitFailure)

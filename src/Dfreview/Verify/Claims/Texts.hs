@@ -62,7 +62,7 @@ verifyReportText _ facts input@(ReportText commentId from to) =
             [reportUrl comment]
         )
   where
-    Context {contextDelivery = delivery, contextLater = later} = factsContext facts
+    Context{contextDelivery = delivery, contextLater = later} = factsContext facts
 verifyReportText _ _ _ = pure (Left "a REPORT_TEXT claim names lines of a comment")
 
 -- | Lines of the issue body or of the approved proposal.

@@ -17,7 +17,6 @@ import Dfreview.Types.Evidence
   , Mapping (..)
   , missingItems
   )
-import Dfreview.Types.Milestone qualified as M
 import Dfreview.Types.Milestone
   ( Context (..)
   , Criterion (..)
@@ -28,13 +27,14 @@ import Dfreview.Types.Milestone
   , SpecSource (..)
   , Target (..)
   )
+import Dfreview.Types.Milestone qualified as M
 import Test.Hspec
 
 -- | Two criteria: D1 delivers code, A1 asks for reproducible steps.
 theCriteria :: [Criterion]
 theCriteria =
-  [ Criterion {criterionId = "D1", criterionKind = Deliverable, criterionText = "Deliver an SDK, a library of Daml code, with tests.", criterionLine = 1}
-  , Criterion {criterionId = "A1", criterionKind = Acceptance, criterionText = "The system processes transactions correctly.", criterionLine = 2}
+  [ Criterion{criterionId = "D1", criterionKind = Deliverable, criterionText = "Deliver an SDK, a library of Daml code, with tests.", criterionLine = 1}
+  , Criterion{criterionId = "A1", criterionKind = Acceptance, criterionText = "The system processes transactions correctly.", criterionLine = 2}
   ]
 
 -- | A spec read from the proposal.
@@ -136,8 +136,8 @@ aFinishedMap =
   EvidenceMap
     { evidenceMapFinished = True
     , evidenceMapMappings =
-        [ Mapping {mappingItem = "D1", mappingStatus = MapEvidence, mappingClaims = ["d1e001"]}
-        , Mapping {mappingItem = "A1", mappingStatus = MapStatement, mappingClaims = ["a1s001"]}
+        [ Mapping{mappingItem = "D1", mappingStatus = MapEvidence, mappingClaims = ["d1e001"]}
+        , Mapping{mappingItem = "A1", mappingStatus = MapStatement, mappingClaims = ["a1s001"]}
         ]
     , evidenceMapClaims =
         [aClaim "d1e001" (ReportText 0 2 2), aClaim "a1s001" (ReportText 0 4 4)]
@@ -145,7 +145,7 @@ aFinishedMap =
 
 -- | An unfinished map.
 anUnfinishedMap :: EvidenceMap
-anUnfinishedMap = aFinishedMap {evidenceMapFinished = False}
+anUnfinishedMap = aFinishedMap{evidenceMapFinished = False}
 
 -- | The shipped checklist, loaded once.
 theChecklist :: IO Checklist
@@ -165,7 +165,7 @@ spec :: Spec
 spec = describe "Dfreview.Evidence.Decide" $ do
   it "decides no report: EC-G2 is missing, and nothing else is asked" $ do
     list <- theChecklist
-    let complete = decide list theContext {contextDelivery = [], contextLater = []} [] Nothing
+    let complete = decide list theContext{contextDelivery = [], contextLater = []} [] Nothing
     completenessNoReport complete `shouldBe` True
     map checkedId (missingItems complete) `shouldBe` ["EC-G2"]
     case completenessItems complete of
@@ -191,7 +191,7 @@ spec = describe "Dfreview.Evidence.Decide" $ do
 
   it "decides a guessed target: EC-G1 is missing" $ do
     list <- theChecklist
-    let guessed = theContext {contextTargets = [aGuessedTarget]}
+    let guessed = theContext{contextTargets = [aGuessedTarget]}
         complete = decide list guessed [] Nothing
     case [item | item <- completenessItems complete, checkedId item == "EC-G1"] of
       (item : _) -> do

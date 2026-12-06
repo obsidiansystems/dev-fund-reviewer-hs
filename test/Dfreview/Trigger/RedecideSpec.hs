@@ -69,7 +69,7 @@ spec = describe "redecide" $ do
       `shouldBe` start ByReport (Just "grantee") True False Nothing
     redecide baseWho ByReportEdit (Just "grantee") (Just (100, "Delivered: repo at v1.")) Review
       `shouldBe` start ByReportEdit (Just "grantee") True False Nothing
-    redecide baseWho {whoCouldBeReport = const False} ByReport (Just "grantee") (Just (100, "A question.")) Review
+    redecide baseWho{whoCouldBeReport = const False} ByReport (Just "grantee") (Just (100, "A question.")) Review
       `shouldBe` refuse CodeNotReport "The comment is not a delivery report." Nothing
 
   it "decides the daily pass by the report hash" $
@@ -78,11 +78,10 @@ spec = describe "redecide" $ do
   it "forces an uncharged measurement whatever the trigger, with no comment" $
     redecide baseWho ByCommand (Just "grantee") Nothing Measure
       `shouldBe` measured ByCommand (Just "grantee")
-
   where
     refuse code reason reaction = No (Refusal code reason reaction)
     said reason links base = case base of
-      Start request -> Start request {requestReason = reason, requestLink = links}
+      Start request -> Start request{requestReason = reason, requestLink = links}
       _ -> base
     start trigger starter charged force reaction =
       Start

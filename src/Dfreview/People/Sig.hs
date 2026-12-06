@@ -12,7 +12,7 @@ module Dfreview.People.Sig
 import Data.Char (isAlphaNum)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Dfreview.Markdown (Row (..), Table (..), plain, tables)
 import Dfreview.Markdown qualified as Md
 
@@ -45,9 +45,9 @@ rosterRows md = Map.elems (foldl' addRow Map.empty rows)
         Nothing -> byLogin
         Just l ->
           Map.insertWith
-            (\new old -> new {rowOrg = maybe (rowOrg old) Just (rowOrg new)})
+            (\new old -> new{rowOrg = maybe (rowOrg old) Just (rowOrg new)})
             l
-            RosterRow {rowLogin = l, rowName = name, rowOrg = org, rowLine = line}
+            RosterRow{rowLogin = l, rowName = name, rowOrg = org, rowLine = line}
             byLogin
 
 -- | The column of a table's header that holds the GitHub login, when it has one.

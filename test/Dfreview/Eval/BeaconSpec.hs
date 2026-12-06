@@ -1,8 +1,8 @@
 module Dfreview.Eval.BeaconSpec (spec) where
 
-import qualified Data.Text as T
-import Dfreview.Eval.Beacon
+import Data.Text qualified as T
 import Data.Time (UTCTime)
+import Dfreview.Eval.Beacon
 import Test.Hspec
 
 spec :: Spec

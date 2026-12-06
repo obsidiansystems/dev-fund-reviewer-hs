@@ -91,7 +91,9 @@ verifyRelease sources facts input@(ReleaseAtDate repo tag present) = case target
                       | otherwise = Observed
                     published = mapMaybe (fmap day . releaseAt) (filter releaseIsRelease matching)
                     summary =
-                      tag <> (if present then " is a release or a tag of " else " is not a release or a tag of ") <> whole
+                      tag
+                        <> (if present then " is a release or a tag of " else " is not a release or a tag of ")
+                        <> whole
                         <> case published of
                           [] -> ""
                           days -> ", published " <> T.intercalate ", " days

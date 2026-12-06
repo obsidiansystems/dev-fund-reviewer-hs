@@ -33,8 +33,8 @@ data Http = Http
 -- | A client with a 20-second timeout per answer.
 newHttp :: Int -> IO Http
 newHttp maxBytes = do
-  manager <- newTlsManagerWith tlsManagerSettings {Client.managerResponseTimeout = Client.responseTimeoutMicro 20_000_000}
-  pure Http {httpManager = manager, httpMaxBytes = maxBytes}
+  manager <- newTlsManagerWith tlsManagerSettings{Client.managerResponseTimeout = Client.responseTimeoutMicro 20_000_000}
+  pure Http{httpManager = manager, httpMaxBytes = maxBytes}
 
 data Response = Response
   { responseStatus :: Int

@@ -2,23 +2,29 @@
 -- comment on the issue. It has no database; this module reads and writes
 -- that line.
 module Dfreview.State
-  ( stateLine, parseStateLine, withState, readState, findBotComment
-  , chargedToday, recordRun, refundRun
+  ( stateLine
+  , parseStateLine
+  , withState
+  , readState
+  , findBotComment
+  , chargedToday
+  , recordRun
+  , refundRun
   ) where
 
 import Data.Aeson (eitherDecode', encode)
-import Data.Text.Encoding (encodeUtf8)
-import Data.Text.Encoding qualified as TE
 import Data.ByteString.Lazy qualified as BL
 import Data.Char (ord)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time (UTCTime, defaultTimeLocale, formatTime, diffUTCTime)
-import Numeric (showHex)
+import Data.Text.Encoding (encodeUtf8)
+import Data.Text.Encoding qualified as TE
+import Data.Time (UTCTime, defaultTimeLocale, diffUTCTime, formatTime)
 import Dfreview.Config (commentMarker)
 import Dfreview.GitHub (Comment (..))
 import Dfreview.Text (linesOf)
 import Dfreview.Types.State
+import Numeric (showHex)
 
 -- | The state line as the bot writes it: a hidden JSON object in an HTML comment.
 stateLine :: BotState -> Text
@@ -122,7 +128,7 @@ refundRun runId state =
   state
     { stateRuns =
         [ if entryRun entry == runId && entryCharged entry && not (entryRefunded entry)
-            then entry {entryRefunded = True}
+            then entry{entryRefunded = True}
             else entry
         | entry <- stateRuns state
         ]

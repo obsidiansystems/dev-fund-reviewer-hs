@@ -14,7 +14,7 @@ import Data.Aeson (Value, object, (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
-import Dfreview.GitHub (Comment, GhError, GitHub, ghGet, ghPatch, ghPost, getComments)
+import Dfreview.GitHub (Comment, GhError, GitHub, getComments, ghGet, ghPatch, ghPost)
 
 -- | One comment by its id.
 comment :: GitHub -> Int -> IO (Either GhError Comment)

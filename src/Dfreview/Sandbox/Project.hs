@@ -18,7 +18,7 @@ import Data.Text (Text)
 -- | The files of a repository root that the build-and-test planners read.
 -- The map holds only the files that exist at the delivered commit; every
 -- other read comes back empty.
-newtype ProjectFiles = ProjectFiles { projectMap :: Map FilePath Text }
+newtype ProjectFiles = ProjectFiles {projectMap :: Map FilePath Text}
   deriving stock (Eq, Show)
 
 -- | A repository with no build files read.

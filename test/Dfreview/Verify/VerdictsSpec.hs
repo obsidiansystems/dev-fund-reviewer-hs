@@ -7,7 +7,7 @@ import Data.Text (Text)
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..))
-import Dfreview.Verify.Verdicts (checkVerdict, checkSentence)
+import Dfreview.Verify.Verdicts (checkSentence, checkVerdict)
 import Test.Hspec
 
 spec :: Spec
@@ -50,13 +50,13 @@ spec = do
       verdict CannotVerify [localnetClaim, statedRunClaim] `shouldBe` Right ()
 
     it "refuses a heads-up without what was checked" $
-      checkVerdict criteria claims ((item HeadsUp [claimId reportClaim]) {verdictChecked = Nothing}) `shouldSatisfy` refused
+      checkVerdict criteria claims ((item HeadsUp [claimId reportClaim]){verdictChecked = Nothing}) `shouldSatisfy` refused
 
     it "refuses a heads-up that only repeats the task text" $
-      checkVerdict criteria claims ((item HeadsUp [claimId specClaim]) {verdictChecked = Just "the proposal was read"}) `shouldSatisfy` refused
+      checkVerdict criteria claims ((item HeadsUp [claimId specClaim]){verdictChecked = Just "the proposal was read"}) `shouldSatisfy` refused
 
     it "accepts a heads-up with a fact and what was checked" $
-      checkVerdict criteria claims ((item HeadsUp [claimId reportClaim]) {verdictChecked = Just "the report was read"}) `shouldBe` Right ()
+      checkVerdict criteria claims ((item HeadsUp [claimId reportClaim]){verdictChecked = Just "the report was read"}) `shouldBe` Right ()
 
     it "refuses a reason with a link" $
       verdictWith Met [observedClaim] "the file is at https://example.org" `shouldSatisfy` refused
@@ -64,7 +64,6 @@ spec = do
   describe "checkSentence is exported from the verdicts" $
     it "refuses a quality word" $
       checkSentence "a robust result" `shouldSatisfy` isLeft
-
   where
     isLeft (Left _) = True
     isLeft (Right ()) = False
@@ -81,7 +80,7 @@ verdict :: Verdict -> [VerifiedClaim] -> Either Text ()
 verdict kind cited = checkVerdict criteria claims (item kind (map claimId cited))
 
 verdictWith :: Verdict -> [VerifiedClaim] -> Text -> Either Text ()
-verdictWith kind cited reason = checkVerdict criteria claims ((item kind (map claimId cited)) {verdictReason = reason})
+verdictWith kind cited reason = checkVerdict criteria claims ((item kind (map claimId cited)){verdictReason = reason})
 
 item :: Verdict -> [Text] -> ItemVerdict
 item kind ids =

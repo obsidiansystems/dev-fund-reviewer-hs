@@ -10,6 +10,7 @@ module Dfreview.Eval.Gate
   , Baseline (..)
   , BaselineInner (..)
   , toleranceGate
+
     -- * What needs a score
   , instructionDirs
   , notInstructions
@@ -21,7 +22,7 @@ module Dfreview.Eval.Gate
 import Data.Aeson (FromJSON (..), ToJSON (..), object, withObject, (.:), (.:?), (.=))
 import Data.List (sort)
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Dfreview.Config (Tolerance (..))
 import Dfreview.Eval.Score (Summary (..), Weights (..))
 import GHC.Generics (Generic)
@@ -113,9 +114,12 @@ toleranceGate tolerance baseline summary = case baseline of
         || weightsSentBack (summaryWeights summary) /= weightsSentBack (baselineWeights b) ->
         GateRefuse
           [ "the strata are weighted "
-              <> T.pack (show (weightsAccepted (summaryWeights summary))) <> " accepted to "
-              <> T.pack (show (weightsSentBack (summaryWeights summary))) <> " sent back, the baseline "
-              <> T.pack (show (weightsAccepted (baselineWeights b))) <> " to "
+              <> T.pack (show (weightsAccepted (summaryWeights summary)))
+              <> " accepted to "
+              <> T.pack (show (weightsSentBack (summaryWeights summary)))
+              <> " sent back, the baseline "
+              <> T.pack (show (weightsAccepted (baselineWeights b)))
+              <> " to "
               <> T.pack (show (weightsSentBack (baselineWeights b)))
               <> ", so the two do not compare. Rescore the baseline commit and update eval/baseline.json first"
           ]

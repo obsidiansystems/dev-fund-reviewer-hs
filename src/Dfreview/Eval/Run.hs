@@ -10,7 +10,7 @@ module Dfreview.Eval.Run
   ) where
 
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Json (readJsonFile)
 import Dfreview.Types.Artifacts (AssessArtifact (..), ChecksArtifact (..), EvidenceArtifact (..), StartArtifact (..))

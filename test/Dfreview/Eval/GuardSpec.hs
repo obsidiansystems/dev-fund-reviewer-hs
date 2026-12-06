@@ -1,6 +1,6 @@
 module Dfreview.Eval.GuardSpec (spec) where
 
-import qualified Data.Set as Set
+import Data.Set qualified as Set
 import Dfreview.Eval.Guard
 import Test.Hspec
 

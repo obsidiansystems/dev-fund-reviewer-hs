@@ -93,7 +93,7 @@ gather gh root issue comments reports champions grantees = do
 championGate :: GateEntry -> ChampionFacts -> GateResult
 championGate entry facts = case championSettings entry of
   Left why -> unknownGate (gateEntryId entry) title ("its settings in the gate list are not valid: " <> why)
-  Right settings -> (decide settings facts) {gateTitle = title}
+  Right settings -> (decide settings facts){gateTitle = title}
   where
     title = fromMaybe (knownGateTitle (gateEntryId entry)) (gateEntryTitle entry)
 

@@ -29,19 +29,19 @@ spec = do
             }
 
     it "says a run whose start did not go on did not start" $
-      manifestOutcomeOf (facts {factsStarted = False}) `shouldBe` "not-started"
+      manifestOutcomeOf (facts{factsStarted = False}) `shouldBe` "not-started"
 
     it "says a measurement is a measurement" $
-      manifestOutcomeOf (facts {factsMeasured = True}) `shouldBe` "measurement"
+      manifestOutcomeOf (facts{factsMeasured = True}) `shouldBe` "measurement"
 
     it "says an unchanged report is unchanged" $
-      manifestOutcomeOf (facts {factsUnchanged = True}) `shouldBe` "unchanged"
+      manifestOutcomeOf (facts{factsUnchanged = True}) `shouldBe` "unchanged"
 
     it "says an evidence stop is evidence-incomplete" $
-      manifestOutcomeOf (facts {factsEvidenceStopped = True}) `shouldBe` "evidence-incomplete"
+      manifestOutcomeOf (facts{factsEvidenceStopped = True}) `shouldBe` "evidence-incomplete"
 
     it "says a posted assessment is review-posted" $
-      manifestOutcomeOf (facts {factsReviewed = True}) `shouldBe` "review-posted"
+      manifestOutcomeOf (facts{factsReviewed = True}) `shouldBe` "review-posted"
 
     it "says anything else could not finish" $
       manifestOutcomeOf facts `shouldBe` "could-not-finish"

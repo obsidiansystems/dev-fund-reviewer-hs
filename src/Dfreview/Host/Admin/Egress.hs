@@ -50,11 +50,20 @@ docker = cmd "docker" . map T.unpack
 -- session's proxy cannot reach another's.
 egressNetworkArgs :: Text -> [Text]
 egressNetworkArgs subnet =
-  [ "network", "create", "--driver", "bridge", "--subnet", subnet
-  , "--opt", "com.docker.network.bridge.name=" <> egressBridge
-  , "--opt", "com.docker.network.bridge.enable_icc=false"
-  , "--label", ownerLabel
-  , "--label", "dfreview.role=egress"
+  [ "network"
+  , "create"
+  , "--driver"
+  , "bridge"
+  , "--subnet"
+  , subnet
+  , "--opt"
+  , "com.docker.network.bridge.name=" <> egressBridge
+  , "--opt"
+  , "com.docker.network.bridge.enable_icc=false"
+  , "--label"
+  , ownerLabel
+  , "--label"
+  , "dfreview.role=egress"
   , egressNetwork
   ]
 

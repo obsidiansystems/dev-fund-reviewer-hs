@@ -111,12 +111,12 @@ spec = do
 
   describe "reportEditedAt" $ do
     it "is set when the comment was edited more than a second after it was created" $ do
-      let c = (comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport) {commentUpdatedAt = at "2026-01-05T11:00:00Z"}
+      let c = (comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport){commentUpdatedAt = at "2026-01-05T11:00:00Z"}
           found = pickReport (const True) (issue "someone" "Nothing here.") [c]
       reportEditedAt <$> found `shouldBe` [Just (at "2026-01-05T11:00:00Z")]
 
     it "is not set for a timestamp within a second of the creation" $ do
-      let c = (comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport) {commentUpdatedAt = at "2026-01-05T10:00:00.500Z"}
+      let c = (comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport){commentUpdatedAt = at "2026-01-05T10:00:00.500Z"}
           found = pickReport (const True) (issue "someone" "Nothing here.") [c]
       reportEditedAt <$> found `shouldBe` [Nothing]
 

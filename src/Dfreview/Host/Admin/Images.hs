@@ -72,8 +72,12 @@ buildImage :: FilePath -> Text -> IO Built
 buildImage flake target = do
   program <-
     must . cmd "nix" $
-      [ "--extra-experimental-features", "nix-command flakes"
-      , "build", "--no-link", "--no-write-lock-file", "--print-out-paths"
+      [ "--extra-experimental-features"
+      , "nix-command flakes"
+      , "build"
+      , "--no-link"
+      , "--no-write-lock-file"
+      , "--print-out-paths"
       , "path:" <> flake <> "#" <> T.unpack target
       ]
   loaded <- pipeInto (cmd (T.unpack program) []) (cmd "docker" ["image", "load"])

@@ -8,17 +8,20 @@ module Dfreview.Host.Admin.Check.Rows
   , note
   , renderRow
   , ready
+
     -- * Versions
   , versionAtLeast
   , kernelRow
   , dockerRow
   , snapRow
+
     -- * Docker's setup
   , cgroupRow
   , runtimeRows
   , defaultRuntimeRow
   , unitRow
   , sliceRow
+
     -- * Networks
   , inputDropRow
   , routesRow

@@ -6,7 +6,7 @@ import Dfreview.Eval.Score
 import Test.Hspec
 
 tolerance :: Tolerance
-tolerance = Tolerance {toleranceAgreementPoints = 5.0, toleranceFewerCaught = 2}
+tolerance = Tolerance{toleranceAgreementPoints = 5.0, toleranceFewerCaught = 2}
 
 summary :: Double -> Int -> Int -> Summary
 summary overall caughtK caughtN =
@@ -51,14 +51,14 @@ spec = describe "Dfreview.Eval.Gate" $ do
       toleranceGate tolerance (baseline 0.9 2) (summary 0.9 0 2) `shouldSatisfy` isFail
 
     it "refuses a summary of other milestones than the baseline" $
-      toleranceGate tolerance (baseline 0.9 2) (summary 0.9 2 2) {summaryIssues = [1, 2]}
+      toleranceGate tolerance (baseline 0.9 2) (summary 0.9 2 2){summaryIssues = [1, 2]}
         `shouldSatisfy` isRefuse
 
     it "refuses to compare with no baseline" $
       toleranceGate tolerance Nothing (summary 0.9 2 2) `shouldSatisfy` isRefuse
 
     it "refuses weights other than the baseline's" $
-      toleranceGate tolerance (baseline 0.9 2) (summary 0.9 2 2) {summaryWeights = Weights 5 15}
+      toleranceGate tolerance (baseline 0.9 2) (summary 0.9 2 2){summaryWeights = Weights 5 15}
         `shouldSatisfy` isRefuse
 
   describe "needsScore" $ do

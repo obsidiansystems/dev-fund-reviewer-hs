@@ -237,7 +237,7 @@ data ProjectNode = ProjectNode
   , projectNodeClosed :: Bool
   , projectNodeField :: Maybe FieldNode
   }
-  deriving stock (Generic)
+  deriving stock Generic
 
 data FieldNode = FieldNode
   { fieldNodeType :: Text
@@ -250,7 +250,7 @@ data OptionNode = OptionNode
   { optionNodeId :: Text
   , optionNodeName :: Text
   }
-  deriving stock (Generic)
+  deriving stock Generic
 
 instance FromJSON BoardQuery where
   parseJSON = withObject "board" $ \o -> BoardQuery <$> o .:? "organization"
@@ -269,12 +269,12 @@ instance FromJSON FieldNode where
     typeName <- o .: "__typename"
     -- A field of another type has no id, name or options in the answer.
     if typeName /= ("ProjectV2SingleSelectField" :: Text)
-      then pure FieldNode {fieldNodeType = typeName, fieldNodeId = "", fieldNodeName = "", fieldNodeOptions = []}
+      then pure FieldNode{fieldNodeType = typeName, fieldNodeId = "", fieldNodeName = "", fieldNodeOptions = []}
       else do
         fieldId <- o .: "id"
         name <- o .: "name"
         options <- o .:? "options" .!= []
-        pure FieldNode {fieldNodeType = typeName, fieldNodeId = fieldId, fieldNodeName = name, fieldNodeOptions = options}
+        pure FieldNode{fieldNodeType = typeName, fieldNodeId = fieldId, fieldNodeName = name, fieldNodeOptions = options}
 
 data ItemAnswer = ItemAnswer
   { answerRepository :: Text
@@ -318,7 +318,7 @@ instance FromJSON ItemNode where
     project <- o .:? "project" >>= nestedId
     archived <- o .: "isArchived"
     status <- o .:? "fieldValueByName" >>= maybe (pure Nothing) (withObject "field value" (.:? "name"))
-    pure ItemNode {itemNodeId = itemId, itemNodeProject = project, itemNodeArchived = archived, itemNodeStatus = status}
+    pure ItemNode{itemNodeId = itemId, itemNodeProject = project, itemNodeArchived = archived, itemNodeStatus = status}
 
 instance FromJSON ItemAnswer where
   parseJSON = withObject "issue" $ \o -> do

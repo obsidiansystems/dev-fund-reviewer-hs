@@ -127,7 +127,7 @@ planRepo :: [Text] -> Target -> ProjectFiles -> [PlannedRun]
 planRepo imageSdks target files
   | not (cloneable target) = []
   | otherwise =
-      [ run {plannedId = "repo-" <> T.take 8 (sha1Hex (TE.encodeUtf8 (plannedRepo run)))}
+      [ run{plannedId = "repo-" <> T.take 8 (sha1Hex (TE.encodeUtf8 (plannedRepo run)))}
       | (label, plan) <- ownPlans imageSdks target files
       , let run = plannedRun target (subject <> label) plan (langCommand plan) (langTest plan)
       ]

@@ -6,9 +6,11 @@ module Dfreview.Checks.Delivered
   ( -- * What the report cites
     CitedRef (..)
   , citedRefs
+
     -- * The choice among the ones GitHub has
   , ResolvedRef (..)
   , chooseRef
+
     -- * The target
   , deliveredTarget
   , whyGuessed
@@ -23,7 +25,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime)
 import Dfreview.Config (Rules, check)
-import Dfreview.GitHub (GitHub (..), GhError (..), ghGet)
+import Dfreview.GitHub (GhError (..), GitHub (..), ghGet)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check, Status (..))
@@ -145,8 +147,8 @@ headAtReport gh repo reportAt = do
 commitShownBeforeReport :: GitHub -> UTCTime -> Text -> Text -> IO Bool
 commitShownBeforeReport gh reportAt repo sha = do
   suites <-
-    ghGet gh ("repos/" <> repo <> "/commits/" <> sha <> "/check-suites?per_page=100") ::
-      IO (Either GhError [SuiteAnswer])
+    ghGet gh ("repos/" <> repo <> "/commits/" <> sha <> "/check-suites?per_page=100")
+      :: IO (Either GhError [SuiteAnswer])
   let suitesShown = case suites of
         Right list -> any (\s -> maybe False (<= reportAt) (suiteCreatedAt s)) list
         Left _ -> False
@@ -163,8 +165,8 @@ pushShows gh repo sha reportAt = do
     Nothing -> pure False
     Just name -> do
       answer <-
-        ghGet gh ("repos/" <> repo <> "/activity?ref=refs%2Fheads%2F" <> name <> "&per_page=100") ::
-          IO (Either GhError [PushAnswer])
+        ghGet gh ("repos/" <> repo <> "/activity?ref=refs%2Fheads%2F" <> name <> "&per_page=100")
+          :: IO (Either GhError [PushAnswer])
       pure $ case answer of
         Right pushes -> any (\p -> pushAfter p == sha && maybe False (<= reportAt) (pushAt p)) pushes
         Left _ -> False

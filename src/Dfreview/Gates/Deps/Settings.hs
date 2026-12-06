@@ -7,6 +7,7 @@
 -- unknown rather than guessing.
 module Dfreview.Gates.Deps.Settings
   ( compileDepsSettings
+
     -- * The defaults, for the gate list's readers and for tests
   , defaultPriors
   , defaultIgnore

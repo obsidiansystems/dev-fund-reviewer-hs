@@ -1,6 +1,6 @@
 module Dfreview.Eval.SheetSpec (spec) where
 
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Dfreview.Eval.Frame (Stratum (..))
 import Dfreview.Eval.Run (EvalRecord (..))
 import Dfreview.Eval.Sheet
@@ -62,7 +62,7 @@ spec = describe "Dfreview.Eval.Sheet" $ do
       step1Gaps (sheet Nothing Nothing) `shouldSatisfy` \gaps -> case gaps of
         (_ : _) -> "A1: no verdict" `elem` gaps
         [] -> False
-      step1Gaps ((sheet (Just GraderMet) (Just [])) {step1Stratum = Just SentBack})
+      step1Gaps ((sheet (Just GraderMet) (Just [])){step1Stratum = Just SentBack})
         `shouldSatisfy` \gaps -> "problems: none. A sent-back milestone has at least one problem a reviewer raised" `elem` gaps
 
   describe "revealSheet" $ do

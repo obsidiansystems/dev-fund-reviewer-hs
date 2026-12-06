@@ -5,6 +5,7 @@ module Dfreview.Types.Evidence
     MapStatus (..)
   , Mapping (..)
   , EvidenceMap (..)
+
     -- * What code decides
   , ItemState (..)
   , CheckedItem (..)

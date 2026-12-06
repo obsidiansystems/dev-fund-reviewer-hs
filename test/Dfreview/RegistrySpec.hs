@@ -40,4 +40,3 @@ spec = do
       packagePath Npm "" `shouldBe` Nothing
       packagePath Crates "" `shouldBe` Nothing
       packagePath Pypi "" `shouldBe` Nothing
-

@@ -4,7 +4,7 @@
 module Dfreview.PeopleSpec (spec) where
 
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Dfreview.People
 import Dfreview.Types.People
 import System.Environment (lookupEnv)

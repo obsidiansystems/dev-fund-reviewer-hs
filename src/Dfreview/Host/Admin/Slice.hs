@@ -36,7 +36,7 @@ data SliceLimits = SliceLimits
 -- services on a machine with 16 CPUs and 64 GiB of memory; an operator
 -- with a smaller host writes a slice with lower limits.
 wantedLimits :: SliceLimits
-wantedLimits = SliceLimits {sliceCpus = 12, sliceMemoryGiB = 40, sliceMemoryHighGiB = 36, sliceTasks = 20000}
+wantedLimits = SliceLimits{sliceCpus = 12, sliceMemoryGiB = 40, sliceMemoryHighGiB = 36, sliceTasks = 20000}
 
 -- | The text of the unit file @dfreview.slice@.
 sliceUnit :: SliceLimits -> Text

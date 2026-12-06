@@ -4,38 +4,33 @@
 -- message of tool results, until the pass finishes or a limit stops it.
 -- A test replays a scripted model, so the loop itself needs no network.
 module Dfreview.Agent.Loop
-  ( Model (..), modelFromEnv
-  , Tool (..), Pass (..), Budget (..), PassResult (..), runPass
-  , turnCost, overBudget
+  ( Model (..)
+  , modelFromEnv
+  , Tool (..)
+  , Pass (..)
+  , Budget (..)
+  , PassResult (..)
+  , runPass
+  , turnCost
+  , overBudget
   ) where
 
 import Control.Concurrent (threadDelay)
 import Control.Exception (SomeException, try)
-import Data.Aeson
-  ( FromJSON (..)
-  , Value (..)
-  , encode
-  , object
-  , withObject
-  , (.:)
-  , (.:?)
-  , (.!=)
-  , (.=)
-  )
+import Control.Monad (foldM)
+import Data.Aeson (FromJSON (..), Value (..), eitherDecode', encode, object, toJSONList, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, parseEither)
-import Data.Aeson (eitherDecode', toJSONList)
 import Data.ByteString.Lazy qualified as BL
 import Data.List (find)
 import Data.Maybe (isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Network.HTTP.Types (statusCode)
-import Control.Monad (foldM)
 import Data.Time (UTCTime, getCurrentTime)
 import Dfreview.Config (Limits (..), ModelLimits (..), PassCaps (..), Price (..), Root, Usage (..), costUsd, loadPrice)
 import Network.HTTP.Client qualified as Client
 import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
+import Network.HTTP.Types (statusCode)
 import System.Environment (lookupEnv)
 
 -- | A model that answers one turn. Tests give one that replays scripted answers.
@@ -61,13 +56,13 @@ modelFromEnv root limits = do
         case priced of
           Left (why :: SomeException) -> pure (Left ("the model has no price, so it is never called: " <> T.pack (show why)))
           Right price -> do
-            manager <- newTlsManagerWith tlsManagerSettings {Client.managerResponseTimeout = Client.responseTimeoutMicro 600_000_000}
+            manager <- newTlsManagerWith tlsManagerSettings{Client.managerResponseTimeout = Client.responseTimeoutMicro 600_000_000}
             pure (Right (anthropicModel manager secret name price))
 
 -- | A model that POSTs the Messages API, with a ten-minute timeout. An
 -- answer of 429 or 5xx is asked for again after 2, 4 and 8 seconds.
 anthropicModel :: Client.Manager -> String -> Text -> Price -> Model
-anthropicModel manager secret name price = Model {modelId = name, modelPrice = price, modelTurn = post [2, 4, 8] . encode}
+anthropicModel manager secret name price = Model{modelId = name, modelPrice = price, modelTurn = post [2, 4, 8] . encode}
   where
     post :: [Int] -> BL.ByteString -> IO (Either Text Value)
     post waits body = do

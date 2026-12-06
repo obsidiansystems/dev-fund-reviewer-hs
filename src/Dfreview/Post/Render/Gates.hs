@@ -5,14 +5,14 @@
 module Dfreview.Post.Render.Gates (gates) where
 
 import Data.Text (Text)
+import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
-import Dfreview.Types.Artifacts (ChecksArtifact (..))
-import Dfreview.Post.Render.Sources (sourceWords)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Sentence (sentence)
+import Dfreview.Post.Render.Sources (sourceWords)
+import Dfreview.Types.Artifacts (ChecksArtifact (..))
 import Dfreview.Types.Gate (GateLink (..), GateResult (..), levelWord)
-import Dfreview.Fingerprint (lineId)
 
 -- | The section, as lines.
 gates :: Int -> ReviewData -> Rechecked -> [Text]

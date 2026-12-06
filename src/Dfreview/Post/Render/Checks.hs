@@ -8,9 +8,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
+import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Types.Artifacts (ChecksArtifact (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId)
-import Dfreview.Post.Render.Sentence (sentence)
 
 -- | The severity of a finding, as the section names it.
 severityWord :: Severity -> Text
@@ -33,8 +33,8 @@ findingsSection review = heading <> [""] <> failedLines <> folds
       | null failed = [if null unverified then "No failed checks." else "No findings.", ""]
       | otherwise = concatMap group [Blocker, Major, Minor, Info] <> [""]
     group severity = case [c | c <- failed, checkSeverity c == severity] of
-        [] -> []
-        group' -> ["**" <> severityWord severity <> "**", ""] <> map findingLine group'
+      [] -> []
+      group' -> ["**" <> severityWord severity <> "**", ""] <> map findingLine group'
     folds = fold "Checks that could not finish" unverified <> fold "Passed checks" passed
     fold title cs
       | null cs = []

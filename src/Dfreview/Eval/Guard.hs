@@ -8,6 +8,7 @@ module Dfreview.Eval.Guard
   ( -- * Finding references
     refsIn
   , bareTokensIn
+
     -- * The guard
   , guardedFolders
   , calibrationFile
@@ -19,10 +20,10 @@ module Dfreview.Eval.Guard
 import Control.Monad (forM)
 import Data.Char (isAlphaNum, isDigit, isSpace)
 import Data.List (nub, sort, sortOn)
-import qualified Data.Set as Set
+import Data.Set qualified as Set
 import Data.Text (Text)
-import qualified Data.Text as T
-import qualified Data.Text.IO as TIO
+import Data.Text qualified as T
+import Data.Text.IO qualified as TIO
 import System.Directory (doesDirectoryExist, doesFileExist, listDirectory)
 import System.FilePath ((</>))
 
@@ -76,10 +77,11 @@ secondHashNumbers = concatMap (maybe [] (: []) . asNumber . T.takeWhile isDigit 
 pathNumbers :: Text -> [Int]
 pathNumbers text = concatMap inTail (tails text)
   where
-    tails t = t : case T.breakOn "/" t of
-      (_, rest)
-        | T.null rest -> []
-        | otherwise -> tails (T.drop 1 rest)
+    tails t =
+      t : case T.breakOn "/" t of
+        (_, rest)
+          | T.null rest -> []
+          | otherwise -> tails (T.drop 1 rest)
     inTail t = case [w | w <- ["issues", "pulls", "pull"], w `T.isPrefixOf` t] of
       [] -> []
       (w : _) -> maybe [] (: []) (asNumber (T.takeWhile isDigit (T.drop (T.length w + 1) t)))

@@ -7,6 +7,7 @@
 module Dfreview.Gates.Facts
   ( -- * The Fund repository's API
     fundRepo
+
     -- * Reads for one gate
   , readIssue
   , readOpenPulls
@@ -22,7 +23,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.Gates.Deps.Types (Blocker (..), LinkedPr (..), OpenPull (..))
-import Dfreview.GitHub (GhError (..), GitHub (..), Issue (..), Pull (..), PullState (..), describeError, ghGet, ghGetAll, ghGraphql, getPull)
+import Dfreview.GitHub (GhError (..), GitHub (..), Issue (..), Pull (..), PullState (..), describeError, getPull, ghGet, ghGetAll, ghGraphql)
 import Dfreview.Text (lineRange)
 import Dfreview.Types.Milestone (Proposal (..))
 

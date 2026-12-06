@@ -47,10 +47,10 @@ at :: UTCTime
 at = UTCTime (fromGregorian 2026 1 1) 0
 
 criterion :: Text -> Text -> Criterion
-criterion ident text = Criterion {criterionId = ident, criterionKind = Acceptance, criterionText = text, criterionLine = 1}
+criterion ident text = Criterion{criterionId = ident, criterionKind = Acceptance, criterionText = text, criterionLine = 1}
 
 issueRef :: IssueState -> IssueRef
-issueRef state = IssueRef {issueRefNumber = 12, issueRefTitle = "Milestone 1", issueRefUrl = "https://example.test/issues/12", issueRefState = state, issueRefBody = ""}
+issueRef state = IssueRef{issueRefNumber = 12, issueRefTitle = "Milestone 1", issueRefUrl = "https://example.test/issues/12", issueRefState = state, issueRefBody = ""}
 
 specification :: Milestone.Spec
 specification =
@@ -86,7 +86,7 @@ start =
     , startReason = ""
     , startDeadline = at
     , startAsOf = Nothing
-    , startBot = BotInfo {botLogin = "bot[bot]", botCommit = "0123456789abcdef", botVersion = "0.3.0"}
+    , startBot = BotInfo{botLogin = "bot[bot]", botCommit = "0123456789abcdef", botVersion = "0.3.0"}
     , startState = emptyState 12
     , startComment = Nothing
     , startOnFailure = Nothing
@@ -101,9 +101,9 @@ start =
 checks :: IssueState -> ChecksArtifact
 checks state =
   ChecksArtifact
-    { checksContext = Context {contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextTargets = []}
+    { checksContext = Context{contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextTargets = []}
     , checksChecks = []
-    , checksGates = [GateResult {gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}]
+    , checksGates = [GateResult{gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}]
     , checksNotes = []
     , checksReportHash = "hash"
     , checksUnchanged = False
@@ -161,10 +161,10 @@ verdict ident kind reason =
     }
 
 assessment :: [ItemVerdict] -> Assessment
-assessment verdicts = Assessment {assessmentVerdicts = verdicts, assessmentClaims = [claim], assessmentModel = "test-model", assessmentStopped = Nothing}
+assessment verdicts = Assessment{assessmentVerdicts = verdicts, assessmentClaims = [claim], assessmentModel = "test-model", assessmentStopped = Nothing}
 
 rechecked :: [ItemVerdict] -> Rechecked
-rechecked verdicts = Rechecked {recheckedVerdicts = verdicts, recheckedClaims = Map.fromList [(claimId claim, claim)], recheckedDropped = []}
+rechecked verdicts = Rechecked{recheckedVerdicts = verdicts, recheckedClaims = Map.fromList [(claimId claim, claim)], recheckedDropped = []}
 
 runRecord :: RunRecord
 runRecord =
@@ -178,12 +178,12 @@ runRecord =
     , recordExit = Just 0
     , recordTimedOut = False
     , recordNetwork = Offline
-    , recordTests = Just (TestCounts {testsPassed = 3, testsFailed = 1, testsSkipped = 1, testsPrintedSkip = 1})
+    , recordTests = Just (TestCounts{testsPassed = 3, testsFailed = 1, testsSkipped = 1, testsPrintedSkip = 1})
     , recordLog = Nothing
     }
 
 result :: SandboxResult
-result = SandboxResult {resultPlanSha256 = "plan", resultIssue = 12, resultRun = 3, resultRuns = [runRecord], resultNotes = []}
+result = SandboxResult{resultPlanSha256 = "plan", resultIssue = 12, resultRun = 3, resultRuns = [runRecord], resultNotes = []}
 
 review :: IssueState -> [ItemVerdict] -> ReviewData
 review state verdicts =
@@ -192,7 +192,7 @@ review state verdicts =
     , reviewChecks = checks state
     , reviewEvidence = Just evidence
     , reviewInvestigate = Nothing
-    , reviewAssess = Just (AssessArtifact {assessAssessment = Just (assessment verdicts), assessAiSkipped = Nothing, assessSandboxRefused = Nothing, assessSpend = memptySpend})
+    , reviewAssess = Just (AssessArtifact{assessAssessment = Just (assessment verdicts), assessAiSkipped = Nothing, assessSandboxRefused = Nothing, assessSpend = memptySpend})
     , reviewResult = Just result
     , reviewSandboxNote = Nothing
     , reviewBoard = Just EvidenceIncomplete
@@ -239,13 +239,13 @@ spec = do
     it "escapes hostile text but keeps a backquoted span as code" $ do
       let hostile = "@someone #12 <img> [link](https://evil.example)"
           hostileCriterion = criterion "A1" hostile
-          hostileSpec = specification {specCriteria = [hostileCriterion]}
+          hostileSpec = specification{specCriteria = [hostileCriterion]}
           hostileChecks =
             (checks Open)
-              { checksContext = (checksContext (checks Open)) {contextSpec = hostileSpec}
+              { checksContext = (checksContext (checks Open)){contextSpec = hostileSpec}
               }
           hostileVerdict = verdict "A1" Met "The value is `foo` and @someone #12 <img> [link](https://evil.example)."
-          hostileReview = (review Open [hostileVerdict]) {reviewChecks = hostileChecks}
+          hostileReview = (review Open [hostileVerdict]){reviewChecks = hostileChecks}
           hostileBody = renderComment hostileReview (rechecked [hostileVerdict])
       hostileBody `shouldSatisfy` (not . T.isInfixOf "@someone")
       hostileBody `shouldSatisfy` T.isInfixOf "@\x200dsomeone"

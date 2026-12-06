@@ -12,13 +12,13 @@ module Dfreview.Write.Main
 import Control.Exception (SomeException, displayException, throwIO, try)
 import Control.Monad (unless, when)
 import Data.Aeson (FromJSON)
-import Data.Map.Strict qualified as Map
 import Data.IORef (modifyIORef', newIORef, readIORef)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Artifact (Digests, Name (..), digestsFromEnv, fileName, inGitHubActions, readArtifact, writeArtifact)
 import Data.Time (UTCTime)
+import Dfreview.Artifact (Digests, Name (..), digestsFromEnv, fileName, inGitHubActions, readArtifact, writeArtifact)
 import Dfreview.Board (BoardDecision (..), BoardView (..), decideStatus, describeReason)
 import Dfreview.Board.GitHub (readBoard, setStatus)
 import Dfreview.Config (BoardConfig (..), findRoot, loadBoardConfig)
@@ -248,7 +248,7 @@ writeBoard config issue reportChangedAt outcome = case outcome of
         case answer of
           Left why -> pure ("The board was not written: " <> why <> ".")
           -- a person's move of the Status stands until the report changes after it
-          Right (ids, seen) -> case decideStatus config seen {viewReportChangedAt = reportChangedAt} (Just wanted) of
+          Right (ids, seen) -> case decideStatus config seen{viewReportChangedAt = reportChangedAt} (Just wanted) of
             Leave reason -> pure ("The Status was left as it is: " <> describeReason reason <> ".")
             SetStatus target -> do
               result <- setStatus boardGh config ids target

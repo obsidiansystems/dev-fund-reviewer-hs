@@ -5,6 +5,8 @@ module Dfreview.Job.ChecksSpec (spec) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time (fromGregorian)
+import Data.Time.Clock (UTCTime (..))
 import Dfreview.Job.Checks (atGuess, deliveryCheck, specChecks)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone
@@ -15,8 +17,6 @@ import Dfreview.Types.Milestone
   , SpecSource (..)
   , Target (..)
   )
-import Data.Time (fromGregorian)
-import Data.Time.Clock (UTCTime (..))
 import Test.Hspec (describe, it, shouldBe)
 import Test.Hspec qualified as Hspec
 
@@ -96,7 +96,7 @@ spec = do
       checkAtGuess check `shouldBe` False
 
     it "leaves a passing check alone even when its repository is guessed" $ do
-      let passing = (failedCheck "MS-FILES" "acme/sdk") {checkStatus = Pass}
+      let passing = (failedCheck "MS-FILES" "acme/sdk"){checkStatus = Pass}
           check = atGuess [target "acme/sdk" True] passing
       checkStatus check `shouldBe` Pass
       checkAtGuess check `shouldBe` False

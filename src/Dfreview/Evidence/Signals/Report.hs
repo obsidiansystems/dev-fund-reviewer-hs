@@ -19,12 +19,12 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Evidence.Signals.Facts
 import Dfreview.Regex (Regex, firstMatch, literal, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Evidence (CriterionState (..))
 import Dfreview.Types.Milestone (Context (..), Proposal (..), Spec (..), Target (..))
-import Dfreview.Evidence.Signals.Facts
 
 -- | Every delivered repository has a fixed version. A repository whose
 -- commit the review had to guess, because the report names no tag or
@@ -184,7 +184,6 @@ sampleOutput facts
         <> ["a recording" | matches videoPattern text]
         <> ["a screenshot" | matches picturePattern text]
 
-
 -- | Where the tests run, a count, or the test files by name.
 testsExplained :: Facts -> Answer
 testsExplained facts
@@ -198,8 +197,6 @@ testsExplained facts
            | Just count <- [firstMatch testCountPattern text]
            ]
         <> ["test files by name" | matches testFilePattern text]
-
-
 
 -- | A count of tests.
 testCountPattern :: Regex

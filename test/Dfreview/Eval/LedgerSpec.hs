@@ -1,7 +1,7 @@
 module Dfreview.Eval.LedgerSpec (spec) where
 
-import qualified Data.Map.Strict as Map
-import qualified Data.Set as Set
+import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Dfreview.Eval.Ledger
 import Test.Hspec
 

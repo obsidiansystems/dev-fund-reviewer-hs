@@ -24,7 +24,7 @@ comment ident created updated =
 
 revision :: UTCTime -> Maybe UTCTime -> T.Text -> Revision
 revision editedAt deleted text =
-  Revision {revisionEditedAt = editedAt, revisionDeleted = deleted /= Nothing, revisionText = Just text}
+  Revision{revisionEditedAt = editedAt, revisionDeleted = deleted /= Nothing, revisionText = Just text}
 
 spec :: Spec
 spec = describe "Dfreview.AsOf" $ do

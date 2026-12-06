@@ -6,6 +6,7 @@
 module Dfreview.Host.Oidc
   ( -- * What a token must name
     Expected (..)
+
     -- * GitHub's signing keys
   , Jwk (..)
   , jwkKey
@@ -14,6 +15,7 @@ module Dfreview.Host.Oidc
   , JwksCache
   , newJwksCache
   , cachedJwks
+
     -- * Checking a token
   , planAudience
   , Claims (..)

@@ -9,11 +9,11 @@ import Data.Set qualified as Set
 import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist (Condition (..), Kind (..))
-import Dfreview.Regex (Regex, matches, regexI)
-import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), Mapping (..))
-import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
-import Dfreview.Types.Milestone (Context (..))
 import Dfreview.Evidence.Signals.Facts
+import Dfreview.Regex (Regex, matches, regexI)
+import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
+import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), Mapping (..))
+import Dfreview.Types.Milestone (Context (..))
 
 -- | Whether a condition of the checklist holds on this milestone.
 condition :: Condition -> Facts -> Bool
@@ -58,7 +58,7 @@ onlyEvidence facts = any deadPathsOnly (criteriaIn [NoEvidence] facts)
       Nothing -> False
     reportPathsOnly ident = case Map.lookup ident (claimsOf facts) of
       Just claim -> case claimInput claim of
-        ReportText {} -> onlyPaths (citedTextOf facts claim)
+        ReportText{} -> onlyPaths (citedTextOf facts claim)
         _ -> False
       Nothing -> False
     onlyPaths text =
@@ -186,7 +186,6 @@ tieredPattern =
     ( "\\b(per (?:month|quarter|featured app|app|validator|user|tier)|tranches?|tiers?|TM\\d"
         <> "|bonus|quarterly payments?|monthly payments?)\\b"
     )
-
 
 -- | A criterion that names what a program prints. (The prototype's
 -- pattern was ported with "\b" written as a backspace character, so this

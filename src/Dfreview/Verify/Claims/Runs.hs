@@ -112,9 +112,12 @@ runSummary record =
 
 testsWords :: TestCounts -> Text
 testsWords tests =
-  T.pack (show (testsPassed tests)) <> " passed, "
-    <> T.pack (show (testsFailed tests)) <> " failed, "
-    <> T.pack (show (testsSkipped tests)) <> " skipped"
+  T.pack (show (testsPassed tests))
+    <> " passed, "
+    <> T.pack (show (testsFailed tests))
+    <> " failed, "
+    <> T.pack (show (testsSkipped tests))
+    <> " skipped"
 
 -- | The rules whose pass shows the delivered work itself.
 observingRule :: Text -> Bool

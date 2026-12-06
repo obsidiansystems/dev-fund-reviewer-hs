@@ -8,13 +8,16 @@ module Dfreview.Host.Queue
     PlanState (..)
   , PlanRecord (..)
   , stateWord
+
     -- * Taking a plan
   , plansPerIssuePerDay
   , dailyRefusal
   , takePlan
+
     -- * Running plans in order
   , startNext
   , finishPlan
+
     -- * Serving a result's files
   , servableLog
   ) where
@@ -125,7 +128,7 @@ startNext plans =
   case sortOn planRecordAcceptedAt [r | r <- Map.elems plans, planRecordState r == Queued] of
     [] -> (plans, Nothing)
     (next : _) ->
-      let running = next {planRecordState = Running}
+      let running = next{planRecordState = Running}
        in (Map.insert (planRecordId running) running plans, Just running)
 
 -- | What became of a plan: 'Nothing' when it wrote its result, or the reason
@@ -133,7 +136,7 @@ startNext plans =
 finishPlan :: Text -> Maybe Text -> Map Text PlanRecord -> Map Text PlanRecord
 finishPlan planId outcome =
   Map.adjust
-    (\r -> r {planRecordState = maybe Done (const Failed) outcome, planRecordError = outcome})
+    (\r -> r{planRecordState = maybe Done (const Failed) outcome, planRecordError = outcome})
     planId
 
 -- | The file a result names, when it names one of that name. The route

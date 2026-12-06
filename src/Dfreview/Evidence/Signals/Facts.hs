@@ -34,6 +34,7 @@ module Dfreview.Evidence.Signals.Facts
   , firstMaybe
   ) where
 
+import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -41,16 +42,15 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.List (find)
 import Dfreview.Evidence.Checklist (Kind (..))
 import Dfreview.Markdown (ownText)
 import Dfreview.Regex (Regex, firstMatch, regex, regexI)
 import Dfreview.Regex qualified as R
-import Dfreview.Types.Check (Check (..), Status (..))
-import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), EvidenceMap (..), Mapping (..))
 import Dfreview.Text (lineRange)
+import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
-import Dfreview.Types.Milestone (Criterion (..), Context (..), IssueRef (..), ReportComment (..), Spec (..))
+import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), EvidenceMap (..), Mapping (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), ReportComment (..), Spec (..))
 
 -- | What the signals read. The report's own words, the code checks, the
 -- delivered commits, the READMEs of the delivered repositories, and the
@@ -136,7 +136,6 @@ criteriaStates = factsCriteria
 -- | The criteria whose state is one of the states.
 criteriaIn :: [CriterionState] -> Facts -> [CriterionEvidence]
 criteriaIn states facts = [one | one <- criteriaStates facts, criterionEvidenceState one `elem` states]
-
 
 -- | The issue body, which the payment conditions read for the schedule.
 issueText :: Facts -> Text

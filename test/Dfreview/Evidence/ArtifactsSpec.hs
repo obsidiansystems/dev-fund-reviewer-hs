@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
-import Dfreview.Types.Evidence (Mapping (..), MapStatus (..))
+import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone
   ( Context (..)
   , IssueRef (..)
@@ -92,11 +92,11 @@ spec :: Spec
 spec = describe "Dfreview.Evidence.Artifacts" $ do
   describe "stateOf" $ do
     it "cannot open a link to another milestone's issue of the Fund" $
-      fst (stateOf theContext [] Artifact {artifactKind = KindUrl, artifactRef = "https://github.com/canton-foundation/canton-dev-fund/issues/7"})
+      fst (stateOf theContext [] Artifact{artifactKind = KindUrl, artifactRef = "https://github.com/canton-foundation/canton-dev-fund/issues/7"})
         `shouldBe` ArtifactUnreachable
 
     it "reads a link to the milestone's own issue like any other" $
-      fst (stateOf theContext [] Artifact {artifactKind = KindUrl, artifactRef = "https://github.com/canton-foundation/canton-dev-fund/issues/42"})
+      fst (stateOf theContext [] Artifact{artifactKind = KindUrl, artifactRef = "https://github.com/canton-foundation/canton-dev-fund/issues/42"})
         `shouldBe` ArtifactOk
 
   describe "artifactsIn" $ do

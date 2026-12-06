@@ -19,12 +19,12 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Instructions (instructionsOf, knowledgeOf)
 import Dfreview.Agent.Loop (Budget, Model (..), Pass (..), PassResult (..), Tool (..), runPass)
+import Dfreview.Agent.Loop qualified as Loop
 import Dfreview.Agent.State (AgentState (..))
 import Dfreview.Agent.Tools.Decide (decisionTools)
 import Dfreview.Agent.Tools.Read (readTools)
 import Dfreview.Config (PassCaps, Root)
 import Dfreview.Types.Check (Check (..), Status (..), findingId)
-import Dfreview.Agent.Loop qualified as Loop
 import Dfreview.Types.Claim (VerifiedClaim (..), claimInput, claimType)
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Spec (..), SpecSource (..))
 import Dfreview.Types.Sandbox (RunRecord (..), networkWords)
@@ -157,14 +157,14 @@ runsFirst facts checks runs standing =
     ( [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
       , "The test environment has run this review's builds and tests."
       ]
-        <> [ "The code checks' runs (get_code_checks; cite them as CODE_CHECK):" ]
+        <> ["The code checks' runs (get_code_checks; cite them as CODE_CHECK):"]
         <> [ "  " <> findingId check <> " " <> checkSubject check <> ": " <> statusWord (checkStatus check)
            | check <- checks
            ]
-        <> [ "The runs you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):" ]
-        <> [ "  " <> recordLine run | run <- runs ]
-        <> [ "The verdicts the earlier pass gave, which stand unless a run changes them:" ]
-        <> [ "  " <> standingLine v | v <- Map.elems standing ]
+        <> ["The runs you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):"]
+        <> ["  " <> recordLine run | run <- runs]
+        <> ["The verdicts the earlier pass gave, which stand unless a run changes them:"]
+        <> ["  " <> standingLine v | v <- Map.elems standing]
     )
   where
     context = factsContext facts
@@ -178,10 +178,16 @@ statusWord = \case
 
 recordLine :: RunRecord -> Text
 recordLine run =
-  recordId run <> ": " <> recordCommand run <> " on " <> recordRepo run <> ", exit "
+  recordId run
+    <> ": "
+    <> recordCommand run
+    <> " on "
+    <> recordRepo run
+    <> ", exit "
     <> maybe "unknown" (T.pack . show) (recordExit run)
     <> (if recordTimedOut run then ", timed out" else "")
-    <> ", " <> networkWords (recordNetwork run)
+    <> ", "
+    <> networkWords (recordNetwork run)
 
 standingLine :: ItemVerdict -> Text
 standingLine verdict =
@@ -198,7 +204,7 @@ refuteFirst facts claims verdicts =
     ( [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
       , "The verdicts to check, with the claims they cite. Confirm the ones that stand with confirm_verdict, and revise the rest with revise_verdict. Then call finish."
       ]
-        <> [ verdictLine claims v | v <- Map.elems verdicts ]
+        <> [verdictLine claims v | v <- Map.elems verdicts]
     )
   where
     issue = contextIssue (factsContext facts)

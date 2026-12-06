@@ -10,6 +10,7 @@ module Dfreview.Eval.Ledger
   , Category (..)
   , Ledger (..)
   , readLedger
+
     -- * What a category excludes
   , exclusionsOf
   , excluded
@@ -20,9 +21,9 @@ module Dfreview.Eval.Ledger
 
 import Data.Aeson (FromJSON (..), ToJSON (..), eitherDecodeStrict', genericParseJSON, genericToJSON)
 import Data.ByteString qualified as BS
-import qualified Data.Map.Strict as Map
+import Data.Map.Strict qualified as Map
 import Data.Set (Set)
-import qualified Data.Set as Set
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Json (recordOptions)

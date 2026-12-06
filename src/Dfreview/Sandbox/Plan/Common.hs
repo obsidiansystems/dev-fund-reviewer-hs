@@ -49,7 +49,7 @@ data LangPlan = LangPlan
 
 -- | A plan that does nothing, to be filled in field by field.
 emptyPlan :: LangPlan
-emptyPlan = LangPlan {langEnv = [], langSources = [], langFetch = [], langSetup = [], langTest = [], langCommand = "", langSkip = Nothing}
+emptyPlan = LangPlan{langEnv = [], langSources = [], langFetch = [], langSetup = [], langTest = [], langCommand = "", langSkip = Nothing}
 
 -- | Join commands so that each runs only if the one before it succeeded.
 chain :: [Text] -> Text

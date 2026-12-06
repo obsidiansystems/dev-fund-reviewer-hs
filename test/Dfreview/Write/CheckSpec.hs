@@ -32,7 +32,7 @@ start =
     , startDeadline = time
     , startAsOf = Nothing
     , startBot = BotInfo "reviewer[bot]" "commit" "0.3.0"
-    , startState = (emptyState 1) {stateLastRun = Just 7, stateRuns = [RunEntry 7 time (Just "alice") ByManual True False]}
+    , startState = (emptyState 1){stateLastRun = Just 7, stateRuns = [RunEntry 7 time (Just "alice") ByManual True False]}
     , startComment = Nothing
     , startOnFailure = Nothing
     , startReaction = Nothing
@@ -82,7 +82,7 @@ spec = do
     it "does not see this run's own state" $
       movedOn (live 7) start `shouldBe` False
     it "does not see a run the start already knew" $
-      let known = start {startState = (startState start) {stateRuns = RunEntry 8 time Nothing ByDaily False False : stateRuns (startState start)}}
+      let known = start{startState = (startState start){stateRuns = RunEntry 8 time Nothing ByDaily False False : stateRuns (startState start)}}
        in movedOn (live 8) known `shouldBe` False
 
 live :: Int -> BotState

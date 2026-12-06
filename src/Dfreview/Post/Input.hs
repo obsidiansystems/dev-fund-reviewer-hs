@@ -11,6 +11,9 @@ module Dfreview.Post.Input
   , buildReviewData
   ) where
 
+import Data.Maybe (isJust, isNothing)
+import Data.Text (Text)
+import Data.Text qualified as T
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , BoardOutcome (..)
@@ -22,9 +25,6 @@ import Dfreview.Types.Artifacts
 import Dfreview.Types.Evidence (Completeness (..))
 import Dfreview.Types.Run (Mode (..), RunInfo (..))
 import Dfreview.Types.Sandbox (SandboxResult)
-import Data.Maybe (isJust, isNothing)
-import Data.Text (Text)
-import Data.Text qualified as T
 
 -- | Everything the comment is made from. The accepted result is the test
 -- host's answer to this run's plan, or 'Nothing' with a note that says why

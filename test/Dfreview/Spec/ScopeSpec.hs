@@ -3,8 +3,8 @@ module Dfreview.Spec.ScopeSpec (spec) where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Spec.Criteria (Draft (..))
-import Dfreview.Spec.Sections (milestoneSections)
 import Dfreview.Spec.Scope
+import Dfreview.Spec.Sections (milestoneSections)
 import Test.Hspec
 
 spec :: Spec

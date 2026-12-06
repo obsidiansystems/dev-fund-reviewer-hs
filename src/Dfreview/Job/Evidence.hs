@@ -39,7 +39,7 @@ evidenceJob env = do
   thirdParties <- loadThirdParties (envRoot env)
   (maybeMap, aiSkipped, spend) <- theMap env start (reviewFacts thirdParties context everyCheck)
   readmes <- readReadmes env context
-  let facts = (factsOf context everyCheck) {factsReadmes = readmes, factsMap = maybeMap}
+  let facts = (factsOf context everyCheck){factsReadmes = readmes, factsMap = maybeMap}
       complete = decideWith checklist facts
       stop = not (null (missingItems complete)) && ordinary (startRun start)
       artifact =
@@ -80,10 +80,10 @@ theMap env start facts = do
           (envRoot env)
           (envLimits env)
           model'
-          Budget {budgetUsd = modelUsdPerReview (limitsModel (envLimits env)), budgetDeadline = startDeadline start}
+          Budget{budgetUsd = modelUsdPerReview (limitsModel (envLimits env)), budgetDeadline = startDeadline start}
           sources
           facts
-      pure (Just evidenceMap', Nothing, Spend {spendPasses = [passCost]})
+      pure (Just evidenceMap', Nothing, Spend{spendPasses = [passCost]})
 
 -- | What the review already knows, which the model's claims may point into.
 reviewFacts :: ThirdParties -> Context -> [Check] -> Dfreview.Verify.Sources.Facts

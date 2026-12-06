@@ -10,6 +10,7 @@ module Dfreview.Checks.Repos
   , githubPath
   , Upstreams
   , upstreamOwners
+
     -- * Which are the delivered ones
   , deliveredRepos
   , capRepos

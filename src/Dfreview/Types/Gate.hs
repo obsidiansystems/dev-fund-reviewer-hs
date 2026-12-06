@@ -56,4 +56,4 @@ instance FromJSON GateResult where parseJSON = genericParseJSON (recordOptions "
 -- | The result of a gate that could not run, with why.
 unknownGate :: Text -> Text -> Text -> GateResult
 unknownGate ident title why =
-  GateResult {gateId = ident, gateTitle = title, gateLevel = GateUnknown, gateSummary = why, gateLinks = []}
+  GateResult{gateId = ident, gateTitle = title, gateLevel = GateUnknown, gateSummary = why, gateLinks = []}

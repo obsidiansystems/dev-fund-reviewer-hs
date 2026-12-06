@@ -1,7 +1,7 @@
 module Dfreview.Eval.ScoreSpec (spec) where
 
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Dfreview.Eval.Frame (Stratum (..))
 import Dfreview.Eval.Score
 import Dfreview.Eval.Sheet
@@ -82,7 +82,7 @@ spec = describe "Dfreview.Eval.Score" $ do
 
     it "catches a Can't verify whose reason lies in the delivery" $ do
       let problem = Problem "A1" "private repo"
-          verdict = (itemVerdict "A1" CannotVerify) {verdictReason = "Can't verify. PRIVATE_REPOSITORY: the repository is private"}
+          verdict = (itemVerdict "A1" CannotVerify){verdictReason = "Can't verify. PRIVATE_REPOSITORY: the repository is private"}
       caughtBy problem ["A1"] [verdict] Nothing
         `shouldBe` Just "Can't verify on A1"
 

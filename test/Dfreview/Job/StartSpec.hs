@@ -111,7 +111,7 @@ spec = do
       startGo artifact `shouldBe` True
       startReason artifact `shouldBe` "Delivery report posted by `grantee`."
       startState artifact
-        `shouldBe` (emptyState 7) {stateRuns = [RunEntry 9 at (Just "grantee") ByReport True False], stateLinked = ["linked"]}
+        `shouldBe` (emptyState 7){stateRuns = [RunEntry 9 at (Just "grantee") ByReport True False], stateLinked = ["linked"]}
 
     it "adds the linked logins to the grantee list" $
       startGrantees artifact `shouldBe` ["grantee", "linked"]
@@ -136,7 +136,7 @@ spec = do
           length [() | line <- ls, T.isPrefixOf "<!-- dfreview:state " line] `shouldBe` 1
 
     it "reacts on the starting comment when the decision names a reaction" $
-      startReaction (startArtifact facts (Start reportRequest {requestReaction = Just Trigger.Eyes}))
+      startReaction (startArtifact facts (Start reportRequest{requestReaction = Just Trigger.Eyes}))
         `shouldBe` Just (Reaction 100 "eyes")
 
     it "prepares the failure comment with the run refunded and its own status line" $
@@ -157,7 +157,7 @@ spec = do
 
     it "records an uncharged, forced run of the measurement" $
       startState artifact
-        `shouldBe` (emptyState 7) {stateRuns = [RunEntry 9 at (Just "grantee") ByManual False False]}
+        `shouldBe` (emptyState 7){stateRuns = [RunEntry 9 at (Just "grantee") ByManual False False]}
 
   describe "startArtifact of a refusal" $ do
     let refusal = No (Refusal CodeClosed "The issue is closed. The grantee can start a review only on an open issue." Nothing)
@@ -178,7 +178,7 @@ spec = do
           T.isSuffixOf "\nEarlier report." (bodyOf write) `shouldBe` True
 
   it "a start without a bot comment prepares a new one" $ do
-    let artifact = startArtifact (facts {startFactsBotComment = Nothing}) (Start reportRequest)
+    let artifact = startArtifact (facts{startFactsBotComment = Nothing}) (Start reportRequest)
     case startComment artifact of
       Nothing -> expectationFailure "no comment was prepared"
       Just write -> commentWriteId write `shouldBe` Nothing

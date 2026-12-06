@@ -58,30 +58,30 @@ emptyState sources facts runsOpen =
 -- | Record one item's mapping; a second answer for the item replaces the first.
 setEvidence :: Text -> Mapping -> AgentState -> AgentState
 setEvidence item mapping state =
-  state {agentMappings = mapping : filter ((/= item) . mappingItem) (agentMappings state)}
+  state{agentMappings = mapping : filter ((/= item) . mappingItem) (agentMappings state)}
 
 -- | Record a verdict.
 setVerdict :: ItemVerdict -> AgentState -> AgentState
 setVerdict verdict state =
-  state {agentVerdicts = Map.insert (verdictItem verdict) verdict (agentVerdicts state)}
+  state{agentVerdicts = Map.insert (verdictItem verdict) verdict (agentVerdicts state)}
 
 -- | The second pass looked at the verdict and it stands.
 confirmVerdict :: Text -> AgentState -> AgentState
 confirmVerdict item state =
   state
     { agentVerdicts =
-        Map.adjust (\v -> v {verdictRefutation = Just Confirmed}) item (agentVerdicts state)
+        Map.adjust (\v -> v{verdictRefutation = Just Confirmed}) item (agentVerdicts state)
     }
 
 -- | The second pass replaced the verdict; the text says what broke the old one.
 reviseVerdict :: Text -> Text -> ItemVerdict -> AgentState -> AgentState
 reviseVerdict item why verdict state =
-  setVerdict verdict {verdictRefutation = Just (Revised why)} state {agentVerdicts = Map.delete item (agentVerdicts state)}
+  setVerdict verdict{verdictRefutation = Just (Revised why)} state{agentVerdicts = Map.delete item (agentVerdicts state)}
 
 -- | Add a run the model asked for. The tool checks first that runs are
 -- still taken and that the review has not used all of them.
 queueRun :: QueuedRun -> AgentState -> AgentState
-queueRun run state = state {agentQueued = agentQueued state <> [run]}
+queueRun run state = state{agentQueued = agentQueued state <> [run]}
 
 -- | The id of the next run the model may ask for: @a1@, @a2@, ...
 nextRunId :: [QueuedRun] -> Text

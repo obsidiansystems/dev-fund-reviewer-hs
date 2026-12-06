@@ -43,7 +43,7 @@ dayOfSix = plansWith [taken (T.pack ("plan" <> show n)) 7 (later n) | n <- [1 ..
 -- A result and one of its runs ---------------------------------------------
 
 logFile :: LogFile
-logFile = LogFile {logName = "run-1.log", logBytes = 5, logSha256 = "abc"}
+logFile = LogFile{logName = "run-1.log", logBytes = 5, logSha256 = "abc"}
 
 run :: Maybe LogFile -> RunRecord
 run logged =

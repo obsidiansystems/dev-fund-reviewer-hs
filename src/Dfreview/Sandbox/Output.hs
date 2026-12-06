@@ -127,12 +127,12 @@ pytestCounts logText = do
   pure (foldr addPair emptyCounts pairs)
   where
     addPair [n, word] acc = case word of
-      "passed" -> acc {testsPassed = testsPassed acc + number n}
-      "xpassed" -> acc {testsPassed = testsPassed acc + number n}
-      "failed" -> acc {testsFailed = testsFailed acc + number n}
-      "error" -> acc {testsFailed = testsFailed acc + number n}
-      "errors" -> acc {testsFailed = testsFailed acc + number n}
-      _ -> acc {testsSkipped = testsSkipped acc + number n}
+      "passed" -> acc{testsPassed = testsPassed acc + number n}
+      "xpassed" -> acc{testsPassed = testsPassed acc + number n}
+      "failed" -> acc{testsFailed = testsFailed acc + number n}
+      "error" -> acc{testsFailed = testsFailed acc + number n}
+      "errors" -> acc{testsFailed = testsFailed acc + number n}
+      _ -> acc{testsSkipped = testsSkipped acc + number n}
     addPair _ acc = acc
 
 -- | Go with @-v@: one line per test; without it, one per package.
@@ -146,13 +146,13 @@ goCounts logText =
     _ -> Nothing
   where
     goLine line
-      | T.isPrefixOf "--- PASS: " line = Just emptyCounts {testsPassed = 1}
-      | T.isPrefixOf "--- FAIL: " line = Just emptyCounts {testsFailed = 1}
-      | T.isPrefixOf "--- SKIP: " line = Just emptyCounts {testsSkipped = 1}
+      | T.isPrefixOf "--- PASS: " line = Just emptyCounts{testsPassed = 1}
+      | T.isPrefixOf "--- FAIL: " line = Just emptyCounts{testsFailed = 1}
+      | T.isPrefixOf "--- SKIP: " line = Just emptyCounts{testsSkipped = 1}
       | otherwise = Nothing
     packageLine line
-      | T.isPrefixOf "ok  " line || T.isPrefixOf "ok\t" line = Just emptyCounts {testsPassed = 1}
-      | T.isPrefixOf "FAIL" line, T.isSuffixOf "s" (T.takeWhileEnd (not . isSpace) line) = Just emptyCounts {testsFailed = 1}
+      | T.isPrefixOf "ok  " line || T.isPrefixOf "ok\t" line = Just emptyCounts{testsPassed = 1}
+      | T.isPrefixOf "FAIL" line, T.isSuffixOf "s" (T.takeWhileEnd (not . isSpace) line) = Just emptyCounts{testsFailed = 1}
       | otherwise = Nothing
 
 -- | jest and vitest: @Tests: 1 failed, 2 skipped, 5 passed@.
@@ -165,9 +165,9 @@ jestCounts logText = do
     _ -> pure (foldr addPair emptyCounts pairs)
   where
     addPair [n, word] acc = case word of
-      "passed" -> acc {testsPassed = testsPassed acc + number n}
-      "failed" -> acc {testsFailed = testsFailed acc + number n}
-      _ -> acc {testsSkipped = testsSkipped acc + number n}
+      "passed" -> acc{testsPassed = testsPassed acc + number n}
+      "failed" -> acc{testsFailed = testsFailed acc + number n}
+      _ -> acc{testsSkipped = testsSkipped acc + number n}
     addPair _ acc = acc
 
 -- | mocha: @N passing, M failing, K pending@.
@@ -179,9 +179,9 @@ mochaCounts logText = do
     _ -> pure (foldr addPair emptyCounts pairs)
   where
     addPair [n, word] acc = case word of
-      "passing" -> acc {testsPassed = testsPassed acc + number n}
-      "failing" -> acc {testsFailed = testsFailed acc + number n}
-      _ -> acc {testsSkipped = testsSkipped acc + number n}
+      "passing" -> acc{testsPassed = testsPassed acc + number n}
+      "failing" -> acc{testsFailed = testsFailed acc + number n}
+      _ -> acc{testsSkipped = testsSkipped acc + number n}
     addPair _ acc = acc
 
 -- | Maven's surefire: @Tests run: N, Failures: F, Errors: E, Skipped: S@.
@@ -223,9 +223,9 @@ gradleCounts logText = case completed of
         _ -> Nothing
     tasks = mapMaybe taskLine (linesOf logText)
     taskLine line
-      | T.isSuffixOf "PASSED" line = Just emptyCounts {testsPassed = 1}
-      | T.isSuffixOf "FAILED" line = Just emptyCounts {testsFailed = 1}
-      | T.isSuffixOf "SKIPPED" line = Just emptyCounts {testsSkipped = 1}
+      | T.isSuffixOf "PASSED" line = Just emptyCounts{testsPassed = 1}
+      | T.isSuffixOf "FAILED" line = Just emptyCounts{testsFailed = 1}
+      | T.isSuffixOf "SKIPPED" line = Just emptyCounts{testsSkipped = 1}
       | otherwise = Nothing
 
 -- | dpm: one @<file>.daml:<script>: ok@ line per Daml Script that passed.
@@ -236,8 +236,8 @@ dpmCounts logText = case lines_ of
   where
     lines_ = mapMaybe scriptLine (linesOf logText)
     scriptLine line
-      | T.isInfixOf ".daml:" line && T.isInfixOf ": ok" line = Just emptyCounts {testsPassed = 1}
-      | T.isInfixOf ".daml:" line && T.isInfixOf ": failed" line = Just emptyCounts {testsFailed = 1}
+      | T.isInfixOf ".daml:" line && T.isInfixOf ": ok" line = Just emptyCounts{testsPassed = 1}
+      | T.isInfixOf ".daml:" line && T.isInfixOf ": failed" line = Just emptyCounts{testsFailed = 1}
       | otherwise = Nothing
 
 -- | The lines a run's harness printed, which never count as a failure.
@@ -312,12 +312,12 @@ buildExit logText = case reverse [code | Just [code] <- map (captures marker) (l
 
 -- | The status of one run, from its two phases, and one sentence that
 -- says why. The module's header states the rule.
-classify ::
-  -- | The fetch phase.
-  PhaseOutcome ->
-  -- | The test phase, when the fetch got as far as one.
-  Maybe PhaseOutcome ->
-  (Status, Text)
+classify
+  :: PhaseOutcome
+  -- ^ The fetch phase.
+  -> Maybe PhaseOutcome
+  -- ^ The test phase, when the fetch got as far as one.
+  -> (Status, Text)
 classify fetch test = case test of
   Nothing
     -- phase 1 worked and the plan has no phase 2; a host refused along the
@@ -373,8 +373,8 @@ unverifiedOf fetch why
   | not (null (phaseRefused fetch)) =
       ( Unverified
       , "the fetch needed "
-            <> T.intercalate ", " (phaseRefused fetch)
-            <> ", which is not an approved package source"
+          <> T.intercalate ", " (phaseRefused fetch)
+          <> ", which is not an approved package source"
       )
   | phaseExit fetch == Just 127 =
       (Unverified, "the test environment's image does not have a tool the fetch needs")

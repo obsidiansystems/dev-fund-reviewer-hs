@@ -87,12 +87,12 @@ reasonOf claim = case claimInput claim of
 
 isReportText :: VerifiedClaim -> Bool
 isReportText claim = case claimInput claim of
-  ReportText {} -> True
+  ReportText{} -> True
   _ -> False
 
 isSpecText :: VerifiedClaim -> Bool
 isSpecText claim = case claimInput claim of
-  SpecText {} -> True
+  SpecText{} -> True
   _ -> False
 
 unverifiable :: VerifiedClaim -> Bool
@@ -100,5 +100,5 @@ unverifiable claim = claimStanding claim == Unverifiable || isJust (reasonOf cla
 
 localnetFailed :: VerifiedClaim -> Bool
 localnetFailed claim = case claimInput claim of
-  RunResult {} -> claimStanding claim /= Observed
+  RunResult{} -> claimStanding claim /= Observed
   _ -> False

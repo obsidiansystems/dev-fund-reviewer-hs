@@ -33,7 +33,7 @@ import System.Directory
   , removeFile
   , renameDirectory
   )
-import System.FilePath ((</>), isAbsolute)
+import System.FilePath (isAbsolute, (</>))
 import System.Process (callProcess)
 
 -- | The bytes of one archive GitHub serves at most; an archive larger than
@@ -85,7 +85,7 @@ openWorkspace http dir targets = do
           pure (fmap (const folder) outcome)
     pure (repo, unpacked)
   workspace <- localWorkspace dir [(repo, folder) | (repo, Right folder) <- outcomes]
-  pure workspace {workspaceWhy = Map.fromList [(repo, why) | (repo, Left why) <- outcomes]}
+  pure workspace{workspaceWhy = Map.fromList [(repo, why) | (repo, Left why) <- outcomes]}
 
 -- | A workspace over folders that are already on disk, each given by its
 -- repository name. The files of each folder are indexed now, so a read
@@ -114,7 +114,7 @@ repoFolder dir repo = dir </> T.unpack (T.replace "/" "-" repo)
 unpack :: Http -> FilePath -> Text -> Text -> IO (Either Text ())
 unpack http folder repo sha = do
   createDirectoryIfMissing True staging
-  downloaded <- httpGet http {httpMaxBytes = archiveCap} (archiveUrl repo sha)
+  downloaded <- httpGet http{httpMaxBytes = archiveCap} (archiveUrl repo sha)
   case downloaded of
     Left why -> pure (Left why)
     Right response

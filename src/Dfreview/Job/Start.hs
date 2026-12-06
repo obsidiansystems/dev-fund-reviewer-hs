@@ -268,7 +268,7 @@ dispatchRunInfo facts =
 -- | The state with the report authors this run links added to its links.
 linkedState :: StartFacts -> [Text] -> BotState
 linkedState facts links =
-  (startFactsState facts) {stateLinked = addLogins links (stateLinked (startFactsState facts))}
+  (startFactsState facts){stateLinked = addLogins links (stateLinked (startFactsState facts))}
 
 -- | Logins added to a list, without case, each once.
 addLogins :: [Text] -> [Text] -> [Text]

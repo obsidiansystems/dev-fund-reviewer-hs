@@ -244,7 +244,7 @@ linkedRead env (owner, repo, number, onCriterionLine) = do
   let placed = case answer of
         Left why -> Left why
         Right pr ->
-          Right [pr {linkedPrInCriteria = onCriterionLine, linkedPrOnCriterionLine = onCriterionLine}]
+          Right [pr{linkedPrInCriteria = onCriterionLine, linkedPrOnCriterionLine = onCriterionLine}]
   pure
     ( owner <> "/" <> repo <> "#" <> T.pack (show number)
     , placed

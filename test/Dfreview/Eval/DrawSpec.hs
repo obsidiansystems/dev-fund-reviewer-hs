@@ -1,9 +1,9 @@
 module Dfreview.Eval.DrawSpec (spec) where
 
-import qualified Data.Map.Strict as Map
-import qualified Data.Set as Set
+import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Dfreview.Eval.Draw
 import Dfreview.Eval.Frame
 import Dfreview.Eval.Ledger
@@ -34,11 +34,11 @@ spec :: Spec
 spec = describe "Dfreview.Eval.Draw" $ do
   describe "stratumOf" $
     it "admits a high-confidence label when the plan lowers sent-back to medium" $ do
-      let plan = defaultPlan {planMinSentBack = Medium}
+      let plan = defaultPlan{planMinSentBack = Medium}
           sentBack = issue 1 Nothing LabelSentBack
       stratumOf plan sentBack `shouldBe` Just SentBack
-      stratumOf plan sentBack {frameIssueConfidence = Just Medium} `shouldBe` Just SentBack
-      stratumOf defaultPlan sentBack {frameIssueConfidence = Just Medium} `shouldBe` Nothing
+      stratumOf plan sentBack{frameIssueConfidence = Just Medium} `shouldBe` Just SentBack
+      stratumOf defaultPlan sentBack{frameIssueConfidence = Just Medium} `shouldBe` Nothing
 
   describe "pool on the real frame and ledger" $ do
     it "gives 15 eligible accepted and 1 eligible sent-back issue" $ do
@@ -130,10 +130,10 @@ drawWith :: Frame -> Ledger -> Either Text HeldOut
 drawWith = drawWithPlan planSmall seedHex
 
 planSmall :: Plan
-planSmall = defaultPlan {planTotal = 4, planSentBackCap = 1, planSentBackMin = 1}
+planSmall = defaultPlan{planTotal = 4, planSentBackCap = 1, planSentBackMin = 1}
 
 twinPlan :: Plan
-twinPlan = defaultPlan {planTotal = 4, planSentBackCap = 1, planSentBackMin = 1}
+twinPlan = defaultPlan{planTotal = 4, planSentBackCap = 1, planSentBackMin = 1}
 
 -- Six issues, two per milestone key: every drawn issue has a twin in the
 -- frame, so the guard must hold it.

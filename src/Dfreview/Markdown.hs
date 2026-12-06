@@ -7,14 +7,24 @@
 -- function here is a small fold over the tree; none keeps state and none
 -- needs a network.
 module Dfreview.Markdown
-  ( Link (..), links
-  , Heading (..), headings
-  , Row (..), Table (..), tables
-  , Item (..), listItems
-  , codeSpans, codeBlocks
-  , plain, ownText
-  , Hidden (..), hidden, visible
-  , fields, mentions
+  ( Link (..)
+  , links
+  , Heading (..)
+  , headings
+  , Row (..)
+  , Table (..)
+  , tables
+  , Item (..)
+  , listItems
+  , codeSpans
+  , codeBlocks
+  , plain
+  , ownText
+  , Hidden (..)
+  , hidden
+  , visible
+  , fields
+  , mentions
   ) where
 
 import CMarkGFM (NodeType (..))
@@ -147,15 +157,15 @@ fields text = concatMap fieldsOf (everyNode (parse text))
                 if T.null colonAndAfter
                   then T.strip (T.dropWhile (== ':') restText)
                   else restText
-        , let value = T.strip (T.unwords (filter (not . T.null) [afterName, restValue]))
-        -> Just (name, value)
+        , let value = T.strip (T.unwords (filter (not . T.null) [afterName, restValue])) ->
+            Just (name, value)
       _ -> Nothing
     rowFields node = case childrenOf node of
       [a, b]
         | let name = T.strip (T.dropWhileEnd (== ':') (T.strip (inlineText (childrenOf a))))
         , usableName name
-        , let value = T.strip (inlineText (childrenOf b))
-        -> [(name, value)]
+        , let value = T.strip (inlineText (childrenOf b)) ->
+            [(name, value)]
       _ -> []
 
 -- | The logins mentioned as @\@login@ outside code.

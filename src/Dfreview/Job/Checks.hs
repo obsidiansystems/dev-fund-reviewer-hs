@@ -10,7 +10,6 @@ module Dfreview.Job.Checks
   , specChecks
   ) where
 
-import Dfreview.AsOf (asOfCutoff)
 import Control.Exception (SomeException, displayException, try)
 import Control.Monad (forM)
 import Data.Map.Strict qualified as Map
@@ -18,6 +17,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.Artifact (Name (..), writeOutput)
+import Dfreview.AsOf (asOfCutoff)
 import Dfreview.Checks.Attestations (attestationChecks)
 import Dfreview.Checks.Delivered (deliveredTarget)
 import Dfreview.Checks.Files (fileChecks)
@@ -246,14 +246,14 @@ atGuess :: [Target] -> Check -> Check
 atGuess targets c
   | checkStatus c /= Fail = c
   | checkAtGuess c = unverified c
-  | namesGuessedRepo = unverified c {checkAtGuess = True}
-  | checkRule c `elem` treeRules && everyTargetGuessed = unverified c {checkAtGuess = True}
+  | namesGuessedRepo = unverified c{checkAtGuess = True}
+  | checkRule c `elem` treeRules && everyTargetGuessed = unverified c{checkAtGuess = True}
   | otherwise = c
   where
     guessed = [targetRepo t | t <- targets, targetGuessed t]
     namesGuessedRepo = any (\repo -> lower repo `T.isInfixOf` lower (checkSubject c)) guessed
     everyTargetGuessed = not (null targets) && all targetGuessed targets
-    unverified found = found {checkStatus = Unverified}
+    unverified found = found{checkStatus = Unverified}
 
 -- | The rules whose check reads the delivered tree at the target commit,
 -- and so is a guess whenever every target is.

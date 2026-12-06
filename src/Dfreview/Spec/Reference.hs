@@ -26,7 +26,8 @@ proposalPrs title body =
   where
     titlePrs = mapMaybe readInt (concat (take 1 (allCaptures (regexI "#(\\d+)") title)))
     bodyPrs =
-      mapMaybe readInt
+      mapMaybe
+        readInt
         (concat (allCaptures (regexI "canton-dev-fund/(?:pull|issues)/(\\d+)") (visible body)))
 
 -- | The first PR an issue names, which is the one the loader reads first.

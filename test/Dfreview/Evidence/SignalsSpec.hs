@@ -45,25 +45,25 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       _ -> False
 
 guessed :: Target
-guessed = Target {targetRepo = "acme/sdk", targetSha = "fedcba9876543210fedcba9876543210fedcba98", targetHow = "guessed", targetGuessed = True, targetBeforeReport = False}
+guessed = Target{targetRepo = "acme/sdk", targetSha = "fedcba9876543210fedcba9876543210fedcba98", targetHow = "guessed", targetGuessed = True, targetBeforeReport = False}
 
 -- | A context with the given criteria, report text and targets.
 reviewOf :: [Text] -> Text -> [Target] -> Context
 reviewOf criteria body targets =
   Context
-    { contextIssue = IssueRef {issueRefNumber = 1, issueRefTitle = "Milestone 1", issueRefUrl = "", issueRefState = Open, issueRefBody = ""}
+    { contextIssue = IssueRef{issueRefNumber = 1, issueRefTitle = "Milestone 1", issueRefUrl = "", issueRefState = Open, issueRefBody = ""}
     , contextSpec =
         M.Spec
           { M.specSource = FromProposal
           , M.specMilestone = Just "1"
-          , M.specCriteria = [Criterion {criterionId = "A" <> T.pack (show n), criterionKind = Acceptance, criterionText = text, criterionLine = n} | (n, text) <- zip [1 ..] criteria]
+          , M.specCriteria = [Criterion{criterionId = "A" <> T.pack (show n), criterionKind = Acceptance, criterionText = text, criterionLine = n} | (n, text) <- zip [1 ..] criteria]
           , M.specNotJudged = []
           , M.specProposal = Nothing
           , M.specChampionLine = Nothing
           , M.specOrganization = Nothing
           , M.specNotes = []
           }
-    , contextDelivery = [ReportComment {reportId = 1, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "", reportBody = body}]
+    , contextDelivery = [ReportComment{reportId = 1, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "", reportBody = body}]
     , contextLater = []
     , contextTargets = targets
     }

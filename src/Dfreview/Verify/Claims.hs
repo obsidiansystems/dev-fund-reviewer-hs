@@ -15,16 +15,16 @@ import Dfreview.Verify.Sources (Facts, Sources)
 -- is refused.
 verifyClaim :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
 verifyClaim sources facts input = case input of
-  TextAtRef {} -> verifyText sources facts input
-  FileAtRef {} -> verifyFile sources facts input
-  NameAtRef {} -> verifyName sources facts input
-  PackageAtDate {} -> verifyPackage sources facts input
-  ReleaseAtDate {} -> verifyRelease sources facts input
-  RunResult {} -> verifyRunResult sources facts input
-  RunLines {} -> verifyRunLines sources facts input
-  UrlText {} -> verifyUrlText sources facts input
-  ReportText {} -> verifyReportText sources facts input
-  SpecText {} -> verifySpecText sources facts input
-  ScanFact {} -> verifyScanFact sources facts input
-  CodeCheck {} -> verifyCodeCheck sources facts input
-  NotVerifiable {} -> verifyNotVerifiable sources facts input
+  TextAtRef{} -> verifyText sources facts input
+  FileAtRef{} -> verifyFile sources facts input
+  NameAtRef{} -> verifyName sources facts input
+  PackageAtDate{} -> verifyPackage sources facts input
+  ReleaseAtDate{} -> verifyRelease sources facts input
+  RunResult{} -> verifyRunResult sources facts input
+  RunLines{} -> verifyRunLines sources facts input
+  UrlText{} -> verifyUrlText sources facts input
+  ReportText{} -> verifyReportText sources facts input
+  SpecText{} -> verifySpecText sources facts input
+  ScanFact{} -> verifyScanFact sources facts input
+  CodeCheck{} -> verifyCodeCheck sources facts input
+  NotVerifiable{} -> verifyNotVerifiable sources facts input

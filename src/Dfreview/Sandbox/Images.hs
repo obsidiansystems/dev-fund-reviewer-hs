@@ -35,7 +35,7 @@ instance FromJSON Images where
     runId <- withObject "run image" (.: "id") run
     sdks <- withObject "run image" (\image -> image .:? "daml" .!= []) run
     proxyId <- withObject "proxy image" (.: "id") proxy
-    pure Images {imagesRun = runId, imagesProxy = proxyId, imagesDamlSdks = sdks}
+    pure Images{imagesRun = runId, imagesProxy = proxyId, imagesDamlSdks = sdks}
 
 -- | The images @sandbox\/images.json@ names, when the file can be read and
 -- both ids look like an image id.

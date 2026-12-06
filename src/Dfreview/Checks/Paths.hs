@@ -62,9 +62,31 @@ isKnownFile path =
 
 knownExtensions :: [Text]
 knownExtensions =
-  [ "md", "markdown", "txt", "ts", "tsx", "js", "mjs", "rs", "go", "py"
-  , "hs", "lhs", "daml", "scala", "java", "kt", "cs", "sol", "json"
-  , "yaml", "yml", "toml", "sh", "proto", "pdf"
+  [ "md"
+  , "markdown"
+  , "txt"
+  , "ts"
+  , "tsx"
+  , "js"
+  , "mjs"
+  , "rs"
+  , "go"
+  , "py"
+  , "hs"
+  , "lhs"
+  , "daml"
+  , "scala"
+  , "java"
+  , "kt"
+  , "cs"
+  , "sol"
+  , "json"
+  , "yaml"
+  , "yml"
+  , "toml"
+  , "sh"
+  , "proto"
+  , "pdf"
   ]
 
 -- | A segment that only shortens a path with dots, like @...@ or @..@.

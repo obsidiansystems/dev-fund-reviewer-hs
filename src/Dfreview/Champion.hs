@@ -8,10 +8,10 @@ module Dfreview.Champion
   , assigneeChampions
   ) where
 
-import Data.Maybe (fromMaybe)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.GitHub (GitHub (..), Pull (..), getPull, isBotLogin)
 import Dfreview.Markdown (mentions)
@@ -52,8 +52,8 @@ nameLogin :: People -> Text -> Maybe Text
 nameLogin people line
   | length (T.words line) < 2 = Nothing
   | otherwise = case nameMatches of
-  [person] -> Just (personLogin person)
-  _ -> Nothing
+      [person] -> Just (personLogin person)
+      _ -> Nothing
   where
     nameMatches =
       [person | person <- everyone people, nameKey (personName person) == nameKeyLine line]

@@ -138,4 +138,3 @@ describeDecision :: BoardDecision -> Text
 describeDecision decision = case decision of
   SetStatus target -> "set the Status to \"" <> target <> "\""
   Leave reason -> "left the Status as it is: " <> describeReason reason
-

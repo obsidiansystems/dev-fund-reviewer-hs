@@ -75,7 +75,8 @@ readProposal gh cutoff n = do
                 | "longer than" `T.isInfixOf` message ->
                     pure
                       ( ReadNone
-                          ( "PR #" <> number n
+                          ( "PR #"
+                              <> number n
                               <> " changes at least 300 files, so the bot cannot tell which of them is the grant's proposal"
                           )
                           []
@@ -90,7 +91,10 @@ readProposal gh cutoff n = do
                     then
                       pure
                         ( ReadNone
-                            ( "PR #" <> number n <> " changes " <> number (length paths)
+                            ( "PR #"
+                                <> number n
+                                <> " changes "
+                                <> number (length paths)
                                 <> " proposal files, more than the 3 the bot reads, so it cannot tell which is the grant's"
                             )
                             []
@@ -174,7 +178,10 @@ makeProposal pull path commit txt =
 
 commitsPath :: Text -> Maybe UTCTime -> Text
 commitsPath path cutoff =
-  "repos/" <> fundRepository <> "/commits?path=" <> encodeQuery path
+  "repos/"
+    <> fundRepository
+    <> "/commits?path="
+    <> encodeQuery path
     <> maybe "" (\t -> "&until=" <> encodeQuery (isoTime t)) cutoff
     <> "&per_page=1"
 
@@ -193,7 +200,10 @@ encodeQuery = T.concatMap encodeChar
 
 nobodyApproved :: Int -> Text -> Text
 nobodyApproved n commit =
-  "PR #" <> number n <> " is not merged: the text at " <> T.take 12 commit
+  "PR #"
+    <> number n
+    <> " is not merged: the text at "
+    <> T.take 12 commit
     <> " is read, and nobody has approved it"
 
 number :: Int -> Text

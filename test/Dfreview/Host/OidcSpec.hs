@@ -7,10 +7,10 @@ import Crypto.Hash (SHA256 (..))
 import Crypto.PubKey.RSA (PrivateKey (..), PublicKey (..))
 import Crypto.PubKey.RSA.PKCS15 qualified as PKCS15
 import Data.Aeson (Value, encode, object, (.=))
+import Data.Base64.Types (extractBase64)
 import Data.ByteString (ByteString)
 import Data.ByteString.Base64.URL qualified as Base64
 import Data.ByteString.Lazy qualified as BL
-import Data.Base64.Types (extractBase64)
 import Data.Either (isLeft)
 import Data.Text (Text)
 import Data.Text qualified as T

@@ -51,7 +51,7 @@ asOfCutoff _ Nothing comments = pure (comments, [])
 asOfCutoff gh (Just cutoff) comments = do
   let (unedited, edited) = splitAtCutoff cutoff comments
   revised <- mapM (\c -> (,) c <$> commentRevisions gh c) edited
-  let readBack = [c {commentBody = text} | (c, Right revisions) <- revised, Just text <- [revisionAt cutoff revisions]]
+  let readBack = [c{commentBody = text} | (c, Right revisions) <- revised, Just text <- [revisionAt cutoff revisions]]
       missing = length edited - length readBack
       kept = sortOn commentCreatedAt (unedited <> readBack)
       note =

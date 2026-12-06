@@ -36,7 +36,7 @@ data DepsSettings = DepsSettings
   -- ^ A line about merging or upstream work.
   , depsMaxPrLinks :: Int
   }
-  deriving (Show)
+  deriving Show
 
 -- | What one check read, resolved.
 data DepsFacts = DepsFacts
@@ -112,4 +112,4 @@ data CheckOutcome = CheckOutcome
   , checkSentences :: [Text]
   , checkLinks :: [GateLink]
   }
-  deriving (Show)
+  deriving Show

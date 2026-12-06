@@ -11,6 +11,7 @@ module Dfreview.Sandbox.Names
   , proxyContainer
   , runContainer
   , localnetProject
+
     -- * Labels
   , Labels (..)
   , labelArgs
@@ -19,6 +20,7 @@ module Dfreview.Sandbox.Names
   , roleLabel
   , ownerLabel
   , ownedPrefix
+
     -- * Networks and addresses
   , egressNetwork
   , egressBridge
@@ -30,6 +32,7 @@ module Dfreview.Sandbox.Names
   , localnetSubnet
   , defaultResolvers
   , resolvers
+
     -- * The host's resource limit and folders
   , sliceName
   , sandboxRoot

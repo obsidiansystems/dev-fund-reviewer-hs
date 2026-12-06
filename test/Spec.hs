@@ -60,8 +60,8 @@ import Dfreview.Post.RenderSpec qualified
 import Dfreview.RegexSpec qualified
 import Dfreview.RegistrySpec qualified
 import Dfreview.Sandbox.DockerSpec qualified
-import Dfreview.Sandbox.LocalnetSpec qualified
 import Dfreview.Sandbox.Localnet.TreeSpec qualified
+import Dfreview.Sandbox.LocalnetSpec qualified
 import Dfreview.Sandbox.NamesSpec qualified
 import Dfreview.Sandbox.OutputSpec qualified
 import Dfreview.Sandbox.PlanSpec qualified

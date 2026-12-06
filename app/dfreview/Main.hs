@@ -6,15 +6,15 @@ module Main (main) where
 
 import Control.Monad (join, void)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime, getCurrentTime)
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Dfreview.Artifact (Digests, Name)
-import Dfreview.Config (findRoot)
-import Data.Maybe (fromMaybe)
-import Data.Text.IO qualified as TIO
+import Dfreview.Config (Limits (..), ReviewLimits (..), findRoot, loadLimits)
 import Dfreview.Eval.Cli (evalCommand)
 import Dfreview.GitHub (newGitHub)
 import Dfreview.Job.Assess (assessJob)
@@ -29,7 +29,6 @@ import Dfreview.Job.Route (routeJob)
 import Dfreview.Job.Sandbox (sandboxJob)
 import Dfreview.Job.Start (StartOptions (..), startJob)
 import Dfreview.Job.Verify (verifyJob)
-import Dfreview.Config (Limits (..), ReviewLimits (..), loadLimits)
 import Dfreview.Marks (KindStats (..), MarkSummary (..), marksOfIssue)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, readFacts)
 import Dfreview.Types.People (FundLists (..))

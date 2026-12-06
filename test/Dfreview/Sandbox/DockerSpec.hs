@@ -17,8 +17,8 @@ import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Sandbox.Docker" $ do
-  let argsOf phase = containerArgs limits container {containerPhase = phase}
-      onLocalnet = containerArgs limits container {containerPhase = Test, containerNetwork = network {networkTest = "dfr-ln-session"}}
+  let argsOf phase = containerArgs limits container{containerPhase = phase}
+      onLocalnet = containerArgs limits container{containerPhase = Test, containerNetwork = network{networkTest = "dfr-ln-session"}}
 
   it "keeps the first bytes of a command's output and says where it was cut" $
     withSystemTempFile "log" $ \path out -> do
@@ -79,10 +79,10 @@ spec = describe "Dfreview.Sandbox.Docker" $ do
     last args `shouldBe` "dfr-sbx-s0123456789ab"
 
 limits :: ContainerLimits
-limits = ContainerLimits {containerCpus = 4, containerMemoryGiB = 8, containerPids = 4096, containerTmpGiB = 2, containerLogMiB = 50}
+limits = ContainerLimits{containerCpus = 4, containerMemoryGiB = 8, containerPids = 4096, containerTmpGiB = 2, containerLogMiB = 50}
 
 labels :: Labels
-labels = Labels {labelsSession = "s0123456789ab", labelsDeadline = posixSecondsToUTCTime 1800000000}
+labels = Labels{labelsSession = "s0123456789ab", labelsDeadline = posixSecondsToUTCTime 1800000000}
 
 container :: Container
 container =

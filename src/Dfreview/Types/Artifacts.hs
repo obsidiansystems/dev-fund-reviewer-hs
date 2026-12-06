@@ -7,10 +7,12 @@ module Dfreview.Types.Artifacts
   , Spend (..)
   , noSpend
   , addPass
+
     -- * What to write on GitHub
   , CommentWrite (..)
   , Reaction (..)
   , BoardOutcome (..)
+
     -- * One file per job
   , StartArtifact (..)
   , ChecksArtifact (..)

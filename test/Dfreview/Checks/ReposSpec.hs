@@ -9,7 +9,7 @@ import Dfreview.Config (ReadLimits (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 limits :: ReadLimits
-limits = ReadLimits {readLinksPerReport = 80, readReposPerReport = 3, readBodyBytes = 16000000}
+limits = ReadLimits{readLinksPerReport = 80, readReposPerReport = 3, readBodyBytes = 16000000}
 
 sample :: Text
 sample =

@@ -8,21 +8,21 @@ module Dfreview.Sandbox.Signing
   , keyIdOf
   ) where
 
+import Crypto.Error (eitherCryptoError)
+import Crypto.PubKey.Ed25519 qualified as Ed
 import Data.Aeson (decodeStrict')
 import Data.Base64.Types qualified as B64
+import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Base64 qualified as B64
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Crypto.Error (eitherCryptoError)
-import Crypto.PubKey.Ed25519 qualified as Ed
 import Dfreview.Config (HostKey (..))
-import Data.ByteArray qualified as BA
 
-import Dfreview.Json (canonicalJson, digestOfJson, sha256Hex)
 import Data.Aeson (ToJSON (..))
+import Dfreview.Json (canonicalJson, digestOfJson, sha256Hex)
 import Dfreview.Types.Sandbox (Plan (..), SandboxResult (..), Signature (..), Signed (..))
 
 -- | What a signature is made over: the fixed context, so a key that signs

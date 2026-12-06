@@ -35,8 +35,8 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       command `shouldSatisfy` T.isInfixOf "mv \"$f\" \"/w/held/$f\""
 
     it "plans no run for a repository or commit whose name is not safe on a command line" $ do
-      planRepo [] target {targetRepo = "has space"} emptyFiles `shouldBe` []
-      planRepo [] target {targetSha = "rm -rf /"} emptyFiles `shouldBe` []
+      planRepo [] target{targetRepo = "has space"} emptyFiles `shouldBe` []
+      planRepo [] target{targetSha = "rm -rf /"} emptyFiles `shouldBe` []
 
   describe "a repository's own runs" $ do
     it "runs cargo in the repository, with the image's Rust when nothing is pinned" $ do
@@ -114,7 +114,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       map plannedId runs `shouldSatisfy` (\ids -> length ids == 2 && take 1 ids /= drop 1 ids)
 
   describe "a run the model asked for" $ do
-    let queued template args = QueuedRun {queuedId = "a1", queuedRepo = "example/repo", queuedTemplate = template, queuedArgs = args, queuedLocalnet = False}
+    let queued template args = QueuedRun{queuedId = "a1", queuedRepo = "example/repo", queuedTemplate = template, queuedArgs = args, queuedLocalnet = False}
         asked files template args = planQueued versions ["3.6.3"] target (filesWith files) (queued template args)
 
     it "clones and downloads like the repository's own run, then runs the template's command in the repository" $
@@ -134,18 +134,18 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       asked [("Cargo.toml", "[package]\n")] GoTest [] `shouldBe` Left "the repository has no readable go.mod at the delivered commit"
 
     it "refuses a repository whose name is not safe on a command line" $
-      planQueued versions [] target {targetRepo = "../escape"} emptyFiles (queued GoTest []) `shouldSatisfy` isLeft
+      planQueued versions [] target{targetRepo = "../escape"} emptyFiles (queued GoTest []) `shouldSatisfy` isLeft
 
   it "plans at most as many runs as the limits allow" $ do
     let files = filesWith [("Cargo.toml", "[package]\n")]
-        targets = [target {targetRepo = "example/r" <> T.pack (show n)} | n <- [1 .. 12 :: Int]]
+        targets = [target{targetRepo = "example/r" <> T.pack (show n)} | n <- [1 .. 12 :: Int]]
     length (planAll limits versions [] (const (Just files)) targets []) `shouldBe` 8
 
   describe "reading build files" $ do
     it "reads a plain toolchain pin, old style and new" $ do
-      toolchainPin "nightly-2026-01-01\n" `shouldBe` Just ToolchainPin {pinChannel = "nightly-2026-01-01", pinComponents = [], pinTargets = []}
+      toolchainPin "nightly-2026-01-01\n" `shouldBe` Just ToolchainPin{pinChannel = "nightly-2026-01-01", pinComponents = [], pinTargets = []}
       toolchainPin "[toolchain]\nchannel = \"1.80.0\"\ntargets = [\"wasm32-unknown-unknown\"]\nprofile = \"minimal\"\n"
-        `shouldBe` Just ToolchainPin {pinChannel = "1.80.0", pinComponents = [], pinTargets = ["wasm32-unknown-unknown"]}
+        `shouldBe` Just ToolchainPin{pinChannel = "1.80.0", pinComponents = [], pinTargets = ["wasm32-unknown-unknown"]}
 
     it "refuses a toolchain file that points rustup at a folder of the repository" $
       toolchainPin "[toolchain]\npath = \"./my-toolchain\"\n" `shouldBe` Nothing
@@ -169,7 +169,7 @@ isLeft = \case
   Right _ -> False
 
 target :: Target
-target = Target {targetRepo = "example/repo", targetSha = "0123456789abcdef0123456789abcdef01234567", targetHow = "", targetGuessed = False, targetBeforeReport = True}
+target = Target{targetRepo = "example/repo", targetSha = "0123456789abcdef0123456789abcdef01234567", targetHow = "", targetGuessed = False, targetBeforeReport = True}
 
 filesWith :: [(FilePath, Text)] -> ProjectFiles
 filesWith files = ProjectFiles (Map.fromList files)
@@ -181,7 +181,7 @@ limits =
     , testMinutesPerStep = 15
     , testPlannedRuns = 8
     , testAgentRuns = 4
-    , testContainer = ContainerLimits {containerCpus = 4, containerMemoryGiB = 8, containerPids = 4096, containerTmpGiB = 2, containerLogMiB = 50}
+    , testContainer = ContainerLimits{containerCpus = 4, containerMemoryGiB = 8, containerPids = 4096, containerTmpGiB = 2, containerLogMiB = 50}
     , testDiskGiB = 30
     }
 
@@ -189,5 +189,5 @@ versions :: Versions
 versions =
   Versions
     { versionsMainnet = "0.9.3"
-    , versionsPinned = Map.fromList [(version, Bundle {bundleUrl = "https://example.org/bundle.tar.gz", bundleSha256 = ""}) | version <- ["0.6.11", "0.9.3", "0.9.4"]]
+    , versionsPinned = Map.fromList [(version, Bundle{bundleUrl = "https://example.org/bundle.tar.gz", bundleSha256 = ""}) | version <- ["0.6.11", "0.9.3", "0.9.4"]]
     }

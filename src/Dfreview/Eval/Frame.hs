@@ -12,13 +12,14 @@ module Dfreview.Eval.Frame
   , FrameIssue (..)
   , Frame (..)
   , readFrame
+
     -- * Reading times
   , parseInstant
   , formatInstant
   , parseDay
   ) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, eitherDecodeStrict', withText)
+import Data.Aeson (FromJSON (..), ToJSON (..), eitherDecodeStrict', genericParseJSON, genericToJSON, withText)
 import Data.ByteString qualified as BS
 import Data.Char (isDigit)
 import Data.List (sortOn, tails)
@@ -146,7 +147,7 @@ readFrame path = do
   pure $ case eitherDecodeStrict' bytes of
     Left err -> Left (T.pack path <> ": " <> T.pack err)
     Right frame -> case checkFrame frame of
-      [] -> Right frame {frameIssues = sortOn frameIssueNumber (frameIssues frame)}
+      [] -> Right frame{frameIssues = sortOn frameIssueNumber (frameIssues frame)}
       bad -> Left (T.pack path <> ": " <> T.intercalate "; " bad)
 
 -- | Every issue number is a positive integer and listed once.

@@ -7,6 +7,7 @@
 -- compose tree. A LocalNet starts only from a tree that matches the list.
 module Dfreview.Sandbox.Localnet.Tree
   ( validVersion
+
     -- * Paths
   , pinsDir
   , imagesFile
@@ -14,11 +15,13 @@ module Dfreview.Sandbox.Localnet.Tree
   , versionDir
   , treeMember
   , treeDir
+
     -- * Checksums of a compose tree
   , sumsText
   , treeFiles
   , treeSums
   , treeProblem
+
     -- * Images
   , imageRefs
   , pinnedByDigest

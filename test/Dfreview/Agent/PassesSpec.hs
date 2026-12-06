@@ -27,14 +27,14 @@ spec = do
         [] -> expectationFailure "expected a verdict"
 
     it "keeps a verdict the refute pass confirmed" $ do
-      let confirmed = (draft "D1" Met) {verdictRefutation = Just Confirmed}
+      let confirmed = (draft "D1" Met){verdictRefutation = Just Confirmed}
           assessment = finishAssessment criteria claims (Map.fromList [("D1", confirmed)]) "model" Nothing
        in case assessmentVerdicts assessment of
             (verdict : _) -> verdictVerdict verdict `shouldBe` Met
             [] -> expectationFailure "expected a verdict"
 
     it "makes Can't verify of a criterion no pass reached" $ do
-      let confirmed = (draft "D1" Met) {verdictRefutation = Just Confirmed}
+      let confirmed = (draft "D1" Met){verdictRefutation = Just Confirmed}
           assessment = finishAssessment criteria claims (Map.fromList [("D1", confirmed)]) "model" Nothing
       case assessmentVerdicts assessment of
         [_, verdict] -> do
@@ -43,12 +43,12 @@ spec = do
         _ -> expectationFailure "expected two verdicts"
 
     it "keeps only the claims the verdicts cite" $ do
-      let confirmed = (draft "D1" Met) {verdictRefutation = Just Confirmed, verdictClaims = ["c1"]}
+      let confirmed = (draft "D1" Met){verdictRefutation = Just Confirmed, verdictClaims = ["c1"]}
           assessment = finishAssessment criteria claims (Map.fromList [("D1", confirmed)]) "model" Nothing
       map claimId (assessmentClaims assessment) `shouldBe` ["c1"]
 
     it "carries the stop reason of a pass into the assessment" $ do
-      let confirmed = (draft "D1" Met) {verdictRefutation = Just Confirmed}
+      let confirmed = (draft "D1" Met){verdictRefutation = Just Confirmed}
           assessment = finishAssessment criteria claims (Map.fromList [("D1", confirmed)]) "model" (Just "cost limit")
       assessmentStopped assessment `shouldBe` Just "cost limit"
 
@@ -63,7 +63,7 @@ spec = do
       runsRefusal checks claims standing (revised [claimId msRun]) `shouldBe` Nothing
 
     it "allows a change to an item the earlier pass gave no verdict" $
-      runsRefusal checks claims standing ((revised [claimId observed]) {verdictItem = "A1"}) `shouldBe` Nothing
+      runsRefusal checks claims standing ((revised [claimId observed]){verdictItem = "A1"}) `shouldBe` Nothing
 
 refused :: Maybe Text -> Bool
 refused = \case
@@ -129,4 +129,4 @@ draft item verdict =
     }
 
 revised :: [Text] -> ItemVerdict
-revised cited = (draft "D1" NotMet) {verdictClaims = cited}
+revised cited = (draft "D1" NotMet){verdictClaims = cited}

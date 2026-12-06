@@ -14,7 +14,7 @@ module Dfreview.Post.Escape
 import Data.Char (isAlphaNum)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex qualified as R (replaceAll, regex)
+import Dfreview.Regex qualified as R (regex, replaceAll)
 import Dfreview.Text (cut)
 
 -- | Text that came from a submission: shown as text, never as Markdown,

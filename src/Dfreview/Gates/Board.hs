@@ -14,16 +14,16 @@ module Dfreview.Gates.Board
   , boardProjectUrl
   ) where
 
-import Data.Aeson (FromJSON (..), Object, Value, object, withObject, (.:), (.:?), (.!=), (.=))
+import Data.Aeson (FromJSON (..), Object, Value, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Types (Parser)
 import Data.List (sortOn)
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Config (BoardConfig (..), boardRepository)
-import Dfreview.GitHub (GitHub (..), GhError (..), describeError, ghGraphql)
 import Data.Time.Clock (UTCTime)
+import Dfreview.Config (BoardConfig (..), boardRepository)
+import Dfreview.GitHub (GhError (..), GitHub (..), describeError, ghGraphql)
 
 -- | One change of the board Status: from which column to which, when, by
 -- whom. GitHub gives the changes newest first; 'readBoard' returns them
@@ -151,7 +151,7 @@ instance FromJSON BoardAnswer where
     issue <- case repo of
       Just value -> nested "issue" value
       Nothing -> pure Nothing
-    pure BoardAnswer {answerProject = org, answerIssue = issue}
+    pure BoardAnswer{answerProject = org, answerIssue = issue}
 
 -- | A member that is itself an object, which may be null: GraphQL gives
 -- null for an object it could not read.
@@ -224,19 +224,26 @@ boardOf config number answer =
     Just project
       | projectTitle project /= boardProjectTitle config ->
           unread
-            ( "project " <> T.pack (show (boardProjectNumber config)) <> " of " <> boardOrg config
-                <> " is \"" <> projectTitle project <> "\", not \"" <> boardProjectTitle config <> "\""
+            ( "project "
+                <> T.pack (show (boardProjectNumber config))
+                <> " of "
+                <> boardOrg config
+                <> " is \""
+                <> projectTitle project
+                <> "\", not \""
+                <> boardProjectTitle config
+                <> "\""
             )
       | otherwise -> case answerIssue answer of
           Nothing -> unread ("issue #" <> T.pack (show number) <> " was not found on the board's side")
           Just issue ->
             let moves =
                   [ BoardMove
-                    { boardMoveAt = at
-                    , boardMoveBy = moveBy move
-                    , boardMoveFrom = moveFrom move
-                    , boardMoveTo = to
-                    }
+                      { boardMoveAt = at
+                      , boardMoveBy = moveBy move
+                      , boardMoveFrom = moveFrom move
+                      , boardMoveTo = to
+                      }
                   | move <- readMoves issue
                   , moveProject move == Just (projectId project)
                   , Just to <- [moveTo move]
@@ -258,4 +265,3 @@ boardOf config number answer =
         , boardStatus = Nothing
         , boardMoves = []
         }
-

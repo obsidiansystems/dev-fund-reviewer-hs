@@ -11,9 +11,11 @@ module Dfreview.Evidence.Checklist
   , kindWord
   , Scope (..)
   , scopeHolds
+
     -- * The names the items use
   , Signal (..)
   , Condition (..)
+
     -- * The file
   , Checklist (..)
   , ChecklistItem (..)

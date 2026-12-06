@@ -4,7 +4,7 @@
 module Dfreview.Kind (isMilestoneIssue, isAmendment) where
 
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Dfreview.GitHub (Issue (..))
 import Dfreview.Regex (matches, regexI)
 

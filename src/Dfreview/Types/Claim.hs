@@ -16,7 +16,7 @@ module Dfreview.Types.Claim
   , VerifiedClaim (..)
   ) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), Value, genericParseJSON, genericToJSON, object, withObject, withText, (.:), (.:?), (.!=), (.=))
+import Data.Aeson (FromJSON (..), ToJSON (..), Value, genericParseJSON, genericToJSON, object, withObject, withText, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser)
 import Data.List (find)
 import Data.Text (Text)
@@ -132,19 +132,19 @@ data ClaimInput
 -- | The name the model and the comment use for a kind of claim.
 claimType :: ClaimInput -> Text
 claimType = \case
-  TextAtRef {} -> "TEXT_AT_REF"
-  FileAtRef {} -> "FILE_AT_REF"
-  NameAtRef {} -> "NAME_AT_REF"
-  PackageAtDate {} -> "PACKAGE_AT_DATE"
-  ReleaseAtDate {} -> "RELEASE_AT_DATE"
-  RunResult {} -> "RUN_RESULT"
-  RunLines {} -> "RUN_LINES"
-  UrlText {} -> "URL_TEXT"
-  ReportText {} -> "REPORT_TEXT"
-  SpecText {} -> "SPEC_TEXT"
-  ScanFact {} -> "SCAN_FACT"
-  CodeCheck {} -> "CODE_CHECK"
-  NotVerifiable {} -> "NOT_VERIFIABLE"
+  TextAtRef{} -> "TEXT_AT_REF"
+  FileAtRef{} -> "FILE_AT_REF"
+  NameAtRef{} -> "NAME_AT_REF"
+  PackageAtDate{} -> "PACKAGE_AT_DATE"
+  ReleaseAtDate{} -> "RELEASE_AT_DATE"
+  RunResult{} -> "RUN_RESULT"
+  RunLines{} -> "RUN_LINES"
+  UrlText{} -> "URL_TEXT"
+  ReportText{} -> "REPORT_TEXT"
+  SpecText{} -> "SPEC_TEXT"
+  ScanFact{} -> "SCAN_FACT"
+  CodeCheck{} -> "CODE_CHECK"
+  NotVerifiable{} -> "NOT_VERIFIABLE"
 
 instance ToJSON ClaimInput where
   toJSON input = object (("type" .= claimType input) : fields)

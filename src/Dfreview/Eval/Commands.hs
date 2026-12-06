@@ -14,12 +14,12 @@ module Dfreview.Eval.Commands
 
 import Control.Monad (filterM, forM)
 import Data.Aeson (FromJSON, ToJSON)
-import qualified Data.ByteString as BS
+import Data.ByteString qualified as BS
 import Data.List (sort)
-import qualified Data.Set as Set
+import Data.Set qualified as Set
 import Data.Text (Text)
-import qualified Data.Text as T
-import qualified Data.Text.IO as TIO
+import Data.Text qualified as T
+import Data.Text.IO qualified as TIO
 import Data.Time (getCurrentTime)
 import Dfreview.Config (Root (..), findRoot, limitsTolerance, loadLimits, rootFile)
 import Dfreview.Eval.Beacon (quicknet, readBeacon, roundOneDayAfter)
@@ -77,7 +77,10 @@ runPool = do
   mapM_ (TIO.putStrLn . refusedLine) (poolRefused p)
   where
     refusedLine r =
-      "#" <> T.pack (show (refusedNumber r)) <> ": " <> refusalName (refusedReason r)
+      "#"
+        <> T.pack (show (refusedNumber r))
+        <> ": "
+        <> refusalName (refusedReason r)
         <> maybe "" ((", " <>) . T.intercalate ", ") (refusedDetail r)
 
 -- Draw ------------------------------------------------------------------
@@ -212,9 +215,13 @@ report s = do
     Nothing -> TIO.putStrLn "Milestone 1: not scored (no step-2 sheets)"
     Just t ->
       TIO.putStrLn
-        ( "Milestone 1: " <> countText (m1TotalsAll t) <> " correct, "
-            <> (if m1TotalsMeetsBar t then "meets" else "does not meet") <> " the "
-            <> percent m1Bar <> " bar"
+        ( "Milestone 1: "
+            <> countText (m1TotalsAll t)
+            <> " correct, "
+            <> (if m1TotalsMeetsBar t then "meets" else "does not meet")
+            <> " the "
+            <> percent m1Bar
+            <> " bar"
         )
   where
     rateText m = maybe "no criteria" (\r -> percent r <> " (" <> T.pack (show (metricsAgree m)) <> " of " <> T.pack (show (metricsCriteria m)) <> ")") (metricsRate m)

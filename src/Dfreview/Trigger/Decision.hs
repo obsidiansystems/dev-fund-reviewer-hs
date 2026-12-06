@@ -12,10 +12,12 @@ module Dfreview.Trigger.Decision
   , Reaction (..)
   , reactionWord
   , Mark (..)
+
     -- * The decision
   , StartRequest (..)
   , Refusal (..)
   , Decision (..)
+
     -- * Building one
   , startRequest
   , reportChange
@@ -256,7 +258,7 @@ admit who start
 -- | A refusal with its code, its sentence and the reaction, if any.
 refuse :: Code -> Text -> Maybe Reaction -> Decision
 refuse reasonCode reason reaction =
-  No Refusal {refusalCode = reasonCode, refusalReason = reason, refusalReaction = reaction}
+  No Refusal{refusalCode = reasonCode, refusalReason = reason, refusalReaction = reaction}
 
 -- | Not a milestone issue, for every rule that needs one.
 notMilestone :: Decision
