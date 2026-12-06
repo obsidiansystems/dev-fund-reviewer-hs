@@ -10,7 +10,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Dfreview.Artifact (Name (..), writeOutput)
-import Dfreview.Config (ThirdParties, loadHostKeys, loadThirdParties)
+import Dfreview.Config (Limits (..), ReviewLimits (..), ThirdParties, loadHostKeys, loadThirdParties)
 import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
 import Dfreview.Job.Sandbox (planOf)
 import Dfreview.Post.Input (ReviewData (..), buildReviewData, wasRefunded)
@@ -53,7 +53,7 @@ verifyJob env allowUnsigned = do
         Just (Right ok) -> (Just ok, Nothing)
         Just (Left why) -> (Nothing, Just why)
         Nothing -> (Nothing, Nothing)
-      review = buildReviewData start checks evidence investigate assess result note
+      review = buildReviewData (reviewRunsPerDay (limitsReview (envLimits env))) start checks evidence investigate assess result note
   rechecked <- recheckedOf env review
   let plan = if retrospective review then TagPlan [] [] [] else tagsOf review rechecked
       cc = ccComment plan

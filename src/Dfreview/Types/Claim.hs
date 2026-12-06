@@ -1,6 +1,6 @@
--- | A claim is a location. The model never states a fact directly: it names
--- where the fact can be read, code opens that place, and what code read
--- there is the fact ("Dfreview.Verify.Claims").
+-- | A claim is a location. The model never states a fact directly: it says
+-- where the fact can be read, code opens that place, and what code reads
+-- there becomes the fact ("Dfreview.Verify.Claims").
 module Dfreview.Types.Claim
   ( Ecosystem (..)
   , ecosystemName
@@ -31,6 +31,7 @@ data Ecosystem = Npm | Crates | Pypi
 instance ToJSON Ecosystem where toJSON = genericToJSON (enumOptions "" '-')
 instance FromJSON Ecosystem where parseJSON = genericParseJSON (enumOptions "" '-')
 
+-- | The registry's name as the comment writes it.
 ecosystemName :: Ecosystem -> Text
 ecosystemName = \case
   Npm -> "npm"
@@ -54,20 +55,26 @@ instance FromJSON SpecDoc where
 
 -- | Why something could not be verified.
 data Reason
-  = NeedsDevice
+  = -- | The step needs a physical device, such as a hardware wallet.
+    NeedsDevice
   | -- | The step needs TestNet, DevNet or MainNet.
     NeedsSharedNetwork
   | -- | The bot tried the step on its LocalNet and could not run it.
     LocalnetFailed
   | -- | The step needs what the review's LocalNet does not have.
     LocalnetLacks
-  | NeedsCredentials
-  | PrivateRepository
-  | PrivateData
-  | LoginOrBotWall
+  | -- | The step needs credentials the review does not have.
+    NeedsCredentials
+  | -- | The code is in a repository the review cannot read.
+    PrivateRepository
+  | -- | The step needs data that is not public.
+    PrivateData
+  | -- | A page shows a login or a bot check instead of its content.
+    LoginOrBotWall
   | -- | Usage, adoption and affiliation are not assessed.
     UsageOrAffiliation
-  | NotFoundAfterSearch
+  | -- | The review searched and did not find it.
+    NotFoundAfterSearch
   | -- | The review has no result of the run: the test host was down, or
     -- its result was not signed for this review.
     RunNotAvailable
@@ -86,8 +93,8 @@ instance FromJSON Reason where
   parseJSON = withText "Reason" $ \code ->
     maybe (fail ("unknown reason " <> T.unpack code)) pure (find ((== code) . reasonCode) [minBound .. maxBound])
 
--- | Reasons that say what the review itself could not run. They are the
--- review's limit, never a shortfall of the delivery.
+-- | Reasons that say what the review itself could not run. They describe
+-- the review's limits, never a shortfall of the delivery.
 isRunLimit :: Reason -> Bool
 isRunLimit r = r `elem` [RunNotAvailable, LocalnetFailed, LocalnetLacks]
 
@@ -176,8 +183,9 @@ instance FromJSON ClaimInput where
       "NOT_VERIFIABLE" -> NotVerifiable <$> o .: "reason" <*> o .:? "searched" .!= []
       other -> fail ("unknown claim type " <> T.unpack other)
 
--- | Six hex characters that name a claim. They depend only on the location,
--- so the verify job can tell that a claim it is handed is the one cited.
+-- | Six hex characters that name a claim. They depend only on the
+-- location, so the verify job can check that a claim it is given is the
+-- one the verdict cites.
 claimIdOf :: ClaimInput -> Text
 claimIdOf = T.take 6 . sha1Hex . canonicalJson . (toJSON :: ClaimInput -> Value)
 
@@ -198,17 +206,17 @@ data Trust
 instance ToJSON Trust where toJSON = genericToJSON (enumOptions "" '-')
 instance FromJSON Trust where parseJSON = genericParseJSON (enumOptions "" '-')
 
--- | What a confirmed claim can do for a verdict. The claim checker decides
--- it when it opens the source; the verdict rules read nothing else.
+-- | What a confirmed claim can do for a verdict. The claim checker sets it
+-- when it opens the source; the verdict rules read nothing else.
 data Standing
-  = -- | A fact the bot read or ran itself, at a time the team cannot set:
-    -- it can carry a Met.
+  = -- | A fact the bot read or ran itself, at a time the team cannot
+    -- choose. Only such a fact can support a Met verdict.
     Observed
   | -- | The source shows a failure: a check that did not pass, a run that
     -- failed, a version published after the report.
     Failed
-  | -- | Somebody's word, or the promise itself: it shows what was said,
-    -- not that it is so.
+  | -- | Somebody's word, or the promise itself. It shows what was said,
+    -- not that it is true.
     Stated
   | -- | A @NOT_VERIFIABLE@ claim.
     Unverifiable
@@ -217,7 +225,7 @@ data Standing
 instance ToJSON Standing where toJSON = genericToJSON (enumOptions "" '-')
 instance FromJSON Standing where parseJSON = genericParseJSON (enumOptions "" '-')
 
--- | A claim code has opened and confirmed.
+-- | A claim that code has opened and confirmed.
 data VerifiedClaim = VerifiedClaim
   { claimId :: Text
   , claimInput :: ClaimInput

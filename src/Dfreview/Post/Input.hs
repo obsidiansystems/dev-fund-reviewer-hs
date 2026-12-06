@@ -41,6 +41,9 @@ data ReviewData = ReviewData
   , reviewBoard :: Maybe BoardOutcome
   -- ^ What the run's outcome asks of the board; 'Nothing' leaves the board
   -- as it is.
+  , reviewDailyRuns :: Int
+  -- ^ How many runs a grantee may start per day (@config/limits.json@),
+  -- which the comment tells them.
   }
 
 -- | The board outcome of a run: a measurement moves nothing, a review the
@@ -69,11 +72,12 @@ wasRefunded review = case reviewEvidence review of
     noteOr _ True = False
     noteOr why False = not (T.null (T.strip why))
 
--- | The record of a review, from the artifacts the jobs before verify
--- wrote. The board outcome is 'outcomeOf' of the run's mode, the
--- evidence check and whether an assessment was made.
+-- | The record of a review, from the daily run limit and the artifacts
+-- the jobs before verify wrote. The board outcome is 'outcomeOf' of the
+-- run's mode, the evidence check and whether an assessment was made.
 buildReviewData
-  :: StartArtifact
+  :: Int
+  -> StartArtifact
   -> ChecksArtifact
   -> Maybe EvidenceArtifact
   -> Maybe InvestigateArtifact
@@ -81,7 +85,7 @@ buildReviewData
   -> Maybe SandboxResult
   -> Maybe Text
   -> ReviewData
-buildReviewData start checks evidence investigate assess result sandboxNote =
+buildReviewData dailyRuns start checks evidence investigate assess result sandboxNote =
   ReviewData
     { reviewStart = start
     , reviewChecks = checks
@@ -95,4 +99,5 @@ buildReviewData start checks evidence investigate assess result sandboxNote =
           (runMode (startRun start))
           evidence
           (maybe False (isJust . assessAssessment) assess)
+    , reviewDailyRuns = dailyRuns
     }

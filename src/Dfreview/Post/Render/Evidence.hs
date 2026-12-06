@@ -1,7 +1,7 @@
 -- | The @### Evidence check@ section: whether the delivery report holds
--- what a reviewer needs, what is missing and what is asked for it, why
--- the review stopped or went on, and the instruction to edit the report
--- with the runs-per-day limit.
+-- what a reviewer needs, what is missing and what the grantee is asked to
+-- add, why the review stopped or went on, and how to start it again by
+-- editing the report, within the daily run limit.
 module Dfreview.Post.Render.Evidence (evidenceSection) where
 
 import Data.Text (Text)
@@ -13,10 +13,6 @@ import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), missingItem
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (plural)
 
--- | The runs a day charges a grantee, edits included.
-runsPerDay :: Int
-runsPerDay = 3
-
 -- | The section, as lines. A review with no evidence check has no section.
 evidenceSection :: Int -> ReviewData -> [Text]
 evidenceSection issue review = case reviewEvidence review of
@@ -27,7 +23,11 @@ evidenceSection issue review = case reviewEvidence review of
       heading = ["### Evidence check: " <> stateWord (completenessNoReport completeness) (missingItems completeness)]
       body
         | completenessNoReport completeness = [noReportLine, ""]
-        | otherwise = missingLines issue completeness <> [""] <> stopLines (evidenceStop evidence) (missingItems completeness) <> [""]
+        | otherwise =
+            missingLines issue completeness
+              <> [""]
+              <> stopLines (reviewDailyRuns review) (evidenceStop evidence) (missingItems completeness)
+              <> [""]
 
 -- | The heading's word: what the evidence check found.
 stateWord :: Bool -> [CheckedItem] -> Text
@@ -56,15 +56,15 @@ missingLine issue item =
     <> " "
     <> sentence (plain 300 (checkedAsk item))
 
--- | Why the review stopped or went on, and the instruction to edit the
--- report, when the evidence check stopped it.
-stopLines :: Bool -> [CheckedItem] -> [Text]
-stopLines stopped missing
+-- | Why the review stopped or went on, and, when the evidence check
+-- stopped it, how to start it again by editing the report.
+stopLines :: Int -> Bool -> [CheckedItem] -> [Text]
+stopLines dailyRuns stopped missing
   | null missing = []
   | not stopped = ["The review continued even though evidence is missing, because a listed reviewer started it or because it is a measurement run."]
   | otherwise =
       [ "The review stopped before checking the acceptance criteria."
       , "Edit the delivery report and the check runs again. The grantee has "
-          <> plural runsPerDay "run"
+          <> plural dailyRuns "run"
           <> " a day, edits included. A listed reviewer can continue the review without these with `/verify`."
       ]

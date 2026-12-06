@@ -196,6 +196,7 @@ review state verdicts =
     , reviewResult = Just result
     , reviewSandboxNote = Nothing
     , reviewBoard = Just EvidenceIncomplete
+    , reviewDailyRuns = 3
     }
 
 spec :: H.Spec

@@ -1,6 +1,6 @@
--- | The rules a verdict must pass before it is posted, and the sentence
--- rules its wording must pass. Code reads the standing of every cited
--- claim and decides whether the verdict may stand on it.
+-- | The rules a verdict must pass before it is posted, and the rules for
+-- the wording of its sentence. Code looks at the standing of every claim
+-- the verdict cites and decides whether those claims support it.
 module Dfreview.Verify.Verdicts (checkVerdict, checkSentence) where
 
 import Data.List (find)
@@ -14,8 +14,8 @@ import Dfreview.Types.Milestone (Criterion (..))
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..))
 import Dfreview.Verify.Wording (checkSentence)
 
--- | Whether a verdict may stand on the claims it cites, or why not. The
--- first failing rule tells the model what to do instead.
+-- | Whether the claims a verdict cites support it, or why not. The answer
+-- names the first rule that fails and tells the model what to do instead.
 checkVerdict :: [Criterion] -> Map Text VerifiedClaim -> ItemVerdict -> Either Text ()
 checkVerdict criteria accepted verdict
   | not (any ((== verdictItem verdict) . criterionId) criteria) = Left ("no criterion " <> verdictItem verdict)
@@ -31,12 +31,16 @@ checkVerdict criteria accepted verdict
     cited = [claim | ident <- verdictClaims verdict, Just claim <- [Map.lookup ident accepted]]
     missing = [ident | ident <- verdictClaims verdict, Map.notMember ident accepted]
 
+-- | The rules every verdict passes, whatever it is: the reasons, the
+-- heads-up rules, and the wording.
 checkRest :: ItemVerdict -> [VerifiedClaim] -> Either Text ()
 checkRest verdict cited =
   checkReasons verdict cited
     >> checkHeadsUp verdict cited
     >> checkSentence (verdictReason verdict)
 
+-- | Met needs at least one fact the bot observed itself, and no claim that
+-- could not be verified or that shows a failure.
 checkMet :: [VerifiedClaim] -> Either Text ()
 checkMet cited
   | any unverifiable cited = Left "Met cannot cite a claim code could not verify: a fact it cannot confirm carries no verdict"
@@ -45,10 +49,11 @@ checkMet cited
       Left "Met needs at least one fact the bot read or ran itself: cite a claim code confirmed as Observed, not only the team's words"
   | otherwise = Right ()
 
--- | The reasons that carry a claim of their own need a second claim that
--- shows them: usage needs the report line, and a LocalNet failure needs the
--- run that failed. What the review could not run never makes a Partly met
--- or a Not met.
+-- | Two reasons need a second claim that backs them up: a usage claim
+-- needs the report line that states it, and a LocalNet failure needs the
+-- run that failed. A step the review could not run is never a reason for
+-- Partly met or Not met, since that is the review's limit, not the
+-- delivery's.
 checkReasons :: ItemVerdict -> [VerifiedClaim] -> Either Text ()
 checkReasons verdict cited
   | any ((== Just UsageOrAffiliation) . reasonOf) cited && not (any isReportText cited) =
@@ -61,8 +66,8 @@ checkReasons verdict cited
   where
     limit = find (\claim -> maybe False isRunLimit (reasonOf claim)) cited
 
--- | A heads-up says what the review checked and found, never that it could
--- not check something, and never a restatement of the task's own text.
+-- | A heads-up says what the review checked and found. It never says that
+-- something could not be checked, and it never just repeats the task.
 checkHeadsUp :: ItemVerdict -> [VerifiedClaim] -> Either Text ()
 checkHeadsUp verdict cited
   | verdictVerdict verdict /= HeadsUp = Right ()

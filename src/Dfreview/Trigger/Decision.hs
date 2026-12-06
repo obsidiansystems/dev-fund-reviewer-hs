@@ -1,8 +1,10 @@
--- | The shapes a decision takes, and the rules that build one from the
--- facts: a start request, a report change, a manual dispatch, a refusal,
--- and the grantee's run limit.
+-- | What the trigger decides for one event, and the rules that make the
+-- decision: a request to start a review, a delivery report posted or
+-- edited, a manual dispatch of the workflow, and the grantee's daily run
+-- limit. Each refusal comes with one plain sentence that the job log
+-- shows.
 --
--- The event matrix that chooses between these rules is
+-- Which rule applies to which GitHub event is decided in
 -- "Dfreview.Trigger".
 module Dfreview.Trigger.Decision
   ( -- * Words and marks
@@ -32,7 +34,7 @@ import Dfreview.Trigger.Facts (Who (..), chargedToday, whoStartable)
 import Dfreview.Types.People (Capacity (..))
 import Dfreview.Types.Run (Mode (..), Trigger (..))
 
--- | Why nothing was started, in the words the job log shows.
+-- | The reason code of a decision, as the job log shows it.
 data Code
   = -- | A run starts.
     CodeRun
@@ -75,8 +77,9 @@ reactionWord = \case
   Eyes -> "eyes"
   Confused -> "confused"
 
--- | A @/wrong@ mark: the line it names, who marked it, and whether it
--- counts toward the measurement (a listed reviewer's, outside the teams).
+-- | A @/wrong@ mark: the id of the line it disputes, who wrote it, and
+-- whether it counts toward the measurement. Only a listed reviewer's mark
+-- counts, and only when the reviewer is not on a grantee team.
 data Mark = Mark
   { markId :: Text
   , markBy :: Text
@@ -94,16 +97,20 @@ data Decision
     Marked Mark
   deriving stock (Eq, Show)
 
--- | A run that goes on: the trigger names how it came, the starter who is
--- charged or not for it, and @requestLink@ the report authors the run links
--- to the grant.
+-- | A run that will start.
 data StartRequest = StartRequest
   { requestTrigger :: Trigger
+  -- ^ What kind of event started it.
   , requestStarter :: Maybe Text
+  -- ^ The login that started it, when there is one.
   , requestCharged :: Bool
+  -- ^ Whether the run counts against the grantee's daily limit.
   , requestForce :: Bool
+  -- ^ Whether the run goes ahead even if the report has not changed.
   , requestCommentId :: Maybe Int
+  -- ^ The comment that started it, which gets the reaction.
   , requestLink :: [Text]
+  -- ^ Report authors a listed reviewer linked to the grant for this run.
   , requestReaction :: Maybe Reaction
   , requestMode :: Mode
   , requestReason :: Text
@@ -112,7 +119,7 @@ data StartRequest = StartRequest
   deriving stock (Eq, Show)
 
 -- | Why nothing started, in one plain sentence, and the reaction the
--- starting comment gets instead of a run.
+-- comment that asked gets instead of a run.
 data Refusal = Refusal
   { refusalCode :: Code
   , refusalReason :: Text
@@ -124,17 +131,21 @@ data Refusal = Refusal
 codeList :: [Text] -> Text
 codeList = T.intercalate ", " . map code
 
--- | A @/verify@ or the start label. A listed reviewer starts uncharged and
--- forced, and links the report authors the command names; a grantee starts
--- charged, on an open issue that has a report of the grantee set.
+-- | A @/verify@ command or the start label. A listed reviewer's request
+-- does not count against the daily limit and runs even when nothing
+-- changed; it also links to the grant any report authors the command
+-- names. A grantee's request counts against the limit, and needs an open
+-- issue that already has a report from the grantee set.
 startRequest :: Who -> Trigger -> Text -> Maybe Int -> [Text] -> Decision
 startRequest who trigger by commentId named
   | not (whoStartable who role) = notMilestone
-  | role == AsOther = No (Refusal CodeNotEligible (via <> " by `" <> by <> "`, who is neither the grantee nor a listed reviewer, starts nothing.") Nothing)
+  | role == AsOther = refuse CodeNotEligible (via <> " by `" <> by <> "`, who is neither the grantee nor a listed reviewer, starts nothing.") Nothing
   | role == AsGrantee && not (whoOpen who) = closed
   | role == AsGrantee && not (whoReported who) =
-      No
-        (Refusal CodeNoReport (via <> " by `" <> by <> "`, who is in the grantee set, starts no review: no delivery report of the grantee set is on this issue yet. The report starts the review once it is posted.") (if trigger == ByCommand then Just Confused else Nothing))
+      refuse
+        CodeNoReport
+        (via <> " by `" <> by <> "`, who is in the grantee set, starts no review: no delivery report of the grantee set is on this issue yet. The report starts the review once it is posted.")
+        (if trigger == ByCommand then Just Confused else Nothing)
   | otherwise =
       admit
         who
@@ -144,15 +155,15 @@ startRequest who trigger by commentId named
           , requestCharged = role /= AsReviewer
           , requestForce = role == AsReviewer
           , requestCommentId = commentId
-          , requestLink = link
+          , requestLink = linked
           , requestReaction = if trigger == ByCommand then Just Eyes else Nothing
           , requestMode = Review
           , requestReason = T.unwords (said <> linkNotes)
           }
   where
     role = whoCapacity who by
-    -- a report author is linked only when the reviewer names them, and only
-    -- when they posted a report here; the rest are named as not linked
+    -- A named author is linked only if they posted a report on this issue;
+    -- the others are listed as not linked.
     linked = [T.toLower a | a <- named, role == AsReviewer, whoPostedReport who (T.toLower a)]
     refused = [T.toLower a | a <- named, role == AsReviewer, not (whoPostedReport who (T.toLower a))]
     said =
@@ -163,13 +174,13 @@ startRequest who trigger by commentId named
     linkNotes =
       ["Linked to the grant: " <> codeList linked <> "." | not (null linked)]
         <> ["Not linked, as no delivery report of theirs is on this issue: " <> codeList refused <> "." | not (null refused)]
-    link = linked
     via = if trigger == ByCommand then "`/verify`" else "The start label"
 
--- | A report posted or edited. The grantee set's starts a charged run on an
--- open issue; a listed reviewer's starts nothing, for the reviewer answers
--- a report rather than writes one; a report by an account outside the grant
--- and the reviewers asks the listed reviewers to link it.
+-- | A delivery report posted or edited. One from the grantee set starts a
+-- run on an open issue, which counts against the daily limit. One from a
+-- listed reviewer starts nothing, since reviewers answer reports rather
+-- than write them. One from any other account asks a listed reviewer to
+-- link that account to the grant.
 reportChange :: Who -> Trigger -> Text -> Maybe Int -> Decision
 reportChange who trigger by commentId = case whoCapacity who by of
   AsGrantee
@@ -188,25 +199,24 @@ reportChange who trigger by commentId = case whoCapacity who by of
             , requestMode = Review
             , requestReason = "Delivery report " <> what <> " by `" <> by <> "`."
             }
-  AsReviewer -> No (Refusal CodeIgnored ("A delivery report by `" <> by <> "`, who is a listed reviewer, starts no review.") Nothing)
+  AsReviewer -> refuse CodeIgnored ("A delivery report by `" <> by <> "`, who is a listed reviewer, starts no review.") Nothing
   AsOther ->
-    No
-      ( Refusal
-          CodeUnlinked
-          ( "A delivery report by `"
-              <> by
-              <> "` was found. This account is not linked to the grant. A listed reviewer can link it and start the review with `/verify @"
-              <> by
-              <> "`."
-          )
-          Nothing
+    refuse
+      CodeUnlinked
+      ( "A delivery report by `"
+          <> by
+          <> "` was found. This account is not linked to the grant. A listed reviewer can link it and start the review with `/verify @"
+          <> by
+          <> "`."
       )
+      Nothing
   where
     what = if trigger == ByReport then "posted" else "edited"
 
--- | @workflow_dispatch@ of the review workflow: whoever dispatched it
--- starts the run, charged when they are in the grantee set, forced when
--- they are not or the run is a measurement.
+-- | A manual dispatch (@workflow_dispatch@) of the review workflow. The
+-- run counts against the daily limit when the person who dispatched it
+-- is in the grantee set. It runs even when nothing changed when they are
+-- not, or when the run is a measurement.
 manualDispatch :: Who -> Maybe Text -> Mode -> Maybe Int -> Decision
 manualDispatch who actor mode commentId
   | not (whoStartable who role) = notMilestone
@@ -228,35 +238,38 @@ manualDispatch who actor mode commentId
   where
     role = maybe AsOther (whoCapacity who) actor
 
--- | A run that may start, after the grantee's run limit: a charged start
--- beyond the day's limit starts none, and a @/verify@ gets the confused
--- reaction instead of the eyes.
+-- | Apply the grantee's daily run limit. A run that counts against the
+-- limit, once the day's runs are used up, does not start; a @/verify@
+-- then gets the confused reaction instead of the eyes.
 admit :: Who -> StartRequest -> Decision
 admit who start
   | requestCharged start && chargedToday who >= whoRunsPerDay who =
-      No
-        ( Refusal
-            CodeQuota
-            ( "Run limit reached: "
-                <> T.pack (show (whoRunsPerDay who))
-                <> " runs a day per milestone (UTC). The daily pass picks up later changes, and a listed reviewer can run `/verify`."
-            )
-            (if requestTrigger start == ByCommand then Just Confused else Nothing)
+      refuse
+        CodeQuota
+        ( "Run limit reached: "
+            <> T.pack (show (whoRunsPerDay who))
+            <> " runs a day per milestone (UTC). The daily pass picks up later changes, and a listed reviewer can run `/verify`."
         )
+        (if requestTrigger start == ByCommand then Just Confused else Nothing)
   | otherwise = Start start
+
+-- | A refusal with its code, its sentence and the reaction, if any.
+refuse :: Code -> Text -> Maybe Reaction -> Decision
+refuse reasonCode reason reaction =
+  No Refusal {refusalCode = reasonCode, refusalReason = reason, refusalReaction = reaction}
 
 -- | Not a milestone issue, for every rule that needs one.
 notMilestone :: Decision
-notMilestone = No (Refusal CodeNotMilestone "Not a milestone issue." Nothing)
+notMilestone = refuse CodeNotMilestone "Not a milestone issue." Nothing
 
--- | The grantee's rule on a closed issue.
+-- | A grantee asked for a run on a closed issue.
 closed :: Decision
-closed = No (Refusal CodeClosed "The issue is closed. The grantee can start a review only on an open issue." Nothing)
+closed = refuse CodeClosed "The issue is closed. The grantee can start a review only on an open issue." Nothing
 
 -- | A text that is not a delivery report.
 notReport :: Decision
-notReport = No (Refusal CodeNotReport "The comment is not a delivery report." Nothing)
+notReport = refuse CodeNotReport "The comment is not a delivery report." Nothing
 
 -- | An edit that changed nothing the review reads.
 nothingChanged :: Decision
-nothingChanged = No (Refusal CodeNoChange "The edit changed nothing the review reads." Nothing)
+nothingChanged = refuse CodeNoChange "The edit changed nothing the review reads." Nothing
