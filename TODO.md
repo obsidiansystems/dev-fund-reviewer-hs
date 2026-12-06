@@ -44,16 +44,26 @@ What has been run: `dfreview review 554 --dry-run` with the model switched off, 
 - **The prompts have not been edited for clarity.** They keep some of the prototype's unusual phrasing (for example "carries a Met"). Edit them together with the first calibration round, since any change to a prompt needs a fresh evaluation score.
 - **The wording of the bot's comment has been edited only in a few places.** Most of it follows the prototype, and some sentences are still awkward.
 
-## Not yet reviewed line by line
+## Planned design change: model calls instead of English keyword patterns
 
-- `Evidence.Signals` (978 lines). It contains one keyword-based test for each signal in the evidence checklist. This was also the least stable code in the prototype. It should become a table.
-- `Evidence.Artifacts`, `Eval.Sheet`, `Eval.Score`, `Eval.Draw` and `Board`.
-- `Checks.*` (the eight check rules), `Gates.Vote`, `Gates.Champion`, `Sandbox.Plan.*` and `Sandbox.Output`.
-- `Agent.Tools.Read` and `Agent.Tools.Decide`.
+Several parts of the code decide what a piece of English means by matching keywords with regular expressions. This is brittle: a grantee who writes "shipped" where the pattern expects "released" is read differently. These should become model calls that return structured output (JSON with a schema), which the code then parses and checks. Patterns that match structure (links, commit hashes, versions, Party IDs, Markdown) stay as they are. So does `Verify.Wording`, because its list of banned words in the bot's own output is the specification.
+
+The candidates, grouped by the job they run in:
+
+- **Reading the proposal** (`Spec.Sections`, `Spec.Criteria`, `Spec.Scope`; checks job, which holds no model key). This covers which headings mean deliverables, acceptance or payment, phrases like "each milestone", and schedule bullets that are taken as deliverables (issue 554).
+- **Evidence signals** (`Evidence.Signals.*`, `Evidence.Kinds`; evidence job, which holds the key). This covers criterion conditions (security, preparation, publishing a version), the kind of evidence (deployed, wallet, audit, load test, "on request"), "remaining" or "todo", integration words and the negation window.
+- **Check rules** (`Checks.Report` delivery-claim words, `Checks.Names` "variable/env"; checks job).
+- **Deferred or changed work** (`Evidence.Artifacts.deferralWords`; evidence job).
+
+Open decisions:
+
+- Where the calls run. One option is a new "interpret" job before checks, which holds the key and writes `interpretations.json`; checks and evidence read that file, and verify and the eval replay it. The other is to give the checks job the key.
+- What happens without a model: either the item reads "not decided" with the reason shown, or the regexes stay as a fallback, which means two code paths.
+- A cost limit per review for these calls, and a fresh evaluation score afterwards, since the change alters what the bot reads.
 
 ## Below the standard of docs/design.md
 
-- Several modules are well over 250 lines: `Evidence.Signals` (978), `Evidence.Artifacts` (504), `Eval.Score` (487), `Eval.Sheet` (471), `Board` (471), `Agent.Tools.Read` (426), `Job.Checks` (410), `Agent.Loop` (360) and `Eval.Draw` (352).
+- Several modules are well over 250 lines: `Evidence.Signals.Kinds` (374), `Evidence.Artifacts` (491), `Eval.Score` (~450), `Eval.Sheet` (~470), `Agent.Tools.Read` (~390), `Board.GitHub` (368), `Job.Checks` (410), `Agent.Loop` (360) and `Eval.Draw` (350).
 - There are two functions that find `@mentions`: `Write.Check.liveMentions`, which is hand-written so that the writer has few dependencies, and `Markdown.mentions`.
 - In `Verify.Claims.*`, each function is called only after a dispatch on the claim's constructor, yet matches on the constructor again and has an unreachable fallback case.
 - Imports are not in a consistent order, and no formatter has been run.

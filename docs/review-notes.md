@@ -16,6 +16,9 @@ These are the decisions and changes from the review of December 2026 that a seco
 - **Lowering the sent-back confidence** (`Eval.Draw.stratumOf`). METHOD section 5 lets the plan lower the sent-back stratum to medium confidence. The port compared for equality, so a medium plan would have dropped every high-confidence issue. It now admits that confidence or higher.
 - **Lines on the grader's sheets** (`Eval.Sheet.shortText`) deleted newlines instead of turning them into spaces, which joined words. Runs of white space now become one space. The reveal hash now covers the flags as step 2 records them (sorted, without repeats).
 - **The scorer** (`Eval.Score`) keeps the prototype's flag rule: a missing checklist item flags an accepted milestone whether or not it would stop the review. The prototype's measurement also tracked unrevealed milestones, the LocalNet composition and Fund-workflow provenance; the port does not (see `docs/comparison.md`).
+- **Line numbers in `read_file` and `read_run_log`** (`Agent.Tools.Read`). A range was numbered from 1 rather than from its first line, so the model would cite the wrong lines and its claims would be refused. These tools also used the 60-line limit meant for claims, although they described a 400-line limit. They now number lines as in the whole text, read up to 400 lines, and stop at the end of the text.
+- **Data blocks** (`Agent.Tools.Read.dataBlock`). Only web pages and Scan answers were wrapped. The report, the issue body, the proposal, files, search hits and logs now are too. Text inside a block that starts `<data` or `</data` is shown as `&lt;data`, so a grantee cannot close the block early. Check the origins (`team`, `code`, `log`, `web`, `scan`) against the prompts.
+- **`pr_state` was removed.** It always answered with an error. The prototype's version read a pull request's state at the cutoff; adding it back needs a GitHub client in the agent's sources.
 
 ## The sandbox planner rewrite
 
