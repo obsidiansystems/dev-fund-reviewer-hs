@@ -1,54 +1,106 @@
--- | What a language planner answers: the two commands of a run, and the
--- words its title carries. Shared by every planner of
--- "Dfreview.Sandbox.Plan".
+-- | What a language planner decides, and the toolchains of the run image.
+--
+-- A planner reads a repository's build files and answers with a
+-- 'LangPlan'. It does not write whole shell command lines.
+-- "Dfreview.Sandbox.Plan" puts the pieces together in one place, so every
+-- run starts in the cloned repository with its toolchain on the @PATH@,
+-- whichever language it is.
 module Dfreview.Sandbox.Plan.Common
   ( LangPlan (..)
+  , emptyPlan
+  , chain
+  , exports
+  , setupDone
   , nodeToolchain
   , goToolchain
   , pythonToolchain
   , rustupToolchain
+  , javaToolchain
   ) where
 
 import Data.Text (Text)
+import Data.Text qualified as T
 
--- | One language's plan: the command that clones and fetches through the
--- session's proxy, the command that builds and tests offline, and the words
--- its title carries.
+-- | One language's plan for a repository.
 data LangPlan = LangPlan
-  { langFetch :: Text
-  , langTest :: Maybe Text
-  , langWords :: Text
+  { langEnv :: [(Text, Text)]
+  -- ^ Variables exported in both phases. A value is written into the shell
+  -- command as it stands, so it may refer to @$PATH@; planners put only
+  -- fixed text and checked names here.
+  , langSources :: [Text]
+  -- ^ The groups of approved hosts that phase 1 needs, besides the source
+  -- host that every clone needs.
+  , langFetch :: [Text]
+  -- ^ Phase 1, after the clone, in the repository's folder and through the
+  -- proxy: the commands that download dependencies.
+  , langSetup :: [Text]
+  -- ^ Phase 2, offline, before the project's own commands: for example the
+  -- install of what phase 1 downloaded.
+  , langTest :: [Text]
+  -- ^ The project's own build and test commands. Empty when the project
+  -- has none that the review runs.
+  , langCommand :: Text
+  -- ^ The project's own command in the short form the review's comment
+  -- shows, such as @cargo test@.
+  , langSkip :: Maybe Text
+  -- ^ Why the review does not run this project at all, if it does not.
   }
+  deriving stock (Eq, Show)
 
--- | The toolchain lines of the run image. Each puts its tools first on
--- @PATH@, so a run uses the image's version, not one the delivery ships.
+-- | A plan that does nothing, to be filled in field by field.
+emptyPlan :: LangPlan
+emptyPlan = LangPlan {langEnv = [], langSources = [], langFetch = [], langSetup = [], langTest = [], langCommand = "", langSkip = Nothing}
 
--- | Node 22 or 24, with the build headers @npm@'s native modules need.
-nodeToolchain :: Int -> Text
-nodeToolchain major
-  | major >= 24 = "export PATH=/opt/toolchains/node24/bin:$PATH npm_config_nodedir=/opt/toolchains/node24 && "
-  | otherwise = "export PATH=/opt/toolchains/node22/bin:$PATH npm_config_nodedir=/opt/toolchains/node22 && "
+-- | Join commands so that each runs only if the one before it succeeded.
+chain :: [Text] -> Text
+chain = T.intercalate " && " . filter (not . T.null)
 
--- | Go 1.25 or 1.26, whichever is closer to the one @go.mod@ names; a newer
--- one is downloaded in phase 1 and found offline in phase 2.
-goToolchain :: Int -> Text
-goToolchain minor
-  | minor >= 26 = "export PATH=/opt/toolchains/go126/bin:$PATH GOTOOLCHAIN=auto && "
-  | otherwise = "export PATH=/opt/toolchains/go125/bin:$PATH GOTOOLCHAIN=auto && "
+-- | The @export@ command for a list of variables, or nothing for none.
+exports :: [(Text, Text)] -> [Text]
+exports = \case
+  [] -> []
+  variables -> ["export " <> T.unwords [name <> "=" <> value | (name, value) <- variables]]
 
--- | Python 3.12 or 3.13. A Nix Python loads the native libraries of
--- manylinux wheels only through @LD_LIBRARY_PATH@.
-pythonToolchain :: Int -> Text
-pythonToolchain minor
-  | minor >= 13 =
-      "export PATH=/opt/toolchains/python313/bin:$PATH LD_LIBRARY_PATH=$NIX_LD_LIBRARY_PATH && "
-  | otherwise =
-      "export PATH=/opt/toolchains/python312/bin:$PATH LD_LIBRARY_PATH=$NIX_LD_LIBRARY_PATH && "
+-- | A line that the setup of phase 2 prints last. What follows it in the
+-- log is the project's own output.
+setupDone :: Text
+setupDone = "echo '[dfreview] setup done'"
 
--- | Rust through rustup, always with the toolchain named here: rustup ranks
--- @RUSTUP_TOOLCHAIN@ above any toolchain file of the repository.
-rustupToolchain :: Text -> Text
+-- | Node 22 or 24, with the headers that native modules compile against.
+nodeToolchain :: Int -> [(Text, Text)]
+nodeToolchain major =
+  [("PATH", home <> "/bin:$PATH"), ("npm_config_nodedir", home)]
+  where
+    home = if major >= 24 then "/opt/toolchains/node24" else "/opt/toolchains/node22"
+
+-- | Go 1.25 or 1.26, whichever is closer to the version @go.mod@ names. Go
+-- downloads a newer toolchain itself in phase 1 and finds it again offline.
+-- Workspace mode is off, so the root module is the one that is tested.
+goToolchain :: Int -> [(Text, Text)]
+goToolchain minor =
+  [("PATH", home <> "/bin:$PATH"), ("GOTOOLCHAIN", "auto"), ("GOWORK", "off")]
+  where
+    home = if minor >= 26 then "/opt/toolchains/go126" else "/opt/toolchains/go125"
+
+-- | Python 3.12 or 3.13. A Python from Nix finds the native libraries of
+-- downloaded wheels only through @LD_LIBRARY_PATH@.
+pythonToolchain :: Int -> [(Text, Text)]
+pythonToolchain minor =
+  [("PATH", home <> "/bin:$PATH"), ("LD_LIBRARY_PATH", "$NIX_LD_LIBRARY_PATH")]
+  where
+    home = if minor >= 13 then "/opt/toolchains/python313" else "/opt/toolchains/python312"
+
+-- | Rust through rustup, at the named toolchain. rustup ranks
+-- @RUSTUP_TOOLCHAIN@ above any toolchain file in the repository, so the
+-- repository cannot switch to another one. The toolchain is installed
+-- under @\/w@, where phase 2 finds it again.
+rustupToolchain :: Text -> [(Text, Text)]
 rustupToolchain toolchain =
-  "export PATH=/opt/toolchains/rustup/bin:$PATH RUSTUP_HOME=/w/rustup RUSTUP_TOOLCHAIN="
-    <> toolchain
-    <> " && "
+  [("PATH", "/opt/toolchains/rustup/bin:$PATH"), ("RUSTUP_HOME", "/w/rustup"), ("RUSTUP_TOOLCHAIN", toolchain)]
+
+-- | One of the image's JDKs: 17, 21 or 25.
+javaToolchain :: Int -> [(Text, Text)]
+javaToolchain jdk =
+  [("JAVA_HOME", home), ("PATH", home <> "/bin:$PATH")]
+  where
+    home = "/opt/toolchains/jdk" <> T.pack (show jdk)

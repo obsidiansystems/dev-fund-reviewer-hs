@@ -9,52 +9,50 @@ module Dfreview.Sandbox.Images
   ) where
 
 import Control.Exception (IOException, try)
-import Data.Aeson (FromJSON (..), withObject, (.:))
+import Data.Aeson (FromJSON (..), withObject, (.!=), (.:), (.:?))
 import Data.Char (isHexDigit)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (Root (..), rootFile)
 import Dfreview.Json (readJsonFile)
 
--- | The images of the test environment, by id.
+-- | The images of the test environment.
 data Images = Images
   { imagesRun :: Text
-  -- ^ The image that builds and tests the delivered code.
+  -- ^ The id of the image that builds and tests the delivered code.
   , imagesProxy :: Text
-  -- ^ The image of the proxy that reaches the approved package sources.
+  -- ^ The id of the image of the proxy that reaches the approved package
+  -- sources.
+  , imagesDamlSdks :: [Text]
+  -- ^ The versions of the Daml SDK that are built into the run image.
   }
   deriving stock (Eq, Show)
 
--- | The ids of @sandbox\/images.json@, when the file can be read and both
--- look like an image id.
+instance FromJSON Images where
+  parseJSON = withObject "test environment images" $ \o -> do
+    run <- o .: "run"
+    proxy <- o .: "proxy"
+    runId <- withObject "run image" (.: "id") run
+    sdks <- withObject "run image" (\image -> image .:? "daml" .!= []) run
+    proxyId <- withObject "proxy image" (.: "id") proxy
+    pure Images {imagesRun = runId, imagesProxy = proxyId, imagesDamlSdks = sdks}
+
+-- | The images @sandbox\/images.json@ names, when the file can be read and
+-- both ids look like an image id.
 loadImages :: Root -> IO (Either Text Images)
 loadImages root = do
-  loaded <- try (readJsonFile path) :: IO (Either IOException (Either Text ImageFile))
+  loaded <- try (readJsonFile path)
   pure $ case loaded of
-    Left problem -> Left (T.pack path <> ": " <> T.pack (show problem))
+    Left (problem :: IOException) -> Left (T.pack path <> ": " <> T.pack (show problem))
     Right (Left problem) -> Left problem
-    Right (Right file)
-      | not (imageId (imageFileRun file)) ->
-          Left ("sandbox/images.json: the run image id is not sha256:<64 hex>: " <> imageFileRun file)
-      | not (imageId (imageFileProxy file)) ->
-          Left ("sandbox/images.json: the proxy image id is not sha256:<64 hex>: " <> imageFileProxy file)
-      | otherwise -> Right (Images (imageFileRun file) (imageFileProxy file))
+    Right (Right images)
+      | not (imageId (imagesRun images)) ->
+          Left ("sandbox/images.json: the run image id is not sha256:<64 hex>: " <> imagesRun images)
+      | not (imageId (imagesProxy images)) ->
+          Left ("sandbox/images.json: the proxy image id is not sha256:<64 hex>: " <> imagesProxy images)
+      | otherwise -> Right images
   where
     path = rootFile root "sandbox/images.json"
-
--- | The ids the file names, before they are checked.
-data ImageFile = ImageFile
-  { imageFileRun :: Text
-  , imageFileProxy :: Text
-  }
-
-instance FromJSON ImageFile where
-  parseJSON = withObject "test environment images" $ \o -> do
-    run <- o .: "run" >>= idOf
-    proxy <- o .: "proxy" >>= idOf
-    pure (ImageFile run proxy)
-    where
-      idOf = withObject "image" (.: "id")
 
 -- | Whether the text is @sha256:@ and 64 hexadecimal characters.
 imageId :: Text -> Bool

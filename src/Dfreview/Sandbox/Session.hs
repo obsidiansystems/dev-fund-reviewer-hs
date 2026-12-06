@@ -147,16 +147,19 @@ localnetOf open bundles version =
     config = openConfig open
 
 -- | One run: its two phases in two containers, its result classified, and
--- its log kept under the run's id with its digest.
+-- its log kept under the run's id with its digest. A run that the plan
+-- skips is not started. A run with no test command stops after phase 1.
 oneRun :: Open -> Maybe Text -> PlannedRun -> IO RunRecord
 oneRun open localnet run = do
   now <- getCurrentTime
-  if now > sessionDeadline config
-    then pure (notRun run "time limit: the review's run window ended before the run could start")
-    else do
+  case plannedSkip run of
+    Just why -> pure (notRun run why)
+    Nothing | now > sessionDeadline config -> pure (notRun run "time limit: the review's run window ended before the run could start")
+    Nothing -> do
       let network = networkPlanOf open localnet run
+          hasTest = not (T.null (plannedTest run))
       fetch <- onePhase open network run Fetch
-      test <- if phaseExit fetch == Just 0 then Just <$> onePhase open network run Test else pure Nothing
+      test <- if phaseExit fetch == Just 0 && hasTest then Just <$> onePhase open network run Test else pure Nothing
       let (status, detail) = classify fetch test
           name = plannedId run <> ".log"
           bytes = combinedLog fetch test

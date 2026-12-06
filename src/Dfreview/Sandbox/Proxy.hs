@@ -5,7 +5,6 @@ module Dfreview.Sandbox.Proxy
   ( HostGroups (..)
   , loadHostGroups
   , approvedHosts
-  , ecosystemsOf
   , squidConf
   , ProxyConfig (..)
   , withProxy
@@ -15,9 +14,9 @@ import Control.Exception (IOException, bracket, try)
 import Control.Monad (forM_)
 import Data.Aeson (FromJSON (..), eitherDecodeStrict', withObject, (.:))
 import Data.ByteString qualified as BS
-import Data.List (sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
@@ -55,29 +54,11 @@ loadHostGroups root = do
     Right groups -> pure groups
     Left err -> fail (path <> ": " <> err)
 
--- | The ecosystems one planned run's fetch reaches, read from the commands
--- its planner wrote. The proxy allows the hosts of these groups and no
--- others.
-ecosystemsOf :: Text -> [Text]
-ecosystemsOf fetch =
-  concat
-    [ ["source" | T.isInfixOf "git " fetch]
-    , ["npm" | T.isInfixOf "npm " fetch || T.isInfixOf "pnpm" fetch || T.isInfixOf "yarn" fetch]
-    , ["rust" | T.isInfixOf "cargo" fetch || T.isInfixOf "rustup" fetch]
-    , ["python" | T.isInfixOf "pip" fetch]
-    , ["go" | T.isInfixOf "go mod" fetch]
-    , ["maven" | T.isInfixOf "mvn" fetch]
-    , ["gradle" | T.isInfixOf "gradle" fetch]
-    , ["sbt" | T.isInfixOf "sbt" fetch]
-    , ["daml" | T.isInfixOf "dpm install" fetch]
-    ]
-
--- | The hosts one session's proxy allows: the groups its runs need, sorted,
--- with no address and no group left out because another named it.
+-- | The hosts one session's proxy allows: those of the groups its runs
+-- need, each once, in order.
 approvedHosts :: HostGroups -> [Text] -> [Text]
-approvedHosts (HostGroups groups) wanted = sort (Map.foldrWithKey keep [] groups)
-  where
-    keep name hosts acc = if name `elem` wanted then acc <> hosts else acc
+approvedHosts (HostGroups groups) wanted =
+  Set.toList (Set.fromList (concat [hosts | (name, hosts) <- Map.toList groups, name `elem` wanted]))
 
 -- | The session proxy's @squid.conf@, from the template in
 -- @sandbox/egress/squid.conf@: the placeholders filled with the proxy's own

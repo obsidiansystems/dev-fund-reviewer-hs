@@ -1,13 +1,16 @@
--- | The planners of "Dfreview.Sandbox.Plan", on small repositories: which
--- package manager runs, what phase 1 fetches, and what phase 2 tests.
+-- | The commands that "Dfreview.Sandbox.Plan" writes for small
+-- repositories: what phase 1 downloads, and what phase 2 runs and where.
 module Dfreview.Sandbox.PlanSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Dfreview.Config (ContainerLimits (..), TestLimits (..))
 import Dfreview.Sandbox.Localnet (Bundle (..), Versions (..))
 import Dfreview.Sandbox.Plan
+import Dfreview.Sandbox.Plan.Daml (damlPackages)
+import Dfreview.Sandbox.Plan.Python (declaredRequirements, requirementLines)
+import Dfreview.Sandbox.Plan.Rust (ToolchainPin (..), toolchainPin)
 import Dfreview.Sandbox.Project
 import Dfreview.Types.Milestone (Target (..))
 import Dfreview.Types.Sandbox (PlannedRun (..), QueuedRun (..), RunTemplate (..))
@@ -15,101 +18,170 @@ import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Sandbox.Plan" $ do
-  let target = Target {targetRepo = "example/repo", targetSha = "0123456789abcdef0123456789abcdef01234567", targetHow = "", targetGuessed = False, targetBeforeReport = True}
+  let planned files = planRepo ["3.6.3"] target (filesWith files)
+      -- every phase 2 starts in the repository, with the held files back
+      inRepository = "cd /w/src && if [ -d /w/held ]; then cp -a /w/held/. /w/src/; fi && "
 
-  it "plans npm ci and the build before the tests" $ do
-    let files = filesWith [("package.json", "{\"scripts\": {\"build\": \"tsc\", \"test\": \"jest\"}}"), ("package-lock.json", "{}")]
-    [run] <- pure (planRepo target files)
-    plannedFetch run `shouldSatisfy` (T.isInfixOf "npm ci --ignore-scripts --no-audit --no-fund")
-    plannedTest run `shouldSatisfy` (T.isInfixOf "npm run build")
-    plannedTest run `shouldSatisfy` (T.isInfixOf "npm test")
-    plannedTest run `shouldSatisfy` (T.isInfixOf "[dfreview] setup done")
+  describe "the clone" $ do
+    it "fetches exactly the delivered commit and prints what it checked out" $ do
+      let command = cloneCommand "example/repo" (targetSha target)
+      command `shouldSatisfy` T.isInfixOf "git fetch -q --depth 1 origin '0123456789abcdef0123456789abcdef01234567'"
+      command `shouldSatisfy` T.isInfixOf "echo \"SHA=$(git rev-parse FETCH_HEAD)\""
+      command `shouldSatisfy` T.isInfixOf "'https://github.com/example/repo.git'"
 
-  it "plans pnpm from the lock file" $ do
-    let files = filesWith [("package.json", "{\"scripts\": {\"test\": \"vitest\"}}"), ("pnpm-lock.yaml", "")]
-    [run] <- pure (planRepo target files)
-    plannedFetch run `shouldSatisfy` (T.isInfixOf "corepack pnpm install --frozen-lockfile")
+    it "moves aside the files that could redirect a download or run the repository's code" $ do
+      let command = cloneCommand "example/repo" "v1.2.3"
+      command `shouldSatisfy` T.isInfixOf "for f in .cargo/config .cargo/config.toml .npmrc .yarnrc .yarnrc.yml .pnpmfile.cjs"
+      command `shouldSatisfy` T.isInfixOf "mv \"$f\" \"/w/held/$f\""
 
-  it "plans cargo test of the workspace" $ do
-    let files = filesWith [("Cargo.toml", "[package]\nname = \"x\"\n")]
-    [run] <- pure (planRepo target files)
-    plannedFetch run `shouldSatisfy` (T.isInfixOf "cargo generate-lockfile")
-    plannedFetch run `shouldSatisfy` (T.isInfixOf "cargo fetch")
-    plannedTest run `shouldSatisfy` (T.isInfixOf "cargo test --offline --workspace -- --show-output")
+    it "plans no run for a repository or commit whose name is not safe on a command line" $ do
+      planRepo [] target {targetRepo = "has space"} emptyFiles `shouldBe` []
+      planRepo [] target {targetSha = "rm -rf /"} emptyFiles `shouldBe` []
 
-  it "plans go test of the root module" $ do
-    let files = filesWith [("go.mod", "module example.com/x\n\ngo 1.26\n")]
-    [run] <- pure (planRepo target files)
-    plannedFetch run `shouldSatisfy` (T.isInfixOf "go mod download")
-    plannedTest run `shouldSatisfy` (T.isInfixOf "go test ./...")
-    plannedFetch run `shouldSatisfy` (T.isInfixOf "go126")
+  describe "a repository's own runs" $ do
+    it "runs cargo in the repository, with the image's Rust when nothing is pinned" $ do
+      [run] <- pure (planned [("Cargo.toml", "[package]\nname = \"x\"\n")])
+      plannedFetch run `shouldSatisfy` T.isSuffixOf "done && cargo generate-lockfile && cargo fetch"
+      plannedTest run `shouldBe` inRepository <> "cargo test --offline --workspace -- --show-output"
+      plannedSources run `shouldBe` ["source", "rust"]
+      plannedCommand run `shouldBe` "cargo test"
 
-  it "plans pytest for a Python project" $ do
-    let files =
-          filesWith
-            [ ("pyproject.toml", "[project]\ndependencies = [\"pydantic\"]\n[project.optional-dependencies]\ntest = [\"pytest\"]\n")
-            , ("requirements.txt", "")
-            ]
-    [run] <- pure (planRepo target files)
-    plannedFetch run `shouldSatisfy` (T.isInfixOf "pip download --only-binary=:all:")
-    plannedTest run `shouldSatisfy` (T.isInfixOf "pytest --verbosity=0")
+    it "installs a pinned Rust toolchain in phase 1 and uses it in both phases" $ do
+      [run] <- pure (planned [("Cargo.toml", "[package]\n"), ("Cargo.lock", ""), ("rust-toolchain.toml", "[toolchain]\nchannel = \"1.80.0\"\ncomponents = [\"clippy\"]\n")])
+      let toolchain = "export PATH=/opt/toolchains/rustup/bin:$PATH RUSTUP_HOME=/w/rustup RUSTUP_TOOLCHAIN=1.80.0"
+      plannedFetch run `shouldSatisfy` T.isSuffixOf (toolchain <> " && rustup toolchain install --no-self-update --profile minimal 1.80.0 --component clippy && cargo fetch")
+      plannedTest run `shouldBe` inRepository <> toolchain <> " && cargo test --offline --workspace -- --show-output"
 
-  it "plans dpm build and dpm test for Daml" $ do
-    let files = filesWith [("daml.yaml", "sdk-version: 3.6.3\n")]
-    [run] <- pure (planRepo target files)
-    plannedTest run `shouldSatisfy` (T.isInfixOf "dpm build && dpm test")
+    it "runs npm's install without scripts, then the scripts, the build and the tests offline" $ do
+      [run] <- pure (planned [("package.json", "{\"scripts\": {\"build\": \"tsc\", \"test\": \"jest\"}}"), ("package-lock.json", "{}")])
+      plannedFetch run `shouldSatisfy` T.isSuffixOf "npm ci --ignore-scripts --no-audit --no-fund"
+      plannedTest run
+        `shouldBe` inRepository
+          <> "export PATH=/opt/toolchains/node22/bin:$PATH npm_config_nodedir=/opt/toolchains/node22"
+          <> " && npm rebuild && npm run --if-present prepare && echo '[dfreview] setup done'"
+          <> " && { npm run build; echo '[dfreview] build exited' $?; } && npm test"
+      plannedSources run `shouldBe` ["source", "npm"]
 
-  it "plans maven for a pom" $ do
-    let files = filesWith [("pom.xml", "<project><maven.compiler.release>21</maven.compiler.release></project>")]
-    [run] <- pure (planRepo target files)
-    plannedFetch run `shouldSatisfy` (T.isInfixOf "mvn -B -ntp test dependency:resolve-plugins")
-    plannedTest run `shouldSatisfy` (T.isInfixOf "mvn -B -ntp -o test")
+    it "uses pnpm when the repository has pnpm's lock file" $ do
+      [run] <- pure (planned [("package.json", "{\"scripts\": {\"test\": \"vitest\"}}"), ("pnpm-lock.yaml", "")])
+      plannedFetch run `shouldSatisfy` T.isInfixOf "corepack enable --install-directory /w/shims"
+      plannedFetch run `shouldSatisfy` T.isSuffixOf "corepack pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile"
+      plannedTest run `shouldSatisfy` T.isSuffixOf "echo '[dfreview] setup done' && corepack pnpm test"
 
-  it "plans a queued run from the repository's fetch and the template's command" $ do
-    let files = filesWith [("Cargo.toml", "[package]\n")]
-        queued = QueuedRun {queuedId = "a1", queuedRepo = "example/repo", queuedTemplate = CargoTest, queuedArgs = ["--features", "a,b"], queuedLocalnet = False}
-    case planQueued versions target files queued of
-      Right run -> do
-        plannedFetch run `shouldSatisfy` (T.isInfixOf "cargo generate-lockfile")
-        plannedTest run `shouldSatisfy` (T.isInfixOf "cargo test --offline --features 'a,b' -- --show-output")
-      Left refusal -> expectationFailure (show refusal)
+    it "only downloads the dependencies of a Node project with no build or test script" $ do
+      [run] <- pure (planned [("package.json", "{\"name\": \"x\"}")])
+      plannedTest run `shouldBe` ""
 
-  it "refuses a queued run whose repository the plan does not clone" $ do
-    let bad = target {targetRepo = "../escape"}
-        queued = QueuedRun {queuedId = "a1", queuedRepo = "../escape", queuedTemplate = GoTest, queuedArgs = [], queuedLocalnet = False}
-    isLeft (planQueued versions bad emptyFiles queued) `shouldBe` True
+    it "runs go test with downloads switched off" $ do
+      [run] <- pure (planned [("go.mod", "module example.com/x\n\ngo 1.26\n")])
+      plannedFetch run `shouldSatisfy` T.isSuffixOf "export PATH=/opt/toolchains/go126/bin:$PATH GOTOOLCHAIN=auto GOWORK=off && go mod download"
+      plannedTest run `shouldSatisfy` T.isSuffixOf "export GOFLAGS=-mod=mod GOPROXY=off && go test ./..."
 
-  it "quotes the repository and the reference of every clone" $ do
-    let command = cloneCommand "example/repo" "v1.2.3"
-    command `shouldSatisfy` (T.isInfixOf "https://github.com/example/repo.git")
-    command `shouldSatisfy` (T.isInfixOf "SHA=")
+    it "downloads a Python project's declared requirements as wheels, and installs them offline" $ do
+      [run] <- pure (planned [("pyproject.toml", "[project]\ndependencies = [\"pydantic>=2\"]\n[project.optional-dependencies]\ntest = [\"pytest\"]\n")])
+      plannedFetch run `shouldSatisfy` T.isSuffixOf "python -m pip download --only-binary=:all: --dest /w/wheels 'setuptools' 'wheel' 'pydantic>=2' 'pytest'"
+      plannedTest run `shouldSatisfy` T.isInfixOf "pip install --no-index --find-links /w/wheels --no-build-isolation ."
+      plannedTest run `shouldSatisfy` T.isSuffixOf "echo '[dfreview] setup done' && python -m pytest --verbosity=0"
 
-  it "plans no run for a repository or commit it does not clone" $ do
-    planRepo target {targetRepo = "has space"} emptyFiles `shouldBe` []
-    planRepo target {targetSha = "rm -rf /"} emptyFiles `shouldBe` []
+    it "puts the image's Daml SDK on the PATH for a project that pins it" $ do
+      [run] <- pure (planned [("daml.yaml", "sdk-version: 3.6.3\n")])
+      plannedTest run `shouldBe` inRepository <> "export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && dpm build && dpm test"
+      plannedSources run `shouldBe` ["source"]
 
-  it "plans at most the limits say" $ do
+    it "installs another Daml SDK 3 in phase 1" $ do
+      [run] <- pure (planned [("daml.yaml", "sdk-version: 3.7.1\n")])
+      plannedFetch run `shouldSatisfy` T.isSuffixOf "export DPM_HOME=/w/dpm PATH=/opt/dpm/3.6.3/bin:$PATH && dpm install 3.7.1"
+      plannedSources run `shouldBe` ["source", "daml"]
+
+    it "does not run a project that pins Daml SDK 2, and says why" $ do
+      [run] <- pure (planned [("daml.yaml", "sdk-version: 2.10.0\n")])
+      plannedSkip run `shouldBe` Just "the project pins Daml SDK 2.10.0, and the test environment runs SDK 3 only"
+
+    it "tests each package of a multi-package Daml project in its own folder" $ do
+      [run] <- pure (planned [("multi-package.yaml", "packages:\n  - ./main\n  - ./test\n")])
+      plannedTest run `shouldSatisfy` T.isInfixOf "dpm build --all && dfr_failed=0 && { echo '[dfreview] dpm test in ./main'; (cd './main' && dpm test) || dfr_failed=1; }"
+      plannedTest run `shouldSatisfy` T.isSuffixOf "[ \"$dfr_failed\" = 0 ]"
+
+    it "tells Maven about the proxy through its settings file" $ do
+      [run] <- pure (planned [("pom.xml", "<project><maven.compiler.release>21</maven.compiler.release></project>")])
+      plannedFetch run `shouldSatisfy` T.isInfixOf "<host>$proxy_host</host><port>$proxy_port</port>"
+      plannedFetch run `shouldSatisfy` T.isInfixOf "mvn -B -ntp test dependency:resolve-plugins"
+      plannedTest run `shouldSatisfy` T.isSuffixOf "export JAVA_HOME=/opt/toolchains/jdk21 PATH=/opt/toolchains/jdk21/bin:$PATH && mvn -B -ntp -o test"
+
+    it "gives a repository with two builds two runs with different ids" $ do
+      runs <- pure (planned [("Cargo.toml", "[package]\n"), ("daml.yaml", "sdk-version: 3.6.3\n")])
+      map plannedCommand runs `shouldBe` ["cargo test", "dpm test"]
+      map plannedId runs `shouldSatisfy` (\ids -> length ids == 2 && take 1 ids /= drop 1 ids)
+
+  describe "a run the model asked for" $ do
+    let queued template args = QueuedRun {queuedId = "a1", queuedRepo = "example/repo", queuedTemplate = template, queuedArgs = args, queuedLocalnet = False}
+        asked files template args = planQueued versions ["3.6.3"] target (filesWith files) (queued template args)
+
+    it "clones and downloads like the repository's own run, then runs the template's command in the repository" $
+      case asked [("Cargo.toml", "[package]\n")] CargoTest ["--features", "a,b"] of
+        Left refusal -> expectationFailure (show refusal)
+        Right run -> do
+          plannedFetch run `shouldSatisfy` T.isPrefixOf "exec 2>&1 && git init -q /w/src"
+          plannedFetch run `shouldSatisfy` T.isSuffixOf "cargo generate-lockfile && cargo fetch"
+          plannedTest run `shouldBe` inRepository <> "cargo test --offline --features 'a,b' -- --show-output"
+
+    it "uses the toolchain of the template's language, whatever else the repository holds" $
+      case asked [("package.json", "{}"), ("daml.yaml", "sdk-version: 3.6.3\n")] DamlTest [] of
+        Left refusal -> expectationFailure (show refusal)
+        Right run -> plannedTest run `shouldBe` inRepository <> "export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && dpm build && dpm test"
+
+    it "refuses a template for a language the repository does not have" $
+      asked [("Cargo.toml", "[package]\n")] GoTest [] `shouldBe` Left "the repository has no readable go.mod at the delivered commit"
+
+    it "refuses a repository whose name is not safe on a command line" $
+      planQueued versions [] target {targetRepo = "../escape"} emptyFiles (queued GoTest []) `shouldSatisfy` isLeft
+
+  it "plans at most as many runs as the limits allow" $ do
     let files = filesWith [("Cargo.toml", "[package]\n")]
         targets = [target {targetRepo = "example/r" <> T.pack (show n)} | n <- [1 .. 12 :: Int]]
-        limits = defaultLimits
-    length (planAll limits versions (const (Just files)) targets []) `shouldSatisfy` (<= 8)
+    length (planAll limits versions [] (const (Just files)) targets []) `shouldBe` 8
+
+  describe "reading build files" $ do
+    it "reads a plain toolchain pin, old style and new" $ do
+      toolchainPin "nightly-2026-01-01\n" `shouldBe` Just ToolchainPin {pinChannel = "nightly-2026-01-01", pinComponents = [], pinTargets = []}
+      toolchainPin "[toolchain]\nchannel = \"1.80.0\"\ntargets = [\"wasm32-unknown-unknown\"]\nprofile = \"minimal\"\n"
+        `shouldBe` Just ToolchainPin {pinChannel = "1.80.0", pinComponents = [], pinTargets = ["wasm32-unknown-unknown"]}
+
+    it "refuses a toolchain file that points rustup at a folder of the repository" $
+      toolchainPin "[toolchain]\npath = \"./my-toolchain\"\n" `shouldBe` Nothing
+
+    it "refuses a toolchain name that could be read as an option" $
+      toolchainPin "[toolchain]\nchannel = \"--help\"\n" `shouldBe` Nothing
+
+    it "leaves addresses, options and local paths out of the requirements" $ do
+      requirementLines "requests>=2\n-r other.txt\ngit+https://example.org/x.git\n./local  # a path\nnumpy # pinned later\n"
+        `shouldBe` ["requests>=2", "numpy"]
+      declaredRequirements (filesWith [("pyproject.toml", "[build-system]\nrequires = [\"hatchling\", \"x @ https://example.org/x.whl\"]\n")])
+        `shouldBe` ["hatchling"]
+
+    it "refuses a Daml package folder outside the repository" $ do
+      damlPackages "packages: [./a, ./b]\n" `shouldBe` Just ["./a", "./b"]
+      damlPackages "packages:\n  - ../elsewhere\n" `shouldBe` Nothing
 
 isLeft :: Either a b -> Bool
 isLeft = \case
   Left _ -> True
   Right _ -> False
 
+target :: Target
+target = Target {targetRepo = "example/repo", targetSha = "0123456789abcdef0123456789abcdef01234567", targetHow = "", targetGuessed = False, targetBeforeReport = True}
+
 filesWith :: [(FilePath, Text)] -> ProjectFiles
 filesWith files = ProjectFiles (Map.fromList files)
 
-defaultLimits :: TestLimits
-defaultLimits =
+limits :: TestLimits
+limits =
   TestLimits
     { testMinutesPerReview = 60
     , testMinutesPerStep = 15
     , testPlannedRuns = 8
     , testAgentRuns = 4
-    , testContainer = ContainerLimits 4 8 4096 2 50
+    , testContainer = ContainerLimits {containerCpus = 4, containerMemoryGiB = 8, containerPids = 4096, containerTmpGiB = 2, containerLogMiB = 50}
     , testDiskGiB = 30
     }
 
@@ -117,5 +189,5 @@ versions :: Versions
 versions =
   Versions
     { versionsMainnet = "0.9.3"
-    , versionsPinned = Map.fromList [(version, Bundle "https://example.org/bundle.tar.gz" "") | version <- ["0.6.11", "0.9.3", "0.9.4"]]
+    , versionsPinned = Map.fromList [(version, Bundle {bundleUrl = "https://example.org/bundle.tar.gz", bundleSha256 = ""}) | version <- ["0.6.11", "0.9.3", "0.9.4"]]
     }

@@ -1,7 +1,11 @@
--- | The planner of JVM builds. Maven, Gradle and sbt learn what a build
--- needs only by running it, so phase 1 runs the build through its tests
--- with no test selected, which fills the caches under @/w@, and phase 2
--- runs the tests offline.
+-- | The planner for JVM builds: Maven, Gradle and sbt.
+--
+-- These tools find out what a build needs only by running it. Phase 1
+-- therefore runs the build up to its tests with no test selected, which
+-- fills the tool's caches under @\/w@. Phase 2 runs the tests offline.
+--
+-- None of the three reads the @HTTPS_PROXY@ variable, so phase 1 tells
+-- each of them about the session's proxy in the way that tool understands.
 module Dfreview.Sandbox.Plan.Jvm
   ( mavenPlan
   , gradlePlan
@@ -13,9 +17,10 @@ import Data.Char (digitToInt, isDigit)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (Regex, allCaptures, regex)
-import Dfreview.Sandbox.Plan.Common (LangPlan (..))
+import Dfreview.Regex (Regex, allCaptures, captures, regex)
+import Dfreview.Sandbox.Plan.Common
 import Dfreview.Sandbox.Project (ProjectFiles, filesOf)
+import Text.Read (readMaybe)
 
 -- | The JDKs of the run image, each at @/opt/toolchains/jdk<major>@.
 jdks :: [Int]
@@ -33,17 +38,6 @@ jdkFor declared newest = case declared of
     firstAtLeast v = case filter (>= v) jdks of
       (j : _) -> j
       [] -> newest
-
--- | @export JAVA_HOME=... PATH=...@ for one JDK.
-javaHome :: Int -> Text
-javaHome j =
-  "export JAVA_HOME=/opt/toolchains/jdk"
-    <> shown
-    <> " PATH=/opt/toolchains/jdk"
-    <> shown
-    <> "/bin:$PATH && "
-  where
-    shown = T.pack (show j)
 
 -- | The newest Java version a build file names, by the spellings its tool
 -- writes, each group of the pattern one spelling.
@@ -78,81 +72,88 @@ gradleJava =
     \|\\bJavaVersion\\.VERSION_(?:1_)?(\\d{1,2})\\b\
     \|\\b(?:source|target)Compatibility[ \\t]*=[ \\t]*['\"]?(?:1\\.)?(\\d{1,2})\\b)"
 
--- | The Gradle version a wrapper's properties name in the distribution's
--- address, @8.10.2@ for one.
-wrapperGradle :: Text -> Maybe Text
-wrapperGradle properties = case filter (T.isInfixOf "distributionUrl") (T.lines properties) of
-  (line : _) ->
-    let after = fst (T.breakOn "gradle-" line)
-        name = snd (T.breakOnEnd "gradle-" (T.drop (T.length after) line))
-        version = T.takeWhile (\c -> isDigit c || c == '.') name
-     in if T.null version then Nothing else Just version
-  [] -> Nothing
+-- | The major version of Gradle that a wrapper's properties file names in
+-- the address of its distribution, such as 8 for @gradle-8.10.2-bin.zip@.
+wrapperGradleMajor :: Text -> Maybe Int
+wrapperGradleMajor properties = do
+  [major] <- captures (regex "distributionUrl.*gradle-(\\d+)\\.") properties
+  readMaybe (T.unpack major)
 
-gradleMajor :: Text -> Int
-gradleMajor version = case T.splitOn "." version of
-  (first : _) -> readInt (T.unpack first)
-  [] -> 0
-  where
-    readInt s = case reads s of [(n, "")] -> n :: Int; _ -> 0
+-- | Shell commands that read the proxy's host and port out of
+-- @HTTPS_PROXY@ into the variables @proxy_host@ and @proxy_port@.
+readProxy :: [Text]
+readProxy = ["p=${HTTPS_PROXY#http://}", "proxy_host=${p%:*}", "proxy_port=${p##*:}"]
 
--- | The plan of a Maven build. Phase 1 runs its test phase with a method
--- filter no test has, which fills the caches, and writes the proxy's
--- settings, which Maven reads from there alone; phase 2 runs the tests
--- offline.
+-- | A command that tells every JVM started after it to use the proxy.
+-- Gradle and sbt take their proxy from these system properties.
+proxyForJvm :: Text
+proxyForJvm =
+  "export JAVA_TOOL_OPTIONS=\"-Dhttps.proxyHost=$proxy_host -Dhttps.proxyPort=$proxy_port -Dhttp.proxyHost=$proxy_host -Dhttp.proxyPort=$proxy_port\""
+
+-- | The plan for a Maven build. Maven takes its proxy only from its
+-- settings file, so phase 1 writes one. The test phase then runs with a
+-- filter that matches no test, which downloads every plugin and
+-- dependency the tests need.
 mavenPlan :: ProjectFiles -> LangPlan
 mavenPlan files =
-  LangPlan
-    { langFetch =
-        javaHome j
-          <> "p=${HTTPS_PROXY#http://} && mkdir -p /w/home/.m2 && printf '%s\\n' '<settings><proxies><proxy><id>dfreview</id><active>true</active><protocol>http</protocol><host>'\"${p%:*}\"'</host><port>'\"${p##*:}\"'</port></proxy></proxies></settings>' > /w/home/.m2/settings.xml && mvn -B -ntp test dependency:resolve-plugins -Dtest='*#dfreviewFetchOnly' -Dsurefire.failIfNoSpecifiedTests=false -Dmaven.test.failure.ignore=true"
-    , langTest = Just (javaHome j <> "mvn -B -ntp -o test")
-    , langWords =
-        "the Maven build through its test phase with no test run, then mvn test offline, on JDK "
-          <> T.pack (show j)
+  emptyPlan
+    { langEnv = javaToolchain (jdkFor (filesOf "pom.xml" files >>= newestJava pomJava) 25)
+    , langSources = ["maven"]
+    , langFetch =
+        readProxy
+          <> [ "mkdir -p /w/home/.m2"
+             , "printf '%s\\n' \"<settings><proxies><proxy><id>dfreview</id><active>true</active><protocol>http</protocol><host>$proxy_host</host><port>$proxy_port</port></proxy></proxies></settings>\" > /w/home/.m2/settings.xml"
+             , "mvn -B -ntp test dependency:resolve-plugins -Dtest='*#dfreviewFetchOnly' -Dsurefire.failIfNoSpecifiedTests=false -Dmaven.test.failure.ignore=true"
+             ]
+    , langTest = ["mvn -B -ntp -o test"]
+    , langCommand = "mvn test"
     }
-  where
-    j = jdkFor (filesOf "pom.xml" files >>= newestJava pomJava) 25
 
--- | The plan of a Gradle build. Phase 1 writes the properties that make the
--- image's JDKs the build's toolchains, runs the test task with no test
--- selected, and phase 2 runs @gradle test@ offline.
+-- | The plan for a Gradle build.
+--
+-- The image has Gradle 8 and 9. A wrapper that asks for a version before 9
+-- gets Gradle 8, which runs on Java 21 at most; anything else gets 9.
+--
+-- Phase 1 writes two files into Gradle's home under @\/w@. The properties
+-- file makes the image's JDKs the only toolchains and forbids Gradle to
+-- download another. The init script lets a test task succeed when its
+-- filter matches no test, which is how phase 1 runs the build without
+-- running the tests.
 gradlePlan :: ProjectFiles -> LangPlan
 gradlePlan files =
-  LangPlan
-    { langFetch =
-        tc
-          <> "mkdir -p /w/gradle/init.d && printf '%s\\n' 'org.gradle.java.installations.paths=/opt/toolchains/jdk17,/opt/toolchains/jdk21,/opt/toolchains/jdk25' 'org.gradle.java.installations.auto-download=false' > /w/gradle/gradle.properties && gradle --no-daemon --console=plain test --tests dfreview.FetchOnly"
-    , langTest = Just (tc <> "gradle --offline --no-daemon --console=plain test")
-    , langWords =
-        "the Gradle build of its tests with no test run, then gradle test offline, with Gradle "
-          <> T.pack (show g)
-          <> ", on JDK "
-          <> T.pack (show j)
+  emptyPlan
+    { langEnv =
+        [ ("JAVA_HOME", "/opt/toolchains/jdk" <> T.pack (show jdk))
+        , ("PATH", "/opt/toolchains/gradle" <> T.pack (show gradle) <> "/bin:/opt/toolchains/jdk" <> T.pack (show jdk) <> "/bin:$PATH")
+        , ("GRADLE_USER_HOME", "/w/gradle")
+        ]
+    , langSources = ["gradle"]
+    , langFetch =
+        readProxy
+          <> [ proxyForJvm
+             , "mkdir -p /w/gradle/init.d"
+             , "printf '%s\\n' 'org.gradle.java.installations.paths=/opt/toolchains/jdk17,/opt/toolchains/jdk21,/opt/toolchains/jdk25' 'org.gradle.java.installations.auto-download=false' > /w/gradle/gradle.properties"
+             , "printf '%s\\n' 'allprojects { tasks.withType(Test).configureEach { filter.failOnNoMatchingTests = false } }' > /w/gradle/init.d/dfreview.gradle"
+             , "gradle --no-daemon --console=plain test --tests dfreview.FetchOnly"
+             ]
+    , langTest = ["gradle --offline --no-daemon --console=plain test"]
+    , langCommand = "gradle test"
     }
   where
-    -- The image has Gradle 8 and 9: a wrapper's 9 or later runs with 9, an
-    -- older one with 8, which runs on Java 21 at most.
-    wanted = filesOf "gradle/wrapper/gradle-wrapper.properties" files >>= wrapperGradle
-    g = case fmap gradleMajor wanted of
-      Just version | version < 9 -> 8 :: Int
+    gradle = case filesOf "gradle/wrapper/gradle-wrapper.properties" files >>= wrapperGradleMajor of
+      Just major | major < 9 -> 8 :: Int
       _ -> 9
-    j = jdkFor (javaOf (filesOf "build.gradle" files <> filesOf "build.gradle.kts" files)) (if g == 8 then 21 else 25)
-    tc =
-      "export JAVA_HOME=/opt/toolchains/jdk"
-        <> T.pack (show j)
-        <> " PATH=/opt/toolchains/gradle"
-        <> T.pack (show g)
-        <> "/bin:$PATH && "
-    javaOf (Just build) = newestJava gradleJava build
-    javaOf Nothing = Nothing
+    declaredJava = filesOf "build.gradle" files <> filesOf "build.gradle.kts" files >>= newestJava gradleJava
+    jdk = jdkFor declaredJava (if gradle == 8 then 21 else 25)
 
--- | The plan of an sbt build, on JDK 17, which compiles every Scala release
--- since mid-2021.
+-- | The plan for an sbt build, on JDK 17, which compiles every Scala
+-- release since the middle of 2021.
 sbtPlan :: LangPlan
 sbtPlan =
-  LangPlan
-    { langFetch = javaHome 17 <> "sbt -java-home /opt/toolchains/jdk17 -batch -no-colors Test/compile"
-    , langTest = Just (javaHome 17 <> "sbt -java-home /opt/toolchains/jdk17 -batch -no-colors test")
-    , langWords = "sbt Test/compile, then sbt test offline, on JDK 17"
+  emptyPlan
+    { langEnv = javaToolchain 17
+    , langSources = ["sbt", "maven"]
+    , langFetch = readProxy <> [proxyForJvm, "sbt -batch -no-colors Test/compile"]
+    , langTest = ["sbt -batch -no-colors test"]
+    , langCommand = "sbt test"
     }

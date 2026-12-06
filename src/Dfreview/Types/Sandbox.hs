@@ -106,6 +106,9 @@ data PlannedRun = PlannedRun
   -- ^ The groups of approved hosts phase 1 may reach: @npm@, @rust@.
   , plannedLocalnet :: Maybe Text
   -- ^ The Splice version of the LocalNet that phase 2 runs on, if any.
+  , plannedSkip :: Maybe Text
+  -- ^ Why the run is not started at all, if it is not: for example a
+  -- project that needs a toolchain the test environment does not have.
   }
   deriving stock (Eq, Show, Generic)
 

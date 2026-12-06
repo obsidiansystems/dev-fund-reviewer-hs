@@ -1,174 +1,207 @@
--- | The plan of a review's runs: one planner per ecosystem, the run of a
--- template the model asked for, and the order the runs go in. Every
--- command is planned here, from the build files at the delivered commit;
--- nothing that reaches a container is taken from the plan's wording.
+-- | The plan of a review's runs.
+--
+-- Each run is two shell commands for two containers. Phase 1 clones the
+-- delivered commit and downloads dependencies through the session's proxy.
+-- Phase 2 builds and tests with no network. This module writes both
+-- commands, from three kinds of pieces:
+--
+-- * the clone, which is the same for every run;
+-- * a 'LangPlan' from the planner of the repository's language
+--   ("Dfreview.Sandbox.Plan.Common"), which says what to download and how
+--   to build and test;
+-- * for a run the model asked for, the command of its template
+--   ("Dfreview.Sandbox.Templates") in place of the project's own test.
+--
+-- Nothing in a command is taken from text that a grantee or the model
+-- wrote, except through checks that allow only safe characters
+-- ("Dfreview.Sandbox.Shell").
 module Dfreview.Sandbox.Plan
-  ( planRepo
+  ( planAll
+  , planRepo
   , planQueued
-  , planAll
   , cloneCommand
-  , restoreConfig
+  , heldFiles
+  , fetchCommand
+  , testCommand
   ) where
 
 import Data.List (find)
-import Data.Maybe (mapMaybe)
+import Data.Maybe (maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Dfreview.Config (TestLimits (..))
+import Dfreview.Json (sha1Hex)
 import Dfreview.Sandbox.Localnet (Versions, pickVersion)
-import Dfreview.Sandbox.Plan.Common (LangPlan (..))
+import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, exports)
 import Dfreview.Sandbox.Plan.Daml (damlPlan)
 import Dfreview.Sandbox.Plan.Go (goPlan)
 import Dfreview.Sandbox.Plan.Jvm (gradlePlan, mavenPlan, sbtPlan)
 import Dfreview.Sandbox.Plan.Node (nodePlan)
-import Dfreview.Sandbox.Plan.PyProject (pythonPlan)
+import Dfreview.Sandbox.Plan.Python (pythonPlan)
 import Dfreview.Sandbox.Plan.Rust (rustPlan)
 import Dfreview.Sandbox.Project (ProjectFiles, hasFile)
 import Dfreview.Sandbox.Shell (shellQuote, validRef, validRepo, validSha)
 import Dfreview.Sandbox.Templates (templateCommand)
 import Dfreview.Types.Milestone (Target (..))
-import Dfreview.Types.Sandbox (PlannedRun (..), QueuedRun (..))
-import Dfreview.Json (sha1Hex)
+import Dfreview.Types.Sandbox (PlannedRun (..), QueuedRun (..), RunTemplate (..))
 
--- | The command that clones exactly the delivered ref, never the default
--- branch, and prints the commit it resolved to, before anything else runs.
+-- | Configuration files that a repository may contain and that tell a
+-- package manager where to download from, or make it run code of the
+-- repository. Phase 1 moves them aside, so that downloads go only where
+-- the plan sends them and no code of the repository runs while the network
+-- is reachable. Phase 2 puts them back.
+heldFiles :: [Text]
+heldFiles =
+  [ ".cargo/config"
+  , ".cargo/config.toml"
+  , ".npmrc"
+  , ".yarnrc"
+  , ".yarnrc.yml"
+  , ".pnpmfile.cjs"
+  , "pip.conf"
+  , ".pip/pip.conf"
+  , ".pypirc"
+  ]
+
+-- | The start of phase 1: fetch exactly the delivered commit or tag into
+-- @\/w\/src@, print the commit that was checked out, and move the
+-- 'heldFiles' aside. It leaves the shell in @\/w\/src@.
 cloneCommand :: Text -> Text -> Text
-cloneCommand repo ref
-  | validSha ref = "exec 2>&1 && git init -q /w/src && cd /w/src && git remote add origin " <> url <> " && git fetch -q --depth 1 origin " <> shellQuote ref <> " && echo \"SHA=$(git rev-parse FETCH_HEAD)\" && git checkout -q FETCH_HEAD"
-  | otherwise = "exec 2>&1 && git clone -q --no-checkout --depth 1 --branch " <> shellQuote ref <> " " <> url <> " /w/src && cd /w/src && echo \"SHA=$(git rev-parse HEAD)\" && git checkout -q HEAD"
+cloneCommand repo ref = chain (["exec 2>&1"] <> fetchRef <> [holdConfig])
   where
     url = shellQuote ("https://github.com/" <> repo <> ".git")
+    fetchRef
+      | validSha ref =
+          [ "git init -q /w/src"
+          , "cd /w/src"
+          , "git remote add origin " <> url
+          , "git fetch -q --depth 1 origin " <> shellQuote ref
+          , "echo \"SHA=$(git rev-parse FETCH_HEAD)\""
+          , "git checkout -q FETCH_HEAD"
+          ]
+      | otherwise =
+          [ "git clone -q --no-checkout --depth 1 --branch " <> shellQuote ref <> " " <> url <> " /w/src"
+          , "cd /w/src"
+          , "echo \"SHA=$(git rev-parse HEAD)\""
+          , "git checkout -q HEAD"
+          ]
+    holdConfig =
+      "for f in "
+        <> T.unwords heldFiles
+        <> "; do if [ -e \"$f\" ]; then mkdir -p \"/w/held/$(dirname \"$f\")\" && mv \"$f\" \"/w/held/$f\"; fi; done"
 
--- | The first step of phase 2: the configuration files held out of phase 1
--- go back before the build runs.
-restoreConfig :: Text
-restoreConfig = "if [ -d /w/held ]; then cp -a /w/held/. /w/src/; fi"
+-- | The whole command of phase 1: the clone, then the language's
+-- toolchain and its downloads.
+fetchCommand :: Text -> LangPlan -> Text
+fetchCommand clone plan = chain ([clone] <> exports (langEnv plan) <> langFetch plan)
 
--- | The host groups a fetch reaches: every planner names its own.
-sourcesOf :: Text -> [Text]
-sourcesOf fetch =
-  concat
-    [ ["source" | T.isInfixOf "git " fetch]
-    , ["npm" | T.isInfixOf "npm " fetch || T.isInfixOf "pnpm" fetch || T.isInfixOf "yarn" fetch]
-    , ["rust" | T.isInfixOf "cargo" fetch || T.isInfixOf "rustup" fetch]
-    , ["python" | T.isInfixOf "pip" fetch]
-    , ["go" | T.isInfixOf "go mod" fetch]
-    , ["maven" | T.isInfixOf "mvn" fetch]
-    , ["gradle" | T.isInfixOf "gradle" fetch]
-    , ["sbt" | T.isInfixOf "sbt" fetch]
-    , ["daml" | T.isInfixOf "dpm install" fetch]
-    ]
+-- | The whole command of phase 2: go to the repository, put the held
+-- configuration files back, set up the toolchain and what phase 1
+-- downloaded, and run the given commands.
+testCommand :: LangPlan -> [Text] -> Text
+testCommand plan own =
+  chain (["cd /w/src", "if [ -d /w/held ]; then cp -a /w/held/. /w/src/; fi"] <> exports (langEnv plan) <> langSetup plan <> own)
 
--- | The runs of one target: its first language's plan, then Daml and JVM
--- when the delivery has them too. A repository with no build files runs
--- none, which its result says.
-planRepo :: Target -> ProjectFiles -> [PlannedRun]
-planRepo target files
-  | not (validRepo (targetRepo target)) || not (validRef (targetSha target)) = []
-  | otherwise = runs
+-- | Every build of a repository that the review runs by itself, each with
+-- a label that tells its run apart: the first of Node, Rust, Python and Go
+-- that the repository has, then Daml, then one JVM build.
+ownPlans :: [Text] -> Target -> ProjectFiles -> [(Text, LangPlan)]
+ownPlans imageSdks target files =
+  take 1 (concat [node, has ["Cargo.toml"] (rustPlan files), python, has ["go.mod"] (goPlan files)])
+    <> [(" (Daml)", damlPlan imageSdks files) | hasAny ["daml.yaml", "multi-package.yaml"]]
+    <> take 1 (concat [gradle, maven, sbt])
   where
-    clone = cloneCommand (targetRepo target) (targetSha target)
-    runs = languagePlans <> extraPlans
-    languagePlans = case firstLanguage of
-      Just plan -> [one "" plan Nothing]
-      Nothing -> []
-    firstLanguage
-      | hasFile "package.json" files = nodePlan files
-      | hasFile "Cargo.toml" files = Just (rustPlan files)
-      | hasFile "pyproject.toml" files || hasFile "setup.py" files = Just (pythonPlan files (targetSha target))
-      | hasFile "go.mod" files = Just (goPlan files)
-      | otherwise = Nothing
-    extraPlans =
-      [one " (Daml)" (damlPlan files clone "") Nothing | hasFile "daml.yaml" files || hasFile "multi-package.yaml" files]
-        <> [ one " (Maven)" (mavenPlan files) Nothing
-           | hasFile "pom.xml" files && not (hasFile "build.gradle" files)
-           ]
-        <> [ one " (Gradle)" (gradlePlan files) Nothing
-           | hasFile "build.gradle" files || hasFile "build.gradle.kts" files
-           ]
-        <> [one " (sbt)" sbtPlan Nothing | hasFile "build.sbt" files]
-    one :: Text -> LangPlan -> Maybe Text -> PlannedRun
-    one suffix plan localnet =
-      PlannedRun
-        { plannedId = "repo-" <> T.take 8 (sha1Hex (TE.encodeUtf8 (subjectOf target <> suffix)))
-        , plannedRepo = subjectOf target <> suffix
-        , plannedSha = targetSha target
-        , plannedCommand = mainCommand (langTest plan)
-        , plannedFetch = if langFetch plan == clone then clone else clone <> " && " <> langFetch plan
-        , plannedTest = maybe "true" (\t -> restoreConfig <> " && " <> t) (langTest plan)
-        , plannedSources = sourcesOf (langFetch plan)
-        , plannedLocalnet = localnet
-        }
-    subjectOf t = targetRepo t <> " at " <> targetSha t
+    hasAny = any (`hasFile` files)
+    has paths plan = [("", plan) | hasAny paths]
+    node = [("", plan) | plan <- maybeToList (nodePlan files)]
+    python = has ["pyproject.toml", "setup.py"] (pythonPlan files (targetSha target))
+    gradle = [(" (Gradle)", gradlePlan files) | hasAny ["build.gradle", "build.gradle.kts"]]
+    maven = [(" (Maven)", mavenPlan files) | hasAny ["pom.xml"]]
+    sbt = [(" (sbt)", sbtPlan) | hasAny ["build.sbt"]]
 
--- | The project's own command, as the comment shows it: the last command
--- of the test's chain.
-mainCommand :: Maybe Text -> Text
-mainCommand = maybe "no test" (lastSegment . lastAnd)
+-- | The runs the review makes of one delivered repository by itself. A
+-- repository or commit whose name is not safe to put on a command line
+-- gets none.
+planRepo :: [Text] -> Target -> ProjectFiles -> [PlannedRun]
+planRepo imageSdks target files
+  | not (cloneable target) = []
+  | otherwise =
+      [ run {plannedId = "repo-" <> T.take 8 (sha1Hex (TE.encodeUtf8 (plannedRepo run)))}
+      | (label, plan) <- ownPlans imageSdks target files
+      , let run = plannedRun target (subject <> label) plan (langCommand plan) (langTest plan)
+      ]
   where
-    lastAnd t = case T.breakOnEnd " && " t of
-      (_, rest) | T.null (T.strip rest) -> t
-      (_, rest) -> rest
-    lastSegment cmd = T.strip (T.takeWhile (/= ';') cmd)
+    subject = targetRepo target <> " at " <> targetSha target
 
--- | The run of one template the model asked for: the same fetch its
--- repository's plan makes, and the template's command as its test. The
--- model's arguments are checked before any of it is planned.
-planQueued :: Versions -> Target -> ProjectFiles -> QueuedRun -> Either Text PlannedRun
-planQueued versions target files queued = do
-  if not (validRepo (targetRepo target)) || not (validRef (targetSha target))
-    then Left ("the repository or its commit is not one the test environment clones: " <> targetRepo target)
-    else do
+cloneable :: Target -> Bool
+cloneable target = validRepo (targetRepo target) && validRef (targetSha target)
+
+-- | One run: the two commands for a language plan and the commands to run
+-- as the test. A plan that says why it is not run gives a run that is
+-- skipped with that reason. No test commands gives a run that only
+-- downloads the dependencies.
+plannedRun :: Target -> Text -> LangPlan -> Text -> [Text] -> PlannedRun
+plannedRun target subject plan shown own =
+  PlannedRun
+    { plannedId = ""
+    , plannedRepo = subject
+    , plannedSha = targetSha target
+    , plannedCommand = shown
+    , plannedFetch = fetchCommand (cloneCommand (targetRepo target) (targetSha target)) plan
+    , plannedTest = if null own then "" else testCommand plan own
+    , plannedSources = "source" : langSources plan
+    , plannedLocalnet = Nothing
+    , plannedSkip = langSkip plan
+    }
+
+-- | The language plan that a template's command needs, or why the
+-- repository cannot run that template.
+planFor :: [Text] -> Target -> ProjectFiles -> RunTemplate -> Either Text LangPlan
+planFor imageSdks target files template = case template of
+  NodeScript -> maybe (missing "package.json") Right (nodePlan files)
+  CargoTest -> needs ["Cargo.toml"] (rustPlan files)
+  CargoBuild -> needs ["Cargo.toml"] (rustPlan files)
+  GoTest -> needs ["go.mod"] (goPlan files)
+  Pytest -> needs ["pyproject.toml", "setup.py"] (pythonPlan files (targetSha target))
+  DamlTest -> needs ["daml.yaml", "multi-package.yaml"] (damlPlan imageSdks files)
+  MavenTest -> needs ["pom.xml"] (mavenPlan files)
+  GradleTest -> needs ["build.gradle", "build.gradle.kts"] (gradlePlan files)
+  where
+    missing path = Left ("the repository has no readable " <> path <> " at the delivered commit")
+    needs paths plan
+      | not (any (`hasFile` files) paths) = missing (T.intercalate " or " (map T.pack paths))
+      | Just why <- langSkip plan = Left why
+      | otherwise = Right plan
+
+-- | The run of one template that the model asked for. Its phase 1 is the
+-- same as that of the repository's own run in that language. Its phase 2
+-- runs the template's command in place of the project's own test. 'Left'
+-- says why the run is refused.
+planQueued :: Versions -> [Text] -> Target -> ProjectFiles -> QueuedRun -> Either Text PlannedRun
+planQueued versions imageSdks target files queued
+  | not (cloneable target) = Left ("the repository or its commit is not one the test environment clones: " <> targetRepo target)
+  | otherwise = do
       command <- templateCommand (queuedTemplate queued) (queuedArgs queued)
-      let clone = cloneCommand (targetRepo target) (targetSha target)
-          fetch = case firstLanguage of
-            Just plan -> langFetch plan
-            Nothing -> clone
+      plan <- planFor imageSdks target files (queuedTemplate queued)
       pure
-        plannedRun
+        (plannedRun target (targetRepo target <> " at " <> targetSha target) plan command [command])
           { plannedId = queuedId queued
-          , plannedRepo = targetRepo target <> " at " <> targetSha target
-          , plannedSha = targetSha target
-          , plannedCommand = command
-          , plannedFetch = fetch
-          , plannedTest = restoreConfig <> " && " <> command
-          , plannedSources = sourcesOf fetch
           , plannedLocalnet = if queuedLocalnet queued then pickVersion files versions else Nothing
           }
-  where
-    firstLanguage
-      | hasFile "package.json" files = nodePlan files
-      | hasFile "Cargo.toml" files = Just (rustPlan files)
-      | hasFile "pyproject.toml" files || hasFile "setup.py" files = Just (pythonPlan files (targetSha target))
-      | hasFile "go.mod" files = Just (goPlan files)
-      | otherwise = Nothing
-    plannedRun =
-      PlannedRun
-        { plannedId = queuedId queued
-        , plannedRepo = targetRepo target
-        , plannedSha = targetSha target
-        , plannedCommand = ""
-        , plannedFetch = ""
-        , plannedTest = ""
-        , plannedSources = []
-        , plannedLocalnet = Nothing
-        }
 
--- | The runs of a review in order: each target's planned runs, then the
--- model's, each within the limits of its kind. A target whose build files
--- could not be read, or whose repository or commit is not one the test
--- environment clones, contributes none.
-planAll :: TestLimits -> Versions -> (Target -> Maybe ProjectFiles) -> [Target] -> [QueuedRun] -> [PlannedRun]
-planAll limits versions filesAt targets queued =
-  take (testPlannedRuns limits) (concatMap (\t -> maybe [] (planRepo t) (filesAt t)) targets)
-    <> take (testAgentRuns limits) (mapMaybe queuedPlan queued)
+-- | All runs of a review, in order: each delivered repository's own runs,
+-- then the runs the model asked for. Each kind is cut off at its limit.
+--
+-- A repository whose build files could not be read gets no run. A run the
+-- model asked for is dropped when its repository is not a delivered one or
+-- its template or arguments are refused.
+planAll :: TestLimits -> Versions -> [Text] -> (Target -> Maybe ProjectFiles) -> [Target] -> [QueuedRun] -> [PlannedRun]
+planAll limits versions imageSdks filesAt targets queued =
+  take (testPlannedRuns limits) (concat [planRepo imageSdks target files | target <- targets, files <- maybeToList (filesAt target)])
+    <> take (testAgentRuns limits) (concatMap queuedPlan queued)
   where
-    -- The queued runs each name their own target; a run whose arguments the
-    -- template refuses is dropped, and its refusal reaches the result as a
-    -- note of the job, not as a planned run.
-    queuedPlan q = case find ((== queuedRepo q) . targetRepo) targets of
-      Just target -> case filesAt target of
-        Just files -> either (const Nothing) Just (planQueued versions target files q)
-        Nothing -> Nothing
-      Nothing -> Nothing
+    queuedPlan run = do
+      target <- maybeToList (find ((== queuedRepo run) . targetRepo) targets)
+      files <- maybeToList (filesAt target)
+      either (const []) pure (planQueued versions imageSdks target files run)

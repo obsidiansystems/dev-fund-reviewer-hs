@@ -35,6 +35,7 @@ common shared
     , temporary
     , text
     , time
+    , toml-parser
     , unix
     , vector
     , wai
@@ -181,7 +182,6 @@ library
     Dfreview.Sandbox.Plan.Go
     Dfreview.Sandbox.Plan.Jvm
     Dfreview.Sandbox.Plan.Node
-    Dfreview.Sandbox.Plan.PyProject
     Dfreview.Sandbox.Plan.Python
     Dfreview.Sandbox.Plan.Rust
     Dfreview.Sandbox.Project
@@ -200,6 +200,7 @@ library
     Dfreview.Spec.Sentences
     Dfreview.State
     Dfreview.Text
+    Dfreview.Toml
     Dfreview.Trigger
     Dfreview.Trigger.Commands
     Dfreview.Trigger.Decision

@@ -18,7 +18,7 @@ import Dfreview.Config (Limits (..), Root (..))
 import Dfreview.GitHub (GhError (..), describeError, ghRaw)
 import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
 import Dfreview.Json (sha1Hex)
-import Dfreview.Sandbox.Images (loadImages)
+import Dfreview.Sandbox.Images (Images (..), loadImages)
 import Dfreview.Sandbox.Localnet (loadVersions)
 import Dfreview.Sandbox.Names (sandboxRoot, sessionDirName, sessionTag)
 import Dfreview.Sandbox.Plan (planAll)
@@ -82,7 +82,8 @@ sandboxJob env secretKey = do
       filesOf' target = case Map.lookup (targetRepo target, targetSha target) found of
         Just (Right files) -> Just files
         _ -> Nothing
-      planned = planAll limits versions filesOf' targets (planQueued plan)
+      imageSdks = either (const []) imagesDamlSdks images
+      planned = planAll limits versions imageSdks filesOf' targets (planQueued plan)
       unread = [(target, problem) | (target, Left problem) <- zip targets readFiles]
       failedTargets = [unreadRecord target problem | (target, problem) <- unread]
   -- The test host keeps every session under one folder, where its reaper

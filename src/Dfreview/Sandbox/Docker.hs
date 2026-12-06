@@ -65,12 +65,13 @@ runtimeName = maybe "runsc" T.pack <$> lookupEnv "DFREVIEW_RUNTIME"
 tmpFree :: Text
 tmpFree = "printf '\\n[dfreview] /tmp has %s free\\n' \"$(/bin/stat -f -c '%a of %b blocks' /tmp 2>/dev/null)\""
 
--- | What a phase's container runs: the planned command, and in phase 2 the
--- restore of the held configuration files before it.
+-- | What a phase's container runs. Phase 2 also prints, after the planned
+-- command, how much space @\/tmp@ has left, and then ends with the planned
+-- command's own exit code.
 phaseCommand :: Text -> Phase -> Text
 phaseCommand command phase = case phase of
   Fetch -> command
-  Test -> "if [ -d /w/held ]; then cp -a /w/held/. /w/src/; fi && " <> command <> "; dfr_exit=$?; " <> tmpFree <> "; exit $dfr_exit"
+  Test -> command <> "; dfr_exit=$?; " <> tmpFree <> "; exit $dfr_exit"
 
 -- | The environment variables of a phase. In phase 1 they point every tool
 -- at the session's proxy; a tool that ignores them fails to connect, since

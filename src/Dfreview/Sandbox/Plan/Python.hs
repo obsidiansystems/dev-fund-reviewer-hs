@@ -1,113 +1,116 @@
--- | Readers of the two files a Python plan reads, @pyproject.toml@ and
--- @requirements.txt@. They read the shapes pip and a build read: an array
--- of strings in a table, and plain requirement lines. Anything else is left
--- out, never guessed at.
+-- | The planner for Python projects.
+--
+-- Phase 1 downloads the dependencies that the project's files declare, as
+-- wheels only. A wheel is unpacked, not built, so nothing from the
+-- repository or its dependencies runs while the network is reachable.
+-- Phase 2 installs the wheels and the project itself offline and runs
+-- pytest.
 module Dfreview.Sandbox.Plan.Python
-  ( tomlArray
+  ( pythonPlan
+  , declaredRequirements
   , requirementLines
   , isRequirement
-  , pytestWanted
   , pythonMinor
   ) where
 
-import Data.Char (isSpace)
+import Data.List (nub)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex
+import Dfreview.Regex (Regex, captures, matches, regex)
+import Dfreview.Sandbox.Plan.Common
+import Dfreview.Sandbox.Project (ProjectFiles, filesOf, hasFile)
+import Dfreview.Sandbox.Shell (shellQuote)
+import Dfreview.Toml (Table, parseToml, textAt, textsAt)
+import Text.Read (readMaybe)
 
--- | A PEP 508 requirement without an address: a name, optional extras, a
--- version, and an environment marker. What @pip@ takes, and what the plan
--- may fetch by itself.
+-- | A requirement that names a package on the index: a name, optional
+-- extras, optional version limits and an optional environment marker. A
+-- requirement that gives an address or a local path does not match, so the
+-- plan never downloads from a place the files choose.
 requirementPattern :: Regex
 requirementPattern =
   regex
     "^[A-Za-z0-9][A-Za-z0-9._-]*(?:\\[[A-Za-z0-9._, -]*\\])?[ \\t]*(?:(?:===?|[<>!~]=?)[ \\t]*[A-Za-z0-9.*+!_-]+\
     \(?:,[ \\t]*(?:===?|[<>!~]=?)[ \\t]*[A-Za-z0-9.*+!_-]+)*)?(?:;[A-Za-z0-9._<>=!~\"' ()-]*)?$"
 
--- | Whether a line is one requirement pip may fetch.
 isRequirement :: Text -> Bool
-isRequirement line = matches requirementPattern line
+isRequirement = matches requirementPattern
 
--- | A line up to its comment: a @#@ at the line's start or after a blank.
-uncommented :: Text -> Text
-uncommented line
-  | T.null line = line
-  | otherwise = case T.breakOn "#" line of
-      (before, rest)
-        | T.null rest -> line
-        | T.isPrefixOf "#" line -> ""
-        | maybe False isSpace (snd <$> T.unsnoc before) -> before
-        -- a # in the middle of a word is part of it, as pip reads one
-        | otherwise -> before <> T.cons '#' (uncommented (T.drop 1 rest))
-  where
-    _ = ()
-
--- | The plain requirement lines of a @requirements.txt@: options, addresses
--- and local paths are left out.
+-- | The plain requirement lines of a @requirements.txt@. Comments, options
+-- such as @-r other.txt@, addresses and local paths are left out.
 requirementLines :: Text -> [Text]
-requirementLines text =
-  [ line
-  | raw <- T.lines text
-  , let line = T.strip (uncommented raw)
-  , not (T.null line)
-  , not (T.isPrefixOf "-" line)
-  , isRequirement line
-  ]
-
--- | The string items of a TOML array such as @dependencies = [...]@ in
--- @[project]@: enough for @pyproject.toml@, not a TOML parser. Items of
--- other shapes are read as they stand and left to the requirement check.
-tomlArray :: Text -> Text -> Text -> [Text]
-tomlArray text table key = itemsOf rest
+requirementLines text = filter isRequirement (map (T.strip . uncommented) (T.lines text))
   where
-    rest :: [Text]
-    rest = drop 1 (dropWhile (not . isHeader) (map T.strip (T.lines text)))
-    isHeader :: Text -> Bool
-    isHeader line = line == "[" <> table <> "]"
-    itemsOf :: [Text] -> [Text]
-    itemsOf body = case concatMap afterKey (takeWhile isKey body) of
-      (start : _) -> quotedItems (T.dropWhile (/= '[') start)
-      [] -> []
-    isKey line =
-      let stripped = T.strip line
-          (keyName, rest') = T.breakOn "=" stripped
-       in T.strip keyName == key && T.isPrefixOf "[" (T.strip (T.drop 1 rest'))
-    afterKey line = [T.strip (T.drop 1 (snd (T.breakOn "=" line)))]
+    -- pip starts a comment at a # that begins the line or follows a space
+    uncommented line = case T.breakOn " #" (" " <> line) of
+      (before, _) -> T.drop 1 before
 
--- | The items of a TOML array's text, each its string as quoted.
-quotedItems :: Text -> [Text]
-quotedItems = go
+-- | Every requirement the project's files declare: what the build needs
+-- (setuptools and wheel when the project names nothing), the project's own
+-- dependencies, its extras for testing, and @requirements.txt@. Entries
+-- that are not plain requirements are dropped.
+declaredRequirements :: ProjectFiles -> [Text]
+declaredRequirements files = nub (filter isRequirement (buildSystem <> project <> testExtras <> requirements))
   where
-    go t = case T.uncons (T.dropWhile (\c -> c == ',' || isSpace c) t) of
-      Just ('[', rest) -> go rest
-      Just (q, rest)
-        | q == '"' || q == '\'' -> case T.breakOn (T.singleton q) rest of
-            (item, more)
-              | T.null more -> [item]
-              | otherwise -> item : go (T.drop 1 more)
-      _ -> []
+    pyproject = filesOf "pyproject.toml" files >>= parseToml
+    listed path = fromMaybe [] (pyproject >>= textsAt path)
+    buildSystem = case filter isRequirement (listed ["build-system", "requires"]) of
+      [] -> ["setuptools", "wheel"]
+      named -> named
+    project = listed ["project", "dependencies"]
+    testExtras = concatMap (\group -> listed ["project", "optional-dependencies", group]) ["test", "tests", "testing", "dev"]
+    requirements = maybe [] requirementLines (filesOf "requirements.txt" files)
 
--- | Whether the project's files set pytest up: the word in
--- @pyproject.toml@ or @requirements.txt@, or a configuration file there.
-pytestWanted :: Maybe Text -> Maybe Text -> Bool -> Bool
-pytestWanted pyproject requirements hasConfig =
-  maybe False (T.isInfixOf "pytest") pyproject
-    || maybe False (T.isInfixOf "pytest") requirements
-    || hasConfig
+-- | The minor version of Python 3 that @requires-python@ names first, or 0
+-- when the project names none.
+pythonMinor :: Maybe Table -> Int
+pythonMinor pyproject = fromMaybe 0 $ do
+  range <- pyproject >>= textAt ["project", "requires-python"]
+  [minor] <- captures (regex "3\\.(\\d+)") range
+  readMaybe (T.unpack minor)
 
--- | The Python minor @requires-python@ asks for, as the closest toolchain
--- of the image is picked.
-pythonMinor :: Maybe Text -> Int
-pythonMinor pyproject = fromMaybe 0 (pyproject >>= minorOf)
+-- | Whether the project uses pytest: one of its files names it, or it has
+-- a pytest configuration file.
+usesPytest :: ProjectFiles -> Bool
+usesPytest files =
+  any (maybe False (T.isInfixOf "pytest") . (`filesOf` files)) ["pyproject.toml", "requirements.txt"]
+    || hasFile "pytest.ini" files
+    || hasFile "conftest.py" files
+
+-- | The plan for a Python project, given the tag or commit that is
+-- delivered.
+--
+-- Projects that take their version from git tags (setuptools-scm,
+-- hatch-vcs) cannot do so here, because the clone has no tag history. The
+-- plan tells them the version instead, taken from the delivered tag when
+-- it looks like one.
+pythonPlan :: ProjectFiles -> Text -> LangPlan
+pythonPlan files ref =
+  emptyPlan
+    { langEnv = pythonToolchain (pythonMinor (filesOf "pyproject.toml" files >>= parseToml))
+    , langSources = ["python"]
+    , langFetch = ["python -m pip download --only-binary=:all: --dest /w/wheels " <> T.unwords (map shellQuote wanted)]
+    , langSetup =
+        [ "python -m venv /w/venv"
+        , ". /w/venv/bin/activate"
+        , offlineInstall <> " " <> T.unwords (map shellQuote wanted)
+        ]
+          <> ["export SETUPTOOLS_SCM_PRETEND_VERSION=" <> shellQuote (versionOf ref) | versionFromGit]
+          <> [offlineInstall <> " --no-build-isolation .", setupDone]
+    , langTest = ["python -m pytest --verbosity=0" | pytest]
+    , langCommand = "pytest"
+    }
   where
-    minorOf py = case filter (T.isInfixOf "requires-python") (T.lines py) of
-      (line : _) ->
-        let after3 = T.breakOnEnd "3." line
-         in case after3 of
-              (_, rest) ->
-                let minor = T.takeWhile (\c -> c >= '0' && c <= '9') (T.dropWhile (\c -> c < '0' || c > '9') rest)
-                 in if T.null minor then Nothing else readInt minor
-      [] -> Nothing
-    readInt = readInt' . T.unpack
-    readInt' s = case reads s of [(n, "")] -> Just n; _ -> Nothing
+    pytest = usesPytest files
+    declared = declaredRequirements files
+    wanted = nub (declared <> ["pytest" | pytest])
+    offlineInstall = "pip install --no-index --find-links /w/wheels"
+    versionFromGit = any (\requirement -> any (`T.isInfixOf` requirement) ["setuptools-scm", "setuptools_scm", "hatch-vcs"]) declared
+
+-- | The version a tag names: @v1.2.3@ gives @1.2.3@. Anything that does
+-- not start like a version, such as a commit hash, gives @0.0.0@.
+versionOf :: Text -> Text
+versionOf ref = case captures (regex "^v?(\\d+(?:\\.\\d+){1,2})") ref of
+  Just [version] -> version
+  _ -> "0.0.0"
