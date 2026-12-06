@@ -320,8 +320,9 @@ classify ::
   (Status, Text)
 classify fetch test = case test of
   Nothing
-    -- phase 1 worked and the plan has no phase 2
-    | phaseExit fetch == Just 0 && not (phaseTimedOut fetch) && null (phaseRefused fetch) ->
+    -- phase 1 worked and the plan has no phase 2; a host refused along the
+    -- way did not stop it
+    | phaseExit fetch == Just 0 && not (phaseTimedOut fetch) ->
         (Pass, "the dependencies were downloaded; the project has no build or test command that the review runs")
     | otherwise -> unverifiedOf fetch "its dependencies could not be fetched"
   Just outcome

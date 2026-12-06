@@ -3,11 +3,21 @@ module Dfreview.Sandbox.ProxySpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Dfreview.Sandbox.Proxy (HostGroups (..), approvedHosts, squidConf)
+import Dfreview.Sandbox.Proxy (HostGroups (..), approvedHosts, refusedHosts, squidConf)
 import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Sandbox.Proxy" $ do
+  describe "refusedHosts" $
+    it "names the hosts of denied requests and of tunnels closed for their TLS name, each once" $
+      refusedHosts
+        [ "1767268800.000 10.200.1.5 CONNECT registry.npmjs.org:443 200 TCP_TUNNEL 5120 900 120 104.16.0.35 splice registry.npmjs.org"
+        , "1767268801.000 10.200.1.5 CONNECT evil.example.com:443 403 TCP_DENIED 3900 200 1 - - -"
+        , "1767268802.000 10.200.1.5 CONNECT evil.example.com:443 403 TCP_DENIED 3900 200 1 - - -"
+        , "1767268803.000 10.200.1.5 CONNECT registry.npmjs.org:443 200 TCP_TUNNEL 0 300 4 104.16.0.35 terminate other.example.net"
+        ]
+        `shouldBe` ["evil.example.com", "other.example.net"]
+
   it "allows exactly the hosts of the groups the runs need" $ do
     approvedHosts hostGroups ["npm"]
       `shouldBe` ["github.com", "registry.npmjs.org"]

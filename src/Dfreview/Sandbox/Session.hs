@@ -25,7 +25,7 @@ import Dfreview.Sandbox.Images (Images (..))
 import Dfreview.Sandbox.Localnet (LocalnetConfig (..), withLocalnet)
 import Dfreview.Sandbox.Names
 import Dfreview.Sandbox.Output
-import Dfreview.Sandbox.Proxy (HostGroups, ProxyConfig (..), approvedHosts, withProxy)
+import Dfreview.Sandbox.Proxy (HostGroups, ProxyConfig (..), accessLogLines, approvedHosts, refusedHosts, withProxy)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), RunRecord (..))
 import System.Directory (createDirectoryIfMissing, doesFileExist)
@@ -216,11 +216,16 @@ onePhase open network run phase = do
   -- the container's unprivileged user must be able to write to the folder
   createDirectoryIfMissing True dir
   setFileMode dir 0o777
+  -- Runs go one at a time, so the lines the proxy logs during a fetch are
+  -- that fetch's own.
+  let proxyLog = if phase == Fetch then accessLogLines (proxyContainer (tagOf config)) (sessionDir config </> "proxy-access.log") else pure []
+  before <- length <$> proxyLog
   (code, timedOut) <-
     runDocker (containerArgs (testContainer limits) container) (testMinutesPerStep limits * 60) logFile
       `finally` runDocker (containerRemoveArgs (containerName container)) 60 "/dev/null"
+  refused <- refusedHosts . drop before <$> proxyLog
   logged <- T.take logLimit <$> readLog logFile
-  pure PhaseOutcome {phaseExit = code, phaseTimedOut = timedOut, phaseLog = logged, phaseRefused = []}
+  pure PhaseOutcome {phaseExit = code, phaseTimedOut = timedOut, phaseLog = logged, phaseRefused = refused}
 
 -- | The number of characters kept of one phase's log.
 logLimit :: Int

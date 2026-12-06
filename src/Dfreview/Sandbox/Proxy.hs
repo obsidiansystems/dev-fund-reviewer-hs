@@ -1,6 +1,7 @@
 -- | The egress proxy of one session: the hosts its runs may fetch from,
--- the Squid configuration that lets nothing else through, and the thin IO
--- that starts and stops the proxy container on the session's network.
+-- the Squid configuration that lets nothing else through, the thin IO
+-- that starts and stops the proxy container on the session's network, and
+-- the reading of its access log for the hosts it refused.
 module Dfreview.Sandbox.Proxy
   ( HostGroups (..)
   , loadHostGroups
@@ -8,9 +9,12 @@ module Dfreview.Sandbox.Proxy
   , squidConf
   , ProxyConfig (..)
   , withProxy
+  , accessLogLines
+  , refusedHosts
   ) where
 
 import Control.Exception (IOException, bracket, try)
+import Data.Maybe (fromMaybe)
 import Control.Monad (forM_)
 import Data.Aeson (FromJSON (..), eitherDecodeStrict', withObject, (.:))
 import Data.ByteString qualified as BS
@@ -188,3 +192,29 @@ startProxy config = do
       connect = ["network", "connect", "--ip", T.unpack (proxyAddress config), T.unpack (proxyNetwork config), name]
   forM_ [proxyCreateArgs config, connect, ["start", name]] $ \args ->
     runDocker args 30 "/dev/null"
+
+-- | The proxy's access log as it reads now, one request per line, copied
+-- out through @scratch@; empty when it cannot be read.
+accessLogLines :: Text -> FilePath -> IO [Text]
+accessLogLines container scratch = do
+  _ <- runDocker ["exec", T.unpack container, "cat", "/var/log/squid/access.log"] 30 scratch
+  answer <- try (TIO.readFile scratch)
+  pure $ case answer of
+    Left (_ :: IOException) -> []
+    Right text -> filter (not . T.null) (T.lines text)
+
+-- | The hosts that lines of the access log show refused, each once: a
+-- request Squid denied, or a tunnel it closed because the client's TLS
+-- name was not approved. A line is in the @dfr@ format of
+-- @sandbox/egress/squid.conf@: time, client, method, host:port, HTTP
+-- status, Squid status, two byte counts, milliseconds, server, TLS step
+-- and TLS name.
+refusedHosts :: [Text] -> [Text]
+refusedHosts = Set.toList . Set.fromList . concatMap refused
+  where
+    refused line = case T.words line of
+      (_ : _ : _ : target : httpStatus : squidStatus : rest)
+        | "DENIED" `T.isInfixOf` squidStatus || httpStatus == "403" -> [hostOf target]
+        | (_ : _ : _ : _ : step : name : _) <- rest, step == "terminate", name /= "-" -> [name]
+      _ -> []
+    hostOf target = T.takeWhile (/= ':') (fromMaybe target (T.stripPrefix "https://" target))

@@ -59,12 +59,16 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     failLine (T.unlines ["[dfreview] setup done", "npm ERR! Test failed. See above.", "exit 1"])
       `shouldSatisfy` (T.isInfixOf "Test failed")
 
-  it "never reads a failed fetch as a finding" $ do
-    let refused = PhaseOutcome {phaseExit = Just 0, phaseTimedOut = False, phaseLog = "", phaseRefused = ["registry.example.com"]}
+  it "never reads a failed fetch as a finding, and names the hosts the proxy refused" $ do
+    let refused = PhaseOutcome {phaseExit = Just 1, phaseTimedOut = False, phaseLog = "", phaseRefused = ["registry.example.com"]}
     classify refused Nothing
       `shouldBe` ( Unverified
                  , "the fetch needed registry.example.com, which is not an approved package source"
                  )
+
+  it "passes a fetch that ended well although a host was refused on the way" $ do
+    let fetched = PhaseOutcome {phaseExit = Just 0, phaseTimedOut = False, phaseLog = "", phaseRefused = ["telemetry.example.com"]}
+    fst (classify fetched Nothing) `shouldBe` Pass
 
   it "passes a run whose tests passed" $ do
     let fetch = PhaseOutcome {phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
