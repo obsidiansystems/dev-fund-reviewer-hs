@@ -1,6 +1,5 @@
 module Dfreview.Eval.ScoreSpec (spec) where
 
-import qualified Data.Map.Strict as Map
 import Data.Text (Text)
 import qualified Data.Text as T
 import Dfreview.Eval.Frame (Stratum (..))
@@ -70,13 +69,13 @@ spec = describe "Dfreview.Eval.Score" $ do
     it "catches a Not met on the problem's criterion" $ do
       let problem = Problem "A1" "the doc is missing"
           verdict = itemVerdict "A1" NotMet
-      caughtBy problem (Map.fromList [("A1", "A1")]) [verdict] Nothing
+      caughtBy problem ["A1"] [verdict] Nothing
         `shouldBe` Just "Not met on A1"
 
     it "catches a Partly met" $ do
       let problem = Problem "A1" "half"
           verdict = itemVerdict "A1" Partly
-      caughtBy problem (Map.fromList [("A1", "A1")]) [verdict] Nothing
+      caughtBy problem ["A1"] [verdict] Nothing
         `shouldSatisfy` \r -> case r of
           Just t -> T.isPrefixOf "Partly met" t
           Nothing -> False
@@ -84,26 +83,26 @@ spec = describe "Dfreview.Eval.Score" $ do
     it "catches a Can't verify whose reason lies in the delivery" $ do
       let problem = Problem "A1" "private repo"
           verdict = (itemVerdict "A1" CannotVerify) {verdictReason = "Can't verify. PRIVATE_REPOSITORY: the repository is private"}
-      caughtBy problem (Map.fromList [("A1", "A1")]) [verdict] Nothing
+      caughtBy problem ["A1"] [verdict] Nothing
         `shouldBe` Just "Can't verify on A1"
 
     it "catches an evidence item missing" $ do
       let problem = Problem "EC-08" "no link to the release"
           evidence = evidenceWith [CheckedItem "EC-08" "Release link" Missing True Nothing "add it"]
-      caughtBy problem Map.empty [] (Just evidence)
+      caughtBy problem [] [] (Just evidence)
         `shouldBe` Just "the evidence check finds EC-08 missing"
 
     it "catches nothing on a Met or a heads-up" $ do
       let problem = Problem "A1" "fine"
           met = itemVerdict "A1" Met
           headsUp = itemVerdict "A1" HeadsUp
-      caughtBy problem (Map.fromList [("A1", "A1")]) [met] Nothing `shouldBe` Nothing
-      caughtBy problem (Map.fromList [("A1", "A1")]) [headsUp] Nothing `shouldBe` Nothing
+      caughtBy problem ["A1"] [met] Nothing `shouldBe` Nothing
+      caughtBy problem ["A1"] [headsUp] Nothing `shouldBe` Nothing
 
     it "catches nothing on a checklist item the evidence check found" $ do
       let problem = Problem "EC-08" "fine"
           evidence = evidenceWith [CheckedItem "EC-08" "Release link" Present False Nothing ""]
-      caughtBy problem Map.empty [] (Just evidence) `shouldBe` Nothing
+      caughtBy problem [] [] (Just evidence) `shouldBe` Nothing
 
   describe "the Milestone 1 bar" $ do
     it "is met at exactly 85%" $ do

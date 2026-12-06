@@ -111,7 +111,7 @@ instance ToJSON Refused where toJSON = genericToJSON (recordOptions "refused")
 instance FromJSON Refused where parseJSON = genericParseJSON (recordOptions "refused")
 
 -- | Which stratum the plan draws an issue from: the label of one, at the
--- confidence the plan's stratum admits, and nothing for either else.
+-- plan's lowest confidence for that stratum or above, and nothing else.
 stratumOf :: Plan -> FrameIssue -> Maybe Stratum
 stratumOf plan issue = case frameIssueLabel issue of
   Just LabelAccepted
@@ -120,7 +120,8 @@ stratumOf plan issue = case frameIssueLabel issue of
     | admitted (planMinSentBack plan) -> Just SentBack
   _ -> Nothing
   where
-    admitted minConfidence = frameIssueConfidence issue == Just minConfidence
+    -- High is the first constructor, so "at least as confident" is @<=@.
+    admitted lowest = maybe False (<= lowest) (frameIssueConfidence issue)
 
 -- | The eligible issues of each stratum, in frame order, and every other
 -- issue with the first reason it is refused.
@@ -135,28 +136,25 @@ data Pool = Pool
 -- number order, and each is refused with its first reason.
 pool :: Plan -> Frame -> Ledger -> Pool
 pool plan frame ledger =
-  foldl step (Pool [] [] []) (sortOn frameIssueNumber (frameIssues frame))
+  foldl step Pool {poolAccepted = [], poolSentBack = [], poolRefused = []} (sortOn frameIssueNumber (frameIssues frame))
   where
     excl = exclusionsOf ledger
     usedSet = used ledger
     twins = Map.fromListWith (<>)
       [(k, [frameIssueNumber i]) | i <- frameIssues frame, Just k <- [frameIssueMilestone i]]
     step p issue
-      | Just cats <- Map.lookup n excl =
-          p {poolRefused = poolRefused p <> [Refused n RefExcluded (Just cats)]}
-      | not (null via) =
-          p {poolRefused = poolRefused p <> [Refused n RefSameMilestone (Just (map (T.pack . show) via))]}
-      | frameIssueKind issue `notElem` planInScope plan =
-          p {poolRefused = poolRefused p <> [Refused n RefOutOfScope (Just [kindName])]}
-      | frameIssueLabel issue `notElem` [Just LabelAccepted, Just LabelSentBack] =
-          p {poolRefused = poolRefused p <> [Refused n RefNoStratum (Just [labelName])]}
-      | stratumOf plan issue == Nothing =
-          p {poolRefused = poolRefused p <> [Refused n RefLowConfidence (Just [confName])]}
-      | not delivered =
-          p {poolRefused = poolRefused p <> [Refused n RefNoDelivery Nothing]}
-      | Just s <- stratumOf plan issue, s == Accepted = p {poolAccepted = poolAccepted p <> [issue]}
-      | otherwise = p {poolSentBack = poolSentBack p <> [issue]}
+      | Just cats <- Map.lookup n excl = refuse RefExcluded (Just cats)
+      | not (null via) = refuse RefSameMilestone (Just (map (T.pack . show) via))
+      | frameIssueKind issue `notElem` planInScope plan = refuse RefOutOfScope (Just [kindName])
+      | frameIssueLabel issue `notElem` [Just LabelAccepted, Just LabelSentBack] = refuse RefNoStratum (Just [labelName])
+      | otherwise = case stratumOf plan issue of
+          Nothing -> refuse RefLowConfidence (Just [confName])
+          Just _ | not delivered -> refuse RefNoDelivery Nothing
+          Just Accepted -> p {poolAccepted = poolAccepted p <> [issue]}
+          Just SentBack -> p {poolSentBack = poolSentBack p <> [issue]}
       where
+        refuse reason detail =
+          p {poolRefused = poolRefused p <> [Refused {refusedNumber = n, refusedReason = reason, refusedDetail = detail}]}
         n = frameIssueNumber issue
         via = [t | Just k <- [frameIssueMilestone issue], t <- fromMaybe [] (Map.lookup k twins), t /= n, Set.member t usedSet]
         kindName = case frameIssueKind issue of
@@ -204,7 +202,7 @@ sizes plan eligible
             <> " eligible accepted issues; " <> count (planTotal plan) <> " are needed ("
             <> count sentBack <> " sent-back and " <> count accepted <> " accepted). See eval/METHOD.md section 5."
         )
-  | otherwise = Right (Sizes accepted sentBack)
+  | otherwise = Right Sizes {sizesAccepted = accepted, sizesSentBack = sentBack}
   where
     sentBack = min (planSentBackCap plan) (sizesSentBack eligible)
     accepted = planTotal plan - sentBack
@@ -322,10 +320,10 @@ draw = drawWithPlan defaultPlan
 -- refused: the draw is taken only from a published beacon value.
 drawWithPlan :: Plan -> Text -> Frame -> Ledger -> Either Text HeldOut
 drawWithPlan plan seed frame ledger
-  | not (validSeed seed) = Left ("no seed: the draw needs the published beacon value (eval/METHOD.md section 6)")
+  | not (validSeed seed) = Left "no seed: the draw needs the published beacon value (eval/METHOD.md section 6)"
   | otherwise = do
       let p = pool plan frame ledger
-      z <- sizes plan (Sizes (length (poolAccepted p)) (length (poolSentBack p)))
+      z <- sizes plan Sizes {sizesAccepted = length (poolAccepted p), sizesSentBack = length (poolSentBack p)}
       let ordA = order seed (map frameIssueNumber (poolAccepted p))
           ordS = order seed (map frameIssueNumber (poolSentBack p))
           heldA = sort (take (sizesAccepted z) ordA)

@@ -31,10 +31,13 @@ module Dfreview.Eval.Sheet
 
 import Crypto.Random (getRandomBytes)
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, withText)
+import Data.ByteArray.Encoding (Base (Base16), convertToBase)
 import qualified Data.ByteString as BS
 import Data.List (nub, sort)
+import Data.Maybe (isNothing)
 import Data.Text (Text)
 import qualified Data.Text as T
+import qualified Data.Text.Encoding as TE
 import Data.Time (UTCTime, defaultTimeLocale, formatTime)
 import Dfreview.Eval.Frame (Stratum (..), formatInstant)
 import Dfreview.Eval.Run (EvalRecord (..), evalRecordCutoff, evalRecordIssue)
@@ -47,7 +50,6 @@ import Dfreview.Types.Gate (GateResult (..), levelWord)
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..), Context (..), IssueRef (..), ReportComment (..), Spec (..), SpecSource (..), reportTime)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..))
 import GHC.Generics (Generic)
-import Data.Word (Word8)
 
 -- | The grader's own verdict. 'GraderCannotVerify': even the grader cannot
 -- decide it from what was shown at the cutoff.
@@ -232,14 +234,7 @@ blindSheet salt b stratum flags =
 newSalt :: IO Text
 newSalt = do
   bytes <- getRandomBytes 32 :: IO BS.ByteString
-  pure (T.concat [hexByte (BS.index bytes i) | i <- [0 .. BS.length bytes - 1]])
-  where
-    hexByte :: Word8 -> Text
-    hexByte n = T.singleton (digit (n `div` 16)) <> T.singleton (digit (n `mod` 16))
-    digit :: Word8 -> Char
-    digit d
-      | d < 10 = toEnum (fromEnum '0' + fromIntegral d)
-      | otherwise = toEnum (fromEnum 'a' + fromIntegral d - 10)
+  pure (TE.decodeLatin1 (convertToBase Base16 bytes))
 
 -- | What a step 1 still lacks; empty when the grader has filled it in.
 -- A sheet without criteria would drop its milestone from agreement, and
@@ -251,11 +246,11 @@ step1Gaps s
   | otherwise = concatMap criterionGaps (step1Criteria s) <> problemsGaps (step1Problems s)
   where
     criterionGaps c =
-      [sheetCriterionId c <> ": no verdict" | sheetCriterionVerdict c == Nothing]
-        <> [sheetCriterionId c <> ": checkable is not set" | sheetCriterionCheckable c == Nothing]
-        <> [sheetCriterionId c <> ": qualityCall is not set" | sheetCriterionQualityCall c == Nothing]
+      [sheetCriterionId c <> ": no verdict" | isNothing (sheetCriterionVerdict c)]
+        <> [sheetCriterionId c <> ": checkable is not set" | isNothing (sheetCriterionCheckable c)]
+        <> [sheetCriterionId c <> ": qualityCall is not set" | isNothing (sheetCriterionQualityCall c)]
         <> [ sheetCriterionId c <> ": why is not set, though the criterion is not checkable"
-           | sheetCriterionCheckable c == Just False && sheetCriterionWhy c == Nothing
+           | sheetCriterionCheckable c == Just False && isNothing (sheetCriterionWhy c)
            ]
     problemsGaps (Just []) = ["problems: none. A sent-back milestone has at least one problem a reviewer raised"]
     problemsGaps _ = []
@@ -340,10 +335,10 @@ linesHash :: [BotLine] -> Text
 linesHash = digestOfJson
 
 -- | The hash of what a reveal recorded: the milestone, the hash of step 1,
--- the hash of the lines, the time of the reveal and the flags. The grader's
--- judgments and notes are no part of it.
+-- the hash of the lines, the time of the reveal and the flags as step 2
+-- holds them. The grader's judgments and notes are no part of it.
 revealHash :: Int -> Text -> Text -> Text -> [Text] -> Text
-revealHash issue step1' lines' revealedAt flags = digestOfJson (issue, step1', lines', revealedAt, sort flags)
+revealHash issue step1' lines' revealedAt flags = digestOfJson (issue, step1', lines', revealedAt, flags)
 
 -- | Why a step 2's step 1 is not the one it was revealed from; 'Nothing'
 -- when it is. The scorer asks this wherever it reads a step 2: the first
@@ -381,8 +376,8 @@ revealSheet s1 rec now flags
           , step2Step1Sha256 = step1Hash s1
           , step2LinesSha256 = linesHash revealedLines
           , step2RevealedAt = revealedAt
-          , step2Flags = sort (nub flags)
-          , step2RevealSha256 = revealHash (evalRecordIssue rec) (step1Hash s1) (linesHash revealedLines) revealedAt flags
+          , step2Flags = shownFlags
+          , step2RevealSha256 = revealHash (evalRecordIssue rec) (step1Hash s1) (linesHash revealedLines) revealedAt shownFlags
           , step2Lines =
               [ JudgedLine
                 { judgedLineId = botLineId l
@@ -399,6 +394,7 @@ revealSheet s1 rec now flags
     gaps = step1Gaps s1
     revealedAt = T.pack (formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%SZ" now)
     revealedLines = botLines rec
+    shownFlags = sort (nub flags)
 
 -- | Every line of the bot's output a grader judges: verdicts and
 -- heads-ups, the evidence check's items, the gates, and the code checks.
@@ -461,11 +457,12 @@ botLines rec =
       Fail -> "fail"
       Unverified -> "unverified"
 
--- | A text as one line a sheet holds.
+-- | A text as one line a sheet holds: control characters and runs of
+-- white space become one space, and a long text is cut with an ellipsis.
 shortText :: Text -> Int -> Text
 shortText t n
   | T.length t' <= n = t'
   | otherwise = T.take (n - 1) t' <> "…"
   where
-    t' = T.strip (T.replace "\n" " " (T.filter (\c -> c >= ' ' || c == '\t') t))
+    t' = T.unwords (T.words (T.map (\c -> if c < ' ' then ' ' else c) t))
 

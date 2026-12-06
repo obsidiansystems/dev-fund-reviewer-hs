@@ -32,6 +32,14 @@ otherSeed = T.replicate 8 "4567ef90"
 
 spec :: Spec
 spec = describe "Dfreview.Eval.Draw" $ do
+  describe "stratumOf" $
+    it "admits a high-confidence label when the plan lowers sent-back to medium" $ do
+      let plan = defaultPlan {planMinSentBack = Medium}
+          sentBack = issue 1 Nothing LabelSentBack
+      stratumOf plan sentBack `shouldBe` Just SentBack
+      stratumOf plan sentBack {frameIssueConfidence = Just Medium} `shouldBe` Just SentBack
+      stratumOf defaultPlan sentBack {frameIssueConfidence = Just Medium} `shouldBe` Nothing
+
   describe "pool on the real frame and ledger" $ do
     it "gives 15 eligible accepted and 1 eligible sent-back issue" $ do
       f <- frame
