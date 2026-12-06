@@ -187,7 +187,7 @@ inside :: FilePath -> FilePath -> Bool
 inside _folder path =
   not (null path)
     && not (isAbsolute path)
-    && not (".." `elem` segments)
+    && notElem ".." segments
   where
     segments = filter (not . null) (splitOnSlash path)
     splitOnSlash = foldr step []

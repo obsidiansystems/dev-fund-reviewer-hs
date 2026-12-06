@@ -12,6 +12,7 @@ import Data.Aeson (eitherDecodeStrict')
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Map.Strict qualified as Map
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -80,7 +81,7 @@ keepLogs folder signed =
   case eitherDecodeStrict' (TE.encodeUtf8 (signedPayload signed)) of
     Left _ -> pure ()
     Right result ->
-      forM_ [l | Just l <- map recordLog (resultRuns result)] $ \logFile -> do
+      forM_ (mapMaybe recordLog (resultRuns result)) $ \logFile -> do
         let name = T.unpack (logName logFile)
             sources =
               [ folder </> "run" </> "sandbox" </> "logs" </> name

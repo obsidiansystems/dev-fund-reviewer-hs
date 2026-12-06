@@ -7,6 +7,33 @@
 # A definition that names its argument often reads better, and its
 # argument can be documented in the comment above it.
 - ignore: {name: Eta reduce}
+- ignore: {name: Avoid lambda}
+- ignore: {name: Avoid lambda using `infix`}
 
 # Guards are ordered as the rule they implement reads.
 - ignore: {name: Move guards forward}
+
+# `sortBy (comparing Down)` keeps equal elements in a different order from
+# `reverse . sortOn`, so the two are not interchangeable.
+- ignore: {name: Avoid reverse}
+
+# An explicit character range says exactly which characters are meant.
+- ignore: {name: Use isAsciiUpper}
+- ignore: {name: Use isAsciiLower}
+- ignore: {name: Use isDigit}
+
+# A one-field record stays a data type, so that its JSON instances and its
+# strictness do not change when a field is added.
+- ignore: {name: Use newtype instead of data}
+
+# Point-free composition of Kleisli arrows reads worse than the do block.
+- ignore: {name: Use >=>}
+
+# `any (not . T.null)` says "any group is not empty" more directly than
+# `not . all T.null`.
+- ignore: {name: Hoist not}
+
+# Backticks or an explicit conditional read more clearly in the places
+# these hints point at.
+- ignore: {name: Use infix}
+- ignore: {name: Use max}

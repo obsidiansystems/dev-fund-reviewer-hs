@@ -32,7 +32,7 @@ validRepo full = case T.splitOn "/" full of
       T.length o <= 39
         && not (T.null o)
         && T.all (\c -> isAlphaNum c && not (isDigit c) || c == '-' || isDigit c) o
-        && maybe False isAlphaNum (fst <$> T.uncons o)
+        && maybe False (isAlphaNum . fst) (T.uncons o)
     nameOk n =
       T.length n <= 100
         && not (T.null n)
@@ -51,13 +51,13 @@ validRef ref
   | otherwise =
       T.length ref <= 128
         && not (T.null ref)
-        && maybe False isAlphaNum (fst <$> T.uncons ref)
+        && maybe False (isAlphaNum . fst) (T.uncons ref)
         && T.all (\c -> isAlphaNum c || c `elem` ("._/+-" :: String)) ref
         && not (T.isInfixOf ".." ref)
         && not (T.isInfixOf "//" ref)
         && not (T.isInfixOf "/." ref)
         && T.takeEnd 5 ref /= ".lock"
-        && maybe False (\c -> c /= '/' && c /= '.') (snd <$> T.unsnoc ref)
+        && maybe False ((\c -> c /= '/' && c /= '.') . snd) (T.unsnoc ref)
 
 -- | One argument of a template command: a word of safe characters, which no
 -- shell reads as anything but its text.

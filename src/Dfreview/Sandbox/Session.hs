@@ -12,7 +12,7 @@ module Dfreview.Sandbox.Session
 
 import Control.Exception (bracket, finally)
 import Data.ByteString qualified as BS
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Maybe (fromMaybe, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -189,7 +189,7 @@ networkPlanOf :: Open -> Maybe Text -> PlannedRun -> NetworkPlan
 networkPlanOf open localnet run =
   NetworkPlan
     { networkFetch = sessionNetwork (tagOf (openConfig open))
-    , networkTest = if plannedLocalnet run == Nothing then "" else fromMaybe "" localnet
+    , networkTest = if isNothing (plannedLocalnet run) then "" else fromMaybe "" localnet
     , networkProxyUrl = openProxyUrl open
     , networkHosts = []
     }

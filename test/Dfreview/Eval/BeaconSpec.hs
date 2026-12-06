@@ -29,17 +29,17 @@ spec = describe "Dfreview.Eval.Beacon" $ do
 
     it "refuses a record whose randomness is not sha256 of its signature" $
       seedFrom (Beacon 1 "fb8e20fc2e4c3f248c60c39bd652f3c1347298bb977b8b4d5903b85055620603" "ab" Nothing)
-        `shouldSatisfy` \r -> case r of
+        `shouldSatisfy` \case
           Left why -> T.isInfixOf "not sha256 of its signature" why
           Right _ -> False
 
     it "refuses a randomness that is not 64 lower-case hex digits" $ do
       seedFrom (Beacon 1 "087D80F7F182DD44F184AA86CA34488853EBCC04F0C60D5294919A466B463831" "ab" Nothing)
-        `shouldSatisfy` \r -> case r of
+        `shouldSatisfy` \case
           Left why -> T.isInfixOf "not 64 lower-case hex" why
           Right _ -> False
       seedFrom (Beacon 1 "087d" "ab" Nothing)
-        `shouldSatisfy` \r -> case r of
+        `shouldSatisfy` \case
           Left why -> T.isInfixOf "not 64 lower-case hex" why
           Right _ -> False
 

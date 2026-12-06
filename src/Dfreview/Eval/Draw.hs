@@ -31,7 +31,7 @@ import Crypto.Hash (Digest, SHA256, hash)
 import Data.Aeson (FromJSON (..), ToJSON (..), Value (String), genericParseJSON, genericToJSON, object, withObject, withText, (.:), (.=))
 import Data.List (sort, sortOn)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, maybeToList)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -231,7 +231,7 @@ rank seed n = T.pack (show (hash (TE.encodeUtf8 (seed <> ":" <> T.pack (show n))
 -- practice, go by issue number.
 order :: Text -> [Int] -> [Int]
 order seed numbers =
-  map fst (sortOn (\(_, key) -> key) [(n, (rank seed n, n)) | n <- numbers])
+  map fst (sortOn snd [(n, (rank seed n, n)) | n <- numbers])
 
 -- | The issues with every other issue of their milestones: frame issues
 -- with the same key, and twins outside the frame that ledger entries with
@@ -243,7 +243,7 @@ withTwins numbers frame ledger = Set.toAscList out
     want = Set.fromList numbers
     frameKeys = Set.fromList [k | i <- frameIssues frame, Set.member (frameIssueNumber i) want, Just k <- [frameIssueMilestone i]]
     keyed =
-      [ (entryMilestone e, maybe [] (: []) (entryIssue e) <> fromMaybe [] (entryIssues e) <> fromMaybe [] (entryVia e))
+      [ (entryMilestone e, maybeToList (entryIssue e) <> fromMaybe [] (entryIssues e) <> fromMaybe [] (entryVia e))
       | e <- concatMap (fromMaybe [] . categoryEntries) (Map.elems (ledgerCategories ledger))
       , Just _ <- [entryMilestone e]
       ]

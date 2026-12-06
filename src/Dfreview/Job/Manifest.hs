@@ -14,6 +14,7 @@ import Control.Exception (IOException, try)
 import Data.Aeson (eitherDecodeStrict')
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Either (fromRight)
 import Data.List (sort, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -207,4 +208,4 @@ listDir folder = do
 readFileBytes :: FilePath -> IO ByteString
 readFileBytes path = do
   outcome <- try (BS.readFile path) :: IO (Either IOException ByteString)
-  pure (either (const BS.empty) id outcome)
+  pure (fromRight BS.empty outcome)

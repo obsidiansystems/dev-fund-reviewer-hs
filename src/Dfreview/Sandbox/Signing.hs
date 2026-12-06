@@ -10,7 +10,7 @@ module Dfreview.Sandbox.Signing
 
 import Crypto.Error (eitherCryptoError)
 import Crypto.PubKey.Ed25519 qualified as Ed
-import Data.Aeson (decodeStrict')
+import Data.Aeson (ToJSON (..), decodeStrict')
 import Data.Base64.Types qualified as B64
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
@@ -20,8 +20,6 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Dfreview.Config (HostKey (..))
-
-import Data.Aeson (ToJSON (..))
 import Dfreview.Json (canonicalJson, digestOfJson, sha256Hex)
 import Dfreview.Types.Sandbox (Plan (..), SandboxResult (..), Signature (..), Signed (..))
 

@@ -19,6 +19,9 @@ jobs:
           fetch-depth: 0 # the eval gate compares the change with main
           persist-credentials: false
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Formatting and lint
+        # fourmolu.yaml and .hlint.yaml say what passes.
+        run: nix build --print-build-logs .#checks.x86_64-linux.lint
       - name: Build and test
         # Building the package also runs the test suite.
         run: nix build --print-build-logs

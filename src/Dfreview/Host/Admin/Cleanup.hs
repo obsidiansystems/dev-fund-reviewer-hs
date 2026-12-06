@@ -30,7 +30,7 @@ import System.FilePath ((</>))
 -- | Remove every session's resources and folders now.
 cleanSessions :: IO ()
 cleanSessions = do
-  resources <- filter owned . concat <$> mapM listResources [minBound .. maxBound]
+  resources <- concatMap (filter owned) <$> mapM listResources [minBound .. maxBound]
   forM_ resources $ \resource -> do
     TIO.putStrLn ("removing " <> resourceText resource)
     removeResource resource

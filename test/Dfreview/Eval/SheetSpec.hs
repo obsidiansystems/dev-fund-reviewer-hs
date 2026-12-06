@@ -87,6 +87,6 @@ spec = describe "Dfreview.Eval.Sheet" $ do
         Left why -> expectationFailure (show why)
         Right step2 -> do
           orderProblem step1 step2 `shouldBe` Nothing
-          orderProblem (sheet (Just GraderNotMet) Nothing) step2 `shouldSatisfy` \problem -> case problem of
+          orderProblem (sheet (Just GraderNotMet) Nothing) step2 `shouldSatisfy` \case
             Just _ -> True
             Nothing -> False

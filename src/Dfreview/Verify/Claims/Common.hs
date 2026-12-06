@@ -199,13 +199,11 @@ dropPointZero shown = fromMaybe shown (T.stripSuffix ".0" shown)
 normalizePath :: FilePath -> Maybe FilePath
 normalizePath given
   | "/" `T.isPrefixOf` text = Nothing
-  | any (== "..") (T.splitOn "/" text) = Nothing
+  | elem ".." (T.splitOn "/" text) = Nothing
   | null plain || plain == "." = Nothing
   | otherwise = Just plain
   where
     text = T.pack given
     withoutDots = stripDots text
     plain = T.unpack (T.dropWhileEnd (== '/') withoutDots)
-    stripDots value = case T.stripPrefix "./" value of
-      Just rest -> stripDots rest
-      Nothing -> value
+    stripDots value = maybe value stripDots (T.stripPrefix "./" value)

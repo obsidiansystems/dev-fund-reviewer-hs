@@ -7,6 +7,7 @@ module Dfreview.Grantees
   ) where
 
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -27,7 +28,7 @@ resolveGrantees gh lists state spec issue comments =
   case specProposal spec of
     Nothing -> pure (granteeSet state lists Nothing issue comments)
     Just proposal
-      | proposalMergedAt proposal == Nothing ->
+      | isNothing (proposalMergedAt proposal) ->
           pure (granteeSet state lists Nothing issue comments)
       | otherwise -> do
           commits <- commitAuthors gh (proposalPr proposal)

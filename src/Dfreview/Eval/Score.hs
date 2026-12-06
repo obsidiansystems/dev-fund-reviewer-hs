@@ -45,7 +45,7 @@ module Dfreview.Eval.Score
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.List (find, nub)
-import Data.Maybe (fromMaybe, isNothing)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Eval.Frame (Stratum (..))
@@ -271,9 +271,9 @@ metricsOf ms =
     , metricsCriteria = length criteria
     , metricsAgree = agree
     , metricsRate = if null criteria then Nothing else Just (fromIntegral agree / fromIntegral (length criteria))
-    , metricsSentBack = length [m | m <- ms, milestoneScoreCaught m /= Nothing]
+    , metricsSentBack = length [m | m <- ms, isJust (milestoneScoreCaught m)]
     , metricsCaught = length [m | m <- ms, milestoneScoreCaught m == Just True]
-    , metricsAccepted = length [m | m <- ms, milestoneScoreFlagged m /= Nothing]
+    , metricsAccepted = length [m | m <- ms, isJust (milestoneScoreFlagged m)]
     , metricsFlagged = length [m | m <- ms, milestoneScoreFlagged m == Just True]
     }
   where

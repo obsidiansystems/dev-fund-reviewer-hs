@@ -270,7 +270,7 @@ runPass model budget pass state0 = step (Running state0 [first] mempty 0 0 0 Fal
 
     turn r request = do
       answer <- modelTurn model request
-      case either Left parseAnswer answer of
+      case parseAnswer =<< answer of
         Left why -> done r (Just why)
         Right got ->
           let u = answerUsage got

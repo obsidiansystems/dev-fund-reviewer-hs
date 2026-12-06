@@ -22,6 +22,7 @@ module Dfreview.Sandbox.Docker
 
 import Control.Concurrent.Async (wait, withAsync)
 import Control.Exception (SomeException, try)
+import Control.Monad (when)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.Text (Text)
@@ -254,7 +255,5 @@ copyCapped cap from to = go 0 >> hClose from
         else do
           let room = max 0 (cap - written)
           BS.hPut to (BS.take room chunk)
-          if written < cap && BS.length chunk > room
-            then BS.hPut to (BC.pack ("\n[dfreview] the log was cut at " <> show cap <> " bytes\n"))
-            else pure ()
+          when (written < cap && BS.length chunk > room) $ BS.hPut to (BC.pack ("\n[dfreview] the log was cut at " <> show cap <> " bytes\n"))
           go (written + BS.length chunk)

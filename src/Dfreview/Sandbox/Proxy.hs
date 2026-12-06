@@ -166,7 +166,7 @@ makeCertificate confDir = do
 -- repository.
 writeSquidConf :: ProxyConfig -> IO ()
 writeSquidConf config = do
-  root <- maybe "." id <$> lookupEnv "DFREVIEW_ROOT"
+  root <- fromMaybe "." <$> lookupEnv "DFREVIEW_ROOT"
   template <- TIO.readFile (root </> "sandbox" </> "egress" </> "squid.conf")
   dns <- resolvers
   TIO.writeFile

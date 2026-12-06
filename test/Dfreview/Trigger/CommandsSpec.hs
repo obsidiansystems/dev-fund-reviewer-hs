@@ -2,6 +2,7 @@
 -- requests, as the routing reads them before it reads an issue.
 module Dfreview.Trigger.CommandsSpec (spec) where
 
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Calendar (fromGregorian)
@@ -24,7 +25,7 @@ baseWho =
     , whoMilestone = True
     , whoExcluded = False
     , whoOpen = True
-    , whoCapacity = \login -> maybe AsOther id (lookup (lowerText login) logins)
+    , whoCapacity = \login -> fromMaybe AsOther (lookup (lowerText login) logins)
     , whoTeamStaff = (== "staff")
     , whoReported = True
     , whoPostedReport = const False

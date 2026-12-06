@@ -6,7 +6,7 @@
 module Dfreview.Job.Assess (assessJob) where
 
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe)
+import Data.Maybe (catMaybes, listToMaybe)
 import Dfreview.Agent.Budget (budgetFor, capsFor, passCostOf)
 import Dfreview.Agent.Loop (Model (..), PassResult (..), modelFromEnv)
 import Dfreview.Agent.Passes (finishAssessment, refutePass, runsPass)
@@ -66,7 +66,11 @@ assessJob env allowUnsigned = do
       refute <- refutePass (envRoot env) model (budgetFor (envLimits env) deadline spendAfterRuns) refuteCaps afterRuns
       let afterRefute = maybe afterRuns resultState refute
           spendAfterRefute = maybe spendAfterRuns (\result -> addPass (passCostOf "refute" result) spendAfterRuns) refute
-          stopped = listToMaybe [why | Just why <- [resultStopped =<< runsResult, resultStopped =<< refute]]
+          stopped =
+            listToMaybe
+              ( catMaybes
+                  [resultStopped =<< runsResult, resultStopped =<< refute]
+              )
           artifact =
             AssessArtifact
               { assessAssessment =

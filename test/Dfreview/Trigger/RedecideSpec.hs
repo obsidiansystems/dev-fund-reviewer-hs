@@ -2,6 +2,7 @@
 -- its trigger had, not as a manual run.
 module Dfreview.Trigger.RedecideSpec (spec) where
 
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Calendar (fromGregorian)
@@ -30,7 +31,7 @@ baseWho =
     , whoMilestone = True
     , whoExcluded = False
     , whoOpen = True
-    , whoCapacity = \login -> maybe AsOther id (lookup (T.toLower login) logins)
+    , whoCapacity = \login -> fromMaybe AsOther (lookup (T.toLower login) logins)
     , whoTeamStaff = (== "staff")
     , whoReported = True
     , whoPostedReport = (`elem` ["grantee"])

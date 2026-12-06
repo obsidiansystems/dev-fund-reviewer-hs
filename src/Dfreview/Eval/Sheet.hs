@@ -279,7 +279,7 @@ instance ToJSON LineKind where
     CheckLine -> "check"
 
 instance FromJSON LineKind where
-  parseJSON = withText "LineKind" $ \name -> case name of
+  parseJSON = withText "LineKind" $ \case
     "verdict" -> pure VerdictLine
     "evidence" -> pure EvidenceLine
     "gate" -> pure GateLine

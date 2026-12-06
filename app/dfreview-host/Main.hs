@@ -5,6 +5,7 @@ module Main (main) where
 
 import Control.Exception (IOException, catch)
 import Control.Monad (join, unless)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text.IO qualified as TIO
 import Dfreview.Config (findRoot)
@@ -33,13 +34,13 @@ main = join (customExecParser (prefs showHelpOnEmpty) (info (commands <**> helpe
 
 -- | The service when no command is given, or one of the host's commands.
 commands :: Parser (IO ())
-commands = maybe serve id <$> optional (hsubparser (mconcat subcommands))
+commands = fromMaybe serve <$> optional (hsubparser (mconcat subcommands))
   where
     serve = readHostConfig >>= startHost
     subcommands =
       [ sub "keygen" "Make a signing key, or read an existing one, and print its entry for config/test-host.json" keygen
       , sub "check" "Inspect the host and say what is missing; changes nothing" (pure check)
-      , sub "setup" "Set up one part of the host" (asRoot <$> (setup' <$> hsubparser (mconcat parts)))
+      , sub "setup" "Set up one part of the host" (asRoot . setup' <$> hsubparser (mconcat parts))
       , sub "network" "The egress network and its firewall rules" (asRoot <$> hsubparser (mconcat network))
       , sub "reap" "Remove what sessions past their deadline left behind" (reapCommand <$> dryRun)
       , sub "cleanup" "Remove what the test environment put on the host" (asRoot <$> hsubparser (mconcat cleanup))

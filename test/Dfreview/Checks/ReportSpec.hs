@@ -3,6 +3,7 @@
 -- said after it.
 module Dfreview.Checks.ReportSpec (spec) where
 
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
@@ -13,7 +14,7 @@ import Dfreview.Types.Milestone (ReportComment (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 at :: Text -> UTCTime
-at = maybe (error "bad time") id . iso8601ParseM . T.unpack
+at = fromMaybe (error "bad time") . iso8601ParseM . T.unpack
 
 comment :: Int -> Text -> Text -> Text -> Comment
 comment ident author created body =

@@ -71,7 +71,7 @@ spec = do
       parseGateList "version: 1" `shouldBe` Left "the key gates is missing"
 
   describe "the checked-in config/gates.yml" $ do
-    text <- runIO (readConfig)
+    text <- runIO readConfig
     list <- runIO (either (fail . T.unpack) pure (parseGateList text))
 
     it "parses" $ do

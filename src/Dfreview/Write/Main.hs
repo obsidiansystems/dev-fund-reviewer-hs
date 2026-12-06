@@ -14,7 +14,7 @@ import Control.Monad (unless, when)
 import Data.Aeson (FromJSON)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
@@ -51,7 +51,7 @@ botFromEnvironment :: IO Text
 botFromEnvironment = do
   slugEnv <- lookupEnv "DFREVIEW_APP_SLUG"
   let slug = maybe "" (T.strip . T.pack) slugEnv
-  let bare = maybe slug id (T.stripSuffix "[bot]" (T.toLower slug))
+  let bare = fromMaybe slug (T.stripSuffix "[bot]" (T.toLower slug))
       login = bare <> "[bot]"
   unless (matches botLoginPattern login) $
     fail "the bot's login is the GitHub App's slug plus [bot]: set DFREVIEW_APP_SLUG to the slug"
@@ -121,7 +121,7 @@ writeStart gh dir = do
   digests <- digestsFromEnv
   start <- readByDigest digests dir Start
   ensureStart bot start
-  when (runMode (startRun start) == Measure && (startComment start /= Nothing || startReaction start /= Nothing)) $
+  when (runMode (startRun start) == Measure && (isJust (startComment start) || isJust (startReaction start))) $
     fail "start.json of a measurement asks for a write, and a measurement writes nothing"
   commentWrites <- case startComment start of
     Nothing -> pure []
@@ -269,7 +269,7 @@ putComment gh issue given body what = do
     Just ident -> editComment gh ident body
     Nothing -> createComment gh issue body
   found <- either (fail . T.unpack . describeError) pure answer
-  pure (what <> ": " <> (if given == Nothing then "posted" else "edited") <> " comment " <> T.pack (show (commentId found)))
+  pure (what <> ": " <> (if isNothing given then "posted" else "edited") <> " comment " <> T.pack (show (commentId found)))
 
 -- | Add a reaction, or say in the record why it was not added. A reaction
 -- that fails stops nothing.

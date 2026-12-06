@@ -70,7 +70,7 @@ routeEvent gh now botLogin label runsPerDay event = do
 routeDaily :: GitHub -> UTCTime -> Text -> Text -> Int -> IO ()
 routeDaily gh now botLogin label runsPerDay = do
   lists <- readLists gh
-  let since = addUTCTime (-48 * 3600) now
+  let since = addUTCTime (-(48 * 3600)) now
   issues <- listIssues gh since
   let candidates = [issue | issue <- issues, isMilestoneIssue issue, issueUpdatedAt issue >= since]
   facts <- mapM (\issue -> readFactsWithLists gh (factOptions (issueNumber issue) now botLogin label runsPerDay) lists) candidates
@@ -128,7 +128,7 @@ instance FromJSON Payload where
 
 instance FromJSON User where
   parseJSON = withObject "user" $ \o ->
-    User <$> o .: "login" <*> (maybe False (== ("Bot" :: Text)) <$> (o .:? "type"))
+    User <$> o .: "login" <*> ((Just ("Bot" :: Text) ==) <$> (o .:? "type"))
 
 -- | The event an event name and payload are, or 'Nothing' when the event is
 -- one the bot reads nothing from.

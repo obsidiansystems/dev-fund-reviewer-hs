@@ -6,7 +6,8 @@ module Dfreview.Sandbox.Plan.Go
   ) where
 
 import Data.Char (isDigit)
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.List (find)
+import Data.Maybe (fromMaybe)
 import Data.Text qualified as T
 import Dfreview.Sandbox.Plan.Common
 import Dfreview.Sandbox.Project (ProjectFiles, filesOf)
@@ -17,7 +18,7 @@ import Text.Read (readMaybe)
 goMinor :: ProjectFiles -> Int
 goMinor files = fromMaybe 0 $ do
   text <- filesOf "go.mod" files
-  line <- listToMaybe (filter (T.isPrefixOf "go 1.") (map T.strip (T.lines text)))
+  line <- find (T.isPrefixOf "go 1.") (map T.strip (T.lines text))
   readMaybe (T.unpack (T.takeWhile isDigit (T.drop 5 line)))
 
 -- | The plan for a Go module. In phase 2, @GOPROXY=off@ makes any download

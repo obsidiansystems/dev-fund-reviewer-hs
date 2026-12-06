@@ -36,6 +36,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Base64.URL (decodeBase64UnpaddedUntyped)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.List (find)
+import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -114,8 +115,8 @@ instance FromJSON Jwk where
     alg <- o .:? "alg" :: Parser (Maybe Text)
     case (kty, n, e) of
       ("RSA", Just nText, Just eText)
-        | use == Nothing || use == Just "sig"
-        , alg == Nothing || alg == Just "RS256" ->
+        | isNothing use || use == Just "sig"
+        , isNothing alg || alg == Just "RS256" ->
             Jwk kid <$> rsaModulus "n" nText <*> rsaModulus "e" eText
       _ -> fail "the key set member is not an RSA signing key with kid, n and e"
 
@@ -267,9 +268,7 @@ audienceCheck x aud =
 checkClaims :: Expected -> UTCTime -> Value -> Either Text Claims
 checkClaims x now payload = do
   iss <- stringField payload "iss"
-  if iss /= expectedIssuer x
-    then refuse ("the token's issuer is not " <> expectedIssuer x)
-    else pure ()
+  when (iss /= expectedIssuer x) $ refuse ("the token's issuer is not " <> expectedIssuer x)
   aud <- stringField payload "aud"
   audienceCheck x aud
   expiry <- timeField payload "exp"

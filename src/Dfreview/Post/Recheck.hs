@@ -17,6 +17,7 @@ module Dfreview.Post.Recheck
   , applyRecheck
   ) where
 
+import Data.Either (lefts)
 import Data.List (nub, sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -77,7 +78,7 @@ recheck :: Sources -> Facts -> [Criterion] -> Assessment -> IO Rechecked
 recheck sources facts criteria assessment = do
   let cited = nub (concatMap verdictClaims (assessmentVerdicts assessment))
   checked <- mapM (reread (assessmentClaims assessment)) cited
-  let dropped = [d | Left d <- checked]
+  let dropped = lefts checked
       confirmed = [(claimId claim, claim) | Right claim <- checked]
   pure (applyRecheck criteria assessment (Map.fromList confirmed) dropped)
   where

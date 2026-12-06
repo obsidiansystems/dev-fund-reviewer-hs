@@ -56,7 +56,8 @@
           nativeBuildInputs = linters;
           src = lib.fileset.toSource {
             root = ./.;
-            fileset = lib.fileset.unions [ ./fourmolu.yaml ./.hlint.yaml ./src ./app ./test ];
+            # fourmolu reads the language and extensions from the cabal file
+            fileset = lib.fileset.unions [ ./dev-fund-reviewer.cabal ./fourmolu.yaml ./.hlint.yaml ./src ./app ./test ];
           };
         } ''
         cd $src

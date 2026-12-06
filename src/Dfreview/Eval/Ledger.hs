@@ -22,6 +22,7 @@ module Dfreview.Eval.Ledger
 import Data.Aeson (FromJSON (..), ToJSON (..), eitherDecodeStrict', genericParseJSON, genericToJSON)
 import Data.ByteString qualified as BS
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, maybeToList)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -125,8 +126,8 @@ allNumbers ledger =
     )
     (Map.elems (ledgerCategories ledger))
   where
-    fromMaybeList = maybe [] id
-    maybeToListOf = maybe [] (: [])
+    fromMaybeList = fromMaybe []
+    maybeToListOf = maybeToList
 
 -- | The category names each number is excluded by, in the ledger's order.
 exclusionsOf :: Ledger -> Map.Map Int [Text]
@@ -139,11 +140,9 @@ exclusionsOf ledger =
     ]
   where
     numbersOf c =
-      maybe [] id (categoryIssues c)
-        <> concatMap
-          (\e -> maybe [] (: []) (entryIssue e) <> maybe [] id (entryIssues e))
-          (maybe [] id (categoryEntries c))
-        <> concatMap grantIssues (maybe [] id (categoryGrants c))
+      fromMaybe [] (categoryIssues c)
+        <> maybe [] (concatMap (\e -> maybeToList (entryIssue e) <> fromMaybe [] (entryIssues e))) (categoryEntries c)
+        <> maybe [] (concatMap grantIssues) (categoryGrants c)
 
 -- | Every excluded issue number, whatever the category.
 excluded :: Ledger -> Set Int
@@ -165,7 +164,7 @@ ownGrantIssues :: Ledger -> Set Int
 ownGrantIssues ledger =
   Set.fromList
     [ n
-    | g <- concatMap (maybe [] id . categoryGrants) (Map.elems (ledgerCategories ledger))
+    | g <- concatMap (fromMaybe [] . categoryGrants) (Map.elems (ledgerCategories ledger))
     , grantPr g == Just 912
     , n <- grantIssues g
     ]

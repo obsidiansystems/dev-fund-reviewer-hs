@@ -57,7 +57,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
 
   it "quotes the last error line of a failed log" $ do
     failLine (T.unlines ["[dfreview] setup done", "npm ERR! Test failed. See above.", "exit 1"])
-      `shouldSatisfy` (T.isInfixOf "Test failed")
+      `shouldSatisfy` T.isInfixOf "Test failed"
 
   it "never reads a failed fetch as a finding, and names the hosts the proxy refused" $ do
     let refused = PhaseOutcome{phaseExit = Just 1, phaseTimedOut = False, phaseLog = "", phaseRefused = ["registry.example.com"]}

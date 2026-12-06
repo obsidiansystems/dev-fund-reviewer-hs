@@ -9,6 +9,7 @@ module Dfreview.Host.Admin.Check.Service
   ) where
 
 import Control.Exception (SomeException, try)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
@@ -51,7 +52,7 @@ settingsRow root row = do
       audience <- readSetting hostSettingsFile "DFREVIEW_HOST_AUDIENCE"
       example <- try (TIO.readFile (exampleFile root))
       let placeholder = either (\(_ :: SomeException) -> Nothing) (setting "DFREVIEW_HOST_AUDIENCE") example
-          stillExample = audience /= Nothing && audience == placeholder
+          stillExample = isJust audience && audience == placeholder
       pure . row "service settings" (file <> (if stillExample then ": DFREVIEW_HOST_AUDIENCE is still the example's value, not the Fund's" else "")) $
         not stillExample
   where

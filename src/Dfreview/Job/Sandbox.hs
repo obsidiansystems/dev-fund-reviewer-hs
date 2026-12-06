@@ -8,6 +8,7 @@ module Dfreview.Job.Sandbox
   ) where
 
 import Crypto.PubKey.Ed25519 qualified as Ed
+import Data.Either (fromRight, lefts)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
@@ -52,9 +53,9 @@ planOf start checks queued =
 filesAt :: Env -> Target -> IO (Either Text ProjectFiles)
 filesAt env target = do
   found <- mapM readOne wantedFiles
-  pure $ case [problem | Left problem <- found] of
+  pure $ case lefts found of
     (problem : _) -> Left problem
-    [] -> Right (filesFound [(path, either (const Nothing) id result) | (path, result) <- zip wantedFiles found])
+    [] -> Right (filesFound [(path, fromRight Nothing result) | (path, result) <- zip wantedFiles found])
   where
     readOne path = do
       answer <- ghRaw (envGitHub env) (targetRepo target) (targetSha target) path

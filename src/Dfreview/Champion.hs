@@ -44,7 +44,6 @@ championOf people _grantees spec = case specChampionLine spec of
           ([], Nothing) -> Nothing
           ([], Just login) -> Just [login]
           (logins, _) -> Just logins
-  where
 
 -- | The listed reviewer whose name the Champion line gives, when exactly
 -- one has it. A name of one word, as a login alone is, names nobody.
@@ -69,7 +68,7 @@ assigneeChampions people grantees author assignees =
   | login <- assignees
   , not (isBotLogin login)
   , T.toLower login /= T.toLower author
-  , not (elem (T.toLower login) (map T.toLower grantees))
+  , notElem (T.toLower login) (map T.toLower grantees)
   , hasRole people Committee login || hasRole people Foundation login
   ]
   where

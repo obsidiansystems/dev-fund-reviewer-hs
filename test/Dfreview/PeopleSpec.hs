@@ -3,6 +3,7 @@
 -- follows the conflict rule.
 module Dfreview.PeopleSpec (spec) where
 
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.People
@@ -15,7 +16,7 @@ import Test.Hspec
 fundDir :: IO FilePath
 fundDir = do
   root <- lookupEnv "DFREVIEW_ROOT"
-  pure (maybe "." id root </> "fund")
+  pure (fromMaybe "." root </> "fund")
 
 exampleFile :: String -> IO Text
 exampleFile name = do
@@ -25,7 +26,7 @@ exampleFile name = do
 reviewers :: IO People
 reviewers = do
   yaml <- exampleFile "reviewers.example.yml"
-  either (error . T.unpack) id <$> pure (parseReviewers yaml (Just sigDirectory))
+  pure (either (error . T.unpack) id (parseReviewers yaml (Just sigDirectory)))
 
 sigDirectory :: Text
 sigDirectory =
@@ -51,7 +52,7 @@ sigDirectory =
 reviewersWithSig :: IO People
 reviewersWithSig = do
   yaml <- exampleFile "reviewers.example.yml"
-  either (error . T.unpack) id <$> pure (parseReviewers yaml (Just sigDirectory))
+  pure (either (error . T.unpack) id (parseReviewers yaml (Just sigDirectory)))
 
 spec :: Spec
 spec = do

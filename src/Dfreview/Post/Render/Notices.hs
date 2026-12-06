@@ -4,7 +4,7 @@
 -- review stopped at the evidence check. Each notice is its own paragraph.
 module Dfreview.Post.Render.Notices (notices) where
 
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, maybeToList)
 import Data.Text (Text)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
@@ -30,7 +30,7 @@ notices review = concatMap withBlank (concat [measure, closed, aiSkipped, stoppe
       Just why ->
         ["The AI review stopped early (" <> plain 200 why <> "). A criterion it did not reach is Can't verify."]
       Nothing -> []
-    sandbox = maybe [] (\note -> [note]) (reviewSandboxNote review)
+    sandbox = maybeToList (reviewSandboxNote review)
 
 -- | Why the AI review did not run, when it did not: the evidence check's
 -- word first, then the investigate pass's, then that no assessment came.
@@ -39,9 +39,7 @@ aiSkippedWhy review = case reviewEvidence review of
   Just evidence
     | not (completenessNoReport (evidenceCompleteness evidence)) ->
         evidenceAiSkipped evidence
-  _ -> case reviewAssess review of
-    Just assess -> assessAiSkipped assess
-    Nothing -> Nothing
+  _ -> reviewAssess review >>= assessAiSkipped
 
 -- | What a measurement run says of itself.
 measureLine :: Text

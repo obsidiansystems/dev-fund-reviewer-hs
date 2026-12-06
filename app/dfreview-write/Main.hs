@@ -4,6 +4,7 @@
 module Main (main) where
 
 import Control.Monad (when)
+import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Dfreview.GitHub (GitHub, gitHubWithToken)
 import Dfreview.Types.Artifacts (PublishRecord (..))
@@ -76,5 +77,5 @@ run chosen gh = case chosen of
   Publish dir -> do
     record <- writePublish gh dir
     putStrLn ("publish: " <> T.unpack (publishBoard record))
-    when (Nothing /= publishError record) exitFailure
+    when (isJust (publishError record)) exitFailure
   Ack ident -> writeAck gh ident >>= putStrLn . T.unpack

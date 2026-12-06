@@ -164,7 +164,7 @@ paragraphs [] = []
 paragraphs rows =
   let (part, rest) = break (T.null . T.strip . snd) rows
       rest' = dropWhile (T.null . T.strip . snd) rest
-   in (if null part then [] else [part]) <> paragraphs rest'
+   in [part | not (null part)] <> paragraphs rest'
 
 -- Labels -----------------------------------------------------------------
 

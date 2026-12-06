@@ -9,6 +9,7 @@ module Dfreview.People.Sig
   , loginOf
   ) where
 
+import Control.Applicative ((<|>))
 import Data.Char (isAlphaNum)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -45,7 +46,7 @@ rosterRows md = Map.elems (foldl' addRow Map.empty rows)
         Nothing -> byLogin
         Just l ->
           Map.insertWith
-            (\new old -> new{rowOrg = maybe (rowOrg old) Just (rowOrg new)})
+            (\new old -> new{rowOrg = rowOrg new <|> rowOrg old})
             l
             RosterRow{rowLogin = l, rowName = name, rowOrg = org, rowLine = line}
             byLogin

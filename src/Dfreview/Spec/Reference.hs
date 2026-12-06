@@ -10,7 +10,7 @@ module Dfreview.Spec.Reference
   ) where
 
 import Data.List (nub)
-import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown (visible)
@@ -24,11 +24,9 @@ proposalPrs :: Text -> Text -> [Int]
 proposalPrs title body =
   take 3 (nub (titlePrs <> bodyPrs))
   where
-    titlePrs = mapMaybe readInt (concat (take 1 (allCaptures (regexI "#(\\d+)") title)))
+    titlePrs = concatMap (mapMaybe readInt) (take 1 (allCaptures (regexI "#(\\d+)") title))
     bodyPrs =
-      mapMaybe
-        readInt
-        (concat (allCaptures (regexI "canton-dev-fund/(?:pull|issues)/(\\d+)") (visible body)))
+      concatMap (mapMaybe readInt) (allCaptures (regexI "canton-dev-fund/(?:pull|issues)/(\\d+)") (visible body))
 
 -- | The first PR an issue names, which is the one the loader reads first.
 proposalPr :: Text -> Text -> Maybe Int
@@ -89,5 +87,5 @@ compareNumbers a b = compare (parts a) (parts b)
     parts = map part . T.splitOn "."
     part p =
       let (digits, rest) = T.span (\c -> c >= '0' && c <= '9') p
-          n = maybe 0 id (readMaybe (T.unpack digits) :: Maybe Int)
+          n = fromMaybe 0 (readMaybe (T.unpack digits) :: Maybe Int)
        in (n, T.toLower rest)

@@ -30,7 +30,7 @@ spec = describe "Dfreview.Sandbox.Templates" $ do
     templateCommand Pytest ["tests/"] `shouldBe` Right "python -m pytest -rs 'tests/' --verbosity=0"
 
   it "names every template and its arguments" $
-    describeTemplates `shouldSatisfy` (T.isInfixOf "cargo_test")
+    describeTemplates `shouldSatisfy` T.isInfixOf "cargo_test"
 
 isLeft :: Either a b -> Bool
 isLeft = \case

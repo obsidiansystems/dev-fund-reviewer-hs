@@ -8,6 +8,7 @@ module Dfreview.Agent.EvidencePass (runEvidencePass) where
 import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson.Types (Pair)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Budget (capsFor)
@@ -42,7 +43,7 @@ runEvidencePass root limits model budget sources facts = do
       cost = resultCostUsd result
   pure
     ( EvidenceMap
-        { evidenceMapFinished = agentFinished state && stopped == Nothing
+        { evidenceMapFinished = agentFinished state && isNothing stopped
         , evidenceMapMappings = reverse (agentMappings state)
         , evidenceMapClaims = Map.elems (agentClaims state)
         }

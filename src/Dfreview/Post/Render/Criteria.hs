@@ -5,6 +5,7 @@
 module Dfreview.Post.Render.Criteria (criteriaSection) where
 
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (plain, prose)
@@ -61,4 +62,4 @@ criterionTextLine issue rechecked criterion verdict = case verdict of
     sources v = case numberedSources rechecked (verdictClaims v) of
       [] -> ""
       found -> sourceWords rechecked found
-    headsUp v = sentence (prose 200 (maybe "" id (verdictChecked v)))
+    headsUp v = sentence (prose 200 (fromMaybe "" (verdictChecked v)))

@@ -12,7 +12,7 @@ module Dfreview.Sandbox.Project
 
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (isJust, mapMaybe)
 import Data.Text (Text)
 
 -- | The files of a repository root that the build-and-test planners read.
@@ -31,7 +31,7 @@ filesOf path (ProjectFiles files) = Map.lookup path files
 
 -- | Whether a build file is there.
 hasFile :: FilePath -> ProjectFiles -> Bool
-hasFile path files = filesOf path files /= Nothing
+hasFile path files = isJust (filesOf path files)
 
 -- | Every file the bot reads of a repository root at its commit, to plan
 -- its runs: build files, the version files that may pin a Splice version,

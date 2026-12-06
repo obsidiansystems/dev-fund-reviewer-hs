@@ -20,6 +20,7 @@ module Dfreview.Eval.Guard
 import Control.Monad (forM)
 import Data.Char (isAlphaNum, isDigit, isSpace)
 import Data.List (nub, sort, sortOn)
+import Data.Maybe (mapMaybe, maybeToList)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -70,7 +71,7 @@ hashNumbers = go
 -- | The number after a second @#@ on a line that already had one:
 -- @PR #78 — #468@ reads both.
 secondHashNumbers :: Text -> [Int]
-secondHashNumbers = concatMap (maybe [] (: []) . asNumber . T.takeWhile isDigit . T.drop 1 . snd . T.breakOn "#") . T.lines
+secondHashNumbers = mapMaybe (asNumber . T.takeWhile isDigit . T.drop 1 . snd . T.breakOn "#") . T.lines
 
 -- | An @issues/N@ or @pull/N@ reference: read every slash-separated tail
 -- of the text, so the folders before @issues/12.md@ do not hide it.
@@ -84,7 +85,7 @@ pathNumbers text = concatMap inTail (tails text)
           | otherwise -> tails (T.drop 1 rest)
     inTail t = case [w | w <- ["issues", "pulls", "pull"], w `T.isPrefixOf` t] of
       [] -> []
-      (w : _) -> maybe [] (: []) (asNumber (T.takeWhile isDigit (T.drop (T.length w + 1) t)))
+      (w : _) -> maybeToList (asNumber (T.takeWhile isDigit (T.drop (T.length w + 1) t)))
 
 -- | @issue N@, @issues N, M and K@, and @milestone issue N@: numbers of
 -- three digits or more after the word.

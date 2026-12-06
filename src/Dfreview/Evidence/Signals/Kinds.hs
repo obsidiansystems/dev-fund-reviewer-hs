@@ -175,7 +175,7 @@ securityWordsPattern = regexI "\\b(threat model|security review|audit\\w*|findin
 
 -- | The links of a text.
 mdLinks :: Text -> [Text]
-mdLinks text = [url | url <- hitsOf linkPattern text]
+mdLinks text = hitsOf linkPattern text
   where
     linkPattern = regex "https?://[^\\s<>()\\[\\]\"']+"
     hitsOf pattern = mapMaybe headMaybe . hits pattern

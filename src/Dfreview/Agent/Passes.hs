@@ -15,6 +15,7 @@ module Dfreview.Agent.Passes
 
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Instructions (instructionsOf, knowledgeOf)
@@ -129,12 +130,11 @@ refutePass root model budget caps state
 investigateFirst :: Dfreview.Verify.Sources.Facts -> Text
 investigateFirst facts =
   T.unlines
-    ( [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
-      , "Items to judge: " <> T.intercalate ", " (map criterionId items) <> "."
-      , "The criteria come from " <> sourceOf (contextSpec context) <> "."
-      , "Start with read_milestone and get_code_checks."
-      ]
-    )
+    [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
+    , "Items to judge: " <> T.intercalate ", " (map criterionId items) <> "."
+    , "The criteria come from " <> sourceOf (contextSpec context) <> "."
+    , "Start with read_milestone and get_code_checks."
+    ]
   where
     context = factsContext facts
     issue = contextIssue context
@@ -212,10 +212,9 @@ refuteFirst facts claims verdicts =
 verdictLine :: Map Text VerifiedClaim -> ItemVerdict -> Text
 verdictLine claims verdict =
   T.unlines
-    ( [ verdictItem verdict <> ": " <> T.pack (show (verdictVerdict verdict)) <> " — " <> verdictReason verdict
-      , "  claims: " <> T.intercalate ", " (map claimLine (verdictClaims verdict))
-      ]
-    )
+    [ verdictItem verdict <> ": " <> T.pack (show (verdictVerdict verdict)) <> " — " <> verdictReason verdict
+    , "  claims: " <> T.intercalate ", " (map claimLine (verdictClaims verdict))
+    ]
   where
     claimLine ident = case Map.lookup ident claims of
       Nothing -> ident
@@ -247,7 +246,7 @@ finishAssessment criteria claims verdicts model stopped =
     demote item = case Map.lookup item verdicts of
       Nothing -> unreached item
       Just verdict
-        | verdictRefutation verdict == Nothing -> unrefuted verdict
+        | isNothing (verdictRefutation verdict) -> unrefuted verdict
         | otherwise -> verdict
     unrefuted verdict =
       verdict
@@ -264,4 +263,4 @@ finishAssessment criteria claims verdicts model stopped =
         , verdictClaims = []
         , verdictRefutation = Nothing
         }
-    cited = concatMap verdictClaims (map demote items)
+    cited = concatMap (verdictClaims . demote) items

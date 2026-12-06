@@ -50,9 +50,7 @@ trimPunctuation =
 
 dropDotSlash :: Text -> Text
 dropDotSlash text =
-  case T.stripPrefix "./" text of
-    Just rest -> dropDotSlash rest
-    Nothing -> text
+  maybe text dropDotSlash (T.stripPrefix "./" text)
 
 isKnownFile :: Text -> Bool
 isKnownFile path =
@@ -123,14 +121,14 @@ norm = T.dropWhile (== '/')
 -- | The root license file of a tree, if it has one. Any extension counts:
 -- @LICENSE@, @LICENCE.md@, @COPYING.LESSER@.
 licenseFile :: [FilePath] -> Maybe FilePath
-licenseFile files = listToMaybe [file | file <- files, not ('/' `elem` file), isLicense (T.pack file)]
+licenseFile files = listToMaybe [file | file <- files, notElem '/' file, isLicense (T.pack file)]
 
 isLicense :: Text -> Bool
 isLicense name = matches (regexI "^(licen[cs]e|copying)([.-][^/]*)?$") name
 
 -- | A root README of a repository.
 isReadme :: FilePath -> Bool
-isReadme path = not ('/' `elem` path) && T.toLower (T.pack path) `elem` readmeNames
+isReadme path = notElem '/' path && T.toLower (T.pack path) `elem` readmeNames
 
 readmeNames :: [Text]
 readmeNames = ["readme", "readme.md", "readme.markdown", "readme.txt", "readme.rst"]

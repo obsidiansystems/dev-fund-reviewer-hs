@@ -47,6 +47,7 @@ module Dfreview.Trigger
   , statusLineOf
   ) where
 
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Trigger.Commands (isMarkLine, isVerifyLine, markLine, verifyNamed)
@@ -135,7 +136,7 @@ redecide who trigger actor comment mode
 -- | The actor a start names. A dispatch without one cannot have made a
 -- command, so the command's rule refuses it.
 namedBy :: Maybe Text -> Text
-namedBy = maybe "" id
+namedBy = fromMaybe ""
 
 -- | A report change the start decides again. The comment the dispatch names
 -- must read as a report when it is there; the issue body is the report when

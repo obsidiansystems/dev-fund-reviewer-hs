@@ -16,8 +16,11 @@ module Dfreview.People
   , tagsFor
   ) where
 
-import Control.Monad (when)
+import Control.Applicative ((<|>))
+import Control.Monad (unless, when)
+import Data.Bifunctor (first)
 import Data.Char (isAlphaNum)
+import Data.Either (lefts)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, maybeToList)
@@ -45,7 +48,7 @@ parseReviewers yaml sigDirectory = do
     (Just path, Nothing) -> Left ("reviewers.yml includes " <> path <> "; pass its text")
   entries <- traverse checkEntry (L.reviewersEntries file)
   excluded <- traverse checkLogin (L.reviewersExclude file)
-  pure (buildPeople (map (\(role, e) -> (roleOf role, e)) entries) excluded (L.reviewersTeams file) roster)
+  pure (buildPeople (map (first roleOf) entries) excluded (L.reviewersTeams file) roster)
   where
     checkEntry (role, entry) = do
       _ <- checkLogin (L.entryLogin entry)
@@ -109,7 +112,7 @@ buildPeople entries excluded teams roster =
     merge new old =
       Person
         { personLogin = personLogin old
-        , personName = maybe (personName old) Just (personName new)
+        , personName = personName new <|> personName old
         , personRoles = personRoles old
         , personOrgs = addOrgs (personOrgs new) (personOrgs old)
         , personTeam = personTeam new
@@ -147,7 +150,7 @@ teamFlag = \case
 parseTagging :: Text -> Either Text Tagging
 parseTagging yaml = do
   file <- decodeYaml "tagging.yml" yaml
-  when (not (L.taggingMaxTags file >= 1 && L.taggingMaxTags file <= 3)) $
+  unless (L.taggingMaxTags file >= 1 && L.taggingMaxTags file <= 3) $
     Left "tagging.yml: max_tags is at least 1 and at most 3"
   pure
     Tagging
@@ -165,14 +168,14 @@ parseGrants :: Text -> Either Text [Grant]
 parseGrants yaml = do
   file <- decodeYaml "grantees.yml" yaml
   grants <- traverse checkGrant (L.granteesGrants file)
-  when (not (distinct (map L.grantEntryPr (L.granteesGrants file)))) $
+  unless (distinct (map L.grantEntryPr (L.granteesGrants file))) $
     Left "grantees.yml: a PR is listed twice"
   pure grants
   where
     checkGrant grant = do
-      when (not (L.grantEntryPr grant > 0)) $ Left "grantees.yml: a grant's pr is a positive number"
+      unless (L.grantEntryPr grant > 0) $ Left "grantees.yml: a grant's pr is a positive number"
       when (null (L.grantEntryLogins grant)) $ Left "grantees.yml: a grant names at least one login"
-      when (not (distinct (map T.toLower (L.grantEntryLogins grant)))) $
+      unless (distinct (map T.toLower (L.grantEntryLogins grant))) $
         Left "grantees.yml: a grant names a login twice"
       pure
         Grant
@@ -213,7 +216,7 @@ loadFundLists gh = do
     -- every topic's pattern must compile, or the list is refused
     checkedTopics found = do
       problems <- mapM (compileRegex . tagRuleMatch) (taggingTopics found)
-      pure $ case [why | Left why <- problems] of
+      pure $ case lefts problems of
         (why : _) -> Left ("tagging.yml: " <> why)
         [] -> Right found
 

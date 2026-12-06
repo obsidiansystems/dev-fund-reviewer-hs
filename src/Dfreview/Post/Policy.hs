@@ -18,6 +18,7 @@ module Dfreview.Post.Policy
   , checkPublish
   ) where
 
+import Data.Maybe (isNothing)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -128,7 +129,7 @@ linkProblems allowed body =
 checkPublish :: Int -> [Text] -> Text -> Maybe Text -> [Text]
 checkPublish issue allowedLogins body cc =
   problemOf (checkComment body)
-    <> ["the state line is not one the bot reads back for issue " <> T.pack (show issue) | readState issue body == Nothing]
+    <> ["the state line is not one the bot reads back for issue " <> T.pack (show issue) | isNothing (readState issue body)]
     <> maybe [] (problemOf . checkCc allowedLogins) cc
   where
     problemOf = either (: []) (const [])

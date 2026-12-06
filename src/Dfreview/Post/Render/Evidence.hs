@@ -4,6 +4,7 @@
 -- editing the report, within the daily run limit.
 module Dfreview.Post.Render.Evidence (evidenceSection) where
 
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (plain)
@@ -52,7 +53,7 @@ missingLine issue item =
     <> "` **"
     <> plain 160 (checkedTitle item)
     <> ".** "
-    <> sentence (plain 400 (maybe "" id (checkedWhy item)))
+    <> sentence (plain 400 (fromMaybe "" (checkedWhy item)))
     <> " "
     <> sentence (plain 300 (checkedAsk item))
 

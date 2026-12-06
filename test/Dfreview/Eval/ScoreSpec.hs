@@ -56,7 +56,7 @@ spec = describe "Dfreview.Eval.Score" $ do
           pooled = metricsOf ms
           accepted = metricsOf [m | m <- ms, milestoneScoreStratum m == Just Accepted]
           sentBack = metricsOf [m | m <- ms, milestoneScoreStratum m == Just SentBack]
-      overallRate weights pooled accepted sentBack `shouldSatisfy` \r -> case r of
+      overallRate weights pooled accepted sentBack `shouldSatisfy` \case
         Just v -> abs (v - 0.6) < 1e-9
         Nothing -> False
       metricsRate pooled `shouldBe` Just (2 / 3)
@@ -76,7 +76,7 @@ spec = describe "Dfreview.Eval.Score" $ do
       let problem = Problem "A1" "half"
           verdict = itemVerdict "A1" Partly
       caughtBy problem ["A1"] [verdict] Nothing
-        `shouldSatisfy` \r -> case r of
+        `shouldSatisfy` \case
           Just t -> T.isPrefixOf "Partly met" t
           Nothing -> False
 
@@ -122,7 +122,7 @@ spec = describe "Dfreview.Eval.Score" $ do
             ]
           s = summarize (Weights 3 2) ms
       summaryCaught s `shouldBe` (1, 2)
-      summaryOverall s `shouldSatisfy` \r -> case r of
+      summaryOverall s `shouldSatisfy` \case
         Just v -> v > 0.9
         Nothing -> False
 

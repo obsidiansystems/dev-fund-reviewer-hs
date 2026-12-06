@@ -78,7 +78,11 @@ data Table = Table {tableHeader :: [Text], tableRows :: [Row]}
 
 -- | Every table, in document order. The first row is the header.
 tables :: Text -> [Table]
-tables text = map tableOf [node | node <- everyNode (parse text), TABLE _ <- [typeOf node]]
+tables text =
+  [ tableOf node
+  | node <- everyNode (parse text)
+  , TABLE _ <- [typeOf node]
+  ]
   where
     tableOf node = case map rowOf (childrenOf node) of
       [] -> Table [] []

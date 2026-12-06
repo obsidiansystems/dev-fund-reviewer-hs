@@ -10,6 +10,7 @@ module Dfreview.Write.GitHub
   , react
   ) where
 
+import Control.Monad (void)
 import Data.Aeson (Value, object, (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -38,4 +39,4 @@ editComment gh ident body =
 react :: GitHub -> Int -> Text -> IO (Either GhError ())
 react gh ident content = do
   answer <- ghPost gh ("repos/" <> fundRepo <> "/issues/comments/" <> T.pack (show ident) <> "/reactions") (object ["content" .= content]) :: IO (Either GhError Value)
-  pure (() <$ answer)
+  pure (void answer)

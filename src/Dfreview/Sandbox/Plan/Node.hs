@@ -16,7 +16,8 @@ import Data.Aeson (Value (..), decodeStrict')
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Char (isDigit)
-import Data.Maybe (fromMaybe, isJust, listToMaybe)
+import Data.List (find)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -65,7 +66,7 @@ nodeMajor fields = fromMaybe 22 $ do
 -- Yarn 1 projects are installed with npm.
 managerOf :: ProjectFiles -> [(Text, Value)] -> Manager
 managerOf files fields
-  | hasFile "pnpm-lock.yaml" files || named "pnpm@" /= Nothing = Pnpm
+  | hasFile "pnpm-lock.yaml" files || isJust (named "pnpm@") = Pnpm
   | Just major <- named "yarn@" >>= majorOf, major >= 2 = Yarn major
   | Just major <- yarnPathMajor = Yarn major
   | otherwise = Npm
@@ -77,7 +78,7 @@ managerOf files fields
     -- `yarn set version` writes the release as .yarn/releases/yarn-4.1.0.cjs
     yarnPathMajor = do
       config <- filesOf ".yarnrc.yml" files
-      line <- listToMaybe (filter (T.isPrefixOf "yarnPath:") (T.lines config))
+      line <- find (T.isPrefixOf "yarnPath:") (T.lines config)
       majorOf (snd (T.breakOnEnd "yarn-" line))
 
 -- | The plan for a Node project, or 'Nothing' when @package.json@ is not

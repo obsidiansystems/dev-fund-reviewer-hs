@@ -23,8 +23,9 @@ module Dfreview.Gates.Deps
   , depsGate
   ) where
 
+import Data.Either (lefts)
 import Data.List (nub)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
@@ -71,7 +72,7 @@ checkProposalPr (Just proposal) =
     }
   where
     pr = T.pack (show (proposalPr proposal))
-    isMerged = proposalMergedAt proposal /= Nothing
+    isMerged = isJust (proposalMergedAt proposal)
     mergedOn = case proposalMergedAt proposal of
       Just at -> " on " <> day at
       Nothing -> ""
@@ -105,7 +106,7 @@ checkPriorMilestones settings priors
   | null priors = CheckOutcome GatePass ["This milestone names no prior milestone it depends on."] []
   | otherwise =
       let answered = [(ref, issues) | Right (ref, issues) <- priors]
-          unread = [why | Left why <- priors]
+          unread = lefts priors
           refused = [ref | (ref, issues) <- answered, not (null issues), not (all (priorAccepted settings) issues)]
           level
             | not (null refused) = GateFlag
@@ -151,7 +152,7 @@ checkLinkedPrs _settings sectionRead answer = case answer of
   Right linked ->
     let dependencies = [p | p <- linked, isDependency p]
         unmerged = [p | p <- dependencies, linkedPrMerged p == Just False]
-        unread = [p | p <- dependencies, linkedPrMerged p == Nothing]
+        unread = [p | p <- dependencies, isNothing (linkedPrMerged p)]
         level
           | not (null unmerged) = GateFlag
           | not (null unread) = GateUnknown
@@ -195,7 +196,7 @@ runChecks settings facts = map outcome (dedupe (depsChecks settings))
 
 sectionReadOf :: DepsFacts -> Bool
 sectionReadOf facts = case depsFactProposal facts of
-  Just proposal -> proposalSection proposal /= Nothing
+  Just proposal -> isJust (proposalSection proposal)
   Nothing -> False
 
 -- | The gate: flags when any check flags, unknown when one is unknown,

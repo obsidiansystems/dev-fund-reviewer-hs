@@ -137,7 +137,7 @@ reap :: Bool -> IO ()
 reap dryRun = do
   now <- round <$> getPOSIXTime
   margin <- reapMargin
-  resources <- filter owned . concat <$> mapM listResources [minBound .. maxBound]
+  resources <- concatMap (filter owned) <$> mapM listResources [minBound .. maxBound]
   let dead = filter (expired now margin) resources
       deadSessions = nub (map resourceSession dead)
       stillRunning tag = any (\r -> resourceKind r == Container && resourceSession r == tag && r `notElem` dead) resources

@@ -24,7 +24,7 @@ module Dfreview.Gates.Champion
   ) where
 
 import Data.List (sortOn)
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Maybe (fromMaybe, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock (UTCTime)
@@ -155,7 +155,7 @@ decide settings facts
               <> "."
               <> maybe "" (\why -> " The bot could not read the board, so it checked comments only: " <> why <> ".") boardUnread
           )
-          [boardLink | boardUnread == Nothing]
+          [boardLink | isNothing boardUnread]
   where
     champions = champChampions facts
     isChampion who = T.toLower who `elem` map T.toLower champions

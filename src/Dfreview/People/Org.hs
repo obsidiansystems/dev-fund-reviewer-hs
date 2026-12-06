@@ -35,7 +35,7 @@ noOrgNames =
 -- | A name's words without accents and case, legal forms dropped from the
 -- end. An empty list for a placeholder: it names no organization.
 orgWordsOf :: Text -> [Text]
-orgWordsOf text = dropLegal (filter (not . T.null) (T.split (not . isWordChar) (folded)))
+orgWordsOf text = dropLegal (filter (not . T.null) (T.split (not . isWordChar) folded))
   where
     dropLegal words0 =
       let words1 = dropWhileEnd' (`Set.member` legalForms) words0
@@ -59,7 +59,7 @@ dropWhileEnd' p = foldr (\x xs -> if p x && null xs then [] else x : xs) []
 foldLetter :: Char -> Char
 foldLetter c
   | c < '\x00c0' || c > '\x017f' = c
-  | otherwise = maybe c (\(base, _) -> base) (lookup c latinAccents)
+  | otherwise = maybe c fst (lookup c latinAccents)
 
 -- | Combining marks that follow a letter are dropped, so a name that is
 -- already decomposed folds too.
@@ -284,7 +284,7 @@ orgNamesOf text = case filter ((> 1) . T.length . T.concat) (map orgWordsOf (tex
 -- @Obsidian Systems@.
 leads :: [Text] -> [Text] -> Bool
 leads short long =
-  length short <= length long && all (\(a, b) -> a == b) (zip short long)
+  length short <= length long && all (uncurry (==)) (zip short long)
 
 -- | Whether two names are one organization: the same letters and digits,
 -- or one leads the other, whole or by any part. The cases are the names

@@ -71,7 +71,7 @@ verifyCodeCheck _ facts input@(CodeCheck ident) = pure $ case find ((== ident) .
           (checkStanding check)
           (checkRule check <> " " <> statusWord (checkStatus check) <> ": " <> checkDetail check)
           Nothing
-          (maybe ["code check " <> ident] (\url -> [url]) (checkUrl check))
+          (maybe ["code check " <> ident] (: []) (checkUrl check))
       )
 verifyCodeCheck _ _ _ = pure (Left "a CODE_CHECK claim names a finding")
 

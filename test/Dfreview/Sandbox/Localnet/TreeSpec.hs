@@ -3,7 +3,7 @@
 -- repository.
 module Dfreview.Sandbox.Localnet.TreeSpec (spec) where
 
-import Control.Monad (forM_)
+import Control.Monad (forM_, when)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -36,23 +36,19 @@ spec = describe "Dfreview.Sandbox.Localnet.Tree" $ do
     forM_ (Map.keys (versionsPinned versions)) $ \version -> do
       let path = sumsFile (pinsDir ".") version
       pinned <- doesFileExist path
-      if pinned
-        then do
-          text <- TIO.readFile path
-          sumsText (reverse (entries text)) `shouldBe` text
-        else pure ()
+      when pinned $ do
+        text <- TIO.readFile path
+        sumsText (reverse (entries text)) `shouldBe` text
 
   it "names every image of this repository's pins by digest" $ do
     versions <- loadVersions "."
     forM_ (Map.keys (versionsPinned versions)) $ \version -> do
       let path = imagesFile (pinsDir ".") version
       pinned <- doesFileExist path
-      if pinned
-        then do
-          references <- imageRefs <$> TIO.readFile path
-          references `shouldSatisfy` (not . null)
-          references `shouldSatisfy` all pinnedByDigest
-        else pure ()
+      when pinned $ do
+        references <- imageRefs <$> TIO.readFile path
+        references `shouldSatisfy` (not . null)
+        references `shouldSatisfy` all pinnedByDigest
 
   it "hashes the regular files of a tree, at any depth" $
     withSystemTempDirectory "dfreview-tree" $ \dir -> do

@@ -63,7 +63,7 @@ spec = do
     it "names each kind of hidden text and its line, never the words" $ do
       hidden sampleHidden
         `shouldBe` [Hidden 2 "an HTML comment", Hidden 3 "a zero-width space"]
-      any (T.isInfixOf "secret") (map hiddenWhat (hidden sampleHidden)) `shouldBe` False
+      any (T.isInfixOf "secret" . hiddenWhat) (hidden sampleHidden) `shouldBe` False
     it "reports a comment that is never closed" $
       hidden "a\n<!-- open\nstill hidden\n"
         `shouldBe` [Hidden 2 "an unclosed HTML comment"]

@@ -27,7 +27,7 @@ module Dfreview.Evidence.Artifacts
 import Data.List (find, nub)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (catMaybes, fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
@@ -378,7 +378,7 @@ stateOf context checks artifact = case artifactKind artifact of
 
 -- | The first finding, in the checks' order.
 firstFound :: [Maybe (ArtifactState, Text)] -> (ArtifactState, Maybe Text)
-firstFound findings = case mapMaybe id findings of
+firstFound findings = case catMaybes findings of
   (state, why) : _ -> (state, Just why)
   [] -> (ArtifactOk, Nothing)
 

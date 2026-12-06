@@ -25,6 +25,7 @@ module Dfreview.Host.Queue
 import Data.List (find, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, utctDay)
@@ -143,4 +144,4 @@ finishPlan planId outcome =
 -- serves no other name, whatever is on disk.
 servableLog :: SandboxResult -> Text -> Maybe LogFile
 servableLog result name =
-  find ((== name) . logName) [l | Just l <- map recordLog (resultRuns result)]
+  find ((== name) . logName) (mapMaybe recordLog (resultRuns result))

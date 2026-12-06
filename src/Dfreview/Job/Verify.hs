@@ -6,6 +6,7 @@ module Dfreview.Job.Verify (verifyJob) where
 
 import Control.Monad (unless)
 import Data.List (find, nub)
+import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
@@ -89,7 +90,7 @@ verifyJob env allowUnsigned = do
 
 -- | Whether this run is a measurement, which posts nothing.
 isMeasurement :: ReviewData -> Bool
-isMeasurement review = reviewBoard review == Nothing && runMode (startRun (reviewStart review)) == Measure
+isMeasurement review = isNothing (reviewBoard review) && runMode (startRun (reviewStart review)) == Measure
 
 -- | Whether the issue is closed. Such a review is retrospective: it tags
 -- nobody and leaves the board as it is.
@@ -103,7 +104,7 @@ recheckedOf env review = do
   thirdParties <- loadThirdParties (envRoot env)
   let facts = factsOf review thirdParties
   sources <- liveSources (envGitHub env) (envHttp env) (envDir env) facts
-  recheck sources facts (criteriaOf review) (maybe emptyAssessment id (assessmentOf review))
+  recheck sources facts (criteriaOf review) (fromMaybe emptyAssessment (assessmentOf review))
 
 -- | An assessment the passes did not make: no verdicts, no claims.
 emptyAssessment :: Assessment

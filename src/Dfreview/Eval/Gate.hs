@@ -21,6 +21,7 @@ module Dfreview.Eval.Gate
 
 import Data.Aeson (FromJSON (..), ToJSON (..), object, withObject, (.:), (.:?), (.=))
 import Data.List (sort)
+import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (Tolerance (..))
@@ -123,9 +124,9 @@ toleranceGate tolerance baseline summary = case baseline of
               <> T.pack (show (weightsSentBack (baselineWeights b)))
               <> ", so the two do not compare. Rescore the baseline commit and update eval/baseline.json first"
           ]
-    | summaryOverall summary == Nothing ->
+    | isNothing (summaryOverall summary) ->
         GateRefuse ["the summary has no overall agreement, so the two do not compare"]
-    | baselineOverall b == Nothing ->
+    | isNothing (baselineOverall b) ->
         GateRefuse ["the baseline has no overall agreement, so the two do not compare"]
     | otherwise ->
         let dropPoints = case (baselineOverall b, summaryOverall summary) of

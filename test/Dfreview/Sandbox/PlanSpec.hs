@@ -109,7 +109,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedTest run `shouldSatisfy` T.isSuffixOf "export JAVA_HOME=/opt/toolchains/jdk21 PATH=/opt/toolchains/jdk21/bin:$PATH && mvn -B -ntp -o test"
 
     it "gives a repository with two builds two runs with different ids" $ do
-      runs <- pure (planned [("Cargo.toml", "[package]\n"), ("daml.yaml", "sdk-version: 3.6.3\n")])
+      let runs = planned [("Cargo.toml", "[package]\n"), ("daml.yaml", "sdk-version: 3.6.3\n")]
       map plannedCommand runs `shouldBe` ["cargo test", "dpm test"]
       map plannedId runs `shouldSatisfy` (\ids -> length ids == 2 && take 1 ids /= drop 1 ids)
 

@@ -25,7 +25,7 @@ module Dfreview.Marks
 
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, listToMaybe)
+import Data.Maybe (isNothing, listToMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -205,7 +205,7 @@ summarize people grantees postedLines_ marks =
     eligible (author, _) = case Map.lookup (T.toLower author) (peopleByLogin people) of
       Nothing -> False
       Just person ->
-        not (isJust (personTeam person))
+        isNothing (personTeam person)
           && not (Set.member (T.toLower (personLogin person)) granteeSet)
     eligibleMarks = [mark | (author, mark) <- marks, eligible (author, mark)]
     marked :: Map LineKind (Set Text)

@@ -29,6 +29,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Base64 qualified as Base64
 import Data.ByteString.Lazy qualified as BL
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -148,7 +149,7 @@ portOf = do
 readHostConfig :: IO HostConfig
 readHostConfig = do
   port <- portOf
-  dataDir <- maybe "/srv/dfreview/host" id <$> lookupEnv "DFREVIEW_HOST_DATA"
+  dataDir <- fromMaybe "/srv/dfreview/host" <$> lookupEnv "DFREVIEW_HOST_DATA"
   keyFile <- needed "DFREVIEW_HOST_KEY_FILE"
   audience <- needed "DFREVIEW_HOST_AUDIENCE"
   repositoryId <- needed "DFREVIEW_HOST_REPOSITORY_ID"

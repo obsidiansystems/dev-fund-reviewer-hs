@@ -8,6 +8,7 @@ module Dfreview.Checks.Url
   , linkRepo
   ) where
 
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Text.Read (readMaybe)
@@ -94,7 +95,7 @@ dropScheme url
   | otherwise = url
 
 stripWww :: Text -> Text
-stripWww host = maybe host id (T.stripPrefix "www." (T.toLower host))
+stripWww host = fromMaybe host (T.stripPrefix "www." (T.toLower host))
 
 kindOf :: Text -> [Text] -> Text -> LinkKind
 kindOf host segments fragment =

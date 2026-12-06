@@ -3,6 +3,7 @@
 -- refute pass's confirm and revise mark the verdict they looked at.
 module Dfreview.Agent.StateSpec (spec) where
 
+import Control.Monad (void)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Dfreview.Agent.State
@@ -24,7 +25,7 @@ spec = do
 
   describe "setVerdict and reviseVerdict" $ do
     it "records a verdict by item" $
-      fmap (const ()) (Map.lookup "D1" (agentVerdicts (setVerdict (verdictOf "D1") emptyState')))
+      void (Map.lookup "D1" (agentVerdicts (setVerdict (verdictOf "D1") emptyState')))
         `shouldBe` Just ()
 
     it "marks a revision with what broke the old one" $
@@ -52,7 +53,7 @@ emptyState' = emptyState noSources noFacts True
 noSources :: Sources
 noSources =
   Sources
-    { sourceFiles = \_ -> Nothing
+    { sourceFiles = const Nothing
     , sourceFile = \_ _ -> pure Nothing
     , sourceSearch = \_ _ -> pure []
     , sourcePage = \_ -> pure (Left "not read")

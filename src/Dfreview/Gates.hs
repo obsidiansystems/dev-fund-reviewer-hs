@@ -12,6 +12,7 @@ module Dfreview.Gates
   ) where
 
 import Control.Exception (SomeException, try)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
@@ -101,7 +102,7 @@ runEntry env (entry, repeated)
         Right result -> result
   where
     ident = gateEntryId entry
-    title = maybe (knownGateTitle ident) id (gateEntryTitle entry)
+    title = fromMaybe (knownGateTitle ident) (gateEntryTitle entry)
 
 -- | Which gate an id names, with its reads and its decision.
 runGate :: GateEnv -> GateEntry -> IO GateResult

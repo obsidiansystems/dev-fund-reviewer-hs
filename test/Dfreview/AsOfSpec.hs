@@ -1,5 +1,6 @@
 module Dfreview.AsOfSpec (spec) where
 
+import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.AsOf (Revision (..), revisionAt, splitAtCutoff)
@@ -24,7 +25,7 @@ comment ident created updated =
 
 revision :: UTCTime -> Maybe UTCTime -> T.Text -> Revision
 revision editedAt deleted text =
-  Revision{revisionEditedAt = editedAt, revisionDeleted = deleted /= Nothing, revisionText = Just text}
+  Revision{revisionEditedAt = editedAt, revisionDeleted = isJust deleted, revisionText = Just text}
 
 spec :: Spec
 spec = describe "Dfreview.AsOf" $ do

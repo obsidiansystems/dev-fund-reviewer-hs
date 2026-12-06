@@ -25,7 +25,7 @@ templateCommand template args
       NodeScript -> case args of
         [script] | argOk script -> Right ("npm run " <> shellQuote script)
         _ -> Left "give exactly one script name of package.json"
-      CargoTest -> cargo ("cargo test --offline") " -- --show-output"
+      CargoTest -> cargo "cargo test --offline" " -- --show-output"
       CargoBuild -> cargo "cargo build --offline" ""
       GoTest -> goTest
       Pytest -> pytest
@@ -36,7 +36,7 @@ templateCommand template args
     count = T.pack (show maxArgs)
     -- One argument checked: a word of safe characters that does not start
     -- anything the shell reads, however it stands in the command.
-    argOk a = validArg a && maybe False (`notElem` (";&|<>(" :: String)) (fst <$> T.uncons a)
+    argOk a = validArg a && maybe False ((`notElem` (";&|<>(" :: String)) . fst) (T.uncons a)
     -- The arguments of a cargo command are its flags: --workspace,
     -- --all-features, or a flag that takes one value, which is quoted.
     cargo plain suffix = case args of

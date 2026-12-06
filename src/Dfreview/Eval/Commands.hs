@@ -16,6 +16,7 @@ import Control.Monad (filterM, forM)
 import Data.Aeson (FromJSON, ToJSON)
 import Data.ByteString qualified as BS
 import Data.List (sort)
+import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -117,13 +118,13 @@ runDraw mseed mmerged = case (mseed, mmerged) of
 runGuard :: Maybe FilePath -> Maybe FilePath -> IO ()
 runGuard given root = do
   base <- findRoot
-  let path = maybe (rootFile base "eval/heldout.json") id given
+  let path = fromMaybe (rootFile base "eval/heldout.json") given
   exists <- doesFileExist path
   if not exists
     then TIO.putStrLn ("guard: there is no draw at " <> T.pack path <> " yet; nothing to guard")
     else do
       held <- readJson path :: IO HeldOut
-      outcome <- guardRoot (maybe (rootPath base) id root) (Set.fromList (heldOutGuard held))
+      outcome <- guardRoot (fromMaybe (rootPath base) root) (Set.fromList (heldOutGuard held))
       case outcome of
         Left why -> TIO.putStrLn why >> exitWith (ExitFailure 2)
         Right [] -> TIO.putStrLn "guard: no held-out issue in the folders the bot learns from"
@@ -236,7 +237,7 @@ report s = do
 runGate :: FilePath -> Maybe FilePath -> [FilePath] -> IO ()
 runGate summaryPath given changedFiles = do
   root <- findRoot
-  let baselinePath = maybe (rootFile root "eval/baseline.json") id given
+  let baselinePath = fromMaybe (rootFile root "eval/baseline.json") given
   hasBaselineFile <- doesFileExist baselinePath
   baseline <- if hasBaselineFile then baselineFileBaseline <$> readJson baselinePath else pure Nothing
   case baseline of

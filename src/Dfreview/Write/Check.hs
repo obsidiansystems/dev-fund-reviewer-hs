@@ -16,6 +16,7 @@ module Dfreview.Write.Check
 
 import Data.Char (isAlphaNum)
 import Data.List (find)
+import Data.Maybe (maybeToList)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -79,7 +80,7 @@ checkCc allowed body = do
       logins = mentionsIn first
       allowedSet = Set.fromList (map T.toLower allowed)
   if not (ccFirstLine first) then Left "the cc comment does not start with \"cc @\"" else Right ()
-  if length logins >= 1 && length logins <= 3
+  if not (null logins) && length logins <= 3
     then Right ()
     else Left ("the cc comment tags " <> T.pack (show (length logins)) <> " people, not one to three")
   case filter (\login -> not (Set.member (T.toLower login) allowedSet)) logins of
@@ -107,7 +108,7 @@ movedOn live start = any newer liveRuns
     thisRun = runId (startRun start)
     known :: Set Int
     known = Set.fromList (thisRun : map entryRun (stateRuns (startState start)))
-    liveRuns = maybe [] (: []) (stateLastRun live) <> map entryRun (stateRuns live)
+    liveRuns = maybeToList (stateLastRun live) <> map entryRun (stateRuns live)
     newer run = run > thisRun && not (Set.member run known)
 
 -- | The logins mentioned by @\@login@ outside inline and fenced code.
@@ -138,7 +139,7 @@ mentionsIn line = go (withoutCodeSpans line)
         let after = T.drop 1 rest
             (login, rest') = T.span isLoginChar after
             okay = not (T.null login) && isAlphaNum (T.head login) && not (afterLogin before)
-         in (if okay then [login] else []) <> go rest'
+         in [login | okay] <> go rest'
     isLoginChar c = isAlphaNum c || c == '-' || c == '_'
     afterLogin before = case T.unsnoc before of
       Nothing -> False

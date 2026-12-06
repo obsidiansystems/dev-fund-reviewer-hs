@@ -20,7 +20,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Parser, parseEither)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, maybeToList)
+import Data.Maybe (maybeToList)
 import Data.Text (Text)
 import GHC.Generics (Generic)
 
@@ -121,7 +121,7 @@ instance FromJSON TaggingFile where
     areas <- o .:? "areas"
     taggingAreas <- case areas of
       Nothing -> pure mempty
-      Just a -> withObject "areas" (\g -> Map.fromList <$> mapM (\(k, v) -> ((,) (Key.toText k)) <$> parseJSON v) (KeyMap.toList g)) a
+      Just a -> withObject "areas" (\g -> Map.fromList <$> mapM (\(k, v) -> (Key.toText k,) <$> parseJSON v) (KeyMap.toList g)) a
     topics <- o .:? "topics"
     taggingTopics <- case topics of
       Nothing -> pure []
@@ -137,7 +137,7 @@ entriesOf g =
   where
     readRole (role, key) = do
       entries <- g .:? key
-      pure (map (role,) (fromMaybe [] (entries :: Maybe [Entry])))
+      pure (maybe [] (map (role,)) (entries :: Maybe [Entry]))
 
 -- | One entry per key of the topics object.
 topicsOf :: KeyMap.KeyMap Value -> [Topic]

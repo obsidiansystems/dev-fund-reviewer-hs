@@ -48,7 +48,7 @@ verifyFile sources facts input@(FileAtRef repo given present) = case targetOf fa
     Just path -> case sourceFiles sources (targetRepo target) of
       Nothing -> pure (Left ("the delivered code of " <> targetRepo target <> " could not be read"))
       Just files ->
-        let there = any (\file -> path == file || (path <> "/") `isPrefixOf` file) (map normalize files)
+        let there = any ((\file -> path == file || (path <> "/") `isPrefixOf` file) . normalize) files
             exact = path `elem` map normalize files
             where_ = targetRepo target <> "@" <> shortSha target
          in if there /= present

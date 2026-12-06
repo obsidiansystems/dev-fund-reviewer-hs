@@ -52,7 +52,7 @@ instance ToJSON Kind where
     NotAMilestone -> "not-a-milestone"
 
 instance FromJSON Kind where
-  parseJSON = withText "Kind" $ \name -> case name of
+  parseJSON = withText "Kind" $ \case
     "project" -> pure Project
     "da-187-monthly" -> pure Da187Monthly
     "da-maintenance" -> pure DaMaintenance
@@ -70,7 +70,7 @@ instance ToJSON FrameLabel where
     LabelClosedNotAccepted -> "closed-not-accepted"
 
 instance FromJSON FrameLabel where
-  parseJSON = withText "FrameLabel" $ \name -> case name of
+  parseJSON = withText "FrameLabel" $ \case
     "accepted" -> pure LabelAccepted
     "sent-back" -> pure LabelSentBack
     "closed-not-accepted" -> pure LabelClosedNotAccepted
@@ -167,9 +167,7 @@ parseInstant text
         | 'Z' `T.elem` rest ->
             -- cut the trailing Z: %EZ reads a named zone, and a bare Z is
             -- UTC with an empty name only for %Z, which also reads offsets
-            case parseTimeM True defaultTimeLocale "%Y-%m-%dT%H:%M:%S%Q" (T.unpack (T.dropEnd 1 text)) of
-              Nothing -> Nothing
-              Just t -> Just t
+            parseTimeM True defaultTimeLocale "%Y-%m-%dT%H:%M:%S%Q" (T.unpack (T.dropEnd 1 text))
         | otherwise -> parseTimeM True defaultTimeLocale "%Y-%m-%dT%H:%M:%S%Q%Ez" (T.unpack text)
 
 -- | The shape of an ISO 8601 time: digits and the separators of one. This
