@@ -45,12 +45,34 @@
           done
         '';
       }) (haskellPackages.callCabal2nix "dev-fund-reviewer" src { });
+
+      # The formatter and the linter, at the versions the lint check uses.
+      linters = [ haskellPackages.fourmolu haskellPackages.hlint ];
+
+      # Formatting and hints: fails when a Haskell file is not formatted as
+      # fourmolu.yaml says, or when hlint has a hint .hlint.yaml does not turn off.
+      lint = pkgs.runCommand "dev-fund-reviewer-lint"
+        {
+          nativeBuildInputs = linters;
+          src = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [ ./fourmolu.yaml ./.hlint.yaml ./src ./app ./test ];
+          };
+        } ''
+        cd $src
+        fourmolu --mode check src app test
+        hlint src app test
+        touch $out
+      '';
     in
     {
       # dfreview, dfreview-write and dfreview-host. The build runs the tests.
       packages.${system}.default = dfreview;
 
-      checks.${system}.default = dfreview;
+      checks.${system} = {
+        default = dfreview;
+        inherit lint;
+      };
 
       devShells.${system}.default = haskellPackages.shellFor {
         packages = _: [ dfreview ];
@@ -58,7 +80,9 @@
           pkgs.cabal-install
           haskellPackages.haskell-language-server
           pkgs.git
-        ] ++ runtimePrograms;
+          # applies hlint's hints: hlint --refactor --refactor-options=--inplace FILE
+          haskellPackages.apply-refact
+        ] ++ linters ++ runtimePrograms;
       };
     };
 }

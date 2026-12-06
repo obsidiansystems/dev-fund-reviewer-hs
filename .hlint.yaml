@@ -1,0 +1,12 @@
+# The extensions the cabal file turns on. PatternSynonyms is off so that
+# `pattern` can name a variable, as it does throughout.
+- arguments: [-XGHC2024, -XOverloadedStrings, -XNoPatternSynonyms]
+
+# Hints this project does not follow, each with the reason.
+
+# A definition that names its argument often reads better, and its
+# argument can be documented in the comment above it.
+- ignore: {name: Eta reduce}
+
+# Guards are ordered as the rule they implement reads.
+- ignore: {name: Move guards forward}

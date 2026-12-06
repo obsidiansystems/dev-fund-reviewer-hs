@@ -24,7 +24,7 @@ import Dfreview.People.Lists qualified as L
 import Dfreview.People.Org qualified as Org
 import Dfreview.People.Sig (rosterRows)
 import Dfreview.People.Sig qualified as S
-import Dfreview.Regex (matches, regexI)
+import Dfreview.Regex (compileRegex, matches, regexI)
 import Dfreview.Types.People
 
 -- | @reviewers.yml@, with the text of the SIG directory when the file includes it.
@@ -134,25 +134,23 @@ teamFlag = \case
   L.FlagObsidian -> Just Obsidian
 
 -- | The tagging list: the only people, besides the milestone's champion,
--- whom the bot may tag.
+-- whom the bot may tag. The topic patterns are checked by
+-- 'loadFundLists', since a pattern can only be compiled in 'IO'.
 parseTagging :: Text -> Either Text Tagging
 parseTagging yaml = do
   file <- decodeYaml "tagging.yml" yaml
   when (not (L.taggingMaxTags file >= 1 && L.taggingMaxTags file <= 3)) $
     Left "tagging.yml: max_tags is at least 1 and at most 3"
-  topics <- traverse checkTopic (L.taggingTopics file)
   pure
     Tagging
       { taggingMaxTags = L.taggingMaxTags file
-      , taggingAreas = Map.map (map tagLogin) (L.taggingAreas file)
-      , taggingTopics = topics
+      , taggingAreas = Map.map (map L.tagEntryLogin) (L.taggingAreas file)
+      , taggingTopics =
+          [ TagRule {tagRuleMatch = L.topicMatch topic, tagRuleLogins = map L.tagEntryLogin (L.topicTags topic)}
+          | topic <- L.taggingTopics file
+          ]
       , taggingNever = map T.toLower (L.taggingNever file)
       }
-  where
-    checkTopic topic =
-      let pattern = regexI (L.topicMatch topic)
-       in pattern `seq` Right TagRule {tagRuleMatch = L.topicMatch topic, tagRuleLogins = map tagLogin (L.topicTags topic)}
-    tagLogin tag = L.tagEntryLogin tag
 
 -- | Extra grantee logins and organizations for one grant, by its proposal PR.
 parseGrants :: Text -> Either Text [Grant]
@@ -174,7 +172,7 @@ parseGrants yaml = do
           , grantLogins = L.grantEntryLogins grant
           , grantOrgs = L.grantEntryOrgs grant
           }
-    distinct xs = length (map T.pack (show <$> xs)) == length (Set.fromList (T.pack . show <$> xs))
+    distinct xs = length xs == Set.size (Set.fromList (show <$> xs))
 
 -- | A YAML text as the type it should name, or why it is not.
 decodeYaml :: Yaml.FromJSON a => Text -> Text -> Either Text a
@@ -188,20 +186,28 @@ loadFundLists gh = do
   reviewers <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/reviewers.yml"
   tagging <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/tagging.yml"
   grants <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/grantees.yml"
+  tags <- case tagging of
+    Right yaml -> either (pure . Left) checkedTopics (parseTagging yaml)
+    Left GhNotFound -> pure (Right noTagging)
+    Left why -> pure (Left (describeError why))
   pure $ do
     people <- case reviewers of
       Right yaml -> parseReviewers yaml Nothing
       Left GhNotFound -> Right (People Map.empty)
       Left why -> Left (describeError why)
-    tags <- case tagging of
-      Right yaml -> parseTagging yaml
-      Left GhNotFound -> Right noTagging
-      Left why -> Left (describeError why)
+    tagList <- tags
     grantList <- case grants of
       Right yaml -> parseGrants yaml
       Left GhNotFound -> Right []
       Left why -> Left (describeError why)
-    pure FundLists {listsPeople = people, listsTagging = tags, listsGrants = grantList}
+    pure FundLists {listsPeople = people, listsTagging = tagList, listsGrants = grantList}
+  where
+    -- every topic's pattern must compile, or the list is refused
+    checkedTopics found = do
+      problems <- mapM (compileRegex . tagRuleMatch) (taggingTopics found)
+      pure $ case [why | Left why <- problems] of
+        (why : _) -> Left ("tagging.yml: " <> why)
+        [] -> Right found
 
 -- | Whether a login is a listed reviewer. Logins match without case.
 isReviewer :: People -> Text -> Bool
