@@ -56,6 +56,7 @@ library
     Dfreview.Agent.Tools.Read
     Dfreview.Artifact
     Dfreview.Board
+    Dfreview.Board.GitHub
     Dfreview.Champion
     Dfreview.Checks.Attestations
     Dfreview.Checks.Ci
