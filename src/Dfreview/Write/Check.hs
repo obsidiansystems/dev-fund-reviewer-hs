@@ -138,15 +138,16 @@ mentionsIn line = go (withoutCodeSpans line)
       (before, rest) ->
         let after = T.drop 1 rest
             (login, rest') = T.span isLoginChar after
-            okay = not (T.null login) && isAlphaNum (T.head login) && not (afterLogin before)
+            okay = maybe False (isAlphaNum . fst) (T.uncons login) && not (afterLogin before)
          in [login | okay] <> go rest'
     isLoginChar c = isAlphaNum c || c == '-' || c == '_'
     afterLogin before = case T.unsnoc before of
       Nothing -> False
       Just (_, c) -> isLoginChar c || c == '@'
 
--- | The text with every inline code span blanked out. An unclosed run of
--- backticks is taken as code to its end, as GitHub renders it.
+-- | The text with every inline code span blanked out. A run of backticks
+-- with no matching run after it is literal text, as CommonMark renders it,
+-- so a mention after a stray backtick still counts.
 withoutCodeSpans :: Text -> Text
 withoutCodeSpans = go
   where
@@ -155,6 +156,7 @@ withoutCodeSpans = go
         | T.null rest -> before
         | otherwise ->
             let (ticks, afterTicks) = T.span (== '`') rest
-                closing = T.replicate (T.length ticks) "`"
-                (_, afterCode) = T.breakOn closing afterTicks
-             in before <> " " <> go (T.drop (T.length closing) afterCode)
+                (_, afterCode) = T.breakOn ticks afterTicks
+             in if T.null afterCode
+                  then before <> ticks <> go afterTicks
+                  else before <> " " <> go (T.drop (T.length ticks) afterCode)

@@ -12,19 +12,20 @@ import Dfreview.Verify.Claims.Texts (verifyNotVerifiable, verifyReportText, veri
 import Dfreview.Verify.Sources (Facts, Sources)
 
 -- | Open the location a claim names and say what is there, or why the claim
--- is refused.
+-- is refused. Each checker gets the claim's fields, and the claim itself
+-- to record in its answer.
 verifyClaim :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
 verifyClaim sources facts input = case input of
-  TextAtRef{} -> verifyText sources facts input
-  FileAtRef{} -> verifyFile sources facts input
-  NameAtRef{} -> verifyName sources facts input
-  PackageAtDate{} -> verifyPackage sources facts input
-  ReleaseAtDate{} -> verifyRelease sources facts input
-  RunResult{} -> verifyRunResult sources facts input
-  RunLines{} -> verifyRunLines sources facts input
-  UrlText{} -> verifyUrlText sources facts input
-  ReportText{} -> verifyReportText sources facts input
-  SpecText{} -> verifySpecText sources facts input
-  ScanFact{} -> verifyScanFact sources facts input
-  CodeCheck{} -> verifyCodeCheck sources facts input
-  NotVerifiable{} -> verifyNotVerifiable sources facts input
+  TextAtRef repo path from to -> verifyText sources facts input repo path from to
+  FileAtRef repo path present -> verifyFile sources facts input repo path present
+  NameAtRef repo name present -> verifyName sources facts input repo name present
+  PackageAtDate ecosystem name version -> verifyPackage sources facts input ecosystem name version
+  ReleaseAtDate repo tag present -> verifyRelease sources facts input repo tag present
+  RunResult runId -> verifyRunResult sources facts input runId
+  RunLines runId from to -> verifyRunLines sources facts input runId from to
+  UrlText url quote -> verifyUrlText sources facts input url quote
+  ReportText commentId from to -> verifyReportText sources facts input commentId from to
+  SpecText doc from to -> verifySpecText sources facts input doc from to
+  ScanFact path pointer -> verifyScanFact sources facts input path pointer
+  CodeCheck finding -> verifyCodeCheck sources facts input finding
+  NotVerifiable reason searched -> verifyNotVerifiable sources facts input reason searched

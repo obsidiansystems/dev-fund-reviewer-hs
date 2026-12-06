@@ -59,6 +59,10 @@ spec = do
       checkComment (comment "Ping @alice about this.") `shouldSatisfy` isLeft
     it "ignores a mention inside a fenced block" $
       checkComment (comment "```\n@alice\n```") `shouldBe` Right ()
+    it "ignores a mention inside inline code" $
+      checkComment (comment "Run `notify @alice` later.") `shouldBe` Right ()
+    it "refuses a mention after a stray backtick, which GitHub shows as text" $
+      checkComment (comment "The ` key, then @alice.") `shouldSatisfy` isLeft
     it "refuses a line that starts a command" $
       checkComment (comment "/verify @alice") `shouldSatisfy` isLeft
 

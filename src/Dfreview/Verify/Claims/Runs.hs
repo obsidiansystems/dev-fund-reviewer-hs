@@ -19,8 +19,8 @@ import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
 
 -- | What a run ended with: its exit, its test counts and the network it had.
-verifyRunResult :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
-verifyRunResult _ facts input@(RunResult runId) = pure $ case runOf facts runId of
+verifyRunResult :: Sources -> Facts -> ClaimInput -> Text -> IO (Either Text VerifiedClaim)
+verifyRunResult _ facts input runId = pure $ case runOf facts runId of
   Nothing -> Left ("no run " <> runId <> " in this review")
   Just record
     | not (runStarted record) -> Left ("run " <> runId <> " did not start, so it has no result to cite")
@@ -34,11 +34,10 @@ verifyRunResult _ facts input@(RunResult runId) = pure $ case runOf facts runId 
               Nothing
               ["run " <> runId]
           )
-verifyRunResult _ _ _ = pure (Left "a RUN_RESULT claim names a run")
 
 -- | Lines of the log a run kept, at most 60.
-verifyRunLines :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
-verifyRunLines sources facts input@(RunLines runId from to) = case runOf facts runId of
+verifyRunLines :: Sources -> Facts -> ClaimInput -> Text -> Int -> Int -> IO (Either Text VerifiedClaim)
+verifyRunLines sources facts input runId from to = case runOf facts runId of
   Nothing -> pure (Left ("no run " <> runId <> " in this review"))
   Just record -> case recordLog record of
     Nothing -> pure (Left ("run " <> runId <> " did not start, so it has no log"))
@@ -57,11 +56,10 @@ verifyRunLines sources facts input@(RunLines runId from to) = case runOf facts r
                 (quoteText sliced)
                 ["run " <> runId <> " log L" <> T.pack (show from) <> "-L" <> T.pack (show to)]
             )
-verifyRunLines _ _ _ = pure (Left "a RUN_LINES claim names lines of a run's log")
 
 -- | One code check, by the id the comment gives it.
-verifyCodeCheck :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
-verifyCodeCheck _ facts input@(CodeCheck ident) = pure $ case find ((== ident) . findingId) (factsChecks facts) of
+verifyCodeCheck :: Sources -> Facts -> ClaimInput -> Text -> IO (Either Text VerifiedClaim)
+verifyCodeCheck _ facts input ident = pure $ case find ((== ident) . findingId) (factsChecks facts) of
   Nothing -> Left ("no code check with id " <> ident)
   Just check ->
     Right
@@ -73,7 +71,6 @@ verifyCodeCheck _ facts input@(CodeCheck ident) = pure $ case find ((== ident) .
           Nothing
           (maybe ["code check " <> ident] (: []) (checkUrl check))
       )
-verifyCodeCheck _ _ _ = pure (Left "a CODE_CHECK claim names a finding")
 
 runOf :: Facts -> Text -> Maybe RunRecord
 runOf facts runId = find ((== runId) . recordId) (factsRuns facts)

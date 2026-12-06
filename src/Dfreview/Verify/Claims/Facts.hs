@@ -19,8 +19,8 @@ import Dfreview.Verify.Sources (Facts (..), Release (..), Sources (..))
 
 -- | A version of a package, and whether it was published by the day of the
 -- report.
-verifyPackage :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
-verifyPackage sources facts input@(PackageAtDate ecosystem name version) = do
+verifyPackage :: Sources -> Facts -> ClaimInput -> Ecosystem -> Text -> Text -> IO (Either Text VerifiedClaim)
+verifyPackage sources facts input ecosystem name version = do
   history <- sourceVersions sources ecosystem name
   pure $ case history of
     Left why -> Left ("the " <> ecosystemWord ecosystem <> " registry could not be read: " <> why)
@@ -44,7 +44,6 @@ verifyPackage sources facts input@(PackageAtDate ecosystem name version) = do
                   (Just publishedDay)
                   [registryUrl ecosystem name (publishedVersion published)]
               )
-verifyPackage _ _ _ = pure (Left "a PACKAGE_AT_DATE claim names a package, a version and an ecosystem")
 
 matchesVersion :: Text -> Published -> Bool
 matchesVersion wanted published = publishedVersion published == wanted || publishedVersion published == stripV wanted
@@ -65,8 +64,8 @@ registryUrl ecosystem name version = case ecosystem of
 
 -- | A release or a tag of a delivered repository, and whether the report
 -- came after it.
-verifyRelease :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
-verifyRelease sources facts input@(ReleaseAtDate repo tag present) = case targetOf facts repo of
+verifyRelease :: Sources -> Facts -> ClaimInput -> Text -> Text -> Bool -> IO (Either Text VerifiedClaim)
+verifyRelease sources facts input repo tag present = case targetOf facts repo of
   Nothing -> pure (Left (repo <> " is not a delivered repository in this review"))
   Just target -> do
     answer <- sourceReleases sources (targetRepo target)
@@ -109,12 +108,11 @@ verifyRelease sources facts input@(ReleaseAtDate repo tag present) = case target
                               else "https://github.com/" <> targetRepo target <> "/releases"
                           ]
                       )
-verifyRelease _ _ _ = pure (Left "a RELEASE_AT_DATE claim names a repository, a tag and whether it is there")
 
 -- | A value in a Scan answer: a string, number or boolean at a JSON
 -- pointer.
-verifyScanFact :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
-verifyScanFact sources _ input@(ScanFact path pointer) = do
+verifyScanFact :: Sources -> Facts -> ClaimInput -> Text -> Text -> IO (Either Text VerifiedClaim)
+verifyScanFact sources _ input path pointer = do
   answer <- sourceScan sources path
   pure $ case answer of
     Left why -> Left why
@@ -130,4 +128,3 @@ verifyScanFact sources _ input@(ScanFact path pointer) = do
               (Just (T.take 1500 found))
               ["Scan GET " <> path]
           )
-verifyScanFact _ _ _ = pure (Left "a SCAN_FACT claim names a Scan path and a pointer")

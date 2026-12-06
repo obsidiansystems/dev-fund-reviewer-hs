@@ -22,8 +22,8 @@ import Dfreview.Verify.Trust (trustOfUrl)
 
 -- | A quote on a page. The quote is 12 to 200 characters and the page must
 -- hold it, read with white space collapsed and case kept.
-verifyUrlText :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
-verifyUrlText sources facts input@(UrlText url quote)
+verifyUrlText :: Sources -> Facts -> ClaimInput -> Text -> Text -> IO (Either Text VerifiedClaim)
+verifyUrlText sources facts input url quote
   | T.length quote < 12 || T.length quote > 200 = pure (Left "a quote is 12 to 200 characters")
   | otherwise = do
       answer <- sourcePage sources url
@@ -43,11 +43,10 @@ verifyUrlText sources facts input@(UrlText url quote)
                       (quoteText span')
                       [url]
                   )
-verifyUrlText _ _ _ = pure (Left "a URL_TEXT claim names an address and a quote")
 
 -- | Lines of a delivery comment, or of a later comment by the grantee.
-verifyReportText :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
-verifyReportText _ facts input@(ReportText commentId from to) =
+verifyReportText :: Sources -> Facts -> ClaimInput -> Int -> Int -> Int -> IO (Either Text VerifiedClaim)
+verifyReportText _ facts input commentId from to =
   pure $ case find ((== commentId) . reportId) (delivery <> later) of
     Nothing -> Left ("comment " <> T.pack (show commentId) <> " is not one of the grantee's delivery or later comments")
     Just comment -> do
@@ -63,11 +62,10 @@ verifyReportText _ facts input@(ReportText commentId from to) =
         )
   where
     Context{contextDelivery = delivery, contextLater = later} = factsContext facts
-verifyReportText _ _ _ = pure (Left "a REPORT_TEXT claim names lines of a comment")
 
 -- | Lines of the issue body or of the approved proposal.
-verifySpecText :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
-verifySpecText _ facts input@(SpecText doc from to) = case doc of
+verifySpecText :: Sources -> Facts -> ClaimInput -> SpecDoc -> Int -> Int -> IO (Either Text VerifiedClaim)
+verifySpecText _ facts input doc from to = case doc of
   IssueBody -> do
     let issue = contextIssue (factsContext facts)
     pure $ do
@@ -94,12 +92,11 @@ verifySpecText _ facts input@(SpecText doc from to) = case doc of
             (quoteText sliced)
             [blobUrl fundRepo (proposalCommit proposal) (T.pack (proposalPath proposal)) Nothing]
         )
-verifySpecText _ _ _ = pure (Left "a SPEC_TEXT claim names lines of the issue or the proposal")
 
 -- | The claim that something cannot be verified, with the reason and the
 -- searches made. A search that found nothing names at least one search.
-verifyNotVerifiable :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
-verifyNotVerifiable _ _ input@(NotVerifiable reason searched)
+verifyNotVerifiable :: Sources -> Facts -> ClaimInput -> Reason -> [Text] -> IO (Either Text VerifiedClaim)
+verifyNotVerifiable _ _ input reason searched
   | reason == NotFoundAfterSearch && null searched =
       pure (Left "NOT_FOUND_AFTER_SEARCH needs the ids of the searches that answered and found nothing")
   | otherwise =
@@ -118,7 +115,6 @@ verifyNotVerifiable _ _ input@(NotVerifiable reason searched)
     searchedWords = case searched of
       [] -> ""
       ids -> " after " <> T.intercalate ", " ids
-verifyNotVerifiable _ _ _ = pure (Left "a NOT_VERIFIABLE claim names a reason")
 
 reasonWords :: Reason -> Text
 reasonWords reason = "not verifiable: " <> reasonCode reason

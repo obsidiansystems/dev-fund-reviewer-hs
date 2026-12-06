@@ -18,8 +18,8 @@ import Dfreview.Verify.Sources (Facts, Sources (..))
 import Dfreview.Workspace (Hit (..))
 
 -- | Lines of a file at the delivered commit.
-verifyText :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
-verifyText sources facts input@(TextAtRef repo path from to) = case targetOf facts repo of
+verifyText :: Sources -> Facts -> ClaimInput -> Text -> FilePath -> Int -> Int -> IO (Either Text VerifiedClaim)
+verifyText sources facts input repo path from to = case targetOf facts repo of
   Nothing -> pure (Left (repo <> " is not a delivered repository in this review"))
   Just target -> do
     content <- sourceFile sources (targetRepo target) path
@@ -36,12 +36,11 @@ verifyText sources facts input@(TextAtRef repo path from to) = case targetOf fac
               (quoteText sliced)
               [blobUrl (targetRepo target) (targetSha target) (T.pack path) (Just (from, to))]
           )
-verifyText _ _ _ = pure (Left "a TEXT_AT_REF claim names lines of a file")
 
 -- | Whether a path is in the delivered tree. A folder counts when a file of
 -- the tree lies under it.
-verifyFile :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
-verifyFile sources facts input@(FileAtRef repo given present) = case targetOf facts repo of
+verifyFile :: Sources -> Facts -> ClaimInput -> Text -> FilePath -> Bool -> IO (Either Text VerifiedClaim)
+verifyFile sources facts input repo given present = case targetOf facts repo of
   Nothing -> pure (Left (repo <> " is not a delivered repository in this review"))
   Just target -> case normalizePath given of
     Nothing -> pure (Left "a path names a file or a folder from the repository root")
@@ -70,12 +69,11 @@ verifyFile sources facts input@(FileAtRef repo given present) = case targetOf fa
                   )
   where
     normalize file = fromMaybe file (normalizePath file)
-verifyFile _ _ _ = pure (Left "a FILE_AT_REF claim names a path and whether it is in the tree")
 
 -- | Whether a name occurs in the delivered code. A present name must occur
 -- as a whole word; an absent one must occur nowhere.
-verifyName :: Sources -> Facts -> ClaimInput -> IO (Either Text VerifiedClaim)
-verifyName sources facts input@(NameAtRef repo name present)
+verifyName :: Sources -> Facts -> ClaimInput -> Text -> Text -> Bool -> IO (Either Text VerifiedClaim)
+verifyName sources facts input repo name present
   | T.null (T.strip name) = pure (Left "a name to search for is needed")
   | otherwise = case targetOf facts repo of
       Nothing -> pure (Left (repo <> " is not a delivered repository in this review"))
@@ -114,7 +112,6 @@ verifyName sources facts input@(NameAtRef repo name present)
                 )
   where
     showHit hit = T.pack (show (hitLine hit)) <> ": " <> hitText hit
-verifyName _ _ _ = pure (Left "a NAME_AT_REF claim names a name and whether it is there")
 
 shortSha :: Target -> Text
 shortSha target = T.take 12 (targetSha target)
