@@ -63,10 +63,9 @@ Open decisions:
 
 ## Below the standard of docs/design.md
 
-- Several modules are well over 250 lines: `Evidence.Signals.Kinds` (374), `Evidence.Artifacts` (491), `Eval.Score` (~450), `Eval.Sheet` (~470), `Agent.Tools.Read` (~390), `Board.GitHub` (368), `Job.Checks` (410), `Agent.Loop` (360) and `Eval.Draw` (350).
-- There are two functions that find `@mentions`: `Write.Check.liveMentions`, which is hand-written so that the writer has few dependencies, and `Markdown.mentions`.
-- In `Verify.Claims.*`, each function is called only after a dispatch on the claim's constructor, yet matches on the constructor again and has an unreachable fallback case.
-- Imports are not in a consistent order, and no formatter has been run.
+- Several modules are still over 250 lines: `Evidence.Artifacts` (494), `Eval.Score` (460), `Job.Checks` (397), `Agent.Tools.Read` (395), `Sandbox.Output` (382), `Board.GitHub` (368), `Eval.Draw` (364), `Evidence.Signals.Kinds` (357), `Agent.Loop` (357) and `Config` (356). The natural split of `Eval.Score` (the Milestone 1 line score in a module of its own) needs the agreement rules moved into a third module first, since the summary refers to the line totals.
+- The writer keeps its own `@mention` reader (`Write.Check.liveMentions`) beside `Markdown.mentions`. This is deliberate: it is an independent second check in the process that holds the App's token, and it errs towards finding mentions.
+- Records are built with field names throughout `src` wherever fields share a type or there are three or more of them, parsers included. A few two-field records whose fields have different types (`Artifact`, `Published`, `PushAnswer`, `Workspace`, `Sender`) are still built positionally. The tests still build many records positionally (`Mapping`, `RunEntry`, `Criterion`, `Target`, `ReportComment`, `IssueRef`, `MilestoneScore`, `Link`, `PullFile` and others, about 150 places in 30 specs).
 
 ## Defects fixed during review
 

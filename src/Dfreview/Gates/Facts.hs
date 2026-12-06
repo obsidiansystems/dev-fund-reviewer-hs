@@ -77,7 +77,10 @@ instance FromJSON OpenPullsPage where
       pull = withObject "pull request" $ \p -> do
         files <- p .:? "files"
         paths <- maybe (pure []) (\f -> f .: "nodes" >>= mapM (withObject "file" (.: "path"))) files
-        OpenPull <$> p .: "number" <*> p .: "title" <*> p .: "url" <*> pure paths
+        number <- p .: "number"
+        title <- p .: "title"
+        url <- p .: "url"
+        pure OpenPull{openPullNumber = number, openPullTitle = title, openPullUrl = url, openPullFiles = paths}
 
 -- | The milestone issue another reference names, for the prior-milestones
 -- check: an issue's labels and state decide whether it was accepted.
@@ -111,8 +114,11 @@ data BlockerAnswer = BlockerAnswer
   }
 
 instance FromJSON BlockerAnswer where
-  parseJSON = withObject "blocker" $ \o ->
-    BlockerAnswer <$> o .: "html_url" <*> o .:? "state" <*> o .:? "title"
+  parseJSON = withObject "blocker" $ \o -> do
+    url <- o .: "html_url"
+    state <- o .:? "state"
+    title <- o .:? "title"
+    pure BlockerAnswer{blockerAnswerUrl = url, blockerAnswerState = state, blockerAnswerTitle = title}
 
 -- | "https://github.com/owner/repo/issues/7", or a pull's address.
 blockerRepoOf :: Text -> Text

@@ -222,10 +222,16 @@ data Usage = Usage
   deriving stock (Eq, Show, Generic)
 
 instance Semigroup Usage where
-  Usage a b c d <> Usage a' b' c' d' = Usage (a + a') (b + b') (c + c') (d + d')
+  a <> b =
+    Usage
+      { usageInput = usageInput a + usageInput b
+      , usageCacheWrite = usageCacheWrite a + usageCacheWrite b
+      , usageCacheRead = usageCacheRead a + usageCacheRead b
+      , usageOutput = usageOutput a + usageOutput b
+      }
 
 instance Monoid Usage where
-  mempty = Usage 0 0 0 0
+  mempty = Usage{usageInput = 0, usageCacheWrite = 0, usageCacheRead = 0, usageOutput = 0}
 
 -- | What a model's token usage costs in US dollars at its price.
 costUsd :: Price -> Usage -> Double
@@ -325,7 +331,7 @@ instance FromJSON ThirdParties where
   parseJSON = withObject "third parties" $ \o -> do
     owners <- o .: "github" >>= mapM (\e -> T.toLower <$> e .: "owner")
     hosts <- o .: "hosts" >>= mapM (\e -> T.toLower <$> e .: "host")
-    pure (ThirdParties owners hosts)
+    pure ThirdParties{thirdPartyOwners = owners, thirdPartyHosts = hosts}
 
 -- | @config/third-parties.json@.
 loadThirdParties :: Root -> IO ThirdParties
@@ -346,7 +352,12 @@ newtype HostKeys = HostKeys [HostKey]
 instance FromJSON HostKeys where
   parseJSON = withObject "test host keys" $ \o -> do
     keys <- o .:? "keys" .!= []
-    HostKeys <$> mapM (\k -> HostKey <$> k .: "id" <*> k .: "publicKey") keys
+    HostKeys <$> mapM hostKey keys
+    where
+      hostKey k = do
+        ident <- k .: "id"
+        publicKey <- k .: "publicKey"
+        pure HostKey{hostKeyId = ident, hostKeyPublicKey = publicKey}
 
 -- | The keys a review accepts a test result from. Empty until the host is
 -- set up: a review on GitHub then uses no build or test result.

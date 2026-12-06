@@ -41,7 +41,7 @@ artifactMember :: String -> Int -> Value -> Parser ArtifactText
 artifactMember name maxBytes = withObject (name <> " as its sha256 and its text") $ \o -> do
   sha <- o .: "sha256"
   text <- o .: "text"
-  checkArtifact name maxBytes (ArtifactText sha text)
+  checkArtifact name maxBytes ArtifactText{artifactSha256 = sha, artifactText = text}
 
 -- | The digest is a 64-hex one, the text is not longer than the plan may
 -- be, and the text has the digest its job gave.

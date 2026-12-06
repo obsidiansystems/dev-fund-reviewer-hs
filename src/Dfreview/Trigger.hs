@@ -82,7 +82,7 @@ decide :: Who -> Event -> Decision
 decide who event
   | Just sender <- senderOf event
   , whoByBot who sender =
-      No (Refusal CodeBot ("Events from bot accounts start nothing (`" <> senderLogin sender <> "`).") Nothing)
+      refuse CodeBot ("Events from bot accounts start nothing (`" <> senderLogin sender <> "`).") Nothing
   | otherwise = case event of
       CommentCreated _ cid body author
         | Just mark <- markLine who (senderLogin author) body -> Marked mark
@@ -106,7 +106,7 @@ decide who event
         | otherwise -> reportChange who ByReportEdit (senderLogin author) Nothing
       IssueLabeled _ by label
         | T.toLower label /= T.toLower (whoStartLabel who) ->
-            No (Refusal CodeIgnored "Only the start label starts a review." Nothing)
+            refuse CodeIgnored "Only the start label starts a review." Nothing
         | otherwise -> startRequest who ByLabel by Nothing []
       Daily -> dailyDecision who (whoReportHash who)
       ManualDispatch _ actor mode commentId -> manualDispatch who actor mode commentId
@@ -126,7 +126,7 @@ redecide who trigger actor comment mode
       ByCommand -> case (actor, comment) of
         (Just by, Just (cid, body))
           | Just named <- verifyNamed body -> startRequest who ByCommand by (Just cid) named
-        _ -> No (Refusal CodeIgnored "The run names no `/verify` comment of its starter." Nothing)
+        _ -> refuse CodeIgnored "The run names no `/verify` comment of its starter." Nothing
       ByLabel -> startRequest who ByLabel (namedBy actor) Nothing []
       ByReport -> reportRedecide who ByReport actor comment
       ByReportEdit -> reportRedecide who ByReportEdit actor comment
@@ -146,7 +146,7 @@ reportRedecide who trigger actor comment = case comment of
   Nothing -> reportChange who trigger (namedBy actor) Nothing
   Just (cid, body)
     | whoCouldBeReport who body -> reportChange who trigger (namedBy actor) (Just cid)
-    | otherwise -> No (Refusal CodeNotReport "The comment is not a delivery report." Nothing)
+    | otherwise -> notReport
 
 -- | A measurement: forced and uncharged whoever dispatched it, and of no
 -- trigger's rule.
@@ -173,10 +173,10 @@ measurement trigger actor comment =
 -- report of the grantee set.
 dailyDecision :: Who -> Text -> Decision
 dailyDecision who hash
-  | not (whoMilestone who) = No (Refusal CodeNotMilestone "Not a milestone issue." Nothing)
-  | not (whoOpen who) = No (Refusal CodeClosed "The daily pass skips closed issues." Nothing)
-  | not (whoReported who) = No (Refusal CodeNoReport "Daily pass: no delivery report on this issue." Nothing)
-  | unchanged = No (Refusal CodeUnchanged "Daily pass: nothing changed since the review the comment shows." Nothing)
+  | not (whoMilestone who) = notMilestone
+  | not (whoOpen who) = refuse CodeClosed "The daily pass skips closed issues." Nothing
+  | not (whoReported who) = refuse CodeNoReport "Daily pass: no delivery report on this issue." Nothing
+  | unchanged = refuse CodeUnchanged "Daily pass: nothing changed since the review the comment shows." Nothing
   | otherwise =
       admit
         who

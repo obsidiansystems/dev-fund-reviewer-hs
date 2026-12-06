@@ -181,14 +181,15 @@ data Hit = Hit
 -- every reference and bare token of its text.
 guardHits :: Set.Set Int -> FilePath -> Text -> [Hit]
 guardHits held file text =
-  [Hit n file 0 (T.pack file) | n <- nub (refsIn pathText <> pathBareNumbers pathText), Set.member n held]
-    <> [ Hit n file line lineText
+  [hit n 0 pathText | n <- nub (refsIn pathText <> pathBareNumbers pathText), Set.member n held]
+    <> [ hit n line lineText
        | (line, lineText) <- zip [1 ..] (map T.strip (T.lines text))
        , n <- nub (refsIn lineText <> bareTokensIn lineText (Set.toList held))
        , Set.member n held
        ]
   where
     pathText = T.pack file
+    hit n line match = Hit{hitNumber = n, hitFile = file, hitLine = line, hitMatch = match}
     pathBareNumbers = mapMaybeNumber . T.split (\c -> c == '/' || c == '.' || c == '\\')
     mapMaybeNumber = foldr (\part acc -> maybe acc (: acc) (asNumber part)) []
 

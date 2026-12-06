@@ -83,18 +83,18 @@ recheck sources facts criteria assessment = do
   pure (applyRecheck criteria assessment (Map.fromList confirmed) dropped)
   where
     reread stored ident = case findClaim stored ident of
-      Nothing -> pure (Left (Dropped ident "not among the claims of the assessment"))
+      Nothing -> pure (Left (droppedFor ident "not among the claims of the assessment"))
       Just claim
         | claimIdOf (claimInput claim) /= ident ->
-            pure (Left (Dropped ident "its id is not the hash of its location"))
+            pure (Left (droppedFor ident "its id is not the hash of its location"))
         | otherwise -> do
             again <- verifyClaim sources facts (claimInput claim)
             pure $ case again of
-              Left why -> Left (Dropped ident ("it did not read the same way again: " <> why))
+              Left why -> Left (droppedFor ident ("it did not read the same way again: " <> why))
               Right fresh
                 | claimStanding fresh /= claimStanding claim ->
                     Left
-                      ( Dropped
+                      ( droppedFor
                           ident
                           ( "its standing changed from "
                               <> T.pack (show (claimStanding claim))
@@ -103,6 +103,7 @@ recheck sources facts criteria assessment = do
                           )
                       )
                 | otherwise -> Right fresh
+    droppedFor ident why = Dropped{droppedId = ident, droppedWhy = why}
 
 -- | The claim of the assessment an id names, if there is one.
 findClaim :: [VerifiedClaim] -> Text -> Maybe VerifiedClaim

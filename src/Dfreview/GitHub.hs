@@ -206,20 +206,34 @@ data Issue = Issue
   deriving stock (Eq, Show)
 
 instance FromJSON Issue where
-  parseJSON = withObject "issue" $ \o ->
-    Issue
-      <$> o .: "number"
-      <*> o .: "title"
-      <*> o .:? "body" .!= ""
-      <*> ((== ("open" :: Text)) <$> o .: "state")
-      <*> (o .: "user" >>= loginOf)
-      <*> (o .:? "labels" .!= [] >>= mapM (withObject "label" (.: "name")))
-      <*> (o .:? "assignees" .!= [] >>= logins)
-      <*> (isJust <$> (o .:? "pull_request" :: Parser (Maybe Value)))
-      <*> o .: "created_at"
-      <*> o .: "updated_at"
-      <*> o .:? "closed_at"
-      <*> o .: "html_url"
+  parseJSON = withObject "issue" $ \o -> do
+    number <- o .: "number"
+    title <- o .: "title"
+    body <- o .:? "body" .!= ""
+    state <- o .: "state"
+    author <- o .: "user" >>= loginOf
+    labels <- o .:? "labels" .!= [] >>= mapM (withObject "label" (.: "name"))
+    assignees <- o .:? "assignees" .!= [] >>= logins
+    pullRequest <- o .:? "pull_request" :: Parser (Maybe Value)
+    createdAt <- o .: "created_at"
+    updatedAt <- o .: "updated_at"
+    closedAt <- o .:? "closed_at"
+    url <- o .: "html_url"
+    pure
+      Issue
+        { issueNumber = number
+        , issueTitle = title
+        , issueBody = body
+        , issueOpen = state == ("open" :: Text)
+        , issueAuthor = author
+        , issueLabels = labels
+        , issueAssignees = assignees
+        , issueIsPull = isJust pullRequest
+        , issueCreatedAt = createdAt
+        , issueUpdatedAt = updatedAt
+        , issueClosedAt = closedAt
+        , issueUrl = url
+        }
 
 data Comment = Comment
   { commentId :: Int
@@ -234,15 +248,24 @@ data Comment = Comment
   deriving stock (Eq, Show)
 
 instance FromJSON Comment where
-  parseJSON = withObject "comment" $ \o ->
-    Comment
-      <$> o .: "id"
-      <*> (o .: "user" >>= loginOf)
-      <*> o .:? "body" .!= ""
-      <*> o .: "created_at"
-      <*> o .: "updated_at"
-      <*> o .: "html_url"
-      <*> o .:? "node_id" .!= ""
+  parseJSON = withObject "comment" $ \o -> do
+    ident <- o .: "id"
+    author <- o .: "user" >>= loginOf
+    body <- o .:? "body" .!= ""
+    createdAt <- o .: "created_at"
+    updatedAt <- o .: "updated_at"
+    url <- o .: "html_url"
+    nodeId <- o .:? "node_id" .!= ""
+    pure
+      Comment
+        { commentId = ident
+        , commentAuthor = author
+        , commentBody = body
+        , commentCreatedAt = createdAt
+        , commentUpdatedAt = updatedAt
+        , commentUrl = url
+        , commentNodeId = nodeId
+        }
 
 data PullState = PullOpen | PullClosed | PullMerged
   deriving stock (Eq, Ord, Show, Enum, Bounded)
@@ -267,23 +290,37 @@ data Pull = Pull
 
 instance FromJSON Pull where
   parseJSON = withObject "pull request" $ \o -> do
+    number <- o .: "number"
+    title <- o .: "title"
+    body <- o .:? "body" .!= ""
     state <- o .: "state" :: Parser Text
+    author <- o .: "user" >>= loginOf
+    labels <- o .:? "labels" .!= [] >>= mapM (withObject "label" (.: "name"))
+    assignees <- o .:? "assignees" .!= [] >>= logins
+    createdAt <- o .: "created_at"
     mergedAt <- o .:? "merged_at"
-    Pull
-      <$> o .: "number"
-      <*> o .: "title"
-      <*> o .:? "body" .!= ""
-      <*> pure (if isJust mergedAt then PullMerged else if state == "open" then PullOpen else PullClosed)
-      <*> (o .: "user" >>= loginOf)
-      <*> (o .:? "labels" .!= [] >>= mapM (withObject "label" (.: "name")))
-      <*> (o .:? "assignees" .!= [] >>= logins)
-      <*> o .: "created_at"
-      <*> pure mergedAt
-      <*> o .:? "closed_at"
-      <*> o .:? "merge_commit_sha"
-      <*> (o .: "head" >>= (.: "sha"))
-      <*> (o .: "base" >>= (.: "ref"))
-      <*> o .: "html_url"
+    closedAt <- o .:? "closed_at"
+    mergeCommit <- o .:? "merge_commit_sha"
+    headSha <- o .: "head" >>= (.: "sha")
+    baseRef <- o .: "base" >>= (.: "ref")
+    url <- o .: "html_url"
+    pure
+      Pull
+        { pullNumber = number
+        , pullTitle = title
+        , pullBody = body
+        , pullState = if isJust mergedAt then PullMerged else if state == "open" then PullOpen else PullClosed
+        , pullAuthor = author
+        , pullLabels = labels
+        , pullAssignees = assignees
+        , pullCreatedAt = createdAt
+        , pullMergedAt = mergedAt
+        , pullClosedAt = closedAt
+        , pullMergeCommit = mergeCommit
+        , pullHeadSha = headSha
+        , pullBaseRef = baseRef
+        , pullUrl = url
+        }
 
 -- | An issue of a repository (@owner/name@) by its number.
 getIssue :: GitHub -> Text -> Int -> IO (Either GhError Issue)

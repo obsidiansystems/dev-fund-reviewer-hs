@@ -186,7 +186,7 @@ findSection number sections =
 -- @Acceptance@ and lie outside every milestone section.
 acceptanceBlocks :: Text -> [Section] -> [Block]
 acceptanceBlocks text sections =
-  [ Block line end (T.strip (Md.headingText h))
+  [ Block{blockStart = line, blockEnd = end, blockTitle = T.strip (Md.headingText h)}
   | h <- hs
   , matches acceptanceHeading (clean (Md.headingText h))
   , let line = Md.headingLine h

@@ -68,14 +68,23 @@ instance FromJSON Baseline where
   parseJSON = withObject "Baseline" $ \o -> do
     agreement <- o .: "agreement"
     caught <- o .: "caught"
-    Baseline
-      <$> o .: "setAt"
-      <*> o .: "issues"
-      <*> o .: "weights"
-      <*> agreement .:? "overall"
-      <*> caught .: "k"
-      <*> caught .: "n"
-      <*> o .: "referenceSha256"
+    setAt <- o .: "setAt"
+    issues <- o .: "issues"
+    weights <- o .: "weights"
+    overall <- agreement .:? "overall"
+    caughtK <- caught .: "k"
+    caughtN <- caught .: "n"
+    reference <- o .: "referenceSha256"
+    pure
+      Baseline
+        { baselineSetAt = setAt
+        , baselineIssues = issues
+        , baselineWeights = weights
+        , baselineOverall = overall
+        , baselineCaughtK = caughtK
+        , baselineCaughtN = caughtN
+        , baselineReferenceSha256 = reference
+        }
 
 -- | The baseline of a @baseline.json@ whose baseline may be null.
 data BaselineInner = BaselineInner
@@ -94,11 +103,11 @@ instance ToJSON BaselineInner where
       ]
 
 instance FromJSON BaselineInner where
-  parseJSON = withObject "BaselineFile" $ \o ->
-    BaselineInner
-      <$> o .: "version"
-      <*> o .:? "note"
-      <*> o .:? "baseline"
+  parseJSON = withObject "BaselineFile" $ \o -> do
+    version <- o .: "version"
+    note <- o .:? "note"
+    baseline <- o .:? "baseline"
+    pure BaselineInner{baselineFileVersion = version, baselineFileNote = note, baselineFileBaseline = baseline}
 
 -- | The tolerance gate for a summary against a baseline. It refuses to
 -- compare when the summary's issue set differs from the baseline's or the

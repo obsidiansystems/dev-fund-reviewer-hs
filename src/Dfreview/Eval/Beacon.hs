@@ -91,12 +91,12 @@ data Beacon = Beacon
   deriving stock (Eq, Show)
 
 instance FromJSON Beacon where
-  parseJSON = withObject "Beacon" $ \o ->
-    Beacon
-      <$> o .: "round"
-      <*> o .: "randomness"
-      <*> o .: "signature"
-      <*> o .:? "previous_signature"
+  parseJSON = withObject "Beacon" $ \o -> do
+    round' <- o .: "round"
+    randomness <- o .: "randomness"
+    signature <- o .: "signature"
+    previous <- o .:? "previous_signature"
+    pure Beacon{beaconRound = round', beaconRandomness = randomness, beaconSignature = signature, beaconPreviousSignature = previous}
 
 -- | The seed a round gives: its randomness, once it is 64 lower-case hex
 -- digits and the sha256 of the signature's bytes. Anything else is refused:

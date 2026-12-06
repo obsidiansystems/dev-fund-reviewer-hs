@@ -75,7 +75,7 @@ listCommand kind = cmd "docker" (verb <> ["--filter", "label=" <> T.unpack sessi
 -- words is not a resource of a session and is skipped.
 parseResources :: Kind -> Text -> [Resource]
 parseResources kind listing =
-  [ Resource kind identity name session (deadlineOf rest)
+  [ Resource{resourceKind = kind, resourceId = identity, resourceName = name, resourceSession = session, resourceDeadline = deadlineOf rest}
   | identity : name : session : rest <- map T.words (T.lines listing)
   ]
   where

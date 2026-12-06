@@ -249,16 +249,26 @@ data ChecklistItem = ChecklistItem
 instance ToJSON ChecklistItem where toJSON = genericToJSON (recordOptions "item")
 
 instance FromJSON ChecklistItem where
-  parseJSON = withObject "ChecklistItem" $ \o ->
-    ChecklistItem
-      <$> o .: "id"
-      <*> o .: "title"
-      <*> o .: "when"
-      <*> o .: "applies_to"
-      <*> o .:? "trigger"
-      <*> o .: "blocks"
-      <*> o .: "ask"
-      <*> o .: "present_if"
+  parseJSON = withObject "ChecklistItem" $ \o -> do
+    ident <- o .: "id"
+    title <- o .: "title"
+    when' <- o .: "when"
+    appliesTo <- o .: "applies_to"
+    trigger <- o .:? "trigger"
+    blocks <- o .: "blocks"
+    ask <- o .: "ask"
+    presentIf <- o .: "present_if"
+    pure
+      ChecklistItem
+        { itemId = ident
+        , itemTitle = title
+        , itemWhen = when'
+        , itemAppliesTo = appliesTo
+        , itemTrigger = trigger
+        , itemBlocks = blocks
+        , itemAsk = ask
+        , itemPresentIf = presentIf
+        }
 
 -- | The whole checklist file.
 data Checklist = Checklist
@@ -271,11 +281,11 @@ data Checklist = Checklist
 instance ToJSON Checklist where toJSON = genericToJSON (recordOptions "checklist")
 
 instance FromJSON Checklist where
-  parseJSON = withObject "Checklist" $ \o ->
-    Checklist
-      <$> o .: "version"
-      <*> o .: "note"
-      <*> o .: "items"
+  parseJSON = withObject "Checklist" $ \o -> do
+    version <- o .: "version"
+    note <- o .: "note"
+    items <- o .: "items"
+    pure Checklist{checklistVersion = version, checklistNote = note, checklistItems = items}
 
 -- | Read @criteria/evidence-checklist.json@. Every name in an
 -- @applies_to@, a @present_if@, a @trigger@ and a @blocks@ is read by

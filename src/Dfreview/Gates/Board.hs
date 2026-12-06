@@ -159,7 +159,10 @@ nested :: FromJSON a => Text -> Object -> Parser (Maybe a)
 nested name o = o .:? Key.fromText name >>= maybe (pure Nothing) (pure . Just)
 
 instance FromJSON Project where
-  parseJSON = withObject "project" $ \o -> Project <$> o .: "id" <*> o .: "title"
+  parseJSON = withObject "project" $ \o -> do
+    ident <- o .: "id"
+    title <- o .: "title"
+    pure Project{projectId = ident, projectTitle = title}
 
 instance FromJSON IssueRead where
   parseJSON = withObject "issue" $ \o -> do
@@ -203,13 +206,13 @@ instance FromJSON FieldValue where
 newtype FieldValue = FieldValue {fieldValueName :: Text}
 
 instance FromJSON MoveNode where
-  parseJSON = withObject "move" $ \o ->
-    MoveNode
-      <$> o .:? "createdAt"
-      <*> (o .:? "actor" >>= maybe (pure Nothing) (withObject "actor" (.:? "login")))
-      <*> o .:? "previousStatus"
-      <*> o .:? "status"
-      <*> (o .:? "project" >>= maybe (pure Nothing) (withObject "project" (.:? "id")))
+  parseJSON = withObject "move" $ \o -> do
+    at <- o .:? "createdAt"
+    by <- o .:? "actor" >>= maybe (pure Nothing) (withObject "actor" (.:? "login"))
+    from <- o .:? "previousStatus"
+    to <- o .:? "status"
+    project <- o .:? "project" >>= maybe (pure Nothing) (withObject "project" (.:? "id"))
+    pure MoveNode{moveAt = at, moveBy = by, moveFrom = from, moveTo = to, moveProject = project}
 
 joinMaybe :: Maybe (Maybe a) -> Maybe a
 joinMaybe (Just (Just a)) = Just a

@@ -120,7 +120,7 @@ dockerSnapshot = do
     if null others
       then pure ""
       else must (cmd "docker" (["inspect", "-f", "{{.Name}} {{.State.StartedAt}}"] <> map T.unpack others))
-  pure (DockerSnapshot pid started)
+  pure DockerSnapshot{snapshotPid = pid, snapshotOthers = started}
 
 -- | Fail unless Docker is the same process as in the snapshot and no other
 -- container has been restarted since.

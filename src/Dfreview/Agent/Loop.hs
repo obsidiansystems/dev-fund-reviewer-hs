@@ -190,19 +190,22 @@ data RawTokens = RawTokens
   }
 
 instance FromJSON RawTokens where
-  parseJSON = withObject "usage" $ \o ->
-    RawTokens
-      <$> o .:? "input_tokens" .!= 0
-      <*> o .:? "cache_creation_input_tokens" .!= 0
-      <*> o .:? "cache_read_input_tokens" .!= 0
-      <*> o .:? "output_tokens" .!= 0
+  parseJSON = withObject "usage" $ \o -> do
+    input <- o .:? "input_tokens" .!= 0
+    cacheWrite <- o .:? "cache_creation_input_tokens" .!= 0
+    cacheRead <- o .:? "cache_read_input_tokens" .!= 0
+    output <- o .:? "output_tokens" .!= 0
+    pure RawTokens{rawInput = input, rawWrite = cacheWrite, rawRead = cacheRead, rawOutput = output}
 
 rawUsageOf :: Maybe RawTokens -> Usage
-rawUsageOf = maybe mempty (\t -> Usage (rawInput t) (rawWrite t) (rawRead t) (rawOutput t))
+rawUsageOf = maybe mempty (\t -> Usage{usageInput = rawInput t, usageCacheWrite = rawWrite t, usageCacheRead = rawRead t, usageOutput = rawOutput t})
 
 -- | One tool call of an answer.
--- Its id, the tool's name and the input.
-data Call = Call Text Text Value
+data Call = Call
+  { callId :: Text
+  , callTool :: Text
+  , callInput :: Value
+  }
 
 data Running s = Running
   { runningState :: s
@@ -217,7 +220,17 @@ data Running s = Running
 -- | Run one pass: turn after turn until the model calls a finishing tool,
 -- the pass's limits stop it, or the model fails.
 runPass :: Model -> Budget -> Pass s -> s -> IO (PassResult s)
-runPass model budget pass state0 = step (Running state0 [first] mempty 0 0 0 False)
+runPass model budget pass state0 =
+  step
+    Running
+      { runningState = state0
+      , runningMessages = [first]
+      , runningUsage = mempty
+      , runningCost = 0
+      , runningTurns = 0
+      , runningCalls = 0
+      , runningNudged = False
+      }
   where
     caps = passCaps pass
     first = object ["role" .= ("user" :: Text), "content" .= passFirstMessage pass]
@@ -284,7 +297,7 @@ runPass model budget pass state0 = step (Running state0 [first] mempty 0 0 0 Fal
                   }
            in case answerStop got of
                 Just "refusal" -> done r' (Just "the model declined")
-                _ -> case [c | Ask i n v <- answerBlocks got, let c = Call i n v] of
+                _ -> case [Call{callId = i, callTool = n, callInput = v} | Ask i n v <- answerBlocks got] of
                   [] -> nudge r'
                   calls -> runCalls r' calls
 

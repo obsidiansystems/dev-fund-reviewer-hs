@@ -46,7 +46,7 @@ findAttestations text = nub . concatMap attestationOf . filter linkedItem
       case namedLogin (contextOf link) of
         Just login
           | matches attestationWords (contextOf link) ->
-              [Attestation (linkUrl link) login (linkLine link)]
+              [Attestation{attestationUrl = linkUrl link, attestationLogin = login, attestationLine = linkLine link}]
         _ -> []
     contextOf link = linkLabel link <> " " <> lineAt text (linkLine link)
 

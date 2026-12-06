@@ -38,7 +38,7 @@ data PhaseOutcome = PhaseOutcome
   deriving stock (Eq, Show)
 
 emptyCounts :: TestCounts
-emptyCounts = TestCounts 0 0 0 0
+emptyCounts = TestCounts{testsPassed = 0, testsFailed = 0, testsSkipped = 0, testsPrintedSkip = 0}
 
 addCounts :: TestCounts -> TestCounts -> TestCounts
 addCounts a b =

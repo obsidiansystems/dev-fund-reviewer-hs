@@ -75,7 +75,7 @@ parseMark :: Text -> Maybe Mark
 parseMark body = do
   groups <- captures markPattern (firstLineOf body)
   case groups of
-    target : reason : _ -> Just (Mark (normalTarget target) (reasonOf reason (drop 1 (linesOf body))))
+    target : reason : _ -> Just Mark{markTarget = normalTarget target, markReason = reasonOf reason (drop 1 (linesOf body))}
     _ -> Nothing
   where
     reasonOf first rest = trim (T.intercalate " " (first : filter (not . isQuoted) rest))
@@ -103,7 +103,7 @@ postedLines :: Text -> [PostedLine]
 postedLines body = reverse (snd (foldl' step (start, []) numbered))
   where
     numbered = zip [1 :: Int ..] (linesOf body)
-    start = Scan Nothing False Set.empty
+    start = Scan{scanSection = Nothing, scanFence = False, scanSeen = Set.empty}
 
     step (scan@(Scan section fence seen), acc) (_, line)
       | isFence line = (scan{scanFence = not fence}, acc)
@@ -113,7 +113,7 @@ postedLines body = reverse (snd (foldl' step (start, []) numbered))
       | Just ident <- leadingId line
       , not (Set.member ident seen) =
           let kind = kindOf section line
-           in (scan{scanSeen = Set.insert ident seen}, PostedLine ident kind (labelOf line) : acc)
+           in (scan{scanSeen = Set.insert ident seen}, PostedLine{postedLineId = ident, postedLineKind = kind, postedLineLabel = labelOf line} : acc)
       | otherwise = (scan, acc)
 
 -- | The section a heading starts, or 'Nothing' when the line is no heading.
@@ -218,7 +218,12 @@ summarize people grantees postedLines_ marks =
     row kind =
       let count = posted kind
           wrong = maybe 0 Set.size (Map.lookup kind marked)
-       in KindStats kind count wrong (if count == 0 then 0 else fromIntegral wrong / fromIntegral count)
+       in KindStats
+            { statsKind = kind
+            , statsPosted = count
+            , statsMarked = wrong
+            , statsShare = if count == 0 then 0 else fromIntegral wrong / fromIntegral count
+            }
 
 -- | Whether a mark names a posted line, by its id or by its criterion label.
 namesLine :: Mark -> PostedLine -> Bool

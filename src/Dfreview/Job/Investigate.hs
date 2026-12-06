@@ -54,7 +54,14 @@ investigateJob env = do
     -- Without a model the job still writes its files: the jobs after it
     -- read them, and the comment says why the AI review did not run.
     writeSkipped spend why = do
-      let artifact = InvestigateArtifact [] [] [] (Just why) spend
+      let artifact =
+            InvestigateArtifact
+              { investigateVerdicts = []
+              , investigateClaims = []
+              , investigateQueued = []
+              , investigateAiSkipped = Just why
+              , investigateSpend = spend
+              }
       _ <- writeResult env Investigate artifact
       _ <- writeResult env Queued (investigateQueued artifact)
       pure artifact

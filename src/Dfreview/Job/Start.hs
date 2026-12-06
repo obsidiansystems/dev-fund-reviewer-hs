@@ -108,7 +108,7 @@ startJob env options = do
           , startFactsReviewers = factsReviewers facts
           , startFactsTagging = tagging
           , startFactsAreas = areas
-          , startFactsBot = BotInfo botLogin commit toolVersion
+          , startFactsBot = BotInfo{botLogin = botLogin, botCommit = commit, botVersion = toolVersion}
           , startFactsRunUrl =
               if local
                 then Nothing
@@ -172,11 +172,12 @@ started facts request =
     counted = recordRun (entryOf facts request) (linkedState facts (requestLink request))
     posting = requestMode request == Review
     oldBody = maybe "" commentBody (startFactsBotComment facts)
+    botCommentId = commentId <$> startFactsBotComment facts
     comment
-      | posting = Just (CommentWrite (commentId <$> startFactsBotComment facts) (withStatusAndState counted (statusLine run (startFactsRunUrl facts)) oldBody))
+      | posting = Just CommentWrite{commentWriteId = botCommentId, commentWriteBody = withStatusAndState counted (statusLine run (startFactsRunUrl facts)) oldBody}
       | otherwise = Nothing
     onFailure
-      | posting = Just (CommentWrite (commentId <$> startFactsBotComment facts) (withStatusAndState (refundRun (optRunId options) counted) failureText oldBody))
+      | posting = Just CommentWrite{commentWriteId = botCommentId, commentWriteBody = withStatusAndState (refundRun (optRunId options) counted) failureText oldBody}
       | otherwise = Nothing
     failureText =
       "The latest run ("
@@ -185,7 +186,7 @@ started facts request =
     reaction = do
       word <- reactionWord <$> requestReaction request
       cid <- requestCommentId request
-      pure (Reaction cid word)
+      pure Reaction{reactionComment = cid, reactionContent = word}
 
 -- | The artifact of a run that does not go on: no state entry, and the bot
 -- comment, when there is one, shows the refusal in its status line. A
@@ -196,7 +197,7 @@ refused facts reason =
     { startComment = fmap showRefusal (startFactsBotComment facts)
     }
   where
-    showRefusal comment = CommentWrite (Just (commentId comment)) (withStatusLine reason (commentBody comment))
+    showRefusal comment = CommentWrite{commentWriteId = Just (commentId comment), commentWriteBody = withStatusLine reason (commentBody comment)}
 
 -- | The fields every start artifact shares; the two outcomes add the rest.
 baseArtifact :: StartFacts -> RunInfo -> Bool -> Text -> StartArtifact

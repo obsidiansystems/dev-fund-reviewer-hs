@@ -61,15 +61,19 @@ data Finished = Finished
 -- exit code 124, so that a tool that hangs cannot hang this program. A
 -- program that cannot be started is reported as exit code 127.
 run :: Cmd -> IO Finished
-run command = fromMaybe (Finished 124 "" "ended after two minutes") <$> timeout (120 * 1_000_000) (runUnbounded command)
+run command = fromMaybe (finishedWith 124 "" "ended after two minutes") <$> timeout (120 * 1_000_000) (runUnbounded command)
 
 -- | 'run' without a time limit.
 runUnbounded :: Cmd -> IO Finished
 runUnbounded command = do
   result <- try (readCreateProcessWithExitCode (processOf command) "")
   pure $ case result of
-    Left (problem :: IOException) -> Finished 127 "" (T.pack (show problem))
-    Right (code, out, err) -> Finished (exitNumber code) (T.pack out) (T.pack err)
+    Left (problem :: IOException) -> finishedWith 127 "" (T.pack (show problem))
+    Right (code, out, err) -> finishedWith (exitNumber code) (T.pack out) (T.pack err)
+
+-- | A finished program: its exit code, its output and its errors.
+finishedWith :: Int -> Text -> Text -> Finished
+finishedWith code out err = Finished{finishedExit = code, finishedOut = out, finishedErr = err}
 
 exitNumber :: ExitCode -> Int
 exitNumber = \case

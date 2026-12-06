@@ -73,7 +73,7 @@ runPool = do
   let p = pool defaultPlan frame ledger
   TIO.putStrLn ("accepted: " <> numbers (map frameIssueNumber (poolAccepted p)))
   TIO.putStrLn ("sent-back: " <> numbers (map frameIssueNumber (poolSentBack p)))
-  case sizes defaultPlan (Sizes (length (poolAccepted p)) (length (poolSentBack p))) of
+  case sizes defaultPlan Sizes{sizesAccepted = length (poolAccepted p), sizesSentBack = length (poolSentBack p)} of
     Right z -> TIO.putStrLn ("sizes: " <> T.pack (show (sizesAccepted z)) <> " accepted, " <> T.pack (show (sizesSentBack z)) <> " sent back")
     Left why -> TIO.putStrLn ("sizes: the draw stops: " <> why)
   mapM_ (TIO.putStrLn . refusedLine) (poolRefused p)
@@ -173,7 +173,7 @@ runScore runsDir sheetsDir out = do
   frame <- frameOf
   ledger <- ledgerOf
   let p = pool defaultPlan frame ledger
-      weights = Weights (length (poolAccepted p)) (length (poolSentBack p))
+      weights = Weights{weightsAccepted = length (poolAccepted p), weightsSentBack = length (poolSentBack p)}
   dirs <- subdirs runsDir
   scored <- forM dirs (scoreOne sheetsDir)
   let scores = map fst scored

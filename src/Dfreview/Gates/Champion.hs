@@ -210,7 +210,8 @@ decide settings facts
       Just grantees | T.toLower who `elem` map T.toLower grantees -> " " <> who <> " is also in the grantee set."
       _ -> ""
 
-    boardLink = GateLink "" "board"
+    -- the board has no address a reader can open, so the link names it only
+    boardLink = GateLink{gateLinkUrl = "", gateLinkLabel = "board"}
     answer level summary links =
       GateResult
         { gateId = "champion-endorsement"

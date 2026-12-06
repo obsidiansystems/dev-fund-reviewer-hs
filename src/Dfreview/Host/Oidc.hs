@@ -117,7 +117,10 @@ instance FromJSON Jwk where
       ("RSA", Just nText, Just eText)
         | isNothing use || use == Just "sig"
         , isNothing alg || alg == Just "RS256" ->
-            Jwk kid <$> rsaModulus "n" nText <*> rsaModulus "e" eText
+            do
+              modulus <- rsaModulus "n" nText
+              exponent' <- rsaModulus "e" eText
+              pure Jwk{jwkKid = kid, jwkN = modulus, jwkE = exponent'}
       _ -> fail "the key set member is not an RSA signing key with kid, n and e"
 
 -- | The keys of GitHub's key set that the host checks tokens with.
@@ -145,7 +148,9 @@ data JwksCache = JwksCache
 
 -- | An empty cache of an issuer's signing keys.
 newJwksCache :: Http -> Text -> IO JwksCache
-newJwksCache http issuer = JwksCache http issuer <$> newIORef Nothing
+newJwksCache http issuer = do
+  ref <- newIORef Nothing
+  pure JwksCache{cacheHttp = http, cacheIssuer = issuer, cacheRef = ref}
 
 -- | The keys GitHub publishes, from the cache when it holds a set younger
 -- than an hour.
@@ -200,7 +205,14 @@ jwtParts token
         signature <- b64url "the token's signature is not base64url" signaturePart
         if BS.null bytes || BS.null payload || BS.null signature
           then Left "the token has an empty part"
-          else Right (Token bytes payload (TE.encodeUtf8 (headPart <> "." <> bodyPart)) signature)
+          else
+            Right
+              Token
+                { tokenHead = bytes
+                , tokenBody = payload
+                , tokenSigningInput = TE.encodeUtf8 (headPart <> "." <> bodyPart)
+                , tokenSignature = signature
+                }
       _ -> Left "the token is not a JWT: three base64url parts"
   where
     b64url why = b64urlDecode why

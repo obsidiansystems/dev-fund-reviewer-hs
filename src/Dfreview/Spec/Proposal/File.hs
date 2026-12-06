@@ -24,8 +24,10 @@ data PullFile = PullFile
   deriving stock (Eq, Show)
 
 instance FromJSON PullFile where
-  parseJSON = withObject "pull file" $ \o ->
-    PullFile <$> o .: "filename" <*> o .: "status"
+  parseJSON = withObject "pull file" $ \o -> do
+    path <- o .: "filename"
+    status <- o .: "status"
+    pure PullFile{pullFilePath = path, pullFileStatus = status}
 
 -- | The proposal files a PR changes, in the order they are tried: files it adds,
 -- then the first file under @proposals\/@, then renamed files, then modified ones.

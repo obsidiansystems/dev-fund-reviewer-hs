@@ -49,11 +49,18 @@ instance FromJSON Versions where
   parseJSON = withObject "LocalNet versions" $ \o -> do
     mainnet <- o .: "mainnet" >>= withObject "mainnet" (.: "splice")
     pinned <- o .: "pinned"
-    pure (Versions mainnet pinned)
+    pure Versions{versionsMainnet = mainnet, versionsPinned = pinned}
 
 instance FromJSON Bundle where
   parseJSON = withObject "pinned version" $ \o ->
-    o .: "bundle" >>= withObject "bundle" (\b -> Bundle <$> b .: "url" <*> b .: "sha256")
+    o .: "bundle"
+      >>= withObject
+        "bundle"
+        ( \b -> do
+            url <- b .: "url"
+            sha <- b .: "sha256"
+            pure Bundle{bundleUrl = url, bundleSha256 = sha}
+        )
 
 -- | The versions, from the @sandbox\/localnet\/@ folder of the bot's
 -- repository.

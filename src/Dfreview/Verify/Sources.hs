@@ -115,15 +115,24 @@ data Memo = Memo
   }
 
 newMemo :: IO Memo
-newMemo =
-  Memo
-    <$> newIORef Map.empty
-    <*> newIORef Map.empty
-    <*> newIORef Map.empty
-    <*> newIORef Map.empty
-    <*> newIORef Map.empty
-    <*> newIORef Map.empty
-    <*> newIORef Map.empty
+newMemo = do
+  files <- newIORef Map.empty
+  searches <- newIORef Map.empty
+  pages <- newIORef Map.empty
+  versions <- newIORef Map.empty
+  releases <- newIORef Map.empty
+  scans <- newIORef Map.empty
+  logs <- newIORef Map.empty
+  pure
+    Memo
+      { memoFilesOf = files
+      , memoSearches = searches
+      , memoPages = pages
+      , memoVersions = versions
+      , memoReleases = releases
+      , memoScans = scans
+      , memoLogs = logs
+      }
 
 -- | The answer for a key, read once. The second call returns what the first
 -- stored, even when the answer was a failure.
@@ -147,11 +156,11 @@ data ReleaseEntry = ReleaseEntry
   deriving stock (Eq, Show)
 
 instance FromJSON ReleaseEntry where
-  parseJSON = withObject "release" $ \o ->
-    ReleaseEntry
-      <$> o .: "tag_name"
-      <*> o .:? "published_at"
-      <*> o .:? "draft" .!= False
+  parseJSON = withObject "release" $ \o -> do
+    tag <- o .: "tag_name"
+    at <- o .:? "published_at"
+    draft <- o .:? "draft" .!= False
+    pure ReleaseEntry{releaseEntryTag = tag, releaseEntryAt = at, releaseEntryDraft = draft}
 
 newtype TagEntry = TagEntry {tagEntryName :: Text}
   deriving stock (Eq, Show)

@@ -56,10 +56,21 @@ priorAccepted settings issue
   where
     acceptedLower = map T.toLower (depsAcceptedLabels settings)
 
+-- | A check's outcome, from its level, its sentences and its links.
+checkOutcome :: Level -> [Text] -> [GateLink] -> CheckOutcome
+checkOutcome level sentences links = CheckOutcome{checkLevel = level, checkSentences = sentences, checkLinks = links}
+
+-- | A check the bot could not decide, with the one sentence that says why.
+unknown :: Text -> CheckOutcome
+unknown why = checkOutcome GateUnknown [why] []
+
+-- | A link of a gate's line: its address and its words.
+gateLink :: Text -> Text -> GateLink
+gateLink url label = GateLink{gateLinkUrl = url, gateLinkLabel = label}
+
 -- | The proposal PR: merged passes, open flags.
 checkProposalPr :: Maybe Proposal -> CheckOutcome
-checkProposalPr Nothing =
-  CheckOutcome GateUnknown ["The issue names no proposal PR, so the bot could not check it."] []
+checkProposalPr Nothing = unknown "The issue names no proposal PR, so the bot could not check it."
 checkProposalPr (Just proposal) =
   CheckOutcome
     { checkLevel = if isMerged then GatePass else GateFlag
@@ -68,7 +79,7 @@ checkProposalPr (Just proposal) =
             then "Proposal PR #" <> pr <> " was merged" <> mergedOn <> "."
             else "Proposal PR #" <> pr <> " is open and not merged."
         ]
-    , checkLinks = [GateLink (pullAddress pr) "proposal PR"]
+    , checkLinks = [gateLink (pullAddress pr) "proposal PR"]
     }
   where
     pr = T.pack (show (proposalPr proposal))
@@ -84,17 +95,16 @@ pullAddress n = "https://github.com/" <> fundRepo <> "/pull/" <> n
 -- proposal's file. Each one is a flag; a list that could not be read
 -- makes the check unknown, not clean.
 checkOpenAmendments :: Maybe Proposal -> Either Text [OpenPull] -> CheckOutcome
-checkOpenAmendments Nothing _ =
-  CheckOutcome GateUnknown ["The proposal is not known, so open amendments were not looked for."] []
+checkOpenAmendments Nothing _ = unknown "The proposal is not known, so open amendments were not looked for."
 checkOpenAmendments (Just proposal) pulls = case pulls of
-  Left why -> CheckOutcome GateUnknown ["Open amendments were not looked for: " <> why <> "."] []
+  Left why -> unknown ("Open amendments were not looked for: " <> why <> ".")
   Right openPulls -> case [p | p <- openPulls, T.pack (proposalPath proposal) `elem` openPullFiles p] of
-    [] -> CheckOutcome GatePass ["No open PR changes the proposal's file."] []
+    [] -> checkOutcome GatePass ["No open PR changes the proposal's file."] []
     flagged ->
-      CheckOutcome
+      checkOutcome
         GateFlag
         [plural (length flagged) "open PR" <> " may change the proposal's file: " <> sentenceList (map describe flagged) <> "."]
-        [GateLink (openPullUrl p) "open PR" | p <- flagged]
+        [gateLink (openPullUrl p) "open PR" | p <- flagged]
   where
     describe p = "#" <> T.pack (show (openPullNumber p)) <> ", " <> openPullTitle p
 
@@ -103,7 +113,7 @@ checkOpenAmendments (Just proposal) pulls = case pulls of
 -- leaves the check unknown.
 checkPriorMilestones :: DepsSettings -> [Either Text (PriorRef, [PriorIssue])] -> CheckOutcome
 checkPriorMilestones settings priors
-  | null priors = CheckOutcome GatePass ["This milestone names no prior milestone it depends on."] []
+  | null priors = checkOutcome GatePass ["This milestone names no prior milestone it depends on."] []
   | otherwise =
       let answered = [(ref, issues) | Right (ref, issues) <- priors]
           unread = lefts priors
@@ -120,13 +130,13 @@ checkPriorMilestones settings priors
             | not (null unread) = ["A prior milestone could not be read: " <> sentenceList unread <> "."]
             | otherwise = ["The prior milestones this one names show signs of acceptance."]
           links =
-            [GateLink (priorIssueUrl issue) "prior milestone" | (_, issues) <- answered, issue <- issues]
-       in CheckOutcome level sentences links
+            [gateLink (priorIssueUrl issue) "prior milestone" | (_, issues) <- answered, issue <- issues]
+       in checkOutcome level sentences links
 
 -- | GitHub @blocked by@ links: open blockers flag.
 checkBlockedBy :: Either Text [Blocker] -> CheckOutcome
 checkBlockedBy answer = case answer of
-  Left why -> CheckOutcome GateUnknown ["The GitHub \"blocked by\" links could not be read: " <> why <> "."] []
+  Left why -> unknown ("The GitHub \"blocked by\" links could not be read: " <> why <> ".")
   Right blockers ->
     let open = [b | b <- blockers, blockerState b == "open"]
         level = if null open then GatePass else GateFlag
@@ -139,8 +149,8 @@ checkBlockedBy answer = case answer of
                   <> sentenceList [blockerRepo b <> "#" <> T.pack (show (blockerNumber b)) | b <- open]
                   <> "."
               ]
-        links = [GateLink (blockerUrl b) "blocking issue" | b <- open]
-     in CheckOutcome level sentences links
+        links = [gateLink (blockerUrl b) "blocking issue" | b <- open]
+     in checkOutcome level sentences links
 
 -- | Linked PRs: one the milestone's criteria link, or one on a line about
 -- merging, is a dependency; an unmerged dependency flags, one the bot
@@ -148,7 +158,7 @@ checkBlockedBy answer = case answer of
 -- does too.
 checkLinkedPrs :: DepsSettings -> Bool -> Either Text [LinkedPr] -> CheckOutcome
 checkLinkedPrs _settings sectionRead answer = case answer of
-  Left why -> CheckOutcome GateUnknown ["The linked PRs could not be read: " <> why <> "."] []
+  Left why -> unknown ("The linked PRs could not be read: " <> why <> ".")
   Right linked ->
     let dependencies = [p | p <- linked, isDependency p]
         unmerged = [p | p <- dependencies, linkedPrMerged p == Just False]
@@ -166,8 +176,8 @@ checkLinkedPrs _settings sectionRead answer = case answer of
           | not (null unread) = ["The bot could not read a PR this milestone depends on."]
           | null dependencies = ["No PR outside the Fund repository is linked."]
           | otherwise = ["Every PR this milestone depends on is merged."]
-        links = [GateLink (linkedPrUrl p) "linked PR" | p <- unmerged]
-     in CheckOutcome level sentences links
+        links = [gateLink (linkedPrUrl p) "linked PR" | p <- unmerged]
+     in checkOutcome level sentences links
   where
     -- Without the milestone's section, every cited PR counts: the bot
     -- cannot tell which the milestone needs.
@@ -180,7 +190,7 @@ checkLinkedPrs _settings sectionRead answer = case answer of
 runChecks :: DepsSettings -> DepsFacts -> [CheckOutcome]
 runChecks settings facts = map outcome (dedupe (depsChecks settings))
   where
-    outcome name = fromMaybe (CheckOutcome GateUnknown ["The bot has no check named " <> name <> "."] []) (outcomeOf name)
+    outcome name = fromMaybe (unknown ("The bot has no check named " <> name <> ".")) (outcomeOf name)
     outcomeOf = \case
       "proposal-pr" -> Just (checkProposalPr (depsFactProposal facts))
       "open-amendments" ->

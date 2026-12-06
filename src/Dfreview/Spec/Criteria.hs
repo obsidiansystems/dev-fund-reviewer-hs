@@ -100,7 +100,7 @@ atIndex i xs
       [] -> Nothing
 
 itemDraft :: CriterionKind -> Md.Item -> Draft
-itemDraft kind item = Draft kind (itemWords item) (Md.itemLine item)
+itemDraft kind item = Draft{draftKind = kind, draftText = itemWords item, draftLine = Md.itemLine item}
 
 itemWords :: Md.Item -> Text
 itemWords item =
@@ -113,7 +113,7 @@ normalize = T.unwords . T.words
 
 draftsOfText :: CriterionKind -> Int -> Text -> [Draft]
 draftsOfText kind line txt =
-  [ Draft kind sentence line
+  [ Draft{draftKind = kind, draftText = sentence, draftLine = line}
   | sentence <- sentences (normalize txt)
   , not (T.null (T.strip sentence))
   ]
@@ -156,7 +156,7 @@ proseDrafts kind text from to
           go offset (s : rest) =
             let (before, _) = T.breakOn s (T.drop offset joined)
                 at = offset + T.length before
-             in Draft kind s (lineFor at) : go (at + T.length s) rest
+             in Draft{draftKind = kind, draftText = s, draftLine = lineFor at} : go (at + T.length s) rest
        in if T.null joined then [] else go 0 (sentences joined)
 
 paragraphs :: [(Int, Text)] -> [[(Int, Text)]]

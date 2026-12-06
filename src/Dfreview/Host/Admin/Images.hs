@@ -84,7 +84,7 @@ buildImage flake target = do
   tag <- maybe (fail ("docker did not say which image it loaded for " <> T.unpack target)) pure (loadedImage loaded)
   inspected <- must (cmd "docker" ["image", "inspect", "--format", "{{.Id}} {{.Size}}", T.unpack tag])
   (imageId, bytes) <- maybe (fail ("unexpected answer from docker image inspect: " <> T.unpack inspected)) pure (parseInspect inspected)
-  pure (Built tag imageId bytes)
+  pure Built{builtTag = tag, builtId = imageId, builtBytes = bytes}
 
 -- | The image named on the last @Loaded image:@ line that
 -- @docker image load@ printed.

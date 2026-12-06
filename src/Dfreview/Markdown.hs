@@ -43,7 +43,7 @@ data Link = Link {linkUrl :: Text, linkLabel :: Text, linkLine :: Int}
 -- | Every followable link, in document order, with the line it starts on.
 links :: Text -> [Link]
 links text =
-  [ Link url label (lineOf node)
+  [ Link{linkUrl = url, linkLabel = label, linkLine = lineOf node}
   | node <- followable (parse text)
   , LINK url _ <- [typeOf node]
   , let label = T.strip (inlineText (childrenOf node))
@@ -63,7 +63,7 @@ data Heading = Heading {headingLevel :: Int, headingText :: Text, headingLine ::
 -- | Every heading, in document order.
 headings :: Text -> [Heading]
 headings text =
-  [ Heading level (T.strip (inlineText (childrenOf node))) (lineOf node)
+  [ Heading{headingLevel = level, headingText = T.strip (inlineText (childrenOf node)), headingLine = lineOf node}
   | node <- everyNode (parse text)
   , HEADING level <- [typeOf node]
   ]
@@ -85,9 +85,9 @@ tables text =
   ]
   where
     tableOf node = case map rowOf (childrenOf node) of
-      [] -> Table [] []
-      header : rows -> Table (rowCells header) rows
-    rowOf node = Row (map cellOf (childrenOf node)) (lineOf node)
+      [] -> Table{tableHeader = [], tableRows = []}
+      header : rows -> Table{tableHeader = rowCells header, tableRows = rows}
+    rowOf node = Row{rowCells = map cellOf (childrenOf node), rowLine = lineOf node}
     cellOf cell = T.strip (inlineText (childrenOf cell))
 
 -- | A list item: the plain text of its own paragraphs, and the items nested under it.

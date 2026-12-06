@@ -23,6 +23,7 @@ module Dfreview.Trigger.Decision
   , reportChange
   , manualDispatch
   , admit
+  , refuse
   , notMilestone
   , closed
   , notReport

@@ -56,7 +56,7 @@ verifyJob env allowUnsigned = do
         Nothing -> (Nothing, Nothing)
       review = buildReviewData (reviewRunsPerDay (limitsReview (envLimits env))) start checks evidence investigate assess result note
   rechecked <- recheckedOf env review
-  let plan = if retrospective review then TagPlan [] [] [] else tagsOf review rechecked
+  let plan = if retrospective review then TagPlan{tagPlanTags = [], tagPlanFresh = [], tagPlanItems = []} else tagsOf review rechecked
       cc = ccComment plan
       state = nextState review (tagPlanFresh plan)
       body = withState state (fitComment (renderComment review rechecked))
@@ -72,13 +72,13 @@ verifyJob env allowUnsigned = do
           { finalIssue = startIssue start
           , finalRun = runId (startRun start)
           , finalPost = post
-          , finalComment = CommentWrite (startComment start >>= commentWriteId) body
+          , finalComment = CommentWrite{commentWriteId = startComment start >>= commentWriteId, commentWriteBody = body}
           , finalCc = cc
           , finalAllowTags = tagPlanTags plan
           , finalBoard = board
           , finalReaction =
               if post
-                then Reaction <$> runCommentId (startRun start) <*> Just "rocket"
+                then (\cid -> Reaction{reactionComment = cid, reactionContent = "rocket"}) <$> runCommentId (startRun start)
                 else Nothing
           , finalState = state
           , finalReportChangedAt = contextReportTime (checksContext checks)
@@ -108,7 +108,7 @@ recheckedOf env review = do
 
 -- | An assessment the passes did not make: no verdicts, no claims.
 emptyAssessment :: Assessment
-emptyAssessment = Assessment [] [] "" Nothing
+emptyAssessment = Assessment{assessmentVerdicts = [], assessmentClaims = [], assessmentModel = "", assessmentStopped = Nothing}
 
 -- | What the review already knows, which the claims may point into.
 factsOf :: ReviewData -> ThirdParties -> Facts

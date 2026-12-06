@@ -39,16 +39,20 @@ data CitedRef = CitedRef
   }
   deriving stock (Eq, Show)
 
+-- | A citation: the name of a tag or commit, and how the report says it.
+citation :: Text -> Text -> CitedRef
+citation name how = CitedRef{citedRefName = name, citedRefHow = how}
+
 -- | What a report's link cites: a release's page or one of its files, by
 -- the release's tag; a commit, or a file or a folder at one, by its sha;
 -- a file or a folder at a version, by the tag's name.
 linkCitations :: Text -> [CitedRef]
 linkCitations link = concat [tagOf, commitOf, treeOf, versionOf]
   where
-    tagOf = [CitedRef r ("release " <> r) | r <- firstGroup releaseTag]
-    commitOf = [CitedRef s ("commit " <> T.take 12 s) | s <- firstGroup commitSha]
-    treeOf = [CitedRef s ("commit " <> T.take 12 s) | s <- firstGroup treeSha]
-    versionOf = [CitedRef v ("tag " <> v) | v <- firstGroup treeTag]
+    tagOf = [citation r ("release " <> r) | r <- firstGroup releaseTag]
+    commitOf = [citation s ("commit " <> T.take 12 s) | s <- firstGroup commitSha]
+    treeOf = [citation s ("commit " <> T.take 12 s) | s <- firstGroup treeSha]
+    versionOf = [citation v ("tag " <> v) | v <- firstGroup treeTag]
     firstGroup pattern = case allCaptures pattern link of
       ((value : _) : _) -> [value]
       _ -> []
@@ -83,11 +87,11 @@ textVersions = concatMap takeFirst . allCaptures versionPattern
 citedRefs :: [Text] -> Text -> [CitedRef]
 citedRefs reportLinks reportText = foldl' keep [] (linkCitationsOf <> textCitationsOf)
   where
-    keep found cited
-      | any ((== citedRefName cited) . citedRefName) found = found
-      | otherwise = found <> [cited]
+    keep found ref
+      | any ((== citedRefName ref) . citedRefName) found = found
+      | otherwise = found <> [ref]
     linkCitationsOf = concatMap linkCitations reportLinks
-    textCitationsOf = [CitedRef v ("tag " <> v) | v <- textVersions reportText]
+    textCitationsOf = [citation v ("tag " <> v) | v <- textVersions reportText]
 
 -- | What GitHub answered for a citation: the commit the ref points at, and
 -- the time its committer set, which anyone can set.
@@ -114,8 +118,10 @@ data CommitAnswer = CommitAnswer
   deriving stock (Eq, Show)
 
 instance FromJSON CommitAnswer where
-  parseJSON = withObject "commit" $ \o ->
-    CommitAnswer <$> o .: "sha" <*> (o .: "commit" >>= (.: "committer") >>= (.: "date"))
+  parseJSON = withObject "commit" $ \o -> do
+    sha <- o .: "sha"
+    date <- o .: "commit" >>= (.: "committer") >>= (.: "date")
+    pure CommitAnswer{commitAnswerSha = sha, commitAnswerDate = date}
 
 -- | A commit made in the report's second is found by the lookup that asks
 -- for commits up to one second after the report.
@@ -125,10 +131,10 @@ isoOf at = T.pack (formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%SZ" (addUTCTime
 -- | The commit GitHub has for a citation; 'Nothing' when GitHub does not
 -- have the ref or could not be read.
 lookupRef :: GitHub -> Text -> CitedRef -> IO (Maybe ResolvedRef)
-lookupRef gh repo cited = do
-  answer <- ghGet gh ("repos/" <> repo <> "/commits/" <> citedRefName cited)
+lookupRef gh repo ref = do
+  answer <- ghGet gh ("repos/" <> repo <> "/commits/" <> citedRefName ref)
   pure $ case answer of
-    Right commit -> Just (ResolvedRef cited (commitAnswerSha commit) (commitAnswerDate commit))
+    Right commit -> Just ResolvedRef{resolvedCited = ref, resolvedSha = commitAnswerSha commit, resolvedCommitterAt = commitAnswerDate commit}
     Left _ -> Nothing
 
 -- | The sha of the branch's head at the report, from the one commit GitHub

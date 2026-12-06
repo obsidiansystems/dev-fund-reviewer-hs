@@ -34,11 +34,11 @@ data Entry = Entry
   deriving stock (Eq, Show, Generic)
 
 instance FromJSON Entry where
-  parseJSON = withObject "reviewer entry" $ \o ->
-    Entry
-      <$> o .: "login"
-      <*> o .:? "org"
-      <*> o .:? "team"
+  parseJSON = withObject "reviewer entry" $ \o -> do
+    login <- o .: "login"
+    org <- o .:? "org"
+    team <- o .:? "team"
+    pure Entry{entryLogin = login, entryOrg = org, entryTeam = team}
 
 -- | Which team an entry names.
 data TeamFlag = FlagFtp | FlagObsidian
@@ -71,22 +71,28 @@ data ReviewersFile = ReviewersFile
 instance FromJSON ReviewersFile where
   parseJSON = withObject "reviewers.yml" $ \o -> do
     include <- o .:? "include"
-    reviewersIncludeSig <- case include :: Maybe Value of
+    includeSig <- case include :: Maybe Value of
       Nothing -> pure Nothing
       Just iv -> withObject "include" (.: "sig_directory") iv
     teams <- o .:? "teams"
-    reviewersTeams <- case teams of
+    teamLists <- case teams of
       Nothing -> pure (Map.fromList [(FlagFtp, []), (FlagObsidian, [])])
       Just t -> do
         ftp <- t .:? "ftp" .!= []
         obsidian <- t .:? "obsidian" .!= []
         pure (Map.fromList [(FlagFtp, ftp), (FlagObsidian, obsidian)])
     reviewers <- o .:? "reviewers"
-    reviewersEntries <- case reviewers :: Maybe Value of
+    entries <- case reviewers :: Maybe Value of
       Nothing -> pure []
       Just rvs -> withObject "reviewer groups" (\g -> entriesOf g) rvs
-    reviewersExclude <- o .:? "exclude" .!= []
-    pure ReviewersFile{reviewersIncludeSig, reviewersTeams, reviewersEntries, reviewersExclude}
+    exclude <- o .:? "exclude" .!= []
+    pure
+      ReviewersFile
+        { reviewersIncludeSig = includeSig
+        , reviewersTeams = teamLists
+        , reviewersEntries = entries
+        , reviewersExclude = exclude
+        }
 
 -- | A @login, why@ entry of tagging.yml.
 data TagEntry = TagEntry
@@ -96,7 +102,10 @@ data TagEntry = TagEntry
   deriving stock (Eq, Show, Generic)
 
 instance FromJSON TagEntry where
-  parseJSON = withObject "tag entry" $ \o -> TagEntry <$> o .: "login" <*> o .:? "why" .!= ""
+  parseJSON = withObject "tag entry" $ \o -> do
+    login <- o .: "login"
+    why <- o .:? "why" .!= ""
+    pure TagEntry{tagEntryLogin = login, tagEntryWhy = why}
 
 -- | One topic of tagging.yml: a match pattern and the logins it tags.
 data Topic = Topic
@@ -117,17 +126,17 @@ data TaggingFile = TaggingFile
 
 instance FromJSON TaggingFile where
   parseJSON = withObject "tagging.yml" $ \o -> do
-    taggingMaxTags <- o .:? "max_tags" .!= 3
+    maxTags <- o .:? "max_tags" .!= 3
     areas <- o .:? "areas"
-    taggingAreas <- case areas of
+    areaLists <- case areas of
       Nothing -> pure mempty
       Just a -> withObject "areas" (\g -> Map.fromList <$> mapM (\(k, v) -> (Key.toText k,) <$> parseJSON v) (KeyMap.toList g)) a
     topics <- o .:? "topics"
-    taggingTopics <- case topics of
+    topicList <- case topics of
       Nothing -> pure []
       Just (tv :: Value) -> withObject "topics" (pure . topicsOf) tv
-    taggingNever <- o .:? "never" .!= []
-    pure TaggingFile{taggingMaxTags, taggingAreas, taggingTopics, taggingNever}
+    never <- o .:? "never" .!= []
+    pure TaggingFile{taggingMaxTags = maxTags, taggingAreas = areaLists, taggingTopics = topicList, taggingNever = never}
 
 -- | The four role groups of reviewers.yml, in the order the file names them.
 entriesOf :: KeyMap.KeyMap Value -> Parser [(RoleTag, Entry)]
@@ -172,8 +181,8 @@ data GrantEntry = GrantEntry
   deriving stock (Eq, Show, Generic)
 
 instance FromJSON GrantEntry where
-  parseJSON = withObject "grant" $ \o ->
-    GrantEntry
-      <$> o .: "pr"
-      <*> o .: "logins"
-      <*> o .:? "orgs" .!= []
+  parseJSON = withObject "grant" $ \o -> do
+    pr <- o .: "pr"
+    logins <- o .: "logins"
+    orgs <- o .:? "orgs" .!= []
+    pure GrantEntry{grantEntryPr = pr, grantEntryLogins = logins, grantEntryOrgs = orgs}

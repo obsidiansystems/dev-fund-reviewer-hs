@@ -291,19 +291,34 @@ instance ToJSON HeldOut where
       ]
 
 instance FromJSON HeldOut where
-  parseJSON = withObject "HeldOut" $ \o ->
-    HeldOut
-      <$> o .: "seed"
-      <*> o .: "plan"
-      <*> o .: "frame"
-      <*> o .: "ledger"
-      <*> o .: "sizes"
-      <*> (o .: "heldOut" >>= (.: "accepted"))
-      <*> (o .: "heldOut" >>= (.: "sent-back"))
-      <*> o .: "guard"
-      <*> (o .: "order" >>= (.: "accepted"))
-      <*> (o .: "order" >>= (.: "sent-back"))
-      <*> o .: "refused"
+  parseJSON = withObject "HeldOut" $ \o -> do
+    heldOut <- o .: "heldOut"
+    drawOrder <- o .: "order"
+    seed <- o .: "seed"
+    plan <- o .: "plan"
+    frame <- o .: "frame"
+    ledger <- o .: "ledger"
+    sizes' <- o .: "sizes"
+    accepted <- heldOut .: "accepted"
+    sentBack <- heldOut .: "sent-back"
+    guard' <- o .: "guard"
+    orderAccepted <- drawOrder .: "accepted"
+    orderSentBack <- drawOrder .: "sent-back"
+    refused <- o .: "refused"
+    pure
+      HeldOut
+        { heldOutSeed = seed
+        , heldOutPlan = plan
+        , heldOutFrame = frame
+        , heldOutLedger = ledger
+        , heldOutSizes = sizes'
+        , heldOutAccepted = accepted
+        , heldOutSentBack = sentBack
+        , heldOutGuard = guard'
+        , heldOutOrderAccepted = orderAccepted
+        , heldOutOrderSentBack = orderSentBack
+        , heldOutRefused = refused
+        }
 
 instance ToJSON Plan where
   toJSON plan =
@@ -318,13 +333,21 @@ instance ToJSON Plan where
 instance FromJSON Plan where
   parseJSON = withObject "Plan" $ \o -> do
     conf <- o .: "minConfidence"
-    Plan
-      <$> o .: "total"
-      <*> o .: "sentBackCap"
-      <*> o .: "sentBackMin"
-      <*> conf .: "accepted"
-      <*> conf .: "sent-back"
-      <*> o .: "inScope"
+    total <- o .: "total"
+    cap <- o .: "sentBackCap"
+    minimum' <- o .: "sentBackMin"
+    minAccepted <- conf .: "accepted"
+    minSentBack <- conf .: "sent-back"
+    inScope <- o .: "inScope"
+    pure
+      Plan
+        { planTotal = total
+        , planSentBackCap = cap
+        , planSentBackMin = minimum'
+        , planMinAccepted = minAccepted
+        , planMinSentBack = minSentBack
+        , planInScope = inScope
+        }
 
 -- | The draw for a seed under the default plan, or what the pool lacks.
 draw :: Text -> Frame -> Ledger -> Either Text HeldOut

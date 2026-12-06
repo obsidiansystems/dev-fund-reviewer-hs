@@ -58,11 +58,11 @@ data Row = Row
 
 -- | A line about something the host must have.
 need :: Text -> Text -> Bool -> Row
-need name text ok = Row name text (if ok then Good else Bad)
+need name text ok = Row{rowName = name, rowText = text, rowVerdict = if ok then Good else Bad}
 
 -- | A line that informs and never fails the check.
 note :: Text -> Text -> Row
-note name text = Row name text Note
+note name text = Row{rowName = name, rowText = text, rowVerdict = Note}
 
 -- | A line as it is printed: a mark, the name in a column, and the text.
 renderRow :: Row -> Text

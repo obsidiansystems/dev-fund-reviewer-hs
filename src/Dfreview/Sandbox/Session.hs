@@ -85,7 +85,15 @@ runSession config runs = do
       Nothing -> pure (map (`notRun` "the session's network could not be created") runs)
       Just number ->
         withProxy (proxyOf config number runs) $ \proxyUrl ->
-          runWithLocalnet (Open config runtime (workspaceDir workspace) number proxyUrl) runs
+          runWithLocalnet
+            Open
+              { openConfig = config
+              , openRuntime = runtime
+              , openWork = workspaceDir workspace
+              , openNumber = number
+              , openProxyUrl = proxyUrl
+              }
+            runs
   pure $ case finished of
     Right records -> records
     Left problem -> map (`notRun` ("the session's disk could not be made: " <> problem)) runs

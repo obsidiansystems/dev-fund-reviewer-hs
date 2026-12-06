@@ -25,11 +25,11 @@ hidden text = sortOn hiddenLine (commentHiddens <> characterHiddens)
   where
     comments = allComments text
     commentHiddens =
-      [ Hidden (lineAt text from) (if closed then "an HTML comment" else "an unclosed HTML comment")
+      [ Hidden{hiddenLine = lineAt text from, hiddenWhat = if closed then "an HTML comment" else "an unclosed HTML comment"}
       | (from, _, closed) <- comments
       ]
     characterHiddens =
-      [ Hidden (lineAt text offset) what
+      [ Hidden{hiddenLine = lineAt text offset, hiddenWhat = what}
       | (offset, c) <- zip [0 ..] (T.unpack text)
       , Just what <- [invisibleWhat c]
       , not (any (inside offset) comments)

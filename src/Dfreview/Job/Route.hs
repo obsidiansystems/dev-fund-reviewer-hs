@@ -114,21 +114,31 @@ data User = User
   }
 
 instance FromJSON Payload where
-  parseJSON = withObject "event payload" $ \o ->
-    Payload
-      <$> o .:? "action"
-      <*> o .:? "sender"
-      <*> o .:? "issue"
-      <*> o .:? "comment"
-      <*> (o .:? "label" >>= maybe (pure Nothing) (withObject "label" (.: "name")))
-      <*> (o .:? "changes" >>= maybe (pure Nothing) changedFrom)
+  parseJSON = withObject "event payload" $ \o -> do
+    action <- o .:? "action"
+    sender <- o .:? "sender"
+    issue <- o .:? "issue"
+    comment <- o .:? "comment"
+    label <- o .:? "label" >>= maybe (pure Nothing) (withObject "label" (.: "name"))
+    bodyFrom <- o .:? "changes" >>= maybe (pure Nothing) changedFrom
+    pure
+      Payload
+        { payloadAction = action
+        , payloadSender = sender
+        , payloadIssue = issue
+        , payloadComment = comment
+        , payloadLabel = label
+        , payloadBodyFrom = bodyFrom
+        }
     where
       changedFrom = withObject "changes" $ \changes ->
         changes .:? "body" >>= maybe (pure Nothing) (withObject "body" (\body -> body .:? "from"))
 
 instance FromJSON User where
-  parseJSON = withObject "user" $ \o ->
-    User <$> o .: "login" <*> ((Just ("Bot" :: Text) ==) <$> (o .:? "type"))
+  parseJSON = withObject "user" $ \o -> do
+    login <- o .: "login"
+    userType <- o .:? "type"
+    pure User{userLogin = login, userBot = userType == Just ("Bot" :: Text)}
 
 -- | The event an event name and payload are, or 'Nothing' when the event is
 -- one the bot reads nothing from.
