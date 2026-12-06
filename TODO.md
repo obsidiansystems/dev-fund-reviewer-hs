@@ -71,6 +71,8 @@ Decided (not yet started):
 
 `docs/comparison.md` compares this version with FTP's prototype feature by feature. Items it raises that are not listed elsewhere in this file:
 
+- **The plan for all of this** is `docs/parity-plan.md`. `docs/extraneous.md` argues why the dropped features stay dropped, and marks two as arguable: the gates-only refresh and the comparison with the code at grant approval.
+- **Runs for demo steps.** Five of the prototype's run templates are missing (`cargo_run`, `make_target`, `repo_script`, `dpm_build`, `sbt_task`), so the bot can run a team's demo only when it is a Node script. The proposal requires demo steps.
 - **Required for Milestone 1 and missing,** in order of importance: LocalNet wiring (above, under the test environment), the measurement's composition check (REQ-2, under open questions), and the issue's body and title under a cutoff (under open questions). The proposal's three LocalNet milestones cannot be measured until the first is done.
 - **First end-to-end runs,** each worth more than further reading of the code: the evidence and investigate passes against the real model, the writer and the board with an App token on a test repository, one session on a gVisor host, and the two workflows in a test organisation. Record the GitHub GraphQL answers seen there as test fixtures for `Board.GitHub`, `Gates.Board` and `Gates.Facts`.
 - **`pr_state`.** Give the agent a pull request's state at the cutoff again, through a GitHub reader among its sources.

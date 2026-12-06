@@ -4,6 +4,8 @@ This page compares the Haskell bot in this repository with FTP's TypeScript prot
 
 "The proposal" is `2026-10-FTP-dev-fund-reviewer.md`, approved on 16 November 2026. Quotes from it are marked P.
 
+Two pages follow from this one: `docs/parity-plan.md` plans the work on everything required or worth having that this version lacks, and `docs/extraneous.md` argues why each feature marked extraneous is.
+
 ## The two codebases
 
 | | Prototype | Haskell |
@@ -50,6 +52,7 @@ The last two rows are the most important difference. The prototype is large and 
 | Posting policy and the separate writer | Required | Yes | Yes |
 | Board Status | Required | Yes | Yes |
 | Test environment: gVisor, two phases, approved sources | Required | Yes, measured on a host | Yes, never run |
+| Runs for demo steps (`cargo run`, a Makefile target, a repository script) | Required (P: "build, test and demo steps") | Yes, 13 templates | Node scripts only; 8 templates |
 | LocalNet with test parties | Required, including 3 measured milestones that need one | Yes | Started only; isolation, probe, parties, forwarders not wired |
 | Test host service, OIDC, signed results | Required in effect (P: Obsidian hosts it) | Yes | Yes, never run |
 | Host rebuilds and compares the plan's commands | Extraneous once plans carry no commands | Yes | No; the host builds every command |
@@ -138,6 +141,7 @@ The last two rows are the most important difference. The prototype is large and 
 - **Prototype** (`agent/*` without `verify/`, 7,100 lines; `tools.ts` 2,912, `runs.ts` 1,393, `workspace.ts` 802): the turn loop, 13 run templates, HTML-to-text cleaning, workspace reads with LFS, symlink and submodule handling, `pr_state`.
 - **Haskell** (`Agent.*` about 1,600 lines, `Workspace`, `Sandbox.Templates`): the same passes on one shared state, read-only tools, eight run templates, a pre-turn cost ceiling at the dearest rates, and no call to a model without a price. `read_page` opens only https addresses the milestone gives. Every text the team controls reaches the model in a `<data>` block that it cannot close.
 - **Worth having, dropped:** `pr_state` (a pull request's state at the cutoff). It always answered with an error in the port; adding it back needs a GitHub client among the agent's sources.
+- **Required, in part:** the proposal says the bot "follows the team's build, test and demo steps". The prototype's templates included `cargo_run`, `make_target`, `repo_script`, `dpm_build` and `sbt_task`; this version has none of them, so it can run a team's demo only when it is a Node script.
 
 **Quality.** Review found that the loop never counted tool calls, that the passes did not share one cost limit, and that `read_file` numbered lines from 1 instead of from the start of the range, so the model's citations would have been refused. All three are fixed and tested with a scripted model, but no request has gone to the real API, and the prompts are not calibrated. It is far easier to audit what the model can reach through the Haskell tools. **Reviewability: Haskell much better. Behaviour with a real model: unknown.**
 
