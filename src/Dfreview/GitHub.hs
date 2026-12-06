@@ -222,6 +222,8 @@ data Comment = Comment
   , commentCreatedAt :: UTCTime
   , commentUpdatedAt :: UTCTime
   , commentUrl :: Text
+  , commentNodeId :: Text
+  -- ^ GraphQL's id of the comment, which reads its earlier revisions.
   }
   deriving stock (Eq, Show)
 
@@ -234,6 +236,7 @@ instance FromJSON Comment where
       <*> o .: "created_at"
       <*> o .: "updated_at"
       <*> o .: "html_url"
+      <*> o .:? "node_id" .!= ""
 
 data PullState = PullOpen | PullClosed | PullMerged
   deriving stock (Eq, Ord, Show, Enum, Bounded)

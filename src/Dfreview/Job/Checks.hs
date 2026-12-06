@@ -5,12 +5,12 @@
 -- whose report is as the posted review read it.
 module Dfreview.Job.Checks
   ( checksJob
-  , asOfCutoff
   , atGuess
   , deliveryCheck
   , specChecks
   ) where
 
+import Dfreview.AsOf (asOfCutoff)
 import Control.Exception (SomeException, displayException, try)
 import Control.Monad (forM)
 import Data.Map.Strict qualified as Map
@@ -68,8 +68,8 @@ checksJob env = do
   start <- readInput env Start
   issue <- readIssueOr env (startIssue start)
   allComments <- readCommentsOr env (startIssue start)
-  let (comments, cutoffNotes) = asOfCutoff (startAsOf start) allComments
-      grantees = map lower (startGrantees start)
+  (comments, cutoffNotes) <- asOfCutoff (envGitHub env) (startAsOf start) allComments
+  let grantees = map lower (startGrantees start)
       isGrantee = (`elem` grantees)
   spec <- loadSpec (envGitHub env) (startAsOf start) issue
   let reports = pickReport isGrantee issue comments
@@ -237,25 +237,6 @@ writeOutputs env artifact = do
   _ <- writeResult env Checks artifact
   writeOutput "no_report" (if null (contextDelivery (checksContext artifact)) then "true" else "false")
   writeOutput "unchanged" (if checksUnchanged artifact then "true" else "false")
-
--- | The comments as the review sees them under a cutoff: the ones created
--- at or before it, and a note naming how many of those were edited after
--- it, whose edit the review does not read. Without a cutoff, all comments.
-asOfCutoff :: Maybe UTCTime -> [Comment] -> ([Comment], [Text])
-asOfCutoff Nothing comments = (comments, [])
-asOfCutoff (Just cutoff) comments =
-  (kept, editedNote)
-  where
-    kept = [c | c <- comments, commentCreatedAt c <= cutoff]
-    edited = length [c | c <- kept, commentUpdatedAt c > cutoff]
-    editedNote
-      | edited == 0 = []
-      | otherwise =
-          [ plural edited "comment"
-              <> " kept by the review "
-              <> (if edited == 1 then "was" else "were")
-              <> " edited after the cutoff, so the review does not read the edit."
-          ]
 
 -- | A check that failed at a commit the bot guessed says nothing sure of
 -- the delivery: it is marked and turned unverified. A check names its

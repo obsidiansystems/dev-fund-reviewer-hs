@@ -24,6 +24,7 @@ comment ident author created body =
     , commentCreatedAt = at created
     , commentUpdatedAt = at created
     , commentUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-" <> T.pack (show ident)
+    , commentNodeId = ""
     }
 
 issue :: Text -> Text -> Issue

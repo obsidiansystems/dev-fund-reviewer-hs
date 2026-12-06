@@ -5,6 +5,7 @@ module Main (main) where
 import Dfreview.Agent.LoopSpec qualified
 import Dfreview.Agent.PassesSpec qualified
 import Dfreview.Agent.StateSpec qualified
+import Dfreview.AsOfSpec qualified
 import Dfreview.BoardSpec qualified
 import Dfreview.ChampionSpec qualified
 import Dfreview.Checks.AttestationsSpec qualified
@@ -91,6 +92,7 @@ main = hspec $ do
   Dfreview.Agent.LoopSpec.spec
   Dfreview.Agent.PassesSpec.spec
   Dfreview.Agent.StateSpec.spec
+  Dfreview.AsOfSpec.spec
   Dfreview.BoardSpec.spec
   Dfreview.ChampionSpec.spec
   Dfreview.Checks.AttestationsSpec.spec

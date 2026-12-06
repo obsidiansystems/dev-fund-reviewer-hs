@@ -1,0 +1,53 @@
+module Dfreview.AsOfSpec (spec) where
+
+import Data.Text qualified as T
+import Data.Time (UTCTime (..), fromGregorian)
+import Dfreview.AsOf (Revision (..), revisionAt, splitAtCutoff)
+import Dfreview.GitHub (Comment (..))
+import Test.Hspec
+
+-- | A test time on a fixed day.
+at :: Int -> Int -> UTCTime
+at dayOfMonth hour = UTCTime (fromGregorian 2026 1 dayOfMonth) (fromIntegral hour * 3600)
+
+comment :: Int -> UTCTime -> UTCTime -> Comment
+comment ident created updated =
+  Comment
+    { commentId = ident
+    , commentAuthor = "acme"
+    , commentBody = "A comment."
+    , commentCreatedAt = created
+    , commentUpdatedAt = updated
+    , commentUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-" <> T.pack (show ident)
+    , commentNodeId = "IC_" <> T.pack (show ident)
+    }
+
+revision :: UTCTime -> Maybe UTCTime -> T.Text -> Revision
+revision editedAt deleted text =
+  Revision {revisionEditedAt = editedAt, revisionDeleted = deleted /= Nothing, revisionText = Just text}
+
+spec :: Spec
+spec = describe "Dfreview.AsOf" $ do
+  describe "splitAtCutoff" $
+    it "drops comments created after the cutoff and separates those edited after it" $ do
+      let untouched = comment 1 (at 4 10) (at 4 10)
+          edited = comment 2 (at 4 11) (at 7 10)
+          later = comment 3 (at 9 10) (at 9 10)
+          (unedited, editedAfter) = splitAtCutoff (at 5 12) [untouched, edited, later]
+      map commentId unedited `shouldBe` [1]
+      map commentId editedAfter `shouldBe` [2]
+
+  describe "revisionAt" $ do
+    let revisions =
+          [ revision (at 4 10) Nothing "as posted"
+          , revision (at 5 10) Nothing "edited before the cutoff"
+          , revision (at 7 10) Nothing "edited after the cutoff"
+          ]
+    it "reads the last revision made by the cutoff" $
+      revisionAt (at 5 12) revisions `shouldBe` Just "edited before the cutoff"
+
+    it "reads nothing when that revision was deleted from the history" $
+      revisionAt (at 5 12) (take 1 revisions <> [revision (at 5 10) (Just (at 8 10)) "hidden"]) `shouldBe` Nothing
+
+    it "reads nothing when no revision is as old as the cutoff" $
+      revisionAt (at 3 12) revisions `shouldBe` Nothing

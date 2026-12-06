@@ -9,7 +9,7 @@ build-type:         Simple
 common shared
   default-language:   GHC2024
   default-extensions: OverloadedStrings
-  ghc-options:        -Wall
+  ghc-options:        -Wall -Werror=missing-fields
   build-depends:
     , aeson
     , aeson-pretty
@@ -55,6 +55,7 @@ library
     Dfreview.Agent.Tools.Decide
     Dfreview.Agent.Tools.Read
     Dfreview.Artifact
+    Dfreview.AsOf
     Dfreview.Board
     Dfreview.Board.GitHub
     Dfreview.Champion
@@ -275,6 +276,7 @@ test-suite spec
     Dfreview.Agent.LoopSpec
     Dfreview.Agent.PassesSpec
     Dfreview.Agent.StateSpec
+    Dfreview.AsOfSpec
     Dfreview.BoardSpec
     Dfreview.ChampionSpec
     Dfreview.Checks.AttestationsSpec

@@ -66,6 +66,7 @@ spec = do
               , commentCreatedAt = time
               , commentUpdatedAt = time
               , commentUrl = ""
+              , commentNodeId = ""
               }
           first = comment 1 "dev-fund-reviewer[bot]" (commentMarker <> "\n<!-- dfreview:state {} -->")
           second = comment 2 "dev-fund-reviewer[bot]" (commentMarker <> "\n<!-- dfreview:state {} -->")

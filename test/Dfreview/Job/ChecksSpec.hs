@@ -5,8 +5,7 @@ module Dfreview.Job.ChecksSpec (spec) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.GitHub (Comment (..))
-import Dfreview.Job.Checks (asOfCutoff, atGuess, deliveryCheck, specChecks)
+import Dfreview.Job.Checks (atGuess, deliveryCheck, specChecks)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone
   ( Criterion (..)
@@ -24,17 +23,6 @@ import Test.Hspec qualified as Hspec
 -- | A test time on a fixed day.
 at :: Int -> Int -> UTCTime
 at dayOfMonth hour = UTCTime (fromGregorian 2026 1 dayOfMonth) (fromIntegral hour * 3600)
-
-comment :: Int -> UTCTime -> UTCTime -> Comment
-comment ident created updated =
-  Comment
-    { commentId = ident
-    , commentAuthor = "acme"
-    , commentBody = "A comment."
-    , commentCreatedAt = created
-    , commentUpdatedAt = updated
-    , commentUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-" <> T.pack (show ident)
-    }
 
 report :: Text -> UTCTime -> ReportComment
 report body created =
@@ -96,25 +84,6 @@ target repo guessed =
 
 spec :: Hspec.Spec
 spec = do
-  describe "asOfCutoff" $ do
-    it "keeps every comment when the review reads the issue as it is now" $ do
-      let comments = [comment 1 (at 5 10) (at 5 10), comment 2 (at 6 10) (at 6 10)]
-      asOfCutoff Nothing comments `shouldBe` (comments, [])
-
-    it "keeps only the comments created by the cutoff and notes a kept edit after it" $ do
-      let kept = comment 1 (at 4 10) (at 7 10)
-          dropped = comment 2 (at 9 10) (at 9 10)
-          (comments, notes) = asOfCutoff (Just (at 5 12)) [kept, dropped]
-      map commentId comments `shouldBe` [1]
-      notes `shouldBe` ["1 comment kept by the review was edited after the cutoff, so the review does not read the edit."]
-
-    it "counts every kept comment whose edit is after the cutoff" $ do
-      let edited = comment 1 (at 4 10) (at 7 10)
-          editedToo = comment 2 (at 5 10) (at 8 10)
-          untouched = comment 3 (at 5 11) (at 5 11)
-      snd (asOfCutoff (Just (at 5 12)) [edited, editedToo, untouched])
-        `shouldBe` ["2 comments kept by the review were edited after the cutoff, so the review does not read the edit."]
-
   describe "atGuess" $ do
     it "softens a failure whose subject names a guessed repository" $ do
       let check = atGuess [target "acme/sdk" True] (failedCheck "MS-FILES" "acme/sdk at the delivered commit")

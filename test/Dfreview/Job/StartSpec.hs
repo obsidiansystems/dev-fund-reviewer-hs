@@ -28,7 +28,16 @@ oldBody :: Text
 oldBody = commentMarker <> "\n" <> oldStateLine <> "\n**Status:** Old.\nEarlier report."
 
 botComment :: Comment
-botComment = Comment 55 "dev-fund-reviewer[bot]" oldBody at at "https://github.com/x/7#issuecomment-55"
+botComment =
+  Comment
+    { commentId = 55
+    , commentAuthor = "dev-fund-reviewer[bot]"
+    , commentBody = oldBody
+    , commentCreatedAt = at
+    , commentUpdatedAt = at
+    , commentUrl = "https://github.com/x/7#issuecomment-55"
+    , commentNodeId = ""
+    }
 
 options :: StartOptions
 options =

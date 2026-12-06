@@ -23,7 +23,7 @@ spec = do
 
   describe "readVoteComments" $ do
     it "keeps only the vote app's comments, by their heading" $ do
-      let found = readVoteComments settings (comments ++ [Comment 9 "someone" "hello" t0 t0 ""])
+      let found = readVoteComments settings (comments ++ [voteAppComment 9 "someone" "hello" t0])
       length found `shouldBe` length comments
 
   describe "readVote" $ do
@@ -138,10 +138,23 @@ cancelledBody =
     ]
 
 created, status, closedPassed, cancelled :: Comment
-created = Comment 1 "git-vote[bot]" createdBody t0 t0 "https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-1"
-status = Comment 2 "git-vote[bot]" statusBody t1 t1 "https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-2"
-closedPassed = Comment 3 "git-vote[bot]" closedPassedBody t2 t2 "https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-3"
-cancelled = Comment 4 "git-vote[bot]" cancelledBody t3 t3 "https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-4"
+created = voteAppComment 1 "git-vote[bot]" createdBody t0
+status = voteAppComment 2 "git-vote[bot]" statusBody t1
+closedPassed = voteAppComment 3 "git-vote[bot]" closedPassedBody t2
+cancelled = voteAppComment 4 "git-vote[bot]" cancelledBody t3
+
+-- | A comment on issue 7, never edited.
+voteAppComment :: Int -> Text -> Text -> UTCTime -> Comment
+voteAppComment ident author body time =
+  Comment
+    { commentId = ident
+    , commentAuthor = author
+    , commentBody = body
+    , commentCreatedAt = time
+    , commentUpdatedAt = time
+    , commentUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-" <> T.pack (show ident)
+    , commentNodeId = ""
+    }
 
 t0, t1, t2, t3 :: UTCTime
 t0 = at "2026-11-01T10:00:00Z"
