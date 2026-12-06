@@ -191,8 +191,8 @@ The last two rows are the most important difference. The prototype is large and 
 
 **Required in effect.** P: "Obsidian hosts the test environment."
 
-- **Prototype** (`host/*` 2,200, `setup.sh`, `cleanup.sh`, `reap.sh`, systemd units): the service, OIDC, signing, a re-plan and comparison of every command, and a check that the host's checkout is clean and at the pinned commit. The scripts ran on a real host.
-- **Haskell** (`Host.*` 3,200, including `Host.Admin.*`): the service, OIDC with the plan's digest in the audience, Ed25519 signing with the key parsed at start, and the admin scripts translated to Haskell with tested pure parts (firewall rules, `iptables` parsing, slice limits).
+- **Prototype** (`host/*` 2,200, `setup.sh`, `cleanup.sh`, `reap.sh`, systemd units): the service, OIDC with its own token check over `node:crypto` (240 lines), signing, a re-plan and comparison of every command, and a check that the host's checkout is clean and at the pinned commit. The scripts ran on a real host.
+- **Haskell** (`Host.*` 3,100, including `Host.Admin.*`): the service, OIDC with the plan's digest in the audience, Ed25519 signing with the key parsed at start, and the admin scripts translated to Haskell with tested pure parts (firewall rules, `iptables` parsing, slice limits). The token is checked by the `jose` library. The check it replaced was written for this program and read a token's expiry from the wrong starting date, so it would have refused every real token (`docs/review-notes.md`).
 - **Worth having, missing:** the host's check of its own commit (T30); a limit on how large an archive unpacks to (T18); a persistent queue.
 
 **Quality.** Translating the admin scripts into Haskell makes their logic testable, but an operator now has to read Haskell where a shell script would do, and none of it has run as root. `Daemon.editDaemonJson`, `Disk` and `Iptables.inputDrop` need the most careful reading. **Reviewability: mixed. Readiness: prototype ahead.**

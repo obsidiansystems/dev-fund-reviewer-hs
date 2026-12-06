@@ -1,12 +1,16 @@
--- | 'Dfreview.Host.Oidc.verifyToken' on tokens this test signs itself: a
--- good one is accepted, and each claim or signature the host relies on,
--- when wrong, refuses it.
+-- | 'Dfreview.Host.Oidc.verifyToken' on tokens this test signs itself,
+-- without the library the host checks them with: a good one is accepted,
+-- and each claim or signature the host relies on, when wrong or missing,
+-- refuses it.
 module Dfreview.Host.OidcSpec (spec) where
 
+import Control.Lens (set)
 import Crypto.Hash (SHA256 (..))
-import Crypto.PubKey.RSA (PrivateKey (..), PublicKey (..))
+import Crypto.JOSE.JWK (JWKSet (..), fromRSAPublic, jwkKid)
+import Crypto.PubKey.RSA (PrivateKey (..), PublicKey)
 import Crypto.PubKey.RSA.PKCS15 qualified as PKCS15
-import Data.Aeson (Value, encode, object, (.=))
+import Data.Aeson (Key, Value (..), encode, object, (.=))
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Base64.Types (extractBase64)
 import Data.ByteString (ByteString)
 import Data.ByteString.Base64.URL qualified as Base64
@@ -15,7 +19,8 @@ import Data.Either (isLeft)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Data.Time (UTCTime (..), addUTCTime)
+import Data.Time (UTCTime)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Config (fundRepo)
 import Dfreview.Host.Oidc
 import Dfreview.Host.TestKeys (otherTestKey, testKey)
@@ -23,14 +28,11 @@ import Test.Hspec
 
 -- The clock the tokens name ------------------------------------------------
 
-epoch :: UTCTime
-epoch = UTCTime (toEnum 0) 0
-
-atSeconds :: Int -> UTCTime
-atSeconds seconds = addUTCTime (fromIntegral seconds) epoch
-
+-- | The time of the tests, in the seconds since 1970 that a token's times
+-- are written in. The tokens below expire 600 seconds after it, or 1,000
+-- seconds before it.
 now :: UTCTime
-now = atSeconds 1_800_000_000
+now = posixSecondsToUTCTime 1_800_000_000
 
 -- The plan the token is for ------------------------------------------------
 
@@ -90,8 +92,14 @@ mint private headerValue payload = do
   signature <- either (fail . show) pure (PKCS15.sign Nothing (Just SHA256) private (TE.encodeUtf8 signingInput))
   pure (signingInput <> "." <> base64Url signature)
 
-jwkOf :: PublicKey -> Jwk
-jwkOf public = Jwk "test-key" (public_n public) (public_e public)
+-- | A set of claims without one of them.
+without :: Key -> Value -> Value
+without name = \case
+  Object members -> Object (KeyMap.delete name members)
+  other -> other
+
+keySet :: PublicKey -> JWKSet
+keySet public = JWKSet [set jwkKid (Just "test-key") (fromRSAPublic public)]
 
 -- The tests -----------------------------------------------------------------
 
@@ -99,7 +107,7 @@ spec :: Spec
 spec = do
   let private = testKey
       otherPrivate = otherTestKey
-      keys = [jwkOf (private_pub private)]
+      keys = keySet (private_pub private)
       refused token = verifyToken expected keys now token `shouldSatisfy` isLeft
 
   describe "verifyToken" $ do
@@ -134,3 +142,30 @@ spec = do
     it "refuses an unsigned token" $ do
       token <- mint private (object ["alg" .= ("none" :: Text), "kid" .= ("test-key" :: Text)]) goodClaims
       refused token
+
+    it "refuses a token that names another algorithm than RS256" $ do
+      token <- mint private (object ["alg" .= ("HS256" :: Text), "kid" .= ("test-key" :: Text)]) goodClaims
+      refused token
+
+    it "refuses a token without an expiry, an issuer or an audience" $ do
+      mapM_ (\name -> mint private header (without name goodClaims) >>= refused) ["exp", "iss", "aud"]
+
+    it "refuses a token that lacks one of GitHub's claims" $ do
+      mapM_
+        (\name -> mint private header (without name goodClaims) >>= refused)
+        ["sub", "repository", "repository_id", "repository_owner_id", "ref", "environment", "event_name", "runner_environment", "run_id", "run_attempt", "sha"]
+
+    it "refuses a token whose audience names this plan and another" $ do
+      let both = object ["aud" .= [planAudience audience bodySha256, "https://elsewhere.example" :: Text]]
+          merged = case (goodClaims, both) of
+            (Object good, Object extra) -> Object (KeyMap.union extra good)
+            _ -> goodClaims
+      token <- mint private header merged
+      refused token
+
+    it "says why a token is refused" $ do
+      expired <- mint private header (claims (planAudience audience bodySha256) 1_799_999_000 7 2 "1156484704")
+      verifyToken expected keys now expired `shouldBe` Left "the token has expired"
+      forged <- mint otherPrivate header goodClaims
+      verifyToken expected keys now forged `shouldBe` Left "the token's signature does not verify"
+      verifyToken expected keys now "not a token" `shouldSatisfy` isLeft

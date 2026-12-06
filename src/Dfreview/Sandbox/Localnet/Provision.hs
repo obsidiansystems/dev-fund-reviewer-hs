@@ -18,10 +18,13 @@ module Dfreview.Sandbox.Localnet.Provision
 
 import Crypto.Hash.Algorithms (SHA256)
 import Crypto.MAC.HMAC (HMAC, hmac)
+import Data.Aeson (Series, (.=))
+import Data.Aeson.Encoding (encodingToLazyByteString, pairs)
 import Data.Base64.Types (extractBase64)
 import Data.ByteArray qualified as BA
 import Data.ByteString (ByteString)
 import Data.ByteString.Base64.URL (encodeBase64Unpadded)
+import Data.ByteString.Lazy qualified as BL
 import Data.Char (isAlphaNum, isDigit)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -31,12 +34,15 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 
 -- | An HS256 token for a LocalNet user, with LocalNet's audience and no
--- expiry.
+-- expiry. The members keep the order they are written in, so the token of
+-- a user is the same text every time.
 jwt :: Text -> Text
 jwt user = signed <> "." <> b64url (BA.convert (hmac ("unsafe" :: ByteString) (TE.encodeUtf8 signed) :: HMAC SHA256))
   where
-    signed = b64url "{\"alg\":\"HS256\",\"typ\":\"JWT\"}" <> "." <> b64url (TE.encodeUtf8 body)
-    body = "{\"sub\":\"" <> user <> "\",\"aud\":\"https://canton.network.global\"}"
+    signed = part ("alg" .= ("HS256" :: Text) <> "typ" .= ("JWT" :: Text)) <> "." <> part claims
+    claims = "sub" .= user <> "aud" .= ("https://canton.network.global" :: Text)
+    part :: Series -> Text
+    part = b64url . BL.toStrict . encodingToLazyByteString . pairs
     b64url :: ByteString -> Text
     b64url = extractBase64 . encodeBase64Unpadded
 

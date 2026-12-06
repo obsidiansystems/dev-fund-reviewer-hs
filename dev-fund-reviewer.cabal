@@ -25,6 +25,8 @@ common shared
     , http-client
     , http-client-tls
     , http-types
+    , jose
+    , lens
     , network
     , optparse-applicative
     , pcre2
@@ -132,6 +134,7 @@ library
     Dfreview.Host.Admin.Slice
     Dfreview.Host.Config
     Dfreview.Host.Oidc
+    Dfreview.Host.Oidc.Keys
     Dfreview.Host.Plan
     Dfreview.Host.Queue
     Dfreview.Host.Run

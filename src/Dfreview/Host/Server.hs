@@ -27,6 +27,7 @@ import Data.Time (UTCTime, getCurrentTime)
 import Dfreview.Config (fundRepo)
 import Dfreview.Host.Config (HostConfig (..), keyEntry)
 import Dfreview.Host.Oidc
+import Dfreview.Host.Oidc.Keys (JWKSet, JwksCache, cachedJwks, newJwksCache)
 import Dfreview.Host.Plan (PlanBody (..), parseBody)
 import Dfreview.Host.Queue
 import Dfreview.Host.Run (planFolder, runPlan, writePlan)
@@ -158,7 +159,7 @@ bearerOf request =
 -- | The token is checked against the body's digest and the plan's run and
 -- attempt, and the plan taken within the day's limit. Taken again, the same
 -- body gets the plan of the first request.
-acceptPlan :: HostConfig -> MVar (Map Text PlanRecord) -> UTCTime -> [Jwk] -> PlanBody -> ByteString -> Text -> IO Response
+acceptPlan :: HostConfig -> MVar (Map Text PlanRecord) -> UTCTime -> JWKSet -> PlanBody -> ByteString -> Text -> IO Response
 acceptPlan config state now jwks planBody bytes token = do
   let expected =
         Expected

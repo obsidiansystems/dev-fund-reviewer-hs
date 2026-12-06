@@ -130,3 +130,22 @@ Two costs remain that come from libraries. Both were measured in this round, and
 
 - **No Haskell source file names the prototype any more.** The comments that did were reworded. Where a fixture comes from is said in the README of its folder.
 - **The names of a pattern's groups come from PCRE** (`Dfreview.Regex.compileRegex`). They used to be found by a hand-written scanner of the pattern's text. `compileRegex` now asks the `pcre2` package for them, and the package also reports why a pattern does not compile. As a result, `namedCaptures` works only for a pattern that was read by `compileRegex`. Every pattern of the gate list is read that way.
+
+## The test host's token check uses a library
+
+`Host.Oidc` used to check GitHub's OIDC token with code of its own: it split the token, read the header and the keys, verified the RS256 signature with `crypton`, and compared the times. The `jose` package now does all of that (`verifyJWTAt`), and `Host.Oidc` keeps only what is the host's own. The reason for the change is that this check guards the test host, and a JWT verifier written for one program is a place where mistakes are easy to make and hard to see.
+
+**The change found such a mistake.** The old code counted a token's `exp` and `nbf` in seconds from 17 November 1858 (day 0 of the Modified Julian calendar, which is what `toEnum 0` gives for a day) and not from 1 January 1970. Against the host's real clock, every real token would have looked about 111 years expired, so the host would have refused every plan. The test did not see it, because the test's clock was built from the same wrong start. The first run of the old tests against `jose` failed on exactly this: the library accepted the token that the test called expired. The test's clock now counts from 1970.
+
+What changed, and what did not:
+
+- **The same tokens are accepted and refused**, as far as the tests can say. Apart from the clock, every test from before passes without a change to its tokens. The test still signs its tokens itself, with `crypton` and not with `jose`, so that the library is checked against something other than itself.
+- **The host still requires an issuer, an audience and an expiry.** `jose` checks each of these only when the token has it, and accepts a token that has none. `verifyToken` therefore asks for the three after the library has passed the token, and refuses an audience that names anything besides this plan. A new test covers each case.
+- **Only RS256 is accepted**, by setting the library's list of algorithms to that one. A new test covers a token that names HS256.
+- **GitHub's own claims are a typed record** (`GitHubClaims`: repository, ref, environment, run, and so on). A token without one of them does not parse, and the refusal says which. The values are compared with the host's as before.
+- **The words of some refusals changed**, because the library reports fewer distinct causes than the old code did. For example, a header that is not UTF-8 and a header that is not JSON each had a sentence, and now share one.
+- **The keys are `jose`'s `JWKSet`**, read from GitHub's JSON by the library, and now in a module of their own (`Host.Oidc.Keys`) with the hourly cache. The old code refused a key set that held anything other than RSA signing keys. The library reads any key type it knows, and a key of another type cannot verify an RS256 token.
+- **The key is no longer chosen by the header's `kid`.** The old code took the one key of the set that the token named, and refused a token that named none. The library tries every key of the set that can check an RS256 signature. A token is accepted only if one of GitHub's keys signed it, as before.
+- **`lens` is a new dependency**, which `jose` brings in anyway. `Host.Oidc` uses five of its functions (`view`, `set`, `preview`, `review`, `lens`) because `jose` offers its settings and claims only that way. No other module uses it.
+
+LocalNet's development tokens (`Sandbox.Localnet.Provision.jwt`) are still put together in that module. They are signed with the public secret `unsafe` and protect nothing. Signing them with `jose` would need a source of randomness that HS256 does not use, and would make a pure function fallible. The JSON of the token is now written by `aeson`, where it was written as text before, so a user name with a quotation mark could no longer break it.
