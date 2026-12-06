@@ -12,7 +12,7 @@ Dev Fund Reviewer is a bot that reviews milestone deliveries for the Canton Deve
 
 The bot never approves, votes or pays. Its scope is defined by the approved grant proposal (RFP-9); a copy is in `test/fixtures/proposal-table-style.md`.
 
-This repository is a Haskell rewrite of FTP's TypeScript prototype. `docs/design.md` explains what was kept, what was dropped and why, and how the code is organised.
+This repository is a Haskell rewrite of FTP's TypeScript prototype. `docs/design.md` explains what was kept, what was dropped and why, and how the code is organised. `docs/comparison.md` compares the two versions feature by feature.
 
 > **Read `TODO.md` before relying on anything here.** It lists what has not yet been run or reviewed.
 
@@ -66,7 +66,7 @@ Before you run the bot on a past milestone, add that milestone to `eval/exclusio
 | `eval/` | The held-out evaluation: its method, the list of past milestones, the exclusion ledger and the baseline. |
 | `sandbox/` | The files the test host needs: systemd units, the egress proxy's configuration, the flake for the image that builds run in, and the pinned LocalNet versions. `sandbox/README.md` explains how a run is isolated and how to set up a host with `dfreview-host`. |
 | `fund/` | The files the Fund adds to its own repository: the two workflows, the GitHub App manifest, and drafts of the lists of people. |
-| `docs/` | `design.md`, `deploy.md` and `calibration.md`. |
+| `docs/` | `design.md`, `comparison.md`, `threat-model.md`, `deploy.md`, `calibration.md`, the Milestone 1 requirements and committee questions, and `review-notes.md` for a second reviewer. |
 
 ## How a review is structured
 

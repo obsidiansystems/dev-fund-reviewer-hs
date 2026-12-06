@@ -1,0 +1,231 @@
+# Comparison with FTP's prototype
+
+This page compares the Haskell bot in this repository with FTP's TypeScript prototype (`dev-fund-reviewer-main`, version 0.2.0), feature by feature. For each feature it says what each version does and whether the feature is required by the approved proposal, worth having for a reason the proposal does not give, or extraneous. For each major feature it also assesses the quality of the code and how easy it is to review. Improvements that follow from this comparison are listed in `TODO.md`.
+
+"The proposal" is `2026-10-FTP-dev-fund-reviewer.md`, approved on 16 November 2026. Quotes from it are marked P.
+
+## The two codebases
+
+| | Prototype | Haskell |
+|---|---|---|
+| Source, without tests | 92,000 lines of TypeScript | 31,000 lines of Haskell |
+| Tests | 222,000 lines in 337 files | 8,200 lines, 818 examples |
+| Largest files | `milestone/names.ts` 3,751, `refs.ts` 3,629, `milestone/attestations.ts` 3,043, `agent/tools.ts` 2,912, `evidence/complete.ts` 2,404 | `Evidence.Artifacts` 494, `Eval.Score` 460, `Job.Checks` 397, `Agent.Tools.Read` 395 |
+| Markdown | A hand-written CommonMark parser and HTML tokenizer, about 8,000 lines with generated Unicode tables | `cmark-gfm`, GitHub's own parser, behind `Dfreview.Markdown` (197 lines) |
+| Run against real systems | Backtests on 12 closed milestones (`docs/history/backtest.md`); the sandbox and host scripts ran on FTP's host (`docs/history/test-host-measurements.md`) | One dry run with the model off (`dfreview review 554 --dry-run`). No model call, no App token, no Docker or gVisor, no workflow run |
+| How it was written | By FTP, over many revisions, with an AI assistant | First written by fast language models from fixed types and interfaces, then reviewed by hand; the review found defects in every part it covered (`TODO.md`) |
+
+The last two rows are the most important difference. The prototype is large and over-defended, but it has met real data. The Haskell version is about a third of the size and much easier to read, but none of its effects has been exercised end to end, and it is only as good as the hand review that followed the fast models.
+
+## Classification
+
+- **Required:** the proposal asks for it. This means Milestone 1 unless another milestone is named.
+- **Worth having:** the proposal does not ask for it, but it protects the review, its users or the measurement. The reason is given in brackets.
+- **Extraneous:** neither. It costs reading time and maintenance and does little.
+
+## Summary
+
+| Feature | Class | Prototype | Haskell |
+|---|---|---|---|
+| Starting a review: report, edit, label, command, daily pass | Required | Yes | Yes |
+| Three charged runs per issue per day | Required | Yes | Yes |
+| Global daily cap on runs | Worth having (cost) | Yes | No |
+| Deferred runs, gates-only refresh, merging cancelled runs | Extraneous | Yes | No |
+| Fund-side lists: reviewers, tagging, grantees | Required | Yes | Yes |
+| Grantee from commit authorship | Extraneous | Yes | No; `/verify @login` instead |
+| Gates: champion, vote, dependencies, from `config/gates.yml` | Required | Yes | Yes |
+| Reading the approved proposal's criteria | Required | Yes, by keyword | Yes, by keyword (planned to move to model calls) |
+| Code checks: links, files, license, CI, versions, README settings | Required | Yes | Yes |
+| Attestations exist and come from the named account (AT-ATTEST) | Required (REQ-3) | Yes | Yes |
+| Test logs trace to the delivered commit (AT-TRACE) | Required (REQ-4) | Yes, also from the CI record | Yes, from the posted log only |
+| Delivered commit predates the report | Worth having (integrity) | Yes | Yes, as a claim standing |
+| Hidden text in the report (REF-HIDDEN) | Worth having (injection) | Against GitHub's rendered page | From the source, with `cmark-gfm` |
+| Deadline, quote and stale-rule checks (MS-DEADLINE, REF-QUOTE, RULES-STALE) | Extraneous | Yes | No |
+| Evidence checklist and the evidence stop | Required | Yes | Yes |
+| Model passes: evidence, investigate, runs, refute | Required | Yes | Yes |
+| Claims as locations that code reads | Required | Yes | Yes |
+| Verdict parts, gaps and overlaps | Extraneous | Yes | No; one verdict and one reason |
+| Wording rules for the bot's sentences | Required (P: "never recommends approval") | Grammar, confusables, comment lexers | A list of words and phrases |
+| Verify job re-reads every source | Required | Yes | Yes |
+| Posting policy and the separate writer | Required | Yes | Yes |
+| Board Status | Required | Yes | Yes |
+| Test environment: gVisor, two phases, approved sources | Required | Yes, measured on a host | Yes, never run |
+| LocalNet with test parties | Required, including 3 measured milestones that need one | Yes | Started only; isolation, probe, parties, forwarders not wired |
+| Test host service, OIDC, signed results | Required in effect (P: Obsidian hosts it) | Yes | Yes, never run |
+| Host rebuilds and compares the plan's commands | Extraneous once plans carry no commands | Yes | No; the host builds every command |
+| Host admin tooling | Required in effect | Shell scripts, run on a host | Haskell (`Host.Admin.*`), never run as root |
+| Held-out draw, ledger, guard, tolerance gate | Required | Yes | Yes |
+| Composition check of the Milestone 1 measurement | Required | Yes | **No** (REQ-2) |
+| Grader sheets: blind, then reveal | Required | Yes | Yes |
+| BLS check of the beacon | Worth having (proof of the draw) | Yes, 600 lines | No; two relays and a hash |
+| Importing runs from Actions artifacts | Worth having (provenance of measured runs) | Yes | No |
+| `/wrong` marks and acknowledgement | Required | Yes | Yes |
+| Marks export (`marks.jsonl`) and cost reports | Worth having (calibration, re-scope) | Yes | Counts only |
+| Measurement under a cutoff | Required (P: "sees the issue only up to the team's delivery comment") | Body, title, comments | Comments only |
+| Model credentials by federation | Worth having (no stored key) | Yes | No; stored key |
+| Headless browser, code and security review | Milestone 2 | Step contract only (`steps/`) | No |
+| Pre-flight checks, page recorder, generated schemas, HTTP cache | Extraneous | Yes | No |
+
+## Features
+
+### 1. Starting a review and counting runs
+
+**Required.** P: "A review starts when the grantee or a listed reviewer posts or edits a delivery report. A daily pass catches any report the bot missed and skips unchanged ones. A listed reviewer or the grantee can start or rerun a review with a label or command … The grantee gets three runs a day, report edits included."
+
+- **Prototype** (`trigger.ts` 1,378, `pipeline/route.ts` 1,143, `pipeline/start.ts` 1,042, `state.ts` 409): the event matrix, admission, the daily pass with flood-resistant paging, deferred runs, gates-only refreshes, merging of cancelled runs, a global daily cap, and a rebuild of the run count from the Actions history when the bot comment's state is unusable.
+- **Haskell** (`Trigger`, `Trigger.*`, `State`, `Job.Route`, `Job.Start`; about 1,700 lines): two pure decisions in one module, `Trigger.decide` for the router and `Trigger.redecide` for the start, which decides again on the issue as it is when the run begins. Three charged runs per issue per UTC day. A run is refunded when its AI review did not happen through no fault of the team.
+- **Worth having, missing:** a global daily cap (cost protection against a grant with many milestone issues, T2) and the run-count rebuild (T4).
+- **Extraneous, dropped:** deferred runs, gates-only refresh, merging cancelled runs.
+
+**Quality.** The prototype states the same per-trigger rules three times (`decide`, `decideStart`, `route.fromPayload`) and repeats small helpers across files; a reviewer has to check that the copies agree. The Haskell version keeps both decisions side by side in one module with plain-English comments, and its tests cover the event matrix. Its daily pass and event parsing have never seen a real payload. **Reviewability: Haskell clearly better; confidence: prototype better.**
+
+### 2. Fund-side lists and the grantee set
+
+**Required.** P: "Listed reviewers are SIG members and Canton Foundation or Digital Asset staff, on a list in the fund's repository"; tags come "from the tagging list in the fund's repository".
+
+- **Prototype** (`people.ts` 428, `pipeline/grantees.ts` 431): YAML lists, fuzzy organisation matching, a roster parsed from a Markdown table, and a fourth grantee source: committers to a linked repository.
+- **Haskell** (`People`, `People.Lists`, `Grantees`; about 970 lines): the lists, read from the default branch only; tagging patterns, compiled when the lists are loaded and refused if they do not compile; and three grantee sources. A listed reviewer can link any other author with `/verify @login`.
+- **Extraneous, dropped:** grantees by commit authorship. It defended against a case that a reviewer can settle with one command.
+
+**Quality.** Both are straightforward. The Haskell module is small and its record parsers are explicit. **Reviewability: similar; Haskell slightly better.**
+
+### 3. Gates
+
+**Required.** P: "A gate script runs before the AI model sees anything. The committee edits the gate list by pull request. The first gates check the champion's endorsement, an open vote and unmerged dependencies. Gates report their result in the review and do not stop it."
+
+- **Prototype** (`gates/*` 3,863, `spec/org-champion.ts` 638, `spec/field-text.ts` 535): the three gates and long explanatory notes. The champion field is read twice, once as Markdown and once as GitHub's rendered page, so that a different login cannot be smuggled into it.
+- **Haskell** (`Gates`, `Gates.*`, `Champion`; about 2,200 lines): the same three gates from `config/gates.yml`. Review fixed the champion gate's rule order and two vote conditions that were listed in the config but never evaluated; an unknown condition now makes the gate "unknown".
+- **Worth having:** the vote gate's timeline reasoning (a vote closed while open, earlier rounds). Both keep it.
+
+**Quality.** `gates/deps.ts` (1,575 lines) is the hardest file among the prototype's gates: it spends 300 lines modelling headings, tables and lists to decide what is "under" a merge line. The Haskell dependency gate is smaller, but the GraphQL queries in `Gates.Board` and `Gates.Facts.readOpenPulls` have never been sent to GitHub. **Reviewability: Haskell better. Correctness of its GitHub reads: unproven until run.**
+
+### 4. Reading the approved proposal
+
+**Required.** P: "it checks every acceptance criterion in the approved proposal against the delivered work."
+
+- **Prototype** (`spec/*`, about 4,100 lines): finds the milestone's section in tracker tables, headings or bullets; numbers the criteria; decides which apply by scope phrases ("each milestone", participles, prepositions).
+- **Haskell** (`Spec`, `Spec.Sections`, `Spec.Criteria`, `Spec.Scope`; about 1,300 lines): the same approach with fewer phrase rules.
+- Both decide what English means with keyword patterns. On issue 554 the Haskell reader takes "Estimated delivery" and "Estimated effort" as deliverables.
+
+**Quality.** This is the weakest part of both versions, for the same reason: it reads natural language with regular expressions, so every new phrasing needs a new pattern. The planned change in `TODO.md` replaces these patterns with model calls that return structured output, which code then checks. **Reviewability: Haskell better, at a third of the size. Robustness: poor in both.**
+
+### 5. Code checks
+
+**Required.** P: "Scripts also check links, files, license, CI, package versions and whether the README's settings match the code."
+
+- **Prototype** (`milestone/review/*` about 5,100 lines, `milestone/names.ts` 3,751, `refs.ts` 3,629): every check, plus per-language comment masking for the README-settings check (Ruby here-docs, PHP heredocs, Nix strings, `#if 0`), Git LFS and `export-ignore` reconciliation, and an HTML5 tokenizer to strip pages for REF-QUOTE.
+- **Haskell** (`Checks.*`, `Job.Checks`; about 2,600 lines): links, files, license, CI, versions, README settings (`Checks.Names`), Scan facts, attestations, test-log traces, hidden text. Delivered repositories now count only links into code, never the Fund's own repository.
+- **Required, in part:** AT-TRACE reads only the posted log; the prototype also took the commit from the CI job's record (REQ-4).
+- **Worth having:** the delivered commit must be shown, by a time GitHub records, to predate the report. Both versions check this; the Haskell version records the result in each claim's standing, which the verdict rules read directly.
+- **Extraneous, dropped:** MS-DEADLINE, REF-QUOTE (covered by `URL_TEXT` claims, which code re-reads), RULES-STALE, the coverage report, the local Markdown report.
+
+**Quality.** The prototype's checks are thorough, but `names.ts` and `refs.ts` are each larger than whole areas of the Haskell bot, and most of their code defends against contrived input. The Haskell checks are short, and pure wherever possible. `Job.Checks` (397 lines) is over the 250-line target and mixes orchestration with rule tables. Review found that when a group of checks threw an exception, its checks used to vanish; it now gives one unverified check. **Reviewability: Haskell much better. Coverage of unusual languages and repositories: prototype better.**
+
+### 6. The evidence check
+
+**Required.** P: "The delivery report should name the delivered version, give evidence for each acceptance criterion and include what reviewers usually ask for … If the evidence falls short, the bot posts what is missing and goes no further". "Measurement runs check every criterion even when the evidence check fails."
+
+- **Prototype** (`evidence/*` 3,100, `criteria/evidence-checklist.json`): code decides every checklist item it can from 25 signal regex families and 17 conditions; one model pass maps items to evidence.
+- **Haskell** (`Evidence.*` about 2,200 lines, `Agent.EvidencePass`): the same checklist file, the same signals split over four modules (`Evidence.Signals.Facts`, `Conditions`, `Report`, `Kinds`).
+- Review found three defects introduced by the port: a pattern written with `"\b"` (a backspace character, not a word boundary) that never matched, a check that matched its pattern against the empty string, and a missed full commit hash at the end of a sentence. It also found that every tool of the evidence pass returned `null`, so the model could do nothing; the pass now uses the investigate pass's tools.
+
+**Quality.** FTP's own triage calls the signal regexes "the least stable code in the repo", and that holds in Haskell too: they are tuned to reviewers' phrasing. They are the second target of the planned move to model calls. `Evidence.Artifacts` (494 lines) is the largest Haskell module and needs splitting. **Reviewability: Haskell better. Robustness: poor in both. The evidence pass is the least proven part of the Haskell bot.**
+
+### 7. Model passes and tools
+
+**Required.** P: verdicts "met, partly met, not met or can't verify, with a one-line reason", heads-ups for quality calls, "Every fact behind a verdict or a heads-up has a location", "A second pass tries to disprove each verdict". "Each run has a time limit and a cost limit."
+
+- **Prototype** (`agent/*` without `verify/`, 7,100 lines; `tools.ts` 2,912, `runs.ts` 1,393, `workspace.ts` 802): the turn loop, 13 run templates, HTML-to-text cleaning, workspace reads with LFS, symlink and submodule handling, `pr_state`.
+- **Haskell** (`Agent.*` about 1,600 lines, `Workspace`, `Sandbox.Templates`): the same passes on one shared state, read-only tools, eight run templates, a pre-turn cost ceiling at the dearest rates, and no call to a model without a price. `read_page` opens only https addresses the milestone gives. Every text the team controls reaches the model in a `<data>` block that it cannot close.
+- **Worth having, dropped:** `pr_state` (a pull request's state at the cutoff). It always answered with an error in the port; adding it back needs a GitHub client among the agent's sources.
+
+**Quality.** Review found that the loop never counted tool calls, that the passes did not share one cost limit, and that `read_file` numbered lines from 1 instead of from the start of the range, so the model's citations would have been refused. All three are fixed and tested with a scripted model, but no request has gone to the real API, and the prompts are not calibrated. It is far easier to audit what the model can reach through the Haskell tools. **Reviewability: Haskell much better. Behaviour with a real model: unknown.**
+
+### 8. Checking claims and verdicts
+
+**Required.** P: "The posting job opens each location itself and drops any fact it cannot confirm. A met verdict needs at least one fact the bot read or ran itself, not only the team's own words."
+
+- **Prototype** (`agent/verify/*` about 4,300 lines): per-type source reads, verdict and gap rules, verdict parts, an absence search with a per-language comment lexer, and a wording check with Unicode confusables and English grammar for "work"/"works".
+- **Haskell** (`Verify.*` 1,240 lines, `Types.Claim`): each confirmed claim gets a source (`Independent`, `Harness`, `Grantee`, `Web`) and a standing (`Observed`, `Failed`, `Stated`, `Unverifiable`); the verdict rules look only at standing. One verdict and one reason per criterion. The wording check is a list of words and phrases.
+- **Extraneous, dropped:** parts, gaps and overlaps; the comparison against the code at grant approval; the confusables and grammar tables.
+
+**Quality.** The standing model is the clearest improvement in the rewrite. The rule "Met needs something observed" is one pattern match that a reviewer can check, where the prototype spreads it across trust, time and baseline values. The cost is that look-alike characters can evade the simpler wording check (T13). The absence search also has an undocumented blind spot (`TODO.md`). **Reviewability: Haskell much better.**
+
+### 9. Posting and the writer
+
+**Required.** P: "No job holds both model access and write access. A separate job without model access re-checks every cited source, then posts." "The posting job removes any link that is not a confirmed source and any tag of someone other than the milestone's champion or a person on the tagging list." "It tags at most three people."
+
+- **Prototype** (`post/*` 4,100, `write/*` 1,500): a renderer that re-implements CommonMark entity and reference handling, a posting policy with its own Markdown scanner, and a writer that duplicates the state schema by hand so that it runs with no packages, from a sparse checkout of five files.
+- **Haskell** (`Post.*` 1,180, `Write.*` 520): the renderer escapes every outside string with `plain` and links only re-confirmed sources. `Post.Policy.linkProblems` parses the finished comment with `cmark-gfm` and fails the job if it finds any other link. The writer is a separate executable; it checks each artifact's digest, and checks the comment again with its own mention reader.
+- **Worth having, weaker:** the writer is built from the whole flake in the writing jobs before the App token is minted (T9, T28). The prototype's writer had no dependencies at all.
+
+**Quality.** Review found that the Haskell verify job wrote the comment without its marker and state line, so every comment would have been refused. It also found that the renderer and the link filter disagreed about what counts as a link; the filter was replaced by a parse of the finished comment. This is now the best-reviewed area of the Haskell bot. **Reviewability: Haskell better. Supply-chain exposure of the writer: prototype better.**
+
+### 10. The board
+
+**Required.** P: "On project boards the bot changes only the Status field of the Dev Fund Milestones board." "It never moves a milestone into Ready for Vote or a later column."
+
+- **Prototype** (`board.ts` 445) and **Haskell** (`Board` 140, `Board.GitHub` 368): the same rules. One constant mutation; names resolved on every run; writes only from allowed columns; no write after a person's later move unless the report has changed; the Status read back after writing.
+
+**Quality.** The Haskell split puts the decision (`Board.decideStatus`) in a pure module of 140 lines that a reviewer can read in one sitting. The GraphQL has never been sent to GitHub. **Reviewability: Haskell better.**
+
+### 11. The test environment
+
+**Required.** P: "each run gets a fresh Nix-built Docker container, isolated under gVisor and deleted afterward. It holds no keys, has no route to any other network, and reaches only approved package sources. Each run has a time limit and a cost limit." "Steps that need a node run there against a LocalNet with test parties." Milestone 1: "At least 3 of the milestones from other grants need a LocalNet, and the bot runs their LocalNet steps itself."
+
+- **Prototype** (`milestone/sandbox/*` about 6,800, `localnet/*` 2,100): planners for Node, Rust, Go, Python, Daml and the JVM; a session with adversarial log reading and CPU polling; test counts for nine runners; LocalNet start, attach, isolation, probe, provisioning and forwarders. Measured on FTP's host.
+- **Haskell** (`Sandbox.*` 3,300): planners rewritten to return command lists, which one module assembles; TOML and YAML parsed with libraries; no commands in the plan sent to the host; only gVisor runtimes accepted; logs cut while they are written; refused proxy hosts named in the result. Review fixed a long list of planner defects: phase 2 never entered the source folder, held files were never moved aside, the Daml SDK was never set up, and Gradle and sbt were never told about the proxy.
+- **Required, missing:** LocalNet is only started. A test container on LocalNet joins LocalNet's own network, where it can reach Postgres; the probe, test parties and forwarders are not run. This blocks Milestone 1's three LocalNet milestones.
+- **Extraneous, dropped:** the giant refused-variable table, the hand-built X.509 encoder, the YAML-subset checker on the host.
+
+**Quality.** The Haskell planner is much easier to review: each language's plan is a small pure function, and the commands are tested as text. But nothing has run in a container, and the number of defects review found in the port suggests that more remain. The prototype's 2,179-line `output.ts` is over-built, but it encodes runner quirks learned from real logs. **Reviewability: Haskell much better. Readiness: prototype well ahead.**
+
+### 12. The test host
+
+**Required in effect.** P: "Obsidian hosts the test environment."
+
+- **Prototype** (`host/*` 2,200, `setup.sh`, `cleanup.sh`, `reap.sh`, systemd units): the service, OIDC, signing, a re-plan and comparison of every command, and a check that the host's checkout is clean and at the pinned commit. The scripts ran on a real host.
+- **Haskell** (`Host.*` 3,200, including `Host.Admin.*`): the service, OIDC with the plan's digest in the audience, Ed25519 signing with the key parsed at start, and the admin scripts translated to Haskell with tested pure parts (firewall rules, `iptables` parsing, slice limits).
+- **Worth having, missing:** the host's check of its own commit (T30); a limit on how large an archive unpacks to (T18); a persistent queue.
+
+**Quality.** Translating the admin scripts into Haskell makes their logic testable, but an operator now has to read Haskell where a shell script would do, and none of it has run as root. `Daemon.editDaemonJson`, `Disk` and `Iptables.inputDrop` need the most careful reading. **Reviewability: mixed. Readiness: prototype ahead.**
+
+### 13. Evaluation and measurement
+
+**Required.** P: "hold out 20 past milestones at random … by a method published at grant start", "Later updates … never use the held-out 20", "the bot sees the issue only up to the team's delivery comment", "It reruns on every change to the bot's instructions or model", and the Milestone 1 measurement on "this milestone's own delivery and on at least 10 milestones from other grants outside the held-out 20", at least 3 with a LocalNet, with the grader's verdict recorded first.
+
+- **Prototype** (`eval/*` 8,700): frame, ledger, draw, beacon with a full BLS12-381 pairing, runner, grader sheets, scorer, guard with file-name folding for macOS and Windows, and an importer of Actions run artifacts with signature and digest checks. The scorer checks the measurement's composition.
+- **Haskell** (`Eval.*` 2,700, `AsOf`): frame, ledger, draw, beacon checked by two relays and `randomness = sha256(signature)`, runner, sheets with blind and reveal hashes, scorer, guard and tolerance gate in CI. Review fixed the sent-back confidence comparison and joined words on the grader's sheets.
+- **Required, missing:** the composition check (REQ-2). The scorer does not check that the runs include this milestone's own delivery, at least ten milestones of other grants outside the held-out 20, and at least three milestones whose LocalNet steps the bot ran. It also does not track unrevealed milestones.
+- **Required, in part:** under a cutoff, the Haskell version reads comments as they were at the cutoff, but the issue's body and title as they are now.
+- **Worth having, dropped:** the BLS check, and importing runs from Actions artifacts, which proves that a measured run happened in the Fund's workflows.
+- **Extraneous, dropped:** file-name folding, and most of the guard's Git plumbing.
+
+**Quality.** FTP's triage rated about 12% of `guard.ts` and 25% of `import-run.ts` as essential. The Haskell modules are a fraction of the prototype's size and readable, but the composition check is a Milestone 1 requirement and is missing. `Eval.Score` (460 lines) needs splitting. **Reviewability: Haskell much better. Completeness against Milestone 1: prototype better.**
+
+### 14. Marks
+
+**Required.** P: "Anyone can mark a wrong verdict or finding with a command in the issue, and the teams answer every mark. Marks by listed reviewers count toward Milestone 3."
+
+- **Prototype** (`stats.ts` 1,604): mark parsing, Milestone 3 counting, cost tables, a calibration export, a renderer.
+- **Haskell** (`Marks` 248): mark parsing, counting with the exclusions the proposal sets, and acknowledgement by reaction. `dfreview marks` prints the counts.
+- **Worth having, missing:** the `marks.jsonl` export, which feeds calibration, and cost reports. Someone needs the cost reports to apply the re-scope rule (P: "Builds or monthly runs above the limits … trigger a re-scope").
+
+**Quality.** Small and clear. **Reviewability: Haskell better.**
+
+### 15. Workflows and credentials
+
+**Required.** P: "Its token can read the fund's repository, post issue comments and update project boards … It holds no other permission." "No job holds both model access and write access."
+
+- Both keep `permissions: {}` at the top, digests on every artifact, and the App key and model access in separate environments (`docs/threat-model.md`).
+- **Worth having, weaker in Haskell:** the model key is a stored secret; the prototype used workload identity federation. Every Haskell job builds the bot with Nix, which needs a binary cache to be practical.
+
+**Quality.** The Haskell workflow templates are shorter because the logic moved into `dfreview`, and every job runs the same pinned build. They rely on YAML anchors and have never run. **Reviewability: Haskell better. Neither version's workflows have run in the Fund's repository.**
+
+## What the rewrite is for, and what it costs
+
+The rewrite delivers what its design aimed at: code that a reviewer can read. Areas that were 3,000 to 25,000 lines in the prototype are 500 to 3,300 lines here. Most of the saving comes from using `cmark-gfm` instead of a hand-written parser, dropping defences against contrived input, and turning the verdict rules into a small typed model. Most of what the proposal requires is present.
+
+The cost is confidence. The prototype's defences were often excessive, but many were learned from real data, and its test suite is 27 times larger. The Haskell code was first written by fast models, and hand review then found a serious defect in nearly every part it read. Several would have stopped the bot from working at all: the comment without its marker, the evidence pass with no working tools, and the sandbox job that ran nothing. Parts that have not yet had the same line-by-line reading deserve the same caution.
+
+Before Milestone 1 can be claimed, the Haskell bot needs the required pieces it lacks (LocalNet wiring, the measurement's composition check, the body and title under a cutoff) and its first end-to-end runs: a model call, an App token, a gVisor host and the workflows.

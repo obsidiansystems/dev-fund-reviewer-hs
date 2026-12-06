@@ -67,6 +67,17 @@ Open decisions:
 - What happens without a model: either the item reads "not decided" with the reason shown, or the regexes stay as a fallback, which means two code paths.
 - A cost limit per review for these calls, and a fresh evaluation score afterwards, since the change alters what the bot reads.
 
+## From the comparison with the prototype
+
+`docs/comparison.md` compares this version with FTP's prototype feature by feature. Items it raises that are not listed elsewhere in this file:
+
+- **Required for Milestone 1 and missing,** in order of importance: LocalNet wiring (above, under the test environment), the measurement's composition check (REQ-2, under open questions), and the issue's body and title under a cutoff (under open questions). The proposal's three LocalNet milestones cannot be measured until the first is done.
+- **First end-to-end runs,** each worth more than further reading of the code: the evidence and investigate passes against the real model, the writer and the board with an App token on a test repository, one session on a gVisor host, and the two workflows in a test organisation. Record the GitHub GraphQL answers seen there as test fixtures for `Board.GitHub`, `Gates.Board` and `Gates.Facts`.
+- **`pr_state`.** Give the agent a pull request's state at the cutoff again, through a GitHub reader among its sources.
+- **Cost reports.** The proposal's re-scope rule needs monthly totals of model spend and builds; the prototype produced them (`stats.ts`, `limits.ts`), this version does not.
+- **Provenance of measured runs.** The prototype imported each measured run from the Fund workflows' artifacts and checked their digests and the test host's signature, so the grader could trust that a run happened as recorded. Decide with the grader whether the Milestone 1 measurement needs this.
+- **The wording check and look-alike characters.** The prototype folded look-alike characters before matching banned words; this version does not (T13). Folding with Unicode NFKC before matching would cover most of it cheaply.
+
 ## Below the standard of docs/design.md
 
 - Several modules are still over 250 lines: `Evidence.Artifacts` (494), `Eval.Score` (460), `Job.Checks` (397), `Agent.Tools.Read` (395), `Sandbox.Output` (382), `Board.GitHub` (368), `Eval.Draw` (364), `Evidence.Signals.Kinds` (357), `Agent.Loop` (357) and `Config` (356). The natural split of `Eval.Score` (the Milestone 1 line score in a module of its own) needs the agreement rules moved into a third module first, since the summary refers to the line totals.
