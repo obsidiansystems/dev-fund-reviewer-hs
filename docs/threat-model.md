@@ -1,0 +1,308 @@
+# Threat model
+
+Milestone 1 of the proposal says: "The Security SIG has reviewed the workflow." This page is what the SIG reviews, together with the two workflow templates in `fund/workflows/` and this repository at the commit the Fund pins. It names what the bot protects, who could attack it, what each job holds, each attack path with its mitigation and where that lives in the code, and the risk that is left.
+
+FTP wrote the threat model of the prototype. This one follows its structure and its numbering of attack paths (T1 to T30), checked against the Haskell code. Where this version does less than the prototype did, the path says so.
+
+**Nothing here has run against real systems yet.** The GitHub App, its environments, the Fund's installation of the workflows and Obsidian's test host are not set up, and the sandbox has not run under Docker and gVisor. What this page says of them is what the code and templates do; `TODO.md` lists what is known to be missing.
+
+## In short
+
+- The Foundation's GitHub App is the only identity that writes comments, reactions and the board. Its key is a secret of the environment `dfreview-write`, which only three jobs use: `start-write`, `publish` and `ack`. They run only the writer program, `dfreview-write`, and have no model access (T9, T11).
+- Model access is the secret `ANTHROPIC_API_KEY` of the environment `dfreview-model`, which only the `evidence`, `investigate` and `assess` jobs use (T10). The prototype used workload identity federation and stored no key.
+- No job holds both model access and a write credential.
+- Code from a delivery runs only on the test host, in gVisor containers that hold no keys. While fetching dependencies they reach only approved package sources through the session's proxy; while building and testing they have no network, except to the review's own LocalNet (T21, T22, T24).
+- The model has read-only tools, eight fixed templates for builds and tests, and no secrets. Code checks every fact it cites, a second pass tries to break every verdict, and the `verify` job, which has no model access, opens every cited source again before anything is posted (T15).
+- GitHub's Projects permission covers every board of the organisation. Code keeps the bot to the Status field of Dev Fund Milestones (T11).
+
+## What is protected
+
+| What | Why it matters | Where it is |
+|---|---|---|
+| The App's private key | It mints tokens that write on the Fund repository's issues and change any project board of the organisation | A secret of the environment `dfreview-write` in the Fund repository |
+| App installation tokens | The key's powers, narrowed per job, for up to one hour | Minted in `start-write`, `publish` and `ack` |
+| The model key | It spends the payer's model budget | A secret of the environment `dfreview-model` |
+| The Fund repository and its other workflows | They run the Fund's process: the vote app, the tally workflow and its secret, the milestone tracker | `canton-foundation/canton-dev-fund` |
+| The board | Staff keep the Status of every milestone there, and the App's permission reaches every board of the organisation | Project 5, "Dev Fund Milestones" |
+| The integrity of a review | Reviewers and the committee read the gates, verdicts, heads-ups and Status; Milestone 3 counts listed reviewers' `/wrong` marks | The bot comment, the run's artifacts, the board |
+| The test host | It runs code from every delivery | Obsidian's host (not set up) |
+| The model budget | USD 15 a review | `config/limits.json`, `config/prices.json` |
+
+## What is trusted
+
+- GitHub: each job runs on a fresh virtual machine, and environments, branch protection, OIDC tokens and the API work as documented.
+- Anthropic: the API and its workspace limits work as documented. The provider sees everything the model reads, and all of it is public.
+- gVisor, Docker and the test host's kernel: they are the boundary around code from deliveries.
+- The Foundation's admins, who review every change to the workflow files, the Fund-side lists and the pin of the bot's commit. People with write access can dispatch manual runs, which are not charged, and edit any comment.
+- The maintainers of this repository. In the Fund's workflows their commits run only after the Fund pins them.
+- Obsidian, which runs the test host and holds its signing key.
+- nixpkgs and `cache.nixos.org`, from which every job builds the bot (T28).
+- npm, crates.io, PyPI, GitHub's release times and the configured Scan, as sources of facts.
+
+## Who could attack, and how
+
+| Attacker | Controls | Could try to |
+|---|---|---|
+| A grantee | The delivery report, the delivered code and tests, pages and packages it publishes, when it edits | get Met without delivering, hide instructions for the model, run up cost or use up the run limit, move the board, break out of the test container |
+| A stranger | Any GitHub account: comments, issues, `/wrong` marks, pull requests to this repository, packages and pages a delivery uses | start paid runs, forge the bot's state, post a comment that the review reads in place of the grantee's report, steer a review through a linked page |
+| A compromised dependency or registry | Haskell packages and Nix inputs of the bot, pinned actions, the test environment's images, a team's dependencies while fetching | steal the App key or model access, change review data, attack the test host |
+| Text hidden in a report or in code | What the model reads | make the model give a wrong verdict, skip an item, fetch a page, write a link or a tag |
+| A compromised bot commit | All bot code once the Fund pins it, and the host service once its operator installs it | spend the model budget, post false reviews, misuse the board token, sign false results |
+| A misbehaving model | The text and tool calls of every turn | invent facts, loop, overspend, refuse, write quality or vote words |
+| A compromised test host | The runs, their logs and the results it signs | forge build and test results |
+
+## Trust boundaries
+
+### Jobs on GitHub
+
+Both templates set `permissions: {}` at the top, so a job gets only what it lists. The bot uses no `pull_request` or `pull_request_target` events. `dfreview-events.yml` routes events, runs the daily pass and acknowledges marks; `dfreview-review.yml` does one review, one at a time per issue (concurrency group `dfreview-<issue>`).
+
+Every job that runs bot code first checks that `REVIEWER_SHA` is a full commit SHA and not the template's zero placeholder, then builds the bot with `nix build github:<repository>/<sha>`. The build step names no secret.
+
+| Job | Environment | `GITHUB_TOKEN` | App token | Model key | OIDC token | Runs bot code | Writes |
+|---|---|---|---|---|---|---|---|
+| `classify` | none | `contents: read`, `issues: read` | no | no | no | `dfreview route` | a decision as job outputs |
+| `dispatch` | none | `actions: write` | no | no | no | no (`gh`, `jq`) | dispatches of `dfreview-review.yml` |
+| `ack` | `dfreview-write` | none | `issues: write` | no | no | the writer only | one reaction |
+| `start` | none | `contents: read`, `issues: read` | no | no | no | `dfreview start` | `start.json` |
+| `start-write` | `dfreview-write` | none | `issues: write` | no | no | the writer only | the status line and reaction from `start.json` |
+| `checks` | none | `contents: read`, `issues: read` | no | no | no | `dfreview checks` | `checks.json` |
+| `evidence`, `investigate`, `assess` | `dfreview-model` | read scopes | no | yes | no | `dfreview evidence` etc. | their artifacts |
+| `sandbox` | `dfreview-sandbox` | `id-token: write` | no | no | for the test host, bound to the plan | no (`curl`, `jq`) | `sandbox.json` and the session's logs |
+| `verify` | none | read scopes | no | no | no | `dfreview verify` | `final.json`, `final.md` |
+| `publish` | `dfreview-write` | none | `issues: write`, then a board token | no | no | the writer only | the bot comment, at most one cc comment, a reaction, the Status |
+| `manifest` | none | none | no | no | no | `dfreview manifest` | `manifest.json` |
+
+Data moves between jobs as artifacts. Any job of a run can replace another job's artifact, so each producing job outputs its artifact's SHA-256, and every later job refuses an artifact whose digest differs (T8).
+
+### The test host
+
+From the outside in:
+
+1. **The service,** `dfreview-host` (`Host.Server`). It takes a plan with a GitHub OIDC token, which it checks before it reads the plan (`Host.Oidc`), and returns a result signed with the host's Ed25519 key (`Sandbox.Signing`). It holds no GitHub or model credential. The key is read and checked when the service starts (`Host.Config.readHostConfig`), and the key file must not be readable by group or others.
+2. **The orchestrator,** the same program, running as root. It calls `docker` with argument lists and never through a shell on the host (`Sandbox.Docker`, `Dfreview.Process`).
+3. **The session's disk:** one file system of `diskGiB` per session (`Sandbox.Disk`).
+4. **The session proxy:** Squid under gVisor, as user 65534, with a read-only root, on the egress network and the session's internal network (`Sandbox.Proxy`).
+5. **Run containers:** gVisor, user 1000, no capabilities, `no-new-privileges`, a read-only root, a size-limited `/tmp`, and no keys. Phase 1 (fetch) reaches only the proxy; phase 2 (build and test) has no network (`Sandbox.Docker.containerArgs`).
+6. **LocalNet:** Splice LocalNet under runc, on its own network, from a pinned compose tree (`Sandbox.Localnet`). See T24 for what is not finished.
+
+## Attack paths
+
+### GitHub, credentials and the board
+
+**T1. A stranger starts paid runs, or takes the place of the grantee's report.**
+- Mitigation: a run starts only for someone in the milestone's grantee set or a listed reviewer. A report by anyone else starts nothing and gets a status line saying the account is not linked to the grant. `/verify` and the label from anyone else start nothing. The lists are read from the Fund repository's default branch only. The proposal PR's author and commit authors are grantees only once it is merged.
+- Where: `Trigger.decide`, `Trigger.Decision`; `Checks.Report.pickReport`; `Grantees.granteeSet`; `People.loadFundLists`.
+- Left: a listed reviewer can link any account that posted a report on the issue (`/verify @login`).
+
+**T2. A grantee runs up cost or uses up a milestone's runs.**
+- Mitigation: three charged runs per milestone issue per UTC day, report edits included (`config/limits.json`). Each review has a 120-minute deadline and a USD 15 model cap. Only one review runs per issue at a time.
+- Where: `Trigger.Decision.admit`; `State`; `Agent.Budget`, `Agent.Loop.runPass`.
+- Left: the limit is per issue, so a grant with many milestone issues gets three runs on each. There is no global daily cap on all runs; the prototype had one (`DFREVIEW_MAX_RUNS_PER_DAY`). There is no monthly limit (question 24).
+
+**T3. The bot triggers itself or another workflow.**
+- Mitigation: events from bot accounts start nothing, in the `if:` of `classify` and again in `Trigger.decide`. The bot comment's first line is always the marker `<!-- dev-fund-reviewer -->`, so it never starts with a command another bot reads. The cc comment starts with "cc". The posting policy and the writer both check this.
+- Where: `Trigger.decide`; `State.withState`; `Post.Policy.checkPublish`; `Write.Check.checkComment`, `checkCc`.
+
+**T4. Someone forges or edits the bot's state.**
+- Mitigation: the state is read only from the oldest comment by the App's login that starts with the marker, and only when its line parses and names the issue.
+- Where: `State.findBotComment`, `State.readState`.
+- Left: people with write access can edit the bot comment and keep the line valid, for example to reset the run count. They can already start uncharged manual runs. Unlike the prototype, the start does not rebuild the run count from the run history when the state cannot be used.
+
+**T5. Text from an event reaches a shell.**
+- Mitigation: event text reaches scripts only through environment variables, never through a `${{ }}` expression in a `run:` script. The review workflow checks every input's shape before using it (issue and comment ids are numbers, the cutoff is an ISO time, the starter is a GitHub login), and takes the trigger and starter from the inputs only when `github-actions[bot]` dispatched the run.
+- Where: the start step of `dfreview-review.yml`; `dispatch` and `ack` in `dfreview-events.yml`.
+- Left: nothing tests the templates mechanically; the SIG checks them.
+
+**T6. A job that runs bot code misuses its runner.**
+- Mitigation: the `GITHUB_TOKEN` of every job that runs bot code holds read scopes at most. The writing jobs' token holds none.
+- Left: the jobs can write Actions cache entries; this matters only if a workflow of the Fund repository starts restoring a cache.
+
+**T7. Dispatches of the wrong workflow, or with false inputs.**
+- Mitigation: the job that holds `actions: write` runs no bot code and dispatches only `dfreview-review.yml`. A dispatch by anyone other than `github-actions[bot]` is a manual run by whoever dispatched it. The start decides the run again on the issue as it is when it runs.
+- Left: another workflow of the Fund repository that holds `actions: write` dispatches as `github-actions[bot]` too, and can name any starter and trigger.
+
+**T8. An artifact is replaced between jobs.**
+- Mitigation: each job writes its artifact with its SHA-256 as a job output, and every job that reads an artifact checks it against the digest it was given, `DFREVIEW_DIGEST_<NAME>`. In GitHub Actions a digest must be given.
+- Where: `Artifact.writeArtifact`, `Artifact.readArtifact`; the `env` of every job in `dfreview-review.yml`.
+- Left: the job that makes an artifact runs bot code on what the grantee wrote, and can still put wrong data in it (T28, T30).
+
+**T9. The App key or an App token is stolen or misused.**
+- Mitigation: the key is a secret of `dfreview-write`. Only `start-write`, `publish` and `ack` name that environment, and they run only `dfreview-write`, which calls no model and checks each artifact against its digest before writing from it. The token is minted after the bot is built, by a pinned `actions/create-github-app-token`, with only `issues: write` (and, in `publish`, a second token for the board).
+- Where: `Write.Main`, `Write.Check`, `Write.GitHub`; the writing jobs in both templates.
+- Left: the writing jobs build the whole bot with Nix before minting the token, so the build's inputs (T28) and the pinned commit (T30) are trusted with that job. The prototype ran its writer from a sparse checkout of five files with no packages installed. Issues write also allows editing and deleting comments, changing labels and closing issues.
+
+**T10. The model key is stolen or misused.**
+- Mitigation: the key is a secret of `dfreview-model`, which only the three model jobs name. Setting `DFREVIEW_AGENT=off` runs them without the model.
+- Where: `Agent.Loop.modelFromEnv`; the model jobs of `dfreview-review.yml`.
+- Left: a stored key lasts until it is rotated, and code in a model job (a compromised dependency or commit) can read it and spend up to the workspace's limits. The prototype avoided a stored key with workload identity federation.
+
+**T11. The board is misused through the organisation-wide token.**
+- Mitigation: one constant mutation, `updateProjectV2ItemFieldValue`, whose ids come only from two reads. The board, field and option names in `config/board.json` are resolved on every run, and nothing is written if one does not resolve. The bot writes only on an open milestone issue already on the board and not archived, changes only an empty Status, In Progress, Ready for evidence or Ready for Milestone Review, and sets only the last two. If a person made the latest change and the report has not changed since, it leaves the Status alone. It reads the Status back after writing.
+- Where: `Board.decideStatus`; `Board.GitHub.readBoard`, `setStatus`; `config/board.json`.
+- Left: whoever holds the key or the board token can change any board of the organisation; only code keeps the bot to one field.
+
+**T12. A job's OIDC token is used with another service.**
+- Mitigation: only the sandbox job holds `id-token: write`. The host checks the token's issuer, audience (which carries the plan's SHA-256), repository and owner ids.
+- Where: `Host.Oidc`; the sandbox job.
+- Left: a service elsewhere that trusts the Fund repository's tokens with a wide rule would accept the sandbox job's token.
+
+### The review's content
+
+**T13. Hidden text steers the model.**
+- Mitigation: the model has no write tool, no shell and no secret. Every text the team, the code, a log or the web controls reaches it inside a `<data>` block, with HTML comments and invisible characters removed and any `<data` or `</data` in the text escaped so that it cannot close the block. `read_page` opens only https addresses that appear whole in the issue, the proposal, the report or a page already read, and never another issue, pull request or discussion of the Fund's repository. Builds and tests are fixed templates with checked arguments. Code checks every claim, and every verdict against the rules for its standing; the bot's sentences pass a wording check that refuses links, mentions, quality words and recommendations.
+- Where: `Agent.Tools.Read.dataBlock`, `pageRefusal`; `Markdown.visible`; `Sandbox.Templates`; `Verify.Claims.verifyClaim`; `Verify.Verdicts.checkVerdict`; `Verify.Wording.checkSentence`; the prompts.
+- Left: injected text can still make the bot miss something, pick a true but weak fact, or word a reason within the rules so that it misleads. The wording check is a list of words and phrases.
+
+**T14. A grantee makes weak evidence look strong.**
+- Mitigation: every claim records whose word its source is (`Independent`, `Harness`, `Grantee`, `Web`) and what it can support (`Observed`, `Failed`, `Stated`, `Unverifiable`). The report, pages the team controls and lines a test prints are the grantee's word, and only an `Observed` fact can support Met. A delivered commit must be shown, by a time GitHub records, to predate the report; otherwise facts at it are `Stated`. A run supports Met only when it passed with at least one counted test, or as a passing build.
+- Where: `Types.Claim`; `Verify.Claims.*`; `Checks.Delivered` (`targetBeforeReport`); `Verify.Claims.Runs`.
+- Left: test counts are read from the log, which the team's code writes, so a suite that prints a passing summary looks like a passing run.
+
+**T15. The model invents or misquotes a source.**
+- Mitigation: a claim is a location. Code opens it and reads the value itself. Before posting, the `verify` job, with no model and no write credential, opens every cited source again, and a verdict whose claim does not read the same way becomes Can't verify.
+- Where: `Verify.Claims.verifyClaim`; `Post.Recheck.recheck`; `Job.Verify`.
+- Left: a true source can still support a reason less well than the reason reads.
+
+**T16. The posted comment links, tags or formats what it should not.**
+- Mitigation: every string from a submission or the model goes through `plain`, which removes hidden characters, escapes Markdown and HTML and breaks mentions. A link is made only for an address the second read confirmed; every other address is shown as code. `Post.Policy.linkProblems` parses the finished comment as GitHub would and fails the job if it links anything else. The main comment mentions nobody; only the cc comment tags, at most three people, never a grantee. The writer checks the comment again with its own reader, which counts a mention after a stray backtick.
+- Where: `Post.Escape`; `Post.Render.*`; `Post.Policy`; `Write.Check`.
+- Left: a confirmed link can still point at a page the team controls.
+
+**T17. A link check reaches an internal address.**
+- Mitigation: HTTP and HTTPS only. Redirects are followed by hand, and before each hop every address the host name resolves to is checked: loopback, private, link-local, carrier-grade NAT and multicast addresses are refused. Bodies are read up to `bodyBytes`.
+- Where: `Http`.
+- Left: the name is resolved again when the request connects (DNS rebinding). The Scan URL may be private by configuration.
+
+**T18. A hostile archive or file.**
+- Mitigation: delivered code comes from GitHub's archive of the delivered commit, read up to 150 MB. Files over 1 MB are not read, and paths are resolved inside the tree.
+- Where: `Workspace`.
+- Left: nothing limits how large an archive unpacks to; the prototype refused one over 2 GB. At most `reposPerReport` repositories are kept on the runner's disk.
+
+**T19. The model misbehaves.**
+- Mitigation: code caps turns, tool calls and tokens per pass, and before each turn checks that the turn, priced at the dearest rates with a full answer, still fits the review's budget. A model without a price in `config/prices.json` is never called. Past the review's deadline no turn starts.
+- Where: `Agent.Loop.runPass`, `turnCost`, `overBudget`; `Agent.Budget`; `config/limits.json`, `config/prices.json`.
+- Left: the quality of verdicts, which the held-out evaluation and the reviewers' `/wrong` marks measure.
+
+**T20. The bot's own teams bias the measurement or Milestone 3.**
+- Mitigation: a `/wrong` mark counts only when a listed reviewer outside both teams and outside the grant makes it. Measurement runs post nothing and never write to the board. The exclusion ledger keeps held-out issues out of the draw, and `dfreview eval guard`, run in CI, fails when a held-out number appears in the prompts, knowledge, criteria or config. The grader records their own verdict before seeing the bot's.
+- Where: `Marks.summarize`; `Eval.Ledger`, `Eval.Draw`, `Eval.Guard`; `Eval.Sheet`; `.github/workflows/ci.yml`.
+- Left: the guard sees numbers only; `eval/METHOD.md` covers lessons written down without a number by a rule instead.
+
+### The test host
+
+**T21. Code from a delivery breaks out of its container.**
+- Mitigation: every container that runs a team's code runs under gVisor, and a session opens only when the runtime is `runsc` or `runsc-<name>`. User 1000, no capabilities, `no-new-privileges`, a read-only root, no keys in the environment.
+- Where: `Sandbox.Docker.runtimeRefusal`, `containerArgs`; `Sandbox.Session.runSession`.
+- Left: a bug in gVisor followed by one in the host kernel. The runtime check reads the name only: an operator who registers another program as `runsc` defeats it.
+
+**T22. Code from a delivery reaches the network.**
+- Mitigation: phase 1 runs on an internal network whose only exit is the session's proxy, which allows CONNECT to port 443 of approved hosts only, checks the TLS name, never decrypts and refuses IP addresses and private addresses. The egress firewall allows only DNS to the resolvers and TCP 443 to public addresses. Phase 2 has no network, or only the review's LocalNet. The hosts the proxy refused are named in the run's result.
+- Where: `sandbox/egress/squid.conf`, `sandbox/egress/approved-hosts.json`; `Sandbox.Proxy`; `Host.Admin.Egress`.
+- Left: `github.com` serves and accepts anyone's files, so code in phase 1 can fetch or send through it; the container holds nothing secret. Download volume per session is not limited.
+
+**T23. The proxy is taken over.**
+- Mitigation: Squid runs under gVisor as user 65534, with no capabilities and a read-only root. The egress firewall still allows only DNS and TCP 443 to public addresses.
+- Where: `Sandbox.Proxy.proxyCreateArgs`; `Host.Admin.Egress`.
+- Left: a proxy that is taken over can reach any public host on port 443 for the rest of its session.
+
+**T24. LocalNet runs under runc.**
+- Mitigation: one fresh LocalNet per review, at one pinned Splice version, from a compose tree checked against pinned SHA-256 sums, with images by digest.
+- Where: `Sandbox.Localnet`, `Sandbox.Localnet.Tree`; `sandbox/localnet/`.
+- Left: **not finished.** The session does not yet put LocalNet's services on a separate network for the test container, so a test container on LocalNet joins LocalNet's own network, where it can also reach Postgres. The probe, the test parties and the forwarders are not run. LocalNet's containers run under runc, and nothing limits what they write into their own layers. See `TODO.md`.
+
+**T25. A run exhausts the host.**
+- Mitigation: per container, 4 CPUs, 8 GiB of memory, 4,096 processes, a 2 GiB `/tmp`, 15 minutes a step and a 50 MiB log, cut while it is written. Per session, 60 minutes or the review's deadline and its own disk. All runs together sit in one systemd slice with CPU, memory and task limits. A reaper removes what sessions past their deadline left behind.
+- Where: `config/limits.json`; `Sandbox.Docker`; `Sandbox.Disk`; `Host.Admin.Slice`, `Host.Admin.Reap`.
+- Left: the session's total CPU time and download volume are not limited. Logs are kept outside the session's disk.
+
+**T26. The orchestrator is attacked through its input.**
+- Mitigation: the orchestrator calls `docker` with argument lists and never uses a shell on the host. The plan sent to the host holds no commands: only delivered commits and runs named by template and arguments, which the host checks and quotes itself.
+- Where: `Sandbox.Plan`, `Sandbox.Templates`, `Sandbox.Shell`; `Dfreview.Process`.
+- Left: the orchestrator runs as root and parses container output and proxy logs; a bug there has root's reach.
+
+**T27. Someone sends the host a plan, or the host forges a result.**
+- Mitigation: a plan needs a valid token whose audience carries the plan's digest. The host signs its result with its Ed25519 key over the result's canonical JSON with a fixed context, and the result names the issue, the run and the plan's digest. `assess` and `verify` use a result only when a key listed in `config/test-host.json` signed it for this plan.
+- Where: `Host.Server`, `Host.Oidc`; `Sandbox.Signing`; `Job.Verify`; `config/test-host.json`.
+- Left: `config/test-host.json` lists no key yet, so no result is used until a pinned commit lists the host's key. A host that is taken over can sign anything under its key.
+
+### Supply chain and the bot's own code
+
+**T28. A compromised package or action.**
+- Mitigation: every job builds the bot with Nix from `flake.lock`, which pins nixpkgs and so every Haskell package. Every `uses:` names a full commit SHA.
+- Where: `flake.nix`, `flake.lock`; the two templates.
+- Left: the build fetches from `cache.nixos.org` and runs in every job, the writing jobs included. A pinned package that is already malicious runs in every job, with the model key in the model jobs and before the App token is minted in the writing jobs.
+
+**T29. A compromised image or toolchain in the test environment.**
+- Mitigation: the run and proxy images are built with Nix from pinned inputs; containers start from the image ids in `sandbox/images.json`; LocalNet's images are pinned by digest.
+- Where: `sandbox/nix/`, `sandbox/images.json`; `Host.Admin.Images`; `sandbox/localnet/`.
+- Left: a pinned input that is already malicious changes run results, and runs under gVisor like a team's code.
+
+**T30. A compromised bot commit.**
+- Mitigation: nothing in this repository runs in the Fund's workflows until the Fund changes `REVIEWER_SHA` by pull request, under code-owner review. Every job refuses a value that is not a full SHA.
+- Left: once pinned, a harmful commit decides what every job does, the writing jobs included. The test host does not check that its own checkout is at the pinned commit before it takes a plan; the prototype did.
+
+## Fails closed
+
+- The board writes nothing when a name does not resolve, a read fails or is incomplete, or the issue has more than one item on the board.
+- A model without a price is never called.
+- A session does not open when the runtime is not gVisor's.
+- A claim that does not check is dropped, and a verdict without an accepted claim becomes Can't verify.
+- A gate error becomes unknown, and gates never stop a review.
+- Without model access, the report has the code checks and gates and says that the AI review did not run. A run whose AI review did not happen through no fault of the team is not charged (`Post.Input.wasRefunded`).
+- A tagging list with a pattern that does not compile is refused.
+
+## How misuse would show
+
+- Every Status change shows in the issue's timeline with its actor.
+- The bot comment names the model and the bot's commit.
+- Each review keeps its artifacts for 90 days. Run logs of the Fund's workflows are public.
+- Each test session's logs are kept with their SHA-256 in the signed result, and the sandbox job publishes them as an artifact.
+
+## What the SIG should check
+
+GitHub settings:
+
+1. The App has exactly `issues: write`, `metadata: read` and `organization_projects: write`, no webhook, and one installation, on `canton-dev-fund`. Question 21 of `docs/committee-questions-m1.md` asks who creates it and holds the key.
+2. The App key is only in `dfreview-write` and the model key only in `dfreview-model`. The environments allow deployments only from `main`. Decide whether admins may bypass them.
+3. Branch protection on the Fund repository's `main` requires code-owner review.
+4. No workflow of the Fund repository restores an Actions cache (T6).
+5. No service besides the test host trusts the Fund repository's OIDC tokens (T12).
+6. A spend limit on the model key's workspace (T10).
+
+The workflow files:
+
+7. `permissions: {}` at the top, and each job's permissions as in the table.
+8. Only `start-write`, `publish` and `ack` name `dfreview-write`, and they run only `dfreview-write`.
+9. No job holds both the model key and a write credential.
+10. Every `uses:` names a full SHA, and `REVIEWER_SHA` is a full SHA, the same in both files.
+11. No event text inside `${{ }}` in a `run:` script, and `ack` and `dispatch` check every value they take from `classify` (T5).
+12. Every artifact's digest is a job output, and every consumer is given it (T8).
+
+The bot at the pinned commit:
+
+13. The code that runs with the App's tokens: `Write.*`, `Board`, `Board.GitHub` and `config/board.json` (T9, T11).
+14. `Trigger`, `State`, `People` and `Grantees` (T1 to T4).
+15. `Agent.Tools.*`, `Verify.*`, `Post.*` and `Http` (T13 to T17).
+16. The bot repository's `main` requires a review, and CI (tests, lint, `eval guard`) is a required check (T30).
+
+The test host:
+
+17. A dedicated host or virtual machine, or a list of what else runs on it (T21).
+18. `DFREVIEW_RUNTIME` names a gVisor runtime whose binary is gVisor's `runsc` (T21).
+19. The egress firewall, the slice and the reaper are installed (`dfreview-host check`) (T23, T25).
+20. Who can log in as root (T26), and where the signing key is kept (T27).
+21. The approved hosts (T22), and LocalNet's isolation, which is not finished (T24).
+
+## Versions under review
+
+| What | Pinned by | State |
+|---|---|---|
+| The workflow files and Fund-side lists | a commit of the Fund repository | templates in `fund/workflows/`, not installed |
+| The bot: code, prompts, knowledge, criteria, config, sandbox files | `REVIEWER_SHA` in both workflow files | not set: the templates carry the zero placeholder |
+| Haskell packages and tools | `flake.lock` at that commit | nixpkgs `e713fda5`, GHC 9.12 |
+| Actions | full SHAs in the workflow files | `install-nix-action` v32.1.0, `upload-artifact` v7.0.1, `download-artifact` v8.0.1, `create-github-app-token` v3.3.0 |
+| The model | `config/limits.json` and `config/prices.json` | `claude-opus-5-5` |
+| Run and proxy images | image ids in `sandbox/images.json` | built with Nix by `dfreview-host setup images` |
+| LocalNet | `sandbox/localnet/` | pinned Splice versions with their bundles and image digests |
+| The host, the App, the environments | settings outside the repositories | not set up |

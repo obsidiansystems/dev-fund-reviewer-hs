@@ -18,7 +18,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime, getCurrentTime)
-import Dfreview.Config (TestLimits (..))
+import Dfreview.Config (ContainerLimits (..), TestLimits (..))
 import Dfreview.Json (sha256Hex)
 import Dfreview.Sandbox.Disk (Workspace (..), withWorkspace)
 import Dfreview.Sandbox.Docker
@@ -235,7 +235,12 @@ onePhase open network run phase = do
   let proxyLog = if phase == Fetch then accessLogLines (proxyContainer (tagOf config)) (sessionDir config </> "proxy-access.log") else pure []
   before <- length <$> proxyLog
   (code, timedOut) <-
-    runDocker (containerArgs (testContainer limits) container) (testMinutesPerStep limits * 60) logFile
+    runDockerCapped
+      (containerLogMiB (testContainer limits) * 1024 * 1024)
+      []
+      (containerArgs (testContainer limits) container)
+      (testMinutesPerStep limits * 60)
+      logFile
       `finally` runDocker (containerRemoveArgs (containerName container)) 60 "/dev/null"
   refused <- refusedHosts . drop before <$> proxyLog
   logged <- readLog logFile

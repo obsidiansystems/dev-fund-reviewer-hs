@@ -42,3 +42,8 @@ None of this has run in a container. The commands are tested only as text.
 ## The host commands
 
 `Host.Admin.*` replaces the shell scripts. `EgressSpec` runs `apply`, `remove`, `inputDropUp` and `inputDropDown` against stand-in `iptables` and `docker` scripts, which shows the chains end up right. Nothing else there has run as root. Most worth a careful read: `Daemon.editDaemonJson` (it edits Docker's settings), `Disk` (it mounts and unmounts as root), and `Iptables.inputDrop` (its reading of the filter table is a security judgement).
+
+## Threat model and container log limit
+
+- `config/limits.json`'s `container.logMiB` was read but never used. A run's phase log is now cut at that size while written (`Sandbox.Docker.runDockerCapped`); other host commands keep the 16 MiB cap.
+- `docs/threat-model.md` written against the Haskell code, keeping the prototype's T1–T30 numbering. Where this version does less than the prototype (no global daily run cap, stored model key, writer built with the whole flake, no unpacked-size cap, host does not check its own commit, no state rebuild from run history) the path says so, and `TODO.md` lists each.

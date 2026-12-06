@@ -22,4 +22,4 @@ The report opens a private draft advisory that only the reporter and the maintai
 
 ## What the bot protects
 
-`docs/design.md` describes the trust boundaries: which program holds which credential, and what each job may read and write. `sandbox/README.md` describes how the test host isolates delivered code. A full threat model for the Security SIG's review has not been written yet; `TODO.md` lists it.
+`docs/threat-model.md` is the threat model for the Security SIG's review: what the bot protects, who could attack it, each attack path with its mitigation and the risk left, and a checklist for the SIG. `docs/design.md` describes the trust boundaries in the design, and `sandbox/README.md` how the test host isolates delivered code.

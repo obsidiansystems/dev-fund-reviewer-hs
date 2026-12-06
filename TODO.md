@@ -9,7 +9,9 @@ Most of the code was first written by fast language models, working from a fixed
 Everything in this section builds, and its pure functions have unit tests. None of it has been run end to end.
 
 - **The test environment** (`Sandbox.Session`, `Sandbox.Proxy`, `Sandbox.Localnet`, `Sandbox.Disk`, `Job.Sandbox`). It has never been run against Docker and gVisor. Known gaps:
-  - Each command's log is cut at 16 MiB while it is written (`Sandbox.Docker.copyCapped`), but logs are still kept outside the session's disk, and LocalNet's own log goes through the same cap only per command.
+  - A run's log is cut while it is written, at `container.logMiB` of `config/limits.json` (50 MiB), and other commands' logs at 16 MiB (`Sandbox.Docker.runDockerCapped`). Logs are still kept outside the session's disk.
+  - A delivered repository's archive is read up to 150 MB, but nothing limits how large it unpacks to (`Workspace`); the prototype refused an archive that unpacked to more than 2 GB.
+  - The test host does not check that its own checkout is clean and at the commit the Fund pins before it takes a plan; the prototype did.
   - LocalNet is only started. The session does not yet connect the LocalNet's services to a separate network for the test container, pass their host names to it (`networkHosts` is always empty), check what the container can reach (`sandbox/localnet/probe.sh`), create test parties (`provision.sh`), or start the loopback forwarders (`forwarders.sh`). Until then a test container on LocalNet joins LocalNet's own network, where it can also reach Postgres. These three scripts are the only shell left in `sandbox/`; they run inside containers.
   - Nothing limits what LocalNet's containers write into their own writable layers.
   - The proxy's access log is read after each fetch to name the hosts it refused (`Sandbox.Proxy.refusedHosts`), but the line format has only been tested against lines written by hand, not against Squid's own output. The session also does not check that Squid started with TLS name inspection.
@@ -19,7 +21,11 @@ Everything in this section builds, and its pure functions have unit tests. None 
   - The session's disk is mounted by the service itself, which runs as root, instead of by a helper script called through `sudo`.
   - `localnet pull` no longer falls back to the GitHub API when a release download fails, and it keeps no log file of its own.
 - **The test host service** (`Host.*`, `dfreview-host`). It has not been run behind TLS or with a real GitHub OIDC token. It keeps its queue of plans in memory, so a restart loses them.
-- **A threat model has not been written.** The prototype had one for the Security SIG's review; it described the prototype's code and was not carried over. `SECURITY.md` points to `docs/design.md` and `sandbox/README.md` in the meantime.
+- **Gaps the threat model names** (`docs/threat-model.md`), where this version does less than the prototype:
+  - No global daily cap on runs across all issues (T2); the prototype had `DFREVIEW_MAX_RUNS_PER_DAY`.
+  - The model key is a stored secret (T10); the prototype used workload identity federation.
+  - The writing jobs build the whole bot with Nix before minting the App token (T9, T28); the prototype's writer ran from a sparse checkout of five files with no packages installed. A writer built as its own small Nix output with few dependencies would narrow this.
+  - The start does not rebuild the run count from the run history when the bot comment's state cannot be used (T4).
 - **The model passes** (`Agent.*`). The loop has been tested only with a scripted stand-in for the model. No request has been sent to the real API. The prompts were rewritten to match the simplified verdict rules and have not been calibrated.
 - **The writer** (`Write.*`, `Board`). It has never been run with a GitHub App token. The GraphQL queries for the project board have never been sent to GitHub. The same is true of the GraphQL queries in `Gates.Board` and `Gates.Facts.readOpenPulls`.
 - **Event routing** (`Job.Route`). It has not been run on a real event payload or as the daily pass.

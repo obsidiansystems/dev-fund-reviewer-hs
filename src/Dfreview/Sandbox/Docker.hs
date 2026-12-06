@@ -18,6 +18,7 @@ module Dfreview.Sandbox.Docker
   , runDocker
   , runDockerWithEnv
   , logCapBytes
+  , runDockerCapped
   , copyCapped
   ) where
 
@@ -204,21 +205,26 @@ containerRemoveArgs name = ["rm", "--force", "--volumes", T.unpack name]
 runDocker :: [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
 runDocker = runDockerWithEnv []
 
--- | The most bytes of one command's output that reach its log file. The
--- rest is read and dropped, so that a build which prints without end
--- cannot fill the host's disk before its time limit.
+-- | The most bytes of a host command's output that reach its log file.
+-- The rest is read and dropped. A run's own phases use the container
+-- limit of @config/limits.json@ instead ('runDockerCapped').
 logCapBytes :: Int
 logCapBytes = 16 * 1024 * 1024
 
 -- | 'runDocker' with variables added to docker's environment, which the
 -- LocalNet's compose file reads.
+runDockerWithEnv :: [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
+runDockerWithEnv = runDockerCapped logCapBytes
+
+-- | 'runDockerWithEnv' with the most bytes of output its log keeps.
 --
 -- The command's output and errors share one pipe, which a second thread
--- copies into the log file up to 'logCapBytes', so they never collect in
--- this program's memory. A command that is still running at the time
--- limit is ended; the caller removes its container.
-runDockerWithEnv :: [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
-runDockerWithEnv environment args seconds logFile = do
+-- copies into the log file up to the cap, so they never collect in this
+-- program's memory and a build that prints without end cannot fill the
+-- disk before its time limit. A command that is still running at the
+-- time limit is ended; the caller removes its container.
+runDockerCapped :: Int -> [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
+runDockerCapped cap environment args seconds logFile = do
   outcome <- try (withFile logFile WriteMode run)
   case outcome of
     Left (_ :: SomeException) -> pure (Nothing, False)
@@ -236,7 +242,7 @@ runDockerWithEnv environment args seconds logFile = do
               , std_out = UseHandle writeEnd
               , std_err = UseHandle writeEnd
               }
-      withAsync (copyCapped logCapBytes readEnd logHandle) $ \copier -> do
+      withAsync (copyCapped cap readEnd logHandle) $ \copier -> do
         result <- withCreateProcess command $ \_ _ _ process -> do
           -- the child has its own copy; ours must close for the copier to see the end
           hClose writeEnd
