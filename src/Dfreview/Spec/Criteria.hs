@@ -19,14 +19,14 @@ module Dfreview.Spec.Criteria
   ) where
 
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
+import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
 import Dfreview.Spec.Labels (Label (..), columnKind, itemLabel, kindOfLabel, lineLabel)
+import Dfreview.Spec.Page (Page (..), lineAt)
 import Dfreview.Spec.Sections (Block (..), Section (..), SectionStyle (..))
 import Dfreview.Spec.Sentences (sentences)
-import Dfreview.Text (linesOf)
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
 
 -- | One criterion before it is numbered.
@@ -41,51 +41,50 @@ data Draft = Draft
   deriving stock (Eq, Show)
 
 -- | The criteria a section holds.
-sectionDrafts :: Text -> Section -> [Draft]
-sectionDrafts text section = case sectionStyle section of
+sectionDrafts :: Page -> Section -> [Draft]
+sectionDrafts page section = case sectionStyle section of
   TableRow -> concat [cellDrafts kind (sectionStart section) cell | (kind, cell) <- sectionCells section]
   HeadingSection ->
     let from = sectionStart section + 1
         to = sectionEnd section
-        labelled = labelledDrafts text from to
-     in if null labelled then plainDrafts text from to else labelled
+        labelled = labelledDrafts page from to
+     in if null labelled then plainDrafts page from to else labelled
 
 -- | The criteria a proposal-wide acceptance section holds: its list items when it
 -- has a list, else the sentences of its prose.
-blockDrafts :: Text -> Block -> [Draft]
-blockDrafts text block =
+blockDrafts :: Page -> Block -> [Draft]
+blockDrafts page block =
   let from = blockStart block + 1
       to = blockEnd block
-      items = map (itemDraft Acceptance) (topItems text from to)
-   in if null items then proseDrafts Acceptance text from to else items
+      items = map (itemDraft Acceptance) (topItems page from to)
+   in if null items then proseDrafts Acceptance page from to else items
 
 -- | The top-level list items that start between two lines.
-topItems :: Text -> Int -> Int -> [Md.Item]
-topItems text from to = [item | item <- Md.listItems text, from <= Md.itemLine item, Md.itemLine item <= to]
+topItems :: Page -> Int -> Int -> [Md.Item]
+topItems page from to = [item | item <- pageItems page, from <= Md.itemLine item, Md.itemLine item <= to]
 
 -- | A section with no criteria label: every item is a deliverable, unless
 -- the item is itself a label of some other kind.
-plainDrafts :: Text -> Int -> Int -> [Draft]
-plainDrafts text from to =
+plainDrafts :: Page -> Int -> Int -> [Draft]
+plainDrafts page from to =
   [ itemDraft Deliverable item
-  | item <- topItems text from to
-  , isNothing (itemLabel (lineAt (linesOf text) (Md.itemLine item)) (Md.itemText item))
+  | item <- topItems page from to
+  , isNothing (itemLabel (lineAt page (Md.itemLine item)) (Md.itemText item))
   ]
 
 -- | The criteria under the labels of a section, between two lines. The
 -- walk goes line by line and remembers which kind of list is open, if any.
-labelledDrafts :: Text -> Int -> Int -> [Draft]
-labelledDrafts text from to
+labelledDrafts :: Page -> Int -> Int -> [Draft]
+labelledDrafts page from to
   | from > to = []
   | otherwise = go from Nothing []
   where
-    sourceLines = linesOf text
-    headingsAt = Map.fromList [(Md.headingLine h, h) | h <- Md.headings text]
-    itemsAt = Map.fromList [(Md.itemLine i, i) | i <- topItems text from to]
+    headingsAt = pageHeadings page
+    itemsAt = Map.fromList [(Md.itemLine i, i) | i <- topItems page from to]
     -- for each line of a paragraph outside every list, the paragraph's last line
-    paragraphEnd = Map.fromList [(n, end) | (start, end) <- Md.paragraphSpans text, n <- [start .. end]]
-    rowsAt = Map.fromList [(line, cells) | (line, cells) <- criteriaRows text, from <= line, line <= to]
-    raw n = lineAt sourceLines n
+    paragraphEnd = Map.fromList [(n, end) | (start, end) <- pageParagraphs page, n <- [start .. end]]
+    rowsAt = Map.fromList [(line, cells) | (line, cells) <- criteriaRows page, from <= line, line <= to]
+    raw = lineAt page
 
     go :: Int -> Maybe CriterionKind -> [Draft] -> [Draft]
     go n open acc
@@ -108,7 +107,7 @@ labelledDrafts text from to
           -- sentences written under the label without a list, as far as
           -- the paragraph goes or the next label in it
           let lastLine = last' n (takeWhile (isNothing . lineLabel . raw) [n + 1 .. min end to])
-           in go (lastLine + 1) open (reverse (proseDrafts kind text n lastLine) <> acc)
+           in go (lastLine + 1) open (reverse (proseDrafts kind page n lastLine) <> acc)
       | otherwise = go (n + 1) open acc
 
     last' fallback = foldl' (\_ x -> x) fallback
@@ -116,10 +115,10 @@ labelledDrafts text from to
 -- | The rows of every table that has a column of deliverables or of
 -- acceptance criteria: each row's line, and its cells in those columns
 -- with their kinds.
-criteriaRows :: Text -> [(Int, [(CriterionKind, Text)])]
-criteriaRows text =
+criteriaRows :: Page -> [(Int, [(CriterionKind, Text)])]
+criteriaRows page =
   [ (Md.rowLine row, [(kind, cell) | (Just kind, cell) <- zip kinds (Md.rowCells row)])
-  | table <- Md.tables text
+  | table <- pageTables page
   , let kinds = map columnKind (Md.tableHeader table)
   , any isJust kinds
   , row <- Md.tableRows table
@@ -138,11 +137,6 @@ cellDrafts kind line cell = case kind of
     ]
   where
     whole = normalize cell
-
-lineAt :: [Text] -> Int -> Text
-lineAt sourceLines n
-  | n < 1 = ""
-  | otherwise = fromMaybe "" (listToMaybe (drop (n - 1) sourceLines))
 
 itemDraft :: CriterionKind -> Md.Item -> Draft
 itemDraft kind item = Draft{draftKind = kind, draftText = itemWords item, draftLine = Md.itemLine item}
@@ -183,30 +177,34 @@ numberDrafts drafts =
 
 -- | The sentences of the prose between two lines, each with the line it
 -- starts on. Headings and table rows are not prose.
-proseDrafts :: CriterionKind -> Text -> Int -> Int -> [Draft]
-proseDrafts kind text from to
-  | from > to = []
-  | otherwise = concatMap paragraph (paragraphs (zip [from .. to] (drop (from - 1) (linesOf text))))
+proseDrafts :: CriterionKind -> Page -> Int -> Int -> [Draft]
+proseDrafts kind page from to = concatMap paragraph (paragraphs [(n, lineAt page n) | n <- [from .. to]])
   where
-    headingLines = [Md.headingLine h | h <- Md.headings text]
     paragraph part =
       let parts =
             [ (line, T.strip (Md.plain t))
             | (line, t) <- part
             , not (T.null (T.strip t))
-            , line `notElem` headingLines
+            , not (Map.member line (pageHeadings page))
             , not ("|" `T.isPrefixOf` T.strip t)
             ]
           joined = T.intercalate " " (map snd parts)
-          -- where each line starts in the joined paragraph
+          -- the offset in the joined paragraph at which each line starts
           starts = zip (scanl (\offset (_, t) -> offset + T.length t + 1) 0 parts) (map fst parts)
-          lineFor offset = foldl' (\current (o, line) -> if o <= offset then line else current) 0 starts
-          go _ [] = []
-          go offset (s : rest) =
-            let (before, _) = T.breakOn s (T.drop offset joined)
-                at = offset + T.length before
-             in Draft{draftKind = kind, draftText = s, draftLine = lineFor at} : go (at + T.length s) rest
-       in if T.null joined then [] else go 0 (sentences joined)
+       in located 0 0 starts joined (sentences joined)
+
+    -- Each sentence with its line. The arguments are the offset reached in
+    -- the paragraph, the line reached, the line starts still ahead, and
+    -- the rest of the paragraph.
+    located :: Int -> Int -> [(Int, Int)] -> Text -> [Text] -> [Draft]
+    located _ _ _ _ [] = []
+    located offset line starts rest (s : more) =
+      let (before, found) = T.breakOn s rest
+          at = offset + T.length before
+          (passed, ahead) = span ((<= at) . fst) starts
+          line' = foldl' (\_ (_, n) -> n) line passed
+       in Draft{draftKind = kind, draftText = s, draftLine = line'}
+            : located (at + T.length s) line' ahead (T.drop (T.length s) found) more
 
 paragraphs :: [(Int, Text)] -> [[(Int, Text)]]
 paragraphs [] = []

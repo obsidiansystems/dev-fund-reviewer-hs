@@ -1,0 +1,29 @@
+--- a/src/milestone/spec/criteria.ts
++++ b/src/milestone/spec/criteria.ts
+@@ -1,6 +1,10 @@
+ // The criteria a milestone is judged by (milestoneCriteria(), issueCriteria()), and the notes on those it is not judged
+ // by. The rule is in docs/design-m1.md §7.
+ import { lf } from '../../markdown.ts';
++import { appendFileSync } from 'node:fs';
++const record = (kind: string, text: string, number: string | null) => {
++  if (process.env.DFR_RECORD) appendFileSync(process.env.DFR_RECORD, JSON.stringify({ kind, text, number }) + '\n');
++};
+ import type { Criterion, FoundSection, Lines, NotJudged, Part, Section } from './types.ts';
+ import { numKey, severalNamed } from './milestone-ref.ts';
+ import { layoutOf, viewOf, within, type Block } from './sections.ts';
+@@ -145,6 +149,7 @@
+   path = 'the proposal',
+   at?: string,
+ ): MilestoneCriteria {
++  record('proposal', text, found.number);
+   const lay = layoutOf(text);
+   const ts = tableIndex(lay.view);
+   const lines = lf(text).split('\n');
+@@ -328,6 +333,7 @@
+ 
+ /** The criteria an issue body lists, and the line of the first past MAX_CRITERION, which leaves none. */
+ export function bodyCriteria(body: string): { items: Criterion[]; over: number | null } {
++  record('body', body, null);
+   const view = viewOf(body);
+   const ts = tableIndex(view);
+   const walked = labelUnderItem(view, 1, view.length, ts) ? [] : walk(view, 1, view.length, ts);

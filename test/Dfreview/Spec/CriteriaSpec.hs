@@ -1,10 +1,13 @@
 module Dfreview.Spec.CriteriaSpec (spec) where
 
+import Control.Exception (evaluate)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Spec.Criteria
+import Dfreview.Spec.Page (pageOf)
 import Dfreview.Spec.Sections
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
+import System.Timeout (timeout)
 import Test.Hspec
 
 spec :: Spec
@@ -41,11 +44,25 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     map criterionId criteria `shouldBe` ["D1", "D2"]
     map criterionKind criteria `shouldBe` [Deliverable, Deliverable]
 
+  -- Each of these took minutes when the reader looked lines up in a list,
+  -- parsed the text again for every paragraph, and searched a sentence
+  -- from its start for every character. Ten seconds is far above what
+  -- either takes now, and far below what it took then.
+  it "reads two thousand paragraphs under a label in a time that grows with their number" $ do
+    let long = "## Milestone 1: Alpha\n\nAcceptance criteria:\n\n" <> T.replicate 2000 "It works well.\n\n"
+    timeout 10000000 (evaluate (length (draftsFor long "1"))) `shouldReturn` Just 2000
+
+  it "reads one paragraph of sixteen thousand lines in a time that grows with their number" $ do
+    let long = "## Milestone 1: Alpha\n\nDeliverables:\n" <> T.replicate 16000 "a\n"
+    timeout 10000000 (evaluate (length (draftsFor long "1"))) `shouldReturn` Just 1
+
 draftsFor :: Text -> Text -> [Criterion]
 draftsFor text number =
-  case findSection number (milestoneSections text) of
+  case findSection number (milestoneSections page) of
     Nothing -> []
-    Just section -> numberDrafts (sectionDrafts text section)
+    Just section -> numberDrafts (sectionDrafts page section)
+  where
+    page = pageOf text
 
 criteriaOf :: Text -> Text -> [Criterion]
 criteriaOf = draftsFor

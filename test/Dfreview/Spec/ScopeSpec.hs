@@ -3,13 +3,14 @@ module Dfreview.Spec.ScopeSpec (spec) where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Spec.Criteria (Draft (..))
+import Dfreview.Spec.Page (pageOf)
 import Dfreview.Spec.Scope
 import Dfreview.Spec.Sections (milestoneSections)
 import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Spec.Scope" $ do
-  sample <- runIO sampleText
+  sample <- runIO (pageOf <$> sampleText)
   it "judges this grant's dogfooding clause at every milestone and drops how the Fund decides" $ do
     let sections = milestoneSections sample
         atOne = scope sample sections "1"
@@ -24,9 +25,10 @@ spec = describe "Dfreview.Spec.Scope" $ do
     scopedDropped atThree `shouldBe` 2
 
   it "sends items that name no milestone to the last milestone, and not to milestone 1" $ do
-    let sections = milestoneSections wideStyle
-        atOne = scope wideStyle sections "1"
-        atThree = scope wideStyle sections "3"
+    let wide = pageOf wideStyle
+        sections = milestoneSections wide
+        atOne = scope wide sections "1"
+        atThree = scope wide sections "3"
         grantWide = "The final report covers the whole grant."
     map draftText (scopedJudged atOne)
       `shouldMatchList` [ "Each milestone is accepted when its deliverables are merged."
@@ -53,8 +55,9 @@ spec = describe "Dfreview.Spec.Scope" $ do
     scopedDropped atOne `shouldBe` 2
 
   it "makes every item this milestone's when the proposal has one milestone" $ do
-    let sections = milestoneSections oneMilestone
-        result = scope oneMilestone sections "1"
+    let page = pageOf oneMilestone
+        sections = milestoneSections page
+        result = scope page sections "1"
     map draftText (scopedJudged result)
       `shouldBe` ["The final report covers the whole grant."]
     scopedNotJudged result `shouldBe` []

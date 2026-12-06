@@ -204,6 +204,7 @@ library
     Dfreview.Spec
     Dfreview.Spec.Criteria
     Dfreview.Spec.Labels
+    Dfreview.Spec.Page
     Dfreview.Spec.Proposal
     Dfreview.Spec.Proposal.File
     Dfreview.Spec.Reference

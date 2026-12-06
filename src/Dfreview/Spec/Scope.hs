@@ -14,14 +14,16 @@ module Dfreview.Spec.Scope
   , scope
   ) where
 
+import Data.Containers.ListUtils (nubOrd)
 import Data.List (nub, sortBy)
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, captures, firstMatch, matches, regexI)
 import Dfreview.Spec.Criteria (Draft (..), blockDrafts)
+import Dfreview.Spec.Page (Page)
 import Dfreview.Spec.Reference (compareNumbers, numKey)
-import Dfreview.Spec.Sections (Section (..), SectionStyle (..), acceptanceBlocks)
+import Dfreview.Spec.Sections (Section (..), SectionStyle (..), acceptanceBlocks, enclosing)
 
 -- | The proposal-wide criteria this milestone is judged by, and the ones it is not.
 data Scoped = Scoped
@@ -38,8 +40,8 @@ data Scoped = Scoped
 
 -- | The wide acceptance items that belong to the milestone @number@, given the
 -- proposal's milestone sections.
-scope :: Text -> [Section] -> Text -> Scoped
-scope text sections number =
+scope :: Page -> [Section] -> Text -> Scoped
+scope page sections number =
   Scoped
     { scopedJudged = concat [[d | (d, place) <- classified, place == wanted] | wanted <- [Named, Every, Grant]]
     , scopedNotJudged = [draftText d | (d, NotJudged) <- classified]
@@ -48,22 +50,16 @@ scope text sections number =
   where
     classified =
       [ (d, classify d)
-      | block <- acceptanceBlocks text sections
-      , d <- blockDrafts text block
+      | block <- acceptanceBlocks page sections
+      , d <- blockDrafts page block
       ]
-    numbers = nub (sortBy compareNumbers (map sectionNumber (filter (not . rowInside) sections)))
+    numbers = nubOrd (sortBy compareNumbers [sectionNumber s | (s, around) <- enclosing sections, not (rowInside s around)])
     lastNumber = listToMaybe (reverse numbers)
     oneMilestone = length numbers <= 1
-    rowInside s =
+    -- a table row inside the section of a milestone with another number
+    rowInside s around =
       sectionStyle s == TableRow
-        && any
-          ( \h ->
-              sectionStyle h == HeadingSection
-                && sectionStart h < sectionStart s
-                && sectionStart s <= sectionEnd h
-                && numKey (sectionNumber h) /= numKey (sectionNumber s)
-          )
-          sections
+        && any ((/= numKey (sectionNumber s)) . numKey . sectionNumber) around
 
     classify d
       | isProcess (draftText d) = Dropped

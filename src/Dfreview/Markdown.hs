@@ -17,6 +17,8 @@ module Dfreview.Markdown
   , Item (..)
   , listItems
   , paragraphSpans
+  , Outline (..)
+  , outline
   , codeSpans
   , codeBlocks
   , plain
@@ -63,9 +65,12 @@ data Heading = Heading {headingLevel :: Int, headingText :: Text, headingLine ::
 
 -- | Every heading, in document order.
 headings :: Text -> [Heading]
-headings text =
+headings = headingsIn . parse
+
+headingsIn :: Node -> [Heading]
+headingsIn root =
   [ Heading{headingLevel = level, headingText = T.strip (inlineText (childrenOf node)), headingLine = lineOf node}
-  | node <- everyNode (parse text)
+  | node <- everyNode root
   , HEADING level <- [typeOf node]
   ]
 
@@ -79,9 +84,12 @@ data Table = Table {tableHeader :: [Text], tableRows :: [Row]}
 
 -- | Every table, in document order. The first row is the header.
 tables :: Text -> [Table]
-tables text =
+tables = tablesIn . parse
+
+tablesIn :: Node -> [Table]
+tablesIn root =
   [ tableOf node
-  | node <- everyNode (parse text)
+  | node <- everyNode root
   , TABLE _ <- [typeOf node]
   ]
   where
@@ -97,7 +105,10 @@ data Item = Item {itemText :: Text, itemLine :: Int, itemChildren :: [Item]}
 
 -- | The top-level items of every list, in document order.
 listItems :: Text -> [Item]
-listItems text = concatMap itemsOf (outerLists (parse text))
+listItems = itemsIn . parse
+
+itemsIn :: Node -> [Item]
+itemsIn = concatMap itemsOf . outerLists
   where
     outerLists node = case typeOf node of
       ITEM -> []
@@ -120,7 +131,37 @@ listItems text = concatMap itemsOf (outerLists (parse text))
 -- | The first and last line of each paragraph that is in no list, quote
 -- or table: the running text of the document itself.
 paragraphSpans :: Text -> [(Int, Int)]
-paragraphSpans text = [(lineOf node, lastLineOf node) | node <- childrenOf (parse text), PARAGRAPH <- [typeOf node]]
+paragraphSpans = paragraphsIn . parse
+
+paragraphsIn :: Node -> [(Int, Int)]
+paragraphsIn root = [(lineOf node, lastLineOf node) | node <- childrenOf root, PARAGRAPH <- [typeOf node]]
+
+-- | The blocks of a text that a reader of its layout asks for. Each field
+-- holds what the function named in its comment gives, and all four come
+-- from one parse of the text.
+data Outline = Outline
+  { outlineHeadings :: [Heading]
+  -- ^ 'headings'
+  , outlineTables :: [Table]
+  -- ^ 'tables'
+  , outlineItems :: [Item]
+  -- ^ 'listItems'
+  , outlineParagraphs :: [(Int, Int)]
+  -- ^ 'paragraphSpans'
+  }
+
+-- | Parse a text once and read its headings, tables, list items and
+-- paragraphs.
+outline :: Text -> Outline
+outline text =
+  Outline
+    { outlineHeadings = headingsIn root
+    , outlineTables = tablesIn root
+    , outlineItems = itemsIn root
+    , outlineParagraphs = paragraphsIn root
+    }
+  where
+    root = parse text
 
 -- | Each inline code span, with its line.
 codeSpans :: Text -> [(Int, Text)]

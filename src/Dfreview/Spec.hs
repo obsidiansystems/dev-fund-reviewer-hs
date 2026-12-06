@@ -13,8 +13,10 @@ import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
+import Data.Vector qualified as V
 import Dfreview.GitHub (GitHub, Issue (..))
 import Dfreview.Spec.Criteria (numberDrafts, sectionDrafts)
+import Dfreview.Spec.Page (Page (..), pageOf)
 import Dfreview.Spec.Proposal (Loaded (..), ReadResult (..), readProposal)
 import Dfreview.Spec.Proposal.File (fieldValue)
 import Dfreview.Spec.Reference (milestoneNumber, proposalPrs)
@@ -25,7 +27,6 @@ import Dfreview.Spec.Sections
   , findSection
   , milestoneSections
   )
-import Dfreview.Text (linesOf)
 import Dfreview.Types.Milestone
   ( Criterion (..)
   , CriterionKind (..)
@@ -86,7 +87,7 @@ tryPrs gh cutoff n prs = go [] Nothing prs
       listToMaybe
         [ (loaded, found)
         | loaded <- loads
-        , Just found <- [findSection number (milestoneSections (proposalText (loadedProposal loaded)))]
+        , Just found <- [findSection number (milestoneSections (pageOf (proposalText (loadedProposal loaded))))]
         ]
 
 isMerged :: Proposal -> Bool
@@ -109,7 +110,7 @@ fromProposal pr loaded found notes number =
     text = proposalText proposal0
     proposal = proposal0{proposalSection = Just (sectionStart found, sectionEnd found)}
     numberText = fromMaybe "" number
-    (criteria, scoped) = proposalCriteria text found numberText
+    (criteria, scoped) = proposalCriteria (pageOf text) found numberText
     merged = isMerged proposal0
     champion = if merged then fieldValue "Champion" text else Nothing
     organization = if merged then fieldValue "Organization" text else Nothing
@@ -180,7 +181,7 @@ fromIssue reason number body notes =
           <> missingNote
     }
   where
-    criteria = issueCriteria number body
+    criteria = issueCriteria body
     deliverables = length [c | c <- criteria, criterionKind c == Deliverable]
     acceptances = length [c | c <- criteria, criterionKind c == Acceptance]
     countNote
@@ -201,35 +202,30 @@ fromIssue reason number body notes =
           ["The issue body holds no criteria for " <> milestoneLabel number <> "."]
       | otherwise = []
 
--- | The criteria a proposal's text gives one milestone: those of the
--- milestone's own section, then those of the proposal-wide acceptance
--- section that are judged at this milestone. Also what became of the rest
--- of that section.
-proposalCriteria :: Text -> Section -> Text -> ([Criterion], Scoped)
-proposalCriteria text found number = (numberDrafts (sectionDrafts text found <> scopedJudged scoped), scoped)
+-- | The criteria a proposal gives one milestone: those of the milestone's
+-- own section, then those of the proposal-wide acceptance section that
+-- are judged at this milestone. Also what became of the rest of that
+-- section.
+proposalCriteria :: Page -> Section -> Text -> ([Criterion], Scoped)
+proposalCriteria page found number = (numberDrafts (sectionDrafts page found <> scopedJudged scoped), scoped)
   where
-    scoped = scope text (milestoneSections text) number
+    scoped = scope page (milestoneSections page) number
 
--- | The criteria an issue body gives a milestone: those of the body's
--- section for it, or of the whole body when the body has no milestone
--- sections at all.
-issueCriteria :: Maybe Text -> Text -> [Criterion]
-issueCriteria number body = numberDrafts drafts
+-- | The criteria an issue body gives: those of the whole body, read as one
+-- section. The body of an issue that the Fund's tracker opened is a copy
+-- of one milestone's section of the proposal.
+issueCriteria :: Text -> [Criterion]
+issueCriteria body = numberDrafts (sectionDrafts page (wholeBody page))
   where
-    sections = milestoneSections body
-    drafts = case number >>= \n -> findSection n sections of
-      Just section -> sectionDrafts body section
-      Nothing
-        | null sections -> sectionDrafts body (wholeBody body)
-        | otherwise -> []
+    page = pageOf body
 
-wholeBody :: Text -> Section
-wholeBody body =
+wholeBody :: Page -> Section
+wholeBody page =
   Section
     { sectionNumber = ""
     , sectionTitle = ""
     , sectionStart = 0
-    , sectionEnd = length (linesOf body)
+    , sectionEnd = V.length (pageLines page)
     , sectionStyle = HeadingSection
     , sectionCells = []
     , sectionReplacement = False

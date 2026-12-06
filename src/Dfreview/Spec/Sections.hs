@@ -8,23 +8,21 @@ module Dfreview.Spec.Sections
   , milestoneSections
   , findSection
   , acceptanceBlocks
-  , headingRange
+  , enclosing
   ) where
 
-import Data.List (dropWhileEnd, find, findIndex, sortOn)
+import Data.List (findIndex, mapAccumR, sortOn)
+import Data.List.NonEmpty (nonEmpty)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
 import Dfreview.Regex (Regex, captures, firstMatch, matches, regexI)
 import Dfreview.Spec.Labels (columnKind)
+import Dfreview.Spec.Page (Page (..), lastContentLine)
 import Dfreview.Spec.Reference (numKey)
-import Dfreview.Text (linesOf)
 import Dfreview.Types.Milestone (CriterionKind)
-
--- | The last line that holds more than blanks.
-lastContentLine :: Text -> Int
-lastContentLine = length . dropWhileEnd (T.null . T.strip) . linesOf
 
 -- | How a section was written.
 data SectionStyle
@@ -69,48 +67,64 @@ data Block = Block
   }
   deriving stock (Eq, Show)
 
--- | Every milestone section of a text, in line order.
-milestoneSections :: Text -> [Section]
-milestoneSections text = map underAmendment (sortOn sectionStart (headingSections text <> tableSections text))
+-- | Every milestone section of a page, in line order.
+milestoneSections :: Page -> [Section]
+milestoneSections page = map underAmendment (sortOn sectionStart (headingSections spans <> tableSections page))
   where
-    hs = Md.headings text
-    amendments =
-      [ (Md.headingLine h, maybe (lastContentLine text) (subtract 1) (nextHeading hs h))
-      | h <- hs
-      , matches amendmentHeading (Md.headingText h)
-      ]
+    spans = headingSpans page
+    amended = under [(Md.headingLine h, end) | (h, end) <- spans, matches amendmentHeading (Md.headingText h)]
     underAmendment s
-      | any (\(from, to) -> from < sectionStart s && sectionStart s <= to) amendments = s{sectionReplacement = True}
+      | amended (sectionStart s) = s{sectionReplacement = True}
       | otherwise = s
 
-headingSections :: Text -> [Section]
-headingSections text =
+headingSections :: [(Md.Heading, Int)] -> [Section]
+headingSections spans =
   [ Section
       { sectionNumber = numKey number
       , sectionTitle = title
-      , sectionStart = line
+      , sectionStart = Md.headingLine h
       , sectionEnd = end
       , sectionStyle = HeadingSection
       , sectionCells = []
       , sectionReplacement = replaces
       }
-  | h <- hs
+  | (h, end) <- spans
   , Just (number, title, replaces) <- [headingMilestone (Md.headingText h)]
-  , let line = Md.headingLine h
-        end = maybe total (subtract 1) (nextHeading hs h)
   ]
-  where
-    hs = Md.headings text
-    total = lastContentLine text
 
-nextHeading :: [Md.Heading] -> Md.Heading -> Maybe Int
-nextHeading hs h =
-  listToMaybe
-    [ Md.headingLine n
-    | n <- hs
-    , Md.headingLine n > Md.headingLine h
-    , Md.headingLevel n <= Md.headingLevel h
-    ]
+-- | Each heading with the last line of what stands under it: the line
+-- before the next heading of its level or of a higher one, or else the
+-- last line of the text that is not blank.
+headingSpans :: Page -> [(Md.Heading, Int)]
+headingSpans page = snd (mapAccumR spanOf Map.empty (Map.elems (pageHeadings page)))
+  where
+    total = lastContentLine page
+    -- The walk goes from the last heading to the first. It carries, for
+    -- each level, the line of the nearest heading of that level further down.
+    spanOf nearest h =
+      let below = [line | (level, line) <- Map.toList nearest, level <= Md.headingLevel h]
+          end = maybe total (subtract 1 . minimum) (nonEmpty below)
+       in (Map.insert (Md.headingLevel h) (Md.headingLine h) nearest, (h, end))
+
+-- | Whether a line lies under one of the spans: after the span's first
+-- line, and not after its last.
+under :: [(Int, Int)] -> Int -> Bool
+under spans = \line -> maybe False ((>= line) . snd) (Map.lookupLT line reach)
+  where
+    -- for each first line, the furthest last line of the spans that start there or earlier
+    reach = Map.fromAscList (scanl1 (\(_, far) (from, to) -> (from, max far to)) (sortOn fst spans))
+
+-- | Each section with the heading sections it lies inside.
+enclosing :: [Section] -> [(Section, [Section])]
+enclosing = go [] . sortOn sectionStart
+  where
+    -- @open@ holds the heading sections that start before this one and
+    -- may still reach it
+    go _ [] = []
+    go open (s : rest) =
+      let reaching = filter (\h -> sectionStart s <= sectionEnd h) open
+          around = filter (\h -> sectionStart h < sectionStart s) reaching
+       in (s, around) : go ([s | sectionStyle s == HeadingSection] <> reaching) rest
 
 -- | @"## Milestone 2 (Performance Based): SDK"@ gives @"2"@ and @"SDK"@.
 -- The third component says whether the heading names a replacement:
@@ -128,8 +142,8 @@ headingMilestone raw =
     replacing = firstMatch replacementWord (clean raw)
     heading = maybe (clean raw) (\word -> T.drop (T.length word) (clean raw)) replacing
 
-tableSections :: Text -> [Section]
-tableSections text =
+tableSections :: Page -> [Section]
+tableSections page =
   [ Section
       { sectionNumber = numKey number
       , sectionTitle = titleFrom rest
@@ -139,7 +153,7 @@ tableSections text =
       , sectionCells = [(kind, cellAt i (Md.rowCells r)) | (i, kind) <- criteria]
       , sectionReplacement = False
       }
-  | t <- Md.tables text
+  | t <- pageTables page
   , Just milestoneAt <- [findIndex (matches milestoneHeader) (Md.tableHeader t)]
   , let criteria = [(i, kind) | (i, h) <- zip [0 :: Int ..] (Md.tableHeader t), i /= milestoneAt, Just kind <- [columnKind h]]
   , not (null criteria)
@@ -187,45 +201,23 @@ findSection number sections =
   where
     key = numKey number
     same = filter ((== key) . numKey . sectionNumber) sections
-    own = filter (not . insideSameHeading) same
-    insideSameHeading s =
-      sectionStyle s == TableRow
-        && any
-          ( \h ->
-              sectionStyle h == HeadingSection
-                && sectionStart h < sectionStart s
-                && sectionStart s <= sectionEnd h
-          )
-          same
+    own = [s | (s, around) <- enclosing same, sectionStyle s /= TableRow || null around]
 
 -- | The proposal-wide acceptance sections: headings that start with
 -- @Acceptance@ and lie outside every milestone section.
-acceptanceBlocks :: Text -> [Section] -> [Block]
-acceptanceBlocks text sections =
+acceptanceBlocks :: Page -> [Section] -> [Block]
+acceptanceBlocks page sections =
   [ Block{blockStart = line, blockEnd = end, blockTitle = T.strip (Md.headingText h)}
-  | h <- hs
+  | (h, end) <- headingSpans page
   , matches acceptanceHeading (clean (Md.headingText h))
   , let line = Md.headingLine h
-  , not (any (contains line) sections)
-  , let end = maybe total (subtract 1) (nextHeading hs h)
+  , not (inSection line)
   ]
   where
-    hs = Md.headings text
-    total = lastContentLine text
-    contains line s = sectionStart s <= line && line <= sectionEnd s
+    inSection = under [(sectionStart s - 1, sectionEnd s) | s <- sections]
 
 acceptanceHeading :: Regex
 acceptanceHeading = regexI "^(?:\\d+(?:\\.\\d+)*[.)]?\\s+)?acceptance\\b"
-
--- | The first and last line of the heading at a line, to the line before the
--- next heading at its level or above.
-headingRange :: Text -> Int -> Maybe (Int, Int)
-headingRange text line = do
-  h <- find ((== line) . Md.headingLine) hs
-  let total = lastContentLine text
-  pure (line, maybe total (subtract 1) (nextHeading hs h))
-  where
-    hs = Md.headings text
 
 -- Patterns ---------------------------------------------------------------
 

@@ -2,12 +2,13 @@ module Dfreview.Spec.SectionsSpec (spec) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Spec.Page (pageOf)
 import Dfreview.Spec.Sections
 import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Spec.Sections" $ do
-  text <- runIO sampleText
+  text <- runIO (pageOf <$> sampleText)
   it "reads this grant's three milestone rows, and no funding row" $ do
     let sections = milestoneSections text
     map (\s -> (sectionNumber s, sectionTitle s, sectionStart s, sectionStyle s)) sections
@@ -19,13 +20,13 @@ spec = describe "Dfreview.Spec.Sections" $ do
     findSection "4" sections `shouldBe` Nothing
 
   it "reads heading sections and their line ranges" $ do
-    let sections = milestoneSections headingStyle
+    let sections = milestoneSections (pageOf headingStyle)
     map (\s -> (sectionNumber s, sectionTitle s, sectionStart s, sectionEnd s)) sections
       `shouldBe` [("1", "Alpha", 1, 6), ("2", "Beta", 7, 11), ("3", "Gamma", 12, 14)]
     fmap sectionStyle (findSection "2" sections) `shouldBe` Just HeadingSection
 
   it "ties no section when two headings name one milestone" $
-    findSection "1" (milestoneSections "## Milestone 1: One\n\nText.\n\n## Milestone 1: Two\n\nText.\n")
+    findSection "1" (milestoneSections (pageOf "## Milestone 1: One\n\nText.\n\n## Milestone 1: Two\n\nText.\n"))
       `shouldBe` Nothing
 
   it "treats a row inside the milestone's own heading as part of that heading" $ do
@@ -37,7 +38,7 @@ spec = describe "Dfreview.Spec.Sections" $ do
             , "|---|---|"
             , "| 1. Alpha | It works. |"
             ]
-        sections = milestoneSections doc
+        sections = milestoneSections (pageOf doc)
     length sections `shouldBe` 2
     fmap sectionStyle (findSection "1" sections) `shouldBe` Just HeadingSection
 
@@ -48,7 +49,7 @@ spec = describe "Dfreview.Spec.Sections" $ do
             , "|---|---|---|"
             , "| 2. Beta | A beta for every user. | It works for every user. |"
             ]
-        sections = milestoneSections table
+        sections = milestoneSections (pageOf table)
     map (\s -> (sectionNumber s, sectionTitle s, length (sectionCells s))) sections
       `shouldBe` [("2", "Beta", 2)]
 
