@@ -9,7 +9,7 @@ Most of the code was first written by fast language models, working from a fixed
 Everything in this section builds, and its pure functions have unit tests. None of it has been run end to end.
 
 - **The test environment** (`Sandbox.Session`, `Sandbox.Proxy`, `Sandbox.Localnet`, `Sandbox.Disk`, `Job.Sandbox`). It has never been run against Docker and gVisor. Known gaps:
-  - A log is truncated only after its phase has finished, and logs are kept outside the session's disk. A build that writes output continuously could fill the host's disk before it reaches its time limit.
+  - Each command's log is cut at 16 MiB while it is written (`Sandbox.Docker.copyCapped`), but logs are still kept outside the session's disk, and LocalNet's own log goes through the same cap only per command.
   - LocalNet is only started. The session does not yet connect the LocalNet's services to a separate network for the test container, pass their host names to it (`networkHosts` is always empty), check what the container can reach (`sandbox/localnet/probe.sh`), create test parties (`provision.sh`), or start the loopback forwarders (`forwarders.sh`). Until then a test container on LocalNet joins LocalNet's own network, where it can also reach Postgres. These three scripts are the only shell left in `sandbox/`; they run inside containers.
   - Nothing limits what LocalNet's containers write into their own writable layers.
   - The proxy's access log is read after each fetch to name the hosts it refused (`Sandbox.Proxy.refusedHosts`), but the line format has only been tested against lines written by hand, not against Squid's own output. The session also does not check that Squid started with TLS name inspection.

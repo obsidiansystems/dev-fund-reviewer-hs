@@ -16,17 +16,22 @@ module Dfreview.Sandbox.Docker
   , runtimeName
   , runDocker
   , runDockerWithEnv
+  , logCapBytes
+  , copyCapped
   ) where
 
+import Control.Concurrent.Async (wait, withAsync)
 import Control.Exception (SomeException, try)
+import Data.ByteString qualified as BS
+import Data.ByteString.Char8 qualified as BC
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (ContainerLimits (..))
 import Dfreview.Sandbox.Names (Labels, labelArgs, sliceName)
 import System.Environment (getEnvironment, lookupEnv)
 import System.Exit (ExitCode (..))
-import System.IO (IOMode (..), withFile)
-import System.Process (CreateProcess (..), StdStream (..), proc, terminateProcess, waitForProcess, withCreateProcess)
+import System.IO (Handle, IOMode (..), hClose, withFile)
+import System.Process (CreateProcess (..), StdStream (..), createPipe, proc, terminateProcess, waitForProcess, withCreateProcess)
 import System.Timeout (timeout)
 
 -- | The two containers of one run.
@@ -182,18 +187,25 @@ containerRemoveArgs :: Text -> [String]
 containerRemoveArgs name = ["rm", "--force", "--volumes", T.unpack name]
 
 -- | Run one docker command with a time limit in seconds. Its output and
--- errors are written to the log file. The result is the exit code, which
--- is 'Nothing' when docker itself could not be run, and whether the time
--- limit ended the command.
+-- errors are written to the log file, at most 'logCapBytes' of them. The
+-- result is the exit code, which is 'Nothing' when docker itself could
+-- not be run, and whether the time limit ended the command.
 runDocker :: [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
 runDocker = runDockerWithEnv []
+
+-- | The most bytes of one command's output that reach its log file. The
+-- rest is read and dropped, so that a build which prints without end
+-- cannot fill the host's disk before its time limit.
+logCapBytes :: Int
+logCapBytes = 16 * 1024 * 1024
 
 -- | 'runDocker' with variables added to docker's environment, which the
 -- LocalNet's compose file reads.
 --
--- The command's output goes straight into the log file and never through
--- this program's memory. A command that is still running at the time limit
--- is ended; the caller removes its container.
+-- The command's output and errors share one pipe, which a second thread
+-- copies into the log file up to 'logCapBytes', so they never collect in
+-- this program's memory. A command that is still running at the time
+-- limit is ended; the caller removes its container.
 runDockerWithEnv :: [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
 runDockerWithEnv environment args seconds logFile = do
   outcome <- try (withFile logFile WriteMode run)
@@ -203,23 +215,46 @@ runDockerWithEnv environment args seconds logFile = do
   where
     run logHandle = do
       current <- getEnvironment
+      (readEnd, writeEnd) <- createPipe
       let added = [(T.unpack key, T.unpack value) | (key, value) <- environment]
           kept = filter ((`notElem` map fst added) . fst) current
           command =
             (proc "docker" args)
               { env = Just (kept <> added)
               , std_in = NoStream
-              , std_out = UseHandle logHandle
-              , std_err = UseHandle logHandle
+              , std_out = UseHandle writeEnd
+              , std_err = UseHandle writeEnd
               }
-      withCreateProcess command $ \_ _ _ process -> do
-        finished <- timeout (seconds * 1_000_000) (waitForProcess process)
-        case finished of
-          Just code -> pure (exitOf code, False)
-          Nothing -> do
-            terminateProcess process
-            _ <- waitForProcess process
-            pure (Just 124, True)
+      withAsync (copyCapped logCapBytes readEnd logHandle) $ \copier -> do
+        result <- withCreateProcess command $ \_ _ _ process -> do
+          -- the child has its own copy; ours must close for the copier to see the end
+          hClose writeEnd
+          finished <- timeout (seconds * 1_000_000) (waitForProcess process)
+          case finished of
+            Just code -> pure (exitOf code, False)
+            Nothing -> do
+              terminateProcess process
+              _ <- waitForProcess process
+              pure (Just 124, True)
+        wait copier
+        pure result
     exitOf = \case
       ExitSuccess -> Just 0
       ExitFailure n -> Just n
+
+-- | Copy a pipe into a file until the pipe ends, keeping the first @cap@
+-- bytes and a line that says the rest was dropped.
+copyCapped :: Int -> Handle -> Handle -> IO ()
+copyCapped cap from to = go 0 >> hClose from
+  where
+    go written = do
+      chunk <- BS.hGetSome from 65536
+      if BS.null chunk
+        then pure ()
+        else do
+          let room = max 0 (cap - written)
+          BS.hPut to (BS.take room chunk)
+          if written < cap && BS.length chunk > room
+            then BS.hPut to (BC.pack ("\n[dfreview] the log was cut at " <> show cap <> " bytes\n"))
+            else pure ()
+          go (written + BS.length chunk)

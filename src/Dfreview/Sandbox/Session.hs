@@ -11,6 +11,7 @@ module Dfreview.Sandbox.Session
   ) where
 
 import Control.Exception (bracket, finally)
+import Data.ByteString qualified as BS
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -224,19 +225,16 @@ onePhase open network run phase = do
     runDocker (containerArgs (testContainer limits) container) (testMinutesPerStep limits * 60) logFile
       `finally` runDocker (containerRemoveArgs (containerName container)) 60 "/dev/null"
   refused <- refusedHosts . drop before <$> proxyLog
-  logged <- T.take logLimit <$> readLog logFile
+  logged <- readLog logFile
   pure PhaseOutcome {phaseExit = code, phaseTimedOut = timedOut, phaseLog = logged, phaseRefused = refused}
 
--- | The number of characters kept of one phase's log.
-logLimit :: Int
-logLimit = 10_000_000
-
--- | A phase's log, read back from its file; empty when the file is not
--- there.
+-- | A phase's log, read back from its file, which 'runDocker' kept to at
+-- most 'logCapBytes'. Bytes that are not UTF-8 become U+FFFD, since a cut
+-- or a binary can leave them. Empty when the file is not there.
 readLog :: FilePath -> IO Text
 readLog path = do
   present <- doesFileExist path
-  if present then TIO.readFile path else pure ""
+  if present then TE.decodeUtf8Lenient <$> BS.readFile path else pure ""
 
 combinedLog :: PhaseOutcome -> Maybe PhaseOutcome -> Text
 combinedLog fetch test = phaseLog fetch <> "\n" <> maybe "" phaseLog test

@@ -2,18 +2,33 @@
 -- limits, the labels, and the network each phase joins.
 module Dfreview.Sandbox.DockerSpec (spec) where
 
+import Data.ByteString qualified as BS
+import Data.ByteString.Char8 qualified as BC
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Config (ContainerLimits (..))
 import Dfreview.Sandbox.Docker
 import Dfreview.Sandbox.Names (Labels (..))
+import System.IO (hClose)
+import System.IO.Temp (withSystemTempFile)
+import System.Process (createPipe)
 import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Sandbox.Docker" $ do
   let argsOf phase = containerArgs limits container {containerPhase = phase}
       onLocalnet = containerArgs limits container {containerPhase = Test, containerNetwork = network {networkTest = "dfr-ln-session"}}
+
+  it "keeps the first bytes of a command's output and says where it was cut" $
+    withSystemTempFile "log" $ \path out -> do
+      (readEnd, writeEnd) <- createPipe
+      BS.hPut writeEnd (BC.replicate 100 'a')
+      hClose writeEnd
+      copyCapped 10 readEnd out
+      hClose out
+      kept <- BS.readFile path
+      kept `shouldBe` BC.replicate 10 'a' <> "\n[dfreview] the log was cut at 10 bytes\n"
 
   it "runs under the gVisor runtime without privileges" $ do
     let args = argsOf Fetch
