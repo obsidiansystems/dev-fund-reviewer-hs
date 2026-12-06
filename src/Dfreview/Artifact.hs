@@ -62,6 +62,7 @@ digestsFromEnv = do
   found <- mapM (\name -> fmap (name,) <$> lookupEnv ("DFREVIEW_DIGEST_" <> map toUpper (baseName name))) [minBound .. maxBound]
   pure (Map.fromList [(name, T.pack digest) | Just (name, digest) <- found, not (null digest)])
 
+-- | Whether this program is running in a GitHub Actions job.
 inGitHubActions :: IO Bool
 inGitHubActions = (== Just "true") <$> lookupEnv "GITHUB_ACTIONS"
 

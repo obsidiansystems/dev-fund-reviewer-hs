@@ -46,6 +46,7 @@ data Response = Response
   }
   deriving stock (Eq, Show)
 
+-- | GET an address, following redirects by hand.
 httpGet :: Http -> Text -> IO (Either Text Response)
 httpGet http = httpGetWith http []
 

@@ -96,6 +96,7 @@ expired now margin resource = case resourceDeadline resource of
   Just deadline -> now - deadline > margin
   Nothing -> False
 
+-- | The Docker resources of one kind that carry the bot's labels.
 listResources :: Kind -> IO [Resource]
 listResources kind = parseResources kind . fromMaybe "" <$> output (listCommand kind)
 

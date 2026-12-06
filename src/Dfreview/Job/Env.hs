@@ -53,6 +53,7 @@ newEnv dir given = do
 readInput :: FromJSON a => Env -> Name -> IO a
 readInput env = readArtifact (envDigests env) (envDir env)
 
+-- | Read an earlier job's artifact when the run folder has it.
 readOptionalInput :: FromJSON a => Env -> Name -> IO (Maybe a)
 readOptionalInput env = readOptional (envDigests env) (envDir env)
 

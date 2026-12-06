@@ -46,6 +46,7 @@ data Part
     Everything
   deriving stock (Eq, Show)
 
+-- | Install one part of the host's setup.
 setup :: Root -> Part -> IO ()
 setup root = \case
   Runsc -> installRunsc

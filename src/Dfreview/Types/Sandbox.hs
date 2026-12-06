@@ -38,6 +38,7 @@ data Network
 instance ToJSON Network where toJSON = genericToJSON (enumOptions "" '-')
 instance FromJSON Network where parseJSON = genericParseJSON (enumOptions "" '-')
 
+-- | The network a run had, in the comment's words.
 networkWords :: Network -> Text
 networkWords = \case
   Offline -> "with no network"

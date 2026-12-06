@@ -66,6 +66,7 @@ compileRegex source = do
     Left (err :: SomeException) -> Left ("bad pattern " <> source <> ": " <> T.pack (show err))
     Right _ -> Right compiled
 
+-- | Whether the pattern matches anywhere in the text.
 matches :: Regex -> Text -> Bool
 matches r = not . null . regexCaptures r
 

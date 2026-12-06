@@ -60,9 +60,11 @@ newtype Spend = Spend {spendPasses :: [PassCost]}
 instance ToJSON Spend where toJSON = genericToJSON (recordOptions "spend")
 instance FromJSON Spend where parseJSON = genericParseJSON (recordOptions "spend")
 
+-- | No model spend yet.
 noSpend :: Spend
 noSpend = Spend []
 
+-- | Add one pass's cost to the spend.
 addPass :: PassCost -> Spend -> Spend
 addPass pass (Spend passes) = Spend (passes <> [pass])
 

@@ -39,6 +39,7 @@ import Dfreview.Sandbox.Names (ownedPrefix)
 import System.Directory (copyFileWithMetadata, doesFileExist, removeFile, renameFile)
 import System.Posix.Files (setFileMode)
 
+-- | Docker's settings file.
 daemonFile :: FilePath
 daemonFile = "/etc/docker/daemon.json"
 
@@ -107,6 +108,9 @@ data DockerSnapshot = DockerSnapshot
   }
   deriving stock (Eq, Show)
 
+-- | Docker's process and the other running containers, read before a
+-- reload of its settings so that 'dockerUnchanged' can check the reload
+-- restarted nothing.
 dockerSnapshot :: IO DockerSnapshot
 dockerSnapshot = do
   pid <- must (cmd "systemctl" ["show", "-p", "MainPID", "--value", "docker"])

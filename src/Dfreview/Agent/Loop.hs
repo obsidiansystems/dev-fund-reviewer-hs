@@ -219,6 +219,8 @@ data Running s = Running
   , runningNudged :: Bool
   }
 
+-- | Run one pass: turn after turn until the model calls a finishing tool,
+-- the pass's limits stop it, or the model fails.
 runPass :: Model -> Budget -> Pass s -> s -> IO (PassResult s)
 runPass model budget pass state0 = step (Running state0 [first] mempty 0 0 0 False)
   where

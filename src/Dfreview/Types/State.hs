@@ -50,6 +50,7 @@ data BotState = BotState
 instance ToJSON BotState where toJSON = genericToJSON (recordOptions "state")
 instance FromJSON BotState where parseJSON = genericParseJSON (recordOptions "state")
 
+-- | The state of an issue the bot has not reviewed yet.
 emptyState :: Int -> BotState
 emptyState issue =
   BotState

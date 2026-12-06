@@ -82,9 +82,11 @@ canonicalJson = BL.toStrict . Builder.toLazyByteString . build
       scalar -> Builder.lazyByteString (Aeson.encode scalar)
     commaSeparated = mconcat . intersperse ","
 
+-- | The sha256 of some bytes, as lower-case hex.
 sha256Hex :: ByteString -> Text
 sha256Hex bytes = T.pack (show (hash bytes :: Digest SHA256))
 
+-- | The sha1 of some bytes, as lower-case hex.
 sha1Hex :: ByteString -> Text
 sha1Hex bytes = T.pack (show (hash bytes :: Digest SHA1))
 
@@ -99,6 +101,7 @@ encodePretty value = BL.toStrict (Pretty.encodePretty' config value) <> "\n"
   where
     config = Pretty.defConfig {Pretty.confIndent = Pretty.Spaces 2, Pretty.confCompare = compare}
 
+-- | A JSON file read as a value, or why it could not be.
 readJsonFile :: FromJSON a => FilePath -> IO (Either Text a)
 readJsonFile path = do
   bytes <- BS.readFile path

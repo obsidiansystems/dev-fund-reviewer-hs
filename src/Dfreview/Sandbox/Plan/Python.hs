@@ -34,6 +34,7 @@ requirementPattern =
     "^[A-Za-z0-9][A-Za-z0-9._-]*(?:\\[[A-Za-z0-9._, -]*\\])?[ \\t]*(?:(?:===?|[<>!~]=?)[ \\t]*[A-Za-z0-9.*+!_-]+\
     \(?:,[ \\t]*(?:===?|[<>!~]=?)[ \\t]*[A-Za-z0-9.*+!_-]+)*)?(?:;[A-Za-z0-9._<>=!~\"' ()-]*)?$"
 
+-- | Whether a line of @requirements.txt@ is a plain requirement.
 isRequirement :: Text -> Bool
 isRequirement = matches requirementPattern
 

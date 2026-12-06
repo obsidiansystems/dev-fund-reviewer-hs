@@ -37,6 +37,7 @@ data Cmd = Cmd
   }
   deriving stock (Eq, Show)
 
+-- | A program and its arguments, run without a shell.
 cmd :: String -> [String] -> Cmd
 cmd = Cmd
 

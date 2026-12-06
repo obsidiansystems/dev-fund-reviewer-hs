@@ -68,6 +68,7 @@ isSessionDirName name = case T.stripPrefix (ownedPrefix <> "sbx-s") (T.pack name
 sessionNetwork :: Text -> Text
 sessionNetwork tag = ownedPrefix <> "sbx-" <> tag
 
+-- | The proxy container of a session.
 proxyContainer :: Text -> Text
 proxyContainer tag = sessionNetwork tag <> "-proxy"
 
@@ -124,6 +125,7 @@ egressNetwork = "dfr-sbx-egress"
 egressBridge :: Text
 egressBridge = "dfr-sbx-e"
 
+-- | The egress network's subnet when the host sets none.
 defaultEgressSubnet :: Text
 defaultEgressSubnet = "10.231.0.0/24"
 
@@ -140,6 +142,7 @@ sessionSubnet n = "10.231." <> T.pack (show n) <> ".0/24"
 sessionProxyAddress :: Int -> Text
 sessionProxyAddress n = "10.231." <> T.pack (show n) <> ".2"
 
+-- | The bridge interface of the @n@th session's LocalNet network.
 localnetBridge :: Int -> Text
 localnetBridge n = "dfrln" <> T.pack (show n)
 
@@ -173,6 +176,7 @@ resolvers = do
 sliceName :: Text
 sliceName = "dfreview.slice"
 
+-- | Where sessions keep their folders when the host sets nothing else.
 defaultSandboxRoot :: FilePath
 defaultSandboxRoot = "/srv/dfreview/sandbox/sessions"
 

@@ -27,6 +27,7 @@ data Verdict
 instance ToJSON Verdict where toJSON = genericToJSON (enumOptions "" '_')
 instance FromJSON Verdict where parseJSON = genericParseJSON (enumOptions "" '_')
 
+-- | The verdict as the comment writes it.
 verdictLabel :: Verdict -> Text
 verdictLabel = \case
   Met -> "Met"

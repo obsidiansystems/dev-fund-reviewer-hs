@@ -63,6 +63,7 @@ newtype Root = Root FilePath
 findRoot :: IO Root
 findRoot = Root . fromMaybe "." <$> lookupEnv "DFREVIEW_ROOT"
 
+-- | A path inside the bot's repository.
 rootFile :: Root -> FilePath -> FilePath
 rootFile (Root dir) path = dir </> path
 
@@ -75,6 +76,7 @@ fundRepo = "canton-foundation/canton-dev-fund"
 commentMarker :: Text
 commentMarker = "<!-- dev-fund-reviewer -->"
 
+-- | The bot's version, as the comment and the artifacts name it.
 toolVersion :: Text
 toolVersion = "0.3.0"
 
@@ -174,6 +176,7 @@ data Limits = Limits
 
 instance FromJSON Limits where parseJSON = genericParseJSON (recordOptions "limits")
 
+-- | @config/limits.json@.
 loadLimits :: Root -> IO Limits
 loadLimits root = loadJson root "config/limits.json"
 
@@ -217,6 +220,7 @@ instance Semigroup Usage where
 instance Monoid Usage where
   mempty = Usage 0 0 0 0
 
+-- | What a model's token usage costs in US dollars at its price.
 costUsd :: Price -> Usage -> Double
 costUsd price usage =
   ( fromIntegral (usageInput usage) * priceInput price
@@ -245,11 +249,13 @@ newtype RuleFile = RuleFile [Rule]
 instance FromJSON RuleFile where
   parseJSON = withObject "rules" $ \o -> RuleFile <$> o .: "rules"
 
+-- | The rules of @criteria/dev-fund.json@, by their ids.
 loadRules :: Root -> IO Rules
 loadRules root = do
   RuleFile rules <- loadJson root "criteria/dev-fund.json"
   pure (Map.fromList [(ruleId r, r) | r <- rules])
 
+-- | The rule with an id, if there is one.
 ruleOf :: Rules -> RuleId -> Maybe Rule
 ruleOf rules ident = Map.lookup ident rules
 
@@ -293,6 +299,7 @@ data BoardConfig = BoardConfig
 instance FromJSON BoardConfig where parseJSON = genericParseJSON (recordOptions "board")
 instance ToJSON BoardConfig where toJSON = genericToJSON (recordOptions "board")
 
+-- | @config/board.json@.
 loadBoardConfig :: Root -> IO BoardConfig
 loadBoardConfig root = loadJson root "config/board.json"
 
@@ -313,6 +320,7 @@ instance FromJSON ThirdParties where
     hosts <- o .: "hosts" >>= mapM (\e -> T.toLower <$> e .: "host")
     pure (ThirdParties owners hosts)
 
+-- | @config/third-parties.json@.
 loadThirdParties :: Root -> IO ThirdParties
 loadThirdParties root = loadJson root "config/third-parties.json"
 

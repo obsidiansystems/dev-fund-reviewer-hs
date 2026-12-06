@@ -84,6 +84,7 @@ data RefusalReason
     RefNoDelivery
   deriving stock (Eq, Ord, Show, Enum, Bounded)
 
+-- | The reason's name, as @eval/heldout.json@ writes it.
 refusalName :: RefusalReason -> Text
 refusalName = \case
   RefExcluded -> "excluded"

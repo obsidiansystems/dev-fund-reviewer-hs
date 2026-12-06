@@ -140,6 +140,7 @@ data JwksCache = JwksCache
   , cacheRef :: IORef (Maybe (UTCTime, [Jwk]))
   }
 
+-- | An empty cache of an issuer's signing keys.
 newJwksCache :: Http -> Text -> IO JwksCache
 newJwksCache http issuer = JwksCache http issuer <$> newIORef Nothing
 

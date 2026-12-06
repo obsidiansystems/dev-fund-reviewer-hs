@@ -23,6 +23,7 @@ data Level
 instance ToJSON Level where toJSON = genericToJSON (enumOptions "Gate" '-')
 instance FromJSON Level where parseJSON = genericParseJSON (enumOptions "Gate" '-')
 
+-- | The level as the comment writes it.
 levelWord :: Level -> Text
 levelWord = \case
   GatePass -> "Pass"

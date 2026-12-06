@@ -56,6 +56,7 @@ newGitHub = do
     firstSet [] = pure Nothing
     firstSet (name : rest) = lookupEnv name >>= maybe (firstSet rest) (\v -> if null v then firstSet rest else pure (Just v))
 
+-- | A client that sends this token with every request.
 gitHubWithToken :: Text -> IO GitHub
 gitHubWithToken token = do
   manager <- newTlsManager
@@ -70,6 +71,7 @@ data GhError
     GhFailed Text
   deriving stock (Eq, Show)
 
+-- | The error in words, for a check's detail or a job's log.
 describeError :: GhError -> Text
 describeError = \case
   GhNotFound -> "GitHub does not have it, or does not show it to the bot"
@@ -127,9 +129,11 @@ ghGetAll gh maxPages path = go 1 []
               | length entries < 100 -> pure (Right (acc <> entries))
               | otherwise -> go (page + 1) (acc <> entries)
 
+-- | POST a JSON body to a REST path and read the JSON answer.
 ghPost :: (ToJSON b, FromJSON a) => GitHub -> Text -> b -> IO (Either GhError a)
 ghPost gh path body = request gh "POST" path (Just (encode body))
 
+-- | PATCH a REST path with a JSON body and read the JSON answer.
 ghPatch :: (ToJSON b, FromJSON a) => GitHub -> Text -> b -> IO (Either GhError a)
 ghPatch gh path body = request gh "PATCH" path (Just (encode body))
 
@@ -279,6 +283,7 @@ instance FromJSON Pull where
       <*> (o .: "base" >>= (.: "ref"))
       <*> o .: "html_url"
 
+-- | An issue of a repository (@owner/name@) by its number.
 getIssue :: GitHub -> Text -> Int -> IO (Either GhError Issue)
 getIssue gh repo number = ghGet gh ("repos/" <> repo <> "/issues/" <> T.pack (show number))
 
@@ -286,5 +291,6 @@ getIssue gh repo number = ghGet gh ("repos/" <> repo <> "/issues/" <> T.pack (sh
 getComments :: GitHub -> Text -> Int -> IO (Either GhError [Comment])
 getComments gh repo number = ghGetAll gh 10 ("repos/" <> repo <> "/issues/" <> T.pack (show number) <> "/comments")
 
+-- | A pull request of a repository (@owner/name@) by its number.
 getPull :: GitHub -> Text -> Int -> IO (Either GhError Pull)
 getPull gh repo number = ghGet gh ("repos/" <> repo <> "/pulls/" <> T.pack (show number))

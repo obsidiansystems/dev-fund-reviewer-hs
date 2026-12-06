@@ -85,6 +85,7 @@ versionAtLeast wanted text = not (null numbers) && padded numbers >= padded want
     padded list = take width (list <> repeat 0)
     width = max (length numbers) (length wanted)
 
+-- | The kernel's version, which must be 5.6 or newer for gVisor.
 kernelRow :: Text -> Row
 kernelRow version = need "kernel" (version <> " (gVisor needs 5.6 or newer)") (versionAtLeast [5, 6] version)
 

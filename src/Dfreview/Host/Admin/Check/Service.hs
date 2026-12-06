@@ -23,6 +23,7 @@ import System.Directory (doesFileExist, doesPathExist)
 exampleFile :: Root -> FilePath
 exampleFile root = rootFile root "sandbox/host/dfreview-host.env.example"
 
+-- | Whether the host service is installed, enabled and running.
 serviceRows :: Root -> IO [Row]
 serviceRows root = do
   enabled <- T.strip . finishedOut <$> run (cmd "systemctl" ["is-enabled", "dfreview-host.service"])

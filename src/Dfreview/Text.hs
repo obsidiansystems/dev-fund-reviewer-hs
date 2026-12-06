@@ -72,5 +72,6 @@ sentenceList = \case
   [x] -> x
   xs -> T.intercalate ", " (init xs) <> " and " <> last xs
 
+-- | The text in lower case.
 lower :: Text -> Text
 lower = T.toLower

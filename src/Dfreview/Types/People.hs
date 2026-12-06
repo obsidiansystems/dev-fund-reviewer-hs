@@ -80,6 +80,7 @@ data Tagging = Tagging
 instance ToJSON Tagging where toJSON = genericToJSON (recordOptions "tagging")
 instance FromJSON Tagging where parseJSON = genericParseJSON (recordOptions "tagging")
 
+-- | The tagging settings when the Fund lists none: at most three tags.
 noTagging :: Tagging
 noTagging = Tagging {taggingMaxTags = 3, taggingAreas = mempty, taggingTopics = [], taggingNever = []}
 

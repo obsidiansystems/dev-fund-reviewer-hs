@@ -39,6 +39,8 @@ data AgentState = AgentState
   -- session has closed or its result is in.
   }
 
+-- | The state a pass starts from: no claims, verdicts, evidence or runs
+-- yet. The flag says whether the pass may still ask for runs.
 emptyState :: Sources -> Facts -> Bool -> AgentState
 emptyState sources facts runsOpen =
   AgentState
