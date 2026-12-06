@@ -173,6 +173,7 @@ makeProposal pull path commit txt =
           , proposalAuthor = pullAuthor pull
           , proposalMergedAt = pullMergedAt pull
           , proposalSection = Nothing
+          , proposalParts = []
           }
     }
 

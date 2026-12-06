@@ -15,27 +15,26 @@ module Dfreview.Spec.Milestone
   , linesText
   ) where
 
-import Data.Char (toUpper)
-import Data.List (unsnoc)
-import Data.Map.Strict (Map)
+import Control.Applicative ((<|>))
+import Data.List (sortOn, unsnoc)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Markdown qualified as Md
 import Dfreview.Regex (Regex, allCaptures, regexI)
-import Dfreview.Spec.Criteria (Entry (..), bodyDrafts, sectionDrafts, wideEntries, wideRest)
-import Dfreview.Spec.Draft (Draft (..), firstOver, kept, maxCriterion, numbered, ranges)
+import Dfreview.Spec.Criteria (bodyDrafts, sectionDrafts)
+import Dfreview.Spec.Draft (Draft (..), firstOver, kept, numbered, ranges)
 import Dfreview.Spec.Find (Found (..), Matched (..))
-import Dfreview.Spec.Labels (Label (..), labelOf)
-import Dfreview.Spec.Page (Line (..), Page, leadOf)
+import Dfreview.Spec.Leads (leadScopes)
+import Dfreview.Spec.Notes (NotJudged (..), capital, linesText, notJudgedNote, overNote)
+import Dfreview.Spec.Page (Page)
 import Dfreview.Spec.Plan (Plan (..), planOf)
 import Dfreview.Spec.Process (isProcess)
 import Dfreview.Spec.Reference (milestoneWord, numKey, numberPattern, severalNamed)
 import Dfreview.Spec.Scope (Scope (..), scopeIn)
 import Dfreview.Spec.Sections (Block (..), Layout (..), Section (..), within)
-import Dfreview.Spec.Walk (sourceOf)
+import Dfreview.Spec.Wide (Entry (..), wideEntries, wideRest)
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
 
 -- | What a proposal gives one milestone.
@@ -52,17 +51,11 @@ data Reading = Reading
   -- milestone that is not the last.
   , readingProcess :: [Criterion]
   -- ^ The sentences about how the Fund decides, as @P1@, @P2@, ...
+  , readingParts :: [(Int, Int)]
+  -- ^ The lines outside the section that the milestone's own criteria
+  -- and the grant's came from, as ranges in line order. They are part of
+  -- the milestone's text.
   , readingNotes :: [Text]
-  }
-  deriving stock (Eq, Show)
-
--- | A criterion of the proposal that this milestone is not judged by.
-data NotJudged = NotJudged
-  { notJudgedText :: Text
-  , notJudgedLine :: Int
-  , notJudgedEnd :: Int
-  , notJudgedMilestones :: [Text]
-  -- ^ The milestones it is set for; none when it is the whole grant's.
   }
   deriving stock (Eq, Show)
 
@@ -80,6 +73,7 @@ bodyReading page =
     , readingGrant = []
     , readingNotJudged = []
     , readingProcess = []
+    , readingParts = []
     , readingNotes = maybe [] (\d -> [overNote (draftLine d) "the issue body"]) over
     }
   where
@@ -96,6 +90,7 @@ milestoneReading page layout found
         , readingGrant = numbered Nothing (ownAcceptance + length general) grant
         , readingNotJudged = notJudged
         , readingProcess = marked
+        , readingParts = sortOn fst (entryParts <> sharedParts <> ranges (kept Nothing ((if replacement then [] else named) <> grant)))
         , readingNotes = map snd notes <> processNote
         }
   | otherwise =
@@ -105,21 +100,24 @@ milestoneReading page layout found
         , readingGrant = []
         , readingNotJudged = []
         , readingProcess = marked
+        , readingParts = []
         , -- the notes on where the criteria come from do not stay with a milestone that has none
           readingNotes = [note | (False, note) <- notes] <> processNote <> [noneNote]
         }
   where
     section = foundSection found
     replacement = sectionReplacement section
-    reads
+    -- the milestones the section is read for: all that its heading names,
+    -- when the heading's title and not a number tied it to the issue
+    readFor
       | not (null (sectionNames section)) && foundMatched found == Title = sectionNames section
       | otherwise = [sectionNumber section]
-    keys = Set.fromList (map numKey reads)
+    keys = Set.fromList (map numKey readFor)
     mine number = Set.member (numKey number) keys
-    name = case reads of
+    name = case readFor of
       [_] -> "Milestone " <> sectionNumber section
-      _ -> severalNamed reads
-    has = if length reads > 1 then "have" else "has"
+      _ -> severalNamed readFor
+    has = if length readFor > 1 then "have" else "has"
     plan = planOf page layout
     final = fmap snd (unsnoc (planOrder plan))
 
@@ -134,14 +132,16 @@ milestoneReading page layout found
       [ note
       | (block, own, _) <- wide
       , not (null own)
-      , let at = linesText [(entryStart e, entryEnd e) | e <- own]
+      , let place = linesText [(entryStart e, entryEnd e) | e <- own]
       , let note
               | replacement =
-                  (False, capital at <> " of the proposal's \"" <> blockHeading block <> "\" section are for the " <> name <> " that an amendment replaced, and are left out.")
+                  (False, capital place <> " of the proposal's \"" <> blockHeading block <> "\" section are for the " <> name <> " that an amendment replaced, and are left out.")
               | otherwise =
-                  (True, name <> " also " <> has <> " acceptance criteria at " <> at <> ", in the proposal's \"" <> blockHeading block <> "\" section.")
+                  (True, name <> " also " <> has <> " acceptance criteria at " <> place <> ", in the proposal's \"" <> blockHeading block <> "\" section.")
       ]
     entryDraftsOf = if replacement then [] else concat [entryDrafts e | (_, own, _) <- wide, e <- own]
+    entryParts = if replacement then [] else [(entryStart e, entryEnd e) | (_, own, _) <- wide, e <- own]
+    sharedParts = if oneMilestone then [(blockStart b, blockEnd b) | b <- sharedBlocks] else []
     sharedBlocks = [block | (block, _, rest) <- wide, not (null rest)]
     sharedAt = linesText [(blockStart b, blockEnd b) | b <- sharedBlocks]
     leads = Map.unions [leadScopes page plan block | block <- sharedBlocks]
@@ -154,7 +154,9 @@ milestoneReading page layout found
 
     oneMilestone = not (null shared) && Set.size (planKeys plan) == 1
     closes = maybe False mine final
-    scoped = [(d, fromMaybe (Named []) (maybe (Map.findWithDefault Nothing (draftLine d) leads) Just (scopeIn plan (draftText d)))) | d <- shared]
+    -- the scope a criterion's own words give, else that of the words over its line, else none
+    scopeOf d = fromMaybe (Named []) (scopeIn plan (draftText d) <|> Map.findWithDefault Nothing (draftLine d) leads)
+    scoped = [(d, scopeOf d) | d <- shared]
     every = if oneMilestone then [] else [d | (d, Every) <- scoped]
     named = if oneMilestone then [] else [d | (d, Named ns) <- scoped, any mine ns]
     grant = if oneMilestone then [] else [d | (d, Named []) <- scoped, closes]
@@ -183,7 +185,7 @@ milestoneReading page layout found
     at ds = "at " <> linesText (ranges (kept Nothing ds))
     -- each note with whether it says where criteria come from
     notes =
-      [ (False, "The proposal's section at " <> linesText [(sectionStart section, sectionEnd section)] <> " names " <> severalNamed (sectionNames section) <> ". Its criteria are read for " <> (if length reads > 1 then "each of them" else name) <> ".")
+      [ (False, "The proposal's section at " <> linesText [(sectionStart section, sectionEnd section)] <> " names " <> severalNamed (sectionNames section) <> ". Its criteria are read for " <> (if length readFor > 1 then "each of them" else name) <> ".")
       | not (null (sectionNames section))
       ]
         <> entryNotes
@@ -202,16 +204,16 @@ milestoneReading page layout found
            | b <- layoutAmendments layout
            , blockStart b /= sectionStart section
            , not (b `within` sectionStart section)
-           , any (\n -> any ((== numKey n) . numKey) (namedIn (blockHeading b))) reads
+           , any (\n -> any ((== numKey n) . numKey) (namedIn (blockHeading b))) readFor
            ]
     processNote =
       [ (if length marked == 1 then "One sentence" else T.pack (show (length marked)) <> " sentences")
           <> " of the proposal's acceptance criteria at "
           <> (if null sharedBlocks then linesText [(blockStart b, blockEnd b) | b <- layoutWide layout] else sharedAt)
           <> (if length marked == 1 then " says" else " say")
-          <> " how the Fund decides, not what is delivered. "
-          <> (if length marked == 1 then "It is" else "They are")
-          <> " listed and not checked."
+          <> " how the Fund decides, not what is delivered, and "
+          <> (if length marked == 1 then "is" else "are")
+          <> " not checked."
       | not (null marked)
       ]
     noneNote = case over of
@@ -230,106 +232,3 @@ namedIn = concat . allCaptures milestoneInHeading
 
 milestoneInHeading :: Regex
 milestoneInHeading = regexI ("\\b(?:" <> milestoneWord <> "\\s*#?\\s*|m(?=\\d))(" <> numberPattern <> ")\\b")
-
--- | The note for a criterion past the bound.
-overNote :: Int -> Text -> Text
-overNote line place =
-  "The criterion at line "
-    <> T.pack (show line)
-    <> " of "
-    <> place
-    <> " runs past "
-    <> T.pack (show maxCriterion)
-    <> " characters, the most the bot reads of one criterion, so none of this milestone's criteria is judged."
-
--- | The note on the criteria a milestone is not judged by: those for the
--- whole grant, with the last milestone that is judged by them, then those
--- for each set of milestones.
-notJudgedNote :: Maybe Text -> [NotJudged] -> Text
-notJudgedNote final xs = "The proposal's acceptance criteria " <> T.intercalate ", and those " clauses <> ", so they are not judged at this milestone."
-  where
-    whole = [x | x <- xs, null (notJudgedMilestones x)]
-    groups = Map.elems (Map.fromListWith (flip (<>)) [(map numKey (notJudgedMilestones x), [x]) | x <- xs, not (null (notJudgedMilestones x))])
-    at group = "at " <> linesText (joined [(notJudgedLine x, notJudgedEnd x) | x <- group])
-    clauses =
-      [ at whole <> " are set for the whole grant" <> maybe "" (", and the bot judges them with the proposal's last milestone, Milestone " <>) final
-      | not (null whole)
-      ]
-        <> [at group <> " are set for " <> forWhom group | group <- groups]
-    forWhom group = case Map.elems (Map.fromList [(numKey n, n) | x <- group, n <- notJudgedMilestones x]) of
-      [one] -> "Milestone " <> one
-      several -> severalNamed several
-    joined = foldr joinUp []
-      where
-        joinUp (a, b) rest = case rest of
-          (c, d) : more | c <= b + 1 -> (a, max b d) : more
-          _ -> (a, b) : rest
-
--- | @"line 78"@, @"lines 301-304, 307-309"@.
-linesText :: [(Int, Int)] -> Text
-linesText spans = word <> " " <> T.intercalate ", " (map one spans)
-  where
-    word = case spans of
-      [(a, b)] | a == b -> "line"
-      _ -> "lines"
-    one (a, b) = if a == b then T.pack (show a) else T.pack (show a) <> "-" <> T.pack (show b)
-
-capital :: Text -> Text
-capital text = maybe text (\(c, rest) -> T.cons (toUpper c) rest) (T.uncons text)
-
--- | For each line of a proposal-wide acceptance section, the scope that
--- the words over it give. The first line of a list item, and a labelled
--- line with text, take it from the paragraph or the label line right
--- before their list (@Each milestone is accepted when:@), else from the
--- nearest heading. Any other line takes the heading's.
-leadScopes :: Page -> Plan -> Block -> Map Int (Maybe Scope)
-leadScopes page plan block = finish (foldl' step start [blockStart block + 1 .. blockEnd block])
-  where
-    source = sourceOf page
-    headingScope0 = scopeIn plan (blockHeading block)
-    start = Lead{leadOut = Map.empty, leadHeading = headingScope0, leadLead = headingScope0, leadPara = [], leadItem = False, leadBlank = False}
-    finish = leadOut
-    put n scope l = l{leadOut = Map.insert n scope (leadOut l)}
-    reset n l =
-      (put n (leadHeading l) l){leadLead = leadHeading l, leadPara = [], leadItem = False, leadBlank = False}
-    step l n = case source n of
-      (_, Blank) -> l{leadBlank = True}
-      (_, Heading h) -> reset n l{leadHeading = scopeIn plan (Md.headingText h)}
-      (_, Rule) -> reset n l
-      (_, TableHead _) -> reset n l
-      (_, TableRest) -> reset n l
-      (_, Bullet _) -> listed n True "" l
-      (raw, Words) -> case labelOf False raw of
-        Just label | not (T.null (labelRest label)) -> listed n False (T.strip raw) l
-        label
-          -- a line right under an item, or one indented after a blank line, goes on with the item
-          | leadItem l && (not (leadBlank l) || leadOf raw > 0) && isNothing label -> (put n (leadHeading l) l){leadBlank = False}
-          | otherwise ->
-              let para = if leadBlank l || not (isNothing label) then [] else leadPara l
-               in (put n (leadHeading l) l){leadPara = T.strip raw : para, leadItem = False, leadBlank = False}
-    listed n bullet t l =
-      let lead = case leadPara l of
-            [] -> leadLead l
-            para -> case scopeIn plan (T.take maxCriterion (Md.plain (T.unwords (reverse para)))) of
-              Just scope -> Just scope
-              Nothing -> leadHeading l
-       in (put n lead l)
-            { leadLead = lead
-            , -- a labelled line that ends in a colon also introduces the list under it
-              leadPara = [t | not bullet, ":" `T.isSuffixOf` t]
-            , leadItem = True
-            , leadBlank = False
-            }
-
--- | What is carried over the lines of a proposal-wide section.
-data Lead = Lead
-  { leadOut :: Map Int (Maybe Scope)
-  , leadHeading :: Maybe Scope
-  -- ^ The scope of the nearest heading.
-  , leadLead :: Maybe Scope
-  -- ^ The scope that the items of the open list get.
-  , leadPara :: [Text]
-  -- ^ The lines of the paragraph before a list, the newest first.
-  , leadItem :: Bool
-  , leadBlank :: Bool
-  }

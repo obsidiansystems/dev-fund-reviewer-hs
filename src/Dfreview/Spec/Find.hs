@@ -15,9 +15,12 @@ module Dfreview.Spec.Find
 
 import Control.Applicative ((<|>))
 import Data.List (find, partition)
+import Data.Maybe (fromMaybe)
 import Dfreview.Spec.Page (Page, lineAt)
-import Dfreview.Spec.Reference (MilestoneRef (..), numKey, sameTitle)
-import Dfreview.Spec.Sections (Layout (..), Section (..), SectionStyle (..), trackerTitle, within)
+import Dfreview.Spec.Reference (numKey, sameTitle)
+import Dfreview.Spec.Sections (Layout (..), Section (..), SectionStyle (..), within)
+import Dfreview.Spec.Sections.Tracker (trackerTitle)
+import Dfreview.Spec.Title (MilestoneRef (..))
 
 -- | What tied a section to the issue's milestone.
 data Matched = NumberAndTitle | Title | Number
@@ -57,7 +60,7 @@ sectionOf page layout want = case pickIn (filter (not . underWide) originals <> 
     let replacement = if sectionReplacement s then Nothing else replacementOf s
      in Tied
           Found
-            { foundSection = maybe s id replacement
+            { foundSection = fromMaybe s replacement
             , foundMatched = matched
             , foundReplaced = fmap (const s) replacement
             }

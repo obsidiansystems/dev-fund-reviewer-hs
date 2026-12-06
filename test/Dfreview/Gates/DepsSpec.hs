@@ -154,6 +154,7 @@ mergedProposal =
     , proposalAuthor = "someone"
     , proposalMergedAt = Just (at "2026-10-01T10:00:00Z")
     , proposalSection = Just (1, 2)
+    , proposalParts = []
     }
 openProposal = mergedProposal{proposalMergedAt = Nothing}
 

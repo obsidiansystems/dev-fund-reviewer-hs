@@ -10,6 +10,7 @@ module Dfreview.Spec.Bare
   , labelUnderItem
   ) where
 
+import Control.Applicative ((<|>))
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
 import Data.Maybe (isJust)
@@ -64,7 +65,7 @@ bareBullets source from to underMilestone = map finish (IntMap.elems (bareDrafts
       (_, TableHead _) -> ended b
       (_, TableRest) -> ended b
       (raw, Words) -> wordsLine n raw b
-      (raw, Bullet item) -> bulletLine n raw item b
+      (_, Bullet item) -> bulletLine n item b
 
     wordsLine n raw b
       | maybe False isLabel (labelOf False raw) = ended b
@@ -77,7 +78,7 @@ bareBullets source from to underMilestone = map finish (IntMap.elems (bareDrafts
       where
         t = T.strip raw
 
-    bulletLine n raw item b
+    bulletLine n item b
       | Just rest <- acceptanceText content =
           let (i, made) = new (draft Acceptance rest n) b
            in made
@@ -93,17 +94,18 @@ bareBullets source from to underMilestone = map finish (IntMap.elems (bareDrafts
               let (i, made) = new (draft Deliverable content n) (ended b)
                in made{bareItem = Just i, bareLast = Just i, bareOpen = [(i, itemColumn item)]}
       | otherwise =
+          -- nested under the acceptance criterion when it stands further in than that one, else under the deliverable
           let underAccept = case bareAccept b of
                 Just (i, indent) | itemIndent item > indent -> Just i
                 _ -> Nothing
-              under = maybe (bareItem b) Just underAccept
+              under = underAccept <|> bareItem b
               kept
                 | isJust underAccept = b
                 | otherwise = b{bareAccept = Nothing, bareOpen = filter ((/= fmap fst (bareAccept b)) . Just . fst) (bareOpen b)}
-           in (maybe kept (\i -> change i (\d -> append (joinOr (afterColon d) d) (T.strip content) n d) kept) under){bareLast = under}
+              added i = change i (\d -> append (joinOr (afterColon d) d) (T.strip content) n d) kept
+           in (maybe kept added under){bareLast = under}
       where
         content = itemContent item
-        _ = raw
 
 -- | The join before a nested item or a paragraph: none when the draft has
 -- no text of its own yet, as an acceptance label with nothing after it.
@@ -116,7 +118,7 @@ afterColon d = if ":" `T.isSuffixOf` draftText d then " " else "; "
 new :: Draft -> Bare -> (Int, Bare)
 new d b = (i, b{bareDrafts = IntMap.insert i d (bareDrafts b)})
   where
-    i = IntMap.size (bareDrafts b)
+    i = maybe 0 ((+ 1) . fst) (IntMap.lookupMax (bareDrafts b))
 
 change :: Int -> (Draft -> Draft) -> Bare -> Bare
 change i f b = b{bareDrafts = IntMap.adjust f i (bareDrafts b)}

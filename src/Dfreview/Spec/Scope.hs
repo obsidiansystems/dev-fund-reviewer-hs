@@ -17,7 +17,7 @@ module Dfreview.Spec.Scope
 import Data.Containers.ListUtils (nubOrdOn)
 import Data.List (sortOn, unsnoc)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -94,7 +94,7 @@ mentionsIn plan text = sortOn mentionAt (both <> phases)
         go [] _ _ = []
         go ((place, whole, groups) : more) others reached =
           let others' = dropWhile ((<= place) . mentionEnd) others
-              inside = place < reached || maybe False ((<= place) . mentionAt) (fmap fst (uncons' others'))
+              inside = place < reached || maybe False ((<= place) . mentionAt) (listToMaybe others')
               end = place + T.length whole
               list = listAfter (first groups) (T.take listRoom (T.drop end text)) (plural groups)
               reached' = end + maybe 0 severalLength list
@@ -104,9 +104,6 @@ mentionsIn plan text = sortOn mentionAt (both <> phases)
            in if inside
                 then go more others' reached
                 else [made | not (null numbers)] <> go more others' reached'
-    uncons' xs = case xs of
-      x : rest -> Just (x, rest)
-      [] -> Nothing
     charAt i = if i < 0 then "" else T.take 1 (T.drop i text)
 
 -- | The milestones that a mention sets a text for, by the words around
@@ -143,11 +140,8 @@ scopeOf plan text m
       | otherwise = "\0" <> T.take 120 (T.drop (mentionAt m - 120) text)
     after = T.take 120 (T.drop (mentionEnd m) text)
     numbers = mentionNumbers m
-    first = fromMaybe "" (fmap fst (uncons'' numbers))
+    first = fromMaybe "" (listToMaybe numbers)
     final = maybe "" snd (unsnoc numbers)
-    uncons'' xs = case xs of
-      x : rest -> Just (x, rest)
-      [] -> Nothing
     from n inclusive = [x | x <- planOrder plan, let c = compareNumbers x n, c == GT || (inclusive && c == EQ)]
     upTo n inclusive = [x | x <- planOrder plan, let c = compareNumbers x n, c == LT || (inclusive && c == EQ)]
     -- "Milestone 3+", "Milestone 2 onward": the later milestones too

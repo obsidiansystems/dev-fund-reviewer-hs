@@ -19,6 +19,7 @@ module Dfreview.Spec.Draft
   , numbered
   , firstOver
   , ranges
+  , joinRanges
   ) where
 
 import Data.List (sortOn)
@@ -28,7 +29,7 @@ import Data.Text qualified as T
 import Data.Vector qualified as V
 import Dfreview.Markdown qualified as Md
 import Dfreview.Spec.Reference (norm)
-import Dfreview.Spec.Sentences (sentences)
+import Dfreview.Spec.Sentences (sentencesAt)
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
 
 -- | One criterion before it is numbered.
@@ -103,7 +104,7 @@ stated kind text line =
 -- as one paragraph. Each line is given with its number. A sentence that
 -- ends in a colon stays, since it can hold a count.
 proseDrafts :: CriterionKind -> [(Int, Text)] -> [Draft]
-proseDrafts kind parts = go (Md.seenText whole) firstLine 0 starts (sentences whole)
+proseDrafts kind parts = go firstLine starts (sentencesAt whole)
   where
     -- the lines are read as one paragraph, so that emphasis, a link or
     -- code that runs over a line end is read as GitHub reads it
@@ -116,18 +117,15 @@ proseDrafts kind parts = go (Md.seenText whole) firstLine 0 starts (sentences wh
       [] -> 0
 
     -- Each sentence with the lines it starts and ends on. The arguments
-    -- are the rest of the paragraph, the line and the place reached, the
-    -- line starts still ahead, and the sentences still to place.
-    go :: Text -> Int -> Int -> [(Int, Int)] -> [Text] -> [Draft]
-    go _ _ _ _ [] = []
-    go rest line place ahead (s : more) =
-      let (before, found) = T.breakOn s rest
-          at = place + T.length before
-          end = at + T.length s
-          (passed, later) = span ((<= at) . fst) ahead
+    -- are the line reached, the pieces still ahead, and the sentences
+    -- still to place.
+    go :: Int -> [(Int, Int)] -> [(Int, Text)] -> [Draft]
+    go _ _ [] = []
+    go line ahead ((at, s) : more) =
+      let (passed, later) = span ((<= at) . fst) ahead
           first = foldl' (\_ (_, n) -> n) line passed
-          final = foldl' (\_ (_, n) -> n) first (takeWhile ((< end) . fst) later)
-       in (stated kind s first){draftEnd = final} : go (T.drop (T.length s) found) first end later more
+          final = foldl' (\_ (_, n) -> n) first (takeWhile ((< at + T.length s) . fst) later)
+       in (stated kind s first){draftEnd = final} : go first later more
 
 -- | Add a nested item or a paragraph to a draft, after the given join.
 -- Past 'maxCriterion' nothing is added and the draft is marked.
@@ -197,8 +195,12 @@ firstOver drafts = case sortOn draftLine (filter draftOver drafts) of
 -- | The lines some drafts take, as ranges in line order. Ranges that touch
 -- are joined.
 ranges :: [Draft] -> [(Int, Int)]
-ranges = reverse . foldl' joinUp [] . sortOn draftLine
+ranges drafts = joinRanges [(draftLine d, draftEnd d) | d <- drafts]
+
+-- | Some ranges of lines in line order, with those that touch joined.
+joinRanges :: [(Int, Int)] -> [(Int, Int)]
+joinRanges = reverse . foldl' joinUp [] . sortOn fst
   where
-    joinUp done d = case done of
-      (start, end) : before | draftLine d <= end + 1 -> (start, max end (draftEnd d)) : before
-      _ -> (draftLine d, draftEnd d) : done
+    joinUp done (from, to) = case done of
+      (start, end) : before | from <= end + 1 -> (start, max end to) : before
+      _ -> (from, to) : done

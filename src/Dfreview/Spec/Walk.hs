@@ -24,7 +24,7 @@ module Dfreview.Spec.Walk
 
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
-import Data.Maybe (isJust, mapMaybe)
+import Data.Maybe (isJust, isNothing, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -92,15 +92,15 @@ walk source from to base skip = settled (go from start)
         , walkOwn = Nothing
         , walkText = Nothing
         }
-    settled w = map finish (mapMaybe (`IntMap.lookup` walkDrafts w) (reverse (walkOut w)))
+    settled w = map finish (reverse (mapMaybe (`IntMap.lookup` walkDrafts w) (walkOut w)))
 
     go n w
       | n > to = endBlock w
       | Set.member n skip = go (n + 1) (skipped n (snd (source n)) w)
       | otherwise = case source n of
           (_, TableHead table) ->
-            let rows = [d | d <- tableDrafts table Nothing, not (Set.member (draftLine d) skip)]
-                after = foldl' (flip settle) ((endBlock w){walkMode = base}) rows
+            let cells = [d | d <- tableDrafts table Nothing, not (Set.member (draftLine d) skip)]
+                after = foldl' (flip settle) ((endBlock w){walkMode = base}) cells
              in go (foldl' max n (map Md.rowLine (Md.tableRows table)) + 1) after
           (_, Blank) -> go (n + 1) ((endPara (endText w)){walkCont = Nothing})
           (_, Heading heading) ->
@@ -142,12 +142,15 @@ walk source from to base skip = settled (go from start)
       , null (walkPara w) =
           w
       -- "- **Payment:**", or a bold line that is no list item, ends the list
-      | closes name || null bullet =
+      | closes name || isNothing bullet =
           let mode = if closes name then Nothing else base
               ended = (endBlock w){walkMode = mode}
            in case mode of
                 -- in the proposal-wide section "**Code Quality:** All code ..." is an item
-                Just kind | not (T.null rest) -> let (i, made) = new (draft kind (T.strip raw) n) ended in made{walkBullets = i : walkBullets made, walkCont = Just i}
+                Just kind
+                  | not (T.null rest) ->
+                      let (i, made) = new (draft kind (T.strip raw) n) ended
+                       in made{walkBullets = i : walkBullets made, walkCont = Just i}
                 _ -> ended
       -- "- **Public API v1:** REST endpoints" inside a list is an item
       | otherwise = plainLine n raw bullet w
@@ -202,7 +205,11 @@ joinAfter d = if ":" `T.isSuffixOf` draftText d then " " else "; "
 new :: Draft -> Walk -> (Int, Walk)
 new d w = (i, w{walkDrafts = IntMap.insert i d (walkDrafts w)})
   where
-    i = IntMap.size (walkDrafts w)
+    i = maybe 0 (+ 1) (newest w)
+
+-- | The number of the draft made last.
+newest :: Walk -> Maybe Int
+newest = fmap fst . IntMap.lookupMax . walkDrafts
 
 change :: Int -> (Draft -> Draft) -> Walk -> Walk
 change i f w = w{walkDrafts = IntMap.adjust f i (walkDrafts w)}
@@ -220,9 +227,8 @@ endText :: Walk -> Walk
 endText w = case walkText w of
   Nothing -> w
   Just (kind, parts) ->
-    let before = IntMap.size (walkDrafts w)
-        made = foldl' (flip settle) w (proseDrafts kind (reverse parts))
-        lastMade = if IntMap.size (walkDrafts made) > before then Just (IntMap.size (walkDrafts made) - 1) else Nothing
+    let made = foldl' (flip settle) w (proseDrafts kind (reverse parts))
+        lastMade = if newest made == newest w then Nothing else newest made
      in made{walkText = Nothing, walkOwn = fmap (\(column, _) -> (column, lastMade)) (walkOwn made)}
 
 -- | A paragraph ends: its sentences may be criteria of the open part.

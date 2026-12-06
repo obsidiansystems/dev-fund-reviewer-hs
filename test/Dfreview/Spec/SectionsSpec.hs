@@ -4,8 +4,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Spec.Find (Found (..), Matched (..), Tie (..), findSection, sectionOf)
 import Dfreview.Spec.Page (pageOf)
-import Dfreview.Spec.Reference (milestoneOf)
 import Dfreview.Spec.Sections
+import Dfreview.Spec.Title (milestoneOf)
 import Test.Hspec
 
 -- | The section that an issue with this title is tied to.

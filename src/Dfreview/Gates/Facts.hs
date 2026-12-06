@@ -18,7 +18,7 @@ module Dfreview.Gates.Facts
   ) where
 
 import Data.Aeson (FromJSON (..), object, withObject, (.:), (.:?), (.=))
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
@@ -172,9 +172,11 @@ pullStateName = \case
   PullClosed -> "closed"
   PullMerged -> "merged"
 
--- | The milestone's section of the proposal, when the spec loader found
--- one: the lines from the first to the last.
+-- | The milestone's text in the proposal, when the spec loader found its
+-- section: the section, then the lines outside it that hold criteria of
+-- the milestone.
 sectionTextOf :: Proposal -> Maybe Text
 sectionTextOf proposal = do
   (from, to) <- proposalSection proposal
-  lineRange from to (proposalText proposal)
+  section <- lineRange from to (proposalText proposal)
+  pure (T.intercalate "\n" (section : mapMaybe (\(a, b) -> lineRange a b (proposalText proposal)) (proposalParts proposal)))

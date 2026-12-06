@@ -7,18 +7,21 @@ module Dfreview.Spec
   ) where
 
 import Data.Containers.ListUtils (nubOrd)
-import Data.Maybe (isJust, listToMaybe)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.GitHub (GitHub, Issue (..))
-import Dfreview.Spec.Find (Found (..), findSection)
-import Dfreview.Spec.Milestone (NotJudged (..), Reading (..), bodyReading, linesText, milestoneReading, readingCriteria)
+import Dfreview.Spec.Find (Found (..), sectionOf)
+import Dfreview.Spec.Find qualified as Find
+import Dfreview.Spec.Milestone (Reading (..), bodyReading, milestoneReading, readingCriteria)
+import Dfreview.Spec.Notes (NotJudged (..), linesText)
 import Dfreview.Spec.Page (Page, pageOf)
 import Dfreview.Spec.Proposal (Loaded (..), ReadResult (..), readProposal)
 import Dfreview.Spec.Proposal.File (fieldValue)
-import Dfreview.Spec.Reference (MilestoneRef (..), milestoneOf, proposalPrs)
+import Dfreview.Spec.Reference (proposalPrs)
 import Dfreview.Spec.Sections (Layout, Section (..), layoutOf)
+import Dfreview.Spec.Title (MilestoneRef (..), milestoneOf)
 import Dfreview.Types.Milestone
   ( Criterion (..)
   , CriterionKind (..)
@@ -71,28 +74,45 @@ tryPrs gh cutoff ref n = go [] Nothing
       result <- readProposal gh cutoff pr
       case result of
         ReadNone why notes -> go ((pr, why, notes) : reasons) open rest
-        ReadFiles loads notes -> case firstSection loads of
-          Nothing ->
-            go
-              ((pr, "PR #" <> showText pr <> " has no section for Milestone " <> n, notes) : reasons)
-              open
-              rest
-          Just tie
+        ReadFiles loads notes -> case (tiesOf loads, guessed loads) of
+          (tie : _, _)
             | isMerged (loadedProposal (tieLoaded tie)) -> pure (Just (pr, tie, notes), reverse reasons)
             | otherwise ->
                 go
                   ((pr, "PR #" <> showText pr <> " is not merged", notes) : reasons)
                   (Just (pr, tie, notes))
                   rest
+          ([], True) ->
+            go
+              ( ( pr
+                , "PR #"
+                    <> showText pr
+                    <> " names Milestone "
+                    <> n
+                    <> " only in headings that name several milestones, and the number alone does not say which is meant"
+                , notes
+                )
+                  : reasons
+              )
+              open
+              rest
+          ([], False) ->
+            go
+              ((pr, "PR #" <> showText pr <> " has no section for Milestone " <> n, notes) : reasons)
+              open
+              rest
 
-    firstSection loads =
-      listToMaybe
-        [ Tie{tieLoaded = loaded, tiePage = page, tieLayout = layout, tieFound = found}
-        | loaded <- loads
-        , let page = pageOf (proposalText (loadedProposal loaded))
-        , let layout = layoutOf page
-        , Just found <- [findSection page layout ref]
-        ]
+    found loads =
+      [ (loaded, page, layout, sectionOf page layout ref)
+      | loaded <- loads
+      , let page = pageOf (proposalText (loadedProposal loaded))
+      , let layout = layoutOf page
+      ]
+    tiesOf loads =
+      [ Tie{tieLoaded = loaded, tiePage = page, tieLayout = layout, tieFound = section}
+      | (loaded, page, layout, Find.Tied section) <- found loads
+      ]
+    guessed loads = not (null [() | (_, _, _, Find.Guess _) <- found loads])
 
 isMerged :: Proposal -> Bool
 isMerged proposal = isJust (proposalMergedAt proposal)
@@ -113,7 +133,11 @@ fromProposal pr tie notes number =
     proposal0 = loadedProposal (tieLoaded tie)
     text = proposalText proposal0
     section = foundSection (tieFound tie)
-    proposal = proposal0{proposalSection = Just (sectionStart section, sectionEnd section)}
+    proposal =
+      proposal0
+        { proposalSection = Just (sectionStart section, sectionEnd section)
+        , proposalParts = readingParts reading
+        }
     reading = milestoneReading (tiePage tie) (tieLayout tie) (tieFound tie)
     criteria = readingCriteria reading
     merged = isMerged proposal0

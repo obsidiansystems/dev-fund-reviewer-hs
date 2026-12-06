@@ -118,7 +118,7 @@ All modules are under `src/Dfreview/`.
 | `Job/` | One module for each job of a review. `Job.Review` runs the whole sequence in one process. | `Job.Review.reviewChain` |
 | `Trigger`, `Trigger/` | Decides whether an event starts a run, and whether the run counts against the grantee's daily limit. | `Trigger.decide` |
 | `People`, `State`, `Kind`, `Grantees`, `Champion` | Works out who is who on an issue. Reads and writes the bot's state, which is stored in a hidden line of its own comment. | `Trigger.Facts.readFacts` |
-| `Spec`, `Spec/` | Reads the milestone's criteria from the approved proposal. | `Spec.loadSpec` |
+| `Spec`, `Spec/` | Reads the milestone's criteria from the approved proposal. `Spec.Page` parses the text once, `Spec.Find` ties the issue to a section, and `Spec.Milestone` gathers what the milestone is judged by. | `Spec.loadSpec`, `Spec.Milestone.milestoneReading` |
 | `Gates`, `Gates/` | The committee's gates, which are configured in `config/gates.yml`. | `Gates.runGates` |
 | `Checks/`, `Workspace`, `Registry` | The code checks that are run on a delivery. | `Job.Checks.checksJob` |
 | `Evidence/` | Checks the report against `criteria/evidence-checklist.json`. | `Evidence.Decide.decideWith` |

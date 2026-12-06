@@ -25,8 +25,8 @@ import Data.Text qualified as T
 import Dfreview.Spec.Find (findSection)
 import Dfreview.Spec.Milestone (Reading (..), bodyReading, milestoneReading, readingCriteria)
 import Dfreview.Spec.Page (pageOf)
-import Dfreview.Spec.Reference (milestoneOf)
 import Dfreview.Spec.Sections (layoutOf)
+import Dfreview.Spec.Title (milestoneOf)
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
 import Test.Hspec
 

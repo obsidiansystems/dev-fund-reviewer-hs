@@ -34,7 +34,6 @@ import CMarkGFM (NodeType (..))
 import Data.List (nub)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Markdown.Hidden (Hidden (..), hidden, visible)
 import Dfreview.Markdown.Blocks
   ( Heading (..)
   , Row (..)
@@ -44,10 +43,11 @@ import Dfreview.Markdown.Blocks
   , headingsIn
   , itemLinesIn
   , ruleLinesIn
-  , seenOf
   , seenLines
+  , seenOf
   , tablesIn
   )
+import Dfreview.Markdown.Hidden (Hidden (..), hidden, visible)
 import Dfreview.Markdown.Node (Node, childrenOf, everyNode, inlineText, lineOf, parse, typeOf)
 import Dfreview.Regex (Regex, allCaptures, regex)
 

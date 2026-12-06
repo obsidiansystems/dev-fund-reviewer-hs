@@ -69,23 +69,59 @@ Everything here was written in one sitting and has only unit tests of its pure p
 
 ## The proposal reader, compared with the prototype's
 
-To compare the two readers, the prototype's reader was run on the proposal texts among its fixtures. Its output is now the expected result of the test `Spec.RealProposalsSpec`; `test/fixtures/proposals/README.md` says how the files were made. Of 36 milestones, 18 were read differently at first, and each change below made some of them agree. The fixtures hold only seven proposals, so each change should also be checked against proposals that are not among them.
+The reader of a proposal's criteria (`Dfreview.Spec.*`) was rewritten in this round. It now follows the prototype's rules one for one, and reads the structure of the Markdown from `cmark-gfm`'s tree, where the prototype finds it with patterns on raw lines.
 
-In this list, a *criteria label* is a label or heading such as "Deliverables", "Acceptance criteria" or "Verification".
+### How the two were compared
 
-- **Labels that are not criteria labels** (`Spec.Labels`, the constructor `Other`). A bullet such as `- **Estimated delivery:** Month 2` or `- **Payment:** ...` used to be read as a deliverable. It now yields no criterion, and it closes the list of criteria that was open before it. The list of these labels is copied from the prototype.
-- **In a section that has criteria labels, only what is under them is read** (`Spec.Criteria.labelledDrafts`). Bullets that stood under no criteria label used to be read as deliverables. Bullets are now read that way only in a section that has no criteria label at all (`plainDrafts`).
-- **A bold label needs no colon.** `**Acceptance Criteria.** Demonstrated on DevNet:` is a label, and the text after it is a criterion.
-- **Sentences under a criteria label are criteria**, where before only list items were. A paragraph under `### Target` gives one criterion for each sentence, each with the line it starts on.
-- **Tables inside a section.** A table with a deliverables column or an acceptance column gives criteria from each cell of those columns: a deliverable cell is one criterion as it stands, and an acceptance cell gives one criterion for each sentence. A section that is a table row now records the kind of each of its cells (`sectionCells`). Before, every cell was read as acceptance criteria.
-- **A list item that ends in a colon** is joined to its first nested item with a space. Before, a semicolon was put between them, as it still is between the nested items themselves.
-- **Replacement sections** (`Spec.Sections`). A section replaces the milestone's original one when its heading says so (`### Replacement Milestone 1: ...`, `Milestone 2 (Amended)`), or when it stands under a heading that names an amendment. `findSection` returns the replacement.
-- **The proposal's last milestone** (`Spec.Scope`). A table row inside another milestone's section is no longer counted as a milestone of the proposal. Before, such a row could be taken for the last milestone, and the criteria that apply to the whole grant were then judged at the wrong one.
-- **Order of the proposal-wide criteria** (`Spec.Scope`). The criteria a milestone is judged by are now listed in this order: those that name the milestone, those that hold for every milestone, those that apply to the whole grant.
-- **A phrase such as `the Milestone 4 adoption gate`** now counts as naming Milestone 4 (`Spec.Scope.ownPart`).
-- **Line numbers of proposal-wide sentences** (`Spec.Criteria.proseDrafts`). A sentence on the first line of a paragraph was given line 0. It is now given the line it starts on.
+The prototype's reader was run on three sets of texts, and its output is the expected result of the test `Spec.RealProposalsSpec`. `test/fixtures/proposals/README.md` says how the files are made.
 
-Two readings are the same in both readers and look wrong:
+| Texts | Cases | Agree | Differ, with a listed reason |
+|---|---|---|---|
+| Seven proposals among the prototype's fixtures, and two issue bodies | 38 | 38 | 0 |
+| Every proposal text that the prototype's own tests give its reader | 392 milestones | 392 | 0 |
+| Every issue body that those tests give it | 123 | 111 | 12 |
+
+A case agrees when the two readers give the same criteria: the same ids, kinds, line numbers and words, and the same counts of criteria that are not judged and of sentences about how the Fund decides. Marks of emphasis and inline code are left out of the comparison.
+
+Before the rewrite, 160 of the 515 recorded cases differed. Adding rules one at a time to the first reader did not close the gap, because the prototype's reader is a state machine over lines, and its rules depend on one another.
+
+### What changed, and where to look
+
+- **`Spec.Walk`** is the core: one pass over the lines of a section that keeps what is open. Its module comment states the rules. `Spec.Bare` does the same for a section with no labelled list.
+- **`Spec.Page.classify`** decides what each line is. A line is a list item, a heading, a rule or a table row only where `cmark-gfm` says so.
+- **`Spec.Find`** ties an issue to a section by number and title. When two headings have the same milestone number, the first is now taken, unless the issue's title says which one is meant. Before, neither was taken. This follows the prototype.
+- **`Spec.Scope`** decides from a criterion's wording for whom it is set. It holds most of the patterns, and it is the part that the planned model call would replace.
+- **A criterion longer than 8,000 characters leaves its milestone with no criteria**, and a note says so (`Spec.Draft.maxCriterion`). The reasoning: judging the first 8,000 characters of a promise could pass the milestone on part of what was promised.
+- **An issue body is read whole.** The first reader read only the body's section for the issue's milestone.
+- **The dependency gate now reads more of the proposal** (`Gates.Facts.sectionTextOf`, `Proposal.proposalParts`). The milestone's text is its section together with the lines of the proposal-wide acceptance section that it is judged by. So a pull request that is named only in such a line now counts as a dependency.
+
+### The twelve cases that still differ
+
+`test/fixtures/proposals/differences.json` lists them in five groups. In four groups the bot follows what GitHub shows, and I think it is right. The fifth is a shortcoming of the bot.
+
+- **Raw HTML (8 cases).** The bot reads the words that GitHub shows for raw HTML, and never the tags. The prototype keeps the tags as words of the criterion, so `<p>Release notes</p>` is a criterion that starts with `<p>`.
+- **An image (1 case).** The bot leaves an image out of a criterion. The prototype keeps the image's alternative text.
+- **A link whose address holds brackets (1 case).** The prototype ends the address at the first closing bracket.
+- **A table row broken over two lines (1 case).** GitHub shows the second line as a row, and the bot reads it as one.
+- **A link written with a reference, `[text][name]` (1 case, a shortcoming).** The bot reads each paragraph of criteria on its own, without the link definitions of the rest of the page. The brackets therefore stay in the criterion's words. Nothing is lost, but the text reads badly.
+
+### Not carried over, or not compared
+
+- **A line that starts with "•" is no list item.** The prototype reads it as one. GitHub does not, and no fixture has such a line.
+- **The notes are plainer.** The prototype's note on a line whose sentences are set for different milestones says "in part of line 13". The bot's notes name whole lines.
+- **What a reader does not see** is taken out by `Markdown.visible` (HTML comments and invisible characters) before the page is read. The prototype's own function for this does more: it also decodes character references that hide characters, and rewrites reference-style links. The two have not been compared case by case.
+- **The loader** (`Spec.loadSpec`) was not compared. It says why no section was tied, including the case of a guess, but the prototype's loader has more notes, for example on a title that names several milestones.
+
+### Speed, and two findings about libraries
+
+The first reader took minutes on some texts of the size that GitHub allows for an issue body. The causes were in this code: lines were looked up in a list, the text was parsed again for every paragraph, and a sentence was searched from its start for every character. The reader now parses the text once (`Spec.Page`) and reads it in a time that grows with its length. Two tests in `Spec.CriteriaSpec` hold it to that with a time limit.
+
+Two costs remain that come from libraries. Both were measured in this round, and neither is fixed.
+
+- **`cmark-gfm`'s Haskell binding takes about 27 µs for each node** when it copies the parsed tree out of C. The C parser needs 1 ms for a text on which the copy needs 108 ms. The likely cause: the binding makes a safe foreign call for every field of every node, from inside a recursion that is as deep as a block has siblings, and each safe call makes GHC's runtime walk the stack. A body of 32,000 lines therefore still takes about 2 s to read. This should be reported to the binding's maintainers.
+- **The `pcre2` package finds all matches of a pattern in a time that grows with the square of their number.** 4,000 matches took 0.1 s and 16,000 took 1.3 s. The sentence splitter had used a pattern for this, and now makes one pass by hand (`Spec.Sentences.starts`). Other callers of `Regex.allMatches` and `Regex.allCaptures` on long texts have the same cost; they were not looked at.
+
+### Two readings that both readers share and that look wrong
 
 - In the Nodejumper proposal, Milestone 4 holds a table of payment tranches. Both readers take its rows for milestone sections, and number them 150, 160 and 910 after the amounts in the table's payout column.
 - Both read a lead-in such as "Demonstrated on DevNet:" as a criterion of its own.

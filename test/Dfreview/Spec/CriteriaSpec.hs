@@ -6,8 +6,8 @@ import Data.Text qualified as T
 import Dfreview.Spec.Find (findSection)
 import Dfreview.Spec.Milestone (Reading (..), milestoneReading, readingCriteria)
 import Dfreview.Spec.Page (pageOf)
-import Dfreview.Spec.Reference (milestoneOf)
 import Dfreview.Spec.Sections (layoutOf)
+import Dfreview.Spec.Title (milestoneOf)
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
 import System.Timeout (timeout)
 import Test.Hspec
@@ -64,6 +64,28 @@ spec = describe "Dfreview.Spec.Criteria" $ do
         reading = readingFor long "1"
     readingCriteria <$> reading `shouldBe` Just []
     fmap (any ("runs past 8000 characters" `T.isInfixOf`) . readingNotes) reading `shouldBe` Just True
+
+  -- The acceptance heading stands above the milestones' level. At their
+  -- level it would be part of the last milestone's section.
+  it "counts the proposal-wide lines that a milestone is judged by as part of its text" $ do
+    let doc =
+          T.unlines
+            [ "### Milestone 1: Alpha"
+            , "- **Deliverables:** A wallet for every user."
+            , ""
+            , "### Milestone 2: Beta"
+            , "- **Deliverables:** A beta for every user."
+            , ""
+            , "## Acceptance Criteria"
+            , ""
+            , "- **Milestone 2:** the fix example/repo#12 is released."
+            , "- All code is published under Apache 2.0."
+            ]
+    -- Milestone 2 is the last: its own entry, and the criterion of the whole grant
+    fmap readingParts (readingFor doc "2") `shouldBe` Just [(9, 9), (10, 10)]
+    fmap (map criterionText . readingCriteria) (readingFor doc "2")
+      `shouldBe` Just ["A beta for every user.", "the fix example/repo#12 is released.", "All code is published under Apache 2.0."]
+    fmap readingParts (readingFor doc "1") `shouldBe` Just []
 
 draftsFor :: Text -> Text -> [Criterion]
 draftsFor text number = maybe [] readingCriteria (readingFor text number)

@@ -47,4 +47,12 @@ node test/fixtures/proposals/expected.mts <prototype checkout> test/fixtures/pro
 
 The test therefore compares two readers; it does not say what the right reading is. Where the two agree on something odd, both have the oddity. One example is in the Nodejumper proposal: Milestone 4 holds a table of payment tranches, and both readers take its rows for milestone sections, numbered 150, 160 and 910 after the amounts in the "Tranche payout" column.
 
-The first comparison found that 18 of 36 milestones were read differently. `docs/review-notes.md` lists the changes to the reader that made them agree.
+## How far the two readers agree
+
+| Fixtures | Cases | Agree | Listed in `differences.json` |
+|---|---|---|---|
+| The named files | 38 | 38 | 0 |
+| `cases-proposals.json` | 392 milestones | 392 | 0 |
+| `cases-bodies.json` | 123 bodies | 111 | 12 |
+
+`docs/review-notes.md` says how the reader came to agree, and gives the reasons for the 12 in plain words.

@@ -62,6 +62,11 @@ data Proposal = Proposal
   -- nobody has approved its text.
   , proposalSection :: Maybe (Int, Int)
   -- ^ The first and last line of this milestone's section.
+  , proposalParts :: [(Int, Int)]
+  -- ^ The lines outside that section which hold criteria of this
+  -- milestone: its entries in the proposal-wide acceptance section, the
+  -- criteria there that name it, and at the last milestone those of the
+  -- whole grant.
   }
   deriving stock (Eq, Show, Generic)
 

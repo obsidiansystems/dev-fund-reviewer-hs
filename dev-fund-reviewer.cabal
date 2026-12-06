@@ -208,7 +208,9 @@ library
     Dfreview.Spec.Draft
     Dfreview.Spec.Find
     Dfreview.Spec.Labels
+    Dfreview.Spec.Leads
     Dfreview.Spec.Milestone
+    Dfreview.Spec.Notes
     Dfreview.Spec.Page
     Dfreview.Spec.Plan
     Dfreview.Spec.Process
@@ -216,10 +218,15 @@ library
     Dfreview.Spec.Proposal.File
     Dfreview.Spec.Reference
     Dfreview.Spec.Scope
+    Dfreview.Spec.Section
     Dfreview.Spec.Sections
+    Dfreview.Spec.Sections.Names
+    Dfreview.Spec.Sections.Tracker
     Dfreview.Spec.Sentences
     Dfreview.Spec.Tables
+    Dfreview.Spec.Title
     Dfreview.Spec.Walk
+    Dfreview.Spec.Wide
     Dfreview.State
     Dfreview.Text
     Dfreview.Toml

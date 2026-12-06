@@ -2,6 +2,7 @@ module Dfreview.Spec.ReferenceSpec (spec) where
 
 import Data.Text (Text)
 import Dfreview.Spec.Reference
+import Dfreview.Spec.Title
 import Test.Hspec
 
 numberOf :: Text -> Maybe Text
