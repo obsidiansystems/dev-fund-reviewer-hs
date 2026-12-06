@@ -3,7 +3,7 @@ module Dfreview.AsOfSpec (spec) where
 import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.AsOf (Revision (..), revisionAt, splitAtCutoff)
+import Dfreview.AsOf (IssueEdits (..), Rename (..), Revision (..), bodyAt, revisionAt, splitAtCutoff, titleAt)
 import Dfreview.GitHub (Comment (..))
 import Test.Hspec
 
@@ -52,3 +52,38 @@ spec = describe "Dfreview.AsOf" $ do
 
     it "reads nothing when no revision is as old as the cutoff" $
       revisionAt (at 3 12) revisions `shouldBe` Nothing
+
+  describe "titleAt" $ do
+    let rename when previous = Rename{renameAt = when, renamePrevious = previous}
+        renamed = edits{editsRenames = [rename (at 2 10) "Milestone 1", rename (at 7 10) "Milestone 2: delivery", rename (at 9 10) "Milestone 2: accepted"]}
+    it "reads the title that the first rename after the cutoff replaced" $
+      titleAt (at 5 12) "Milestone 2: paid" renamed `shouldBe` Just "Milestone 2: delivery"
+    it "reads today's title when nothing renamed the issue since" $
+      titleAt (at 10 12) "Milestone 2: paid" renamed `shouldBe` Just "Milestone 2: paid"
+    it "reads nothing when there may be renames that were not read" $
+      titleAt (at 10 12) "Milestone 2: paid" renamed{editsMoreRenames = True} `shouldBe` Nothing
+
+  describe "bodyAt" $ do
+    let edited =
+          edits
+            { editsLastEditedAt = Just (at 7 10)
+            , editsRevisions = [revision (at 4 10) Nothing "as opened", revision (at 7 10) Nothing "with the verdict"]
+            }
+    it "reads today's body when it was not edited after the cutoff" $ do
+      bodyAt (at 5 12) "today" edits `shouldBe` Just "today"
+      bodyAt (at 8 12) "today" edited `shouldBe` Just "today"
+    it "reads the body's last revision by the cutoff when it was edited since" $
+      bodyAt (at 5 12) "today" edited `shouldBe` Just "as opened"
+    it "reads nothing when the revisions were not all read" $
+      bodyAt (at 5 12) "today" edited{editsMoreRevisions = True} `shouldBe` Nothing
+
+-- | An issue that was never edited or renamed.
+edits :: IssueEdits
+edits =
+  IssueEdits
+    { editsLastEditedAt = Nothing
+    , editsRevisions = []
+    , editsMoreRevisions = False
+    , editsRenames = []
+    , editsMoreRenames = False
+    }

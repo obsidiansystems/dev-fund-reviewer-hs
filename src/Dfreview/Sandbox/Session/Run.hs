@@ -1,0 +1,196 @@
+-- | One run of an open session: its two phases in two containers, the
+-- networks each phase joins, and the record of how it ended.
+-- "Dfreview.Sandbox.Session" opens and closes what the runs share.
+module Dfreview.Sandbox.Session.Run
+  ( SessionConfig (..)
+  , Open (..)
+  , tagOf
+  , labelsOf
+  , oneRun
+  , notRun
+  ) where
+
+import Control.Exception (finally)
+import Data.ByteString qualified as BS
+import Data.Maybe (fromMaybe, isNothing)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Data.Text.IO qualified as TIO
+import Data.Time (UTCTime, getCurrentTime)
+import Dfreview.Config (ContainerLimits (..), TestLimits (..))
+import Dfreview.Json (sha256Hex)
+import Dfreview.Sandbox.Docker
+import Dfreview.Sandbox.Images (Images (..))
+import Dfreview.Sandbox.Localnet.Attach (Attached (..), localnetPrelude)
+import Dfreview.Sandbox.Names
+import Dfreview.Sandbox.Output
+import Dfreview.Sandbox.Proxy (HostGroups, accessLogLines, refusedHosts)
+import Dfreview.Types.Check (Status (..))
+import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), RunRecord (..))
+import System.Directory (createDirectoryIfMissing, doesFileExist)
+import System.FilePath ((</>))
+import System.Posix.Files (setFileMode)
+
+-- | What a session is given: its identity, its folder, its limits, the
+-- images it runs, and the hosts its proxy may reach.
+data SessionConfig = SessionConfig
+  { sessionId :: Text
+  -- ^ A name for the session, made from the review it serves.
+  , sessionDir :: FilePath
+  -- ^ The session's own folder, under the host's folder of sessions.
+  , sessionLimits :: TestLimits
+  , sessionDeadline :: UTCTime
+  , sessionImages :: Images
+  , sessionLogDir :: FilePath
+  -- ^ Where each run's log is kept: the @logs@ folder of the run folder,
+  -- where the jobs that read a log look for it.
+  , sessionHostGroups :: HostGroups
+  , sessionRepository :: FilePath
+  -- ^ The bot's repository, whose @sandbox\/localnet\/@ holds the pins.
+  }
+  deriving stock (Eq, Show)
+
+-- | A session that is open: what every run of it needs to know.
+data Open = Open
+  { openConfig :: SessionConfig
+  , openRuntime :: Text
+  , openWork :: FilePath
+  -- ^ The session's disk, where each run has a folder.
+  , openNumber :: Int
+  -- ^ Which of the session subnets this session got.
+  , openProxyUrl :: Text
+  }
+
+-- | The session's short name, which is part of every name it gives.
+tagOf :: SessionConfig -> Text
+tagOf = sessionTag . sessionId
+
+-- | The labels of everything the session makes.
+labelsOf :: SessionConfig -> Labels
+labelsOf config = Labels{labelsSession = tagOf config, labelsDeadline = sessionDeadline config}
+
+-- | One run: its two phases in two containers, its result classified, and
+-- its log kept under the run's id with its digest. A run that the plan
+-- skips is not started. A run with no test command stops after phase 1.
+-- A run that asked for a LocalNet runs its phase 2 on the LocalNet given,
+-- and any other run with no network.
+oneRun :: Open -> Maybe Attached -> PlannedRun -> IO RunRecord
+oneRun open localnet run = do
+  now <- getCurrentTime
+  case plannedSkip run of
+    Just why -> pure (notRun run why)
+    Nothing | now > sessionDeadline config -> pure (notRun run "time limit: the review's run window ended before the run could start")
+    Nothing -> do
+      let network = networkPlanOf open localnet run
+          hasTest = not (T.null (plannedTest run))
+      fetch <- onePhase open network run Fetch
+      test <- if phaseExit fetch == Just 0 && hasTest then Just <$> onePhase open network run Test else pure Nothing
+      let (status, detail) = classify fetch test
+          name = plannedId run <> ".log"
+          bytes = combinedLog fetch test
+          final = fromMaybe fetch test
+      TIO.writeFile (sessionLogDir config </> T.unpack name) bytes
+      pure
+        RunRecord
+          { recordId = plannedId run
+          , recordRepo = plannedRepo run
+          , recordSha = plannedSha run
+          , recordCommand = plannedCommand run
+          , recordStatus = status
+          , recordDetail = detail
+          , recordExit = phaseExit final
+          , recordTimedOut = phaseTimedOut final
+          , recordNetwork = if T.null (networkTest network) then Offline else Localnet
+          , recordTests = testCounts (phaseLog final)
+          , recordLog = Just LogFile{logName = name, logBytes = T.length bytes, logSha256 = sha256Hex (TE.encodeUtf8 bytes)}
+          }
+  where
+    config = openConfig open
+
+-- | The networks one run gets: the session's for its fetch, and the
+-- LocalNet run network for its test when the run asked for a LocalNet.
+networkPlanOf :: Open -> Maybe Attached -> PlannedRun -> NetworkPlan
+networkPlanOf open localnet run =
+  NetworkPlan
+    { networkFetch = sessionNetwork (tagOf (openConfig open))
+    , networkTest = maybe "" attachedNetwork used
+    , networkProxyUrl = openProxyUrl open
+    , networkHosts = maybe [] attachedHosts used
+    , networkLocalnetDir = attachedDir <$> used
+    }
+  where
+    used = if isNothing (plannedLocalnet run) then Nothing else localnet
+
+-- | One phase of one run, in its own container, within the time limit of
+-- a step. The container is removed afterwards whatever became of it, which
+-- also ends one that outlived its time limit.
+onePhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> IO PhaseOutcome
+onePhase open network run phase = do
+  let config = openConfig open
+      limits = sessionLimits config
+      dir = openWork open </> T.unpack (plannedId run)
+      logFile = sessionLogDir config </> T.unpack (plannedId run <> "-" <> phaseName phase <> ".log")
+      container =
+        Container
+          { containerName = runContainer (tagOf config) (plannedId run) (phaseName phase)
+          , containerImage = imagesRun (sessionImages config)
+          , containerRuntime = openRuntime open
+          , containerLabels = labelsOf config
+          , containerDir = dir
+          , containerPhase = phase
+          , containerCommand = phaseCommand (if phase == Fetch then plannedFetch run else testOf) phase
+          , containerNetwork = network
+          }
+      -- A run on LocalNet first starts its loopback forwarders and reads
+      -- the parties and addresses of localnet.env into its environment.
+      testOf = case networkLocalnetDir network of
+        Just _ -> localnetPrelude <> " && " <> plannedTest run
+        Nothing -> plannedTest run
+  -- the container's unprivileged user must be able to write to the folder
+  createDirectoryIfMissing True dir
+  setFileMode dir 0o777
+  -- Runs go one at a time, so the lines the proxy logs during a fetch are
+  -- that fetch's own.
+  let proxyLog = if phase == Fetch then accessLogLines (proxyContainer (tagOf config)) (sessionDir config </> "proxy-access.log") else pure []
+  before <- length <$> proxyLog
+  (code, timedOut) <-
+    runDockerCapped
+      (containerLogMiB (testContainer limits) * 1024 * 1024)
+      []
+      (containerArgs (testContainer limits) container)
+      (testMinutesPerStep limits * 60)
+      logFile
+      `finally` runDocker (containerRemoveArgs (containerName container)) 60 "/dev/null"
+  refused <- refusedHosts . drop before <$> proxyLog
+  logged <- readLog logFile
+  pure PhaseOutcome{phaseExit = code, phaseTimedOut = timedOut, phaseLog = logged, phaseRefused = refused}
+
+-- | A phase's log, read back from its file, which was cut at the
+-- container's log limit while it was written. Bytes that are not UTF-8
+-- become U+FFFD, since a cut or a binary can leave them. Empty when the
+-- file is not there.
+readLog :: FilePath -> IO Text
+readLog path = do
+  present <- doesFileExist path
+  if present then TE.decodeUtf8Lenient <$> BS.readFile path else pure ""
+
+combinedLog :: PhaseOutcome -> Maybe PhaseOutcome -> Text
+combinedLog fetch test = phaseLog fetch <> "\n" <> maybe "" phaseLog test
+
+-- | The record of a run that never started, with the reason and no log.
+notRun :: PlannedRun -> Text -> RunRecord
+notRun run why =
+  RunRecord
+    { recordId = plannedId run
+    , recordRepo = plannedRepo run
+    , recordSha = plannedSha run
+    , recordCommand = plannedCommand run
+    , recordStatus = Unverified
+    , recordDetail = "not run: " <> why
+    , recordExit = Nothing
+    , recordTimedOut = False
+    , recordNetwork = Offline
+    , recordTests = Nothing
+    , recordLog = Nothing
+    }

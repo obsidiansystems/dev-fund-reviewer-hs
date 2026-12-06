@@ -32,6 +32,64 @@ spec = describe "Dfreview.Sandbox.Templates" $ do
   it "names every template and its arguments" $
     describeTemplates `shouldSatisfy` T.isInfixOf "cargo_test"
 
+  describe "the templates that run a program of the delivery" $ do
+    it "runs an example of a crate" $
+      templateCommand CargoRun ["--example", "transfer", "--features", "demo"]
+        `shouldBe` Right "cargo run --offline --example 'transfer' --features 'demo'"
+
+    it "takes no cargo flag that the run template does not list" $ do
+      templateCommand CargoRun ["--manifest-path", "/etc/x"] `shouldSatisfy` isLeft
+      templateCommand CargoRun ["--example"] `shouldSatisfy` isLeft
+
+    it "builds a Daml package without testing it" $
+      templateCommand DamlBuild ["daml/app"] `shouldBe` Right "cd 'daml/app' && dpm build"
+
+    it "runs sbt tasks and nothing that is not a task" $ do
+      templateCommand SbtTask ["core/test", "run"] `shouldBe` Right "sbt -batch -no-colors 'core/test' 'run'"
+      templateCommand SbtTask [] `shouldSatisfy` isLeft
+      templateCommand SbtTask ["-Dsbt.override.build.repos=true"] `shouldSatisfy` isLeft
+
+    it "runs one make target, and no option of make" $ do
+      templateCommand MakeTarget ["demo"] `shouldBe` Right "make 'demo'"
+      templateCommand MakeTarget ["-f", "other.mk"] `shouldSatisfy` isLeft
+      templateCommand MakeTarget ["--eval=x"] `shouldSatisfy` isLeft
+
+    it "runs a script of the repository with its arguments" $
+      templateCommand RepoScript ["./scripts/demo.sh", "--parties", "2"]
+        `shouldBe` Right "bash './scripts/demo.sh' '--parties' '2'"
+
+    it "runs no script outside the repository" $ do
+      templateCommand RepoScript ["../other/run.sh"] `shouldSatisfy` isLeft
+      templateCommand RepoScript ["/bin/sh"] `shouldSatisfy` isLeft
+      templateCommand RepoScript ["scripts/../../x.sh"] `shouldSatisfy` isLeft
+      templateCommand RepoScript ["-c"] `shouldSatisfy` isLeft
+
+  describe "scriptPath" $
+    it "writes a path as the repository's file list does" $ do
+      scriptPath "./scripts/demo.sh" `shouldBe` Just "scripts/demo.sh"
+      scriptPath "scripts//demo.sh" `shouldBe` Nothing
+
+  describe "definesTarget" $ do
+    let makefile = "VERSION := 1.2\n.PHONY: demo test\nbuild:\n\tcargo build\ndemo test: build\n\t./run.sh\n"
+    it "finds a rule's target, alone or among several" $ do
+      definesTarget makefile "build" `shouldBe` True
+      definesTarget makefile "demo" `shouldBe` True
+    it "does not take an assignment or a recipe line for a rule" $ do
+      definesTarget makefile "VERSION" `shouldBe` False
+      definesTarget makefile "cargo" `shouldBe` False
+      definesTarget makefile "install" `shouldBe` False
+
+  describe "localnetExports" $ do
+    it "exports a variable with the value of a variable of localnet.env" $
+      localnetExports [("PARTY", "LOCALNET_ALICE_PARTY")] `shouldBe` Right ["export PARTY=\"$LOCALNET_ALICE_PARTY\""]
+    it "takes no value that is not a variable of localnet.env" $ do
+      localnetExports [("PARTY", "$(id)")] `shouldSatisfy` isLeft
+      localnetExports [("PARTY", "HOME")] `shouldSatisfy` isLeft
+    it "takes no name that is not a plain variable name, or that the run's tools depend on" $ do
+      localnetExports [("a;b", "LOCALNET_ALICE_PARTY")] `shouldSatisfy` isLeft
+      localnetExports [("PATH", "LOCALNET_ALICE_PARTY")] `shouldSatisfy` isLeft
+      localnetExports [("LD_PRELOAD", "LOCALNET_ALICE_PARTY")] `shouldSatisfy` isLeft
+
 isLeft :: Either a b -> Bool
 isLeft = \case
   Left _ -> True

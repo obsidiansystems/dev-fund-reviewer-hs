@@ -25,6 +25,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock (UTCTime (..))
+import Dfreview.AsOf (issueAsOf)
 import Dfreview.Champion (findChampions)
 import Dfreview.Checks.Report (looksLikeReport, pickReport)
 import Dfreview.Config (fundRepo)
@@ -150,7 +151,9 @@ readFactsWithLists gh options lists = do
   comments <- readComments gh (factIssue options)
   let bot = findBotComment (factBotLogin options) comments
       state = stateOf options bot
-  spec <- loadSpec gh (factAsOf options) issue
+  -- under a cutoff the milestone is found by the title the issue had then
+  (issueThen, _) <- issueAsOf gh (factAsOf options) issue
+  spec <- loadSpec gh (factAsOf options) issueThen
   grantees <- resolveGrantees gh lists state spec issue comments
   champions <- findChampions gh (listsPeople lists) grantees spec
   let who = whoOf options issue comments state lists spec grantees champions

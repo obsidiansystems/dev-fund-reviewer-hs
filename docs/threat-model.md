@@ -11,8 +11,8 @@ FTP wrote the threat model of the prototype. This one follows its structure and 
 - The Foundation's GitHub App is the only identity that writes comments, reactions and the board. Its key is a secret of the environment `dfreview-write`, which only three jobs use: `start-write`, `publish` and `ack`. They run only the writer program, `dfreview-write`, and have no model access (T9, T11).
 - Model access is the secret `ANTHROPIC_API_KEY` of the environment `dfreview-model`, which only the `evidence`, `investigate` and `assess` jobs use (T10). The prototype used workload identity federation and stored no key.
 - No job holds both model access and a write credential.
-- Code from a delivery runs only on the test host, in gVisor containers that hold no keys. While fetching dependencies they reach only approved package sources through the session's proxy; while building and testing they have no network, except to the review's own LocalNet (T21, T22, T24).
-- The model has read-only tools, eight fixed templates for builds and tests, and no secrets. Code checks every fact it cites, a second pass tries to break every verdict, and the `verify` job, which has no model access, opens every cited source again before anything is posted (T15).
+- Code from a delivery runs only on the test host, in gVisor containers that hold no keys. While fetching dependencies they reach only approved package sources through the session's proxy. While building, testing and running they have no network, or only three services of the review's own LocalNet (T21, T22, T24).
+- The model has read-only tools, thirteen fixed templates for builds, tests and runs of the delivered code, and no secrets. Code checks every fact it cites, a second pass tries to break every verdict, and the `verify` job, which has no model access, opens every cited source again before anything is posted (T15).
 - GitHub's Projects permission covers every board of the organisation. Only the bot's own code limits it to the Status field of the Dev Fund Milestones board (T11).
 
 ## What is protected
@@ -84,7 +84,7 @@ From the outside in:
 3. **The session's disk:** one file system of `diskGiB` per session (`Sandbox.Disk`).
 4. **The session proxy:** Squid under gVisor, as user 65534, with a read-only root, on the egress network and the session's internal network (`Sandbox.Proxy`).
 5. **Run containers:** gVisor, user 1000, no capabilities, `no-new-privileges`, a read-only root, a size-limited `/tmp`, and no keys. Phase 1 (fetch) reaches only the proxy; phase 2 (build and test) has no network (`Sandbox.Docker.containerArgs`).
-6. **LocalNet:** Splice LocalNet under runc, on its own network, from a pinned compose tree (`Sandbox.Localnet`). See T24 for what is not finished.
+6. **LocalNet:** Splice LocalNet under runc, on its own network, from a pinned compose tree (`Sandbox.Localnet`). A run that needs a node is on a second internal network, which only LocalNet's canton, splice and nginx containers join (`Sandbox.Localnet.Attach`). See T24.
 
 ## Attack paths
 
@@ -206,10 +206,10 @@ From the outside in:
 - Where: `Sandbox.Proxy.proxyCreateArgs`; `Host.Admin.Egress`.
 - Left: a proxy that is taken over can reach any public host on port 443 for the rest of its session.
 
-**T24. LocalNet runs under runc.**
-- Mitigation: one fresh LocalNet per review, at one pinned Splice version, from a compose tree checked against pinned SHA-256 sums, with images by digest.
-- Where: `Sandbox.Localnet`, `Sandbox.Localnet.Tree`; `sandbox/localnet/`.
-- Left: **not finished.** The session does not yet put LocalNet's services on a separate network for the test container, so a test container on LocalNet joins LocalNet's own network, where it can also reach Postgres. The probe, the test parties and the forwarders are not run. LocalNet's containers run under runc, and nothing limits what they write into their own layers. See `TODO.md`.
+**T24. LocalNet runs under runc, and a run talks to it.**
+- Mitigation: one fresh LocalNet per review, at one pinned Splice version, from a compose tree checked against pinned SHA-256 sums, with images by digest. A run is never on LocalNet's own network. It joins the session's run network, which is internal and gives the host no address, and which only LocalNet's canton, splice and nginx containers join, at fixed addresses. Postgres and the web UIs are not on it. Before any code of a delivery runs there, a probe in a gVisor container on that network must show that the three services answer and that Postgres, the network's gateway, the host and the internet do not; a failed check means no run uses the LocalNet. The session also reads both networks' options back from Docker. A run's own variables can be given only values of `localnet.env`, by name, and LocalNet's tokens are made from its public development secret and protect nothing.
+- Where: `Sandbox.Localnet`, `Sandbox.Localnet.Tree`, `Sandbox.Localnet.Attach`, `Sandbox.Localnet.Provision`; `Sandbox.Templates.localnetExports`; `sandbox/localnet/`.
+- Left: **never run.** LocalNet's containers run under runc and parse what a run sends them, so a bug in Canton, Splice or nginx that a run can reach is a way from a team's code to the host's kernel without gVisor in between. Nothing limits what LocalNet's containers write into their own layers. The settings of LocalNet's own containers (no published port, the cgroup parent) come from the compose override and are not read back. See `TODO.md`.
 
 **T25. A run exhausts the host.**
 - Mitigation: per container, 4 CPUs, 8 GiB of memory, 4,096 processes, a 2 GiB `/tmp`, 15 minutes a step and a 50 MiB log, cut while it is written. Per session, 60 minutes or the review's deadline, whichever comes first, and a disk of its own. All runs together sit in one systemd slice with CPU, memory and task limits. A reaper removes whatever sessions past their deadline left behind.
@@ -292,7 +292,7 @@ The test host:
 18. `DFREVIEW_RUNTIME` names a gVisor runtime whose binary is gVisor's `runsc` (T21).
 19. The egress firewall, the slice and the reaper are installed (`dfreview-host check`) (T23, T25).
 20. Who can log in as root (T26), and where the signing key is kept (T27).
-21. The approved hosts (T22), and LocalNet's isolation, which is not finished (T24).
+21. The approved hosts (T22), and LocalNet's isolation on its first run: the probe's output in `localnet-probe.log` (T24).
 
 ## Versions under review
 

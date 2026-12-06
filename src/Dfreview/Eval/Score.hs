@@ -48,6 +48,7 @@ import Data.List (find, nub)
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Eval.Composition (Composition)
 import Dfreview.Eval.Frame (Stratum (..))
 import Dfreview.Eval.Run (EvalRecord (..))
 import Dfreview.Eval.Sheet (GraderVerdict (..), Problem (..), SheetCriterion (..), Step1 (..))
@@ -428,6 +429,8 @@ data Summary = Summary
   , summaryCaught :: (Int, Int)
   , summaryFlagged :: (Int, Int)
   , summaryM1 :: Maybe M1Totals
+  , summaryComposition :: Maybe Composition
+  -- ^ What the Milestone 1 measurement is made of, when one was scored.
   }
   deriving stock (Eq, Show, Generic)
 
@@ -448,6 +451,7 @@ summarizeWithM1 m1 weights ms =
     , summaryWeights = weights
     , summaryPooled = pooled
     , summaryAccepted = accepted
+    , summaryComposition = Nothing
     , summarySentBack = sentBack
     , summaryOverall = overallRate weights pooled accepted sentBack
     , summaryCaught = (metricsCaught sentBack, metricsSentBack sentBack)

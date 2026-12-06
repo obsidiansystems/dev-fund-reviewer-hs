@@ -25,24 +25,25 @@ module Dfreview.Sandbox.Plan
   , testCommand
   ) where
 
+import Control.Applicative ((<|>))
 import Data.List (find)
-import Data.Maybe (maybeToList)
+import Data.Maybe (isNothing, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Dfreview.Config (TestLimits (..))
 import Dfreview.Json (sha1Hex)
-import Dfreview.Sandbox.Localnet (Versions, pickVersion)
-import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, exports)
+import Dfreview.Sandbox.Localnet (Versions (..), pickVersion)
+import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, exports)
 import Dfreview.Sandbox.Plan.Daml (damlPlan)
 import Dfreview.Sandbox.Plan.Go (goPlan)
 import Dfreview.Sandbox.Plan.Jvm (gradlePlan, mavenPlan, sbtPlan)
 import Dfreview.Sandbox.Plan.Node (nodePlan)
 import Dfreview.Sandbox.Plan.Python (pythonPlan)
 import Dfreview.Sandbox.Plan.Rust (rustPlan)
-import Dfreview.Sandbox.Project (ProjectFiles, hasFile)
+import Dfreview.Sandbox.Project (ProjectFiles, filesOf, hasFile)
 import Dfreview.Sandbox.Shell (shellQuote, validRef, validRepo, validSha)
-import Dfreview.Sandbox.Templates (templateCommand)
+import Dfreview.Sandbox.Templates (definesTarget, localnetExports, templateCommand)
 import Dfreview.Types.Milestone (Target (..))
 import Dfreview.Types.Sandbox (PlannedRun (..), QueuedRun (..), RunTemplate (..))
 
@@ -157,38 +158,67 @@ plannedRun target subject plan shown own =
 
 -- | The language plan that a template's command needs, or why the
 -- repository cannot run that template.
-planFor :: [Text] -> Target -> ProjectFiles -> RunTemplate -> Either Text LangPlan
-planFor imageSdks target files template = case template of
+planFor :: [Text] -> Target -> ProjectFiles -> RunTemplate -> [Text] -> Either Text LangPlan
+planFor imageSdks target files template args = case template of
   NodeScript -> maybe (missing "package.json") Right (nodePlan files)
-  CargoTest -> needs ["Cargo.toml"] (rustPlan files)
-  CargoBuild -> needs ["Cargo.toml"] (rustPlan files)
+  CargoTest -> rust
+  CargoBuild -> rust
+  CargoRun -> rust
   GoTest -> needs ["go.mod"] (goPlan files)
   Pytest -> needs ["pyproject.toml", "setup.py"] (pythonPlan files (targetSha target))
-  DamlTest -> needs ["daml.yaml", "multi-package.yaml"] (damlPlan imageSdks files)
+  DamlTest -> daml
+  DamlBuild -> daml
   MavenTest -> needs ["pom.xml"] (mavenPlan files)
   GradleTest -> needs ["build.gradle", "build.gradle.kts"] (gradlePlan files)
+  SbtTask -> needs ["build.sbt"] sbtPlan
+  MakeTarget -> case (filesOf "Makefile" files, args) of
+    (Nothing, _) -> missing "Makefile"
+    (Just makefile, [name])
+      | definesTarget makefile name -> Right repositoryPlan
+      | otherwise -> Left ("the Makefile in the repository's root has no rule for " <> name)
+    (Just _, _) -> Left "give exactly one target of the root Makefile"
+  RepoScript -> Right repositoryPlan
   where
+    rust = needs ["Cargo.toml"] (rustPlan files)
+    daml = needs ["daml.yaml", "multi-package.yaml"] (damlPlan imageSdks files)
     missing path = Left ("the repository has no readable " <> path <> " at the delivered commit")
     needs paths plan
       | not (any (`hasFile` files) paths) = missing (T.intercalate " or " (map T.pack paths))
       | Just why <- langSkip plan = Left why
       | otherwise = Right plan
+    -- A Makefile or a script may use any of the repository's toolchains.
+    -- It gets the setup of the repository's own first run, or none when
+    -- the review plans no run of the repository by itself.
+    repositoryPlan = case [plan | (_, plan) <- ownPlans imageSdks target files, isNothing (langSkip plan)] of
+      plan : _ -> plan
+      [] -> emptyPlan
 
 -- | The run of one template that the model asked for. Its phase 1 is the
 -- same as that of the repository's own run in that language. Its phase 2
 -- runs the template's command in place of the project's own test. 'Left'
 -- says why the run is refused.
+--
+-- A run on LocalNet uses the Splice version the delivery asks for, or the
+-- one MainNet runs when the delivery names none.
 planQueued :: Versions -> [Text] -> Target -> ProjectFiles -> QueuedRun -> Either Text PlannedRun
 planQueued versions imageSdks target files queued
   | not (cloneable target) = Left ("the repository or its commit is not one the test environment clones: " <> targetRepo target)
+  | not (queuedLocalnet queued) && not (null (queuedEnv queued)) = Left "only a run on LocalNet sets variables"
   | otherwise = do
       command <- templateCommand (queuedTemplate queued) (queuedArgs queued)
-      plan <- planFor imageSdks target files (queuedTemplate queued)
+      plan <- planFor imageSdks target files (queuedTemplate queued) (queuedArgs queued)
+      variables <- localnetExports (queuedEnv queued)
+      localnet <-
+        if queuedLocalnet queued
+          then maybe (Left "the test environment names no LocalNet version to run") (Right . Just) (pickVersion files versions <|> mainnet)
+          else Right Nothing
       pure
-        (plannedRun target (targetRepo target <> " at " <> targetSha target) plan command [command])
+        (plannedRun target (targetRepo target <> " at " <> targetSha target) plan command (variables <> [command]))
           { plannedId = queuedId queued
-          , plannedLocalnet = if queuedLocalnet queued then pickVersion files versions else Nothing
+          , plannedLocalnet = localnet
           }
+  where
+    mainnet = if T.null (versionsMainnet versions) then Nothing else Just (versionsMainnet versions)
 
 -- | All runs of a review, in order: each delivered repository's own runs,
 -- then the runs the model asked for. Each kind is cut off at its limit.

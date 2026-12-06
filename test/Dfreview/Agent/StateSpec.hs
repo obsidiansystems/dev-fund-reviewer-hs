@@ -103,4 +103,4 @@ verdictOf item =
     }
 
 runOf :: Text -> QueuedRun
-runOf ident = QueuedRun{queuedId = ident, queuedRepo = "acme/widget", queuedTemplate = CargoTest, queuedArgs = [], queuedLocalnet = False}
+runOf ident = QueuedRun{queuedId = ident, queuedRepo = "acme/widget", queuedTemplate = CargoTest, queuedArgs = [], queuedLocalnet = False, queuedEnv = []}

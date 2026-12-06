@@ -61,6 +61,7 @@ wantedFiles = builds <> versions <> readmes
       , "pom.xml"
       , "build.gradle"
       , "build.gradle.kts"
+      , "build.sbt"
       , "gradle/wrapper/gradle-wrapper.properties"
       ]
     versions =

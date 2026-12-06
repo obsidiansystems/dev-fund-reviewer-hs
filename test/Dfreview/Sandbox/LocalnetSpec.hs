@@ -69,8 +69,15 @@ config =
     { localnetRepository = "/repo"
     , localnetBundles = "/srv/bundle"
     , localnetVersion = "0.9.3"
-    , localnetNetwork = InternalNetwork "dfr-ln-s0123456789ab" "dfrln4" "10.232.4.0/24" "localnet"
-    , localnetLabels = Labels "s0123456789ab" (posixSecondsToUTCTime 1800000000)
+    , localnetNetwork =
+        InternalNetwork
+          { internalName = "dfr-ln-s0123456789ab"
+          , internalBridge = "dfrln4"
+          , internalSubnet = "10.232.4.0/24"
+          , internalIpRange = Nothing
+          , internalRole = "localnet"
+          }
+    , localnetLabels = Labels{labelsSession = "s0123456789ab", labelsDeadline = posixSecondsToUTCTime 1800000000}
     , localnetDataDir = "/srv/sessions/s/w/localnet-pg"
     , localnetLog = "/run/logs/localnet.log"
     }

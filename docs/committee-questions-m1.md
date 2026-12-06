@@ -62,7 +62,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## Example runs
 
-26. **An example that exits 0.** The bot can run the delivered code's tests and builds in the test environment (`Sandbox.Templates`). Default: only a build that passes, or a test run that passes with at least one test counted, is a fact that can support Met (`Verify.Claims.Runs`). An example that runs and exits 0 is only supporting evidence. Should such an example be enough for Met? If so, only when the bot also confirms what it did on that run's LocalNet?
+26. **An example that exits 0.** The bot can build and test the delivered code in the test environment, and run an example of it: a binary or example of a Rust crate, an sbt task, a make target, a script of the repository or a script of `package.json` (`Sandbox.Templates`). Default: only a build that passes, or a test run that passes with at least one test counted, is a fact that can support Met (`Verify.Claims.Runs`). An example that runs and exits 0 is only supporting evidence. Should such an example be enough for Met? If so, only when the bot also confirms what it did on that run's LocalNet?
 
 ## Staff notes
 

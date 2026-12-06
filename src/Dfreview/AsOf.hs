@@ -1,22 +1,30 @@
--- | The comments of an issue as they read at a cutoff, for a review of a
+-- | An issue and its comments as they read at a cutoff, for a review of a
 -- past delivery (eval/METHOD.md section 7). GitHub returns today's text,
--- so a comment edited after the cutoff is read at its last revision by
--- then, from GraphQL's @userContentEdits@. A comment whose revision cannot
--- be read is left out, never read as it is today.
+-- so a body or comment edited after the cutoff is read at its last
+-- revision by then, from GraphQL's @userContentEdits@, and the title is
+-- the one the issue had then. A text whose revision cannot be read is
+-- left out, never read as it is today.
 module Dfreview.AsOf
   ( asOfCutoff
+  , issueAsOf
   , Revision (..)
+  , Rename (..)
+  , IssueEdits (..)
   , revisionAt
   , splitAtCutoff
+  , titleAt
+  , bodyAt
   ) where
 
-import Data.Aeson (FromJSON (..), object, withObject, (.:), (.:?), (.=))
+import Data.Aeson (FromJSON (..), Value, object, withObject, (.:), (.:?), (.=))
+import Data.Aeson.Types (Parser)
 import Data.List (sortOn)
-import Data.Maybe (isJust)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
-import Dfreview.GitHub (Comment (..), GitHub, describeError, ghGraphql)
+import Dfreview.Config (fundRepo)
+import Dfreview.GitHub (Comment (..), GitHub, Issue (..), describeError, ghGraphql)
 import Dfreview.Text (plural)
 
 -- | One revision of a comment, as GraphQL lists it. The first is the text
@@ -94,16 +102,115 @@ instance FromJSON RevisionPage where
     pageInfo <- edits .: "pageInfo"
     more <- pageInfo .: "hasNextPage"
     cursor <- pageInfo .:? "endCursor"
-    revisions <- edits .: "nodes" >>= mapM revision
+    revisions <- edits .: "nodes" >>= mapM parseRevision
     pure (RevisionPage revisions (if more then cursor else Nothing))
+
+parseRevision :: Value -> Parser Revision
+parseRevision = withObject "revision" $ \r -> do
+  at <- r .: "editedAt"
+  deletedAt <- r .:? "deletedAt"
+  text <- r .:? "diff"
+  pure
+    Revision
+      { revisionEditedAt = at
+      , revisionDeleted = isJust (deletedAt :: Maybe UTCTime)
+      , revisionText = T.replace "\r\n" "\n" <$> text
+      }
+
+-- | A change of an issue's title: when, and the title it replaced.
+data Rename = Rename
+  { renameAt :: UTCTime
+  , renamePrevious :: Text
+  }
+  deriving stock (Eq, Show)
+
+-- | What GitHub records of the changes to an issue's body and title.
+data IssueEdits = IssueEdits
+  { editsLastEditedAt :: Maybe UTCTime
+  -- ^ when the body was last edited; 'Nothing' when it never was
+  , editsRevisions :: [Revision]
+  , editsMoreRevisions :: Bool
+  -- ^ the body has more revisions than were read
+  , editsRenames :: [Rename]
+  , editsMoreRenames :: Bool
+  -- ^ the title has more changes than were read
+  }
+  deriving stock (Eq, Show)
+
+-- | The title an issue had at the cutoff: the one that the first rename
+-- after the cutoff replaced, or today's title when there was none.
+-- 'Nothing' when there may be renames that were not read.
+titleAt :: UTCTime -> Text -> IssueEdits -> Maybe Text
+titleAt cutoff today edits = case sortOn renameAt [r | r <- editsRenames edits, renameAt r > cutoff] of
+  (first : _) -> Just (renamePrevious first)
+  []
+    | editsMoreRenames edits -> Nothing
+    | otherwise -> Just today
+
+-- | The body an issue had at the cutoff: today's when it was not edited
+-- since, otherwise its last revision by then. 'Nothing' when that
+-- revision cannot be read.
+bodyAt :: UTCTime -> Text -> IssueEdits -> Maybe Text
+bodyAt cutoff today edits = case editsLastEditedAt edits of
+  Just edited
+    | edited > cutoff ->
+        if editsMoreRevisions edits then Nothing else revisionAt cutoff (editsRevisions edits)
+  _ -> Just today
+
+-- | The issue as the review sees it under a cutoff, and a note for each
+-- of its title and body that could not be read as it was then. A body
+-- that cannot be read is left empty. Without a cutoff, the issue as it
+-- is. Fails for an issue opened after the cutoff.
+issueAsOf :: GitHub -> Maybe UTCTime -> Issue -> IO (Issue, [Text])
+issueAsOf _ Nothing issue = pure (issue, [])
+issueAsOf gh (Just cutoff) issue
+  | issueCreatedAt issue > cutoff =
+      fail ("issue #" <> show (issueNumber issue) <> " was opened after the cutoff")
+  | otherwise = do
+      let (owner, name) = T.breakOn "/" fundRepo
+      answer <-
+        ghGraphql gh issueEditsQuery (object ["owner" .= owner, "name" .= T.drop 1 name, "number" .= issueNumber issue])
+      pure $ case answer of
+        Left err ->
+          ( issue{issueBody = ""}
+          , ["The issue's body was left out, because its edit history could not be read (" <> describeError err <> ")."]
+          )
+        Right edits ->
+          let title = titleAt cutoff (issueTitle issue) edits
+              body = bodyAt cutoff (issueBody issue) edits
+           in ( issue{issueTitle = fromMaybe (issueTitle issue) title, issueBody = fromMaybe "" body}
+              , [ "The issue's title is read as it is today, because its title at the cutoff could not be read."
+                | isNothing title
+                ]
+                  <> [ "The issue's body was edited after the cutoff and was left out, because its text at the cutoff could not be read."
+                     | isNothing body
+                     ]
+              )
+
+issueEditsQuery :: Text
+issueEditsQuery =
+  "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { lastEditedAt userContentEdits(first: 100) { pageInfo { hasNextPage } nodes { editedAt deletedAt diff } } timelineItems(itemTypes: [RENAMED_TITLE_EVENT], first: 100) { pageInfo { hasNextPage } nodes { ... on RenamedTitleEvent { createdAt previousTitle } } } } } }"
+
+instance FromJSON IssueEdits where
+  parseJSON = withObject "issue edits" $ \o -> do
+    issue <- o .: "repository" >>= (.: "issue")
+    lastEdited <- issue .:? "lastEditedAt"
+    edits <- issue .: "userContentEdits"
+    moreRevisions <- edits .: "pageInfo" >>= (.: "hasNextPage")
+    revisions <- edits .: "nodes" >>= mapM parseRevision
+    timeline <- issue .: "timelineItems"
+    moreRenames <- timeline .: "pageInfo" >>= (.: "hasNextPage")
+    renames <- timeline .: "nodes" >>= mapM rename
+    pure
+      IssueEdits
+        { editsLastEditedAt = lastEdited
+        , editsRevisions = revisions
+        , editsMoreRevisions = moreRevisions
+        , editsRenames = renames
+        , editsMoreRenames = moreRenames
+        }
     where
-      revision = withObject "revision" $ \r -> do
-        at <- r .: "editedAt"
-        deletedAt <- r .:? "deletedAt"
-        text <- r .:? "diff"
-        pure
-          Revision
-            { revisionEditedAt = at
-            , revisionDeleted = isJust (deletedAt :: Maybe UTCTime)
-            , revisionText = T.replace "\r\n" "\n" <$> text
-            }
+      rename = withObject "rename" $ \r -> do
+        at <- r .: "createdAt"
+        previous <- r .: "previousTitle"
+        pure Rename{renameAt = at, renamePrevious = previous}

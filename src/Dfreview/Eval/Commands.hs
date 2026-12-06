@@ -16,7 +16,7 @@ import Control.Monad (filterM, forM)
 import Data.Aeson (FromJSON, ToJSON)
 import Data.ByteString qualified as BS
 import Data.List (sort)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -24,17 +24,19 @@ import Data.Text.IO qualified as TIO
 import Data.Time (getCurrentTime)
 import Dfreview.Config (Root (..), findRoot, limitsTolerance, loadLimits, rootFile)
 import Dfreview.Eval.Beacon (quicknet, readBeacon, roundOneDayAfter)
+import Dfreview.Eval.Composition (Composition (..), Measured (..), composition, meetsComposition, ranOnLocalnet)
 import Dfreview.Eval.Draw
 import Dfreview.Eval.Frame
 import Dfreview.Eval.Gate
 import Dfreview.Eval.Guard (Hit (..), guardRoot)
-import Dfreview.Eval.Ledger (Ledger, readLedger)
+import Dfreview.Eval.Ledger (Ledger, ownGrantIssues, readLedger, teamIssues)
 import Dfreview.Eval.Run (EvalRecord, evalRecordIssue, readRecord)
 import Dfreview.Eval.Score
 import Dfreview.Eval.Sheet
 import Dfreview.Eval.Sheet.Reveal
 import Dfreview.Http (newHttp)
 import Dfreview.Json (encodePretty, readJsonFile)
+import Dfreview.Types.Artifacts (AssessArtifact (..))
 import System.Directory (doesDirectoryExist, doesFileExist, listDirectory)
 import System.Exit (ExitCode (..), exitWith)
 import System.FilePath ((</>))
@@ -176,13 +178,47 @@ runScore runsDir sheetsDir out = do
       weights = Weights{weightsAccepted = length (poolAccepted p), weightsSentBack = length (poolSentBack p)}
   dirs <- subdirs runsDir
   scored <- forM dirs (scoreOne sheetsDir)
-  let scores = map fst scored
-      m1 = [counts | (_, Just counts) <- scored]
-      summary = summarizeWithM1 (if null m1 then Nothing else Just (m1Totals m1)) weights scores
+  heldOut <- heldOutNumbers
+  let scores = [score | (score, _, _) <- scored]
+      m1 = [counts | (_, Just counts, _) <- scored]
+      measured =
+        [ Measured{measuredIssue = milestoneScoreIssue score, measuredRevealed = isJust counts, measuredLocalnet = localnet}
+        | (score, counts, localnet) <- scored
+        ]
+      made = composition (ownGrantIssues ledger) (teamIssues ledger) heldOut measured
+      scoredSummary = summarizeWithM1 (if null m1 then Nothing else Just (m1Totals m1)) weights scores
+      -- a run with no second sheet at all is the held-out evaluation, not the measurement
+      summary = scoredSummary{summaryComposition = if null m1 then Nothing else Just made}
   writeJson out summary
   report summary
 
-scoreOne :: FilePath -> FilePath -> IO (MilestoneScore, Maybe M1Counts)
+-- | The held-out issues with their twins, when the draw has been made.
+heldOutNumbers :: IO (Maybe (Set.Set Int))
+heldOutNumbers = do
+  root <- findRoot
+  let path = rootFile root "eval/heldout.json"
+  exists <- doesFileExist path
+  if exists
+    then Just . Set.fromList . heldOutGuard <$> readJson path
+    else pure Nothing
+
+-- | Whether a run folder shows a step that ran on a LocalNet: the test
+-- host's result, when the assess job accepted it.
+localnetRanIn :: FilePath -> IO Bool
+localnetRanIn dir = do
+  let assessPath = dir </> "assess.json"
+      sandboxPath = dir </> "sandbox.json"
+  present <- (&&) <$> doesFileExist assessPath <*> doesFileExist sandboxPath
+  if not present
+    then pure False
+    else do
+      assess <- readJsonFile assessPath
+      signed <- readJsonFile sandboxPath
+      pure $ case (assess, signed) of
+        (Right accepted, Right result) -> isNothing (assessSandboxRefused accepted) && ranOnLocalnet result
+        _ -> False
+
+scoreOne :: FilePath -> FilePath -> IO (MilestoneScore, Maybe M1Counts, Bool)
 scoreOne sheetsDir dir = do
   rec <- readRun dir
   let issue = evalRecordIssue rec
@@ -191,7 +227,8 @@ scoreOne sheetsDir dir = do
   counts <- case step2 of
     Nothing -> pure Nothing
     Just reveal -> Just <$> either (fail . T.unpack) pure (m1Milestone step1 reveal rec)
-  pure (scoreMilestone step1 rec, counts)
+  localnet <- localnetRanIn dir
+  pure (scoreMilestone step1 rec, counts, localnet)
 
 readSheet :: FromJSON a => FilePath -> Int -> String -> IO (Maybe a)
 readSheet base issue name = do
@@ -225,6 +262,21 @@ report s = do
             <> percent m1Bar
             <> " bar"
         )
+  case summaryComposition s of
+    Nothing -> pure ()
+    Just made -> do
+      TIO.putStrLn
+        ( "measurement: own delivery "
+            <> T.pack (show (length (compositionOwn made)))
+            <> ", other grants "
+            <> T.pack (show (length (compositionOther made)))
+            <> ", of which with LocalNet steps the bot ran "
+            <> T.pack (show (length (compositionLocalnet made)))
+            <> ": "
+            <> (if meetsComposition made then "enough" else "not enough")
+            <> " for the Milestone 1 row"
+        )
+      mapM_ (TIO.putStrLn . ("  " <>)) (compositionProblems made)
   where
     rateText m = maybe "no criteria" (\r -> percent r <> " (" <> T.pack (show (metricsAgree m)) <> " of " <> T.pack (show (metricsCriteria m)) <> ")") (metricsRate m)
     countText c = T.pack (show (countCorrect c)) <> " of " <> T.pack (show (countTotal c))

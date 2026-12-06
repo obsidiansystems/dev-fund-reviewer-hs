@@ -20,6 +20,7 @@ summary overall caughtK caughtN =
     , summaryCaught = (caughtK, caughtN)
     , summaryFlagged = (0, 0)
     , summaryM1 = Nothing
+    , summaryComposition = Nothing
     }
 
 baseline :: Double -> Int -> Maybe Baseline

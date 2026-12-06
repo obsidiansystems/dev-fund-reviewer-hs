@@ -17,6 +17,7 @@ module Dfreview.Eval.Ledger
   , usedOf
   , used
   , ownGrantIssues
+  , teamIssues
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), eitherDecodeStrict', genericParseJSON, genericToJSON)
@@ -168,3 +169,8 @@ ownGrantIssues ledger =
     , grantPr g == Just 912
     , n <- grantIssues g
     ]
+
+-- | The milestones of FTP's and Obsidian's grants. Apart from this grant's
+-- own, they count toward no measurement.
+teamIssues :: Ledger -> Set Int
+teamIssues = Map.keysSet . Map.filter (elem "team") . exclusionsOf

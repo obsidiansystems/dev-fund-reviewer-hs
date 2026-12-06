@@ -112,6 +112,7 @@ networkRows = do
     , inputDropRow choice (inputDrop table)
     , routesRow "10.231.0.0/16 free" "10.231." "dfr-sbx-" routes
     , routesRow "10.232.0.0/16 free" "10.232." "dfrln" routes
+    , routesRow "10.233.0.0/16 free" "10.233." "dfrlr" routes
     , publishedPortsRow ports
     ]
 

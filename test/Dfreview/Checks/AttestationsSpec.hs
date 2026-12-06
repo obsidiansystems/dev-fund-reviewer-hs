@@ -1,10 +1,14 @@
 -- | Tests of attestation discovery and of reading a posted test log.
 module Dfreview.Checks.AttestationsSpec (spec) where
 
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Dfreview.Checks.Attestations (Attestation (..), findAttestations)
-import Dfreview.Checks.Trace (logCommits, logTests, testIdent)
+import Dfreview.Checks.Attestations (Attestation (..), CiRun (..), commitVerdict, findAttestations, runVerdict)
+import Dfreview.Checks.Trace (ciRunOf, logCommits, logTests, testIdent)
+import Dfreview.GitHub (GhError (..))
 import Dfreview.Markdown (Link (..))
+import Dfreview.Types.Check (Check (..), Status (..))
+import Dfreview.Types.Milestone (Target (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
@@ -54,9 +58,45 @@ spec = do
       testIdent "tests/test_tool.py::test_sub[1]" `shouldBe` "test_sub"
     it "keeps a Go test name whole" $
       testIdent "TestAdd" `shouldBe` "TestAdd"
+  describe "ciRunOf" $ do
+    it "reads a link to an Actions run, or to one of its jobs" $ do
+      ciRunOf "https://github.com/acme/tool/actions/runs/123456" `shouldBe` Just ("acme/tool", 123456)
+      ciRunOf "https://github.com/acme/tool/actions/runs/123456/job/99?pr=4" `shouldBe` Just ("acme/tool", 123456)
+    it "reads nothing from another link" $ do
+      ciRunOf "https://github.com/acme/tool/actions/workflows/ci.yml" `shouldBe` Nothing
+      ciRunOf "https://example.com/acme/tool/actions/runs/1" `shouldBe` Nothing
+  describe "runVerdict" $ do
+    let verdict = checkStatus . runVerdict Map.empty [delivered] ("acme/tool", 7) 3
+    it "passes a run that GitHub records at a delivered commit and as a success" $
+      verdict (Right CiRun{ciHeadSha = targetSha delivered, ciConclusion = Just "success"}) `shouldBe` Pass
+    it "fails a run at another commit" $
+      verdict (Right CiRun{ciHeadSha = "ffffffffffffffffffffffffffffffffffffffff", ciConclusion = Just "success"}) `shouldBe` Fail
+    it "fails a run at the delivered commit that did not succeed" $
+      verdict (Right CiRun{ciHeadSha = targetSha delivered, ciConclusion = Just "failure"}) `shouldBe` Fail
+    it "leaves a run that cannot be read unverified" $
+      verdict (Left GhNotFound) `shouldBe` Unverified
+  describe "commitVerdict" $ do
+    let verdict named runCommits = checkStatus (commitVerdict Map.empty 5 [delivered] named runCommits)
+    it "holds a log that names no commit to the commit of the CI run linked beside it" $ do
+      verdict [] [targetSha delivered] `shouldBe` Pass
+      verdict [] ["ffffffffffffffffffffffffffffffffffffffff"] `shouldBe` Fail
+    it "takes the commit the log names before any run's" $
+      verdict ["ffffffff"] [targetSha delivered] `shouldBe` Fail
+    it "leaves a log with no commit and no linked run unverified" $
+      verdict [] [] `shouldBe` Unverified
 
 commentLink :: Text -> Link
 commentLink url = Link url "attestation from @alice" 1
+
+delivered :: Target
+delivered =
+  Target
+    { targetRepo = "acme/tool"
+    , targetSha = "0123456789abcdef0123456789abcdef01234567"
+    , targetHow = "tag v1.0.0 named in the report"
+    , targetGuessed = False
+    , targetBeforeReport = True
+    }
 
 cargoLog :: Text
 cargoLog =

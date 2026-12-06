@@ -12,6 +12,17 @@ Sizes are rough: **S** is about a day and up to 150 lines, **M** is a few days a
 4. Phase D, measurement and reporting. D1 is wanted before the Milestone 1 measurement; the rest before Milestone 3.
 5. Phase E, a differential test against the prototype. It runs alongside everything else.
 
+## Status
+
+Phase A is written, except A6. A1 to A5 are in the code with unit tests of their pure parts, and none of them has run against a real system. What each item ended up as, where it differs from the plan below:
+
+- **A1:** done as planned in `Sandbox.Localnet.Attach` and `Sandbox.Localnet.Provision`, apart from the limit on LocalNet's own writable layers, which is still open. Added: a requested run on LocalNet can give variables of the project's own the values of `localnet.env`.
+- **A2:** the five templates are in. A requested run is not held to a cited line (`docs/extraneous.md`, entry 16).
+- **A3:** `Eval.Composition`. Whether LocalNet steps ran is read from the run folder, not asked of the grader.
+- **A4:** done. The gates are still not run under a cutoff, since they read the issue as it is now.
+- **A5:** done, for the run as a whole: the commit and result GitHub records for a linked Actions run.
+- **A6:** open; it is the planned move to model calls in `TODO.md`.
+
 ## Phase A: required by the proposal
 
 ### A1. LocalNet for runs that need a node (L)

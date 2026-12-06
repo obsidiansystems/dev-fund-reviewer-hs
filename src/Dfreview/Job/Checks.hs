@@ -17,7 +17,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.Artifact (Name (..), writeOutput)
-import Dfreview.AsOf (asOfCutoff)
+import Dfreview.AsOf (asOfCutoff, issueAsOf)
 import Dfreview.Checks.Attestations (attestationChecks)
 import Dfreview.Checks.Delivered (deliveredTarget)
 import Dfreview.Checks.Files (fileChecks)
@@ -66,9 +66,11 @@ import System.FilePath ((</>))
 checksJob :: Env -> IO ChecksArtifact
 checksJob env = do
   start <- readInput env Start
-  issue <- readIssueOr env (startIssue start)
+  issueNow <- readIssueOr env (startIssue start)
+  (issue, issueNotes) <- issueAsOf (envGitHub env) (startAsOf start) issueNow
   allComments <- readCommentsOr env (startIssue start)
-  (comments, cutoffNotes) <- asOfCutoff (envGitHub env) (startAsOf start) allComments
+  (comments, commentNotes) <- asOfCutoff (envGitHub env) (startAsOf start) allComments
+  let cutoffNotes = issueNotes <> commentNotes
   let grantees = map lower (startGrantees start)
       isGrantee = (`elem` grantees)
   spec <- loadSpec (envGitHub env) (startAsOf start) issue

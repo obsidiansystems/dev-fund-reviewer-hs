@@ -79,6 +79,7 @@ library
     Dfreview.Eval.Beacon
     Dfreview.Eval.Cli
     Dfreview.Eval.Commands
+    Dfreview.Eval.Composition
     Dfreview.Eval.Draw
     Dfreview.Eval.Frame
     Dfreview.Eval.Gate
@@ -180,6 +181,8 @@ library
     Dfreview.Sandbox.Docker
     Dfreview.Sandbox.Images
     Dfreview.Sandbox.Localnet
+    Dfreview.Sandbox.Localnet.Attach
+    Dfreview.Sandbox.Localnet.Provision
     Dfreview.Sandbox.Localnet.Tree
     Dfreview.Sandbox.Names
     Dfreview.Sandbox.Output
@@ -194,6 +197,7 @@ library
     Dfreview.Sandbox.Project
     Dfreview.Sandbox.Proxy
     Dfreview.Sandbox.Session
+    Dfreview.Sandbox.Session.Run
     Dfreview.Sandbox.Shell
     Dfreview.Sandbox.Signing
     Dfreview.Sandbox.Templates
@@ -293,6 +297,7 @@ test-suite spec
     Dfreview.Checks.UsageSpec
     Dfreview.Checks.VersionsSpec
     Dfreview.Eval.BeaconSpec
+    Dfreview.Eval.CompositionSpec
     Dfreview.Eval.DrawSpec
     Dfreview.Eval.FrameSpec
     Dfreview.Eval.GateSpec
@@ -335,6 +340,8 @@ test-suite spec
     Dfreview.RegistrySpec
     Dfreview.Sandbox.DockerSpec
     Dfreview.Sandbox.LocalnetSpec
+    Dfreview.Sandbox.Localnet.AttachSpec
+    Dfreview.Sandbox.Localnet.ProvisionSpec
     Dfreview.Sandbox.Localnet.TreeSpec
     Dfreview.Sandbox.NamesSpec
     Dfreview.Sandbox.OutputSpec

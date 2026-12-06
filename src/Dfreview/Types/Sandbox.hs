@@ -50,11 +50,16 @@ data RunTemplate
   = NodeScript
   | CargoTest
   | CargoBuild
+  | CargoRun
   | GoTest
   | Pytest
   | DamlTest
+  | DamlBuild
   | MavenTest
   | GradleTest
+  | SbtTask
+  | MakeTarget
+  | RepoScript
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
 instance ToJSON RunTemplate where toJSON = genericToJSON (enumOptions "" '_')
@@ -68,6 +73,10 @@ data QueuedRun = QueuedRun
   , queuedTemplate :: RunTemplate
   , queuedArgs :: [Text]
   , queuedLocalnet :: Bool
+  , queuedEnv :: [(Text, Text)]
+  -- ^ Variables of the run's own that get the value of a variable of
+  -- @localnet.env@: @(\"LEDGER_HOST\", \"LOCALNET_APP_PROVIDER_GRPC_URL\")@.
+  -- Only a run on LocalNet has any.
   }
   deriving stock (Eq, Show, Generic)
 

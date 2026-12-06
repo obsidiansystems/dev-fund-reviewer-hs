@@ -1,18 +1,23 @@
 -- | AT-ATTEST and AT-TRACE. An attestation the report links is read from
 -- GitHub to see whether the account the report names posted it. A posted
--- test log is held to the delivered commits and to the tests the delivered
--- code defines.
+-- test log, and a GitHub Actions run the report links, are held to the
+-- delivered commits and to the tests the delivered code defines.
 module Dfreview.Checks.Attestations
   ( Attestation (..)
   , findAttestations
   , attestationChecks
+  , CiRun (..)
+  , runVerdict
+  , commitVerdict
   ) where
+
+import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
 
 import Data.List (nub)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Trace (logCommits, logTests, looksLikeTestLog, testIdent)
+import Dfreview.Checks.Trace (ciRunOf, logCommits, logTests, looksLikeTestLog, testIdent)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink)
 import Dfreview.Config (Rules, check)
 import Dfreview.GitHub (Comment (..), GhError (..), Issue (..), Pull (..), describeError, getIssue, getPull, ghGet)
@@ -139,41 +144,94 @@ authorOf input kind = case kind of
     pure (commentAuthor <$> answer)
   _ -> pure (Left (GhFailed "the link is not a comment this check reads"))
 
--- | The test logs of the delivery report: a fenced block that reads as test
--- output, held to the delivered commits and to the delivered test code.
+-- | The test runs of the delivery report, held to the delivered commits
+-- and to the delivered test code: each fenced block that reads as test
+-- output, and each GitHub Actions run the report links. A run's commit is
+-- the one GitHub records for it, so a posted log that names no commit is
+-- held to the commits of the runs its comment links.
 traceChecks :: CheckInput -> IO [Check]
-traceChecks input =
-  fmap
-    concat
-    ( mapM
-        (traceCheck input)
-        [ (blockLine, blockText)
-        | comment <- contextDelivery (inputContext input)
-        , (blockLine, blockText) <- codeBlocks (ownText (reportBody comment))
-        , looksLikeTestLog blockText
-        ]
-    )
+traceChecks input = concat <$> mapM commentTrace (contextDelivery (inputContext input))
+  where
+    rules = inputRules input
+    targets = contextTargets (inputContext input)
+    commentTrace comment = do
+      let text = ownText (reportBody comment)
+          linked = take 10 (nub [(run, linkLine link) | link <- links text, Just run <- [ciRunOf (linkUrl link)]])
+      runs <- mapM (\(run, line) -> (,,) run line <$> readRun input run) linked
+      let runCommits = nub [T.toLower (ciHeadSha run) | (_, _, Right run) <- runs]
+      logs <-
+        mapM
+          (traceCheck input runCommits)
+          [block | block <- codeBlocks text, looksLikeTestLog (snd block)]
+      pure ([runVerdict rules targets run line answer | (run, line, answer) <- runs] <> concat logs)
 
-traceCheck :: CheckInput -> (Int, Text) -> IO [Check]
-traceCheck input (blockLine, blockText) = do
+-- | What GitHub records of an Actions run: the commit it ran at, and how
+-- it ended (@success@, @failure@ and so on; nothing while it runs).
+data CiRun = CiRun
+  { ciHeadSha :: Text
+  , ciConclusion :: Maybe Text
+  }
+  deriving stock (Eq, Show)
+
+instance FromJSON CiRun where
+  parseJSON = withObject "workflow run" $ \o -> do
+    sha <- o .: "head_sha"
+    conclusion <- o .:? "conclusion"
+    pure CiRun{ciHeadSha = sha, ciConclusion = conclusion}
+
+readRun :: CheckInput -> (Text, Int) -> IO (Either GhError CiRun)
+readRun input (repo, ident) = ghGet (inputGitHub input) ("repos/" <> repo <> "/actions/runs/" <> T.pack (show ident))
+
+isDelivered :: [Target] -> Text -> Bool
+isDelivered targets sha = any (\target -> T.toLower sha `T.isPrefixOf` T.toLower (targetSha target)) targets
+
+-- | Whether a linked Actions run ran at a delivered commit and succeeded.
+runVerdict :: Rules -> [Target] -> (Text, Int) -> Int -> Either GhError CiRun -> Check
+runVerdict rules targets (repo, ident) line answer =
+  (check rules "AT-TRACE" status "CI run" detail){checkLine = Just line, checkUrl = Just url}
+  where
+    url = "https://github.com/" <> repo <> "/actions/runs/" <> T.pack (show ident)
+    (status, detail) = case answer of
+      Left GhNotFound -> (Unverified, "The linked CI run could not be read: GitHub does not have it.")
+      Left err -> (Unverified, "The linked CI run could not be read: " <> describeError err)
+      Right run
+        | not (isDelivered targets (ciHeadSha run)) ->
+            (Fail, "GitHub records that the linked CI run ran at commit " <> short run <> ", which is not a delivered commit.")
+        | ciConclusion run == Just "success" ->
+            (Pass, "GitHub records that the linked CI run ran at commit " <> short run <> ", a delivered commit, and succeeded.")
+        | otherwise ->
+            ( Fail
+            , "GitHub records that the linked CI run ran at commit "
+                <> short run
+                <> ", a delivered commit, but "
+                <> maybe "it has not finished." (\c -> "it ended as \"" <> c <> "\".") (ciConclusion run)
+            )
+    short = T.take 12 . ciHeadSha
+
+traceCheck :: CheckInput -> [Text] -> (Int, Text) -> IO [Check]
+traceCheck input runCommits (blockLine, blockText) = do
   let targets = contextTargets (inputContext input)
-      commits = logCommits blockText
-      commitCheck = commitVerdict (inputRules input) blockLine targets commits
+      commitCheck = commitVerdict (inputRules input) blockLine targets (logCommits blockText) runCommits
       testNames = take 50 (logTests blockText)
   missing <- missingTests input targets testNames
   pure (commitCheck : missingCheck (inputRules input) blockLine missing)
 
--- | Whether the commits a test log names include a delivered one.
-commitVerdict :: Rules -> Int -> [Target] -> [Text] -> Check
-commitVerdict rules line targets commits = (check rules "AT-TRACE" status "Test log" detail){checkLine = Just line}
+-- | Whether a test log belongs to a delivered commit: one of the commits
+-- it names or, when it names none, one of the commits GitHub records for
+-- the CI runs linked beside it.
+commitVerdict :: Rules -> Int -> [Target] -> [Text] -> [Text] -> Check
+commitVerdict rules line targets named runCommits =
+  (check rules "AT-TRACE" status "Test log" detail){checkLine = Just line}
   where
-    delivered sha = any (\target -> T.toLower sha `T.isPrefixOf` T.toLower (targetSha target)) targets
-    (status, detail) = case filter delivered commits of
+    (commits, subject)
+      | null named = (runCommits, "The posted test log names no commit. The CI run linked beside it ran at ")
+      | otherwise = (named, "The test log names ")
+    (status, detail) = case filter (isDelivered targets) commits of
       _ | null commits -> (Unverified, "The posted test log names no commit.")
-      commit : _ -> (Pass, "The test log names commit " <> T.take 12 commit <> ", which is a delivered commit.")
+      commit : _ -> (Pass, subject <> "commit " <> T.take 12 commit <> ", which is a delivered commit.")
       [] ->
         ( Fail
-        , "The test log names "
+        , subject
             <> sentenceList (map (T.take 12) commits)
             <> ", which "
             <> (if length commits == 1 then "is" else "are")

@@ -1,6 +1,8 @@
 -- | One session of the test environment. A session serves one review. It
 -- opens a disk of a fixed size, an internal network and a proxy, runs every
--- planned run in two containers each, and removes all of it again.
+-- planned run in two containers each ("Dfreview.Sandbox.Session.Run"),
+-- and removes all of it again. When a run needs a node, the session also
+-- starts one LocalNet and a second network for the runs that use it.
 --
 -- Every container and network of a session carries the session's labels
 -- ("Dfreview.Sandbox.Names"), so that the host's reaper can remove what a
@@ -10,65 +12,24 @@ module Dfreview.Sandbox.Session
   , runSession
   ) where
 
-import Control.Exception (bracket, finally)
-import Data.ByteString qualified as BS
-import Data.Maybe (fromMaybe, isNothing, listToMaybe)
+import Control.Exception (bracket)
+import Control.Monad (join)
+import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
-import Data.Text.IO qualified as TIO
-import Data.Time (UTCTime, getCurrentTime)
-import Dfreview.Config (ContainerLimits (..), TestLimits (..))
-import Dfreview.Json (sha256Hex)
+import Dfreview.Config (TestLimits (..))
 import Dfreview.Sandbox.Disk (Workspace (..), withWorkspace)
 import Dfreview.Sandbox.Docker
 import Dfreview.Sandbox.Images (Images (..))
 import Dfreview.Sandbox.Localnet (LocalnetConfig (..), withLocalnet)
+import Dfreview.Sandbox.Localnet.Attach (AttachConfig (..), attachLocalnet)
+import Dfreview.Sandbox.Localnet.Tree (pinsDir)
 import Dfreview.Sandbox.Names
-import Dfreview.Sandbox.Output
-import Dfreview.Sandbox.Proxy (HostGroups, ProxyConfig (..), accessLogLines, approvedHosts, refusedHosts, withProxy)
-import Dfreview.Types.Check (Status (..))
-import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), RunRecord (..))
-import System.Directory (createDirectoryIfMissing, doesFileExist)
+import Dfreview.Sandbox.Proxy (ProxyConfig (..), approvedHosts, withProxy)
+import Dfreview.Sandbox.Session.Run
+import Dfreview.Types.Sandbox (PlannedRun (..), RunRecord (..))
+import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
-import System.Posix.Files (setFileMode)
-
--- | What a session is given: its identity, its folder, its limits, the
--- images it runs, and the hosts its proxy may reach.
-data SessionConfig = SessionConfig
-  { sessionId :: Text
-  -- ^ A name for the session, made from the review it serves.
-  , sessionDir :: FilePath
-  -- ^ The session's own folder, under the host's folder of sessions.
-  , sessionLimits :: TestLimits
-  , sessionDeadline :: UTCTime
-  , sessionImages :: Images
-  , sessionLogDir :: FilePath
-  -- ^ Where each run's log is kept: the @logs@ folder of the run folder,
-  -- where the jobs that read a log look for it.
-  , sessionHostGroups :: HostGroups
-  , sessionRepository :: FilePath
-  -- ^ The bot's repository, whose @sandbox\/localnet\/@ holds the pins.
-  }
-  deriving stock (Eq, Show)
-
--- | A session that is open: what every run of it needs to know.
-data Open = Open
-  { openConfig :: SessionConfig
-  , openRuntime :: Text
-  , openWork :: FilePath
-  -- ^ The session's disk, where each run has a folder.
-  , openNumber :: Int
-  -- ^ Which of the session subnets this session got.
-  , openProxyUrl :: Text
-  }
-
--- | The session's short name, which is part of every name it gives.
-tagOf :: SessionConfig -> Text
-tagOf = sessionTag . sessionId
-
-labelsOf :: SessionConfig -> Labels
-labelsOf config = Labels{labelsSession = tagOf config, labelsDeadline = sessionDeadline config}
 
 -- | Run every run of a review in one session.
 --
@@ -119,8 +80,15 @@ proxyOf config runtime number runs =
     }
 
 -- | Run the runs, with the LocalNet that the first of them asked for.
--- When the LocalNet does not start, the runs that asked for one are not
--- run, and the others run as usual.
+--
+-- A run that asked for a LocalNet joins the session's run network, where
+-- only three of LocalNet's services are ("Dfreview.Sandbox.Localnet.Attach").
+-- When the LocalNet does not start, or the checks of its run network
+-- fail, the runs that asked for one are not run, and the others run as
+-- usual.
+--
+-- The run network is created before the LocalNet and removed after it,
+-- since a network cannot be removed while LocalNet's containers are on it.
 runWithLocalnet :: Open -> [PlannedRun] -> IO [RunRecord]
 runWithLocalnet open runs =
   case listToMaybe [version | run <- runs, Just version <- [plannedLocalnet run]] of
@@ -128,15 +96,54 @@ runWithLocalnet open runs =
     Just version -> do
       bundles <- localnetRoot
       let localnet = localnetOf open bundles version
-          network = internalName (localnetNetwork localnet)
-      started <- withLocalnet localnet (mapM (oneRun open (Just network)) runs)
+          runNetwork = runNetworkOf open
+          onLocalnet attached = mapM (oneRun open (Just attached)) runs
+      started <-
+        bracket (createNetwork config runNetwork) (\_ -> removeNetwork (internalName runNetwork)) $ \made ->
+          if made
+            then
+              join
+                <$> withLocalnet localnet (attachLocalnet (attachOf open localnet runNetwork) >>= traverse onLocalnet)
+            else pure (Left "its run network could not be created")
       case started of
         Right records -> pure records
         Left why -> mapM (withoutLocalnet version why) runs
   where
+    config = openConfig open
     withoutLocalnet version why run = case plannedLocalnet run of
-      Just _ -> pure (notRun run ("its LocalNet " <> version <> " could not be started: " <> why))
+      Just _ -> pure (notRun run ("its LocalNet " <> version <> " could not be used: " <> why))
       Nothing -> oneRun open Nothing run
+
+-- | The session's LocalNet run network. Docker gives a run an address
+-- from the upper half of its subnet; the lower half holds the fixed
+-- addresses of LocalNet's services.
+runNetworkOf :: Open -> InternalNetwork
+runNetworkOf open =
+  InternalNetwork
+    { internalName = localnetRunNetwork (tagOf (openConfig open))
+    , internalBridge = localnetRunBridge (openNumber open)
+    , internalSubnet = localnetRunSubnet (openNumber open)
+    , internalIpRange = Just (localnetRunRange (openNumber open))
+    , internalRole = "localnet-run"
+    }
+
+-- | What attaching the session's LocalNet to its run network needs.
+attachOf :: Open -> LocalnetConfig -> InternalNetwork -> AttachConfig
+attachOf open localnet runNetwork =
+  AttachConfig
+    { attachProject = internalName (localnetNetwork localnet)
+    , attachRunNetwork = runNetwork
+    , attachVersion = localnetVersion localnet
+    , attachContainerPrefix = sessionNetwork (tagOf config)
+    , attachLabels = labelsOf config
+    , attachRuntime = openRuntime open
+    , attachImage = imagesRun (sessionImages config)
+    , attachScripts = pinsDir (sessionRepository config)
+    , attachWork = openWork open </> "localnet"
+    , attachLogDir = sessionLogDir config
+    }
+  where
+    config = openConfig open
 
 -- | The session's LocalNet: on a network of its own, with Postgres's data
 -- on the session's disk.
@@ -151,6 +158,7 @@ localnetOf open bundles version =
           { internalName = localnetProject (tagOf config)
           , internalBridge = localnetBridge (openNumber open)
           , internalSubnet = localnetSubnet (openNumber open)
+          , internalIpRange = Nothing
           , internalRole = "localnet"
           }
     , localnetLabels = labelsOf config
@@ -159,120 +167,6 @@ localnetOf open bundles version =
     }
   where
     config = openConfig open
-
--- | One run: its two phases in two containers, its result classified, and
--- its log kept under the run's id with its digest. A run that the plan
--- skips is not started. A run with no test command stops after phase 1.
-oneRun :: Open -> Maybe Text -> PlannedRun -> IO RunRecord
-oneRun open localnet run = do
-  now <- getCurrentTime
-  case plannedSkip run of
-    Just why -> pure (notRun run why)
-    Nothing | now > sessionDeadline config -> pure (notRun run "time limit: the review's run window ended before the run could start")
-    Nothing -> do
-      let network = networkPlanOf open localnet run
-          hasTest = not (T.null (plannedTest run))
-      fetch <- onePhase open network run Fetch
-      test <- if phaseExit fetch == Just 0 && hasTest then Just <$> onePhase open network run Test else pure Nothing
-      let (status, detail) = classify fetch test
-          name = plannedId run <> ".log"
-          bytes = combinedLog fetch test
-          final = fromMaybe fetch test
-      TIO.writeFile (sessionLogDir config </> T.unpack name) bytes
-      pure
-        RunRecord
-          { recordId = plannedId run
-          , recordRepo = plannedRepo run
-          , recordSha = plannedSha run
-          , recordCommand = plannedCommand run
-          , recordStatus = status
-          , recordDetail = detail
-          , recordExit = phaseExit final
-          , recordTimedOut = phaseTimedOut final
-          , recordNetwork = if T.null (networkTest network) then Offline else Localnet
-          , recordTests = testCounts (phaseLog final)
-          , recordLog = Just LogFile{logName = name, logBytes = T.length bytes, logSha256 = sha256Hex (TE.encodeUtf8 bytes)}
-          }
-  where
-    config = openConfig open
-
--- | The networks one run gets: the session's for its fetch, and the
--- LocalNet's for its test when the run asked for one.
-networkPlanOf :: Open -> Maybe Text -> PlannedRun -> NetworkPlan
-networkPlanOf open localnet run =
-  NetworkPlan
-    { networkFetch = sessionNetwork (tagOf (openConfig open))
-    , networkTest = if isNothing (plannedLocalnet run) then "" else fromMaybe "" localnet
-    , networkProxyUrl = openProxyUrl open
-    , networkHosts = []
-    }
-
--- | One phase of one run, in its own container, within the time limit of
--- a step. The container is removed afterwards whatever became of it, which
--- also ends one that outlived its time limit.
-onePhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> IO PhaseOutcome
-onePhase open network run phase = do
-  let config = openConfig open
-      limits = sessionLimits config
-      dir = openWork open </> T.unpack (plannedId run)
-      logFile = sessionLogDir config </> T.unpack (plannedId run <> "-" <> phaseName phase <> ".log")
-      container =
-        Container
-          { containerName = runContainer (tagOf config) (plannedId run) (phaseName phase)
-          , containerImage = imagesRun (sessionImages config)
-          , containerRuntime = openRuntime open
-          , containerLabels = labelsOf config
-          , containerDir = dir
-          , containerPhase = phase
-          , containerCommand = phaseCommand (if phase == Fetch then plannedFetch run else plannedTest run) phase
-          , containerNetwork = network
-          }
-  -- the container's unprivileged user must be able to write to the folder
-  createDirectoryIfMissing True dir
-  setFileMode dir 0o777
-  -- Runs go one at a time, so the lines the proxy logs during a fetch are
-  -- that fetch's own.
-  let proxyLog = if phase == Fetch then accessLogLines (proxyContainer (tagOf config)) (sessionDir config </> "proxy-access.log") else pure []
-  before <- length <$> proxyLog
-  (code, timedOut) <-
-    runDockerCapped
-      (containerLogMiB (testContainer limits) * 1024 * 1024)
-      []
-      (containerArgs (testContainer limits) container)
-      (testMinutesPerStep limits * 60)
-      logFile
-      `finally` runDocker (containerRemoveArgs (containerName container)) 60 "/dev/null"
-  refused <- refusedHosts . drop before <$> proxyLog
-  logged <- readLog logFile
-  pure PhaseOutcome{phaseExit = code, phaseTimedOut = timedOut, phaseLog = logged, phaseRefused = refused}
-
--- | A phase's log, read back from its file, which 'runDocker' kept to at
--- most 'logCapBytes'. Bytes that are not UTF-8 become U+FFFD, since a cut
--- or a binary can leave them. Empty when the file is not there.
-readLog :: FilePath -> IO Text
-readLog path = do
-  present <- doesFileExist path
-  if present then TE.decodeUtf8Lenient <$> BS.readFile path else pure ""
-
-combinedLog :: PhaseOutcome -> Maybe PhaseOutcome -> Text
-combinedLog fetch test = phaseLog fetch <> "\n" <> maybe "" phaseLog test
-
--- | The record of a run that never started, with the reason and no log.
-notRun :: PlannedRun -> Text -> RunRecord
-notRun run why =
-  RunRecord
-    { recordId = plannedId run
-    , recordRepo = plannedRepo run
-    , recordSha = plannedSha run
-    , recordCommand = plannedCommand run
-    , recordStatus = Unverified
-    , recordDetail = "not run: " <> why
-    , recordExit = Nothing
-    , recordTimedOut = False
-    , recordNetwork = Offline
-    , recordTests = Nothing
-    , recordLog = Nothing
-    }
 
 -- | Where a session starts looking for a free subnet, from 1 to 200. It is
 -- derived from the session's id, so two sessions rarely start at the same
@@ -298,10 +192,17 @@ openNetwork config = go (take 5 candidates)
                 { internalName = sessionNetwork (tagOf config)
                 , internalBridge = sessionBridge number
                 , internalSubnet = sessionSubnet number
+                , internalIpRange = Nothing
                 , internalRole = "session"
                 }
-        (code, _) <- runDocker (networkCreateArgs (labelsOf config) network) 60 "/dev/null"
-        if code == Just 0 then pure (Just number) else go rest
+        made <- createNetwork config network
+        if made then pure (Just number) else go rest
+
+-- | Create one of the session's networks, and say whether that worked.
+createNetwork :: SessionConfig -> InternalNetwork -> IO Bool
+createNetwork config network = do
+  (code, _) <- runDocker (networkCreateArgs (labelsOf config) network) 60 "/dev/null"
+  pure (code == Just 0)
 
 -- | Remove one of the session's networks.
 removeNetwork :: Text -> IO ()

@@ -29,7 +29,7 @@ import Dfreview.Agent.Loop (Tool (..))
 import Dfreview.Agent.State (AgentState (..), confirmVerdict, nextRunId, queueRun, reviseVerdict, setEvidence, setVerdict)
 import Dfreview.Agent.Tools.Read (textField, toolOf)
 import Dfreview.Evidence.Artifacts (judgeMapping)
-import Dfreview.Sandbox.Templates (templateCommand)
+import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
 import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), Standing (..), Trust (..), VerifiedClaim (..), claimType)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
@@ -37,7 +37,7 @@ import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Dfreview.Types.Verdict (ItemVerdict (..))
 import Dfreview.Verify.Claims (verifyClaim)
-import Dfreview.Verify.Sources (Facts (..))
+import Dfreview.Verify.Sources (Facts (..), Sources (..))
 import Dfreview.Verify.Verdicts (checkVerdict)
 
 -- | The decision tools of every pass; each pass takes the ones its prompt names.
@@ -125,37 +125,64 @@ templateOf name = find ((== T.toLower name) . templateWord) [minBound .. maxBoun
       NodeScript -> "node_script"
       CargoTest -> "cargo_test"
       CargoBuild -> "cargo_build"
+      CargoRun -> "cargo_run"
       GoTest -> "go_test"
       Pytest -> "pytest"
       DamlTest -> "daml_test"
+      DamlBuild -> "daml_build"
       MavenTest -> "maven_test"
       GradleTest -> "gradle_test"
+      SbtTask -> "sbt_task"
+      MakeTarget -> "make_target"
+      RepoScript -> "repo_script"
 
--- | Ask the test environment to build or test the delivered code.
+-- | Why a run cannot be what the repository holds, when the files read
+-- for this review show that: a script that is not in the repository.
+-- The test host checks the build files itself when it plans the run.
+absentScript :: AgentState -> Text -> RunTemplate -> [Text] -> Maybe Text
+absentScript state repo template args = case (template, args) of
+  (RepoScript, path : _) -> case (scriptPath path, sourceFiles (agentSources state) repo) of
+    (Just clean, Just paths)
+      | T.unpack clean `elem` paths -> Nothing
+      | otherwise -> Just (clean <> " is not a file of " <> repo <> " at the delivered commit")
+    (_, Nothing) -> Just (repo <> " is not a delivered repository that this review read")
+    (Nothing, _) -> Just "give the path of a shell script in the repository"
+  _ -> Nothing
+
+-- | Ask the test environment to build, test or run the delivered code.
 requestRunTool :: Tool AgentState
 requestRunTool =
   toolOf
     "request_run"
-    "Build or test the delivered code in the test environment. The run is queued: the next pass reads its log with read_run_log and cites it with RUN_RESULT."
-    ["repo", "template", "args", "localnet"]
+    ( "Build, test or run the delivered code in the test environment. The run is queued: the next pass reads its log with read_run_log and cites it with RUN_RESULT. The templates:\n"
+        <> describeTemplates
+    )
+    ["repo", "template", "args", "localnet", "env"]
     False
     (\state input -> pure (either ((,) state . failure) id (queue state input)))
   where
     queue state input = do
       let name = textField input "template"
           args = T.words (textField input "args")
+          repo = textField input "repo"
+          localnet = textField input "localnet" == "true"
           runs = agentQueued state
       template <- maybe (Left ("unknown template " <> name)) Right (templateOf name)
       _ <- templateCommand template args
+      maybe (Right ()) Left (absentScript state repo template args)
+      variables <- mapM pairOf (T.words (textField input "env"))
+      _ <- localnetExports variables
+      unless (localnet || null variables) $ Left "only a run on LocalNet sets variables: give localnet true"
       unless (agentRunsOpen state) $ Left "no runs are taken any more in this review"
       when (length runs >= runLimit) $ Left ("at most " <> T.pack (show runLimit) <> " runs per review")
       let run =
             QueuedRun
               { queuedId = nextRunId runs
-              , queuedRepo = textField input "repo"
+              , queuedRepo = repo
               , queuedTemplate = template
               , queuedArgs = args
-              , queuedLocalnet = textField input "localnet" == "true"
+              , queuedLocalnet = localnet
+              , queuedEnv = variables
               }
       Right
         ( queueRun run state
@@ -164,6 +191,10 @@ requestRunTool =
             , "note" .= ("The run is queued: the next pass reads its log with read_run_log and cites it with RUN_RESULT; this pass cannot." :: Text)
             ]
         )
+    -- One NAME=VARIABLE pair of the env field.
+    pairOf word = case T.breakOn "=" word of
+      (name, rest) | not (T.null name), Just source <- T.stripPrefix "=" rest -> Right (name, source)
+      _ -> Left (word <> " is not a NAME=VARIABLE pair")
 
 -- The evidence map ---------------------------------------------------
 

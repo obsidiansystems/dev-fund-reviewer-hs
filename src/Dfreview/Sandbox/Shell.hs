@@ -73,4 +73,4 @@ validArg a =
 -- an argument ('validArg') and does not start anything the shell reads,
 -- however it is placed.
 argOk :: Text -> Bool
-argOk a = validArg a && T.head a `notElem` (";&|<>(" :: String)
+argOk a = validArg a && maybe False ((`notElem` (";&|<>(" :: String)) . fst) (T.uncons a)

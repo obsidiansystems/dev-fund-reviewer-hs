@@ -30,6 +30,10 @@ module Dfreview.Sandbox.Names
   , sessionProxyAddress
   , localnetBridge
   , localnetSubnet
+  , localnetRunNetwork
+  , localnetRunBridge
+  , localnetRunSubnet
+  , localnetRunRange
   , defaultResolvers
   , resolvers
 
@@ -152,6 +156,25 @@ localnetBridge n = "dfrln" <> T.pack (show n)
 -- | The subnet of the LocalNet of the @n@th session.
 localnetSubnet :: Int -> Text
 localnetSubnet n = "10.232." <> T.pack (show n) <> ".0/24"
+
+-- | The session's LocalNet run network: where a run that needs a node is,
+-- with three of LocalNet's services and nothing else.
+localnetRunNetwork :: Text -> Text
+localnetRunNetwork tag = sessionNetwork tag <> "-ln"
+
+-- | The bridge interface of the @n@th session's LocalNet run network.
+localnetRunBridge :: Int -> Text
+localnetRunBridge n = "dfrlr" <> T.pack (show n)
+
+-- | The subnet of the @n@th session's LocalNet run network. LocalNet's
+-- services have the addresses .11, .12 and .13 on it.
+localnetRunSubnet :: Int -> Text
+localnetRunSubnet n = "10.233." <> T.pack (show n) <> ".0/24"
+
+-- | The upper half of 'localnetRunSubnet', from which Docker gives a run
+-- its address, so that no run takes the address of a service.
+localnetRunRange :: Int -> Text
+localnetRunRange n = "10.233." <> T.pack (show n) <> ".128/25"
 
 -- | The DNS resolvers a session proxy may ask. The firewall lets DNS
 -- through to these addresses only.

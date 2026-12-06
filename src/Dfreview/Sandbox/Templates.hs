@@ -2,14 +2,28 @@
 -- line that takes a few checked arguments; no argument of it can start a
 -- shell construct, so a run asks for what the template runs and nothing
 -- else.
+--
+-- Some templates build or test: they run the project's own suite. The
+-- others run a program of the delivery, for the build, test and demo
+-- steps a team describes: an example or binary of a Rust crate, an sbt
+-- task, a target of the root Makefile, or a shell script of the
+-- repository. What these run is the team's own code, in the same
+-- container with no network as its tests.
 module Dfreview.Sandbox.Templates
   ( templateCommand
   , describeTemplates
+  , scriptPath
+  , definesTarget
+  , localnetExports
   ) where
 
+import Data.Char (isAlphaNum, isAsciiUpper, isDigit)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Sandbox.Shell (shellQuote, validArg)
+import Dfreview.Regex (Regex, matches, regex)
+import Dfreview.Sandbox.Localnet.Provision (localnetVariables)
+import Dfreview.Sandbox.Shell (argOk, shellQuote)
 import Dfreview.Types.Sandbox (RunTemplate (..))
 
 -- | The most arguments one command line takes.
@@ -25,32 +39,35 @@ templateCommand template args
       NodeScript -> case args of
         [script] | argOk script -> Right ("npm run " <> shellQuote script)
         _ -> Left "give exactly one script name of package.json"
-      CargoTest -> cargo "cargo test --offline" " -- --show-output"
-      CargoBuild -> cargo "cargo build --offline" ""
+      CargoTest -> cargo testFlags testValued "cargo test --offline" " -- --show-output"
+      CargoBuild -> cargo testFlags testValued "cargo build --offline" ""
+      CargoRun -> cargo ["--all-features", "--locked", "--release"] ["--features", "-p", "--package", "--example", "--bin", "--profile"] "cargo run --offline" ""
       GoTest -> goTest
       Pytest -> pytest
-      DamlTest -> daml
+      DamlTest -> daml "dpm build && dpm test"
+      DamlBuild -> daml "dpm build"
       MavenTest -> maven
       GradleTest -> gradle
+      SbtTask -> sbt
+      MakeTarget -> make
+      RepoScript -> repoScript
   where
     count = T.pack (show maxArgs)
-    -- One argument checked: a word of safe characters that does not start
-    -- anything the shell reads, however it stands in the command.
-    argOk a = validArg a && maybe False ((`notElem` (";&|<>(" :: String)) . fst) (T.uncons a)
-    -- The arguments of a cargo command are its flags: --workspace,
-    -- --all-features, or a flag that takes one value, which is quoted.
-    cargo plain suffix = case args of
-      [] -> Right (plain <> suffix)
-      _ -> (<> suffix) . T.intercalate " " . (plain :) <$> go args
+    testFlags = ["--workspace", "--all-features", "--all", "--locked", "--offline", "--release", "--no-fail-fast", "--all-targets", "--tests"]
+    testValued = ["--features", "-p", "--package", "--test", "--profile", "-j"]
+    -- The arguments of a cargo command are its flags: one that stands
+    -- alone, or one that takes one value, which is quoted.
+    cargo :: [Text] -> [Text] -> Text -> Text -> Either Text Text
+    cargo alone valued plain suffix = (<> suffix) . T.unwords . (plain :) <$> go args
       where
         go :: [Text] -> Either Text [Text]
         go [] = Right []
         go (flag : rest)
-          | flag `elem` ["--workspace", "--all-features", "--all", "--locked", "--offline", "--release", "--no-fail-fast", "--all-targets", "--tests"] = (flag :) <$> go rest
-          | flag `elem` ["--features", "-p", "--package", "--test", "--profile", "-j"] = case rest of
+          | flag `elem` alone = (flag :) <$> go rest
+          | flag `elem` valued = case rest of
               (value : more) | argOk value -> (\more' -> flag : shellQuote value : more') <$> go more
               (_value : _) -> Left ("the value of " <> flag <> " is not one the test environment runs")
-              [] -> Right [flag]
+              [] -> Left ("the flag " <> flag <> " takes a value")
           | otherwise = Left ("the flag " <> flag <> " is not one the test environment runs")
     -- The packages of a go test: ./... or folders of the repository.
     goTest
@@ -63,9 +80,9 @@ templateCommand template args
       [path] | argOk path -> Right ("python -m pytest -rs " <> shellQuote path <> " --verbosity=0")
       _ -> Left "give one test file or folder"
     -- dpm: in the root, or in one package folder of a multi-package project.
-    daml = case args of
-      [] -> Right "dpm build && dpm test"
-      [folder] | argOk folder -> Right ("cd " <> shellQuote folder <> " && dpm build && dpm test")
+    daml command = case args of
+      [] -> Right command
+      [folder] | argOk folder -> Right ("cd " <> shellQuote folder <> " && " <> command)
       _ -> Left "give no argument, or one package folder"
     -- The build tools run offline, on the flags the report cites.
     maven
@@ -74,6 +91,74 @@ templateCommand template args
     gradle
       | all argOk args = Right ("gradle --offline --no-daemon --console=plain " <> T.unwords (map shellQuote args))
       | otherwise = Left "the tasks are words of letters, digits and _@./:+=,-"
+    -- sbt: tasks such as run, core/test or Test/compile.
+    sbt
+      | not (null args) && all (matches sbtTask) args = Right ("sbt -batch -no-colors " <> T.unwords (map shellQuote args))
+      | otherwise = Left "give one or more sbt tasks, such as run or core/test"
+    -- make: one target of the Makefile in the repository's root.
+    make = case args of
+      [target] | targetName target -> Right ("make " <> shellQuote target)
+      _ -> Left "give exactly one target of the root Makefile"
+    -- A shell script of the repository, then its own arguments.
+    repoScript = case args of
+      (path : rest)
+        | Just clean <- scriptPath path
+        , all argOk rest ->
+            Right (T.unwords (("bash " <> shellQuote ("./" <> clean)) : map shellQuote rest))
+      _ -> Left "give the path of a shell script in the repository, then its arguments"
+
+sbtTask :: Regex
+sbtTask = regex "^[A-Za-z][A-Za-z0-9_-]*(?:/[A-Za-z][A-Za-z0-9_-]*){0,2}$"
+
+-- | Whether a word can be a make target the review runs: letters, digits,
+-- @_@, @.@ and @-@, not starting like an option.
+targetName :: Text -> Bool
+targetName target =
+  not (T.null target)
+    && T.length target <= 100
+    && T.all (\c -> isAlphaNum c || c `elem` ("_.-" :: String)) target
+    && not ("-" `T.isPrefixOf` target)
+
+-- | The path of a script as the repository's file list writes it, without
+-- a leading @./@, or 'Nothing' for a path that is absolute, leaves the
+-- repository, or holds anything but safe characters.
+scriptPath :: Text -> Maybe Text
+scriptPath given
+  | argOk clean && all partOk (T.splitOn "/" clean) = Just clean
+  | otherwise = Nothing
+  where
+    clean = fromMaybe given (T.stripPrefix "./" given)
+    partOk part = not (T.null part) && part /= "." && part /= ".." && not ("-" `T.isPrefixOf` part)
+
+-- | Whether a Makefile has a rule for the target: a line that names it
+-- before a colon. An assignment (@NAME := value@) is not a rule.
+definesTarget :: Text -> Text -> Bool
+definesTarget makefile target = any rule (T.lines makefile)
+  where
+    rule line = case T.breakOn ":" line of
+      (names, rest)
+        | T.null rest || "\t" `T.isPrefixOf` line || "#" `T.isPrefixOf` line -> False
+        | otherwise -> target `elem` T.words names && not ("=" `T.isPrefixOf` T.dropWhile (== ':') rest)
+
+-- | The commands that give variables of a run's own the values of
+-- LocalNet: @export LEDGER_HOST=\"$LOCALNET_APP_PROVIDER_GRPC_URL\"@. A
+-- project's tests often read a node's address, a party or a token from
+-- variables with names of their own. The value is always a variable of
+-- @localnet.env@ and never text from the model, and the name is a plain
+-- variable name that is not one the run's own tools depend on.
+localnetExports :: [(Text, Text)] -> Either Text [Text]
+localnetExports pairs
+  | length pairs > 12 = Left "a run sets at most 12 variables"
+  | otherwise = mapM export pairs
+  where
+    export (name, source)
+      | not (variableName name) = Left (name <> " is not a variable name of capital letters, digits and _")
+      | name `elem` ["PATH", "HOME", "IFS", "PWD", "SHELL"] || "LD_" `T.isPrefixOf` name = Left (name <> " is a variable the run's own tools depend on")
+      | source `notElem` localnetVariables = Left (source <> " is not a variable of localnet.env")
+      | otherwise = Right ("export " <> name <> "=\"$" <> source <> "\"")
+    variableName name = case T.uncons name of
+      Just (first, rest) -> isAsciiUpper first && T.length name <= 64 && T.all (\c -> isAsciiUpper c || isDigit c || c == '_') rest
+      Nothing -> False
 
 -- | What each template runs and which arguments it takes, for the model.
 describeTemplates :: Text
@@ -83,10 +168,18 @@ describeTemplates =
     [ "node_script: `npm run <script>`, one script name of package.json."
     , "cargo_test: `cargo test --offline <flags> -- --show-output`; flags: --workspace, --all-features, or --features, -p, --package, --test, --profile, -j with one value."
     , "cargo_build: `cargo build --offline <flags>`; the same flags."
+    , "cargo_run: `cargo run --offline <flags>`, an example or a binary of the crate; flags: --all-features, --release, or --example, --bin, --features, -p, --package, --profile with one value."
     , "go_test: `go test -v <packages>`; packages are folders of the repository, or none for ./...."
     , "pytest: `python -m pytest -rs <path> --verbosity=0`; one test file or folder."
     , "daml_test: `dpm build && dpm test`, in the root or in one package folder."
+    , "daml_build: `dpm build`, in the root or in one package folder."
     , "maven_test: `mvn -B -ntp -o <goals>`; phases or goals of the build."
     , "gradle_test: `gradle --offline --no-daemon --console=plain <tasks>`; tasks of the build."
-    , "Every argument is a word of letters, digits and _@./:+=,-; at most 12."
+    , "sbt_task: `sbt -batch -no-colors <tasks>`; tasks such as test, run or core/test."
+    , "make_target: `make <target>`; one target that the Makefile in the repository's root defines."
+    , "repo_script: `bash <script> <arguments>`; the path of a shell script that is in the repository, then its own arguments."
+    , "cargo_run, sbt_task, make_target and repo_script are for the build, test and demo steps the team describes: ask for what the report or the repository's documentation tells a reader to run."
+    , "Every argument is a word of letters, digits and _@./:+=,-; at most 12. A run has no network, or only the review's LocalNet."
+    , "localnet: true runs the command on a fresh Splice LocalNet with three participants, Scan, and test parties that hold Canton Coin. Its endpoints are on localhost and *.localhost as LocalNet documents them, and the variables of localnet.env are set."
+    , "env: for a run on LocalNet, NAME=VARIABLE pairs separated by spaces, which give a variable the project's code reads the value of a variable of localnet.env, for example LEDGER_URL=LOCALNET_APP_PROVIDER_JSON_API_URL. The variables: " <> T.intercalate ", " localnetVariables <> "."
     ]

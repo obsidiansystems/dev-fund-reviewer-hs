@@ -21,6 +21,7 @@ import Dfreview.Checks.ReposSpec qualified
 import Dfreview.Checks.UsageSpec qualified
 import Dfreview.Checks.VersionsSpec qualified
 import Dfreview.Eval.BeaconSpec qualified
+import Dfreview.Eval.CompositionSpec qualified
 import Dfreview.Eval.DrawSpec qualified
 import Dfreview.Eval.FrameSpec qualified
 import Dfreview.Eval.GateSpec qualified
@@ -61,6 +62,8 @@ import Dfreview.Post.RenderSpec qualified
 import Dfreview.RegexSpec qualified
 import Dfreview.RegistrySpec qualified
 import Dfreview.Sandbox.DockerSpec qualified
+import Dfreview.Sandbox.Localnet.AttachSpec qualified
+import Dfreview.Sandbox.Localnet.ProvisionSpec qualified
 import Dfreview.Sandbox.Localnet.TreeSpec qualified
 import Dfreview.Sandbox.LocalnetSpec qualified
 import Dfreview.Sandbox.NamesSpec qualified
@@ -109,6 +112,7 @@ main = hspec $ do
   Dfreview.Checks.UsageSpec.spec
   Dfreview.Checks.VersionsSpec.spec
   Dfreview.Eval.BeaconSpec.spec
+  Dfreview.Eval.CompositionSpec.spec
   Dfreview.Eval.DrawSpec.spec
   Dfreview.Eval.FrameSpec.spec
   Dfreview.Eval.GateSpec.spec
@@ -150,6 +154,8 @@ main = hspec $ do
   Dfreview.RegistrySpec.spec
   Dfreview.Sandbox.DockerSpec.spec
   Dfreview.Sandbox.LocalnetSpec.spec
+  Dfreview.Sandbox.Localnet.AttachSpec.spec
+  Dfreview.Sandbox.Localnet.ProvisionSpec.spec
   Dfreview.Sandbox.Localnet.TreeSpec.spec
   Dfreview.Sandbox.NamesSpec.spec
   Dfreview.Sandbox.OutputSpec.spec

@@ -49,17 +49,20 @@ phaseName = \case
 
 -- | The networks one run uses. Phase 1 fetches on the session's network,
 -- through the proxy at 'networkProxyUrl'. Phase 2 has no network
--- ('networkTest' is empty) unless it runs on the LocalNet network, whose
--- services the run's host entries name.
+-- ('networkTest' is empty) unless it runs on the session's LocalNet run
+-- network, whose services the run's host entries name.
 data NetworkPlan = NetworkPlan
   { networkFetch :: Text
   -- ^ The session's internal network, where the proxy is.
   , networkTest :: Text
-  -- ^ The LocalNet network; empty when phase 2 runs with no network.
+  -- ^ The LocalNet run network; empty when phase 2 runs with no network.
   , networkProxyUrl :: Text
   -- ^ The proxy's address on the session's network.
   , networkHosts :: [(Text, Text)]
   -- ^ The name and address of each @--add-host@.
+  , networkLocalnetDir :: Maybe FilePath
+  -- ^ The folder with @localnet.env@ and the loopback forwarders, which
+  -- phase 2 on LocalNet mounts read-only at @\/dfr\/localnet@.
   }
   deriving stock (Eq, Show)
 
@@ -148,6 +151,7 @@ containerArgs limits container =
     , ["--cpus", show (containerCpus limits)]
     , ["--pids-limit", show (containerPids limits)]
     , ["-v", containerDir container <> ":/w", "-w", "/w"]
+    , concat [["-v", dir <> ":/dfr/localnet:ro", "-e", "LOCALNET_ENV_FILE=/dfr/localnet/localnet.env"] | Just dir <- [localnetDir]]
     , concat [["-e", T.unpack (k <> "=" <> v)] | (k, v) <- envOf (networkProxyUrl network) phase]
     , [T.unpack (containerImage container), "sh", "-c", T.unpack (containerCommand container)]
     ]
@@ -162,6 +166,9 @@ containerArgs limits container =
     hosts = case phase of
       Fetch -> []
       Test -> networkHosts network
+    localnetDir = case phase of
+      Fetch -> Nothing
+      Test -> networkLocalnetDir network
 
 -- | One internal network of a session.
 data InternalNetwork = InternalNetwork
@@ -169,8 +176,12 @@ data InternalNetwork = InternalNetwork
   , internalBridge :: Text
   -- ^ The name of its Linux bridge, which the host check looks for.
   , internalSubnet :: Text
+  , internalIpRange :: Maybe Text
+  -- ^ The part of the subnet Docker gives addresses from by itself, when
+  -- the rest is kept for fixed addresses.
   , internalRole :: Text
-  -- ^ What the network is for, as its label says: @session@ or @localnet@.
+  -- ^ What the network is for, as its label says: @session@, @localnet@
+  -- or @localnet-run@.
   }
   deriving stock (Eq, Show)
 
@@ -183,6 +194,7 @@ networkCreateArgs labels network =
   concat
     [ ["network", "create", "--driver", "bridge", "--internal"]
     , ["--subnet", T.unpack (internalSubnet network)]
+    , concat [["--ip-range", T.unpack range] | Just range <- [internalIpRange network]]
     , ["--opt", "com.docker.network.bridge.name=" <> T.unpack (internalBridge network)]
     , ["--opt", "com.docker.network.bridge.inhibit_ipv4=true"]
     , labelArgs labels (internalRole network)

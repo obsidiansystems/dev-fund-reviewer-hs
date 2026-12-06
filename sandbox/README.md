@@ -19,7 +19,7 @@ All runs of one review share a *session*. A session has:
 Each run is two containers from the same image. Both run under gVisor, as an unprivileged user, with no capabilities and a read-only root file system.
 
 1. The first container clones the repository and downloads dependencies, through the proxy.
-2. The second container builds and tests with no network at all, or on the session's LocalNet when the run needs a node.
+2. The second container builds, tests and runs with no network at all. A run that needs a node is instead on the session's *run network*, a second internal network that three services of the session's LocalNet join; see below.
 
 Every container is in the systemd slice `dfreview.slice`, whose limits cap what all runs together may use. Every container and network carries labels with its session and the session's deadline. A session removes everything it made when it ends. If the service is killed first, the *reaper*, which a timer runs every five minutes, removes what is left once the deadline has passed.
 
@@ -80,6 +80,17 @@ The key is generated once and is never repaired in place. The service refuses to
 
 ### The remaining shell scripts
 
-Three scripts in `localnet/` are still shell: `probe.sh`, `provision.sh` and `forwarders.sh`. Each runs *inside* a sandbox container, on the LocalNet's network, where the only tools are those of the run image (`bash`, `curl`, `jq`, `socat`). They cannot be part of `dfreview-host`, because that program is deliberately absent from the containers that run delivered code. The session does not use them yet; see `TODO.md`.
+Three scripts in `localnet/` are still shell: `probe.sh`, `provision.sh` and `forwarders.sh`. Each runs *inside* a sandbox container, where the only tools are those of the run image (`bash`, `curl`, `jq`, `socat`). They cannot be part of `dfreview-host`, because that program is deliberately absent from the containers that run delivered code.
+
+## A run that needs a node
+
+A session starts at most one LocalNet, on a network of its own (`10.232.N.0/24`). No run joins that network. The session makes a second internal network, the run network (`10.233.N.0/24`, bridge `dfrlrN`), and connects LocalNet's `canton`, `splice` and `nginx` containers to it at `.11`, `.12` and `.13`. Postgres and the web UIs stay on LocalNet's own network. Docker gives a run an address from the upper half of the run network only.
+
+Before any run, two containers of the run image run on the run network under gVisor (`Dfreview.Sandbox.Localnet.Attach`):
+
+1. `probe.sh` checks that the three services answer, and that Postgres, the network's gateway, the host and the internet do not. If any check fails, no run uses the LocalNet, and each run that asked for one is reported as not run. Its output is kept as `localnet-probe.log`.
+2. `provision.sh` creates the test parties and gives them Canton Coin. Its output is kept as `localnet-provision.log`.
+
+A run on LocalNet then gets a read-only folder at `/dfr/localnet` with `localnet.env` (the endpoints, the party ids and the tokens) and `forwarders.sh`. Its command starts the forwarders and exports the variables first. gVisor keeps loopback inside each sandbox, so `localhost:3901` reaches LocalNet only because a forwarder in the run's own container listens there.
 
 **None of this has been run on a real host yet.** The pure parts have unit tests: the firewall rules, the reading of `iptables` output, the slice limits, the pins, and every Docker command line. The commands themselves need a first run on a test machine. See `TODO.md` in the repository root.

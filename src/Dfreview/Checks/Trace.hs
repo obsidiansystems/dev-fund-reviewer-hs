@@ -1,17 +1,30 @@
 -- | Reading a posted test log: the commit it says it built, and the tests it
--- says passed. This is a parser, so it is pure and sits apart from the
--- checks that look the names up in the delivered code.
+-- says passed. Also recognising a link to a GitHub Actions run. This is a
+-- parser, so it is pure and sits apart from the checks that look the names
+-- up in the delivered code.
 module Dfreview.Checks.Trace
   ( looksLikeTestLog
   , logCommits
   , logTests
   , testIdent
+  , ciRunOf
   ) where
 
 import Data.List (nub)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, allCaptures, matches, regex)
+import Text.Read (readMaybe)
+
+-- | The repository (@owner/name@) and run number of a link to a GitHub
+-- Actions run, or to one of its jobs.
+ciRunOf :: Text -> Maybe (Text, Int)
+ciRunOf url = case allCaptures ciRunUrl url of
+  ([repo, digits] : _) -> (,) repo <$> readMaybe (T.unpack digits)
+  _ -> Nothing
+
+ciRunUrl :: Regex
+ciRunUrl = regex "^https://github\\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/actions/runs/([0-9]{1,18})(?:[/?#]|$)"
 
 -- | The commit hashes a log names after @commit@, @HEAD is now at@ or
 -- @checkout@.

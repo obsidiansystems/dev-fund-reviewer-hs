@@ -2,6 +2,7 @@
 -- repositories: what phase 1 downloads, and what phase 2 runs and where.
 module Dfreview.Sandbox.PlanSpec (spec) where
 
+import Data.Either (isRight)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -114,7 +115,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       map plannedId runs `shouldSatisfy` (\ids -> length ids == 2 && take 1 ids /= drop 1 ids)
 
   describe "a run the model asked for" $ do
-    let queued template args = QueuedRun{queuedId = "a1", queuedRepo = "example/repo", queuedTemplate = template, queuedArgs = args, queuedLocalnet = False}
+    let queued template args = QueuedRun{queuedId = "a1", queuedRepo = "example/repo", queuedTemplate = template, queuedArgs = args, queuedLocalnet = False, queuedEnv = []}
         asked files template args = planQueued versions ["3.6.3"] target (filesWith files) (queued template args)
 
     it "clones and downloads like the repository's own run, then runs the template's command in the repository" $
@@ -135,6 +136,42 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
 
     it "refuses a repository whose name is not safe on a command line" $
       planQueued versions [] target{targetRepo = "../escape"} emptyFiles (queued GoTest []) `shouldSatisfy` isLeft
+
+    it "runs a make target with the setup of the repository's own run" $
+      case asked [("Cargo.toml", "[package]\n"), ("Makefile", "demo: build\n\tcargo run\n")] MakeTarget ["demo"] of
+        Left refusal -> expectationFailure (show refusal)
+        Right run -> do
+          plannedFetch run `shouldSatisfy` T.isSuffixOf "cargo generate-lockfile && cargo fetch"
+          plannedTest run `shouldSatisfy` T.isSuffixOf "&& make 'demo'"
+
+    it "refuses a make target that the root Makefile does not define" $
+      asked [("Makefile", "build:\n\ttrue\n")] MakeTarget ["demo"]
+        `shouldBe` Left "the Makefile in the repository's root has no rule for demo"
+
+    it "runs a script in a repository with no build of its own, after the clone alone" $
+      case asked [] RepoScript ["scripts/demo.sh"] of
+        Left refusal -> expectationFailure (show refusal)
+        Right run -> plannedTest run `shouldBe` inRepository <> "bash './scripts/demo.sh'"
+
+    it "runs an sbt task in a repository that has an sbt build" $ do
+      asked [("build.sbt", "name := \"x\"\n")] SbtTask ["run"] `shouldSatisfy` isRight
+      asked [("pom.xml", "<project/>")] SbtTask ["run"] `shouldBe` Left "the repository has no readable build.sbt at the delivered commit"
+
+    it "runs on the LocalNet version MainNet runs when the delivery names none" $
+      fmap plannedLocalnet (planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) (queued CargoTest []){queuedLocalnet = True})
+        `shouldBe` Right (Just "0.9.3")
+
+    it "gives a variable of the project the value of a LocalNet variable, before the command" $
+      case planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) (queued CargoTest []){queuedLocalnet = True, queuedEnv = [("LEDGER_URL", "LOCALNET_APP_PROVIDER_JSON_API_URL")]} of
+        Left refusal -> expectationFailure (show refusal)
+        Right run -> plannedTest run `shouldSatisfy` T.isSuffixOf "&& export LEDGER_URL=\"$LOCALNET_APP_PROVIDER_JSON_API_URL\" && cargo test --offline -- --show-output"
+
+    it "sets no variable for a run with no LocalNet" $
+      planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) (queued CargoTest []){queuedEnv = [("LEDGER_URL", "LOCALNET_SCAN_URL")]}
+        `shouldBe` Left "only a run on LocalNet sets variables"
+
+  it "reads the sbt build file, so that an sbt project gets a run of its own" $
+    wantedFiles `shouldSatisfy` elem "build.sbt"
 
   it "plans at most as many runs as the limits allow" $ do
     let files = filesWith [("Cargo.toml", "[package]\n")]

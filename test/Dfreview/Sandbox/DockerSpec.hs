@@ -69,19 +69,49 @@ spec = describe "Dfreview.Sandbox.Docker" $ do
   it "tests on the LocalNet network when the run has one" $
     valueAfter onLocalnet "--network" `shouldBe` Just "dfr-ln-session"
 
+  it "mounts the LocalNet folder read-only in phase 2 only, and names its env file" $ do
+    let withDir phase = containerArgs limits container{containerPhase = phase, containerNetwork = network{networkTest = "dfr-sbx-session-ln", networkLocalnetDir = Just "/s/localnet/run"}}
+    withDir Test `shouldSatisfy` hasPair "-v" "/s/localnet/run:/dfr/localnet:ro"
+    withDir Test `shouldSatisfy` hasPair "-e" "LOCALNET_ENV_FILE=/dfr/localnet/localnet.env"
+    withDir Fetch `shouldSatisfy` notElem "/s/localnet/run:/dfr/localnet:ro"
+
   it "points phase 1's tools at the session's proxy, and phase 2's at nothing" $ do
     argsOf Fetch `shouldSatisfy` hasPair "-e" ("HTTPS_PROXY=" <> T.unpack proxyUrl)
     argsOf Fetch `shouldSatisfy` hasPair "-e" ("https_proxy=" <> T.unpack proxyUrl)
     argsOf Test `shouldSatisfy` (not . any (T.isInfixOf "PROXY=http" . T.pack))
 
   it "makes a session's network internal, with no host address on its bridge" $ do
-    let args = networkCreateArgs labels (InternalNetwork "dfr-sbx-s0123456789ab" "dfr-sbx-4" "10.231.4.0/24" "session")
+    let args =
+          networkCreateArgs
+            labels
+            InternalNetwork
+              { internalName = "dfr-sbx-s0123456789ab"
+              , internalBridge = "dfr-sbx-4"
+              , internalSubnet = "10.231.4.0/24"
+              , internalIpRange = Nothing
+              , internalRole = "session"
+              }
     args `shouldSatisfy` elem "--internal"
     args `shouldSatisfy` hasPair "--subnet" "10.231.4.0/24"
     args `shouldSatisfy` hasPair "--opt" "com.docker.network.bridge.name=dfr-sbx-4"
     args `shouldSatisfy` hasPair "--opt" "com.docker.network.bridge.inhibit_ipv4=true"
     args `shouldSatisfy` hasPair "--label" "dfreview.session=s0123456789ab"
     last args `shouldBe` "dfr-sbx-s0123456789ab"
+    args `shouldSatisfy` notElem "--ip-range"
+
+  it "keeps the low addresses of a LocalNet run network for LocalNet's services" $ do
+    let args =
+          networkCreateArgs
+            labels
+            InternalNetwork
+              { internalName = "dfr-sbx-s0123456789ab-ln"
+              , internalBridge = "dfrlr4"
+              , internalSubnet = "10.233.4.0/24"
+              , internalIpRange = Just "10.233.4.128/25"
+              , internalRole = "localnet-run"
+              }
+    args `shouldSatisfy` hasPair "--ip-range" "10.233.4.128/25"
+    args `shouldSatisfy` elem "--internal"
 
 limits :: ContainerLimits
 limits = ContainerLimits{containerCpus = 4, containerMemoryGiB = 8, containerPids = 4096, containerTmpGiB = 2, containerLogMiB = 50}
@@ -112,6 +142,7 @@ network =
     , networkTest = ""
     , networkProxyUrl = proxyUrl
     , networkHosts = []
+    , networkLocalnetDir = Nothing
     }
 
 -- | The argument that follows the first occurrence of a flag.

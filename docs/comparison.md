@@ -10,8 +10,8 @@ Two pages follow from this one: `docs/parity-plan.md` plans the work on everythi
 
 | | Prototype | Haskell |
 |---|---|---|
-| Source, without tests | 92,000 lines of TypeScript | 31,000 lines of Haskell |
-| Tests | 222,000 lines in 337 files | 8,200 lines, 818 examples |
+| Source, without tests | 92,000 lines of TypeScript | 32,000 lines of Haskell |
+| Tests | 222,000 lines in 337 files | 8,700 lines, 885 examples |
 | Largest files | `milestone/names.ts` 3,751, `refs.ts` 3,629, `milestone/attestations.ts` 3,043, `agent/tools.ts` 2,912, `evidence/complete.ts` 2,404 | `Evidence.Artifacts` 494, `Eval.Score` 460, `Job.Checks` 397, `Agent.Tools.Read` 395 |
 | Markdown | A hand-written CommonMark parser and HTML tokenizer, about 8,000 lines with generated Unicode tables | `cmark-gfm`, GitHub's own parser, behind `Dfreview.Markdown` (197 lines) |
 | Run against real systems | Backtests on 12 closed milestones (`docs/history/backtest.md`); the sandbox and host scripts ran on FTP's host (`docs/history/test-host-measurements.md`) | One dry run with the model off (`dfreview review 554 --dry-run`). No model call, no App token, no Docker or gVisor, no workflow run |
@@ -39,7 +39,7 @@ The last two rows are the most important difference. The prototype is large and 
 | Reading the approved proposal's criteria | Required | Yes, by keyword | Yes, by keyword (planned to move to model calls) |
 | Code checks: links, files, license, CI, versions, README settings | Required | Yes | Yes |
 | Attestations exist and come from the named account (AT-ATTEST) | Required (REQ-3) | Yes | Yes |
-| Test logs trace to the delivered commit (AT-TRACE) | Required (REQ-4) | Yes, also from the CI record | Yes, from the posted log only |
+| Test logs trace to the delivered commit (AT-TRACE) | Required (REQ-4) | Yes, also from the CI record | Yes, also from the CI record |
 | Delivered commit predates the report | Worth having (integrity) | Yes | Yes, as a claim standing |
 | Hidden text in the report (REF-HIDDEN) | Worth having (injection) | Against GitHub's rendered page | From the source, with `cmark-gfm` |
 | Deadline, quote and stale-rule checks (MS-DEADLINE, REF-QUOTE, RULES-STALE) | Extraneous | Yes | No |
@@ -52,19 +52,19 @@ The last two rows are the most important difference. The prototype is large and 
 | Posting policy and the separate writer | Required | Yes | Yes |
 | Board Status | Required | Yes | Yes |
 | Test environment: gVisor, two phases, approved sources | Required | Yes, measured on a host | Yes, never run |
-| Runs for demo steps (`cargo run`, a Makefile target, a repository script) | Required (P: "build, test and demo steps") | Yes, 13 templates | Node scripts only; 8 templates |
-| LocalNet with test parties | Required, including 3 measured milestones that need one | Yes | Started only; isolation, probe, parties, forwarders not wired |
+| Runs for demo steps (`cargo run`, a Makefile target, a repository script) | Required (P: "build, test and demo steps") | Yes, 13 templates, each held to a cited line | Yes, 13 templates, never run; no cited line |
+| LocalNet with test parties | Required, including 3 measured milestones that need one | Yes, run on a host | Written and tested as text; never run |
 | Test host service, OIDC, signed results | Required in effect (P: Obsidian hosts it) | Yes | Yes, never run |
 | Host rebuilds and compares the plan's commands | Extraneous once plans carry no commands | Yes | No; the host builds every command |
 | Host admin tooling | Required in effect | Shell scripts, run on a host | Haskell (`Host.Admin.*`), never run as root |
 | Held-out draw, ledger, guard, tolerance gate | Required | Yes | Yes |
-| Composition check of the Milestone 1 measurement | Required | Yes | **No** (REQ-2) |
+| Composition check of the Milestone 1 measurement | Required | Yes | Yes (REQ-2); LocalNet runs read from the run folder, not from the grader |
 | Grader sheets: blind, then reveal | Required | Yes | Yes |
 | BLS check of the beacon | Worth having (proof of the draw) | Yes, 600 lines | No; two relays and a hash |
 | Importing runs from Actions artifacts | Worth having (provenance of measured runs) | Yes | No |
 | `/wrong` marks and acknowledgement | Required | Yes | Yes |
 | Marks export (`marks.jsonl`) and cost reports | Worth having (calibration, re-scope) | Yes | Counts only |
-| Measurement under a cutoff | Required (P: "sees the issue only up to the team's delivery comment") | Body, title, comments | Comments only |
+| Measurement under a cutoff | Required (P: "sees the issue only up to the team's delivery comment") | Body, title, comments | Body, title, comments |
 | Model credentials by federation | Worth having (no stored key) | Yes | No; stored key |
 | Headless browser, code and security review | Milestone 2 | Step contract only (`steps/`) | No |
 | Pre-flight checks, page recorder, generated schemas, HTTP cache | Extraneous | Yes | No |
@@ -118,7 +118,7 @@ The last two rows are the most important difference. The prototype is large and 
 
 - **Prototype** (`milestone/review/*` about 5,100 lines, `milestone/names.ts` 3,751, `refs.ts` 3,629): every check, plus per-language comment masking for the README-settings check (Ruby here-docs, PHP heredocs, Nix strings, `#if 0`), Git LFS and `export-ignore` reconciliation, and an HTML5 tokenizer to strip pages for REF-QUOTE.
 - **Haskell** (`Checks.*`, `Job.Checks`; about 2,600 lines): links, files, license, CI, versions, README settings (`Checks.Names`), Scan facts, attestations, test-log traces, hidden text. Delivered repositories now count only links into code, never the Fund's own repository.
-- **Required, in part:** AT-TRACE reads only the posted log; the prototype also took the commit from the CI job's record (REQ-4).
+- **Required:** AT-TRACE reads the posted log and, for a linked GitHub Actions run, the commit and result that GitHub records for it (REQ-4). Both versions do.
 - **Worth having:** the delivered commit must be shown, by a time GitHub records, to predate the report. Both versions check this; the Haskell version records the result in each claim's standing, which the verdict rules read directly.
 - **Extraneous, dropped:** MS-DEADLINE, REF-QUOTE (covered by `URL_TEXT` claims, which code re-reads), RULES-STALE, the coverage report, the local Markdown report.
 
@@ -139,9 +139,9 @@ The last two rows are the most important difference. The prototype is large and 
 **Required.** P: verdicts "met, partly met, not met or can't verify, with a one-line reason", heads-ups for quality calls, "Every fact behind a verdict or a heads-up has a location", "A second pass tries to disprove each verdict". "Each run has a time limit and a cost limit."
 
 - **Prototype** (`agent/*` without `verify/`, 7,100 lines; `tools.ts` 2,912, `runs.ts` 1,393, `workspace.ts` 802): the turn loop, 13 run templates, HTML-to-text cleaning, workspace reads with LFS, symlink and submodule handling, `pr_state`.
-- **Haskell** (`Agent.*` about 1,600 lines, `Workspace`, `Sandbox.Templates`): the same passes on one shared state, read-only tools, eight run templates, a pre-turn cost ceiling at the dearest rates, and no call to a model without a price. `read_page` opens only https addresses the milestone gives. Every text the team controls reaches the model in a `<data>` block that it cannot close.
+- **Haskell** (`Agent.*` about 1,600 lines, `Workspace`, `Sandbox.Templates`): the same passes on one shared state, read-only tools, thirteen run templates, a pre-turn cost ceiling at the dearest rates, and no call to a model without a price. `read_page` opens only https addresses the milestone gives. Every text the team controls reaches the model in a `<data>` block that it cannot close.
 - **Worth having, dropped:** `pr_state` (a pull request's state at the cutoff). It always answered with an error in the port; adding it back needs a GitHub client among the agent's sources.
-- **Required, in part:** the proposal says the bot "follows the team's build, test and demo steps". The prototype's templates included `cargo_run`, `make_target`, `repo_script`, `dpm_build` and `sbt_task`; this version has none of them, so it can run a team's demo only when it is a Node script.
+- **Required:** the proposal says the bot "follows the team's build, test and demo steps". Both versions have templates for an example or binary of a Rust crate, an sbt task, a make target and a script of the repository. The prototype held each requested run to a line of a file at the delivered commit that tells a reader to run it. This version does not: it checks that the script or the make target exists (`docs/extraneous.md`, entry 16). A run on LocalNet can give a project's own variables the values of `localnet.env`; it cannot set a variable to anything else.
 
 **Quality.** Review found that the loop never counted tool calls, that the passes did not share one cost limit, and that `read_file` numbered lines from 1 instead of from the start of the range, so the model's citations would have been refused. All three are fixed and tested with a scripted model, but no request has gone to the real API, and the prompts are not calibrated. It is far easier to audit what the model can reach through the Haskell tools. **Reviewability: Haskell much better. Behaviour with a real model: unknown.**
 
@@ -178,8 +178,9 @@ The last two rows are the most important difference. The prototype is large and 
 **Required.** P: "each run gets a fresh Nix-built Docker container, isolated under gVisor and deleted afterward. It holds no keys, has no route to any other network, and reaches only approved package sources. Each run has a time limit and a cost limit." "Steps that need a node run there against a LocalNet with test parties." Milestone 1: "At least 3 of the milestones from other grants need a LocalNet, and the bot runs their LocalNet steps itself."
 
 - **Prototype** (`milestone/sandbox/*` about 6,800, `localnet/*` 2,100): planners for Node, Rust, Go, Python, Daml and the JVM; a session with adversarial log reading and CPU polling; test counts for nine runners; LocalNet start, attach, isolation, probe, provisioning and forwarders. Measured on FTP's host.
-- **Haskell** (`Sandbox.*` 3,300): planners rewritten to return command lists, which one module assembles; TOML and YAML parsed with libraries; no commands in the plan sent to the host; only gVisor runtimes accepted; logs cut while they are written; refused proxy hosts named in the result. Review fixed a long list of planner defects: phase 2 never entered the source folder, held files were never moved aside, the Daml SDK was never set up, and Gradle and sbt were never told about the proxy.
-- **Required, missing:** LocalNet is only started. A test container on LocalNet joins LocalNet's own network, where it can reach Postgres; the probe, test parties and forwarders are not run. This blocks Milestone 1's three LocalNet milestones.
+- **Haskell** (`Sandbox.*` 4,000): planners rewritten to return command lists, which one module assembles; TOML and YAML parsed with libraries; no commands in the plan sent to the host; only gVisor runtimes accepted; logs cut while they are written; refused proxy hosts named in the result. Review fixed a long list of planner defects: phase 2 never entered the source folder, held files were never moved aside, the Daml SDK was never set up, and Gradle and sbt were never told about the proxy. It also found that `build.sbt` was never read, so no sbt project got a run.
+- **Required, written but never run:** LocalNet. A run that needs a node joins a second internal network with only LocalNet's canton, splice and nginx containers. A probe under gVisor must show that Postgres, the host and the internet cannot be reached from it, and provisioning must report the test parties, before any run starts (`Sandbox.Localnet.Attach`, `Sandbox.Localnet.Provision`). The prototype's version of this ran on FTP's host; this one has only been tested as command lines and parsed output.
+- **Worth having, missing:** uploading DARs during provisioning; reading back the settings of LocalNet's own containers; the Canton version in `localnet.env`.
 - **Extraneous, dropped:** the giant refused-variable table, the hand-built X.509 encoder, the YAML-subset checker on the host.
 
 **Quality.** The Haskell planner is much easier to review: each language's plan is a small pure function, and the commands are tested as text. But nothing has run in a container, and the number of defects review found in the port suggests that more remain. The prototype's 2,179-line `output.ts` is over-built, but it encodes runner quirks learned from real logs. **Reviewability: Haskell much better. Readiness: prototype well ahead.**
@@ -200,12 +201,12 @@ The last two rows are the most important difference. The prototype is large and 
 
 - **Prototype** (`eval/*` 8,700): frame, ledger, draw, beacon with a full BLS12-381 pairing, runner, grader sheets, scorer, guard with file-name folding for macOS and Windows, and an importer of Actions run artifacts with signature and digest checks. The scorer checks the measurement's composition.
 - **Haskell** (`Eval.*` 2,700, `AsOf`): frame, ledger, draw, beacon checked by two relays and `randomness = sha256(signature)`, runner, sheets with blind and reveal hashes, scorer, guard and tolerance gate in CI. Review fixed the sent-back confidence comparison and joined words on the grader's sheets.
-- **Required, missing:** the composition check (REQ-2). The scorer does not check that the runs include this milestone's own delivery, at least ten milestones of other grants outside the held-out 20, and at least three milestones whose LocalNet steps the bot ran. It also does not track unrevealed milestones.
-- **Required, in part:** under a cutoff, the Haskell version reads comments as they were at the cutoff, but the issue's body and title as they are now.
+- **Required:** the composition check (REQ-2). `Eval.Composition` says whether the scored milestones include this grant's own delivery, at least ten milestones of other grants that are neither held out nor the teams', and at least three of those with a LocalNet run, and it lists milestones with no second sheet. The prototype had the grader record whether LocalNet steps were needed and run; this version reads that from the run folder.
+- **Required:** under a cutoff, both versions read the issue's title, body and comments as they were then, and leave out what cannot be read at that time (`Dfreview.AsOf`).
 - **Worth having, dropped:** the BLS check, and importing runs from Actions artifacts, which proves that a measured run happened in the Fund's workflows.
 - **Extraneous, dropped:** file-name folding, and most of the guard's Git plumbing.
 
-**Quality.** FTP's triage rated about 12% of `guard.ts` and 25% of `import-run.ts` as essential. The Haskell modules are a fraction of the prototype's size and readable, but the composition check is a Milestone 1 requirement and is missing. `Eval.Score` (460 lines) needs splitting. **Reviewability: Haskell much better. Completeness against Milestone 1: prototype better.**
+**Quality.** FTP's triage rated about 12% of `guard.ts` and 25% of `import-run.ts` as essential. The Haskell modules are a fraction of the prototype's size and readable. `Eval.Score` (460 lines) needs splitting; the composition check is already a module of its own. **Reviewability: Haskell much better. Provenance of measured runs: prototype better.**
 
 ### 14. Marks
 
@@ -230,6 +231,6 @@ The last two rows are the most important difference. The prototype is large and 
 
 The rewrite delivers what its design aimed at: code that a reviewer can read. Areas that were 3,000 to 25,000 lines in the prototype are 500 to 3,300 lines here. Most of the saving comes from using `cmark-gfm` instead of a hand-written parser, dropping defences against contrived input, and turning the verdict rules into a small typed model. Most of what the proposal requires is present.
 
-The cost is confidence. The prototype's defences were often excessive, but many were learned from real data, and its test suite is 27 times larger. The Haskell code was first written by fast models, and hand review then found a serious defect in nearly every part it read. Several would have stopped the bot from working at all: the comment without its marker, the evidence pass with no working tools, and the sandbox job that ran nothing. Parts that have not yet had the same line-by-line reading deserve the same caution.
+The cost is confidence. The prototype's defences were often excessive, but many were learned from real data, and its test suite is 25 times larger. The Haskell code was first written by fast models, and hand review then found a serious defect in nearly every part it read. Several would have stopped the bot from working at all: the comment without its marker, the evidence pass with no working tools, and the sandbox job that ran nothing. Parts that have not yet had the same line-by-line reading deserve the same caution.
 
-Before Milestone 1 can be claimed, the Haskell bot needs the required pieces it lacks (LocalNet wiring, the measurement's composition check, the body and title under a cutoff) and its first end-to-end runs: a model call, an App token, a gVisor host and the workflows.
+The required pieces are now written: the LocalNet wiring, the runs for demo steps, the measurement's composition check and the issue as it was under a cutoff. What the Haskell bot still lacks before Milestone 1 can be claimed is a reader of the proposal's criteria that does not depend on keyword patterns, and its first end-to-end runs: a model call, an App token, a gVisor host with a LocalNet, and the workflows.
