@@ -127,7 +127,6 @@ evidence =
               ]
           , completenessCriteria = []
           , completenessChecklist = "1"
-          , completenessNotes = []
           }
     , evidenceMap = Nothing
     , evidenceStop = True

@@ -1,0 +1,243 @@
+-- | What the evidence signals read, and the small helpers and patterns that
+-- several of them share. Nothing here reads the network.
+module Dfreview.Evidence.Signals.Facts
+  ( Facts (..)
+  , factsOf
+  , Answer (..)
+  , reportText
+  , laterText
+  , allText
+  , criteriaText
+  , readmeText
+  , issueText
+  , checksOf
+  , failedOf
+  , passedOf
+  , kindsOfFacts
+  , criteriaStates
+  , criteriaIn
+  , mappingsOf
+  , claimsOf
+  , citedTextOf
+  , packageClaimPattern
+  , pullGroups
+  , hits
+  , commandOf
+  , readmeStepsPattern
+  , readmeWordPattern
+  , videoPattern
+  , picturePattern
+  , ciRunPattern
+  , pullPattern
+  , firstOf
+  , firstCheckOf
+  , firstMaybe
+  ) where
+
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.List (find)
+import Dfreview.Evidence.Checklist (Kind (..))
+import Dfreview.Markdown (ownText)
+import Dfreview.Regex (Regex, firstMatch, regex, regexI)
+import Dfreview.Regex qualified as R
+import Dfreview.Types.Check (Check (..), Status (..))
+import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), EvidenceMap (..), Mapping (..))
+import Dfreview.Text (lineRange)
+import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
+import Dfreview.Types.Milestone (Criterion (..), Context (..), IssueRef (..), ReportComment (..), Spec (..))
+
+-- | What the signals read. The report's own words, the code checks, the
+-- delivered commits, the READMEs of the delivered repositories, and the
+-- evidence states the map gave the criteria.
+data Facts = Facts
+  { factsContext :: Context
+  , factsChecks :: [Check]
+  , factsReadmes :: Map Text Text
+  -- ^ Each delivered repository's README, by @owner/name@; a repository
+  -- with none, or one that could not be read, is absent from the map.
+  , factsCriteria :: [CriterionEvidence]
+  , factsKinds :: Set Kind
+  , factsMap :: Maybe EvidenceMap
+  }
+
+-- | The facts of a review, before the map's evidence states are read into
+-- them: no criterion is decided and no README is given.
+factsOf :: Context -> [Check] -> Facts
+factsOf context checks =
+  Facts
+    { factsContext = context
+    , factsChecks = checks
+    , factsReadmes = Map.empty
+    , factsCriteria = []
+    , factsKinds = Set.empty
+    , factsMap = Nothing
+    }
+
+-- | What one signal said.
+data Answer
+  = -- | The report gives what the item asks, and what it gives.
+    Yes Text
+  | -- | The report does not give it, and why.
+    No Text
+  | -- | Code cannot tell from what it read.
+    CannotTell
+  deriving stock (Eq, Show)
+
+-- | What the text of the delivery report says, quotes left out.
+reportText :: Facts -> Text
+reportText facts = T.intercalate "\n\n" (map (ownText . reportBody) comments)
+  where
+    comments = contextDelivery (factsContext facts)
+
+-- | What the grantee's later comments say.
+laterText :: Facts -> Text
+laterText facts = T.intercalate "\n\n" (map (ownText . reportBody) (contextLater (factsContext facts)))
+
+-- | The report's text and the later comments', which the signals read
+-- together.
+allText :: Facts -> Text
+allText facts = T.intercalate "\n" [reportText facts, laterText facts]
+
+-- | The criteria's own words.
+criteriaText :: Facts -> Text
+criteriaText facts = T.intercalate "\n" (map criterionText (specCriteria (contextSpec (factsContext facts))))
+
+-- | The READMEs, as one text.
+readmeText :: Facts -> Text
+readmeText facts = T.intercalate "\n\n" (Map.elems (factsReadmes facts))
+
+-- | The checks of one rule.
+checksOf :: Facts -> Text -> [Check]
+checksOf facts rule = filter ((== rule) . checkRule) (factsChecks facts)
+
+-- | Whether a rule has a failed check.
+failedOf :: Facts -> Text -> Bool
+failedOf facts rule = any ((== Fail) . checkStatus) (checksOf facts rule)
+
+-- | Whether a rule has a check that passed.
+passedOf :: Facts -> Text -> Bool
+passedOf facts rule = any ((== Pass) . checkStatus) (checksOf facts rule)
+
+-- | The kinds the milestone delivers.
+kindsOfFacts :: Facts -> Set Kind
+kindsOfFacts = factsKinds
+
+-- | The evidence states the map gave the criteria, which the evidence-map
+-- signal reads.
+criteriaStates :: Facts -> [CriterionEvidence]
+criteriaStates = factsCriteria
+
+-- | The criteria whose state is one of the states.
+criteriaIn :: [CriterionState] -> Facts -> [CriterionEvidence]
+criteriaIn states facts = [one | one <- criteriaStates facts, criterionEvidenceState one `elem` states]
+
+
+-- | The issue body, which the payment conditions read for the schedule.
+issueText :: Facts -> Text
+issueText facts = issueRefBody (contextIssue (factsContext facts))
+
+-- | A package version the report claims, in backticks or a registry page.
+packageClaimPattern :: Regex
+packageClaimPattern = regex "`[\\w.-]+@\\d+\\.\\d+\\.\\d+[\\w.-]*`|npmjs\\.com/package/|crates\\.io/crates/|pypi\\.org/project/"
+
+-- | The map's mappings, by the criterion they answer.
+mappingsOf :: Facts -> Map Text Mapping
+mappingsOf facts = case factsMap facts of
+  Nothing -> Map.empty
+  Just evidenceMap' -> Map.fromList [(mappingItem mapping, mapping) | mapping <- evidenceMapMappings evidenceMap']
+
+-- | The claims the map cited, by their id.
+claimsOf :: Facts -> Map Text VerifiedClaim
+claimsOf facts = case factsMap facts of
+  Nothing -> Map.empty
+  Just evidenceMap' -> Map.fromList [(claimId claim, claim) | claim <- evidenceMapClaims evidenceMap']
+
+-- | The lines of the report a claim cites.
+citedTextOf :: Facts -> VerifiedClaim -> Text
+citedTextOf facts claim = case claimInput claim of
+  ReportText commentId from to -> fromMaybe "" (lineRange from to (linesOfComment facts commentId))
+  _ -> ""
+
+-- | The lines a reviewer reads of one comment of the report or later.
+linesOfComment :: Facts -> Int -> Text
+linesOfComment facts commentId = case find ((== commentId) . reportId) comments of
+  Just comment -> ownText (reportBody comment)
+  Nothing -> ""
+  where
+    comments = contextDelivery (factsContext facts) <> contextLater (factsContext facts)
+
+-- | The pull request numbers the text names, with their repositories.
+pullGroups :: Text -> [[Text]]
+pullGroups text = hits pullGroupPattern text
+  where
+    pullGroupPattern = regex "github\\.com/([\\w.-]+/[\\w.-]+)/pull/(\\d+)"
+
+-- | The groups of every match that captured anything.
+hits :: Regex -> Text -> [[Text]]
+hits pattern text = filter (any (not . T.null)) (R.allCaptures pattern text)
+
+-- | The first build or test command the text holds, in its own words.
+commandOf :: Text -> Maybe Text
+commandOf = firstMatch commandPattern
+
+commandPattern :: Regex
+commandPattern =
+  regexI
+    ( "\\b(?:dpm|daml)\\s+(?:build|test|sandbox|start)\\b"
+        <> "|\\b(?:pnpm|npm|yarn|bun)\\s+(?:build|test|t|run\\s+[\\w:.-]+)\\b"
+        <> "|\\bcargo\\s+(?:build|test|run|nextest)\\b"
+        <> "|\\bgo\\s+(?:test|build|run)\\b"
+        <> "|\\bpython3?\\s+(?:-m\\s+pytest|[\\w/.-]+\\.py)\\b|\\bpytest\\b"
+        <> "|\\b(?:mvn|\\./mvnw)\\s+(?:test|verify|package)\\b"
+        <> "|\\b(?:gradle|\\./gradlew)\\s+(?:test|build|check)\\b"
+    )
+
+-- | A link to a README section of steps.
+readmeStepsPattern :: Regex
+readmeStepsPattern = regexI "README(?:\\.md)?#[\\w-]*(?:run|quick-?start|getting-started|test|verif|usage|install|build)"
+
+-- | The word README in the text.
+readmeWordPattern :: Regex
+readmeWordPattern = regexI "\\bREADME\\b"
+
+-- | A video link, or a screenshot.
+videoPattern :: Regex
+videoPattern =
+  regexI
+    ( "youtube\\.com/watch|youtu\\.be/|vimeo\\.com/|loom\\.com/share|drive\\.google\\.com/file/"
+        <> "|github\\.com/user-attachments/assets/|\\.(?:mp4|mov|webm|gif)\\b"
+    )
+
+-- | An image, which shows a screenshot.
+picturePattern :: Regex
+picturePattern = regex "!\\[[^\\]]*\\]\\([^)\\s]*\\)"
+
+-- | A link to a run of a workflow.
+ciRunPattern :: Regex
+ciRunPattern = regexI "github\\.com/[\\w.-]+/[\\w.-]+/actions/runs/\\d+"
+
+-- | A pull request into a repository, full.
+pullPattern :: Regex
+pullPattern = regexI "github\\.com/[\\w.-]+/[\\w.-]+/pull/\\d+"
+
+-- | The first of a list of texts, or @""@ when there is none: every
+-- caller that reads it has just found one.
+firstOf :: [Text] -> Text
+firstOf (first : _) = first
+firstOf [] = ""
+
+-- | The first of a list of checks, or 'Nothing'.
+firstCheckOf :: [Check] -> Maybe Check
+firstCheckOf (first : _) = Just first
+firstCheckOf [] = Nothing
+
+-- | The first of a list, or 'Nothing'.
+firstMaybe :: [a] -> Maybe a
+firstMaybe (first : _) = Just first
+firstMaybe [] = Nothing

@@ -17,7 +17,8 @@ module Dfreview.Regex
   , allCaptures
   , namedCaptures
   , replaceAll
-    -- * Reading a pattern
+    -- * Writing and reading a pattern
+  , literal
   , groupNames
   ) where
 
@@ -93,6 +94,11 @@ namedCaptures r text = do
 -- | Replace every match. In the replacement, @$1@ is the first group.
 replaceAll :: Regex -> Text -> Text -> Text
 replaceAll r = Pcre.subOpt (regexOption r <> Pcre.SubGlobal) (regexSource r)
+
+-- | A pattern that matches exactly the given text: every character that
+-- means something in a pattern gets a backslash.
+literal :: Text -> Text
+literal = T.concatMap (\c -> if c `elem` (".^$*+?()[]{}|\\/-" :: String) then T.pack ['\\', c] else T.singleton c)
 
 -- | The capturing groups of a pattern in order, each with its name if it has
 -- one. @groupNames "(a)(?:b)(?<n>c)" == [Nothing, Just "n"]@

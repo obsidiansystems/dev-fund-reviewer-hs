@@ -136,7 +136,6 @@ evidenceWith items =
           , completenessItems = items
           , completenessCriteria = []
           , completenessChecklist = "1"
-          , completenessNotes = []
           }
     , evidenceMap = Nothing
     , evidenceStop = False

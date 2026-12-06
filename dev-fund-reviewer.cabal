@@ -90,6 +90,10 @@ library
     Dfreview.Evidence.Decide
     Dfreview.Evidence.Kinds
     Dfreview.Evidence.Signals
+    Dfreview.Evidence.Signals.Conditions
+    Dfreview.Evidence.Signals.Facts
+    Dfreview.Evidence.Signals.Kinds
+    Dfreview.Evidence.Signals.Report
     Dfreview.Fingerprint
     Dfreview.Gates
     Dfreview.Gates.Board
@@ -295,6 +299,7 @@ test-suite spec
     Dfreview.Evidence.ArtifactsSpec
     Dfreview.Evidence.ChecklistSpec
     Dfreview.Evidence.DecideSpec
+    Dfreview.Evidence.SignalsSpec
     Dfreview.FingerprintSpec
     Dfreview.Gates.ChampionSpec
     Dfreview.Gates.ConfigSpec

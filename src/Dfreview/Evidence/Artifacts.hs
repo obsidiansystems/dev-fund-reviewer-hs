@@ -137,9 +137,10 @@ updatePattern :: Regex
 updatePattern = regex "(?<!::)\\b(1220[0-9a-f]{64})\\b"
 
 -- | A commit a report pins a repository to: two backticked cells of a
--- table, @`owner/repo` | `sha`@, or a full SHA in the text.
+-- table, @`owner/repo` | `sha`@, or a full SHA in the text. A full stop
+-- may end the sentence after a SHA.
 pinPattern :: Regex
-pinPattern = regex "`([\\w.-]+/[\\w.-]+)`\\s*\\|\\s*`([0-9a-f]{7,40})`|(?<![\\w/.-])([0-9a-f]{40})(?![\\w/.-])"
+pinPattern = regex "`([\\w.-]+/[\\w.-]+)`\\s*\\|\\s*`([0-9a-f]{7,40})`|(?<![\\w/.-])([0-9a-f]{40})(?![\\w/-]|\\.\\w)"
 
 -- | A test run's output, pasted in the report: a runner's own words for a
 -- count of what passed. A count in a sentence is the team's word about a
@@ -268,24 +269,14 @@ data ArtifactState
 evidenceChecks :: [Check] -> [Check]
 evidenceChecks = filter ((== "MS-EVIDENCE") . checkRule)
 
--- | The milestone's own issue: a link into its thread is read like any
--- other link, while another issue of the Fund is another milestone.
-milestoneIssue :: Context -> Maybe Int
-milestoneIssue context = Just (issueRefNumber (contextIssue context))
-
--- | The lines a reviewer reads of a comment: what the grantee wrote, not
--- what they quote from someone else.
-linesOf :: ReportComment -> Text
-linesOf comment = ownText (reportBody comment)
-
--- | The lines a report claim cites, as the reviewer reads them.
-linesCited :: Context -> ClaimInput -> Text
-linesCited context (ReportText commentId from to) = case find ((== commentId) . reportId) comments of
-  Nothing -> ""
-  Just comment -> fromMaybe "" (lineRange from to (linesOf comment))
-  where
-    comments = contextDelivery context <> contextLater context
-linesCited _ _ = ""
+-- | The lines a report claim cites, as the reviewer reads them: what the
+-- grantee wrote, without what they quote from someone else.
+citedLines :: Context -> ClaimInput -> Text
+citedLines context = \case
+  ReportText commentId from to -> case find ((== commentId) . reportId) (contextDelivery context <> contextLater context) of
+    Nothing -> ""
+    Just comment -> fromMaybe "" (lineRange from to (ownText (reportBody comment)))
+  _ -> ""
 
 -- | Whether the report says the evidence went to the committee only, or is
 -- private: what such evidence covers is Can't verify, never missing.
@@ -304,29 +295,28 @@ privatePattern =
 -- descoped, moved or dropped. "Instead of", "replaced" and "moved to" may
 -- as well say how a delivered item was built, so they are no deferral.
 saysDeferred :: Text -> Bool
-saysDeferred = matches deferredPattern
+saysDeferred = matches (regexI ("\\b(" <> T.intercalate "|" deferralWords <> ")\\b"))
 
-deferredPattern :: Regex
-deferredPattern =
-  regexI
-    ( "\\b(deferred|defer(?:ring)?|descoped|de-?prioriti[sz]ed|postponed|not (?:yet )?delivered"
-        <> "|not part of this|out of scope|removed from (?:the )?scope"
-        <> "|will (?:be )?(?:deliver|ship|complet)\\w* (?:in|with|as part of))\\b"
-    )
+deferralWords :: [Text]
+deferralWords =
+  [ "deferred"
+  , "defer(?:ring)?"
+  , "descoped"
+  , "de-?prioriti[sz]ed"
+  , "postponed"
+  , "not (?:yet )?delivered"
+  , "not part of this"
+  , "out of scope"
+  , "removed from (?:the )?scope"
+  , "will (?:be )?(?:deliver|ship|complet)\\w* (?:in|with|as part of)"
+  ]
 
 -- | Whether the text says a criterion changed: any of the deferral words,
--- and the words of a change that delivered something else instead.
+-- or the words of a change that delivered something else instead.
 saysChanged :: Text -> Bool
-saysChanged = matches changedPattern
-
-changedPattern :: Regex
-changedPattern =
-  regexI
-    ( "\\b(deferred|defer(?:ring)?|descoped|de-?prioriti[sz]ed|postponed|not (?:yet )?delivered"
-        <> "|not part of this|out of scope|instead of|replaced|moved to|dropped"
-        <> "|removed from (?:the )?scope|will (?:be )?(?:deliver|ship|complet)\\w* (?:in|with|as part of)"
-        <> "|amend\\w*|scope (?:change|adjustment|flexibility))\\b"
-    )
+saysChanged =
+  matches . regexI $
+    "\\b(" <> T.intercalate "|" (deferralWords <> ["instead of", "replaced", "moved to", "dropped", "amend\\w*", "scope (?:change|adjustment|flexibility)"]) <> ")\\b"
 
 -- | Whether a failed check shows the thing it looked at does not exist, as
 -- against a check that could not be completed or found it closed to the
@@ -350,11 +340,14 @@ cannotOpen check
   | checkRule check == "MS-ONCHAIN" = checkStatus check == Fail
   | otherwise = False
 
--- | What the code checks found about one artifact. A link into another
--- issue of the Fund names another milestone, which the checks do not open.
+-- | What the code checks found about one artifact. A link to another
+-- issue of the Fund names another milestone, which the review does not
+-- open, so it can neither show nor disprove anything here.
 stateOf :: Context -> [Check] -> Artifact -> (ArtifactState, Maybe Text)
 stateOf context checks artifact = case artifactKind artifact of
-  KindUrl -> firstFound (map ofCheck (evidenceChecks checks))
+  KindUrl
+    | otherIssue -> (ArtifactUnreachable, Just "it is another issue of the Fund, which this review does not open")
+    | otherwise -> firstFound (map ofCheck (evidenceChecks checks))
   KindPath -> firstFound (map ofCheck (filter ((== "MS-FILES") . checkRule) checks))
   KindPackage -> firstFound (map ofCheck (filter ((== "MS-VERSION") . checkRule) checks))
   KindUpdate -> firstFound (map ofCheck (filter ((== "MS-ONCHAIN") . checkRule) checks))
@@ -362,12 +355,10 @@ stateOf context checks artifact = case artifactKind artifact of
   where
     ref = artifactRef artifact
     otherIssue = case captures fundIssueOf ref of
-      Just [number] | Just number' <- readMaybe (T.unpack number), number' /= milestoneIssue context -> Just number'
-      _ -> Nothing
+      Just [number] -> readMaybe (T.unpack number) /= Just (issueRefNumber (contextIssue context))
+      _ -> False
     fundIssueOf = regexI "^https://github\\.com/canton-foundation/canton-dev-fund/issues/(\\d+)$"
     ofCheck check
-      | Just _ <- otherIssue, checkUrl check == Just ref || checkSubject check == ref =
-          Just (ArtifactUnreachable, "it is another issue of the Fund, which this review does not open")
       | normaliseUrl (checkSubject check) == ref && cannotOpen check = Just (ArtifactUnreachable, checkDetail check)
       | normaliseUrl (checkSubject check) == ref && showsAbsence check = Just (ArtifactDead, checkDetail check)
       | artifactKind artifact == KindPath
@@ -456,8 +447,6 @@ judgeMapping context checks accepted mapping
         Nothing -> False
       _ -> False
 
-citedLines :: Context -> ClaimInput -> Text
-citedLines context = linesCited context
 
 -- | The refusals, in the words the model is told.
 noneRefusal, statementEmptyRefusal, statementReportOnlyRefusal, statementPrivateRefusal, statementDeferredRefusal :: Text

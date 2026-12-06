@@ -90,6 +90,15 @@ comment0 = ReportText 0
 
 spec :: Spec
 spec = describe "Dfreview.Evidence.Artifacts" $ do
+  describe "stateOf" $ do
+    it "cannot open a link to another milestone's issue of the Fund" $
+      fst (stateOf theContext [] Artifact {artifactKind = KindUrl, artifactRef = "https://github.com/canton-foundation/canton-dev-fund/issues/7"})
+        `shouldBe` ArtifactUnreachable
+
+    it "reads a link to the milestone's own issue like any other" $
+      fst (stateOf theContext [] Artifact {artifactKind = KindUrl, artifactRef = "https://github.com/canton-foundation/canton-dev-fund/issues/42"})
+        `shouldBe` ArtifactOk
+
   describe "artifactsIn" $ do
     it "finds a link" $
       artifactsIn (line 2) `shouldBe` [Artifact KindUrl "https://github.com/acme/sdk/releases/tag/v1.0.0"]

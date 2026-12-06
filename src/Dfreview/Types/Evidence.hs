@@ -119,7 +119,6 @@ data Completeness = Completeness
   , completenessCriteria :: [CriterionEvidence]
   , completenessChecklist :: Text
   -- ^ The checklist's version.
-  , completenessNotes :: [Text]
   }
   deriving stock (Eq, Show, Generic)
 

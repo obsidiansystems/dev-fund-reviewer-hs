@@ -30,6 +30,7 @@ import Dfreview.Eval.SheetSpec qualified
 import Dfreview.Evidence.ArtifactsSpec qualified
 import Dfreview.Evidence.ChecklistSpec qualified
 import Dfreview.Evidence.DecideSpec qualified
+import Dfreview.Evidence.SignalsSpec qualified
 import Dfreview.FingerprintSpec qualified
 import Dfreview.Gates.ChampionSpec qualified
 import Dfreview.Gates.ConfigSpec qualified
@@ -115,6 +116,7 @@ main = hspec $ do
   Dfreview.Evidence.ArtifactsSpec.spec
   Dfreview.Evidence.ChecklistSpec.spec
   Dfreview.Evidence.DecideSpec.spec
+  Dfreview.Evidence.SignalsSpec.spec
   Dfreview.FingerprintSpec.spec
   Dfreview.Gates.ChampionSpec.spec
   Dfreview.Gates.ConfigSpec.spec

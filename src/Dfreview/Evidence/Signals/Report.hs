@@ -1,0 +1,231 @@
+-- | The signals that apply to most milestones: a fixed version, an answer
+-- for each criterion, links that open, steps to build and test, versions,
+-- files, packages, sample output and documentation that matches the code.
+module Dfreview.Evidence.Signals.Report
+  ( namedVersion
+  , evidenceMap
+  , linksOpen
+  , amendment
+  , testSteps
+  , versionsStated
+  , namedFiles
+  , packagePublished
+  , sampleOutput
+  , testsExplained
+  , docsMatch
+  ) where
+
+import Data.Map.Strict qualified as Map
+import Data.Maybe (mapMaybe)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.Regex (Regex, firstMatch, literal, matches, regex, regexI)
+import Dfreview.Text (sentenceList)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
+import Dfreview.Types.Evidence (CriterionState (..))
+import Dfreview.Types.Milestone (Context (..), Proposal (..), Spec (..), Target (..))
+import Dfreview.Evidence.Signals.Facts
+
+-- | Every delivered repository has a fixed version. A repository whose
+-- commit the review had to guess, because the report names no tag or
+-- commit for it, still counts as named when a later comment gives a
+-- version for it, the report links a pull request into it, or a full
+-- commit hash stands in the same paragraph as its name.
+namedVersion :: Facts -> Answer
+namedVersion facts
+  | null targets && matches packageClaimPattern text = Yes "the package versions"
+  | null targets && matches pullPattern text = Yes "the pull requests, which fix the version"
+  | null targets = CannotTell
+  | null unnamed = Yes (sentenceList (map targetRepo targets) <> " at the delivered versions")
+  | otherwise = No (T.unwords ["No fixed version is named for " <> repo <> "." | repo <- unnamed])
+  where
+    targets = contextTargets (factsContext facts)
+    text = allText facts
+    unnamed = [targetRepo target | target <- targets, targetGuessed target, not (namedElsewhere (targetRepo target))]
+    namedElsewhere repo =
+      versionInLater repo (laterText facts)
+        || matches (regexI ("github\\.com/" <> literal repo <> "/pull/\\d+")) text
+        || shaBeside repo text
+
+-- | Whether a later comment names the repository and a version.
+versionInLater :: Text -> Text -> Bool
+versionInLater repo later = matches (regexI ("\\b" <> literal repo <> "\\b")) later && matches versionPattern later
+  where
+    versionPattern = regexI "(?<![\\w.@/-])v\\d+\\.\\d+\\.\\d+(?:-[\\w.]+)?(?![\\w.-])"
+
+-- | Whether a full commit hash, outside a link, stands in the same
+-- paragraph as the repository's name. The code checks read versions from
+-- links and tags only, so this is how a hash written in prose is credited.
+shaBeside :: Text -> Text -> Bool
+shaBeside repo text = any both (T.splitOn "\n\n" text)
+  where
+    both paragraph = matches shaPattern paragraph && matches (regexI ("\\b" <> literal repo <> "\\b")) paragraph
+    -- a full stop may end the sentence, but not continue a file name
+    shaPattern = regex "(?<![\\w/.-])[0-9a-f]{40}(?![\\w/-]|\\.\\w)"
+
+-- | The evidence states of the criteria: any with none, or any the map
+-- left undecided.
+evidenceMap :: Facts -> Answer
+evidenceMap facts
+  | null stated = CannotTell
+  | not (null missing) = No ("No evidence is given for " <> count missing <> " of " <> count stated <> " criteria.")
+  | not (null undecided) = CannotTell
+  | otherwise = Yes "an answer for each criterion"
+  where
+    stated = criteriaStates facts
+    missing = criteriaIn [NoEvidence] facts
+    undecided = criteriaIn [Undecided] facts
+    count = T.pack . show . length
+
+-- | No link the checks opened is closed to a reader: no failed or private
+-- MS-EVIDENCE check.
+linksOpen :: Facts -> Answer
+linksOpen facts = case problems of
+  [] -> Yes "links that open"
+  (first : _) -> No first
+  where
+    evidence = checksOf facts "MS-EVIDENCE"
+    problems = mapMaybe problem evidence
+    problem check = case checkStatus check of
+      Fail -> Just (checkSubject check <> ": " <> checkDetail check)
+      Unverified | checkCode check == Just SignIn -> Just (checkSubject check <> " asks for a sign-in")
+      _ -> Nothing
+
+-- | The report links the merged amendment to the proposal, or a pull
+-- request of the Fund other than the proposal's own.
+amendment :: Facts -> Answer
+amendment facts
+  | hasAmendmentPull = Yes "the amendment"
+  | otherwise = No "The report says the scope changed, but links no amendment to the proposal."
+  where
+    text = allText facts <> "\n" <> issueText facts
+    pulls = [n | [_, n] <- pullGroups text]
+    hasAmendmentPull = any (/= proposalPrText facts) pulls
+
+-- | The proposal PR's number, as the text writes it, or @""@ when the
+-- review read no proposal.
+proposalPrText :: Facts -> Text
+proposalPrText facts = case specProposal (contextSpec (factsContext facts)) of
+  Just proposal -> T.pack (show (proposalPr proposal))
+  Nothing -> ""
+
+-- | A build or test command, in the report or the README, or a link to a
+-- README section of steps.
+testSteps :: Facts -> Answer
+testSteps facts
+  | Just command <- commandOf (allText facts) = Yes ("a build or test command (" <> command <> ")")
+  | Just command <- commandOf (readmeText facts) = Yes ("a build or test command in the README (" <> command <> ")")
+  | matches readmeStepsPattern (allText facts) = Yes "a link to a README section of steps"
+  | Map.null (factsReadmes facts) && hasReadmeLink facts = CannotTell
+  | otherwise = No "No build or test command is given, in the report or the README."
+  where
+    hasReadmeLink = matches readmeWordPattern . allText
+
+-- | The versions of Daml, Canton, Daml-LF and the toolchains the report
+-- and the README state.
+versionsStated :: Facts -> Answer
+versionsStated facts
+  | null said = No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
+  | otherwise = Yes ("versions (" <> sentenceList said <> ")")
+  where
+    said = take 3 (statedVersions (allText facts) <> statedVersions (readmeText facts))
+
+-- | The versions the text states, each once.
+statedVersions :: Text -> [Text]
+statedVersions text = [T.strip v | v <- hits' versionPattern text]
+  where
+    versionPattern =
+      regexI
+        ( "\\b(?:Daml\\s+SDK|dpm|SDK)\\s*(?:version\\s*)?v?\\d+\\.\\d+(?:\\.\\d+)?\\b"
+            <> "|\\b(?:Canton|Splice)\\s+v?\\d+\\.\\d+(?:\\.\\d+)?\\b"
+            <> "|\\b(?:Daml-)?LF\\s*[12]\\.\\d+\\b|\\bLedger API v2\\b|\\bMSRV\\b"
+        )
+    hits' pattern = mapMaybe headMaybe . hits pattern
+    headMaybe (x : _) = Just x
+    headMaybe [] = Nothing
+
+-- | The files the report names are in the delivered commit: an MS-FILES
+-- failure says which are not.
+namedFiles :: Facts -> Answer
+namedFiles facts
+  | failedOf facts "MS-FILES" = No (maybe "" checkDetail (firstCheckOf (checksOf facts "MS-FILES")))
+  | passedOf facts "MS-FILES" = Yes "the files the report names"
+  | otherwise = CannotTell
+
+-- | The versions the report names were published: an MS-VERSION failure
+-- says which were not, and one pass says what was.
+packagePublished :: Facts -> Answer
+packagePublished facts
+  | failedOf facts "MS-VERSION" = No (maybe "" checkDetail (firstCheckOf (checksOf facts "MS-VERSION")))
+  | passedOf facts "MS-VERSION" = Yes "the published package versions"
+  | matches registryPagePattern (allText facts) = Yes "a registry page or release"
+  | not (null (checksOf facts "MS-VERSION")) = CannotTell
+  | otherwise = No "No registry URL or package version is given."
+
+-- | A package page on a registry, or a release page.
+registryPagePattern :: Regex
+registryPagePattern =
+  regexI
+    ( "npmjs\\.com/package/|crates\\.io/crates/|pypi\\.org/project/"
+        <> "|github\\.com/[\\w.-]+/[\\w.-]+/releases/tag/"
+    )
+
+-- | A code fence or a screenshot or video link, which shows a run or its
+-- output.
+sampleOutput :: Facts -> Answer
+sampleOutput facts
+  | not (null said) = Yes (sentenceList said)
+  | otherwise = No "No sample run, output or screenshot is given."
+  where
+    text = allText facts
+    said =
+      [ "a code block" | matches (regex "```") text
+      ]
+        <> ["a recording" | matches videoPattern text]
+        <> ["a screenshot" | matches picturePattern text]
+
+
+-- | Where the tests run, a count, or the test files by name.
+testsExplained :: Facts -> Answer
+testsExplained facts
+  | not (null said) = Yes (sentenceList said)
+  | otherwise = No "The report does not say what the tests cover or where they run."
+  where
+    text = allText facts
+    said =
+      ["a CI run" | matches ciRunPattern text]
+        <> [ "a test count (" <> count <> ")"
+           | Just count <- [firstMatch testCountPattern text]
+           ]
+        <> ["test files by name" | matches testFilePattern text]
+
+
+
+-- | A count of tests.
+testCountPattern :: Regex
+testCountPattern = regexI "\\b\\d+\\s+(?:tests?|test cases|scenarios|specs)\\b"
+
+-- | A path of a test file, in backticks.
+testFilePattern :: Regex
+testFilePattern = regexI "`[^`]*(?:\\btests?/|\\.test\\.|_test\\.|\\.spec\\.)[^`]*`"
+
+-- | The README agrees with the code: no failed MS-NAMES check, and no
+-- line of a README that says the work is still to come.
+docsMatch :: Facts -> Answer
+docsMatch facts
+  | failedOf facts "MS-NAMES" = No (maybe "" checkDetail (firstCheckOf (checksOf facts "MS-NAMES")))
+  | not (null stale) = No ("The README says, on line " <> T.intercalate "; on line " stale <> ", that the work is still to come.")
+  | any unverified (checksOf facts "MS-NAMES") = CannotTell
+  | otherwise = Yes "a README with no stale status line"
+  where
+    stale = concatMap staleLines (Map.toList (factsReadmes facts))
+    unverified check = checkStatus check == Unverified
+    staleLines (_, readme) =
+      [ T.pack (show line) <> ": \"" <> T.take 160 lineText <> "\""
+      | (line, lineText) <- zip [1 :: Int ..] (T.lines readme)
+      , matches staleStatusPattern lineText
+      ]
+
+-- | A line that says the work is still to come.
+staleStatusPattern :: Regex
+staleStatusPattern = regexI "\\b(remaining|todo|not yet|coming soon|wip|work in progress)\\b"

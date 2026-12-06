@@ -10,6 +10,9 @@ These are the decisions and changes from the review of December 2026 that a seco
 - **Delivered repositories** (`Checks.Repos.deliveredRepos`). Only links into code count now, and never the Fund's own repository. Before, a link to some other project's issue made that project a delivered repository.
 - **Links into the Fund's repository** (`Checks.Url`, `Checks.Links`). `classifyLink` no longer skips them, so attestations posted as comments on Fund issues are checked. The link check skips Fund links itself.
 - **A group of checks that throws** (`Job.Checks.readChecks`) now gives one unverified check instead of disappearing.
+- **Evidence signals** (`Evidence/Signals/*`). The 978-line module was split into Facts, Conditions, Report and Kinds without changing what it does, and then three defects were fixed. The condition "a criterion names what a program prints" never held, because its pattern was ported with `"\b"` (a backspace character) for a word boundary. A check in `namedVersion` matched its pattern against the empty string and so did nothing; it was removed. A full commit hash at the end of a sentence was not recognised, because a following full stop was treated as part of a file name; this affected both `namedVersion` and the pin artifacts.
+- **Links to other Fund issues** (`Evidence.Artifacts.stateOf`). These were meant to count as "cannot be opened by this review", but a type mix-up (`readMaybe` into `Maybe Int`) made the test always fail. They are now marked unreachable directly.
+- **`usageSources`** counts only amounts of Canton Coin as usage numbers, as the prototype did. Whether it should also look at counts of users is a question for the checklist's owners.
 
 ## The sandbox planner rewrite
 
