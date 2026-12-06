@@ -1,7 +1,10 @@
--- | Which criteria of a proposal-wide acceptance section belong to this milestone.
--- An item is this milestone's when it says so, every milestone's when it says
--- that, and otherwise the whole grant's, which only the proposal's last milestone
--- is judged by. Items set for another milestone are kept aside, not judged.
+-- | Which criteria of a proposal-wide acceptance section a milestone is judged by.
+--
+-- An item that names this milestone applies to it. An item that says it
+-- holds for every milestone applies to each. Any other item applies to
+-- the grant as a whole, and is judged only at the proposal's last
+-- milestone. Items that apply to another milestone are kept aside and
+-- not judged.
 --
 -- The proposal's last milestone is the one with the highest number. A row
 -- of a table inside another milestone's section is not a milestone of the
@@ -26,7 +29,8 @@ data Scoped = Scoped
   -- ^ Items this milestone is judged by: those that name it, then those
   -- for every milestone, then those for the whole grant.
   , scopedNotJudged :: [Text]
-  -- ^ Items set for another milestone or for the whole grant, which get no verdict here.
+  -- ^ Items that apply to another milestone, or to the whole grant when
+  -- this is not the last milestone. They get no verdict here.
   , scopedDropped :: Int
   -- ^ Sentences about how the Fund decides, which are not criteria.
   }
@@ -72,15 +76,16 @@ scope text sections number =
       where
         named = scopedMentions numbers (draftText d)
 
--- | What a proposal-wide criterion is at one milestone.
+-- | How a proposal-wide criterion stands to one milestone.
 data Place
   = -- | It names the milestone.
     Named
   | -- | It says it holds for every milestone.
     Every
-  | -- | It is set for the whole grant, and this is the last milestone.
+  | -- | It applies to the whole grant, and this is the last milestone.
     Grant
-  | -- | It is set for another milestone, or for the whole grant.
+  | -- | It applies to another milestone, or to the whole grant when this
+    -- is not the last milestone.
     NotJudged
   | -- | It says how the Fund decides.
     Dropped
@@ -88,9 +93,10 @@ data Place
 
 -- Mentions ---------------------------------------------------------------
 
--- | The milestones an item names as its scope: a range from one, or the one a
--- preposition, a leading @Milestone N:@, a bracketed @(MN)@ or a phrase
--- like @the Milestone 4 adoption gate@ names.
+-- | The milestones an item names as its scope. An item names a milestone
+-- by a range (@from Milestone 2@), by a preposition (@by Milestone 2@), by
+-- a leading @Milestone N:@, by a bracketed @(MN)@, or by a phrase like
+-- @the Milestone 4 adoption gate@.
 scopedMentions :: [Text] -> Text -> [Text]
 scopedMentions numbers text = nub (concatMap scopeOf (milestoneMentions text))
   where
@@ -111,8 +117,8 @@ scopedMentions numbers text = nub (concatMap scopeOf (milestoneMentions text))
 theBefore :: Regex
 theBefore = regexI "(?:^|\\s)the\\s+$"
 
--- | What follows @the Milestone 4@ when the words name something that is
--- the milestone's own: its gate, its tranches, its review.
+-- | The words that may follow @the Milestone 4@ to name something that
+-- belongs to the milestone: its gate, its tranches, its review.
 ownPart :: Regex
 ownPart =
   regexI

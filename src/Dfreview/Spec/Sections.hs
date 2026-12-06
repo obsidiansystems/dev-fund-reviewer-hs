@@ -51,9 +51,10 @@ data Section = Section
   -- ^ The criteria cells of a table row, each with the kind its column
   -- holds; empty for a heading section.
   , sectionReplacement :: Bool
-  -- ^ An amendment wrote it in place of the milestone's first section:
-  -- its heading says so (@Replacement Milestone 1@, @Milestone 2
-  -- (Amended)@), or it stands under a heading that names an amendment.
+  -- ^ Whether an amendment wrote this section to replace the milestone's
+  -- original one. Either its heading says so (@Replacement Milestone 1@,
+  -- @Milestone 2 (Amended)@), or it stands under a heading that names an
+  -- amendment.
   }
   deriving stock (Eq, Show)
 
@@ -112,7 +113,7 @@ nextHeading hs h =
     ]
 
 -- | @"## Milestone 2 (Performance Based): SDK"@ gives @"2"@ and @"SDK"@.
--- The last part says whether the heading names a replacement:
+-- The third component says whether the heading names a replacement:
 -- @"Replacement Milestone 1: ..."@ or @"Milestone 2 (Amended): ..."@.
 headingMilestone :: Text -> Maybe (Text, Text, Bool)
 headingMilestone raw =
@@ -155,8 +156,8 @@ rowMilestone cell =
     Just [number, rest] -> Just (numKey number, rest)
     _ -> Nothing
 
--- | A row that names several milestones, such as @"1-2"@: the bot reads one
--- milestone's section at a time, so the row ties none.
+-- | Whether a row names several milestones, as @"1-2"@ does. The bot reads
+-- one milestone's section at a time, so such a row is not a section.
 rangeFollows :: Text -> Bool
 rangeFollows =
   matches
@@ -174,8 +175,8 @@ milestoneHeader = regexI "^(?:mileston(?:e)?s?|m|phase|stage|tranche)\\b"
 
 -- | The section of the milestone an issue names, when exactly one section has
 -- its number. A table row inside that milestone's own heading is part of it,
--- not a second section. Where an amendment replaced the milestone, the
--- replacement is its section.
+-- not a second section. Where an amendment replaced the milestone's
+-- section, the replacement is returned.
 findSection :: Text -> [Section] -> Maybe Section
 findSection number sections =
   case filter sectionReplacement own of
@@ -228,8 +229,8 @@ headingRange text line = do
 
 -- Patterns ---------------------------------------------------------------
 
--- | A word before @Milestone N@ in a heading that says the section
--- replaces the milestone's first one.
+-- | A word before @Milestone N@ in a heading, which says that the section
+-- replaces the milestone's original one.
 replacementWord :: Regex
 replacementWord = regexI "^(?:replacement|replacing|amended|revised|updated|new)\\s+(?=(?:mileston(?:e)?s?|phase|stage|tranche|m)\\s*#?\\s*[A-LN-Z]?\\d)"
 

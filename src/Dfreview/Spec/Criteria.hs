@@ -1,14 +1,14 @@
 -- | The criteria of a milestone's section.
 --
 -- A section written under a heading holds labels ("Dfreview.Spec.Labels").
--- Under a label of criteria, each list item is a criterion, with the items
--- nested under it joined in; a sentence written there without a list is
--- one too. A table in the section gives a criterion for each cell of its
--- deliverables and acceptance columns. What stands under no label of
--- criteria is none.
+-- Under a criteria label, each list item is a criterion, and the items
+-- nested under it are joined into its text. A sentence written under the
+-- label without a list is a criterion too. A table in the section gives a
+-- criterion for each cell of its deliverables and acceptance columns.
+-- Anything that is not under a criteria label is not a criterion.
 --
--- A section with no label of criteria at all is read as a plain list:
--- every item is a deliverable.
+-- A section with no criteria label at all is read as a plain list: every
+-- item is a deliverable.
 --
 -- A section that is a table row gives the sentences of its criteria cells.
 module Dfreview.Spec.Criteria
@@ -63,8 +63,8 @@ blockDrafts text block =
 topItems :: Text -> Int -> Int -> [Md.Item]
 topItems text from to = [item | item <- Md.listItems text, from <= Md.itemLine item, Md.itemLine item <= to]
 
--- | A section with no label of criteria: every item is a deliverable,
--- except one that is itself a label of something else.
+-- | A section with no criteria label: every item is a deliverable, unless
+-- the item is itself a label of some other kind.
 plainDrafts :: Text -> Int -> Int -> [Draft]
 plainDrafts text from to =
   [ itemDraft Deliverable item
@@ -147,9 +147,10 @@ lineAt sourceLines n
 itemDraft :: CriterionKind -> Md.Item -> Draft
 itemDraft kind item = Draft{draftKind = kind, draftText = itemWords item, draftLine = Md.itemLine item}
 
--- | An item's words with those of the items nested under it. The nested
--- items are set apart by semicolons; after an item that ends in a colon,
--- the first of them simply follows.
+-- | An item's words, followed by those of the items nested under it. The
+-- nested items are separated from the item and from each other by
+-- semicolons. When the item ends in a colon, a space separates it from
+-- the first nested item instead.
 itemWords :: Md.Item -> Text
 itemWords item
   | T.null nested = own

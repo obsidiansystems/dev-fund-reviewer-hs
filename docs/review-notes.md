@@ -69,21 +69,28 @@ Everything here was written in one sitting and has only unit tests of its pure p
 
 ## The proposal reader, compared with the prototype's
 
-The prototype's reader was run on the proposal texts among its fixtures, and its output is now the test `Spec.RealProposalsSpec` (`test/fixtures/proposals/README.md`). Of 36 milestones, 18 were read differently at first. Each change below closed some of them; check each against proposals the fixtures do not hold.
+To compare the two readers, the prototype's reader was run on the proposal texts among its fixtures. Its output is now the expected result of the test `Spec.RealProposalsSpec`; `test/fixtures/proposals/README.md` says how the files were made. Of 36 milestones, 18 were read differently at first, and each change below made some of them agree. The fixtures hold only seven proposals, so each change should also be checked against proposals that are not among them.
 
-- **Labels that are not criteria** (`Spec.Labels`, `Other`). A bullet such as `- **Estimated delivery:** Month 2` or `- **Payment:** ...` was a deliverable. It now gives no criterion and ends the list before it. The list of such labels is the prototype's.
-- **A section with labels reads only what is under them** (`Spec.Criteria.labelledDrafts`). Bullets under no label of criteria were deliverables by default. They are now criteria only in a section that has no label of criteria at all (`plainDrafts`).
-- **Bold labels need no colon.** `**Acceptance Criteria.** Demonstrated on DevNet:` is a label, and the text after it is a criterion.
-- **Sentences under a label** are criteria, not only list items: a paragraph under `### Target` gives one criterion per sentence, each with its own line.
-- **Tables inside a section.** A table with a deliverables or an acceptance column gives a criterion per cell: the deliverable cell as it stands, the acceptance cell by sentence. A table-row section now keeps the kind of each cell (`sectionCells`); before, every cell was acceptance.
-- **Nested items after a colon** follow the item with a space, not a semicolon.
-- **Replacement sections** (`Spec.Sections`). `### Replacement Milestone 1: ...`, `Milestone 2 (Amended)`, and any milestone section under a heading that names an amendment, replace the milestone's first section in `findSection`.
-- **The proposal's last milestone** (`Spec.Scope`) no longer counts a table row inside another milestone's section, so the criteria for the whole grant are judged with the real last milestone. The judged proposal-wide criteria are ordered: those that name the milestone, those for every milestone, those for the whole grant. `the Milestone 4 adoption gate` now names Milestone 4.
-- **The line of a proposal-wide sentence** was 0 for every sentence on a paragraph's first line (`proseDrafts`).
+In this list, a *criteria label* is a label or heading such as "Deliverables", "Acceptance criteria" or "Verification".
 
-Two things are the same in both readers and look wrong: both take the rows of a tranche table for milestone sections numbered after the amounts in its payout column, and both take a lead-in such as "Demonstrated on DevNet:" for a criterion.
+- **Labels that are not criteria labels** (`Spec.Labels`, the constructor `Other`). A bullet such as `- **Estimated delivery:** Month 2` or `- **Payment:** ...` used to be read as a deliverable. It now yields no criterion, and it closes the list of criteria that was open before it. The list of these labels is copied from the prototype.
+- **In a section that has criteria labels, only what is under them is read** (`Spec.Criteria.labelledDrafts`). Bullets that stood under no criteria label used to be read as deliverables. Bullets are now read that way only in a section that has no criteria label at all (`plainDrafts`).
+- **A bold label needs no colon.** `**Acceptance Criteria.** Demonstrated on DevNet:` is a label, and the text after it is a criterion.
+- **Sentences under a criteria label are criteria**, where before only list items were. A paragraph under `### Target` gives one criterion for each sentence, each with the line it starts on.
+- **Tables inside a section.** A table with a deliverables column or an acceptance column gives criteria from each cell of those columns: a deliverable cell is one criterion as it stands, and an acceptance cell gives one criterion for each sentence. A section that is a table row now records the kind of each of its cells (`sectionCells`). Before, every cell was read as acceptance criteria.
+- **A list item that ends in a colon** is joined to its first nested item with a space. Before, a semicolon was put between them, as it still is between the nested items themselves.
+- **Replacement sections** (`Spec.Sections`). A section replaces the milestone's original one when its heading says so (`### Replacement Milestone 1: ...`, `Milestone 2 (Amended)`), or when it stands under a heading that names an amendment. `findSection` returns the replacement.
+- **The proposal's last milestone** (`Spec.Scope`). A table row inside another milestone's section is no longer counted as a milestone of the proposal. Before, such a row could be taken for the last milestone, and the criteria that apply to the whole grant were then judged at the wrong one.
+- **Order of the proposal-wide criteria** (`Spec.Scope`). The criteria a milestone is judged by are now listed in this order: those that name the milestone, those that hold for every milestone, those that apply to the whole grant.
+- **A phrase such as `the Milestone 4 adoption gate`** now counts as naming Milestone 4 (`Spec.Scope.ownPart`).
+- **Line numbers of proposal-wide sentences** (`Spec.Criteria.proseDrafts`). A sentence on the first line of a paragraph was given line 0. It is now given the line it starts on.
+
+Two readings are the same in both readers and look wrong:
+
+- In the Nodejumper proposal, Milestone 4 holds a table of payment tranches. Both readers take its rows for milestone sections, and number them 150, 160 and 910 after the amounts in the table's payout column.
+- Both read a lead-in such as "Demonstrated on DevNet:" as a criterion of its own.
 
 ## Other changes of the same round
 
-- **No source file names the prototype any more.** Comments that did were reworded; where a fixture comes from is in its folder's README.
-- **Named groups come from PCRE** (`Dfreview.Regex.compileRegex`). A hand-written scanner of pattern syntax found the names of a pattern's groups. `compileRegex` now asks the `pcre2` package, which also says why a pattern does not compile. `namedCaptures` therefore works only for a pattern read by `compileRegex`, which every pattern of the gate list is.
+- **No Haskell source file names the prototype any more.** The comments that did were reworded. Where a fixture comes from is said in the README of its folder.
+- **The names of a pattern's groups come from PCRE** (`Dfreview.Regex.compileRegex`). They used to be found by a hand-written scanner of the pattern's text. `compileRegex` now asks the `pcre2` package for them, and the package also reports why a pattern does not compile. As a result, `namedCaptures` works only for a pattern that was read by `compileRegex`. Every pattern of the gate list is read that way.

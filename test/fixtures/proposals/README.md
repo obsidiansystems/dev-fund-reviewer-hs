@@ -1,6 +1,6 @@
 # Proposals and the criteria expected of them
 
-`Dfreview.Spec.RealProposalsSpec` reads every file here and holds the bot's reading of each milestone to the criteria the file expects: their ids, kinds, lines and words, how many proposal-wide criteria are not judged at the milestone, and how many sentences only say how the Fund decides.
+`Dfreview.Spec.RealProposalsSpec` reads every file here. Each file holds a text and the criteria expected of it. The test requires the bot to read exactly those criteria from each milestone: the same ids, kinds, line numbers and words. It also compares two counts: how many proposal-wide criteria are not judged at the milestone, and how many proposal-wide sentences are left out because they only say how the Fund decides.
 
 ## Where the texts come from
 
@@ -18,14 +18,14 @@ All of these texts are fixtures of FTP's TypeScript prototype (`test/fixtures/sp
 
 ## Where the expected criteria come from
 
-They are what the prototype's own reader gives for the same text, at the prototype's version 0.2.0. `expected.mts` in this folder calls that reader and writes these files. It needs Node 24 and a checkout of the prototype:
+They are what the prototype's own reader gives for the same text, at the prototype's version 0.2.0. The script `expected.mts` in this folder calls that reader and writes these files. It needs Node 24 and a checkout of the prototype:
 
 ```sh
 node test/fixtures/proposals/expected.mts <prototype checkout> test/fixtures/proposals proposals.json bodies.json
 ```
 
-`proposals.json` is a list of `[name, path of the Markdown file]`, and `bodies.json` a list of `[name, milestone number, path]`.
+`proposals.json` is a list of pairs `[name, path of the Markdown file]`, and `bodies.json` is a list of triples `[name, milestone number, path]`.
 
-So the spec is a comparison of two readers, not a statement of what is right. Where the two agree on something odd, the oddity is in both: in the Nodejumper proposal, both take the rows of Milestone 4's table of tranches for sections numbered 150, 160 and 910, after the amounts in its "Tranche payout" column.
+The test therefore compares two readers; it does not say what the right reading is. Where the two agree on something odd, both have the oddity. One example is in the Nodejumper proposal: Milestone 4 holds a table of payment tranches, and both readers take its rows for milestone sections, numbered 150, 160 and 910 after the amounts in the "Tranche payout" column.
 
-The first comparison found 18 of 36 milestones read differently. `docs/review-notes.md` lists what was changed in the reader to close each difference.
+The first comparison found that 18 of 36 milestones were read differently. `docs/review-notes.md` lists the changes to the reader that made them agree.

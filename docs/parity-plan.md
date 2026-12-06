@@ -14,14 +14,14 @@ Sizes are rough: **S** is about a day and up to 150 lines, **M** is a few days a
 
 ## Status
 
-Phase A is written. A1 to A5 are in the code with unit tests of their pure parts, and none of them has run against a real system. A6 is tested against the prototype's own reader. What each item ended up as, where it differs from the plan below:
+Phase A is written. A1 to A5 are in the code with unit tests of their pure parts, and none of them has run against a real system. A6 is tested against the output of the prototype's own reader. The list below says how each item was done, where that differs from the plan:
 
 - **A1:** done as planned in `Sandbox.Localnet.Attach` and `Sandbox.Localnet.Provision`, apart from the limit on LocalNet's own writable layers, which is still open. Added: a requested run on LocalNet can give variables of the project's own the values of `localnet.env`.
 - **A2:** the five templates are in. A requested run is not held to a cited line (`docs/extraneous.md`, entry 16).
 - **A3:** `Eval.Composition`. Whether LocalNet steps ran is read from the run folder, not asked of the grader.
 - **A4:** done. The gates are still not run under a cutoff, since they read the issue as it is now.
 - **A5:** done, for the run as a whole: the commit and result GitHub records for a linked Actions run.
-- **A6:** done as a comparison, not as the move to model calls, which is a separate change that comes after parity. `Dfreview.Spec.RealProposalsSpec` holds this reader to what the prototype's reader gives for 36 milestones of seven proposals and two issue bodies (`test/fixtures/proposals/`). At first 18 of the 36 were read differently; all 36 now agree. The differences were rules of layout that the first version had not carried over: labels that are not criteria, bold labels without a colon, criteria written as sentences under a heading, tables of criteria inside a section, an amendment's replacement section, and which milestone is the proposal's last.
+- **A6:** done by comparing the two readers. (The move to model calls, which this item used to name, is a separate change that comes after parity.) The test `Dfreview.Spec.RealProposalsSpec` requires this reader to give the same criteria as the prototype's reader for 36 milestones of seven proposals and for two issue bodies (`test/fixtures/proposals/`). At first, 18 of the 36 milestones were read differently; all 36 now agree. The differences were rules of layout that the first version of this reader lacked: labels that are not criteria, bold labels without a colon, criteria written as sentences under a heading, tables of criteria inside a section, the section by which an amendment replaces a milestone, and which milestone is the proposal's last.
 
 ## Phase A: required by the proposal
 
@@ -71,10 +71,10 @@ Phase A is written. A1 to A5 are in the code with unit tests of their pure parts
 ### A6. Reading the proposal's criteria as the prototype does (M)
 
 - **Proposal:** "it checks every acceptance criterion in the approved proposal."
-- **Was:** the first version of this reader took schedule and payment bullets for deliverables (issue 554), and no test compared the two readers.
-- **Done:** the prototype's reader was run on every proposal text among its fixtures, and its output is this reader's test (`test/fixtures/proposals/README.md` says how). The reader was changed until it gave the same criteria.
-- **Not covered:** the fixtures hold seven proposals. The prototype's own tests of this reader (`test/milestone/spec*.test.ts`, 8,400 lines) cover many more wordings, among them ranges ("each milestone after Milestone 1") and participles ("the crates built in M1"), which this reader's scope rules do not all have. Porting those cases as fixtures is the next step of Phase E.
-- **Separate from parity:** replacing the wording rules with model calls (`TODO.md`). Both readers decide by keyword what a criterion is set for, so that change is an improvement on both, and comes after this comparison.
+- **Before:** the first version of this reader read schedule and payment bullets as deliverables (issue 554), and no test compared the two readers.
+- **Done:** the prototype's reader was run on every proposal text among its fixtures. Its output is the expected result of this reader's test (`test/fixtures/proposals/README.md` says how the files are made). This reader was changed until it gave the same criteria.
+- **Not covered:** the fixtures hold seven proposals. The prototype's own tests of its reader (`test/milestone/spec*.test.ts`, 8,400 lines) cover many more ways of saying which milestones a criterion applies to, such as ranges ("each milestone after Milestone 1") and participles ("the crates built in M1"). This reader does not have a rule for all of them. Porting those test cases as fixtures is the next step, in Phase E.
+- **Separate from parity:** replacing the wording rules with model calls (`TODO.md`). Both readers decide by keyword which milestones a criterion applies to. That change would improve on both, so it comes after this comparison.
 
 ## Phase B: first runs against real systems
 

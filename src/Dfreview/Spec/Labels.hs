@@ -8,11 +8,12 @@
 -- >   - a client library
 -- > - **Verification:** the committee confirms that the tests pass
 --
--- A label of criteria opens a list of that kind. Any other label of this
--- module's list ('Other': when the work is due, what it costs, what it is
--- about) gives no criterion and ends the list before it. A label is
--- recognised by its form, bold or followed by a colon, and by its first
--- words.
+-- A /criteria label/ (\"Deliverables\", \"Acceptance criteria\",
+-- \"Verification\") opens a list of criteria of its kind. The labels of this
+-- module's 'Other' list say when the work is due, what it costs or what it
+-- is about. Such a label yields no criterion, and it closes whichever list
+-- of criteria was open. A label is recognised by its form (it is bold, or
+-- a colon follows it) and by its first words.
 module Dfreview.Spec.Labels
   ( Label (..)
   , itemLabel
@@ -38,12 +39,12 @@ data Label
 -- | The label a list item starts with, and the text after it. The item is
 -- given as its first line in the source and as the text a reader sees.
 --
--- An item is a label when it starts with one in bold (@- **Payment:** 100
--- CC@), when it starts with a label of criteria and a colon
--- (@- Deliverables: a client library@), or when it is another label and
--- nothing else (@- Payment:@). An item that only starts with a word of the
--- 'Other' list, as @- Release: v1.0 is on crates.io@ does, is an item like
--- any other.
+-- An item is a label in three cases: it starts with a label in bold
+-- (@- **Payment:** 100 CC@); it starts with a criteria label and a colon
+-- (@- Deliverables: a client library@); or it consists of an 'Other' label
+-- and nothing else (@- Payment:@). An item that merely starts with a word
+-- of the 'Other' list, such as @- Release: v1.0 is on crates.io@, is an
+-- ordinary item.
 itemLabel :: Text -> Text -> Maybe (Label, Text)
 itemLabel rawLine seen = case boldLead rawLine seen of
   Just lead -> classified lead
@@ -53,9 +54,9 @@ itemLabel rawLine seen = case boldLead rawLine seen of
       | T.null rest && matches otherLabel name -> Just (Other, "")
     _ -> Nothing
 
--- | The label a line outside a list starts with, and the text after it:
--- a bold one, or a plain one before a colon (@Funding: 300,000 CC@). A
--- line of a nested list is never a label.
+-- | The label a line outside a list starts with, and the text after it.
+-- The label is either bold or plain text before a colon
+-- (@Funding: 300,000 CC@). A line of a nested list is never a label.
 lineLabel :: Text -> Maybe (Label, Text)
 lineLabel rawLine
   | matches bulletStart rawLine = Nothing
@@ -129,7 +130,7 @@ deliverableLabel :: Regex
 deliverableLabel =
   regexI "^(?:(?:additional|other|core|key|technical|main)\\s+)?(?:deliverables?|outputs?)\\b(?!\\s+(?:type|format|category))"
 
--- | Labels that are not ones of criteria.
+-- | The labels that are not criteria labels.
 otherLabel :: Regex
 otherLabel =
   regexI
