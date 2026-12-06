@@ -7,7 +7,7 @@ module Dfreview.Job.Sandbox
   , sandboxJob
   ) where
 
-import Data.ByteString (ByteString)
+import Crypto.PubKey.Ed25519 qualified as Ed
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
@@ -65,7 +65,7 @@ filesAt env target = do
 
 -- | Run the plan of a run folder in the test environment and write
 -- @sandbox.json@, signed when given the host's secret key.
-sandboxJob :: Env -> Maybe ByteString -> IO Signed
+sandboxJob :: Env -> Maybe Ed.SecretKey -> IO Signed
 sandboxJob env secretKey = do
   start <- readInput env Start
   checks <- readInput env Checks

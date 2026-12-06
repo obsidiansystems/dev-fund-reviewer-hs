@@ -43,8 +43,8 @@ data HostConfig = HostConfig
   , configData :: FilePath
   -- ^ Under it, @plans\/\<id\>@ holds one plan's body, run folder and logs.
   , configKeyFile :: FilePath
-  , configKeyBytes :: ByteString
-  -- ^ The 32 bytes of the host's Ed25519 secret key.
+  , configKey :: Ed25519.SecretKey
+  -- ^ The host's Ed25519 secret key, read and checked when the service starts.
   , configKeyPublic :: ByteString
   -- ^ The public key the secret one makes.
   , configKeyId :: Text
@@ -153,13 +153,14 @@ readHostConfig = do
   repositoryId <- needed "DFREVIEW_HOST_REPOSITORY_ID"
   ownerId <- needed "DFREVIEW_HOST_OWNER_ID"
   bytes <- readKeyFile (T.unpack keyFile)
-  public <- either (fail . T.unpack) pure (publicBytes bytes)
+  secret <- either (\_ -> fail "the key is not the 32 bytes of an Ed25519 secret key") pure (eitherCryptoError (Ed25519.secretKey bytes))
+  let public = ByteArray.convert (Ed25519.toPublic secret) :: ByteString
   pure
     HostConfig
       { configPort = port
       , configData = dataDir
       , configKeyFile = T.unpack keyFile
-      , configKeyBytes = bytes
+      , configKey = secret
       , configKeyPublic = public
       , configKeyId = keyIdOf public
       , configAudience = audience

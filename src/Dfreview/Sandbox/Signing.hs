@@ -44,23 +44,21 @@ resultJson = canonicalJson . toJSON
 payloadText :: SandboxResult -> Text
 payloadText = TE.decodeUtf8 . resultJson
 
--- | Sign a result with the host's Ed25519 secret key (32 bytes); without a
--- key the result is unsigned.
-signResult :: Maybe ByteString -> SandboxResult -> Signed
-signResult Nothing result = Signed {signedPayload = payloadText result, signedSignature = Nothing}
-signResult (Just secret) result =
-  case eitherCryptoError (Ed.secretKey secret) of
-    Right key ->
-      Signed
-        { signedPayload = payloadText result
-        , signedSignature =
-            Just
-              Signature
-                { signatureKey = keyIdOf (BA.convert (Ed.toPublic key) :: ByteString)
-                , signatureValue = b64Of (BA.convert (Ed.sign key (Ed.toPublic key) (context <> resultJson result)) :: ByteString)
-                }
-        }
-    Left _ -> Signed {signedPayload = payloadText result, signedSignature = Nothing}
+-- | Sign a result with the host's Ed25519 secret key; without a key the
+-- result is unsigned. The key is parsed, and so checked, where it is read.
+signResult :: Maybe Ed.SecretKey -> SandboxResult -> Signed
+signResult key result =
+  Signed
+    { signedPayload = payloadText result
+    , signedSignature = signatureWith <$> key
+    }
+  where
+    signatureWith secret =
+      let public = Ed.toPublic secret
+       in Signature
+            { signatureKey = keyIdOf (BA.convert public :: ByteString)
+            , signatureValue = b64Of (BA.convert (Ed.sign secret public (context <> resultJson result)) :: ByteString)
+            }
 
 -- | The result, when a listed key signed it for this plan. An unsigned one
 -- is taken only when allowed.

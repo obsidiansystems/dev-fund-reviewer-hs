@@ -61,7 +61,7 @@ runPlan config record = do
   body <- either (fail . T.unpack) pure (parseBody bytes)
   createDirectoryIfMissing True runFolder
   env <- newEnv runFolder (digestsOf body)
-  signed <- sandboxJob env (Just (configKeyBytes config))
+  signed <- sandboxJob env (Just (configKey config))
   keepLogs folder signed
 
 -- | The digests the plan's artifacts came with, which the jobs read them by.

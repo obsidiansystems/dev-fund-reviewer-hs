@@ -58,12 +58,12 @@ spec = describe "Dfreview.Sandbox.Signing" $ do
 
 -- | Runs a check with a fresh Ed25519 key pair, secret and matching host
 -- key, so nothing is fixed across runs.
-withKey :: (ByteString -> HostKey -> IO ()) -> IO ()
+withKey :: (Ed.SecretKey -> HostKey -> IO ()) -> IO ()
 withKey check = do
-  secret <- getRandomBytes 32
+  secret <- getRandomBytes 32 :: IO ByteString
   case eitherCryptoError (Ed.secretKey secret) of
     Left problem -> expectationFailure ("a test key could not be made: " <> show problem)
-    Right key -> check secret (hostKeyOf key)
+    Right key -> check key (hostKeyOf key)
 
 hostKeyOf :: Ed.SecretKey -> HostKey
 hostKeyOf secret =

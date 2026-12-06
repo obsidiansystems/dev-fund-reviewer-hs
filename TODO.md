@@ -38,7 +38,7 @@ What has been run: `dfreview review 554 --dry-run` with the model switched off, 
 - **`Sandbox.Signing.signResult` does not fail on a malformed key.** It returns an unsigned result instead.
 - **The "cc" comment is detected by exact text.** On a rerun, the writer avoids posting a duplicate only if the text is identical.
 - **The manifest's outcome is misleading for a run without the model.** It records `could-not-finish`.
-- **A measurement can see text written after its cutoff.** If a comment was posted before the cutoff and edited afterwards, the bot reads the edited text. The prototype read the comment's edit history instead.
+- **A measurement still reads the issue's body and title as they are now.** Comments edited after the cutoff are now read at their last revision before it (`Dfreview.AsOf`), and left out when that revision cannot be read. The prototype also read the body's revision and the title the issue had at the cutoff.
 - **Marks cannot be exported.** `dfreview marks` prints counts only; the prototype also wrote a `marks.jsonl` file.
 - **The randomness beacon's BLS signature is not verified.** `eval/METHOD.md` describes what is checked instead.
 - **The prompts have not been edited for clarity.** They keep some of the prototype's unusual phrasing (for example "carries a Met"). Edit them together with the first calibration round, since any change to a prompt needs a fresh evaluation score.
