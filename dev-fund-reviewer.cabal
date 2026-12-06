@@ -87,6 +87,7 @@ library
     Dfreview.Eval.Run
     Dfreview.Eval.Score
     Dfreview.Eval.Sheet
+    Dfreview.Eval.Sheet.Reveal
     Dfreview.Evidence.Artifacts
     Dfreview.Evidence.Checklist
     Dfreview.Evidence.Decide

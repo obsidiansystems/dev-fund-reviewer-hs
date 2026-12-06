@@ -32,6 +32,7 @@ import Dfreview.Eval.Ledger (Ledger, readLedger)
 import Dfreview.Eval.Run (EvalRecord, evalRecordIssue, readRecord)
 import Dfreview.Eval.Score
 import Dfreview.Eval.Sheet
+import Dfreview.Eval.Sheet.Reveal
 import Dfreview.Http (newHttp)
 import Dfreview.Json (encodePretty, readJsonFile)
 import System.Directory (doesDirectoryExist, doesFileExist, listDirectory)

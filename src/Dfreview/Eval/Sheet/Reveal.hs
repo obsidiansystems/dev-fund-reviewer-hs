@@ -1,0 +1,234 @@
+-- | Step 2 of the grader's sheet, the reveal: the bot's lines to judge,
+-- written only from a step 1 that is complete, with step 1's sha256, so
+-- the grader's first verdict cannot change after the reveal
+-- (eval/METHOD.md section 7).
+module Dfreview.Eval.Sheet.Reveal
+  ( Judgment (..)
+  , LineKind (..)
+  , BotLine (..)
+  , JudgedLine (..)
+  , Step2 (..)
+  , revealSheet
+  , botLines
+  , linesHash
+  , orderProblem
+  ) where
+
+import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, withText)
+import Data.List (nub, sort)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Time (UTCTime, defaultTimeLocale, formatTime)
+import Dfreview.Eval.Run (EvalRecord (..), evalRecordIssue)
+import Dfreview.Eval.Sheet (Step1 (..), shortText, step1Gaps, step1Hash)
+import Dfreview.Json (digestOfJson, enumOptions, recordOptions)
+import Dfreview.Types.Artifacts (ChecksArtifact (..), EvidenceArtifact (..))
+import Dfreview.Types.Check (Check (..), Status (..), findingId)
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), ItemState (..))
+import Dfreview.Types.Gate (GateResult (..), levelWord)
+import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..))
+import GHC.Generics (Generic)
+
+-- | How a grader judges a line of the bot.
+data Judgment = JudgmentCorrect | JudgmentWrong | JudgmentNotUseful
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON Judgment where toJSON = genericToJSON (enumOptions "Judgment" '_')
+instance FromJSON Judgment where parseJSON = genericParseJSON (enumOptions "Judgment" '_')
+
+-- | What kind of line of the bot's a grader judges.
+data LineKind = VerdictLine | EvidenceLine | GateLine | CheckLine
+  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
+
+instance ToJSON LineKind where
+  toJSON = \case
+    VerdictLine -> "verdict"
+    EvidenceLine -> "evidence"
+    GateLine -> "gate"
+    CheckLine -> "check"
+
+instance FromJSON LineKind where
+  parseJSON = withText "LineKind" $ \case
+    "verdict" -> pure VerdictLine
+    "evidence" -> pure EvidenceLine
+    "gate" -> pure GateLine
+    "check" -> pure CheckLine
+    other -> fail ("unknown line kind " <> T.unpack other)
+
+-- | One line of the bot's output, with the id the comment posts it under.
+data BotLine = BotLine
+  { botLineId :: Text
+  , botLineKind :: LineKind
+  , botLineItem :: Maybe Text
+  , botLineText :: Text
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON BotLine where toJSON = genericToJSON (recordOptions "botLine")
+instance FromJSON BotLine where parseJSON = genericParseJSON (recordOptions "botLine")
+
+-- | A revealed line, with what the grader judges it.
+data JudgedLine = JudgedLine
+  { judgedLineId :: Text
+  , judgedLineKind :: LineKind
+  , judgedLineItem :: Maybe Text
+  , judgedLineText :: Text
+  , judgedLineJudgment :: Maybe Judgment
+  , judgedLineNote :: Text
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON JudgedLine where toJSON = genericToJSON (recordOptions "judgedLine")
+instance FromJSON JudgedLine where parseJSON = genericParseJSON (recordOptions "judgedLine")
+
+-- | Step 2 of the sheet: the bot's lines to judge, and the hash of the
+-- step 1 they were revealed from. It is written only from a step 1 that is
+-- complete; the grader fills the judgments in after.
+data Step2 = Step2
+  { step2Sheet :: Text
+  , step2Version :: Int
+  , step2Issue :: Int
+  , step2Step1Sha256 :: Text
+  , step2LinesSha256 :: Text
+  , step2RevealedAt :: Text
+  , step2Flags :: [Text]
+  , step2RevealSha256 :: Text
+  , step2Lines :: [JudgedLine]
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON Step2 where toJSON = genericToJSON (recordOptions "step2")
+instance FromJSON Step2 where parseJSON = genericParseJSON (recordOptions "step2")
+
+-- | The hash of revealed lines, judgments left out.
+linesHash :: [BotLine] -> Text
+linesHash = digestOfJson
+
+-- | The hash of what a reveal recorded: the milestone, the hash of step 1,
+-- the hash of the lines, the time of the reveal and the flags as step 2
+-- holds them. The grader's judgments and notes are no part of it.
+revealHash :: Int -> Text -> Text -> Text -> [Text] -> Text
+revealHash issue step1' lines' revealedAt flags = digestOfJson (issue, step1', lines', revealedAt, flags)
+
+-- | Why a step 2's step 1 is not the one it was revealed from; 'Nothing'
+-- when it is. The scorer asks this wherever it reads a step 2: the first
+-- verdict cannot change after the reveal.
+orderProblem :: Step1 -> Step2 -> Maybe Text
+orderProblem s1 s2
+  | step2Step1Sha256 s2 /= step1Hash s1 =
+      Just
+        ( "step 1 of "
+            <> T.pack (show (step1Issue s1))
+            <> " is not the one step 2 was revealed from (sha256 "
+            <> step1Hash s1
+            <> ", step 2 names "
+            <> step2Step1Sha256 s2
+            <> "): step 1 changed after the reveal"
+        )
+  | otherwise = Nothing
+
+-- | Step 2 from a complete step 1 and the result, revealed at a time. It
+-- refuses an incomplete step 1, so the bot's lines stay hidden until the
+-- grader's own verdicts are in.
+revealSheet :: Step1 -> EvalRecord -> UTCTime -> [Text] -> Either Text Step2
+revealSheet s1 rec now flags
+  | not (null gaps) =
+      Left
+        ( "step 1 of "
+            <> T.pack (show (step1Issue s1))
+            <> " is not complete, so the bot's lines stay hidden:\n  "
+            <> T.intercalate "\n  " gaps
+        )
+  | step1Issue s1 /= evalRecordIssue rec =
+      Left ("step 1 is of " <> T.pack (show (step1Issue s1)) <> ", the result is of " <> T.pack (show (evalRecordIssue rec)))
+  | otherwise =
+      Right
+        Step2
+          { step2Sheet = "reveal"
+          , step2Version = 1
+          , step2Issue = evalRecordIssue rec
+          , step2Step1Sha256 = step1Hash s1
+          , step2LinesSha256 = linesHash revealedLines
+          , step2RevealedAt = revealedAt
+          , step2Flags = shownFlags
+          , step2RevealSha256 = revealHash (evalRecordIssue rec) (step1Hash s1) (linesHash revealedLines) revealedAt shownFlags
+          , step2Lines =
+              [ JudgedLine
+                  { judgedLineId = botLineId l
+                  , judgedLineKind = botLineKind l
+                  , judgedLineItem = botLineItem l
+                  , judgedLineText = botLineText l
+                  , judgedLineJudgment = Nothing
+                  , judgedLineNote = ""
+                  }
+              | l <- revealedLines
+              ]
+          }
+  where
+    gaps = step1Gaps s1
+    revealedAt = T.pack (formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%SZ" now)
+    revealedLines = botLines rec
+    shownFlags = sort (nub flags)
+
+-- | Every line of the bot's output a grader judges: verdicts and
+-- heads-ups, the evidence check's items, the gates, and the code checks.
+-- Each text is one line, as the comment shows it.
+botLines :: EvalRecord -> [BotLine]
+botLines rec =
+  verdictLines (maybe [] assessmentVerdicts (recordAssessment rec))
+    <> evidenceLines
+    <> gateLines
+    <> checkLines
+  where
+    verdictLines verdicts =
+      [ BotLine
+          { botLineId = "verdict:" <> verdictItem v
+          , botLineKind = VerdictLine
+          , botLineItem = Just (verdictItem v)
+          , botLineText = shortText (verdictReason v) 400
+          }
+      | v <- verdicts
+      ]
+    evidenceLines = case recordEvidence rec of
+      Nothing -> []
+      Just evidence ->
+        [ BotLine
+            { botLineId = "evidence:" <> checkedId item
+            , botLineKind = EvidenceLine
+            , botLineItem = Just (checkedId item)
+            , botLineText =
+                checkedTitle item
+                  <> ": "
+                  <> stateWord (checkedState item)
+                  <> maybe "" (\w -> ". " <> shortText w 200) (checkedWhy item)
+            }
+        | item <- completenessItems (evidenceCompleteness evidence)
+        ]
+    stateWord = \case
+      Present -> "given"
+      Missing -> "missing"
+      NotDecided -> "not decided"
+      NotApplicable -> "not asked of this milestone"
+      CantVerify -> "can't verify"
+    gateLines =
+      [ BotLine
+          { botLineId = "gate:" <> gateId g
+          , botLineKind = GateLine
+          , botLineItem = Just (gateId g)
+          , botLineText = gateTitle g <> ": " <> levelWord (gateLevel g) <> ". " <> shortText (gateSummary g) 300
+          }
+      | g <- maybe [] checksGates (recordChecks rec)
+      ]
+    checkLines =
+      [ BotLine
+          { botLineId = "check:" <> findingId c
+          , botLineKind = CheckLine
+          , botLineItem = Nothing
+          , botLineText = checkRule c <> " " <> statusWord (checkStatus c) <> ": " <> shortText (checkSubject c) 300 <> ". " <> shortText (checkDetail c) 300
+          }
+      | c <- maybe [] checksChecks (recordChecks rec)
+      ]
+    statusWord = \case
+      Pass -> "pass"
+      Fail -> "fail"
+      Unverified -> "unverified"

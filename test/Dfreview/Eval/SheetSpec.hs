@@ -4,6 +4,7 @@ import Data.Text qualified as T
 import Dfreview.Eval.Frame (Stratum (..))
 import Dfreview.Eval.Run (EvalRecord (..))
 import Dfreview.Eval.Sheet
+import Dfreview.Eval.Sheet.Reveal
 import Test.Hspec
 
 criterion :: Maybe GraderVerdict -> SheetCriterion
