@@ -14,6 +14,7 @@ module Dfreview.Sandbox.Docker
   , networkRemoveArgs
   , containerRemoveArgs
   , runtimeName
+  , runtimeRefusal
   , runDocker
   , runDockerWithEnv
   , logCapBytes
@@ -65,6 +66,15 @@ data NetworkPlan = NetworkPlan
 -- (gVisor) when the variable is not set.
 runtimeName :: IO Text
 runtimeName = maybe "runsc" T.pack <$> lookupEnv "DFREVIEW_RUNTIME"
+
+-- | Why a runtime may not run delivered code, or 'Nothing' when it is
+-- gVisor's: @runsc@, or one registered as @runsc-\<name\>@ such as the
+-- KVM platform's. Any other runtime, @runc@ included, would run a team's
+-- code with only the host's kernel between it and the host.
+runtimeRefusal :: Text -> Maybe Text
+runtimeRefusal runtime
+  | runtime == "runsc" || "runsc-" `T.isPrefixOf` runtime = Nothing
+  | otherwise = Just ("the container runtime " <> runtime <> " is not gVisor's, and only gVisor may run delivered code")
 
 -- | The last step of phase 2 prints how much space @\/tmp@ has left, which
 -- shows when a run filled it.

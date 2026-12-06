@@ -110,6 +110,9 @@ spec = do
       let check = atGuess [target "acme/sdk" True, target "acme/docs" False] (failedCheck "MS-NAMES" "README")
       checkStatus check `shouldBe` Fail
 
+    it "softens a test log that names no delivered commit when every target is guessed" $
+      checkStatus (atGuess [target "acme/sdk" True] (failedCheck "AT-TRACE" "Test log")) `shouldBe` Unverified
+
   describe "deliveryCheck" $ do
     it "says the issue holds none when there is no report" $ do
       map checkStatus (deliveryCheck []) `shouldBe` [Unverified]

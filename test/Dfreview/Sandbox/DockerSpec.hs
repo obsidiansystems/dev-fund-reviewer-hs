@@ -30,6 +30,11 @@ spec = describe "Dfreview.Sandbox.Docker" $ do
       kept <- BS.readFile path
       kept `shouldBe` BC.replicate 10 'a' <> "\n[dfreview] the log was cut at 10 bytes\n"
 
+  it "lets only gVisor's runtimes run delivered code" $ do
+    runtimeRefusal "runsc" `shouldBe` Nothing
+    runtimeRefusal "runsc-dfr-kvm" `shouldBe` Nothing
+    runtimeRefusal "runc" `shouldNotBe` Nothing
+
   it "runs under the gVisor runtime without privileges" $ do
     let args = argsOf Fetch
     args `shouldSatisfy` hasPair "--runtime" "runsc"

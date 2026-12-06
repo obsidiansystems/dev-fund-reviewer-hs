@@ -5,8 +5,6 @@
 -- when the pass ended by its own @finish@ and no limit stopped it.
 module Dfreview.Agent.EvidencePass (runEvidencePass) where
 
-import Data.Aeson (Value (..), object, (.=))
-import Data.Aeson.Types (Pair)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
 import Data.Text (Text)
@@ -15,6 +13,8 @@ import Dfreview.Agent.Budget (capsFor)
 import Dfreview.Agent.Instructions (instructionsOf)
 import Dfreview.Agent.Loop (Budget (..), Model (..), Pass (..), PassResult (..), Tool (..), runPass)
 import Dfreview.Agent.State (AgentState (..), emptyState)
+import Dfreview.Agent.Tools.Decide (finishTool, recordClaimTool, setEvidenceTool)
+import Dfreview.Agent.Tools.Read (codeChecksTool, readMilestoneTool, readPageTool, readReportTool)
 import Dfreview.Config (Limits, Root)
 import Dfreview.Types.Artifacts (PassCost (..))
 import Dfreview.Types.Evidence (EvidenceMap (..))
@@ -56,9 +56,7 @@ runEvidencePass root limits model budget sources facts = do
     )
 
 specsOf :: Facts -> Spec
-specsOf facts = spec' (factsContext facts)
-  where
-    spec' = contextSpec
+specsOf = contextSpec . factsContext
 
 -- | The pass's first message: the items to map and where their evidence is looked for.
 firstMessage :: Facts -> [Criterion] -> Text
@@ -84,63 +82,8 @@ sourceOf spec = case specSource spec of
 
 -- The tools ------------------------------------------------------------
 
--- | The tools of the evidence pass: the reads, the claims, the map and finish.
+-- | The tools of the evidence pass: the reads, the claims, the map and
+-- finish. They are the investigate pass's own, so code opens and checks
+-- every claim and mapping the same way in both.
 evidenceTools :: [Tool AgentState]
-evidenceTools = [readReportTool, codeChecksTool, readPageTool, recordClaimTool, setEvidenceTool, finishTool]
-
--- | The name a tool answers with, and whether it is a decision.
-tool :: Text -> Text -> Value -> Bool -> Tool AgentState
-tool name description schema decision =
-  Tool
-    { toolName = name
-    , toolDescription = description
-    , toolSchema = schema
-    , toolDecision = decision
-    , toolRun = \state _ -> pure (state, Null)
-    }
-
-readReportTool :: Tool AgentState
-readReportTool =
-  tool
-    "read_report"
-    "The milestone items and the delivery report with line numbers, so that a claim can cite them."
-    (object_ [])
-    False
-
-codeChecksTool :: Tool AgentState
-codeChecksTool =
-  tool
-    "get_code_checks"
-    "What the code checks found, each with the finding id a CODE_CHECK claim cites."
-    (object_ [])
-    False
-
-readPageTool :: Tool AgentState
-readPageTool =
-  tool
-    "read_page"
-    "Read a page the delivery report links, when the report points to it for its evidence."
-    (object_ ["url" .= ("" :: Text)])
-    False
-
-recordClaimTool :: Tool AgentState
-recordClaimTool =
-  tool
-    "record_claim"
-    "Record where an item's evidence is: REPORT_TEXT for report lines, URL_TEXT for a quote on a page read in this run, CODE_CHECK for a code check."
-    (object_ ["type" .= ("" :: Text)])
-    False
-
-setEvidenceTool :: Tool AgentState
-setEvidenceTool =
-  tool
-    "set_evidence"
-    "Say where the delivery report gives the evidence for one item."
-    (object_ ["item" .= ("" :: Text), "status" .= ("" :: Text), "claims" .= ([] :: [Text])])
-    True
-
-finishTool :: Tool AgentState
-finishTool = tool "finish" "End this pass, once every item has a status from set_evidence." (object_ []) True
-
-object_ :: [Pair] -> Value
-object_ = object
+evidenceTools = [readMilestoneTool, readReportTool, codeChecksTool, readPageTool, recordClaimTool, setEvidenceTool, finishTool]

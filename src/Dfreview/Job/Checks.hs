@@ -256,9 +256,9 @@ atGuess targets c
     unverified found = found{checkStatus = Unverified}
 
 -- | The rules whose check reads the delivered tree at the target commit,
--- and so is a guess whenever every target is.
+-- or holds a posted log to it, and so is a guess whenever every target is.
 treeRules :: [Text]
-treeRules = ["MS-FILES", "MS-LICENSE", "MS-CI", "MS-NAMES"]
+treeRules = ["MS-FILES", "MS-LICENSE", "MS-CI", "MS-NAMES", "AT-TRACE"]
 
 -- | Why the review names repositories whose delivered version is not fixed.
 guessNotes :: [Target] -> [Text]

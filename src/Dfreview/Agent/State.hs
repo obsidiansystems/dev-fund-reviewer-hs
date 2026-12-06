@@ -14,6 +14,8 @@ module Dfreview.Agent.State
 
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Types.Claim (VerifiedClaim)
@@ -37,6 +39,9 @@ data AgentState = AgentState
   , agentRunsOpen :: Bool
   -- ^ Whether the test environment still takes runs; False once its
   -- session has closed or its result is in.
+  , agentPageLinks :: Set Text
+  -- ^ Addresses that appear in the pages read so far, which the model may
+  -- open next.
   }
 
 -- | The state a pass starts from: no claims, verdicts, evidence or runs
@@ -53,6 +58,7 @@ emptyState sources facts runsOpen =
     , agentSearches = 0
     , agentFinished = False
     , agentRunsOpen = runsOpen
+    , agentPageLinks = Set.empty
     }
 
 -- | Record one item's mapping; a second answer for the item replaces the first.

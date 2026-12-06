@@ -31,11 +31,11 @@ What has been run: `dfreview review 554 --dry-run` with the model switched off, 
 ## Open questions and known differences
 
 - **Model credentials.** The prototype used workload identity federation and stored no API key. This version reads `ANTHROPIC_API_KEY` from the `dfreview-model` environment.
-- **The proposal reader accepts too much.** On issue 554 it treated "Estimated delivery: Month 1.5" and "Estimated effort" as deliverables, because the bullets in that section have no label. `Spec.Criteria` needs to be tuned against the Fund's real proposals.
-- **A code check that throws an exception is silently dropped** (`Job.Checks.safeChecks`). It should produce a note or an "unverified" check instead.
+- **The proposal reader accepts too much.** On issue 554 it treated "Estimated delivery: Month 1.5" and "Estimated effort" as deliverables, because the bullets in that section have no label. This is left for the planned move to model calls (below) rather than another keyword pattern.
+- **The Milestone 1 measurement does not check its own composition** (REQ-2 in `docs/requirements-m1.md`). The scorer counts correct lines, but does not check that the measured runs include this milestone's own delivery and at least ten milestones from other grants outside the held-out 20, as the prototype did. It also does not count unrevealed milestones or whether the LocalNet steps were run.
+- **AT-TRACE reads only the posted log.** The prototype also accepted the commit that the CI job's own record gives for the run.
 - **Gate sources are shown as inline code rather than links.** Only the sources of confirmed claims are linked.
 - **Absence claims have an undocumented blind spot.** A claim that a name appears nowhere in the code (`NAME_AT_REF` with `present: false`) searches only text files outside `node_modules`, `target`, `dist`, `build` and `vendor`. The comment does not say so.
-- **`Sandbox.Signing.signResult` does not fail on a malformed key.** It returns an unsigned result instead.
 - **The "cc" comment is detected by exact text.** On a rerun, the writer avoids posting a duplicate only if the text is identical.
 - **The manifest's outcome is misleading for a run without the model.** It records `could-not-finish`.
 - **A measurement still reads the issue's body and title as they are now.** Comments edited after the cutoff are now read at their last revision before it (`Dfreview.AsOf`), and left out when that revision cannot be read. The prototype also read the body's revision and the title the issue had at the cutoff.

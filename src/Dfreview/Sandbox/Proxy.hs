@@ -97,6 +97,9 @@ data ProxyConfig = ProxyConfig
   -- ^ The hosts the proxy allows.
   , proxyImage :: Text
   -- ^ The proxy image, by its id.
+  , proxyRuntime :: Text
+  -- ^ The container runtime, gVisor's, which the proxy runs under too:
+  -- it parses traffic from containers that run delivered code.
   }
   deriving stock (Eq, Show)
 
@@ -175,12 +178,14 @@ writeSquidConf config = do
 
 -- | The arguments of @docker create@ for the proxy container. It is
 -- created on the egress network, the only network with a route to the
--- internet. Its file system is read-only, it has no capabilities, it runs
--- as @nobody@, and it gets a small share of the host's resources.
+-- internet. It runs under gVisor, its file system is read-only, it has no
+-- capabilities, it runs as @nobody@, and it gets a small share of the
+-- host's resources.
 proxyCreateArgs :: ProxyConfig -> [String]
 proxyCreateArgs config =
   concat
     [ ["create", "--name", T.unpack (proxyName config)]
+    , ["--runtime", T.unpack (proxyRuntime config)]
     , labelArgs (proxyLabels config) "proxy"
     , ["--cgroup-parent", T.unpack sliceName]
     , ["--network", T.unpack egressNetwork]

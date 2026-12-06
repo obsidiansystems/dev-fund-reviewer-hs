@@ -14,6 +14,7 @@ module Dfreview.Agent.Tools.Read
   , registryVersionsTool
   , githubReleasesTool
   , readPageTool
+  , pageRefusal
   , scanRequestTool
   , readRunLogTool
   , readTools
@@ -30,12 +31,15 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy qualified as BL
 import Data.List (find)
 import Data.Maybe (fromMaybe)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Dfreview.Agent.Loop (Tool (..))
 import Dfreview.Agent.State (AgentState (..))
 import Dfreview.Markdown (visible)
+import Dfreview.Regex (allMatches, captures, regex, regexI)
 import Dfreview.Registry (Published (..))
 import Dfreview.Text (linesOf, numberLines, numberLinesFrom)
 import Dfreview.Types.Check (Check (..), Status (..), findingId)
@@ -244,19 +248,58 @@ githubReleasesTool =
         pure (state, releasesAnswer repo releases)
     )
 
--- | A web page, as a reader sees it.
+-- | A web page, as a reader sees it. Only an address that 'pageRefusal'
+-- allows is opened, and the addresses on the page may be opened next.
 readPageTool :: Tool AgentState
 readPageTool =
   toolOf
     "read_page"
-    "Read a web page whose address appears whole in the issue, the delivery report or a page already read."
+    "Read a web page whose https address appears whole in the issue, the proposal, the delivery report or a page already read."
     ["url"]
     False
     ( \state input -> do
         let url = textField input "url"
-        page <- sourcePage (agentSources state) url
-        pure (state, pageAnswer url page)
+        case pageRefusal (agentFacts state) (agentPageLinks state) url of
+          Just why -> pure (state, object ["error" .= ("read_page did not open " <> url <> ": " <> why)])
+          Nothing -> do
+            page <- sourcePage (agentSources state) url
+            let found = either (const Set.empty) (Set.fromList . addressesIn) page
+            pure (state{agentPageLinks = agentPageLinks state <> found}, pageAnswer url page)
     )
+
+-- | Why the model may not open an address, or 'Nothing' when it may. The
+-- address must be https and appear whole in what a reader of the
+-- milestone sees (the issue, the proposal, the delivery report and the
+-- grantee's later comments) or in a page already read. Another issue,
+-- pull request or discussion of the Fund's repository is never opened:
+-- it is another milestone or proposal, and in a measurement it could show
+-- how that milestone was judged.
+pageRefusal :: Facts -> Set Text -> Text -> Maybe Text
+pageRefusal facts seen url
+  | not ("https://" `T.isPrefixOf` url) = Just "it opens https addresses only"
+  | otherFundThread = Just "it is another issue, pull request or discussion of the Fund, which this review does not read"
+  | not (Set.member url seen || url `elem` concatMap addressesIn milestoneTexts) =
+      Just "the address does not appear whole in the issue, the proposal, the delivery report or a page already read"
+  | otherwise = Nothing
+  where
+    context = factsContext facts
+    own = issueRefNumber (contextIssue context)
+    milestoneTexts =
+      issueRefBody (contextIssue context)
+        : maybe [] (\p -> [proposalText p]) (specProposal (contextSpec context))
+          <> map reportBody (contextDelivery context <> contextLater context)
+    otherFundThread = case captures fundThread url of
+      Just [number] -> readMaybe (T.unpack number) /= Just own
+      _ -> "api.github.com/repos/canton-foundation/canton-dev-fund/" `T.isInfixOf` T.toLower url
+    fundThread = regexI "^https://(?:www\\.)?github\\.com/canton-foundation/canton-dev-fund/(?:issues|pull|discussions)/(\\d+)"
+
+-- | The https addresses a text holds, each whole: up to white space or a
+-- character that cannot end an address, without a closing full stop or
+-- comma that belongs to the sentence.
+addressesIn :: Text -> [Text]
+addressesIn text = [T.dropWhileEnd (`elem` (".,;:!?" :: String)) address | address <- allMatches addressPattern (visible text)]
+  where
+    addressPattern = regex "https://[^\\s<>\"'`()\\[\\]{}|\\\\^]+"
 
 -- | One GET of a Scan answer.
 scanRequestTool :: Tool AgentState

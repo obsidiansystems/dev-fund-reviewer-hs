@@ -75,33 +75,37 @@ labelsOf config = Labels{labelsSession = tagOf config, labelsDeadline = sessionD
 -- Each run fetches its dependencies on the session's network, through the
 -- proxy, and then builds and tests with no network, or on the session's one
 -- LocalNet when the run asked for it. A run that cannot start gets a record
--- that says why, and the other runs go on.
+-- that says why, and the other runs go on. No session opens on a runtime
+-- that is not gVisor's.
 runSession :: SessionConfig -> [PlannedRun] -> IO [RunRecord]
 runSession config runs = do
-  createDirectoryIfMissing True (sessionLogDir config)
   runtime <- runtimeName
-  finished <- withWorkspace (sessionDir config) (testDiskGiB (sessionLimits config)) $ \workspace ->
-    bracket (openNetwork config) (\_ -> removeNetwork (sessionNetwork (tagOf config))) $ \case
-      Nothing -> pure (map (`notRun` "the session's network could not be created") runs)
-      Just number ->
-        withProxy (proxyOf config number runs) $ \proxyUrl ->
-          runWithLocalnet
-            Open
-              { openConfig = config
-              , openRuntime = runtime
-              , openWork = workspaceDir workspace
-              , openNumber = number
-              , openProxyUrl = proxyUrl
-              }
-            runs
-  pure $ case finished of
-    Right records -> records
-    Left problem -> map (`notRun` ("the session's disk could not be made: " <> problem)) runs
+  case runtimeRefusal runtime of
+    Just why -> pure (map (`notRun` why) runs)
+    Nothing -> do
+      createDirectoryIfMissing True (sessionLogDir config)
+      finished <- withWorkspace (sessionDir config) (testDiskGiB (sessionLimits config)) $ \workspace ->
+        bracket (openNetwork config) (\_ -> removeNetwork (sessionNetwork (tagOf config))) $ \case
+          Nothing -> pure (map (`notRun` "the session's network could not be created") runs)
+          Just number ->
+            withProxy (proxyOf config runtime number runs) $ \proxyUrl ->
+              runWithLocalnet
+                Open
+                  { openConfig = config
+                  , openRuntime = runtime
+                  , openWork = workspaceDir workspace
+                  , openNumber = number
+                  , openProxyUrl = proxyUrl
+                  }
+                runs
+      pure $ case finished of
+        Right records -> records
+        Left problem -> map (`notRun` ("the session's disk could not be made: " <> problem)) runs
 
 -- | The session's proxy: on the session's network at its fixed address,
 -- allowing the package sources that the runs' fetch commands use.
-proxyOf :: SessionConfig -> Int -> [PlannedRun] -> ProxyConfig
-proxyOf config number runs =
+proxyOf :: SessionConfig -> Text -> Int -> [PlannedRun] -> ProxyConfig
+proxyOf config runtime number runs =
   ProxyConfig
     { proxyDir = sessionDir config
     , proxyName = proxyContainer (tagOf config)
@@ -111,6 +115,7 @@ proxyOf config number runs =
     , proxySubnet = sessionSubnet number
     , proxyHosts = approvedHosts (sessionHostGroups config) (concatMap plannedSources runs)
     , proxyImage = imagesProxy (sessionImages config)
+    , proxyRuntime = runtime
     }
 
 -- | Run the runs, with the LocalNet that the first of them asked for.
