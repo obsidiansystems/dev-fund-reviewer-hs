@@ -7,7 +7,7 @@ import Control.Monad (when)
 import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Dfreview.GitHub (GitHub, gitHubWithToken)
-import Dfreview.Types.Artifacts (PublishRecord (..))
+import Dfreview.Types.Writes (PublishRecord (..))
 import Dfreview.Write.Main (writeAck, writePublish, writeStart)
 import Options.Applicative
   ( Parser

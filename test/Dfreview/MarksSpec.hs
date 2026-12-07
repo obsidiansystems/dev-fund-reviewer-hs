@@ -6,6 +6,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Marks
+import Dfreview.Marks.Command (Mark (..), parseMark)
 import Dfreview.Types.People (People (..), Person (..), Role (..), Team (..))
 import Test.Hspec
 

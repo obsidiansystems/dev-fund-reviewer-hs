@@ -22,9 +22,9 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (commentMarker)
-import Dfreview.Types.Artifacts (StartArtifact (..))
 import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..))
+import Dfreview.Types.Writes (StartArtifact (..))
 
 -- | The first line of a comment, without a CR a Windows client left.
 firstLine :: Text -> Text

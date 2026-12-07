@@ -23,14 +23,15 @@ Phase A is written. A1 to A5 are in the code with unit tests of their pure parts
 - **A5:** done, for the run as a whole: the commit and result GitHub records for a linked Actions run.
 - **A6:** done by comparing the two readers. (The move to model calls, which this item used to name, is a separate change that comes after parity.) The prototype's reader was run on every text that its own tests and fixtures give it, and its output is the expected result of `Dfreview.Spec.RealProposalsSpec`. The first comparisons found large differences: 18 of 36 real milestones, and then 160 of 515 short cases. Adding rules one at a time did not close them, so the reader was rewritten to follow the prototype's rules one for one, over `cmark-gfm`'s tree. Now all 38 real cases agree, all 392 short milestones agree, and 111 of 123 short issue bodies agree. The other 12 are listed with their reasons (`test/fixtures/proposals/differences.json`).
 
-Phase C is half done. `docs/review-notes.md` describes each change:
+Phase C is mostly done. `docs/review-notes.md` describes each change:
 
 - **C1:** the daily limit on reviews of all issues is done (`Trigger.History`), with a simpler count than the prototype's: every dispatched run of the day counts. The rebuild of an issue's own run count from the run history is not done.
 - **C2:** done. The plan's `start.json` already named the bot's commit, but nothing set it. The Nix build now tells each program its commit, and the host takes only plans of its own.
 - **C3:** done with the `tar` and `zlib` libraries (`Workspace.Archive`), with a limit on the number of entries as well.
 - **C6:** done, and more strictly than planned: after Unicode's compatibility decomposition, a sentence with any letter outside ASCII is refused, so no table of look-alike letters is needed.
 - **C9:** done (`Host.Queue.Store`).
-- **Open:** C4 (the smaller writer build), C5 (model access without a stored key), C7 (session-wide limits) and C8 (the check that Squid inspects TLS names).
+- **C4:** done. The writer is the package in `writer/`: 19 modules and 15 packages, built alone by the writing jobs (`nix build .#writer`). To get there, the types the writer reads were moved out of `Types.Artifacts` into `Types.Writes`, and the `/wrong` command out of `Marks` into `Marks.Command`.
+- **Open:** C5 (model access without a stored key), C7 (session-wide limits) and C8 (the check that Squid inspects TLS names).
 
 Of Phase B, what can be checked without keys was checked: the GraphQL texts against GitHub's schema, the workflows with `actionlint`, the model loop against the prototype's loop and the SDK's types, and the reading of event payloads on the prototype's ten payload fixtures.
 

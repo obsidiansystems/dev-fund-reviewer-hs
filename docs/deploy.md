@@ -85,7 +85,7 @@ To update the bot, the Fund changes `REVIEWER_SHA` in both workflow files by pul
 
 A change to the bot's instructions (`prompts/`, `knowledge/`, `criteria/`) or to its model can be merged into the bot's `main` branch only if it comes with a score from the held-out evaluation that is within the allowed tolerance. The CI workflow of the bot's repository enforces this. See `eval/METHOD.md`.
 
-Each job builds the bot with `nix build` at the pinned commit. If a binary cache contains that build, each job starts quickly. Without a cache, every job compiles the bot first, which takes several minutes.
+Each job builds what it runs with `nix build` at the pinned commit. The three jobs that hold the App's key build only the writer (`#writer`), a package of its own of 19 modules; the other jobs build the whole bot. If a binary cache contains a build, the job starts quickly. Without a cache, every job compiles first, which takes several minutes for the whole bot.
 
 ## Reading the marks
 

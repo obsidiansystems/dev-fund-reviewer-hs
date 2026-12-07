@@ -9,10 +9,11 @@ import Dfreview.Config (disclaimer)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Text (code)
-import Dfreview.Types.Artifacts (AssessArtifact (..), ChecksArtifact (..), StartArtifact (..))
+import Dfreview.Types.Artifacts (AssessArtifact (..), ChecksArtifact (..))
 import Dfreview.Types.Milestone (IssueRef (..), Spec (..), Target (..), contextIssue, contextSpec, contextTargets)
 import Dfreview.Types.Run (BotInfo (..), RunInfo (..), triggerWords)
 import Dfreview.Types.Verdict (Assessment (..))
+import Dfreview.Types.Writes (StartArtifact (..))
 
 -- | The first lines of the body: the title, a blank line, the meta line,
 -- a blank line, then the disclaimer in a quote with the model that served

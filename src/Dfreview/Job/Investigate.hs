@@ -18,9 +18,9 @@ import Dfreview.Types.Artifacts
   ( ChecksArtifact (..)
   , EvidenceArtifact (..)
   , InvestigateArtifact (..)
-  , StartArtifact (..)
   , addPass
   )
+import Dfreview.Types.Writes (StartArtifact (..))
 import Dfreview.Verify.Sources (Facts (..), liveSources)
 import System.FilePath ((</>))
 

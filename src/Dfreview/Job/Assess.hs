@@ -21,13 +21,13 @@ import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , ChecksArtifact (..)
   , InvestigateArtifact (..)
-  , StartArtifact (..)
   , addPass
   )
 import Dfreview.Types.Claim (VerifiedClaim (..))
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 import Dfreview.Types.Sandbox (RunRecord (..), SandboxResult (..))
 import Dfreview.Types.Verdict (ItemVerdict (..))
+import Dfreview.Types.Writes (StartArtifact (..))
 import Dfreview.Verify.Sources (Facts (..), liveSources)
 import System.FilePath ((</>))
 

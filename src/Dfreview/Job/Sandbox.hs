@@ -28,11 +28,12 @@ import Dfreview.Sandbox.Project (ProjectFiles, filesFound, wantedFiles)
 import Dfreview.Sandbox.Proxy (loadHostGroups)
 import Dfreview.Sandbox.Session (SessionConfig (..), runSession)
 import Dfreview.Sandbox.Signing (planDigest, signResult)
-import Dfreview.Types.Artifacts (ChecksArtifact (..), StartArtifact (..))
+import Dfreview.Types.Artifacts (ChecksArtifact (..))
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Milestone (Context (..), Target (..))
 import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.Sandbox (Network (..), Plan (..), PlannedRun (..), QueuedRun (..), RunRecord (..), SandboxResult (..), Signed)
+import Dfreview.Types.Writes (StartArtifact (..))
 import System.FilePath ((</>))
 
 -- | What a review asks the test host to run: the plan's own fields, the

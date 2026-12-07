@@ -1,0 +1,71 @@
+cabal-version:      3.0
+name:               dev-fund-reviewer-writer
+version:            0.3.0
+synopsis:           The writer of the Milestone Review Bot, and what it imports
+description:
+  The writer is the only program of the bot that runs where the GitHub
+  App's token is. It is a package of its own so that the jobs that hold
+  that token build and run only this: the writer, the modules it imports,
+  and the packages listed here. The rest of the bot depends on this
+  package for the modules they share.
+
+license:            Apache-2.0
+build-type:         Simple
+
+common shared
+  default-language:   GHC2024
+  default-extensions: OverloadedStrings
+  ghc-options:        -Wall -Werror=missing-fields
+
+library
+  import:          shared
+  hs-source-dirs:  src
+  build-depends:
+    , aeson
+    , aeson-pretty
+    , base
+    , bytestring
+    , containers
+    , crypton
+    , directory
+    , filepath
+    , http-client
+    , http-client-tls
+    , http-types
+    , pcre2
+    , text
+    , time
+    , vector
+
+  exposed-modules:
+    Dfreview.Artifact
+    Dfreview.Board
+    Dfreview.Board.GitHub
+    Dfreview.Board.GitHub.Answers
+    Dfreview.Config
+    Dfreview.GitHub
+    Dfreview.Json
+    Dfreview.Kind
+    Dfreview.Marks.Command
+    Dfreview.Regex
+    Dfreview.State
+    Dfreview.Text
+    Dfreview.Types.People
+    Dfreview.Types.Run
+    Dfreview.Types.State
+    Dfreview.Types.Writes
+    Dfreview.Write.Check
+    Dfreview.Write.GitHub
+    Dfreview.Write.Main
+
+-- The writer: the only program that runs where the GitHub App's token is.
+executable dfreview-write
+  import:          shared
+  hs-source-dirs:  app
+  main-is:         Main.hs
+  ghc-options:     -threaded
+  build-depends:
+    , base
+    , dev-fund-reviewer-writer
+    , optparse-applicative
+    , text

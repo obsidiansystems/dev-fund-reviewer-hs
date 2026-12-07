@@ -8,7 +8,14 @@
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
       inherit (pkgs) lib;
-      haskellPackages = pkgs.haskellPackages;
+
+      # The writer and the modules it imports are a package of their own, in
+      # writer/. The rest of the bot depends on it.
+      haskellPackages = pkgs.haskellPackages.extend (final: _: {
+        dev-fund-reviewer-writer = final.callCabal2nix "dev-fund-reviewer-writer"
+          (lib.fileset.toSource { root = ./writer; fileset = ./writer; })
+          { };
+      });
 
       # The folders the programs read at run time: the bot's instructions and
       # settings. The wrapper below points DFREVIEW_ROOT at a copy of them.
@@ -46,15 +53,24 @@
         '';
       }) (haskellPackages.callCabal2nix "dev-fund-reviewer" src { });
 
-      # The programs of one commit: each knows the commit it was built
-      # from, as DFREVIEW_TOOL_COMMIT. The review names that commit, and the
-      # test host takes only plans of its own commit. A tree with changes
-      # that are not committed has no commit to name. This is a wrapper
-      # around the build, so that a commit that changes no source builds
-      # nothing again.
-      dfreviewAt = pkgs.symlinkJoin {
-        name = "dev-fund-reviewer-${self.shortRev or "uncommitted"}";
-        paths = [ dfreview ];
+      # The writer with the one folder of the bot's settings that it reads,
+      # for config/board.json.
+      writer = pkgs.runCommand "dfreview-write" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+        mkdir -p $out/bin $out/share/dfreview-write
+        cp -r ${./config} $out/share/dfreview-write/config
+        makeWrapper ${haskellPackages.dev-fund-reviewer-writer}/bin/dfreview-write $out/bin/dfreview-write \
+          --set-default DFREVIEW_ROOT $out/share/dfreview-write
+      '';
+
+      # Programs of one commit: each knows the commit it was built from, as
+      # DFREVIEW_TOOL_COMMIT. The review names that commit, and the test
+      # host takes only plans of its own commit. A tree with changes that
+      # are not committed has no commit to name. This is a wrapper around
+      # the build, so that a commit that changes no source builds nothing
+      # again.
+      atCommit = name: programs: pkgs.symlinkJoin {
+        name = "${name}-${self.shortRev or "uncommitted"}";
+        paths = programs;
         nativeBuildInputs = [ pkgs.makeWrapper ];
         postBuild = lib.optionalString (self ? rev) ''
           for program in $out/bin/*; do
@@ -74,18 +90,24 @@
           src = lib.fileset.toSource {
             root = ./.;
             # fourmolu reads the language and extensions from the cabal file
-            fileset = lib.fileset.unions [ ./dev-fund-reviewer.cabal ./fourmolu.yaml ./.hlint.yaml ./src ./app ./test ];
+            fileset = lib.fileset.unions [ ./dev-fund-reviewer.cabal ./fourmolu.yaml ./.hlint.yaml ./src ./app ./test ./writer ];
           };
         } ''
         cd $src
-        fourmolu --mode check src app test
-        hlint src app test
+        fourmolu --mode check src app test writer
+        hlint src app test writer
         touch $out
       '';
     in
     {
-      # dfreview, dfreview-write and dfreview-host. The build runs the tests.
-      packages.${system}.default = dfreviewAt;
+      packages.${system} = {
+        # dfreview, dfreview-host and dfreview-write. The build runs the tests.
+        default = atCommit "dev-fund-reviewer" [ dfreview writer ];
+
+        # dfreview-write alone, which is all that the jobs with the GitHub
+        # App's token build and run.
+        writer = atCommit "dfreview-write" [ writer ];
+      };
 
       checks.${system} = {
         default = dfreview;
@@ -93,7 +115,7 @@
       };
 
       devShells.${system}.default = haskellPackages.shellFor {
-        packages = _: [ dfreview ];
+        packages = p: [ dfreview p.dev-fund-reviewer-writer ];
         nativeBuildInputs = [
           pkgs.cabal-install
           haskellPackages.haskell-language-server

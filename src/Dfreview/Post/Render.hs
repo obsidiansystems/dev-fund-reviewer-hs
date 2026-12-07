@@ -23,8 +23,8 @@ import Dfreview.Post.Render.Gates (gates)
 import Dfreview.Post.Render.Header (header)
 import Dfreview.Post.Render.Notices (notices)
 import Dfreview.Post.Render.Runs (runsSection)
-import Dfreview.Types.Artifacts (StartArtifact (..))
 import Dfreview.Types.Verdict (Verdict (..), verdictCounts)
+import Dfreview.Types.Writes (StartArtifact (..))
 
 -- | The most characters a comment takes, below GitHub's own.
 maxChars :: Int

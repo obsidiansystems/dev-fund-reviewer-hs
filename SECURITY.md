@@ -5,7 +5,7 @@
 Please report a weakness in any part of the bot that holds a credential, runs delivered code, or decides what is posted:
 
 - the two workflow templates for the Fund's repository, in `fund/workflows/`, and the key of the GitHub App;
-- the writer, `dfreview-write` (`src/Dfreview/Write/`), which is the only program that runs with the App's token;
+- the writer, `dfreview-write` (the package in `writer/`), which is the only program that runs with the App's token;
 - the model access of the review jobs;
 - the test host's service, `dfreview-host` (`src/Dfreview/Host/`), and the key the host signs results with;
 - a way out of the gVisor sandbox in which delivered code is built and tested (`src/Dfreview/Sandbox/` and `sandbox/`);

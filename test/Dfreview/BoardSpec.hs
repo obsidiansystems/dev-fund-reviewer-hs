@@ -7,7 +7,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Board
 import Dfreview.Config (BoardConfig (..), Root (..), loadBoardConfig)
-import Dfreview.Types.Artifacts (BoardOutcome (..))
+import Dfreview.Types.Writes (BoardOutcome (..))
 import Test.Hspec
 
 config :: BoardConfig

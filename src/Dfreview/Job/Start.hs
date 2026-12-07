@@ -34,10 +34,10 @@ import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (.
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, proposalAreas, readFacts)
 import Dfreview.Trigger.History (capRefusal, dispatchedBefore, readRunsOfDay)
 import Dfreview.Trigger.Status (statusLine, withStatusAndState, withStatusLine)
-import Dfreview.Types.Artifacts (CommentWrite (..), Reaction (..), StartArtifact (..))
 import Dfreview.Types.People (FundLists (..), Tagging (..))
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger)
 import Dfreview.Types.State (BotState (..), RunEntry (..))
+import Dfreview.Types.Writes (CommentWrite (..), Reaction (..), StartArtifact (..))
 import System.Environment (lookupEnv)
 
 -- | What the workflow gives the start: the issue, what the dispatch says

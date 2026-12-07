@@ -128,9 +128,9 @@ From the outside in:
 - Left: the job that makes an artifact runs bot code on what the grantee wrote, and can still put wrong data in it (T28, T30).
 
 **T9. The App key or an App token is stolen or misused.**
-- Mitigation: the key is a secret of `dfreview-write`. Only `start-write`, `publish` and `ack` name that environment, and they run only `dfreview-write`, which calls no model and checks each artifact against its digest before writing from it. The token is minted after the bot is built, by a pinned `actions/create-github-app-token`, with only `issues: write` (and, in `publish`, a second token for the board).
-- Where: `Write.Main`, `Write.Check`, `Write.GitHub`; the writing jobs in both templates.
-- Left: the writing jobs build the whole bot with Nix before minting the token, so the build's inputs (T28) and the pinned commit (T30) are trusted as much as the writer itself. The prototype ran its writer from a sparse checkout of five files with no packages installed. The `issues: write` permission also allows editing and deleting comments, changing labels and closing issues.
+- Mitigation: the key is a secret of `dfreview-write`. Only `start-write`, `publish` and `ack` name that environment, and they run only `dfreview-write`, which calls no model and checks each artifact against its digest before writing from it. The writer is a package of its own (`writer/`): those three jobs build only it, which is 19 modules and 15 packages, and none of the code that reads what a grantee wrote. The token is minted after the writer is built, by a pinned `actions/create-github-app-token`, with only `issues: write` (and, in `publish`, a second token for the board).
+- Where: `Write.Main`, `Write.Check`, `Write.GitHub`; `writer/dev-fund-reviewer-writer.cabal`; the flake's `writer` output; the writing jobs in both templates.
+- Left: the writer's own packages and nixpkgs (T28) and the pinned commit (T30) are trusted as much as the writer itself. The prototype ran its writer from a sparse checkout of five files with no packages installed. The `issues: write` permission also allows editing and deleting comments, changing labels and closing issues.
 
 **T10. The model key is stolen or misused.**
 - Mitigation: the key is a secret of `dfreview-model`, which only the three model jobs name. Setting `DFREVIEW_AGENT=off` runs them without the model.
@@ -231,7 +231,7 @@ From the outside in:
 **T28. A compromised package or action.**
 - Mitigation: every job builds the bot with Nix from `flake.lock`, which pins nixpkgs and so every Haskell package. Every `uses:` names a full commit SHA.
 - Where: `flake.nix`, `flake.lock`; the two templates.
-- Left: the build fetches from `cache.nixos.org` and runs in every job, the writing jobs included. A pinned package that is already malicious therefore runs in every job: in the model jobs, where the model key is present, and in the writing jobs, before the App token is minted.
+- Left: the build fetches from `cache.nixos.org` and runs in every job. A pinned package that is already malicious therefore runs in every job that builds it: in the model jobs, where the model key is present, and, if it is one of the writer's 15 packages, in the writing jobs before the App token is minted.
 
 **T29. A compromised image or toolchain in the test environment.**
 - Mitigation: the run and proxy images are built with Nix from pinned inputs; containers start from the image ids in `sandbox/images.json`; LocalNet's images are pinned by digest.

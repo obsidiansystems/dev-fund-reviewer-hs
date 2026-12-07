@@ -28,7 +28,7 @@ cabal build all
 cabal test
 ```
 
-Alternatively, `nix build` builds all three programs and runs the tests. The programs are placed in `result/bin`, each wrapped so that it can find the configuration and instruction folders.
+Alternatively, `nix build` builds all three programs and runs the tests. The programs are placed in `result/bin`, each wrapped so that it can find the configuration and instruction folders. `nix build .#writer` builds `dfreview-write` alone: it is a package of its own, in `writer/`, so that the jobs that hold the App's token build nothing else.
 
 | Program | Purpose |
 |---|---|

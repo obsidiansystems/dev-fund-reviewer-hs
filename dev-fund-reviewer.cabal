@@ -20,6 +20,7 @@ common shared
     , cmark-gfm
     , containers
     , crypton
+    , dev-fund-reviewer-writer
     , directory
     , filepath
     , http-client
@@ -68,11 +69,7 @@ library
     Dfreview.Agent.Tools.Read
     Dfreview.Agent.Tools.Verdicts
     Dfreview.Agent.Wire
-    Dfreview.Artifact
     Dfreview.AsOf
-    Dfreview.Board
-    Dfreview.Board.GitHub
-    Dfreview.Board.GitHub.Answers
     Dfreview.Champion
     Dfreview.Checks.Attestations
     Dfreview.Checks.Ci
@@ -90,7 +87,6 @@ library
     Dfreview.Checks.Url
     Dfreview.Checks.Usage
     Dfreview.Checks.Versions
-    Dfreview.Config
     Dfreview.Config.Limits
     Dfreview.Config.Prices
     Dfreview.Config.Rules
@@ -136,7 +132,6 @@ library
     Dfreview.Gates.Vote.Read
     Dfreview.Gates.Vote.Settings
     Dfreview.Gates.Vote.Types
-    Dfreview.GitHub
     Dfreview.Grantees
     Dfreview.Host.Admin.Check
     Dfreview.Host.Admin.Check.Rows
@@ -176,8 +171,6 @@ library
     Dfreview.Job.Sandbox
     Dfreview.Job.Start
     Dfreview.Job.Verify
-    Dfreview.Json
-    Dfreview.Kind
     Dfreview.Markdown
     Dfreview.Markdown.Blocks
     Dfreview.Markdown.Hidden
@@ -203,7 +196,6 @@ library
     Dfreview.Post.Render.Sentence
     Dfreview.Post.Render.Sources
     Dfreview.Process
-    Dfreview.Regex
     Dfreview.Registry
     Dfreview.Sandbox.Disk
     Dfreview.Sandbox.Docker
@@ -260,8 +252,6 @@ library
     Dfreview.Spec.Title
     Dfreview.Spec.Walk
     Dfreview.Spec.Wide
-    Dfreview.State
-    Dfreview.Text
     Dfreview.Text.Letters
     Dfreview.Toml
     Dfreview.Trigger
@@ -278,10 +268,7 @@ library
     Dfreview.Types.Evidence
     Dfreview.Types.Gate
     Dfreview.Types.Milestone
-    Dfreview.Types.People
-    Dfreview.Types.Run
     Dfreview.Types.Sandbox
-    Dfreview.Types.State
     Dfreview.Types.Verdict
     Dfreview.Verify.Claims
     Dfreview.Verify.Claims.Common
@@ -295,9 +282,6 @@ library
     Dfreview.Verify.Wording
     Dfreview.Workspace
     Dfreview.Workspace.Archive
-    Dfreview.Write.Check
-    Dfreview.Write.GitHub
-    Dfreview.Write.Main
 
 -- Every job of a review except the writes. It holds no write credential.
 executable dfreview
@@ -307,13 +291,7 @@ executable dfreview
   build-depends:   dev-fund-reviewer
   ghc-options:     -threaded
 
--- The writer: the only program that runs where the GitHub App's token is.
-executable dfreview-write
-  import:          shared
-  hs-source-dirs:  app/dfreview-write
-  main-is:         Main.hs
-  build-depends:   dev-fund-reviewer
-  ghc-options:     -threaded
+-- The writer, dfreview-write, is the package in writer/.
 
 -- The test host's service. It holds the signing key and no GitHub credential.
 executable dfreview-host

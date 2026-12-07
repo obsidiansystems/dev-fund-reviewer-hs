@@ -41,7 +41,7 @@ import Dfreview.Markdown (linkUrl, links, ownText)
 import Dfreview.People (loadFundLists)
 import Dfreview.Spec (loadSpec)
 import Dfreview.Text (day, lower, plural, sentenceList)
-import Dfreview.Types.Artifacts (ChecksArtifact (..), StartArtifact (..))
+import Dfreview.Types.Artifacts (ChecksArtifact (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Gate (GateResult)
 import Dfreview.Types.Milestone
@@ -59,6 +59,7 @@ import Dfreview.Types.Milestone
 import Dfreview.Types.People (FundLists (..), People (..))
 import Dfreview.Types.Run (RunInfo (..), Trigger (..))
 import Dfreview.Types.State (BotState (..))
+import Dfreview.Types.Writes (StartArtifact (..))
 import Dfreview.Workspace (openWorkspace, workspaceProblems)
 import System.FilePath ((</>))
 

@@ -16,15 +16,14 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
-  , BoardOutcome (..)
   , ChecksArtifact (..)
   , EvidenceArtifact (..)
   , InvestigateArtifact (..)
-  , StartArtifact (..)
   )
 import Dfreview.Types.Evidence (Completeness (..))
 import Dfreview.Types.Run (Mode (..), RunInfo (..))
 import Dfreview.Types.Sandbox (SandboxResult)
+import Dfreview.Types.Writes (BoardOutcome (..), StartArtifact (..))
 
 -- | Everything the comment is made from. The accepted result is the test
 -- host's answer to this run's plan, or 'Nothing' with a note that says why

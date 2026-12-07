@@ -31,16 +31,15 @@ import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , ChecksArtifact (..)
   , EvidenceArtifact (..)
-  , FinalArtifact (..)
   , InvestigateArtifact (..)
   , Manifest (..)
   , Spend (..)
-  , StartArtifact (..)
   , noSpend
   )
 import Dfreview.Types.Run (Mode (..), RunInfo (..))
 import Dfreview.Types.Sandbox (SandboxResult (..), Signed (..))
 import Dfreview.Types.Verdict (Assessment (..))
+import Dfreview.Types.Writes (FinalArtifact (..), StartArtifact (..))
 import System.Directory (doesDirectoryExist, listDirectory)
 import System.FilePath ((</>))
 

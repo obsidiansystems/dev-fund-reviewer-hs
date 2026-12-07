@@ -12,10 +12,10 @@ import Dfreview.Job.Start (StartFacts (..), StartOptions (..), startArtifact)
 import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..))
 import Dfreview.Trigger qualified as Trigger
 import Dfreview.Trigger.Status (statusLineOf)
-import Dfreview.Types.Artifacts (CommentWrite (..), Reaction (..), StartArtifact (..))
 import Dfreview.Types.People (noTagging)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), Trigger (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
+import Dfreview.Types.Writes (CommentWrite (..), Reaction (..), StartArtifact (..))
 import Test.Hspec
 
 at :: UTCTime

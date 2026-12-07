@@ -14,11 +14,9 @@ import Dfreview.Post.Render
 import Dfreview.Post.Render.Notices (notices)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
-  , BoardOutcome (..)
   , ChecksArtifact (..)
   , EvidenceArtifact (..)
   , Spend
-  , StartArtifact (..)
   , noSpend
   )
 import Dfreview.Types.Check (Status (..), TestCounts (..))
@@ -40,6 +38,7 @@ import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.Sandbox (Network (..), RunRecord (..), SandboxResult (..))
 import Dfreview.Types.State (emptyState)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
+import Dfreview.Types.Writes (BoardOutcome (..), StartArtifact (..))
 import Test.Hspec
 import Test.Hspec qualified as H
 

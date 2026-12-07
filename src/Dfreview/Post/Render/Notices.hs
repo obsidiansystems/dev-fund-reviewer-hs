@@ -8,11 +8,12 @@ import Data.Maybe (isJust, maybeToList)
 import Data.Text (Text)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
-import Dfreview.Types.Artifacts (AssessArtifact (..), ChecksArtifact (..), EvidenceArtifact (..), StartArtifact (..))
+import Dfreview.Types.Artifacts (AssessArtifact (..), ChecksArtifact (..), EvidenceArtifact (..))
 import Dfreview.Types.Evidence (Completeness (..))
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..))
 import Dfreview.Types.Run (Mode (..), RunInfo (..))
 import Dfreview.Types.Verdict (Assessment (..))
+import Dfreview.Types.Writes (StartArtifact (..))
 
 -- | The notices of a review, each followed by a blank line.
 notices :: ReviewData -> [Text]

@@ -59,8 +59,7 @@ jobs:
       - &nix
         name: Install Nix
         uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-      - &build
-        name: Build the reviewer at the pinned commit
+      - name: Build the reviewer at the pinned commit
         run: |
           [[ $REVIEWER_SHA =~ ^[0-9a-f]{40}$ && $REVIEWER_SHA != 0000000000000000000000000000000000000000 ]] \
             || { echo '::error::REVIEWER_SHA must be set to a 40-character commit SHA.'; exit 1; }
@@ -144,7 +143,14 @@ jobs:
             || { echo '::error::The list from classify does not name the comment of this event.'; exit 1; }
           echo "id=$own" >> "$GITHUB_OUTPUT"
       - *nix
-      - *build
+      - name: Build the writer at the pinned commit
+        # The writer is a package of its own. This job, which holds the
+        # App's key, builds and runs nothing else of the bot.
+        run: |
+          [[ $REVIEWER_SHA =~ ^[0-9a-f]{40}$ && $REVIEWER_SHA != 0000000000000000000000000000000000000000 ]] \
+            || { echo '::error::REVIEWER_SHA must be set to a 40-character commit SHA.'; exit 1; }
+          nix build "github:$REVIEWER_REPOSITORY/$REVIEWER_SHA#writer" --out-link "$RUNNER_TEMP/reviewer"
+          echo "$RUNNER_TEMP/reviewer/bin" >> "$GITHUB_PATH"
       - name: Mint the App token
         id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0

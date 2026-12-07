@@ -4,12 +4,12 @@
 #   ./check src/Dfreview/Foo.hs test/Dfreview/FooSpec.hs
 #
 # Each of the three programs has its own Main module, so check them one at a
-# time: ./check app/dfreview/Main.hs
+# time: ./check app/dfreview/Main.hs, ./check writer/app/Main.hs
 set -euo pipefail
 cd "$(dirname "$0")"
 files=("$@")
 if [ ${#files[@]} -eq 0 ]; then
-  mapfile -t files < <(find src test -name '*.hs' | sort)
+  mapfile -t files < <(find src writer/src test -name '*.hs' | sort)
 fi
-run() { ghc -fno-code -no-keep-hi-files -no-keep-o-files -hide-package base64-bytestring -XGHC2024 -XOverloadedStrings -Wall -isrc -itest -iapp "${files[@]}"; }
+run() { ghc -fno-code -no-keep-hi-files -no-keep-o-files -hide-package base64-bytestring -XGHC2024 -XOverloadedStrings -Wall -isrc -iwriter/src -itest -iapp "${files[@]}"; }
 if command -v ghc >/dev/null && ghc-pkg list aeson 2>/dev/null | grep -q aeson; then run; else nix develop -c bash -c "$(declare -f run); files=($(printf '%q ' "${files[@]}")); run"; fi

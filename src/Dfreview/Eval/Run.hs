@@ -13,8 +13,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Json (readJsonFile)
-import Dfreview.Types.Artifacts (AssessArtifact (..), ChecksArtifact (..), EvidenceArtifact (..), StartArtifact (..))
+import Dfreview.Types.Artifacts (AssessArtifact (..), ChecksArtifact (..), EvidenceArtifact (..))
 import Dfreview.Types.Verdict (Assessment)
+import Dfreview.Types.Writes (StartArtifact (..))
 import System.FilePath ((</>))
 
 -- | What one milestone's run left. 'recordChecks' and 'recordEvidence'

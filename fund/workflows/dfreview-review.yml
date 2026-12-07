@@ -148,7 +148,15 @@ jobs:
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}
     steps:
       - *nix
-      - *build
+      - &build-writer
+        name: Build the writer at the pinned commit
+        # The writer is a package of its own. The jobs that hold the App's
+        # key build and run nothing else of the bot.
+        run: |
+          [[ $REVIEWER_SHA =~ ^[0-9a-f]{40}$ && $REVIEWER_SHA != 0000000000000000000000000000000000000000 ]] \
+            || { echo '::error::REVIEWER_SHA must be set to a 40-character commit SHA.'; exit 1; }
+          nix build "github:$REVIEWER_REPOSITORY/$REVIEWER_SHA#writer" --out-link "$RUNNER_TEMP/reviewer"
+          echo "$RUNNER_TEMP/reviewer/bin" >> "$GITHUB_PATH"
       - &get-start
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -529,7 +537,7 @@ jobs:
       publish_sha256: ${{ steps.publish.outputs.publish_sha256 }}
     steps:
       - *nix
-      - *build
+      - *build-writer
       - *get-start
       - if: needs.verify.outputs.final_sha256 != ''
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1

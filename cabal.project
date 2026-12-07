@@ -1,0 +1,5 @@
+-- The bot is two packages: the writer with what it imports, and the rest,
+-- which depends on it.
+packages:
+  .
+  writer

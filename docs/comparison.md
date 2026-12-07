@@ -49,7 +49,7 @@ The last two rows are the most important difference. The prototype is large and 
 | Verdict parts, gaps and overlaps | Extraneous | Yes | No; one verdict and one reason |
 | Wording rules for the bot's sentences | Required (P: "never recommends approval") | Grammar, a table of look-alike letters, comment lexers | A list of words and phrases, read past look-alike spellings with Unicode's own decomposition; a letter of another alphabet is refused |
 | Verify job re-reads every source | Required | Yes | Yes |
-| Posting policy and the separate writer | Required | Yes | Yes |
+| Posting policy and the separate writer | Required | Yes; the writer needs no package | Yes; the writer is a package of its own, of 19 modules and 15 packages |
 | Board Status | Required | Yes | Yes |
 | Test environment: gVisor, two phases, approved sources | Required | Yes, measured on a host | Yes, never run |
 | Runs for demo steps (`cargo run`, a Makefile target, a repository script) | Required (P: "build, test and demo steps") | Yes, 13 templates, each held to a cited line | Yes, 13 templates, never run; no cited line |
@@ -163,10 +163,10 @@ The last two rows are the most important difference. The prototype is large and 
 **Required.** P: "No job holds both model access and write access. A separate job without model access re-checks every cited source, then posts." "The posting job removes any link that is not a confirmed source and any tag of someone other than the milestone's champion or a person on the tagging list." "It tags at most three people."
 
 - **Prototype** (`post/*` 4,100, `write/*` 1,500): a renderer that re-implements CommonMark entity and reference handling, a posting policy with its own Markdown scanner, and a writer that duplicates the state schema by hand so that it runs with no packages, from a sparse checkout of five files.
-- **Haskell** (`Post.*` 1,180, `Write.*` 520): the renderer escapes every outside string with `plain` and links only re-confirmed sources. `Post.Policy.linkProblems` parses the finished comment with `cmark-gfm` and fails the job if it finds any other link. The writer is a separate executable; it checks each artifact's digest, and checks the comment again with its own mention reader.
-- **Worth having, weaker:** the writer is built from the whole flake in the writing jobs before the App token is minted (T9, T28). The prototype's writer had no dependencies at all.
+- **Haskell** (`Post.*` 1,180, `Write.*` 520): the renderer escapes every outside string with `plain` and links only re-confirmed sources. `Post.Policy.linkProblems` parses the finished comment with `cmark-gfm` and fails the job if it finds any other link. The writer is a separate program; it checks each artifact's digest, and checks the comment again with its own mention reader.
+- **The writer's build.** The writer and the modules it imports are a package of their own (`writer/`, 19 modules, 2,600 lines), and the jobs that hold the App's token build only that (`nix build .#writer`). It depends on 15 packages (`aeson`, `http-client` and the like) and on none of the bot's readers of Markdown, YAML, archives or tokens. The prototype's writer had no dependencies at all, which a Haskell program cannot match.
 
-**Quality.** Review found that the Haskell verify job wrote the comment without its marker and state line, so every comment would have been refused. It also found that the renderer and the link filter disagreed about what counts as a link; the filter was replaced by a parse of the finished comment. This is now the best-reviewed area of the Haskell bot. **Reviewability: Haskell better. Supply-chain exposure of the writer: prototype better.**
+**Quality.** Review found that the Haskell verify job wrote the comment without its marker and state line, so every comment would have been refused. It also found that the renderer and the link filter disagreed about what counts as a link; the filter was replaced by a parse of the finished comment. This is now the best-reviewed area of the Haskell bot. **Reviewability: Haskell better. Supply-chain exposure of the writer: prototype better, by 15 pinned packages.**
 
 ### 10. The board
 

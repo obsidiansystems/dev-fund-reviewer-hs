@@ -240,6 +240,18 @@ One thing changed. A comment on a pull request reaches the bot as a comment on a
 
 One thing was found and left: the event type has a `ManualDispatch` case that nothing ever builds. A manual dispatch of the review workflow reaches the start job through its options, not through a payload. The case is still used by the tests of the rule for manual runs.
 
+## The writer is a package of its own (T9, T28)
+
+The three jobs that hold the GitHub App's token built the whole bot before they minted it, so every module and every package of the bot ran, at least as build input, where the token was about to be. The prototype's writer needed no package at all.
+
+The writer and the modules it imports are now a package of their own, `writer/`, with its own cabal file and its own output of the flake (`nix build .#writer`), and the writing jobs of both workflow templates build only that. The rest of the bot depends on the package for the modules the two share.
+
+- **What is in it:** 19 modules, about 2,600 lines: the writer itself (`Write.*`), the board (`Board`, `Board.GitHub`), the GitHub client, the bot's state in its comment, the reading and writing of a run folder's files by digest, and the types of what the writer reads.
+- **What it depends on:** 15 packages (`aeson`, `aeson-pretty`, `crypton`, `http-client`, `http-client-tls`, `http-types`, `pcre2`, `optparse-applicative`, `text`, `bytestring`, `containers`, `vector`, `time`, `directory`, `filepath`). It needs none of `cmark-gfm`, `jose`, `yaml`, `toml-parser`, `tar`, `zlib`, `tagsoup`, `warp` or the Unicode tables.
+- **Two moves made it this small.** The writer imported `Types.Artifacts`, which names the type of every file of a run folder and so imported the types of claims, verdicts, evidence and sandbox runs. The six types the writer reads are now `Types.Writes`. And the writer imported `Marks` to know a `/wrong` command when it sees one; that parser is now `Marks.Command`.
+- **What to keep in mind when changing it:** a module under `writer/` must not import a package that `writer/dev-fund-reviewer-writer.cabal` does not list. The build fails if it does, which is the point.
+- The tests of the writer's modules are still in the bot's one test suite.
+
 ## Modules brought under 250 lines
 
 Eight modules were split by moving declarations, with no change to any of them: `Config` (into `Config.Limits`, `Config.Prices`, `Config.Rules`), `Eval.Score` (`Eval.Outcome`, `Eval.Score.M1`), `Eval.Draw` (`Eval.Draw.Plan`, `Eval.Draw.Pool`), `Agent.Tools.Read` and `Agent.Tools.Decide` (`Agent.Tools.Common`, `Agent.Tools.Answers`, `Agent.Tools.Verdicts`), `Board.GitHub` (`Board.GitHub.Answers`), `Evidence.Checklist` (`Evidence.Checklist.Words`) and `Evidence.Signals.Kinds` (`Evidence.Signals.Assurances`). `Agent.Loop` and `People.Org` came under the limit through the changes described above.

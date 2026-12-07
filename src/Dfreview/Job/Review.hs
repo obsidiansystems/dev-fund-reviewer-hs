@@ -20,7 +20,8 @@ import Dfreview.Job.Publish (publishDryRun)
 import Dfreview.Job.Sandbox (sandboxJob)
 import Dfreview.Job.Start (StartOptions, startJob)
 import Dfreview.Job.Verify (verifyJob)
-import Dfreview.Types.Artifacts (ChecksArtifact (..), EvidenceArtifact (..), StartArtifact (..))
+import Dfreview.Types.Artifacts (ChecksArtifact (..), EvidenceArtifact (..))
+import Dfreview.Types.Writes (StartArtifact (..))
 import System.FilePath ((</>))
 
 -- | Run the jobs of one review in the run folder. With the test

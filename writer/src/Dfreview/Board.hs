@@ -16,7 +16,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Dfreview.Config (BoardConfig (..))
-import Dfreview.Types.Artifacts (BoardOutcome (..))
+import Dfreview.Types.Writes (BoardOutcome (..))
 
 -- | Why the bot leaves the Status as it is.
 data BoardReason

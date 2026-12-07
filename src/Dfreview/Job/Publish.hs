@@ -13,7 +13,7 @@ import Dfreview.Artifact (Name (..))
 import Dfreview.Config (BoardConfig (..), loadBoardConfig)
 import Dfreview.Job.Env (Env (..), readInput, writeResult)
 import Dfreview.Post.Policy (checkPublish)
-import Dfreview.Types.Artifacts
+import Dfreview.Types.Writes
   ( BoardOutcome (..)
   , CommentWrite (..)
   , FinalArtifact (..)
@@ -21,7 +21,7 @@ import Dfreview.Types.Artifacts
   , Reaction (..)
   , StartArtifact (..)
   )
-import Dfreview.Types.Artifacts qualified as A
+import Dfreview.Types.Writes qualified as A
 
 -- | The dry run of a publish: the writes listed, or the policy problem
 -- that stops them. @publish.json@ is written either way, since the record

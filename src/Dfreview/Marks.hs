@@ -12,10 +12,6 @@ module Dfreview.Marks
   , PostedLine (..)
   , postedLines
 
-    -- * A mark
-  , Mark (..)
-  , parseMark
-
     -- * The measure
   , KindStats (..)
   , MarkSummary (..)
@@ -32,9 +28,10 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.GitHub (Comment (..), GitHub, describeError, getComments)
-import Dfreview.Regex (Regex, allCaptures, captures, regex, regexI)
+import Dfreview.Marks.Command (Mark (..), parseMark)
+import Dfreview.Regex (Regex, allCaptures, regex)
 import Dfreview.State (findBotComment)
-import Dfreview.Text (cut, linesOf)
+import Dfreview.Text (linesOf)
 import Dfreview.Types.People (People (..), Person (..))
 
 -- | What kind of line an id leads. Gates, evidence and runs names no verdict
@@ -61,38 +58,6 @@ data PostedLine = PostedLine
   -- ^ The criterion label the line names, such as @D2@ or @A1@.
   }
   deriving stock (Eq, Show)
-
--- | One @\/wrong@ mark: the line it names, and why.
-data Mark = Mark
-  { markTarget :: Text
-  -- ^ A line id in lower case, or a criterion label in upper case.
-  , markReason :: Text
-  }
-  deriving stock (Eq, Show)
-
--- | One @\/wrong <id> [reason]@ command, or 'Nothing' when the comment is not one.
-parseMark :: Text -> Maybe Mark
-parseMark body = do
-  groups <- captures markPattern (firstLineOf body)
-  case groups of
-    target : reason : _ -> Just Mark{markTarget = normalTarget target, markReason = reasonOf reason (drop 1 (linesOf body))}
-    _ -> Nothing
-  where
-    reasonOf first rest = trim (T.intercalate " " (first : filter (not . isQuoted) rest))
-    isQuoted line = T.isPrefixOf ">" (T.stripStart line)
-    trim = cut 1000 . T.unwords . T.words
-
--- | A line id in lower case, a criterion label in upper case.
-normalTarget :: Text -> Text
-normalTarget target
-  | T.length target == 6 && T.all (`elem` ("0123456789abcdef" :: String)) (T.toLower target) = T.toLower target
-  | otherwise = T.toUpper target
-
-firstLineOf :: Text -> Text
-firstLineOf = T.dropWhileEnd (== '\r') . T.takeWhile (/= '\n')
-
-markPattern :: Regex
-markPattern = regexI "^/wrong\\s+[#`]*([0-9a-f]{6}|[ad][1-9]\\d{0,2})[`:,.;)]*(?:\\s+(.*))?$"
 
 -- ---------------------------------------------------------------------------
 -- The lines of the bot's comment

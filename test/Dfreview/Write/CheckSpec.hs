@@ -6,10 +6,10 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Config (commentMarker)
-import Dfreview.Types.Artifacts (StartArtifact (..))
 import Dfreview.Types.People (noTagging)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
+import Dfreview.Types.Writes (StartArtifact (..))
 import Dfreview.Write.Check
 import Test.Hspec
 

@@ -87,6 +87,8 @@ The bot is split into three programs because each one is trusted with something 
 
 **Tools.** `./check <files>` type-checks the given files without producing build output. `./spec Dfreview.FooSpec` runs one spec. `cabal test`, inside `nix develop`, runs all of them.
 
+**Two packages.** The writer is the only program that runs with the GitHub App's token, so it is a package of its own, in `writer/`, with the modules it imports and nothing else. The jobs that hold the token build only that package. The rest of the bot (this folder's `src/`, `app/` and `test/`) depends on it for the modules the two share: the GitHub client, the bot's state, the board, the types of what is written. A module belongs in `writer/` only if the writer imports it; before adding an import to a module there, check that it does not pull in a package the writer's cabal file does not list.
+
 ## 4. Modules
 
 All modules are under `src/Dfreview/`.
@@ -128,7 +130,7 @@ All modules are under `src/Dfreview/`.
 | `Host/` | The service that runs on the test host. | `Host.Server` |
 | `Host/Admin/` | The commands that set up, check and clean the test host: the firewall, the slice, the images, the reaper, the LocalNet pins. Pure functions decide; a thin layer runs `docker`, `iptables` and `systemctl`, never through a shell. | `Host.Admin.Setup.setup`, `Host.Admin.Check.checkHost` |
 | `Post/` | Re-checks every cited source, writes the comment, and applies the posting policy. | `Job.Verify.verifyJob` |
-| `Write/`, `Board` | The writer, and the code that sets the Status on the project board. | `Write.Main` |
+| `Write/`, `Board` (in `writer/`) | The writer, and the code that sets the Status on the project board. | `Write.Main` |
 | `Marks` | Counts the `/wrong` marks that reviewers leave on a report. | `Marks.summarize` |
 | `Eval/` | The held-out evaluation. | `eval/METHOD.md` |
 
