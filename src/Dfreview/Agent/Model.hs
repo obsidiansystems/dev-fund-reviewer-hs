@@ -1,0 +1,110 @@
+-- | The model a pass talks to: its name, its price, its two sizes, and a
+-- function that answers one request. 'modelFromEnv' makes the real one,
+-- which posts to Anthropic's Messages API with the key of the
+-- environment. Tests make one that replays scripted answers.
+module Dfreview.Agent.Model
+  ( Model (..)
+  , modelFromEnv
+  ) where
+
+import Control.Concurrent (threadDelay)
+import Control.Exception (SomeException, try)
+import Data.Aeson (Value, eitherDecode', encode)
+import Data.ByteString.Char8 qualified as BC
+import Data.ByteString.Lazy qualified as BL
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Dfreview.Config (Limits (..), ModelLimits (..), Price, Root, loadPrice)
+import Network.HTTP.Client qualified as Client
+import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
+import Network.HTTP.Types (statusCode)
+import System.Environment (lookupEnv)
+import Text.Read (readMaybe)
+
+-- | A model that answers one turn.
+data Model = Model
+  { modelId :: Text
+  , modelPrice :: Price
+  , modelMaxOutput :: Int
+  -- ^ The longest answer a turn may have, in tokens.
+  , modelWindow :: Int
+  -- ^ How many tokens a request and its answer may hold together.
+  , modelTurn :: Value -> IO (Either Text Value)
+  -- ^ A Messages API request body to its response body.
+  }
+
+-- | The model of @config/limits.json@ with the key of the environment, or
+-- why no model is called. A model without a price is never called, so
+-- that every turn can be charged.
+modelFromEnv :: Root -> Limits -> IO (Either Text Model)
+modelFromEnv root limits = do
+  agent <- lookupEnv "DFREVIEW_AGENT"
+  key <- lookupEnv "ANTHROPIC_API_KEY"
+  let settings = limitsModel limits
+      name = modelName settings
+  case (agent, key) of
+    (Just "off", _) -> pure (Left "the model is switched off")
+    (_, Nothing) -> pure (Left "no model credentials")
+    (_, Just secret) -> do
+      priced <- try (loadPrice root name)
+      case priced of
+        Left (why :: SomeException) -> pure (Left ("the model has no price, so it is never called: " <> T.pack (show why)))
+        Right price -> do
+          manager <- newTlsManagerWith tlsManagerSettings{Client.managerResponseTimeout = Client.responseTimeoutMicro 600_000_000}
+          pure . Right $
+            Model
+              { modelId = name
+              , modelPrice = price
+              , modelMaxOutput = modelMaxOutputTokens settings
+              , modelWindow = modelContextWindow settings
+              , modelTurn = post manager secret retryWaits . encode
+              }
+
+-- | The seconds to wait before each new try of a request that failed in
+-- a way that may pass.
+retryWaits :: [Int]
+retryWaits = [2, 4, 8, 16]
+
+-- | POST one request to the Messages API, with a ten-minute timeout.
+--
+-- An answer of 429 or of 500 and over is asked for again, and so is a
+-- request that got no answer because the connection failed. The wait is
+-- the next of 'retryWaits', or what the API's @retry-after@ header asks
+-- for when that is longer, up to a minute. A request that timed out is
+-- not sent again: it has already taken ten minutes of the review's time.
+post :: Client.Manager -> String -> [Int] -> BL.ByteString -> IO (Either Text Value)
+post manager secret waits body = do
+  outcome <- try (Client.httpLbs request manager)
+  case outcome of
+    -- only the kind of failure is shown: the request holds the key
+    Left (Client.HttpExceptionRequest _ Client.ResponseTimeout) -> pure (Left "the request to the model's API timed out")
+    Left (Client.HttpExceptionRequest _ why) -> again Nothing ("the model's API could not be reached: " <> T.pack (takeWhile (/= '\n') (show why)))
+    Left (Client.InvalidUrlException _ why) -> pure (Left (T.pack why))
+    Right response -> answered response
+  where
+    answered response
+      | code == 429 || code >= 500 = again asked ("the model's API answered " <> T.pack (show code))
+      | code >= 200 && code < 300 = pure (either (Left . ("the model's answer is not JSON: " <>) . T.pack) Right (eitherDecode' bytes))
+      | otherwise = pure (Left ("the model's API answered " <> T.pack (show code) <> ": " <> T.take 300 (TE.decodeUtf8Lenient (BL.toStrict bytes))))
+      where
+        code = statusCode (Client.responseStatus response)
+        bytes = Client.responseBody response
+        asked = readMaybe . BC.unpack =<< lookup "retry-after" (Client.responseHeaders response)
+
+    again asked why = case waits of
+      [] -> pure (Left (why <> ", also after " <> T.pack (show (length retryWaits)) <> " more tries"))
+      seconds : later -> do
+        threadDelay (min 60 (maybe seconds (max seconds) asked) * 1_000_000)
+        post manager secret later body
+
+    request =
+      (Client.parseRequest_ "https://api.anthropic.com/v1/messages")
+        { Client.method = "POST"
+        , Client.requestHeaders =
+            [ ("content-type", "application/json")
+            , ("x-api-key", TE.encodeUtf8 (T.pack secret))
+            , ("anthropic-version", "2023-06-01")
+            ]
+        , Client.requestBody = Client.RequestBodyLBS body
+        }

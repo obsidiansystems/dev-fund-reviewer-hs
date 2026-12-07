@@ -154,6 +154,9 @@ data ModelLimits = ModelLimits
   { modelName :: Text
   , modelUsdPerReview :: Double
   , modelMaxOutputTokens :: Int
+  -- ^ The longest answer one turn may have.
+  , modelContextWindow :: Int
+  -- ^ How many tokens the model takes in one request and its answer together.
   , modelPasses :: Map Text PassCaps
   -- ^ By pass: @evidence@, @investigate@, @runs@, @refute@.
   }

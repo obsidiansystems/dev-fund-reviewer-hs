@@ -239,6 +239,14 @@ jobs:
           path: run/evidence.json
           retention-days: 90
           if-no-files-found: error
+      # The pass's conversation with the model, for people. No job reads it.
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: dfreview-evidence-transcript
+          path: run/evidence.transcript.jsonl
+          retention-days: 90
+          if-no-files-found: ignore
 
   investigate:
     needs: [start, checks, evidence]
@@ -282,6 +290,13 @@ jobs:
             run/queued.json
           retention-days: 90
           if-no-files-found: error
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: dfreview-investigate-transcript
+          path: run/investigate.transcript.jsonl
+          retention-days: 90
+          if-no-files-found: ignore
 
   sandbox:
     # This job runs none of the bot's code. Using only bash, curl and jq, it
@@ -426,7 +441,7 @@ jobs:
       - *get-checks
       - *get-evidence
       - *get-investigate
-      - &get-sandbox
+      - name: Download the test host's result
         if: needs.sandbox.outputs.sandbox_sha256 != ''
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -441,6 +456,13 @@ jobs:
           path: run/assess.json
           retention-days: 90
           if-no-files-found: error
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: dfreview-assess-transcript
+          path: run/assess.transcript.jsonl
+          retention-days: 90
+          if-no-files-found: ignore
 
   verify:
     # This job has no access to the model and no write credential. It opens

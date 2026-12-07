@@ -1,243 +1,216 @@
--- | The tool-use loop of the Anthropic Messages API. Each turn sends the
--- instructions, the tools and the messages so far, reads the answer's
--- content blocks, runs each tool call in order and answers with one user
--- message of tool results, until the pass finishes or a limit stops it.
+-- | The tool-use loop of one model pass.
+--
+-- A pass is a conversation. It opens with a message of the bot. In each
+-- turn the model answers, the loop runs the tool calls of the answer in
+-- order, and their results go back as the next message. The pass is over
+-- when a tool has finished it ('passFinished'). Otherwise it goes on
+-- until a limit stops it: the pass's turns or tokens, the review's
+-- deadline, the review's cost limit, or the model's context window.
+--
+-- Three rules protect what a pass decides:
+--
+-- * No turn starts that could cost more than the review has left, or that
+--   could overflow the context window ('turnCost', 'limitReached').
+-- * Past the tool-call cap or the deadline only decisions still run, so
+--   the model can still say what it concluded.
+-- * A finish does not count when a decision in the same answer was
+--   refused: the pass goes on, so that the model reads the refusal.
+--
 -- A test replays a scripted model, so the loop itself needs no network.
-module Dfreview.Agent.Loop
-  ( Model (..)
-  , modelFromEnv
-  , Tool (..)
-  , Pass (..)
-  , Budget (..)
-  , PassResult (..)
-  , runPass
-  , turnCost
-  , overBudget
-  ) where
+module Dfreview.Agent.Loop (runPass) where
 
-import Control.Concurrent (threadDelay)
 import Control.Exception (SomeException, try)
 import Control.Monad (foldM)
-import Data.Aeson (FromJSON (..), Value (..), eitherDecode', encode, object, toJSONList, withObject, (.!=), (.:), (.:?), (.=))
-import Data.Aeson.Types (Parser, parseEither)
+import Data.Aeson (Value, encode, object, toJSON, (.=))
+import Data.Aeson.Types (Pair)
 import Data.ByteString.Lazy qualified as BL
+import Data.Foldable (for_)
 import Data.List (find)
-import Data.Maybe (isJust, mapMaybe)
+import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
-import Data.Time (UTCTime, getCurrentTime)
-import Dfreview.Config (Limits (..), ModelLimits (..), PassCaps (..), Price (..), Root, Usage (..), costUsd, loadPrice)
-import Network.HTTP.Client qualified as Client
-import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
-import Network.HTTP.Types (statusCode)
-import System.Environment (lookupEnv)
+import Data.Time (getCurrentTime)
+import Dfreview.Agent.Model (Model (..))
+import Dfreview.Agent.Pass
+import Dfreview.Agent.Wire
+import Dfreview.Config (PassCaps (..), Usage (..), costUsd)
 
--- | A model that answers one turn. Tests give one that replays scripted answers.
-data Model = Model
-  { modelId :: Text
-  , modelPrice :: Price
-  , modelTurn :: Value -> IO (Either Text Value)
-  -- ^ A Messages API request body to its response body.
-  }
-
--- | The model of @config/limits.json@ with the credentials of the environment, or why no model is called.
-modelFromEnv :: Root -> Limits -> IO (Either Text Model)
-modelFromEnv root limits = do
-  agent <- lookupEnv "DFREVIEW_AGENT"
-  key <- lookupEnv "ANTHROPIC_API_KEY"
-  let name = modelName (limitsModel limits)
-  case agent of
-    Just "off" -> pure (Left "the model is switched off")
-    _ -> case key of
-      Nothing -> pure (Left "no model credentials")
-      Just secret -> do
-        priced <- try (loadPrice root name)
-        case priced of
-          Left (why :: SomeException) -> pure (Left ("the model has no price, so it is never called: " <> T.pack (show why)))
-          Right price -> do
-            manager <- newTlsManagerWith tlsManagerSettings{Client.managerResponseTimeout = Client.responseTimeoutMicro 600_000_000}
-            pure (Right (anthropicModel manager secret name price))
-
--- | A model that POSTs the Messages API, with a ten-minute timeout. An
--- answer of 429 or 5xx is asked for again after 2, 4 and 8 seconds.
-anthropicModel :: Client.Manager -> String -> Text -> Price -> Model
-anthropicModel manager secret name price = Model{modelId = name, modelPrice = price, modelTurn = post [2, 4, 8] . encode}
-  where
-    post :: [Int] -> BL.ByteString -> IO (Either Text Value)
-    post waits body = do
-      outcome <- try (Client.httpLbs (request body) manager)
-      case outcome of
-        -- only the kind of failure is shown: the request holds the key
-        Left (Client.HttpExceptionRequest _ why) -> pure (Left ("the model's API could not be reached: " <> T.pack (takeWhile (/= '\n') (show why))))
-        Left (Client.InvalidUrlException _ why) -> pure (Left (T.pack why))
-        Right response -> answered waits body (statusCode (Client.responseStatus response)) (Client.responseBody response)
-
-    answered waits body code bytes
-      | code == 429 || code >= 500 = case waits of
-          seconds : later -> threadDelay (seconds * 1_000_000) >> post later body
-          [] -> pure (Left ("the model's API answered " <> T.pack (show code) <> ", also after the retries"))
-      | code >= 200 && code < 300 = pure (either (Left . ("the model's answer is not JSON: " <>) . T.pack) Right (eitherDecode' bytes))
-      | otherwise = pure (Left ("the model's API answered " <> T.pack (show code) <> ": " <> T.take 200 (TE.decodeUtf8Lenient (BL.toStrict bytes))))
-
-    request body =
-      (Client.parseRequest_ "https://api.anthropic.com/v1/messages")
-        { Client.method = "POST"
-        , Client.requestHeaders =
-            [ ("content-type", "application/json")
-            , ("x-api-key", TE.encodeUtf8 (T.pack secret))
-            , ("anthropic-version", "2023-06-01")
-            ]
-        , Client.requestBody = Client.RequestBodyLBS body
-        }
-
--- | A tool as the API reads it.
-toolJson :: Tool s -> Value
-toolJson tool =
-  object
-    [ "name" .= toolName tool
-    , "description" .= toolDescription tool
-    , "input_schema" .= toolSchema tool
-    ]
-
--- | Something the model may call. A tool reads and updates the pass's state and answers with JSON.
-data Tool s = Tool
-  { toolName :: Text
-  , toolDescription :: Text
-  , toolSchema :: Value
-  -- ^ The JSON Schema of its input.
-  , toolDecision :: Bool
-  -- ^ A decision (a verdict, finish) still runs after the pass's limits are reached; a read does not.
-  , toolRun :: s -> Value -> IO (s, Value)
-  }
-
-data Pass s = Pass
-  { passName :: Text
-  , passSystem :: [Text]
-  -- ^ The instructions, then the knowledge pack.
-  , passFirstMessage :: Text
-  , passTools :: [Tool s]
-  , passCaps :: PassCaps
-  , passFinished :: s -> Bool
-  }
-
--- | What is left for a pass to spend.
-data Budget = Budget {budgetUsd :: Double, budgetDeadline :: UTCTime}
-
-data PassResult s = PassResult
-  { resultState :: s
-  , resultUsage :: Usage
-  , resultCostUsd :: Double
-  , resultTurns :: Int
-  , resultStopped :: Maybe Text
-  -- ^ The limit that ended the pass, when it did not end by itself.
-  }
-
--- | The most a turn with this many input tokens can cost: every token at the dearest rate, plus a full answer.
-turnCost :: Price -> Int -> Double
-turnCost price inputTokens =
-  ( fromIntegral inputTokens * maximum [priceInput price, priceCacheWrite price, priceCacheRead price]
-      + fromIntegral maxTurnOutput * priceOutput price
-  )
-    / 1e6
-
--- | Whether what is spent is past what is allowed.
-overBudget :: Double -> Double -> Bool
-overBudget spent limit = spent > limit
-
--- | The longest answer a turn can have, so also the most its output can cost.
-maxTurnOutput :: Int
-maxTurnOutput = 32_000
-
--- The loop -------------------------------------------------------------
-
--- | One content block of an answer that the loop reads.
-data Block = Say Text | Ask Text Text Value
-
-instance FromJSON Block where
-  parseJSON = withObject "content block" $ \o -> do
-    kind <- o .: "type" :: Parser Text
-    case kind of
-      "text" -> Say <$> o .: "text"
-      "tool_use" -> Ask <$> o .: "id" <*> o .: "name" <*> o .: "input"
-      _ -> fail "a block the loop does not read"
-
--- | One answer: its blocks, why it stopped and the tokens it used.
-data Answer = Answer {answerBlocks :: [Block], answerStop :: Maybe Text, answerUsage :: Usage}
-
-data Raw = Raw {rawContent :: [Value], rawStop :: Maybe Text, rawTokens :: Maybe RawTokens}
-
-parseBody :: Value -> Parser Raw
-parseBody = withObject "answer" $ \o ->
-  Raw <$> o .:? "content" .!= [] <*> o .:? "stop_reason" <*> o .:? "usage"
-
-parseAnswer :: Value -> Either Text Answer
-parseAnswer body = case parseEither parseBody body of
-  Left why -> Left ("the answer could not be read: " <> T.pack why)
-  Right raw ->
-    Right
-      Answer
-        { answerBlocks = mapMaybe (either (const Nothing) Just . parseEither parseJSON) (rawContent raw)
-        , answerStop = rawStop raw
-        , answerUsage = rawUsageOf (rawTokens raw)
-        }
-
-data RawTokens = RawTokens
-  { rawInput :: Int
-  , rawWrite :: Int
-  , rawRead :: Int
-  , rawOutput :: Int
-  }
-
-instance FromJSON RawTokens where
-  parseJSON = withObject "usage" $ \o -> do
-    input <- o .:? "input_tokens" .!= 0
-    cacheWrite <- o .:? "cache_creation_input_tokens" .!= 0
-    cacheRead <- o .:? "cache_read_input_tokens" .!= 0
-    output <- o .:? "output_tokens" .!= 0
-    pure RawTokens{rawInput = input, rawWrite = cacheWrite, rawRead = cacheRead, rawOutput = output}
-
-rawUsageOf :: Maybe RawTokens -> Usage
-rawUsageOf = maybe mempty (\t -> Usage{usageInput = rawInput t, usageCacheWrite = rawWrite t, usageCacheRead = rawRead t, usageOutput = rawOutput t})
-
--- | One tool call of an answer.
-data Call = Call
-  { callId :: Text
-  , callTool :: Text
-  , callInput :: Value
-  }
-
+-- | A pass under way.
 data Running s = Running
   { runningState :: s
   , runningMessages :: [Value]
+  -- ^ The conversation, newest first.
+  , runningKnown :: Int
+  -- ^ The tokens of the last request and its answer, as the API counted them.
+  , runningAdded :: [Value]
+  -- ^ The messages added since that answer, which no count covers yet.
   , runningUsage :: Usage
   , runningCost :: Double
   , runningTurns :: Int
   , runningCalls :: Int
   , runningNudged :: Bool
+  , runningToolLimit :: Bool
   }
 
--- | Run one pass: turn after turn until the model calls a finishing tool,
--- the pass's limits stop it, or the model fails.
+-- | The tool calls of one answer while they run.
+data Round s = Round
+  { roundState :: s
+  , roundResults :: [ToolResult]
+  -- ^ Newest first.
+  , roundCalls :: Int
+  -- ^ The tool calls the pass has run so far.
+  , roundRefused :: Bool
+  -- ^ A decision of this answer was refused or failed.
+  , roundFinishing :: [Text]
+  -- ^ The ids of the calls that finished the pass.
+  , roundToolLimit :: Bool
+  }
+
+-- | Run one pass to its end.
 runPass :: Model -> Budget -> Pass s -> s -> IO (PassResult s)
-runPass model budget pass state0 =
-  step
+runPass model budget pass state0 = do
+  record ["user" .= passFirstMessage pass]
+  beforeTurn
     Running
       { runningState = state0
-      , runningMessages = [first]
+      , runningMessages = [userText (passFirstMessage pass)]
+      , runningKnown = 0
+      , runningAdded = []
       , runningUsage = mempty
       , runningCost = 0
       , runningTurns = 0
       , runningCalls = 0
       , runningNudged = False
+      , runningToolLimit = False
       }
   where
     caps = passCaps pass
-    first = object ["role" .= ("user" :: Text), "content" .= passFirstMessage pass]
 
-    inputUsed usage = usageInput usage + usageCacheRead usage + usageCacheWrite usage
+    beforeTurn r
+      | passFinished pass (runningState r) = end r Nothing
+      | otherwise = do
+          now <- getCurrentTime
+          let request = requestOf r
+              -- what the API counted, and what was added since, in bytes: never fewer than its tokens
+              tokens = runningKnown r + tokensAtMost (if runningTurns r == 0 then request else toJSON (runningAdded r))
+          maybe (turn r request) (end r . Just) (limitReached now tokens r)
 
-    done r stopped =
+    limitReached now tokens r
+      | runningTurns r >= capTurns caps = Just ("turn limit (" <> shown (capTurns caps) <> ")")
+      | inputUsed (runningUsage r) >= capInputTokens caps || usageOutput (runningUsage r) >= capOutputTokens caps = Just "token limit"
+      | now > budgetDeadline budget = Just "time limit"
+      | overBudget (runningCost r + turnCost (modelPrice model) (modelMaxOutput model) tokens) (budgetUsd budget) = Just "cost limit"
+      | tokens + modelMaxOutput model > modelWindow model = Just "context limit"
+      | otherwise = Nothing
+
+    requestOf r =
+      turnRequest
+        Turn
+          { turnModel = modelId model
+          , turnMaxOutput = modelMaxOutput model
+          , turnEffort = passEffort pass
+          , turnSystem = passSystem pass
+          , turnTools = [object ["name" .= toolName t, "description" .= toolDescription t, "input_schema" .= toolSchema t] | t <- passTools pass]
+          , turnMessages = reverse (runningMessages r)
+          }
+
+    turn r request = do
+      answered <- modelTurn model request
+      case answered >>= parseAnswer of
+        Left why -> end r (Just why)
+        Right answer -> do
+          let used = answerUsage answer
+              r' =
+                r
+                  { runningUsage = runningUsage r <> used
+                  , runningCost = runningCost r + costUsd (modelPrice model) used
+                  , runningTurns = runningTurns r + 1
+                  , runningMessages = assistantEcho (answerContent answer) : runningMessages r
+                  , runningKnown = inputUsed used + usageOutput used
+                  , runningAdded = []
+                  }
+          record ["turn" .= runningTurns r', "model" .= answerModel answer, "stop" .= show (answerStop answer), "tokens" .= runningKnown r', "content" .= answerContent answer]
+          afterAnswer r' answer
+
+    afterAnswer r answer
+      -- the price is the asked model's, so a turn another model served cannot be charged
+      | Just served <- answerModel answer, not (modelId model `T.isPrefixOf` served) = end r (Just ("the API answered with the model " <> served <> ", which has no price"))
+      | otherwise = case answerStop answer of
+          Declined category -> end r (Just ("the model declined" <> maybe "" (\c -> " (category " <> c <> ")") category))
+          Paused -> beforeTurn r
+          stop
+            | null (answerCalls answer) -> nudge r
+            | otherwise -> runCalls r (stop == CutOff) (answerCalls answer)
+
+    -- An answer without a tool call is asked once to go on.
+    nudge r
+      | runningNudged r = end r (Just "ended without finish")
+      | otherwise = do
+          record ["user" .= nudgeText]
+          beforeTurn r{runningNudged = True, runningMessages = userText nudgeText : runningMessages r, runningAdded = userText nudgeText : runningAdded r}
+
+    runCalls r cut calls = do
+      let cutCall = if cut then callId <$> listToMaybe (reverse calls) else Nothing
+      done <- foldM (runCall r cutCall) Round{roundState = runningState r, roundResults = [], roundCalls = runningCalls r, roundRefused = False, roundFinishing = [], roundToolLimit = runningToolLimit r} calls
+      let undone = roundRefused done && not (null (roundFinishing done))
+          results =
+            [ if undone && callId (resultCall result) `elem` roundFinishing done then result{resultValue = failure notApplied} else result
+            | result <- reverse (roundResults done)
+            ]
+          message = toolResults results
+      for_ results $ \result ->
+        record ["tool_use_id" .= callId (resultCall result), "tool" .= callTool (resultCall result), "input" .= callInput (resultCall result), "result" .= resultValue result]
+      beforeTurn
+        r
+          { runningState = (if undone then passReopen pass else id) (roundState done)
+          , runningCalls = roundCalls done
+          , runningToolLimit = roundToolLimit done
+          , runningMessages = message : runningMessages r
+          , runningAdded = message : runningAdded r
+          }
+
+    runCall r cutCall done call = do
+      now <- getCurrentTime
+      let refused tool why = done{roundResults = ToolResult call (failure why) (left r (roundCalls done)) : roundResults done, roundRefused = roundRefused done || maybe False toolDecision tool}
+      case find ((== callTool call) . toolName) (passTools pass) of
+        -- the name as the model gave it, which the team's text may have led it to
+        Nothing -> pure (refused Nothing ("no tool " <> callTool call <> " in this pass"))
+        Just tool
+          | Just (callId call) == cutCall -> pure (refused (Just tool) "This call was cut off at the output limit; send it again.")
+          | toolDecision tool -> ran tool
+          | now > budgetDeadline budget -> pure (refused (Just tool) "Time limit reached; this call was not run.")
+          | roundCalls done >= capToolCalls caps -> pure (refused (Just tool) (passLimitNote pass)){roundToolLimit = True}
+          | otherwise -> ran tool
+      where
+        ran tool = do
+          let before = roundState done
+          -- a tool that throws changes nothing, and the model is told what failed
+          outcome <- try (toolRun tool before (callInput call))
+          let (after, value) = case outcome of
+                Left (err :: SomeException) -> (before, failure ("tool failed: " <> T.pack (takeWhile (/= '\n') (show err))))
+                Right changed -> changed
+              finishing = not (passFinished pass before) && passFinished pass after
+          pure
+            done
+              { roundState = after
+              , roundResults = ToolResult call value (left r (roundCalls done + 1)) : roundResults done
+              , roundCalls = roundCalls done + 1
+              , roundRefused = roundRefused done || (toolDecision tool && notDone value && not finishing)
+              , roundFinishing = [callId call | finishing] <> roundFinishing done
+              }
+
+    -- What the pass has left after this many tool calls.
+    left r calls =
+      "[turns left "
+        <> shown (capTurns caps - runningTurns r)
+        <> " · tool calls left "
+        <> shown (max 0 (capToolCalls caps - calls))
+        <> " · input tokens left "
+        <> shown (max 0 (capInputTokens caps - inputUsed (runningUsage r)))
+        <> "]"
+
+    end r stopped = do
+      record ["stopped" .= stopped, "usd" .= runningCost r]
       pure
         PassResult
           { resultState = runningState r
@@ -245,126 +218,23 @@ runPass model budget pass state0 =
           , resultCostUsd = runningCost r
           , resultTurns = runningTurns r
           , resultStopped = stopped
+          , resultToolLimit = runningToolLimit r
           }
 
-    step r
-      | passFinished pass (runningState r) = done r Nothing
-      | runningTurns r >= capTurns caps =
-          done r (Just ("turn limit (" <> T.pack (show (capTurns caps)) <> ")"))
-      | inputUsed (runningUsage r) >= capInputTokens caps || usageOutput (runningUsage r) >= capOutputTokens caps =
-          done r (Just "token limit")
-      | otherwise = do
-          now <- getCurrentTime
-          if now > budgetDeadline budget
-            then done r (Just "time limit")
-            else do
-              let request =
-                    object
-                      [ "model" .= modelId model
-                      , "max_tokens" .= maxTurnOutput
-                      , "system" .= systemBlocks
-                      , "tools" .= map toolJson (passTools pass)
-                      , "messages" .= reverse (runningMessages r)
-                      ]
-                  estimate = fromIntegral (BL.length (encode request)) :: Int
-              if overBudget (runningCost r + turnCost (modelPrice model) estimate) (budgetUsd budget)
-                then done r (Just "cost limit")
-                else turn r request
+    record :: [Pair] -> IO ()
+    record members = for_ (passTranscript pass) $ \path ->
+      BL.appendFile path (encode (object (("pass" .= passName pass) : members)) <> "\n")
 
-    systemBlocks =
-      [ block
-      | (n, text) <- zip [1 :: Int ..] (passSystem pass)
-      , let block =
-              object
-                ( ["type" .= ("text" :: Text), "text" .= text]
-                    <> ["cache_control" .= object ["type" .= ("ephemeral" :: Text)] | n == length (passSystem pass)]
-                )
-      ]
+inputUsed :: Usage -> Int
+inputUsed usage = usageInput usage + usageCacheRead usage + usageCacheWrite usage
 
-    turn r request = do
-      answer <- modelTurn model request
-      case parseAnswer =<< answer of
-        Left why -> done r (Just why)
-        Right got ->
-          let u = answerUsage got
-              r' =
-                r
-                  { runningUsage = runningUsage r <> u
-                  , runningCost = runningCost r + costUsd (modelPrice model) u
-                  , runningTurns = runningTurns r + 1
-                  , runningMessages =
-                      object ["role" .= ("assistant" :: Text), "content" .= blocksValue got] : runningMessages r
-                  }
-           in case answerStop got of
-                Just "refusal" -> done r' (Just "the model declined")
-                _ -> case [Call{callId = i, callTool = n, callInput = v} | Ask i n v <- answerBlocks got] of
-                  [] -> nudge r'
-                  calls -> runCalls r' calls
+shown :: Int -> Text
+shown = T.pack . show
 
-    blocksValue answer = toJSONList (map blockValue (answerBlocks answer))
+nudgeText :: Text
+nudgeText = "Continue with the tools. Call finish when this pass is done."
 
-    blockValue = \case
-      Say text -> object ["type" .= ("text" :: Text), "text" .= text]
-      Ask ident name input ->
-        object ["type" .= ("tool_use" :: Text), "id" .= ident, "name" .= name, "input" .= input]
-
-    nudge r
-      | runningNudged r = done r (Just "ended without finish")
-      | otherwise =
-          step
-            r
-              { runningNudged = True
-              , runningMessages =
-                  object ["role" .= ("user" :: Text), "content" .= nudgeText] : runningMessages r
-              }
-
-    nudgeText :: Text
-    nudgeText = "Continue with the tools. Call finish when this pass is done."
-
-    -- Run the calls of one answer in order. Past the tool-call cap or the
-    -- deadline only decisions still run, and the pass ends with this answer.
-    runCalls r calls = do
-      now <- getCurrentTime
-      let limit
-            | now > budgetDeadline budget = Just "time limit"
-            | runningCalls r + length calls > capToolCalls caps =
-                Just ("tool call limit (" <> T.pack (show (capToolCalls caps)) <> ")")
-            | otherwise = Nothing
-      (state, results) <- foldM (runCall (isJust limit)) (runningState r, []) calls
-      let r' =
-            r
-              { runningState = state
-              , runningCalls = runningCalls r + length calls
-              , runningMessages = object ["role" .= ("user" :: Text), "content" .= reverse results] : runningMessages r
-              }
-      case limit of
-        Just why | not (passFinished pass state) -> done r' (Just why)
-        _ -> step r'
-
-    runCall limited (state, results) (Call ident name input) = case knownTool name of
-      Nothing -> pure (state, resultBlock ident (failure ("no tool " <> name <> " in this pass")) : results)
-      Just tool
-        | limited && not (toolDecision tool) ->
-            pure (state, resultBlock ident (failure "limit reached; this call was not run") : results)
-        | otherwise -> do
-            (next, answer) <- runOne state tool input
-            pure (next, resultBlock ident answer : results)
-
-    failure :: Text -> Value
-    failure why = object ["error" .= why]
-
-    -- A tool that throws changes nothing, and the model is told what failed.
-    runOne state tool input = do
-      outcome <- try (toolRun tool state input)
-      pure $ case outcome of
-        Left (err :: SomeException) -> (state, failure ("tool failed: " <> T.pack (takeWhile (/= '\n') (show err))))
-        Right changed -> changed
-
-    resultBlock ident value =
-      object
-        [ "type" .= ("tool_result" :: Text)
-        , "tool_use_id" .= ident
-        , "content" .= T.unpack (TE.decodeUtf8 (BL.toStrict (encode value)))
-        ]
-
-    knownTool name = find ((== name) . toolName) (passTools pass)
+-- | What a finish is answered with when a decision in the same answer was
+-- refused or failed.
+notApplied :: Text
+notApplied = "finish was not applied: a call in this answer was refused or failed; read it, fix it or leave it out, then call finish again"

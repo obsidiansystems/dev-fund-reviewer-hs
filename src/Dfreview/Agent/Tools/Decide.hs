@@ -25,9 +25,10 @@ import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Dfreview.Agent.Loop (Tool (..))
+import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..), confirmVerdict, nextRunId, queueRun, reviseVerdict, setEvidence, setVerdict)
 import Dfreview.Agent.Tools.Read (textField, toolOf)
+import Dfreview.Agent.Wire (failure, refusal)
 import Dfreview.Evidence.Artifacts (judgeMapping)
 import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
 import Dfreview.Types.Check (Check (..), findingId)
@@ -56,14 +57,6 @@ decisionTools =
 -- why it is not one.
 jsonField :: FromJSON a => Value -> Text -> Either Text a
 jsonField input key = either (Left . T.pack) Right (eitherDecodeStrict' (TE.encodeUtf8 (textField input key)))
-
--- | Code does not accept the call, with the sentence that says why.
-refusal :: Text -> Value
-refusal why = object ["refused" .= why]
-
--- | An answer that failed, which the model reads as an error.
-failure :: Text -> Value
-failure why = object ["error" .= why]
 
 -- | The answer to a call code accepted.
 accepted :: Value

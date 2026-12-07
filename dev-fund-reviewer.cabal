@@ -25,17 +25,21 @@ common shared
     , http-client
     , http-client-tls
     , http-types
+    , iproute
     , jose
     , lens
     , network
+    , network-uri
     , optparse-applicative
     , pcre2
     , process
     , ram
     , scientific
     , tagsoup
+    , tar
     , temporary
     , text
+    , text-icu
     , time
     , toml-parser
     , unix
@@ -43,6 +47,8 @@ common shared
     , wai
     , warp
     , yaml
+    , zip-archive
+    , zlib
 
 library
   import:          shared
@@ -52,10 +58,13 @@ library
     Dfreview.Agent.EvidencePass
     Dfreview.Agent.Instructions
     Dfreview.Agent.Loop
+    Dfreview.Agent.Model
+    Dfreview.Agent.Pass
     Dfreview.Agent.Passes
     Dfreview.Agent.State
     Dfreview.Agent.Tools.Decide
     Dfreview.Agent.Tools.Read
+    Dfreview.Agent.Wire
     Dfreview.Artifact
     Dfreview.AsOf
     Dfreview.Board

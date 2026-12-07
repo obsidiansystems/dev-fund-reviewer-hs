@@ -11,7 +11,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
-import Dfreview.Agent.Loop (Budget (..), PassResult (..))
+import Dfreview.Agent.Pass (Budget (..), PassResult (..))
 import Dfreview.Config (Limits (..), ModelLimits (..), PassCaps)
 import Dfreview.Types.Artifacts (PassCost (..), Spend (..))
 

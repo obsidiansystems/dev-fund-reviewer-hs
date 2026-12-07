@@ -11,19 +11,23 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Budget (capsFor)
 import Dfreview.Agent.Instructions (instructionsOf)
-import Dfreview.Agent.Loop (Budget (..), Model (..), Pass (..), PassResult (..), Tool (..), runPass)
+import Dfreview.Agent.Loop (runPass)
+import Dfreview.Agent.Model (Model)
+import Dfreview.Agent.Pass (Budget (..), Pass (..), PassResult (..), Tool (..))
 import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Agent.Tools.Decide (finishTool, recordClaimTool, setEvidenceTool)
 import Dfreview.Agent.Tools.Read (codeChecksTool, readMilestoneTool, readPageTool, readReportTool)
-import Dfreview.Config (Limits, Root)
+import Dfreview.Config (Limits, PassCaps (..), Root)
 import Dfreview.Types.Artifacts (PassCost (..))
 import Dfreview.Types.Evidence (EvidenceMap (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Spec (..), SpecSource (..))
 import Dfreview.Verify.Sources (Facts (..), Sources)
 
--- | The model pass of the evidence check: for each criterion, where the report gives its evidence.
-runEvidencePass :: Root -> Limits -> Model -> Budget -> Sources -> Facts -> IO (EvidenceMap, PassCost)
-runEvidencePass root limits model budget sources facts = do
+-- | The model pass of the evidence check: for each criterion, where the
+-- report gives its evidence. The pass's conversation is written to the
+-- named file.
+runEvidencePass :: Root -> Limits -> Model -> Budget -> FilePath -> Sources -> Facts -> IO (EvidenceMap, PassCost)
+runEvidencePass root limits model budget transcript sources facts = do
   prompt <- instructionsOf root "completeness"
   caps <- capsFor limits "evidence"
   let state0 = emptyState sources facts False
@@ -33,13 +37,20 @@ runEvidencePass root limits model budget sources facts = do
           { passName = "evidence"
           , passSystem = [prompt]
           , passFirstMessage = firstMessage facts items
+          , passEffort = "medium"
           , passTools = evidenceTools
           , passCaps = caps
           , passFinished = agentFinished
+          , passReopen = \state -> state{agentFinished = False}
+          , passLimitNote = "Tool call limit reached. Set the status of the remaining items from what you have, then call finish."
+          , passTranscript = Just transcript
           }
   result <- runPass model budget pass state0
   let state = resultState result
-      stopped = resultStopped result
+      -- a map made after reads were refused is not a finished one
+      stopped = case resultStopped result of
+        Nothing | resultToolLimit result -> Just ("tool call limit (" <> T.pack (show (capToolCalls caps)) <> ")")
+        other -> other
       cost = resultCostUsd result
   pure
     ( EvidenceMap

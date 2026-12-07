@@ -7,7 +7,8 @@ module Dfreview.Job.Investigate (investigateJob) where
 
 import Data.Map.Strict qualified as Map
 import Dfreview.Agent.Budget (budgetFor, capsFor, passCostOf)
-import Dfreview.Agent.Loop (PassResult (..), modelFromEnv)
+import Dfreview.Agent.Model (modelFromEnv)
+import Dfreview.Agent.Pass (PassResult (..))
 import Dfreview.Agent.Passes (investigatePass)
 import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Artifact (Name (..))
@@ -21,6 +22,7 @@ import Dfreview.Types.Artifacts
   , addPass
   )
 import Dfreview.Verify.Sources (Facts (..), liveSources)
+import System.FilePath ((</>))
 
 -- | The first model pass: draft verdicts, and the runs the model asks for.
 investigateJob :: Env -> IO InvestigateArtifact
@@ -37,7 +39,7 @@ investigateJob env = do
       facts <- factsOf env checks
       sources <- liveSources (envGitHub env) (envHttp env) (envDir env) facts
       let budget = budgetFor (envLimits env) (startDeadline start) spend
-      result <- investigatePass (envRoot env) model budget caps (emptyState sources facts True)
+      result <- investigatePass (envRoot env) model budget caps (envDir env </> "investigate.transcript.jsonl") (emptyState sources facts True)
       let state = resultState result
           artifact =
             InvestigateArtifact

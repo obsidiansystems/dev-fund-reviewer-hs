@@ -8,7 +8,8 @@ module Dfreview.Job.Assess (assessJob) where
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, listToMaybe)
 import Dfreview.Agent.Budget (budgetFor, capsFor, passCostOf)
-import Dfreview.Agent.Loop (Model (..), PassResult (..), modelFromEnv)
+import Dfreview.Agent.Model (Model (..), modelFromEnv)
+import Dfreview.Agent.Pass (PassResult (..))
 import Dfreview.Agent.Passes (finishAssessment, refutePass, runsPass)
 import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Artifact (Name (..))
@@ -28,6 +29,7 @@ import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 import Dfreview.Types.Sandbox (RunRecord (..), SandboxResult (..))
 import Dfreview.Types.Verdict (ItemVerdict (..))
 import Dfreview.Verify.Sources (Facts (..), liveSources)
+import System.FilePath ((</>))
 
 -- | The passes that read the runs and try to disprove each verdict.
 assessJob :: Env -> Bool -> IO AssessArtifact
@@ -59,11 +61,12 @@ assessJob env allowUnsigned = do
               , agentVerdicts = Map.fromList [(verdictItem v, v) | v <- investigateVerdicts investigate]
               }
           deadline = startDeadline start
+          transcript = envDir env </> "assess.transcript.jsonl"
       -- The runs pass only when something ran; the refute pass always.
-      runsResult <- runsPass (envRoot env) model (budgetFor (envLimits env) deadline spend) runsCaps (checksChecks checks) runs state0
+      runsResult <- runsPass (envRoot env) model (budgetFor (envLimits env) deadline spend) runsCaps transcript (checksChecks checks) runs state0
       let afterRuns = maybe state0 resultState runsResult
           spendAfterRuns = maybe spend (\result -> addPass (passCostOf "runs" result) spend) runsResult
-      refute <- refutePass (envRoot env) model (budgetFor (envLimits env) deadline spendAfterRuns) refuteCaps afterRuns
+      refute <- refutePass (envRoot env) model (budgetFor (envLimits env) deadline spendAfterRuns) refuteCaps transcript afterRuns
       let afterRefute = maybe afterRuns resultState refute
           spendAfterRefute = maybe spendAfterRuns (\result -> addPass (passCostOf "refute" result) spendAfterRuns) refute
           stopped =

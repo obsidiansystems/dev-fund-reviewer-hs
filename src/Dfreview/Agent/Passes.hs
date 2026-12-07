@@ -19,8 +19,10 @@ import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Instructions (instructionsOf, knowledgeOf)
-import Dfreview.Agent.Loop (Budget, Model (..), Pass (..), PassResult (..), Tool (..), runPass)
-import Dfreview.Agent.Loop qualified as Loop
+import Dfreview.Agent.Loop (runPass)
+import Dfreview.Agent.Model (Model)
+import Dfreview.Agent.Pass (Budget, Pass (..), PassResult (..), Tool (..))
+import Dfreview.Agent.Pass qualified as Pass
 import Dfreview.Agent.State (AgentState (..))
 import Dfreview.Agent.Tools.Decide (decisionTools)
 import Dfreview.Agent.Tools.Read (readTools)
@@ -52,23 +54,31 @@ runsTools = investigateTools
 refuteTools :: [Tool AgentState]
 refuteTools = readTools <> [t | t <- decisionTools, toolName t /= "request_run", toolName t /= "set_evidence"]
 
--- | The first pass: every item a verdict or heads-up.
-investigatePass :: Root -> Model -> Budget -> PassCaps -> AgentState -> IO (PassResult AgentState)
-investigatePass root model budget caps state = do
-  system <- instructionsOf root "investigate"
+-- | What the three passes share: the instructions of the pass with the
+-- knowledge pack, the limits, and the file its conversation is written to.
+assessmentPass :: Root -> Text -> PassCaps -> FilePath -> [Tool AgentState] -> Text -> IO (Pass AgentState)
+assessmentPass root name caps transcript tools first = do
+  system <- instructionsOf root (T.unpack name)
   knowledge <- knowledgeOf root
-  runPass
-    model
-    budget
-    Loop.Pass
-      { passName = "investigate"
+  pure
+    Pass.Pass
+      { passName = name
       , passSystem = system : knowledge
-      , passFirstMessage = investigateFirst (agentFacts state)
-      , passTools = investigateTools
+      , passFirstMessage = first
+      , passEffort = "high"
+      , passTools = tools
       , passCaps = caps
       , passFinished = agentFinished
+      , passReopen = \state -> state{agentFinished = False}
+      , passLimitNote = "Tool call limit reached. Set the remaining verdicts from what you have, then call finish."
+      , passTranscript = Just transcript
       }
-    state
+
+-- | The first pass: every item a verdict or heads-up.
+investigatePass :: Root -> Model -> Budget -> PassCaps -> FilePath -> AgentState -> IO (PassResult AgentState)
+investigatePass root model budget caps transcript state = do
+  pass <- assessmentPass root "investigate" caps transcript investigateTools (investigateFirst (agentFacts state))
+  runPass model budget pass state
 
 -- | The pass that reads the runs; 'Nothing' when nothing ran.
 runsPass
@@ -76,53 +86,24 @@ runsPass
   -> Model
   -> Budget
   -> PassCaps
+  -> FilePath
   -> [Check]
   -> [RunRecord]
   -> AgentState
   -> IO (Maybe (PassResult AgentState))
-runsPass root model budget caps checks runs state
+runsPass root model budget caps transcript checks runs state
   | null checks && null runs = pure Nothing
   | otherwise = do
-      system <- instructionsOf root "runs"
-      knowledge <- knowledgeOf root
-      result <-
-        runPass
-          model
-          budget
-          Loop.Pass
-            { passName = "runs"
-            , passSystem = system : knowledge
-            , passFirstMessage = runsFirst (agentFacts state) checks runs standing
-            , passTools = runsTools
-            , passCaps = caps
-            , passFinished = agentFinished
-            }
-          state
-      pure (Just result)
-  where
-    standing = agentVerdicts state
+      pass <- assessmentPass root "runs" caps transcript runsTools (runsFirst (agentFacts state) checks runs (agentVerdicts state))
+      Just <$> runPass model budget pass state
 
 -- | The pass that tries to break each verdict; 'Nothing' when none stand.
-refutePass :: Root -> Model -> Budget -> PassCaps -> AgentState -> IO (Maybe (PassResult AgentState))
-refutePass root model budget caps state
+refutePass :: Root -> Model -> Budget -> PassCaps -> FilePath -> AgentState -> IO (Maybe (PassResult AgentState))
+refutePass root model budget caps transcript state
   | Map.null (agentVerdicts state) = pure Nothing
   | otherwise = do
-      system <- instructionsOf root "refute"
-      knowledge <- knowledgeOf root
-      result <-
-        runPass
-          model
-          budget
-          Loop.Pass
-            { passName = "refute"
-            , passSystem = system : knowledge
-            , passFirstMessage = refuteFirst (agentFacts state) (agentClaims state) (agentVerdicts state)
-            , passTools = refuteTools
-            , passCaps = caps
-            , passFinished = agentFinished
-            }
-          state
-      pure (Just result)
+      pass <- assessmentPass root "refute" caps transcript refuteTools (refuteFirst (agentFacts state) (agentClaims state) (agentVerdicts state))
+      Just <$> runPass model budget pass state
 
 -- The first messages -------------------------------------------------
 

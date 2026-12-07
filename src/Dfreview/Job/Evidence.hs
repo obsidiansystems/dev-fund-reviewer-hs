@@ -11,7 +11,8 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.EvidencePass (runEvidencePass)
-import Dfreview.Agent.Loop (Budget (..), modelFromEnv)
+import Dfreview.Agent.Model (modelFromEnv)
+import Dfreview.Agent.Pass (Budget (..))
 import Dfreview.Artifact (Name (..), writeOutput)
 import Dfreview.Checks.Paths (isReadme)
 import Dfreview.Config (Limits (..), ModelLimits (..), ThirdParties, loadThirdParties, rootFile)
@@ -81,6 +82,7 @@ theMap env start facts = do
           (envLimits env)
           model'
           Budget{budgetUsd = modelUsdPerReview (limitsModel (envLimits env)), budgetDeadline = startDeadline start}
+          (envDir env </> "evidence.transcript.jsonl")
           sources
           facts
       pure (Just evidenceMap', Nothing, Spend{spendPasses = [passCost]})

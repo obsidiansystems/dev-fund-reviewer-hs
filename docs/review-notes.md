@@ -149,3 +149,28 @@ What changed, and what did not:
 - **`lens` is a new dependency**, which `jose` brings in anyway. `Host.Oidc` uses five of its functions (`view`, `set`, `preview`, `review`, `lens`) because `jose` offers its settings and claims only that way. No other module uses it.
 
 LocalNet's development tokens (`Sandbox.Localnet.Provision.jwt`) are still put together in that module. They are signed with the public secret `unsafe` and protect nothing. Signing them with `jose` would need a source of randomness that HS256 does not use, and would make a pure function fallible. The JSON of the token is now written by `aeson`, where it was written as text before, so a user name with a quotation mark could no longer break it.
+
+## The model loop, compared with the prototype's before the first real call
+
+No request of this bot has yet gone to the model's API. Before the first one, the loop (`Agent.Loop`) was read side by side with the prototype's (`src/agent/loop.ts`), which has run on twelve milestones, and with the request and answer types of Anthropic's SDK at the version the prototype uses (0.134.0). The loop was then rewritten. It is now four modules: `Agent.Model` (the model and the HTTP call), `Agent.Wire` (the JSON of a request and an answer, pure), `Agent.Pass` (the types of a pass and its tools) and `Agent.Loop` (the loop itself).
+
+What the old loop did differently from the prototype, and what it does now:
+
+- **An answer's content was rebuilt before it went back.** The loop kept the text and the tool calls of an answer and dropped every other block. The API requires the thinking blocks of an answer that calls tools to come back unchanged, so the first request with thinking would have been refused. The content now goes back exactly as it came.
+- **The model was not asked to think.** The request now sets adaptive thinking and an effort for each pass (`medium` for the evidence pass, `high` for the others), as the prototype's does.
+- **Only the instructions were cached.** Every turn paid the full input price for the whole conversation so far. The request now also carries the API's cache mark for the request as a whole, so each turn reads the conversation up to the turn before from the cache, at a twentieth of the price.
+- **The cost ceiling of a turn was worked out from the bytes of the whole request.** Bytes are an upper bound on tokens, but for English text and JSON the bound is about four times too high, so a long pass would have stopped at "cost limit" with most of its budget unspent. The ceiling is now the tokens that the API counted for the last request and its answer, plus the bytes of what was added since.
+- **Nothing checked the context window.** A request that could pass the model's window with a full answer is now not sent, and the pass stops with "context limit". The window is `contextWindow` in `config/limits.json`.
+- **An answer cut off at the output limit had its last tool call run** with whatever part of its input had arrived. That call now gets the answer "This call was cut off at the output limit; send it again."
+- **A paused turn was taken for an answer without tool calls**, and the model was told to continue. The API continues a paused turn when the same conversation is sent again, and that is now what happens.
+- **At the tool-call cap the pass ended with that answer**, so the model never read that the cap was reached, and every criterion without a verdict became "Can't verify". Now each further read is answered with a note that says what to decide, decisions still run, and the pass goes on until the model finishes or another limit stops it. The pass's result records that the cap was reached, and the evidence check does not count a map made after that as finished.
+- **A finish counted even when a decision in the same answer had been refused.** The pass ended, and the model never read the refusal. Such a finish is now taken back and answered with a sentence that says so.
+- **A failed connection ended the pass.** It is now tried again like an answer of 429 or 5xx (four more times, after 2, 4, 8 and 16 seconds, or after what the API's `retry-after` header asks for, up to a minute). A request that timed out after ten minutes is not sent again.
+- **A turn that another model served was charged at the asked model's price.** The pass now stops, since that model has no price. A dated name of the asked model counts as the asked model.
+- **No record of a pass was kept.** Each pass now appends its conversation to a file in the run folder (`evidence.transcript.jsonl`, `investigate.transcript.jsonl`, `assess.transcript.jsonl`): the first message, each answer, each tool result as the model got it, and how the pass ended. The workflow uploads these as artifacts of their own, which no job downloads.
+- **The model was not told what it had left.** Every tool result now ends with a line such as "[turns left 9 · tool calls left 8 · input tokens left 999990]", as in the prototype, so that the model can pace itself.
+
+Known differences that remain:
+
+- **The request is not streamed.** The prototype streams its answers. This loop waits for the whole answer, with a timeout of ten minutes. An answer of full length (32,000 tokens) can take longer than that, and some networks drop a connection that is silent for minutes. Watch for timeouts in the first real runs.
+- **The model key is still a stored secret** (`ANTHROPIC_API_KEY`). The prototype exchanges GitHub's identity token for a credential through Anthropic's SDK.

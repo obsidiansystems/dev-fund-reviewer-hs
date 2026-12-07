@@ -30,6 +30,7 @@
     "name": "claude-opus-5-5",
     "usdPerReview": 15,
     "maxOutputTokens": 32000,
+    "contextWindow": 1000000,
     "passes": {
       "evidence": {
         "turns": 15,

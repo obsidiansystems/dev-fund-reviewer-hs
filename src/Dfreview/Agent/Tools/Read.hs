@@ -36,7 +36,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Dfreview.Agent.Loop (Tool (..))
+import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..))
 import Dfreview.Markdown (visible)
 import Dfreview.Regex (allMatches, captures, regex, regexI)
