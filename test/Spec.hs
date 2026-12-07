@@ -68,6 +68,7 @@ import Dfreview.Sandbox.Localnet.ProvisionSpec qualified
 import Dfreview.Sandbox.Localnet.TreeSpec qualified
 import Dfreview.Sandbox.LocalnetSpec qualified
 import Dfreview.Sandbox.NamesSpec qualified
+import Dfreview.Sandbox.Output.CountsSpec qualified
 import Dfreview.Sandbox.OutputSpec qualified
 import Dfreview.Sandbox.PlanSpec qualified
 import Dfreview.Sandbox.ProxySpec qualified
@@ -83,6 +84,7 @@ import Dfreview.Spec.SentencesSpec qualified
 import Dfreview.StateSpec qualified
 import Dfreview.Trigger.CommandsSpec qualified
 import Dfreview.Trigger.HistorySpec qualified
+import Dfreview.Trigger.PayloadSpec qualified
 import Dfreview.Trigger.RedecideSpec qualified
 import Dfreview.Trigger.StatusSpec qualified
 import Dfreview.TriggerSpec qualified
@@ -163,6 +165,7 @@ main = hspec $ do
   Dfreview.Sandbox.Localnet.ProvisionSpec.spec
   Dfreview.Sandbox.Localnet.TreeSpec.spec
   Dfreview.Sandbox.NamesSpec.spec
+  Dfreview.Sandbox.Output.CountsSpec.spec
   Dfreview.Sandbox.OutputSpec.spec
   Dfreview.Sandbox.PlanSpec.spec
   Dfreview.Sandbox.ProxySpec.spec
@@ -178,6 +181,7 @@ main = hspec $ do
   Dfreview.StateSpec.spec
   Dfreview.Trigger.CommandsSpec.spec
   Dfreview.Trigger.HistorySpec.spec
+  Dfreview.Trigger.PayloadSpec.spec
   Dfreview.Trigger.RedecideSpec.spec
   Dfreview.Trigger.StatusSpec.spec
   Dfreview.TriggerSpec.spec

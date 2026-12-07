@@ -1,0 +1,80 @@
+{
+  "action": "edited",
+  "changes": {
+    "body": {
+      "from": "## Milestone 2: Wallet adapter, delivery claim\n\nThe wallet adapter is released and the evidence is below.\n\n- Release: https://github.com/example-labs/ledger-kit/releases/tag/v2.0.0\n- Docs: https://example-labs.github.io/ledger-kit/wallet/"
+    }
+  },
+  "issue": {
+    "url": "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/90002",
+    "repository_url": "https://api.github.com/repos/canton-foundation/canton-dev-fund",
+    "labels_url": "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/90002/labels{/name}",
+    "comments_url": "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/90002/comments",
+    "events_url": "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/90002/events",
+    "html_url": "https://github.com/canton-foundation/canton-dev-fund/issues/90002",
+    "id": 3900090002,
+    "node_id": "I_90002",
+    "number": 90002,
+    "locked": false,
+    "assignee": null,
+    "assignees": [],
+    "milestone": null,
+    "comments": 4,
+    "created_at": "2026-09-01T10:00:00Z",
+    "updated_at": "2026-10-28T09:00:00Z",
+    "closed_at": null,
+    "author_association": "NONE",
+    "active_lock_reason": null,
+    "reactions": {
+      "url": "",
+      "total_count": 0,
+      "+1": 0,
+      "-1": 0,
+      "laugh": 0,
+      "hooray": 0,
+      "confused": 0,
+      "heart": 0,
+      "rocket": 0,
+      "eyes": 0
+    },
+    "timeline_url": "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/90002/timeline",
+    "performed_via_github_app": null,
+    "state_reason": null,
+    "title": "Ledger client #90000 - Milestone 2: Wallet adapter",
+    "user": {
+      "login": "alice-dev",
+      "id": 1001,
+      "node_id": "U_1001",
+      "avatar_url": "https://avatars.githubusercontent.com/u/1001?v=4",
+      "url": "https://api.github.com/users/alice-dev",
+      "html_url": "https://github.com/alice-dev",
+      "type": "User",
+      "site_admin": false
+    },
+    "labels": [],
+    "state": "open",
+    "body": "## Milestone 2: Wallet adapter, delivery claim\n\nThe wallet adapter is released and the evidence is below.\n\n- Release: https://github.com/example-labs/ledger-kit/releases/tag/v2.0.0\n- Docs: https://example-labs.github.io/ledger-kit/wallet/\n- Demo video: https://example-labs.github.io/ledger-kit/demo/"
+  },
+  "repository": {
+    "id": 900000001,
+    "name": "canton-dev-fund",
+    "full_name": "canton-foundation/canton-dev-fund",
+    "private": false,
+    "html_url": "https://github.com/canton-foundation/canton-dev-fund",
+    "default_branch": "main"
+  },
+  "organization": {
+    "login": "canton-foundation",
+    "id": 900000002
+  },
+  "sender": {
+    "login": "alice-dev",
+    "id": 1001,
+    "node_id": "U_1001",
+    "avatar_url": "https://avatars.githubusercontent.com/u/1001?v=4",
+    "url": "https://api.github.com/users/alice-dev",
+    "html_url": "https://github.com/alice-dev",
+    "type": "User",
+    "site_admin": false
+  }
+}

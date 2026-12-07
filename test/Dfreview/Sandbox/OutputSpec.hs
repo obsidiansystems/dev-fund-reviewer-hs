@@ -4,6 +4,7 @@ module Dfreview.Sandbox.OutputSpec (spec) where
 
 import Data.Text qualified as T
 import Dfreview.Sandbox.Output
+import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Test.Hspec
 
@@ -43,10 +44,9 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     testCounts
       ( T.unlines
           [ "test a::needs_a_node ... ok"
-          , ""
-          , "stdout ----"
+          , "successes:"
+          , "---- a::needs_a_node stdout ----"
           , "skipping: no node reachable"
-          , ""
           , "test result: ok. 1 passed; 0 failed; 0 ignored"
           ]
       )

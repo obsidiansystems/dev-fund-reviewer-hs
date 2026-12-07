@@ -185,7 +185,7 @@ Known differences that remain:
 
 The wording check matched its banned words against the sentence as written, so "аpproved" with a Cyrillic "а", full-width letters, or a zero-width space inside a word got past it. The prototype had a table of about 130 look-alike letters for this.
 
-The check now reads the sentence as a reader sees it (`Dfreview.Text.readAs`): Unicode's compatibility decomposition from the `unicode-transforms` library turns full-width, mathematical and ligature letters into plain ones, and accents and invisible characters are dropped. A sentence that then still holds a letter or digit outside ASCII is refused, with a sentence that tells the model to write plain English letters and to put a name that needs other letters between backquotes. This covers every letter of every other alphabet, so no table is needed. The cost is that a name such as "Łukasz" must stand between backquotes.
+The check now reads the sentence as a reader sees it (`Dfreview.Text.Letters.readAs`): Unicode's compatibility decomposition from the `unicode-transforms` library turns full-width, mathematical and ligature letters into plain ones, and accents and invisible characters are dropped. A sentence that then still holds a letter or digit outside ASCII is refused, with a sentence that tells the model to write plain English letters and to put a name that needs other letters between backquotes. This covers every letter of every other alphabet, so no table is needed. The cost is that a name such as "Łukasz" must stand between backquotes.
 
 `People.Org` compared organisation names with a table of its own, 180 lines of accented Latin letters. It now uses `readAs` too, and keeps a table of the nine letters that Unicode does not decompose (ø, ł, ß and the like). One defect went with the old code: a name whose accents were written as separate combining marks was cut in two at each mark.
 
@@ -217,6 +217,28 @@ The start still does not rebuild an issue's own run count from the run history w
 - **Each program now knows its commit.** The start job read the bot's commit from `DFREVIEW_TOOL_COMMIT`, which nothing set, so `start.json` and the review's header named no commit. The Nix build now sets it, in a wrapper around the programs, from the commit the flake is built at. A build of a tree with uncommitted changes names none.
 - The prototype's host ran from a git checkout, and checked that the checkout was clean and at the commit the Fund's workflow file pins. This host is a Nix build, which cannot be edited in place, so the check that is left to make is the one above. It does not read the Fund's workflow file.
 - `Host.Server` was split: the routes are now `Host.Routes`.
+
+## Test counts, compared with the prototype's (Phase E)
+
+`Sandbox.Output.testCounts` reads how many tests passed, failed and were skipped from the log of a test run. Every log that the prototype's tests give to its own function of that name was recorded, with the counts the prototype reads: 330 logs (`test/fixtures/output/`, whose README says how they are made).
+
+The bot's reader agreed on 173 of the 330. It read nothing from vitest, node:test, mocha or sbt, which together are most of what a TypeScript or Scala delivery prints. It did not take off the prefix that pnpm, Yarn or turbo puts before each line of a workspace's output. It counted some lines of Gradle, cargo and jest twice, and read Go's line for each package as a test.
+
+The reader was replaced by a port of the prototype's rules, and now agrees on all 330 (`Dfreview.Sandbox.Output.CountsSpec`). It is a fold over the log's lines, with one small state and one function for each runner, in `Sandbox.Output.Counts` and five modules under it. Each module's header lists the lines it reads, with an example of each.
+
+Three things a reviewer should know:
+
+- **The counts are what the log says.** A project writes its own log and can print any summary line. In both programs the counts are shown beside a run's result and never decide it; the run's exit status does.
+- **One rule reads a line this bot's plans never print.** The prototype's Gradle plan reports whether a test task retries failed tests, and its counter then counts each test by its last run. The rule is ported, but this bot's Gradle plan prints no such line, so a retried test still counts once for each run.
+- **`Sandbox.Output.classify` and its helpers** (which line of a failed log to quote, what a run needed that the environment lacks) have not been compared. The prototype's versions of these are several times longer.
+
+## The routing reads real event payloads
+
+`Job.Route` had never read a payload shaped like GitHub's. The reading of a payload is now a module of its own (`Trigger.Payload`), tested on the ten payloads of the prototype's fixtures (`test/fixtures/events/`): comments that are a report, a `/verify`, a `/wrong` and a vote bot's message, an edited comment, an edited issue body, a label, and the schedule. All ten are read as the payload says.
+
+One thing changed. A comment on a pull request reaches the bot as a comment on an issue that carries a `pull_request` member. Only the workflow's `if:` left such comments out; the code would have taken a `/verify` there for a start request. `Trigger.Payload.eventOf` now reads nothing from such a comment.
+
+One thing was found and left: the event type has a `ManualDispatch` case that nothing ever builds. A manual dispatch of the review workflow reaches the start job through its options, not through a payload. The case is still used by the tests of the rule for manual runs.
 
 ## Modules brought under 250 lines
 

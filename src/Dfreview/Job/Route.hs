@@ -10,9 +10,8 @@ module Dfreview.Job.Route
   ( routeJob
   ) where
 
-import Data.Aeson (FromJSON (..), Value, object, withObject, (.!=), (.:), (.:?), (.=))
+import Data.Aeson (Value, object, (.=))
 import Data.Aeson qualified as Aeson
-import Data.Aeson.Types (parseEither)
 import Data.ByteString.Lazy qualified as BL
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -23,14 +22,13 @@ import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Artifact (writeOutput)
 import Dfreview.Config (Root, fundRepo)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..), loadLimits)
-import Dfreview.Fingerprint (normalize)
 import Dfreview.GitHub (GitHub, Issue (..), describeError, ghGetAll)
 import Dfreview.Json (encodePretty)
 import Dfreview.Kind (isMilestoneIssue)
-import Dfreview.Markdown (ownText)
 import Dfreview.People (loadFundLists)
 import Dfreview.Trigger
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, readFacts, readFactsWithLists)
+import Dfreview.Trigger.Payload (Payload, eventOf)
 import Dfreview.Types.People (FundLists)
 import Dfreview.Types.Run (Mode (..))
 import System.Environment (lookupEnv)
@@ -95,113 +93,6 @@ factOptions n now botLogin label runsPerDay =
     , factMode = Review
     , factRunsPerDay = runsPerDay
     }
-
--- The event from the payload ----------------------------------------------
-
--- | What the routing reads of the payload: only the fields 'eventOf' uses.
-data Payload = Payload
-  { payloadAction :: Maybe Text
-  , payloadSender :: Maybe User
-  , payloadIssue :: Maybe Value
-  , payloadComment :: Maybe Value
-  , payloadLabel :: Maybe Text
-  , payloadBodyFrom :: Maybe Text
-  -- ^ @changes.body.from@: the text an edit replaced.
-  }
-
-data User = User
-  { userLogin :: Text
-  , userBot :: Bool
-  }
-
-instance FromJSON Payload where
-  parseJSON = withObject "event payload" $ \o -> do
-    action <- o .:? "action"
-    sender <- o .:? "sender"
-    issue <- o .:? "issue"
-    comment <- o .:? "comment"
-    label <- o .:? "label" >>= maybe (pure Nothing) (withObject "label" (.: "name"))
-    bodyFrom <- o .:? "changes" >>= maybe (pure Nothing) changedFrom
-    pure
-      Payload
-        { payloadAction = action
-        , payloadSender = sender
-        , payloadIssue = issue
-        , payloadComment = comment
-        , payloadLabel = label
-        , payloadBodyFrom = bodyFrom
-        }
-    where
-      changedFrom = withObject "changes" $ \changes ->
-        changes .:? "body" >>= maybe (pure Nothing) (withObject "body" (\body -> body .:? "from"))
-
-instance FromJSON User where
-  parseJSON = withObject "user" $ \o -> do
-    login <- o .: "login"
-    userType <- o .:? "type"
-    pure User{userLogin = login, userBot = userType == Just ("Bot" :: Text)}
-
--- | The event an event name and payload are, or 'Nothing' when the event is
--- one the bot reads nothing from.
-eventOf :: Text -> Payload -> Maybe Event
-eventOf name payload = case name of
-  "issue_comment" -> do
-    issue <- payloadIssue payload
-    comment <- payloadComment payload
-    n <- number issue
-    let user = payloadSender payload
-    (cid, body, _author) <- commentOf comment
-    case payloadAction payload of
-      Just "created" -> Just (CommentCreated n cid body (fromUser user))
-      Just "edited" -> Just (CommentEdited n cid body (fromUser user) (bodyChanged payload body))
-      _ -> Nothing
-  "issues" -> do
-    issue <- payloadIssue payload
-    n <- number issue
-    let user = payloadSender payload
-    case payloadAction payload of
-      Just "opened" -> do
-        (body, _author) <- bodyOf issue
-        pure (IssueOpened n body (fromUser user))
-      Just "edited" -> do
-        (body, _author) <- bodyOf issue
-        pure (IssueEdited n body (fromUser user) (bodyChanged payload body))
-      Just "labeled" -> do
-        label <- payloadLabel payload
-        pure (IssueLabeled n (senderLogin (fromUser user)) label)
-      _ -> Nothing
-  "schedule" -> Just Daily
-  _ -> Nothing
-
--- | Whether an edit changed the text the review reads.
-bodyChanged :: Payload -> Text -> Bool
-bodyChanged payload newText = case payloadBodyFrom payload of
-  Just oldText -> normalize (ownText oldText) /= normalize (ownText newText)
-  Nothing -> False
-
--- | The event's sender, as the payload's user gives it.
-fromUser :: Maybe User -> Sender
-fromUser user =
-  Sender
-    { senderLogin = maybe "" userLogin user
-    , senderBot = maybe False userBot user
-    }
-
--- | The issue's body and its author, as the payload's issue gives them.
-bodyOf :: Value -> Maybe (Text, Text)
-bodyOf value = case parseEither (withObject "issue" $ \o -> (,) <$> o .:? "body" .!= "" <*> o .: "user") value of
-  Right (body, user) -> Just (body, userLogin user)
-  Left _ -> Nothing
-
--- | A comment's id, body and author, as the payload's comment gives them.
-commentOf :: Value -> Maybe (Int, Text, Text)
-commentOf value = case parseEither (withObject "comment" $ \o -> (,,) <$> o .: "id" <*> o .:? "body" .!= "" <*> o .: "user") value of
-  Right (cid, body, user) -> Just (cid, body, userLogin user)
-  Left _ -> Nothing
-
--- | The issue's number, as the payload's issue gives it.
-number :: Value -> Maybe Int
-number value = either (const Nothing) Just (parseEither (withObject "issue" (.: "number")) value)
 
 -- The outputs -------------------------------------------------------------
 

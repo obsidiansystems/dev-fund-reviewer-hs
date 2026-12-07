@@ -4,7 +4,7 @@ module Dfreview.Verify.WordingSpec (spec) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Text (readAs)
+import Dfreview.Text.Letters (readAs)
 import Dfreview.Verify.Wording (checkSentence)
 import Test.Hspec
 

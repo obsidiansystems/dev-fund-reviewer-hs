@@ -1,0 +1,16 @@
+{
+  "schedule": "23 5 * * *",
+  "repository": {
+    "id": 900000001,
+    "name": "canton-dev-fund",
+    "full_name": "canton-foundation/canton-dev-fund",
+    "private": false,
+    "html_url": "https://github.com/canton-foundation/canton-dev-fund",
+    "default_branch": "main"
+  },
+  "organization": {
+    "login": "canton-foundation",
+    "id": 900000002
+  },
+  "workflow": ".github/workflows/dfreview-events.yml"
+}

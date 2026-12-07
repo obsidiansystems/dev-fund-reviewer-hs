@@ -15,7 +15,7 @@ import Data.Char (isAlphaNum, isAscii)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, firstMatch, regexI, replaceAll)
-import Dfreview.Text (readAs)
+import Dfreview.Text.Letters (readAs)
 
 -- | Whether a sentence may be posted, or the sentence that tells the model
 -- what to write instead.

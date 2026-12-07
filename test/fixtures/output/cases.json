@@ -1,0 +1,2604 @@
+[
+ {
+  "name": "001f9e4b",
+  "log": "java.lang.UnsupportedClassVersionError: com/acme/Ledger has been compiled by a more recent version of the Java Runtime (class file version 65.0), this version of the Java Runtime only recognizes class file versions up to 61.0\n",
+  "counts": null
+ },
+ {
+  "name": "0089bb67",
+  "log": "Killed\n",
+  "counts": null
+ },
+ {
+  "name": "00c3cc59",
+  "log": "> widget@0.1.0 prepare\n> node scripts/prepare.js\nprepared[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n\nFound 1 error.\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "025fc6cc",
+  "log": "running 4 tests\n",
+  "counts": null
+ },
+ {
+  "name": "0378ac6f",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 test /w/src\n> ./scripts/test.sh\n\n./scripts/test.sh: line 2: yarn: command not found\n--- expected/quote.json\n+++ actual/quote.json\n@@ -1,3 +1,3 @@\n-  \"price\": \"10.00\"\n+  \"price\": \"9.99\"\nnpm error Lifecycle script `test` failed with error:\nnpm error code 1\nnpm error path /w/src\nnpm error command failed\nnpm error command sh -c ./scripts/test.sh\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "04b55c19",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 build /w/src\n> pnpm -r --workspace-concurrency=1 build && node scripts/verify.js\n\nScope: 2 of 3 workspace projects\n\n> @acme/core@1.0.0 build /w/src/packages/core\n> tsc\n\n> @acme/demo@0.1.0 build /w/src/examples/demo\n> tsc\n\nError: verify failed: dist/manifest.json lists 3 entries, expected 4\n    at Object.<anonymous> (/w/src/scripts/verify.js:9:9)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\npackages/core test:       Tests  5 passed (5)\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "055e99f8",
+  "log": "java.lang.UnsupportedClassVersionError: com/acme/Ledger has been compiled by a more recent version of the Java Runtime (class file version 70.0), this version of the Java Runtime only recognizes class file versions up to 69.0\n",
+  "counts": null
+ },
+ {
+  "name": "05c57dbb",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\nScope: 2 of 3 workspace projects\npackages/ledger test: ACME_API_TOKEN is not set, skipping the live suite\npackages/core test: # pass 5\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "0628d912",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n\nFound 1 error.\n ELIFECYCLE  Command failed with exit code 137.\n[dfreview] build exited 137\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n FAIL  test/cart.test.ts > cart > totals\n      Tests  1 failed | 4 passed (5)\n ELIFECYCLE  Test failed. See above for more details.\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 4,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "071f5ec2",
+  "log": "      Tests  1 failed | 5 passed (6)\n",
+  "counts": {
+   "passed": 5,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "07c021e2",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n\n[output cut]\n\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "0879f009",
+  "log": "ℹ tests 5\nℹ pass 2\nℹ fail 1\nℹ cancelled 0\nℹ skipped 1\nℹ todo 1\n",
+  "counts": {
+   "passed": 2,
+   "failed": 1,
+   "skipped": 2
+  }
+ },
+ {
+  "name": "090ccba5",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsh: line 1: pnpm: command not found\n ELIFECYCLE  Command failed.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "0ae7abb9",
+  "log": "==== 2 failed, 10 passed, 1 skipped in 1.20s ====\n",
+  "counts": {
+   "passed": 10,
+   "failed": 2,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "0b100191",
+  "log": "Test Summary\ndaml/Main.daml:test2: ok, 0 active contracts, 0 transactions.\ndaml/Main.daml:test1: ok, 0 active contracts, 0 transactions.\n",
+  "counts": {
+   "passed": 2,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "0b77bdd8",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> node scripts/build.mjs\n\nsh: 1: tsc: not found[dfreview] build exited 127\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "0bb17c02",
+  "log": "[@acme/a]: Tests  2 failed | 3 passed (5)\n",
+  "counts": {
+   "passed": 3,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "0de89570",
+  "log": "> Task :compileJava\n> Task :compileTestJava\n> Task :test\n[dfreview] the test task :test retries a test that fails: each of its tests counts by its last run\n\nLedgerTest > transfers() FAILED\n    org.opentest4j.AssertionFailedError at LedgerTest.java:41\n\nLedgerTest > balances() PASSED\n\nLedgerTest > rejectsOverdraft() PASSED\n\nLedgerTest > transfers() PASSED\n\n4 tests completed, 1 failed\nThere were failing tests. See the report at: file:///w/src/build/reports/tests/test/index.html\n\nBUILD SUCCESSFUL in 6s\n4 actionable tasks: 4 executed\n",
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "0e3ae132",
+  "log": "Created .daml/dist/a-1.0.0.dar\n",
+  "counts": null
+ },
+ {
+  "name": "100702e8",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 test /w/src\n> ./scripts/test.sh\n\n./scripts/test.sh: line 2: pnpm: command not found\n# example.com/widget/ledger\nledger/client.go:88:9: undefined: SubmitAndWait\n\thave (string)\n\twant (string, int)\nnpm error Lifecycle script `test` failed with error:\nnpm error code 1\nnpm error path /w/src\nnpm error command failed\nnpm error command sh -c ./scripts/test.sh\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "10913129",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\nScope: 2 of 3 workspace projects\npackages/ui test: skipping the drag tests: the feature flag is off\npackages/ui test: skipped flaky test \"resizes the panel\"\npackages/core test: # pass 5\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "127a1619",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nError: getaddrinfo ENOTFOUND fonts.example.org\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "1311b043",
+  "log": "running 2 tests\ntest live::submits ... ok\ntest amount::rounds ... FAILED\n\nfailures:\n\n---- amount::rounds stdout ----\nthread 'amount::rounds' panicked at src/amount.rs:41:9:\nassertion `left == right` failed\n\nfailures:\n    amount::rounds\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\nwarning: CANTON_TOKEN is not set; the live test returns early\nerror: test failed, to rerun pass `--lib`",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "135057b4",
+  "log": "# example.com/indexer/wal\ngo build example.com/indexer/wal: copying /tmp/go-build1234567/b001/exe/a.out: write /tmp/go-build1234567/b001/exe/a.out: no space left on device\nFAIL\texample.com/indexer/wal [build failed]\nFAIL\n",
+  "counts": null
+ },
+ {
+  "name": "13e4ac3b",
+  "log": "error: failed to write /w/src/target/x: No space left on device (os error 28)",
+  "counts": null
+ },
+ {
+  "name": "16c6cfe1",
+  "log": "test result: ok. 2 passed; 0 failed; 1 ignored\n=== RUN   TestA\n--- PASS: TestA (0.00s)\n=== RUN   TestB\n--- PASS: TestB (0.00s)\n=== RUN   TestC\n--- FAIL: TestC (0.01s)\nFAIL\tgithub.com/x/c\t0.039s\nok  \tgithub.com/x/a\t0.012s\n",
+  "counts": {
+   "passed": 4,
+   "failed": 1,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "19045475",
+  "log": "[dfreview] setup done\n\n> sdk@1.0.0 test\n> jest\n\n  console.warn\n    CANTON_TOKEN not set; the live ledger test returns early\n\n      at Object.<anonymous> (test/live.test.ts:5:13)\n\n PASS  test/snapshot.test.ts\n FAIL  test/codec.test.ts\n  ● codec › round-trips an amount\n\n    expect(received).toEqual(expected) // deep equality\n\n    Expected: \"1.0000000000\"\n    Received: \"1.0\"\n\nTest Suites: 1 failed, 1 passed, 2 total\nTests:       1 failed, 7 passed, 8 total\n",
+  "counts": {
+   "passed": 7,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "197f551a",
+  "log": "SDK_NOT_INSTALLED\nsdk 3.4.11 is elsewhere\n",
+  "counts": null
+ },
+ {
+  "name": "1a4a5ebc",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 test /w/src\n> ./scripts/test.sh\n\n> widget@0.1.0 gen /w/src\n> dpm codegen-js .daml/dist/widget.dar -o gen\n\nsh: line 1: dpm: command not found\n ELIFECYCLE  Command failed with exit code 127.\nrunning ./target/release/widget-it\n./scripts/test.sh: line 5:    41 Segmentation fault      (core dumped) ./target/release/widget-it\n ELIFECYCLE  Test failed. See above for more details.\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "1a56d395",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\npackages/a test:  FAIL  test/sum.test.ts > adds\npackages/a test:       Tests  2 failed | 3 passed (5)\npackages/a test: Failed\npackages/b test: sh: line 1: dpm: command not found\npackages/b test: Failed\n ELIFECYCLE  Test failed. See above for more details.\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 3,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "1bb0de92",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\n  3 passing (12ms)\n  1 failing\n\n  1) codegen\n       writes the schema:\n     AssertionError: expected 2 to equal 3\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "1bca21be",
+  "log": "--- FAIL: TestWAL (0.01s)\n    wal_test.go:88: write segment 3: no space left on device\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s\nFAIL\n[dfreview] /tmp has 523000 of 524288 blocks free\n",
+  "counts": {
+   "passed": 0,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "1cab535b",
+  "log": "dd: error writing '/w/fill': No space left on device\n[dfreview] /tmp has 523000 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "1cc13769",
+  "log": "dpm-error: SDK_NOT_INSTALLED: sdk version 3.4.11-rc1 is not installed",
+  "counts": null
+ },
+ {
+  "name": "1cc39e2f",
+  "log": "error: failed to write: No space left on device (os error 28)\ntest result: FAILED. 3 passed; 1 failed; 0 ignored\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "1e6a9dfa",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n\nFound 1 error.\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n      Tests  5 passed | 2 skipped (7)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 2
+  }
+ },
+ {
+  "name": "1f2df9eb",
+  "log": "> Task :test\n[dfreview] the test task :test retries a test that fails: each of its tests counts by its last run\nA > a() FAILED\nA > a() PASSED\n",
+  "counts": {
+   "passed": 1,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "1f9c6789",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nFailed to compile.\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n RUN  v2.1.0 /w/src\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "1f9d5e44",
+  "log": "ok  \texample.com/go-daml/pkg/codec\t0.012s\nok  \texample.com/go-daml/pkg/model\t0.012s\nok  \texample.com/go-daml/pkg/auth\t0.012s\nok  \texample.com/go-daml/pkg/client\t0.012s\nok  \texample.com/go-daml/pkg/types\t0.012s\nok  \texample.com/go-daml/pkg/errors\t0.012s\n2026/11/20 10:00:00 failed to start the container: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\nFAIL\texample.com/go-daml/examples/codegen\t0.039s\n2026/11/20 10:00:00 failed to start the container: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\nFAIL\texample.com/go-daml/pkg/service/admin\t0.039s\n2026/11/20 10:00:00 failed to start the container: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\nFAIL\texample.com/go-daml/pkg/service/topology\t0.039s\nFAIL\n",
+  "counts": {
+   "passed": 6,
+   "failed": 3,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "207b0b03",
+  "log": "Execution failed for task ':gen'.\n> A problem occurred starting process 'command '/w/src/bin/gen''\n",
+  "counts": null
+ },
+ {
+  "name": "2152f32d",
+  "log": "[dfreview] setup done\nTests:       2 passed, 2 total\n",
+  "counts": {
+   "passed": 2,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "2213626e",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\nScope: 2 of 3 workspace projects\npackages/ledger test: skipping submit: set ACME_LEDGER_URL\npackages/core test: # pass 5\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "22263983",
+  "log": "dd: error writing '/w/fill': No space left on device\nFAIL\texample.com/indexer/wal [build failed]\n[dfreview] /tmp has 0 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "24433467",
+  "log": "[dfreview] the test task :test retries a test that fails: each of its tests counts by its last run\n> Task :test\nLedgerTest > transfers() FAILED\nLedgerTest > balances() PASSED\nLedgerTest > transfers() FAILED\nLedgerTest > transfers() FAILED\n\n4 tests completed, 3 failed\nThere were failing tests. See the report at: file:///w/src/build/reports/tests/test/index.html\nBUILD SUCCESSFUL in 9s\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "250accad",
+  "log": "[error] java.io.IOException: Cannot run program \"docker\": error=2, No such file or directory\n[error] Total time: 3 s\n",
+  "counts": null
+ },
+ {
+  "name": "25669a89",
+  "log": "[dfreview] /tmp has 0 of 524288 blocks free\n--- FAIL: TestWALRecoversAfterFullDisk (0.01s)\n    wal_test.go:88: Append: write segment 3: no space left on device\n    wal_test.go:91: after the failed append the log must stay readable: got 2 records, want 3\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s\nok  \texample.com/indexer/codec\t0.006s\nFAIL\n[dfreview] /tmp has 523000 of 524288 blocks free\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "2692f63f",
+  "log": "spawn docker ENOENT",
+  "counts": null
+ },
+ {
+  "name": "27ed3dd9",
+  "log": "> Task :test\n\nLedgerTest > transfers() FAILED\n    org.opentest4j.AssertionFailedError at LedgerTest.java:41\n\nLedgerTest > balances() PASSED\n\nLedgerTest > rejectsOverdraft() FAILED\n    org.opentest4j.AssertionFailedError at LedgerTest.java:55\n\n3 tests completed, 2 failed\nThere were failing tests. See the report at: file:///w/src/build/reports/tests/test/index.html\n\nBUILD SUCCESSFUL in 4s\n",
+  "counts": {
+   "passed": 1,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "28651aff",
+  "log": "[dfreview] setup done\n\n> sdk@1.0.0 test\n> jest\n\n  ● Console\n\n    console.warn\n      CANTON_TOKEN not set; the live ledger test returns early\n\n PASS  test/snapshot.test.ts\n FAIL  test/codec.test.ts\n  ● codec › round-trips an amount\n\n    expect(received).toEqual(expected) // deep equality\n\n    Expected: \"1.0000000000\"\n    Received: \"1.0\"\n\nTest Suites: 1 failed, 1 passed, 2 total\nTests:       1 failed, 7 passed, 8 total\n",
+  "counts": {
+   "passed": 7,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "28c818cf",
+  "log": "LedgerTest > submits() FAILED\n    step > submit PASSED\n    org.opentest4j.AssertionFailedError at LedgerTest.java:20\n",
+  "counts": {
+   "passed": 0,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "298eea84",
+  "log": "[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0\n[INFO] BUILD SUCCESS\n",
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "29b9b3d9",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> node scripts/build.mjs\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "2c64a51a",
+  "log": "[INFO] -------------------------------------------------------\n[INFO]  T E S T S\n[INFO] Running com.acme.widget.ParserTest\n[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 1, Time elapsed: 0.052 s -- in com.acme.widget.ParserTest\n[INFO] Running com.acme.widget.LedgerTest\n[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.811 s -- in com.acme.widget.LedgerTest\n[INFO] \n[INFO] Results:\n[INFO] \n[WARNING] Tests run: 7, Failures: 0, Errors: 0, Skipped: 1\n[INFO] \n[INFO] --- surefire:3.2.5:test (default-test) @ widget-client ---\n[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.01 s -- in com.acme.client.ClientTest\n[INFO] Results:\n[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0\n[INFO] BUILD SUCCESS",
+  "counts": {
+   "passed": 8,
+   "failed": 0,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "2d3a8a77",
+  "log": "[dfreview] the test task :test retries a test that fails: each of its tests counts by its last run\n> Task :compileJava\n> Task :compileTestJava\n> Task :test\n\nLedgerTest > transfers() FAILED\n    org.opentest4j.AssertionFailedError at LedgerTest.java:41\n\nLedgerTest > balances() PASSED\n\nLedgerTest > rejectsOverdraft() PASSED\n\nLedgerTest > transfers() PASSED\n\n4 tests completed, 1 failed\nThere were failing tests. See the report at: file:///w/src/build/reports/tests/test/index.html\n\nBUILD SUCCESSFUL in 6s\n4 actionable tasks: 4 executed\n",
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "2e9b6609",
+  "log": "test result: ok. 2 passed; 0 failed; 1 ignored\n[ERROR] Tests run: 9, Failures: 1, Errors: 1, Skipped: 0\n",
+  "counts": {
+   "passed": 9,
+   "failed": 2,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "2ec3b5eb",
+  "log": "--- FAIL: TestWALRecoversAfterFullDisk (0.01s)\n    wal_test.go:88: Append: write segment 3: no space left on device\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s\nok  \texample.com/indexer/codec\t0.006s\nFAIL\n[dfreview] /tmp has 0 of 524288 blocks free\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "2f062090",
+  "log": "error: could not write /tmp/rustcXl3k/lib.o: No space left on device (os error 28)\ntest result: FAILED. 3 passed; 1 failed; 0 ignored\n[dfreview] /tmp has 523000 of 524288 blocks free\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "2f3de4bb",
+  "log": "--- FAIL: TestWALRecoversAfterFullDisk (0.01s)\n    wal_test.go:88: Append: write segment 3: write /tmp/TestWALRecoversAfterFullDisk1234/001/seg-3: no space left on device\n    wal_test.go:91: after the failed append the log must stay readable: got 2 records, want 3\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s\nok  \texample.com/indexer/codec\t0.006s\nFAIL\n[dfreview] /tmp has 20000 of 524288 blocks free\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "2f5012ec",
+  "log": "go: writing stat cache: write error: no space left on device\nFAIL\texample.com/indexer/wal [build failed]\n[dfreview] /tmp has 0 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "304c305b",
+  "log": "ERROR: Package 'ledger-py' requires a different Python: 3.12.10 not in '<3.12,>=3.10'\n",
+  "counts": null
+ },
+ {
+  "name": "34640c24",
+  "log": "test result: ok. 2 passed; 0 failed; 1 ignored\ndaml/Main.daml:setup: ok, 2 active contracts, 3 transactions.\ndaml/Main.daml:transfers: failed\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "3496ea27",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\nScope: 4 of 5 workspace projects\n\n> @acme/core@1.0.0 test /w/src/packages/core\n> vitest run\n      Tests  12 passed (12)\n\n> @acme/cart@1.0.0 test /w/src/packages/cart\n> vitest run\n FAIL  test/cart.test.ts > totals\n      Tests  1 failed | 4 passed (5)\n/w/src/packages/cart:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @acme/cart@1.0.0 test: `vitest run`\nExit status 1\n ELIFECYCLE  Test failed. See above for more details.\n",
+  "counts": {
+   "passed": 16,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "3625a235",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 test /w/src\n> ./scripts/test.sh\n\n./scripts/test.sh: line 2: daml: command not found\nrunning ./target/release/widget-it\n./scripts/test.sh: line 5:    41 Segmentation fault      (core dumped) ./target/release/widget-it\nnpm error Lifecycle script `test` failed with error:\nnpm error code 139\nnpm error path /w/src\nnpm error command failed\nnpm error command sh -c ./scripts/test.sh\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "363a1e2b",
+  "log": "error: failed to write: No space left on device (os error 28)\ntest result: FAILED. 3 passed; 1 failed; 0 ignored\n[dfreview] /tmp has 523000 of 524288 blocks free\n[dfreview] /tmp has plenty free\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "376dd2fa",
+  "log": "running 3 tests\ntest result: ok. 3 passed; 0 failed; 0 ignored\n",
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "379394a0",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\nScope: 2 of 3 workspace projects\npackages/ui test: skipping the drag tests: the feature flag is off\npackages/core test: # pass 5\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "3944dd37",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\n\n> @acme/core@1.0.0 test /w/src/packages/core\n> vitest run\n      Tests  12 passed (12)\n\n> @acme/cart@1.0.0 test /w/src/packages/cart\n> vitest run\n FAIL  test/cart.test.ts > totals\n      Tests  1 failed | 4 passed (5)\n/w/src/packages/cart:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @acme/cart@1.0.0 test: `vitest run`\nExit status 1\n ELIFECYCLE  Test failed. See above for more details.\n",
+  "counts": {
+   "passed": 16,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "39a024bc",
+  "log": "Scope: 3 of 4 workspace projects\npackages/core test: RUN  v1.6.1 /w/src/packages/x\npackages/core test: Test Files  1 passed (1)\npackages/core test:      Tests  227 passed (227)\npackages/core test: Done\npackages/loop test:       Tests  no tests\npackages/adapters/console test: RUN  v1.6.1 /w/src/packages/x\npackages/adapters/console test: Test Files  1 failed (1)\npackages/adapters/console test:      Tests  2 failed | 1 passed (3)\npackages/adapters/console test: Failed",
+  "counts": {
+   "passed": 228,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "39ab1eed",
+  "log": "--- FAIL: TestC (0.01s)\n    c_test.go:9: boom\nFAIL\nFAIL\tgithub.com/x/c\t0.039s\nok  \tgithub.com/x/a\t0.012s\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "39cc8620",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\n[dfreview] build exited 0\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n FAIL  test/cart.test.ts > cart > totals\n      Tests  1 failed | 4 passed (5)\n ELIFECYCLE  Test failed. See above for more details.\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 4,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "3a1729c3",
+  "log": "daml/Main.daml:setup: ok, 3 active contracts, 4 transactions.\ndaml/Main.daml:transfer: failed due to a missing authorization from alice\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "3cf2c39f",
+  "log": "=== RUN   TestLive\n    live_test.go:10: CANTON_TOKEN is not set; the live test returns early\n--- SKIP: TestLive (0.00s)\nPASS\nok  \texample.com/sdk/live\t0.004s\n=== RUN   TestRounds\n    amount_test.go:12: got 1.0, want 1.0000000000\n--- FAIL: TestRounds (0.00s)\nFAIL\nFAIL\texample.com/sdk/amount\t0.012s\nFAIL",
+  "counts": {
+   "passed": 0,
+   "failed": 1,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "3ec1a3fc",
+  "log": "[ERROR] Failed to execute goal on project widget: Could not resolve dependencies for project com.acme:widget:jar:1.2.0: Cannot access central (https://repo.maven.apache.org/maven2) in offline mode and the artifact org.apache.maven.surefire:surefire-junit-platform:jar:3.2.5 has not been downloaded from it before.\n",
+  "counts": null
+ },
+ {
+  "name": "3ec8126b",
+  "log": "error sending request for url (http://scan.localhost:4000/registry/metadata/v1/info)\nCaused by: dns error: failed to lookup address information\ntest result: FAILED. 0 passed; 5 failed; 0 ignored\n",
+  "counts": {
+   "passed": 0,
+   "failed": 5,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "3ed63f8e",
+  "log": "> sharp@0.33.0 install\ngyp ERR! build error\ngyp ERR! stack Error: `make` failed with exit code: 2\n",
+  "counts": null
+ },
+ {
+  "name": "409ec767",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n\nFound 1 error.\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n FAIL  test/ledger.test.ts > submits\nError: connect ECONNREFUSED 127.0.0.1:6865\n      Tests  1 failed | 4 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 4,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "40bc9466",
+  "log": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx test result: ok. 3 passed; 0 failed; 0 ignored\n",
+  "counts": null
+ },
+ {
+  "name": "412584c1",
+  "log": "CANTON_TOKEN is not set; the live test returns early\n✔ returns early without a token (0.4ms)\n✖ rounds to ten places (0.5ms)\nℹ tests 2\nℹ pass 1\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nCANTON_TOKEN is not set; the live test returns early\n\n✖ failing tests:\n\ntest at test/amount.test.mjs:8:1\n✖ rounds to ten places (0.5ms)\n  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "4553597b",
+  "log": "[dfreview] the test task :core:test retries a test that fails: each of its tests counts by its last run\n> Task :core:testFixtures\nA > a() FAILED\nA > a() PASSED\n> Task :api:core:test\nA > a() FAILED\nA > a() PASSED\n",
+  "counts": {
+   "passed": 2,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "45ac0c90",
+  "log": "[INFO] Tests run: 5, Failures: 2, Errors: 0, Skipped: 0, Time elapsed: 0.1 s <<< FAILURE! -- in com.acme.LedgerTest\n[ERROR] Failures: \n[ERROR]   LedgerTest.transfers:41 expected: <100> but was: <0>\n[ERROR]   LedgerTest.rejectsOverdraft:55 expected exception\n[INFO] \n[ERROR] Tests run: 5, Failures: 2, Errors: 0, Skipped: 0\n[INFO] \n[ERROR] There are test failures.\n[INFO] BUILD SUCCESS\n",
+  "counts": {
+   "passed": 3,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "45f1195a",
+  "log": "[ERROR] Fatal error compiling: error: release version 21 not supported\n",
+  "counts": null
+ },
+ {
+  "name": "46abb729",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\nFound 1 error.\n FAIL  test/ledger.test.ts > ledger > submits\nError: connect ECONNREFUSED 127.0.0.1:6865\n ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\n\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "47d91ddc",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\n\n[output cut]\n\nExit status 2\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n FAIL  test/cart.test.ts > cart > totals\n      Tests  1 failed | 4 passed (5)\n ELIFECYCLE  Test failed. See above for more details.\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 4,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "48045c0b",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\nScope: 5 of 6 workspace projects\npackages/core test$ vitest run\npackages/core test:       Tests  12 passed (12)\npackages/core test: Done\npackages/cart test$ vitest run\npackages/ledger test$ vitest run\npackages/ledger test:       Tests  3 passed (3)\npackages/ledger test: Done\npackages/cart test:  FAIL  test/cart.test.ts > totals\npackages/cart test:       Tests  1 failed | 4 passed (5)\npackages/cart test: Failed\n/w/src/packages/cart:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @acme/cart@1.0.0 test: `vitest run`\nExit status 1\n ELIFECYCLE  Test failed. See above for more details.\n",
+  "counts": {
+   "passed": 19,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "484bc5d3",
+  "log": "> Task :test\nLedgerTest > cases() > transfer PASSED\nLedgerTest > cases() > transfer PASSED\nLedgerTest > balances() PASSED\n",
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "49bd437b",
+  "log": "Compiling widget v1.2.0\nFinished dev profile\n",
+  "counts": null
+ },
+ {
+  "name": "4a0782ac",
+  "log": "dd: error writing '/w/fill': No space left on device\ntest result: FAILED. 3 passed; 1 failed; 0 ignored\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "4a851259",
+  "log": "# pass 4\n# fail 1\n",
+  "counts": {
+   "passed": 4,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "4b6f2e28",
+  "log": "# pass 3 of 5\nℹ pass 3 of 5\n",
+  "counts": null
+ },
+ {
+  "name": "4c4cde77",
+  "log": "[dfreview] setup done\nbrowserType.launch: Executable doesn't exist at /w/home/.cache/ms-playwright/chromium-1140/chrome-linux/chrome\n",
+  "counts": null
+ },
+ {
+  "name": "4c5614b6",
+  "log": "  7 passing (9ms)\n  1 failing\n",
+  "counts": {
+   "passed": 7,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "4cf6cbd7",
+  "log": "[INFO] Running com.acme.CodecTest\n[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.1 s -- in com.acme.CodecTest\n[ERROR] Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 2.1 s <<< FAILURE! -- in com.acme.LedgerIT\n[ERROR] com.acme.LedgerIT.submits -- Time elapsed: 2.0 s <<< ERROR!\nio.grpc.StatusRuntimeException: UNAVAILABLE: io exception\nCaused by: java.net.ConnectException: Connection refused: localhost/127.0.0.1:3975\n[INFO] Results:\n[ERROR] Tests run: 3, Failures: 0, Errors: 1, Skipped: 0\n[ERROR] There are test failures.\n[INFO] BUILD FAILURE\n",
+  "counts": {
+   "passed": 2,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "4d599248",
+  "log": "[error] Failed: Total 4, Failed 1, Errors 1, Passed 2\n[error] Failed tests:\n[error] \tcom.acme.ParserSpec\n",
+  "counts": {
+   "passed": 2,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "4d67c3ad",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n[dfreview] build exited 0\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "4dd81781",
+  "log": "> Task :test\nLedgerTest > cases() > transfer FAILED\nLedgerTest > cases() > transfer PASSED\n\n2 tests completed, 1 failed\nBUILD SUCCESSFUL in 3s\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "4e5e88fa",
+  "log": "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project widget: Fatal error compiling: error: release version 26 not supported\n",
+  "counts": null
+ },
+ {
+  "name": "4e5eb9da",
+  "log": "go: writing stat cache: write error: no space left on device\nFAIL\texample.com/indexer/wal [build failed]\n[dfreview] /tmp has 523000 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "4ea117df",
+  "log": "[ERROR] Failed to execute goal org.codehaus.mojo:exec-maven-plugin:3.5.0:exec (codegen) on project widget: Command execution failed.: Cannot run program \"dpm\" (in directory \"/w/src\"): error=2, No such file or directory -> [Help 1]\n",
+  "counts": null
+ },
+ {
+  "name": "4f1396dd",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> node scripts/build.mjs\n\nsh: 1: protoc: not found[dfreview] build exited 127\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "4f2e4895",
+  "log": "daml/Main.daml:setup: ok, 2 active contracts, 3 transactions.\ndaml/Test.daml:Test:transfers: failed\ndaml/Main.daml:okay: FAILED\ndaml/Main.daml:t okay\ndaml/Main.daml:t: okay, 1 active contracts\ndaml/Main.daml:t: failedOnPurpose\n",
+  "counts": {
+   "passed": 1,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "4f709807",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nFailed to compile.\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n FAIL  test/rates.test.ts > loads\nError: getaddrinfo ENOTFOUND api.example.org\n      Tests  1 failed | 4 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 4,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "50a91e67",
+  "log": "[dfreview] setup done\nTests:       3 passed, 3 total\n",
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "511928e2",
+  "log": "test result: ok. 2 passed; 0 failed; 1 ignored\n",
+  "counts": {
+   "passed": 2,
+   "failed": 0,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "53b98342",
+  "log": "[ERROR] Failed to execute goal org.codehaus.mojo:exec-maven-plugin:3.5.0:exec (gen) on project widget: Command execution failed.: Cannot run program \"gen\" (in directory \"/w/src\"): error=13, Permission denied\n",
+  "counts": null
+ },
+ {
+  "name": "5474f2c9",
+  "log": "Error: connect ECONNREFUSED 127.0.0.1:3975\ntest result: FAILED. 0 passed; 2 failed; 0 ignored\n",
+  "counts": {
+   "passed": 0,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "5488d903",
+  "log": "test result: ok. 5 passed; 0 failed; 0 ignored\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "5511a83e",
+  "log": "packages/a test:   3 passing (12ms)\npackages/a test:   2 failing\n",
+  "counts": {
+   "passed": 3,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "56e6cec9",
+  "log": "[info] LedgerSpec:\n[info] - submits a command *** FAILED ***\n[info]   java.net.ConnectException: Connection refused: localhost/127.0.0.1:6865 (LedgerSpec.scala:21)\n1) see target/test-reports for the report\n[error] Failed: Total 3, Failed 1, Errors 0, Passed 2\n[error] (Test / test) sbt.TestsFailedException: Tests unsuccessful",
+  "counts": {
+   "passed": 2,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "576e1c3b",
+  "log": "[dfreview] setup done\nPASS src/util.test.ts\nFAIL src/ledger.test.ts\n  console.error\n    Error: connect ECONNREFUSED 127.0.0.1:3975\n        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1555:16)\n\n  ● ledger › submits a transfer\n\n    expect(received).toBe(expected) // Object.is equality\n\n    Expected: \"ok\"\n    Received: undefined\n\nTests:       1 failed, 3 passed, 4 total\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "5b7b899d",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\nScope: 5 of 6 workspace projects\npackages/core test$ vitest run\npackages/core test:       Tests  12 passed (12)\npackages/core test: Done\npackages/cart test$ vitest run\npackages/ledger test$ vitest run\npackages/ledger test:       Tests  3 passed (3)\npackages/ledger test: Done\npackages/cart test:  FAIL  test/cart.test.ts > totals\npackages/cart test:       Tests  1 failed | 4 passed (5)\npackages/cart test: Failed\n/w/src/packages/cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-cart-x:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @acme/cart@1.0.0 test: `vitest run`\nExit status 1\n ELIFECYCLE  Test failed. See above for more details.\n",
+  "counts": {
+   "passed": 19,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "5bf0d706",
+  "log": "test result: ok. 2 passed; 0 failed; 1 ignored\n# pass 4\n# fail 1\n",
+  "counts": {
+   "passed": 6,
+   "failed": 1,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "5cc4dbbc",
+  "log": "[INFO] Scanning for projects...\n[INFO] --------------------------< com.acme:ledger-web >--------------------------\n[INFO] --- exec:3.5.0:exec (npm-test) @ ledger-web ---\n\n> ledger-web@1.0.0 test\n> jest\n\nPASS src/app.test.js\nTest Suites: 3 passed, 3 total\nTests:       12 passed, 12 total\nSnapshots:   0 total\nTime:        1.204 s\nRan all test suites.\n[INFO] --------------------------< com.acme:ledger-core >-------------------------\n[INFO] --- surefire:3.2.5:test (default-test) @ ledger-core ---\n[INFO] Running com.acme.ledger.core.AmountCodecTest\n10:00:10.000 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 0: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"0.0\"}}\n10:00:11.001 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 1: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"1.0\"}}\n10:00:12.002 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 2: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"2.0\"}}\n10:00:13.003 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 3: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"3.0\"}}\n10:00:14.004 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 4: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"4.0\"}}\n10:00:15.005 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 5: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"5.0\"}}\n10:00:16.006 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 6: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"6.0\"}}\n10:00:17.007 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 7: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"7.0\"}}\n10:00:18.008 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 8: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"8.0\"}}\n10:00:19.009 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 9: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"9.0\"}}\n10:00:20.010 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 10: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"10.0\"}}\n10:00:21.011 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 11: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"11.0\"}}\n10:00:22.012 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 12: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"12.0\"}}\n10:00:23.013 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 13: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"13.0\"}}\n10:00:24.014 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 14: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"14.0\"}}\n10:00:25.015 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 15: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"15.0\"}}\n10:00:26.016 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 16: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"16.0\"}}\n10:00:27.017 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 17: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"17.0\"}}\n10:00:28.018 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 18: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"18.0\"}}\n10:00:29.019 [main] DEBUG com.acme.ledger.core.LedgerClient -- submit command 19: {\"templateId\":\"Acme.Ledger:Iou\",\"payload\":{\"owner\":\"alice::1220ab\",\"amount\":\"19.0\"}}\n[ERROR] Tests run: 40, Failures: 3, Errors: 0, Skipped: 0, Time elapsed: 0.412 s <<< FAILURE! -- in com.acme.ledger.core.AmountCodecTest\n[ERROR] com.acme.ledger.core.AmountCodecTest.decodesAmount -- Time elapsed: 0.011 s <<< FAILURE!\norg.opentest4j.AssertionFailedError: expected: <1.0> but was: <1.0000000000>\n[INFO] Results:\n[ERROR] Tests run: 40, Failures: 3, Errors: 0, Skipped: 0\n[ERROR] There are test failures.\n[INFO] BUILD SUCCESS\n",
+  "counts": {
+   "passed": 49,
+   "failed": 3,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "5d133867",
+  "log": "error: failed to write: No space left on device (os error 28)\ntest result: FAILED. 3 passed; 1 failed; 0 ignored\n[dfreview] /tmp has 0 of 524288 blocks free\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "5d3f4e50",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\npackages/ledger build:  FAIL  test/ledger.test.ts > ledger > submits\npackages/ledger build: Error: connect ECONNREFUSED 127.0.0.1:6865\npackages/ledger build:  ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\npackages/ledger build: \npackages/ledger build:  Test Files  1 failed (1)\npackages/ledger build:       Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n FAIL  test/ledger.test.ts > ledger > submits\nError: connect ECONNREFUSED 127.0.0.1:6865\n      Tests  1 failed | 4 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 4,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "5d51df63",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n\nFound 1 error.\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n FAIL  test/ledger.test.ts > submits\nError: ENOSPC: no space left on device, write '/w/src/.cache/rates.json'\n      Tests  1 failed | 4 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 4,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "5e5f7245",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\n@acme/ledger:build:  FAIL  test/ledger.test.ts > ledger > submits\n@acme/ledger:build: Error: getaddrinfo ENOTFOUND ledger.example.org\n@acme/ledger:build:  ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\n@acme/ledger:build: \n@acme/ledger:build:  Test Files  1 failed (1)\n@acme/ledger:build:       Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "5eac10d6",
+  "log": "[ERROR] Tests run: 3, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 0.1 s <<< FAILURE! -- in a.FooTest\n[ERROR] Failures: \n[ERROR]   FooTest.adds:12 expected: <2> but was: <3>\n[ERROR] Tests run: 3, Failures: 1, Errors: 0, Skipped: 0\n[INFO] BUILD FAILURE\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.2.5:test (default-test) on project widget: There are test failures.\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException\n",
+  "counts": {
+   "passed": 2,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "609e26dc",
+  "log": "[dfreview] setup done\n[dfreview] /tmp has 523000 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "614eab22",
+  "log": "# pass 1\n# fail 0\nℹ pass 5\nℹ fail 0\n",
+  "counts": {
+   "passed": 6,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "61548c5b",
+  "log": "[dfreview] setup done\nFAIL test/client.test.ts\n    ✓ retries when localhost:3975 answers ECONNREFUSED (3 ms)\n    ✕ parses a party id (5 ms)\n  ● LedgerClient › parses a party id\n    connect ECONNREFUSED 127.0.0.1:3975\nTests:       1 failed, 1 passed, 2 total\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "61df830e",
+  "log": "[dfreview] setup done\nTests:       4 passed, 4 total\n",
+  "counts": {
+   "passed": 4,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "623efba8",
+  "log": "> puppeteer@22.0.0 postinstall\nError: getaddrinfo EAI_AGAIN storage.googleapis.com\n",
+  "counts": null
+ },
+ {
+  "name": "62697d14",
+  "log": "test result: ok. 2 passed; 0 failed; 1 ignored\n> Task :test\nLedgerTest > a() PASSED\nLedgerTest > b() FAILED\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "631d4342",
+  "log": "> Task :test FAILED\n\n5 tests completed, 1 failed, 2 skipped\n\nFAILURE: Build failed with an exception.\n",
+  "counts": {
+   "passed": 2,
+   "failed": 1,
+   "skipped": 2
+  }
+ },
+ {
+  "name": "634d4053",
+  "log": "test result: ok. 2 passed; 0 failed; 1 ignored\n==== 1 failed, 3 passed in 0.52s ====\n",
+  "counts": {
+   "passed": 5,
+   "failed": 1,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "640b4c48",
+  "log": "packages/a test: ℹ tests 5\npackages/a test: ℹ pass 3\npackages/a test: ℹ fail 2\n",
+  "counts": {
+   "passed": 3,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "65147cdf",
+  "log": "test result: ok. 2 passed; 0 failed; 1 ignored\nTests:       2 failed, 6 passed, 8 total\n",
+  "counts": {
+   "passed": 8,
+   "failed": 2,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "6524b541",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\nScope: 2 of 3 workspace projects\npackages/ledger test: skipping: no Canton participant is running\npackages/core test: # pass 5\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "68dc1c7f",
+  "log": "> Task :test\n[dfreview] the test task :test retries a test that fails: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nA > a() FAILED\nA > a() PASSED\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "69ed7347",
+  "log": "test result: FAILED. 1 passed; 4 failed; 0 ignored\n",
+  "counts": {
+   "passed": 1,
+   "failed": 4,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "6ac64fc1",
+  "log": "➤ YN0000: ┌ Link step\n➤ YN0009: │ esbuild@npm:0.21.5 couldn't be built successfully (exit code 1, logs can be found here: /tmp/xfs-1a2b3c4d/build.log)\n➤ YN0000: └ Completed in 2s 34ms\n➤ YN0000: · Failed with errors in 2s 51ms\n",
+  "counts": null
+ },
+ {
+  "name": "6b6e998c",
+  "log": "[INFO] Tests run: 4, Failures: 1, Errors: 0, Skipped: 0\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "6bc65496",
+  "log": "go build x: write /tmp/go-build123/b001/x.test: no space left on device\nFAIL\tgithub.com/x/pkg\t[build failed]\n",
+  "counts": null
+ },
+ {
+  "name": "6c6643f1",
+  "log": "ok  \tgithub.com/x/a\t0.012s\nok  \tgithub.com/x/b\t(cached)\nFAIL\tgithub.com/x/c\t0.039s\n",
+  "counts": {
+   "passed": 2,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "6c82249e",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 test /w/src\n> ./scripts/test.sh\n\n./scripts/test.sh: line 3: dpm: command not found\nTraceback (most recent call last):\n  File \"/w/src/tests/check_ledger.py\", line 22, in <module>\nKeyError: 'alice'\nnpm error Lifecycle script `test` failed with error:\nnpm error code 1\nnpm error path /w/src\nnpm error command failed\nnpm error command sh -c ./scripts/test.sh\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "6dc2384b",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n\nFound 1 error.\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n RUN  v2.1.0 /w/src\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "6e5babd5",
+  "log": "error: failed to write /w/src/target/debug/deps/x.rlib: No space left on device (os error 28)\ntest result: FAILED. 3 passed; 1 failed; 0 ignored\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "6ebe8dd9",
+  "log": "➤ YN0000: · Yarn 4.5.1\n➤ YN0000: ┌ Resolution step\n➤ YN0000: └ Completed\n➤ YN0000: ┌ Fetch step\n➤ YN0000: └ Completed\n➤ YN0000: ┌ Link step\n➤ YN0007: │ bufferutil@npm:4.0.8 must be built because it never has been before or the last one failed\n➤ YN0009: │ bufferutil@npm:4.0.8 couldn't be built successfully (exit code 1, logs can be found here: /tmp/xfs-5c2a1b9e/build.log)\n➤ YN0000: └ Completed in 2s 104ms\n➤ YN0000: · Done in 2s 290ms\n[dfreview] setup done\n/w/src/test/run.js:4\nconst { Ledger } = require('../dist/index.js');\n                   ^\n\nError: Cannot find module '../dist/index.js'\nRequire stack:\n- /w/src/test/run.js\n    at Module._resolveFilename (node:internal/modules/cjs/loader:1225:15)\n\nNode.js v22.11.0\n",
+  "counts": null
+ },
+ {
+  "name": "6ee5fc7a",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\nFound 1 error.\u001b[[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "6f7805fc",
+  "log": "running 1 test\n",
+  "counts": null
+ },
+ {
+  "name": "6fb20512",
+  "log": "# example.com/indexer/wal\ngo build example.com/indexer/wal: copying /tmp/go-build1234567/b001/exe/a.out: write /tmp/go-build1234567/b001/exe/a.out: no space left on device\nFAIL\texample.com/indexer/wal [build failed]\nFAIL\n[dfreview] /tmp has 523000 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "706e4508",
+  "log": "ERROR: Package 'x' requires a different Python: 3.13.15 not in '>=3.14'\n",
+  "counts": null
+ },
+ {
+  "name": "713b4fe5",
+  "log": "TAP version 13\n# CANTON_TOKEN is not set; the live test returns early\n# Subtest: returns early without a token\nok 1 - returns early without a token\n  ---\n  duration_ms: 0.4\n  ...\n# Subtest: rounds to ten places\nnot ok 2 - rounds to ten places\n  ---\n  duration_ms: 0.4\n  failureType: 'testCodeFailure'\n  error: 'Expected values to be strictly equal'\n  code: 'ERR_ASSERTION'\n  ...\n# Subtest: returns early again\n# CANTON_TOKEN is not set; the live test returns early\nok 3 - returns early again\n1..3\n# tests 3\n# pass 2\n# fail 1",
+  "counts": {
+   "passed": 2,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "713be66e",
+  "log": "[dfreview] setup done\n============================= test session starts ==============================\nplatform linux -- Python 3.12.11, pytest-8.4.2, pluggy-1.6.0\nrootdir: /w/src\nconfigfile: pyproject.toml\ncollected 12 items\n\ntest_sum.py ............                                                 [100%]\n\n============================== 12 passed in 0.00s ==============================\n",
+  "counts": {
+   "passed": 12,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "728d6e4d",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\n FAIL  test/ledger.test.ts > ledger > submits\nAssertionError: expected 2 to equal 3\n ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\n\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "74202038",
+  "log": "--- FAIL: TestWALRecoversAfterFullDisk (0.01s)\n    wal_test.go:88: Append: write segment 3: no space left on device\n    wal_test.go:91: after the failed append the log must stay readable: got 2 records, want 3\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s\nok  \texample.com/indexer/codec\t0.006s\nFAIL\nas the last run said: [dfreview] /tmp has 0 of 524288 blocks free\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "74d1862a",
+  "log": "> Task :test\n\nLedgerTest > cases() > transfer FAILED\n    org.opentest4j.AssertionFailedError at LedgerTest.java:41\n\nLedgerTest > cases() > transfer PASSED\n\nLedgerTest > balances() PASSED\n\n3 tests completed, 1 failed\nThere were failing tests. See the report at: file:///w/src/build/reports/tests/test/index.html\n\nBUILD SUCCESSFUL in 4s\n",
+  "counts": {
+   "passed": 2,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "75e652ae",
+  "log": "--- FAIL: TestWALRecoversAfterFullDisk (0.01s)\n    wal_test.go:88: write /tmp/TestWAL1234/001/seg-3: no space left on device\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s\nok  \texample.com/indexer/codec\t0.006s\nFAIL\n[dfreview] /tmp has 523000 of 524288 blocks free\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "76bf554b",
+  "log": "error: package `wasmtime v50.0.0` cannot be built because it requires rustc 1.97.0 or newer, while the currently active rustc version is 1.95.0\n  wasmtime@50.0.0 requires rustc 1.97.0\n",
+  "counts": null
+ },
+ {
+  "name": "774653eb",
+  "log": "[dfreview] setup done\nError: ENOSPC: no space left on device, write\n",
+  "counts": null
+ },
+ {
+  "name": "776a755a",
+  "log": "> Task :test\nA > a() FAILED\nA > a() PASSED\n[dfreview] the test task :test retries a test that fails: each of its tests counts by its last run\n",
+  "counts": {
+   "passed": 1,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "77b3cb86",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "78a33bce",
+  "log": "[dfreview] setup done\n> pnpm -r test\npackages/b test$ pnpm run gen && vitest run\npackages/b test: > @acme/b@1.0.0 gen /w/src/packages/b\npackages/b test: > dpm codegen-js .daml/dist/b.dar -o gen\npackages/b test: sh: line 1: dpm: command not found\npackages/b test:  ELIFECYCLE  Command failed with exit code 127.\npackages/b test: Failed\n/w/src/packages/b:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @acme/b@1.0.0 test: `pnpm run gen && vitest run`\nExit status 127\n ELIFECYCLE  Test failed. See above for more details.\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "7953b18e",
+  "log": "[dfreview] setup done\ntest result: FAILED. 3 passed; 1 failed; 0 ignored\n[dfreview] /tmp has 523000 of 524288 blocks free\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "7957016e",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\nScope: 5 of 6 workspace projects\npackages/core test$ vitest run\npackages/core test:       Tests  12 passed (12)\npackages/core test: Done\npackages/cart test$ vitest run\npackages/ledger test$ vitest run\npackages/ledger test:       Tests  3 passed (3)\npackages/ledger test: Done\npackages/cart test:  FAIL  test/cart.test.ts > totals\npackages/cart test:       Tests  1 failed | 4 passed (5)\npackages/cart test: Failed\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @acme/cartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcartcart@1.0.0 test: `vitest run`\n",
+  "counts": {
+   "passed": 19,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "7a971f99",
+  "log": "ℹ pass 5\nℹ fail 0\nℹ cancelled 1\n",
+  "counts": {
+   "passed": 5,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "7ac02485",
+  "log": "dpm-error: SDK_NOT_INSTALLED: sdk version 3.4.11 is not installed",
+  "counts": null
+ },
+ {
+  "name": "7b7dbf46",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\n FAIL  test/ledger.test.ts > ledger > submits\nError: connect ECONNREFUSED 127.0.0.1:6865\n ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\n\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "7c0fef50",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\nScope: 5 of 6 workspace projects\npackages/core test$ vitest run\npackages/core test:       Tests  12 passed (12)\npackages/core test: Done\n\n[output cut]\n\npackages/ledger test$ vitest run\npackages/ledger test:       Tests  3 passed (3)\npackages/ledger test: Done\npackages/cart test:  FAIL  test/cart.test.ts > totals\npackages/cart test:       Tests  1 failed | 4 passed (5)\npackages/cart test: Failed\n/w/src/packages/cart:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @acme/cart@1.0.0 test: `vitest run`\nExit status 1\n ELIFECYCLE  Test failed. See above for more details.\n",
+  "counts": {
+   "passed": 19,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "7cf3ea3d",
+  "log": "> Task :compileJava\n> Task :test\n\nParserTest > parsesAmounts() PASSED\n\nParserTest > rejectsNegative() SKIPPED\n\nLedgerTest > Nested > submits(int) > [1] 5 PASSED\n\nLedgerTest > Nested > submits(int) > [2] 7 PASSED\n\nBUILD SUCCESSFUL in 12s",
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "7dde9e63",
+  "log": "daml/Main.daml:setup: ok, 2 active contracts, 3 transactions.\ndaml/Main.daml:transfers: failed\n=== RUN   TestA\n--- PASS: TestA (0.00s)\n=== RUN   TestB\n--- PASS: TestB (0.00s)\n=== RUN   TestC\n--- FAIL: TestC (0.01s)\nFAIL\tgithub.com/x/c\t0.039s\nok  \tgithub.com/x/a\t0.012s\n> Task :test\nLedgerTest > a() PASSED\nLedgerTest > b() FAILED\n[error] Failed: Total 10, Failed 1, Errors 0, Passed 9\n[ERROR] Tests run: 9, Failures: 1, Errors: 1, Skipped: 0\n  7 passing (9ms)\n  1 failing\nTests:       2 failed, 6 passed, 8 total\nℹ pass 5\nℹ fail 0\nℹ cancelled 1\n# pass 4\n# fail 1\n==== 1 failed, 3 passed in 0.52s ====\ntest result: ok. 2 passed; 0 failed; 1 ignored\n",
+  "counts": {
+   "passed": 47,
+   "failed": 12,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "7e6a4c45",
+  "log": "@acme/a:test:  Tests  2 failed | 3 passed (5)\n",
+  "counts": {
+   "passed": 3,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "7ea53982",
+  "log": "# tests 3\n# pass 2\n# fail 0\n# cancelled 1\n# skipped 0\n# todo 0\n",
+  "counts": {
+   "passed": 2,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "7f061efd",
+  "log": " ❯ test/codec.test.ts (2 tests | 1 failed) 12ms\nstderr | test/live.test.ts > live ledger\nCANTON_TOKEN is not set; the live test returns early\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  test/codec.test.ts > codec > round-trips an amount\nAssertionError: expected '1.0' to be '1.0000000000' // Object.is equality\n ❯ test/codec.test.ts:12:31\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\nstderr | test/live.test.ts > closes the ledger\nCANTON_TOKEN is not set; the live test returns early\n\n Test Files  1 failed | 1 passed (2)\n      Tests  1 failed | 7 passed (8)",
+  "counts": {
+   "passed": 7,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "7f10c588",
+  "log": "--- FAIL: TestWAL (0.01s)\n    wal_test.go:88: write segment 3: no space left on device\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s\nFAIL\n[dfreview] /tmp has 0 of 524288 blocks free\n",
+  "counts": {
+   "passed": 0,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "7fa1a224",
+  "log": "# example.com/indexer/wal\ngo build example.com/indexer/wal: copying /tmp/go-build1234567/b001/exe/a.out: write /tmp/go-build1234567/b001/exe/a.out: no space left on device\nFAIL\texample.com/indexer/wal [build failed]\nFAIL\n[dfreview] /tmp has 0 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "80025088",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\npackages/ledger build:  FAIL  test/ledger.test.ts > ledger > submits\npackages/ledger build: Error: getaddrinfo ENOTFOUND ledger.example.org\npackages/ledger build:  ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\npackages/ledger build: \npackages/ledger build:  Test Files  1 failed (1)\npackages/ledger build:       Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "81bb2083",
+  "log": "[dfreview] setup done\nImportError while importing test module '/w/src/tests/test_x.py'.\nE   ImportError: libstdc++.so.6: cannot open shared object file: No such file or directory\n1 error in 0.41s\n",
+  "counts": null
+ },
+ {
+  "name": "825651b2",
+  "log": "[dfreview] setup done\nTests: 1 failed, 3 passed\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "82e6eade",
+  "log": "[dfreview] setup done\n\n> widget@1.0.0 test\n> node --test\n\n✔ adds two numbers (0.346666ms)\n✔ adds a negative number (0.050542ms)\n✔ adds zero (0.040167ms)\nℹ tests 3\nℹ suites 0\nℹ pass 3\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 41.534416\n",
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "82e7256f",
+  "log": "[dfreview] setup done\n\n> node scripts/codegen.mjs && vitest run\n\nnode:internal/child_process:420\n    throw errnoException(err, 'spawn');\n    ^\n\nError: spawn dpm ENOENT\n    at ChildProcess._handle.onexit (node:internal/child_process:286:19)\n    at onErrorNT (node:internal/child_process:484:16) {\n  errno: -2,\n  code: 'ENOENT',\n  syscall: 'spawn dpm',\n  path: 'dpm',\n  spawnargs: [ 'codegen-js', '.daml/dist/widget.dar', '-o', 'gen' ]\n}\n\nNode.js v22.22.1\nnpm error Lifecycle script `test` failed with error:\nnpm error code 1\nnpm error path /w/src\nnpm error command failed\nnpm error command sh -c node scripts/codegen.mjs && vitest run\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "834994f7",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> vitest run --project ledger; tsc -b\n FAIL  test/ledger.test.ts > ledger > submits\nError: connect ECONNREFUSED 127.0.0.1:6865\n ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\n\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n\ntest/ledger.test.ts(12,9): error TS2339: Property 'code' does not exist on type 'AssertionError'.\n\nFound 1 error.\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "8778537b",
+  "log": "[info] ParserSpec:\n[info] - parses amounts\n[info] Run completed in 412 milliseconds.\n[info] Total number of tests run: 5\n[info] Suites: completed 2, aborted 0\n[info] Tests: succeeded 5, failed 0, canceled 0, ignored 1, pending 0\n[info] All tests passed.\n[info] Passed: Total 5, Failed 0, Errors 0, Passed 5, Ignored 1\n[info] Passed: Total 2, Failed 0, Errors 0, Passed 2\n[success] Total time: 9 s, completed Nov 11, 2026, 10:00:00 AM",
+  "counts": {
+   "passed": 7,
+   "failed": 0,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "87a68fdd",
+  "log": "[dfreview] the test task :api:test retries a test that fails: each of its tests counts by its last run\n[dfreview] the test task :core:test retries a test that fails: each of its tests counts by its last run\n> Task :api:test\nLedgerTest > transfers() FAILED\n> Task :core:test\nLedgerTest > transfers() PASSED\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "87c5eed0",
+  "log": "FAIL test/codec.test.ts\n  ● codec › round-trips an amount\n\n    expect(received).toEqual(expected) // deep equality\n\nPASS test/live.test.ts\n  console.warn\n    CANTON_TOKEN is not set; the live test returns early\n\nTest Suites: 1 failed, 1 passed, 2 total\nTests:       1 failed, 7 passed, 8 total",
+  "counts": {
+   "passed": 7,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "87fd43ef",
+  "log": "[dfreview] setup done\n  http transport\n    ✓ maps getaddrinfo ENOTFOUND to a NetworkError\n  amount\n    1) rounds to ten places\n\n  1 passing (20ms)\n  1 failing\n\n  1) amount\n       rounds to ten places:\n     AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "88f65090",
+  "log": "[WARNING] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Flakes: 1\n[INFO] BUILD SUCCESS\n",
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "895acaec",
+  "log": "=== RUN   TestA\n--- PASS: TestA (0.00s)\n--- SKIP: TestB (0.00s)\n--- FAIL: TestC (0.01s)\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "896dedec",
+  "log": "[dfreview] setup done\ndd: error writing '/w/fill': No space left on device\n",
+  "counts": null
+ },
+ {
+  "name": "8a788c8d",
+  "log": "> Task :test\n\nLiveTest > returnsEarly() STANDARD_ERROR\n    CANTON_TOKEN is not set; the live test returns early\n\nLiveTest > returnsEarly() PASSED\n\nAmountTest > rounds() FAILED\n    org.opentest4j.AssertionFailedError: expected: <1.0000000000> but was: <1.0>\n        at AmountTest.rounds(AmountTest.java:12)\n\n2 tests completed, 1 failed\nwarning: CANTON_TOKEN is not set; the live test returns early",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "8ae67481",
+  "log": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\ntest result: ok. 3 passed; 0 failed; 0 ignored\n",
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "8bd24e46",
+  "log": "running 4 tests\ntest ledger::submits_a_transfer ... FAILED\ntest ledger::reads_balances ... ok\ntest codec::roundtrip ... ok\ntest codec::amounts ... ok\n\nfailures:\n\n---- ledger::submits_a_transfer stdout ----\nthread 'ledger::submits_a_transfer' panicked at tests/ledger.rs:20:41:\ncalled `Result::unwrap()` on an `Err` value: Status { code: Internal, message: \"ERROR: could not extend file \\\"base/16384/2619\\\": wrote only 4096 of 8192 bytes at block 13\" }\n\nfailures:\n    ledger::submits_a_transfer\n\ntest result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.41s\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "8cfedc21",
+  "log": "test result: ok. 2 passed; 0 failed; 1 ignored\n==== 1 failed, 3 passed in 0.52s ====\n# pass 4\n# fail 1\nℹ pass 5\nℹ fail 0\nℹ cancelled 1\nTests:       2 failed, 6 passed, 8 total\n  7 passing (9ms)\n  1 failing\n[ERROR] Tests run: 9, Failures: 1, Errors: 1, Skipped: 0\n[error] Failed: Total 10, Failed 1, Errors 0, Passed 9\n> Task :test\nLedgerTest > a() PASSED\nLedgerTest > b() FAILED\n=== RUN   TestA\n--- PASS: TestA (0.00s)\n=== RUN   TestB\n--- PASS: TestB (0.00s)\n=== RUN   TestC\n--- FAIL: TestC (0.01s)\nFAIL\tgithub.com/x/c\t0.039s\nok  \tgithub.com/x/a\t0.012s\ndaml/Main.daml:setup: ok, 2 active contracts, 3 transactions.\ndaml/Main.daml:transfers: failed\n",
+  "counts": {
+   "passed": 47,
+   "failed": 12,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "8d1ccaef",
+  "log": "dd: error writing '/w/fill': No space left on device\n",
+  "counts": null
+ },
+ {
+  "name": "8d6bead8",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nFailed to compile.\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "8dd8f726",
+  "log": "running 3 tests\ntest codec::tests::roundtrip ... ok\ntest client::tests::builds_submit_request ... ok\ntest amount::tests::rounds_to_ten_places ... FAILED\n\nfailures:\n\n---- amount::tests::rounds_to_ten_places stdout ----\nthread 'amount::tests::rounds_to_ten_places' panicked at tests/live.rs:9:44:\ncalled `Result::unwrap()` on an `Err` value: NotPresent\n\nfailures:\n    amount::tests::rounds_to_ten_places\n\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\nerror: test failed, to rerun pass `--lib`\n",
+  "counts": {
+   "passed": 2,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "8ddb033b",
+  "log": "ERR_PNPM_NO_OFFLINE_TARBALL  A package is missing\n",
+  "counts": null
+ },
+ {
+  "name": "90431b5e",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\nScope: 5 of 6 workspace projects\npackages/core test$ vitest run\npackages/core test:       Tests  12 passed (12)\npackages/core test: Done\npackages/cart test$ vitest run\npackages/ledger test$ vitest run\npackages/ledger test:       Tests  3 passed (3)\npackages/ledger test: Done\npackages/cart test:  FAIL  test/cart.test.ts > totals\npackages/cart test:       Tests  1 failed | 4 passed (5)\npackages/cart test: Failed\n ERR_PNPM_RECURSIVE_FAIL  1 of 3 failed\nExit status 1\n",
+  "counts": {
+   "passed": 19,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "90457ab0",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n\nFound 1 error.\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\nall good\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "90ecf854",
+  "log": "running 3 tests\ntest client::tests::retries_on_econnrefused ... ok\ntest client::tests::builds_submit_request ... ok\ntest amount::tests::rounds_to_ten_places ... FAILED\n\nfailures:\n\n---- amount::tests::rounds_to_ten_places stdout ----\nthread 'amount::tests::rounds_to_ten_places' panicked at src/amount.rs:41:9:\nassertion `left == right` failed\n\nfailures:\n    amount::tests::rounds_to_ten_places\n\ntest result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\nerror: test failed, to rerun pass `--lib`\n",
+  "counts": {
+   "passed": 2,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "935f044b",
+  "log": "running 3 tests\ntest a ... ok\ntest b ... ok\ntest c ... ok\n\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n",
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "93c3cf4b",
+  "log": "running 4 tests\ntest ledger::submits_a_transfer ... FAILED\ntest ledger::reads_balances ... ok\ntest codec::roundtrip ... ok\ntest codec::amounts ... ok\n\nfailures:\n\n---- ledger::submits_a_transfer stdout ----\nthread 'ledger::submits_a_transfer' panicked at tests/ledger.rs:20:41:\nsubmitting to http://localhost:3975 failed: Status { code: Unavailable, message: \"error trying to connect: tcp connect error: Connection refused (os error 111)\" }\n\nfailures:\n    ledger::submits_a_transfer\n\ntest result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.41s\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "949f6041",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n\nFound 1 error.\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\nScope: 3 of 4 workspace projects\npackages/core test$ vitest run\npackages/cart test$ vitest run\npackages/cart test:       Tests  1 failed | 4 passed (5)\n/w/src/packages/cart:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @acme/cart@1.0.0 test: `vitest run`\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 4,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "953362b0",
+  "log": "running 5 tests\ntest result: ok. 5 passed; 0 failed; 0 ignored\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "9536f916",
+  "log": "[ERROR] Tests run: 9, Failures: 1, Errors: 1, Skipped: 0\n",
+  "counts": {
+   "passed": 7,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "9590e64f",
+  "log": "[ERROR] Tests run: 3, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 2.1 s <<< FAILURE! -- in com.acme.LedgerIT\n[ERROR] com.acme.LedgerIT.submits -- Time elapsed: 2.0 s <<< ERROR!\nio.grpc.StatusRuntimeException: UNAVAILABLE: io exception\nCaused by: java.net.ConnectException: Connection refused: localhost/127.0.0.1:3975\n[INFO] Results:\n[ERROR] Tests run: 3, Failures: 0, Errors: 1, Skipped: 0\n[ERROR] There are test failures.\n[INFO] BUILD SUCCESS\n",
+  "counts": {
+   "passed": 2,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "997080d9",
+  "log": "[ERROR] Tests run: 5, Failures: 1, Errors: 1, Skipped: 0, Time elapsed: 1 s <<< FAILURE! -- in a.B\n[ERROR] Tests run: 5, Failures: 1, Errors: 1, Skipped: 0\n",
+  "counts": {
+   "passed": 3,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "9998456d",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\n FAIL  test/ledger.test.ts > ledger > submits\nError: getaddrinfo ENOTFOUND ledger.example.org\n ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\n\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "9c06998b",
+  "log": "============================= test session starts ==============================\ncollected 3 items\n\ntests/test_amount.py F.                                                  [ 66%]\ntests/test_live.py s                                                     [100%]\n\n=================================== FAILURES ===================================\n_________________________________ test_rounds __________________________________\n\n    def test_rounds():\n>       assert round_amount(\"1.0\") == \"1.0000000000\"\nE       AssertionError: assert '1.0' == '1.0000000000'\ntests/test_amount.py:10: AssertionError\n=============================== warnings summary ===============================\ntests/test_live.py:3: UserWarning: CANTON_TOKEN is not set; the live test returns early\n=========================== short test summary info ============================\nFAILED tests/test_amount.py::test_rounds - AssertionError: assert '1.0' == '1.0000000000'\n==================== 1 failed, 1 passed, 1 skipped in 0.12s =====================",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "9e82afb5",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 test /w/src\n> ./scripts/test.sh\n\nchecking the CLI without dpm on PATH\nsh: 1: dpm: not found\nexpected exit code 3 from widget-cli, got 0\nnpm error Lifecycle script `test` failed with error:\nnpm error code 1\nnpm error path /w/src\nnpm error command failed\nnpm error command sh -c ./scripts/test.sh\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "a1198c50",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\n[acme-upload-plugin] Warning: No auth token provided. Will not upload the sources.\n FAIL  test/ledger.test.ts > ledger > submits\nAssertionError: expected 2 to equal 3\n ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\n\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "a1e0781f",
+  "log": "test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured\ntest result: FAILED. 3 passed; 2 failed; 0 ignored\n",
+  "counts": {
+   "passed": 8,
+   "failed": 2,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "a244963b",
+  "log": "daml/Main.daml:t1: ok, 0 active contracts, 0 transactions.\ndaml/Main.daml:t2: failed\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "a255679b",
+  "log": "--- FAIL: TestWALRecoversAfterFullDisk (0.01s)\n    wal_test.go:88: Append: write segment 3: no space left on device\n    wal_test.go:91: after the failed append the log must stay readable: got 2 records, want 3\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s\nok  \texample.com/indexer/codec\t0.006s\nFAIL\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "a409eab0",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nCompiling …\n",
+  "counts": null
+ },
+ {
+  "name": "a6b18dd1",
+  "log": "dd: error writing '/w/fill': No space left on device\n[dfreview] /tmp has 0 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "a6f46696",
+  "log": "ParserTest > parses() PASSED\nParserTest > rejects() FAILED\n    org.opentest4j.AssertionFailedError at ParserTest.java:20\n\n2 tests completed, 1 failed\n\nFAILURE: Build failed with an exception.\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "a7bd040d",
+  "log": "[dfreview] setup done\nFAIL test/api.test.ts\n  Error: getaddrinfo ENOTFOUND api.example.com\n",
+  "counts": null
+ },
+ {
+  "name": "a9a0ce6c",
+  "log": "[dfreview] setup done\nok 1 - client retries on ECONNREFUSED\nnot ok 2 - transfer amount is checked\n# fail 1\n",
+  "counts": null
+ },
+ {
+  "name": "a9a416a2",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\nFound 1 error.[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "a9ebfa93",
+  "log": "running 4 tests\ntest ledger::submits_a_transfer ... FAILED\ntest ledger::reads_balances ... ok\ntest codec::roundtrip ... ok\ntest codec::amounts ... ok\n\nfailures:\n\n---- ledger::submits_a_transfer stdout ----\nthread 'ledger::submits_a_transfer' panicked at tests/ledger.rs:20:41:\nsubmitting to http://localhost:3975 failed: Status { code: Unavailable, message: \"transport error\", source: Some(hyper::Error(Io, Os { code: 104, kind: ConnectionReset, message: \"Connection reset by peer\" })) }\n\nfailures:\n    ledger::submits_a_transfer\n\ntest result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.41s\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "a9f93885",
+  "log": "--- FAIL: TestWALRecoversAfterFullDisk (0.01s)\n    wal_test.go:88: Append: write segment 3: no space left on device\n    wal_test.go:91: after the failed append the log must stay readable: got 2 records, want 3\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s\nok  \texample.com/indexer/codec\t0.006s\nFAIL\n[dfreview] /tmp has 0 of 524288 blocks free\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "aaec44b9",
+  "log": "running 4 tests\ntest result: FAILED. 3 passed; 1 failed; 0 ignored\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "ad2e9949",
+  "log": "ok  \texample.com/demo\t0.012s\n",
+  "counts": {
+   "passed": 1,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "adbb59a2",
+  "log": "[error] Failed: Total 10, Failed 1, Errors 0, Passed 9\n",
+  "counts": {
+   "passed": 9,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "aea8198f",
+  "log": "  live ledger\nCANTON_TOKEN is not set; the live test returns early\n    ✓ returns early without a token\n  amount\n    1) rounds to ten places\n\n  1 passing (20ms)\n  1 failing\n\n  1) amount\n       rounds to ten places:\n     AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "aec48f9c",
+  "log": "> Task :test\n[dfreview] the test task :test retries a test that fails: each of its tests counts by its last run\n",
+  "counts": null
+ },
+ {
+  "name": "aff7c693",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\nScope: 2 of 3 workspace projects\npackages/ui test: skipping the drag tests: the feature flag is off\npackages/ui test: skipped flaky test \"resizes the panel\"\npackages/core test: skip codec round trip until the next release\npackages/core test: # pass 5\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "b00171e6",
+  "log": "--- FAIL: TestWALRecoversAfterFullDisk (0.01s)\n    wal_test.go:88: Append: write segment 3: no space left on device\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s\nok  \texample.com/indexer/codec\t0.006s\nFAIL\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "b150d350",
+  "log": "test result: FAILED. 3 passed; 1 failed; 0 ignored (used the session's 30 GB disk limit at 1a2b3c4d5e6f on LocalNet 0.6.11)\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "b166ef6e",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nbuilt in 2.1s[dfreview] build exited 0\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "b1a037ea",
+  "log": "  3 passing (9ms)\n  1 failing\n  2 pending\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 2
+  }
+ },
+ {
+  "name": "b1ec19cd",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\n@acme/ledger:build:  FAIL  test/ledger.test.ts > ledger > submits\n@acme/ledger:build: AssertionError: expected 2 to equal 3\n@acme/ledger:build:  ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\n@acme/ledger:build: \n@acme/ledger:build:  Test Files  1 failed (1)\n@acme/ledger:build:       Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "b22ea0e7",
+  "log": "ParserTest > parses() PASSED\n",
+  "counts": {
+   "passed": 1,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "b2344e24",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\n[acme-upload-plugin] Warning: No auth token provided. Will not upload the sources.\n FAIL  test/ledger.test.ts > ledger > submits\nError: getaddrinfo ENOTFOUND ledger.example.org\n ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\n\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "b2475adf",
+  "log": "==== 1 failed, 3 passed in 0.52s ====\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "b2b06ae8",
+  "log": "Main.daml:setup: ok, 3 active contracts, 4 transactions.\nMain.daml:transfer: failed due to a missing authorization from alice\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "b375f92e",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 test /w/src\n> ./scripts/test.sh\n\n./scripts/test.sh: line 2: yarn: command not found\nbuilding fixtures\n\n[output cut]\n\nReferenceError: ledgerClient is not defined\n    at a (/w/src/x.js:1:1)\nNode.js v22.22.1\nnpm error Lifecycle script `test` failed with error:\nnpm error code 1\nnpm error path /w/src\nnpm error command failed\nnpm error command sh -c ./scripts/test.sh\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "b3ce8f08",
+  "log": "Killed",
+  "counts": null
+ },
+ {
+  "name": "b456e77c",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 build /w/src\n> pnpm -r --workspace-concurrency=1 build\n\nScope: 2 of 3 workspace projects\n\n> @acme/core@1.0.0 build /w/src/packages/core\n> tsc\n\n> @acme/demo@0.1.0 build /w/src/examples/demo\n> tsc && vite build\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n/w/src/examples/demo:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @acme/demo@0.1.0 build: `tsc && vite build`\nExit status 2\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\npackages/core test:       Tests  5 passed (5)\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "b4ec75cf",
+  "log": "[dfreview] setup done\nio.grpc.StatusRuntimeException: UNAVAILABLE: io exception\nCaused by: Connection refused: localhost/127.0.0.1:6865\n",
+  "counts": null
+ },
+ {
+  "name": "b5818ba6",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 test /w/src\n> ./scripts/test.sh\n\n> widget@0.1.0 gen /w/src\n> dpm codegen-js .daml/dist/widget.dar -o gen\n\nsh: line 1: dpm: command not found\n ELIFECYCLE  Command failed with exit code 127.\n--- expected/quote.json\n+++ actual/quote.json\n@@ -1,3 +1,3 @@\n-  \"price\": \"10.00\"\n+  \"price\": \"9.99\"\n ELIFECYCLE  Test failed. See above for more details.\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "b61f296c",
+  "log": "packages/a test: Tests:       2 failed, 3 passed, 5 total\n",
+  "counts": {
+   "passed": 3,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "b62c5054",
+  "log": "--- FAIL: TestWALRecoversAfterFullDisk (0.01s)\n    wal_test.go:88: Append: write segment 3: write /tmp/TestWALRecoversAfterFullDisk1234/001/seg-3: no space left on device\n    wal_test.go:91: after the failed append the log must stay readable: got 2 records, want 3\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s\nok  \texample.com/indexer/codec\t0.006s\nFAIL\n[dfreview] /tmp has 523000 of 524288 blocks free\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "b6336ceb",
+  "log": "[dfreview] setup done\n",
+  "counts": null
+ },
+ {
+  "name": "b77123fd",
+  "log": "[info] Passed: Total 5, Failed 0, Errors 0, Passed 5\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "b77bf7dc",
+  "log": "> Task :test\n[dfreview] the test task :test retries a test that fails: each of its tests counts by its last run\nLedgerTest > a() FAILED\nLedgerTest > a() FAILED\nLedgerTest > a() PASSED\nLedgerTest > b() PASSED\n\n4 tests completed, 2 failed\n",
+  "counts": {
+   "passed": 2,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "b79a05b1",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\npackages/ledger build:  FAIL  test/ledger.test.ts > ledger > submits\npackages/ledger build: Error: connect ECONNREFUSED 127.0.0.1:6865\npackages/ledger build:  ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\npackages/ledger build: \npackages/ledger build:  Test Files  1 failed (1)\npackages/ledger build:       Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "b8313539",
+  "log": "--- FAIL: TestWALRecoversAfterFullDisk (0.01s)\n    wal_test.go:88: Append: write segment 3: no space left on device\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s\nFAIL\n[dfreview] /tmp has 523000 of 524288 blocks free\n",
+  "counts": {
+   "passed": 0,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "b8f0e148",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 test /w/src\n> ./scripts/test.sh\n\n> widget@0.1.0 gen /w/src\n> dpm codegen-js .daml/dist/widget.dar -o gen\n\nsh: line 1: dpm: command not found\n ELIFECYCLE  Command failed with exit code 127.\n# example.com/widget/ledger\nledger/client.go:88:9: undefined: SubmitAndWait\n\thave (string)\n\twant (string, int)\n ELIFECYCLE  Test failed. See above for more details.\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "b9048226",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n\nFound 1 error.\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> widget@0.1.0 budget /w/src\n> acme-budget --check\nError: getaddrinfo ENOTFOUND api.example.org\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "b93a4ed2",
+  "log": "test result: ok. 2 passed; 0 failed; 1 ignored\n[error] Failed: Total 10, Failed 1, Errors 0, Passed 9\n",
+  "counts": {
+   "passed": 11,
+   "failed": 1,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "b9f91cae",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n\nFound 1 error.\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "bb6bb860",
+  "log": "[dfreview] setup done\n\n> widget@1.2.0 test\n> vitest run\n\n RUN  v2.1.9 /w/src\n\n ✓ test/party.test.js (3 tests) 1ms\n ✓ test/amount.test.js (2 tests) 1ms\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n   Start at  16:43:58\n   Duration  194ms (transform 9ms, setup 0ms, collect 5ms, tests 2ms, environment 0ms, prepare 86ms)\n\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "bc8905c5",
+  "log": "> Task :test\n[dfreview] the test task :test retries a test that fails: each of its tests counts by its last run\nLedgerTest > transfers() FAILED\nLedgerTest > balances() PASSED\nLedgerTest > transfers() PASSED\n\n3 tests completed, 1 failed\n> Task :core:test\nConfigTest > loadsDefaults() FAILED\nConfigTest > loadsDefaults() PASSED\n\n2 tests completed, 1 failed\nThere were failing tests. See the report at: file:///w/src/build/reports/tests/test/index.html\nBUILD SUCCESSFUL in 7s\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "bd3d44f5",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\n FAIL  test/ledger.test.ts > ledger > submits\nError: connect ECONNREFUSED 127.0.0.1:6865\n ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\n\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n FAIL  test/ledger.test.ts > ledger > submits\nError: connect ECONNREFUSED 127.0.0.1:6865\n      Tests  1 failed | 4 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 4,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "bdd91c2f",
+  "log": "test result: ok. 3 passed; 0 failed; 0 ignored\n",
+  "counts": {
+   "passed": 3,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "be21aa87",
+  "log": "> Task :test\nLedgerTest > a() PASSED\nLedgerTest > b() FAILED\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "be54f9c5",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\n@acme/ledger:build:  FAIL  test/ledger.test.ts > ledger > submits\n@acme/ledger:build: Error: getaddrinfo ENOTFOUND ledger.example.org\n@acme/ledger:build:  ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\n@acme/ledger:build: \n@acme/ledger:build:  Test Files  1 failed (1)\n@acme/ledger:build:       Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n FAIL  test/ledger.test.ts > ledger > submits\nError: getaddrinfo ENOTFOUND ledger.example.org\n      Tests  1 failed | 4 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 4,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "c05a38f2",
+  "log": "[error] Failed: Total 3, Failed 1, Errors 0, Passed 2\n[error] Failed tests:\n[error] \tcom.acme.LedgerSpec\n[success] Total time: 3 s, completed Nov 17, 2026, 10:00:00 AM\n",
+  "counts": {
+   "passed": 2,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "c0b25422",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\npackages/ledger build:  FAIL  test/ledger.test.ts > ledger > submits\npackages/ledger build: Error: getaddrinfo ENOTFOUND ledger.example.org\npackages/ledger build:  ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\npackages/ledger build: \npackages/ledger build:  Test Files  1 failed (1)\npackages/ledger build:       Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n FAIL  test/ledger.test.ts > ledger > submits\nError: getaddrinfo ENOTFOUND ledger.example.org\n      Tests  1 failed | 4 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 4,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "c11788c9",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\nScope: 2 of 3 workspace projects\npackages/ledger test: skipped: needs credentials for the registry\npackages/core test: # pass 5\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "c1fe5604",
+  "log": "Tests:       1 failed, 2 skipped, 5 passed, 8 total\n",
+  "counts": {
+   "passed": 5,
+   "failed": 1,
+   "skipped": 2
+  }
+ },
+ {
+  "name": "c205ba43",
+  "log": "=== RUN   TestA\n--- PASS: TestA (0.00s)\n=== RUN   TestB\n--- PASS: TestB (0.00s)\n=== RUN   TestC\n--- FAIL: TestC (0.01s)\nFAIL\tgithub.com/x/c\t0.039s\nok  \tgithub.com/x/a\t0.012s\n",
+  "counts": {
+   "passed": 2,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "c270ae44",
+  "log": "[dfreview] setup done\nok 1 - writeFile retries on ENOSPC\nnot ok 2 - transfer amount is checked\n# fail 1\n",
+  "counts": null
+ },
+ {
+  "name": "c3649b9c",
+  "log": "[INFO] Running com.acme.AmountTest\n[ERROR] Tests run: 2, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 0.1 s <<< FAILURE! -- in com.acme.AmountTest\n[ERROR] com.acme.AmountTest.rounds -- Time elapsed: 0.01 s <<< FAILURE!\norg.opentest4j.AssertionFailedError: expected: <1.0000000000> but was: <1.0>\n\tat com.acme.AmountTest.rounds(AmountTest.java:12)\n[INFO] \n[WARNING] CANTON_TOKEN is not set; the live test returns early\n[INFO] Results:\n[ERROR] Tests run: 2, Failures: 1, Errors: 0, Skipped: 0",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "c4e0cf0b",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\nScope: 2 of 3 workspace projects\npackages/ledger test: skipped, the network is off\npackages/core test: # pass 5\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "c4fc9d68",
+  "log": "--- FAIL: TestWALRecoversAfterFullDisk (0.01s)\n    wal_test.go:88: Append: write segment 3: no space left on device\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s\nok  \texample.com/indexer/codec\t0.006s\nFAIL\n[dfreview] /tmp has 523000 of 524288 blocks free\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "c5f4fdcf",
+  "log": "[dfreview] setup done\nPASS test/retry.test.ts\n  console.warn\n    connect ECONNREFUSED 127.0.0.1:3975, retrying\n\nFAIL test/client.test.ts\n    ✕ parses a party id (5 ms)\n  ● LedgerClient › parses a party id\n    expect(received).toBe(expected) // Object.is equality\nTests:       1 failed, 1 passed, 2 total\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "c669c65b",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\n@acme/ledger:build:  FAIL  test/ledger.test.ts > ledger > submits\n@acme/site:build: Error: getaddrinfo ENOTFOUND fonts.example.org\n@acme/ledger:build: AssertionError: expected 2 to equal 3\n@acme/ledger:build:  ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\n@acme/ledger:build: \n@acme/ledger:build:  Test Files  1 failed (1)\n@acme/ledger:build:       Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "c6e3d180",
+  "log": "error: rustc 1.95.0 is not supported by the following package:\n",
+  "counts": null
+ },
+ {
+  "name": "c87b5d00",
+  "log": "running 112 tests\ntest a ... FAILED\n\u001b[31mtest result: FAILED. 110 passed; 2 failed; 0 ignored\u001b[0m\nerror: test failed, to rerun pass `--lib`\n",
+  "counts": {
+   "passed": 110,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "c90748fd",
+  "log": "error: could not write /tmp/rustcXl3k/lib.o: No space left on device (os error 28)\ntest result: FAILED. 3 passed; 1 failed; 0 ignored\n[dfreview] /tmp has 0 of 524288 blocks free\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "c9f06451",
+  "log": "FAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':compileJava'.\n> java.lang.NoSuchMethodError: 'org.gradle.api.file.FileCollection org.gradle.api.tasks.compile.JavaCompile.getClasspath()'\n\nBUILD FAILED in 1s\n",
+  "counts": null
+ },
+ {
+  "name": "ca08ed65",
+  "log": "go: writing stat cache: write error: no space left on device\nFAIL\texample.com/indexer/wal [build failed]\n[dfreview] /tmp has 31457 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "ca98dfca",
+  "log": "[dfreview] setup done\nFAIL test/client.test.ts\n    ✓ retries when localhost:3975 answers ECONNREFUSED (3 ms)\n    ✕ parses a party id (5 ms)\n  ● LedgerClient › parses a party id\n    expect(received).toBe(expected) // Object.is equality\nTests:       1 failed, 1 passed, 2 total\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "cd8fc354",
+  "log": "Compiling x\n",
+  "counts": null
+ },
+ {
+  "name": "d0f683c2",
+  "log": "--- FAIL: TestWALRecoversAfterFullDisk (0.01s)\n    wal_test.go:88: Append: write segment 3: no space left on device\n    wal_test.go:91: after the failed append the log must stay readable: got 2 records, want 3\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s\nok  \texample.com/indexer/codec\t0.006s\nFAIL\n[dfreview] /tmp has  free\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "d1a43ecb",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nTypeError: fetch failed\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "d235dd3b",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\n@acme/ledger:build:  FAIL  test/ledger.test.ts > ledger > submits\n@acme/ledger:build: Error: connect ECONNREFUSED 127.0.0.1:6865\n@acme/ledger:build:  ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\n@acme/ledger:build: \n@acme/ledger:build:  Test Files  1 failed (1)\n@acme/ledger:build:       Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "d32b59af",
+  "log": "[dfreview] setup done\n      Tests  5 passed | 2 skipped | 1 todo (8)\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 3
+  }
+ },
+ {
+  "name": "d3a90901",
+  "log": "➤ YN0000: · Yarn 4.5.1\n➤ YN0000: ┌ Resolution step\n➤ YN0000: └ Completed\n➤ YN0000: ┌ Fetch step\n➤ YN0000: └ Completed\n➤ YN0000: ┌ Link step\n➤ YN0007: │ bufferutil@npm:4.0.8 must be built because it never has been before or the last one failed\n➤ YN0009: │ bufferutil@npm:4.0.8 couldn't be built successfully (exit code 1, logs can be found here: /tmp/xfs-5c2a1b9e/build.log)\n➤ YN0000: └ Completed in 2s 104ms\n➤ YN0000: · Done in 2s 290ms\n[dfreview] setup done\n",
+  "counts": null
+ },
+ {
+  "name": "d425be3d",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\nScope: 2 of 3 workspace projects\npackages/ui test:  ✓ src/button.test.ts  (24 tests | 9 skipped) 31ms\npackages/ui test:       Tests  15 passed | 9 skipped (24)\npackages/core test:  ✓ src/codec.test.ts  (6 tests | 1 skipped) 5ms\npackages/core test:       Tests  5 passed | 1 skipped (6)\npackages/tool test: # pass 3\npackages/tool test: # skipped 0\n",
+  "counts": {
+   "passed": 23,
+   "failed": 0,
+   "skipped": 10
+  }
+ },
+ {
+  "name": "d58bd7a4",
+  "log": "test result: ok. 2 passed; 0 failed; 1 ignored\nℹ pass 5\nℹ fail 0\nℹ cancelled 1\n",
+  "counts": {
+   "passed": 7,
+   "failed": 1,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "d620a591",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\n[dfreview] build exited 0\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "d68ba985",
+  "log": "[dfreview] setup done\nError: ENOSPC: System limit for number of file watchers reached\n",
+  "counts": null
+ },
+ {
+  "name": "d7b7af24",
+  "log": "test result: ok. 2 passed; 0 failed; 0 ignored\n",
+  "counts": {
+   "passed": 2,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "d7f4b465",
+  "log": "ok  \tgithub.com/acme/sdk/pkg/codec\t(cached)\nok  \tgithub.com/acme/sdk/pkg/model\t(cached)\nok  \tgithub.com/acme/sdk/pkg/party\t(cached)\nok  \tgithub.com/acme/sdk/pkg/token\t(cached)\nok  \tgithub.com/acme/sdk/pkg/util\t(cached)\nok  \tgithub.com/acme/sdk/pkg/ledger\t3.412s\n?   \tgithub.com/acme/sdk/cmd/sdkctl\t[no test files]\n",
+  "counts": {
+   "passed": 6,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "d835929c",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\npackages/ledger build:  FAIL  test/ledger.test.ts > ledger > submits\npackages/ledger build: AssertionError: expected 2 to equal 3\npackages/ledger build:  ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\npackages/ledger build: \npackages/ledger build:  Test Files  1 failed (1)\npackages/ledger build:       Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "d83fac45",
+  "log": "Tests:       2 failed, 6 passed, 8 total\n",
+  "counts": {
+   "passed": 6,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "d8ad201f",
+  "log": "[dfreview] setup done\n\n> widget@1.0.0 test\n> node --test\n\n✔ adds two numbers (0.346666ms)\n✔ adds a negative number (0.050542ms)\n✔ adds zero (0.040167ms)\nℹ tests 3\nℹ suites 0\nℹ pass 2\nℹ fail 0\nℹ cancelled 1\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 41.534416\n",
+  "counts": {
+   "passed": 2,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "daa5623a",
+  "log": "[dfreview] setup done\n\n> widget@1.0.0 test\n> node --test\n\n✔ adds two numbers (0.346666ms)\n✔ adds a negative number (0.050542ms)\n✖ adds zero (0.040167ms)\nℹ tests 3\nℹ suites 0\nℹ pass 2\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 41.534416\n\n✖ failing tests:\n\ntest at test/sum.test.mjs:8:1\n✖ adds zero (0.457792ms)\n  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n  \n  7 !== 8\n  \n      at TestContext.<anonymous> (file:///w/src/test/sum.test.mjs:8:32)\n      at Test.runInAsyncScope (node:async_hooks:214:14) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: 7,\n    expected: 8,\n    operator: 'strictEqual'\n  }\n",
+  "counts": {
+   "passed": 2,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "db0df0ee",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\n\n[output cut]\n\nError: getaddrinfo ENOTFOUND fonts.example.org\nExit status 2\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "dc375264",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n\nFound 1 error.\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n FAIL  test/cart.test.ts > cart > totals\n      Tests  1 failed | 4 passed (5)\n ELIFECYCLE  Test failed. See above for more details.\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 4,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "dcd995a7",
+  "log": "[dfreview] setup done\n\n> mono@0.1.0 build /w/src\n> pnpm -r build\n\nScope: 5 of 6 workspace projects\npackages/cart build$ tsc\npackages/cart build: src/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\npackages/cart build: Failed\n/w/src/packages/cart:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @acme/cart@1.0.0 build: `tsc`\n[dfreview] build exited 1\n\n> mono@0.1.0 test /w/src\n> pnpm -r test\n\nScope: 5 of 6 workspace projects\npackages/core test:       Tests  12 passed (12)\n",
+  "counts": {
+   "passed": 12,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "dd84dac9",
+  "log": "[ERROR] Failed to execute goal org.codehaus.mojo:exec-maven-plugin:3.5.0:exec (gen) on project widget: Command execution failed.: Cannot run program \"./scripts/gen.sh\" (in directory \"/w/src\"): error=2, No such file or directory\n",
+  "counts": null
+ },
+ {
+  "name": "deaab4e2",
+  "log": "Unit: Tests 5 passed\n",
+  "counts": null
+ },
+ {
+  "name": "df67ddd7",
+  "log": "[dfreview] setup done\nnpm error Test failed.\n[dfreview] /tmp has 523000 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "dfae38e9",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\n\n[output cut]\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\nExit status 2\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "e0205426",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n\nFound 1 error.\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\nsh: 1: node: not found\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "e0888b84",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nCompiling …\n\n[output cut]\n\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n      Tests  5 passed (5)\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "e0c81d4e",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\n\n[output cut]\n\nExit status 2\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "e1d43287",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 test /w/src\n> ./scripts/test.sh\n\n> widget@0.1.0 gen /w/src\n> dpm codegen-js .daml/dist/widget.dar -o gen\n\nsh: line 1: dpm: command not found\n ELIFECYCLE  Command failed with exit code 127.\n✓ quote\n✗ settle: balance 90 != 100\n✗ refund: no event\n2 of 10 checks did not pass\n ELIFECYCLE  Test failed. See above for more details.\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "e228af68",
+  "log": "==== 2 failed, 10 passed, 1 skipped, 3 deselected, 1 xfailed, 1 xpassed, 2 errors in 1.20s (0:00:01) ====\n",
+  "counts": {
+   "passed": 11,
+   "failed": 4,
+   "skipped": 5
+  }
+ },
+ {
+  "name": "e3642b0f",
+  "log": "> Task :test\nLedgerTest > a() PASSED\nLedgerTest > c() PASSED\n\n3 tests completed, 1 failed\n",
+  "counts": {
+   "passed": 2,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "e3b0c442",
+  "log": "",
+  "counts": null
+ },
+ {
+  "name": "e4458d22",
+  "log": "--- FAIL: TestWALRecoversAfterFullDisk (0.01s)\n    wal_test.go:88: Append: write segment 3: write /tmp/TestWALRecoversAfterFullDisk1234/001/seg-3: no space left on device\n    wal_test.go:91: after the failed append the log must stay readable: got 2 records, want 3\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s\nok  \texample.com/indexer/codec\t0.006s\nFAIL\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "e4992bd1",
+  "log": "daml/Main.daml:setup: ok, 2 active contracts, 3 transactions.\ndaml/Main.daml:transfers: failed\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "e4a54511",
+  "log": "[dfreview] setup done\n> ledger-client@1.2.0 test\n> jest\nFAIL test/client.test.ts\n  LedgerClient\n    ✓ rejects with ECONNREFUSED when the participant is down (12 ms)\n    ✕ parses a party id (5 ms)\n  ● LedgerClient › parses a party id\n    expect(received).toBe(expected) // Object.is equality\nTests:       1 failed, 1 passed, 2 total\nnpm error Lifecycle script `test` failed with error:\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "e4ff4447",
+  "log": "==== 12 passed in 0.41s\n",
+  "counts": null
+ },
+ {
+  "name": "e50b0076",
+  "log": "> widget@1.2.0 prepare\n> svelte-check\n\nsvelte-check found 0 errors and 0 warnings\n[dfreview] setup done\n\n> widget@1.2.0 test\n> node test.js\n\nthe transfer was not refused\nnpm error Lifecycle script `test` failed with error:\nnpm error code 1\n",
+  "counts": null
+ },
+ {
+  "name": "e5dd3f51",
+  "log": "# tests 7\n# pass 5\n# fail 1\n# skipped 1\n# todo 0\n",
+  "counts": {
+   "passed": 5,
+   "failed": 1,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "e6811f15",
+  "log": "==== 5 deselected in 0.10s ====\n",
+  "counts": null
+ },
+ {
+  "name": "e6fcf924",
+  "log": "[dfreview] setup done\n\n> sdk@1.0.0 test\n> jest\n\n  console.error\n    snapshot not saved, keeping the old one: Error: ENOSPC: no space left on device, write\n\n      at saveSnapshot (src/snapshot.ts:41:13)\n\n PASS  test/snapshot.test.ts\n FAIL  test/codec.test.ts\n  ● codec › round-trips an amount\n\n    expect(received).toEqual(expected) // deep equality\n\n    Expected: \"1.0000000000\"\n    Received: \"1.0\"\n\nTest Suites: 1 failed, 1 passed, 2 total\nTests:       1 failed, 7 passed, 8 total\n[dfreview] /tmp has 523000 of 524288 blocks free\n",
+  "counts": {
+   "passed": 7,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "e7859dde",
+  "log": "--- FAIL: TestWALRecoversAfterFullDisk (0.01s)\n    wal_test.go:88: Append: write segment 3: no space left on device\n    wal_test.go:91: after the failed append the log must stay readable: got 2 records, want 3\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s\nok  \texample.com/indexer/codec\t0.006s\nFAIL\n[dfreview] /tmp has 523000 of 524288 blocks free\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "e7978824",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nError: the environment variable ACME_DEPLOY_TOKEN is not set\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "e7cd5b18",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n\nFound 1 error.\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n FAIL  test/ledger.test.ts > submits\nError: getaddrinfo ENOTFOUND api.example.org\n      Tests  1 failed | 4 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 4,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "e973fed6",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\n@acme/ledger:build:  FAIL  test/ledger.test.ts > ledger > submits\n@acme/ledger:build: Error: connect ECONNREFUSED 127.0.0.1:6865\n@acme/ledger:build:  ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\n@acme/ledger:build: \n@acme/ledger:build:  Test Files  1 failed (1)\n@acme/ledger:build:       Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n FAIL  test/ledger.test.ts > ledger > submits\nError: connect ECONNREFUSED 127.0.0.1:6865\n      Tests  1 failed | 4 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 4,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "e9854547",
+  "log": "[dfreview] setup done\n\n> sdk@1.0.0 test\n> jest\n\n PASS  test/snapshot.test.ts\n FAIL  test/codec.test.ts\n  ● codec › round-trips an amount\n\n    Error: CANTON_TOKEN is not set\n\n    Expected: \"1.0000000000\"\n    Received: \"1.0\"\n\nTest Suites: 1 failed, 1 passed, 2 total\nTests:       1 failed, 7 passed, 8 total\n",
+  "counts": {
+   "passed": 7,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "ea2a3673",
+  "log": "not ok 1 - transfer amount is checked\n  ---\n  ...\nError: getaddrinfo ENOTFOUND api.example.com\n",
+  "counts": null
+ },
+ {
+  "name": "eb1bf22c",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n      Tests  5 passed (5)\n",
+  "counts": {
+   "passed": 5,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "eb5636db",
+  "log": "[dfreview] setup done\n\n> make test\n\nmake: dpm: No such file or directory\nmake: *** [Makefile:3: test] Error 127\nnpm error Lifecycle script `test` failed with error:\nnpm error code 2\nnpm error path /w/src\nnpm error command failed\nnpm error command sh -c make test\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "ebd9d706",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b && vitest run --project ledger\n FAIL  test/ledger.test.ts > ledger > submits\nError: getaddrinfo ENOTFOUND ledger.example.org\n ❯ TCPConnectWrap.afterConnect [as oncomplete] node:net:1611:16\n\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n ELIFECYCLE  Command failed with exit code 1.\n[dfreview] build exited 1\n\n> widget@0.1.0 test /w/src\n> vitest run\n\n FAIL  test/ledger.test.ts > ledger > submits\nError: getaddrinfo ENOTFOUND ledger.example.org\n      Tests  1 failed | 4 passed (5)\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": {
+   "passed": 4,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "ecf76c19",
+  "log": "[dfreview] setup done\n> pnpm -r test\npackages/a test$ tsc --noEmit\npackages/b test$ dpm build\npackages/a test: src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.\npackages/b test: sh: line 1: dpm: command not found\npackages/b test: Failed\npackages/a test: Failed\n/w/src/packages/a:\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @acme/a@1.0.0 test: `tsc --noEmit`\nExit status 2\n ELIFECYCLE  Test failed. See above for more details.\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "eefd38b1",
+  "log": "[dfreview] setup done\nTests:       2 failed, 3 passed, 5 total\n",
+  "counts": {
+   "passed": 3,
+   "failed": 2,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "f03376e1",
+  "log": "error: rustc 1.95.0 is not supported by the following package:\n  wasmtime@50.0.0 requires rustc 1.97.0\n",
+  "counts": null
+ },
+ {
+  "name": "f0bba333",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 build /w/src\n> tsc -b\n\nsrc/cart.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.\n\nFound 1 error.\n ELIFECYCLE  Command failed with exit code 2.\n[dfreview] build exited 2\n\n> widget@0.1.0 test /w/src\n> vitest run\n\nsh: 1: vitest: not found\n ELIFECYCLE  Test failed. See above for more details.\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "f0ea7aa1",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 test /w/src\n> ./scripts/test.sh\n\n./scripts/test.sh: line 2: pnpm: command not found\n✓ quote\n✗ settle: balance 90 != 100\n2 of 10 checks did not pass\nnpm error Lifecycle script `test` failed with error:\nnpm error code 1\nnpm error path /w/src\nnpm error command failed\nnpm error command sh -c ./scripts/test.sh\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "f1fddfb9",
+  "log": "PASS src/a.test.ts\nTests: 12 passed, 12 total\n",
+  "counts": {
+   "passed": 12,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "f25013cf",
+  "log": "==== 12 passed in total ====\n",
+  "counts": null
+ },
+ {
+  "name": "f31365b0",
+  "log": "> Task :compileJava FAILED\nerror: Source option 7 is no longer supported. Use 8 or later.\n",
+  "counts": null
+ },
+ {
+  "name": "f369efe6",
+  "log": "[dfreview] setup done\n ✓ test/party.test.js (3 tests) 1ms\n FAIL  test/ledger.test.js > submits a command\nError: connect ECONNREFUSED 127.0.0.1:6865\n\n Test Files  1 failed | 1 passed (2)\n      Tests  1 failed | 3 passed (4)\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "f57b50a0",
+  "log": "ok  \tgithub.com/x/pkg/codec\t0.012s\n{\"level\":\"fatal\",\"error\":\"Get \\\"http://unix.sock/_ping\\\": dial unix /var/run/docker.sock: connect: no such file or directory\",\"message\":\"Could not ping docker\"}\nFAIL\tgithub.com/x/pkg/service/topology\t0.039s\nFAIL\n",
+  "counts": {
+   "passed": 1,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "f7332b01",
+  "log": "test result: ok. 2 passed; 0 failed; 1 ignored\n  7 passing (9ms)\n  1 failing\n",
+  "counts": {
+   "passed": 9,
+   "failed": 1,
+   "skipped": 1
+  }
+ },
+ {
+  "name": "f755bcc6",
+  "log": "[dfreview] setup done\nPASS src/util.test.ts\nFAIL src/ledger.test.ts\n  console.error\n    ledger answered: rejected\n        at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1555:16)\n\n  ● ledger › submits a transfer\n\n    expect(received).toBe(expected) // Object.is equality\n\n    Expected: \"ok\"\n    Received: undefined\n\nTests:       1 failed, 3 passed, 4 total\n",
+  "counts": {
+   "passed": 3,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "f7d3a161",
+  "log": "go: writing stat cache: write error: no space left on device\nFAIL\texample.com/indexer/wal [build failed]\n[dfreview] /tmp has 31458 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "f8929b29",
+  "log": "[dfreview] setup done\n\n> widget@0.1.0 test /w/src\n> ./scripts/test.sh\n\n./scripts/test.sh: line 4: yarn: command not found\n/w/src/test/e2e.js:41\nTypeError: Cannot read properties of undefined (reading 'reduce')\n    at checkout (/w/src/src/cart.js:41:31)\nNode.js v22.22.1\nnpm error Lifecycle script `test` failed with error:\nnpm error code 1\nnpm error path /w/src\nnpm error command failed\nnpm error command sh -c ./scripts/test.sh\n\n[dfreview] /tmp has 524036 of 524288 blocks free\n",
+  "counts": null
+ },
+ {
+  "name": "f9d8522e",
+  "log": "@acme/daml:test: Main.daml:setup: ok, 3 active contracts, 4 transactions.\n",
+  "counts": {
+   "passed": 1,
+   "failed": 0,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "f9f5a534",
+  "log": "--- FAIL: TestWAL (0.01s)\n    wal_test.go:88: write segment 3: no space left on device\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s\nFAIL\n[dfreview] /tmp has 600000 of 524288 blocks free\n",
+  "counts": {
+   "passed": 0,
+   "failed": 1,
+   "skipped": 0
+  }
+ },
+ {
+  "name": "fcf8d2b6",
+  "log": "Tests:       1 failed, 2 skipped, 1 todo, 15 passed, 19 total\n",
+  "counts": {
+   "passed": 15,
+   "failed": 1,
+   "skipped": 3
+  }
+ }
+]

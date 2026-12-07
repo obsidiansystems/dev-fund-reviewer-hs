@@ -47,8 +47,6 @@ data Code
     CodeIgnored
   | -- | A bot account made the event.
     CodeBot
-  | -- | The event is on a pull request.
-    CodePullRequest
   | -- | Not a milestone issue.
     CodeNotMilestone
   | -- | The comment or body is not a delivery report.

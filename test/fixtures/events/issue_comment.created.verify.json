@@ -1,0 +1,119 @@
+{
+  "action": "created",
+  "issue": {
+    "url": "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/90001",
+    "repository_url": "https://api.github.com/repos/canton-foundation/canton-dev-fund",
+    "labels_url": "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/90001/labels{/name}",
+    "comments_url": "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/90001/comments",
+    "events_url": "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/90001/events",
+    "html_url": "https://github.com/canton-foundation/canton-dev-fund/issues/90001",
+    "id": 3900090001,
+    "node_id": "I_90001",
+    "number": 90001,
+    "locked": false,
+    "assignee": null,
+    "assignees": [],
+    "milestone": null,
+    "comments": 4,
+    "created_at": "2026-09-01T10:00:00Z",
+    "updated_at": "2026-10-28T09:00:00Z",
+    "closed_at": null,
+    "author_association": "NONE",
+    "active_lock_reason": null,
+    "reactions": {
+      "url": "",
+      "total_count": 0,
+      "+1": 0,
+      "-1": 0,
+      "laugh": 0,
+      "hooray": 0,
+      "confused": 0,
+      "heart": 0,
+      "rocket": 0,
+      "eyes": 0
+    },
+    "timeline_url": "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/90001/timeline",
+    "performed_via_github_app": null,
+    "state_reason": null,
+    "title": "PR #90000 — Milestone 1: Ledger client",
+    "user": {
+      "login": "github-actions[bot]",
+      "id": 41898282,
+      "node_id": "U_41898282",
+      "avatar_url": "https://avatars.githubusercontent.com/u/41898282?v=4",
+      "url": "https://api.github.com/users/github-actions%5Bbot%5D",
+      "html_url": "https://github.com/apps/github-actions",
+      "type": "Bot",
+      "site_admin": false
+    },
+    "labels": [
+      {
+        "id": 11,
+        "node_id": "LA_11",
+        "url": "https://api.github.com/repos/canton-foundation/canton-dev-fund/labels/milestone-tracking",
+        "name": "milestone-tracking",
+        "color": "ededed",
+        "default": false,
+        "description": null
+      }
+    ],
+    "state": "open",
+    "body": "Parent: #90000\nPR: https://github.com/canton-foundation/canton-dev-fund/pull/90000\n\n### Milestone 1: Ledger client\n- **Deliverables:**\n  - Ledger client library with transaction streaming.\n- **Acceptance:** the test suite passes against a local Canton node."
+  },
+  "comment": {
+    "url": "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/comments/7000000005",
+    "html_url": "https://github.com/canton-foundation/canton-dev-fund/issues/90001#issuecomment-7000000005",
+    "issue_url": "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/90001",
+    "id": 7000000005,
+    "node_id": "IC_7000000005",
+    "user": {
+      "login": "carol-sig",
+      "id": 1003,
+      "node_id": "U_1003",
+      "avatar_url": "https://avatars.githubusercontent.com/u/1003?v=4",
+      "url": "https://api.github.com/users/carol-sig",
+      "html_url": "https://github.com/carol-sig",
+      "type": "User",
+      "site_admin": false
+    },
+    "created_at": "2026-10-28T12:00:00Z",
+    "updated_at": "2026-10-28T12:00:00Z",
+    "author_association": "CONTRIBUTOR",
+    "body": "/verify",
+    "reactions": {
+      "url": "",
+      "total_count": 0,
+      "+1": 0,
+      "-1": 0,
+      "laugh": 0,
+      "hooray": 0,
+      "confused": 0,
+      "heart": 0,
+      "rocket": 0,
+      "eyes": 0
+    },
+    "performed_via_github_app": null
+  },
+  "repository": {
+    "id": 900000001,
+    "name": "canton-dev-fund",
+    "full_name": "canton-foundation/canton-dev-fund",
+    "private": false,
+    "html_url": "https://github.com/canton-foundation/canton-dev-fund",
+    "default_branch": "main"
+  },
+  "organization": {
+    "login": "canton-foundation",
+    "id": 900000002
+  },
+  "sender": {
+    "login": "carol-sig",
+    "id": 1003,
+    "node_id": "U_1003",
+    "avatar_url": "https://avatars.githubusercontent.com/u/1003?v=4",
+    "url": "https://api.github.com/users/carol-sig",
+    "html_url": "https://github.com/carol-sig",
+    "type": "User",
+    "site_admin": false
+  }
+}

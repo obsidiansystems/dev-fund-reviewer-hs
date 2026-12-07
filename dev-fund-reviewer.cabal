@@ -214,6 +214,12 @@ library
     Dfreview.Sandbox.Localnet.Tree
     Dfreview.Sandbox.Names
     Dfreview.Sandbox.Output
+    Dfreview.Sandbox.Output.Counts
+    Dfreview.Sandbox.Output.Counts.Cargo
+    Dfreview.Sandbox.Output.Counts.Go
+    Dfreview.Sandbox.Output.Counts.Jvm
+    Dfreview.Sandbox.Output.Counts.Skip
+    Dfreview.Sandbox.Output.Counts.Summary
     Dfreview.Sandbox.Plan
     Dfreview.Sandbox.Plan.Common
     Dfreview.Sandbox.Plan.Daml
@@ -256,6 +262,7 @@ library
     Dfreview.Spec.Wide
     Dfreview.State
     Dfreview.Text
+    Dfreview.Text.Letters
     Dfreview.Toml
     Dfreview.Trigger
     Dfreview.Trigger.Commands
@@ -263,6 +270,7 @@ library
     Dfreview.Trigger.Event
     Dfreview.Trigger.Facts
     Dfreview.Trigger.History
+    Dfreview.Trigger.Payload
     Dfreview.Trigger.Status
     Dfreview.Types.Artifacts
     Dfreview.Types.Check
@@ -392,6 +400,7 @@ test-suite spec
     Dfreview.Sandbox.Localnet.ProvisionSpec
     Dfreview.Sandbox.Localnet.TreeSpec
     Dfreview.Sandbox.NamesSpec
+    Dfreview.Sandbox.Output.CountsSpec
     Dfreview.Sandbox.OutputSpec
     Dfreview.Sandbox.PlanSpec
     Dfreview.Sandbox.ProxySpec
@@ -407,6 +416,7 @@ test-suite spec
     Dfreview.StateSpec
     Dfreview.Trigger.CommandsSpec
     Dfreview.Trigger.HistorySpec
+    Dfreview.Trigger.PayloadSpec
     Dfreview.Trigger.RedecideSpec
     Dfreview.Trigger.StatusSpec
     Dfreview.TriggerSpec

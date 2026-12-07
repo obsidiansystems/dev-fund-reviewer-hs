@@ -25,6 +25,7 @@ import Dfreview.Sandbox.Images (Images (..))
 import Dfreview.Sandbox.Localnet.Attach (Attached (..), localnetPrelude)
 import Dfreview.Sandbox.Names
 import Dfreview.Sandbox.Output
+import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Sandbox.Proxy (HostGroups, accessLogLines, refusedHosts)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), RunRecord (..))

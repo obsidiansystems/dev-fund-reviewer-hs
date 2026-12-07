@@ -20,7 +20,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Text (readAs)
+import Dfreview.Text.Letters (readAs)
 
 -- | Legal forms, dropped from the end of a name: @Noders LLC@ and
 -- @Acme, Inc.@ name Noders and Acme.

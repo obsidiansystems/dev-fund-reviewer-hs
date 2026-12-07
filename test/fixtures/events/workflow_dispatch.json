@@ -1,0 +1,31 @@
+{
+  "inputs": {
+    "issue": "90001",
+    "mode": "measure",
+    "comment_id": "7000000003"
+  },
+  "ref": "refs/heads/main",
+  "repository": {
+    "id": 900000001,
+    "name": "canton-dev-fund",
+    "full_name": "canton-foundation/canton-dev-fund",
+    "private": false,
+    "html_url": "https://github.com/canton-foundation/canton-dev-fund",
+    "default_branch": "main"
+  },
+  "organization": {
+    "login": "canton-foundation",
+    "id": 900000002
+  },
+  "sender": {
+    "login": "dave-staff",
+    "id": 1004,
+    "node_id": "U_1004",
+    "avatar_url": "https://avatars.githubusercontent.com/u/1004?v=4",
+    "url": "https://api.github.com/users/dave-staff",
+    "html_url": "https://github.com/dave-staff",
+    "type": "User",
+    "site_admin": false
+  },
+  "workflow": ".github/workflows/dfreview-events.yml"
+}
