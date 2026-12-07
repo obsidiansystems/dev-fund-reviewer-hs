@@ -7,7 +7,7 @@ module Dfreview.Agent.PassesSpec (spec) where
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Dfreview.Agent.Passes (finishAssessment, notReached, notRefuted)
-import Dfreview.Agent.Tools.Decide (runsRefusal)
+import Dfreview.Agent.Tools.Verdicts (runsRefusal)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))

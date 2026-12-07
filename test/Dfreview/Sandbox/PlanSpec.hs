@@ -6,7 +6,7 @@ import Data.Either (isRight)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Config (ContainerLimits (..), TestLimits (..))
+import Dfreview.Config.Limits (ContainerLimits (..), TestLimits (..))
 import Dfreview.Sandbox.Localnet (Bundle (..), Versions (..))
 import Dfreview.Sandbox.Plan
 import Dfreview.Sandbox.Plan.Daml (damlPackages)

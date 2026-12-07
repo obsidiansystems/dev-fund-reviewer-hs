@@ -6,7 +6,7 @@ module Dfreview.Evidence.SignalsSpec (spec) where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Dfreview.Evidence.Checklist (Condition (..), Signal (..))
+import Dfreview.Evidence.Checklist.Words (Condition (..), Signal (..))
 import Dfreview.Evidence.Signals (Answer (..), condition, factsOf, signal)
 import Dfreview.Types.Milestone
   ( Context (..)

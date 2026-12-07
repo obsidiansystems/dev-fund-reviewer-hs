@@ -29,7 +29,7 @@
         ] ++ map (folder: ./. + "/${folder}") instructions);
       };
 
-      # Programs the bot runs: tar unpacks a delivered repository's archive.
+      # Programs the bot runs: on the test host, tar unpacks LocalNet's release.
       runtimePrograms = [ pkgs.gnutar pkgs.gzip ];
 
       dfreview = pkgs.haskell.lib.compose.overrideCabal (old: {
@@ -45,6 +45,23 @@
           done
         '';
       }) (haskellPackages.callCabal2nix "dev-fund-reviewer" src { });
+
+      # The programs of one commit: each knows the commit it was built
+      # from, as DFREVIEW_TOOL_COMMIT. The review names that commit, and the
+      # test host takes only plans of its own commit. A tree with changes
+      # that are not committed has no commit to name. This is a wrapper
+      # around the build, so that a commit that changes no source builds
+      # nothing again.
+      dfreviewAt = pkgs.symlinkJoin {
+        name = "dev-fund-reviewer-${self.shortRev or "uncommitted"}";
+        paths = [ dfreview ];
+        nativeBuildInputs = [ pkgs.makeWrapper ];
+        postBuild = lib.optionalString (self ? rev) ''
+          for program in $out/bin/*; do
+            wrapProgram "$program" --set DFREVIEW_TOOL_COMMIT ${self.rev}
+          done
+        '';
+      };
 
       # The formatter and the linter, at the versions the lint check uses.
       linters = [ haskellPackages.fourmolu haskellPackages.hlint ];
@@ -68,7 +85,7 @@
     in
     {
       # dfreview, dfreview-write and dfreview-host. The build runs the tests.
-      packages.${system}.default = dfreview;
+      packages.${system}.default = dfreviewAt;
 
       checks.${system} = {
         default = dfreview;

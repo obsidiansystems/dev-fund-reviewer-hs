@@ -9,21 +9,27 @@ module Dfreview.Board.GitHub
   ) where
 
 import Control.Monad (unless, when)
-import Data.Aeson (FromJSON (..), Value, genericParseJSON, object, withObject, (.!=), (.:), (.:?), (.=))
-import Data.Aeson.Types (Object, Parser)
+import Data.Aeson (Value, object, (.=))
 import Data.List (nub, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time (UTCTime)
 import Dfreview.Board (BoardView (..), StatusChange (..))
+import Dfreview.Board.GitHub.Answers
+  ( BoardQuery (queryOrganization)
+  , FieldNode (fieldNodeId, fieldNodeName, fieldNodeOptions, fieldNodeType)
+  , ItemAnswer (answerAuthor, answerChanges, answerCreatedAt, answerItems, answerItemsTotal, answerLabels, answerLabelsTotal, answerNumber, answerRepository, answerState, answerTitle, answerUpdatedAt, answerUrl)
+  , ItemNode (itemNodeArchived, itemNodeId, itemNodeProject, itemNodeStatus)
+  , OptionNode (optionNodeId, optionNodeName)
+  , OrgNode (orgProjectV2)
+  , ProjectNode (projectNodeClosed, projectNodeField, projectNodeId, projectNodeTitle)
+  , StatusChangeNode (statusActorLogin, statusActorType, statusAt, statusAutomated, statusProject)
+  )
 import Dfreview.Config (BoardConfig (..))
 import Dfreview.GitHub (GhError, GitHub, Issue (..), describeError, ghGraphql)
-import Dfreview.Json (recordOptions)
 import Dfreview.Kind (isMilestoneIssue)
-import GHC.Generics (Generic)
 
 -- | The ids a run resolved: the project, the field, the item, and the id of
 -- every option the config names. The item is 'Nothing' when the issue is not
@@ -223,146 +229,3 @@ itemQuery =
 setStatusMutation :: Text
 setStatusMutation =
   "mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) { updateProjectV2ItemFieldValue(input: { projectId: $project, itemId: $item, fieldId: $field, value: { singleSelectOptionId: $option } }) { projectV2Item { id } } }"
-
--- ---------------------------------------------------------------------------
--- The answers
-
-newtype BoardQuery = BoardQuery {queryOrganization :: Maybe OrgNode}
-
-newtype OrgNode = OrgNode {orgProjectV2 :: Maybe ProjectNode}
-
-data ProjectNode = ProjectNode
-  { projectNodeId :: Text
-  , projectNodeTitle :: Text
-  , projectNodeClosed :: Bool
-  , projectNodeField :: Maybe FieldNode
-  }
-  deriving stock Generic
-
-data FieldNode = FieldNode
-  { fieldNodeType :: Text
-  , fieldNodeId :: Text
-  , fieldNodeName :: Text
-  , fieldNodeOptions :: [OptionNode]
-  }
-
-data OptionNode = OptionNode
-  { optionNodeId :: Text
-  , optionNodeName :: Text
-  }
-  deriving stock Generic
-
-instance FromJSON BoardQuery where
-  parseJSON = withObject "board" $ \o -> BoardQuery <$> o .:? "organization"
-
-instance FromJSON OrgNode where
-  parseJSON = withObject "organization" $ \o -> OrgNode <$> o .:? "projectV2"
-
-instance FromJSON ProjectNode where
-  parseJSON = genericParseJSON (recordOptions "projectNode")
-
-instance FromJSON OptionNode where
-  parseJSON = genericParseJSON (recordOptions "optionNode")
-
-instance FromJSON FieldNode where
-  parseJSON = withObject "field" $ \o -> do
-    typeName <- o .: "__typename"
-    -- A field of another type has no id, name or options in the answer.
-    if typeName /= ("ProjectV2SingleSelectField" :: Text)
-      then pure FieldNode{fieldNodeType = typeName, fieldNodeId = "", fieldNodeName = "", fieldNodeOptions = []}
-      else do
-        fieldId <- o .: "id"
-        name <- o .: "name"
-        options <- o .:? "options" .!= []
-        pure FieldNode{fieldNodeType = typeName, fieldNodeId = fieldId, fieldNodeName = name, fieldNodeOptions = options}
-
-data ItemAnswer = ItemAnswer
-  { answerRepository :: Text
-  , answerState :: Text
-  , answerTitle :: Text
-  , answerNumber :: Int
-  , answerAuthor :: Text
-  , answerCreatedAt :: UTCTime
-  , answerUpdatedAt :: UTCTime
-  , answerUrl :: Text
-  , answerLabelsTotal :: Int
-  , answerLabels :: [Text]
-  , answerItemsTotal :: Int
-  , answerItems :: [Maybe ItemNode]
-  -- ^ 'Nothing' for an item GitHub returned as null.
-  , answerChanges :: [StatusChangeNode]
-  }
-
-data ItemNode = ItemNode
-  { itemNodeId :: Text
-  , itemNodeProject :: Maybe Text
-  , itemNodeArchived :: Bool
-  , itemNodeStatus :: Maybe Text
-  }
-
-data StatusChangeNode = StatusChangeNode
-  { statusAt :: Maybe UTCTime
-  , statusAutomated :: Bool
-  , statusActorType :: Maybe Text
-  , statusActorLogin :: Maybe Text
-  , statusProject :: Maybe Text
-  }
-
--- | The @id@ of a nested object such as @project { id }@, when present.
-nestedId :: Maybe Value -> Parser (Maybe Text)
-nestedId = maybe (pure Nothing) (withObject "node" (fmap Just . (.: "id")))
-
-instance FromJSON ItemNode where
-  parseJSON = withObject "item" $ \o -> do
-    itemId <- o .: "id"
-    project <- o .:? "project" >>= nestedId
-    archived <- o .: "isArchived"
-    status <- o .:? "fieldValueByName" >>= maybe (pure Nothing) (withObject "field value" (.:? "name"))
-    pure ItemNode{itemNodeId = itemId, itemNodeProject = project, itemNodeArchived = archived, itemNodeStatus = status}
-
-instance FromJSON ItemAnswer where
-  parseJSON = withObject "issue" $ \o -> do
-    repository <- o .: "repository" >>= withObject "repository" (.: "nameWithOwner")
-    author <- o .:? "author" >>= maybe (pure "") (withObject "author" (.: "login"))
-    (labelsTotal, labels) <- o .: "labels" >>= withObject "labels" (\l -> (,) <$> l .: "totalCount" <*> (l .: "nodes" >>= mapM (withObject "label" (.: "name"))))
-    (itemsTotal, items) <- o .: "projectItems" >>= withObject "items" (\i -> (,) <$> i .: "totalCount" <*> (i .: "nodes" >>= traverse (traverse parseJSON)))
-    changes <- o .: "timelineItems" >>= withObject "timeline" (\t -> t .: "nodes" >>= traverse (traverse parseJSON))
-    state <- o .: "state"
-    title <- o .: "title"
-    number <- o .: "number"
-    createdAt <- o .: "createdAt"
-    updatedAt <- o .: "updatedAt"
-    url <- o .: "url"
-    pure
-      ItemAnswer
-        { answerRepository = repository
-        , answerState = state
-        , answerTitle = title
-        , answerNumber = number
-        , answerAuthor = author
-        , answerCreatedAt = createdAt
-        , answerUpdatedAt = updatedAt
-        , answerUrl = url
-        , answerLabelsTotal = labelsTotal
-        , answerLabels = labels
-        , answerItemsTotal = itemsTotal
-        , answerItems = items
-        , answerChanges = catMaybes changes
-        }
-
-instance FromJSON StatusChangeNode where
-  parseJSON = withObject "status change" $ \o -> do
-    at <- o .:? "createdAt"
-    automated <- o .:? "wasAutomated" .!= False
-    actor <- o .:? "actor" :: Parser (Maybe Object)
-    actorType <- maybe (pure Nothing) (.:? "__typename") actor
-    actorLogin <- maybe (pure Nothing) (.:? "login") actor
-    project <- o .:? "project" >>= nestedId
-    pure
-      StatusChangeNode
-        { statusAt = at
-        , statusAutomated = automated
-        , statusActorType = actorType
-        , statusActorLogin = actorLogin
-        , statusProject = project
-        }

@@ -47,6 +47,7 @@ import Dfreview.Host.Admin.ReapSpec qualified
 import Dfreview.Host.Admin.SliceSpec qualified
 import Dfreview.Host.OidcSpec qualified
 import Dfreview.Host.PlanSpec qualified
+import Dfreview.Host.Queue.StoreSpec qualified
 import Dfreview.Host.QueueSpec qualified
 import Dfreview.Job.ChecksSpec qualified
 import Dfreview.Job.ManifestSpec qualified
@@ -81,6 +82,7 @@ import Dfreview.Spec.SectionsSpec qualified
 import Dfreview.Spec.SentencesSpec qualified
 import Dfreview.StateSpec qualified
 import Dfreview.Trigger.CommandsSpec qualified
+import Dfreview.Trigger.HistorySpec qualified
 import Dfreview.Trigger.RedecideSpec qualified
 import Dfreview.Trigger.StatusSpec qualified
 import Dfreview.TriggerSpec qualified
@@ -88,6 +90,7 @@ import Dfreview.Verify.ClaimsSpec qualified
 import Dfreview.Verify.TrustSpec qualified
 import Dfreview.Verify.VerdictsSpec qualified
 import Dfreview.Verify.WordingSpec qualified
+import Dfreview.Workspace.ArchiveSpec qualified
 import Dfreview.WorkspaceSpec qualified
 import Dfreview.Write.CheckSpec qualified
 import Test.Hspec (hspec)
@@ -139,6 +142,7 @@ main = hspec $ do
   Dfreview.Host.Admin.SliceSpec.spec
   Dfreview.Host.OidcSpec.spec
   Dfreview.Host.PlanSpec.spec
+  Dfreview.Host.Queue.StoreSpec.spec
   Dfreview.Host.QueueSpec.spec
   Dfreview.Job.ChecksSpec.spec
   Dfreview.Job.ManifestSpec.spec
@@ -173,6 +177,7 @@ main = hspec $ do
   Dfreview.Spec.SentencesSpec.spec
   Dfreview.StateSpec.spec
   Dfreview.Trigger.CommandsSpec.spec
+  Dfreview.Trigger.HistorySpec.spec
   Dfreview.Trigger.RedecideSpec.spec
   Dfreview.Trigger.StatusSpec.spec
   Dfreview.TriggerSpec.spec
@@ -180,5 +185,6 @@ main = hspec $ do
   Dfreview.Verify.TrustSpec.spec
   Dfreview.Verify.VerdictsSpec.spec
   Dfreview.Verify.WordingSpec.spec
+  Dfreview.Workspace.ArchiveSpec.spec
   Dfreview.WorkspaceSpec.spec
   Dfreview.Write.CheckSpec.spec

@@ -13,7 +13,8 @@ module Dfreview.Agent.Pass
 import Data.Aeson (Value)
 import Data.Text (Text)
 import Data.Time (UTCTime)
-import Dfreview.Config (PassCaps, Price (..), Usage)
+import Dfreview.Config.Limits (PassCaps)
+import Dfreview.Config.Prices (Price (..), Usage)
 
 -- | Something the model may call. A tool reads and updates the pass's
 -- state and answers with JSON; an answer made by 'failure' tells the

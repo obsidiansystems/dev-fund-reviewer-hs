@@ -1,0 +1,116 @@
+-- | The limits of one review, read from @config/limits.json@. They say how long
+-- a review may take, how much it reads, what the test environment gives a run,
+-- and what the model passes may spend.
+module Dfreview.Config.Limits
+  ( ReviewLimits (..)
+  , ReadLimits (..)
+  , ContainerLimits (..)
+  , TestLimits (..)
+  , PassCaps (..)
+  , ModelLimits (..)
+  , Tolerance (..)
+  , Limits (..)
+  , loadLimits
+  ) where
+
+import Data.Aeson (FromJSON (..), genericParseJSON)
+import Data.Map.Strict (Map)
+import Data.Text (Text)
+import Dfreview.Config (Root, loadJson)
+import Dfreview.Json (recordOptions)
+import GHC.Generics (Generic)
+
+data ReviewLimits = ReviewLimits
+  { reviewMinutes :: Int
+  , reviewRunsPerDay :: Int
+  -- ^ The charged runs of one milestone issue in a UTC day.
+  , reviewReviewsPerDay :: Int
+  -- ^ The reviews of all issues together in a UTC day.
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance FromJSON ReviewLimits where parseJSON = genericParseJSON (recordOptions "review")
+
+data ReadLimits = ReadLimits
+  { readLinksPerReport :: Int
+  , readReposPerReport :: Int
+  , readBodyBytes :: Int
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance FromJSON ReadLimits where parseJSON = genericParseJSON (recordOptions "read")
+
+data ContainerLimits = ContainerLimits
+  { containerCpus :: Int
+  , containerMemoryGiB :: Int
+  , containerPids :: Int
+  , containerTmpGiB :: Int
+  , containerLogMiB :: Int
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance FromJSON ContainerLimits where parseJSON = genericParseJSON (recordOptions "container")
+
+data TestLimits = TestLimits
+  { testMinutesPerReview :: Int
+  , testMinutesPerStep :: Int
+  , testPlannedRuns :: Int
+  , testAgentRuns :: Int
+  , testContainer :: ContainerLimits
+  , testDiskGiB :: Int
+  -- ^ The size of the disk all runs of one review share.
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance FromJSON TestLimits where parseJSON = genericParseJSON (recordOptions "test")
+
+-- | What one model pass may use before it is stopped.
+data PassCaps = PassCaps
+  { capTurns :: Int
+  , capToolCalls :: Int
+  , capInputTokens :: Int
+  , capOutputTokens :: Int
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance FromJSON PassCaps where parseJSON = genericParseJSON (recordOptions "cap")
+
+data ModelLimits = ModelLimits
+  { modelName :: Text
+  , modelUsdPerReview :: Double
+  , modelMaxOutputTokens :: Int
+  -- ^ The longest answer one turn may have.
+  , modelContextWindow :: Int
+  -- ^ How many tokens the model takes in one request and its answer together.
+  , modelPasses :: Map Text PassCaps
+  -- ^ By pass: @evidence@, @investigate@, @runs@, @refute@.
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance FromJSON ModelLimits where parseJSON = genericParseJSON (recordOptions "model")
+
+-- | How far a change to the instructions or the model may lower the eval's
+-- results before the eval gate fails it.
+data Tolerance = Tolerance
+  { toleranceAgreementPoints :: Double
+  , toleranceFewerCaught :: Int
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance FromJSON Tolerance where parseJSON = genericParseJSON (recordOptions "tolerance")
+
+-- | @config/limits.json@
+data Limits = Limits
+  { limitsReview :: ReviewLimits
+  , limitsReads :: ReadLimits
+  , limitsTestEnvironment :: TestLimits
+  , limitsModel :: ModelLimits
+  , limitsTolerance :: Tolerance
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance FromJSON Limits where parseJSON = genericParseJSON (recordOptions "limits")
+
+-- | @config/limits.json@.
+loadLimits :: Root -> IO Limits
+loadLimits root = loadJson root "config/limits.json"

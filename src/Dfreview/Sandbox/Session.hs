@@ -17,7 +17,7 @@ import Control.Monad (join)
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Config (TestLimits (..))
+import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Sandbox.Disk (Workspace (..), withWorkspace)
 import Dfreview.Sandbox.Docker
 import Dfreview.Sandbox.Images (Images (..))

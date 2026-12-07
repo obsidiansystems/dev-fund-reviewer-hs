@@ -8,10 +8,15 @@ module Dfreview.Host.Plan
   , parseBody
   , planIdOf
   , digestOf
+
+    -- * The commit of the bot that made a plan
+  , planCommit
+  , commitRefusal
+  , isCommit
   ) where
 
-import Data.Aeson (FromJSON (..), Value, eitherDecodeStrict', withObject, withScientific, (.:))
-import Data.Aeson.Types (Parser)
+import Data.Aeson (FromJSON (..), Value, decodeStrict', eitherDecodeStrict', withObject, withScientific, (.:))
+import Data.Aeson.Types (Parser, parseMaybe)
 import Data.ByteString (ByteString)
 import Data.Scientific (toBoundedInteger)
 import Data.Text (Text)
@@ -96,3 +101,32 @@ planIdOf = T.take 32 . sha256Hex
 -- | The digest of one artifact, for a test that builds a plan.
 digestOf :: ArtifactText -> Text
 digestOf = artifactSha256
+
+-- | The commit of the bot that made a plan, as its @start.json@ names it.
+-- Nothing when it names none.
+planCommit :: PlanBody -> Maybe Text
+planCommit body = do
+  start <- decodeStrict' (TE.encodeUtf8 (artifactText (bodyStart body)))
+  commit <- parseMaybe (withObject "start.json" (\o -> o .: "bot" >>= (.: "commit"))) start
+  if isCommit commit then Just commit else Nothing
+
+-- | Why the host does not take a plan of this commit, or nothing when it
+-- is the host's own.
+--
+-- A plan carries no commands: the host works them out from the plan with
+-- its own code. A host at another commit than the bot that made the plan
+-- could work out other commands than the review expects, so the host takes
+-- only plans of the commit it was built from. The Fund pins that commit
+-- for the jobs, so the host is then at the pinned commit too. The plan's
+-- commit is in @start.json@, whose digest the plan's token covers.
+commitRefusal :: Maybe Text -> Maybe Text -> Maybe Text
+commitRefusal own planned = case (own, planned) of
+  (Nothing, _) -> Just "This test host does not know which commit of the bot it was built from, so it takes no plan."
+  (_, Nothing) -> Just "The plan's start.json does not name the commit of the bot that made it."
+  (Just here, Just there)
+    | here == there -> Nothing
+    | otherwise -> Just ("The plan was made by the bot at commit " <> there <> ", and this test host was built from commit " <> here <> ".")
+
+-- | Whether a text is a full commit id: 40 hex characters.
+isCommit :: Text -> Bool
+isCommit text = T.length text == 40 && T.all (`elem` ("0123456789abcdef" :: String)) text

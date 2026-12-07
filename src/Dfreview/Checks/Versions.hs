@@ -7,7 +7,7 @@ import Data.List (nub)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Config (check)
+import Dfreview.Config.Rules (check)
 import Dfreview.Markdown (ownText)
 import Dfreview.Regex (Regex, allCaptures, regex)
 import Dfreview.Registry (Published (..), versionHistory)

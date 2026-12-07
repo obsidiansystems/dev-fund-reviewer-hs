@@ -12,7 +12,8 @@ module Dfreview.Evidence.Signals
   , condition
   ) where
 
-import Dfreview.Evidence.Checklist (Signal (..))
+import Dfreview.Evidence.Checklist.Words (Signal (..))
+import Dfreview.Evidence.Signals.Assurances
 import Dfreview.Evidence.Signals.Conditions (condition)
 import Dfreview.Evidence.Signals.Facts (Answer (..), Facts (..), factsOf)
 import Dfreview.Evidence.Signals.Kinds

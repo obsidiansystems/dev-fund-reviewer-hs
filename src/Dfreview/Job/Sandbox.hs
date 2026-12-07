@@ -15,7 +15,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Dfreview.Artifact (Name (..))
-import Dfreview.Config (Limits (..), Root (..))
+import Dfreview.Config (Root (..))
+import Dfreview.Config.Limits (Limits (..))
 import Dfreview.GitHub (GhError (..), describeError, ghRaw)
 import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
 import Dfreview.Json (sha1Hex)

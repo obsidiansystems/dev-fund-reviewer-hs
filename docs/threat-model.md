@@ -96,9 +96,9 @@ From the outside in:
 - Left: a listed reviewer can link any account that posted a report on the issue (`/verify @login`).
 
 **T2. A grantee runs up cost or uses up a milestone's runs.**
-- Mitigation: three charged runs per milestone issue per UTC day, report edits included (`config/limits.json`). Each review has a 120-minute deadline and a USD 15 model cap. Only one review runs per issue at a time.
-- Where: `Trigger.Decision.admit`; `State`; `Agent.Budget`, `Agent.Loop.runPass`.
-- Left: the limit is per issue, so a grant with many milestone issues gets three runs on each. There is no global daily cap on all runs; the prototype had one (`DFREVIEW_MAX_RUNS_PER_DAY`). There is no monthly limit (question 24).
+- Mitigation: three charged runs per milestone issue per UTC day, report edits included, and thirty reviews per UTC day on all issues together (`config/limits.json`). The start of a review counts the reviews dispatched before it today from GitHub's list of the workflow's runs, and does not go on past the limit; when the list cannot be read, the limit is taken as reached. Each review has a 120-minute deadline and a USD 15 model cap. Only one review runs per issue at a time.
+- Where: `Trigger.Decision.admit`; `Trigger.History`, `Job.Start.withinDailyLimit`; `State`; `Agent.Budget`, `Agent.Loop.runPass`.
+- Left: every dispatched run counts against the daily limit, also one that its start then refused, so someone who can make the router dispatch runs can use the day's reviews up. The router dispatches only for the grantee set and listed reviewers. A measurement is not counted. There is no monthly limit (question 24).
 
 **T3. The bot triggers itself or another workflow.**
 - Mitigation: events from bot accounts start nothing, in the `if:` of `classify` and again in `Trigger.decide`. The bot comment's first line is always the marker `<!-- dev-fund-reviewer -->`, so it never starts with a command another bot reads. The cc comment starts with "cc". The posting policy and the writer both check this.
@@ -152,7 +152,7 @@ From the outside in:
 **T13. Hidden text steers the model.**
 - Mitigation: the model has no write tool, no shell and no secret. Every text that the team, the code, a log or the web controls reaches the model inside a `<data>` block. HTML comments and invisible characters are removed, and any `<data` or `</data` in the text is escaped so that it cannot close the block. `read_page` opens only https addresses that appear whole in the issue, the proposal, the report or a page already read, and never another issue, pull request or discussion of the Fund's repository. Builds and tests are fixed templates with checked arguments. Code checks every claim, and checks every verdict against the rules for the standing of its claims. The bot's sentences must pass a wording check that refuses links, mentions, quality words and recommendations.
 - Where: `Agent.Tools.Read.dataBlock`, `pageRefusal`; `Markdown.visible`; `Sandbox.Templates`; `Verify.Claims.verifyClaim`; `Verify.Verdicts.checkVerdict`; `Verify.Wording.checkSentence`; the prompts.
-- Left: injected text can still make the bot miss something, pick a true but weak fact, or word a reason within the rules so that it misleads. The wording check is a list of words and phrases.
+- Left: injected text can still make the bot miss something, pick a true but weak fact, or word a reason within the rules so that it misleads. The wording check is a list of words and phrases. It reads full-width and accented letters as plain ones and refuses a sentence with a letter of another alphabet, so a look-alike letter does not hide a word; a digit in place of a letter ("appr0ve") still does.
 
 **T14. A grantee makes weak evidence look strong.**
 - Mitigation: every claim records whose word its source is (`Independent`, `Harness`, `Grantee`, `Web`) and what it can support (`Observed`, `Failed`, `Stated`, `Unverifiable`). The report, pages the team controls and lines a test prints are the grantee's word, and only an `Observed` fact can support Met. A delivered commit must be shown, by a time GitHub records, to predate the report; otherwise facts read at that commit are `Stated`. A run supports Met only when it passed with at least one counted test, or when it was a build and the build passed.
@@ -175,9 +175,9 @@ From the outside in:
 - Left: the name is resolved again when the request connects (DNS rebinding). The Scan URL may be private by configuration.
 
 **T18. A hostile archive or file.**
-- Mitigation: delivered code comes from GitHub's archive of the delivered commit, read up to 150 MB. Files over 1 MB are not read, and paths are resolved inside the tree.
-- Where: `Workspace`.
-- Left: nothing limits how large an archive unpacks to; the prototype refused one over 2 GB. At most `reposPerReport` repositories are kept on the runner's disk.
+- Mitigation: delivered code comes from GitHub's archive of the delivered commit, read up to 150 MB. The archive is unpacked by the `tar` and `zlib` libraries: only regular files and folders are written, a path that is absolute or holds `..` refuses the archive, and so does an archive that unpacks to more than 2 GB or holds more than 200,000 entries. Files over 1 MB are not read, and paths are resolved inside the tree.
+- Where: `Workspace`, `Workspace.Archive`.
+- Left: at most `reposPerReport` repositories are kept on the runner's disk, of up to 2 GB each.
 
 **T19. The model misbehaves.**
 - Mitigation: code caps turns, tool calls and tokens per pass, and before each turn checks that the turn, priced at the dearest rates with a full answer, still fits the review's budget. A model without a price in `config/prices.json` is never called. Past the review's deadline no turn starts.
@@ -240,7 +240,7 @@ From the outside in:
 
 **T30. A compromised bot commit.**
 - Mitigation: nothing in this repository runs in the Fund's workflows until the Fund changes `REVIEWER_SHA` by pull request, under code-owner review. Every job refuses a value that is not a full SHA.
-- Left: once pinned, a harmful commit decides what every job does, the writing jobs included. The test host does not check that its own checkout is at the pinned commit before it takes a plan; the prototype did.
+- Left: once pinned, a harmful commit decides what every job does, the writing jobs included. The test host takes only a plan whose `start.json` names the commit the host itself was built from (`Host.Plan.commitRefusal`), so the host and the jobs run the same commit. Both learn their commit from the Nix build (`DFREVIEW_TOOL_COMMIT`), and a harmful commit could name another.
 
 ## Fails closed
 

@@ -18,7 +18,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime, getCurrentTime)
-import Dfreview.Config (ContainerLimits (..), TestLimits (..))
+import Dfreview.Config.Limits (ContainerLimits (..), TestLimits (..))
 import Dfreview.Json (sha256Hex)
 import Dfreview.Sandbox.Docker
 import Dfreview.Sandbox.Images (Images (..))

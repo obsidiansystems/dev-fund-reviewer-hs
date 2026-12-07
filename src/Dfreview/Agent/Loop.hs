@@ -33,7 +33,8 @@ import Data.Time (getCurrentTime)
 import Dfreview.Agent.Model (Model (..))
 import Dfreview.Agent.Pass
 import Dfreview.Agent.Wire
-import Dfreview.Config (PassCaps (..), Usage (..), costUsd)
+import Dfreview.Config.Limits (PassCaps (..))
+import Dfreview.Config.Prices (Usage (..), costUsd)
 
 -- | A pass under way.
 data Running s = Running

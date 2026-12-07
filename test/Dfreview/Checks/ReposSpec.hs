@@ -5,7 +5,7 @@ module Dfreview.Checks.ReposSpec (spec) where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, isCodeLink, upstreamOwners)
-import Dfreview.Config (ReadLimits (..))
+import Dfreview.Config.Limits (ReadLimits (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 limits :: ReadLimits

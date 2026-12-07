@@ -79,6 +79,7 @@ jobs:
     permissions:
       contents: read
       issues: read
+      actions: read # today's runs of this workflow, for the daily limit on reviews
     outputs:
       start_sha256: ${{ steps.start.outputs.start_sha256 }}
       run: ${{ steps.start.outputs.run }}

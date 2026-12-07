@@ -3,7 +3,8 @@
   "review": {
     "minutes": 120,
     "runsPerDay": 3,
-    "comment": "minutes: the longest a review may take, measured from its start. runsPerDay: how many charged runs are allowed per milestone issue per UTC day. A run is charged when someone in the grantee set started it; this includes runs started by editing the report."
+    "reviewsPerDay": 30,
+    "comment": "minutes: the longest a review may take, measured from its start. runsPerDay: how many charged runs are allowed per milestone issue per UTC day. A run is charged when someone in the grantee set started it; this includes runs started by editing the report. reviewsPerDay: how many reviews may start per UTC day on all milestone issues together, whoever started them; a review past this number is not run, and the daily pass looks at its issue again."
   },
   "reads": {
     "linksPerReport": 80,

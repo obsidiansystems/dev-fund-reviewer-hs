@@ -12,7 +12,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
-import Dfreview.Evidence.Checklist (Kind (..))
+import Dfreview.Evidence.Checklist.Words (Kind (..))
 import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Regex qualified as R
 

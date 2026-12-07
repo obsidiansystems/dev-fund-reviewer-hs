@@ -17,7 +17,8 @@ import Dfreview.Agent.Loop (runPass)
 import Dfreview.Agent.Model (Model (..))
 import Dfreview.Agent.Pass
 import Dfreview.Agent.Wire (failure)
-import Dfreview.Config (PassCaps (..), Price (..))
+import Dfreview.Config.Limits (PassCaps (..))
+import Dfreview.Config.Prices (Price (..))
 import Test.Hspec
 
 spec :: Spec

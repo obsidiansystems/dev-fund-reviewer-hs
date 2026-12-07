@@ -4,6 +4,7 @@ module Dfreview.Verify.WordingSpec (spec) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Text (readAs)
 import Dfreview.Verify.Wording (checkSentence)
 import Test.Hspec
 
@@ -22,6 +23,12 @@ spec = do
     it "a fact about a release" $
       checkSentence "version 1.2.0 was released on 2026-09-01" `shouldBe` Right ()
 
+    it "an accented name, read without its accents" $
+      checkSentence "the release notes are signed by Jos\xe9 Mu\xf1oz" `shouldBe` Right ()
+
+    it "a name in other letters between backquotes" $
+      checkSentence "the file `\x4e2d\x6587.md` is in the repository" `shouldBe` Right ()
+
   describe "checkSentence refuses" $ do
     it "an empty sentence" $ refused ""
     it "a sentence longer than 200 characters" $ refused (T.replicate 201 "a")
@@ -33,6 +40,22 @@ spec = do
     it "a decision after a modal" $ refused "the pull request should be merged"
     it "a decision after cannot" $ refused "the proposal cannot be approved"
     it "a recommendation" $ refused "we recommend accepting the work"
+
+  -- The same refused words, spelled so that a pattern on the bare text
+  -- would miss them.
+  describe "checkSentence refuses a word hidden by its spelling" $ do
+    it "full-width letters" $ refused "the proposal cannot be \xff41\xff50\xff50\xff52\xff4f\xff56\xff45\xff44"
+    it "mathematical letters" $ refused "the implementation is \x1d42b\x1d428\x1d41b\x1d42e\x1d42c\x1d42d"
+    it "a zero-width space inside the word" $ refused "the proposal cannot be app\x200broved"
+    it "a soft hyphen inside the word" $ refused "we recom\xadmend accepting the work"
+    it "a combining mark on a letter" $ refused "the implementation is ro\x0301\&bust"
+    it "a Cyrillic letter that looks like a Latin one" $ refused "the proposal cannot be \x0430pproved"
+    it "a Greek letter that looks like a Latin one" $ refused "the pull request should be appr\x03bfved"
+    it "a full-width at sign before a name" $ refused "ask \xff20\&alice about the build"
+
+  describe "readAs" $ do
+    it "reads compatibility letters as plain ones and drops what does not show" $
+      readAs "\xff41pp\x200bro\x0301ve\xfb01" `shouldBe` "approvefi"
 
 refused :: Text -> Expectation
 refused text = checkSentence text `shouldSatisfy` isLeft

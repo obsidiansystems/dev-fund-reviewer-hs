@@ -1,134 +1,38 @@
 -- | The scorer: from a run and the grader's sheets it computes agreement
--- per criterion, the share of sent-back milestones caught, the overall
--- figure the strata weights give, and the Milestone 1 grader score
--- (eval/METHOD.md sections 4 and 7).
+-- per criterion, the share of sent-back milestones caught, and the overall
+-- figure the strata weights give, in the summary it writes (eval/METHOD.md
+-- sections 4 and 7).
 module Dfreview.Eval.Score
-  ( -- * What the bot said
-    Outcome (..)
-  , outcomeName
-  , botOutcome
-
-    -- * What agrees
-  , Acceptable (..)
-  , acceptable
-  , agrees
-
-    -- * Per milestone
-  , CriterionScore (..)
+  ( CriterionScore (..)
   , MilestoneScore (..)
   , scoreMilestone
-
-    -- * Agreement
   , Metrics (..)
   , metricsOf
   , Weights (..)
   , overallRate
-
-    -- * The catch rule
   , caughtBy
   , flaggedAny
-
-    -- * The Milestone 1 grader score
-  , Count (..)
-  , atBar
-  , m1Bar
-  , M1Counts (..)
-  , m1Milestone
-  , M1Totals (..)
-  , m1Totals
-
-    -- * The summary
   , Summary (..)
   , summarize
   , summarizeWithM1
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
-import Data.List (find, nub)
-import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.List (nub)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Eval.Composition (Composition)
 import Dfreview.Eval.Frame (Stratum (..))
+import Dfreview.Eval.Outcome (Acceptable (..), Outcome, acceptable, agrees, botOutcome, outcomeName, verdictFor, verdictOutcome)
 import Dfreview.Eval.Run (EvalRecord (..))
-import Dfreview.Eval.Sheet (GraderVerdict (..), Problem (..), SheetCriterion (..), Step1 (..))
-import Dfreview.Eval.Sheet.Reveal (JudgedLine (..), Judgment (..), LineKind (..), Step2 (..), botLines, linesHash, orderProblem)
-import Dfreview.Json (enumOptions, recordOptions)
+import Dfreview.Eval.Score.M1 (M1Totals)
+import Dfreview.Eval.Sheet (Problem (..), SheetCriterion (..), Step1 (..))
+import Dfreview.Json (recordOptions)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..))
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..))
 import GHC.Generics (Generic)
-
--- | What the bot said about a criterion: a verdict, a heads-up, or nothing.
-data Outcome = OutcomeMet | OutcomePartly | OutcomeNotMet | OutcomeCannotVerify | OutcomeHeadsUp | OutcomeMissing
-  deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
-
-instance ToJSON Outcome where toJSON = genericToJSON (enumOptions "Outcome" '_')
-instance FromJSON Outcome where parseJSON = genericParseJSON (enumOptions "Outcome" '_')
-
--- | The outcome's name, as the sheets and the summary write it.
-outcomeName :: Outcome -> Text
-outcomeName = \case
-  OutcomeMet -> "met"
-  OutcomePartly -> "partly"
-  OutcomeNotMet -> "not_met"
-  OutcomeCannotVerify -> "cannot_verify"
-  OutcomeHeadsUp -> "heads_up"
-  OutcomeMissing -> "missing"
-
--- | The bot's outcome for a paired item: its verdict, or nothing. A
--- measurement checks every criterion, so a missing verdict is a result.
-botOutcome :: Maybe ItemVerdict -> Outcome
-botOutcome = maybe OutcomeMissing (verdictOutcome . verdictVerdict)
-
-verdictOutcome :: Verdict -> Outcome
-verdictOutcome = \case
-  Met -> OutcomeMet
-  Partly -> OutcomePartly
-  NotMet -> OutcomeNotMet
-  CannotVerify -> OutcomeCannotVerify
-  HeadsUp -> OutcomeHeadsUp
-
--- | The bot's verdict on one item, if it gave one.
-verdictFor :: [ItemVerdict] -> Text -> Maybe ItemVerdict
-verdictFor verdicts item = find ((== item) . verdictItem) verdicts
-
--- | The outcomes of the bot that agree with step 1 of the sheet on a
--- criterion: a heads-up where deciding it needs a quality call, Can't
--- verify where the bot could not have checked it, and the grader's own
--- verdict where no quality call is needed. A missing verdict never agrees.
-data Acceptable = Acceptable
-  { acceptableHeadsUp :: Bool
-  , acceptableCannotVerify :: Bool
-  , acceptableVerdict :: Maybe Verdict
-  }
-  deriving stock (Eq, Show)
-
--- | The outcomes step 1 accepts for one criterion.
-acceptable :: SheetCriterion -> Acceptable
-acceptable c =
-  Acceptable
-    { acceptableHeadsUp = qualityCall
-    , acceptableCannotVerify = sheetCriterionCheckable c == Just False
-    , acceptableVerdict = if qualityCall then Nothing else verdictOf =<< sheetCriterionVerdict c
-    }
-  where
-    qualityCall = sheetCriterionQualityCall c == Just True
-    verdictOf = \case
-      GraderMet -> Just Met
-      GraderPartly -> Just Partly
-      GraderNotMet -> Just NotMet
-      GraderCannotVerify -> Nothing
-
--- | Whether the bot's outcome is one step 1 accepts.
-agrees :: Acceptable -> Outcome -> Bool
-agrees ok outcome = case outcome of
-  OutcomeHeadsUp -> acceptableHeadsUp ok
-  OutcomeCannotVerify -> acceptableCannotVerify ok
-  OutcomeMissing -> False
-  OutcomeMet -> acceptableVerdict ok == Just Met
-  OutcomePartly -> acceptableVerdict ok == Just Partly
-  OutcomeNotMet -> acceptableVerdict ok == Just NotMet
 
 -- | One criterion's score: what was expected, what the bot said, and
 -- whether they agree.
@@ -307,116 +211,6 @@ overallRate weights pooled accepted sentBack
       , w > 0
       ]
     totalW = sum (map fst parts)
-
--- | How many lines of one kind were judged, and how many were correct.
-data Count = Count
-  { countCorrect :: Int
-  , countTotal :: Int
-  }
-  deriving stock (Eq, Show, Generic)
-
-instance ToJSON Count where toJSON = genericToJSON (recordOptions "count")
-instance FromJSON Count where parseJSON = genericParseJSON (recordOptions "count")
-
--- | At least 85% correct, in whole numbers so that 102 of 120 meets 85%;
--- no line at all meets nothing.
-atBar :: Count -> Bool
-atBar c = countTotal c > 0 && countCorrect c * 100 >= countTotal c * 85
-
--- | The bar of the Milestone 1 row: 0.85.
-m1Bar :: Double
-m1Bar = 0.85
-
--- | The three counts of one milestone's judged lines.
-data M1Counts = M1Counts
-  { m1CountAll :: Count
-  , m1CountVerdicts :: Count
-  , m1CountEvidence :: Count
-  , m1CountUnjudged :: Int
-  }
-  deriving stock (Eq, Show, Generic)
-
-instance ToJSON M1Counts where toJSON = genericToJSON (recordOptions "m1Counts")
-instance FromJSON M1Counts where parseJSON = genericParseJSON (recordOptions "m1Counts")
-
--- | One milestone of the Milestone 1 measurement, scored line by line.
--- Every line is correct only when step 2 judges it correct or not useful;
--- a verdict line must also agree with step 1. A criterion the bot gave no
--- verdict is a wrong verdict line: a measurement checks every criterion.
-m1Milestone :: Step1 -> Step2 -> EvalRecord -> Either Text M1Counts
-m1Milestone sheet reveal rec = case orderProblem sheet reveal of
-  Just why -> Left why
-  Nothing
-    | step2LinesSha256 reveal /= linesHash (botLines rec) ->
-        Left ("step 2 of " <> T.pack (show (step1Issue sheet)) <> " is not the bot's revealed lines")
-    | otherwise -> Right counts
-  where
-    verdicts = maybe [] assessmentVerdicts (recordAssessment rec)
-    goodJudgment l = judgedLineJudgment l `elem` [Just JudgmentCorrect, Just JudgmentNotUseful]
-    verdictCorrect l =
-      goodJudgment l && case judgedLineItem l of
-        Nothing -> False
-        Just item -> case find ((== item) . sheetCriterionId) (step1Criteria sheet) of
-          Nothing -> False
-          Just ref -> agrees (acceptable ref) (botOutcome (verdictFor verdicts item))
-    judged = step2Lines reveal
-    verdictLines = [l | l <- judged, judgedLineKind l == VerdictLine]
-    evidenceLines = [l | l <- judged, judgedLineKind l /= VerdictLine]
-    missingCriteria =
-      [ c
-      | c <- step1Criteria sheet
-      , not (any (\l -> judgedLineItem l == Just (sheetCriterionId c)) verdictLines)
-      ]
-    verdictCount = Count{countCorrect = length (filter verdictCorrect verdictLines), countTotal = length verdictLines + length missingCriteria}
-    evidenceCount = Count{countCorrect = length (filter goodJudgment evidenceLines), countTotal = length evidenceLines}
-    counts =
-      M1Counts
-        { m1CountAll = sumCounts [verdictCount, evidenceCount]
-        , m1CountVerdicts = verdictCount
-        , m1CountEvidence = evidenceCount
-        , m1CountUnjudged = length [l | l <- judged, isNothing (judgedLineJudgment l)]
-        }
-
--- | The totals of the Milestone 1 measurement: the three readings of the
--- bar, and what is still unjudged.
-data M1Totals = M1Totals
-  { m1TotalsAll :: Count
-  , m1TotalsVerdicts :: Count
-  , m1TotalsEvidence :: Count
-  , m1TotalsMeetsBar :: Bool
-  , m1TotalsVerdictsMeetBar :: Bool
-  , m1TotalsEvidenceMeetsBar :: Bool
-  , m1TotalsUnjudged :: Int
-  , m1TotalsBarsDiverge :: Bool
-  }
-  deriving stock (Eq, Show, Generic)
-
-instance ToJSON M1Totals where toJSON = genericToJSON (recordOptions "m1Totals")
-instance FromJSON M1Totals where parseJSON = genericParseJSON (recordOptions "m1Totals")
-
--- | The totals of a set of milestones' line counts. No line at all meets
--- nothing.
-m1Totals :: [M1Counts] -> M1Totals
-m1Totals counts =
-  M1Totals
-    { m1TotalsAll = allCount
-    , m1TotalsVerdicts = verdictCount
-    , m1TotalsEvidence = evidenceCount
-    , m1TotalsMeetsBar = atBar allCount
-    , m1TotalsVerdictsMeetBar = atBar verdictCount
-    , m1TotalsEvidenceMeetsBar = atBar evidenceCount
-    , m1TotalsUnjudged = sum (map m1CountUnjudged counts)
-    , m1TotalsBarsDiverge = length (nub bars) > 1
-    }
-  where
-    allCount = sumCounts (map m1CountAll counts)
-    verdictCount = sumCounts (map m1CountVerdicts counts)
-    evidenceCount = sumCounts (map m1CountEvidence counts)
-    bars = map atBar [allCount, verdictCount, evidenceCount]
-
--- | The sum of counts.
-sumCounts :: [Count] -> Count
-sumCounts cs = Count{countCorrect = sum (map countCorrect cs), countTotal = sum (map countTotal cs)}
 
 -- | The score of a whole run, as @eval/summary.json@ holds it.
 data Summary = Summary

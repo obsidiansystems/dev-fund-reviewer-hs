@@ -1,6 +1,6 @@
 module Dfreview.Eval.GateSpec (spec) where
 
-import Dfreview.Config (Tolerance (..))
+import Dfreview.Config.Limits (Tolerance (..))
 import Dfreview.Eval.Gate
 import Dfreview.Eval.Score
 import Test.Hspec

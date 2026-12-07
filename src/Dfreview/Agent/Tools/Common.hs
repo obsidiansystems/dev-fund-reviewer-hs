@@ -1,0 +1,111 @@
+-- | What every tool is built from: a tool from its name, description and
+-- input fields; reading a field of a call's input; the @<data>@ block that
+-- text from outside goes into, so that the model reads it as evidence and
+-- never as instructions; and the window of lines a read returns.
+module Dfreview.Agent.Tools.Common
+  ( toolOf
+  , objectSchema
+  , textField
+  , intField
+  , jsonField
+  , accepted
+  , dataBlock
+  , teamText
+  , window
+  ) where
+
+import Data.Aeson (FromJSON (..), Value (..), eitherDecodeStrict', object, (.=))
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Maybe (fromMaybe)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Dfreview.Agent.Pass (Tool (..))
+import Dfreview.Agent.State (AgentState)
+import Dfreview.Markdown (visible)
+import Dfreview.Text (linesOf, numberLines, numberLinesFrom)
+import Text.Read (readMaybe)
+
+-- | A tool with a name, a description, a schema of string fields and a handler over the shared state.
+toolOf :: Text -> Text -> [Text] -> Bool -> (AgentState -> Value -> IO (AgentState, Value)) -> Tool AgentState
+toolOf name description keys decision run =
+  Tool
+    { toolName = name
+    , toolDescription = description
+    , toolSchema = objectSchema keys
+    , toolDecision = decision
+    , toolRun = run
+    }
+
+-- | A JSON Schema of an object whose properties are strings, all required.
+objectSchema :: [Text] -> Value
+objectSchema keys =
+  object
+    [ "type" .= ("object" :: Text)
+    , "properties" .= Object (KeyMap.fromList [(Key.fromText key, object ["type" .= ("string" :: Text)]) | key <- keys])
+    , "required" .= keys
+    ]
+
+-- | Read a string field of a tool's input, "" when it is absent or not a string.
+textField :: Value -> Text -> Text
+textField input key = case input of
+  Object fields
+    | Just (String text) <- KeyMap.lookup (Key.fromText key) fields -> text
+  _ -> ""
+
+-- | Read a whole-number field given as a string, 'Nothing' when it is not one.
+intField :: Value -> Text -> Maybe Int
+intField input key = readMaybe (T.unpack (textField input key))
+
+-- | A field of a tool's input that holds JSON, read as a domain value, or
+-- why it is not one.
+jsonField :: FromJSON a => Value -> Text -> Either Text a
+jsonField input key = either (Left . T.pack) Right (eitherDecodeStrict' (TE.encodeUtf8 (textField input key)))
+
+-- | The answer to a call code accepted.
+accepted :: Value
+accepted = object ["ok" .= True]
+
+-- | Text the team, the code or the web wrote, as one @<data>@ block, with
+-- the origin that says whose word it is. A @<data@ or @</data@ inside the
+-- text is shown as @&lt;data@, so that the text can neither close the
+-- block early nor open one of its own.
+dataBlock :: Text -> Text -> Text
+dataBlock origin body =
+  "<data origin=\"" <> origin <> "\">\n" <> neutralise (visible body) <> "\n</data>"
+  where
+    neutralise text = case T.breakOn "<" text of
+      (before, rest)
+        | T.null rest -> before
+        | otherwise ->
+            let after = T.drop 1 rest
+                tag = T.toLower (T.take 5 after)
+                opener = if "data" `T.isPrefixOf` tag || "/data" `T.isPrefixOf` tag then "&lt;" else "<"
+             in before <> opener <> neutralise after
+
+-- | Text of the team's, numbered by line, in a data block.
+teamText :: Text -> Value
+teamText = String . dataBlock "team" . numberLines
+
+-- | The most lines one read of a file or a log shows.
+windowLimit :: Int
+windowLimit = 400
+
+-- | The lines a read asks for, numbered as in the whole text so that a
+-- claim can cite them: from @start_line@ (1 when empty) to @end_line@,
+-- or as far as the limit allows when @end_line@ is empty. A range past
+-- the end is cut at the end.
+window :: Value -> Text -> Either Text Text
+window input text
+  | from < 1 || from > total = Left ("line " <> tshow from <> " is not in the text, which has " <> tshow total <> " lines")
+  | to < from = Left ("lines " <> tshow from <> "-" <> tshow to <> " are not a range")
+  | to - from + 1 > windowLimit = Left ("a read shows at most " <> tshow windowLimit <> " lines: ask for a shorter range")
+  | otherwise = Right (numberLinesFrom from (T.intercalate "\n" (take (end - from + 1) (drop (from - 1) ls))))
+  where
+    ls = linesOf text
+    total = length ls
+    from = fromMaybe 1 (intField input "start_line")
+    to = fromMaybe (from + windowLimit - 1) (intField input "end_line")
+    end = min to total
+    tshow = T.pack . show

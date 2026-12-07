@@ -11,7 +11,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Dfreview.Artifact (Name (..), writeOutput)
-import Dfreview.Config (Limits (..), ReviewLimits (..), ThirdParties, loadHostKeys, loadThirdParties)
+import Dfreview.Config (ThirdParties, loadHostKeys, loadThirdParties)
+import Dfreview.Config.Limits (Limits (..), ReviewLimits (..))
 import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
 import Dfreview.Job.Sandbox (planOf)
 import Dfreview.Post.Input (ReviewData (..), buildReviewData, wasRefunded)

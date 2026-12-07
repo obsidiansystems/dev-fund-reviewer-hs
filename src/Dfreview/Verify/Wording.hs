@@ -2,11 +2,20 @@
 -- mentions, no Markdown or HTML, no word that praises the work and no word
 -- that tells the committee how to decide. Words between single backquotes
 -- are a name or a template, and are read as such.
+--
+-- A word must not get past these checks by how it is spelled. The checks
+-- therefore read the sentence as a reader sees it ('readAs'): full-width
+-- and other compatibility letters as plain ones, with accents and
+-- invisible characters dropped. A sentence that then still holds a letter
+-- or digit outside ASCII is refused. That covers every letter of another
+-- alphabet that looks like a Latin one, without a list of them.
 module Dfreview.Verify.Wording (checkSentence) where
 
+import Data.Char (isAlphaNum, isAscii)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, firstMatch, regexI, replaceAll)
+import Dfreview.Text (readAs)
 
 -- | Whether a sentence may be posted, or the sentence that tells the model
 -- what to write instead.
@@ -14,13 +23,15 @@ checkSentence :: Text -> Either Text ()
 checkSentence text
   | T.null (T.strip text) = Left "write one plain sentence that says what was found"
   | T.length text > 200 = Left "keep the sentence to at most 200 characters"
+  | Just letter <- T.find (\c -> isAlphaNum c && not (isAscii c)) plain =
+      Left ("write the sentence in plain English letters; \"" <> T.singleton letter <> "\" is not one, and a name that needs it goes between backquotes")
   | Just mark <- firstMatch markup plain = Left (markupRefusal mark)
   | Just word <- firstMatch quality plain = Left ("the word \"" <> word <> "\" praises the work: say what was found")
   | Just word <- firstMatch advice plain = Left ("\"" <> word <> "\" tells the committee how to decide: say what happened, or what a source says")
   | Just word <- firstMatch recommendation plain = Left ("\"" <> word <> "\" is a recommendation: say what happened, or what a source says")
   | otherwise = Right ()
   where
-    plain = replaceAll codeSpan " " text
+    plain = readAs (replaceAll codeSpan " " text)
 
 -- | A link, an @mention, a Markdown link or HTML.
 markup :: Regex

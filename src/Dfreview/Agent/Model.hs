@@ -15,7 +15,9 @@ import Data.ByteString.Lazy qualified as BL
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Dfreview.Config (Limits (..), ModelLimits (..), Price, Root, loadPrice)
+import Dfreview.Config (Root)
+import Dfreview.Config.Limits (Limits (..), ModelLimits (..))
+import Dfreview.Config.Prices (Price, loadPrice)
 import Network.HTTP.Client qualified as Client
 import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
 import Network.HTTP.Types (statusCode)

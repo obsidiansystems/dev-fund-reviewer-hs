@@ -29,7 +29,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Config (ContainerLimits (..))
+import Dfreview.Config.Limits (ContainerLimits (..))
 import Dfreview.Sandbox.Names (Labels, labelArgs, sliceName)
 import System.Environment (getEnvironment, lookupEnv)
 import System.Exit (ExitCode (..))

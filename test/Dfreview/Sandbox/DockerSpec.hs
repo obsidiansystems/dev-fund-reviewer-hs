@@ -7,7 +7,7 @@ import Data.ByteString.Char8 qualified as BC
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Dfreview.Config (ContainerLimits (..))
+import Dfreview.Config.Limits (ContainerLimits (..))
 import Dfreview.Sandbox.Docker
 import Dfreview.Sandbox.Names (Labels (..))
 import System.IO (hClose)

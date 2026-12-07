@@ -24,7 +24,7 @@ import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime)
-import Dfreview.Config (Rules, check)
+import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (GhError (..), GitHub (..), ghGet)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (sentenceList)

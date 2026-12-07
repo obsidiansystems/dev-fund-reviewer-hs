@@ -15,6 +15,7 @@ module Dfreview.Workspace
 import Control.Exception (SomeException, try)
 import Control.Monad (forM)
 import Data.ByteString qualified as BS
+import Data.ByteString.Lazy qualified as BL
 import Data.List (sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -23,6 +24,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Dfreview.Http (Http (..), Response (..), httpGet)
 import Dfreview.Types.Milestone (Target (..))
+import Dfreview.Workspace.Archive (ArchiveLimits (..), unpackArchive)
 import System.Directory
   ( createDirectoryIfMissing
   , doesDirectoryExist
@@ -30,16 +32,20 @@ import System.Directory
   , getFileSize
   , listDirectory
   , pathIsSymbolicLink
-  , removeFile
+  , removePathForcibly
   , renameDirectory
   )
 import System.FilePath (isAbsolute, (</>))
-import System.Process (callProcess)
 
 -- | The bytes of one archive GitHub serves at most; an archive larger than
 -- this is refused, so that a repository cannot fill the disk.
 archiveCap :: Int
 archiveCap = 150 * 1024 * 1024
+
+-- | What one archive may unpack to: 2 GB of files, and 200,000 entries. A
+-- small archive can unpack to a thousand times its size.
+unpackedCap :: ArchiveLimits
+unpackedCap = ArchiveLimits{archiveMaxBytes = 2 * 1024 * 1024 * 1024, archiveMaxEntries = 200_000}
 
 -- | A text file a read or a search takes, at most; larger files are build
 -- outputs or data, not code to read.
@@ -108,12 +114,10 @@ repoFolder :: FilePath -> Text -> FilePath
 repoFolder dir repo = dir </> T.unpack (T.replace "/" "-" repo)
 
 -- | One repository: download the archive and unpack it into the folder.
--- The archive holds one top folder, which is stripped, so its content
--- becomes the repository folder. The archive is unpacked beside the folder
--- and renamed into place, so a folder that is there is a whole one.
+-- The archive is unpacked beside the folder and renamed into place, so a
+-- folder that is there is a whole one.
 unpack :: Http -> FilePath -> Text -> Text -> IO (Either Text ())
 unpack http folder repo sha = do
-  createDirectoryIfMissing True staging
   downloaded <- httpGet http{httpMaxBytes = archiveCap} (archiveUrl repo sha)
   case downloaded of
     Left why -> pure (Left why)
@@ -122,25 +126,13 @@ unpack http folder repo sha = do
           pure (Left ("codeload answered " <> T.pack (show (responseStatus response))))
       | responseCut response -> pure (Left "the archive is larger than the review reads")
       | otherwise -> do
-          BS.writeFile archive (responseBody response)
-          unpacked <- try (callProcess "tar" tarArguments)
-          removeFile archive
+          removePathForcibly staging
+          unpacked <- unpackArchive unpackedCap (BL.fromStrict (responseBody response)) staging
           case unpacked of
-            Left (err :: SomeException) ->
-              pure (Left ("could not unpack the archive: " <> T.pack (takeWhile (/= '\n') (show err))))
+            Left why -> Left why <$ removePathForcibly staging
             Right () -> Right () <$ renameDirectory staging folder
   where
     staging = folder <> ".partial"
-    archive = folder <> ".tar.gz"
-    tarArguments =
-      [ "-xzf"
-      , archive
-      , "-C"
-      , staging
-      , "--no-same-owner"
-      , "--no-same-permissions"
-      , "--strip-components=1"
-      ]
 
 -- | The archive of a repository at a commit.
 archiveUrl :: Text -> Text -> Text

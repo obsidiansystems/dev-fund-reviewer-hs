@@ -15,7 +15,7 @@ import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Config (Rules, check)
+import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (describeError, ghGet)
 import Dfreview.Text (plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..))

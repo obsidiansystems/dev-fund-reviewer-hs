@@ -22,16 +22,20 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Data.Time (getCurrentTime)
-import Dfreview.Config (Root (..), findRoot, limitsTolerance, loadLimits, rootFile)
+import Dfreview.Config (Root (..), findRoot, rootFile)
+import Dfreview.Config.Limits (limitsTolerance, loadLimits)
 import Dfreview.Eval.Beacon (quicknet, readBeacon, roundOneDayAfter)
 import Dfreview.Eval.Composition (Composition (..), Measured (..), composition, meetsComposition, ranOnLocalnet)
 import Dfreview.Eval.Draw
+import Dfreview.Eval.Draw.Plan
+import Dfreview.Eval.Draw.Pool
 import Dfreview.Eval.Frame
 import Dfreview.Eval.Gate
 import Dfreview.Eval.Guard (Hit (..), guardRoot)
 import Dfreview.Eval.Ledger (Ledger, ownGrantIssues, readLedger, teamIssues)
 import Dfreview.Eval.Run (EvalRecord, evalRecordIssue, readRecord)
 import Dfreview.Eval.Score
+import Dfreview.Eval.Score.M1 (Count (..), M1Counts, M1Totals (..), m1Bar, m1Milestone, m1Totals)
 import Dfreview.Eval.Sheet
 import Dfreview.Eval.Sheet.Reveal
 import Dfreview.Http (newHttp)

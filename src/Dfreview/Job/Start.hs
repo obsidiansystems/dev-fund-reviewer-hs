@@ -7,7 +7,9 @@
 -- the same pure rule the routing used ('Dfreview.Trigger.redecide'). A run
 -- that starts counts itself on the state, sets the review's deadline, and
 -- leaves the writer the bot comment's new status line, the comment to post
--- if the run fails, and the reaction the starting comment gets.
+-- if the run fails, and the reaction the starting comment gets. A review
+-- that would start is also held to the bot's daily limit on reviews of all
+-- issues ('Dfreview.Trigger.History').
 module Dfreview.Job.Start
   ( StartOptions (..)
   , StartFacts (..)
@@ -23,12 +25,14 @@ import Data.Time (UTCTime, addUTCTime, getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Artifact (inGitHubActions, writeOutput)
 import Dfreview.Artifact qualified as Artifact
-import Dfreview.Config (Limits (..), ReviewLimits (..), fundRepo, toolVersion)
+import Dfreview.Config (fundRepo, toolVersion)
+import Dfreview.Config.Limits (Limits (..), ReviewLimits (..))
 import Dfreview.GitHub (Comment (..))
 import Dfreview.Job.Env (Env (..), writeResult)
 import Dfreview.State (recordRun, refundRun)
-import Dfreview.Trigger (Decision (..), Refusal (..), StartRequest (..), reactionWord, redecide)
+import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..), reactionWord, redecide)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, proposalAreas, readFacts)
+import Dfreview.Trigger.History (capRefusal, dispatchedBefore, readRunsOfDay)
 import Dfreview.Trigger.Status (statusLine, withStatusAndState, withStatusLine)
 import Dfreview.Types.Artifacts (CommentWrite (..), Reaction (..), StartArtifact (..))
 import Dfreview.Types.People (FundLists (..), Tagging (..))
@@ -115,13 +119,30 @@ startJob env options = do
                 else Just ("https://github.com/" <> fundRepo <> "/actions/runs/" <> T.pack (show (optRunId options)))
           }
       comment = startingComment (optActor options) (factsComments facts) (optComment options)
-      decision = redecide (factsWho facts) (optTrigger options) (optActor options) comment (optMode options)
-      artifact = startArtifact startFacts decision
+      decided = redecide (factsWho facts) (optTrigger options) (optActor options) comment (optMode options)
+  decision <- withinDailyLimit env local now options decided
+  let artifact = startArtifact startFacts decision
   _digest <- writeResult env Artifact.Start artifact
   writeOutput "run" (if startGo artifact then "true" else "false")
   writeOutput "mode" (modeWord (runMode (startRun artifact)))
   writeOutput "deadline" (T.pack (iso8601Show (startDeadline artifact)))
   pure artifact
+
+-- | A review that would start, held to the bot's daily limit on reviews of
+-- all issues. A measurement is not counted against the limit, and neither
+-- is a run outside GitHub Actions, which has no run history to read.
+withinDailyLimit :: Env -> Bool -> UTCTime -> StartOptions -> Decision -> IO Decision
+withinDailyLimit env local now options decision = case decision of
+  Start request
+    | not local
+    , requestMode request == Review -> do
+        listed <- readRunsOfDay (envGitHub env) now
+        let before = dispatchedBefore now (optRunId options) <$> listed
+            cap = reviewReviewsPerDay (limitsReview (envLimits env))
+        pure $ case capRefusal cap before of
+          Nothing -> decision
+          Just why -> No Refusal{refusalCode = CodeCapped, refusalReason = why, refusalReaction = Nothing}
+  _ -> pure decision
 
 -- | The comment the dispatch names, when its author is the dispatch's
 -- actor: a command of someone else is no command of this run.

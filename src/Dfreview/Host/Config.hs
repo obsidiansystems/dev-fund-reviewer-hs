@@ -6,6 +6,7 @@ module Dfreview.Host.Config
   ( -- * Settings
     HostConfig (..)
   , readHostConfig
+  , queueFile
 
     -- * The signing key
   , newSecretKey
@@ -18,7 +19,7 @@ module Dfreview.Host.Config
   , ensureKey
   ) where
 
-import Control.Monad (when)
+import Control.Monad (mfilter, when)
 import Crypto.Error (eitherCryptoError)
 import Crypto.PubKey.Ed25519 qualified as Ed25519
 import Data.Aeson (encode, object, (.=))
@@ -33,9 +34,11 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Dfreview.Host.Plan (isCommit)
 import Dfreview.Json (sha256Hex)
 import System.Directory (doesFileExist)
 import System.Environment (lookupEnv)
+import System.FilePath ((</>))
 import System.Posix.Files (fileMode, getFileStatus, setFileCreationMask, setFileMode)
 import Text.Read (readMaybe)
 
@@ -54,6 +57,9 @@ data HostConfig = HostConfig
   , configAudience :: Text
   , configRepositoryId :: Text
   , configOwnerId :: Text
+  , configCommit :: Maybe Text
+  -- ^ The commit of the bot this program was built from, which a build
+  -- with Nix from a commit gives it as @DFREVIEW_TOOL_COMMIT@.
   }
 
 -- | The id of a public key: the first 16 hex characters of the sha256 of
@@ -154,6 +160,7 @@ readHostConfig = do
   audience <- needed "DFREVIEW_HOST_AUDIENCE"
   repositoryId <- needed "DFREVIEW_HOST_REPOSITORY_ID"
   ownerId <- needed "DFREVIEW_HOST_OWNER_ID"
+  commit <- lookupEnv "DFREVIEW_TOOL_COMMIT"
   bytes <- readKeyFile (T.unpack keyFile)
   secret <- either (\_ -> fail "the key is not the 32 bytes of an Ed25519 secret key") pure (eitherCryptoError (Ed25519.secretKey bytes))
   let public = ByteArray.convert (Ed25519.toPublic secret) :: ByteString
@@ -168,4 +175,9 @@ readHostConfig = do
       , configAudience = audience
       , configRepositoryId = repositoryId
       , configOwnerId = ownerId
+      , configCommit = mfilter isCommit (T.pack <$> commit)
       }
+
+-- | The file the host keeps its queue in.
+queueFile :: HostConfig -> FilePath
+queueFile config = configData config </> "plans" </> "queue.json"

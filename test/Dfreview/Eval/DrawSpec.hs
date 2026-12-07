@@ -5,6 +5,8 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Eval.Draw
+import Dfreview.Eval.Draw.Plan
+import Dfreview.Eval.Draw.Pool
 import Dfreview.Eval.Frame
 import Dfreview.Eval.Ledger
 import Test.Hspec

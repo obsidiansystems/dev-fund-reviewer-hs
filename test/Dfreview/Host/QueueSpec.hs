@@ -3,6 +3,7 @@
 -- log route serve.
 module Dfreview.Host.QueueSpec (spec) where
 
+import Data.Aeson (eitherDecode, encode)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -118,12 +119,66 @@ spec = do
       fmap planRecordState (Map.lookup "first" plans) `shouldBe` Just Failed
       fmap planRecordError (Map.lookup "first" plans) `shouldBe` Just (Just "it broke")
 
+  describe "afterRestart" $ do
+    it "fails a plan that was running, with the reason it gives" $ do
+      let running = (taken "running" 7 (later 1)){planRecordState = Running}
+          plans = afterRestart (plansWith [running])
+      fmap planRecordState (Map.lookup "running" plans) `shouldBe` Just Failed
+      fmap planRecordError (Map.lookup "running" plans)
+        `shouldBe` Just (Just "The test host restarted while this plan ran.")
+
+    it "leaves queued, done and failed plans unchanged" $ do
+      let plans =
+            plansWith
+              [ taken "queued" 7 (later 1)
+              , (taken "done" 7 (later 2)){planRecordState = Done}
+              , (taken "failed" 7 (later 3)){planRecordState = Failed, planRecordError = Just "it broke"}
+              ]
+      afterRestart plans `shouldBe` plans
+
+  describe "forget" $ do
+    it "drops a done plan accepted 31 days ago" $
+      Map.lookup "old" (forget today (plansWith [doneAgo 31]))
+        `shouldBe` Nothing
+
+    it "keeps a done plan accepted 29 days ago" $ do
+      let plans = plansWith [doneAgo 29]
+      Map.lookup "old" (forget today plans) `shouldBe` Map.lookup "old" plans
+
+    it "keeps a queued plan accepted 31 days ago" $ do
+      let plans = plansWith [(doneAgo 31){planRecordState = Queued, planRecordError = Nothing}]
+      Map.lookup "old" (forget today plans) `shouldBe` Map.lookup "old" plans
+
+  describe "its JSON" $
+    it "reads back a record in every state" $
+      mapM_ roundTrips [Queued, Running, Done, Failed]
+
   describe "servableLog" $ do
     it "serves a file the result names" $
       fmap logName (servableLog result "run-1.log") `shouldBe` Just "run-1.log"
 
     it "serves no file the result does not name" $
       servableLog result "another.log" `shouldBe` Nothing
+
+-- | A done plan of an issue, accepted a number of days before 'today'.
+doneAgo :: Int -> PlanRecord
+doneAgo days =
+  (taken "old" 7 (addUTCTime (fromIntegral (negate (days * 86400))) today))
+    { planRecordState = Done
+    }
+
+-- | A record of the given state as JSON, read back as the record.
+roundTrips :: PlanState -> Expectation
+roundTrips state = do
+  let record =
+        (taken "1425plan" 7 (later 1))
+          { planRecordState = state
+          , planRecordError = reasonOf state
+          }
+  eitherDecode (encode record) `shouldBe` Right record
+  where
+    reasonOf Failed = Just "it broke"
+    reasonOf _ = Nothing
 
 isLeftWith :: Text -> Either Text a -> Bool
 isLeftWith word outcome = case outcome of

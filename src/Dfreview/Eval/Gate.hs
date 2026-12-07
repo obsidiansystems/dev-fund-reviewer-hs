@@ -24,7 +24,7 @@ import Data.List (sort)
 import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Config (Tolerance (..))
+import Dfreview.Config.Limits (Tolerance (..))
 import Dfreview.Eval.Score (Summary (..), Weights (..))
 import GHC.Generics (Generic)
 

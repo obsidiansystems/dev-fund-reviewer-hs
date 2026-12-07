@@ -6,7 +6,7 @@ module Dfreview.Checks.Hidden (hiddenFindings, hiddenChecks) where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Config (Rules, check)
+import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Hidden (..), hidden, ownText)
 import Dfreview.Text (cut)
 import Dfreview.Types.Check (Check (..), Status (..))

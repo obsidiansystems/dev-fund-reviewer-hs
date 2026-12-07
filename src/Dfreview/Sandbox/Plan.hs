@@ -31,7 +31,7 @@ import Data.Maybe (isNothing, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Dfreview.Config (TestLimits (..))
+import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Json (sha1Hex)
 import Dfreview.Sandbox.Localnet (Versions (..), pickVersion)
 import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, exports)

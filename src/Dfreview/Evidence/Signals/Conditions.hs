@@ -8,7 +8,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
-import Dfreview.Evidence.Checklist (Condition (..), Kind (..))
+import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Regex (Regex, matches, regexI)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))

@@ -9,6 +9,10 @@ module Dfreview.Host.Queue
   , PlanRecord (..)
   , stateWord
 
+    -- * A restart
+  , afterRestart
+  , forget
+
     -- * Taking a plan
   , plansPerIssuePerDay
   , dailyRefusal
@@ -22,14 +26,17 @@ module Dfreview.Host.Queue
   , servableLog
   ) where
 
+import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, withText)
 import Data.List (find, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time (UTCTime, utctDay)
+import Data.Time (UTCTime, addUTCTime, utctDay)
+import Dfreview.Json (recordOptions)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (recordLog), SandboxResult (..))
+import GHC.Generics (Generic)
 
 -- | A plan's state, as @GET /v1/plans\/\<id\>@ reports it.
 data PlanState
@@ -42,6 +49,24 @@ data PlanState
   | -- | The run wrote none; 'planRecordError' says why.
     Failed
   deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+instance ToJSON PlanState where
+  toJSON state = toJSON (stateWord state)
+
+instance FromJSON PlanState where
+  parseJSON = withText "a plan state" $ \word ->
+    case stateFromWord word of
+      Just state -> pure state
+      Nothing -> fail ("unknown plan state: " <> T.unpack word)
+
+-- | The plan state that a word names, or nothing for any other word.
+stateFromWord :: Text -> Maybe PlanState
+stateFromWord = \case
+  "queued" -> Just Queued
+  "running" -> Just Running
+  "done" -> Just Done
+  "failed" -> Just Failed
+  _ -> Nothing
 
 -- | The word the route answers with.
 stateWord :: PlanState -> Text
@@ -64,7 +89,37 @@ data PlanRecord = PlanRecord
   , planRecordState :: PlanState
   , planRecordError :: Maybe Text
   }
-  deriving stock (Eq, Show)
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON PlanRecord where
+  toJSON = genericToJSON (recordOptions "planRecord")
+
+instance FromJSON PlanRecord where
+  parseJSON = genericParseJSON (recordOptions "planRecord")
+
+-- | The plans after the host restarted: a plan that was running failed,
+-- since it may have left a half-finished session and is not run again; every
+-- other plan is unchanged, so the waiting ones still wait.
+afterRestart :: Map Text PlanRecord -> Map Text PlanRecord
+afterRestart = Map.map restartOne
+  where
+    restartOne record
+      | planRecordState record == Running =
+          record
+            { planRecordState = Failed
+            , planRecordError = Just "The test host restarted while this plan ran."
+            }
+      | otherwise = record
+
+-- | The plans worth keeping: the finished ones of the last 30 days, and all
+-- the queued or running ones, whatever their age.
+forget :: UTCTime -> Map Text PlanRecord -> Map Text PlanRecord
+forget now = Map.filter keep
+  where
+    cutoff = addUTCTime (-(30 * 86400)) now
+    keep record =
+      planRecordState record `notElem` [Done, Failed]
+        || planRecordAcceptedAt record >= cutoff
 
 -- | The plans of one issue the host takes in a UTC day.
 plansPerIssuePerDay :: Int

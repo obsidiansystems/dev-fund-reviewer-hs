@@ -39,9 +39,9 @@ common shared
     , tar
     , temporary
     , text
-    , text-icu
     , time
     , toml-parser
+    , unicode-transforms
     , unix
     , vector
     , wai
@@ -62,13 +62,17 @@ library
     Dfreview.Agent.Pass
     Dfreview.Agent.Passes
     Dfreview.Agent.State
+    Dfreview.Agent.Tools.Answers
+    Dfreview.Agent.Tools.Common
     Dfreview.Agent.Tools.Decide
     Dfreview.Agent.Tools.Read
+    Dfreview.Agent.Tools.Verdicts
     Dfreview.Agent.Wire
     Dfreview.Artifact
     Dfreview.AsOf
     Dfreview.Board
     Dfreview.Board.GitHub
+    Dfreview.Board.GitHub.Answers
     Dfreview.Champion
     Dfreview.Checks.Attestations
     Dfreview.Checks.Ci
@@ -87,25 +91,34 @@ library
     Dfreview.Checks.Usage
     Dfreview.Checks.Versions
     Dfreview.Config
+    Dfreview.Config.Limits
+    Dfreview.Config.Prices
+    Dfreview.Config.Rules
     Dfreview.Eval.Beacon
     Dfreview.Eval.Cli
     Dfreview.Eval.Commands
     Dfreview.Eval.Composition
     Dfreview.Eval.Draw
+    Dfreview.Eval.Draw.Plan
+    Dfreview.Eval.Draw.Pool
     Dfreview.Eval.Frame
     Dfreview.Eval.Gate
     Dfreview.Eval.Guard
     Dfreview.Eval.Ledger
+    Dfreview.Eval.Outcome
     Dfreview.Eval.Run
     Dfreview.Eval.Score
+    Dfreview.Eval.Score.M1
     Dfreview.Eval.Sheet
     Dfreview.Eval.Sheet.Reveal
     Dfreview.Evidence.Artifacts
     Dfreview.Evidence.Checklist
+    Dfreview.Evidence.Checklist.Words
     Dfreview.Evidence.Decide
     Dfreview.Evidence.Kinds
     Dfreview.Evidence.Signals
     Dfreview.Evidence.Signals.Conditions
+    Dfreview.Evidence.Signals.Assurances
     Dfreview.Evidence.Signals.Facts
     Dfreview.Evidence.Signals.Kinds
     Dfreview.Evidence.Signals.Report
@@ -146,6 +159,8 @@ library
     Dfreview.Host.Oidc.Keys
     Dfreview.Host.Plan
     Dfreview.Host.Queue
+    Dfreview.Host.Queue.Store
+    Dfreview.Host.Routes
     Dfreview.Host.Run
     Dfreview.Host.Server
     Dfreview.Http
@@ -247,6 +262,7 @@ library
     Dfreview.Trigger.Decision
     Dfreview.Trigger.Event
     Dfreview.Trigger.Facts
+    Dfreview.Trigger.History
     Dfreview.Trigger.Status
     Dfreview.Types.Artifacts
     Dfreview.Types.Check
@@ -270,6 +286,7 @@ library
     Dfreview.Verify.Verdicts
     Dfreview.Verify.Wording
     Dfreview.Workspace
+    Dfreview.Workspace.Archive
     Dfreview.Write.Check
     Dfreview.Write.GitHub
     Dfreview.Write.Main
@@ -353,6 +370,7 @@ test-suite spec
     Dfreview.Host.Admin.SliceSpec
     Dfreview.Host.OidcSpec
     Dfreview.Host.PlanSpec
+    Dfreview.Host.Queue.StoreSpec
     Dfreview.Host.QueueSpec
     Dfreview.Host.TestKeys
     Dfreview.Job.ChecksSpec
@@ -388,6 +406,7 @@ test-suite spec
     Dfreview.Spec.SentencesSpec
     Dfreview.StateSpec
     Dfreview.Trigger.CommandsSpec
+    Dfreview.Trigger.HistorySpec
     Dfreview.Trigger.RedecideSpec
     Dfreview.Trigger.StatusSpec
     Dfreview.TriggerSpec
@@ -395,5 +414,6 @@ test-suite spec
     Dfreview.Verify.TrustSpec
     Dfreview.Verify.VerdictsSpec
     Dfreview.Verify.WordingSpec
+    Dfreview.Workspace.ArchiveSpec
     Dfreview.WorkspaceSpec
     Dfreview.Write.CheckSpec

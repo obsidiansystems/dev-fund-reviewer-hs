@@ -11,7 +11,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Paths (isCodePath, isReadme)
-import Dfreview.Config (Rules, check)
+import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..))

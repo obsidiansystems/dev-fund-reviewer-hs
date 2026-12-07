@@ -36,7 +36,7 @@ import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Dfreview.Config (Usage (..))
+import Dfreview.Config.Prices (Usage (..))
 
 -- A request -------------------------------------------------------------
 

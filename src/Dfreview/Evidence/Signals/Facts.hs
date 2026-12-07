@@ -42,7 +42,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Evidence.Checklist (Kind (..))
+import Dfreview.Evidence.Checklist.Words (Kind)
 import Dfreview.Markdown (ownText)
 import Dfreview.Regex (Regex, firstMatch, regex, regexI)
 import Dfreview.Regex qualified as R

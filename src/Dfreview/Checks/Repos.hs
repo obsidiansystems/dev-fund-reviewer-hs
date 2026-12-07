@@ -21,7 +21,8 @@ import Data.List (nub, nubBy)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Config (ReadLimits (..), fundRepo, readReposPerReport)
+import Dfreview.Config (fundRepo)
+import Dfreview.Config.Limits (ReadLimits (..), readReposPerReport)
 import Dfreview.Text (lower)
 
 -- | The organizations the ecosystem itself delivers through. A repository

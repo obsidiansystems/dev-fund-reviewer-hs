@@ -9,7 +9,7 @@ import Data.Text qualified as T
 import Dfreview.Checks.Ci (ciChecks)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Paths (candidatePaths, licenseFile, pathInFiles)
-import Dfreview.Config (Rules, check)
+import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (codeSpans, ownText)
 import Dfreview.Text (plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))

@@ -19,7 +19,7 @@ import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Trace (ciRunOf, logCommits, logTests, looksLikeTestLog, testIdent)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink)
-import Dfreview.Config (Rules, check)
+import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (Comment (..), GhError (..), Issue (..), Pull (..), describeError, getIssue, getPull, ghGet)
 import Dfreview.Markdown (Link (..), codeBlocks, links, ownText)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)

@@ -2,7 +2,8 @@
 module Dfreview.Checks.Input (CheckInput (..)) where
 
 import Data.Text (Text)
-import Dfreview.Config (ReadLimits, Rules)
+import Dfreview.Config.Limits (ReadLimits)
+import Dfreview.Config.Rules (Rules)
 import Dfreview.GitHub (GitHub)
 import Dfreview.Http (Http)
 import Dfreview.Types.Milestone (Context)

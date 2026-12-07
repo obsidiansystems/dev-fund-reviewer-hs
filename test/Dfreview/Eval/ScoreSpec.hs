@@ -3,7 +3,9 @@ module Dfreview.Eval.ScoreSpec (spec) where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Eval.Frame (Stratum (..))
+import Dfreview.Eval.Outcome (Outcome (..), acceptable, agrees)
 import Dfreview.Eval.Score
+import Dfreview.Eval.Score.M1 (Count (..), atBar, m1Bar)
 import Dfreview.Eval.Sheet
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), Spend (..))
 import Dfreview.Types.Evidence

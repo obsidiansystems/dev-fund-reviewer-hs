@@ -174,3 +174,50 @@ Known differences that remain:
 
 - **The request is not streamed.** The prototype streams its answers. This loop waits for the whole answer, with a timeout of ten minutes. An answer of full length (32,000 tokens) can take longer than that, and some networks drop a connection that is silent for minutes. Watch for timeouts in the first real runs.
 - **The model key is still a stored secret** (`ANTHROPIC_API_KEY`). The prototype exchanges GitHub's identity token for a credential through Anthropic's SDK.
+
+## Checked before the first runs with real keys
+
+- **Every GraphQL query and the one mutation are valid against GitHub's published schema.** The seven texts (`AsOf`, `Board.GitHub`, `Gates.Board`, `Gates.Facts`) were taken from the compiled modules and checked with the `graphql` reference library against `schema.docs.graphql`. All seven passed unchanged. None has yet been sent to GitHub, so what the schema does not say (permissions, limits, what a field holds for this board) is still unknown.
+- **`actionlint` reads the three workflow files without an error**, YAML anchors included. Its one finding was an anchor that nothing used, which is gone. Every command line in the workflows names a subcommand and options that the programs have, and no `${{ }}` expression stands inside a `run:` script.
+- **Not checked:** the REST parsers have still read only one real issue, and `Job.Route` has not read a real event payload.
+
+## Look-alike letters in the bot's sentences (T13)
+
+The wording check matched its banned words against the sentence as written, so "аpproved" with a Cyrillic "а", full-width letters, or a zero-width space inside a word got past it. The prototype had a table of about 130 look-alike letters for this.
+
+The check now reads the sentence as a reader sees it (`Dfreview.Text.readAs`): Unicode's compatibility decomposition from the `unicode-transforms` library turns full-width, mathematical and ligature letters into plain ones, and accents and invisible characters are dropped. A sentence that then still holds a letter or digit outside ASCII is refused, with a sentence that tells the model to write plain English letters and to put a name that needs other letters between backquotes. This covers every letter of every other alphabet, so no table is needed. The cost is that a name such as "Łukasz" must stand between backquotes.
+
+`People.Org` compared organisation names with a table of its own, 180 lines of accented Latin letters. It now uses `readAs` too, and keeps a table of the nine letters that Unicode does not decompose (ø, ł, ß and the like). One defect went with the old code: a name whose accents were written as separate combining marks was cut in two at each mark.
+
+## A delivered repository's archive is unpacked by a library, within limits (T18)
+
+`Workspace` unpacked an archive with the `tar` program, and nothing limited what it unpacked to. `Workspace.Archive` now reads the archive with the `tar` and `zlib` libraries:
+
+- Only regular files and folders are written. Links, devices and pipes are left out. (The `tar` program wrote links, and the reader skipped them afterwards.)
+- A file or folder whose path is absolute or holds `..` refuses the whole archive. The `tar` library makes that check.
+- The files' sizes are added up before each file is written, and the entries are counted. An archive that unpacks to more than 2 GB, or holds more than 200,000 entries, is refused. The prototype had the first limit and not the second.
+- Damaged gzip, bytes that are not tar, and an archive that names a file and then a file below it are each refused with a sentence that says so.
+
+The `dfreview` program no longer runs `tar`. The test host's `localnet pull` still does, for LocalNet's own release.
+
+## A daily limit on reviews of all issues (T2)
+
+The three runs a day were counted for each milestone issue, and nothing limited the reviews of all issues together. The prototype had such a limit (`DFREVIEW_MAX_RUNS_PER_DAY`).
+
+The start of a review now reads GitHub's list of the review workflow's dispatched runs of the day (`Trigger.History`) and counts those dispatched before its own. At thirty (`reviewsPerDay` in `config/limits.json`) the review does not go on, and the bot comment's status line says so. Nothing is held back: the daily pass finds the report again. When the list cannot be read, the limit is taken as reached. A measurement and a run outside GitHub Actions are not counted. The start job needs `actions: read` for this, which the workflow template now gives it.
+
+This is simpler than the prototype's count in two ways, both on purpose. The prototype counted only runs that went on past their start, which took one more read for each run of the day. Here every dispatched run counts, since the router dispatches only what its rules admit. And the prototype kept a run that was over the limit and dispatched it again later; here the daily pass does that, as it does for every report the bot missed.
+
+The start still does not rebuild an issue's own run count from the run history when the bot comment's state cannot be used (T4).
+
+## The test host: its queue survives a restart, and it takes only plans of its own commit (T30)
+
+- **The queue of plans is kept in a file** (`plans/queue.json` in the host's data folder, `Host.Queue.Store`), written whole after every change. It used to be in memory only, so a restart forgot the waiting plans and started the limit of six plans per issue per day from zero. After a restart, a plan that was waiting still waits, and a plan that was running has failed with a sentence that says why: its session may be half done, so it is not run again. A queue file that cannot be read stops the service, since an empty queue in its place would reset the day's limits. Finished plans are forgotten after thirty days.
+- **The host takes only a plan of the commit it was built from.** A plan carries no commands; the host works them out with its own code. If the host and the bot that made the plan were at different commits, the host could run other commands than the review expects. The plan's `start.json` names the bot's commit, and the plan's token covers that file. The host answers 409 to a plan of another commit, and to every plan when it does not know its own.
+- **Each program now knows its commit.** The start job read the bot's commit from `DFREVIEW_TOOL_COMMIT`, which nothing set, so `start.json` and the review's header named no commit. The Nix build now sets it, in a wrapper around the programs, from the commit the flake is built at. A build of a tree with uncommitted changes names none.
+- The prototype's host ran from a git checkout, and checked that the checkout was clean and at the commit the Fund's workflow file pins. This host is a Nix build, which cannot be edited in place, so the check that is left to make is the one above. It does not read the Fund's workflow file.
+- `Host.Server` was split: the routes are now `Host.Routes`.
+
+## Modules brought under 250 lines
+
+Eight modules were split by moving declarations, with no change to any of them: `Config` (into `Config.Limits`, `Config.Prices`, `Config.Rules`), `Eval.Score` (`Eval.Outcome`, `Eval.Score.M1`), `Eval.Draw` (`Eval.Draw.Plan`, `Eval.Draw.Pool`), `Agent.Tools.Read` and `Agent.Tools.Decide` (`Agent.Tools.Common`, `Agent.Tools.Answers`, `Agent.Tools.Verdicts`), `Board.GitHub` (`Board.GitHub.Answers`), `Evidence.Checklist` (`Evidence.Checklist.Words`) and `Evidence.Signals.Kinds` (`Evidence.Signals.Assurances`). `Agent.Loop` and `People.Org` came under the limit through the changes described above.

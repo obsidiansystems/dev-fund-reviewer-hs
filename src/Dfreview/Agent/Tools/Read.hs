@@ -18,36 +18,21 @@ module Dfreview.Agent.Tools.Read
   , scanRequestTool
   , readRunLogTool
   , readTools
-  , toolOf
-  , dataBlock
-  , objectSchema
-  , textField
-  , intField
   ) where
 
-import Data.Aeson (Value (..), encode, object, (.=))
-import Data.Aeson.Key qualified as Key
-import Data.Aeson.KeyMap qualified as KeyMap
-import Data.ByteString.Lazy qualified as BL
-import Data.List (find)
-import Data.Maybe (fromMaybe)
+import Data.Aeson (object, (.=))
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..))
+import Dfreview.Agent.Tools.Answers (checksAnswer, ecosystemOf, filesAnswer, milestoneAnswer, pageAnswer, releasesAnswer, reportAnswer, runLogAnswer, scanAnswerOf, searchAnswer, versionsAnswer)
+import Dfreview.Agent.Tools.Common (dataBlock, textField, toolOf, window)
 import Dfreview.Markdown (visible)
 import Dfreview.Regex (allMatches, captures, regex, regexI)
-import Dfreview.Registry (Published (..))
-import Dfreview.Text (linesOf, numberLines, numberLinesFrom)
-import Dfreview.Types.Check (Check (..), Status (..), findingId)
-import Dfreview.Types.Claim (Ecosystem (..))
-import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
-import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..))
-import Dfreview.Verify.Sources (Facts (..), Release (..), Sources (..))
-import Dfreview.Workspace (Hit (..))
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
+import Dfreview.Verify.Sources (Facts (..), sourceFile, sourcePage, sourceReleases, sourceScan, sourceSearch, sourceVersions)
 import Text.Read (readMaybe)
 
 -- | The read tools, in the order the prompts name them.
@@ -65,80 +50,6 @@ readTools =
   , scanRequestTool
   , readRunLogTool
   ]
-
--- | A tool with a name, a description, a schema of string fields and a handler over the shared state.
-toolOf :: Text -> Text -> [Text] -> Bool -> (AgentState -> Value -> IO (AgentState, Value)) -> Tool AgentState
-toolOf name description keys decision run =
-  Tool
-    { toolName = name
-    , toolDescription = description
-    , toolSchema = objectSchema keys
-    , toolDecision = decision
-    , toolRun = run
-    }
-
--- | A JSON Schema of an object whose properties are strings, all required.
-objectSchema :: [Text] -> Value
-objectSchema keys =
-  object
-    [ "type" .= ("object" :: Text)
-    , "properties" .= Object (KeyMap.fromList [(Key.fromText key, object ["type" .= ("string" :: Text)]) | key <- keys])
-    , "required" .= keys
-    ]
-
--- | Read a string field of a tool's input, "" when it is absent or not a string.
-textField :: Value -> Text -> Text
-textField input key = case input of
-  Object fields
-    | Just (String text) <- KeyMap.lookup (Key.fromText key) fields -> text
-  _ -> ""
-
--- | Read a whole-number field given as a string, 'Nothing' when it is not one.
-intField :: Value -> Text -> Maybe Int
-intField input key = readMaybe (T.unpack (textField input key))
-
--- | Text the team, the code or the web wrote, as one @<data>@ block, with
--- the origin that says whose word it is. A @<data@ or @</data@ inside the
--- text is shown as @&lt;data@, so that the text can neither close the
--- block early nor open one of its own.
-dataBlock :: Text -> Text -> Text
-dataBlock origin body =
-  "<data origin=\"" <> origin <> "\">\n" <> neutralise (visible body) <> "\n</data>"
-  where
-    neutralise text = case T.breakOn "<" text of
-      (before, rest)
-        | T.null rest -> before
-        | otherwise ->
-            let after = T.drop 1 rest
-                tag = T.toLower (T.take 5 after)
-                opener = if "data" `T.isPrefixOf` tag || "/data" `T.isPrefixOf` tag then "&lt;" else "<"
-             in before <> opener <> neutralise after
-
--- | Text of the team's, numbered by line, in a data block.
-teamText :: Text -> Value
-teamText = String . dataBlock "team" . numberLines
-
--- | The most lines one read of a file or a log shows.
-windowLimit :: Int
-windowLimit = 400
-
--- | The lines a read asks for, numbered as in the whole text so that a
--- claim can cite them: from @start_line@ (1 when empty) to @end_line@,
--- or as far as the limit allows when @end_line@ is empty. A range past
--- the end is cut at the end.
-window :: Value -> Text -> Either Text Text
-window input text
-  | from < 1 || from > total = Left ("line " <> tshow from <> " is not in the text, which has " <> tshow total <> " lines")
-  | to < from = Left ("lines " <> tshow from <> "-" <> tshow to <> " are not a range")
-  | to - from + 1 > windowLimit = Left ("a read shows at most " <> tshow windowLimit <> " lines: ask for a shorter range")
-  | otherwise = Right (numberLinesFrom from (T.intercalate "\n" (take (end - from + 1) (drop (from - 1) ls))))
-  where
-    ls = linesOf text
-    total = length ls
-    from = fromMaybe 1 (intField input "start_line")
-    to = fromMaybe (from + windowLimit - 1) (intField input "end_line")
-    end = min to total
-    tshow = T.pack . show
 
 -- The tools -----------------------------------------------------------
 
@@ -324,115 +235,3 @@ readRunLogTool =
     ["run_id", "start_line", "end_line"]
     False
     (\state input -> (,) state <$> runLogAnswer (agentFacts state) (agentSources state) input)
-
--- The answers ---------------------------------------------------------
-
--- | The ecosystem a tool input names, read without case.
-ecosystemOf :: Text -> Maybe Ecosystem
-ecosystemOf name = case T.toLower name of
-  "npm" -> Just Npm
-  "crates" -> Just Crates
-  "crates.io" -> Just Crates
-  "pypi" -> Just Pypi
-  _ -> Nothing
-
--- | The milestone texts of the review, numbered by line.
-milestoneAnswer :: Facts -> Value
-milestoneAnswer facts =
-  object
-    [ "items" .= map criterionOf (specCriteria (contextSpec context))
-    , "issue_body" .= teamText (issueRefBody (contextIssue context))
-    , "proposal" .= maybe Null (teamText . proposalText) (specProposal (contextSpec context))
-    ]
-  where
-    context = factsContext facts
-    criterionOf item = object ["id" .= criterionId item, "text" .= criterionText item, "line" .= criterionLine item]
-
--- | The report comments, each numbered by line.
-reportAnswer :: Facts -> Value
-reportAnswer facts =
-  object ["comments" .= map commentOf (contextDelivery context <> contextLater context)]
-  where
-    context = factsContext facts
-    commentOf comment = object ["id" .= reportId comment, "body" .= teamText (reportBody comment)]
-
--- | The code checks, each with the finding id a claim cites.
-checksAnswer :: Facts -> Value
-checksAnswer facts = object ["checks" .= map checkOf (factsChecks facts)]
-  where
-    checkOf check =
-      object
-        [ "id" .= findingId check
-        , "rule" .= checkRule check
-        , "status" .= statusWord (checkStatus check)
-        , "subject" .= checkSubject check
-        , "detail" .= checkDetail check
-        ]
-    statusWord = \case
-      Pass -> "pass" :: Text
-      Fail -> "fail"
-      Unverified -> "unverified"
-
--- | The paths of a repository that start with the prefix.
-filesAnswer :: Sources -> Text -> Text -> Value
-filesAnswer sources repo prefix = case sourceFiles sources repo of
-  Nothing -> object ["error" .= ("no delivered repository " <> repo)]
-  Just paths -> object ["repo" .= repo, "paths" .= [T.pack path | path <- paths, prefix `T.isPrefixOf` T.pack path]]
-
--- | The first 100 hits of a search, as one data block, with the id that names it.
-searchAnswer :: Text -> [Hit] -> Value
-searchAnswer ident hits =
-  object
-    [ "search_id" .= ident
-    , "hit_count" .= length hits
-    , "hits" .= dataBlock "code" (T.unlines [T.pack (hitPath hit) <> ":" <> T.pack (show (hitLine hit)) <> ": " <> hitText hit | hit <- take 100 hits])
-    ]
-
--- | The versions a registry has, with their publish times.
-versionsAnswer :: Text -> Text -> Either Text [Published] -> Value
-versionsAnswer eco name history = case history of
-  Left why -> object ["error" .= why]
-  Right published ->
-    object
-      [ "ecosystem" .= eco
-      , "name" .= name
-      , "versions" .= [object ["version" .= publishedVersion p, "published" .= publishedAt p] | p <- take 100 published]
-      ]
-
--- | The releases and tags GitHub lists.
-releasesAnswer :: Text -> Either Text [Release] -> Value
-releasesAnswer repo history = case history of
-  Left why -> object ["error" .= why]
-  Right releases ->
-    object
-      [ "repo" .= repo
-      , "releases" .= [object ["tag" .= releaseTag r, "published" .= releaseAt r, "release" .= releaseIsRelease r] | r <- releases]
-      ]
-
--- | A page's text, cut at 20,000 characters, in a data block.
-pageAnswer :: Text -> Either Text Text -> Value
-pageAnswer url page = case page of
-  Left why -> object ["error" .= why]
-  Right text -> object ["url" .= url, "text" .= dataBlock "web" (T.take 20000 text)]
-
--- | A Scan answer as JSON in a data block, or why it could not be read.
-scanAnswerOf :: Text -> Either Text Value -> Value
-scanAnswerOf path answer = case answer of
-  Left why -> object ["error" .= why]
-  Right value -> object ["path" .= path, "answer" .= dataBlock "scan" (TE.decodeUtf8Lenient (BL.toStrict (encode value)))]
-
--- | The log of a run, numbered, at most 400 lines at a time.
-runLogAnswer :: Facts -> Sources -> Value -> IO Value
-runLogAnswer facts sources input = case find ((== runId) . recordId) (factsRuns facts) of
-  Nothing -> pure (object ["error" .= ("no run " <> runId)])
-  Just record -> case recordLog record of
-    Nothing -> pure (object ["error" .= ("run " <> runId <> " has no log")])
-    Just logFile -> do
-      content <- sourceLog sources (logName logFile)
-      pure $ case content of
-        Nothing -> object ["error" .= ("the log of run " <> runId <> " is not there")]
-        Just text -> case window input text of
-          Left why -> object ["error" .= why]
-          Right shown -> object ["run" .= runId, "lines" .= dataBlock "log" shown]
-  where
-    runId = textField input "run_id"
