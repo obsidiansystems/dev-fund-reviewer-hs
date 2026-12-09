@@ -15,9 +15,9 @@ import Dfreview.Artifact (Name (..))
 import Dfreview.Config (loadThirdParties)
 import Dfreview.Job.Env (Env (..), readInput, writeResult)
 import Dfreview.Types.Artifacts
-  ( StaticAnalysisArtifact (..)
-  , EvidenceArtifact (..)
+  ( EvidenceArtifact (..)
   , InvestigateArtifact (..)
+  , StaticAnalysisArtifact (..)
   , addPass
   )
 import Dfreview.Types.Writes (StartArtifact (..))

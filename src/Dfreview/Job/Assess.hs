@@ -19,8 +19,8 @@ import Dfreview.Job.Sandbox (planOf)
 import Dfreview.Sandbox.Signing (acceptResult)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
-  , StaticAnalysisArtifact (..)
   , InvestigateArtifact (..)
+  , StaticAnalysisArtifact (..)
   , addPass
   )
 import Dfreview.Types.Claim (VerifiedClaim (..))

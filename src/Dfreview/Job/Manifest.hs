@@ -29,11 +29,11 @@ import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
 import Dfreview.Json (sha256Hex)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
-  , StaticAnalysisArtifact (..)
   , EvidenceArtifact (..)
   , InvestigateArtifact (..)
   , Manifest (..)
   , Spend (..)
+  , StaticAnalysisArtifact (..)
   , noSpend
   )
 import Dfreview.Types.Run (Mode (..), RunInfo (..))

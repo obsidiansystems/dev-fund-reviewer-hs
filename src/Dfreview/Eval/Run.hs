@@ -13,7 +13,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Json (readJsonFile)
-import Dfreview.Types.Artifacts (AssessArtifact (..), StaticAnalysisArtifact (..), EvidenceArtifact (..))
+import Dfreview.Types.Artifacts (AssessArtifact (..), EvidenceArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Verdict (Assessment)
 import Dfreview.Types.Writes (StartArtifact (..))
 import System.FilePath ((</>))

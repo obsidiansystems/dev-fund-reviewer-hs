@@ -15,9 +15,9 @@ import Dfreview.Post.Render
 import Dfreview.Post.Render.Notices (notices)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
-  , StaticAnalysisArtifact (..)
   , EvidenceArtifact (..)
   , Spend
+  , StaticAnalysisArtifact (..)
   , noSpend
   )
 import Dfreview.Types.Check (Status (..), TestCounts (..))

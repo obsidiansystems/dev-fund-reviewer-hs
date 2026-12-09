@@ -16,9 +16,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
-  , StaticAnalysisArtifact (..)
   , EvidenceArtifact (..)
   , InvestigateArtifact (..)
+  , StaticAnalysisArtifact (..)
   )
 import Dfreview.Types.Evidence (Completeness (..))
 import Dfreview.Types.Run (Mode (..), RunInfo (..))
