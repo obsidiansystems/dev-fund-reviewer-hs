@@ -9,7 +9,7 @@ module Dfreview.Types.Artifacts
   , addPass
 
     -- * One file per job
-  , ChecksArtifact (..)
+  , StaticAnalysisArtifact (..)
   , EvidenceArtifact (..)
   , InvestigateArtifact (..)
   , AssessArtifact (..)
@@ -21,6 +21,7 @@ import Data.Map.Strict (Map)
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Dfreview.Json (recordOptions)
+import Dfreview.Evidence.Checklist (Checklist)
 import Dfreview.Types.Check (Check)
 import Dfreview.Types.Claim (VerifiedClaim)
 import Dfreview.Types.Evidence (Completeness, EvidenceMap)
@@ -61,8 +62,10 @@ addPass :: PassCost -> Spend -> Spend
 addPass pass (Spend passes) = Spend (passes <> [pass])
 
 -- | @checks.json@: everything decided without a model.
-data ChecksArtifact = ChecksArtifact
+data StaticAnalysisArtifact = StaticAnalysisArtifact
   { checksContext :: Context
+  , checksChecklist :: Checklist
+  -- ^ The evidence checklist policy, loaded from @criteria/evidence-checklist.json@.
   , checksChecks :: [Check]
   , checksGates :: [GateResult]
   , checksNotes :: [Text]
@@ -73,8 +76,8 @@ data ChecksArtifact = ChecksArtifact
   }
   deriving stock (Eq, Show, Generic)
 
-instance ToJSON ChecksArtifact where toJSON = genericToJSON (recordOptions "checks")
-instance FromJSON ChecksArtifact where parseJSON = genericParseJSON (recordOptions "checks")
+instance ToJSON StaticAnalysisArtifact where toJSON = genericToJSON (recordOptions "checks")
+instance FromJSON StaticAnalysisArtifact where parseJSON = genericParseJSON (recordOptions "checks")
 
 -- | @evidence.json@
 data EvidenceArtifact = EvidenceArtifact

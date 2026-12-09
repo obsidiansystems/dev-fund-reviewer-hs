@@ -23,7 +23,7 @@ import Dfreview.Sandbox.Signing (acceptResult)
 import Dfreview.State (refundRun, withState)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
-  , ChecksArtifact (..)
+  , StaticAnalysisArtifact (..)
   , InvestigateArtifact (..)
   )
 import Dfreview.Types.Milestone (Criterion (..), IssueRef (..), IssueState (..), Spec (..), contextIssue, contextReportTime, contextSpec)

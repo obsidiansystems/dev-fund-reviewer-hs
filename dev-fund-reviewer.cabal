@@ -162,6 +162,9 @@ library
     Dfreview.Job.Assess
     Dfreview.Job.Checks
     Dfreview.Job.Env
+    Dfreview.Job.Gates
+    Dfreview.Job.RequirementsCollection
+    Dfreview.Job.StaticAnalysis
     Dfreview.Job.Evidence
     Dfreview.Job.Investigate
     Dfreview.Job.Manifest

@@ -13,7 +13,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Json (readJsonFile)
-import Dfreview.Types.Artifacts (AssessArtifact (..), ChecksArtifact (..), EvidenceArtifact (..))
+import Dfreview.Types.Artifacts (AssessArtifact (..), StaticAnalysisArtifact (..), EvidenceArtifact (..))
 import Dfreview.Types.Verdict (Assessment)
 import Dfreview.Types.Writes (StartArtifact (..))
 import System.FilePath ((</>))
@@ -25,7 +25,7 @@ data EvalRecord = EvalRecord
   { recordIssue :: Int
   , recordCutoff :: Maybe Text
   -- ^ The time the run saw the issue up to, as the start artifact holds it.
-  , recordChecks :: Maybe ChecksArtifact
+  , recordChecks :: Maybe StaticAnalysisArtifact
   , recordEvidence :: Maybe EvidenceArtifact
   , recordAssessment :: Maybe Assessment
   , recordError :: Maybe Text

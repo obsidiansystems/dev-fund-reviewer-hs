@@ -13,7 +13,7 @@ import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Post.Render.Sources (numberedSources, sourceWords)
-import Dfreview.Types.Artifacts (ChecksArtifact (..))
+import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..), verdictLabel)
 

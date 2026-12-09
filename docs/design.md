@@ -122,7 +122,7 @@ All modules are under `src/Dfreview/`.
 | `People`, `State`, `Kind`, `Grantees`, `Champion` | Works out who is who on an issue. Reads and writes the bot's state, which is stored in a hidden line of its own comment. | `Trigger.Facts.readFacts` |
 | `Spec`, `Spec/` | Reads the milestone's criteria from the approved proposal. `Spec.Page` parses the text once, `Spec.Find` ties the issue to a section, and `Spec.Milestone` gathers what the milestone is judged by. | `Spec.loadSpec`, `Spec.Milestone.milestoneReading` |
 | `Gates`, `Gates/` | The committee's gates, which are configured in `config/gates.yml`. | `Gates.runGates` |
-| `Checks/`, `Workspace`, `Registry` | The code checks that are run on a delivery. | `Job.Checks.checksJob` |
+| `Checks/`, `Workspace`, `Registry` | The code checks that are run on a delivery. | `Job.StaticAnalysis.staticAnalysisJob` |
 | `Evidence/` | Checks the report against `criteria/evidence-checklist.json`. | `Evidence.Decide.decideWith` |
 | `Agent/` | The loop that talks to the model, the tools the model can call, and the four model passes. | `Agent.Loop.runPass` |
 | `Verify/` | Confirms the model's claims and applies the rules that a verdict must satisfy. | `Verify.Claims.verifyClaim`, `Verify.Verdicts.checkVerdict` |

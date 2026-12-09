@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
-  , ChecksArtifact (..)
+  , StaticAnalysisArtifact (..)
   , EvidenceArtifact (..)
   , InvestigateArtifact (..)
   )
@@ -30,7 +30,7 @@ import Dfreview.Types.Writes (BoardOutcome (..), StartArtifact (..))
 -- it was not used.
 data ReviewData = ReviewData
   { reviewStart :: StartArtifact
-  , reviewChecks :: ChecksArtifact
+  , reviewChecks :: StaticAnalysisArtifact
   , reviewEvidence :: Maybe EvidenceArtifact
   , reviewInvestigate :: Maybe InvestigateArtifact
   , reviewAssess :: Maybe AssessArtifact
@@ -77,7 +77,7 @@ wasRefunded review = case reviewEvidence review of
 buildReviewData
   :: Int
   -> StartArtifact
-  -> ChecksArtifact
+  -> StaticAnalysisArtifact
   -> Maybe EvidenceArtifact
   -> Maybe InvestigateArtifact
   -> Maybe AssessArtifact

@@ -9,19 +9,17 @@ import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Data.Text qualified as T
 import Dfreview.Agent.EvidencePass (runEvidencePass)
 import Dfreview.Agent.Model (modelFromEnv)
 import Dfreview.Agent.Pass (Budget (..))
 import Dfreview.Artifact (Name (..), writeOutput)
 import Dfreview.Checks.Paths (isReadme)
-import Dfreview.Config (ThirdParties, loadThirdParties, rootFile)
+import Dfreview.Config (ThirdParties, loadThirdParties)
 import Dfreview.Config.Limits (Limits (..), ModelLimits (..))
-import Dfreview.Evidence.Checklist (Checklist (..), loadChecklist)
 import Dfreview.Evidence.Decide (decideWith)
 import Dfreview.Evidence.Signals (Facts (..), factsOf)
 import Dfreview.Job.Env (Env (..), readInput, writeResult)
-import Dfreview.Types.Artifacts (ChecksArtifact (..), EvidenceArtifact (..), Spend (..), noSpend)
+import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..), EvidenceArtifact (..), Spend (..), noSpend)
 import Dfreview.Types.Check (Check)
 import Dfreview.Types.Evidence (EvidenceMap, missingItems)
 import Dfreview.Types.Milestone (Context (..), Target (..))
@@ -38,7 +36,7 @@ evidenceJob env = do
   checks <- readInput env Checks
   let context = checksContext checks
       everyCheck = checksChecks checks
-  checklist <- readChecklist env
+  let checklist = checksChecklist checks
   thirdParties <- loadThirdParties (envRoot env)
   (maybeMap, aiSkipped, spend) <- theMap env start (reviewFacts thirdParties context everyCheck)
   readmes <- readReadmes env context
@@ -56,13 +54,6 @@ evidenceJob env = do
   _ <- writeResult env Evidence artifact
   writeOutput "stop" (if stop then "true" else "false")
   pure artifact
-
--- | The checklist, read from @criteria/@. A file that does not load stops
--- the job: the policy cannot be guessed.
-readChecklist :: Env -> IO Checklist
-readChecklist env = do
-  outcome <- loadChecklist (rootFile (envRoot env) "criteria/evidence-checklist.json")
-  either (fail . T.unpack) pure outcome
 
 -- | Whether the run is an ordinary review that no listed reviewer forced.
 ordinary :: RunInfo -> Bool

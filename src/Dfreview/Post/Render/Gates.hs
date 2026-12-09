@@ -11,7 +11,7 @@ import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Post.Render.Sources (sourceWords)
-import Dfreview.Types.Artifacts (ChecksArtifact (..))
+import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Gate (GateLink (..), GateResult (..), levelWord)
 
 -- | The section, as lines.

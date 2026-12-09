@@ -9,7 +9,7 @@ import Data.Text qualified as T
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
-import Dfreview.Types.Artifacts (ChecksArtifact (..))
+import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId)
 
 -- | The severity of a finding, as the section names it.
