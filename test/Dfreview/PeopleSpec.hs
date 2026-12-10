@@ -75,9 +75,40 @@ spec = do
       isTeamStaff people "obi-example" `shouldBe` True
       hasRole people Sig "fay-example" `shouldBe` False
 
+    it "gives a login in a SIG table and in a group of reviewers.yml both roles" $ do
+      let yaml =
+            T.unlines
+              [ "version: 1"
+              , "include:"
+              , "  sig_directory: sig-directory.md"
+              , "reviewers:"
+              , "  committee:"
+              , "    - {login: ann-example, org: \"Example Labs\"}"
+              ]
+      case parseReviewers yaml (Just sigDirectory) of
+        Left why -> expectationFailure (T.unpack why)
+        Right people -> do
+          hasRole people Sig "ann-example" `shouldBe` True
+          hasRole people Committee "ann-example" `shouldBe` True
+
     it "refuses reviewers.yml that includes the SIG directory without its text" $ do
       yaml <- exampleFile "reviewers.example.yml"
       parseReviewers yaml Nothing `shouldSatisfy` isLeft
+
+    it "names the SIG directory that reviewers.yml includes" $ do
+      yaml <- exampleFile "reviewers.example.yml"
+      sigDirectoryPath yaml `shouldBe` Just "sig-directory.md"
+
+    it "names no SIG directory when reviewers.yml includes none" $ do
+      let yaml =
+            T.unlines
+              [ "version: 1"
+              , "reviewers:"
+              , "  foundation:"
+              , "    - {login: ann-example, org: \"Canton Foundation\"}"
+              ]
+      sigDirectoryPath yaml `shouldBe` Nothing
+      isLeft (parseReviewers yaml Nothing) `shouldBe` False
 
     it "parses the tagging example" $ do
       yaml <- exampleFile "tagging.example.yml"

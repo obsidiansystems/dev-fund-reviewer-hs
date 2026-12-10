@@ -18,7 +18,7 @@ version: 1
 draft: true
 
 # Every GitHub login in the SIG tables of sig-directory.md is a listed reviewer
-# with role sig. Rows without a login are skipped and named in the bot's log.
+# with role sig. Rows without a login are skipped.
 include:
   sig_directory: sig-directory.md
 
