@@ -1,4 +1,5 @@
 {-# LANGUAGE ViewPatterns #-}
+
 -- | The posting policy: who a comment may tag, which addresses it may
 -- link, and what forbids posting it. Everything here is decided on the
 -- text and the confirmed claims; nothing makes a call of its own.

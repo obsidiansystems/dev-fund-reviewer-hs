@@ -2,11 +2,11 @@
 -- from the issue and comments that the gates sub-step already read.
 module Dfreview.Job.RequirementsCollectionSpec (spec) where
 
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Data.Maybe (fromMaybe)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.GitHub (Comment (..), Issue (..))
 import Dfreview.Job.RequirementsCollection (ChecksData (..), GatesData (..), collectForChecks)
@@ -115,7 +115,7 @@ spec =
       cdReports cd `shouldBe` []
 
     it "puts a grantee comment posted after the report into laterComments" $ do
-      let report'  = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
+      let report' = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
           followUp = comment 11 "grantee-one" "2026-01-11T00:00:00Z" "Here is an update."
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [report', followUp])
       map reportId (cdLaterComments cd) `shouldBe` [11]
