@@ -4,8 +4,7 @@
 -- 'Dfreview.Evidence.Artifacts.judgeMapping') and answers with the refusal
 -- when code does not accept it.
 module Dfreview.Agent.Tools.Decide
-  ( decisionTools
-  , recordClaimTool
+  ( recordClaimTool
   , claimForms
   , requestRunTool
   , setEvidenceTool
@@ -21,7 +20,6 @@ import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..), nextRunId, queueRun, setEvidence)
 import Dfreview.Agent.Tools.Common (accepted, jsonField, textField, toolOf)
-import Dfreview.Agent.Tools.Verdicts (confirmVerdictTool, reviseVerdictTool, setVerdictTool)
 import Dfreview.Agent.Wire (failure, refusal)
 import Dfreview.Evidence.Artifacts (judgeMapping)
 import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
@@ -30,18 +28,6 @@ import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Dfreview.Verify.Claims (verifyClaim)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
-
--- | The decision tools of every pass; each pass takes the ones its prompt names.
-decisionTools :: [Tool AgentState]
-decisionTools =
-  [ recordClaimTool
-  , requestRunTool
-  , setEvidenceTool
-  , setVerdictTool
-  , confirmVerdictTool
-  , reviseVerdictTool
-  , finishTool
-  ]
 
 -- The claim ----------------------------------------------------------
 

@@ -58,9 +58,11 @@ verdictForms =
 verdictFormsText :: Text
 verdictFormsText = T.unlines [what <> ": " <> form | (what, form) <- verdictForms]
 
--- | Set the verdict or heads-up for one item.
-setVerdictTool :: Tool AgentState
-setVerdictTool =
+-- | Set the verdict or heads-up for one item, as not yet checked by the
+-- refute pass. The flag says whether this is the runs pass, which sets
+-- again only a verdict that rests on a run.
+setVerdictTool :: Bool -> Tool AgentState
+setVerdictTool inRunsPass =
   toolOf
     "set_verdict"
     ("Set the verdict or heads-up for one item. Give it as JSON in the field verdict:\n" <> verdictFormsText)
@@ -70,10 +72,10 @@ setVerdictTool =
         Left why -> (state, failure ("not a verdict: " <> why))
         Right verdict ->
           case runsRefusal (factsChecks (agentFacts state)) (agentClaims state) (agentVerdicts state) verdict of
-            Just why -> (state, refusal why)
-            Nothing -> case checkVerdict (criteriaOf state) (agentClaims state) verdict of
+            Just why | inRunsPass -> (state, refusal why)
+            _ -> case checkVerdict (criteriaOf state) (agentClaims state) verdict of
               Left why -> (state, refusal why)
-              Right () -> (setVerdict verdict state, accepted)
+              Right () -> (setVerdict verdict{verdictRefutation = Nothing} state, accepted)
     )
 
 criteriaOf :: AgentState -> [Criterion]
@@ -107,7 +109,7 @@ reviseVerdictTool =
         Left why -> (state, failure ("not a verdict: " <> why))
         Right verdict
           | not (Map.member (verdictItem verdict) (agentVerdicts state)) ->
-              (state, failure ("no verdict for " <> verdictItem verdict <> " to revise; set_verdict sets a new one"))
+              (state, failure ("no verdict for " <> verdictItem verdict <> " to revise"))
           | otherwise -> case checkVerdict (criteriaOf state) (agentClaims state) verdict of
               Left refused -> (state, refusal refused)
               Right () -> (reviseVerdict (verdictItem verdict) (textField input "why") verdict state, accepted)

@@ -1,17 +1,26 @@
 -- | What a consumer notices of the passes: the pure end of the assessment
 -- makes Can't verify of every verdict the refute pass never checked and of
--- every criterion it never reached, and keeps only the claims cited; and
--- the runs pass refuses a verdict change that cites no run.
+-- every criterion it never reached, and keeps only the claims cited; a
+-- verdict is set as not yet checked, and only the runs pass refuses a
+-- change that cites no run.
 module Dfreview.Agent.PassesSpec (spec) where
 
+import Data.Aeson (encode, object, (.=))
+import Data.ByteString.Lazy qualified as BL
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Dfreview.Agent.Passes (finishAssessment, notReached, notRefuted)
+import Data.Text.Encoding qualified as TE
+import Dfreview.Agent.Pass (Tool (..))
+import Dfreview.Agent.Passes (finishAssessment, investigateTools, notReached, notRefuted, runsTools)
+import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Agent.Tools.Verdicts (runsRefusal)
+import Dfreview.Config (ThirdParties (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
-import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), IssueState (..), SpecSource (..))
+import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
+import Dfreview.Verify.Sources (Facts (..), Sources (..))
 import Test.Hspec
 
 spec :: Spec
@@ -64,6 +73,19 @@ spec = do
 
     it "allows a change to an item the earlier pass gave no verdict" $
       runsRefusal checks claims standing ((revised [claimId observed]){verdictItem = "A1"}) `shouldBe` Nothing
+
+  describe "set_verdict" $ do
+    it "stores a verdict as not yet checked, even one the model marked as confirmed" $ do
+      state <- callSetVerdict investigateTools (stateWith Map.empty) ((draft "D1" Met){verdictRefutation = Just Confirmed})
+      Map.lookup "D1" (agentVerdicts state) `shouldBe` Just (draft "D1" Met)
+
+    it "lets the first pass set an item's verdict again" $ do
+      state <- callSetVerdict investigateTools (stateWith standing) (revised [claimId observed])
+      fmap verdictVerdict (Map.lookup "D1" (agentVerdicts state)) `shouldBe` Just NotMet
+
+    it "refuses in the runs pass a verdict change that cites no run" $ do
+      state <- callSetVerdict runsTools (stateWith standing) (revised [claimId observed])
+      fmap verdictVerdict (Map.lookup "D1" (agentVerdicts state)) `shouldBe` Just Met
 
 refused :: Maybe Text -> Bool
 refused = \case
@@ -130,3 +152,49 @@ draft item verdict =
 
 revised :: [Text] -> ItemVerdict
 revised cited = (draft "D1" NotMet){verdictClaims = cited}
+
+-- | The state after the model calls set_verdict with this verdict as JSON,
+-- in a pass that has these tools.
+callSetVerdict :: [Tool AgentState] -> AgentState -> ItemVerdict -> IO AgentState
+callSetVerdict tools state verdict = case filter ((== "set_verdict") . toolName) tools of
+  tool : _ -> fst <$> toolRun tool state (object ["verdict" .= TE.decodeUtf8Lenient (BL.toStrict (encode verdict))])
+  [] -> fail "no set_verdict in this pass"
+
+-- | A pass's state: the criteria and claims above, and these verdicts.
+stateWith :: Map.Map Text ItemVerdict -> AgentState
+stateWith verdicts = (emptyState sources facts False){agentClaims = claims, agentVerdicts = verdicts}
+
+sources :: Sources
+sources =
+  Sources
+    { sourceFiles = const Nothing
+    , sourceFile = \_ _ -> pure Nothing
+    , sourceSearch = \_ _ -> pure []
+    , sourcePage = \_ -> pure (Left "not read")
+    , sourceVersions = \_ _ -> pure (Right [])
+    , sourceReleases = \_ -> pure (Right [])
+    , sourceScan = \_ -> pure (Left "not read")
+    , sourceLog = \_ -> pure Nothing
+    }
+
+facts :: Facts
+facts =
+  Facts
+    { factsContext = Context (IssueRef 7 "Milestone 2" "https://example.org" Open "") milestone [] [] []
+    , factsChecks = checks
+    , factsRuns = []
+    , factsThirdParties = ThirdParties [] []
+    }
+
+milestone :: Milestone.Spec
+milestone =
+  Milestone.Spec
+    { specSource = FromProposal
+    , specMilestone = Just "2"
+    , specCriteria = criteria
+    , specNotJudged = []
+    , specProposal = Nothing
+    , specChampionLine = Nothing
+    , specOrganization = Nothing
+    , specNotes = []
+    }

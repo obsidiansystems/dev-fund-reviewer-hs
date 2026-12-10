@@ -95,7 +95,7 @@ sourceOf spec = case specSource spec of
 -- The tools ------------------------------------------------------------
 
 -- | The tools of the evidence pass: the reads, the claims, the map and
--- finish. They are the investigate pass's own, so code opens and checks
--- every claim and mapping the same way in both.
+-- finish. All but the map are the investigate pass's own, so code opens
+-- and checks every claim the same way in both.
 evidenceTools :: [Tool AgentState]
 evidenceTools = [readMilestoneTool, readReportTool, codeChecksTool, readPageTool, recordClaimTool, setEvidenceTool, finishTool]
