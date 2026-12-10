@@ -370,6 +370,7 @@ test-suite spec
     Dfreview.MarksSpec
     Dfreview.PageSpec
     Dfreview.PeopleSpec
+    Dfreview.Post.InputSpec
     Dfreview.Post.PolicySpec
     Dfreview.Post.RecheckSpec
     Dfreview.Post.RenderSpec

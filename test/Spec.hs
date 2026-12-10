@@ -57,6 +57,7 @@ import Dfreview.MarkdownSpec qualified
 import Dfreview.MarksSpec qualified
 import Dfreview.PageSpec qualified
 import Dfreview.PeopleSpec qualified
+import Dfreview.Post.InputSpec qualified
 import Dfreview.Post.PolicySpec qualified
 import Dfreview.Post.RecheckSpec qualified
 import Dfreview.Post.RenderSpec qualified
@@ -154,6 +155,7 @@ main = hspec $ do
   Dfreview.MarksSpec.spec
   Dfreview.PageSpec.spec
   Dfreview.PeopleSpec.spec
+  Dfreview.Post.InputSpec.spec
   Dfreview.Post.PolicySpec.spec
   Dfreview.Post.RecheckSpec.spec
   Dfreview.Post.RenderSpec.spec
