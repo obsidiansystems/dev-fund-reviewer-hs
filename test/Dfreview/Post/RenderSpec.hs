@@ -156,7 +156,7 @@ verdict ident kind reason =
     { verdictItem = ident
     , verdictVerdict = kind
     , verdictReason = reason
-    , verdictChecked = if kind == HeadsUp then Just "The parser reports errors." else Nothing
+    , verdictChecked = if kind == HeadsUp then Just "README.md at the delivered commit." else Nothing
     , verdictClaims = ["abc123"]
     , verdictRefutation = Just Confirmed
     }
@@ -211,8 +211,8 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "**Met**"
       body `shouldSatisfy` T.isInfixOf "README says it runs"
 
-    it "writes a heads-up line" $
-      body `shouldSatisfy` T.isInfixOf "**Heads-up**"
+    it "writes a heads-up line with what the review checked and what it found" $
+      body `shouldSatisfy` T.isInfixOf "**Heads-up**. Checked: README.md at the delivered commit. Found: The parser reports errors."
 
     it "writes the evidence-incomplete section with an ask" $ do
       body `shouldSatisfy` T.isInfixOf "### Evidence check: incomplete"
