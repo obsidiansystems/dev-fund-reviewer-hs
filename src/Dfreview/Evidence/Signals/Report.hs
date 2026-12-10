@@ -15,12 +15,13 @@ module Dfreview.Evidence.Signals.Report
   , docsMatch
   ) where
 
+import Data.List (nub)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Regex (Regex, firstMatch, literal, matches, regex, regexI)
+import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Evidence (CriterionState (..))
@@ -132,7 +133,7 @@ versionsStated facts
 
 -- | The versions the text states, each once.
 statedVersions :: Text -> [Text]
-statedVersions text = [T.strip v | v <- hits' versionPattern text]
+statedVersions text = nub [T.strip v | v <- allMatches versionPattern text]
   where
     versionPattern =
       regexI
@@ -140,9 +141,6 @@ statedVersions text = [T.strip v | v <- hits' versionPattern text]
             <> "|\\b(?:Canton|Splice)\\s+v?\\d+\\.\\d+(?:\\.\\d+)?\\b"
             <> "|\\b(?:Daml-)?LF\\s*[12]\\.\\d+\\b|\\bLedger API v2\\b|\\bMSRV\\b"
         )
-    hits' pattern = mapMaybe headMaybe . hits pattern
-    headMaybe (x : _) = Just x
-    headMaybe [] = Nothing
 
 -- | The files the report names are in the delivered commit: an MS-FILES
 -- failure says which are not.

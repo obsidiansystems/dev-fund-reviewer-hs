@@ -1,6 +1,7 @@
 -- | Single signals and conditions of the evidence checklist, on small
--- facts. These cover two defects found in review: a condition whose
--- pattern could never match, and a signal with a check that read nothing.
+-- facts. These cover defects found in review: a condition whose
+-- pattern could never match, a signal with a check that read nothing,
+-- and two signals that threw away every match.
 module Dfreview.Evidence.SignalsSpec (spec) where
 
 import Data.Text (Text)
@@ -39,6 +40,16 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "credits a full commit hash in the same paragraph as the repository" $
       signal SignalNamedVersion (factsOf (reviewOf [] "acme/sdk is delivered at 0123456789abcdef0123456789abcdef01234567." [guessed]) [])
         `shouldSatisfy` isYes
+
+  describe "the signal that the report states the Daml, Canton and toolchain versions" $ do
+    it "finds the Daml SDK and Canton versions a sentence of the report states" $
+      signal SignalVersionsStated (factsOf (reviewOf [] "Built with Daml SDK 3.4.9 and tested against Canton 3.5.7." []) [])
+        `shouldBe` Yes "versions (Daml SDK 3.4.9 and Canton 3.5.7)"
+
+  describe "the signal that a paragraph on security has something a reader can open" $ do
+    it "credits a paragraph on the security review that holds a link" $
+      signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
+        `shouldBe` Yes "a paragraph on security, with a link"
   where
     isYes = \case
       Yes _ -> True
