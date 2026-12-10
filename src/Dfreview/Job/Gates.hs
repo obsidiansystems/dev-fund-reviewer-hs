@@ -1,8 +1,9 @@
+{-# LANGUAGE ViewPatterns #-}
+
 -- | The gates step: the committee's procedural checks, run before any
 -- model call. It receives the data assembled by requirements collection
 -- and returns one result per gate, plus any notes about why gates were
 -- skipped.
-{-# LANGUAGE ViewPatterns #-}
 module Dfreview.Job.Gates (GatesInput (..), collectGates) where
 
 import Data.Map.Strict qualified as Map

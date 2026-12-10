@@ -1,8 +1,9 @@
+{-# LANGUAGE ViewPatterns #-}
+
 -- | The checks step: resolve the delivered commits, unpack the delivered
 -- code, and run every code check. It receives a @ChecksInput@ assembled
 -- by the orchestrator and returns the assembled context, all check
 -- results, and the notes produced here.
-{-# LANGUAGE ViewPatterns #-}
 module Dfreview.Job.Checks
   ( ChecksInput (..)
   , ChecksOutput (..)
