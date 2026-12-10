@@ -8,6 +8,7 @@ import Dfreview.Agent.StateSpec qualified
 import Dfreview.Agent.Tools.DecideSpec qualified
 import Dfreview.Agent.Tools.ReadSpec qualified
 import Dfreview.Agent.Tools.VerdictsSpec qualified
+import Dfreview.ArtifactSpec qualified
 import Dfreview.AsOfSpec qualified
 import Dfreview.BoardSpec qualified
 import Dfreview.ChampionSpec qualified
@@ -54,6 +55,7 @@ import Dfreview.Host.QueueSpec qualified
 import Dfreview.Job.ChecksSpec qualified
 import Dfreview.Job.ManifestSpec qualified
 import Dfreview.Job.RequirementsCollectionSpec qualified
+import Dfreview.Job.RouteSpec qualified
 import Dfreview.Job.StartSpec qualified
 import Dfreview.KindSpec qualified
 import Dfreview.MarkdownSpec qualified
@@ -109,6 +111,7 @@ main = hspec $ do
   Dfreview.Agent.Tools.DecideSpec.spec
   Dfreview.Agent.Tools.ReadSpec.spec
   Dfreview.Agent.Tools.VerdictsSpec.spec
+  Dfreview.ArtifactSpec.spec
   Dfreview.AsOfSpec.spec
   Dfreview.BoardSpec.spec
   Dfreview.ChampionSpec.spec
@@ -155,6 +158,7 @@ main = hspec $ do
   Dfreview.Job.ChecksSpec.spec
   Dfreview.Job.ManifestSpec.spec
   Dfreview.Job.RequirementsCollectionSpec.spec
+  Dfreview.Job.RouteSpec.spec
   Dfreview.Job.StartSpec.spec
   Dfreview.KindSpec.spec
   Dfreview.MarkdownSpec.spec
