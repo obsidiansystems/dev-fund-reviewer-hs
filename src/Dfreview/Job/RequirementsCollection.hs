@@ -8,6 +8,7 @@ module Dfreview.Job.RequirementsCollection
   , collectRequirements
   ) where
 
+import Control.Concurrent.Async (concurrently)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
@@ -71,11 +72,9 @@ data CollectedRequirements = CollectedRequirements
 -- delegating to three focused sub-steps.
 collectRequirements :: Env -> StartArtifact -> IO CollectedRequirements
 collectRequirements env start = do
-  checklist <- collectForEvidence env
-  gd <- collectForGates env start
+  (checklist, gd) <- concurrently (collectForEvidence env) (collectForGates env start)
   let grantees = map lower (startGrantees start)
-      isGrantee = (`elem` grantees)
-      cd = collectForChecks (limitsReads (envLimits env)) grantees isGrantee gd
+      cd = collectForChecks (limitsReads (envLimits env)) grantees gd
       notes = gdNotes gd <> cdNotes cd
       hash = reportHash (startIssue start) (issueBody (gdIssue gd)) (cdReports cd)
   pure
@@ -154,9 +153,10 @@ data ChecksData = ChecksData
 
 -- | Derive delivery data from the gates data. Pure: everything is already
 -- in hand from the GitHub reads.
-collectForChecks :: ReadLimits -> [Text] -> (Text -> Bool) -> GatesData -> ChecksData
-collectForChecks limits grantees isGrantee gd =
-  let reports = pickReport isGrantee (gdIssue gd) (gdFilteredComments gd)
+collectForChecks :: ReadLimits -> [Text] -> GatesData -> ChecksData
+collectForChecks limits grantees gd =
+  let isGrantee = (`elem` grantees)
+      reports = pickReport isGrantee (gdIssue gd) (gdFilteredComments gd)
       reportLinks = concatMap linksOfReport reports
       reportText = T.intercalate "\n\n" (map reportBody reports)
       reportAt = reportTimeOf reports (gdIssue gd)

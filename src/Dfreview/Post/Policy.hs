@@ -1,6 +1,7 @@
 -- | The posting policy: who a comment may tag, which addresses it may
 -- link, and what forbids posting it. Everything here is decided on the
 -- text and the confirmed claims; nothing makes a call of its own.
+{-# LANGUAGE ViewPatterns #-}
 --
 -- The bot posts one comment, edited on reruns, and a short cc comment
 -- when a run tags someone for the first time. It tags at most three
@@ -84,18 +85,17 @@ chooseTags tagging champions grantees before areas headsUps =
 -- | The cc comment, or 'Nothing' when nobody is tagged for the first
 -- time: one line of tags, then one sentence naming the criteria.
 ccComment :: TagPlan -> Maybe Text
-ccComment plan
-  | null (tagPlanFresh plan) = Nothing
-  | otherwise =
-      Just
-        ( T.unlines
-            [ "cc " <> T.intercalate " " (map ("@" <>) (tagPlanFresh plan))
-            , "The Milestone Review Bot's report on this issue has heads-ups on "
-                <> sentenceList (tagPlanItems plan)
-                <> ": criteria that need a person's quality call. This is automated output;"
-                <> " the reviewers remain responsible for acceptance."
-            ]
-        )
+ccComment (tagPlanFresh -> []) = Nothing
+ccComment plan =
+  Just
+    ( T.unlines
+        [ "cc " <> T.intercalate " " (map ("@" <>) (tagPlanFresh plan))
+        , "The Milestone Review Bot's report on this issue has heads-ups on "
+            <> sentenceList (tagPlanItems plan)
+            <> ": criteria that need a person's quality call. This is automated output;"
+            <> " the reviewers remain responsible for acceptance."
+        ]
+    )
 
 -- | The addresses a comment may link: the sources of the claims the
 -- second read confirmed, and the comments of the delivery report itself.

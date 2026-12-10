@@ -162,17 +162,17 @@ library
     Dfreview.Job.Assess
     Dfreview.Job.Checks
     Dfreview.Job.Env
-    Dfreview.Job.Gates
-    Dfreview.Job.RequirementsCollection
-    Dfreview.Job.StaticAnalysis
     Dfreview.Job.Evidence
+    Dfreview.Job.Gates
     Dfreview.Job.Investigate
     Dfreview.Job.Manifest
     Dfreview.Job.Publish
+    Dfreview.Job.RequirementsCollection
     Dfreview.Job.Review
     Dfreview.Job.Route
     Dfreview.Job.Sandbox
     Dfreview.Job.Start
+    Dfreview.Job.StaticAnalysis
     Dfreview.Job.Verify
     Dfreview.Markdown
     Dfreview.Markdown.Blocks

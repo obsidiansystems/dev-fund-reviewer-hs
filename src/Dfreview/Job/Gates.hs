@@ -2,52 +2,63 @@
 -- model call. It receives the data assembled by requirements collection
 -- and returns one result per gate, plus any notes about why gates were
 -- skipped.
-module Dfreview.Job.Gates (collectGates) where
+{-# LANGUAGE ViewPatterns #-}
+module Dfreview.Job.Gates (GatesInput (..), collectGates) where
 
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Dfreview.Config (Root)
 import Dfreview.Gates (GateEnv (..), runGates)
-import Dfreview.GitHub (Comment (..), Issue (..))
-import Dfreview.Job.Env (Env (..))
+import Dfreview.GitHub (Comment, GitHub, Issue)
 import Dfreview.People (loadFundLists)
 import Dfreview.Types.Gate (GateResult)
 import Dfreview.Types.Milestone (ReportComment, Spec)
 import Dfreview.Types.People (FundLists (..), People (..))
 import Dfreview.Types.Writes (StartArtifact (..))
 
+-- | The data the gates step receives from the orchestrator.
+data GatesInput = GatesInput
+  { giRoot :: Root
+  , giGitHub :: GitHub
+  , giStart :: StartArtifact
+  , giIssue :: Issue
+  , giComments :: [Comment]
+  , giSpec :: Spec
+  , giReports :: [ReportComment]
+  }
+
 -- | Run every gate against the issue as it stands now. A measurement with
 -- a cutoff skips all gates and returns a note explaining why: the gates
 -- read the live issue, so they have no meaningful answer for a past-dated
 -- review.
-collectGates :: Env -> StartArtifact -> Issue -> [Comment] -> Spec -> [ReportComment] -> IO ([GateResult], [Text])
-collectGates env start issue comments spec reports = case startAsOf start of
-  Just _ ->
-    pure
-      ( []
-      , ["The gates are not run for a measurement with a cutoff, since they read the issue as it is now."]
-      )
-  Nothing -> do
-    (people, peopleNotes) <- readPeople env
-    results <-
-      runGates
-        GateEnv
-          { gateRoot = envRoot env
-          , gateGitHub = envGitHub env
-          , gateIssue = issue
-          , gateComments = comments
-          , gateSpec = spec
-          , gateDelivery = reports
-          , gateChampions = startChampions start
-          , gateGrantees = startGrantees start
-          , gatePeople = people
-          }
-    pure (results, peopleNotes)
+collectGates :: GatesInput -> IO ([GateResult], [Text])
+collectGates (giStart -> startAsOf -> Just _) =
+  pure
+    ( []
+    , ["The gates are not run for a measurement with a cutoff, since they read the issue as it is now."]
+    )
+collectGates GatesInput{giRoot, giGitHub, giStart, giIssue, giComments, giSpec, giReports} = do
+  (people, peopleNotes) <- readPeople giGitHub
+  results <-
+    runGates
+      GateEnv
+        { gateRoot = giRoot
+        , gateGitHub = giGitHub
+        , gateIssue = giIssue
+        , gateComments = giComments
+        , gateSpec = giSpec
+        , gateDelivery = giReports
+        , gateChampions = startChampions giStart
+        , gateGrantees = startGrantees giStart
+        , gatePeople = people
+        }
+  pure (results, peopleNotes)
 
 -- | The people lists the gates read; when one cannot be read, empty lists
 -- and a note saying so.
-readPeople :: Env -> IO (People, [Text])
-readPeople env = do
-  answer <- loadFundLists (envGitHub env)
+readPeople :: GitHub -> IO (People, [Text])
+readPeople gitHub = do
+  answer <- loadFundLists gitHub
   pure $ case answer of
     Right lists -> (listsPeople lists, [])
     Left why ->

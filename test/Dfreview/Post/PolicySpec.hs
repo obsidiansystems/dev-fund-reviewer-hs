@@ -80,3 +80,16 @@ spec = do
     it "refuses a line that starts with a command" $
       checkPublish 12 ["champ-one"] (validBody <> "\n/verify") Nothing
         `shouldSatisfy` any (T.isInfixOf "command")
+
+  describe "ccComment" $ do
+    it "is Nothing when no one is tagged for the first time" $
+      ccComment TagPlan{tagPlanTags = ["champ-one"], tagPlanFresh = [], tagPlanItems = []}
+        `shouldBe` Nothing
+
+    it "opens with a cc line naming each freshly tagged person" $ do
+      let result = ccComment TagPlan{tagPlanTags = ["champ-one"], tagPlanFresh = ["champ-one"], tagPlanItems = ["A1"]}
+      result `shouldSatisfy` maybe False (T.isPrefixOf "cc @champ-one")
+
+    it "names the heads-up criteria in the body" $ do
+      let result = ccComment TagPlan{tagPlanTags = ["champ-one"], tagPlanFresh = ["champ-one"], tagPlanItems = ["A1", "A2"]}
+      result `shouldSatisfy` maybe False (T.isInfixOf "A1")

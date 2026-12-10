@@ -9,7 +9,7 @@ import Dfreview.Artifact (Name (..), writeOutput)
 import Dfreview.Config.Limits (limitsReads)
 import Dfreview.Job.Checks (ChecksInput (..), ChecksOutput (..), collectChecks)
 import Dfreview.Job.Env (Env (..), readInput, writeResult)
-import Dfreview.Job.Gates (collectGates)
+import Dfreview.Job.Gates (GatesInput (..), collectGates)
 import Dfreview.Job.RequirementsCollection (CollectedRequirements (..), collectRequirements)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Milestone (contextDelivery)
@@ -24,14 +24,7 @@ staticAnalysisJob :: Env -> IO StaticAnalysisArtifact
 staticAnalysisJob env = do
   start <- readInput env Start
   reqs <- collectRequirements env start
-  (gates, gateNotes) <-
-    collectGates
-      env
-      start
-      (reqsIssue reqs)
-      (reqsAllComments reqs)
-      (reqsSpec reqs)
-      (reqsReports reqs)
+  (gates, gateNotes) <- collectGates (gatesInputOf env start reqs)
   checksOut <- collectChecks (checksInputOf env reqs)
   let notes = reqsNotes reqs <> gateNotes <> coNotes checksOut
       artifact =
@@ -62,6 +55,20 @@ writeOutputs env artifact = do
   void $ writeResult env Checks artifact
   writeOutput "no_report" (if null (contextDelivery (checksContext artifact)) then "true" else "false")
   writeOutput "unchanged" (if checksUnchanged artifact then "true" else "false")
+
+-- | Assemble the input for the gates step from the environment, the start
+-- artifact, and the collected requirements.
+gatesInputOf :: Env -> StartArtifact -> CollectedRequirements -> GatesInput
+gatesInputOf env start reqs =
+  GatesInput
+    { giRoot = envRoot env
+    , giGitHub = envGitHub env
+    , giStart = start
+    , giIssue = reqsIssue reqs
+    , giComments = reqsAllComments reqs
+    , giSpec = reqsSpec reqs
+    , giReports = reqsReports reqs
+    }
 
 -- | Assemble the input for the checks step from the environment and the
 -- collected requirements.

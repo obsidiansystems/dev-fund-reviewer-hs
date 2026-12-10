@@ -2,6 +2,7 @@
 -- code, and run every code check. It receives a @ChecksInput@ assembled
 -- by the orchestrator and returns the assembled context, all check
 -- results, and the notes produced here.
+{-# LANGUAGE ViewPatterns #-}
 module Dfreview.Job.Checks
   ( ChecksInput (..)
   , ChecksOutput (..)
@@ -241,9 +242,8 @@ unverifiedSpec =
 
 -- | Whether a criterion is a deliverable: its id names one (D1, D2, ...).
 isDeliverable :: Criterion -> Bool
-isDeliverable criterion = case T.uncons (criterionId criterion) of
-  Just (first, _) -> first == 'D' || first == 'd'
-  Nothing -> False
+isDeliverable (criterionId -> T.uncons -> Just (c, _)) = c == 'D' || c == 'd'
+isDeliverable _ = False
 
 -- | A check that failed at a commit the bot guessed says nothing sure of
 -- the delivery: it is marked and turned unverified. A check names its
