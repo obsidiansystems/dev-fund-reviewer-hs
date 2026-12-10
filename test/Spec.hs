@@ -9,6 +9,7 @@ import Dfreview.Agent.Tools.DecideSpec qualified
 import Dfreview.Agent.Tools.ReadSpec qualified
 import Dfreview.Agent.Tools.VerdictsSpec qualified
 import Dfreview.AsOfSpec qualified
+import Dfreview.Board.GitHub.AnswersSpec qualified
 import Dfreview.BoardSpec qualified
 import Dfreview.ChampionSpec qualified
 import Dfreview.Checks.AttestationsSpec qualified
@@ -110,6 +111,7 @@ main = hspec $ do
   Dfreview.Agent.Tools.ReadSpec.spec
   Dfreview.Agent.Tools.VerdictsSpec.spec
   Dfreview.AsOfSpec.spec
+  Dfreview.Board.GitHub.AnswersSpec.spec
   Dfreview.BoardSpec.spec
   Dfreview.ChampionSpec.spec
   Dfreview.Checks.AttestationsSpec.spec

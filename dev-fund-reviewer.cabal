@@ -321,6 +321,7 @@ test-suite spec
     Dfreview.Agent.Tools.ReadSpec
     Dfreview.Agent.Tools.VerdictsSpec
     Dfreview.AsOfSpec
+    Dfreview.Board.GitHub.AnswersSpec
     Dfreview.BoardSpec
     Dfreview.ChampionSpec
     Dfreview.Checks.AttestationsSpec
