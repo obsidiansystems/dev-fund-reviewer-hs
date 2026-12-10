@@ -1,13 +1,11 @@
 {-# LANGUAGE ViewPatterns #-}
-
+-- | The posting policy: who a comment may tag, which addresses it may
+-- link, and what forbids posting it. Everything here is decided on the
+-- text and the confirmed claims; nothing makes a call of its own.
 --
 -- The bot posts one comment, edited on reruns, and a short cc comment
 -- when a run tags someone for the first time. It tags at most three
 -- people, and the comment links only what the second read confirmed.
-
--- | The posting policy: who a comment may tag, which addresses it may
--- link, and what forbids posting it. Everything here is decided on the
--- text and the confirmed claims; nothing makes a call of its own.
 module Dfreview.Post.Policy
   ( -- * Tags
     maxTags

@@ -364,6 +364,7 @@ test-suite spec
     Dfreview.Host.TestKeys
     Dfreview.Job.ChecksSpec
     Dfreview.Job.ManifestSpec
+    Dfreview.Job.RequirementsCollectionSpec
     Dfreview.Job.StartSpec
     Dfreview.KindSpec
     Dfreview.MarkdownSpec

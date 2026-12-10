@@ -1,0 +1,126 @@
+-- | The pure portion of requirements collection: deriving delivery data
+-- from the issue and comments that the gates sub-step already read.
+module Dfreview.Job.RequirementsCollectionSpec (spec) where
+
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Time (UTCTime)
+import Data.Time.Format.ISO8601 (iso8601ParseM)
+import Data.Maybe (fromMaybe)
+import Dfreview.Config.Limits (ReadLimits (..))
+import Dfreview.GitHub (Comment (..), Issue (..))
+import Dfreview.Job.RequirementsCollection (ChecksData (..), GatesData (..), collectForChecks)
+import Dfreview.Types.Milestone (ReportComment (..), Spec (..), SpecSource (..))
+import Test.Hspec (describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec qualified as Hspec
+
+at :: Text -> UTCTime
+at = fromMaybe (error "bad time") . iso8601ParseM . T.unpack
+
+issue :: Text -> Issue
+issue body =
+  Issue
+    { issueNumber = 1
+    , issueTitle = "Milestone 2"
+    , issueBody = body
+    , issueOpen = True
+    , issueAuthor = "grantee-one"
+    , issueLabels = []
+    , issueAssignees = []
+    , issueIsPull = False
+    , issueCreatedAt = at "2026-01-01T00:00:00Z"
+    , issueUpdatedAt = at "2026-01-15T00:00:00Z"
+    , issueClosedAt = Nothing
+    , issueUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1"
+    }
+
+comment :: Int -> Text -> Text -> Text -> Comment
+comment ident author created body =
+  Comment
+    { commentId = ident
+    , commentAuthor = author
+    , commentBody = body
+    , commentCreatedAt = at created
+    , commentUpdatedAt = at created
+    , commentUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-" <> T.pack (show ident)
+    , commentNodeId = ""
+    }
+
+emptySpec :: Spec
+emptySpec =
+  Spec
+    { specSource = FromProposal
+    , specMilestone = Just "2"
+    , specCriteria = []
+    , specNotJudged = []
+    , specProposal = Nothing
+    , specChampionLine = Nothing
+    , specOrganization = Nothing
+    , specNotes = []
+    }
+
+gatesData :: Issue -> [Comment] -> GatesData
+gatesData iss comments =
+  GatesData
+    { gdIssue = iss
+    , gdAllComments = comments
+    , gdFilteredComments = comments
+    , gdSpec = emptySpec
+    , gdNotes = []
+    }
+
+limits :: ReadLimits
+limits = ReadLimits{readLinksPerReport = 10, readReposPerReport = 5, readBodyBytes = 1_000_000}
+
+-- A comment body that reads as a delivery report (>300 chars, 2+ web links,
+-- delivery word, no leading quote) — matches the criteria of looksLikeReport.
+sampleReport :: Text
+sampleReport =
+  T.unlines
+    [ "We delivered milestone 2 of the grant. The scanner now covers every node"
+    , "of a LocalNet, and the ledger keeps its state across a restart. The code"
+    , "is released at https://github.com/acme/sdk/tree/v1.2.0, and the packages"
+    , "were published as @acme/ledger@1.2.0 and @acme/scanner@1.2.0 the same day."
+    , "The evidence of each acceptance criterion is linked: the run of the suite"
+    , "of tests is at https://acme.example/report, and the third-party letters"
+    , "of support are linked from https://acme.example/letters."
+    ]
+
+spec :: Hspec.Spec
+spec =
+  describe "collectForChecks" $ do
+    it "produces a no-report note when no grantee has posted a delivery report" $ do
+      let cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [])
+      cdReports cd `shouldBe` []
+      cdNotes cd `shouldBe` ["The issue holds no delivery report."]
+
+    it "falls back to the issue's updatedAt when there is no report" $ do
+      let cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [])
+      cdReportAt cd `shouldBe` at "2026-01-15T00:00:00Z"
+
+    it "produces no note when a grantee has posted a delivery report" $ do
+      let c = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
+          cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [c])
+      length (cdReports cd) `shouldBe` 1
+      cdNotes cd `shouldBe` []
+
+    it "uses the report's creation time as the report-at timestamp" $ do
+      let c = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
+          cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [c])
+      cdReportAt cd `shouldBe` at "2026-01-10T00:00:00Z"
+
+    it "does not pick a report from a non-grantee commenter" $ do
+      let c = comment 10 "reviewer-one" "2026-01-10T00:00:00Z" sampleReport
+          cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [c])
+      cdReports cd `shouldBe` []
+
+    it "puts a grantee comment posted after the report into laterComments" $ do
+      let report'  = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
+          followUp = comment 11 "grantee-one" "2026-01-11T00:00:00Z" "Here is an update."
+          cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [report', followUp])
+      map reportId (cdLaterComments cd) `shouldBe` [11]
+
+    it "includes the report body in the concatenated report text" $ do
+      let c = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
+          cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [c])
+      cdReportText cd `shouldSatisfy` T.isInfixOf "delivered milestone 2"

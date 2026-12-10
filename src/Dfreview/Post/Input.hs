@@ -1,12 +1,10 @@
 {-# LANGUAGE ViewPatterns #-}
-
--- for the board. The verify job builds this record once; the renderer and
--- the posting policy read it and decide from it. Nothing here touches the
--- network: every field is already on disk.
-
 -- | What one comment is made from, gathered from the artifacts of the jobs
 -- before the verify job: the start, the code checks, the evidence check,
 -- the model passes, the test host's accepted result, and how the run ended
+-- for the board. The verify job builds this record once; the renderer and
+-- the posting policy read it and decide from it. Nothing here touches the
+-- network: every field is already on disk.
 module Dfreview.Post.Input
   ( ReviewData (..)
   , outcomeOf

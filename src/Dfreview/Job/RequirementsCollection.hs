@@ -6,6 +6,9 @@
 module Dfreview.Job.RequirementsCollection
   ( CollectedRequirements (..)
   , collectRequirements
+  , GatesData (..)
+  , ChecksData (..)
+  , collectForChecks
   ) where
 
 import Control.Concurrent.Async (concurrently)
