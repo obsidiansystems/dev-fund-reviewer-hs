@@ -6,6 +6,7 @@
 module Dfreview.Agent.Tools.Decide
   ( decisionTools
   , recordClaimTool
+  , claimForms
   , requestRunTool
   , setEvidenceTool
   , finishTool
@@ -44,12 +45,34 @@ decisionTools =
 
 -- The claim ----------------------------------------------------------
 
+-- | One form for each kind of claim, as the model writes it: what the source
+-- is, and the JSON of a claim on it. The model has nothing else to learn the
+-- forms from, so the description of @record_claim@ shows them all.
+claimForms :: [(Text, Text)]
+claimForms =
+  [ ("Lines of a file at the delivered commit", "{\"type\":\"TEXT_AT_REF\",\"repo\":\"owner/name\",\"path\":\"src/lib.rs\",\"start_line\":10,\"end_line\":24}")
+  , ("A path that is, or is not, in the delivered commit", "{\"type\":\"FILE_AT_REF\",\"repo\":\"owner/name\",\"path\":\"LICENSE\",\"present\":true}")
+  , ("A name that occurs, or occurs nowhere, in the delivered code", "{\"type\":\"NAME_AT_REF\",\"repo\":\"owner/name\",\"name\":\"submit_and_wait\",\"present\":true}")
+  , ("A version on a registry (npm, crates or pypi)", "{\"type\":\"PACKAGE_AT_DATE\",\"ecosystem\":\"crates\",\"name\":\"serde\",\"version\":\"1.0.0\"}")
+  , ("A release or tag that a repository has, or has not", "{\"type\":\"RELEASE_AT_DATE\",\"repo\":\"owner/name\",\"tag\":\"v0.1.0\",\"present\":true}")
+  , ("The outcome of a run in the test environment, by its id", "{\"type\":\"RUN_RESULT\",\"run_id\":\"a1\"}")
+  , ("Lines of a run's log", "{\"type\":\"RUN_LINES\",\"run_id\":\"a1\",\"start_line\":120,\"end_line\":140}")
+  , ("A quote on a web page you read", "{\"type\":\"URL_TEXT\",\"url\":\"https://example.org/docs\",\"quote\":\"the words as the page shows them\"}")
+  , ("Lines of a delivery comment, by the comment's id (0 is the issue body)", "{\"type\":\"REPORT_TEXT\",\"comment\":0,\"start_line\":13,\"end_line\":15}")
+  , ("Lines of the issue body or of the proposal (source: issue or proposal)", "{\"type\":\"SPEC_TEXT\",\"source\":\"proposal\",\"start_line\":40,\"end_line\":44}")
+  , ("A value in a Scan answer, by request path and JSON pointer", "{\"type\":\"SCAN_FACT\",\"path\":\"/v0/dso\",\"pointer\":\"/dso_party_id\"}")
+  , ("A code check, by its finding id", "{\"type\":\"CODE_CHECK\",\"finding\":\"1e4bb1\"}")
+  , ("Why an item cannot be verified, with the ids of the searches you made", "{\"type\":\"NOT_VERIFIABLE\",\"reason\":\"NEEDS_SHARED_NETWORK\",\"searched\":[]}")
+  ]
+
 -- | Record a fact the model will rely on; code opens the source and accepts or refuses it.
 recordClaimTool :: Tool AgentState
 recordClaimTool =
   toolOf
     "record_claim"
-    "Record a fact you will rely on. Give its location as the JSON of a claim in the field claim; code opens the source and returns what it read, or why it refused."
+    ( "Record a fact you will rely on. Give its location as the JSON of a claim in the field claim; code opens the source and returns what it read, or why it refused. One form for each kind of source:\n"
+        <> T.unlines [source <> ": " <> form | (source, form) <- claimForms]
+    )
     ["claim"]
     False
     ( \state input -> case jsonField input "claim" of
@@ -187,7 +210,7 @@ setEvidenceTool :: Tool AgentState
 setEvidenceTool =
   toolOf
     "set_evidence"
-    "Say where the delivery report gives the evidence for one item. status: evidence | statement | not_delivered | private | none."
+    "Say where the delivery report gives the evidence for one item. status: evidence | statement | not_delivered | private | none. claims: the ids of accepted claims, separated by spaces."
     ["item", "status", "claims"]
     True
     ( \state input ->

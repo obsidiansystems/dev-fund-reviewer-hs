@@ -4,6 +4,7 @@
 module Dfreview.Agent.Tools.Verdicts
   ( runsRefusal
   , setVerdictTool
+  , verdictForms
   , confirmVerdictTool
   , reviseVerdictTool
   ) where
@@ -12,6 +13,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool)
 import Dfreview.Agent.State (AgentState (..), confirmVerdict, reviseVerdict, setVerdict)
 import Dfreview.Agent.Tools.Common (accepted, jsonField, textField, toolOf)
@@ -43,12 +45,25 @@ runsRefusal checks claims standing now
       NotVerifiable reason _ -> reason == RunNotAvailable
       _ -> False
 
+-- | The two forms of what the model sets for an item, as it writes them: what
+-- each is, and its JSON. The descriptions of @set_verdict@ and
+-- @revise_verdict@ show them.
+verdictForms :: [(Text, Text)]
+verdictForms =
+  [ ("A verdict (met, partly, not_met or cannot_verify), its reason in one sentence, and the ids of the claims it rests on", "{\"item\":\"D1\",\"verdict\":\"met\",\"reason\":\"One plain sentence.\",\"claims\":[\"1a2b3c\"]}")
+  , ("A heads-up: what you looked at, and as its reason what you found there", "{\"item\":\"D2\",\"verdict\":\"heads_up\",\"checked\":\"What you looked at.\",\"reason\":\"What you found there.\",\"claims\":[\"1a2b3c\"]}")
+  ]
+
+-- | The forms as the tool descriptions show them, one to a line.
+verdictFormsText :: Text
+verdictFormsText = T.unlines [what <> ": " <> form | (what, form) <- verdictForms]
+
 -- | Set the verdict or heads-up for one item.
 setVerdictTool :: Tool AgentState
 setVerdictTool =
   toolOf
     "set_verdict"
-    "Set the verdict or heads-up for one item. Give the ItemVerdict as JSON in the field verdict."
+    ("Set the verdict or heads-up for one item. Give it as JSON in the field verdict:\n" <> verdictFormsText)
     ["verdict"]
     True
     ( \state input -> pure $ case jsonField input "verdict" of
@@ -85,7 +100,7 @@ reviseVerdictTool :: Tool AgentState
 reviseVerdictTool =
   toolOf
     "revise_verdict"
-    "Replace a verdict or heads-up you broke. Give the new ItemVerdict as JSON in the field verdict, and one sentence on what broke the old one in the field why."
+    ("Replace a verdict or heads-up you broke. Give one sentence on what broke the old one in the field why, and the new one as JSON in the field verdict:\n" <> verdictFormsText)
     ["verdict", "why"]
     True
     ( \state input -> pure $ case jsonField input "verdict" of
