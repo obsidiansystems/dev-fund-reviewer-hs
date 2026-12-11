@@ -9,14 +9,18 @@ module Dfreview.Verify.Claims.Runs
   ) where
 
 import Data.List (find)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Url (LinkKind (..), classifyLink)
+import Dfreview.Config (thirdPartyOwners)
 import Dfreview.Types.Check (Check (..), Status (..), TestCounts (..), countedTests, findingId)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim)
 import Dfreview.Types.Milestone (Target (..), contextTargets)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), networkWords)
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
+import Dfreview.Verify.Trust (trustOfUrl)
 
 -- | What a run ended with: its exit, its test counts and the network it had.
 verifyRunResult :: Sources -> Facts -> ClaimInput -> Text -> IO (Either Text VerifiedClaim)
@@ -65,8 +69,8 @@ verifyCodeCheck _ facts input ident = pure $ case find ((== ident) . findingId) 
     Right
       ( verified
           input
-          (checkTrust check)
-          (checkStanding check)
+          (checkTrust facts check)
+          (checkStanding facts check)
           (checkRule check <> " " <> statusWord (checkStatus check) <> ": " <> checkDetail check)
           Nothing
           (maybe ["code check " <> ident] (: []) (checkUrl check))
@@ -128,27 +132,52 @@ observingRule rule =
 
 -- | A check can carry a Met only when it passed, at a commit the report
 -- names, and when its rule observes the work rather than a report or a CI.
-checkStanding :: Check -> Standing
-checkStanding check = case checkStatus check of
+-- A link check observes the work only in the delivered code, on a page
+-- that only a known third party can write, or in a pull request that such
+-- a party merged.
+checkStanding :: Facts -> Check -> Standing
+checkStanding facts check = case checkStatus check of
   Fail -> Failed
   Pass
     | observes && not (checkAtGuess check) -> Observed
     | otherwise -> Stated
   Unverified -> Stated
   where
-    observes = observingRule (checkRule check) || (checkRule check == "MS-RUN" && countedCheck check)
+    observes =
+      (observingRule (checkRule check) && checkTrust facts check == Independent)
+        || (checkRule check == "MS-RUN" && countedCheck check)
 
 -- | Whether an MS-RUN check counted a test that passed and did not print
 -- that it skipped.
 countedCheck :: Check -> Bool
 countedCheck check = maybe False (\tests -> countedTests tests > 0 && testsFailed tests == 0) (checkTests check)
 
--- | Who controls what a code check rests on.
-checkTrust :: Check -> Trust
-checkTrust check
+-- | Who controls what a code check rests on. A link check rests on the
+-- page at its address, a link into the delivered code on the delivered
+-- commit, and a merged pull request in a known third party's repository
+-- on that party's merge.
+checkTrust :: Facts -> Check -> Trust
+checkTrust facts check
   | checkRule check == "MS-RUN" = Harness
   | checkRule check `elem` ["MS-DELIVERY", "MS-CLAIM", "MS-CI"] = Grantee
+  | checkRule check == "MS-EVIDENCE"
+  , Just url <- checkUrl check
+  , not (offPage (classifyLink url)) =
+      trustOfUrl (factsThirdParties facts) delivered url
   | otherwise = Independent
+  where
+    delivered = map targetRepo (contextTargets (factsContext facts))
+    offPage = \case
+      LinkBlob repo _ _ -> isJust (targetOf facts repo)
+      -- a tree link with no path is a link to the repository itself
+      LinkTree repo _ path -> not (T.null path) && isJust (targetOf facts repo)
+      -- the team can write in an account that holds delivered code
+      LinkPull repo _ ->
+        checkStatus check == Pass
+          && owner repo `elem` thirdPartyOwners (factsThirdParties facts)
+          && owner repo `notElem` map owner delivered
+      _ -> False
+    owner = T.toLower . T.takeWhile (/= '/')
 
 statusWord :: Status -> Text
 statusWord = \case
