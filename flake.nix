@@ -114,6 +114,18 @@
         inherit lint;
       };
 
+      apps.${system}.fix = {
+        type = "app";
+        program = "${pkgs.writeShellApplication {
+          name = "fix";
+          runtimeInputs = linters ++ [ haskellPackages.apply-refact ];
+          text = ''
+            fourmolu --mode inplace src app test writer
+            find src app test writer -name "*.hs" -exec hlint --refactor --refactor-options=--inplace {} \;
+          '';
+        }}/bin/fix";
+      };
+
       devShells.${system}.default = haskellPackages.shellFor {
         packages = p: [ dfreview p.dev-fund-reviewer-writer ];
         nativeBuildInputs = [

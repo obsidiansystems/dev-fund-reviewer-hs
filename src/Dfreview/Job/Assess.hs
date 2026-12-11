@@ -19,8 +19,8 @@ import Dfreview.Job.Sandbox (planOf)
 import Dfreview.Sandbox.Signing (acceptResult)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
-  , ChecksArtifact (..)
   , InvestigateArtifact (..)
+  , StaticAnalysisArtifact (..)
   , addPass
   )
 import Dfreview.Types.Claim (VerifiedClaim (..))
@@ -97,7 +97,7 @@ assessJob env allowUnsigned = do
       pure artifact
 
 -- | What the passes read: the context, the checks and the runs that happened.
-factsOf :: Env -> ChecksArtifact -> [RunRecord] -> IO Facts
+factsOf :: Env -> StaticAnalysisArtifact -> [RunRecord] -> IO Facts
 factsOf env checks runs = do
   thirdParties <- loadThirdParties (envRoot env)
   pure
@@ -108,5 +108,5 @@ factsOf env checks runs = do
       , factsThirdParties = thirdParties
       }
 
-criteriaOf :: ChecksArtifact -> [Dfreview.Types.Milestone.Criterion]
+criteriaOf :: StaticAnalysisArtifact -> [Dfreview.Types.Milestone.Criterion]
 criteriaOf checks = specCriteria (contextSpec (checksContext checks))

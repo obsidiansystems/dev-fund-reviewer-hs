@@ -1,3 +1,5 @@
+{-# LANGUAGE ViewPatterns #-}
+
 -- | What one comment is made from, gathered from the artifacts of the jobs
 -- before the verify job: the start, the code checks, the evidence check,
 -- the model passes, the test host's accepted result, and how the run ended
@@ -16,9 +18,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
-  , ChecksArtifact (..)
   , EvidenceArtifact (..)
   , InvestigateArtifact (..)
+  , StaticAnalysisArtifact (..)
   )
 import Dfreview.Types.Evidence (Completeness (..))
 import Dfreview.Types.Run (Mode (..), RunInfo (..))
@@ -30,7 +32,7 @@ import Dfreview.Types.Writes (BoardOutcome (..), StartArtifact (..))
 -- it was not used.
 data ReviewData = ReviewData
   { reviewStart :: StartArtifact
-  , reviewChecks :: ChecksArtifact
+  , reviewChecks :: StaticAnalysisArtifact
   , reviewEvidence :: Maybe EvidenceArtifact
   , reviewInvestigate :: Maybe InvestigateArtifact
   , reviewAssess :: Maybe AssessArtifact
@@ -59,17 +61,17 @@ outcomeOf mode evidence assessed
 -- | Whether the run is refunded: it found no delivery report, or the AI
 -- review did not run. The grantee is not charged for either.
 wasRefunded :: ReviewData -> Bool
-wasRefunded review = case reviewEvidence review of
-  Just evidence
-    | completenessNoReport (evidenceCompleteness evidence) -> True
-    | Just why <- evidenceAiSkipped evidence -> noteOr why (evidenceStop evidence)
-  _ -> case reviewAssess review of
-    Just assess | isNothing (assessAssessment assess) -> True
-    _ -> False
-  where
-    -- A stop the evidence check itself asked for is no fault of the bot.
-    noteOr _ True = False
-    noteOr why False = not (T.null (T.strip why))
+wasRefunded (reviewEvidence -> Just evidence)
+  | completenessNoReport (evidenceCompleteness evidence) = True
+  | Just why <- evidenceAiSkipped evidence = noteOr (evidenceStop evidence) why
+wasRefunded (reviewAssess -> Just assess)
+  | isNothing (assessAssessment assess) = True
+wasRefunded _ = False
+
+-- A stop the evidence check itself asked for is no fault of the bot.
+noteOr :: Bool -> Text -> Bool
+noteOr True = const False
+noteOr False = not . T.null . T.strip
 
 -- | The record of a review, from the daily run limit and the artifacts
 -- the jobs before verify wrote. The board outcome is 'outcomeOf' of the
@@ -77,7 +79,7 @@ wasRefunded review = case reviewEvidence review of
 buildReviewData
   :: Int
   -> StartArtifact
-  -> ChecksArtifact
+  -> StaticAnalysisArtifact
   -> Maybe EvidenceArtifact
   -> Maybe InvestigateArtifact
   -> Maybe AssessArtifact

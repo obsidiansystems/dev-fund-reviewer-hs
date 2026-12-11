@@ -29,11 +29,11 @@ import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
 import Dfreview.Json (sha256Hex)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
-  , ChecksArtifact (..)
   , EvidenceArtifact (..)
   , InvestigateArtifact (..)
   , Manifest (..)
   , Spend (..)
+  , StaticAnalysisArtifact (..)
   , noSpend
   )
 import Dfreview.Types.Run (Mode (..), RunInfo (..))
@@ -96,7 +96,7 @@ data ManifestFacts = ManifestFacts
 -- | What the run's artifacts show.
 factsOf
   :: StartArtifact
-  -> Maybe ChecksArtifact
+  -> Maybe StaticAnalysisArtifact
   -> Maybe EvidenceArtifact
   -> Maybe AssessArtifact
   -> Maybe FinalArtifact

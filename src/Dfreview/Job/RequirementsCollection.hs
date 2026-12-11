@@ -1,0 +1,226 @@
+-- | Requirements collection: the phase that assembles what the pipeline
+-- needs before the gates and checks run. Three private sub-steps gather
+-- the data each downstream step consumes: 'collectForGates' reads the
+-- issue, comments and spec; 'collectForChecks' derives the delivery data;
+-- 'collectForEvidence' loads the checklist policy.
+module Dfreview.Job.RequirementsCollection
+  ( CollectedRequirements (..)
+  , collectRequirements
+  , GatesData (..)
+  , ChecksData (..)
+  , collectForChecks
+  ) where
+
+import Control.Concurrent.Async (concurrently)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Time (UTCTime)
+import Dfreview.AsOf (asOfCutoff, issueAsOf)
+import Dfreview.Checks.Report (laterComments, pickReport)
+import Dfreview.Checks.Repos (capRepos, deliveredRepos, upstreamOwners)
+import Dfreview.Config (fundRepo, rootFile)
+import Dfreview.Config.Limits (ReadLimits, limitsReads)
+import Dfreview.Evidence.Checklist (Checklist (..), loadChecklist)
+import Dfreview.Fingerprint (reportHash)
+import Dfreview.GitHub (Comment (..), Issue (..), describeError, getComments, getIssue)
+import Dfreview.Job.Env (Env (..))
+import Dfreview.Markdown (linkUrl, links, ownText)
+import Dfreview.Spec (loadSpec)
+import Dfreview.Text (lower)
+import Dfreview.Types.Milestone
+  ( IssueRef (..)
+  , IssueState (..)
+  , Proposal (..)
+  , ReportComment (..)
+  , Spec (..)
+  , reportTime
+  )
+import Dfreview.Types.Writes (StartArtifact (..))
+
+-- | Everything assembled before the gates and checks run: the issue, its
+-- comments, the delivery report, the repositories to check, the proposal
+-- criteria, and the data the checks step needs to resolve commits.
+data CollectedRequirements = CollectedRequirements
+  { reqsIssue :: Issue
+  -- ^ The full issue, as the gates read it.
+  , reqsAllComments :: [Comment]
+  -- ^ All comments before the cutoff, as the gates read them.
+  , reqsGrantees :: [Text]
+  -- ^ Lowercased grantee logins.
+  , reqsNotes :: [Text]
+  -- ^ Cutoff notes and "no delivery report" note.
+  , reqsHash :: Text
+  -- ^ Fingerprint of the report body, for unchanged detection.
+  , reqsIssueRef :: IssueRef
+  -- ^ The condensed issue reference for the context.
+  , reqsSpec :: Spec
+  -- ^ The loaded proposal criteria.
+  , reqsReports :: [ReportComment]
+  -- ^ The delivery report comments.
+  , reqsLaterComments :: [ReportComment]
+  -- ^ Comments posted after the latest delivery report.
+  , reqsRepos :: [Text]
+  -- ^ Repositories whose delivered commits the checks step resolves.
+  , reqsReportAt :: UTCTime
+  -- ^ The time the delivered work is held to.
+  , reqsReportLinks :: [Text]
+  -- ^ Links extracted from the delivery reports.
+  , reqsReportText :: Text
+  -- ^ The concatenated body of the delivery reports.
+  , reqsChecklist :: Checklist
+  -- ^ The evidence checklist policy, loaded from @criteria/evidence-checklist.json@.
+  }
+
+-- | Assemble what the pipeline needs before the gates and checks run, by
+-- delegating to three focused sub-steps.
+collectRequirements :: Env -> StartArtifact -> IO CollectedRequirements
+collectRequirements env start = do
+  (checklist, gd) <- concurrently (collectForEvidence env) (collectForGates env start)
+  let grantees = map lower (startGrantees start)
+      cd = collectForChecks (limitsReads (envLimits env)) grantees gd
+      notes = gdNotes gd <> cdNotes cd
+      hash = reportHash (startIssue start) (issueBody (gdIssue gd)) (cdReports cd)
+  pure
+    CollectedRequirements
+      { reqsIssue = gdIssue gd
+      , reqsAllComments = gdAllComments gd
+      , reqsGrantees = grantees
+      , reqsNotes = notes
+      , reqsHash = hash
+      , reqsIssueRef = issueRefOf (gdIssue gd)
+      , reqsSpec = gdSpec gd
+      , reqsReports = cdReports cd
+      , reqsLaterComments = cdLaterComments cd
+      , reqsRepos = cdRepos cd
+      , reqsReportAt = cdReportAt cd
+      , reqsReportLinks = cdReportLinks cd
+      , reqsReportText = cdReportText cd
+      , reqsChecklist = checklist
+      }
+
+-- Collecting for the evidence step -----------------------------------------
+
+-- | The evidence checklist policy, loaded from
+-- @criteria/evidence-checklist.json@. A file that does not load stops the
+-- job: the policy cannot be guessed.
+collectForEvidence :: Env -> IO Checklist
+collectForEvidence env = do
+  result <- loadChecklist (rootFile (envRoot env) "criteria/evidence-checklist.json")
+  either (fail . T.unpack) pure result
+
+-- Collecting for the gates step --------------------------------------------
+
+-- | The issue, all pre-cutoff comments, and the loaded spec — what the
+-- gates step reads directly.
+data GatesData = GatesData
+  { gdIssue :: Issue
+  , gdAllComments :: [Comment]
+  -- ^ All comments before the cutoff, unfiltered.
+  , gdFilteredComments :: [Comment]
+  -- ^ Comments after any as-of cutoff is applied; used to find the report.
+  , gdSpec :: Spec
+  , gdNotes :: [Text]
+  -- ^ Notes from the as-of cutoff on the issue and comments.
+  }
+
+collectForGates :: Env -> StartArtifact -> IO GatesData
+collectForGates env start = do
+  issueNow <- readIssueOr env (startIssue start)
+  (issue, issueNotes) <- issueAsOf (envGitHub env) (startAsOf start) issueNow
+  allComments <- readCommentsOr env (startIssue start)
+  (comments, commentNotes) <- asOfCutoff (envGitHub env) (startAsOf start) allComments
+  spec <- loadSpec (envGitHub env) (startAsOf start) issue
+  pure
+    GatesData
+      { gdIssue = issue
+      , gdAllComments = allComments
+      , gdFilteredComments = comments
+      , gdSpec = spec
+      , gdNotes = issueNotes <> commentNotes
+      }
+
+-- Collecting for the checks step -------------------------------------------
+
+-- | The delivery data the checks step needs: which reports were found,
+-- which repositories to resolve, and their links and timing.
+data ChecksData = ChecksData
+  { cdReports :: [ReportComment]
+  , cdLaterComments :: [ReportComment]
+  , cdRepos :: [Text]
+  , cdReportAt :: UTCTime
+  , cdReportLinks :: [Text]
+  , cdReportText :: Text
+  , cdNotes :: [Text]
+  -- ^ "No delivery report" note, when applicable.
+  }
+
+-- | Derive delivery data from the gates data. Pure: everything is already
+-- in hand from the GitHub reads.
+collectForChecks :: ReadLimits -> [Text] -> GatesData -> ChecksData
+collectForChecks limits grantees gd =
+  let isGrantee = (`elem` grantees)
+      reports = pickReport isGrantee (gdIssue gd) (gdFilteredComments gd)
+      reportLinks = concatMap linksOfReport reports
+      reportText = T.intercalate "\n\n" (map reportBody reports)
+      reportAt = reportTimeOf reports (gdIssue gd)
+      repos =
+        capRepos
+          limits
+          (deliveredRepos upstreamOwners (proposalTextOf (gdSpec gd)) (issueBody (gdIssue gd)) reportLinks grantees)
+   in ChecksData
+        { cdReports = reports
+        , cdLaterComments = laterComments isGrantee reports (gdFilteredComments gd)
+        , cdRepos = repos
+        , cdReportAt = reportAt
+        , cdReportLinks = reportLinks
+        , cdReportText = reportText
+        , cdNotes = noReportNote reports
+        }
+
+-- Shared helpers -----------------------------------------------------------
+
+-- | The time the delivered work is held to: when the report was posted or
+-- last changed. With no report, the issue's last change.
+reportTimeOf :: [ReportComment] -> Issue -> UTCTime
+reportTimeOf reports issue = case reports of
+  [] -> issueUpdatedAt issue
+  _ -> maximum (map reportTime reports)
+
+-- | The note that says the issue holds no delivery report.
+noReportNote :: [ReportComment] -> [Text]
+noReportNote [] = ["The issue holds no delivery report."]
+noReportNote _ = []
+
+-- | The issue as the context reads it: its number, title, address, state
+-- and body.
+issueRefOf :: Issue -> IssueRef
+issueRefOf issue =
+  IssueRef
+    { issueRefNumber = issueNumber issue
+    , issueRefTitle = issueTitle issue
+    , issueRefUrl = issueUrl issue
+    , issueRefState = if issueOpen issue then Open else Closed
+    , issueRefBody = issueBody issue
+    }
+
+-- | The links of one report comment, in the order its text holds them.
+-- Links inside text the comment quotes from someone else are left out.
+linksOfReport :: ReportComment -> [Text]
+linksOfReport = map linkUrl . links . ownText . reportBody
+
+-- | The proposal text the criteria were read from, if a proposal was read.
+proposalTextOf :: Spec -> Text
+proposalTextOf = maybe "" proposalText . specProposal
+
+-- | The issue as GitHub has it; the job cannot go on without it.
+readIssueOr :: Env -> Int -> IO Issue
+readIssueOr env issueNo = do
+  answer <- getIssue (envGitHub env) fundRepo issueNo
+  either (fail . T.unpack . describeError) pure answer
+
+-- | The comments of the issue, oldest first; the job cannot go on without
+-- them.
+readCommentsOr :: Env -> Int -> IO [Comment]
+readCommentsOr env issueNo = do
+  answer <- getComments (envGitHub env) fundRepo issueNo
+  either (fail . T.unpack . describeError) pure answer

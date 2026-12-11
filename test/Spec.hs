@@ -51,12 +51,14 @@ import Dfreview.Host.Queue.StoreSpec qualified
 import Dfreview.Host.QueueSpec qualified
 import Dfreview.Job.ChecksSpec qualified
 import Dfreview.Job.ManifestSpec qualified
+import Dfreview.Job.RequirementsCollectionSpec qualified
 import Dfreview.Job.StartSpec qualified
 import Dfreview.KindSpec qualified
 import Dfreview.MarkdownSpec qualified
 import Dfreview.MarksSpec qualified
 import Dfreview.PageSpec qualified
 import Dfreview.PeopleSpec qualified
+import Dfreview.Post.InputSpec qualified
 import Dfreview.Post.PolicySpec qualified
 import Dfreview.Post.RecheckSpec qualified
 import Dfreview.Post.RenderSpec qualified
@@ -148,12 +150,14 @@ main = hspec $ do
   Dfreview.Host.QueueSpec.spec
   Dfreview.Job.ChecksSpec.spec
   Dfreview.Job.ManifestSpec.spec
+  Dfreview.Job.RequirementsCollectionSpec.spec
   Dfreview.Job.StartSpec.spec
   Dfreview.KindSpec.spec
   Dfreview.MarkdownSpec.spec
   Dfreview.MarksSpec.spec
   Dfreview.PageSpec.spec
   Dfreview.PeopleSpec.spec
+  Dfreview.Post.InputSpec.spec
   Dfreview.Post.PolicySpec.spec
   Dfreview.Post.RecheckSpec.spec
   Dfreview.Post.RenderSpec.spec

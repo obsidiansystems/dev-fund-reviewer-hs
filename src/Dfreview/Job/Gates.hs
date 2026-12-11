@@ -1,0 +1,68 @@
+{-# LANGUAGE ViewPatterns #-}
+
+-- | The gates step: the committee's procedural checks, run before any
+-- model call. It receives the data assembled by requirements collection
+-- and returns one result per gate, plus any notes about why gates were
+-- skipped.
+module Dfreview.Job.Gates (GatesInput (..), collectGates) where
+
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Dfreview.Config (Root)
+import Dfreview.Gates (GateEnv (..), runGates)
+import Dfreview.GitHub (Comment, GitHub, Issue)
+import Dfreview.People (loadFundLists)
+import Dfreview.Types.Gate (GateResult)
+import Dfreview.Types.Milestone (ReportComment, Spec)
+import Dfreview.Types.People (FundLists (..), People (..))
+import Dfreview.Types.Writes (StartArtifact (..))
+
+-- | The data the gates step receives from the orchestrator.
+data GatesInput = GatesInput
+  { giRoot :: Root
+  , giGitHub :: GitHub
+  , giStart :: StartArtifact
+  , giIssue :: Issue
+  , giComments :: [Comment]
+  , giSpec :: Spec
+  , giReports :: [ReportComment]
+  }
+
+-- | Run every gate against the issue as it stands now. A measurement with
+-- a cutoff skips all gates and returns a note explaining why: the gates
+-- read the live issue, so they have no meaningful answer for a past-dated
+-- review.
+collectGates :: GatesInput -> IO ([GateResult], [Text])
+collectGates (giStart -> startAsOf -> Just _) =
+  pure
+    ( []
+    , ["The gates are not run for a measurement with a cutoff, since they read the issue as it is now."]
+    )
+collectGates GatesInput{giRoot, giGitHub, giStart, giIssue, giComments, giSpec, giReports} = do
+  (people, peopleNotes) <- readPeople giGitHub
+  results <-
+    runGates
+      GateEnv
+        { gateRoot = giRoot
+        , gateGitHub = giGitHub
+        , gateIssue = giIssue
+        , gateComments = giComments
+        , gateSpec = giSpec
+        , gateDelivery = giReports
+        , gateChampions = startChampions giStart
+        , gateGrantees = startGrantees giStart
+        , gatePeople = people
+        }
+  pure (results, peopleNotes)
+
+-- | The people lists the gates read; when one cannot be read, empty lists
+-- and a note saying so.
+readPeople :: GitHub -> IO (People, [Text])
+readPeople gitHub = do
+  answer <- loadFundLists gitHub
+  pure $ case answer of
+    Right lists -> (listsPeople lists, [])
+    Left why ->
+      ( People Map.empty
+      , ["The people lists could not be read, so the gates ran with no listed reviewer: " <> why]
+      )

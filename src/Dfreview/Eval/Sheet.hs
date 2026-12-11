@@ -30,7 +30,7 @@ import Dfreview.Eval.Frame (Stratum (..), formatInstant)
 import Dfreview.Eval.Run (EvalRecord (..), evalRecordCutoff, evalRecordIssue)
 import Dfreview.Json (digestOfJson, enumOptions, recordOptions)
 import Dfreview.Markdown (Link (..), links)
-import Dfreview.Types.Artifacts (ChecksArtifact (..))
+import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), ReportComment (..), Spec (..), SpecSource (..), reportTime)
 import GHC.Generics (Generic)
 

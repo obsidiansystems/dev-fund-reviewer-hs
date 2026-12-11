@@ -11,7 +11,6 @@ import Control.Monad (unless, void, when)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Dfreview.Job.Assess (assessJob)
-import Dfreview.Job.Checks (checksJob)
 import Dfreview.Job.Env (Env (..), newEnv)
 import Dfreview.Job.Evidence (evidenceJob)
 import Dfreview.Job.Investigate (investigateJob)
@@ -19,8 +18,9 @@ import Dfreview.Job.Manifest (manifestJob)
 import Dfreview.Job.Publish (publishDryRun)
 import Dfreview.Job.Sandbox (sandboxJob)
 import Dfreview.Job.Start (StartOptions, startJob)
+import Dfreview.Job.StaticAnalysis (staticAnalysisJob)
 import Dfreview.Job.Verify (verifyJob)
-import Dfreview.Types.Artifacts (ChecksArtifact (..), EvidenceArtifact (..))
+import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Writes (StartArtifact (..))
 import System.FilePath ((</>))
 
@@ -39,7 +39,7 @@ reviewChain dir withTestEnvironment options = do
   if not (startGo start)
     then TIO.putStrLn ("The review does not start: " <> startReason start)
     else do
-      checks <- checksJob env
+      checks <- staticAnalysisJob env
       unless (checksUnchanged checks) $ do
         evidence <- evidenceJob env
         unless (evidenceStop evidence) $ do

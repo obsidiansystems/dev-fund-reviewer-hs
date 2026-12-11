@@ -15,14 +15,12 @@ import Data.Time (UTCTime, getCurrentTime)
 import Dfreview.Artifact (Digests, Name, digestsFromEnv, readArtifact, readOptional, writeArtifact)
 import Dfreview.Config (Root, findRoot)
 import Dfreview.Config.Limits (Limits (..), ReadLimits (..), loadLimits)
-import Dfreview.Config.Rules (Rules, loadRules)
 import Dfreview.GitHub (GitHub, newGitHub)
 import Dfreview.Http (Http, newHttp)
 
 data Env = Env
   { envRoot :: Root
   , envLimits :: Limits
-  , envRules :: Rules
   , envGitHub :: GitHub
   , envHttp :: Http
   , envDir :: FilePath
@@ -36,7 +34,6 @@ newEnv :: FilePath -> Digests -> IO Env
 newEnv dir given = do
   root <- findRoot
   limits <- loadLimits root
-  rules <- loadRules root
   gitHub <- newGitHub
   http <- newHttp (readBodyBytes (limitsReads limits))
   fromEnvironment <- digestsFromEnv
@@ -44,7 +41,6 @@ newEnv dir given = do
     Env
       { envRoot = root
       , envLimits = limits
-      , envRules = rules
       , envGitHub = gitHub
       , envHttp = http
       , envDir = dir
@@ -61,7 +57,7 @@ readOptionalInput env = readOptional (envDigests env) (envDir env)
 
 -- | Write this job's artifact into the run folder. Returns its digest.
 writeResult :: ToJSON a => Env -> Name -> a -> IO Text
-writeResult env = writeArtifact (envDir env)
+writeResult = writeArtifact . envDir
 
 -- | Whether the review's deadline has passed: no model turn and no build
 -- starts after it.

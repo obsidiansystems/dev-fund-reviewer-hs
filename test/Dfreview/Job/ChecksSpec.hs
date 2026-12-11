@@ -39,7 +39,7 @@ criterion :: Text -> Text -> Criterion
 criterion ident text =
   Criterion
     { criterionId = ident
-    , criterionKind = if "D" `T.isPrefixOf` ident then Deliverable else Acceptance
+    , criterionKind = if T.take 1 (T.toUpper ident) == "D" then Deliverable else Acceptance
     , criterionText = text
     , criterionLine = 1
     }
@@ -146,6 +146,11 @@ spec = do
           checks = specChecks fromIssue
       map checkDetail checks
         `shouldBe` ["0 deliverables and 1 acceptance criterion of its own, read from the issue body, because the proposal has no section for this milestone"]
+
+    it "counts a lowercase-d criterion as a deliverable" $ do
+      let filled = emptySpec{specCriteria = [criterion "d1" "The SDK."]}
+      map checkDetail (specChecks filled)
+        `shouldBe` ["1 deliverable and 0 acceptance criteria of its own, read from the proposal"]
 
     it "is unverified when no list was found" $ do
       map checkStatus (specChecks emptySpec) `shouldBe` [Unverified]

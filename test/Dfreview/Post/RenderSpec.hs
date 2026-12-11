@@ -8,15 +8,16 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Config (disclaimer)
+import Dfreview.Evidence.Checklist (Checklist (..))
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render
 import Dfreview.Post.Render.Notices (notices)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
-  , ChecksArtifact (..)
   , EvidenceArtifact (..)
   , Spend
+  , StaticAnalysisArtifact (..)
   , noSpend
   )
 import Dfreview.Types.Check (Status (..), TestCounts (..))
@@ -97,10 +98,11 @@ start =
     , startAreas = []
     }
 
-checks :: IssueState -> ChecksArtifact
+checks :: IssueState -> StaticAnalysisArtifact
 checks state =
-  ChecksArtifact
+  StaticAnalysisArtifact
     { checksContext = Context{contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextTargets = []}
+    , checksChecklist = Checklist{checklistVersion = "", checklistNote = "", checklistItems = []}
     , checksChecks = []
     , checksGates = [GateResult{gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}]
     , checksNotes = []

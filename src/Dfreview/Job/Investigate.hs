@@ -15,9 +15,9 @@ import Dfreview.Artifact (Name (..))
 import Dfreview.Config (loadThirdParties)
 import Dfreview.Job.Env (Env (..), readInput, writeResult)
 import Dfreview.Types.Artifacts
-  ( ChecksArtifact (..)
-  , EvidenceArtifact (..)
+  ( EvidenceArtifact (..)
   , InvestigateArtifact (..)
+  , StaticAnalysisArtifact (..)
   , addPass
   )
 import Dfreview.Types.Writes (StartArtifact (..))
@@ -69,7 +69,7 @@ investigateJob env = do
       pure artifact
 
 -- | What the review already knows: the context, the checks, no runs yet.
-factsOf :: Env -> ChecksArtifact -> IO Facts
+factsOf :: Env -> StaticAnalysisArtifact -> IO Facts
 factsOf env checks = do
   thirdParties <- loadThirdParties (envRoot env)
   pure
