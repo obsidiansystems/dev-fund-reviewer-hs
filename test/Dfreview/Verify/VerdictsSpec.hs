@@ -34,6 +34,12 @@ spec = do
     it "accepts Can't verify with a NOT_VERIFIABLE claim" $
       verdict CannotVerify [notFoundClaim] `shouldBe` Right ()
 
+    it "refuses a Not met that rests only on a NOT_VERIFIABLE claim" $
+      verdict NotMet [notFoundClaim] `shouldSatisfy` refused
+
+    it "accepts a Not met that also cites a claim with a location" $
+      verdict NotMet [notFoundClaim, observedClaim] `shouldBe` Right ()
+
     it "refuses a Partly met that cites a reason the review could not run" $
       verdict Partly [runLimitClaim, observedClaim] `shouldSatisfy` refused
 
