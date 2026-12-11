@@ -26,7 +26,7 @@ import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPat
 import Dfreview.Types.Claim (Standing (..), Trust (..), VerifiedClaim (..), claimType)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
-import Dfreview.Verify.Claims (verifyClaim)
+import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
 
 -- The claim ----------------------------------------------------------
@@ -65,7 +65,7 @@ recordClaimTool =
         Left why -> pure (state, failure ("not a claim: " <> why))
         Right claim -> do
           outcome <- verifyClaim (agentSources state) (agentFacts state) claim
-          pure $ case outcome of
+          pure $ case outcome >>= onlySearchesMade (agentSearches state) of
             Left why -> (state, refusal why)
             Right verified ->
               ( state{agentClaims = Map.insert (claimId verified) verified (agentClaims state)}

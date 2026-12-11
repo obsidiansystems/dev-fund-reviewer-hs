@@ -126,7 +126,7 @@ observedClaim, reportClaim, failedClaim, notFoundClaim, runLimitClaim, usageClai
 observedClaim = claim "c1" (TextAtRef "acme/widget" "src/main.rs" 1 2) Harness Observed
 reportClaim = claim "c2" (ReportText 0 1 1) Grantee Stated
 failedClaim = claim "c3" (CodeCheck "f1") Independent Failed
-notFoundClaim = claim "c4" (NotVerifiable NotFoundAfterSearch ["i3"]) Independent Unverifiable
+notFoundClaim = claim "c4" (NotVerifiable NotFoundAfterSearch ["s1"]) Independent Unverifiable
 runLimitClaim = claim "c5" (NotVerifiable RunNotAvailable []) Independent Unverifiable
 usageClaim = claim "c6" (NotVerifiable UsageOrAffiliation []) Independent Unverifiable
 localnetClaim = claim "c7" (NotVerifiable LocalnetFailed []) Independent Unverifiable

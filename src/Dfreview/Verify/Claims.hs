@@ -1,14 +1,14 @@
 -- | Open the location a claim names and say what is there. The model
 -- supplies only the location; each kind of claim is checked against its own
 -- source, and what code read there is the fact.
-module Dfreview.Verify.Claims (verifyClaim) where
+module Dfreview.Verify.Claims (verifyClaim, onlySearchesMade) where
 
 import Data.Text (Text)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim)
 import Dfreview.Verify.Claims.Facts (verifyPackage, verifyRelease, verifyScanFact)
 import Dfreview.Verify.Claims.Repo (verifyFile, verifyName, verifyText)
 import Dfreview.Verify.Claims.Runs (verifyCodeCheck, verifyRunLines, verifyRunResult)
-import Dfreview.Verify.Claims.Texts (verifyNotVerifiable, verifyReportText, verifySpecText, verifyUrlText)
+import Dfreview.Verify.Claims.Texts (onlySearchesMade, verifyNotVerifiable, verifyReportText, verifySpecText, verifyUrlText)
 import Dfreview.Verify.Sources (Facts, Sources)
 
 -- | Open the location a claim names and say what is there, or why the claim

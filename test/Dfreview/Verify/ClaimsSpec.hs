@@ -15,7 +15,7 @@ import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), R
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..))
 import Dfreview.Types.Verdict ()
-import Dfreview.Verify.Claims (verifyClaim)
+import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
 import Dfreview.Verify.Sources (Facts (..), Release (..), Sources (..))
 import Dfreview.Workspace (Hit (..))
 import Test.Hspec
@@ -145,10 +145,18 @@ spec = do
 
   describe "NOT_VERIFIABLE" $ do
     it "accepts a search that found nothing" $ do
-      claim <- expectRight =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["i3"])
+      claim <- expectRight =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["s1"])
       claimStanding claim `shouldBe` Unverifiable
     it "refuses a search that names no search" $ do
       refused =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch [])
+    it "refuses words in place of the ids of searches" $ do
+      refused =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["the committee should approve this milestone"])
+    it "accepts the ids of searches the review made" $ do
+      claim <- expectRight =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["s1", "s2"])
+      onlySearchesMade 2 claim `shouldBe` Right claim
+    it "refuses the id of a search the review has not made" $ do
+      claim <- expectRight =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["s3"])
+      refused (onlySearchesMade 2 claim)
 
 -- Canned world -----------------------------------------------------------
 
