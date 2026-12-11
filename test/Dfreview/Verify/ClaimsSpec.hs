@@ -54,6 +54,9 @@ spec = do
     it "accepts a name that occurs nowhere" $ do
       claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "Missing" False)
       claimStanding claim `shouldBe` Observed
+    it "refuses an absence in a repository whose code could not be read" $ do
+      verifyClaim sources facts (NameAtRef "acme/big" "compress" False)
+        `shouldReturn` Left "the delivered code of acme/big could not be read"
     it "refuses an absence when a hit is there" $ do
       refused =<< verifyClaim sources facts (NameAtRef "acme/widget" "Widgets" False)
 
@@ -213,6 +216,7 @@ reviewContext =
     , contextTargets =
         [ Target "acme/widget" sha "tag v1.0.0" False True
         , Target "acme/late" (T.replicate 40 "b") "branch head" True False
+        , Target "acme/big" (T.replicate 40 "c") "tag v1.0.0" False True
         ]
     }
   where
