@@ -2,6 +2,7 @@
 -- a typo in the policy must stop the load, not silence an item.
 module Dfreview.Evidence.ChecklistSpec (spec) where
 
+import Data.Aeson (eitherDecode, encode)
 import Data.Text qualified as T
 import Dfreview.Evidence.Checklist
 import System.FilePath ((</>))
@@ -30,6 +31,12 @@ spec = describe "Dfreview.Evidence.Checklist" $ do
     case loaded of
       Left why -> expectationFailure (T.unpack why)
       Right list -> mapM_ (const (pure ())) (checklistItems list)
+
+  it "reads back the shipped checklist as a job writes it" $ do
+    loaded <- loadChecklist checklistPath
+    case loaded of
+      Left why -> expectationFailure (T.unpack why)
+      Right list -> eitherDecode (encode list) `shouldBe` Right list
 
   it "refuses a file whose signal name is not one the code knows" $ do
     loaded <- loadChecklist (fixturePath </> "bad-signal.json")

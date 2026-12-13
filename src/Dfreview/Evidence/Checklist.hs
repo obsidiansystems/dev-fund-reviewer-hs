@@ -15,7 +15,7 @@ module Dfreview.Evidence.Checklist
   , loadChecklist
   ) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), eitherDecodeStrict', genericToJSON, withObject, withText, (.:), (.:?))
+import Data.Aeson (FromJSON (..), ToJSON (..), eitherDecodeStrict', genericToJSON, object, withObject, withText, (.:), (.:?), (.=))
 import Data.Bifunctor (first)
 import Data.ByteString qualified as BS
 import Data.Set (Set)
@@ -23,7 +23,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Checklist.Words (Condition, Kind, Signal, kindOfName)
-import Dfreview.Json (enumOptions, recordOptions)
+import Dfreview.Json (recordOptions)
 import GHC.Generics (Generic)
 import System.IO.Error (isDoesNotExistError, tryIOError)
 
@@ -36,7 +36,10 @@ data Scope
     Of Kind
   deriving stock (Eq, Ord, Show, Generic)
 
-instance ToJSON Scope where toJSON = genericToJSON (enumOptions "" '_')
+instance ToJSON Scope where
+  toJSON = \case
+    All -> "all"
+    Of kind -> toJSON kind
 
 instance FromJSON Scope where
   parseJSON = withText "Scope" $ \name ->
@@ -72,7 +75,18 @@ data ChecklistItem = ChecklistItem
   }
   deriving stock (Eq, Show, Generic)
 
-instance ToJSON ChecklistItem where toJSON = genericToJSON (recordOptions "item")
+instance ToJSON ChecklistItem where
+  toJSON item =
+    object
+      [ "id" .= itemId item
+      , "title" .= itemTitle item
+      , "when" .= itemWhen item
+      , "applies_to" .= itemAppliesTo item
+      , "trigger" .= itemTrigger item
+      , "blocks" .= itemBlocks item
+      , "ask" .= itemAsk item
+      , "present_if" .= itemPresentIf item
+      ]
 
 instance FromJSON ChecklistItem where
   parseJSON = withObject "ChecklistItem" $ \o -> do
