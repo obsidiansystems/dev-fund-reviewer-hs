@@ -49,6 +49,12 @@ spec = describe "Dfreview.Evidence.Checklist" $ do
       Left _ -> pure ()
       Right _ -> expectationFailure "a file with an unknown milestone kind loaded"
 
+  it "refuses a file with duplicate item ids" $ do
+    loaded <- loadChecklist (fixturePath </> "bad-duplicate-id.json")
+    case loaded of
+      Left _ -> pure ()
+      Right _ -> expectationFailure "a file with duplicate item ids loaded"
+
   it "refuses a file that is missing" $ do
     loaded <- loadChecklist (fixturePath </> "not-there.json")
     case loaded of
