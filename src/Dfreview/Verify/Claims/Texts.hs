@@ -31,10 +31,12 @@ verifyUrlText sources facts input url quote
       answer <- sourcePage sources url
       case answer of
         Left why -> pure (Left ("the page could not be read: " <> why))
-        Right page -> pure $ case quoteSpan quote page of
+        Right (answered, page) -> pure $ case quoteSpan quote page of
           Nothing -> Left ("the quote is not on the page " <> url)
           Just span' ->
-            let trust = trustOfUrl (factsThirdParties facts) (map targetRepo (contextTargets (factsContext facts))) url
+            let trustOf = trustOfUrl (factsThirdParties facts) (map targetRepo (contextTargets (factsContext facts)))
+                -- a redirect can lead a third party's address to a page the team writes
+                trust = if trustOf url == Independent then trustOf answered else trustOf url
                 standing = if trust == Independent then Observed else Stated
              in Right
                   ( verified

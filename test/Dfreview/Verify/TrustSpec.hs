@@ -17,9 +17,9 @@ spec = describe "trustOfUrl" $ do
     trustOfUrl parties delivered "https://github.com/thirdparty/lib/blob/main/src/lib.rs"
       `shouldBe` Independent
 
-  it "is Independent for a listed owner's raw file" $
+  it "is Web for a listed owner's raw file on github.com, which GitHub serves from raw.githubusercontent.com" $
     trustOfUrl parties delivered "https://github.com/thirdparty/lib/raw/main/src/lib.rs"
-      `shouldBe` Independent
+      `shouldBe` Web
 
   it "is Independent for a listed owner's file, the owner written with capitals in the address or in the list" $ do
     trustOfUrl parties delivered "https://github.com/ThirdParty/lib/blob/main/src/lib.rs" `shouldBe` Independent

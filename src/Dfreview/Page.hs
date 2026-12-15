@@ -5,7 +5,7 @@
 -- content is dropped, block boundaries become line breaks, entities are
 -- decoded, and whitespace is collapsed. A page that is not text, or that did
 -- not answer with a success status, is an error in words.
-module Dfreview.Page (pageText, htmlToText) where
+module Dfreview.Page (pageText, answeredPage, htmlToText) where
 
 import Data.Char (toLower)
 import Data.Text (Text)
@@ -15,9 +15,15 @@ import Data.Text.Encoding.Error qualified as TEE
 import Dfreview.Http (Http, Response (..), httpGet)
 import Text.HTML.TagSoup (Tag (..), parseTags)
 
--- | The text a reader sees on a web page, read through 'httpGet'.
-pageText :: Http -> Text -> IO (Either Text Text)
-pageText http url = fmap (>>= pageOfResponse) (httpGet http url)
+-- | The address that answered, after redirects, and the text a reader sees
+-- on a web page, read through 'httpGet'.
+pageText :: Http -> Text -> IO (Either Text (Text, Text))
+pageText http url = fmap (>>= answeredPage) (httpGet http url)
+
+-- | What a reader sees of an answer: the address that answered, after
+-- redirects, and the text of the page there.
+answeredPage :: Response -> Either Text (Text, Text)
+answeredPage response = (,) (responseUrl response) <$> pageOfResponse response
 
 pageOfResponse :: Response -> Either Text Text
 pageOfResponse response

@@ -12,7 +12,8 @@ import Dfreview.Types.Claim (Trust (..))
 -- | The trust of an address: a third party's file or release on GitHub, or
 -- a page on a listed host, is 'Independent'; a delivered repository's pages
 -- and a GitHub page the team can write are 'Grantee'; anything else is
--- 'Web'.
+-- 'Web'. A third party's raw file is just a page: GitHub serves it from
+-- raw.githubusercontent.com.
 trustOfUrl :: ThirdParties -> [Text] -> Text -> Trust
 trustOfUrl thirdParties delivered url = case parseUrl url of
   Nothing -> Web
@@ -40,7 +41,7 @@ trustOfUrl thirdParties delivered url = case parseUrl url of
       where
         writable (segment : _) = T.toLower segment `elem` ["issues", "pull", "pulls", "discussions", "wiki", "gists"]
         writable [] = False
-        fileAtRef (segment : _) = T.toLower segment `elem` ["blob", "raw"]
+        fileAtRef (segment : _) = T.toLower segment == "blob"
         fileAtRef [] = False
         release (first : second : _) = T.toLower first == "releases" && T.toLower second == "tag"
         release _ = False

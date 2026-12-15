@@ -177,7 +177,7 @@ readPageTool =
         case pageRefusal (agentFacts state) (agentPageLinks state) url of
           Just why -> pure (state, object ["error" .= ("read_page did not open " <> url <> ": " <> why)])
           Nothing -> do
-            page <- sourcePage (agentSources state) url
+            page <- fmap (fmap snd) (sourcePage (agentSources state) url)
             let found = either (const Set.empty) (Set.fromList . addressesIn) page
             pure (state{agentPageLinks = agentPageLinks state <> found}, pageAnswer url page)
     )

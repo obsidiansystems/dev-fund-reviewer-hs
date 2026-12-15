@@ -266,11 +266,15 @@ spec = do
     it "is Stated for a quote on a page that is not a listed third party's" $ do
       claim <- expectRight =<< verifyClaim sources facts{factsThirdParties = ThirdParties [] []} (UrlText "https://example.org/page" "uses the Widget daily")
       claimStanding claim `shouldBe` Stated
+    it "is Stated when a redirect led the listed address to another host" $ do
+      claim <- expectRight =<< verifyClaim sources facts (UrlText "https://example.org/moved" "uses the Widget daily")
+      claimTrust claim `shouldBe` Web
+      claimStanding claim `shouldBe` Stated
     it "refuses a quote the page does not hold" $ do
       refused =<< verifyClaim sources facts (UrlText "https://example.org/page" "not anywhere on this page")
     it "reads a quote of 12 or of 200 characters" $ do
       forM_ [12, 200] $ \size -> do
-        claim <- expectRight =<< verifyClaim sources{sourcePage = \_ -> pure (Right (T.replicate 200 "a"))} facts (UrlText "https://example.org/page" (T.replicate size "a"))
+        claim <- expectRight =<< verifyClaim sources{sourcePage = \url -> pure (Right (url, T.replicate 200 "a"))} facts (UrlText "https://example.org/page" (T.replicate size "a"))
         claimQuote claim `shouldBe` Just (T.replicate size "a")
     it "refuses a quote of 11 or of 201 characters" $ do
       forM_ [11, 201] $ \size ->
@@ -518,7 +522,8 @@ sources =
     , sourceFile = \repo path -> pure (lookup (repo, path) documents)
     , sourceSearch = searchOf
     , sourcePage = \url -> pure $ case url of
-        "https://example.org/page" -> Right "The lab uses the Widget daily.\nNothing else."
+        "https://example.org/page" -> Right (url, "The lab uses the Widget daily.\nNothing else.")
+        "https://example.org/moved" -> Right ("https://elsewhere.example/page", "The lab uses the Widget daily.")
         _ -> Left "not found"
     , sourceVersions = \ecosystem name -> pure $ case (ecosystem, name) of
         (Crates, "widget") -> Right [Published "0.1.0" (time 2026 9 20), Published "0.2.0" (time 2026 10 10)]
