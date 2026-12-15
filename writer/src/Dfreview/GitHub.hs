@@ -1,3 +1,4 @@
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
 -- | Reading GitHub's REST and GraphQL APIs, and the few writes the writer
 -- makes. One function per kind of request; the records hold only the
 -- fields the bot reads.
@@ -9,12 +10,16 @@ module Dfreview.GitHub
   , GhError (..)
   , describeError
 
+  , HasGithubRead
+  , HasGithubWrite
+
     -- * Requests
   , ghGet
   , ghGetAll
   , ghPost
   , ghPatch
-  , ghGraphql
+  , ghGraphqlRead
+  , ghGraphqlWrite
   , ghRaw
   , ghExists
 
@@ -30,6 +35,8 @@ module Dfreview.GitHub
   ) where
 
 import Control.Exception (SomeException, try)
+import Control.Monad.IO.Class (MonadIO, liftIO)
+import Control.Monad.Writer (WriterT, lift)
 import Data.Aeson (FromJSON (..), ToJSON, Value, eitherDecode', encode, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser)
 import Data.ByteString.Lazy qualified as BL
@@ -45,6 +52,7 @@ import System.Environment (lookupEnv)
 
 data GitHub = GitHub
   { gitHubManager :: Client.Manager
+  , gitHubReadOnlyToken :: Maybe Text
   , gitHubToken :: Maybe Text
   }
 
@@ -52,17 +60,18 @@ data GitHub = GitHub
 newGitHub :: IO GitHub
 newGitHub = do
   token <- firstSet ["GITHUB_TOKEN", "GH_TOKEN"]
+  readOnlyToken <- firstSet ["GITHUB_READONLY_TOKEN", "GH_READ_TOKEN"]
   manager <- newTlsManager
-  pure GitHub{gitHubManager = manager, gitHubToken = T.pack <$> token}
+  pure GitHub{gitHubManager = manager, gitHubReadOnlyToken = T.pack <$> readOnlyToken, gitHubToken = T.pack <$> token}
   where
     firstSet [] = pure Nothing
     firstSet (name : rest) = lookupEnv name >>= maybe (firstSet rest) (\v -> if null v then firstSet rest else pure (Just v))
 
 -- | A client that sends this token with every request.
-gitHubWithToken :: Text -> IO GitHub
+gitHubWithToken :: MonadIO m => Text -> m GitHub
 gitHubWithToken token = do
-  manager <- newTlsManager
-  pure GitHub{gitHubManager = manager, gitHubToken = Just token}
+  manager <- liftIO $ newTlsManager
+  pure GitHub{gitHubManager = manager, gitHubReadOnlyToken = Nothing, gitHubToken = Just token}
 
 data GhError
   = -- | 404 or 410. GitHub also answers this way for a private repository.
@@ -81,6 +90,7 @@ describeError = \case
   GhFailed why -> "the read from GitHub failed: " <> why
 
 -- | One request to @https://api.github.com/<path>@.
+-- Inner implementation function for the IO instance; not exported.
 request :: FromJSON a => GitHub -> Method -> Text -> Maybe BL.ByteString -> IO (Either GhError a)
 request gh method path body = requestUrl gh method ("https://api.github.com/" <> T.dropWhile (== '/') path) body
 
@@ -110,41 +120,78 @@ requestUrl gh method url body = do
       | code < 200 || code >= 300 = Left (GhStatus code (T.take 200 (TE.decodeUtf8Lenient (BL.toStrict bytes))))
       | otherwise = either (Left . GhFailed . T.pack) Right (eitherDecode' (if BL.null bytes then "null" else bytes))
 
--- | @ghGet gh "repos/owner/name/issues/7"@
-ghGet :: FromJSON a => GitHub -> Text -> IO (Either GhError a)
-ghGet gh path = request gh "GET" path Nothing
+class HasGithubRead m where
+  ghGet :: FromJSON a => GitHub -> Text -> m (Either GhError a)
+  ghGetAll :: FromJSON a => GitHub -> Int -> Text -> m (Either GhError [a])
+  ghRaw :: GitHub -> Text -> Text -> FilePath -> m (Either GhError Text)
+  ghGraphqlRead :: FromJSON a => GitHub -> Text -> Value -> m (Either GhError a)
 
--- | Every page of a list, 100 entries a page, up to a number of pages. A
--- list that is longer than that is an error, never a partial answer: a
--- check must not pass for the part of a list the bot did not read.
-ghGetAll :: FromJSON a => GitHub -> Int -> Text -> IO (Either GhError [a])
-ghGetAll gh maxPages path = go 1 []
-  where
-    separator = if T.any (== '?') path then "&" else "?"
-    go page acc
-      | page > maxPages = pure (Left (GhFailed ("the list " <> path <> " is longer than " <> T.pack (show maxPages) <> " pages")))
-      | otherwise = do
-          answer <- ghGet gh (path <> separator <> "per_page=100&page=" <> T.pack (show page))
-          case answer of
-            Left err -> pure (Left err)
-            Right entries
-              | length entries < 100 -> pure (Right (acc <> entries))
-              | otherwise -> go (page + 1) (acc <> entries)
 
--- | POST a JSON body to a REST path and read the JSON answer.
-ghPost :: (ToJSON b, FromJSON a) => GitHub -> Text -> b -> IO (Either GhError a)
-ghPost gh path body = request gh "POST" path (Just (encode body))
+-- | Remove at some point in favor of an explicit newtype.
+instance HasGithubRead IO where
+  -- | @ghGet gh "repos/owner/name/issues/7"@
+  ghGet gh path = request gh "GET" path Nothing
 
--- | PATCH a REST path with a JSON body and read the JSON answer.
-ghPatch :: (ToJSON b, FromJSON a) => GitHub -> Text -> b -> IO (Either GhError a)
-ghPatch gh path body = request gh "PATCH" path (Just (encode body))
+  -- | Every page of a list, 100 entries a page, up to a number of pages. A
+  -- list that is longer than that is an error, never a partial answer: a
+  -- check must not pass for the part of a list the bot did not read.
+  ghGetAll gh maxPages path = go 1 []
+    where
+      separator = if T.any (== '?') path then "&" else "?"
+      go page acc
+        | page > maxPages = pure (Left (GhFailed ("the list " <> path <> " is longer than " <> T.pack (show maxPages) <> " pages")))
+        | otherwise = do
+            answer <- ghGet gh (path <> separator <> "per_page=100&page=" <> T.pack (show page))
+            case answer of
+              Left err -> pure (Left err)
+              Right entries
+                | length entries < 100 -> pure (Right (acc <> entries))
+                | otherwise -> go (page + 1) (acc <> entries)
 
--- | A GraphQL query or mutation. The answer is the @data@ member; an
--- answer with @errors@ is a failure.
-ghGraphql :: FromJSON a => GitHub -> Text -> Value -> IO (Either GhError a)
-ghGraphql gh query variables = do
-  answer <- request gh "POST" "graphql" (Just (encode (object ["query" .= query, "variables" .= variables])))
-  pure (answer >>= \(GraphqlAnswer result) -> result)
+  -- | A file of a repository at a commit, branch or tag, as text.
+  ghRaw gh repo ref path = do
+    outcome <- try $ do
+      req <- Client.parseRequest (T.unpack ("https://raw.githubusercontent.com/" <> repo <> "/" <> ref <> "/" <> T.pack path))
+      Client.httpLbs req{Client.requestHeaders = [("User-Agent", "dev-fund-reviewer")]} (gitHubManager gh)
+    pure $ case outcome of
+      Left (err :: SomeException) -> Left (GhFailed (T.pack (takeWhile (/= '\n') (show err))))
+      Right response -> case statusCode (Client.responseStatus response) of
+        200 -> Right (TE.decodeUtf8Lenient (BL.toStrict (Client.responseBody response)))
+        404 -> Left GhNotFound
+        code -> Left (GhStatus code "")
+
+  -- | A GraphQL query or mutation. The answer is the @data@ member; an
+  -- answer with @errors@ is a failure.
+  ghGraphqlRead gh query variables = do
+    answer <- request gh "POST" "graphql" (Just (encode (object ["query" .= query, "variables" .= variables])))
+    pure (answer >>= \(GraphqlAnswer result) -> result)
+
+-- | Whether a path of the API answers: 'Right False' for a 404.
+ghExists :: forall m. (Monad m, HasGithubRead m) => GitHub -> Text -> m (Either GhError Bool)
+ghExists gh path = do
+    answer <- ghGet gh path :: m (Either GhError Value)
+    pure $ case answer of
+      Right _ -> Right True
+      Left GhNotFound -> Right False
+      Left err -> Left err
+
+class HasGithubWrite m where
+  ghPost :: (ToJSON b, FromJSON a) => GitHub -> Text -> b -> m (Either GhError a)
+  ghPatch :: (ToJSON b, FromJSON a) => GitHub -> Text -> b -> m (Either GhError a)
+  ghGraphqlWrite :: FromJSON a => GitHub -> Text -> Value -> m (Either GhError a)
+
+instance HasGithubWrite IO where
+  -- | POST a JSON body to a REST path and read the JSON answer.
+  ghPost gh path body = request gh "POST" path (Just (encode body))
+
+  -- | PATCH a REST path with a JSON body and read the JSON answer.
+  ghPatch gh path body = request gh "PATCH" path (Just (encode body))
+
+  -- | A GraphQL query or mutation. The answer is the @data@ member; an
+  -- answer with @errors@ is a failure.
+  ghGraphqlWrite gh query variables = do
+    answer <- request gh "POST" "graphql" (Just (encode (object ["query" .= query, "variables" .= variables])))
+    pure (answer >>= \(GraphqlAnswer result) -> result)
 
 newtype GraphqlAnswer a = GraphqlAnswer (Either GhError a)
 
@@ -154,28 +201,6 @@ instance FromJSON a => FromJSON (GraphqlAnswer a) where
     case errors of
       Just (_ : _) -> pure (GraphqlAnswer (Left (GhFailed ("GraphQL: " <> T.take 300 (TE.decodeUtf8Lenient (BL.toStrict (encode errors)))))))
       _ -> GraphqlAnswer . Right <$> o .: "data"
-
--- | A file of a repository at a commit, branch or tag, as text.
-ghRaw :: GitHub -> Text -> Text -> FilePath -> IO (Either GhError Text)
-ghRaw gh repo ref path = do
-  outcome <- try $ do
-    req <- Client.parseRequest (T.unpack ("https://raw.githubusercontent.com/" <> repo <> "/" <> ref <> "/" <> T.pack path))
-    Client.httpLbs req{Client.requestHeaders = [("User-Agent", "dev-fund-reviewer")]} (gitHubManager gh)
-  pure $ case outcome of
-    Left (err :: SomeException) -> Left (GhFailed (T.pack (takeWhile (/= '\n') (show err))))
-    Right response -> case statusCode (Client.responseStatus response) of
-      200 -> Right (TE.decodeUtf8Lenient (BL.toStrict (Client.responseBody response)))
-      404 -> Left GhNotFound
-      code -> Left (GhStatus code "")
-
--- | Whether a path of the API answers: 'Right False' for a 404.
-ghExists :: GitHub -> Text -> IO (Either GhError Bool)
-ghExists gh path = do
-  answer <- ghGet gh path :: IO (Either GhError Value)
-  pure $ case answer of
-    Right _ -> Right True
-    Left GhNotFound -> Right False
-    Left err -> Left err
 
 -- Records ----------------------------------------------------------------
 
@@ -323,13 +348,25 @@ instance FromJSON Pull where
         }
 
 -- | An issue of a repository (@owner/name@) by its number.
-getIssue :: GitHub -> Text -> Int -> IO (Either GhError Issue)
+getIssue :: forall m. HasGithubRead m => GitHub -> Text -> Int -> m (Either GhError Issue)
 getIssue gh repo number = ghGet gh ("repos/" <> repo <> "/issues/" <> T.pack (show number))
 
 -- | All comments of an issue, oldest first; at most 1,000.
-getComments :: GitHub -> Text -> Int -> IO (Either GhError [Comment])
+getComments :: forall m. HasGithubRead m => GitHub -> Text -> Int -> m (Either GhError [Comment])
 getComments gh repo number = ghGetAll gh 10 ("repos/" <> repo <> "/issues/" <> T.pack (show number) <> "/comments")
 
 -- | A pull request of a repository (@owner/name@) by its number.
-getPull :: GitHub -> Text -> Int -> IO (Either GhError Pull)
+getPull :: forall m. HasGithubRead m => GitHub -> Text -> Int -> m (Either GhError Pull)
 getPull gh repo number = ghGet gh ("repos/" <> repo <> "/pulls/" <> T.pack (show number))
+
+instance (Monad m, HasGithubRead m) => HasGithubRead (WriterT [Text] m) where
+  ghGet         gh        = lift . ghGet gh
+  ghGetAll      gh n      = lift . ghGetAll gh n
+  ghRaw         gh r ref p = lift . ghRaw gh r ref $ p
+  ghGraphqlRead gh q v    = lift . ghGraphqlRead gh q $ v
+
+
+instance (Monad m, HasGithubWrite m) => HasGithubWrite (WriterT [Text] m) where
+  ghPost         gh p b = lift . ghPost gh p $ b
+  ghPatch        gh p b = lift . ghPatch gh p $ b
+  ghGraphqlWrite gh q v = lift . ghGraphqlWrite gh q $ v

@@ -23,7 +23,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.Gates.Deps.Types (Blocker (..), LinkedPr (..), OpenPull (..))
-import Dfreview.GitHub (GhError (..), GitHub (..), Issue (..), Pull (..), PullState (..), describeError, getPull, ghGet, ghGetAll, ghGraphql)
+import Dfreview.GitHub (GhError (..), GitHub (..), Issue (..), Pull (..), PullState (..), describeError, getPull, ghGet, ghGetAll, ghGraphqlRead)
 import Dfreview.Text (lineRange)
 import Dfreview.Types.Milestone (Proposal (..))
 
@@ -46,7 +46,7 @@ readOpenPulls gh = go (3 :: Int) Nothing []
       | pagesLeft == 0 = pure (Left "the Fund repository has more than 300 open pull requests")
       | otherwise = do
           answer <-
-            ghGraphql gh openPullsQuery $
+            ghGraphqlRead gh openPullsQuery $
               object ["owner" .= owner, "name" .= T.drop 1 name, "after" .= cursor]
           case answer of
             Left err -> pure (Left (describeError err))

@@ -15,28 +15,28 @@ import Data.Aeson (Value, object, (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
-import Dfreview.GitHub (Comment, GhError, GitHub, getComments, ghGet, ghPatch, ghPost)
+import Dfreview.GitHub (Comment, GhError, GitHub, getComments, ghGet, ghPatch, ghPost, HasGithubRead, HasGithubWrite)
 
 -- | One comment by its id.
-comment :: GitHub -> Int -> IO (Either GhError Comment)
+comment :: forall m. (HasGithubRead m) => GitHub -> Int -> m (Either GhError Comment)
 comment gh ident = ghGet gh ("repos/" <> fundRepo <> "/issues/comments/" <> T.pack (show ident))
 
 -- | Every comment of an issue.
-comments :: GitHub -> Int -> IO (Either GhError [Comment])
+comments :: forall m. (HasGithubRead m) => GitHub -> Int -> m (Either GhError [Comment])
 comments gh issue = getComments gh fundRepo issue
 
 -- | Post a comment on an issue.
-createComment :: GitHub -> Int -> Text -> IO (Either GhError Comment)
+createComment :: forall m. (HasGithubWrite m) => GitHub -> Int -> Text -> m (Either GhError Comment)
 createComment gh issue body =
   ghPost gh ("repos/" <> fundRepo <> "/issues/" <> T.pack (show issue) <> "/comments") (object ["body" .= body])
 
 -- | Replace the body of a comment.
-editComment :: GitHub -> Int -> Text -> IO (Either GhError Comment)
+editComment :: forall m. (HasGithubWrite m) => GitHub -> Int -> Text -> m (Either GhError Comment)
 editComment gh ident body =
   ghPatch gh ("repos/" <> fundRepo <> "/issues/comments/" <> T.pack (show ident)) (object ["body" .= body])
 
 -- | Add a reaction to a comment: @+1@, @eyes@, @confused@ or @rocket@.
-react :: GitHub -> Int -> Text -> IO (Either GhError ())
+react :: forall m. (Monad m, HasGithubWrite m) => GitHub -> Int -> Text -> m (Either GhError ())
 react gh ident content = do
-  answer <- ghPost gh ("repos/" <> fundRepo <> "/issues/comments/" <> T.pack (show ident) <> "/reactions") (object ["content" .= content]) :: IO (Either GhError Value)
+  answer <- ghPost gh ("repos/" <> fundRepo <> "/issues/comments/" <> T.pack (show ident) <> "/reactions") (object ["content" .= content]) :: m (Either GhError Value)
   pure (void answer)

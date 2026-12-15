@@ -24,7 +24,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.Config (fundRepo)
-import Dfreview.GitHub (Comment (..), GitHub, Issue (..), describeError, ghGraphql)
+import Dfreview.GitHub (Comment (..), GitHub, Issue (..), describeError, ghGraphqlRead)
 import Dfreview.Text (plural)
 
 -- | One revision of a comment, as GraphQL lists it. The first is the text
@@ -81,7 +81,7 @@ commentRevisions gh comment
   where
     go 0 _ found = pure (Right found)
     go pages after found = do
-      answer <- ghGraphql gh revisionsQuery (object ["id" .= commentNodeId comment, "after" .= after])
+      answer <- ghGraphqlRead gh revisionsQuery (object ["id" .= commentNodeId comment, "after" .= after])
       case answer of
         Left err -> pure (Left (describeError err))
         Right (RevisionPage revisions next) -> case next of
@@ -169,7 +169,7 @@ issueAsOf gh (Just cutoff) issue
   | otherwise = do
       let (owner, name) = T.breakOn "/" fundRepo
       answer <-
-        ghGraphql gh issueEditsQuery (object ["owner" .= owner, "name" .= T.drop 1 name, "number" .= issueNumber issue])
+        ghGraphqlRead gh issueEditsQuery (object ["owner" .= owner, "name" .= T.drop 1 name, "number" .= issueNumber issue])
       pure $ case answer of
         Left err ->
           ( issue{issueBody = ""}
