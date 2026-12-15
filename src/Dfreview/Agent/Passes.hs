@@ -172,6 +172,15 @@ statusWord = \case
   Dfreview.Types.Check.Fail -> "fail"
   Dfreview.Types.Check.Unverified -> "unverified"
 
+-- | A verdict as the model writes it in set_verdict and revise_verdict.
+verdictWord :: Verdict -> Text
+verdictWord = \case
+  Met -> "met"
+  Partly -> "partly"
+  NotMet -> "not_met"
+  CannotVerify -> "cannot_verify"
+  HeadsUp -> "heads_up"
+
 -- | One run as the runs pass's message lists it: how it ended, or why it
 -- never started.
 recordLine :: RunRecord -> Text
@@ -195,7 +204,7 @@ recordLine run =
 
 standingLine :: ItemVerdict -> Text
 standingLine verdict =
-  verdictItem verdict <> ": " <> T.pack (show (verdictVerdict verdict)) <> " — " <> verdictReason verdict
+  verdictItem verdict <> ": " <> verdictWord (verdictVerdict verdict) <> " — " <> verdictReason verdict
 
 -- | The refute pass's message: each verdict with its claims.
 refuteFirst
@@ -216,7 +225,7 @@ refuteFirst facts claims verdicts =
 verdictLine :: Map Text VerifiedClaim -> ItemVerdict -> Text
 verdictLine claims verdict =
   T.unlines
-    [ verdictItem verdict <> ": " <> T.pack (show (verdictVerdict verdict)) <> " — " <> verdictReason verdict
+    [ verdictItem verdict <> ": " <> verdictWord (verdictVerdict verdict) <> " — " <> verdictReason verdict
     , "  claims: " <> T.intercalate ", " (map claimLine (verdictClaims verdict))
     ]
   where

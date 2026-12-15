@@ -11,6 +11,7 @@ import Data.ByteString.Lazy qualified as BL
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.Passes (finishAssessment, investigateTools, notReached, notRefuted, recordLine, runsFirst, runsTools)
@@ -77,6 +78,10 @@ spec = do
 
     it "starts the runs pass when a run was asked for and one has a record" $
       runsFirst facts (deliveryCheck []) [queuedRun] [runRecord] standing `shouldSatisfy` isJust
+
+    it "shows a standing verdict as the model writes it" $
+      fmap (T.isInfixOf "D1: cannot_verify") (runsFirst facts (deliveryCheck []) [] [runRecord] (Map.fromList [("D1", draft "D1" CannotVerify)]))
+        `shouldBe` Just True
 
   describe "runsRefusal" $ do
     it "refuses a verdict change that cites no run" $
