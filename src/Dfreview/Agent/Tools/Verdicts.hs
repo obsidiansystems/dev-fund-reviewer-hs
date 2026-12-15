@@ -35,7 +35,7 @@ runsRefusal checks claims standing now
       Just
         ( "this pass sets again only a verdict that the runs change, and "
             <> verdictItem now
-            <> " stands as the earlier pass left it: cite the RUN_RESULT, RUN_LINES or MS-RUN code check the change rests on, or leave it as it is"
+            <> " stands as the earlier pass left it: cite the RUN_RESULT or RUN_LINES claim the change rests on, or for cannot_verify a NOT_VERIFIABLE claim RUN_NOT_AVAILABLE, or leave it as it is"
         )
   where
     ofRun claim = case claimInput claim of

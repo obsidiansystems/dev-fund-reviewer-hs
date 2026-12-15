@@ -153,11 +153,11 @@ runsFirst facts checks _ runs standing =
     ( [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
       , "The test environment has run this review's builds and tests."
       ]
-        <> ["The code checks' runs (get_code_checks; cite them as CODE_CHECK):"]
+        <> ["The code checks (get_code_checks; cite them as CODE_CHECK):"]
         <> [ "  " <> findingId check <> " " <> checkSubject check <> ": " <> statusWord (checkStatus check)
            | check <- checks
            ]
-        <> ["The runs you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):"]
+        <> ["The runs, this review's own and the ones you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):"]
         <> ["  " <> recordLine run | run <- runs]
         <> ["The verdicts the earlier pass gave, which stand unless a run changes them:"]
         <> ["  " <> standingLine v | v <- Map.elems standing]

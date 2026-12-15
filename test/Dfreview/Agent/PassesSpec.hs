@@ -82,6 +82,10 @@ spec = do
     it "refuses a verdict change that cites no run" $
       runsRefusal checks claims standing (revised [claimId observed]) `shouldSatisfy` refused
 
+    it "asks for the RUN_RESULT or RUN_LINES claim a change rests on" $
+      runsRefusal checks claims standing (revised [claimId observed])
+        `shouldBe` Just "this pass sets again only a verdict that the runs change, and D1 stands as the earlier pass left it: cite the RUN_RESULT or RUN_LINES claim the change rests on, or for cannot_verify a NOT_VERIFIABLE claim RUN_NOT_AVAILABLE, or leave it as it is"
+
     it "allows a verdict change that cites a RUN_RESULT claim" $
       runsRefusal checks claims standing (revised [claimId runResult]) `shouldBe` Nothing
 
