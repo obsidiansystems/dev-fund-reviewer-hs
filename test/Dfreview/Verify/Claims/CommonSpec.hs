@@ -1,15 +1,34 @@
--- | Shared pieces of claim checking. They decide which run shows that the
--- code builds, where a quote is on a page, which value a pointer names and
--- which path a file claim checks.
+-- | Shared pieces of claim checking. They decide which delivered commit a
+-- claim names, the address that opens a file, how many lines a claim
+-- reads, which run shows that the code builds, where a quote is on a page,
+-- which value a pointer names and which path a file claim checks.
 module Dfreview.Verify.Claims.CommonSpec (spec) where
 
 import Data.Aeson (Value (..), object, (.=))
 import Data.Text (Text)
-import Dfreview.Verify.Claims.Common (buildCommand, jsonPointer, normalizePath, quoteSpan)
-import Test.Hspec
+import Data.Text qualified as T
+import Dfreview.Config (ThirdParties (..))
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), Spec (..), SpecSource (..), Target (..))
+import Dfreview.Verify.Claims.Common (blobUrl, buildCommand, jsonPointer, lineSlice, normalizePath, quoteSpan, targetOf)
+import Dfreview.Verify.Sources (Facts (..))
+import Test.Hspec hiding (Spec)
+import Test.Hspec qualified as H
 
-spec :: Spec
+spec :: H.Spec
 spec = do
+  describe "targetOf" $
+    it "finds the delivered commit of a repository named in other letter case" $
+      targetRepo <$> targetOf facts "Acme/Widget" `shouldBe` Just "acme/widget"
+
+  describe "blobUrl" $
+    it "escapes a space, a question mark and a hash in the path" $
+      blobUrl "acme/widget" "abc123" "docs/C# notes/what next?.txt" (Just (3, 4))
+        `shouldBe` "https://github.com/acme/widget/blob/abc123/docs/C%23%20notes/what%20next%3F.txt#L3-L4"
+
+  describe "lineSlice" $
+    it "refuses more than 60 lines, even when the text has them" $
+      lineSlice 1 61 (T.replicate 61 "line\n") `shouldBe` Left "a claim reads at most 60 lines: cite a shorter range"
+
   describe "buildCommand" $ do
     it "counts cargo build and the npm build script that the model asks for" $ do
       buildCommand "cargo build --offline --workspace" `shouldBe` True
@@ -43,6 +62,23 @@ spec = do
       normalizePath "./" `shouldBe` Nothing
       normalizePath "../README.md" `shouldBe` Nothing
       normalizePath "/README.md" `shouldBe` Nothing
+
+-- A review whose only delivered repository is acme/widget.
+facts :: Facts
+facts =
+  Facts
+    { factsContext =
+        Context
+          { contextIssue = IssueRef{issueRefNumber = 7, issueRefTitle = "Milestone 2", issueRefUrl = "https://example.org", issueRefState = Open, issueRefBody = ""}
+          , contextSpec = Spec{specSource = FromProposal, specMilestone = Nothing, specCriteria = [], specNotJudged = [], specProposal = Nothing, specChampionLines = [], specOrganization = Nothing, specNotes = []}
+          , contextDelivery = []
+          , contextLater = []
+          , contextTargets = [Target{targetRepo = "acme/widget", targetSha = "abc123", targetHow = "tag v1.0.0", targetGuessed = False, targetBeforeReport = True}]
+          }
+    , factsChecks = []
+    , factsRuns = []
+    , factsThirdParties = ThirdParties{thirdPartyOwners = [], thirdPartyHosts = []}
+    }
 
 -- A plain-text page whose lines are wrapped by hand.
 page :: Text
