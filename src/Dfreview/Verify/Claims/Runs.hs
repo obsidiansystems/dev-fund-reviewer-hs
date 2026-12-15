@@ -9,10 +9,10 @@ module Dfreview.Verify.Claims.Runs
   ) where
 
 import Data.List (find)
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Url (LinkKind (..), classifyLink)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo)
 import Dfreview.Config (thirdPartyOwners)
 import Dfreview.Types.Check (Check (..), Status (..), TestCounts (..), countedTests, findingId)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim)
@@ -130,8 +130,10 @@ observingRule :: Text -> Bool
 observingRule rule =
   rule `elem` ["MS-EVIDENCE", "MS-FILES", "MS-VERSION", "MS-NAMES", "MS-LICENSE", "MS-ONCHAIN"]
 
--- | A check can carry a Met only when it passed, at a commit the report
--- names, and when its rule observes the work rather than a report or a CI.
+-- | A check can carry a Met only when it passed, when every delivered
+-- commit it read is one the report names and was there when the report
+-- was posted, and when its rule observes the work rather than a report or
+-- a CI.
 -- A link check observes the work only in the delivered code, on a page
 -- that only a known third party can write, or in a pull request that such
 -- a party merged.
@@ -139,13 +141,26 @@ checkStanding :: Facts -> Check -> Standing
 checkStanding facts check = case checkStatus check of
   Fail -> Failed
   Pass
-    | observes && not (checkAtGuess check) -> Observed
+    | observes && not (checkAtGuess check) && beforeReport -> Observed
     | otherwise -> Stated
   Unverified -> Stated
   where
     observes =
       (observingRule (checkRule check) && checkTrust facts check == Independent)
         || (checkRule check == "MS-RUN" && countedCheck check)
+    beforeReport = all targetBeforeReport (checkTargets facts check)
+
+-- | The delivered commits a check read: for a link, the one of the
+-- delivered repository it points into, if any; none for a package version
+-- or an update ID, which no delivered tree holds; for a check whose subject
+-- is a delivered repository, that one; and for any other check, such as
+-- the paths the report names, every one, since any delivered tree may hold
+-- what it read.
+checkTargets :: Facts -> Check -> [Target]
+checkTargets facts check
+  | checkRule check == "MS-EVIDENCE" = maybeToList (checkUrl check >>= linkRepo . classifyLink >>= targetOf facts)
+  | checkRule check `elem` ["MS-VERSION", "MS-ONCHAIN"] = []
+  | otherwise = maybe (contextTargets (factsContext facts)) (: []) (targetOf facts (checkSubject check))
 
 -- | Whether an MS-RUN check counted a test that passed and did not print
 -- that it skipped.

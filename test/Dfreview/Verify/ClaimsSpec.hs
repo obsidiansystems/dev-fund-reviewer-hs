@@ -342,10 +342,25 @@ spec = do
 
   describe "CODE_CHECK" $ do
     it "accepts a passing check that observes the work" $ do
-      claim <- expectRight =<< verifyClaim sources facts (CodeCheck (findingId filesCheck))
+      claim <- checkClaimIn facts licenseCheck
+      claimStanding claim `shouldBe` Observed
+    it "is Stated when the commit was not shown to be there at the report" $ do
+      claim <- checkClaimIn facts lateLicenseCheck
+      claimStanding claim `shouldBe` Stated
+    it "is Stated for the files the report names when one delivered commit was not shown to be there" $ do
+      claim <- checkClaimIn facts filesCheck
+      claimStanding claim `shouldBe` Stated
+    it "accepts the files the report names when every delivered commit was shown to be there" $ do
+      claim <- checkClaim filesCheck
       claimStanding claim `shouldBe` Observed
       claimTrust claim `shouldBe` Independent
-    it "accepts a passing MS-EVIDENCE, MS-VERSION, MS-NAMES, MS-LICENSE or MS-ONCHAIN check" $ do
+    it "is Stated for a run check of a commit not shown to be there at the report" $ do
+      claim <- checkClaimIn facts lateRunCheck
+      claimStanding claim `shouldBe` Stated
+    it "accepts the update IDs the report cites when one delivered commit was not shown to be there" $ do
+      claim <- checkClaimIn facts updateCheck
+      claimStanding claim `shouldBe` Observed
+    it "accepts a passing MS-EVIDENCE, MS-VERSION, MS-NAMES, MS-LICENSE or MS-ONCHAIN check when every delivered commit was shown to be there" $ do
       forM_ ["MS-EVIDENCE", "MS-VERSION", "MS-NAMES", "MS-LICENSE", "MS-ONCHAIN"] $ \rule -> do
         claim <- checkClaim (check rule Pass False)
         (rule, claimStanding claim) `shouldBe` (rule, Observed)
@@ -370,7 +385,7 @@ spec = do
     it "is Stated for a passing check at a commit the report does not name" $ do
       claim <- checkClaim filesCheck{checkAtGuess = True}
       claimStanding claim `shouldBe` Stated
-    it "accepts a passing MS-RUN check that counted tests" $ do
+    it "accepts a passing MS-RUN check that counted tests when every delivered commit was shown to be there" $ do
       claim <- checkClaim runCheck{checkTests = Just (TestCounts 3 0 0 0)}
       claimStanding claim `shouldBe` Observed
       claimTrust claim `shouldBe` Harness
@@ -389,16 +404,16 @@ spec = do
       named <- checkClaim filesCheck
       claimSources named `shouldBe` ["code check " <> findingId filesCheck]
     it "is Observed for a package version whose page is on a host that is not listed" $ do
-      claim <- checkClaim versionCheck
+      claim <- checkClaimIn facts versionCheck
       claimStanding claim `shouldBe` Observed
     it "is Stated for a link that opens on the team's own site" $ do
       claim <- checkClaim teamPageCheck
       claimStanding claim `shouldBe` Stated
     it "is Observed for a link that opens on a listed third party's page" $ do
-      claim <- checkClaim listedPageCheck
+      claim <- checkClaimIn facts listedPageCheck
       claimStanding claim `shouldBe` Observed
     it "is Observed for a merged pull request in a listed third party's repository" $ do
-      claim <- checkClaim listedPullCheck
+      claim <- checkClaimIn facts listedPullCheck
       claimStanding claim `shouldBe` Observed
     it "is Stated for a merged pull request in a listed third party's repository when that party holds delivered code" $ do
       claim <- checkClaimIn listedTargetFacts listedPullCheck
@@ -416,13 +431,16 @@ spec = do
       claim <- checkClaim openPullCheck
       claimTrust claim `shouldBe` Grantee
     it "is Observed for a link to a file of the delivered commit" $ do
-      claim <- checkClaim deliveredFileCheck
+      claim <- checkClaimIn facts deliveredFileCheck
       claimStanding claim `shouldBe` Observed
+    it "is Stated for a link to a file of a commit not shown to be there at the report" $ do
+      claim <- checkClaimIn facts lateFileCheck
+      claimStanding claim `shouldBe` Stated
     it "is Stated for a link to a file of a repository that was not delivered" $ do
       claim <- checkClaim otherFileCheck
       claimStanding claim `shouldBe` Stated
     it "is Observed for a link to a folder of the delivered commit" $ do
-      claim <- checkClaim deliveredFolderCheck
+      claim <- checkClaimIn facts deliveredFolderCheck
       claimStanding claim `shouldBe` Observed
     it "is Stated for a link to a folder of a repository that was not delivered" $ do
       claim <- checkClaim otherFolderCheck
@@ -567,6 +585,11 @@ factsWithProposal given = facts{factsContext = reviewContext{contextSpec = (cont
 factsWithUnstartedRun :: Facts
 factsWithUnstartedRun = facts{factsRuns = [passingRun{recordLog = Nothing}]}
 
+-- | The facts of a review in which every delivered commit was shown to be
+-- there at the report.
+shownFacts :: Facts
+shownFacts = facts{factsContext = reviewContext{contextTargets = filter targetBeforeReport (contextTargets reviewContext)}}
+
 -- | The facts of a review in which a listed third party holds delivered code.
 listedTargetFacts :: Facts
 listedTargetFacts = facts{factsContext = reviewContext{contextTargets = Target "thirdparty/sdk" (T.replicate 40 "d") "tag v1.0.0" False True : contextTargets reviewContext}}
@@ -608,6 +631,18 @@ proposal =
 filesCheck :: Check
 filesCheck = check "MS-FILES" Pass False
 
+licenseCheck :: Check
+licenseCheck = (check "MS-LICENSE" Pass False){checkSubject = "acme/widget"}
+
+lateLicenseCheck :: Check
+lateLicenseCheck = licenseCheck{checkSubject = "acme/late"}
+
+lateRunCheck :: Check
+lateRunCheck = runCheck{checkSubject = "acme/late", checkTests = Just (TestCounts 5 0 0 0)}
+
+updateCheck :: Check
+updateCheck = check "MS-ONCHAIN" Pass False
+
 traceCheck :: Check
 traceCheck = (check "AT-TRACE" Pass False){checkSubject = "acme/widget"}
 
@@ -643,6 +678,9 @@ openPullCheck = linkCheck Unverified "https://github.com/thirdparty/project/pull
 
 deliveredFileCheck :: Check
 deliveredFileCheck = linkCheck Pass "https://github.com/acme/widget/blob/main/docs/guide.md"
+
+lateFileCheck :: Check
+lateFileCheck = linkCheck Pass "https://github.com/acme/late/blob/main/docs/guide.md"
 
 otherFileCheck :: Check
 otherFileCheck = linkCheck Pass "https://github.com/other/project/blob/main/docs/guide.md"
@@ -703,9 +741,10 @@ run ident status tests exit =
 runClaim :: RunRecord -> IO VerifiedClaim
 runClaim record = expectRight =<< verifyClaim sources facts{factsRuns = [record]} (RunResult (recordId record))
 
--- | The claim that cites this code check, the only one the review has.
+-- | The claim that cites this code check, the only one the review has, with
+-- every delivered commit shown to be there at the report.
 checkClaim :: Check -> IO VerifiedClaim
-checkClaim = checkClaimIn facts
+checkClaim = checkClaimIn shownFacts
 
 -- | The claim that cites this code check, the only one of a review with
 -- these facts.
