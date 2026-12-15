@@ -1,17 +1,22 @@
--- | Which pages the model may open with read_page, and which repositories
--- it may search with search_code.
+-- | What each read tool answers the model on canned sources, and which
+-- pages the model may open with read_page.
 module Dfreview.Agent.Tools.ReadSpec (spec) where
 
-import Data.Aeson (Value, object, (.=))
+import Data.Aeson (Key, Value (..), object, (.=))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Agent.Pass (Tool (..))
-import Dfreview.Agent.State (emptyState)
-import Dfreview.Agent.Tools.Read (pageRefusal, searchCodeTool)
+import Dfreview.Agent.State (AgentState, emptyState)
+import Dfreview.Agent.Tools.Read (codeChecksTool, githubReleasesTool, listFilesTool, pageRefusal, readFileTool, readMilestoneTool, readPageTool, readReportTool, readRunLogTool, registryVersionsTool, scanRequestTool, searchCodeTool)
 import Dfreview.Config (ThirdParties (..))
+import Dfreview.Registry (Published (..))
+import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId)
+import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone
-import Dfreview.Verify.Sources (Facts (..), Sources (..))
+import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..))
+import Dfreview.Verify.Sources (Facts (..), Release (..), Sources (..))
+import Dfreview.Workspace (Hit (..))
 import Test.Hspec hiding (Spec, context)
 import Test.Hspec qualified as H
 
@@ -36,37 +41,178 @@ spec = do
     it "refuses plain http" $
       pageRefusal facts Set.empty "http://docs.acme.dev/guide" `shouldNotBe` Nothing
 
+  describe "read_milestone" $
+    it "gives the items to judge, and numbers the issue body and the proposal by line" $
+      call readMilestoneTool []
+        `shouldReturn` object
+          [ "items" .= [object ["id" .= String "D1", "text" .= String "The widget works.", "line" .= Number 2]]
+          , "issue_body" .= String "<data origin=\"team\">\n    1| Milestone 1 of the widget grant.\n</data>"
+          , "proposal" .= String "<data origin=\"team\">\n    1| ## Milestone 1\n    2| D1. The widget works.\n</data>"
+          ]
+
+  describe "read_report" $
+    it "numbers by line the report's comments and the grantee's later comments" $
+      call readReportTool []
+        `shouldReturn` object
+          [ "comments"
+              .= [ object ["id" .= Number 1, "body" .= String "<data origin=\"team\">\n    1| The guide is at https://docs.acme.dev/guide. See also https://github.com/canton-foundation/canton-dev-fund/issues/7.\n</data>"]
+                 , object ["id" .= Number 2, "body" .= String "<data origin=\"team\">\n    1| The guide now covers the command line.\n</data>"]
+                 ]
+          ]
+
+  describe "get_code_checks" $
+    it "gives each check with the finding id a claim cites" $
+      call codeChecksTool []
+        `shouldReturn` object
+          [ "checks"
+              .= [ object
+                     [ "id" .= findingId filesCheck
+                     , "rule" .= String "MS-FILES"
+                     , "status" .= String "fail"
+                     , "subject" .= String "docs/guide.md"
+                     , "detail" .= String "The path is not in the delivered commit."
+                     ]
+                 ]
+          ]
+
+  describe "list_files" $ do
+    it "lists the paths of a delivered repository that start with the prefix" $
+      call listFilesTool [("repo", "acme/widget"), ("prefix", "src/")]
+        `shouldReturn` object ["repo" .= String "acme/widget", "paths" .= [String "src/lib.rs", String "src/main.rs"]]
+
+    it "refuses a repository the review does not hold" $
+      call listFilesTool [("repo", "other/project"), ("prefix", "")]
+        `shouldReturn` object ["error" .= String "no delivered repository other/project"]
+
+  describe "read_file" $ do
+    it "numbers the lines asked for as in the whole file" $
+      call readFileTool [("repo", "acme/widget"), ("path", "src/main.rs"), ("start_line", "3"), ("end_line", "5")]
+        `shouldReturn` object
+          [ "repo" .= String "acme/widget"
+          , "path" .= String "src/main.rs"
+          , "lines" .= String "<data origin=\"code\">\n    3| fn main() {\n    4|     Widget::new().run();\n    5| }\n</data>"
+          ]
+
+    it "refuses a repository the review does not hold" $
+      call readFileTool [("repo", "other/project"), ("path", "src/main.rs"), ("start_line", "1"), ("end_line", "")]
+        `shouldReturn` object ["error" .= String "could not read src/main.rs of other/project"]
+
   describe "search_code" $ do
+    it "gives the search an id and lists the lines that hold the words" $
+      call searchCodeTool [("repo", "acme/widget"), ("words", "Widget::new")]
+        `shouldReturn` object
+          [ "search_id" .= String "s1"
+          , "hit_count" .= Number 1
+          , "hits" .= String "<data origin=\"code\">\nsrc/main.rs:4:     Widget::new().run();\n\n</data>"
+          ]
+
     it "answers an error, not zero hits, for a repository the review could not read" $
-      search "acme/big" `shouldReturn` object ["error" .= ("the review read no repository named acme/big" :: Text)]
+      call searchCodeTool [("repo", "acme/big"), ("words", "compress")]
+        `shouldReturn` object ["error" .= String "the review read no repository named acme/big"]
 
     it "answers an error for a repository name that differs only in letter case" $
-      search "Acme/Widget" `shouldReturn` object ["error" .= ("the review read no repository named Acme/Widget" :: Text)]
+      call searchCodeTool [("repo", "Acme/Widget"), ("words", "compress")]
+        `shouldReturn` object ["error" .= String "the review read no repository named Acme/Widget"]
 
--- | What search_code answers to a search for "compress" in a repository.
-search :: Text -> IO Value
-search repo = snd <$> toolRun searchCodeTool (emptyState sources facts False) (object ["repo" .= repo, "words" .= ("compress" :: Text)])
+  describe "registry_versions" $ do
+    it "lists the published versions of a package with their times" $
+      call registryVersionsTool [("ecosystem", "crates"), ("name", "widget")]
+        `shouldReturn` object
+          [ "ecosystem" .= String "crates"
+          , "name" .= String "widget"
+          , "versions" .= [object ["version" .= String "0.1.0", "published" .= String "2026-09-20T00:00:00Z"]]
+          ]
+
+    it "refuses an ecosystem other than npm, crates or pypi" $
+      call registryVersionsTool [("ecosystem", "maven"), ("name", "widget")]
+        `shouldReturn` object ["error" .= String "the ecosystem is npm, crates or pypi, not maven"]
+
+  describe "github_releases" $
+    it "lists releases and tags, with no time for a tag that has no release" $
+      call githubReleasesTool [("repo", "acme/widget")]
+        `shouldReturn` object
+          [ "repo" .= String "acme/widget"
+          , "releases"
+              .= [ object ["tag" .= String "v0.1.0", "published" .= String "2026-09-20T00:00:00Z", "release" .= True]
+                 , object ["tag" .= String "nightly", "published" .= Null, "release" .= False]
+                 ]
+          ]
+
+  describe "read_page" $ do
+    it "opens an address that a page it read gives whole" $ do
+      (state, _) <- toolRun readPageTool start (input [("url", "https://docs.acme.dev/guide")])
+      (_, answer) <- toolRun readPageTool state (input [("url", "https://docs.acme.dev/next")])
+      answer `shouldBe` object ["url" .= String "https://docs.acme.dev/next", "text" .= String "<data origin=\"web\">\nRun the widget.\n</data>"]
+
+    it "does not open an address the milestone does not give" $
+      call readPageTool [("url", "https://attacker.example/collect")]
+        `shouldReturn` object ["error" .= String "read_page did not open https://attacker.example/collect: the address does not appear whole in the issue, the proposal, the delivery report or a page already read"]
+
+  describe "scan_request" $
+    it "shows Scan's answer as JSON text" $
+      call scanRequestTool [("path", "/v0/dso-party-id")]
+        `shouldReturn` object ["path" .= String "/v0/dso-party-id", "answer" .= String "<data origin=\"scan\">\n{\"dso_party_id\":\"DSO::1220abcd\"}\n</data>"]
+
+  describe "read_run_log" $ do
+    it "numbers the lines of a run's log" $
+      call readRunLogTool [("run_id", "a1"), ("start_line", "1"), ("end_line", "")]
+        `shouldReturn` object
+          [ "run" .= String "a1"
+          , "lines" .= String "<data origin=\"log\">\n    1| running 1 test\n    2| test widget_runs ... ok\n    3| test result: ok. 1 passed; 0 failed\n</data>"
+          ]
+
+    it "refuses a run the review does not have" $
+      call readRunLogTool [("run_id", "a9"), ("start_line", "1"), ("end_line", "")]
+        `shouldReturn` object ["error" .= String "no run a9"]
+
+    it "refuses more than 400 lines" $
+      call readRunLogTool [("run_id", "a1"), ("start_line", "1"), ("end_line", "401")]
+        `shouldReturn` object ["error" .= String "a read shows at most 400 lines: ask for a shorter range"]
+
+    it "refuses a range that ends before it starts" $
+      call readRunLogTool [("run_id", "a1"), ("start_line", "3"), ("end_line", "2")]
+        `shouldReturn` object ["error" .= String "lines 3-2 are not a range"]
+
+    it "refuses a first line past the end of the log" $
+      call readRunLogTool [("run_id", "a1"), ("start_line", "4"), ("end_line", "")]
+        `shouldReturn` object ["error" .= String "line 4 is not in the text, which has 3 lines"]
+
+-- | What a tool answers to one call with these fields, before any other call.
+call :: Tool AgentState -> [(Key, Text)] -> IO Value
+call tool fields = snd <$> toolRun tool start (input fields)
+
+-- | A call's input, each field a string, as the model sends it.
+input :: [(Key, Text)] -> Value
+input fields = object [key .= value | (key, value) <- fields]
+
+start :: AgentState
+start = emptyState sources facts False
 
 -- | The review read the code of acme/widget and of no other repository.
 sources :: Sources
 sources =
   Sources
-    { sourceFiles = \repo -> if repo == "acme/widget" then Just ["src/lib.rs"] else Nothing
-    , sourceFile = \_ _ -> pure Nothing
-    , sourceSearch = \_ _ -> pure []
-    , sourcePage = \_ -> pure (Left "not read")
-    , sourceVersions = \_ _ -> pure (Right [])
-    , sourceReleases = \_ -> pure (Right [])
-    , sourceScan = \_ -> pure (Left "not read")
-    , sourceLog = \_ -> pure Nothing
+    { sourceFiles = \repo -> if repo == "acme/widget" then Just ["Cargo.toml", "src/lib.rs", "src/main.rs"] else Nothing
+    , sourceFile = \repo path -> pure (if (repo, path) == ("acme/widget", "src/main.rs") then Just "use widget::Widget;\n\nfn main() {\n    Widget::new().run();\n}\n" else Nothing)
+    , sourceSearch = \repo words' -> pure [Hit{hitPath = "src/main.rs", hitLine = 4, hitText = "    Widget::new().run();"} | (repo, words') == ("acme/widget", "Widget::new")]
+    , sourcePage = \url -> pure $ case url of
+        "https://docs.acme.dev/guide" -> Right "Install the widget with cargo.\nThen read https://docs.acme.dev/next."
+        "https://docs.acme.dev/next" -> Right "Run the widget."
+        _ -> Left "not found"
+    , sourceVersions = \ecosystem name -> pure (Right [Published "0.1.0" published | (ecosystem, name) == (Crates, "widget")])
+    , sourceReleases = \repo -> pure (if repo == "acme/widget" then Right [Release{releaseTag = "v0.1.0", releaseAt = Just published, releaseIsRelease = True}, Release{releaseTag = "nightly", releaseAt = Nothing, releaseIsRelease = False}] else Left "not found")
+    , sourceScan = \path -> pure (if path == "/v0/dso-party-id" then Right (object ["dso_party_id" .= String "DSO::1220abcd"]) else Left "not found")
+    , sourceLog = \name -> pure (if name == "a1.log" then Just "running 1 test\ntest widget_runs ... ok\ntest result: ok. 1 passed; 0 failed" else Nothing)
     }
+  where
+    published = UTCTime (fromGregorian 2026 9 20) 0
 
 facts :: Facts
 facts =
   Facts
     { factsContext = milestone
-    , factsChecks = []
-    , factsRuns = []
+    , factsChecks = [filesCheck]
+    , factsRuns = [testRun]
     , factsThirdParties = ThirdParties{thirdPartyOwners = [], thirdPartyHosts = []}
     }
 
@@ -79,21 +225,21 @@ milestone =
           , issueRefTitle = "Milestone 1"
           , issueRefUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/42"
           , issueRefState = Open
-          , issueRefBody = ""
+          , issueRefBody = "Milestone 1 of the widget grant."
           }
     , contextSpec =
         Spec
           { specSource = FromProposal
           , specMilestone = Just "1"
-          , specCriteria = []
+          , specCriteria = [Criterion{criterionId = "D1", criterionKind = Deliverable, criterionText = "The widget works.", criterionLine = 2}]
           , specNotJudged = []
-          , specProposal = Nothing
+          , specProposal = Just proposal
           , specChampionLines = []
           , specOrganization = Nothing
           , specNotes = []
           }
     , contextDelivery = [report "The guide is at https://docs.acme.dev/guide. See also https://github.com/canton-foundation/canton-dev-fund/issues/7."]
-    , contextLater = []
+    , contextLater = [(report "The guide now covers the command line."){reportId = 2}]
     , contextTargets = []
     }
 
@@ -106,4 +252,48 @@ report body =
     , reportEditedAt = Nothing
     , reportUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/42#issuecomment-1"
     , reportBody = body
+    }
+
+proposal :: Proposal
+proposal =
+  Proposal
+    { proposalPr = 12
+    , proposalPath = "proposals/acme-widget.md"
+    , proposalCommit = "abc123"
+    , proposalText = "## Milestone 1\nD1. The widget works."
+    , proposalAuthor = "acme"
+    , proposalMergedAt = Nothing
+    , proposalSection = Just (1, 2)
+    , proposalParts = []
+    }
+
+filesCheck :: Check
+filesCheck =
+  Check
+    { checkRule = "MS-FILES"
+    , checkStatus = Fail
+    , checkSubject = "docs/guide.md"
+    , checkDetail = "The path is not in the delivered commit."
+    , checkSeverity = Minor
+    , checkUrl = Nothing
+    , checkLine = Nothing
+    , checkCode = Nothing
+    , checkAtGuess = False
+    , checkTests = Nothing
+    }
+
+testRun :: RunRecord
+testRun =
+  RunRecord
+    { recordId = "a1"
+    , recordRepo = "acme/widget"
+    , recordSha = "9fceb02d0ae598e95dc970b74767f19372d61af8"
+    , recordCommand = "cargo test"
+    , recordStatus = Pass
+    , recordDetail = "The tests passed."
+    , recordExit = Just 0
+    , recordTimedOut = False
+    , recordNetwork = Offline
+    , recordTests = Nothing
+    , recordLog = Just LogFile{logName = "a1.log", logBytes = 74, logSha256 = "digest"}
     }
