@@ -1,0 +1,24 @@
+{
+  "version": "2026-12-01",
+  "note": "A test fixture: two items with the same id.",
+  "items": [
+    {
+      "id": "EC-G1",
+      "title": "The delivered version",
+      "when": "the milestone delivers code",
+      "applies_to": ["code"],
+      "blocks": "always",
+      "ask": "Name a release, a tag or a full commit for each repository.",
+      "present_if": ["named_version"]
+    },
+    {
+      "id": "EC-G1",
+      "title": "A duplicate",
+      "when": "the milestone delivers code",
+      "applies_to": ["code"],
+      "blocks": "always",
+      "ask": "Name a release, a tag or a full commit for each repository.",
+      "present_if": ["named_version"]
+    }
+  ]
+}

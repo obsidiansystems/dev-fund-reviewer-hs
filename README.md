@@ -77,7 +77,7 @@ A review is a sequence of jobs that share one folder, called the run folder. Eac
 | route | `dfreview route` | Decides which reviews an event starts | No |
 | start | `dfreview start <issue> --dir D` | `start.json` | No |
 | | `dfreview-write start --dir D` | Posts a status line on GitHub | No |
-| checks | `dfreview checks --dir D` | `checks.json` | No |
+| checks | `dfreview collect --dir D` | `checks.json` | No |
 | evidence | `dfreview evidence --dir D` | `evidence.json` | One pass |
 | investigate | `dfreview investigate --dir D` | `investigate.json`, `queued.json` | One pass |
 | sandbox | Runs on the test host | `sandbox.json` (signed) | No |

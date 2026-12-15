@@ -15,18 +15,17 @@ module Dfreview.Evidence.Checklist
   , loadChecklist
   ) where
 
-import Control.Exception (IOException, try)
-import Data.Aeson (FromJSON (..), ToJSON (..), eitherDecodeStrict', genericToJSON, withObject, withText, (.:), (.:?))
-import Data.ByteString (ByteString)
+import Data.Aeson (FromJSON (..), ToJSON (..), eitherDecodeStrict', genericToJSON, object, withObject, withText, (.:), (.:?), (.=))
+import Data.Bifunctor (first)
 import Data.ByteString qualified as BS
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Checklist.Words (Condition, Kind, Signal, kindOfName)
-import Dfreview.Json (enumOptions, recordOptions)
+import Dfreview.Json (recordOptions)
 import GHC.Generics (Generic)
-import System.Directory (doesFileExist)
+import System.IO.Error (isDoesNotExistError, tryIOError)
 
 -- | The kinds an item's @applies_to@ names: @all@ names every kind, the
 -- other names name one.
@@ -37,7 +36,10 @@ data Scope
     Of Kind
   deriving stock (Eq, Ord, Show, Generic)
 
-instance ToJSON Scope where toJSON = genericToJSON (enumOptions "" '_')
+instance ToJSON Scope where
+  toJSON = \case
+    All -> "all"
+    Of kind -> toJSON kind
 
 instance FromJSON Scope where
   parseJSON = withText "Scope" $ \name ->
@@ -73,7 +75,18 @@ data ChecklistItem = ChecklistItem
   }
   deriving stock (Eq, Show, Generic)
 
-instance ToJSON ChecklistItem where toJSON = genericToJSON (recordOptions "item")
+instance ToJSON ChecklistItem where
+  toJSON item =
+    object
+      [ "id" .= itemId item
+      , "title" .= itemTitle item
+      , "when" .= itemWhen item
+      , "applies_to" .= itemAppliesTo item
+      , "trigger" .= itemTrigger item
+      , "blocks" .= itemBlocks item
+      , "ask" .= itemAsk item
+      , "present_if" .= itemPresentIf item
+      ]
 
 instance FromJSON ChecklistItem where
   parseJSON = withObject "ChecklistItem" $ \o -> do
@@ -120,16 +133,14 @@ instance FromJSON Checklist where
 -- are checked to be distinct, so an item can never be read for another.
 loadChecklist :: FilePath -> IO (Either Text Checklist)
 loadChecklist path = do
-  present <- doesFileExist path
-  if not present
-    then pure (Left ("no checklist file at " <> T.pack path))
-    else do
-      outcome <- try (BS.readFile path) :: IO (Either IOException ByteString)
-      pure $ case outcome of
-        Left why -> Left ("the checklist file could not be read: " <> T.pack (show why))
-        Right bytes -> case eitherDecodeStrict' bytes of
-          Left err -> Left ("criteria/evidence-checklist.json: " <> T.pack err)
-          Right list -> either (\why -> Left ("criteria/evidence-checklist.json: " <> why)) Right (checkNames list)
+  outcome <- tryIOError (BS.readFile path)
+  pure $ case outcome of
+    Left why
+      | isDoesNotExistError why -> Left ("no checklist file at " <> T.pack path)
+      | otherwise -> Left ("the checklist file could not be read: " <> T.pack (show why))
+    Right bytes -> case eitherDecodeStrict' bytes of
+      Left err -> Left ("criteria/evidence-checklist.json: " <> T.pack err)
+      Right list -> first ("criteria/evidence-checklist.json: " <>) (checkNames list)
 
 -- | The ids must be distinct, so an item can never be read for another.
 checkNames :: Checklist -> Either Text Checklist

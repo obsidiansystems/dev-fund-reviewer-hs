@@ -104,9 +104,9 @@ collectRequirements env start = do
 -- @criteria/evidence-checklist.json@. A file that does not load stops the
 -- job: the policy cannot be guessed.
 collectForEvidence :: Env -> IO Checklist
-collectForEvidence env = do
-  result <- loadChecklist (rootFile (envRoot env) "criteria/evidence-checklist.json")
-  either (fail . T.unpack) pure result
+collectForEvidence (Env{envRoot}) = do
+  checklist <- loadChecklist $ rootFile envRoot "criteria/evidence-checklist.json"
+  either (fail . T.unpack) pure checklist
 
 -- Collecting for the gates step --------------------------------------------
 
