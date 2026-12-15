@@ -25,6 +25,18 @@ spec = describe "trustOfUrl" $ do
     trustOfUrl parties delivered "https://github.com/thirdparty/lib/blob/main/README.md?plain=1"
       `shouldBe` Web
 
+  it "is Web for a file of an owner who is not listed" $
+    trustOfUrl parties delivered "https://github.com/stranger/lib/blob/main/src/lib.rs"
+      `shouldBe` Web
+
+  it "is Web for a listed owner's page that is not a file or a release" $
+    trustOfUrl parties delivered "https://github.com/thirdparty/lib/tree/main"
+      `shouldBe` Web
+
+  it "is Web for a listed owner's file over http" $
+    trustOfUrl parties delivered "http://github.com/thirdparty/lib/blob/main/src/lib.rs"
+      `shouldBe` Web
+
   it "is Grantee for the Fund's own repository" $
     trustOfUrl parties delivered "https://github.com/canton-foundation/canton-dev-fund/issues/7"
       `shouldBe` Grantee
@@ -44,6 +56,14 @@ spec = describe "trustOfUrl" $ do
   it "is Independent for a page on a listed host" $
     trustOfUrl parties delivered "https://example.org/page"
       `shouldBe` Independent
+
+  it "is Web for a page on a listed host over http" $
+    trustOfUrl parties delivered "http://example.org/page"
+      `shouldBe` Web
+
+  it "is Web for a page on a listed host with a query" $
+    trustOfUrl parties delivered "https://example.org/page?id=1"
+      `shouldBe` Web
 
   it "is Web for a page on another host" $
     trustOfUrl parties delivered "https://elsewhere.example/page"
