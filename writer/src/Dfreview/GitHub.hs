@@ -48,21 +48,25 @@ data GitHub = GitHub
   , gitHubToken :: Maybe Text
   }
 
+mkGitHub :: Maybe Text -> IO GitHub
+mkGitHub token = do
+  manager <- newTlsManager
+  pure GitHub{gitHubManager = manager, gitHubToken = token}
+
 -- | A client with the token of @GITHUB_TOKEN@ or @GH_TOKEN@, if either is set.
 newGitHub :: IO GitHub
-newGitHub = do
-  token <- firstSet ["GITHUB_TOKEN", "GH_TOKEN"]
-  manager <- newTlsManager
-  pure GitHub{gitHubManager = manager, gitHubToken = T.pack <$> token}
+newGitHub = firstSet ["GITHUB_TOKEN", "GH_TOKEN"] >>= mkGitHub . fmap T.pack
   where
     firstSet [] = pure Nothing
-    firstSet (name : rest) = lookupEnv name >>= maybe (firstSet rest) (\v -> if null v then firstSet rest else pure (Just v))
+    firstSet (name : rest) = do
+      value <- lookupEnv name
+      case value of
+        Just v | not (null v) -> pure (Just v)
+        _ -> firstSet rest
 
 -- | A client that sends this token with every request.
 gitHubWithToken :: Text -> IO GitHub
-gitHubWithToken token = do
-  manager <- newTlsManager
-  pure GitHub{gitHubManager = manager, gitHubToken = Just token}
+gitHubWithToken = mkGitHub . Just
 
 data GhError
   = -- | 404 or 410. GitHub also answers this way for a private repository.
@@ -79,6 +83,9 @@ describeError = \case
   GhNotFound -> "GitHub does not have it, or does not show it to the bot"
   GhStatus code body -> "GitHub answered " <> T.pack (show code) <> ": " <> body
   GhFailed why -> "the read from GitHub failed: " <> why
+
+ghException :: SomeException -> GhError
+ghException = GhFailed . T.pack . takeWhile (/= '\n') . show
 
 -- | One request to @https://api.github.com/<path>@.
 request :: FromJSON a => GitHub -> Method -> Text -> Maybe BL.ByteString -> IO (Either GhError a)
@@ -102,7 +109,7 @@ requestUrl gh method url body = do
             }
     Client.httpLbs req (gitHubManager gh)
   pure $ case outcome of
-    Left (err :: SomeException) -> Left (GhFailed (T.pack (takeWhile (/= '\n') (show err))))
+    Left err -> Left (ghException err)
     Right response -> decodeAnswer (statusCode (Client.responseStatus response)) (Client.responseBody response)
   where
     decodeAnswer code bytes
@@ -162,7 +169,7 @@ ghRaw gh repo ref path = do
     req <- Client.parseRequest (T.unpack ("https://raw.githubusercontent.com/" <> repo <> "/" <> ref <> "/" <> T.pack path))
     Client.httpLbs req{Client.requestHeaders = [("User-Agent", "dev-fund-reviewer")]} (gitHubManager gh)
   pure $ case outcome of
-    Left (err :: SomeException) -> Left (GhFailed (T.pack (takeWhile (/= '\n') (show err))))
+    Left err -> Left (ghException err)
     Right response -> case statusCode (Client.responseStatus response) of
       200 -> Right (TE.decodeUtf8Lenient (BL.toStrict (Client.responseBody response)))
       404 -> Left GhNotFound
@@ -309,7 +316,10 @@ instance FromJSON Pull where
         { pullNumber = number
         , pullTitle = title
         , pullBody = body
-        , pullState = if isJust mergedAt then PullMerged else if state == "open" then PullOpen else PullClosed
+        , pullState = case (isJust mergedAt, state) of
+            (True, _) -> PullMerged
+            (_, "open") -> PullOpen
+            _ -> PullClosed
         , pullAuthor = author
         , pullLabels = labels
         , pullAssignees = assignees

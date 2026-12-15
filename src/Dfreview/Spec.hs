@@ -34,11 +34,8 @@ import Dfreview.Types.Milestone
 -- else from the issue body. With a cutoff, a merged proposal is read as it was
 -- then. A failed read is thrown; a PR that does not hold the section is a reason.
 loadSpec :: GitHub -> Maybe UTCTime -> Issue -> IO Spec
-loadSpec gh cutoff issue = do
-  let title = issueTitle issue
-      body = issueBody issue
-      ref = milestoneOf title
-      number = refNumber ref
+loadSpec gh cutoff Issue{issueTitle = title, issueBody = body} = do
+  let ref@MilestoneRef{refNumber = number} = milestoneOf title
       prs = proposalPrs title body
   if null prs
     then pure (fromIssue "the issue names no proposal PR" number body)

@@ -18,8 +18,9 @@ module Dfreview.AsOf
 
 import Data.Aeson (FromJSON (..), Value, object, withObject, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser)
-import Data.List (sortOn)
+import Data.List (partition, sortOn)
 import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
@@ -39,7 +40,7 @@ data Revision = Revision
 -- | The comments created at or before the cutoff, as two lists: those not
 -- edited since, and those edited after it.
 splitAtCutoff :: UTCTime -> [Comment] -> ([Comment], [Comment])
-splitAtCutoff cutoff comments = (filter (not . editedAfter) kept, filter editedAfter kept)
+splitAtCutoff cutoff comments = partition (not . editedAfter) kept
   where
     kept = [c | c <- comments, commentCreatedAt c <= cutoff]
     editedAfter c = commentUpdatedAt c > cutoff
@@ -47,7 +48,7 @@ splitAtCutoff cutoff comments = (filter (not . editedAfter) kept, filter editedA
 -- | The text of the last revision made at or before the cutoff, or
 -- 'Nothing' when there is none or its text was deleted.
 revisionAt :: UTCTime -> [Revision] -> Maybe Text
-revisionAt cutoff revisions = case reverse (sortOn revisionEditedAt [r | r <- revisions, revisionEditedAt r <= cutoff]) of
+revisionAt cutoff revisions = case sortOn (Down . revisionEditedAt) [r | r <- revisions, revisionEditedAt r <= cutoff] of
   (latest : _) | not (revisionDeleted latest) -> revisionText latest
   _ -> Nothing
 
@@ -157,6 +158,28 @@ bodyAt cutoff today edits = case editsLastEditedAt edits of
         if editsMoreRevisions edits then Nothing else revisionAt cutoff (editsRevisions edits)
   _ -> Just today
 
+splitRepo :: Text -> (Text, Text)
+splitRepo r = case T.splitOn "/" r of
+  [owner, name] -> (owner, name)
+  _ -> error ("splitRepo: expected owner/name, got: " <> T.unpack r)
+
+reviseIssue :: UTCTime -> Issue -> IssueEdits -> (Issue, [Text])
+reviseIssue cutoff issue edits =
+  ( issue
+      { issueTitle = fromMaybe (issueTitle issue) title
+      , issueBody = fromMaybe "" body
+      }
+  , [ "The issue's title is read as it is today, because its title at the cutoff could not be read."
+    | isNothing title
+    ]
+      <> [ "The issue's body was edited after the cutoff and was left out, because its text at the cutoff could not be read."
+         | isNothing body
+         ]
+  )
+  where
+    title = titleAt cutoff (issueTitle issue) edits
+    body = bodyAt cutoff (issueBody issue) edits
+
 -- | The issue as the review sees it under a cutoff, and a note for each
 -- of its title and body that could not be read as it was then. A body
 -- that cannot be read is left empty. Without a cutoff, the issue as it
@@ -167,25 +190,15 @@ issueAsOf gh (Just cutoff) issue
   | issueCreatedAt issue > cutoff =
       fail ("issue #" <> show (issueNumber issue) <> " was opened after the cutoff")
   | otherwise = do
-      let (owner, name) = T.breakOn "/" fundRepo
+      let (owner, repo) = splitRepo fundRepo
       answer <-
-        ghGraphql gh issueEditsQuery (object ["owner" .= owner, "name" .= T.drop 1 name, "number" .= issueNumber issue])
+        ghGraphql gh issueEditsQuery (object ["owner" .= owner, "name" .= repo, "number" .= issueNumber issue])
       pure $ case answer of
         Left err ->
           ( issue{issueBody = ""}
           , ["The issue's body was left out, because its edit history could not be read (" <> describeError err <> ")."]
           )
-        Right edits ->
-          let title = titleAt cutoff (issueTitle issue) edits
-              body = bodyAt cutoff (issueBody issue) edits
-           in ( issue{issueTitle = fromMaybe (issueTitle issue) title, issueBody = fromMaybe "" body}
-              , [ "The issue's title is read as it is today, because its title at the cutoff could not be read."
-                | isNothing title
-                ]
-                  <> [ "The issue's body was edited after the cutoff and was left out, because its text at the cutoff could not be read."
-                     | isNothing body
-                     ]
-              )
+        Right edits -> reviseIssue cutoff issue edits
 
 issueEditsQuery :: Text
 issueEditsQuery =

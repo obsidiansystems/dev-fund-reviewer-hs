@@ -4,6 +4,7 @@ module Dfreview.Spec.Title
   , milestoneOf
   ) where
 
+import Control.Applicative ((<|>))
 import Data.List (unsnoc)
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
@@ -32,49 +33,56 @@ data MilestoneRef = MilestoneRef
 -- the whole title, of which the last milestone word counts.
 milestoneOf :: Text -> MilestoneRef
 milestoneOf title = case afterPr of
-  Nothing -> maybe none fromHead (findIn seen True)
-  Just after -> case findIn after False of
-    Just found -> fromHead found
+  Nothing -> maybe none milestoneFromHead (findMilestone True seen)
+  Just after -> case findMilestone False after of
+    Just found -> milestoneFromHead found
     Nothing
-      | matches hasWord after -> maybe none{refUnread = True} (fromHead . snd) (unsnoc (wordsOf seen))
-      | otherwise -> maybe none fromHead (findIn seen True)
+      | matches hasWord after -> maybe none{refUnread = True} (milestoneFromHead . snd) (unsnoc (milestoneWords seen))
+      | otherwise -> maybe none milestoneFromHead (findMilestone True seen)
   where
     seen = Md.plain title
-    afterPr = case captures (regex "#\\d+(.*)\\z") seen of
-      Just [after] -> Just after
-      _ -> Nothing
+    afterPr = listToMaybe =<< captures (regex "#\\d+(.*)\\z") seen
     none = MilestoneRef{refNumber = Nothing, refTitle = Nothing, refSeveral = [], refUnread = matches hasWord seen}
 
-    -- a milestone word with its number, what follows it, and whether the word is plural
-    wordsOf text = go 0 (located milestoneWithNumber text)
-      where
-        go _ [] = []
-        go reached ((at, whole, groups) : more)
-          -- a milestone inside the list of the one before it is that list's
-          | at < reached = go reached more
-          | otherwise = case groups of
-              [word, number] ->
-                let rest = T.drop (at + T.length whole) text
-                    plural = "s" `T.isSuffixOf` T.toLower word
-                    list = listAfter number rest plural
-                 in (number, rest, list) : go (at + T.length whole + maybe 0 severalLength list) more
-              _ -> go reached more
-    findIn text lastOne = case (if lastOne then fmap snd . unsnoc else listToMaybe) (wordsOf text) of
-      Just found -> Just found
-      Nothing -> case located phaseWithNumber text <> located shortWithNumber text of
-        (at, whole, [number]) : _ ->
-          let rest = T.drop (at + T.length whole) text
-           in Just (number, rest, listAfter number rest False)
-        _ -> Nothing
+-- | Every milestone word with its number and what follows it, skipping any
+-- milestone that falls inside the list of the one before it.
+milestoneWords :: Text -> [(Text, Text, Maybe Several)]
+milestoneWords text = go 0 (located milestoneWithNumber text)
+  where
+    go _ [] = []
+    go reached ((at, whole, groups) : more)
+      | at < reached = go reached more
+      | otherwise = case groups of
+          [word, number] ->
+            let rest = T.drop (at + T.length whole) text
+                plural = "s" `T.isSuffixOf` T.toLower word
+                list = listAfter number rest plural
+             in (number, rest, list) : go (at + T.length whole + maybe 0 severalLength list) more
+          _ -> go reached more
 
-    fromHead (number, rest, list) = case list of
-      Just several -> case severalNumbers several of
-        Nothing -> none{refUnread = True}
-        Just [_] -> none{refNumber = Just number, refUnread = False}
-        Just numbers -> none{refSeveral = numbers, refUnread = False}
-      Nothing ->
-        let name = if matches titleStart rest then titleFrom rest else ""
-         in none{refNumber = Just number, refTitle = if T.null name then Nothing else Just name, refUnread = False}
+-- | The first (or last, when @lastOne@) milestone word in @text@, falling
+-- back to a phase\/stage\/tranche number or a short @M\<n\>@ reference.
+findMilestone :: Bool -> Text -> Maybe (Text, Text, Maybe Several)
+findMilestone lastOne text =
+  (if lastOne then fmap snd . unsnoc else listToMaybe) (milestoneWords text)
+    <|> case located phaseWithNumber text <> located shortWithNumber text of
+      (at, whole, [number]) : _ ->
+        let rest = T.drop (at + T.length whole) text
+         in Just (number, rest, listAfter number rest False)
+      _ -> Nothing
+
+-- | Build a 'MilestoneRef' from a parsed milestone word.
+milestoneFromHead :: (Text, Text, Maybe Several) -> MilestoneRef
+milestoneFromHead (number, rest, list) = case list of
+  Just several -> case severalNumbers several of
+    Nothing -> blank{refUnread = True}
+    Just [_] -> blank{refNumber = Just number}
+    Just numbers -> blank{refSeveral = numbers}
+  Nothing ->
+    let name = if matches titleStart rest then titleFrom rest else ""
+     in blank{refNumber = Just number, refTitle = if T.null name then Nothing else Just name}
+  where
+    blank = MilestoneRef{refNumber = Nothing, refTitle = Nothing, refSeveral = [], refUnread = False}
 
 milestoneWithNumber :: Regex
 milestoneWithNumber = regexI ("\\b(" <> milestoneWord <> ")\\s*#?\\s*(" <> numberPattern <> ")\\+?(?=\\W|\\z)")

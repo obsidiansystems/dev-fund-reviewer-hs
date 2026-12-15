@@ -34,7 +34,7 @@ proposalPrs :: Text -> Text -> [Int]
 proposalPrs title body =
   take 3 (nubOrd (titlePrs <> bodyPrs))
   where
-    titlePrs = concatMap (mapMaybe readInt) (take 1 (allCaptures (regexI "#(\\d+)") title))
+    titlePrs = maybe [] (mapMaybe readInt) (listToMaybe (allCaptures (regexI "#(\\d+)") title))
     bodyPrs =
       concatMap (mapMaybe readInt) (allCaptures (regexI "canton-dev-fund/(?:pull|issues)/(\\d+)") (Md.visible body))
     readInt = readMaybe . T.unpack
@@ -64,7 +64,7 @@ numKey :: Text -> Text
 numKey number = T.intercalate "." (map partKey (T.splitOn "." number))
   where
     partKey part
-      | not (T.null part) && T.all isDigit part = maybe part (T.pack . show) (readMaybe (T.unpack part) :: Maybe Integer)
+      | T.all isDigit part = maybe part (T.pack . show) (readMaybe (T.unpack part) :: Maybe Integer)
       | otherwise = T.toLower part
 
 -- | Milestone numbers in reading order: @"2"@ before @"10"@, @"3a"@ before
@@ -135,6 +135,9 @@ listAfter first rest0 plural = go [first] 0 False rest0
 maxSeveral :: Int
 maxSeveral = 10
 
+readDigits :: Text -> Maybe Integer
+readDigits n = if T.all isDigit n then readMaybe (T.unpack n) else Nothing
+
 -- | The milestones after the first up to the second of a range. The two
 -- ends must share every part but the last, which is a whole number in
 -- both and does not run backwards: @5.1@ to @5.3@ gives @5.2@ and @5.3@.
@@ -142,15 +145,11 @@ rangeAfter :: Text -> Text -> Maybe [Text]
 rangeAfter a b = do
   (headA, lastA) <- unsnoc (T.splitOn "." a)
   (headB, lastB) <- unsnoc (T.splitOn "." b)
-  from <- whole lastA
-  to <- whole lastB
+  from <- readDigits lastA
+  to <- readDigits lastB
   if length headA == length headB && map numKey headA == map numKey headB && to >= from
     then Just [T.concat (map (<> ".") headA) <> T.pack (show k) | k <- take (maxSeveral + 1) [from + 1 .. to]]
     else Nothing
-  where
-    whole part
-      | not (T.null part) && T.all isDigit part = readMaybe (T.unpack part) :: Maybe Integer
-      | otherwise = Nothing
 
 -- | What joins two milestones of a range or a list, then an optional @M@
 -- or @Milestone@, an optional @#@ and the next number. The groups: a tight
@@ -208,8 +207,9 @@ sameTitle a b
 severalNamed :: [Text] -> Text
 severalNamed numbers = "Milestones " <> if run then firstToLast else andList numbers
   where
-    values = mapM (\n -> if T.all isDigit n then readMaybe (T.unpack n) :: Maybe Integer else Nothing) numbers
-    run = length numbers > 2 && maybe False (\vs -> and (zipWith (\v w -> w == v + 1) vs (drop 1 vs))) values
+    values = mapM readDigits numbers
+    run = length numbers > 2 && maybe False consecutive values
+    consecutive vs = and (zipWith (\v w -> w == v + 1) vs (drop 1 vs))
     firstToLast = case (numbers, unsnoc numbers) of
       (first : _, Just (_, final)) -> first <> " to " <> final
       _ -> ""
