@@ -64,7 +64,8 @@ parseUrl url = do
           (authority, pathAndQuery) = T.breakOn "/" afterScheme
           host = T.toLower (T.takeWhile (/= ':') authority)
           (path, query) = T.breakOn "?" pathAndQuery
-      if T.null host
+      -- a user name before an @ can spell a listed host, so an address with one is just a page
+      if T.null host || '@' `T.elem` authority
         then Nothing
         else
           Just

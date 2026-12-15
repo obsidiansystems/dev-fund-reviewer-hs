@@ -129,3 +129,7 @@ spec = describe "trustOfUrl" $ do
   it "is Web for an address that does not parse" $
     trustOfUrl parties delivered "example.org/page"
       `shouldBe` Web
+
+  it "is Web for an address whose user name is a listed host" $
+    trustOfUrl parties delivered "https://example.org:x@elsewhere.example/page"
+      `shouldBe` Web
