@@ -58,6 +58,10 @@ spec = do
     it "refuses a heads-up without what was checked" $
       checkVerdict criteria claims ((item HeadsUp [claimId reportClaim]){verdictChecked = Nothing}) `shouldSatisfy` refused
 
+    it "names the field checked when a heads-up does not say what was checked" $
+      checkVerdict criteria claims ((item HeadsUp [claimId reportClaim]){verdictChecked = Nothing})
+        `shouldBe` Left "a heads-up says what the review looked at: give checked"
+
     it "refuses a heads-up that only repeats the task text" $
       checkVerdict criteria claims ((item HeadsUp [claimId specClaim]){verdictChecked = Just "the proposal was read"}) `shouldSatisfy` refused
 
