@@ -75,6 +75,9 @@ spec = do
     it "accepts a release that is there" $ do
       claim <- expectRight =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "v1.0.0" True)
       claimStanding claim `shouldBe` Observed
+    it "is Stated for a tag with no release, which has no time" $ do
+      claim <- expectRight =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "nightly" True)
+      claimStanding claim `shouldBe` Stated
     it "refuses present false when a release is there" $ do
       refused =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "v1.0.0" False)
 
@@ -179,7 +182,7 @@ sources =
         (Crates, "widget") -> Right [Published "0.1.0" (time 2026 9 20), Published "0.2.0" (time 2026 10 10)]
         _ -> Right []
     , sourceReleases = \repo -> pure $ case repo of
-        "acme/widget" -> Right [Release "v1.0.0" (Just (time 2026 9 1)) True, Release "v2.0.0" (Just (time 2026 10 20)) True, Release "nightly" Nothing False]
+        "acme/widget" -> Right [Release "v1.0.0" (Just (time 2026 9 1)) True, Release "v2.0.0" (Just (time 2026 10 20)) True, Release "v1.0.0" Nothing False, Release "v2.0.0" Nothing False, Release "nightly" Nothing False]
         _ -> Left "not found"
     , sourceScan = \path -> pure $ case path of
         "/v1/contracts/abc" -> Right (object ["count" .= (3 :: Int), "name" .= ("Widget" :: Text), "nested" .= object []])
