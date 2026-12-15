@@ -7,6 +7,7 @@
 module Dfreview.Agent.Passes
   ( investigatePass
   , runsPass
+  , runsFirst
   , refutePass
   , investigateTools
   , runsTools
@@ -34,7 +35,7 @@ import Dfreview.Config.Limits (PassCaps)
 import Dfreview.Types.Check (Check (..), Status (..), findingId)
 import Dfreview.Types.Claim (VerifiedClaim (..), claimInput, claimType)
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Spec (..), SpecSource (..))
-import Dfreview.Types.Sandbox (RunRecord (..), networkWords)
+import Dfreview.Types.Sandbox (QueuedRun, RunRecord (..), networkWords)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..))
 import Dfreview.Verify.Sources (Facts (..))
 
@@ -84,7 +85,7 @@ investigatePass root model budget caps transcript state = do
   pass <- assessmentPass root "investigate" caps transcript investigateTools (investigateFirst (agentFacts state))
   runPass model budget pass state
 
--- | The pass that reads the runs; 'Nothing' when nothing ran.
+-- | The pass that reads the runs; 'Nothing' when no run was asked for and none has a record.
 runsPass
   :: Root
   -> Model
@@ -92,13 +93,15 @@ runsPass
   -> PassCaps
   -> FilePath
   -> [Check]
+  -> [QueuedRun]
   -> [RunRecord]
   -> AgentState
   -> IO (Maybe (PassResult AgentState))
-runsPass root model budget caps transcript checks runs state
-  | null checks && null runs = pure Nothing
-  | otherwise = do
-      pass <- assessmentPass root "runs" caps transcript runsTools (runsFirst (agentFacts state) checks runs (agentVerdicts state))
+runsPass root model budget caps transcript checks queued runs state =
+  case runsFirst (agentFacts state) checks queued runs (agentVerdicts state) of
+    Nothing -> pure Nothing
+    Just first -> do
+      pass <- assessmentPass root "runs" caps transcript runsTools first
       Just <$> runPass model budget pass state
 
 -- | The pass that tries to break each verdict; 'Nothing' when none stand.
@@ -131,14 +134,20 @@ sourceOf spec = case specSource spec of
   FromIssue why -> "the issue body, because " <> why
 
 -- | The runs pass's message: what ran, and the verdicts as they stand.
+-- 'Nothing' when no run was asked for and none has a record. Every review
+-- has code checks, the delivery check at least, so they alone are no sign
+-- that anything ran; a run asked for with no record still needs the pass,
+-- which can say that the run is not available.
 runsFirst
   :: Dfreview.Verify.Sources.Facts
   -> [Check]
+  -> [QueuedRun]
   -> [RunRecord]
   -> Map Text ItemVerdict
-  -> Text
-runsFirst facts checks runs standing =
-  T.unlines
+  -> Maybe Text
+runsFirst _ _ [] [] _ = Nothing
+runsFirst facts checks _ runs standing =
+  Just . T.unlines $
     ( [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
       , "The test environment has run this review's builds and tests."
       ]
