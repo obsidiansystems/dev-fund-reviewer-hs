@@ -43,8 +43,8 @@ instance FromJSON Kind where
   parseJSON = withText "Kind" $ \name -> either (fail . T.unpack) pure (kindOfName name)
 
 -- | The names the file and the posted comment use.
-kindName :: Kind -> Text
-kindName = \case
+kindWord :: Kind -> Text
+kindWord = \case
   Code -> "code"
   Deployed -> "deployed"
   Docs -> "docs"
@@ -55,20 +55,20 @@ kindName = \case
   Maintenance -> "maintenance"
   Performance -> "performance"
 
+lookupByName :: (Bounded a, Enum a) => (a -> Text) -> Text -> Text -> Either Text a
+lookupByName toName label name =
+  case find ((== T.toLower name) . toName) [minBound .. maxBound] of
+    Just x -> Right x
+    Nothing -> Left ("unknown " <> label <> " " <> name)
+
 -- | A kind as the file names it, or why it is not one. An unknown name
 -- stops the load.
 kindOfName :: Text -> Either Text Kind
-kindOfName name = case find ((== T.toLower name) . kindName) [minBound .. maxBound] of
-  Just kind -> Right kind
-  Nothing -> Left ("unknown milestone kind " <> name)
+kindOfName = lookupByName kindWord "milestone kind"
 
 -- | The kinds an item's @applies_to@ names.
 kindsOf :: [Kind] -> Set Kind
 kindsOf = Set.fromList
-
--- | The kind in words, for a note that names what a milestone delivers.
-kindWord :: Kind -> Text
-kindWord = kindName
 
 -- | What the delivery report must give, or what is missing.
 data Signal
@@ -132,9 +132,7 @@ signalName = \case
   SignalPerformanceRun -> "performance_run"
 
 signalOfName :: Text -> Either Text Signal
-signalOfName name = case find ((== T.toLower name) . signalName) [minBound .. maxBound] of
-  Just signal -> Right signal
-  Nothing -> Left ("unknown signal " <> name)
+signalOfName = lookupByName signalName "signal"
 
 -- | Whether an item is asked of this milestone, and whether a miss stops
 -- the review.
@@ -185,6 +183,4 @@ conditionName = \case
   CondChangeWords -> "change_words"
 
 conditionOfName :: Text -> Either Text Condition
-conditionOfName name = case find ((== T.toLower name) . conditionName) [minBound .. maxBound] of
-  Just condition -> Right condition
-  Nothing -> Left ("unknown condition " <> name)
+conditionOfName = lookupByName conditionName "condition"

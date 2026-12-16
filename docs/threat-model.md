@@ -66,7 +66,7 @@ Every job that runs bot code first checks that `REVIEWER_SHA` is a full commit S
 | `ack` | `dfreview-write` | none | `issues: write` | no | no | the writer only | one reaction |
 | `start` | none | `contents: read`, `issues: read` | no | no | no | `dfreview start` | `start.json` |
 | `start-write` | `dfreview-write` | none | `issues: write` | no | no | the writer only | the status line and reaction from `start.json` |
-| `checks` | none | `contents: read`, `issues: read` | no | no | no | `dfreview checks` | `checks.json` |
+| `checks` | none | `contents: read`, `issues: read` | no | no | no | `dfreview collect` | `checks.json` |
 | `evidence`, `investigate`, `assess` | `dfreview-model` | read scopes | no | yes | no | `dfreview evidence` etc. | their artifacts |
 | `sandbox` | `dfreview-sandbox` | `id-token: write` | no | no | for the test host, bound to the plan | no (`curl`, `jq`) | `sandbox.json` and the session's logs |
 | `verify` | none | read scopes | no | no | no | `dfreview verify` | `final.json`, `final.md` |
