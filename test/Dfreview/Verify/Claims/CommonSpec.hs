@@ -25,9 +25,13 @@ spec = do
       blobUrl "acme/widget" "abc123" "docs/C# notes/what next?.txt" (Just (3, 4))
         `shouldBe` "https://github.com/acme/widget/blob/abc123/docs/C%23%20notes/what%20next%3F.txt#L3-L4"
 
-  describe "lineSlice" $
+  describe "lineSlice" $ do
     it "refuses more than 60 lines, even when the text has them" $
       lineSlice 1 61 (T.replicate 61 "line\n") `shouldBe` Left "a claim reads at most 60 lines: cite a shorter range"
+
+    it "refuses a range that starts before line 1 or ends before it starts" $ do
+      lineSlice 0 1 "one\ntwo" `shouldBe` Left "lines 0-1 are not a range that starts at 1"
+      lineSlice 2 1 "one\ntwo" `shouldBe` Left "lines 2-1 are not a range that starts at 1"
 
   describe "buildCommand" $ do
     it "counts cargo build and the npm build script that the model asks for" $ do
@@ -36,6 +40,9 @@ spec = do
 
     it "counts a Daml build in a package folder" $
       buildCommand "cd 'contracts' && dpm build" `shouldBe` True
+
+    it "counts a build that first exports a variable" $
+      buildCommand "export CI=1 && cargo build --offline" `shouldBe` True
 
     it "does not count cargo test as a build" $
       buildCommand "cargo test --offline --workspace -- --show-output" `shouldBe` False

@@ -16,6 +16,9 @@ spec = do
     it "refuses a criterion it does not know" $
       checkVerdict criteria claims ((item Met [claimId observedClaim]){verdictItem = "D9"}) `shouldSatisfy` refused
 
+    it "refuses a verdict that cites no claim" $
+      verdict Met [] `shouldBe` Left "a verdict needs at least one claim: cite the claims that show what you say"
+
     it "refuses a claim id that was not accepted" $
       checkVerdict criteria claims (item Met [claimId observedClaim, "nope"]) `shouldSatisfy` refused
 

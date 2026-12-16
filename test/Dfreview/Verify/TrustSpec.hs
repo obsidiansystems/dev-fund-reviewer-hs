@@ -41,6 +41,10 @@ spec = describe "trustOfUrl" $ do
     trustOfUrl parties delivered "https://github.com/canton-foundation/canton-dev-fund/issues/7"
       `shouldBe` Grantee
 
+  it "is Grantee for a file of the Fund's own repository" $
+    trustOfUrl parties delivered "https://github.com/canton-foundation/canton-dev-fund/blob/main/README.md"
+      `shouldBe` Grantee
+
   it "is Grantee for a delivered repository's own pages" $
     trustOfUrl parties delivered "https://github.com/acme/widget/blob/main/src/main.rs"
       `shouldBe` Grantee
@@ -51,6 +55,10 @@ spec = describe "trustOfUrl" $ do
 
   it "is Grantee for an owner that owns a delivered repository" $
     trustOfUrl parties delivered "https://github.com/acme/other/blob/main/x.rs"
+      `shouldBe` Grantee
+
+  it "is Grantee for a GitHub address that names no repository" $
+    trustOfUrl parties delivered "https://github.com/thirdparty"
       `shouldBe` Grantee
 
   it "is Independent for a page on a listed host" $
@@ -67,4 +75,8 @@ spec = describe "trustOfUrl" $ do
 
   it "is Web for a page on another host" $
     trustOfUrl parties delivered "https://elsewhere.example/page"
+      `shouldBe` Web
+
+  it "is Web for an address that does not parse" $
+    trustOfUrl parties delivered "example.org/page"
       `shouldBe` Web

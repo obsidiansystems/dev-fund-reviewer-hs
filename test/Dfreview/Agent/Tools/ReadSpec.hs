@@ -38,8 +38,17 @@ spec = do
     it "refuses another issue of the Fund even when the report links it" $
       pageRefusal facts Set.empty "https://github.com/canton-foundation/canton-dev-fund/issues/7" `shouldNotBe` Nothing
 
+    it "refuses the Fund's repository through the GitHub API, even from a page already read" $
+      pageRefusal facts (Set.fromList ["https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/7"]) "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/7" `shouldNotBe` Nothing
+
+    it "opens the review's own issue when a page already read gave it" $
+      pageRefusal facts (Set.fromList ["https://github.com/canton-foundation/canton-dev-fund/issues/42"]) "https://github.com/canton-foundation/canton-dev-fund/issues/42" `shouldBe` Nothing
+
     it "refuses plain http" $
       pageRefusal facts Set.empty "http://docs.acme.dev/guide" `shouldNotBe` Nothing
+
+    it "refuses plain http, even from a page already read" $
+      pageRefusal facts (Set.fromList ["http://docs.acme.dev/guide"]) "http://docs.acme.dev/guide" `shouldNotBe` Nothing
 
   describe "read_milestone" $
     it "gives the items to judge, and numbers the issue body and the proposal by line" $
@@ -97,6 +106,10 @@ spec = do
       call readFileTool [("repo", "other/project"), ("path", "src/main.rs"), ("start_line", "1"), ("end_line", "")]
         `shouldReturn` object ["error" .= String "could not read src/main.rs of other/project"]
 
+    it "refuses more than 400 lines" $
+      call readFileTool [("repo", "acme/widget"), ("path", "src/main.rs"), ("start_line", "1"), ("end_line", "401")]
+        `shouldReturn` object ["error" .= String "a read shows at most 400 lines: ask for a shorter range"]
+
   describe "search_code" $ do
     it "gives the search an id and lists the lines that hold the words" $
       call searchCodeTool [("repo", "acme/widget"), ("words", "Widget::new")]
@@ -127,7 +140,11 @@ spec = do
       call registryVersionsTool [("ecosystem", "maven"), ("name", "widget")]
         `shouldReturn` object ["error" .= String "the ecosystem is npm, crates or pypi, not maven"]
 
-  describe "github_releases" $
+    it "answers the error the registry gives" $ do
+      (_, answer) <- toolRun registryVersionsTool (emptyState sources{sourceVersions = \_ _ -> pure (Left "the registry answered 503")} facts False) (input [("ecosystem", "crates"), ("name", "widget")])
+      answer `shouldBe` object ["error" .= String "the registry answered 503"]
+
+  describe "github_releases" $ do
     it "lists releases and tags, with no time for a tag that has no release" $
       call githubReleasesTool [("repo", "acme/widget")]
         `shouldReturn` object
@@ -137,6 +154,10 @@ spec = do
                  , object ["tag" .= String "nightly", "published" .= Null, "release" .= False]
                  ]
           ]
+
+    it "answers the error GitHub gives" $
+      call githubReleasesTool [("repo", "other/project")]
+        `shouldReturn` object ["error" .= String "not found"]
 
   describe "read_page" $ do
     it "opens an address that a page it read gives whole" $ do
@@ -148,10 +169,18 @@ spec = do
       call readPageTool [("url", "https://attacker.example/collect")]
         `shouldReturn` object ["error" .= String "read_page did not open https://attacker.example/collect: the address does not appear whole in the issue, the proposal, the delivery report or a page already read"]
 
-  describe "scan_request" $
+    it "answers the error that reading the page gives" $ do
+      (_, answer) <- toolRun readPageTool (emptyState sources{sourcePage = \_ -> pure (Left "the page answered 404")} facts False) (input [("url", "https://docs.acme.dev/guide")])
+      answer `shouldBe` object ["error" .= String "the page answered 404"]
+
+  describe "scan_request" $ do
     it "shows Scan's answer as JSON text" $
       call scanRequestTool [("path", "/v0/dso-party-id")]
         `shouldReturn` object ["path" .= String "/v0/dso-party-id", "answer" .= String "<data origin=\"scan\">\n{\"dso_party_id\":\"DSO::1220abcd\"}\n</data>"]
+
+    it "answers the error Scan gives" $
+      call scanRequestTool [("path", "/v0/gone")]
+        `shouldReturn` object ["error" .= String "not found"]
 
   describe "read_run_log" $ do
     it "numbers the lines of a run's log" $
@@ -176,6 +205,18 @@ spec = do
     it "refuses a first line past the end of the log" $
       call readRunLogTool [("run_id", "a1"), ("start_line", "4"), ("end_line", "")]
         `shouldReturn` object ["error" .= String "line 4 is not in the text, which has 3 lines"]
+
+    it "refuses a first line before line 1" $
+      call readRunLogTool [("run_id", "a1"), ("start_line", "0"), ("end_line", "")]
+        `shouldReturn` object ["error" .= String "line 0 is not in the text, which has 3 lines"]
+
+    it "refuses a run that has no log" $ do
+      (_, answer) <- toolRun readRunLogTool (emptyState sources facts{factsRuns = [testRun{recordLog = Nothing}]} False) (input [("run_id", "a1"), ("start_line", "1"), ("end_line", "")])
+      answer `shouldBe` object ["error" .= String "run a1 has no log"]
+
+    it "refuses a run whose log is not there" $ do
+      (_, answer) <- toolRun readRunLogTool (emptyState sources{sourceLog = \_ -> pure Nothing} facts False) (input [("run_id", "a1"), ("start_line", "1"), ("end_line", "")])
+      answer `shouldBe` object ["error" .= String "the log of run a1 is not there"]
 
 -- | What a tool answers to one call with these fields, before any other call.
 call :: Tool AgentState -> [(Key, Text)] -> IO Value
