@@ -8,7 +8,7 @@ import Data.Aeson (object, (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Config (ThirdParties (..))
+import Dfreview.Config (Root (..), ThirdParties (..), loadThirdParties)
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..), findingId)
 import Dfreview.Types.Claim
@@ -264,8 +264,12 @@ spec = do
       claimQuote claim `shouldBe` Just "uses the Widget daily"
       claimSources claim `shouldBe` ["https://example.org/page"]
     it "is Stated for a quote on a page that is not a listed third party's" $ do
-      claim <- expectRight =<< verifyClaim sources facts{factsThirdParties = ThirdParties [] []} (UrlText "https://example.org/page" "uses the Widget daily")
+      claim <- expectRight =<< verifyClaim sources facts{factsThirdParties = ThirdParties [] [] []} (UrlText "https://example.org/page" "uses the Widget daily")
       claimStanding claim `shouldBe` Stated
+    it "reads a quote on a page of a listed host that answers every path" $ do
+      claim <- expectRight =<< verifyClaim sources everyPathFacts (UrlText "https://example.org/page" "uses the Widget daily")
+      claimTrust claim `shouldBe` Independent
+      claimStanding claim `shouldBe` Observed
     it "is Stated when a redirect led the listed address to another host" $ do
       claim <- expectRight =<< verifyClaim sources facts (UrlText "https://example.org/moved" "uses the Widget daily")
       claimTrust claim `shouldBe` Web
@@ -416,6 +420,9 @@ spec = do
     it "is Observed for a link that opens on a listed third party's page" $ do
       claim <- checkClaimIn facts listedPageCheck
       claimStanding claim `shouldBe` Observed
+    it "is Stated for a link that opens on a listed host that answers every path" $ do
+      claim <- checkClaimIn everyPathFacts listedPageCheck
+      claimStanding claim `shouldBe` Stated
     it "is Observed for a merged pull request in a listed third party's repository" $ do
       claim <- checkClaimIn facts listedPullCheck
       claimStanding claim `shouldBe` Observed
@@ -487,6 +494,11 @@ spec = do
       it (T.unpack summary) $ do
         claim <- expectRight =<< verifyClaim sources facts cited
         claimSummary claim `shouldBe` summary
+
+  describe "config/third-parties.json" $ do
+    it "names the hosts that answer every path" $ do
+      parties <- loadThirdParties (Root ".")
+      thirdPartyEveryPath parties `shouldMatchList` ["docs.sync.global", "docs.dev.sync.global"]
 
 -- | Claims of each kind, each with the words that say what code read.
 summaries :: [(ClaimInput, Text)]
@@ -575,7 +587,7 @@ facts =
     { factsContext = reviewContext
     , factsChecks = [filesCheck, ciCheck, failingCheck]
     , factsRuns = [passingRun, failingRun]
-    , factsThirdParties = ThirdParties ["thirdparty"] ["example.org"]
+    , factsThirdParties = ThirdParties ["thirdparty"] ["example.org"] []
     }
 
 -- | The facts of a review with no delivery report, so with no time of one.
@@ -594,6 +606,10 @@ factsWithUnstartedRun = facts{factsRuns = [passingRun{recordLog = Nothing}]}
 -- there at the report.
 shownFacts :: Facts
 shownFacts = facts{factsContext = reviewContext{contextTargets = filter targetBeforeReport (contextTargets reviewContext)}}
+
+-- | The facts of a review in which the listed host answers every path.
+everyPathFacts :: Facts
+everyPathFacts = facts{factsThirdParties = (factsThirdParties facts){thirdPartyEveryPath = ["example.org"]}}
 
 -- | The facts of a review in which a listed third party holds delivered code.
 listedTargetFacts :: Facts

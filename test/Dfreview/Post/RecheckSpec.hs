@@ -108,7 +108,7 @@ facts =
           }
     , factsChecks = []
     , factsRuns = []
-    , factsThirdParties = ThirdParties{thirdPartyOwners = [], thirdPartyHosts = []}
+    , factsThirdParties = ThirdParties{thirdPartyOwners = [], thirdPartyHosts = [], thirdPartyEveryPath = []}
     }
 
 -- | The ids of the claims the second read drops, on these sources.

@@ -346,7 +346,7 @@ facts =
     { factsContext = milestone
     , factsChecks = [filesCheck]
     , factsRuns = [testRun]
-    , factsThirdParties = ThirdParties{thirdPartyOwners = [], thirdPartyHosts = []}
+    , factsThirdParties = ThirdParties{thirdPartyOwners = [], thirdPartyHosts = [], thirdPartyEveryPath = []}
     }
 
 -- | The facts of a review whose delivery report says this.

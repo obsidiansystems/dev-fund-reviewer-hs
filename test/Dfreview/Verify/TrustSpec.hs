@@ -10,7 +10,7 @@ import Test.Hspec
 
 spec :: Spec
 spec = describe "trustOfUrl" $ do
-  let parties = ThirdParties ["thirdparty"] ["example.org"]
+  let parties = ThirdParties ["thirdparty"] ["example.org"] []
       delivered = ["acme/widget", "other/delivered"]
 
   it "is Independent for a listed owner's file at a branch" $
@@ -23,7 +23,7 @@ spec = describe "trustOfUrl" $ do
 
   it "is Independent for a listed owner's file, the owner written with capitals in the address or in the list" $ do
     trustOfUrl parties delivered "https://github.com/ThirdParty/lib/blob/main/src/lib.rs" `shouldBe` Independent
-    trustOfUrl (ThirdParties ["ThirdParty"] []) delivered "https://github.com/thirdparty/lib/blob/main/src/lib.rs" `shouldBe` Independent
+    trustOfUrl (ThirdParties ["ThirdParty"] [] []) delivered "https://github.com/thirdparty/lib/blob/main/src/lib.rs" `shouldBe` Independent
 
   it "is Independent for a listed owner's release" $
     trustOfUrl parties delivered "https://github.com/thirdparty/lib/releases/tag/v1.0.0"
@@ -55,7 +55,7 @@ spec = describe "trustOfUrl" $ do
       `shouldBe` Grantee
 
   it "is Grantee for the Fund's own repository written with capitals, though its owner is listed" $
-    trustOfUrl (ThirdParties ["canton-foundation"] []) delivered "https://github.com/Canton-Foundation/Canton-Dev-Fund/blob/main/README.md"
+    trustOfUrl (ThirdParties ["canton-foundation"] [] []) delivered "https://github.com/Canton-Foundation/Canton-Dev-Fund/blob/main/README.md"
       `shouldBe` Grantee
 
   it "is Grantee for a delivered repository's own pages" $

@@ -13,7 +13,7 @@ import Data.Maybe (isJust, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo)
-import Dfreview.Config (thirdPartyOwners)
+import Dfreview.Config (ThirdParties (..))
 import Dfreview.Types.Check (Check (..), Status (..), TestCounts (..), countedTests, findingId)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim)
 import Dfreview.Types.Milestone (Target (..), contextTargets)
@@ -170,7 +170,9 @@ countedCheck check = maybe False (\tests -> countedTests tests > 0 && testsFaile
 -- | Who controls what a code check rests on. A link check rests on the
 -- page at its address, a link into the delivered code on the delivered
 -- commit, and a merged pull request in a known third party's repository
--- on that party's merge.
+-- on that party's merge. A link that opens on a host that answers every
+-- path with its home page shows only that the host is up, so that host is
+-- no third party's for a link check.
 checkTrust :: Facts -> Check -> Trust
 checkTrust facts check
   | checkRule check == "MS-RUN" = Harness
@@ -178,9 +180,10 @@ checkTrust facts check
   | checkRule check == "MS-EVIDENCE"
   , Just url <- checkUrl check
   , not (offPage (classifyLink url)) =
-      trustOfUrl (factsThirdParties facts) delivered url
+      trustOfUrl parties{thirdPartyHosts = filter (`notElem` thirdPartyEveryPath parties) (thirdPartyHosts parties)} delivered url
   | otherwise = Independent
   where
+    parties = factsThirdParties facts
     delivered = map targetRepo (contextTargets (factsContext facts))
     offPage = \case
       LinkBlob repo _ _ -> isJust (targetOf facts repo)
@@ -189,7 +192,7 @@ checkTrust facts check
       -- the team can write in an account that holds delivered code
       LinkPull repo _ ->
         checkStatus check == Pass
-          && owner repo `elem` thirdPartyOwners (factsThirdParties facts)
+          && owner repo `elem` thirdPartyOwners parties
           && owner repo `notElem` map owner delivered
       _ -> False
     owner = T.toLower . T.takeWhile (/= '/')
