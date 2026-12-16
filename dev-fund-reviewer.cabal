@@ -317,7 +317,9 @@ test-suite spec
     Dfreview.Agent.LoopSpec
     Dfreview.Agent.PassesSpec
     Dfreview.Agent.StateSpec
+    Dfreview.Agent.Tools.DecideSpec
     Dfreview.Agent.Tools.ReadSpec
+    Dfreview.Agent.Tools.VerdictsSpec
     Dfreview.AsOfSpec
     Dfreview.BoardSpec
     Dfreview.ChampionSpec

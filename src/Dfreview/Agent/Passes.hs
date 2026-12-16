@@ -8,6 +8,8 @@ module Dfreview.Agent.Passes
   ( investigatePass
   , runsPass
   , refutePass
+  , investigateTools
+  , runsTools
   , finishAssessment
   , notRefuted
   , notReached
@@ -21,11 +23,12 @@ import Data.Text qualified as T
 import Dfreview.Agent.Instructions (instructionsOf, knowledgeOf)
 import Dfreview.Agent.Loop (runPass)
 import Dfreview.Agent.Model (Model)
-import Dfreview.Agent.Pass (Budget, Pass (..), PassResult (..), Tool (..))
+import Dfreview.Agent.Pass (Budget, Pass (..), PassResult (..), Tool)
 import Dfreview.Agent.Pass qualified as Pass
 import Dfreview.Agent.State (AgentState (..))
-import Dfreview.Agent.Tools.Decide (decisionTools)
+import Dfreview.Agent.Tools.Decide (finishTool, recordClaimTool, requestRunTool)
 import Dfreview.Agent.Tools.Read (readTools)
+import Dfreview.Agent.Tools.Verdicts (confirmVerdictTool, reviseVerdictTool, setVerdictTool)
 import Dfreview.Config (Root)
 import Dfreview.Config.Limits (PassCaps)
 import Dfreview.Types.Check (Check (..), Status (..), findingId)
@@ -43,17 +46,17 @@ notRefuted = "The second pass did not check this verdict."
 notReached :: Text
 notReached = "The review did not reach this criterion."
 
--- | The tools of the first pass: everything but confirm and revise.
+-- | The tools of the first pass: the reads, the claims, request_run, set_verdict and finish.
 investigateTools :: [Tool AgentState]
-investigateTools = readTools <> [t | t <- decisionTools, toolName t `notElem` ["confirm_verdict", "revise_verdict"]]
+investigateTools = readTools <> [recordClaimTool, requestRunTool, setVerdictTool False, finishTool]
 
--- | The tools of the runs pass: the same, so it can set a verdict again.
+-- | The tools of the runs pass: the same, but set_verdict sets again only what a run changes.
 runsTools :: [Tool AgentState]
-runsTools = investigateTools
+runsTools = readTools <> [recordClaimTool, requestRunTool, setVerdictTool True, finishTool]
 
 -- | The tools of the refute pass: the reads, the claims, confirm, revise and finish.
 refuteTools :: [Tool AgentState]
-refuteTools = readTools <> [t | t <- decisionTools, toolName t /= "request_run", toolName t /= "set_evidence"]
+refuteTools = readTools <> [recordClaimTool, confirmVerdictTool, reviseVerdictTool, finishTool]
 
 -- | What the three passes share: the instructions of the pass with the
 -- knowledge pack, the limits, and the file its conversation is written to.

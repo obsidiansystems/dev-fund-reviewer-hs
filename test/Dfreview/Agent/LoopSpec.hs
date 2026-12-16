@@ -32,6 +32,12 @@ spec = do
       resultTurns result `shouldBe` 2
       resultStopped result `shouldBe` Nothing
 
+    it "takes its own turns when it starts from the state of a pass that finished" $ do
+      (model, _) <- scripted [answer [ask "t1" "read"], answer [ask "t2" "finish"]]
+      result <- runPass model (budget 10) countingPass start{testDone = True}
+      testCount (resultState result) `shouldBe` 1
+      resultTurns result `shouldBe` 2
+
     it "sends an answer's content back exactly as it came, thinking included" $ do
       let thinking = object ["type" .= ("thinking" :: Text), "thinking" .= ("Let me read." :: Text), "signature" .= ("sig" :: Text)]
           content = [thinking, ask "t1" "read"]

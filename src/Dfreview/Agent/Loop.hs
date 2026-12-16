@@ -73,7 +73,8 @@ runPass model budget pass state0 = do
   record ["user" .= passFirstMessage pass]
   beforeTurn
     Running
-      { runningState = state0
+      { -- a pass starts open, also from the state of a pass that finished
+        runningState = passReopen pass state0
       , runningMessages = [userText (passFirstMessage pass)]
       , runningKnown = 0
       , runningAdded = []

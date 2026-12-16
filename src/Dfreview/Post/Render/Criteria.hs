@@ -39,7 +39,7 @@ criterionTextLine issue rechecked criterion verdict = case verdict of
   Nothing -> head' <> ": **No verdict**. The review did not reach this criterion."
   Just v
     | verdictVerdict v == HeadsUp ->
-        head' <> ": **Heads-up**. Checked: " <> headsUp v <> " Sources: " <> sources v <> "."
+        head' <> ": **Heads-up**. Checked: " <> headsUp v <> " Found: " <> sentence (prose 200 (verdictReason v)) <> " Sources: " <> sources v <> "."
     | otherwise ->
         head'
           <> ": **"
