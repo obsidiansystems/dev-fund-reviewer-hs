@@ -11,7 +11,7 @@ import Dfreview.Config (ThirdParties (..))
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..), findingId)
 import Dfreview.Types.Claim
-import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), ReportComment (..), SpecSource (..), Target (..))
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), Proposal (..), ReportComment (..), SpecSource (..), Target (..))
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..))
 import Dfreview.Types.Verdict ()
@@ -43,6 +43,12 @@ spec = do
     it "counts a folder in the tree as present" $ do
       claim <- expectRight =<< verifyClaim sources facts (FileAtRef "acme/widget" "docs" True)
       claimStanding claim `shouldBe` Observed
+    it "accepts an absence of a path that is not in the tree" $ do
+      claim <- expectRight =<< verifyClaim sources facts (FileAtRef "acme/widget" "src/missing.rs" False)
+      claimStanding claim `shouldBe` Observed
+    it "is Stated when the commit was not shown to be there at the report" $ do
+      claim <- expectRight =<< verifyClaim sources facts (FileAtRef "acme/late" "docs" True)
+      claimStanding claim `shouldBe` Stated
     it "refuses a path whose presence is the other way" $ do
       refused =<< verifyClaim sources facts (FileAtRef "acme/widget" "src/missing.rs" True)
     it "refuses an absent path whose words order a decision, since the comment shows them" $ do
@@ -76,6 +82,11 @@ spec = do
     it "accepts a name that occurs nowhere" $ do
       claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "Missing" False)
       claimStanding claim `shouldBe` Observed
+    it "is Stated, present or absent, when the commit was not shown to be there at the report" $ do
+      present <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/late" "Widget" True)
+      claimStanding present `shouldBe` Stated
+      absent <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/late" "Missing" False)
+      claimStanding absent `shouldBe` Stated
     it "refuses an absence in a repository whose code could not be read" $ do
       verifyClaim sources facts (NameAtRef "acme/big" "compress" False)
         `shouldReturn` Left "the delivered code of acme/big could not be read"
@@ -92,6 +103,8 @@ spec = do
     it "accepts an absent name that holds no blank, whatever its words" $ do
       claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "@acme/merge-approve" False)
       claimStanding claim `shouldBe` Observed
+    it "refuses an absent name that is only part of another word" $ do
+      refused =<< verifyClaim sources facts (NameAtRef "acme/widget" "idget" False)
     it "refuses a blank name" $ do
       refused =<< verifyClaim sources facts (NameAtRef "acme/widget" " " False)
     it "refuses a repository that was not delivered" $ do
@@ -108,6 +121,9 @@ spec = do
     it "marks a version published after the report Failed" $ do
       claim <- expectRight =<< verifyClaim sources facts (PackageAtDate Crates "widget" "0.2.0")
       claimStanding claim `shouldBe` Failed
+    it "accepts a version published later on the day of the report" $ do
+      claim <- expectRight =<< verifyClaim sources{sourceVersions = \_ _ -> pure (Right [Published "0.1.1" (UTCTime (fromGregorian 2026 10 5) 72000)])} facts (PackageAtDate Crates "widget" "0.1.1")
+      claimStanding claim `shouldBe` Observed
     it "is Stated when no report time is known" $ do
       claim <- expectRight =<< verifyClaim sources facts{factsContext = reviewContext{contextDelivery = []}} (PackageAtDate Crates "widget" "0.1.0")
       claimStanding claim `shouldBe` Stated
@@ -123,6 +139,9 @@ spec = do
     it "marks a release published after the report Failed" $ do
       claim <- expectRight =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "v2.0.0" True)
       claimStanding claim `shouldBe` Failed
+    it "accepts a release published later on the day of the report" $ do
+      claim <- expectRight =<< verifyClaim sources{sourceReleases = \_ -> pure (Right [Release{releaseTag = "v1.1.0", releaseAt = Just (UTCTime (fromGregorian 2026 10 5) 72000), releaseIsRelease = True}])} facts (ReleaseAtDate "acme/widget" "v1.1.0" True)
+      claimStanding claim `shouldBe` Observed
     it "does not mark a release Failed when no report time is known" $ do
       claim <- expectRight =<< verifyClaim sources facts{factsContext = reviewContext{contextDelivery = []}} (ReleaseAtDate "acme/widget" "v2.0.0" True)
       claimStanding claim `shouldBe` Observed
@@ -169,8 +188,14 @@ spec = do
     it "is Stated for a passing run whose every test printed that it skipped" $ do
       claim <- expectRight =<< verifyClaim sources facts{factsRuns = [passingRun{recordTests = Just (TestCounts 5 0 0 5)}]} (RunResult "a1")
       claimStanding claim `shouldBe` Stated
+    it "is Stated for a passing run whose counts show a failed test" $ do
+      claim <- expectRight =<< verifyClaim sources facts{factsRuns = [passingRun{recordTests = Just TestCounts{testsPassed = 5, testsFailed = 1, testsSkipped = 0, testsPrintedSkip = 0}}]} (RunResult "a1")
+      claimStanding claim `shouldBe` Stated
     it "accepts a passing run that built the code" $ do
       claim <- expectRight =<< verifyClaim sources facts{factsRuns = [passingRun{recordCommand = "cargo build --offline --workspace", recordTests = Nothing}]} (RunResult "a1")
+      claimStanding claim `shouldBe` Observed
+    it "accepts a passing run whose repository is named in other letter case" $ do
+      claim <- expectRight =<< verifyClaim sources facts{factsRuns = [passingRun{recordRepo = "Acme/Widget at " <> sha}]} (RunResult "a1")
       claimStanding claim `shouldBe` Observed
     it "refuses a run the review does not have" $ do
       refused =<< verifyClaim sources facts (RunResult "a9")
@@ -225,6 +250,11 @@ spec = do
       claim <- expectRight =<< verifyClaim sources facts (SpecText IssueBody 1 1)
       claimStanding claim `shouldBe` Stated
       claimTrust claim `shouldBe` Independent
+    it "reads lines of the proposal" $ do
+      claim <- expectRight =<< verifyClaim sources facts{factsContext = reviewContext{contextSpec = (contextSpec reviewContext){Milestone.specProposal = Just proposal}}} (SpecText ProposalText 2 2)
+      claimStanding claim `shouldBe` Stated
+      claimQuote claim `shouldBe` Just "D1. The widget works."
+      claimSources claim `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/blob/abc123/proposals/acme-widget.md"]
     it "refuses lines the issue body does not have" $ do
       refused =<< verifyClaim sources facts (SpecText IssueBody 90 91)
     it "refuses lines of a proposal the review does not have" $ do
@@ -268,6 +298,18 @@ spec = do
       let testedCheck = (check "MS-RUN" Pass False){checkTests = Just (TestCounts 3 0 0 0)}
       claim <- expectRight =<< verifyClaim sources facts{factsChecks = [testedCheck]} (CodeCheck (findingId testedCheck))
       claimStanding claim `shouldBe` Observed
+    it "is Stated for a passing MS-RUN check whose every test printed that it skipped" $ do
+      let skippedCheck = (check "MS-RUN" Pass False){checkTests = Just TestCounts{testsPassed = 3, testsFailed = 0, testsSkipped = 0, testsPrintedSkip = 3}}
+      claim <- expectRight =<< verifyClaim sources facts{factsChecks = [skippedCheck]} (CodeCheck (findingId skippedCheck))
+      claimStanding claim `shouldBe` Stated
+    it "is Stated for a passing MS-RUN check that counted no test" $ do
+      let uncountedCheck = check "MS-RUN" Pass False
+      claim <- expectRight =<< verifyClaim sources facts{factsChecks = [uncountedCheck]} (CodeCheck (findingId uncountedCheck))
+      claimStanding claim `shouldBe` Stated
+    it "is Stated for a passing MS-RUN check whose counts show a failed test" $ do
+      let failedTestCheck = (check "MS-RUN" Pass False){checkTests = Just TestCounts{testsPassed = 3, testsFailed = 1, testsSkipped = 0, testsPrintedSkip = 0}}
+      claim <- expectRight =<< verifyClaim sources facts{factsChecks = [failedTestCheck]} (CodeCheck (findingId failedTestCheck))
+      claimStanding claim `shouldBe` Stated
     it "refuses an id no check has" $ do
       refused =<< verifyClaim sources facts (CodeCheck "000000")
 
@@ -321,6 +363,7 @@ sources =
       ("acme/widget", "Widget") -> [Hit "src/main.rs" 2 "let x = Widget;"]
       ("acme/widget", "idget") -> [Hit "src/main.rs" 2 "let x = Widget;"]
       ("acme/widget", "Widgets") -> [Hit "src/main.rs" 1 "Widgets are here"]
+      ("acme/late", "Widget") -> [Hit{hitPath = "src/main.rs", hitLine = 2, hitText = "let x = Widget;"}]
       _ -> []
 
 time :: Integer -> Int -> Int -> UTCTime
@@ -359,6 +402,19 @@ reviewContext =
     }
   where
     reportTime = time 2026 10 5
+
+proposal :: Proposal
+proposal =
+  Proposal
+    { proposalPr = 12
+    , proposalPath = "proposals/acme-widget.md"
+    , proposalCommit = "abc123"
+    , proposalText = "## Milestone 2\nD1. The widget works."
+    , proposalAuthor = "acme"
+    , proposalMergedAt = Nothing
+    , proposalSection = Nothing
+    , proposalParts = []
+    }
 
 filesCheck :: Check
 filesCheck = check "MS-FILES" Pass False

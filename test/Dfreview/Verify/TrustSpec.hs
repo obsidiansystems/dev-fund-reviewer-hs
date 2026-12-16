@@ -17,6 +17,14 @@ spec = describe "trustOfUrl" $ do
     trustOfUrl parties delivered "https://github.com/thirdparty/lib/blob/main/src/lib.rs"
       `shouldBe` Independent
 
+  it "is Independent for a listed owner's raw file" $
+    trustOfUrl parties delivered "https://github.com/thirdparty/lib/raw/main/src/lib.rs"
+      `shouldBe` Independent
+
+  it "is Independent for a listed owner's file, the owner written with capitals" $
+    trustOfUrl parties delivered "https://github.com/ThirdParty/lib/blob/main/src/lib.rs"
+      `shouldBe` Independent
+
   it "is Independent for a listed owner's release" $
     trustOfUrl parties delivered "https://github.com/thirdparty/lib/releases/tag/v1.0.0"
       `shouldBe` Independent
@@ -49,9 +57,20 @@ spec = describe "trustOfUrl" $ do
     trustOfUrl parties delivered "https://github.com/acme/widget/blob/main/src/main.rs"
       `shouldBe` Grantee
 
+  it "is Grantee for a delivered repository named with capitals" $
+    trustOfUrl parties ["Acme/Widget"] "https://github.com/acme/widget/blob/main/src/main.rs"
+      `shouldBe` Grantee
+
   it "is Grantee for an issue page, whatever the owner" $
     trustOfUrl parties delivered "https://github.com/thirdparty/lib/issues/7"
       `shouldBe` Grantee
+
+  it "is Grantee for a pull request, a discussion, a wiki or a gist, whatever the owner" $ do
+    trustOfUrl parties delivered "https://github.com/thirdparty/lib/pull/7" `shouldBe` Grantee
+    trustOfUrl parties delivered "https://github.com/thirdparty/lib/pulls" `shouldBe` Grantee
+    trustOfUrl parties delivered "https://github.com/thirdparty/lib/discussions/7" `shouldBe` Grantee
+    trustOfUrl parties delivered "https://github.com/thirdparty/lib/wiki" `shouldBe` Grantee
+    trustOfUrl parties delivered "https://github.com/thirdparty/lib/gists" `shouldBe` Grantee
 
   it "is Grantee for an owner that owns a delivered repository" $
     trustOfUrl parties delivered "https://github.com/acme/other/blob/main/x.rs"
@@ -63,6 +82,10 @@ spec = describe "trustOfUrl" $ do
 
   it "is Independent for a page on a listed host" $
     trustOfUrl parties delivered "https://example.org/page"
+      `shouldBe` Independent
+
+  it "is Independent for a page on a listed host written with capitals" $
+    trustOfUrl parties delivered "https://Example.org/page"
       `shouldBe` Independent
 
   it "is Web for a page on a listed host over http" $

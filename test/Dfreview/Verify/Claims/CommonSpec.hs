@@ -38,6 +38,9 @@ spec = do
       buildCommand "cargo build --offline --workspace" `shouldBe` True
       buildCommand "npm run 'build'" `shouldBe` True
 
+    it "counts the pnpm build script that corepack runs, with its name quoted" $
+      buildCommand "corepack pnpm run 'build'" `shouldBe` True
+
     it "counts a Daml build in a package folder" $
       buildCommand "cd 'contracts' && dpm build" `shouldBe` True
 
@@ -60,6 +63,13 @@ spec = do
 
     it "names nothing past the end of a list" $
       jsonPointer "/scans/2/svName" scans `shouldBe` Nothing
+
+    it "names the whole answer with an empty pointer" $
+      jsonPointer "" scans `shouldBe` Just scans
+
+    it "reads ~1 in a key as a slash, then ~0 as a tilde" $ do
+      jsonPointer "/a~1b" (object ["a/b" .= True]) `shouldBe` Just (Bool True)
+      jsonPointer "/~01" (object ["~1" .= True]) `shouldBe` Just (Bool True)
 
   describe "normalizePath" $ do
     it "reads a path as the tree lists it, without a leading ./ or a trailing slash" $
