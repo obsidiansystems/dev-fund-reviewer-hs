@@ -83,6 +83,12 @@ spec = do
     it "marks a failing run Failed" $ do
       claim <- expectRight =<< verifyClaim sources facts (RunResult "a2")
       claimStanding claim `shouldBe` Failed
+    it "accepts a passing run whose record carries the label of its plan" $ do
+      claim <- expectRight =<< verifyClaim sources facts{factsRuns = [passingRun{recordRepo = "acme/widget at " <> sha <> " (Daml)"}]} (RunResult "a1")
+      claimStanding claim `shouldBe` Observed
+    it "is Stated for a passing run at a commit not shown to be there at the report" $ do
+      claim <- expectRight =<< verifyClaim sources facts{factsRuns = [passingRun{recordRepo = "acme/late at " <> T.replicate 40 "b", recordSha = T.replicate 40 "b"}]} (RunResult "a1")
+      claimStanding claim `shouldBe` Stated
     it "refuses a run the review does not have" $ do
       refused =<< verifyClaim sources facts (RunResult "a9")
 
@@ -252,7 +258,7 @@ run :: Text -> Status -> Maybe TestCounts -> Maybe Int -> RunRecord
 run ident status tests exit =
   RunRecord
     { recordId = ident
-    , recordRepo = "acme/widget"
+    , recordRepo = "acme/widget at " <> sha
     , recordSha = sha
     , recordCommand = "cargo test"
     , recordStatus = status

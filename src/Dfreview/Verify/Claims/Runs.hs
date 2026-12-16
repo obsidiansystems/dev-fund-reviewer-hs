@@ -90,10 +90,15 @@ runStanding facts record = case recordStatus record of
         || buildCommand (recordCommand record)
     beforeReport = maybe False targetBeforeReport (runTarget facts record)
 
+-- | The delivered commit a run was made at. A record names its run as the
+-- plan does, @owner\/name at sha@, with a label such as @(Daml)@ after it
+-- for some of a repository's own runs. A repository's name has no space
+-- ("Dfreview.Sandbox.Shell" checks it), so the repository is the text
+-- before the first space.
 runTarget :: Facts -> RunRecord -> Maybe Target
 runTarget facts record =
   find
-    (\target -> T.toLower (targetRepo target) == T.toLower (recordRepo record) && targetSha target == recordSha record)
+    (\target -> T.toLower (targetRepo target) == T.toLower (T.takeWhile (/= ' ') (recordRepo record)) && targetSha target == recordSha record)
     (contextTargets (factsContext facts))
 
 -- | One line: the command, its exit, its counts and its network.
