@@ -59,6 +59,7 @@ import Dfreview.Job.RequirementsCollectionSpec qualified
 import Dfreview.Job.StartSpec qualified
 import Dfreview.KindSpec qualified
 import Dfreview.MarkdownSpec qualified
+import Dfreview.Marks.IssueSpec qualified
 import Dfreview.MarksSpec qualified
 import Dfreview.PageSpec qualified
 import Dfreview.PeopleSpec qualified
@@ -162,6 +163,7 @@ main = hspec $ do
   Dfreview.Job.StartSpec.spec
   Dfreview.KindSpec.spec
   Dfreview.MarkdownSpec.spec
+  Dfreview.Marks.IssueSpec.spec
   Dfreview.MarksSpec.spec
   Dfreview.PageSpec.spec
   Dfreview.PeopleSpec.spec

@@ -28,6 +28,16 @@ report =
     , "- `445566` `G1` **The gate**: Pass."
     ]
 
+-- | An evidence check after that report. It names A2, which has a heads-up
+-- line, and A3, which has no verdict or heads-up line.
+evidence :: Text
+evidence =
+  T.unlines
+    [ "### Evidence check: incomplete"
+    , "- `aaa111` **Evidence for each acceptance criterion.** The report gives none for A2."
+    , "- `bbb222` **Proof that the steps ran.** The report gives none for A3."
+    ]
+
 people :: People
 people =
   People
@@ -63,6 +73,11 @@ spec = do
       postedLines (report <> "\n- `abc123` again") `shouldSatisfy` \found -> length (filter ((== "abc123") . postedLineId) found) == 1
     it "skips fenced code" $
       postedLines (report <> "\n```\n- `999999` not a line\n```") `shouldSatisfy` \found -> all ((/= "999999") . postedLineId) found
+
+  describe "markedLine" $
+    it "names the line with the id, whatever its kind, and for a criterion label only its verdict or heads-up line" $
+      map (fmap postedLineId . markedLine (postedLines (report <> evidence))) [Mark "112233" "", Mark "A2" "", Mark "A3" ""]
+        `shouldBe` [Just "112233", Just "def456", Nothing]
 
   describe "summarize" $ do
     it "counts each line once for listed reviewers outside the teams and the grant" $ do

@@ -92,3 +92,5 @@ Each job builds what it runs with `nix build` at the pinned commit. The three jo
 A reviewer can mark a line of the bot's report as wrong by commenting `/wrong <id> [reason]` on the issue.
 
 `dfreview marks <issue>` counts the marks on an issue's report. For each kind of line, it prints how many lines were posted and how many were marked wrong. Only marks by listed reviewers who belong to neither team and are not grantees are counted. Milestone 3 of the grant counts a report only if fewer than 20% of its verdicts and findings were marked wrong.
+
+Under the counts it lists every mark: its link, who made it and who they are on the issue, and the line it names. `dfreview marks <issue> --jsonl` prints the marks that name a line of the report as JSON lines instead, in the prototype's `marks.jsonl` format (`docs/calibration.md`).

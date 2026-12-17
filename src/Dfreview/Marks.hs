@@ -2,9 +2,9 @@
 -- the proposal counts them: what share of the lines the bot posted were
 -- marked wrong by a listed reviewer who is neither team staff nor a grantee.
 --
--- The pure part reads the ids that lead lines of the bot comment, reads the
--- marks of the issue, and counts each line once, however many people marked
--- it. The one IO function reads those two things from GitHub.
+-- The pure part reads the ids that lead lines of the bot comment, says who
+-- made each mark, and counts each line once, however many people marked
+-- it. "Dfreview.Marks.Issue" lists the marks of one issue.
 module Dfreview.Marks
   ( -- * A line of the bot's comment
     LineKind (..)
@@ -12,27 +12,32 @@ module Dfreview.Marks
   , PostedLine (..)
   , postedLines
 
+    -- * Who made a mark
+  , MarkedBy (..)
+  , markedBy
+
     -- * The measure
   , KindStats (..)
   , MarkSummary (..)
   , summarize
-  , marksOfIssue
+  , markedLine
   ) where
 
+import Data.Aeson (ToJSON (..), genericToJSON)
+import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isNothing, listToMaybe)
+import Data.Maybe (isJust, listToMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Config (fundRepo)
-import Dfreview.GitHub (Comment (..), GitHub, describeError, getComments)
-import Dfreview.Marks.Command (Mark (..), parseMark)
+import Dfreview.Json (enumOptions)
+import Dfreview.Marks.Command (Mark (..))
 import Dfreview.Regex (Regex, allCaptures, regex)
-import Dfreview.State (findBotComment)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.People (People (..), Person (..))
+import GHC.Generics (Generic)
 
 -- | What kind of line an id leads. Gates, evidence and runs names no verdict
 -- or finding, so Milestone 3 does not count them.
@@ -140,6 +145,35 @@ labelPattern :: Regex
 labelPattern = regex "(?<![A-Za-z0-9-])([AD][1-9][0-9]{0,2})(?![A-Za-z0-9-])"
 
 -- ---------------------------------------------------------------------------
+-- Who made a mark
+
+-- | Who made a mark, on the issue it is on.
+data MarkedBy
+  = -- | A listed reviewer outside both teams and the grant. Only these
+    -- marks count.
+    ByReviewer
+  | -- | In the issue's grantee set.
+    ByGrantee
+  | -- | Staff of one of the bot's two teams.
+    ByTeam
+  | -- | Not a listed reviewer.
+    ByOther
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON MarkedBy where toJSON = genericToJSON (enumOptions "By" '-')
+
+-- | Who a login is on an issue with these grantees: team staff first, then
+-- a grantee, then a listed reviewer.
+markedBy :: People -> [Text] -> Text -> MarkedBy
+markedBy people grantees login
+  | Just person <- listed, isJust (personTeam person) = ByTeam
+  | T.toLower login `elem` map T.toLower grantees = ByGrantee
+  | isJust listed = ByReviewer
+  | otherwise = ByOther
+  where
+    listed = Map.lookup (T.toLower login) (peopleByLogin people)
+
+-- ---------------------------------------------------------------------------
 -- The measure
 
 -- | How one kind of line fared.
@@ -166,13 +200,7 @@ summarize :: People -> [Text] -> [PostedLine] -> [(Text, Mark)] -> MarkSummary
 summarize people grantees postedLines_ marks =
   MarkSummary (map row allLineKinds)
   where
-    granteeSet = Set.fromList (map T.toLower grantees)
-    eligible (author, _) = case Map.lookup (T.toLower author) (peopleByLogin people) of
-      Nothing -> False
-      Just person ->
-        isNothing (personTeam person)
-          && not (Set.member (T.toLower (personLogin person)) granteeSet)
-    eligibleMarks = [mark | (author, mark) <- marks, eligible (author, mark)]
+    eligibleMarks = [mark | (author, mark) <- marks, markedBy people grantees author == ByReviewer]
     marked :: Map LineKind (Set Text)
     marked =
       foldl'
@@ -196,18 +224,12 @@ namesLine mark line =
   markTarget mark == T.toLower (postedLineId line)
     || maybe False ((== markTarget mark) . T.toUpper) (postedLineLabel line)
 
--- | The marks on one issue's bot comment, read from GitHub. The report is the
--- oldest bot comment that starts with the marker, as the state reads it.
-marksOfIssue :: GitHub -> People -> Text -> [Text] -> Int -> IO MarkSummary
-marksOfIssue gh people botLogin grantees issue = do
-  answer <- getComments gh fundRepo issue
-  comments <- either (fail . T.unpack . describeError) pure answer
-  report <- maybe (fail ("# " ++ show issue ++ " has no bot comment to count marks against")) pure (findBotComment botLogin comments)
-  let posted = postedLines (commentBody report)
-      marks =
-        [ (commentAuthor comment, mark)
-        | comment <- comments
-        , T.toLower (commentAuthor comment) /= T.toLower botLogin
-        , Just mark <- [parseMark (commentBody comment)]
-        ]
-  pure (summarize people grantees posted marks)
+-- | The line of the report a mark names: the line with its id, whatever its
+-- kind, or for a criterion label the criterion's verdict or heads-up line.
+-- 'Nothing' when the report has no such line.
+markedLine :: [PostedLine] -> Mark -> Maybe PostedLine
+markedLine posted mark = find names posted
+  where
+    names line =
+      markTarget mark == T.toLower (postedLineId line)
+        || (postedLineKind line `elem` [VerdictLine, HeadsUpLine] && maybe False ((== markTarget mark) . T.toUpper) (postedLineLabel line))

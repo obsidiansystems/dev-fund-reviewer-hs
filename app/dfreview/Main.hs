@@ -5,8 +5,10 @@
 module Main (main) where
 
 import Control.Monad (join, void)
+import Data.Aeson (encode)
+import Data.ByteString.Lazy qualified as BL
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
@@ -30,7 +32,8 @@ import Dfreview.Job.Sandbox (sandboxJob)
 import Dfreview.Job.Start (StartOptions (..), startJob)
 import Dfreview.Job.StaticAnalysis (staticAnalysisJob)
 import Dfreview.Job.Verify (verifyJob)
-import Dfreview.Marks (KindStats (..), MarkSummary (..), marksOfIssue)
+import Dfreview.Marks (KindStats (..), MarkSummary (..))
+import Dfreview.Marks.Issue (MarkEntry (..), describeMark, marksOfComments)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, readFacts)
 import Dfreview.Types.People (FundLists (..))
 import Dfreview.Types.Run (Mode (..), Trigger (..))
@@ -57,7 +60,7 @@ commands =
     , job "publish" "List what the writer would write; writes nothing" (onFolder publishDryRun <$> jobFolder <* dryRun)
     , job "manifest" "Write the record of the run from whatever it left" (onFolder manifestJob <$> jobFolder)
     , job "review" "Run a whole review on this machine and write nothing to GitHub" (review <$> optional runFolder <*> testEnvironment <*> startOptions <* dryRun)
-    , job "marks" "Count the /wrong marks on the report of an issue" (marks <$> issueArgument)
+    , job "marks" "Count the /wrong marks on the report of an issue, and list them" (marks <$> issueArgument <*> jsonLines)
     , job "eval" "The held-out eval: pool, draw, guard, sheets, score, gate" evalCommand
     ]
   where
@@ -117,8 +120,8 @@ completeOptions options = do
 appSlug :: IO Text
 appSlug = maybe "dev-fund-reviewer" T.pack <$> lookupEnv "DFREVIEW_APP_SLUG"
 
-marks :: Int -> IO ()
-marks issue = do
+marks :: Int -> Bool -> IO ()
+marks issue asJsonLines = do
   root <- findRoot
   limits <- loadLimits root
   gitHub <- newGitHub
@@ -136,8 +139,12 @@ marks issue = do
         , factMode = Review
         , factRunsPerDay = reviewRunsPerDay (limitsReview limits)
         }
-  summary <- marksOfIssue gitHub (listsPeople (factsLists facts)) botLogin (factsGrantees facts) issue
-  mapM_ (TIO.putStrLn . statsLine) (summaryKinds summary)
+  (summary, entries) <- either (fail . T.unpack) pure (marksOfComments (listsPeople (factsLists facts)) botLogin (factsGrantees facts) issue (factsComments facts))
+  if asJsonLines
+    then mapM_ (BL.putStr . (<> "\n") . encode) (filter (isJust . entryLine) entries)
+    else do
+      mapM_ (TIO.putStrLn . statsLine) (summaryKinds summary)
+      mapM_ (TIO.putStrLn . describeMark) entries
   where
     statsLine stats =
       T.pack (show (statsKind stats))
@@ -174,6 +181,9 @@ dryRun = flag' () (long "dry-run" <> help "Required: this command writes nothing
 
 testEnvironment :: Parser Bool
 testEnvironment = switch (long "sandbox" <> help "Build and test the delivered code on this machine; it runs third-party code")
+
+jsonLines :: Parser Bool
+jsonLines = switch (long "jsonl" <> help "Print one JSON line per mark that names a line of the report, in the prototype's marks.jsonl format, instead of the counts and the list")
 
 issueArgument :: Parser Int
 issueArgument = argument auto (metavar "ISSUE" <> help "The number of the milestone issue")
