@@ -26,6 +26,7 @@ import Dfreview.Evidence.Checklist
   , loadChecklist
   , scopeHolds
   )
+import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (milestoneKinds)
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
 import Dfreview.Evidence.Signals.Facts (allText, mappingsOf)
@@ -118,17 +119,37 @@ criterionStates facts = map stateOf (specCriteria (contextSpec (factsContext fac
 -- milestone's kinds, or whose trigger does not hold, is not applicable.
 -- Otherwise the first signal that finds the item present decides; failing
 -- that, the first that finds it missing; failing that, code cannot tell.
--- Only a missing or undecided item can block the review.
+-- Only a missing or undecided item can block the review. A missing item
+-- that would block only for criteria whose evidence went to the committee
+-- is Can't verify, and blocks nothing.
 checkedItem :: Facts -> ChecklistItem -> CheckedItem
 checkedItem facts item
   | not applies = result NotApplicable Nothing False
   | (_ : _) <- [found | Yes found <- answers] = result Present Nothing False
-  | why : _ <- [why | No why <- answers] = result Missing (Just why) blocks
+  | why : _ <- [why | No why <- answers] = missing why
   | otherwise = result NotDecided Nothing blocks
   where
     applies = any (scopeHolds (factsKinds facts)) (itemAppliesTo item) && maybe True (`condition` facts) (itemTrigger item)
     answers = map (`signal` facts) (itemPresentIf item)
     blocks = condition (itemBlocks item) facts
+    missing why
+      | blocks && not (null blockingStates) && all (== PrivateEvidence) blockingStates = result CantVerify (Just why) False
+      | otherwise = result Missing (Just why) blocks
+    -- The states of the criteria whose own words make the item block, less
+    -- those that say how the Fund decides. An item that blocks on every
+    -- milestone blocks for no criterion in particular.
+    blockingStates =
+      [ criterionEvidenceState evidence
+      | itemBlocks item /= CondAlways
+      , criterion <- specCriteria (contextSpec context)
+      , condition (itemBlocks item) (alone criterion)
+      , evidence <- factsCriteria facts
+      , criterionEvidenceItem evidence == criterionId criterion
+      , criterionEvidenceState evidence /= Process
+      ]
+    -- the milestone as if the criterion were its only one
+    alone criterion = facts{factsContext = context{contextSpec = (contextSpec context){specCriteria = [criterion]}}}
+    context = factsContext facts
     result itemState why blocking =
       CheckedItem
         { checkedId = itemId item

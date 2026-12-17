@@ -188,6 +188,19 @@ spec = describe "Dfreview.Evidence.Decide" $ do
         mapped = aFinishedMap{evidenceMapMappings = [Mapping{mappingItem = "D1", mappingStatus = MapEvidence, mappingClaims = ["d1e001"]}]}
     missingItems (decide list context [] (Just mapped)) `shouldBe` []
 
+  it "decides node steps asked only for a criterion whose evidence went to the committee: EC-08 is CantVerify and nothing blocks" $ do
+    list <- theChecklist
+    let onTestNet = Criterion{criterionId = "A1", criterionKind = Acceptance, criterionText = "The demo runs on TestNet.", criterionLine = 1}
+        context =
+          theContext
+            { contextSpec = theSpec{M.specCriteria = [onTestNet]}
+            , contextDelivery = [aComment{reportBody = "The TestNet run and its logs went to the committee only."}]
+            }
+        private = EvidenceMap{evidenceMapFinished = True, evidenceMapMappings = [Mapping{mappingItem = "A1", mappingStatus = MapPrivate, mappingClaims = []}], evidenceMapClaims = []}
+        complete = decide list context [] (Just private)
+    [checkedState item | item <- completenessItems complete, checkedId item == "EC-08"] `shouldBe` [CantVerify]
+    missingItems complete `shouldBe` []
+
   it "decides an unfinished map: EC-G2 is NotDecided and nothing blocks" $ do
     list <- theChecklist
     let complete = decide list theContext [] (Just anUnfinishedMap)
