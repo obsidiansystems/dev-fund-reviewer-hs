@@ -112,7 +112,8 @@ refutePass root model budget caps transcript state
   | Map.null (agentVerdicts state) = pure Nothing
   | otherwise = do
       pass <- assessmentPass root "refute" caps transcript refuteTools (refuteFirst (agentFacts state) (agentClaims state) (agentVerdicts state))
-      Just <$> runPass model budget pass state
+      -- this pass sets no verdict of its own: it confirms or revises the ones it tried to break
+      Just <$> runPass model budget pass{passLimitNote = "Tool call limit reached. Confirm or revise the verdicts you tried to break, then call finish."} state
 
 -- The first messages -------------------------------------------------
 
