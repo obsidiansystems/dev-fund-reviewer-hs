@@ -11,6 +11,7 @@ module Dfreview.Eval.Sheet.Reveal
   , revealSheet
   , botLines
   , linesHash
+  , revealHash
   , orderProblem
   ) where
 
@@ -114,8 +115,8 @@ linesHash = digestOfJson
 -- | The hash of what a reveal recorded: the milestone, the hash of step 1,
 -- the hash of the lines, the time of the reveal and the flags as step 2
 -- holds them. The grader's judgments and notes are no part of it.
-revealHash :: Int -> Text -> Text -> Text -> [Text] -> Text
-revealHash issue step1' lines' revealedAt flags = digestOfJson (issue, step1', lines', revealedAt, flags)
+revealHash :: Step2 -> Text
+revealHash s = digestOfJson (step2Issue s, step2Step1Sha256 s, step2LinesSha256 s, step2RevealedAt s, step2Flags s)
 
 -- | Why a step 2's step 1 is not the one it was revealed from; 'Nothing'
 -- when it is. The scorer asks this wherever it reads a step 2: the first
@@ -148,34 +149,32 @@ revealSheet s1 rec now flags
         )
   | step1Issue s1 /= evalRecordIssue rec =
       Left ("step 1 is of " <> T.pack (show (step1Issue s1)) <> ", the result is of " <> T.pack (show (evalRecordIssue rec)))
-  | otherwise =
-      Right
-        Step2
-          { step2Sheet = "reveal"
-          , step2Version = 1
-          , step2Issue = evalRecordIssue rec
-          , step2Step1Sha256 = step1Hash s1
-          , step2LinesSha256 = linesHash revealedLines
-          , step2RevealedAt = revealedAt
-          , step2Flags = shownFlags
-          , step2RevealSha256 = revealHash (evalRecordIssue rec) (step1Hash s1) (linesHash revealedLines) revealedAt shownFlags
-          , step2Lines =
-              [ JudgedLine
-                  { judgedLineId = botLineId l
-                  , judgedLineKind = botLineKind l
-                  , judgedLineItem = botLineItem l
-                  , judgedLineText = botLineText l
-                  , judgedLineJudgment = Nothing
-                  , judgedLineNote = ""
-                  }
-              | l <- revealedLines
-              ]
-          }
+  | otherwise = Right recorded{step2RevealSha256 = revealHash recorded}
   where
     gaps = step1Gaps s1
-    revealedAt = T.pack (formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%SZ" now)
     revealedLines = botLines rec
-    shownFlags = sort (nub flags)
+    recorded =
+      Step2
+        { step2Sheet = "reveal"
+        , step2Version = 1
+        , step2Issue = evalRecordIssue rec
+        , step2Step1Sha256 = step1Hash s1
+        , step2LinesSha256 = linesHash revealedLines
+        , step2RevealedAt = T.pack (formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%SZ" now)
+        , step2Flags = sort (nub flags)
+        , step2RevealSha256 = ""
+        , step2Lines =
+            [ JudgedLine
+                { judgedLineId = botLineId l
+                , judgedLineKind = botLineKind l
+                , judgedLineItem = botLineItem l
+                , judgedLineText = botLineText l
+                , judgedLineJudgment = Nothing
+                , judgedLineNote = ""
+                }
+            | l <- revealedLines
+            ]
+        }
 
 -- | Every line of the bot's output a grader judges: verdicts and
 -- heads-ups, the evidence items the comment lists, with the criteria it

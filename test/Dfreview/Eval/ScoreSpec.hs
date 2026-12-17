@@ -1,15 +1,18 @@
 module Dfreview.Eval.ScoreSpec (spec) where
 
+import Data.Either (isLeft)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Eval.Frame (Stratum (..))
 import Dfreview.Eval.Outcome (Outcome (..), acceptable, agrees)
+import Dfreview.Eval.Run (EvalRecord (..))
 import Dfreview.Eval.Score
-import Dfreview.Eval.Score.M1 (Count (..), atBar, m1Bar)
+import Dfreview.Eval.Score.M1 (Count (..), atBar, m1Bar, m1Milestone)
 import Dfreview.Eval.Sheet
+import Dfreview.Eval.Sheet.Reveal (JudgedLine (..), Judgment (..), Step2 (..), revealSheet)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), Spend (..))
 import Dfreview.Types.Evidence
-import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..))
+import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..))
 import Test.Hspec
 
 criterion :: Text -> Maybe GraderVerdict -> Maybe Bool -> Maybe Bool -> SheetCriterion
@@ -116,6 +119,14 @@ spec = describe "Dfreview.Eval.Score" $ do
 
     it "is 0.85" $ m1Bar `shouldBe` 0.85
 
+  describe "m1Milestone" $
+    it "refuses a step 2 changed after the reveal: a judged line taken out, or the time it recorded" $
+      case judgedAs [("verdict:A1", JudgmentWrong), ("evidence:EC-08", JudgmentCorrect)] of
+        Left why -> expectationFailure (T.unpack why)
+        Right step2 -> do
+          m1Milestone step1 step2{step2Lines = drop 1 (step2Lines step2)} measured `shouldSatisfy` isLeft
+          m1Milestone step1 step2{step2RevealedAt = "2026-11-01T00:00:00Z"} measured `shouldSatisfy` isLeft
+
   describe "summarize" $ do
     it "reports the catch share and the weighted overall" $ do
       let ms =
@@ -127,6 +138,49 @@ spec = describe "Dfreview.Eval.Score" $ do
       summaryOverall s `shouldSatisfy` \case
         Just v -> v > 0.9
         Nothing -> False
+
+-- | A complete step 1 of an accepted milestone: the grader finds A1 met
+-- and A2 not met, and the bot could have checked both.
+step1 :: Step1
+step1 =
+  Step1
+    { step1Sheet = "blind"
+    , step1Version = 1
+    , step1Issue = 7
+    , step1Title = "Test milestone 1"
+    , step1Url = "https://example.test/issues/7"
+    , step1Cutoff = Nothing
+    , step1Stratum = Just Accepted
+    , step1CriteriaSource = "the approved proposal"
+    , step1Delivery = []
+    , step1Links = []
+    , step1Criteria = [criterion "A1" (Just GraderMet) (Just True) (Just False), criterion "A2" (Just GraderNotMet) (Just True) (Just False)]
+    , step1Problems = Nothing
+    , step1Flags = []
+    , step1Grader = ""
+    , step1RecordedAt = ""
+    , step1Salt = "00"
+    }
+
+-- | A run that gave A1 a Met and A2 no verdict, and found the release link
+-- missing.
+measured :: EvalRecord
+measured =
+  EvalRecord
+    { recordIssue = 7
+    , recordCutoff = Nothing
+    , recordChecks = Nothing
+    , recordEvidence = Just (evidenceWith [CheckedItem{checkedId = "EC-08", checkedTitle = "Release link", checkedState = Missing, checkedBlocks = True, checkedWhy = Nothing, checkedAsk = "Add a link to the release."}])
+    , recordAssessment = Just Assessment{assessmentVerdicts = [itemVerdict "A1" Met], assessmentClaims = [], assessmentModel = "", assessmentStopped = Nothing}
+    , recordError = Nothing
+    }
+
+-- | Step 2 of 'step1' and the measured run, with the grader's judgment of
+-- each line named by its id; a line not named stays unjudged.
+judgedAs :: [(Text, Judgment)] -> Either Text Step2
+judgedAs marks = do
+  step2 <- revealSheet step1 measured (read "2026-12-01 00:00:00 UTC") []
+  pure step2{step2Lines = [l{judgedLineJudgment = lookup (judgedLineId l) marks} | l <- step2Lines step2]}
 
 evidenceWith :: [CheckedItem] -> EvidenceArtifact
 evidenceWith items =
