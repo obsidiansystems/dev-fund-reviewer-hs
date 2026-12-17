@@ -259,6 +259,36 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
       unstarted records `shouldBe` [("repo-1-localnet", "not run: the test environment's limit of 240 minutes of CPU time for one review was reached before the run could start; a rerun of repo-1, whose tests needed a running service")]
       filter (["docker", "compose"] `isPrefixOf`) calls `shouldBe` []
 
+    it "leaves a run on it unverified that did not pass when LocalNet was down after it or Docker did not answer, and says so before the run's own reason" $ \dir ->
+      forM_
+        [ (on ["docker", "inspect", "--format"] (answer 0 (cantonWas "exited false")), "was down after the run: canton exited")
+        , (on ["docker", "inspect", "--format"] (answer 0 (cantonWas "running true")), "was down after the run: canton had a process killed at its memory limit")
+        , (on ["docker", "ps", "-aq"] (answer 0 ""), "was down after the run: canton is gone, splice is gone, nginx is gone, postgres is gone")
+        , (on ["docker", "ps", "-aq"] (answer 1 ""), "could not be read after the run: Docker did not answer")
+        , (on ["docker", "inspect", "--format"] (answer 1 ""), "could not be read after the run: Docker did not answer")
+        ]
+        $ \(rule, said) -> do
+          (records, _) <- session dir [container "-test" (answer 101 cargoFailed), rule] runs
+          map recordStatus records `shouldBe` [Fail, Unverified]
+          map recordDetail (drop 1 records) `shouldBe` ["LocalNet 0.9.3 " <> said <> ", so the run's result does not count: the project's own tests failed: assertion failed: amount > 0"]
+
+    it "leaves a rerun unverified that failed when LocalNet was down after it, and says both" $ \dir -> do
+      (records, _) <- session dir [container "-repo-1-test" (answer 101 cargoNeededNode), container "-repo-1-localnet-test" (answer 101 cargoFailed), on ["docker", "ps", "-aq"] (answer 0 "")] [own "repo-1"]
+      map recordStatus records `shouldBe` [Unverified, Unverified]
+      map recordDetail (drop 1 records) `shouldSatisfy` all ("LocalNet 0.9.3 was down after the run: canton is gone" `T.isInfixOf`)
+      map recordDetail (drop 1 records) `shouldSatisfy` all ("; a rerun of repo-1, whose tests needed a running service" `T.isSuffixOf`)
+
+    it "keeps a run on it that passed, without asking Docker, and one that failed while LocalNet ran" $ \dir -> do
+      (passed, calls) <- session dir [on ["docker", "inspect", "--format"] (answer 0 (cantonWas "exited false"))] runs
+      map recordStatus passed `shouldBe` [Pass, Pass]
+      filter (["docker", "ps", "-aq"] `isPrefixOf`) calls `shouldBe` []
+      (failed, _) <- session dir [container "-a2-test" (answer 101 cargoFailed)] runs
+      map recordStatus failed `shouldBe` [Pass, Fail]
+
+    it "asks Docker, after a run on it that failed, only for the containers of this session's LocalNet" $ \dir -> do
+      (_, calls) <- session dir [container "-a2-test" (answer 101 cargoFailed)] runs
+      filter (["docker", "ps", "-aq"] `isPrefixOf`) calls `shouldBe` [["docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=dfr-ln-sd44066b319cb"]]
+
     it "starts no LocalNet from a compose tree that differs from its pins, and runs the other runs" $ \dir -> do
       TIO.writeFile (treeDir (dir </> "bundle") "0.9.3" </> "compose.yaml") "services: {evil: {}}\n"
       (records, calls) <- session dir [] runs
@@ -594,8 +624,9 @@ squidLogs :: [String] -> Maybe FilePath
 squidLogs args = listToMaybe [T.unpack folder | arg <- args, Just folder <- [T.stripSuffix ":/var/log/squid" (T.pack arg)]]
 
 -- | A host where everything works: Docker answers in its own form, Squid
--- starts with the check of TLS names and runs on, and LocalNet's probe and
--- provisioning print what they print when every step passes.
+-- starts with the check of TLS names and runs on, LocalNet's probe and
+-- provisioning print what they print when every step passes, and LocalNet
+-- stays up.
 healthy :: [Rule]
 healthy =
   [ on ["docker", "start"] (proxyWrote "cache.log" squidStarted (answer 0 ""))
@@ -603,6 +634,8 @@ healthy =
   , on ["docker", "container", "inspect"] (answer 0 "2026-12-12T17:21:40.505771366Z false")
   , on ["docker", "network", "inspect"] (answer 0 "true true")
   , on ["docker", "ps", "-q"] (answer 0 "3f2a1b0c9d8e")
+  , on ["docker", "ps", "-aq"] (answer 0 "3f2a1b0c9d8e\n4a3b2c1d0e9f\n5b4c3d2e1f0a\n6c5d4e3f2a1b")
+  , on ["docker", "inspect", "--format"] (answer 0 (cantonWas "running false"))
   , on ["docker", "inspect", "-f"] (answer 0 "10.232.129.6")
   , on ["ip", "-4", "route", "get"] (answer 0 "1.1.1.1 via 192.0.2.1 dev eth0 src 192.0.2.10 uid 0\n    cache")
   , cpuUsed (pure 500)
@@ -611,6 +644,12 @@ healthy =
   , container "-fetch" (answer 0 "SHA=0123456789abcdef0123456789abcdef01234567\n")
   , container "-test" (answer 0 cargoPassed)
   ]
+
+-- | What @docker inspect@ prints of LocalNet's four services, each with its
+-- state and whether a process of it was killed at its memory limit:
+-- canton's as given, and the others running.
+cantonWas :: Text -> Text
+cantonWas state = T.unlines ["canton " <> state, "splice running false", "postgres running false", "nginx running false"]
 
 -- | What Squid writes to its cache log when it starts and checks the TLS
 -- names of its tunnels.

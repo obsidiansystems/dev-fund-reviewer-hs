@@ -213,6 +213,7 @@ library
     Dfreview.Sandbox.Images
     Dfreview.Sandbox.Localnet
     Dfreview.Sandbox.Localnet.Attach
+    Dfreview.Sandbox.Localnet.Health
     Dfreview.Sandbox.Localnet.Provision
     Dfreview.Sandbox.Localnet.Tree
     Dfreview.Sandbox.Names

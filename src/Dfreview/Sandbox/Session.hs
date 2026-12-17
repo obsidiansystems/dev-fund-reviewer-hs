@@ -24,6 +24,7 @@ import Dfreview.Sandbox.Docker
 import Dfreview.Sandbox.Images (Images (..))
 import Dfreview.Sandbox.Localnet (LocalnetConfig (..), bringUpSeconds, withLocalnet)
 import Dfreview.Sandbox.Localnet.Attach (AttachConfig (..), attachLocalnet)
+import Dfreview.Sandbox.Localnet.Health (afterRun)
 import Dfreview.Sandbox.Localnet.Tree (pinsDir)
 import Dfreview.Sandbox.Names
 import Dfreview.Sandbox.Proxy (ProxyConfig (..), approvedHosts, withProxy)
@@ -130,7 +131,7 @@ runWithLocalnet open runs =
       bundles <- localnetRoot
       let localnet = localnetOf open bundles version
           runNetwork = runNetworkOf open
-          onLocalnet attached = each version (oneRun open (Just attached))
+          onLocalnet attached = each version (\run -> oneRun open (Just attached) run >>= afterRun commands localnet)
       started <- inTime (openEnd open) bringUpSeconds (windowEnded <> " before it could start") $ \seconds ->
         bracket (createNetwork commands config runNetwork) (\_ -> removeNetwork commands (internalName runNetwork)) $ \made ->
           if made

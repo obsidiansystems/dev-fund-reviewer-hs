@@ -22,6 +22,7 @@ module Dfreview.Sandbox.Localnet.Attach
   ( AttachConfig (..)
   , Attached (..)
   , attachLocalnet
+  , runServices
   , runHosts
   , loopbackNames
   , connectArgs
@@ -42,7 +43,7 @@ import Data.Time (UTCTime)
 import Dfreview.Process (cmd)
 import Dfreview.Sandbox.Docker (Commands (..), InternalNetwork (..), containerRemoveArgs, inTime, readLog, runDocker, windowEnded)
 import Dfreview.Sandbox.Localnet.Provision (Provisioned, localnetEnv, parseProvision, provisionEnv)
-import Dfreview.Sandbox.Names (Labels, labelArgs, sliceName)
+import Dfreview.Sandbox.Names (Labels, labelArgs, projectFilter, sliceName)
 import System.Directory (copyFile, createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.Posix.Files (setFileMode)
@@ -205,18 +206,8 @@ attachLocalnet commands end config = case runHosts (internalSubnet network) of
     inspectFormat = "{{.Internal}} {{index .Options \"com.docker.network.bridge.inhibit_ipv4\"}}"
 
     containerOf service =
-      commandsOutput
-        commands
-        ( cmd
-            "docker"
-            [ "ps"
-            , "-q"
-            , "--filter"
-            , "label=com.docker.compose.project=" <> T.unpack (attachProject config)
-            , "--filter"
-            , "label=com.docker.compose.service=" <> T.unpack service
-            ]
-        )
+      commandsOutput commands . cmd "docker" $
+        ["ps", "-q"] <> projectFilter (attachProject config) <> ["--filter", "label=com.docker.compose.service=" <> T.unpack service]
 
     connectServices hosts = go runServices
       where
