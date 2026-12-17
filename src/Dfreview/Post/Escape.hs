@@ -30,7 +30,7 @@ prose maxLen text = case spans text of
   [] -> plain maxLen text
   _ -> go 0 (spans text)
   where
-    go _ [] = ""
+    go at [] = safeText (T.drop at text)
     go at ((from, to) : rest) =
       safeText (T.take (from - at) (T.drop at text))
         <> codeWord (T.take (to - from - 2) (T.drop (from + 1) text))
