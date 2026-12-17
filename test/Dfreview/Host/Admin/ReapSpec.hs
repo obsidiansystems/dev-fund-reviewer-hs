@@ -3,10 +3,12 @@
 module Dfreview.Host.Admin.ReapSpec (spec) where
 
 import Data.Aeson (Value, object, (.=))
+import Data.Either (isLeft)
 import Data.Text (Text)
 import Dfreview.Host.Admin.Daemon (withRuntime, withoutRuntime)
 import Dfreview.Host.Admin.Images
 import Dfreview.Host.Admin.Reap
+import Dfreview.Process (Finished (..))
 import Test.Hspec
 
 spec :: Spec
@@ -27,6 +29,10 @@ spec = do
 
     it "never expires a resource whose deadline it cannot read" $
       map (expired 999999 900) (drop 2 resources) `shouldBe` [False]
+
+    it "reads a listing that Docker could not make as a failure, not as no resources" $
+      readListing Container Finished{finishedExit = 1, finishedOut = "", finishedErr = "Cannot connect to the Docker daemon"}
+        `shouldSatisfy` isLeft
 
   describe "Dfreview.Host.Admin.Daemon" $ do
     let runsc = object ["path" .= ("/usr/bin/runsc" :: Text)]

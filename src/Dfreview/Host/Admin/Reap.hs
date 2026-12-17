@@ -15,6 +15,7 @@ module Dfreview.Host.Admin.Reap
   , parseResources
   , owned
   , expired
+  , readListing
   , listResources
   , removeResource
   , resourceText
@@ -24,12 +25,11 @@ module Dfreview.Host.Admin.Reap
 
 import Control.Monad (filterM, forM_, unless, when)
 import Data.List (nub)
-import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Data.Time.Clock.POSIX (getPOSIXTime, utcTimeToPOSIXSeconds)
-import Dfreview.Process (Cmd, Finished (..), cmd, output, run)
+import Dfreview.Process (Cmd, Finished (..), cmd, run)
 import Dfreview.Sandbox.Disk (removeSessionDir)
 import Dfreview.Sandbox.Names (deadlineLabel, isSessionDirName, ownedPrefix, sandboxRoot, sessionLabel)
 import System.Directory (doesDirectoryExist, getModificationTime, listDirectory)
@@ -96,9 +96,21 @@ expired now margin resource = case resourceDeadline resource of
   Just deadline -> now - deadline > margin
   Nothing -> False
 
--- | The Docker resources of one kind that carry the bot's labels.
+-- | The resources a listing of one kind found, or why Docker could not
+-- list them. A failed listing is not read as no resources: the reaper
+-- would then take the folder of a session that is still running for one
+-- that no container uses.
+readListing :: Kind -> Finished -> Either Text [Resource]
+readListing kind finished
+  | finishedExit finished == 0 = Right (parseResources kind (finishedOut finished))
+  | otherwise = Left ("docker could not list the " <> T.toLower (T.pack (show kind)) <> "s: " <> T.strip (finishedErr finished))
+
+-- | The Docker resources of one kind that carry the bot's labels. A
+-- listing that fails stops the program before it removes anything.
 listResources :: Kind -> IO [Resource]
-listResources kind = parseResources kind . fromMaybe "" <$> output (listCommand kind)
+listResources kind = do
+  finished <- run (listCommand kind)
+  either (fail . T.unpack) pure (readListing kind finished)
 
 -- | A resource in words, for the messages of the reaper and the cleanup.
 resourceText :: Resource -> Text
