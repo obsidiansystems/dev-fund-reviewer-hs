@@ -43,9 +43,12 @@ spec = do
       licenseFile ["vendor/dep/LICENSE"] `shouldBe` Nothing
     it "finds a licence spelled with a c" $
       licenseFile ["LICENCE.md"] `shouldBe` Just "LICENCE.md"
-  describe "pathChecks" $
+  describe "pathChecks" $ do
     it "leaves a path unverified, not missing, while a delivered tree could not be read" $
-      map checkStatus (pathChecks Map.empty ["src/main.rs"] [(delivered "acme/sdk", Just ["README.md"]), (delivered "acme/cli", Nothing)])
+      map checkStatus (pathChecks Map.empty ["src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"]), (delivered "acme/cli", Nothing)])
+        `shouldBe` [Unverified]
+    it "leaves a path unverified, not missing, while the cited version of a delivered repository could not be looked up" $
+      map checkStatus (pathChecks Map.empty ["src/main.rs"] ["acme/cli"] [(delivered "acme/sdk", Just ["README.md"])])
         `shouldBe` [Unverified]
   describe "licenseChecks" $
     it "leaves the license of a delivered tree that could not be read unverified" $

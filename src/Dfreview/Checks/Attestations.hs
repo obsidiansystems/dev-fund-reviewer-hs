@@ -217,7 +217,7 @@ traceCheck input runCommits (blockLine, blockText) = do
   let targets = contextTargets (inputContext input)
       commitCheck = commitVerdict (inputRules input) blockLine targets (logCommits blockText) runCommits
       testNames = take 50 (logTests blockText)
-      unread = [targetRepo target | target <- targets, isNothing (workspaceFiles (inputWorkspace input) (targetRepo target))]
+      unread = [targetRepo target | target <- targets, isNothing (workspaceFiles (inputWorkspace input) (targetRepo target))] <> inputUnresolved input
   missing <- missingTests input targets testNames
   pure (commitCheck : missingCheck (inputRules input) blockLine unread missing)
 

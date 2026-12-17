@@ -19,4 +19,7 @@ data CheckInput = CheckInput
   , inputWorkspace :: Workspace
   -- ^ The delivered code on disk.
   , inputGrantees :: [Text]
+  , inputUnresolved :: [Text]
+  -- ^ The delivered repositories whose cited tag or commit could not be
+  -- looked up, so that none of their code was read.
   }
