@@ -29,6 +29,7 @@ spec = do
       claimTrust claim `shouldBe` Harness
       claimQuote claim `shouldBe` Just "line one\nlet x = Widget;"
       claimSources claim `shouldBe` [blob "#L1-L2"]
+      claimSummary claim `shouldBe` "src/main.rs lines 1 to 2 at acme/widget@aaaaaaaaaaaa"
     it "is Stated when the commit was not shown to be there at the report" $ do
       claim <- expectRight =<< verifyClaim sources facts (TextAtRef "acme/late" "src/main.rs" 1 2)
       claimStanding claim `shouldBe` Stated

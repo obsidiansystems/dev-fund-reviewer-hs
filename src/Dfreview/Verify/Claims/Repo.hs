@@ -32,7 +32,7 @@ verifyText sources facts input repo path from to = case targetOf facts repo of
               input
               Harness
               (standingAt target)
-              (T.pack (show (to - from + 1)) <> " lines of " <> T.pack path <> " at " <> targetRepo target <> "@" <> shortSha target)
+              (T.pack path <> (if from == to then " line " <> T.pack (show from) else " lines " <> T.pack (show from) <> " to " <> T.pack (show to)) <> " at " <> targetRepo target <> "@" <> shortSha target)
               (quoteText sliced)
               [blobUrl (targetRepo target) (targetSha target) (T.pack path) (Just (from, to))]
           )
