@@ -140,6 +140,14 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalVersionsStated (factsOf (reviewOf [] "Built with Daml SDK 3.4.9 and tested against Canton 3.5.7." []) [])
         `shouldBe` Yes "versions (Daml SDK 3.4.9 and Canton 3.5.7)"
 
+    it "takes a toolchain only by its own name, not a participant node or a speed" $
+      signal SignalVersionsStated (factsOf (reviewOf [] "The participant node 12 restarted, and we go 1.5 times faster on Canton 3.5.7." []) [])
+        `shouldBe` Yes "versions (Canton 3.5.7)"
+
+    it "finds the Rust, Go and Node versions it states, a Rust version in bold too, and takes no rust-version key for one" $
+      signal SignalVersionsStated (factsOf (reviewOf [] "Cargo.toml sets the rust-version, Rust **1.88**, and the CLI needs Go 1.22 and Node.js 22+." []) [])
+        `shouldBe` Yes "versions (Rust 1.88, Go 1.22 and Node.js 22)"
+
   describe "the signal that a paragraph on security has something a reader can open" $ do
     it "credits a paragraph on the security review that holds a link" $
       signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])

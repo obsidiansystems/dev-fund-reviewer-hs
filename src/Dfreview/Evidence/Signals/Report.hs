@@ -179,7 +179,8 @@ versionsStated facts
   | null said = No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
   | otherwise = Yes ("versions (" <> sentenceList said <> ")")
   where
-    said = take 3 (statedVersions (allText facts) <> statedVersions (readmeText facts))
+    said = take 3 (concatMap versionsIn [allText facts, readmeText facts])
+    versionsIn text = statedVersions text <> toolchainVersions text
 
 -- | The versions the text states, each once.
 statedVersions :: Text -> [Text]
@@ -191,6 +192,15 @@ statedVersions text = nub [T.strip v | v <- allMatches versionPattern text]
             <> "|\\b(?:Canton|Splice)\\s+v?\\d+\\.\\d+(?:\\.\\d+)?\\b"
             <> "|\\b(?:Daml-)?LF\\s*[12]\\.\\d+\\b|\\bLedger API v2\\b|\\bMSRV\\b"
         )
+
+-- | The Node, Go and Rust versions the text states, each once, named as a
+-- reader names them: "Rust **1.88**" is Rust 1.88. Only the tools' own
+-- names count, so "the participant node 12" and "we go 1.5 times faster"
+-- state none.
+toolchainVersions :: Text -> [Text]
+toolchainVersions text = nub [T.unwords (T.words (T.filter (/= '*') v)) | v <- allMatches toolchainPattern text]
+  where
+    toolchainPattern = regex "\\bNode(?:\\.js)?\\s*(?:>=?\\s*)?v?\\d{2}\\b|\\bGo\\s+1\\.\\d+\\b|\\bRust\\s+(?:\\*\\*)?1\\.\\d+(?:\\.\\d+)?\\b"
 
 -- | The files the report names are in the delivered commit: an MS-FILES
 -- failure says which are not.
