@@ -89,7 +89,7 @@ The cutoff is the time of the issue's first delivery comment. The bot sees the i
 
 ## 7. Grading and scoring
 
-A grader from outside both teams grades each run in two steps.
+A grader from outside both teams grades each run in two steps. `eval/GRADER.md` gives the grader the commands in the order they are run.
 
 **Step 1 (blind).** The grader receives a sheet that lists the criteria as the bot read them, the links in the delivery report, and the address and time of each delivery comment. The sheet contains none of the bot's checks, verdicts or notes. For each criterion, the grader records their own verdict, whether the criterion could have been checked at all, and whether it needs a quality judgement. For a sent-back milestone, the grader also records the problems that the reviewers raised.
 

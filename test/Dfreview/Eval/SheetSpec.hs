@@ -1,8 +1,11 @@
 module Dfreview.Eval.SheetSpec (spec) where
 
+import Data.Aeson.Text (encodeToLazyText)
 import Data.Either (isLeft)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.IO qualified as TIO
+import Data.Text.Lazy qualified as TL
 import Dfreview.Eval.Frame (Stratum (..))
 import Dfreview.Eval.Outcome (Outcome (..))
 import Dfreview.Eval.Run (EvalRecord (..), readRecord)
@@ -253,6 +256,18 @@ spec = describe "Dfreview.Eval.Sheet" $ do
                    , "Checks that could not finish. **acme/app.** tag v1 is at a\\_b. MS-REF, a tool rule"
                    , "Passed checks. **acme/lib.** tag v1 is at a\\_b. MS-REF, a tool rule"
                    ]
+
+    it "writes for the tests' data the line of each kind that eval/GRADER.md shows" $ do
+      page <- TIO.readFile "eval/GRADER.md"
+      rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+      let gate = GateResult{gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}
+          passed = Check{checkRule = "MS-LICENSE", checkStatus = Pass, checkSubject = "acme/widget", checkDetail = "LICENSE is in acme/widget at a1b2c3d4e5f6.", checkSeverity = Info, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing}
+          gated = rec{recordChecks = (\c -> c{checksGates = [gate], checksChecks = [passed]}) <$> recordChecks rec}
+          -- the verdict, the heads-up and the first evidence item of 'shown',
+          -- and the fixture's Can't verify with a gate and a code check
+          written = take 3 (botLines shown) <> botLines gated
+          asWritten l = "\"text\": " <> TL.toStrict (encodeToLazyText (botLineText l))
+      [l | l <- written, not (asWritten l `T.isInfixOf` page)] `shouldBe` []
 
   describe "orderProblem" $ do
     it "refuses a step 1 changed after the reveal" $ do
