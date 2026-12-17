@@ -31,7 +31,7 @@ import Dfreview.GitHub (Comment (..))
 import Dfreview.Job.Env (Env (..), writeResult)
 import Dfreview.State (recordRun, refundRun)
 import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..), reactionWord, redecide)
-import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, proposalAreas, readFacts)
+import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), Who (..), botLoginFor, proposalAreas, readFacts)
 import Dfreview.Trigger.History (capRefusal, dispatchedBefore, readRunsOfDay)
 import Dfreview.Trigger.Status (statusLine, withStatusAndState, withStatusLine)
 import Dfreview.Types.People (FundLists (..), Tagging (..))
@@ -70,6 +70,8 @@ data StartFacts = StartFacts
   , startFactsGrantees :: [Text]
   , startFactsChampions :: [Text]
   , startFactsReviewers :: [Text]
+  , startFactsTeamStaff :: Text -> Bool
+  -- ^ Whether the Fund's lists make a login staff of one of the two teams.
   , startFactsTagging :: Tagging
   , startFactsAreas :: [Text]
   , startFactsBot :: BotInfo
@@ -110,6 +112,7 @@ startJob env options = do
           , startFactsGrantees = factsGrantees facts
           , startFactsChampions = factsChampions facts
           , startFactsReviewers = factsReviewers facts
+          , startFactsTeamStaff = whoTeamStaff (factsWho facts)
           , startFactsTagging = tagging
           , startFactsAreas = areas
           , startFactsBot = BotInfo{botLogin = botLogin, botCommit = commit, botVersion = toolVersion}
@@ -264,6 +267,7 @@ runInfo facts request =
     { runTrigger = requestTrigger request
     , runMode = requestMode request
     , runStarter = requestStarter request
+    , runTeamStaff = Just (maybe False (startFactsTeamStaff facts) (requestStarter request))
     , runForce = requestForce request
     , runCharged = requestCharged request
     , runCommentId = requestCommentId request
@@ -279,6 +283,7 @@ dispatchRunInfo facts =
     , runTrigger = optTrigger options
     , runMode = optMode options
     , runStarter = optActor options
+    , runTeamStaff = Just (maybe False (startFactsTeamStaff facts) (optActor options))
     , runForce = False
     , runCharged = False
     , runCommentId = optComment options

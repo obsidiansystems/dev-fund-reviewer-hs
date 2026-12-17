@@ -13,7 +13,7 @@ import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (.
 import Dfreview.Trigger qualified as Trigger
 import Dfreview.Trigger.Status (statusLineOf)
 import Dfreview.Types.People (noTagging)
-import Dfreview.Types.Run (BotInfo (..), Mode (..), Trigger (..))
+import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
 import Dfreview.Types.Writes (CommentWrite (..), Reaction (..), StartArtifact (..))
 import Test.Hspec
@@ -65,6 +65,7 @@ facts =
     , startFactsGrantees = ["grantee"]
     , startFactsChampions = ["champ"]
     , startFactsReviewers = ["reviewer"]
+    , startFactsTeamStaff = (== "staff")
     , startFactsTagging = noTagging
     , startFactsAreas = ["area"]
     , startFactsBot = BotInfo "dev-fund-reviewer[bot]" "abc123" "0.3.0"
@@ -158,6 +159,10 @@ spec = do
     it "records an uncharged, forced run of the measurement" $
       startState artifact
         `shouldBe` (emptyState 7){stateRuns = [RunEntry 9 at (Just "grantee") ByManual False False]}
+
+    it "records whether staff of either team started it" $ do
+      runTeamStaff (startRun artifact) `shouldBe` Just False
+      runTeamStaff (startRun (startArtifact facts (Start measurementRequest{requestStarter = Just "staff"}))) `shouldBe` Just True
 
   describe "startArtifact of a refusal" $ do
     let refusal = No (Refusal CodeClosed "The issue is closed. The grantee can start a review only on an open issue." Nothing)

@@ -83,6 +83,7 @@ start =
           , runTrigger = ByCommand
           , runMode = Review
           , runStarter = Just "alice"
+          , runTeamStaff = Just False
           , runForce = False
           , runCharged = True
           , runCommentId = Nothing
