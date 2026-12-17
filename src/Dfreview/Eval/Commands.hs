@@ -12,11 +12,11 @@ module Dfreview.Eval.Commands
   , runGate
   ) where
 
-import Control.Monad (filterM, forM)
+import Control.Monad (filterM, forM, forM_)
 import Data.Aeson (FromJSON, ToJSON)
 import Data.ByteString qualified as BS
 import Data.List (sort)
-import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -33,7 +33,7 @@ import Dfreview.Eval.Frame
 import Dfreview.Eval.Gate
 import Dfreview.Eval.Guard (Hit (..), guardRoot)
 import Dfreview.Eval.Ledger (Ledger, ownGrantIssues, readLedger, teamIssues)
-import Dfreview.Eval.Run (EvalRecord, evalRecordIssue, readRecord)
+import Dfreview.Eval.Run (EvalRecord, cutoffProblem, evalRecordIssue, readRecord)
 import Dfreview.Eval.Score
 import Dfreview.Eval.Score.M1 (Count (..), M1Counts, M1Totals (..), m1Bar, m1Milestone, m1Totals)
 import Dfreview.Eval.Sheet
@@ -181,7 +181,7 @@ runScore runsDir sheetsDir out = do
   let p = pool defaultPlan frame ledger
       weights = Weights{weightsAccepted = length (poolAccepted p), weightsSentBack = length (poolSentBack p)}
   dirs <- subdirs runsDir
-  scored <- forM dirs (scoreOne sheetsDir)
+  scored <- forM dirs (scoreOne frame sheetsDir)
   heldOut <- heldOutNumbers
   let scores = [score | (score, _, _) <- scored]
       m1 = [counts | (_, Just counts, _) <- scored]
@@ -222,11 +222,13 @@ localnetRanIn dir = do
         (Right accepted, Right result) -> isNothing (assessSandboxRefused accepted) && ranOnLocalnet result
         _ -> False
 
-scoreOne :: FilePath -> FilePath -> IO (MilestoneScore, Maybe M1Counts, Bool)
-scoreOne sheetsDir dir = do
+scoreOne :: Frame -> FilePath -> FilePath -> IO (MilestoneScore, Maybe M1Counts, Bool)
+scoreOne frame sheetsDir dir = do
   rec <- readRun dir
   let issue = evalRecordIssue rec
+      delivered = listToMaybe [deliveryAt d | i <- frameIssues frame, frameIssueNumber i == issue, Just d <- [frameIssueDelivery i]]
   step1 <- readSheet sheetsDir issue "step1" >>= maybe (fail ("no step1 sheet for issue " <> show issue)) pure
+  forM_ (cutoffProblem delivered (step1Cutoff step1) rec) (fail . T.unpack)
   step2 <- readSheet sheetsDir issue "step2"
   counts <- case step2 of
     Nothing -> pure Nothing

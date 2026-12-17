@@ -8,10 +8,12 @@ module Dfreview.Eval.Run
   , readRecord
   , evalRecordIssue
   , evalRecordCutoff
+  , cutoffProblem
   ) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Json (readJsonFile)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
@@ -42,6 +44,22 @@ evalRecordIssue = recordIssue
 -- only up to it.
 evalRecordCutoff :: EvalRecord -> Maybe Text
 evalRecordCutoff = recordCutoff
+
+-- | Why a run did not see the milestone as its sheet did; 'Nothing' when
+-- it did. Its cutoff must be the one step 1 was made at and, where the
+-- frame has it, the time of the first delivery comment (eval/METHOD.md
+-- section 6): a run past it read the reviewers' later comments.
+cutoffProblem :: Maybe UTCTime -> Maybe Text -> EvalRecord -> Maybe Text
+cutoffProblem delivered sheetCutoff rec
+  | recordCutoff rec /= sheetCutoff =
+      Just ("the run of " <> issue <> " saw the issue " <> upTo (recordCutoff rec) <> ", and step 1 " <> upTo sheetCutoff)
+  | Just at <- delivered
+  , recordCutoff rec /= Just (T.pack (iso8601Show at)) =
+      Just ("the run of " <> issue <> " saw the issue " <> upTo (recordCutoff rec) <> ", not up to its first delivery comment at " <> T.pack (iso8601Show at))
+  | otherwise = Nothing
+  where
+    issue = T.pack (show (recordIssue rec))
+    upTo = maybe "as it is now" ("up to " <>)
 
 -- | Read one milestone's record from a run folder. A file a job did not
 -- write stays 'Nothing'.
