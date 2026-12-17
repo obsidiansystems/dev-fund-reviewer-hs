@@ -5,12 +5,16 @@
 -- bot's state in its own comment, the Fund's lists, the milestone's spec
 -- and its grantee set. What it starts it leaves as two job outputs for the
 -- workflow's other jobs: @runs@, the reviews to dispatch, and @acks@, the
--- comments to react to. It writes to GitHub itself never.
+-- comments to react to; the daily pass also leaves @skipped@, whether it
+-- skipped an issue it could not read. It writes to GitHub itself never.
 module Dfreview.Job.Route
   ( routeJob
+  , dailyRuns
+  , readFailure
   , outputJson
   ) where
 
+import Control.Exception (SomeAsyncException, SomeException, displayException, fromException, tryJust)
 import Data.Aeson (Value, object, toJSON, (.=))
 import Data.Aeson qualified as Aeson
 import Data.ByteString.Lazy qualified as BL
@@ -18,6 +22,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8)
+import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime, addUTCTime, getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Artifact (writeOutput)
@@ -33,6 +38,7 @@ import Dfreview.Trigger.Payload (Payload, eventOf)
 import Dfreview.Types.People (FundLists)
 import Dfreview.Types.Run (Mode (..))
 import System.Environment (lookupEnv)
+import System.IO (stderr)
 
 -- The job -----------------------------------------------------------------
 
@@ -65,23 +71,54 @@ routeEvent root gh now botLogin label runsPerDay event = do
   writeOutputs runs (acksOf decision (eventCommentId event))
 
 -- | The daily pass: open milestone issues of the Fund's repository that
--- changed in the last 48 hours, each decided by 'dailyDecision'. At most 50
--- runs, as the dispatch job's checks allow.
+-- changed in the last 48 hours, each decided by 'dailyDecision'. An issue
+-- that cannot be read is skipped with an error that names it, so that it
+-- does not stop the pass for the others; @skipped@ then has the dispatch
+-- job fail the run once it has dispatched theirs.
 routeDaily :: Root -> GitHub -> UTCTime -> Text -> Text -> Int -> IO ()
 routeDaily root gh now botLogin label runsPerDay = do
   lists <- readLists root gh
   let since = addUTCTime (-(48 * 3600)) now
   issues <- listIssues gh since
   let candidates = [issue | issue <- issues, isMilestoneIssue issue, issueUpdatedAt issue >= since]
-  facts <- mapM (\issue -> readFactsWithLists gh (factOptions (issueNumber issue) now botLogin label runsPerDay) lists) candidates
-  let runs =
-        take
-          50
-          [ runValue (whoIssue (factsWho f)) start
-          | f <- facts
-          , Start start <- [dailyDecision (factsWho f) (whoReportHash (factsWho f))]
-          ]
+  outcomes <- mapM (readWho lists) candidates
+  let (runs, skipped) = dailyRuns outcomes
   writeOutputs runs []
+  writeOutput "skipped" (if null skipped then "false" else "true")
+  mapM_ (TIO.hPutStrLn stderr) skipped
+  where
+    readWho lists issue = do
+      outcome <- tryJust readFailure (readFactsWithLists gh (factOptions (issueNumber issue) now botLogin label runsPerDay) lists)
+      pure $ case outcome of
+        Left problem -> Left (issueNumber issue, T.pack (displayException problem))
+        Right facts -> Right (factsWho facts)
+
+-- | The runs the daily pass dispatches, from each issue's facts or its
+-- number and why they could not be read, and for each issue it skips for
+-- that reason an error line, which GitHub shows on the run. At most 50
+-- runs, as the dispatch job's checks allow.
+dailyRuns :: [Either (Int, Text) Who] -> ([Value], [Text])
+dailyRuns outcomes = (take 50 runs, skipped)
+  where
+    runs =
+      [ runValue (whoIssue who) start
+      | Right who <- outcomes
+      , Start start <- [dailyDecision who (whoReportHash who)]
+      ]
+    -- one line each, so that nothing a read gave can start a workflow command
+    skipped =
+      [ "::error::Daily pass: issue " <> T.pack (show n) <> " is skipped, as it could not be read: " <> T.takeWhile (`notElem` ['\n', '\r']) why
+      | Left (n, why) <- outcomes
+      ]
+
+-- | A failed read of an issue, which the daily pass skips: any exception
+-- the read throws but an asynchronous one, such as an interrupt outside a
+-- request to GitHub, which stops the pass. During a request the GitHub
+-- client takes an interrupt for a failed request, and the pass goes on.
+readFailure :: SomeException -> Maybe SomeException
+readFailure problem = case fromException problem of
+  Just (_ :: SomeAsyncException) -> Nothing
+  Nothing -> Just problem
 
 factOptions :: Int -> UTCTime -> Text -> Text -> Int -> FactOptions
 factOptions n now botLogin label runsPerDay =
