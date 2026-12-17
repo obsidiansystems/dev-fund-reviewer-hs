@@ -21,8 +21,10 @@ import Dfreview.Json (recordOptions)
 import GHC.Generics (Generic)
 
 newtype BoardQuery = BoardQuery {queryOrganization :: Maybe OrgNode}
+  deriving stock (Eq, Show)
 
 newtype OrgNode = OrgNode {orgProjectV2 :: Maybe ProjectNode}
+  deriving stock (Eq, Show)
 
 data ProjectNode = ProjectNode
   { projectNodeId :: Text
@@ -30,7 +32,7 @@ data ProjectNode = ProjectNode
   , projectNodeClosed :: Bool
   , projectNodeField :: Maybe FieldNode
   }
-  deriving stock Generic
+  deriving stock (Eq, Show, Generic)
 
 data FieldNode = FieldNode
   { fieldNodeType :: Text
@@ -38,12 +40,13 @@ data FieldNode = FieldNode
   , fieldNodeName :: Text
   , fieldNodeOptions :: [OptionNode]
   }
+  deriving stock (Eq, Show)
 
 data OptionNode = OptionNode
   { optionNodeId :: Text
   , optionNodeName :: Text
   }
-  deriving stock Generic
+  deriving stock (Eq, Show, Generic)
 
 instance FromJSON BoardQuery where
   parseJSON = withObject "board" $ \o -> BoardQuery <$> o .:? "organization"
