@@ -55,8 +55,8 @@ data Composition = Composition
   , compositionLocalnet :: [Int]
   -- ^ Those of the other grants' milestones with LocalNet steps the bot ran.
   , compositionNotCounted :: [Int]
-  -- ^ Scored milestones that are held out, or belong to another grant of
-  -- one of the two teams.
+  -- ^ Scored milestones that are held out, or are one of the two teams'
+  -- own other than this grant's.
   , compositionUnrevealed :: [Int]
   -- ^ Milestones the grader has not yet seen the bot's lines of.
   , compositionProblems :: [Text]
@@ -72,7 +72,7 @@ meetsComposition :: Composition -> Bool
 meetsComposition = null . compositionProblems
 
 -- | The composition of a measurement, from this grant's own issues, the
--- issues of the two teams' other grants, and the held-out issues with
+-- issues of the two teams' own milestones, and the held-out issues with
 -- their twins ('Nothing' while there is no draw).
 composition :: Set Int -> Set Int -> Maybe (Set Int) -> [Measured] -> Composition
 composition own teams heldOut measured =
@@ -105,7 +105,7 @@ composition own teams heldOut measured =
           <> [ numbers notCounted
                  <> " "
                  <> (if length notCounted == 1 then "does" else "do")
-                 <> " not count: held out, or a milestone of another grant of one of the two teams."
+                 <> " not count: held out, or one of the two teams' own milestones."
              | not (null notCounted)
              ]
           <> [ numbers unrevealed

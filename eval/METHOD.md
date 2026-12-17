@@ -133,6 +133,14 @@ For the grant's Milestone 1 measurement, each line of the bot's report is scored
 
 The bar is 85%, computed in integers as `correct * 100 >= total * 85`. A report with no lines does not pass. The summary gives the score for all lines, for verdict lines alone, and for evidence lines alone.
 
+### What the Milestone 1 measurement counts
+
+The measurement scores this grant's own delivery and at least ten milestones of other grants, three of them with LocalNet steps that the bot ran (REQ-2 in `docs/requirements-m1.md`). Held-out milestones, their twins and the two teams' own milestones (the ledger's `team` and `teamAffiliated`) do not count.
+
+The grader, or someone outside both teams whom the grader names, starts each run with the command of section 6 and `--actor` with their GitHub login. A run that staff of either team started does not count.
+
+The one exception is this grant's own milestone, issue 1141 (Milestone 1): it is graded from the review the bot posted on its issue, whoever started that review. The ledger lists it under pull request 912 with 1142 and 1143, Milestones 2 and 3, and the scorer counts a scored run of any of the three as the own delivery.
+
 ## 8. The tolerance and the gate
 
 `config/limits.json` sets the tolerance. A change fails the gate if, compared with the baseline:
