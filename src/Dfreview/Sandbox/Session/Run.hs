@@ -26,7 +26,8 @@ import Dfreview.Sandbox.Localnet.Attach (Attached (..), localnetPrelude)
 import Dfreview.Sandbox.Names
 import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
-import Dfreview.Sandbox.Proxy (HostGroups, accessLogLines, refusedHosts)
+import Dfreview.Sandbox.Proxy (HostGroups)
+import Dfreview.Sandbox.Proxy.Logs (accessLogLines, accessLogSize, refusedHosts)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), RunRecord (..))
 import System.Directory (createDirectoryIfMissing)
@@ -62,6 +63,8 @@ data Open = Open
   , openNumber :: Int
   -- ^ Which of the session subnets this session got.
   , openProxyUrl :: Text
+  , openProxyLog :: FilePath
+  -- ^ The folder where the proxy writes its logs.
   , openEnd :: UTCTime
   -- ^ When the session ends: 'testMinutesPerReview' after it opened, or at
   -- the review's deadline when that comes first.
@@ -177,9 +180,8 @@ startPhase open network run phase seconds = do
   createDirectoryIfMissing True dir
   setFileMode dir 0o777
   -- Runs go one at a time, so the lines the proxy logs during a fetch are
-  -- that fetch's own.
-  let proxyLog = if phase == Fetch then accessLogLines commands (proxyContainer (tagOf config)) (sessionDir config </> "proxy-access.log") else pure []
-  before <- length <$> proxyLog
+  -- that fetch's own: those after what its access log held before.
+  before <- accessLogSize (openProxyLog open)
   (code, timedOut) <-
     runOrKill
       commands
@@ -191,7 +193,7 @@ startPhase open network run phase seconds = do
       `onException` remove
   -- asked before the container is removed, and only after an exit that can mean it never started
   startedAt <- (if maybe False (`elem` startFailures) code then startTime else pure Nothing) `finally` remove
-  refused <- refusedHosts . drop before <$> proxyLog
+  refused <- if phase == Fetch then refusedHosts <$> accessLogLines (openProxyLog open) before else pure []
   logged <- readLog logFile
   pure $ case notStarted code startedAt logged of
     Just why -> Left why

@@ -1,7 +1,7 @@
 -- | The egress proxy of one session: the hosts its runs may fetch from,
--- the Squid configuration that lets nothing else through, the thin IO
--- that starts and stops the proxy container on the session's network, and
--- the reading of its access log for the hosts it refused.
+-- the Squid configuration that lets nothing else through, and the thin IO
+-- that starts and stops the proxy container on the session's network.
+-- "Dfreview.Sandbox.Proxy.Logs" reads what the proxy logs.
 module Dfreview.Sandbox.Proxy
   ( HostGroups (..)
   , loadHostGroups
@@ -9,8 +9,6 @@ module Dfreview.Sandbox.Proxy
   , squidConf
   , ProxyConfig (..)
   , withProxy
-  , accessLogLines
-  , refusedHosts
   ) where
 
 import Control.Exception (IOException, bracket, try)
@@ -25,7 +23,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Dfreview.Process (cmd)
-import Dfreview.Sandbox.Docker (Commands (..), containerRemoveArgs, readLog, runDocker)
+import Dfreview.Sandbox.Docker (Commands (..), containerRemoveArgs, runDocker)
 import Dfreview.Sandbox.Names (Labels, egressNetwork, labelArgs, resolvers, sliceName)
 import System.Directory (createDirectoryIfMissing, removeFile, removePathForcibly)
 import System.Environment (lookupEnv)
@@ -100,6 +98,9 @@ data ProxyConfig = ProxyConfig
   , proxyRuntime :: Text
   -- ^ The container runtime, gVisor's, which the proxy runs under too:
   -- it parses traffic from containers that run delivered code.
+  , proxyLogDir :: FilePath
+  -- ^ The folder where the proxy writes its logs, on the session's disk,
+  -- whose size limits them.
   }
   deriving stock (Eq, Show)
 
@@ -114,6 +115,9 @@ withProxy commands config = bracket start stop
   where
     start = do
       createDirectoryIfMissing True confDir
+      -- the proxy's unprivileged user must be able to write its logs there
+      createDirectoryIfMissing True (proxyLogDir config)
+      setFileMode (proxyLogDir config) 0o777
       writeSquidConf config
       TIO.writeFile (confDir </> "approved-hosts.txt") (T.unlines (filter validHost (proxyHosts config)))
       makeCertificate commands confDir
@@ -190,7 +194,7 @@ proxyCreateArgs config =
     , ["--cgroup-parent", T.unpack sliceName]
     , ["--network", T.unpack egressNetwork]
     , ["--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m"]
-    , ["--tmpfs", "/var/log/squid:rw,nosuid,nodev,size=256m"]
+    , ["-v", proxyLogDir config <> ":/var/log/squid"]
     , ["--tmpfs", "/var/cache/squid:rw,nosuid,nodev,size=64m"]
     , ["--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "65534:65534"]
     , ["--cpus", "1", "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "256"]
@@ -208,26 +212,3 @@ startProxy commands config = do
       connect = ["network", "connect", "--ip", T.unpack (proxyAddress config), T.unpack (proxyNetwork config), name]
   forM_ [proxyCreateArgs config, connect, ["start", name]] $ \args ->
     runDocker commands args 30 "/dev/null"
-
--- | The proxy's access log as it reads now, one request per line, copied
--- out through @scratch@; empty when the copy is not there.
-accessLogLines :: Commands -> Text -> FilePath -> IO [Text]
-accessLogLines commands container scratch = do
-  _ <- runDocker commands ["exec", T.unpack container, "cat", "/var/log/squid/access.log"] 30 scratch
-  filter (not . T.null) . T.lines <$> readLog scratch
-
--- | The hosts that lines of the access log show refused, each once: a
--- request Squid denied, or a tunnel it closed because the client's TLS
--- name was not approved. A line is in the @dfr@ format of
--- @sandbox/egress/squid.conf@: time, client, method, host:port, HTTP
--- status, Squid status, two byte counts, milliseconds, server, TLS step
--- and TLS name.
-refusedHosts :: [Text] -> [Text]
-refusedHosts = Set.toList . Set.fromList . concatMap refused
-  where
-    refused line = case T.words line of
-      (_ : _ : _ : target : httpStatus : squidStatus : rest)
-        | "DENIED" `T.isInfixOf` squidStatus || httpStatus == "403" -> [hostOf target]
-        | (_ : _ : _ : _ : step : name : _) <- rest, step == "terminate", name /= "-" -> [name]
-      _ -> []
-    hostOf target = T.takeWhile (/= ':') (fromMaybe target (T.stripPrefix "https://" target))

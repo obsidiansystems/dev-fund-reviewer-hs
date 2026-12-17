@@ -232,6 +232,7 @@ library
     Dfreview.Sandbox.Plan.Rust
     Dfreview.Sandbox.Project
     Dfreview.Sandbox.Proxy
+    Dfreview.Sandbox.Proxy.Logs
     Dfreview.Sandbox.Session
     Dfreview.Sandbox.Session.Run
     Dfreview.Sandbox.Shell
@@ -416,6 +417,7 @@ test-suite spec
     Dfreview.Sandbox.Output.CountsSpec
     Dfreview.Sandbox.OutputSpec
     Dfreview.Sandbox.PlanSpec
+    Dfreview.Sandbox.Proxy.LogsSpec
     Dfreview.Sandbox.ProxySpec
     Dfreview.Sandbox.SessionSpec
     Dfreview.Sandbox.SigningSpec

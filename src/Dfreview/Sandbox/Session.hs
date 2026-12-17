@@ -51,8 +51,9 @@ runSession commands config runs = do
       finished <- withWorkspace (sessionDir config) (testDiskGiB (sessionLimits config)) $ \workspace ->
         bracket (openNetwork commands config) (\_ -> removeNetwork commands (sessionNetwork (tagOf config))) $ \case
           Nothing -> pure (map (`notRun` "the session's network could not be created") runs)
-          Just number ->
-            withProxy commands (proxyOf config runtime number runs) $ \proxyUrl ->
+          Just number -> do
+            let proxy = proxyOf config runtime number (workspaceDir workspace) runs
+            withProxy commands proxy $ \proxyUrl ->
               runWithLocalnet
                 Open
                   { openConfig = config
@@ -61,6 +62,7 @@ runSession commands config runs = do
                   , openWork = workspaceDir workspace
                   , openNumber = number
                   , openProxyUrl = proxyUrl
+                  , openProxyLog = proxyLogDir proxy
                   , openEnd = sessionEnd config opened
                   }
                 runs
@@ -76,9 +78,10 @@ sessionEnd :: SessionConfig -> UTCTime -> UTCTime
 sessionEnd config opened = min (sessionDeadline config) (addUTCTime (fromIntegral (testMinutesPerReview (sessionLimits config) * 60)) opened)
 
 -- | The session's proxy: on the session's network at its fixed address,
--- allowing the package sources that the runs' fetch commands use.
-proxyOf :: SessionConfig -> Text -> Int -> [PlannedRun] -> ProxyConfig
-proxyOf config runtime number runs =
+-- allowing the package sources that the runs' fetch commands use, with its
+-- logs on the session's disk.
+proxyOf :: SessionConfig -> Text -> Int -> FilePath -> [PlannedRun] -> ProxyConfig
+proxyOf config runtime number work runs =
   ProxyConfig
     { proxyDir = sessionDir config
     , proxyName = proxyContainer (tagOf config)
@@ -89,6 +92,7 @@ proxyOf config runtime number runs =
     , proxyHosts = approvedHosts (sessionHostGroups config) (concatMap plannedSources runs)
     , proxyImage = imagesProxy (sessionImages config)
     , proxyRuntime = runtime
+    , proxyLogDir = work </> "proxy-log"
     }
 
 -- | Run the runs, with the LocalNet that the first of them asked for.

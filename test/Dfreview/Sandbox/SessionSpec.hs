@@ -1,8 +1,8 @@
 -- | What a session does on a stand-in for Docker: which runs it starts,
 -- on which LocalNet, why a run does not start, how it kills a container
--- that outlives its time limit, which hosts a failed fetch names, and that
--- it removes every container, network and LocalNet it made, also when a
--- step fails or throws. The stand-in answers in the forms of Docker and of
+-- that outlives its time limit, which hosts its proxy refused, and that it
+-- removes every container, network and LocalNet it made, also when a step
+-- fails or throws. The stand-in answers in the forms of Docker, Squid and
 -- LocalNet's probe and provisioning scripts, unless a rule of the example
 -- says otherwise.
 module Dfreview.Sandbox.SessionSpec (spec) where
@@ -11,7 +11,7 @@ import Control.Concurrent.MVar (newEmptyMVar, readMVar, tryPutMVar)
 import Control.Monad (forM_)
 import Data.ByteString qualified as BS
 import Data.Containers.ListUtils (nubOrd)
-import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef)
+import Data.IORef (atomicModifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (isPrefixOf, isSuffixOf, (\\))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing, listToMaybe, mapMaybe)
@@ -63,15 +63,6 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     started calls `shouldBe` ["a1-fetch", "a2-fetch", "a2-test"]
     leftOver calls `shouldBe` []
 
-  it "names in each failed fetch only the hosts the proxy refused during it" $ \dir -> do
-    accessLog <- newIORef ""
-    let denied host = "1766432861.007 10.231.129.3 CONNECT " <> host <> ":443 403 TCP_DENIED 3851 118 0 - - -\n"
-        failing suffix host = container suffix (modifyIORef' accessLog (<> denied host) *> answer 1 cargoFetchFailed)
-        needed host = "the fetch needed " <> host <> ", which is not an approved package source"
-        rules = [on ["docker", "exec"] (answer 0 =<< readIORef accessLog), failing "-a1-fetch" "evil.example.com", failing "-a2-fetch" "other.example.net"]
-    (records, _) <- session dir rules [planned "a1" Nothing, planned "a2" Nothing]
-    map recordDetail records `shouldBe` [needed "evil.example.com", needed "other.example.net"]
-
   it "starts no run after the test environment's minutes for the review, and says so for each run" $ \dir -> do
     let over config = config{sessionLimits = limits{testMinutesPerReview = 0}}
         why = "not run: time limit: the review's run window ended before the run could start"
@@ -94,6 +85,17 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     map recordDetail records `shouldBe` ["the fetch of the dependencies reached its time limit"]
     killed calls `shouldBe` ["a1-fetch", "a1-fetch"]
     leftOver calls `shouldBe` []
+
+  it "names the host the proxy refused when the fetch fails, from the proxy's log on the session's disk" $ \dir -> do
+    let denied = "1765555300.123 10.231.129.3 CONNECT registry.example.org:443 403 TCP_DENIED 3876 191 0 - - -\n"
+    (records, _) <- session dir [container "-a1-fetch" (proxyWrote "access.log" denied (answer 1 cargoFetchFailed))] [planned "a1" Nothing]
+    map recordDetail records `shouldBe` ["the fetch needed registry.example.org, which is not an approved package source"]
+
+  it "names in each fetch only the hosts the proxy refused during it, also after 16 MiB of its access log" $ \dir -> do
+    let denied host = "1765555300.123 10.231.129.3 CONNECT " <> host <> ":443 403 TCP_DENIED 3876 191 0 - - -\n"
+        failing suffix logged = container suffix (proxyWrote "access.log" logged (answer 1 cargoFetchFailed))
+    (records, _) <- session dir [failing "-a1-fetch" (T.replicate 200000 (denied "other.example.net")), failing "-a2-fetch" (denied "registry.example.org")] [planned "a1" Nothing, planned "a2" Nothing]
+    map recordDetail records `shouldBe` ["the fetch needed other.example.net, which is not an approved package source", "the fetch needed registry.example.org, which is not an approved package source"]
 
   it "removes the run's container, the proxy and the network when a run throws" $ \dir -> do
     (commands, calls) <- standIn (container "-a1-test" (ioError (userError "the host's disk is full")) : healthy)
@@ -287,11 +289,17 @@ data Answer = Answer
   { answerExit :: Int
   , answerOut :: Text
   -- ^ What it printed.
+  , answerProxyLogs :: [(FilePath, Text)]
+  -- ^ What the proxy wrote to its logs meanwhile, by the log's name.
   }
 
 -- | A command that exited with this code after printing this.
 answer :: Int -> Text -> IO Answer
-answer code out = pure Answer{answerExit = code, answerOut = out}
+answer code out = pure Answer{answerExit = code, answerOut = out, answerProxyLogs = []}
+
+-- | The answer, while the proxy wrote this text to its log of this name.
+proxyWrote :: FilePath -> Text -> IO Answer -> IO Answer
+proxyWrote file text reply = (\said -> said{answerProxyLogs = (file, text) : answerProxyLogs said}) <$> reply
 
 -- | The answer to a command, by the words of its command line, when the
 -- rule knows the command.
@@ -317,22 +325,32 @@ composeUp reply = \case
 
 -- | Docker and the host's other commands, played by rules: the first rule
 -- that knows a command answers it, and a command that no rule knows exits
--- 0 and prints nothing. The second result gives every command so far,
--- oldest first.
+-- 0 and prints nothing. What an answer says the proxy wrote goes into the
+-- folder that the proxy's container mounts for its logs. The second result
+-- gives every command so far, oldest first.
 standIn :: [Rule] -> IO (Commands, IO [[String]])
 standIn rules = do
   calls <- newIORef []
+  proxyLogs <- newIORef Nothing
   let reply command = do
         atomicModifyIORef' calls (\done -> (command : done, ()))
         fromMaybe (answer 0 "") (listToMaybe (mapMaybe ($ command) rules))
       docker _ _ args _ logFile = do
+        forM_ (squidLogs args) (writeIORef proxyLogs . Just)
         said <- reply ("docker" : args)
+        logs <- readIORef proxyLogs
+        sequence_ [BS.appendFile (folder </> file) (TE.encodeUtf8 text) | Just folder <- [logs], (file, text) <- answerProxyLogs said]
         BS.writeFile logFile (TE.encodeUtf8 (answerOut said))
         pure (Just (answerExit said), False)
       printed (Cmd program args) = do
         said <- reply (program : args)
         pure (if answerExit said == 0 then Just (T.strip (answerOut said)) else Nothing)
   pure (Commands{commandsDocker = docker, commandsOutput = printed}, reverse <$> readIORef calls)
+
+-- | The folder that a container's arguments mount where Squid writes its
+-- logs.
+squidLogs :: [String] -> Maybe FilePath
+squidLogs args = listToMaybe [T.unpack folder | arg <- args, Just folder <- [T.stripSuffix ":/var/log/squid" (T.pack arg)]]
 
 -- | A host where everything works: Docker answers in its own form, and
 -- LocalNet's probe and provisioning print what they print when every

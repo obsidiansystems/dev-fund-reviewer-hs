@@ -198,7 +198,7 @@ From the outside in:
 
 **T22. Code from a delivery reaches the network.**
 - Mitigation: phase 1 runs on an internal network whose only exit is the session's proxy. The proxy allows CONNECT only to port 443 of approved hosts, checks the TLS name, never decrypts, and refuses bare IP addresses and private addresses. The egress firewall allows only DNS to the resolvers and TCP 443 to public addresses. Phase 2 has no network, or only the review's LocalNet. The run's result names the hosts the proxy refused.
-- Where: `sandbox/egress/squid.conf`, `sandbox/egress/approved-hosts.json`; `Sandbox.Proxy`; `Host.Admin.Egress`.
+- Where: `sandbox/egress/squid.conf`, `sandbox/egress/approved-hosts.json`; `Sandbox.Proxy`, `Sandbox.Proxy.Logs`; `Host.Admin.Egress`.
 - Left: `github.com` serves and accepts anyone's files, so code in phase 1 can fetch or send through it; the container holds nothing secret. Download volume per session is not limited.
 
 **T23. The proxy is taken over.**
@@ -214,7 +214,7 @@ From the outside in:
 **T25. A run exhausts the host.**
 - Mitigation: per container, 4 CPUs, 8 GiB of memory, 4,096 processes, a 2 GiB `/tmp`, 15 minutes a step and a 50 MiB log, cut while it is written. Per session, 60 minutes or the review's deadline, whichever comes first, and a disk of its own. All runs together sit in one systemd slice with CPU, memory and task limits. A reaper removes whatever sessions past their deadline left behind.
 - Where: `config/limits.json`; `Sandbox.Docker`, `Sandbox.Session`; `Sandbox.Disk`; `Host.Admin.Slice`, `Host.Admin.Reap`.
-- Left: the session's total CPU time and download volume are not limited. Logs are kept outside the session's disk.
+- Left: the session's total CPU time and download volume are not limited. Logs other than the proxy's are kept outside the session's disk.
 
 **T26. The orchestrator is attacked through its input.**
 - Mitigation: the orchestrator calls `docker` with argument lists and never uses a shell on the host. The plan sent to the host holds no commands: only delivered commits and runs named by template and arguments, which the host checks and quotes itself.
