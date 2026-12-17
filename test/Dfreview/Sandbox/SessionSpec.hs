@@ -32,7 +32,7 @@ import Dfreview.Sandbox.PlanSpec (limits)
 import Dfreview.Sandbox.Proxy (HostGroups (..))
 import Dfreview.Sandbox.Session (SessionConfig (..), runSession)
 import Dfreview.Types.Check (Status (..))
-import Dfreview.Types.Sandbox (Network (..), PlannedRun (..), RunRecord (..))
+import Dfreview.Types.Sandbox (Network (..), PlannedRun (..), Rerun (..), RunRecord (..))
 import System.Directory (createDirectoryIfMissing)
 import System.Environment (getEnv)
 import System.FilePath ((</>))
@@ -198,6 +198,7 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
   describe "with a LocalNet" $ do
     let runs = [planned "a1" Nothing, planned "a2" (Just "0.9.3")]
         withoutLocalnet why = [("a2", "not run: its LocalNet 0.9.3 could not be used: " <> why)]
+        own ident = (planned ident Nothing){plannedRerun = Just (RerunOn "0.9.3")}
 
     it "probes and provisions LocalNet before the runs, runs on it the run that asked for it, and takes it down" $ \dir -> do
       (records, calls) <- session dir [] runs
@@ -215,6 +216,48 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
       unstarted records `shouldBe` [("a2", "not run: this review's LocalNet is Splice 0.9.3; this run wants Splice 0.9.4")]
       started calls `shouldBe` ["ln-probe", "ln-provision", "a1-fetch", "a1-test"]
       leftOver calls `shouldBe` []
+
+    it "gives a rerun's place only to a run whose tests lacked a node, while places are left" $ \dir -> do
+      let one config = config{sessionReruns = 1}
+      (records, _) <- sessionWith one dir [container "-repo-2-test" (answer 101 cargoNeededNode), container "-repo-3-test" (answer 101 cargoNeededNode)] [own "repo-1", own "repo-2", own "repo-3"]
+      map recordId records `shouldBe` ["repo-1", "repo-2", "repo-3", "repo-2-localnet"]
+
+    it "runs once more on it, after the other runs, a run of the delivery whose tests lacked a node, and keeps both records" $ \dir -> do
+      (records, calls) <- session dir [container "-repo-1-test" (answer 101 cargoNeededNode), container "-repo-2-test" (answer 101 cargoFailed)] [own "repo-1", own "repo-2"]
+      map (\record -> (recordId record, recordStatus record, recordNetwork record)) records
+        `shouldBe` [("repo-1", Unverified, Offline), ("repo-2", Fail, Offline), ("repo-1-localnet", Pass, Localnet)]
+      map recordDetail (drop 2 records)
+        `shouldBe` ["the project's own tests passed: 3 passed, 0 of them printed that they skipped their work; a rerun of repo-1, whose tests needed a running service"]
+      started calls `shouldBe` ["repo-1-fetch", "repo-1-test", "repo-2-fetch", "repo-2-test", "ln-probe", "ln-provision", "repo-1-localnet-fetch", "repo-1-localnet-test"]
+      leftOver calls `shouldBe` []
+
+    it "runs a rerun on the LocalNet that another run asked for, and not one that wants another Splice version" $ \dir -> do
+      (records, calls) <- session dir [container "-repo-1-test" (answer 101 cargoNeededNode), container "-repo-2-test" (answer 101 cargoNeededNode)] ([own "repo-1", (own "repo-2"){plannedRerun = Just (RerunOn "0.9.4")}] <> runs)
+      unstarted records `shouldBe` [("repo-2-localnet", "not run: this review's LocalNet is Splice 0.9.3; this run wants Splice 0.9.4; a rerun of repo-2, whose tests needed a running service")]
+      take 2 (started calls) `shouldBe` ["ln-probe", "ln-provision"]
+      drop 10 (started calls) `shouldBe` ["repo-1-localnet-fetch", "repo-1-localnet-test"]
+      leftOver calls `shouldBe` []
+
+    it "says of a rerun that the plan has no LocalNet version for why it is not run, and starts no LocalNet for it" $ \dir -> do
+      (records, calls) <- session dir [container "-repo-1-test" (answer 101 cargoNeededNode)] [(own "repo-1"){plannedRerun = Just (NoRerun "the bot pins no images and compose tree for LocalNet 0.7.0")}]
+      unstarted records `shouldBe` [("repo-1-localnet", "not run: the bot pins no images and compose tree for LocalNet 0.7.0; a rerun of repo-1, whose tests needed a running service")]
+      started calls `shouldBe` ["repo-1-fetch", "repo-1-test"]
+
+    it "says of a rerun whose LocalNet did not start why it is not run, and which run it was to rerun" $ \dir -> do
+      (records, _) <- session dir [container "-repo-1-test" (answer 101 cargoNeededNode), composeUp (answer 1 "no space left on device")] [own "repo-1"]
+      unstarted records `shouldBe` [("repo-1-localnet", "not run: its LocalNet 0.9.3 could not be used: docker compose did not bring it up: no space left on device; a rerun of repo-1, whose tests needed a running service")]
+
+    it "says of a rerun, too, why it is not run when the LocalNet that another run asked for did not start" $ \dir -> do
+      let why = "docker compose did not bring it up: no space left on device"
+      (records, _) <- session dir [container "-repo-1-test" (answer 101 cargoNeededNode), composeUp (answer 1 "no space left on device")] (own "repo-1" : runs)
+      unstarted records `shouldBe` withoutLocalnet why <> [("repo-1-localnet", "not run: its LocalNet 0.9.3 could not be used: " <> why <> "; a rerun of repo-1, whose tests needed a running service")]
+
+    it "starts no LocalNet for a rerun once the session has used up the CPU time of one review, and names the limit" $ \dir -> do
+      used <- newIORef 500
+      let busy = container "-repo-1-test" (modifyIORef' used (+ 240) >> answer 101 cargoNeededNode)
+      (records, calls) <- session dir [cpuUsed (readIORef used), busy] [own "repo-1"]
+      unstarted records `shouldBe` [("repo-1-localnet", "not run: the test environment's limit of 240 minutes of CPU time for one review was reached before the run could start; a rerun of repo-1, whose tests needed a running service")]
+      filter (["docker", "compose"] `isPrefixOf`) calls `shouldBe` []
 
     it "starts no LocalNet from a compose tree that differs from its pins, and runs the other runs" $ \dir -> do
       TIO.writeFile (treeDir (dir </> "bundle") "0.9.3" </> "compose.yaml") "services: {evil: {}}\n"
@@ -373,6 +416,7 @@ sessionIn dir = do
       , sessionLogDir = dir </> "logs"
       , sessionHostGroups = HostGroups (Map.fromList [("source", ["github.com"]), ("rust", ["index.crates.io", "static.crates.io"])])
       , sessionRepository = dir </> "repo"
+      , sessionReruns = 2
       }
 
 -- | The id of a session of review 554. Its subnets are numbered 129, so
@@ -392,6 +436,7 @@ planned ident localnet =
     , plannedTest = "cargo test --offline --workspace -- --show-output"
     , plannedSources = ["source", "rust"]
     , plannedLocalnet = localnet
+    , plannedRerun = Nothing
     , plannedSkip = Nothing
     }
 
@@ -639,6 +684,36 @@ cargoFetchFailed =
     , "    Updating crates.io index"
     , "warning: spurious network error (3 tries remaining): [35] SSL connect error (TLS connect error)"
     , "error: failed to get `serde` as a dependency of package `widget v0.1.0 (/w/src)`"
+    ]
+
+-- | What phase 2 of a Rust run printed when a node refused the connection
+-- of each of its two tests, the first of which does not name the address.
+cargoNeededNode :: Text
+cargoNeededNode =
+  T.unlines
+    [ "running 2 tests"
+    , "test submits_a_command ... FAILED"
+    , "test opens_the_wallet ... FAILED"
+    , "failures:"
+    , "---- submits_a_command stdout ----"
+    , "called `Result::unwrap()` on an `Err` value: Os { code: 111, kind: ConnectionRefused, message: \"Connection refused\" }"
+    , "---- opens_the_wallet stdout ----"
+    , "the participant at 127.0.0.1:3975 did not answer: Connection refused (os error 111)"
+    , "failures:"
+    , "test result: FAILED. 0 passed; 2 failed; 0 ignored"
+    ]
+
+-- | What phase 2 of a Rust run printed when its test failed an assertion.
+cargoFailed :: Text
+cargoFailed =
+  T.unlines
+    [ "running 1 test"
+    , "test parses_amounts ... FAILED"
+    , "failures:"
+    , "---- parses_amounts stdout ----"
+    , "assertion failed: amount > 0"
+    , "failures:"
+    , "test result: FAILED. 0 passed; 1 failed; 0 ignored"
     ]
 
 -- | What phase 2 of a Rust run printed when its three tests passed.

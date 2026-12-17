@@ -14,7 +14,7 @@ import Dfreview.Sandbox.Plan.Python (declaredRequirements, requirementLines)
 import Dfreview.Sandbox.Plan.Rust (ToolchainPin (..), toolchainPin)
 import Dfreview.Sandbox.Project
 import Dfreview.Types.Milestone (Target (..))
-import Dfreview.Types.Sandbox (PlannedRun (..), QueuedRun (..), RunTemplate (..))
+import Dfreview.Types.Sandbox (PlannedRun (..), QueuedRun (..), Rerun (..), RunTemplate (..))
 import Test.Hspec
 
 spec :: Spec
@@ -119,8 +119,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       map plannedId runs `shouldSatisfy` (\ids -> length ids == 2 && take 1 ids /= drop 1 ids)
 
   describe "a run the model asked for" $ do
-    let queued template args = QueuedRun{queuedId = "a1", queuedRepo = "example/repo", queuedTemplate = template, queuedArgs = args, queuedLocalnet = False, queuedEnv = []}
-        asked files template args = planQueued versions ["3.6.3"] target (filesWith files) (queued template args)
+    let asked files template args = planQueued versions ["3.6.3"] target (filesWith files) (queued template args)
         -- all runs of a review of one cargo repository: its own run, then the ones asked for
         allRuns = planAll limits versions [] (const (Just (filesWith [("Cargo.toml", "[package]\n")]))) [target]
 
@@ -212,6 +211,19 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
   it "reads the sbt build file, so that an sbt project gets a run of its own" $
     wantedFiles `shouldSatisfy` elem "build.sbt"
 
+  it "names for each of the delivery's own runs the LocalNet version it may run once more on, or why there is none, and nothing for a requested run" $ do
+    let reruns files = map plannedRerun (planAll limits versions [] (const (Just (filesWith files))) [target, target{targetRepo = "example/other"}] [queued CargoTest []])
+        cargo = ("Cargo.toml", "[package]\n")
+        notPinned = NoRerun "the bot pins no images and compose tree for LocalNet 0.7.0"
+    reruns [cargo, (".env", "SPLICE_VERSION=0.9.4\n")] `shouldBe` [Just (RerunOn "0.9.4"), Just (RerunOn "0.9.4"), Nothing]
+    reruns [cargo] `shouldBe` [Just (RerunOn "0.9.3"), Just (RerunOn "0.9.3"), Nothing]
+    reruns [cargo, (".env", "SPLICE_VERSION=0.7.0\n")] `shouldBe` [Just notPinned, Just notPinned, Nothing]
+
+  it "leaves for reruns the places that the limit of runs leaves after the delivery's own runs" $ do
+    let requested = [queued CargoTest []]
+        plan most = planAll limits{testPlannedRuns = most} versions [] (const (Just (filesWith [("Cargo.toml", "[package]\n")]))) [target, target{targetRepo = "example/other"}] requested
+    [rerunPlaces limits{testPlannedRuns = most} (plan most) | most <- [8, 2, 1]] `shouldBe` [6, 0, 0]
+
   it "plans at most as many runs as the limits allow" $ do
     let files = filesWith [("Cargo.toml", "[package]\n")]
         targets = [target{targetRepo = "example/r" <> T.pack (show n)} | n <- [1 .. 12 :: Int]]
@@ -246,6 +258,9 @@ isLeft = \case
 
 target :: Target
 target = Target{targetRepo = "example/repo", targetSha = "0123456789abcdef0123456789abcdef01234567", targetHow = "", targetGuessed = False, targetBeforeReport = True}
+
+queued :: RunTemplate -> [Text] -> QueuedRun
+queued template args = QueuedRun{queuedId = "a1", queuedRepo = "example/repo", queuedTemplate = template, queuedArgs = args, queuedLocalnet = False, queuedEnv = []}
 
 filesWith :: [(FilePath, Text)] -> ProjectFiles
 filesWith files = ProjectFiles (Map.fromList files)

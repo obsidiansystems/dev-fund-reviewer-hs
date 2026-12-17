@@ -242,6 +242,40 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       built "1" `shouldBe` (Unverified, "the run needs the network, which the test environment does not provide: " <> noFonts)
       fst (built "0") `shouldBe` Pass
 
+    it "tells a run each of whose failed tests lacked a node from any other unverified run" $ do
+      let lacked = localnetNeedOf . snd . ended 1
+      lacked "  ● ledger › submits\n\n    connect ECONNREFUSED 127.0.0.1:3975\n\nTests:       1 failed, 1 passed, 2 total" `shouldBe` Just "a running Canton node"
+      lacked "  ● ledger › submits\n\n    Cannot connect to the Docker daemon at unix:///var/run/docker.sock\n\nTests:       1 failed, 1 passed, 2 total" `shouldBe` Nothing
+      lacked "connecting to localhost:5012\nconnection refused" `shouldBe` Nothing
+
+    it "counts a running service among what a LocalNet can give, as Rust says no more of a node that refused its connection" $ do
+      let recorded =
+            T.unlines
+              [ "failures:"
+              , ""
+              , "---- tests::submits_a_command stdout ----"
+              , ""
+              , "thread 'tests::submits_a_command' (119) panicked at src/lib.rs:10:40:"
+              , "called `Result::unwrap()` on an `Err` value: Os { code: 111, kind: ConnectionRefused, message: \"Connection refused\" }"
+              , ""
+              , "---- tests::opens_the_wallet stdout ----"
+              , ""
+              , "thread 'tests::opens_the_wallet' (118) panicked at src/lib.rs:14:39:"
+              , "the participant at 127.0.0.1:3975 did not answer: Os { code: 111, kind: ConnectionRefused, message: \"Connection refused\" }"
+              , "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+              , ""
+              , "---- tests::submits_through_the_client stdout ----"
+              , "Error: \"could not submit the command to 127.0.0.1:3975: Connection refused (os error 111)\""
+              , ""
+              , "failures:"
+              , "    tests::opens_the_wallet"
+              , "    tests::submits_a_command"
+              , "    tests::submits_through_the_client"
+              , ""
+              , "test result: FAILED. 2 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+              ]
+      localnetNeedOf (snd (ended 101 recorded)) `shouldBe` Just "a running service"
+
     it "fails code that does not compile, though its source names what the test environment does not have" $
       fst (ended 2 "src/client.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.\n12     if (err.code === 'ENOTFOUND') {") `shouldBe` Fail
 

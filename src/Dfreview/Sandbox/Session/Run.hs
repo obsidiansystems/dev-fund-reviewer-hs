@@ -7,7 +7,9 @@ module Dfreview.Sandbox.Session.Run
   , tagOf
   , labelsOf
   , oneRun
+  , phaseSeconds
   , notRun
+  , rerunOf
   ) where
 
 import Control.Exception (finally)
@@ -30,7 +32,7 @@ import Dfreview.Sandbox.Proxy (HostGroups)
 import Dfreview.Sandbox.Proxy.Logs (accessLogLines, accessLogSize, downloadedBytes, refusedHosts)
 import Dfreview.Sandbox.Session.Usage (limitReached, sliceCpu)
 import Dfreview.Types.Check (Status (..))
-import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), RunRecord (..))
+import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), Rerun (..), RunRecord (..))
 import System.FilePath ((</>))
 
 -- | What a session is given: its identity, its folder, its limits, the
@@ -49,6 +51,8 @@ data SessionConfig = SessionConfig
   , sessionHostGroups :: HostGroups
   , sessionRepository :: FilePath
   -- ^ The bot's repository, whose @sandbox\/localnet\/@ holds the pins.
+  , sessionReruns :: Int
+  -- ^ How many runs of the delivery may run once more on LocalNet.
   }
   deriving stock (Eq, Show)
 
@@ -137,19 +141,23 @@ networkPlanOf open localnet run =
   where
     used = if isNothing (plannedLocalnet run) then Nothing else localnet
 
--- | One phase of one run, when the session's end leaves time to start it
--- and the session has reached no limit, with the time limit of a step cut to
--- the time left. 'Left' says why it did not start.
+-- | One phase of one run, in the time that 'phaseSeconds' gives it. 'Left'
+-- says why it did not start.
 onePhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> IO (Either Text PhaseOutcome)
-onePhase open network run phase = do
+onePhase open network run phase =
+  phaseSeconds open phase >>= either (pure . Left) (startPhase open network run phase)
+
+-- | The seconds that a phase may take when it starts now: the time limit of
+-- a step, cut to the time the session has left. 'Left' says why it may not
+-- start: the session's time is over, or the session has reached a limit.
+phaseSeconds :: Open -> Phase -> IO (Either Text Int)
+phaseSeconds open phase = do
   cpu <- sliceCpu (openCommands open)
   downloaded <- downloadedBytes (openProxyLog open) (openEnd open)
   let reached = limitReached limits ((-) <$> cpu <*> openCpuBefore open) downloaded
   -- the clock is read last, since reading a long access log takes from the time left
   inTime (openEnd open) (testMinutesPerStep limits * 60) (late <> beforeStart) $ \seconds ->
-    case reached of
-      Just limit -> pure (Left (limit <> beforeStart))
-      Nothing -> startPhase open network run phase seconds
+    pure (maybe (Right seconds) (\limit -> Left (limit <> beforeStart)) reached)
   where
     limits = sessionLimits (openConfig open)
     late = (if phase == Fetch then "time limit: " else "") <> windowEnded
@@ -218,6 +226,20 @@ startPhase open network run phase seconds = do
 
 combinedLog :: PhaseOutcome -> Maybe PhaseOutcome -> Text
 combinedLog fetch test = phaseLog fetch <> "\n" <> maybe "" phaseLog test
+
+-- | A run of the delivery once more, on the LocalNet the plan gave it, when
+-- its failed tests needed what a LocalNet can give, and what it is: a rerun
+-- of which run, and why. It is not started when the plan has no version for
+-- it, and its record says why.
+rerunOf :: PlannedRun -> RunRecord -> Maybe (PlannedRun, Text)
+rerunOf run record = do
+  planned <- plannedRerun run
+  need <- localnetNeedOf (recordDetail record)
+  let rerun = run{plannedId = plannedId run <> "-localnet", plannedRerun = Nothing}
+      again = case planned of
+        RerunOn version -> rerun{plannedLocalnet = Just version}
+        NoRerun why -> rerun{plannedSkip = Just why}
+  pure (again, "a rerun of " <> plannedId run <> ", whose tests needed " <> need)
 
 -- | The record of a run that never started, with the reason and no log.
 notRun :: PlannedRun -> Text -> RunRecord
