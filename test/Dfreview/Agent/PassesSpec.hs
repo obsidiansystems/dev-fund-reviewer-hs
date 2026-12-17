@@ -75,6 +75,9 @@ spec = do
     it "starts the runs pass when a run has a record" $
       runsFirst facts (deliveryCheck []) [] [runRecord] standing `shouldSatisfy` isJust
 
+    it "starts the runs pass when a run was asked for and one has a record" $
+      runsFirst facts (deliveryCheck []) [queuedRun] [runRecord] standing `shouldSatisfy` isJust
+
   describe "runsRefusal" $ do
     it "refuses a verdict change that cites no run" $
       runsRefusal checks claims standing (revised [claimId observed]) `shouldSatisfy` refused
