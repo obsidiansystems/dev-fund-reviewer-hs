@@ -56,4 +56,5 @@ within block line = blockStart block < line && line <= blockEnd block
 -- | One section for each milestone that a heading or a row names.
 copies :: [Text] -> Section -> [Section]
 copies names s = [s{sectionNumber = number, sectionNames = sharedNames} | number <- names]
-  where sharedNames = if length names > 1 then names else []
+  where
+    sharedNames = if length names > 1 then names else []

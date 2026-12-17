@@ -26,10 +26,11 @@ lineRange :: Int -> Int -> Text -> Maybe Text
 lineRange from to text
   | from < 1 || to < from = Nothing
   | otherwise =
-      let selected = take (to - from + 1) (drop (from - 1) (linesOf text))
-      in if length selected == to - from + 1
-           then Just (T.intercalate "\n" selected)
-           else Nothing
+      let n = to - from + 1
+          selected = take n (drop (from - 1) (linesOf text))
+       in if length selected == n
+            then Just (T.intercalate "\n" selected)
+            else Nothing
 
 -- | A text with its line numbers in front, as the model is shown it, so
 -- that the model can cite lines.
@@ -72,4 +73,3 @@ sentenceList = \case
   [] -> ""
   [x] -> x
   xs -> T.intercalate ", " (init xs) <> " and " <> last xs
-

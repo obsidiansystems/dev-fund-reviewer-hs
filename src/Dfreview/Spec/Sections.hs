@@ -129,15 +129,17 @@ looseSections page taken = concat (snd (mapAccumR sectionOf (Map.empty, Nothing)
     makeLooseSection n end found
       | Set.member n taken = []
       | otherwise =
-          copies (namedNumbers found) Section
-            { sectionNumber = ""
-            , sectionTitle = titleFrom (namedRest found)
-            , sectionStart = n
-            , sectionEnd = end
-            , sectionStyle = OtherHeading
-            , sectionNames = []
-            , sectionReplacement = namedReplacement found
-            }
+          copies
+            (namedNumbers found)
+            Section
+              { sectionNumber = ""
+              , sectionTitle = titleFrom (namedRest found)
+              , sectionStart = n
+              , sectionEnd = end
+              , sectionStyle = OtherHeading
+              , sectionNames = []
+              , sectionReplacement = namedReplacement found
+              }
 
 -- | The sections of the rows of every table that has a milestone column
 -- and a column of criteria. A row that names several milestones

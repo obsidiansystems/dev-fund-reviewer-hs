@@ -3,9 +3,9 @@
 -- sets the list's items for every milestone, though no item says so.
 module Dfreview.Spec.Leads (leadScopes) where
 
+import Control.Applicative ((<|>))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Control.Applicative ((<|>))
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T

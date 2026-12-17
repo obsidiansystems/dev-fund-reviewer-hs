@@ -94,7 +94,7 @@ milestoneReading page layout found
         , readingNotJudged = notJudged
         , readingProcess = marked
         , readingParts = sortOn fst (entryParts <> sharedParts <> ranges (kept Nothing ((if replacement then [] else named) <> grant)))
-        , readingNotes = map snd notes <> processNote
+        , readingNotes = map snd notes <> processNote marked sharedBlocks sharedAt (layoutWide layout)
         }
     emptyReading =
       Reading
@@ -105,7 +105,7 @@ milestoneReading page layout found
         , readingProcess = marked
         , readingParts = []
         , -- the notes on where the criteria come from do not stay with a milestone that has none
-          readingNotes = [note | (False, note) <- notes] <> processNote <> [noneNote]
+          readingNotes = [note | (False, note) <- notes] <> processNote marked sharedBlocks sharedAt (layoutWide layout) <> [noneNote]
         }
     section = foundSection found
     replacement = sectionReplacement section
@@ -192,12 +192,12 @@ milestoneReading page layout found
         <> entryNotes
         <> [(True, "The proposal has one milestone, so its acceptance criteria at " <> sharedAt <> " are this milestone's.") | oneMilestone]
         <> [ if replacement
-               then (False, "The proposal's acceptance criteria " <> at named <> " are set for the " <> name <> " that an amendment replaced, and are left out.")
-               else (True, "The proposal's acceptance criteria " <> at named <> " are set for " <> name <> ", so they are judged with it.")
+               then (False, "The proposal's acceptance criteria " <> criteriaAt named <> " are set for the " <> name <> " that an amendment replaced, and are left out.")
+               else (True, "The proposal's acceptance criteria " <> criteriaAt named <> " are set for " <> name <> ", so they are judged with it.")
            | not (null named)
            ]
-        <> [(True, "The proposal says that its acceptance criteria " <> at every <> " hold for every milestone.") | not (null (kept Nothing every))]
-        <> [ (True, "The proposal's acceptance criteria " <> at grant <> " are set for the whole grant, so the bot judges them with the proposal's last milestone, Milestone " <> fromMaybe "" final <> ".")
+        <> [(True, "The proposal says that its acceptance criteria " <> criteriaAt every <> " hold for every milestone.") | not (null (kept Nothing every))]
+        <> [ (True, "The proposal's acceptance criteria " <> criteriaAt grant <> " are set for the whole grant, so the bot judges them with the proposal's last milestone, Milestone " <> fromMaybe "" final <> ".")
            | not (null (kept Nothing grant))
            ]
         <> [(True, notJudgedNote final notJudged) | not (null notJudged)]
@@ -207,26 +207,6 @@ milestoneReading page layout found
            , not (b `within` sectionStart section)
            , any (\n -> any ((== numKey n) . numKey) (namedIn (blockHeading b))) readFor
            ]
-      where
-        at ds = "at " <> linesText (ranges (kept Nothing ds))
-    processNote
-      | null marked = []
-      | otherwise =
-          [ countWord
-              <> " of the proposal's acceptance criteria at "
-              <> place
-              <> " "
-              <> verb
-              <> " how the Fund decides, not what is delivered, and "
-              <> isAre
-              <> " not checked."
-          ]
-      where
-        n = length marked
-        countWord = if n == 1 then "One sentence" else T.pack (show n) <> " sentences"
-        verb = if n == 1 then "says" else "say"
-        isAre = if n == 1 then "is" else "are"
-        place = if null sharedBlocks then linesText [(blockStart b, blockEnd b) | b <- layoutWide layout] else sharedAt
     noneNote = case over of
       Just d -> overNote (draftLine d) "the proposal"
       Nothing ->
@@ -235,6 +215,29 @@ milestoneReading page layout found
           <> " ("
           <> linesText [(sectionStart section, sectionEnd section)]
           <> ") has no list or table of criteria, so no criterion of this milestone is judged, the proposal's criteria for every milestone included."
+
+criteriaAt :: [Draft] -> Text
+criteriaAt ds = "at " <> linesText (ranges (kept Nothing ds))
+
+processNote :: [Criterion] -> [Block] -> Text -> [Block] -> [Text]
+processNote marked sharedBlocks sharedAt wideBlocks
+  | null marked = []
+  | otherwise =
+      [ countWord
+          <> " of the proposal's acceptance criteria at "
+          <> place
+          <> " "
+          <> verb
+          <> " how the Fund decides, not what is delivered, and "
+          <> isAre
+          <> " not checked."
+      ]
+  where
+    n = length marked
+    countWord = if n == 1 then "One sentence" else T.pack (show n) <> " sentences"
+    verb = if n == 1 then "says" else "say"
+    isAre = if n == 1 then "is" else "are"
+    place = if null sharedBlocks then linesText [(blockStart b, blockEnd b) | b <- wideBlocks] else sharedAt
 
 -- | The milestones a heading names, each with a milestone word or the
 -- short @M@ before its number.

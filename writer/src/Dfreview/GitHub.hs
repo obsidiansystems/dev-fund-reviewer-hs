@@ -145,8 +145,7 @@ ghPatch gh path body = request gh "PATCH" path (Just (encode body))
 -- answer with @errors@ is a failure.
 ghGraphql :: FromJSON a => GitHub -> Text -> Value -> IO (Either GhError a)
 ghGraphql gh query variables =
-  fmap (>>= graphqlAnswer) $
-    request gh "POST" "graphql" (Just (encode (object ["query" .= query, "variables" .= variables])))
+  (>>= graphqlAnswer) <$> request gh "POST" "graphql" (Just (encode (object ["query" .= query, "variables" .= variables])))
 
 newtype GraphqlAnswer a = GraphqlAnswer {graphqlAnswer :: Either GhError a}
 
@@ -187,7 +186,6 @@ isBotLogin login = "[bot]" `T.isSuffixOf` T.toLower login
 
 loginOf :: Value -> Parser Text
 loginOf = withObject "user" (.: "login")
-
 
 data Issue = Issue
   { issueNumber :: Int

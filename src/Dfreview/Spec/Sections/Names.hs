@@ -48,11 +48,12 @@ nameOf words0 = do
   let list = namedAfter number after ("s" `T.isSuffixOf` T.toLower word)
       rest = maybe after (\several -> T.drop (severalLength several) after) list
   guard (matches titleSeparator rest)
-  pure Named
-    { namedNumbers = maybe [number] (fromMaybe [] . severalNumbers) list
-    , namedRest = rest
-    , namedReplacement = isJust replaced || matches replacementNote rest
-    }
+  pure
+    Named
+      { namedNumbers = maybe [number] (fromMaybe [] . severalNumbers) list
+      , namedRest = rest
+      , namedReplacement = isJust replaced || matches replacementNote rest
+      }
   where
     seen = Md.plain words0
     replaced = fst <$> firstGroups replacementWord seen

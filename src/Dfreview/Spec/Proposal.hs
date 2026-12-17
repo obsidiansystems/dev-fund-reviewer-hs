@@ -70,15 +70,16 @@ readProposal gh cutoff n = do
         else do
           listed <- ghGetAll gh 3 ("repos/" <> fundRepository <> "/pulls/" <> number n <> "/files")
           case listed of
-            Left (GhFailed message) | "longer than" `T.isInfixOf` message ->
-              pure
-                ( ReadNone
-                    ( "PR #"
-                        <> number n
-                        <> " changes at least 300 files, so the bot cannot tell which of them is the grant's proposal"
+            Left (GhFailed message)
+              | "longer than" `T.isInfixOf` message ->
+                  pure
+                    ( ReadNone
+                        ( "PR #"
+                            <> number n
+                            <> " changes at least 300 files, so the bot cannot tell which of them is the grant's proposal"
+                        )
+                        []
                     )
-                    []
-                )
             Left err -> failRead ("the files of PR #" <> number n) err
             Right files -> do
               let paths = proposalFiles files

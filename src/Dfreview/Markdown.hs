@@ -133,14 +133,14 @@ codeBlocks text =
 plain :: Text -> Text
 plain = T.strip . inlineText . pure . parse
 
-ownLine :: Text -> Text
-ownLine line
+stripQuotedLine :: Text -> Text
+stripQuotedLine line
   | ">" `T.isPrefixOf` T.stripStart line = ""
   | otherwise = line
 
 -- | A comment without the blocks it quotes from others ("> ..."), keeping line numbers.
 ownText :: Text -> Text
-ownText = T.intercalate "\n" . map ownLine . T.splitOn "\n" . T.replace "\r\n" "\n"
+ownText = T.intercalate "\n" . map stripQuotedLine . T.splitOn "\n" . T.replace "\r\n" "\n"
 
 fieldsOf :: Node -> [(Text, Text)]
 fieldsOf node = case typeOf node of
