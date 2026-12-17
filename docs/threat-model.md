@@ -93,7 +93,7 @@ From the outside in:
 **T1. A stranger starts paid runs, or takes the place of the grantee's report.**
 - Mitigation: a run starts only for someone in the milestone's grantee set or a listed reviewer. A report by anyone else starts nothing and gets a status line saying the account is not linked to the grant. `/verify` and the label start nothing when anyone else uses them. The lists are read from the Fund repository's default branch only. The author of the proposal PR and its commit authors become grantees only once the PR is merged.
 - Where: `Trigger.decide`, `Trigger.Decision`; `Checks.Report.pickReport`; `Grantees.granteeSet`; `People.loadFundLists`.
-- Left: a listed reviewer can link any account that posted a report on the issue (`/verify @login`).
+- Left: a listed reviewer can link any account that is neither a listed reviewer, the champion nor a grantee, and whose report on the issue the review would then read (`/verify @login`); two accounts named in one command, each tested alone, can both be linked while the review reads the report of only one.
 
 **T2. A grantee runs up cost or uses up a milestone's runs.**
 - Mitigation: three charged runs per milestone issue per UTC day, report edits included, and thirty reviews per UTC day on all issues together (`config/limits.json`). The start of a review counts the reviews dispatched before it today from GitHub's list of the workflow's runs, and does not go on past the limit; when the list cannot be read, the limit is taken as reached. Each review has a 120-minute deadline and a USD 15 model cap. Only one review runs per issue at a time.

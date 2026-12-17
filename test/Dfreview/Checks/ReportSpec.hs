@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Report (commentLooksLikeReport, laterComments, looksLikeReport, pickReport)
+import Dfreview.Checks.Report (commentLooksLikeReport, laterComments, looksLikeReport, pickReport, postedReport)
 import Dfreview.GitHub (Comment (..), Issue (..))
 import Dfreview.Types.Milestone (ReportComment (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -127,6 +127,19 @@ spec = do
           c = comment 11 "acme" "2026-01-05T10:00:00Z" quoted
           found = pickReport grantees' (issue "someone" "Nothing here.") [c]
       found `shouldBe` []
+
+  describe "postedReport" $ do
+    let isGrantee login = login `elem` ["acme", "alice"]
+        bob = comment 11 "bob" "2026-01-05T10:00:00Z" sampleReport
+
+    it "takes an account outside the grantee set whose report the review would read once the account is in it" $
+      postedReport isGrantee (issue "someone" "Nothing here.") [bob] "bob" `shouldBe` True
+
+    it "refuses one whose report the review would not read, since a grantee's issue body is the report" $
+      postedReport isGrantee (issue "acme" sampleReport) [bob] "bob" `shouldBe` False
+
+    it "refuses a bot, which is never in the grantee set" $
+      postedReport isGrantee (issue "tracker[bot]" sampleReport) [] "tracker[bot]" `shouldBe` False
 
   describe "reportEditedAt" $ do
     it "is set when the comment was edited more than a second after it was created" $ do

@@ -87,7 +87,7 @@ The last two rows are the most important difference. The prototype is large and 
 **Required.** P: "Listed reviewers are SIG members and Canton Foundation or Digital Asset staff, on a list in the fund's repository"; tags come "from the tagging list in the fund's repository".
 
 - **Prototype** (`people.ts` 428, `pipeline/grantees.ts` 431): YAML lists, fuzzy organisation matching, a roster parsed from a Markdown table, and a fourth grantee source: committers to a linked repository.
-- **Haskell** (`People`, `People.Lists`, `Grantees`; about 970 lines): the lists, read from the default branch only; tagging patterns, compiled when the lists are loaded and refused if they do not compile; and three grantee sources. A listed reviewer can link any other author with `/verify @login`.
+- **Haskell** (`People`, `People.Lists`, `Grantees`; about 970 lines): the lists, read from the default branch only; tagging patterns, compiled when the lists are loaded and refused if they do not compile; and three grantee sources. A listed reviewer can link with `/verify @login` any author who is neither a listed reviewer, the champion nor a grantee, and whose report on the issue the review would then read.
 - **Extraneous, dropped:** grantees by commit authorship. It defended against a case that a reviewer can settle with one command.
 
 **Quality.** Both are straightforward. The Haskell module is small and its record parsers are explicit. **Reviewability: similar; Haskell slightly better.**

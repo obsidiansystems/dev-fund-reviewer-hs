@@ -31,6 +31,7 @@ module Dfreview.Trigger.Decision
   , nothingChanged
   ) where
 
+import Data.List (partition)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Text (code)
@@ -137,9 +138,10 @@ codeList = T.intercalate ", " . map code
 
 -- | A @/verify@ command or the start label. A listed reviewer's request
 -- does not count against the daily limit and runs even when nothing
--- changed; it also links to the grant any report authors the command
--- names. A grantee's request counts against the limit, and needs an open
--- issue that already has a report from the grantee set.
+-- changed; it also links to the grant the accounts outside it that the
+-- command names, when the review would then read their report. A
+-- grantee's request counts against the limit, and needs an open issue
+-- that already has a report from the grantee set.
 startRequest :: Who -> Trigger -> Text -> Maybe Int -> [Text] -> Decision
 startRequest who trigger by commentId named
   | not (whoStartable who role) = notMilestone
@@ -166,10 +168,11 @@ startRequest who trigger by commentId named
           }
   where
     role = whoCapacity who by
-    -- A named author is linked only if they posted a report on this issue;
-    -- the others are listed as not linked.
-    linked = [T.toLower a | a <- named, role == AsReviewer, whoPostedReport who (T.toLower a)]
-    refused = [T.toLower a | a <- named, role == AsReviewer, not (whoPostedReport who (T.toLower a))]
+    -- A named account outside the grant is linked only if the review would
+    -- then read its report on this issue; the others are listed as not
+    -- linked. A listed reviewer or a grantee is neither, since a reviewer
+    -- linked to the grant would no longer count as a reviewer.
+    (linked, refused) = partition (whoPostedReport who) [T.toLower a | a <- named, role == AsReviewer, whoCapacity who a == AsOther]
     said =
       [ if trigger == ByCommand
           then "`/verify` by `" <> by <> "`."
@@ -177,7 +180,7 @@ startRequest who trigger by commentId named
       ]
     linkNotes =
       ["Linked to the grant: " <> codeList linked <> "." | not (null linked)]
-        <> ["Not linked, as no delivery report of theirs is on this issue: " <> codeList refused <> "." | not (null refused)]
+        <> ["Not linked, as the review would read no delivery report of theirs on this issue: " <> codeList refused <> "." | not (null refused)]
     via = if trigger == ByCommand then "`/verify`" else "The start label"
 
 -- | A delivery report posted or edited. One from the grantee set starts a
@@ -185,7 +188,7 @@ startRequest who trigger by commentId named
 -- reviewer's edit starts a run that does not count. A report a listed
 -- reviewer posts starts nothing, since reviewers answer reports rather
 -- than write them. One from any other account asks a listed reviewer to
--- link that account to the grant.
+-- link that account to the grant, when the review would then read it.
 reportChange :: Who -> Trigger -> Text -> Maybe Int -> Decision
 reportChange who trigger by commentId = case role of
   AsGrantee
@@ -194,19 +197,11 @@ reportChange who trigger by commentId = case role of
   AsReviewer
     | trigger == ByReportEdit -> admit who run
     | otherwise -> refuse CodeIgnored ("A delivery report by `" <> by <> "`, who is a listed reviewer, starts no review.") Nothing
-  AsOther ->
-    refuse
-      CodeUnlinked
-      ( "A delivery report by `"
-          <> by
-          <> "` was found. This account is not linked to the grant. A listed reviewer can link it and start the review with `/verify @"
-          <> by
-          <> "`."
-      )
-      Nothing
+  AsOther -> refuse CodeUnlinked (T.unwords (["A delivery report by `" <> by <> "` was found. This account is not linked to the grant."] <> advice)) Nothing
   where
     role = whoCapacity who by
     what = if trigger == ByReport then "posted" else "edited"
+    advice = ["A listed reviewer can link it and start the review with `/verify @" <> by <> "`." | whoPostedReport who by]
     run =
       StartRequest
         { requestTrigger = trigger

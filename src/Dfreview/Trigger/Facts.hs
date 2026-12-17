@@ -27,7 +27,7 @@ import Data.Text qualified as T
 import Data.Time.Clock (UTCTime (..))
 import Dfreview.AsOf (issueAsOf)
 import Dfreview.Champion (findChampions, isChampion)
-import Dfreview.Checks.Report (commentLooksLikeReport, looksLikeReport, pickReport)
+import Dfreview.Checks.Report (commentLooksLikeReport, looksLikeReport, pickReport, postedReport)
 import Dfreview.Config (Root, fundRepo)
 import Dfreview.Fingerprint (reportHash)
 import Dfreview.GitHub (Comment (..), GitHub, Issue (..), Pull (..), describeError, getComments, getIssue, getPull)
@@ -36,7 +36,7 @@ import Dfreview.Kind (isAmendment, isMilestoneIssue)
 import Dfreview.People (capacity, isTeamStaff, loadFundLists)
 import Dfreview.Spec (loadSpec)
 import Dfreview.State (findBotComment, readState)
-import Dfreview.Types.Milestone (Proposal (..), ReportComment (..), Spec (..))
+import Dfreview.Types.Milestone (Proposal (..), Spec (..))
 import Dfreview.Types.People (Capacity (..), FundLists (..), People (..), Tagging (..))
 import Dfreview.Types.Run (Mode (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
@@ -64,8 +64,9 @@ data Who = Who
   -- ^ The grantee set has a delivery report on the issue, as the review
   -- picks reports.
   , whoPostedReport :: Text -> Bool
-  -- ^ This login posted a delivery-report-like comment on the issue, read
-  -- by the report's own rules. A reviewer links only logins that did.
+  -- ^ This login posted a delivery report on the issue, read as the review
+  -- would read it if the login were in the grantee set. A reviewer links
+  -- only accounts outside the grant that did.
   , whoCouldBeReport :: Text -> Bool
   -- ^ This comment could be a delivery report by anyone at all, read by its
   -- own words alone. A comment that fails it is never the report.
@@ -192,7 +193,7 @@ whoOf options issue comments state lists spec grantees champions =
     , whoCapacity = capacityOn people grantees orgs champions
     , whoTeamStaff = isTeamStaff people
     , whoReported = not (null reports)
-    , whoPostedReport = \login -> T.toLower login `elem` map reportAuthor reports
+    , whoPostedReport = postedReport (`elem` grantees) issue comments
     , whoCouldBeReport = commentLooksLikeReport
     , whoBodyCouldBeReport = looksLikeReport
     , whoReportHash = reportHash (issueNumber issue) (issueBody issue) reports

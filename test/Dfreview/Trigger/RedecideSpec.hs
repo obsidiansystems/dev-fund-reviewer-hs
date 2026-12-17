@@ -34,7 +34,7 @@ baseWho =
     , whoCapacity = \login -> fromMaybe AsOther (lookup (T.toLower login) logins)
     , whoTeamStaff = (== "staff")
     , whoReported = True
-    , whoPostedReport = (`elem` ["grantee"])
+    , whoPostedReport = (`elem` ["grantee", "other"])
     , whoCouldBeReport = const True
     , whoBodyCouldBeReport = const True
     , whoReportHash = "hash-of-now"
@@ -57,8 +57,8 @@ spec = describe "redecide" $ do
     redecide baseWho ByCommand (Just "reviewer") (Just (100, "A report.")) Review `shouldBe` refused
 
   it "links the names a command decides again" $
-    redecide baseWho ByCommand (Just "reviewer") (Just (100, "/verify @grantee")) Review
-      `shouldBe` said "`/verify` by `reviewer`. Linked to the grant: `grantee`." ["grantee"] (start ByCommand (Just "reviewer") False True (Just Eyes))
+    redecide baseWho ByCommand (Just "reviewer") (Just (100, "/verify @other")) Review
+      `shouldBe` said "`/verify` by `reviewer`. Linked to the grant: `other`." ["other"] (start ByCommand (Just "reviewer") False True (Just Eyes))
 
   it "decides a label and a manual dispatch by the same rules" $ do
     redecide baseWho ByLabel (Just "reviewer") Nothing Review

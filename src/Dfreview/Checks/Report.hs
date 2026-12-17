@@ -8,6 +8,7 @@ module Dfreview.Checks.Report
 
     -- * Which comments are the report
   , pickReport
+  , postedReport
   , laterComments
   , toReport
   ) where
@@ -121,6 +122,15 @@ pickReport :: (Text -> Bool) -> Issue -> [Comment] -> [ReportComment]
 pickReport isGrantee issue@Issue{issueAuthor, issueBody} comments
   | isGrantee (T.toLower issueAuthor) && looksLikeReport issueBody = [issueToReport issue]
   | otherwise = sortOn reportCreatedAt . map toReport $ filter (reportLikeComment isGrantee) comments
+
+-- | Whether this login wrote a delivery report on the issue that the review
+-- would read if the login were in the grantee set: what a listed reviewer's
+-- @/verify \@login@ needs to link it to the grant. No bot did, since the
+-- grantee set never holds one.
+postedReport :: (Text -> Bool) -> Issue -> [Comment] -> Text -> Bool
+postedReport isGrantee issue comments login =
+  not (isBotAuthor login)
+    && T.toLower login `elem` map reportAuthor (pickReport (\author -> author == T.toLower login || isGrantee author) issue comments)
 
 -- | The grantee's comments after the report: a change of plan the team
 -- says when the report no longer holds.

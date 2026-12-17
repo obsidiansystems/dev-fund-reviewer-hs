@@ -45,7 +45,7 @@ baseWho =
     , whoCapacity = \login -> fromMaybe AsOther (lookup (T.toLower login) logins)
     , whoTeamStaff = (== "staff")
     , whoReported = True
-    , whoPostedReport = (`elem` ["grantee"])
+    , whoPostedReport = (`elem` ["grantee", "other"])
     , whoCouldBeReport = const True
     , whoBodyCouldBeReport = const True
     , whoReportHash = "hash-of-now"
@@ -98,17 +98,21 @@ spec = do
       decide baseWho (comment "reviewer" "/verify" "reviewer")
         `shouldBe` start ByCommand (Just "reviewer") False True (Just Eyes)
 
-    it "links the report authors a reviewer's /verify names, and no one else" $ do
-      decide baseWho (comment "reviewer" "/verify @grantee @other" "reviewer")
+    it "links the report authors outside the grant that a reviewer's /verify names, and no one else" $ do
+      decide baseWho (comment "reviewer" "/verify @grantee @other @stranger" "reviewer")
         `shouldBe` said
-          "`/verify` by `reviewer`. Linked to the grant: `grantee`. Not linked, as no delivery report of theirs is on this issue: `other`."
-          ["grantee"]
+          "`/verify` by `reviewer`. Linked to the grant: `other`. Not linked, as the review would read no delivery report of theirs on this issue: `stranger`."
+          ["other"]
           (start ByCommand (Just "reviewer") False True (Just Eyes))
-      decide baseWho (comment "reviewer" "/verify @other" "reviewer")
+      decide baseWho (comment "reviewer" "/verify @stranger" "reviewer")
         `shouldBe` said
-          "`/verify` by `reviewer`. Not linked, as no delivery report of theirs is on this issue: `other`."
+          "`/verify` by `reviewer`. Not linked, as the review would read no delivery report of theirs on this issue: `stranger`."
           []
           (start ByCommand (Just "reviewer") False True (Just Eyes))
+
+    it "links no listed reviewer and no grantee, whatever they posted" $
+      decide baseWho{whoPostedReport = const True} (comment "reviewer" "/verify @staff @grantee" "reviewer")
+        `shouldBe` start ByCommand (Just "reviewer") False True (Just Eyes)
 
     it "starts a grantee's /verify charged, unforced" $
       decide baseWho (comment "grantee" "/verify" "grantee")
@@ -141,6 +145,10 @@ spec = do
     it "names the account of a report by someone outside the grant as not linked" $
       decide baseWho (comment "other" "Delivered: repo at v1." "other")
         `shouldBe` refuse CodeUnlinked unlinked Nothing
+
+    it "names no /verify for a report that the review would not read once its account is linked" $
+      decide baseWho{whoPostedReport = const False} (comment "other" "Delivered: repo at v1." "other")
+        `shouldBe` refuse CodeUnlinked "A delivery report by `other` was found. This account is not linked to the grant." Nothing
 
     it "skips an edit that changed nothing the review reads" $
       decide baseWho (CommentEdited 7 100 "The same text." (Sender "grantee" False) "grantee" False)
