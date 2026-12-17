@@ -76,6 +76,17 @@ spec = do
               [("A1", "The tool handles errors.")]
       tagPlanTags plan `shouldBe` ["champ-one", "champ-two"]
 
+    it "never tags a champion the tagging list never tags" $ do
+      let plan =
+            chooseTags
+              tagging
+              ["never-one", "champ-one"]
+              []
+              []
+              []
+              [("A1", "The tool handles errors.")]
+      tagPlanTags plan `shouldBe` ["champ-one"]
+
     it "tags nobody and posts no cc when no criterion has a heads-up" $ do
       let plan =
             chooseTags

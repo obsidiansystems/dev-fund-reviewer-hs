@@ -51,10 +51,10 @@ data TagPlan = TagPlan
   deriving stock (Eq, Show)
 
 -- | Who to tag for the heads-ups: the champions first, then the tagging
--- list for the heads-up criteria's areas and texts, never the grantee,
--- at most the list's @max_tags@ and never more than three, and nobody
--- when no criterion has a heads-up. Someone the bot tagged on the issue
--- before gets no new mention in a cc comment.
+-- list for the heads-up criteria's areas and texts, never the grantee or
+-- a login the list never tags, at most the list's @max_tags@ and never
+-- more than three, and nobody when no criterion has a heads-up. Someone
+-- the bot tagged on the issue before gets no new mention in a cc comment.
 chooseTags
   :: Tagging
   -- ^ The tagging list.
@@ -77,7 +77,7 @@ chooseTags tagging champions grantees before areas headsUps =
     }
   where
     tags = if null headsUps then [] else take (min maxTags (taggingMaxTags tagging)) (championsFirst <> listedOnly)
-    championsFirst = [c | c <- champions, T.toLower c `notElem` map T.toLower grantees]
+    championsFirst = [c | c <- champions, isTaggable c]
     listedOnly = [l | l <- tagsFor tagging areas texts, isTaggable l, T.toLower l `notElem` map T.toLower champions]
     texts = map snd headsUps
     isTaggable login =
