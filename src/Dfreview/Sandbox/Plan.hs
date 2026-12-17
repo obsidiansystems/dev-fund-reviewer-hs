@@ -25,7 +25,6 @@ module Dfreview.Sandbox.Plan
   , testCommand
   ) where
 
-import Control.Applicative ((<|>))
 import Data.Either (fromRight)
 import Data.List (find)
 import Data.Maybe (isNothing, maybeToList)
@@ -34,7 +33,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Json (sha1Hex)
-import Dfreview.Sandbox.Localnet (Versions (..), pickVersion)
+import Dfreview.Sandbox.Localnet (Versions, versionToRun)
 import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, exports)
 import Dfreview.Sandbox.Plan.Daml (damlPlan)
 import Dfreview.Sandbox.Plan.Go (goPlan)
@@ -204,7 +203,7 @@ queuedIds = map queuedIdOf [1 .. 99]
 -- says why the run is refused.
 --
 -- A run on LocalNet uses the Splice version the delivery asks for, or the
--- one MainNet runs when the delivery names none.
+-- one MainNet runs when the delivery names none, and only one the bot pins.
 --
 -- The run's id names its folder and its log on the test host, so no id
 -- but one of 'queuedIds' is taken.
@@ -217,17 +216,12 @@ planQueued versions imageSdks target files queued
       command <- templateCommand (queuedTemplate queued) (queuedArgs queued)
       plan <- planFor imageSdks target files (queuedTemplate queued) (queuedArgs queued)
       variables <- localnetExports (queuedEnv queued)
-      localnet <-
-        if queuedLocalnet queued
-          then maybe (Left "the test environment names no LocalNet version to run") (Right . Just) (pickVersion files versions <|> mainnet)
-          else Right Nothing
+      localnet <- if queuedLocalnet queued then Just <$> versionToRun files versions else Right Nothing
       pure
         (plannedRun target (targetRepo target <> " at " <> targetSha target) plan command (variables <> [command]))
           { plannedId = queuedId queued
           , plannedLocalnet = localnet
           }
-  where
-    mainnet = if T.null (versionsMainnet versions) then Nothing else Just (versionsMainnet versions)
 
 -- | All runs of a review, in order: each delivered repository's own runs,
 -- up to their limit, then the runs the model asked for. A repository whose

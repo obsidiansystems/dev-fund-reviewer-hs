@@ -6,6 +6,7 @@ module Dfreview.Sandbox.Localnet
   , Bundle (..)
   , loadVersions
   , pickVersion
+  , versionToRun
   , LocalnetConfig (..)
   , composeArgs
   , composeEnv
@@ -13,7 +14,9 @@ module Dfreview.Sandbox.Localnet
   , withLocalnet
   ) where
 
+import Control.Applicative ((<|>))
 import Control.Exception (finally)
+import Control.Monad (mfilter, unless)
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -25,7 +28,7 @@ import Dfreview.Json (readJsonFile)
 import Dfreview.Markdown (visible)
 import Dfreview.Regex (Regex, filledGroups, matches, regex, replaceAll)
 import Dfreview.Sandbox.Docker (Commands, InternalNetwork (..), networkCreateArgs, networkRemoveArgs, readLog, runDocker, runDockerWithEnv)
-import Dfreview.Sandbox.Localnet.Tree (imagesFile, pinsDir, treeDir, treeProblem)
+import Dfreview.Sandbox.Localnet.Tree (imagesFile, notPinned, pinsDir, treeDir, treeProblem)
 import Dfreview.Sandbox.Names (Labels (..), sliceName)
 import Dfreview.Sandbox.Output (dockerError)
 import Dfreview.Sandbox.Project (ProjectFiles, filesOf)
@@ -81,7 +84,7 @@ loadVersions root = do
 -- 'Nothing' means the delivery says nothing about a LocalNet.
 pickVersion :: ProjectFiles -> Versions -> Maybe Text
 pickVersion files versions = case pins of
-  [] | any namesLocalnet readmeTexts -> mainnet
+  [] | any namesLocalnet readmeTexts -> mainnetVersion versions
   [] -> Nothing
   first : _ -> case filter (`Map.member` versionsPinned versions) pins of
     known : _ -> Just known
@@ -90,10 +93,19 @@ pickVersion files versions = case pins of
     own = [version | path <- versionFilePaths, Just text <- [filesOf path files], version <- splicePins (withoutComments path text)]
     pins = if null own then concatMap (splicePins . visible) readmeTexts else own
     readmeTexts = mapMaybe (`filesOf` files) readmePaths
-    mainnet =
-      if T.null (versionsMainnet versions)
-        then Nothing
-        else Just (versionsMainnet versions)
+
+-- | The version MainNet runs, when @versions.json@ names one.
+mainnetVersion :: Versions -> Maybe Text
+mainnetVersion = mfilter (not . T.null) . Just . versionsMainnet
+
+-- | The Splice version of the LocalNet that a run of this repository runs
+-- on: 'pickVersion', or else the one MainNet runs, and only a version the
+-- bot pins. 'Left' says why there is none.
+versionToRun :: ProjectFiles -> Versions -> Either Text Text
+versionToRun files versions = do
+  version <- maybe (Left "the test environment names no LocalNet version to run") Right (pickVersion files versions <|> mainnetVersion versions)
+  unless (Map.member version (versionsPinned versions)) $ Left (notPinned version)
+  pure version
 
 -- | The files that may pin a Splice version, in the order they are read.
 versionFilePaths :: [FilePath]

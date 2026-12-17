@@ -114,7 +114,7 @@ proxyOf config runtime number work runs =
 -- only three of LocalNet's services are ("Dfreview.Sandbox.Localnet.Attach").
 -- When the LocalNet does not start, or the checks of its run network
 -- fail, the runs that asked for one are not run, and the others run as
--- usual.
+-- usual. A run that asked for another version is not run.
 --
 -- The run network is created before the LocalNet and removed after it,
 -- since a network cannot be removed while LocalNet's containers are on it.
@@ -126,7 +126,7 @@ runWithLocalnet open runs =
       bundles <- localnetRoot
       let localnet = localnetOf open bundles version
           runNetwork = runNetworkOf open
-          onLocalnet attached = mapM (oneRun open (Just attached)) runs
+          onLocalnet attached = each version (oneRun open (Just attached))
       started <-
         bracket (createNetwork commands config runNetwork) (\_ -> removeNetwork commands (internalName runNetwork)) $ \made ->
           if made
@@ -136,13 +136,21 @@ runWithLocalnet open runs =
             else pure (Left "its run network could not be created")
       case started of
         Right records -> pure records
-        Left why -> mapM (withoutLocalnet version why) runs
+        Left why -> each version (withoutLocalnet version why)
   where
     config = openConfig open
     commands = openCommands open
     withoutLocalnet version why run = case plannedLocalnet run of
       Just _ -> pure (notRun run ("its LocalNet " <> version <> " could not be used: " <> why))
       Nothing -> oneRun open Nothing run
+    -- each run, unless it wants another version
+    each version act = mapM one runs
+      where
+        one run = case plannedLocalnet run of
+          Just wanted
+            | wanted /= version ->
+                pure (notRun run ("this review's LocalNet is Splice " <> version <> "; this run wants Splice " <> wanted))
+          _ -> act run
 
 -- | The session's LocalNet run network. Docker gives a run an address
 -- from the upper half of its subnet; the lower half holds the fixed

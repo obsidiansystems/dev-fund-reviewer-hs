@@ -211,6 +211,12 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
       (records, _) <- session dir [container "-test" (answer 101 "failures:\n---- holdings stdout ----\nerror sending request for url (http://scan.localhost:4000/registry/holdings/v1/list)\nfailures:\ntest result: FAILED. 0 passed; 1 failed; 0 ignored")] runs
       map recordStatus records `shouldBe` [Unverified, Fail]
 
+    it "runs no run on it that asked for another Splice version, and names both versions" $ \dir -> do
+      (records, calls) <- session dir [] [planned "a1" (Just "0.9.3"), planned "a2" (Just "0.9.4")]
+      unstarted records `shouldBe` [("a2", "not run: this review's LocalNet is Splice 0.9.3; this run wants Splice 0.9.4")]
+      started calls `shouldBe` ["ln-probe", "ln-provision", "a1-fetch", "a1-test"]
+      leftOver calls `shouldBe` []
+
     it "starts no LocalNet from a compose tree that differs from its pins, and runs the other runs" $ \dir -> do
       TIO.writeFile (treeDir (dir </> "bundle") "0.9.3" </> "compose.yaml") "services: {evil: {}}\n"
       (records, calls) <- session dir [] runs

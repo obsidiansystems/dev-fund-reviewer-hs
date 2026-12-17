@@ -168,9 +168,15 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       asked [("build.sbt", "name := \"x\"\n")] SbtTask ["run"] `shouldSatisfy` isRight
       asked [("pom.xml", "<project/>")] SbtTask ["run"] `shouldBe` Left "the repository has no readable build.sbt at the delivered commit"
 
-    it "runs on the LocalNet version MainNet runs when the delivery names none" $
-      fmap plannedLocalnet (planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) (queued CargoTest []){queuedLocalnet = True})
-        `shouldBe` Right (Just "0.9.3")
+    it "runs on the LocalNet version MainNet runs when the delivery names none, and on no LocalNet when the run asks for none" $ do
+      let localnetOf run = fmap plannedLocalnet (planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) run)
+      localnetOf (queued CargoTest []){queuedLocalnet = True} `shouldBe` Right (Just "0.9.3")
+      localnetOf (queued CargoTest []) `shouldBe` Right Nothing
+
+    it "refuses a run on LocalNet when the bot does not pin its version, and when nothing names one" $ do
+      let onLocalnet known env = fmap plannedLocalnet (planQueued known [] target (filesWith (("Cargo.toml", "[package]\n") : env)) (queued CargoTest []){queuedLocalnet = True})
+      onLocalnet versions [(".env", "SPLICE_VERSION=0.7.0\n")] `shouldBe` Left "the bot pins no images and compose tree for LocalNet 0.7.0"
+      onLocalnet versions{versionsMainnet = ""} [] `shouldBe` Left "the test environment names no LocalNet version to run"
 
     it "gives a variable of the project the value of a LocalNet variable, before the command" $
       case planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) (queued CargoTest []){queuedLocalnet = True, queuedEnv = [("LEDGER_URL", "LOCALNET_APP_PROVIDER_JSON_API_URL")]} of
