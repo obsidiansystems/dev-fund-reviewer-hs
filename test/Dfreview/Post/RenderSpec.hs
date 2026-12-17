@@ -38,9 +38,10 @@ import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.People (noTagging)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.Sandbox (Network (..), RunRecord (..), SandboxResult (..))
-import Dfreview.Types.State (emptyState)
+import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
 import Dfreview.Types.Writes (BoardOutcome (..), StartArtifact (..))
+import Dfreview.Write.Check (checkComment)
 import Test.Hspec
 import Test.Hspec qualified as H
 
@@ -281,12 +282,20 @@ spec = do
               , ""
               , "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"
               ]
-          fitted = fitComment body
+          fitted = fitComment (emptyState 12) body
       fitted `shouldSatisfy` T.isInfixOf "</details>\n\n_Cut to fit a comment."
       fitted `shouldSatisfy` T.isInfixOf "**Counts per verdict:**"
       fitted `shouldSatisfy` T.isInfixOf "To mark a line wrong"
       fitted `shouldSatisfy` (not . T.isInfixOf "LONG")
       T.length fitted `shouldSatisfy` (< maxChars)
+
+    it "fits the whole comment, its marker and a long state line included, so that the writer accepts it" $ do
+      let state = (emptyState 12){stateRuns = [RunEntry{entryRun = run, entryAt = at, entryBy = Just "grantee-one", entryVia = ByCommand, entryCharged = True, entryRefunded = False} | run <- [1 .. 20]]}
+          passed = "- `256042` **A package link.** The package is on crates.io. MS-EVIDENCE, a tool rule"
+          -- 750 lines fit without the marker and the state line; 800 do not
+          body n = T.intercalate "\n" (replicate n passed <> ["", "**Counts per verdict:** Met 1 · Partly met 0.", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"])
+      checkComment (fitComment state (body 750)) `shouldBe` Right ()
+      checkComment (fitComment state (body 800)) `shouldBe` Right ()
 
   describe "sourceWords" $
     it "links a confirmed https address but shows a run's id, a Scan path and a code check's id as code" $ do

@@ -20,7 +20,7 @@ import Dfreview.Post.Policy (TagPlan (..), allowedLinks, ccComment, checkPublish
 import Dfreview.Post.Recheck (Rechecked (..), recheck)
 import Dfreview.Post.Render (fitComment, renderComment)
 import Dfreview.Sandbox.Signing (acceptResult)
-import Dfreview.State (refundRun, withState)
+import Dfreview.State (refundRun)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , InvestigateArtifact (..)
@@ -62,7 +62,7 @@ verifyJob env allowUnsigned = do
   let plan = if retrospective review then TagPlan{tagPlanTags = [], tagPlanFresh = [], tagPlanItems = []} else tagsOf review rechecked
       cc = ccComment plan
       state = nextState review (tagPlanFresh plan)
-      body = withState state (fitComment (renderComment review rechecked))
+      body = fitComment state (renderComment review rechecked)
       post = not (isMeasurement review)
       board = if retrospective review then Nothing else reviewBoard review
       problems =
