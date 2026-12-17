@@ -84,6 +84,10 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedTest run `shouldSatisfy` T.isInfixOf "pip install --no-index --find-links /w/wheels --no-build-isolation ."
       plannedTest run `shouldSatisfy` T.isSuffixOf "echo '[dfreview] setup done' && python -m pytest --verbosity=0"
 
+    it "runs pip's download outside the repository, so that none of its files runs while the network is reachable" $ do
+      [run] <- pure (planned [("setup.py", "")])
+      plannedFetch run `shouldSatisfy` T.isInfixOf " && cd /w && python -m pip download "
+
     it "puts the image's Daml SDK on the PATH for a project that pins it" $ do
       [run] <- pure (planned [("daml.yaml", "sdk-version: 3.6.3\n")])
       plannedTest run `shouldBe` inRepository <> "export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && dpm build && dpm test"

@@ -91,7 +91,8 @@ pythonPlan files ref =
   emptyPlan
     { langEnv = pythonToolchain (pythonMinor (filesOf "pyproject.toml" files >>= parseToml))
     , langSources = ["python"]
-    , langFetch = ["python -m pip download --only-binary=:all: --dest /w/wheels " <> T.unwords (map shellQuote wanted)]
+    , -- from /w, not the repository: python -m looks for modules in the current folder first, and pip takes a requirement that names a file there as that file
+      langFetch = ["cd /w", "python -m pip download --only-binary=:all: --dest /w/wheels " <> T.unwords (map shellQuote wanted)]
     , langSetup =
         [ "python -m venv /w/venv"
         , ". /w/venv/bin/activate"
