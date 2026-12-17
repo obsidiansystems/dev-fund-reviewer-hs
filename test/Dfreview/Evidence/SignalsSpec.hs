@@ -1,7 +1,8 @@
 -- | Single signals and conditions of the evidence checklist, on small
 -- facts. These cover defects found in review: a condition whose
 -- pattern could never match, a signal with a check that read nothing,
--- and two signals that threw away every match.
+-- two signals that threw away every match, and versions given in forms
+-- the signal did not read.
 module Dfreview.Evidence.SignalsSpec (spec) where
 
 import Data.Text (Text)
@@ -41,6 +42,20 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "acme/sdk is delivered at 0123456789abcdef0123456789abcdef01234567." [guessed]) [])
         `shouldSatisfy` isYes
 
+    it "credits a later comment's link to a release of the repository, not of another one" $ do
+      afterLater "Delivered: https://github.com/acme/sdk/releases/tag/v1.2.0" `shouldSatisfy` isYes
+      afterLater "Delivered: https://github.com/acme/sdk-cli/releases/tag/v1.2.0" `shouldBe` No "No fixed version is named for acme/sdk."
+
+    it "credits a version that ends a sentence of a later comment, not one given for a longer name" $ do
+      afterLater "acme/sdk is delivered as v1.2.0." `shouldSatisfy` isYes
+      afterLater "Tagged v1.2.0, clone https://github.com/acme/sdk.git" `shouldSatisfy` isYes
+      afterLater "acme/sdk-cli is delivered as v1.2.0." `shouldBe` No "No fixed version is named for acme/sdk."
+
+    it "credits a pull request written as owner/name#N on a line that speaks of a merge, into the repository or with no repository resolved" $ do
+      signal SignalNamedVersion (factsOf (reviewOf [] "The SDK is merged in acme/sdk#12." [guessed]) []) `shouldSatisfy` isYes
+      signal SignalNamedVersion (factsOf (reviewOf [] "The fix is merged in acme/sdk#12." []) []) `shouldSatisfy` isYes
+      signal SignalNamedVersion (factsOf (reviewOf [] "See acme/sdk#3 for the design discussion." [guessed]) []) `shouldBe` No "No fixed version is named for acme/sdk."
+
   describe "the signal that the report states the Daml, Canton and toolchain versions" $ do
     it "finds the Daml SDK and Canton versions a sentence of the report states" $
       signal SignalVersionsStated (factsOf (reviewOf [] "Built with Daml SDK 3.4.9 and tested against Canton 3.5.7." []) [])
@@ -54,6 +69,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     isYes = \case
       Yes _ -> True
       _ -> False
+    -- the answer for a guessed acme/sdk, after a later comment that says this
+    afterLater body = signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [commentOf 2 body]} [])
 
 guessed :: Target
 guessed = Target{targetRepo = "acme/sdk", targetSha = "fedcba9876543210fedcba9876543210fedcba98", targetHow = "guessed", targetGuessed = True, targetBeforeReport = False}
@@ -74,7 +91,11 @@ reviewOf criteria body targets =
           , M.specOrganization = Nothing
           , M.specNotes = []
           }
-    , contextDelivery = [ReportComment{reportId = 1, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "", reportBody = body}]
+    , contextDelivery = [commentOf 1 body]
     , contextLater = []
     , contextTargets = targets
     }
+
+-- | A comment of the grantee's, with its id and text.
+commentOf :: Int -> Text -> ReportComment
+commentOf ident body = ReportComment{reportId = ident, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "", reportBody = body}

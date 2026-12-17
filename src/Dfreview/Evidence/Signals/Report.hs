@@ -35,7 +35,7 @@ import Dfreview.Types.Milestone (Context (..), Proposal (..), Spec (..), Target 
 namedVersion :: Facts -> Answer
 namedVersion facts
   | null targets && matches packageClaimPattern text = Yes "the package versions"
-  | null targets && matches pullPattern text = Yes "the pull requests, which fix the version"
+  | null targets && matches (pullInto "[\\w.-]+/[\\w.-]+") text = Yes "the pull requests, which fix the version"
   | null targets = CannotTell
   | null unnamed = Yes (sentenceList (map targetRepo targets) <> " at the delivered versions")
   | otherwise = No (T.unwords ["No fixed version is named for " <> repo <> "." | repo <- unnamed])
@@ -45,14 +45,37 @@ namedVersion facts
     unnamed = [targetRepo target | target <- targets, targetGuessed target, not (namedElsewhere (targetRepo target))]
     namedElsewhere repo =
       versionInLater repo (laterText facts)
-        || matches (regexI ("github\\.com/" <> literal repo <> "/pull/\\d+")) text
+        || matches (pullInto (literal repo)) text
         || shaBeside repo text
 
--- | Whether a later comment names the repository and a version.
+-- | A pull request into a repository that the pattern matches: its
+-- address, or @owner/name#N@ on a line that speaks of a merge or a pull
+-- request, since GitHub writes an issue the same way.
+pullInto :: Text -> Regex
+pullInto repo =
+  regexI
+    ( "github\\.com/"
+        <> repo
+        <> "/pull/\\d+|^(?=[^\\n]*\\b(?:merg\\w*|pull requests?|PRs?)\\b)[^\\n]*?(?<![\\w/.@-])"
+        <> repo
+        <> "#\\d+\\b"
+    )
+
+-- | Whether the later comments give a version of the repository: a link
+-- to one of its releases, to a commit, or to a tree or file at a commit
+-- or a version; or its name and a version, read over all of them as one
+-- text.
 versionInLater :: Text -> Text -> Bool
-versionInLater repo later = matches (regexI ("\\b" <> literal repo <> "\\b")) later && matches versionPattern later
+versionInLater repo later =
+  matches pinnedPattern later
+    || (matches named later && matches versionPattern later)
   where
-    versionPattern = regexI "(?<![\\w.@/-])v\\d+\\.\\d+\\.\\d+(?:-[\\w.]+)?(?![\\w.-])"
+    -- the repository's own name, also as its clone address ends, and
+    -- not the start of a longer one, as acme/sdk in acme/sdk-cli
+    named = regexI ("(?<![\\w-])" <> literal repo <> "(?![\\w-]|\\.(?!git\\b)\\w)")
+    pinnedPattern = regexI ("github\\.com/" <> literal repo <> "/(?:releases/tag/\\S+|commit/[0-9a-f]{7,40}|(?:tree|blob)/(?:[0-9a-f]{40}|v?\\d+\\.\\d+\\.\\d+))")
+    -- a full stop may end the sentence, but not continue a file name
+    versionPattern = regexI "(?<![\\w.@/-])v\\d+\\.\\d+\\.\\d+(?:-[\\w.]+)?(?![\\w-]|\\.\\w)"
 
 -- | Whether a full commit hash, outside a link, stands in the same
 -- paragraph as the repository's name. The code checks read versions from
