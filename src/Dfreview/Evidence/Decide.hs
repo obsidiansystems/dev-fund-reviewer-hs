@@ -29,6 +29,7 @@ import Dfreview.Evidence.Checklist
 import Dfreview.Evidence.Kinds (milestoneKinds)
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
 import Dfreview.Evidence.Signals.Facts (allText, mappingsOf)
+import Dfreview.Spec.Process (isProcess)
 import Dfreview.Types.Check (Check)
 import Dfreview.Types.Evidence
   ( CheckedItem (..)
@@ -89,16 +90,20 @@ missingReport checklist =
   where
     g2 = find ((== "EC-G2") . itemId) (checklistItems checklist)
 
--- | The evidence state of each criterion, from the model's map. Without a
--- finished map every criterion is undecided.
+-- | The evidence state of each criterion, from the model's map. A
+-- criterion that only says how the Fund decides needs no evidence,
+-- whatever the map says; without a finished map every other criterion is
+-- undecided.
 criterionStates :: Facts -> [CriterionEvidence]
-criterionStates facts = case factsMap facts of
-  Nothing -> map (state Undecided (Just "the evidence map was not made in this run")) criteria
-  Just evidenceMap
-    | not (evidenceMapFinished evidenceMap) -> map (state Undecided (Just "the evidence map did not finish")) criteria
-    | otherwise -> map decided criteria
+criterionStates facts = map stateOf (specCriteria (contextSpec (factsContext facts)))
   where
-    criteria = specCriteria (contextSpec (factsContext facts))
+    stateOf criterion
+      | isProcess (criterionText criterion) = state Process (Just "it says how the Fund decides, not what is delivered") criterion
+      | otherwise = case factsMap facts of
+          Nothing -> state Undecided (Just "the evidence map was not made in this run") criterion
+          Just evidenceMap
+            | not (evidenceMapFinished evidenceMap) -> state Undecided (Just "the evidence map did not finish") criterion
+            | otherwise -> decided criterion
     state found why criterion =
       CriterionEvidence{criterionEvidenceItem = criterionId criterion, criterionEvidenceState = found, criterionEvidenceWhy = why}
     decided criterion = case mappingStatus <$> Map.lookup (criterionId criterion) (mappingsOf facts) of

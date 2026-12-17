@@ -24,7 +24,7 @@ import Dfreview.Evidence.Signals.Facts
 import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
-import Dfreview.Types.Evidence (CriterionState (..))
+import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..))
 import Dfreview.Types.Milestone (Context (..), Proposal (..), Spec (..), Target (..))
 
 -- | Every delivered repository has a fixed version. A repository whose
@@ -65,7 +65,8 @@ shaBeside repo text = any both (T.splitOn "\n\n" text)
     shaPattern = regex "(?<![\\w/.-])[0-9a-f]{40}(?![\\w/-]|\\.\\w)"
 
 -- | The evidence states of the criteria: any with none, or any the map
--- left undecided.
+-- left undecided. A criterion that says how the Fund decides is not
+-- counted.
 evidenceMap :: Facts -> Answer
 evidenceMap facts
   | null stated = CannotTell
@@ -73,7 +74,7 @@ evidenceMap facts
   | not (null undecided) = CannotTell
   | otherwise = Yes "an answer for each criterion"
   where
-    stated = criteriaStates facts
+    stated = [one | one <- criteriaStates facts, criterionEvidenceState one /= Process]
     missing = criteriaIn [NoEvidence] facts
     undecided = criteriaIn [Undecided] facts
     count = T.pack . show . length
