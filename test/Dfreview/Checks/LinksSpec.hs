@@ -2,6 +2,7 @@
 module Dfreview.Checks.LinksSpec (spec) where
 
 import Data.Either (isLeft)
+import Dfreview.Checks.Links (notCheckedDetail)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, needsRefNames, splitRef)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
@@ -20,6 +21,11 @@ spec = do
     it "reads no branches or tags where the address alone ends the ref" $
       map (needsRefNames False) [["main", "README.md"], ["0123456789abcdef0123456789abcdef01234567", "src", "Main.hs"], ["HEAD", "src", "Main.hs"], ["main", "src", "Main.hs"]]
         `shouldBe` [False, False, False, True]
+  describe "notCheckedDetail" $
+    it "says whether the read limit, the time for links or both left links out" $ do
+      notCheckedDetail 3 0 `shouldBe` "3 links of the delivery report were not checked, past the read limit."
+      notCheckedDetail 0 2 `shouldBe` "2 links of the delivery report were not checked, past the ten minutes the links are given."
+      notCheckedDetail 3 2 `shouldBe` "5 links of the delivery report were not checked, past the read limit or the ten minutes the links are given."
 
 classifyLinkSpec :: Spec
 classifyLinkSpec = do

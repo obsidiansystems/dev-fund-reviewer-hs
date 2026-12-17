@@ -1,10 +1,11 @@
 -- | MS-EVIDENCE: every link the delivery report cites is opened. A link
 -- into the delivered code is looked up in the delivered commit rather than
 -- on the branch, whatever branch or tag the link itself names. There is one
--- check per link. Links past the read limit become one check that says how
--- many were not read. Links into the Fund's own repository are not
--- checked: they point at the issue and the proposal, not at evidence.
-module Dfreview.Checks.Links (linkChecks) where
+-- check per link. Links past the read limit, and links left when the time
+-- for links has passed, become one check that says how many were not read
+-- and why. Links into the Fund's own repository are not checked: they
+-- point at the issue and the proposal, not at evidence.
+module Dfreview.Checks.Links (linkChecks, notCheckedDetail) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.List (find)
@@ -28,10 +29,17 @@ import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 import Dfreview.Workspace (workspaceFiles)
+import GHC.Clock (getMonotonicTime)
 import Network.HTTP.Types.URI (urlEncode)
 
--- | The link checks of the delivery report: each link up to the read limit,
--- then a note for the links the limit left out.
+-- | The longest the links of one report are opened: ten minutes, so that
+-- 80 slow links, the archives and the build end within the checks job's
+-- 30 minutes. The links left when it has passed are not opened.
+linkSeconds :: Double
+linkSeconds = 600
+
+-- | The link checks of the delivery report: each link up to the read limit
+-- while 'linkSeconds' last, then a note for the links left out.
 linkChecks :: CheckInput -> IO [Check]
 linkChecks input = do
   let context = inputContext input
@@ -42,8 +50,19 @@ linkChecks input = do
         ]
       limit = readLinksPerReport (inputLimits input)
       (readNow, leftOut) = splitAt limit cited
-  checks <- fmap concat (mapM (linkCheck input) readNow)
-  pure (checks <> notChecked input (length leftOut))
+  started <- getMonotonicTime
+  (checks, late) <- openUntil (started + linkSeconds) readNow
+  pure (checks <> notChecked input (length leftOut) late)
+  where
+    openUntil _ [] = pure ([], 0)
+    openUntil deadline (next : rest) = do
+      now <- getMonotonicTime
+      if now >= deadline
+        then pure ([], length (next : rest))
+        else do
+          found <- linkCheck input next
+          (more, late) <- openUntil deadline rest
+          pure (found <> more, late)
 
 linkCheck :: CheckInput -> (Link, LinkKind) -> IO [Check]
 linkCheck input (link, kind)
@@ -231,19 +250,26 @@ finding input link status detail code =
 unread :: CheckInput -> Link -> Text -> Check
 unread input link detail = finding input link Unverified detail Nothing
 
-notChecked :: CheckInput -> Int -> [Check]
-notChecked _ 0 = []
-notChecked input count =
-  [ ( check
-        (inputRules input)
-        "MS-EVIDENCE"
-        Unverified
-        "Links not checked"
-        (plural count "link" <> " of the delivery report were not checked, past the read limit.")
-    )
+-- | The note for the links that were not opened: those past the read
+-- limit, and those left when the time for links had passed.
+notChecked :: CheckInput -> Int -> Int -> [Check]
+notChecked _ 0 0 = []
+notChecked input overLimit late =
+  [ (check (inputRules input) "MS-EVIDENCE" Unverified "Links not checked" (notCheckedDetail overLimit late))
       { checkCode = Just NotChecked
       }
   ]
+
+-- | What that note says: how many links were not checked, and whether the
+-- read limit, the time for links or both left them out.
+notCheckedDetail :: Int -> Int -> Text
+notCheckedDetail overLimit late =
+  plural (overLimit + late) "link" <> " of the delivery report were not checked, past " <> why <> "."
+  where
+    why
+      | late == 0 = "the read limit"
+      | overLimit == 0 = "the ten minutes the links are given"
+      | otherwise = "the read limit or the ten minutes the links are given"
 
 targetOf :: Context -> Text -> Maybe Target
 targetOf context repo =
