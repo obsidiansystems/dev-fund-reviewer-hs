@@ -16,17 +16,24 @@ module Dfreview.Eval.Sheet.Reveal
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, withText)
 import Data.List (nub, sort)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, defaultTimeLocale, formatTime)
 import Dfreview.Eval.Run (EvalRecord (..), evalRecordIssue)
 import Dfreview.Eval.Sheet (Step1 (..), shortText, step1Gaps, step1Hash)
 import Dfreview.Json (digestOfJson, enumOptions, recordOptions)
+import Dfreview.Post.Recheck (Rechecked (..))
+import Dfreview.Post.Render.Criteria (verdictWords)
+import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Check (Check (..), Status (..), findingId)
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), ItemState (..))
+import Dfreview.Types.Claim (VerifiedClaim (..))
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), missingItems)
 import Dfreview.Types.Gate (GateResult (..), levelWord)
-import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..))
+import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
+import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), verdictLabel)
 import GHC.Generics (Generic)
 
 -- | How a grader judges a line of the bot.
@@ -171,45 +178,50 @@ revealSheet s1 rec now flags
     shownFlags = sort (nub flags)
 
 -- | Every line of the bot's output a grader judges: verdicts and
--- heads-ups, the evidence check's items, the gates, and the code checks.
--- Each text is one line, as the comment shows it.
+-- heads-ups, the evidence items the comment lists, with the criteria it
+-- names under EC-G2, the gates, and the code checks. Each text is one
+-- line, as the comment shows it.
 botLines :: EvalRecord -> [BotLine]
 botLines rec =
-  verdictLines (maybe [] assessmentVerdicts (recordAssessment rec))
+  maybe [] verdictLines (recordAssessment rec)
     <> evidenceLines
     <> gateLines
     <> checkLines
   where
-    verdictLines verdicts =
+    verdictLines assessment =
       [ BotLine
           { botLineId = "verdict:" <> verdictItem v
           , botLineKind = VerdictLine
           , botLineItem = Just (verdictItem v)
-          , botLineText = shortText (verdictReason v) 400
+          , botLineText = verdictText assessment v
           }
-      | v <- verdicts
+      | v <- assessmentVerdicts assessment
       ]
-    evidenceLines = case recordEvidence rec of
-      Nothing -> []
-      Just evidence ->
-        [ BotLine
-            { botLineId = "evidence:" <> checkedId item
-            , botLineKind = EvidenceLine
-            , botLineItem = Just (checkedId item)
-            , botLineText =
-                checkedTitle item
-                  <> ": "
-                  <> stateWord (checkedState item)
-                  <> maybe "" (\w -> ". " <> shortText w 200) (checkedWhy item)
-            }
-        | item <- completenessItems (evidenceCompleteness evidence)
-        ]
-    stateWord = \case
-      Present -> "given"
-      Missing -> "missing"
-      NotDecided -> "not decided"
-      NotApplicable -> "not asked of this milestone"
-      CantVerify -> "can't verify"
+    evidenceLines =
+      [ line
+      | Just evidence <- [recordEvidence rec]
+      , let completeness = evidenceCompleteness evidence
+      , not (completenessNoReport completeness)
+      , line <-
+          concatMap (missingLines completeness) (missingItems completeness)
+            <> [itemLine item "can't verify" | item <- completenessItems completeness, checkedState item == CantVerify]
+            <> [itemLine item "missing; it does not stop the review" | item <- completenessItems completeness, checkedState item == Missing, not (checkedBlocks item)]
+      ]
+    missingLines completeness item =
+      evidenceLine
+        (checkedId item)
+        (checkedTitle item <> ": missing." <> maybe "" (\w -> " " <> sentence (shortText w 400)) (checkedWhy item) <> " " <> sentence (shortText (checkedAsk item) 300))
+        : [ evidenceLine
+              ("EC-G2|" <> criterionId criterion)
+              (criterionId criterion <> ", \"" <> shortText (criterionText criterion) 120 <> "\": " <> sentence (shortText (fromMaybe "" (criterionEvidenceWhy found)) 200))
+          | checkedId item == "EC-G2"
+          , criterion <- maybe [] (specCriteria . contextSpec . checksContext) (recordChecks rec)
+          , found <- completenessCriteria completeness
+          , criterionEvidenceItem found == criterionId criterion
+          , criterionEvidenceState found == NoEvidence
+          ]
+    itemLine item state = evidenceLine (checkedId item) (shortText (checkedTitle item) 160 <> ": " <> state <> "." <> maybe "" (\w -> " " <> sentence (shortText w 300)) (checkedWhy item))
+    evidenceLine ident text = BotLine{botLineId = "evidence:" <> ident, botLineKind = EvidenceLine, botLineItem = Just ident, botLineText = text}
     gateLines =
       [ BotLine
           { botLineId = "gate:" <> gateId g
@@ -232,3 +244,17 @@ botLines rec =
       Pass -> "pass"
       Fail -> "fail"
       Unverified -> "unverified"
+
+-- | A verdict's line as the comment shows it after the criterion: its
+-- label and the comment's own words for it, made from what the verify job
+-- posted: the verdicts and the claims its second read confirmed. The
+-- words do not use what that read dropped, which is not posted.
+verdictText :: Assessment -> ItemVerdict -> Text
+verdictText assessment v = verdictLabel (verdictVerdict v) <> ". " <> verdictWords posted v
+  where
+    posted =
+      Rechecked
+        { recheckedVerdicts = assessmentVerdicts assessment
+        , recheckedClaims = Map.fromList [(claimId c, c) | c <- assessmentClaims assessment]
+        , recheckedDropped = []
+        }

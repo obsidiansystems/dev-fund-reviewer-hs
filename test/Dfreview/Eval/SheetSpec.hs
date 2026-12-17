@@ -1,10 +1,15 @@
 module Dfreview.Eval.SheetSpec (spec) where
 
+import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Eval.Frame (Stratum (..))
-import Dfreview.Eval.Run (EvalRecord (..))
+import Dfreview.Eval.Run (EvalRecord (..), readRecord)
 import Dfreview.Eval.Sheet
 import Dfreview.Eval.Sheet.Reveal
+import Dfreview.Types.Artifacts (EvidenceArtifact (..), noSpend)
+import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..))
+import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
 import Test.Hspec
 
 criterion :: Maybe GraderVerdict -> SheetCriterion
@@ -53,6 +58,68 @@ record =
     , recordError = Nothing
     }
 
+-- | A run whose comment shows a Met and a heads-up, each with its source,
+-- and one missing evidence item, beside three items it does not show.
+shown :: EvalRecord
+shown =
+  record
+    { recordEvidence =
+        Just
+          EvidenceArtifact
+            { evidenceCompleteness =
+                Completeness
+                  { completenessNoReport = False
+                  , completenessItems = [item "EC-01" Missing True, item "EC-02" Present True, item "EC-03" NotApplicable False, item "EC-04" Missing False]
+                  , completenessCriteria = []
+                  , completenessChecklist = "1"
+                  }
+            , evidenceMap = Nothing
+            , evidenceStop = False
+            , evidenceAiSkipped = Nothing
+            , evidenceSpend = noSpend
+            }
+    , recordAssessment =
+        Just
+          Assessment
+            { assessmentVerdicts = [botVerdict "A1" Met "The README shows the command.", botVerdict "A2" HeadsUp "The guide is two pages long."]
+            , assessmentClaims =
+                [ VerifiedClaim
+                    { claimId = "abc123"
+                    , claimInput = TextAtRef "example/repo" "README.md" 1 2
+                    , claimTrust = Harness
+                    , claimStanding = Observed
+                    , claimSummary = "README.md says it runs"
+                    , claimQuote = Nothing
+                    , claimSources = ["https://example.test/readme"]
+                    }
+                ]
+            , assessmentModel = "test-model"
+            , assessmentStopped = Nothing
+            }
+    }
+  where
+    item ident state blocks =
+      CheckedItem
+        { checkedId = ident
+        , checkedTitle = "Release link"
+        , checkedState = state
+        , checkedBlocks = blocks
+        , checkedWhy = Just "The report does not link the release"
+        , checkedAsk = "Add a link to the release."
+        }
+
+-- | A verdict of the bot that cites the one claim of 'shown'.
+botVerdict :: Text -> Verdict -> Text -> ItemVerdict
+botVerdict ident kind reason =
+  ItemVerdict
+    { verdictItem = ident
+    , verdictVerdict = kind
+    , verdictReason = reason
+    , verdictChecked = if kind == HeadsUp then Just "README.md at the delivered commit" else Nothing
+    , verdictClaims = ["abc123"]
+    , verdictRefutation = Just Confirmed
+    }
+
 spec :: Spec
 spec = describe "Dfreview.Eval.Sheet" $ do
   describe "step1Gaps" $ do
@@ -79,6 +146,42 @@ spec = describe "Dfreview.Eval.Sheet" $ do
       case revealSheet step1 record now [] of
         Left why -> expectationFailure (show why)
         Right step2 -> step2Step1Sha256 step2 `shouldBe` step1Hash step1
+
+  describe "botLines" $ do
+    it "shows each verdict with its reason and sources, and a heads-up with what it checked and found" $
+      [botLineText l | l <- botLines shown, botLineKind l == VerdictLine]
+        `shouldBe` [ "Met. The README shows the command. Sources: [README.md says it runs](<https://example.test/readme>)."
+                   , "Heads-up. Checked: README.md at the delivered commit. Found: The guide is two pages long. Sources: [README.md says it runs](<https://example.test/readme>)."
+                   ]
+
+    it "cuts a reason and what a heads-up checked where the comment cuts them, and ends a line with no confirmed source as the comment does" $ do
+      let long = T.replicate 250 "a"
+          cut = T.replicate 199 "a" <> "…."
+          unsourced = [(botVerdict "A1" NotMet long){verdictClaims = []}, (botVerdict "A2" HeadsUp "The guide is short."){verdictChecked = Just long, verdictClaims = []}]
+          rec = shown{recordAssessment = (\a -> a{assessmentVerdicts = unsourced}) <$> recordAssessment shown}
+      [botLineText l | l <- botLines rec, botLineKind l == VerdictLine]
+        `shouldBe` ["Not met. " <> cut <> " Sources: .", "Heads-up. Checked: " <> cut <> " Found: The guide is short. Sources: ."]
+
+    it "shows the evidence items the comment lists: those missing, and apart those that do not stop a review" $
+      [(botLineId l, botLineText l) | l <- botLines shown, botLineKind l == EvidenceLine]
+        `shouldBe` [ ("evidence:EC-01", "Release link: missing. The report does not link the release. Add a link to the release.")
+                   , ("evidence:EC-04", "Release link: missing; it does not stop the review. The report does not link the release.")
+                   ]
+
+    it "shows under EC-G2 each criterion with no evidence, and an item asked only for criteria whose evidence went to the committee as Can't verify" $ do
+      rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+      let checked ident state = CheckedItem{checkedId = ident, checkedTitle = "Evidence", checkedState = state, checkedBlocks = True, checkedWhy = Just "None is given", checkedAsk = "Give it."}
+          none = CriterionEvidence{criterionEvidenceItem = "A1", criterionEvidenceState = NoEvidence, criterionEvidenceWhy = Just "the report gives only a statement for it"}
+          gaps = rec{recordEvidence = (\e -> e{evidenceCompleteness = (evidenceCompleteness e){completenessItems = [checked "EC-G2" Missing, checked "EC-08" CantVerify], completenessCriteria = [none]}}) <$> recordEvidence rec}
+      [(botLineId l, botLineText l) | l <- botLines gaps, botLineKind l == EvidenceLine]
+        `shouldBe` [ ("evidence:EC-G2", "Evidence: missing. None is given. Give it.")
+                   , ("evidence:EC-G2|A1", "A1, \"The tool runs.\": the report gives only a statement for it.")
+                   , ("evidence:EC-08", "Evidence: can't verify. None is given.")
+                   ]
+
+    it "shows no evidence item where no report was found, as the comment lists none" $ do
+      let noReport = shown{recordEvidence = (\e -> e{evidenceCompleteness = (evidenceCompleteness e){completenessNoReport = True}}) <$> recordEvidence shown}
+      [botLineId l | l <- botLines noReport, botLineKind l == EvidenceLine] `shouldBe` []
 
   describe "orderProblem" $ do
     it "refuses a step 1 changed after the reveal" $ do
