@@ -3,10 +3,12 @@
 -- one, the test host's signed result; it runs the runs pass when a run was
 -- asked for or has a record, then the refute pass, and writes
 -- @assess.json@ from the pure 'finishAssessment'.
-module Dfreview.Job.Assess (assessJob) where
+module Dfreview.Job.Assess (assessJob, stoppedEarly) where
 
+import Data.List (find)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, listToMaybe)
+import Data.Text (Text)
 import Dfreview.Agent.Budget (budgetFor, capsFor, passCostOf)
 import Dfreview.Agent.Model (Model (..), modelFromEnv)
 import Dfreview.Agent.Pass (PassResult (..))
@@ -20,6 +22,8 @@ import Dfreview.Sandbox.Signing (acceptResult)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , InvestigateArtifact (..)
+  , PassCost (..)
+  , Spend (..)
   , StaticAnalysisArtifact (..)
   , addPass
   )
@@ -69,11 +73,7 @@ assessJob env allowUnsigned = do
       refute <- refutePass (envRoot env) model (budgetFor (envLimits env) deadline spendAfterRuns) refuteCaps transcript afterRuns
       let afterRefute = maybe afterRuns resultState refute
           spendAfterRefute = maybe spendAfterRuns (\result -> addPass (passCostOf "refute" result) spendAfterRuns) refute
-          stopped =
-            listToMaybe
-              ( catMaybes
-                  [resultStopped =<< runsResult, resultStopped =<< refute]
-              )
+          stopped = stoppedEarly spend [resultStopped =<< runsResult, resultStopped =<< refute]
           artifact =
             AssessArtifact
               { assessAssessment =
@@ -95,6 +95,14 @@ assessJob env allowUnsigned = do
               }
       _ <- writeResult env Assess artifact
       pure artifact
+
+-- | Why the AI review stopped early, when a pass did: the first pass's
+-- reason, which the investigate job kept only in its spend, else the first
+-- of the later passes' reasons, in their order.
+stoppedEarly :: Spend -> [Maybe Text] -> Maybe Text
+stoppedEarly spend later = listToMaybe (catMaybes (firstPass : later))
+  where
+    firstPass = passCostStopped =<< find ((== "investigate") . passCostName) (spendPasses spend)
 
 -- | What the passes read: the context, the checks and the runs that happened.
 factsOf :: Env -> StaticAnalysisArtifact -> [RunRecord] -> IO Facts
