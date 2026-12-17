@@ -5,6 +5,7 @@ module Dfreview.Job.Manifest
   ( manifestJob
   , ManifestFacts (..)
   , manifestOutcomeOf
+  , wroteReview
   , digestOfFiles
   , folderDigests
   , folderDigestOf
@@ -18,7 +19,7 @@ import Data.Either (fromRight)
 import Data.List (sort, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -39,7 +40,7 @@ import Dfreview.Types.Artifacts
 import Dfreview.Types.Run (Mode (..), RunInfo (..))
 import Dfreview.Types.Sandbox (SandboxResult (..), Signed (..))
 import Dfreview.Types.Verdict (Assessment (..))
-import Dfreview.Types.Writes (FinalArtifact (..), StartArtifact (..))
+import Dfreview.Types.Writes (FinalArtifact (..), PublishRecord (..), StartArtifact (..))
 import System.Directory (doesDirectoryExist, listDirectory)
 import System.FilePath ((</>))
 
@@ -55,6 +56,7 @@ manifestJob env = do
   assess <- readOptionalInput env Artifact.Assess
   sandbox <- readOptionalInput env Artifact.Sandbox
   final <- readOptionalInput env Artifact.Final
+  publish <- readOptionalInput env Artifact.Publish
   now <- getCurrentTime
   artifacts <- artifactHashes (envDir env)
   instructions <- folderDigests (envRoot env) instructionFolders
@@ -64,7 +66,7 @@ manifestJob env = do
           , manifestRun = startRun start
           , manifestBot = startBot start
           , manifestFinishedAt = now
-          , manifestOutcome = manifestOutcomeOf (factsOf start checks evidence assess final)
+          , manifestOutcome = manifestOutcomeOf (factsOf start checks evidence assess final publish)
           , manifestModel = assess >>= assessAssessment >>= Just . assessmentModel
           , manifestSpend = latestSpend evidence investigate assess
           , manifestBuilds = buildsOf sandbox
@@ -90,7 +92,9 @@ data ManifestFacts = ManifestFacts
   , factsEvidenceStopped :: Bool
   -- ^ The evidence check stopped the run before the criteria.
   , factsReviewed :: Bool
-  -- ^ An assessment was made and its comment posted.
+  -- ^ An assessment was made, and @final.json@ asks to post its comment.
+  , factsPosted :: Bool
+  -- ^ The writer's @publish.json@ says that the comment was written.
   }
 
 -- | What the run's artifacts show.
@@ -100,15 +104,24 @@ factsOf
   -> Maybe EvidenceArtifact
   -> Maybe AssessArtifact
   -> Maybe FinalArtifact
+  -> Maybe PublishRecord
   -> ManifestFacts
-factsOf start checks evidence assess final =
+factsOf start checks evidence assess final publish =
   ManifestFacts
     { factsStarted = startGo start
     , factsMeasured = runMode (startRun start) == Measure
     , factsUnchanged = maybe False checksUnchanged checks
     , factsEvidenceStopped = maybe False evidenceStop evidence
     , factsReviewed = maybe False finalPost final && maybe False (isJust . assessAssessment) assess
+    , factsPosted = maybe False wroteReview publish
     }
+
+-- | Whether the writer wrote the review's comment. It is the writer's first
+-- write, so a record that lists a write has it, also when a later write, a
+-- cc comment or a reaction, stopped with an error. A dry run lists the
+-- writes it would make and makes none.
+wroteReview :: PublishRecord -> Bool
+wroteReview record = not (publishDryRun record) && (isNothing (publishError record) || not (null (publishWrites record)))
 
 -- | How a run ended, in words: the one word of the monthly counts.
 manifestOutcomeOf :: ManifestFacts -> Text
@@ -117,7 +130,7 @@ manifestOutcomeOf facts
   | factsMeasured facts = "measurement"
   | factsUnchanged facts = "unchanged"
   | factsEvidenceStopped facts = "evidence-incomplete"
-  | factsReviewed facts = "review-posted"
+  | factsReviewed facts && factsPosted facts = "review-posted"
   | otherwise = "could-not-finish"
 
 -- | The spend the latest model job wrote: assess, else investigate, else

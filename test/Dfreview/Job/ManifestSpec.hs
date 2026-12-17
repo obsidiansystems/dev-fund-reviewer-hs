@@ -4,6 +4,7 @@ module Dfreview.Job.ManifestSpec (spec) where
 
 import Data.ByteString (ByteString)
 import Dfreview.Job.Manifest
+import Dfreview.Types.Writes (PublishRecord (..))
 import Test.Hspec
 
 files :: [(FilePath, ByteString)]
@@ -26,6 +27,7 @@ spec = do
             , factsUnchanged = False
             , factsEvidenceStopped = False
             , factsReviewed = False
+            , factsPosted = True
             }
 
     it "says a run whose start did not go on did not start" $
@@ -43,5 +45,28 @@ spec = do
     it "says a posted assessment is review-posted" $
       manifestOutcomeOf (facts{factsReviewed = True}) `shouldBe` "review-posted"
 
+    it "says an assessment the writer refused or could not post could not finish" $
+      manifestOutcomeOf (facts{factsReviewed = True, factsPosted = False}) `shouldBe` "could-not-finish"
+
     it "says anything else could not finish" $
       manifestOutcomeOf facts `shouldBe` "could-not-finish"
+
+  describe "wroteReview" $ do
+    let refused =
+          PublishRecord
+            { publishIssue = 12
+            , publishRun = 3
+            , publishDryRun = False
+            , publishWrites = []
+            , publishBoard = ""
+            , publishError = Just "GitHub answered 403"
+            }
+
+    it "says no when an error stopped the writer before its first write" $
+      wroteReview refused `shouldBe` False
+
+    it "says yes when only a write after the review's comment failed" $
+      wroteReview (refused{publishWrites = ["the bot comment: posted comment 7"]}) `shouldBe` True
+
+    it "says no for a dry run, which lists the writes it would make" $
+      wroteReview (refused{publishDryRun = True, publishWrites = ["post the bot comment"], publishError = Nothing}) `shouldBe` False
