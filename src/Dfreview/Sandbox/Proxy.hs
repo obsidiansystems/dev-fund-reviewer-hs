@@ -25,6 +25,7 @@ import Data.Text.IO qualified as TIO
 import Dfreview.Process (cmd)
 import Dfreview.Sandbox.Docker (Commands (..), containerRemoveArgs, runDocker)
 import Dfreview.Sandbox.Names (Labels, egressNetwork, labelArgs, resolvers, sliceName)
+import Dfreview.Sandbox.Proxy.Logs (cacheLogAtStart, tlsRefusal)
 import System.Directory (createDirectoryIfMissing, removeFile, removePathForcibly)
 import System.Environment (lookupEnv)
 import System.FilePath ((</>))
@@ -108,10 +109,11 @@ data ProxyConfig = ProxyConfig
 -- before the action and removed after it, whether or not the action
 -- fails. The action is given the proxy's URL.
 --
--- A proxy that fails to start is not reported here: the first fetch then
--- fails to connect, and the run's own result says so.
-withProxy :: Commands -> ProxyConfig -> (Text -> IO a) -> IO a
-withProxy commands config = bracket start stop
+-- 'Left' says why the proxy may not be used, and the action is then not
+-- run: Squid did not start, or did not start with the check of TLS names,
+-- which it skips when its certificate does not load.
+withProxy :: Commands -> ProxyConfig -> (Text -> IO a) -> IO (Either Text a)
+withProxy commands config action = bracket start stop (traverse action)
   where
     start = do
       createDirectoryIfMissing True confDir
@@ -122,7 +124,10 @@ withProxy commands config = bracket start stop
       TIO.writeFile (confDir </> "approved-hosts.txt") (T.unlines (filter validHost (proxyHosts config)))
       makeCertificate commands confDir
       startProxy commands config
-      pure ("http://" <> proxyAddress config <> ":3128")
+      refusal <- tlsRefusal <$> cacheLogAtStart (proxyLogDir config)
+      pure $ case refusal of
+        Just why -> Left why
+        Nothing -> Right ("http://" <> proxyAddress config <> ":3128")
     stop _ = do
       _ <- runDocker commands (containerRemoveArgs (proxyName config)) 30 "/dev/null"
       removePathForcibly confDir

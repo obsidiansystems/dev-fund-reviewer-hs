@@ -86,6 +86,13 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     killed calls `shouldBe` ["a1-fetch", "a1-fetch"]
     leftOver calls `shouldBe` []
 
+  it "runs nothing when the proxy cannot check TLS names, and says why for each run" $ \dir -> do
+    let why = "not run: the proxy cannot check TLS names: Will not bump SSL at http_port 10.231.129.2:3128 due to TLS initialization failure."
+    (records, calls) <- session dir [on ["docker", "create"] (proxyWrote "cache.log" squidWithoutBump (answer 0 ""))] [planned "a1" Nothing, planned "a2" Nothing]
+    unstarted records `shouldBe` [("a1", why), ("a2", why)]
+    started calls `shouldBe` []
+    leftOver calls `shouldBe` []
+
   it "names the host the proxy refused when the fetch fails, from the proxy's log on the session's disk" $ \dir -> do
     let denied = "1765555300.123 10.231.129.3 CONNECT registry.example.org:443 403 TCP_DENIED 3876 191 0 - - -\n"
     (records, _) <- session dir [container "-a1-fetch" (proxyWrote "access.log" denied (answer 1 cargoFetchFailed))] [planned "a1" Nothing]
@@ -352,12 +359,13 @@ standIn rules = do
 squidLogs :: [String] -> Maybe FilePath
 squidLogs args = listToMaybe [T.unpack folder | arg <- args, Just folder <- [T.stripSuffix ":/var/log/squid" (T.pack arg)]]
 
--- | A host where everything works: Docker answers in its own form, and
--- LocalNet's probe and provisioning print what they print when every
--- step passes.
+-- | A host where everything works: Docker answers in its own form, Squid
+-- starts with the check of TLS names, and LocalNet's probe and
+-- provisioning print what they print when every step passes.
 healthy :: [Rule]
 healthy =
-  [ on ["docker", "container", "inspect"] (answer 0 "2026-12-12T17:21:40.505771366Z")
+  [ on ["docker", "create"] (proxyWrote "cache.log" squidStarted (answer 0 ""))
+  , on ["docker", "container", "inspect"] (answer 0 "2026-12-12T17:21:40.505771366Z")
   , on ["docker", "network", "inspect"] (answer 0 "true true")
   , on ["docker", "ps", "-q"] (answer 0 "3f2a1b0c9d8e")
   , on ["docker", "inspect", "-f"] (answer 0 "10.232.129.6")
@@ -367,6 +375,24 @@ healthy =
   , container "-fetch" (answer 0 "SHA=0123456789abcdef0123456789abcdef01234567\n")
   , container "-test" (answer 0 cargoPassed)
   ]
+
+-- | What Squid writes to its cache log when it starts and checks the TLS
+-- names of its tunnels.
+squidStarted :: Text
+squidStarted =
+  T.unlines
+    [ "2026/12/12 17:21:39| Starting Squid Cache version 6.12 for x86_64-pc-linux-gnu..."
+    , "2026/12/12 17:21:39| Accepting SSL bumped HTTP Socket connections at conn3 local=10.231.129.2:3128 remote=[::] FD 10 flags=9"
+    ]
+
+-- | What Squid writes to its cache log when its certificate did not load.
+squidWithoutBump :: Text
+squidWithoutBump =
+  T.unlines
+    [ "2026/12/12 17:21:39| Starting Squid Cache version 6.12 for x86_64-pc-linux-gnu..."
+    , "2026/12/12 17:21:39| Will not bump SSL at http_port 10.231.129.2:3128 due to TLS initialization failure."
+    , "2026/12/12 17:21:39| Accepting HTTP Socket connections at conn3 local=10.231.129.2:3128 remote=[::] FD 10 flags=9"
+    ]
 
 -- | Lines of what LocalNet's probe prints when every check passes.
 probed :: Text

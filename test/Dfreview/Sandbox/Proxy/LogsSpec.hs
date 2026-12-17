@@ -5,7 +5,7 @@ import Data.ByteString qualified as BS
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Dfreview.Sandbox.Proxy.Logs (accessLogLines, refusedHosts)
+import Dfreview.Sandbox.Proxy.Logs (accessLogLines, refusedHosts, tlsRefusal)
 import System.Directory (createFileLink, removeFile)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -13,6 +13,23 @@ import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Sandbox.Proxy.Logs" $ do
+  describe "tlsRefusal" $ do
+    it "lets the proxy be used once Squid accepts connections with ssl-bump" $
+      tlsRefusal "2026/12/12 17:21:39| Accepting SSL bumped HTTP Socket connections at conn3 local=10.231.129.2:3128 remote=[::] FD 10 flags=9\n"
+        `shouldBe` Nothing
+
+    it "refuses a proxy that did not start or does not check TLS names, with the line of Squid's log that shows why" $ do
+      tlsRefusal
+        ( T.unlines
+            [ "2026/12/12 17:21:39| Will not bump SSL at http_port 10.231.129.2:3128 due to TLS initialization failure."
+            , "2026/12/12 17:21:39| Accepting HTTP Socket connections at conn3 local=10.231.129.2:3128 remote=[::] FD 10 flags=9"
+            ]
+        )
+        `shouldBe` Just "the proxy cannot check TLS names: Will not bump SSL at http_port 10.231.129.2:3128 due to TLS initialization failure."
+      tlsRefusal "2026/12/12 17:21:39| FATAL: Unable to open configuration file: /etc/dfreview/squid/squid.conf: (2) No such file or directory\n"
+        `shouldBe` Just "the proxy did not start: FATAL: Unable to open configuration file: /etc/dfreview/squid/squid.conf: (2) No such file or directory"
+      tlsRefusal "" `shouldBe` Just "the proxy did not start: Squid did not say why"
+
   describe "refusedHosts" $
     it "names the hosts of denied requests and of tunnels closed for their TLS name, each once" $
       refusedHosts

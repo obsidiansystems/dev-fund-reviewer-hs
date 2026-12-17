@@ -31,7 +31,7 @@ Phase C is mostly done. `docs/review-notes.md` describes each change:
 - **C6:** done, and more strictly than planned: after Unicode's compatibility decomposition, a sentence with any letter outside ASCII is refused, so no table of look-alike letters is needed.
 - **C9:** done (`Host.Queue.Store`).
 - **C4:** done. The writer is the package in `writer/`: 19 modules and 15 packages, built alone by the writing jobs (`nix build .#writer`). To get there, the types the writer reads were moved out of `Types.Artifacts` into `Types.Writes`, and the `/wrong` command out of `Marks` into `Marks.Command`.
-- **Open:** C5 (model access without a stored key), C7 (session-wide limits) and C8 (the check that Squid inspects TLS names).
+- **Open:** C5 (model access without a stored key), C7 (session-wide limits) and C8 (the check that Squid inspects TLS names). Until C8's request through the proxy is made, a session runs nothing unless Squid's start line shows that it checks TLS names (`Sandbox.Proxy.Logs.tlsRefusal`).
 
 Of Phase B, what can be checked without keys was checked: the GraphQL texts against GitHub's schema, the workflows with `actionlint`, the model loop against the prototype's loop and the SDK's types, and the reading of event payloads on the prototype's ten payload fixtures. Of B4, the review workflow has run in a test repository, in the mode `measure` and with the model switched off. A test host on a test machine took its plan with GitHub's own token and built and tested a delivery of two repositories, one in Python and one in Go, two of the languages of B3.
 
