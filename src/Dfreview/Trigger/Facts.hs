@@ -31,14 +31,13 @@ import Dfreview.Checks.Report (looksLikeReport, pickReport)
 import Dfreview.Config (Root, fundRepo)
 import Dfreview.Fingerprint (reportHash)
 import Dfreview.GitHub (Comment (..), GitHub, Issue (..), Pull (..), describeError, getComments, getIssue, getPull)
-import Dfreview.Grantees (resolveGrantees)
+import Dfreview.Grantees (grantOrganizations, resolveGrantees)
 import Dfreview.Kind (isAmendment, isMilestoneIssue)
 import Dfreview.People (capacity, isTeamStaff, loadFundLists)
-import Dfreview.People.Org (splitOrgs)
 import Dfreview.Spec (loadSpec)
 import Dfreview.State (findBotComment, readState)
 import Dfreview.Types.Milestone (Proposal (..), ReportComment (..), Spec (..))
-import Dfreview.Types.People (Capacity (..), FundLists (..), Grant (..), People (..), Tagging (..))
+import Dfreview.Types.People (Capacity (..), FundLists (..), People (..), Tagging (..))
 import Dfreview.Types.Run (Mode (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
 
@@ -202,7 +201,7 @@ whoOf options issue comments state lists spec grantees champions =
   where
     people = listsPeople lists
     orgs = grantOrganizations spec lists
-    reports = pickReport (\login -> capacityOn people grantees orgs champions login == AsGrantee) issue comments
+    reports = pickReport (`elem` grantees) issue comments
 
 -- | What a login is on the issue, with a champion who is not a listed
 -- reviewer standing as one.
@@ -211,17 +210,6 @@ capacityOn people grantees orgs champions login = case capacity people grantees 
   AsOther
     | isChampion champions login -> AsReviewer
   role -> role
-
--- | The grant's organizations, for the conflict rule: the proposal's
--- @Organization@ field, split into the names it gives, and the entry of the
--- grant in @grantees.yml@.
-grantOrganizations :: Spec -> FundLists -> [Text]
-grantOrganizations spec lists = specOrgs <> grantFileOrgs
-  where
-    specOrgs = maybe [] splitOrgs (specOrganization spec)
-    grantFileOrgs = case specProposal spec of
-      Nothing -> []
-      Just proposal -> concat [grantOrgs grant | grant <- listsGrants lists, grantPr grant == proposalPr proposal]
 
 -- | The bot's login, the App's slug plus @[bot]@, never from a comment.
 botLoginFor :: Text -> Text

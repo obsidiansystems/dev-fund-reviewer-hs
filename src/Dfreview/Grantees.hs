@@ -4,6 +4,7 @@
 module Dfreview.Grantees
   ( resolveGrantees
   , granteeSet
+  , grantOrganizations
   , CommitAuthor (..)
   ) where
 
@@ -16,25 +17,28 @@ import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.GitHub (Comment (..), GitHub (..), Issue (..), ghGet, isBotLogin)
 import Dfreview.People (isReviewer)
-import Dfreview.People.Org (sameOrg)
+import Dfreview.People.Org (sameOrg, splitOrgs)
 import Dfreview.Types.Milestone (Proposal (..), Spec (..))
 import Dfreview.Types.People (FundLists (..), Grant (..), Person (..), peopleByLogin)
 import Dfreview.Types.State (BotState (..))
 
 -- | The grantee set of a milestone issue, as logins in lower case. Only a
--- merged proposal PR makes its author and the authors of its commits
--- grantees; grantees.yml, the links a listed reviewer made and the conflict
--- rule hold in every case.
+-- merged proposal PR makes its author, the authors of its commits and the
+-- logins grantees.yml lists for it grantees; the links a listed reviewer
+-- made and the conflict rule hold in every case, and the rule counts the
+-- organizations grantees.yml lists for the PR whether or not it is merged.
 resolveGrantees :: GitHub -> FundLists -> BotState -> Spec -> Issue -> [Comment] -> IO [Text]
 resolveGrantees gh lists state spec issue comments =
   case specProposal spec of
-    Nothing -> pure (granteeSet state lists Nothing issue comments)
+    Nothing -> pure (granteeSet state lists orgs Nothing issue comments)
     Just proposal
       | isNothing (proposalMergedAt proposal) ->
-          pure (granteeSet state lists Nothing issue comments)
+          pure (granteeSet state lists orgs Nothing issue comments)
       | otherwise -> do
           commits <- commitAuthors gh (proposalPr proposal)
-          pure (granteeSet state lists (Just (proposalPr proposal, proposalAuthor proposal, commits)) issue comments)
+          pure (granteeSet state lists orgs (Just (proposalPr proposal, proposalAuthor proposal, commits)) issue comments)
+  where
+    orgs = grantOrganizations spec lists
 
 -- | The authors of a proposal PR's commits, at most three pages of 100.
 commitAuthors :: GitHub -> Int -> IO [Text]
@@ -77,10 +81,10 @@ instance FromJSON CommitAuthor where
 -- | The rule, without the reads: the merged proposal PR's author and the
 -- authors of its commits, the logins grantees.yml lists for the PR, the
 -- report authors a listed reviewer linked with @/verify \@login@, and the
--- issue's author and commenters who are listed reviewers from the grant's
--- organization. Bots are never grantees.
-granteeSet :: BotState -> FundLists -> Maybe (Int, Text, [Text]) -> Issue -> [Comment] -> [Text]
-granteeSet state lists merged issue comments =
+-- issue's author and commenters who are listed reviewers from one of the
+-- grant's organizations ('grantOrganizations'). Bots are never grantees.
+granteeSet :: BotState -> FundLists -> [Text] -> Maybe (Int, Text, [Text]) -> Issue -> [Comment] -> [Text]
+granteeSet state lists orgs merged issue comments =
   Set.toList (foldl' add Set.empty sources)
   where
     add acc login = Set.insert (T.toLower login) acc
@@ -101,17 +105,22 @@ granteeSet state lists merged issue comments =
       ]
     fromGrantOrg login = case maybePerson login of
       Nothing -> False
-      Just person -> any (\org -> any (sameOrg org) grantOrgs) (personOrgs person)
+      Just person -> any (\org -> any (sameOrg org) orgs) (personOrgs person)
     maybePerson login =
       Map.lookup (T.toLower login) (peopleByLogin (listsPeople lists))
-    grantOrgs = maybe [] (\(pr, _, _) -> grantOrgsFor lists pr) merged
 
 -- | The extra logins a grant lists, by its proposal PR.
 grantLoginsFor :: FundLists -> Int -> [Text]
 grantLoginsFor lists pr =
   concatMap grantLogins [grant | grant <- listsGrants lists, grantPr grant == pr]
 
--- | The organizations a grant lists, by its proposal PR.
-grantOrgsFor :: FundLists -> Int -> [Text]
-grantOrgsFor lists pr =
-  concatMap grantOrgs [grant | grant <- listsGrants lists, grantPr grant == pr]
+-- | The grant's organizations, for the conflict rule: the proposal's
+-- @Organization@ field, split into the names it gives, and the entry of the
+-- grant in @grantees.yml@.
+grantOrganizations :: Spec -> FundLists -> [Text]
+grantOrganizations spec lists = specOrgs <> grantFileOrgs
+  where
+    specOrgs = maybe [] splitOrgs (specOrganization spec)
+    grantFileOrgs = case specProposal spec of
+      Nothing -> []
+      Just proposal -> concat [grantOrgs grant | grant <- listsGrants lists, grantPr grant == proposalPr proposal]

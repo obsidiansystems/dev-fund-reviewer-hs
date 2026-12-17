@@ -1,18 +1,81 @@
--- | Who wrote the commits of a proposal PR, as GitHub lists them.
+-- | Who wrote the commits of a proposal PR, as GitHub lists them, and who
+-- of an issue's authors the conflict rule makes grantees.
 module Dfreview.GranteesSpec (spec) where
 
 import Data.Aeson (eitherDecode)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
-import Dfreview.Grantees (CommitAuthor (..))
+import Data.Text (Text)
+import Data.Time (UTCTime (..))
+import Data.Time.Calendar (fromGregorian)
+import Dfreview.GitHub (Issue (..))
+import Dfreview.Grantees (CommitAuthor (..), grantOrganizations, granteeSet)
+import Dfreview.Types.Milestone (SpecSource (..))
+import Dfreview.Types.Milestone qualified as M
+import Dfreview.Types.People (FundLists (..), ListsSource (..), People (..), Person (..), Role (..), noTagging)
+import Dfreview.Types.State (emptyState)
 import Test.Hspec
 
-spec :: Spec
-spec = describe "CommitAuthor" $ do
-  it "reads who wrote each commit of a pull request, leaving out bots and commits whose e-mail address matches no account" $
-    fmap (mapMaybe commitAuthorLogin) (eitherDecode commits) `shouldBe` Right ["alice-dev", "bob-dev"]
+-- | Two listed reviewers: one from Acme, one from another organization.
+lists :: FundLists
+lists =
+  FundLists
+    { listsPeople = People (Map.fromList [reviewer "acme-reviewer" "Acme", reviewer "other-reviewer" "Other Labs"])
+    , listsTagging = noTagging
+    , listsGrants = []
+    , listsSource = ListsFund
+    }
+  where
+    reviewer login org = (login, Person{personLogin = login, personName = Nothing, personRoles = [Sig], personOrgs = [org], personTeam = Nothing})
 
-  it "reads the person who wrote a commit, not the account that committed it" $
-    fmap (mapMaybe commitAuthorLogin) (eitherDecode webEdit) `shouldBe` Right ["alice-dev"]
+-- | A milestone of a proposal whose Organization field names Acme Labs.
+milestone :: M.Spec
+milestone =
+  M.Spec
+    { M.specSource = FromProposal
+    , M.specMilestone = Just "2"
+    , M.specCriteria = []
+    , M.specNotJudged = []
+    , M.specProposal = Nothing
+    , M.specChampionLines = []
+    , M.specOrganization = Just "Acme Labs"
+    , M.specNotes = []
+    }
+
+-- | The milestone's issue, opened by this login.
+issueBy :: Text -> Issue
+issueBy author =
+  Issue
+    { issueNumber = 7
+    , issueTitle = "Milestone 2"
+    , issueBody = ""
+    , issueOpen = True
+    , issueAuthor = author
+    , issueLabels = []
+    , issueAssignees = []
+    , issueIsPull = False
+    , issueCreatedAt = at
+    , issueUpdatedAt = at
+    , issueClosedAt = Nothing
+    , issueUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/7"
+    }
+  where
+    at = UTCTime (fromGregorian 2026 10 28) 0
+
+spec :: Spec
+spec = do
+  describe "CommitAuthor" $ do
+    it "reads who wrote each commit of a pull request, leaving out bots and commits whose e-mail address matches no account" $
+      fmap (mapMaybe commitAuthorLogin) (eitherDecode commits) `shouldBe` Right ["alice-dev", "bob-dev"]
+
+    it "reads the person who wrote a commit, not the account that committed it" $
+      fmap (mapMaybe commitAuthorLogin) (eitherDecode webEdit) `shouldBe` Right ["alice-dev"]
+
+  describe "granteeSet" $
+    it "makes a listed reviewer from the organization the proposal names a grantee, and no other reviewer" $ do
+      let grantees author = granteeSet (emptyState 7) lists (grantOrganizations milestone lists) Nothing (issueBy author) []
+      grantees "acme-reviewer" `shouldBe` ["acme-reviewer"]
+      grantees "other-reviewer" `shouldBe` []
   where
     -- A page of GitHub's list of a pull request's commits, each commit cut to
     -- its sha and the account GitHub links to its author.
