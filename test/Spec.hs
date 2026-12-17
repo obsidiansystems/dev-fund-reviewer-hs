@@ -86,6 +86,7 @@ import Dfreview.Sandbox.Output.CountsSpec qualified
 import Dfreview.Sandbox.OutputSpec qualified
 import Dfreview.Sandbox.PlanSpec qualified
 import Dfreview.Sandbox.ProxySpec qualified
+import Dfreview.Sandbox.SessionSpec qualified
 import Dfreview.Sandbox.SigningSpec qualified
 import Dfreview.Sandbox.TemplatesSpec qualified
 import Dfreview.Spec.CriteriaSpec qualified
@@ -198,6 +199,7 @@ main = hspec $ do
   Dfreview.Sandbox.OutputSpec.spec
   Dfreview.Sandbox.PlanSpec.spec
   Dfreview.Sandbox.ProxySpec.spec
+  Dfreview.Sandbox.SessionSpec.spec
   Dfreview.Sandbox.SigningSpec.spec
   Dfreview.Sandbox.TemplatesSpec.spec
   Dfreview.Spec.CriteriaSpec.spec

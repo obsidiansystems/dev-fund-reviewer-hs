@@ -403,6 +403,7 @@ test-suite spec
     Dfreview.Sandbox.OutputSpec
     Dfreview.Sandbox.PlanSpec
     Dfreview.Sandbox.ProxySpec
+    Dfreview.Sandbox.SessionSpec
     Dfreview.Sandbox.SigningSpec
     Dfreview.Sandbox.TemplatesSpec
     Dfreview.Spec.CriteriaSpec
