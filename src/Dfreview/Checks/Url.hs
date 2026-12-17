@@ -8,9 +8,12 @@ module Dfreview.Checks.Url
   , linkRepo
   ) where
 
+import Data.Either (fromRight)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Network.HTTP.Types.URI (urlDecode)
 import Text.Read (readMaybe)
 
 -- | The kinds of address a delivery report cites, with the parts a check
@@ -116,8 +119,8 @@ kindOf host segments fragment =
     githubPage repo rest =
       case rest of
         [] -> LinkRepo repo
-        "blob" : ref : path | not (null path) -> LinkBlob repo ref (joinPath path)
-        "tree" : ref : path -> LinkTree repo ref (joinPath path)
+        "blob" : parts | ref : path@(_ : _) <- fileParts parts -> LinkBlob repo ref (joinPath path)
+        "tree" : parts | ref : path <- fileParts parts -> LinkTree repo ref (joinPath path)
         "commit" : sha : _ -> LinkCommit repo sha
         "releases" : "tag" : tag : _ -> LinkRelease repo tag
         "pull" : number : _
@@ -135,6 +138,10 @@ kindOf host segments fragment =
           | Just n <- readSome number -> LinkActionRun repo n
           | otherwise -> LinkWeb
         _ -> LinkRepo repo
+
+    -- the query names no file, and the file's name is written with
+    -- percent escapes
+    fileParts = map percentDecoded . nonEmpty . T.splitOn "/" . T.takeWhile (/= '?') . joinPath
 
     registryKind make word (word' : name : version : _)
       | word' == word
@@ -170,3 +177,8 @@ decodeSegment =
   T.replace "%40" "@"
     . T.replace "%2F" "/"
     . T.replace "%2f" "/"
+
+-- | A part of a file's path with the rest of its percent escapes decoded,
+-- each once; a part that does not decode to UTF-8 is kept as written.
+percentDecoded :: Text -> Text
+percentDecoded part = fromRight part (TE.decodeUtf8' (urlDecode False (TE.encodeUtf8 part)))

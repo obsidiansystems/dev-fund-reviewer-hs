@@ -15,6 +15,9 @@ spec = describe "classifyLink" $ do
   it "reads a folder at a ref" $
     classifyLink "https://github.com/acme/tool/tree/v1.0.0/docs"
       `shouldBe` LinkTree "acme/tool" "v1.0.0" "docs"
+  it "reads a file's path without the query, its escapes decoded" $
+    classifyLink "https://github.com/acme/tool/blob/main/docs/My%20Guide.md?plain=1#L10"
+      `shouldBe` LinkBlob "acme/tool" "main" "docs/My Guide.md"
   it "reads a commit" $
     classifyLink "https://github.com/acme/tool/commit/abc1234"
       `shouldBe` LinkCommit "acme/tool" "abc1234"
