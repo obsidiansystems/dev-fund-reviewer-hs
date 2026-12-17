@@ -20,7 +20,7 @@ import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime, getCurrentTime)
 import Dfreview.Config.Limits (ContainerLimits (..), TestLimits (..))
 import Dfreview.Json (sha256Hex)
-import Dfreview.Process (cmd, output)
+import Dfreview.Process (cmd)
 import Dfreview.Sandbox.Docker
 import Dfreview.Sandbox.Images (Images (..))
 import Dfreview.Sandbox.Localnet.Attach (Attached (..), localnetPrelude)
@@ -56,6 +56,7 @@ data SessionConfig = SessionConfig
 -- | A session that is open: what every run of it needs to know.
 data Open = Open
   { openConfig :: SessionConfig
+  , openCommands :: Commands
   , openRuntime :: Text
   , openWork :: FilePath
   -- ^ The session's disk, where each run has a folder.
@@ -138,6 +139,7 @@ networkPlanOf open localnet run =
 onePhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> IO (Either Text PhaseOutcome)
 onePhase open network run phase = do
   let config = openConfig open
+      commands = openCommands open
       limits = sessionLimits config
       dir = openWork open </> T.unpack (plannedId run)
       logFile = sessionLogDir config </> T.unpack (plannedId run <> "-" <> phaseName phase <> ".log")
@@ -157,17 +159,18 @@ onePhase open network run phase = do
       testOf = case networkLocalnetDir network of
         Just _ -> localnetPrelude <> " && " <> plannedTest run
         Nothing -> plannedTest run
-      startTime = output (cmd "docker" ["container", "inspect", "--format", "{{.State.StartedAt}}", T.unpack (containerName container)])
-      remove = runDocker (containerRemoveArgs (containerName container)) 60 "/dev/null"
+      startTime = commandsOutput commands (cmd "docker" ["container", "inspect", "--format", "{{.State.StartedAt}}", T.unpack (containerName container)])
+      remove = runDocker commands (containerRemoveArgs (containerName container)) 60 "/dev/null"
   -- the container's unprivileged user must be able to write to the folder
   createDirectoryIfMissing True dir
   setFileMode dir 0o777
   -- Runs go one at a time, so the lines the proxy logs during a fetch are
   -- that fetch's own.
-  let proxyLog = if phase == Fetch then accessLogLines (proxyContainer (tagOf config)) (sessionDir config </> "proxy-access.log") else pure []
+  let proxyLog = if phase == Fetch then accessLogLines commands (proxyContainer (tagOf config)) (sessionDir config </> "proxy-access.log") else pure []
   before <- length <$> proxyLog
   (code, timedOut) <-
-    runDockerCapped
+    commandsDocker
+      commands
       (containerLogMiB (testContainer limits) * 1024 * 1024)
       []
       (containerArgs (testContainer limits) container)

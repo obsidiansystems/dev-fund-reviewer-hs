@@ -24,8 +24,8 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Dfreview.Process (cmd, run)
-import Dfreview.Sandbox.Docker (containerRemoveArgs, runDocker)
+import Dfreview.Process (cmd)
+import Dfreview.Sandbox.Docker (Commands (..), containerRemoveArgs, runDocker)
 import Dfreview.Sandbox.Names (Labels, egressNetwork, labelArgs, resolvers, sliceName)
 import System.Directory (createDirectoryIfMissing, removeFile, removePathForcibly)
 import System.Environment (lookupEnv)
@@ -109,18 +109,18 @@ data ProxyConfig = ProxyConfig
 --
 -- A proxy that fails to start is not reported here: the first fetch then
 -- fails to connect, and the run's own result says so.
-withProxy :: ProxyConfig -> (Text -> IO a) -> IO a
-withProxy config = bracket start stop
+withProxy :: Commands -> ProxyConfig -> (Text -> IO a) -> IO a
+withProxy commands config = bracket start stop
   where
     start = do
       createDirectoryIfMissing True confDir
       writeSquidConf config
       TIO.writeFile (confDir </> "approved-hosts.txt") (T.unlines (filter validHost (proxyHosts config)))
-      makeCertificate confDir
-      startProxy config
+      makeCertificate commands confDir
+      startProxy commands config
       pure ("http://" <> proxyAddress config <> ":3128")
     stop _ = do
-      _ <- runDocker (containerRemoveArgs (proxyName config)) 30 "/dev/null"
+      _ <- runDocker commands (containerRemoveArgs (proxyName config)) 30 "/dev/null"
       removePathForcibly confDir
     confDir = proxyConfDir config
 
@@ -133,9 +133,9 @@ proxyConfDir config = proxyDir config </> "proxy-conf"
 -- only to a client whose connection it refuses, and nothing ever trusts
 -- it. Both go into one file, @proxy.pem@, which the container's
 -- unprivileged user must be able to read.
-makeCertificate :: FilePath -> IO ()
-makeCertificate confDir = do
-  _ <- run (cmd "openssl" arguments)
+makeCertificate :: Commands -> FilePath -> IO ()
+makeCertificate commands confDir = do
+  _ <- commandsOutput commands (cmd "openssl" arguments)
   parts <- try (mapM BS.readFile [certificate, key])
   case parts of
     Left (_ :: IOException) -> pure ()
@@ -202,18 +202,18 @@ proxyCreateArgs config =
 -- network at its fixed address, and start it. Squid listens on that
 -- address only, so the container must be on both networks before it
 -- starts.
-startProxy :: ProxyConfig -> IO ()
-startProxy config = do
+startProxy :: Commands -> ProxyConfig -> IO ()
+startProxy commands config = do
   let name = T.unpack (proxyName config)
       connect = ["network", "connect", "--ip", T.unpack (proxyAddress config), T.unpack (proxyNetwork config), name]
   forM_ [proxyCreateArgs config, connect, ["start", name]] $ \args ->
-    runDocker args 30 "/dev/null"
+    runDocker commands args 30 "/dev/null"
 
 -- | The proxy's access log as it reads now, one request per line, copied
 -- out through @scratch@; empty when it cannot be read.
-accessLogLines :: Text -> FilePath -> IO [Text]
-accessLogLines container scratch = do
-  _ <- runDocker ["exec", T.unpack container, "cat", "/var/log/squid/access.log"] 30 scratch
+accessLogLines :: Commands -> Text -> FilePath -> IO [Text]
+accessLogLines commands container scratch = do
+  _ <- runDocker commands ["exec", T.unpack container, "cat", "/var/log/squid/access.log"] 30 scratch
   answer <- try (TIO.readFile scratch)
   pure $ case answer of
     Left (_ :: IOException) -> []

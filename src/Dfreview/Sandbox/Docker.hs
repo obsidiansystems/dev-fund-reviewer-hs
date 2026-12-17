@@ -15,6 +15,7 @@ module Dfreview.Sandbox.Docker
   , containerRemoveArgs
   , runtimeName
   , runtimeRefusal
+  , Commands (..)
   , runDocker
   , runDockerWithEnv
   , logCapBytes
@@ -30,6 +31,7 @@ import Data.ByteString.Char8 qualified as BC
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config.Limits (ContainerLimits (..))
+import Dfreview.Process (Cmd)
 import Dfreview.Sandbox.Names (Labels, labelArgs, sliceName)
 import System.Environment (getEnvironment, lookupEnv)
 import System.Exit (ExitCode (..))
@@ -231,12 +233,21 @@ networkRemoveArgs name = ["network", "rm", "-f", T.unpack name]
 containerRemoveArgs :: Text -> [String]
 containerRemoveArgs name = ["rm", "--force", "--volumes", T.unpack name]
 
+-- | The commands a session runs on its host, apart from those of its disk,
+-- which "Dfreview.Sandbox.Disk" runs itself. Tests give a stand-in for them.
+data Commands = Commands
+  { commandsDocker :: Int -> [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
+  -- ^ One docker command, as 'runDockerCapped' runs it.
+  , commandsOutput :: Cmd -> IO (Maybe Text)
+  -- ^ What a short command printed, when it exited 0.
+  }
+
 -- | Run one docker command with a time limit in seconds. Its output and
 -- errors are written to the log file, at most 'logCapBytes' of them. The
 -- result is the exit code, which is 'Nothing' when docker itself could
 -- not be run, and whether the time limit ended the command.
-runDocker :: [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
-runDocker = runDockerWithEnv []
+runDocker :: Commands -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
+runDocker commands = runDockerWithEnv commands []
 
 -- | The most bytes of a host command's output that reach its log file.
 -- The rest is read and dropped. A run's own phases use the container
@@ -246,8 +257,8 @@ logCapBytes = 16 * 1024 * 1024
 
 -- | 'runDocker' with variables added to docker's environment, which the
 -- LocalNet's compose file reads.
-runDockerWithEnv :: [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
-runDockerWithEnv = runDockerCapped logCapBytes
+runDockerWithEnv :: Commands -> [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
+runDockerWithEnv commands = commandsDocker commands logCapBytes
 
 -- | 'runDockerWithEnv' with the most bytes of output its log keeps.
 --
