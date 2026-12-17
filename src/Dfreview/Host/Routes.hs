@@ -135,7 +135,7 @@ acceptPlan config state now jwks planBody bytes token = do
       | otherwise -> do
           taken <-
             modifyAndSave (queueFile config) state $ \plans ->
-              case takePlan plans (bodyIssue planBody) (bodyRun planBody) (bodyAttempt planBody) (sha256Hex bytes) now of
+              case takePlan plans (bodyIssue planBody) (bodyRun planBody) (bodyAttempt planBody) (sha256Hex bytes) (planCommit planBody) now of
                 Left refusal -> pure (plans, Left refusal)
                 Right record
                   | Map.member (planRecordId record) plans -> pure (plans, Right record)

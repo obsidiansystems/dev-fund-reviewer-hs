@@ -21,7 +21,13 @@ today = UTCTime (toEnum 0) 0
 later :: Int -> UTCTime
 later hours = addUTCTime (fromIntegral (hours * 3600)) today
 
--- | A plan of an issue, taken at a time, with an id of its own.
+-- | The commit the host was built from, and another.
+here, there :: Text
+here = T.replicate 40 "a"
+there = T.replicate 40 "b"
+
+-- | A plan of an issue, taken at a time, with an id of its own, made by
+-- the bot at the host's commit.
 taken :: Text -> Int -> UTCTime -> PlanRecord
 taken planId issue acceptedAt =
   PlanRecord
@@ -30,6 +36,7 @@ taken planId issue acceptedAt =
     , planRecordRun = 1
     , planRecordAttempt = 1
     , planRecordBodySha256 = planId
+    , planRecordCommit = Just here
     , planRecordAcceptedAt = acceptedAt
     , planRecordState = Queued
     , planRecordError = Nothing
@@ -76,25 +83,25 @@ spec :: Spec
 spec = do
   describe "takePlan" $ do
     it "takes a plan of an issue with room in the day" $
-      takePlan dayOfSix 8 2 1 "new-body" (later 7)
+      takePlan dayOfSix 8 2 1 "new-body" (Just here) (later 7)
         `shouldSatisfy` either (const False) (\r -> planRecordState r == Queued && planRecordIssue r == 8)
 
     it "refuses a seventh plan of one issue on one day" $
-      takePlan dayOfSix 7 2 1 "new-body" (later 7) `shouldSatisfy` isLeftWith "limit"
+      takePlan dayOfSix 7 2 1 "new-body" (Just here) (later 7) `shouldSatisfy` isLeftWith "limit"
 
     it "counts the day in UTC: yesterday's plans leave room today" $ do
       let yesterday = plansWith [taken (T.pack ("plan" <> show n)) 7 (addUTCTime (-86400) today) | n <- [1 .. 6 :: Int]]
-      takePlan yesterday 7 2 1 "new-body" (later 7) `shouldSatisfy` isRight
+      takePlan yesterday 7 2 1 "new-body" (Just here) (later 7) `shouldSatisfy` isRight
 
     it "gives the same body of the same run attempt the plan it took first" $ do
       let plans = plansWith [taken "plan1" 7 (later 1)]
-          first = case takePlan plans 7 1 1 "plan1" (later 1) of
+          first = case takePlan plans 7 1 1 "plan1" (Just here) (later 1) of
             Left problem -> problem
             Right record -> planRecordId record
-      takePlan plans 7 1 1 "plan1" (later 9) `shouldSatisfy` either (const False) ((== first) . planRecordId)
+      takePlan plans 7 1 1 "plan1" (Just here) (later 9) `shouldSatisfy` either (const False) ((== first) . planRecordId)
 
     it "refuses another body for a run attempt that sent one" $
-      takePlan (plansWith [taken "plan1" 7 (later 1)]) 7 1 1 "another-body" (later 2)
+      takePlan (plansWith [taken "plan1" 7 (later 1)]) 7 1 1 "another-body" (Just here) (later 2)
         `shouldSatisfy` isLeftWith "already sent"
 
   describe "startNext" $ do
@@ -122,19 +129,30 @@ spec = do
   describe "afterRestart" $ do
     it "fails a plan that was running, with the reason it gives" $ do
       let running = (taken "running" 7 (later 1)){planRecordState = Running}
-          plans = afterRestart (plansWith [running])
+          plans = afterRestart (Just here) (plansWith [running])
       fmap planRecordState (Map.lookup "running" plans) `shouldBe` Just Failed
       fmap planRecordError (Map.lookup "running" plans)
         `shouldBe` Just (Just "The test host restarted while this plan ran.")
 
-    it "leaves queued, done and failed plans unchanged" $ do
+    it "leaves a queued plan of its own commit, and done and failed plans, unchanged" $ do
       let plans =
             plansWith
               [ taken "queued" 7 (later 1)
               , (taken "done" 7 (later 2)){planRecordState = Done}
               , (taken "failed" 7 (later 3)){planRecordState = Failed, planRecordError = Just "it broke"}
               ]
-      afterRestart plans `shouldBe` plans
+      afterRestart (Just here) plans `shouldBe` plans
+
+    it "fails a queued plan of another commit, with the reason it gives" $ do
+      let plans = afterRestart (Just here) (plansWith [(taken "older" 7 (later 1)){planRecordCommit = Just there}])
+      fmap planRecordState (Map.lookup "older" plans) `shouldBe` Just Failed
+      fmap planRecordError (Map.lookup "older" plans)
+        `shouldBe` Just (Just "The test host restarted at another commit of the bot while this plan waited.")
+
+    it "fails a queued plan when it or the host names no commit" $ do
+      let unnamed = plansWith [(taken "queued" 7 (later 1)){planRecordCommit = Nothing}]
+      fmap planRecordState (Map.lookup "queued" (afterRestart (Just here) unnamed)) `shouldBe` Just Failed
+      fmap planRecordState (Map.lookup "queued" (afterRestart Nothing (plansWith [taken "queued" 7 (later 1)]))) `shouldBe` Just Failed
 
   describe "forget" $ do
     it "drops a done plan accepted 31 days ago" $

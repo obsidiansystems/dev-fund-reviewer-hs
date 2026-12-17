@@ -24,6 +24,10 @@ today = UTCTime (toEnum 0) 0
 later :: Int -> UTCTime
 later hours = addUTCTime (fromIntegral (hours * 3600)) today
 
+-- | The commit of the bot that made the plans.
+commit :: Text
+commit = T.replicate 40 "a"
+
 -- | A plan of an issue, in a state, taken at a time.
 plan :: Text -> PlanState -> UTCTime -> PlanRecord
 plan planId state acceptedAt =
@@ -33,6 +37,7 @@ plan planId state acceptedAt =
     , planRecordRun = 1
     , planRecordAttempt = 1
     , planRecordBodySha256 = planId
+    , planRecordCommit = Just commit
     , planRecordAcceptedAt = acceptedAt
     , planRecordState = state
     , planRecordError = case state of
@@ -53,7 +58,7 @@ plansOfSix now = go 6 Map.empty
   where
     go 0 plans = plans
     go attempt plans =
-      case takePlan plans 7 1 attempt (T.pack ("body" <> show attempt)) now of
+      case takePlan plans 7 1 attempt (T.pack ("body" <> show attempt)) (Just commit) now of
         Right record -> go (attempt - 1) (Map.insert (planRecordId record) record plans)
         Left _ -> plans
 
@@ -103,4 +108,4 @@ spec = do
         case loaded of
           Left why -> expectationFailure (T.unpack why)
           Right reloaded ->
-            takePlan reloaded 7 2 1 "another-body" today `shouldSatisfy` refusedForLimit
+            takePlan reloaded 7 2 1 "another-body" (Just commit) today `shouldSatisfy` refusedForLimit
