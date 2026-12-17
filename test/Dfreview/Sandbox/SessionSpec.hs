@@ -26,7 +26,7 @@ import Dfreview.Process (Cmd (..))
 import Dfreview.Sandbox.Docker (Commands (..))
 import Dfreview.Sandbox.Images (Images (..))
 import Dfreview.Sandbox.Localnet.Tree (imagesFile, pinsDir, sumsFile, treeDir, treeSums)
-import Dfreview.Sandbox.Names (sessionNetwork, sessionTag)
+import Dfreview.Sandbox.Names (localnetProject, localnetRunNetwork, sessionNetwork, sessionTag)
 import Dfreview.Sandbox.Proxy (HostGroups (..))
 import Dfreview.Sandbox.Session (SessionConfig (..), runSession)
 import Dfreview.Types.Check (Status (..))
@@ -161,6 +161,27 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
       unstarted records `shouldBe` withoutLocalnet "provisioning failed: onboarding alice"
       started calls `shouldBe` ["ln-probe", "ln-provision", "a1-fetch", "a1-test"]
       leftOver calls `shouldBe` []
+
+    it "runs nothing on a LocalNet whose provisioning made every party but did not end cleanly" $ \dir -> do
+      (records, calls) <- session dir [container "-ln-provision" (answer 1 provisioned)] runs
+      unstarted records `shouldBe` withoutLocalnet "provisioning did not end cleanly"
+      started calls `shouldBe` ["ln-probe", "ln-provision", "a1-fetch", "a1-test"]
+      leftOver calls `shouldBe` []
+
+    it "takes LocalNet down before it removes the run network that LocalNet's containers are on" $ \dir -> do
+      (_, calls) <- session dir [] runs
+      let tag = sessionTag sessionName
+          down = ["docker", "compose", "-p", T.unpack (localnetProject tag), "down", "-v"]
+          runNetworkGone = ["docker", "network", "rm", "-f", T.unpack (localnetRunNetwork tag)]
+      filter (`elem` [down, runNetworkGone]) calls `shouldBe` [down, runNetworkGone]
+
+    it "takes LocalNet down and removes every network when a run on it throws" $ \dir -> do
+      (commands, calls) <- standIn (container "-a2-test" (ioError (userError "the host's disk is full")) : healthy)
+      config <- sessionIn dir
+      runSession commands config runs `shouldThrow` anyIOException
+      ran <- calls
+      started ran `shouldBe` ["ln-probe", "ln-provision", "a1-fetch", "a1-test", "a2-fetch", "a2-test"]
+      leftOver ran `shouldBe` []
 
 -- | Run an example in a folder of its own, which holds the bot's pins of
 -- LocalNet 0.9.3 in @repo@ and a pulled compose tree that matches them in
