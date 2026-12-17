@@ -80,6 +80,10 @@ spec = describe "Dfreview.Sandbox.Docker" $ do
     argsOf Fetch `shouldSatisfy` hasPair "-e" ("https_proxy=" <> T.unpack proxyUrl)
     argsOf Test `shouldSatisfy` (not . any (T.isInfixOf "PROXY=http" . T.pack))
 
+  it "tells Node's own fetch to use the proxy in phase 1, so that corepack can download pnpm" $ do
+    argsOf Fetch `shouldSatisfy` hasPair "-e" "NODE_USE_ENV_PROXY=1"
+    argsOf Test `shouldSatisfy` notElem "NODE_USE_ENV_PROXY=1"
+
   it "makes a session's network internal, with no host address on its bridge" $ do
     let args =
           networkCreateArgs

@@ -109,6 +109,8 @@ envOf proxyUrl phase = commonEnv <> proxyVars
         , ("http_proxy", proxyUrl)
         , ("NO_PROXY", "localhost,127.0.0.1,::1")
         , ("no_proxy", "localhost,127.0.0.1,::1")
+        , -- corepack downloads pnpm and Yarn with Node's own fetch, which reads the proxy variables only when this is set
+          ("NODE_USE_ENV_PROXY", "1")
         ]
       Test -> [("COREPACK_ENABLE_NETWORK", "0"), ("CARGO_NET_OFFLINE", "true"), ("npm_config_offline", "true")]
 
