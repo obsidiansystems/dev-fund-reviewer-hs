@@ -4,7 +4,7 @@
 -- editing the report, within the daily run limit.
 module Dfreview.Post.Render.Evidence (evidenceSection) where
 
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Fingerprint (lineId)
@@ -24,23 +24,37 @@ evidenceSection issue review = case reviewEvidence review of
     where
       completeness = evidenceCompleteness evidence
       criteria = specCriteria (contextSpec (checksContext (reviewChecks review)))
-      heading = ["### Evidence check: " <> stateWord (completenessNoReport completeness) (missingItems completeness)]
+      unmapped = leftToReview evidence
+      heading = ["### Evidence check: " <> stateWord (completenessNoReport completeness) (missingItems completeness) (isJust unmapped)]
       body
         | completenessNoReport completeness = [noReportLine, ""]
         | otherwise =
-            missingLines issue criteria completeness
+            maybe [] (\why -> [why, ""]) unmapped
+              <> missingLines issue criteria completeness
               <> [""]
               <> stopLines (reviewDailyRuns review) (evidenceStop evidence) (missingItems completeness)
               <> [""]
               <> cantVerifyLines issue completeness
               <> alsoAsked issue completeness
 
--- | The heading's word: what the evidence check found.
-stateWord :: Bool -> [CheckedItem] -> Text
-stateWord noReport missing
+-- | The heading's word: what the evidence check found. With nothing
+-- missing, criteria left undecided make it partly checked.
+stateWord :: Bool -> [CheckedItem] -> Bool -> Text
+stateWord noReport missing undecided
   | noReport = "no delivery report"
+  | null missing && undecided = "partly checked"
   | null missing = "complete"
   | otherwise = "incomplete"
+
+-- | Why the evidence of some criteria is left to the review: the evidence
+-- map was not made in this run, or did not finish.
+leftToReview :: EvidenceArtifact -> Maybe Text
+leftToReview evidence
+  | all decided (completenessCriteria (evidenceCompleteness evidence)) = Nothing
+  | isNothing (evidenceMap evidence) = Just "The evidence map was not made in this run; the evidence for each criterion is left to the review."
+  | otherwise = Just "The evidence map did not finish; criteria without a decision are left to the review."
+  where
+    decided criterion = criterionEvidenceState criterion /= Undecided
 
 -- | The line of a review that found no report.
 noReportLine :: Text

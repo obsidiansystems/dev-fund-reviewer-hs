@@ -244,6 +244,11 @@ spec = do
       held `shouldSatisfy` T.isInfixOf "so they are Can't verify and do not stop the review:"
       held `shouldSatisfy` T.isInfixOf "Steps that need a node, and proof they ran. No network, steps, log or update IDs are given for the steps that need a node."
 
+    it "says the evidence check is partly done when the evidence map was not made" $ do
+      let undecided ident = CriterionEvidence{criterionEvidenceItem = ident, criterionEvidenceState = Undecided, criterionEvidenceWhy = Just "the evidence map was not made in this run"}
+      withEvidence [] [undecided "A1", undecided "A2"]
+        `shouldSatisfy` T.isInfixOf "### Evidence check: partly checked\n\nThe evidence map was not made in this run; the evidence for each criterion is left to the review."
+
     it "writes a gate line" $ do
       body `shouldSatisfy` T.isInfixOf "**Gate one**"
       body `shouldSatisfy` T.isInfixOf "Pass"
