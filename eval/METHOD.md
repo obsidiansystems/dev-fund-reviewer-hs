@@ -93,7 +93,7 @@ A grader from outside both teams grades each run in two steps.
 
 **Step 1 (blind).** The grader receives a sheet that lists the criteria as the bot read them, the links in the delivery report, and the address and time of each delivery comment. The sheet contains none of the bot's checks, verdicts or notes. For each criterion, the grader records their own verdict, whether the criterion could have been checked at all, and whether it needs a quality judgement. For a sent-back milestone, the grader also records the problems that the reviewers raised.
 
-**Step 2 (reveal).** Once step 1 is complete, the grader receives the lines of the bot's report and judges each one as correct, wrong or not useful. The step 2 sheet records the SHA-256 hash of the step 1 sheet, so that step 1 cannot be changed after the bot's output has been seen.
+**Step 2 (reveal).** Once step 1 is complete, the grader posts its SHA-256 hash in a comment on GitHub. The reveal reads that comment, and refuses unless the comment holds the hash and was posted or last edited before the reveal. The grader then receives the lines of the bot's report and judges each one as correct, wrong or not useful. The step 2 sheet records the hash of step 1, the comment's address and time, and the hash of the lines. The scorer refuses a step 1 or a step 2 that no longer matches what the reveal recorded, and anyone can open the comment to see that step 1 came first.
 
 ### Agreement per criterion
 
@@ -161,6 +161,7 @@ Until `eval/heldout.json` exists there is nothing to guard, and the guard succee
 | `dfreview eval draw --merged-at TIME` | Fetches the beacon round one day after `TIME` and prints its draw. |
 | `dfreview eval guard [ROOT] [--heldout FILE]` | Exits with status 1 if a held-out issue is referred to, and 0 otherwise. |
 | `dfreview eval sheet blind --run DIR --out FILE` | Writes the step 1 sheet from a run folder, without the bot's verdicts. |
-| `dfreview eval sheet reveal --run DIR --step1 FILE --out FILE` | Writes the step 2 sheet. It refuses if step 1 is incomplete. |
+| `dfreview eval sheet reveal --step1 FILE` | Prints the hash of a complete step 1, to post in a comment on GitHub. It refuses if step 1 is incomplete. |
+| `dfreview eval sheet reveal --step1 FILE --published URL --run DIR --out FILE` | Writes the step 2 sheet. It refuses if step 1 is incomplete, or if the comment at `URL` did not hold step 1's hash before the reveal. |
 | `dfreview eval score --runs DIR --sheets DIR --out FILE` | Scores the runs against the sheets. `DIR` contains one sub-folder per issue. Writes the summary and prints the rates, the number caught, and the Milestone 1 score. |
 | `dfreview eval gate --summary FILE [--changed FILE]...` | Compares a summary with the baseline. Each `--changed` file lists changed paths, one per line. Exits with 0 if there is nothing to check or the score is within tolerance, 1 if the score fails or a required score is missing, and 2 if the score cannot be compared. |

@@ -9,6 +9,7 @@ import Dfreview.Eval.Run (EvalRecord (..))
 import Dfreview.Eval.Score
 import Dfreview.Eval.Score.M1 (Count (..), atBar, m1Bar, m1Milestone)
 import Dfreview.Eval.Sheet
+import Dfreview.Eval.Sheet.Publication (Publication (..))
 import Dfreview.Eval.Sheet.Reveal (JudgedLine (..), Judgment (..), Step2 (..), revealSheet)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), Spend (..))
 import Dfreview.Types.Evidence
@@ -179,7 +180,8 @@ measured =
 -- each line named by its id; a line not named stays unjudged.
 judgedAs :: [(Text, Judgment)] -> Either Text Step2
 judgedAs marks = do
-  step2 <- revealSheet step1 measured (read "2026-12-01 00:00:00 UTC") []
+  let published = Publication{publicationUrl = "https://github.com/example/repo/issues/1#issuecomment-1", publicationAt = read "2026-11-30 00:00:00 UTC"}
+  step2 <- revealSheet step1 published measured (read "2026-12-01 00:00:00 UTC") []
   pure step2{step2Lines = [l{judgedLineJudgment = lookup (judgedLineId l) marks} | l <- step2Lines step2]}
 
 evidenceWith :: [CheckedItem] -> EvidenceArtifact

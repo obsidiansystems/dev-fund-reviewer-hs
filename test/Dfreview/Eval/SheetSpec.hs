@@ -1,11 +1,14 @@
 module Dfreview.Eval.SheetSpec (spec) where
 
+import Data.Either (isLeft)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Eval.Frame (Stratum (..))
 import Dfreview.Eval.Run (EvalRecord (..), readRecord)
 import Dfreview.Eval.Sheet
+import Dfreview.Eval.Sheet.Publication
 import Dfreview.Eval.Sheet.Reveal
+import Dfreview.GitHub (Comment (..))
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), noSpend)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..))
@@ -57,6 +60,11 @@ record =
     , recordAssessment = Nothing
     , recordError = Nothing
     }
+
+-- | Where the grader published step 1's hash, the day before the reveals
+-- below.
+published :: Publication
+published = Publication{publicationUrl = "https://github.com/example/repo/issues/1#issuecomment-1", publicationAt = read "2026-11-30 00:00:00 UTC"}
 
 -- | A run whose comment shows a Met and a heads-up, each with its source,
 -- and one missing evidence item, beside three items it does not show.
@@ -136,16 +144,45 @@ spec = describe "Dfreview.Eval.Sheet" $ do
   describe "revealSheet" $ do
     it "refuses a step 1 that is not complete" $ do
       let now = read "2026-12-01 00:00:00 UTC"
-      case revealSheet (sheet Nothing Nothing) record now [] of
+      case revealSheet (sheet Nothing Nothing) published record now [] of
         Left why -> why `shouldSatisfy` \t -> "is not complete" `T.isInfixOf` t
         Right _ -> expectationFailure "expected the reveal to be refused"
 
     it "records step 1's hash" $ do
       let now = read "2026-12-01 00:00:00 UTC"
           step1 = sheet (Just GraderMet) Nothing
-      case revealSheet step1 record now [] of
+      case revealSheet step1 published record now [] of
         Left why -> expectationFailure (show why)
         Right step2 -> step2Step1Sha256 step2 `shouldBe` step1Hash step1
+
+    it "refuses a step 1 whose hash was not public before the reveal" $ do
+      let now = read "2026-12-01 00:00:00 UTC"
+      revealSheet (sheet (Just GraderMet) Nothing) published{publicationAt = now} record now [] `shouldSatisfy` isLeft
+
+  describe "publicationOf" $ do
+    let step1 = sheet (Just GraderMet) Nothing
+        url = "https://github.com/example/repo/issues/1#issuecomment-1"
+        comment =
+          Comment
+            { commentId = 1
+            , commentAuthor = "grader"
+            , commentBody = "Step 1 of issue 7: " <> step1Hash step1
+            , commentCreatedAt = read "2026-11-30 00:00:00 UTC"
+            , commentUpdatedAt = read "2026-11-30 01:00:00 UTC"
+            , commentUrl = url
+            , commentNodeId = ""
+            }
+    it "takes the comment's last edit as the time the hash was public" $
+      publicationOf step1 url comment `shouldBe` Right Publication{publicationUrl = url, publicationAt = read "2026-11-30 01:00:00 UTC"}
+
+    it "refuses a comment without step 1's hash, or at another address" $ do
+      publicationOf step1 url comment{commentBody = "Step 1 of issue 7 is done."} `shouldSatisfy` isLeft
+      publicationOf step1 url comment{commentUrl = "https://github.com/example/repo/issues/2#issuecomment-1"} `shouldSatisfy` isLeft
+
+  describe "commentPath" $
+    it "reads the API path of a comment's address on an issue or a pull request" $ do
+      commentPath "https://github.com/example/repo/pull/3#issuecomment-42" `shouldBe` Just "repos/example/repo/issues/comments/42"
+      commentPath "https://github.com/example/repo/issues/3" `shouldBe` Nothing
 
   describe "botLines" $ do
     it "shows each verdict with its reason and sources, and a heads-up with what it checked and found" $
@@ -187,7 +224,7 @@ spec = describe "Dfreview.Eval.Sheet" $ do
     it "refuses a step 1 changed after the reveal" $ do
       let now = read "2026-12-01 00:00:00 UTC"
           step1 = sheet (Just GraderMet) Nothing
-      case revealSheet step1 record now [] of
+      case revealSheet step1 published record now [] of
         Left why -> expectationFailure (show why)
         Right step2 -> do
           orderProblem step1 step2 `shouldBe` Nothing

@@ -24,6 +24,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime, defaultTimeLocale, formatTime)
 import Dfreview.Eval.Run (EvalRecord (..), evalRecordIssue)
 import Dfreview.Eval.Sheet (Step1 (..), shortText, step1Gaps, step1Hash)
+import Dfreview.Eval.Sheet.Publication (Publication (..))
 import Dfreview.Json (digestOfJson, enumOptions, recordOptions)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Criteria (verdictWords)
@@ -97,6 +98,8 @@ data Step2 = Step2
   , step2Version :: Int
   , step2Issue :: Int
   , step2Step1Sha256 :: Text
+  , step2Publication :: Publication
+  -- ^ The comment that held step 1's sha256 before the reveal.
   , step2LinesSha256 :: Text
   , step2RevealedAt :: Text
   , step2Flags :: [Text]
@@ -112,11 +115,12 @@ instance FromJSON Step2 where parseJSON = genericParseJSON (recordOptions "step2
 linesHash :: [BotLine] -> Text
 linesHash = digestOfJson
 
--- | The hash of what a reveal recorded: the milestone, the hash of step 1,
--- the hash of the lines, the time of the reveal and the flags as step 2
--- holds them. The grader's judgments and notes are no part of it.
+-- | The hash of what a reveal recorded: the milestone, the hash of step 1
+-- and where it was published, the hash of the lines, the time of the
+-- reveal and the flags as step 2 holds them. The grader's judgments and
+-- notes are no part of it.
 revealHash :: Step2 -> Text
-revealHash s = digestOfJson (step2Issue s, step2Step1Sha256 s, step2LinesSha256 s, step2RevealedAt s, step2Flags s)
+revealHash s = digestOfJson (step2Issue s, step2Step1Sha256 s, step2Publication s, step2LinesSha256 s, step2RevealedAt s, step2Flags s)
 
 -- | Why a step 2's step 1 is not the one it was revealed from; 'Nothing'
 -- when it is. The scorer asks this wherever it reads a step 2: the first
@@ -135,11 +139,12 @@ orderProblem s1 s2
         )
   | otherwise = Nothing
 
--- | Step 2 from a complete step 1 and the result, revealed at a time. It
--- refuses an incomplete step 1, so the bot's lines stay hidden until the
--- grader's own verdicts are in.
-revealSheet :: Step1 -> EvalRecord -> UTCTime -> [Text] -> Either Text Step2
-revealSheet s1 rec now flags
+-- | Step 2 from a complete step 1, where its hash was published, and the
+-- result, revealed at a time. It refuses an incomplete step 1, so the
+-- bot's lines stay hidden until the grader's own verdicts are in, and a
+-- hash that was not public before the reveal.
+revealSheet :: Step1 -> Publication -> EvalRecord -> UTCTime -> [Text] -> Either Text Step2
+revealSheet s1 publication rec now flags
   | not (null gaps) =
       Left
         ( "step 1 of "
@@ -149,6 +154,8 @@ revealSheet s1 rec now flags
         )
   | step1Issue s1 /= evalRecordIssue rec =
       Left ("step 1 is of " <> T.pack (show (step1Issue s1)) <> ", the result is of " <> T.pack (show (evalRecordIssue rec)))
+  | publicationAt publication >= now =
+      Left ("the comment " <> publicationUrl publication <> " was posted or last edited at " <> T.pack (show (publicationAt publication)) <> ", not before this reveal")
   | otherwise = Right recorded{step2RevealSha256 = revealHash recorded}
   where
     gaps = step1Gaps s1
@@ -159,6 +166,7 @@ revealSheet s1 rec now flags
         , step2Version = 1
         , step2Issue = evalRecordIssue rec
         , step2Step1Sha256 = step1Hash s1
+        , step2Publication = publication
         , step2LinesSha256 = linesHash revealedLines
         , step2RevealedAt = T.pack (formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%SZ" now)
         , step2Flags = sort (nub flags)
