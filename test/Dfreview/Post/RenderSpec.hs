@@ -315,8 +315,8 @@ spec = do
         `shouldSatisfy` T.isInfixOf "on `x/y ## A1: Met` at `0123456789ab`: not run:"
 
     it "names no commit for a run on a repository the review did not deliver" $
-      notRunBody "the repository is not one this review delivered" runRecord{recordRepo = "other/repo", recordSha = ""}
-        `shouldSatisfy` T.isInfixOf "`cargo test` on `other/repo`: not run: the repository is not one this review delivered."
+      notRunBody "the repository is not one this review delivered" runRecord{recordRepo = "other/repo at main", recordSha = ""}
+        `shouldSatisfy` T.isInfixOf "`cargo test` on `other/repo at main`: not run: the repository is not one this review delivered."
 
     it "names no command for a repository whose runs could not be planned" $
       notRunBody "its build files could not be read" runRecord{recordId = "repo-1a2b3c4d", recordCommand = ""}
@@ -406,6 +406,12 @@ spec = do
       filter (T.isInfixOf "@\x200dsomeone") (T.lines body) `shouldSatisfy` all (T.isPrefixOf "- **A1**, **A2** ")
       checkPublish 12 [] body Nothing `shouldBe` []
       linkProblems (allowedLinks (review Open verdicts) confirmed) body `shouldBe` []
+
+  describe "a run's line" $
+    it "gives the commit once, though the record names it with the repository too" $ do
+      let named = runRecord{recordRepo = "example/repo at 0123456789abcdef0123 (Daml)"}
+          body = renderComment ((review Open []){reviewResult = Just result{resultRuns = [named]}}) (rechecked [])
+      body `shouldSatisfy` T.isInfixOf " on `example/repo (Daml)` at `0123456789ab`, "
 
   describe "a run's log" $
     it "is linked to the page of the review's own run, which the posting policy allows, and in a local run to nothing; it is in that run's artifact only when the run folder holds it" $ do

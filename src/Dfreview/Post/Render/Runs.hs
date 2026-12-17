@@ -32,12 +32,10 @@ runLine issue run kept record =
     <> plain 64 (recordId record)
     <> (if T.null (recordCommand record) then "" else ", " <> codeOf (recordCommand record))
     <> " on "
-    <> codeOf repo
+    <> codeOf (repoOf record)
     <> (if T.null (recordSha record) then "" else " at `" <> T.take 12 (recordSha record) <> "`")
     <> ended
   where
-    -- a run the host refused names its repository as the model wrote it, line breaks included
-    repo = oneLine (recordRepo record)
     ended = case recordLog record of
       -- the host's own words, which can quote names the team chose
       Nothing -> ": " <> sentence (plain 400 (recordDetail record))
@@ -47,6 +45,17 @@ runLine issue run kept record =
           <> ": "
           <> sentence (runText record)
           <> logWords run kept logFile
+
+-- | The repository of a run, for its line. A record names it as the plan
+-- does, @owner\/name at sha@, with a label such as @(Daml)@ after some;
+-- the line gives the commit itself, cut short. A run the host refused
+-- names it as the model wrote it, line breaks included.
+repoOf :: RunRecord -> Text
+repoOf record
+  | T.null (recordSha record) = named
+  | otherwise = T.replace (" at " <> recordSha record) "" named
+  where
+    named = oneLine (recordRepo record)
 
 -- | How a run ended, in the comment's words: its exit and its test counts.
 runText :: RunRecord -> Text
