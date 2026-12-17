@@ -66,7 +66,7 @@ The last two rows are the most important difference. The prototype is large and 
 | Marks export (`marks.jsonl`) and cost reports | Worth having (calibration, re-scope) | Yes | Counts only |
 | Measurement under a cutoff | Required (P: "sees the issue only up to the team's delivery comment") | Body, title, comments | Body, title, comments |
 | Model credentials by federation | Worth having (no stored key) | Yes | No; stored key |
-| Headless browser, code and security review | Milestone 2 | Step contract only (`steps/`) | No |
+| Headless browser, code and security review | Milestone 2 | Step contract only (`steps/`) | Step contract only (`docs/steps.md`) |
 | Pre-flight checks, page recorder, generated schemas, HTTP cache | Extraneous | Yes | No |
 
 ## Features
