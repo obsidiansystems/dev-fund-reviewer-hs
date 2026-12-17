@@ -79,6 +79,36 @@ spec = do
       yaml <- exampleFile "reviewers.example.yml"
       parseReviewers yaml Nothing `shouldSatisfy` isLeft
 
+    it "keeps the team of a login listed twice when the entry read last gives none" $ do
+      let yaml =
+            T.unlines
+              [ "teams:"
+              , "  ftp: [\"FTP\"]"
+              , "reviewers:"
+              , "  foundation:"
+              , "    - {login: ann-staff, org: \"FTP\"}"
+              , "  committee:"
+              , "    - {login: ann-staff, org: null}"
+              ]
+      people <- either (fail . T.unpack) pure (parseReviewers yaml Nothing)
+      isTeamStaff people "ann-staff" `shouldBe` True
+
+    it "makes a login team staff by its team field alone" $ do
+      let yaml = T.unlines ["reviewers:", "  committee:", "    - {login: obi-staff, org: null, team: obsidian}"]
+      people <- either (fail . T.unpack) pure (parseReviewers yaml Nothing)
+      isTeamStaff people "obi-staff" `shouldBe` True
+
+    it "refuses a login whose entries name two teams" $ do
+      let yaml =
+            T.unlines
+              [ "reviewers:"
+              , "  foundation:"
+              , "    - {login: ann-staff, team: ftp}"
+              , "  committee:"
+              , "    - {login: ann-staff, team: obsidian}"
+              ]
+      parseReviewers yaml Nothing `shouldBe` Left "reviewers.yml: ann-staff has two teams"
+
     it "parses the tagging example" $ do
       yaml <- exampleFile "tagging.example.yml"
       case parseTagging yaml of

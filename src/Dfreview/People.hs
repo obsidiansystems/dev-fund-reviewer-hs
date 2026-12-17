@@ -48,7 +48,8 @@ parseReviewers yaml sigDirectory = do
     (Just path, Nothing) -> Left ("reviewers.yml includes " <> path <> "; pass its text")
   entries <- traverse checkEntry (L.reviewersEntries file)
   excluded <- traverse checkLogin (L.reviewersExclude file)
-  pure (buildPeople (map (first roleOf) entries) excluded (L.reviewersTeams file) roster)
+  teamFields <- teamFieldsOf (map snd entries)
+  pure (buildPeople (map (first roleOf) entries) teamFields excluded (L.reviewersTeams file) roster)
   where
     checkEntry (role, entry) = do
       _ <- checkLogin (L.entryLogin entry)
@@ -86,14 +87,25 @@ roleOf = \case
   L.RoleDigitalAsset -> DigitalAsset
   L.RoleCommittee -> Committee
 
+-- | The team each login's entries name in their team field, by login in
+-- lower case. A login whose entries name two teams is refused.
+teamFieldsOf :: [L.Entry] -> Either Text (Map Text L.TeamFlag)
+teamFieldsOf entries = Map.traverseWithKey oneTeam named
+  where
+    named = Map.fromListWith Set.union [(T.toLower (L.entryLogin entry), Set.singleton flag) | entry <- entries, Just flag <- [L.entryTeam entry]]
+    oneTeam login flags = case Set.toList flags of
+      [flag] -> Right flag
+      _ -> Left ("reviewers.yml: " <> login <> " has two teams")
+
 -- | The listed reviewers: the entries of reviewers.yml, then the rows of
 -- the SIG directory, which all carry role sig. A login on the exclude list
--- is not listed.
-buildPeople :: [(Role, L.Entry)] -> [Text] -> Map L.TeamFlag [Text] -> [S.RosterRow] -> People
-buildPeople entries excluded teams roster =
+-- is not listed. A person's team is the one their team field names, else
+-- the team of an organization any of their entries or rows gives.
+buildPeople :: [(Role, L.Entry)] -> Map Text L.TeamFlag -> [Text] -> Map L.TeamFlag [Text] -> [S.RosterRow] -> People
+buildPeople entries teamFields excluded teams roster =
   People
     { peopleByLogin =
-        Map.filterWithKey (\login _ -> not (Set.member login excludedSet)) byLogin
+        Map.mapWithKey withTeamField (Map.filterWithKey (\login _ -> not (Set.member login excludedSet)) byLogin)
     }
   where
     excludedSet = Set.fromList (map T.toLower excluded)
@@ -115,7 +127,7 @@ buildPeople entries excluded teams roster =
         , personName = personName new <|> personName old
         , personRoles = personRoles old
         , personOrgs = addOrgs (personOrgs new) (personOrgs old)
-        , personTeam = personTeam new
+        , personTeam = personTeam new <|> personTeam old
         }
     addEntry acc (role, entry) =
       Map.insertWith merge (T.toLower (L.entryLogin entry)) person acc
@@ -129,6 +141,7 @@ buildPeople entries excluded teams roster =
             , personTeam = teamOfOrgs teams (maybeToList (L.entryOrg entry))
             }
     addOrgs more onto = onto <> [o | o <- more, not (any (sameOrg o) onto)]
+    withTeamField login person = person{personTeam = (Map.lookup login teamFields >>= teamFlag) <|> personTeam person}
 
 -- | The team of a person whose organizations are one of the two teams': the
 -- teams map of reviewers.yml, read with 'sameOrg'.
