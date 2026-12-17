@@ -23,7 +23,7 @@ module Dfreview.Post.Policy
 
 import Data.List (nub)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isNothing)
+import Data.Maybe (isNothing, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -32,7 +32,7 @@ import Dfreview.Markdown (Link (..), links)
 import Dfreview.People (tagsFor)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Recheck (Rechecked (..))
-import Dfreview.Post.Render.Sources (confirmedUrls)
+import Dfreview.Post.Render.Sources (confirmedUrls, linkAddress)
 import Dfreview.State (readState)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
@@ -111,11 +111,11 @@ allowedTags tagging champions grantees = nub [login | login <- map T.toLower (ch
     listed = concat (Map.elems (taggingAreas tagging)) <> concatMap tagRuleLogins (taggingTopics tagging)
     refused = map T.toLower (taggingNever tagging <> grantees)
 
--- | The addresses a comment may link: the web addresses among the sources
--- of the claims the second read confirmed, and the comments of the
--- delivery report itself.
+-- | The addresses a comment may link, as Markdown reads them back from
+-- its links: the web addresses among the sources of the claims the second
+-- read confirmed, and the comments of the delivery report itself.
 allowedLinks :: ReviewData -> Rechecked -> Set Text
-allowedLinks review rechecked = Set.fromList (confirmedUrls rechecked <> map reportUrl reportComments)
+allowedLinks review rechecked = Set.fromList (mapMaybe linkAddress (confirmedUrls rechecked <> map reportUrl reportComments))
   where
     context = checksContext (reviewChecks review)
     reportComments = contextDelivery context <> contextLater context

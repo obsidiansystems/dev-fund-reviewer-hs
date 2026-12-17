@@ -4,16 +4,20 @@
 module Dfreview.Post.RenderSpec (spec) where
 
 import Data.Map.Strict qualified as Map
+import Data.Set (Set)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Config (disclaimer)
 import Dfreview.Evidence.Checklist (Checklist (..))
+import Dfreview.Markdown (Link (..), links)
 import Dfreview.Post.Input (ReviewData (..))
+import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render
 import Dfreview.Post.Render.Notices (notices)
 import Dfreview.Post.Render.Sources (confirmedUrls, numberedSources, sourceWords)
+import Dfreview.State (withState)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , EvidenceArtifact (..)
@@ -202,6 +206,16 @@ review state verdicts =
     , reviewDailyRuns = 3
     }
 
+-- | The whole comment of a review whose one verdict cites a claim the
+-- second read confirmed at an address, and the addresses the posting
+-- policy allows it to link.
+citing :: Text -> (Text, Set Text)
+citing address = (withState (emptyState 12) (renderComment (review Open verdicts) confirmed), allowedLinks (review Open verdicts) confirmed)
+  where
+    source = claim{claimSources = [address]}
+    verdicts = [verdict "A1" Met "The SDK is published."]
+    confirmed = (rechecked verdicts){recheckedClaims = Map.fromList [(claimId source, source)]}
+
 spec :: H.Spec
 spec = do
   describe "renderComment" $ do
@@ -264,6 +278,24 @@ spec = do
       closedBody `shouldSatisfy` T.isInfixOf note
       countOccurrences "@champ-one" closedBody `shouldBe` 0
       notices (review Closed []) `shouldSatisfy` elem note
+
+  describe "a link to a confirmed source" $ do
+    it "writes the letter after an @ of an npm address in its percent form, so that the posting checks read no mention" $ do
+      let (body, allowed) = citing "https://www.npmjs.com/package/@partylayer/sdk/v/0.16.0"
+      checkPublish 12 [] body Nothing `shouldBe` []
+      linkProblems allowed body `shouldBe` []
+      map linkUrl (links body) `shouldBe` ["https://www.npmjs.com/package/@%70artylayer/sdk/v/0.16.0"]
+
+    it "shows an address with an @ on another host as code" $ do
+      let (body, _) = citing "https://blog.example.org/@someone/the-guide"
+      checkPublish 12 [] body Nothing `shouldBe` []
+      links body `shouldBe` []
+      body `shouldSatisfy` T.isInfixOf "`https://blog.example.org/@someone/the-guide`"
+
+    it "links an address that holds a character reference as it was confirmed" $ do
+      let (body, allowed) = citing "https://docs.example.org/guide?part=2&amp;lang=en"
+      linkProblems allowed body `shouldBe` []
+      map linkUrl (links body) `shouldBe` ["https://docs.example.org/guide?part=2&amp;lang=en"]
 
   describe "fitComment" $ do
     it "closes an open fold and code fence before the cut note, keeping the counts and footer" $ do
