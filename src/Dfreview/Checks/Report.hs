@@ -35,6 +35,16 @@ deliveryWordPattern =
 deliveryWord :: Text -> Bool
 deliveryWord = matches deliveryWordPattern
 
+deliveryHintPattern :: Regex
+deliveryHintPattern =
+  regexI "\\b(deliver(y|ed|ables?)|submission|submitting|evidences?|completed?|milestone\\s*\\d|release[sd]?|published|acceptance criteria|documentation of|available (at|here))\\b"
+
+-- | A word that says a comment is about the delivery. It reads every word
+-- of 'deliveryWord', which an issue body needs, and more: the body may be
+-- the spec, which also speaks of deliverables, and a comment is not.
+deliveryHint :: Text -> Bool
+deliveryHint text = deliveryWord text || matches deliveryHintPattern text
+
 -- | A text a reader copies from the proposal or from someone else's
 -- comment, which says whose words it holds. Such a text is a reply, not a
 -- report.
@@ -96,12 +106,13 @@ issueToReport Issue{issueAuthor, issueCreatedAt, issueUpdatedAt, issueUrl, issue
     }
 
 -- | Whether a comment reads as a delivery report, whoever wrote it: long
--- enough to be a report, in its own words, with a delivery word and a link.
+-- enough to be a report, in its own words, about the delivery and with a
+-- link.
 commentLooksLikeReport :: Text -> Bool
 commentLooksLikeReport body =
   not (quotesOther body)
     && T.length own > 300
-    && deliveryWord own
+    && deliveryHint own
     && any (isWeb . linkUrl) (links own)
   where
     own = ownText body

@@ -83,10 +83,20 @@ spec = do
       looksLikeReport "We delivered the work. The evidence went to the committee." `shouldBe` False
 
   describe "commentLooksLikeReport" $ do
+    -- oneLinkReport without a word that says it is about the delivery
+    let plain = T.replace "We delivered milestone 2 of the grant." "We worked on the grant." (T.replace "the acceptance criteria" "the points we set" oneLinkReport)
     it "takes a comment long enough to be a report, with a delivery word and one link" $
       commentLooksLikeReport oneLinkReport `shouldBe` True
     it "refuses a short comment, even with two links" $
       commentLooksLikeReport "Delivered: https://github.com/acme/sdk and https://acme.example/report." `shouldBe` False
+    it "takes the words a comment uses for its delivery, such as milestone 2 and submission" $ do
+      commentLooksLikeReport plain `shouldBe` False
+      commentLooksLikeReport (plain <> "This closes milestone 2.") `shouldBe` True
+      commentLooksLikeReport (plain <> "I changed the submission now.") `shouldBe` True
+    it "takes every delivery word that an issue body needs, such as merged" $ do
+      commentLooksLikeReport (plain <> "The scanner is live.") `shouldBe` True
+      commentLooksLikeReport (plain <> "The fix is merged.") `shouldBe` True
+      commentLooksLikeReport (plain <> "We shipped the scanner.") `shouldBe` True
 
   describe "pickReport" $ do
     let isGrantee login = login `elem` ["acme", "alice"]
