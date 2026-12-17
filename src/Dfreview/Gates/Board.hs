@@ -23,7 +23,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock (UTCTime)
 import Dfreview.Config (BoardConfig (..), boardRepository)
-import Dfreview.GitHub (GhError (..), GitHub (..), describeError, ghGraphql)
+import Dfreview.GitHub (GhError (..), GitHub (..), describeError, ghGraphqlRead)
 
 -- | One change of the board Status: from which column to which, when, by
 -- whom. GitHub gives the changes newest first; 'readBoard' returns them
@@ -57,7 +57,7 @@ boardProjectUrl c =
 -- a failed read gives @boardReadable = False@ and the reason.
 readBoard :: GitHub -> BoardConfig -> Int -> IO BoardRead
 readBoard gh config number = do
-  answer <- ghGraphql gh boardQuery (boardVariables config number)
+  answer <- ghGraphqlRead gh boardQuery (boardVariables config number)
   pure $ case answer of
     Left err -> unread (problemOf (describeError err) err)
     Right board -> boardOf config number board

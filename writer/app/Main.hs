@@ -4,9 +4,11 @@
 module Main (main) where
 
 import Control.Monad (when)
+import Control.Monad.Catch (MonadCatch)
+import Control.Monad.IO.Class (MonadIO)
 import Data.Maybe (isJust)
 import Data.Text qualified as T
-import Dfreview.GitHub (GitHub, gitHubWithToken)
+import Dfreview.GitHub (GitHub, gitHubWithToken, HasGithubRead, HasGithubWrite)
 import Dfreview.Types.Writes (PublishRecord (..))
 import Dfreview.Write.Main (writeAck, writePublish, writeStart)
 import Options.Applicative
@@ -73,9 +75,12 @@ main = do
 
 run :: Command -> GitHub -> IO ()
 run chosen gh = case chosen of
-  Start dir -> writeStart gh dir >>= mapM_ (putStrLn . T.unpack)
+  Start dir -> (requireAbstract $ writeStart gh dir) >>= mapM_ (putStrLn . T.unpack)
   Publish dir -> do
-    record <- writePublish gh dir
+    record <- requireAbstract $ writePublish gh dir
     putStrLn ("publish: " <> T.unpack (publishBoard record))
     when (isJust (publishError record)) exitFailure
-  Ack ident -> writeAck gh ident >>= putStrLn . T.unpack
+  Ack ident -> (requireAbstract $ writeAck gh ident) >>= putStrLn . T.unpack
+
+requireAbstract :: forall a. (forall m. (Monad m, MonadFail m, MonadCatch m, HasGithubRead m, HasGithubWrite m, MonadIO m) => m a) -> IO a
+requireAbstract b = b

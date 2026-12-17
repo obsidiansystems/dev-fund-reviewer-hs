@@ -9,10 +9,12 @@ module Dfreview.Write.Main
   , writeAck
   ) where
 
-import Control.Exception (SomeException, displayException, throwIO, try)
+import Control.Exception (SomeException, displayException)
 import Control.Monad (unless, when)
+import Control.Monad.Catch (try, throwM, MonadCatch)
+import Control.Monad.IO.Class (MonadIO, liftIO)
+import Control.Monad.Writer (MonadWriter, tell, runWriterT)
 import Data.Aeson (FromJSON)
-import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
@@ -22,7 +24,7 @@ import Dfreview.Artifact (Digests, Name (..), digestsFromEnv, fileName, inGitHub
 import Dfreview.Board (BoardDecision (..), BoardView (..), decideStatus, describeReason)
 import Dfreview.Board.GitHub (readBoard, setStatus)
 import Dfreview.Config (BoardConfig (..), findRoot, loadBoardConfig)
-import Dfreview.GitHub (Comment (..), GitHub, describeError, gitHubWithToken)
+import Dfreview.GitHub (Comment (..), GitHub, describeError, gitHubWithToken, HasGithubRead, HasGithubWrite)
 import Dfreview.Marks.Command (parseMark)
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.State (findBotComment, readState)
@@ -38,9 +40,10 @@ writerConfig :: IO BoardConfig
 writerConfig = findRoot >>= loadBoardConfig
 
 -- | Refuse anything but the Fund's repository: the token reaches others.
+-- TODO: Remove, this is nonsense. - jon
 ensureRepository :: BoardConfig -> IO ()
 ensureRepository config = do
-  repository <- lookupEnv "GITHUB_REPOSITORY"
+  repository <- liftIO $ lookupEnv "GITHUB_REPOSITORY"
   let wanted = T.toLower (boardRepository config)
   case repository of
     Just given | T.toLower (T.pack given) == wanted -> pure ()
@@ -49,7 +52,7 @@ ensureRepository config = do
 -- | The App's login: its slug plus @[bot]@.
 botFromEnvironment :: IO Text
 botFromEnvironment = do
-  slugEnv <- lookupEnv "DFREVIEW_APP_SLUG"
+  slugEnv <- liftIO $ lookupEnv "DFREVIEW_APP_SLUG"
   let slug = maybe "" (T.strip . T.pack) slugEnv
   let bare = fromMaybe slug (T.stripSuffix "[bot]" (T.toLower slug))
       login = bare <> "[bot]"
@@ -73,7 +76,7 @@ readByDigest digests dir name = case Map.lookup name digests of
 -- | The bot comment to write: a given id is used only when it is the App's
 -- comment with the marker on this issue; without one, the oldest such
 -- comment; 'Nothing' when the issue has none, so a comment is posted.
-resolveBotComment :: GitHub -> Text -> Int -> Maybe Int -> IO (Maybe Comment)
+resolveBotComment :: forall m. (Monad m, MonadFail m, HasGithubRead m) => GitHub -> Text -> Int -> Maybe Int -> m (Maybe Comment)
 resolveBotComment gh bot issue given = case given of
   Just ident -> do
     answer <- comment gh ident
@@ -107,20 +110,20 @@ ensureStart bot start = do
     fail ("start.json is for the App " <> T.unpack (botLogin (startBot start)) <> ", not " <> T.unpack bot)
   actions <- inGitHubActions
   when actions $ do
-    run <- lookupEnv "GITHUB_RUN_ID"
+    run <- liftIO $ lookupEnv "GITHUB_RUN_ID"
     unless (run == Just (show (runId (startRun start)))) $
       fail ("start.json is of run " <> show (runId (startRun start)) <> ", not of this run")
 
 -- | Post or edit the start's status comment and add the reaction to the
 -- comment that started the run. Returns one line per write.
-writeStart :: GitHub -> FilePath -> IO [Text]
+writeStart :: forall m. (Monad m, MonadFail m, HasGithubRead m, HasGithubWrite m, MonadIO m) => GitHub -> FilePath -> m [Text]
 writeStart gh dir = do
-  config <- writerConfig
-  ensureRepository config
-  bot <- botFromEnvironment
-  digests <- digestsFromEnv
-  start <- readByDigest digests dir Start
-  ensureStart bot start
+  config <- liftIO $ writerConfig
+  liftIO $ ensureRepository config
+  bot <- liftIO $ botFromEnvironment
+  digests <- liftIO $ digestsFromEnv
+  start <- liftIO $ readByDigest digests dir Start
+  liftIO $ ensureStart bot start
   when (runMode (startRun start) == Measure && (isJust (startComment start) || isJust (startReaction start))) $
     fail "start.json of a measurement asks for a write, and a measurement writes nothing"
   commentWrites <- case startComment start of
@@ -128,7 +131,7 @@ writeStart gh dir = do
     Just body -> do
       checkOrFail "start.json" (checkComment (commentWriteBody body))
       target <- resolveBotComment gh bot (startIssue start) (commentWriteId body)
-      stillOurs (startIssue start) start target
+      liftIO $ stillOurs (startIssue start) start target
       written <- putComment gh (startIssue start) (commentId <$> target) (commentWriteBody body) "the bot comment with the status line"
       pure [written]
   reactionWrites <- case startReaction start of
@@ -140,23 +143,21 @@ writeStart gh dir = do
 
 -- | Write what @final.json@ holds, or @start.json@'s body for a failed run
 -- when verify did not finish. Always writes @publish.json@.
-writePublish :: GitHub -> FilePath -> IO PublishRecord
+writePublish :: forall m. (Monad m, MonadFail m, MonadCatch m, HasGithubRead m, HasGithubWrite m, MonadIO m) => GitHub -> FilePath -> m PublishRecord
 writePublish gh dir = do
-  config <- writerConfig
-  ensureRepository config
-  bot <- botFromEnvironment
-  digests <- digestsFromEnv
-  start <- readByDigest digests dir Start
-  ensureStart bot start
-  made <- newIORef []
-  outcome <- try (publishBody gh config bot start dir digests (\write -> modifyIORef' made (<> [write])))
-  writes <- readIORef made
+  config <- liftIO $ writerConfig
+  liftIO $ ensureRepository config
+  bot <- liftIO $ botFromEnvironment
+  digests <- liftIO $ digestsFromEnv
+  start <- liftIO $ readByDigest digests dir Start
+  liftIO $ ensureStart bot start
+  (outcome, writes) <- runWriterT $ try $ publishBody gh config bot start dir digests -- odd choice of calling convention and causes type loss. FIXME.
   let record = case outcome of
         Right (_, boardText) -> publishRecord start writes boardText Nothing
         Left (err :: SomeException) -> publishRecord start writes "" (Just (T.pack (displayException err)))
-  _ <- writeArtifact dir Publish record
+  _ <- liftIO $ writeArtifact dir Publish record
   case outcome of
-    Left err -> throwIO err
+    Left err -> liftIO $ throwM err
     Right _ -> pure record
 
 publishRecord :: StartArtifact -> [Text] -> Text -> Maybe Text -> PublishRecord
@@ -170,16 +171,16 @@ publishRecord start writes boardText err =
     , publishError = err
     }
 
-publishBody :: GitHub -> BoardConfig -> Text -> StartArtifact -> FilePath -> Digests -> (Text -> IO ()) -> IO ([Text], Text)
-publishBody gh config bot start dir digests record = do
-  finalDigest <- lookupEnv "DFREVIEW_DIGEST_FINAL"
+publishBody :: forall m. (Monad m, MonadIO m, MonadFail m, HasGithubRead m, HasGithubWrite m, MonadWriter [Text] m) => GitHub -> BoardConfig -> Text -> StartArtifact -> FilePath -> Digests -> m ([Text], Text)
+publishBody gh config bot start dir digests = do
+  finalDigest <- liftIO $ lookupEnv "DFREVIEW_DIGEST_FINAL"
   case finalDigest of
-    Just digest | not (null digest) -> publishFinal gh config bot start dir digests record
-    _ -> publishFailure gh bot start record
+    Just digest | not (null digest) -> publishFinal gh config bot start dir digests
+    _ -> publishFailure gh bot start
 
-publishFinal :: GitHub -> BoardConfig -> Text -> StartArtifact -> FilePath -> Digests -> (Text -> IO ()) -> IO ([Text], Text)
-publishFinal gh config bot start dir digests record = do
-  final <- readByDigest digests dir Final
+publishFinal :: forall m. (Monad m, MonadIO m, MonadFail m, HasGithubRead m, HasGithubWrite m, MonadWriter [Text] m) => GitHub -> BoardConfig -> Text -> StartArtifact -> FilePath -> Digests -> m ([Text], Text)
+publishFinal gh config bot start dir digests = do
+  final <- liftIO $ readByDigest digests dir Final
   unless (finalIssue final == startIssue start && finalRun final == runId (startRun start)) $
     fail "final.json is not of this run"
   unless (commentWriteId (finalComment final) == (commentWriteId =<< startComment start)) $
@@ -199,47 +200,47 @@ publishFinal gh config bot start dir digests record = do
       case finalBoard final of
         Nothing -> pure ()
         Just _ -> do
-          token <- lookupEnv "DFREVIEW_BOARD_TOKEN"
+          token <- liftIO $ lookupEnv "DFREVIEW_BOARD_TOKEN"
           when (maybe True null token) $
             fail "the run asks for a Status, and DFREVIEW_BOARD_TOKEN was not given; nothing was written"
       target <- resolveBotComment gh bot (finalIssue final) (commentWriteId (finalComment final))
-      stillOurs (finalIssue final) start target
+      liftIO $ stillOurs (finalIssue final) start target
       bodyWrite <- putComment gh (finalIssue final) (commentId <$> target) (commentWriteBody (finalComment final)) "the bot comment"
-      record bodyWrite
+      tell [bodyWrite]
       ccWrites <- case ccToWrite of
         Nothing -> pure []
         Just cc -> do
           present <- ccAlreadyPresent gh bot (finalIssue final) cc
           if present then pure [] else (: []) <$> putComment gh (finalIssue final) Nothing cc "the cc comment"
-      mapM_ record ccWrites
+      tell ccWrites
       reactionWrites <- case finalReaction final of
         Nothing -> pure []
         Just reaction -> do
           ensureReaction start reaction
           addReaction gh (finalIssue final) reaction "the comment that started the run"
-      mapM_ record reactionWrites
+      tell reactionWrites
       boardText <- writeBoard config (finalIssue final) (finalReportChangedAt final) (finalBoard final)
       pure (bodyWrite : ccWrites <> reactionWrites, boardText)
 
-publishFailure :: GitHub -> Text -> StartArtifact -> (Text -> IO ()) -> IO ([Text], Text)
-publishFailure gh bot start record = case startOnFailure start of
+publishFailure :: forall m. (Monad m, MonadIO m, MonadFail m, HasGithubRead m, HasGithubWrite m, MonadWriter [Text] m) => GitHub -> Text -> StartArtifact -> m ([Text], Text)
+publishFailure gh bot start = case startOnFailure start of
   Nothing -> pure ([], "The run did not finish, so the board is left as it is.")
   Just body -> do
     when (runMode (startRun start) == Measure) $
       fail "start.json's onFailure is of a measurement, and a measurement writes nothing"
     checkOrFail "start.json's onFailure" (checkComment (commentWriteBody body))
     target <- resolveBotComment gh bot (startIssue start) (commentWriteId body)
-    stillOurs (startIssue start) start target
+    liftIO $ stillOurs (startIssue start) start target
     written <- putComment gh (startIssue start) (commentId <$> target) (commentWriteBody body) "the bot comment, saying the run could not finish"
-    record written
+    tell [written]
     pure ([written], "The run did not finish, so the board is left as it is.")
 
 -- | The board write, with its own token. What it answered is recorded in words.
-writeBoard :: BoardConfig -> Int -> Maybe UTCTime -> Maybe BoardOutcome -> IO Text
+writeBoard :: forall m. (Monad m, MonadIO m, MonadFail m, HasGithubWrite m, HasGithubRead m) => BoardConfig -> Int -> Maybe UTCTime -> Maybe BoardOutcome -> m Text
 writeBoard config issue reportChangedAt outcome = case outcome of
   Nothing -> pure "The run leaves the Status as it is."
   Just wanted -> do
-    token <- lookupEnv "DFREVIEW_BOARD_TOKEN"
+    token <- liftIO $ lookupEnv "DFREVIEW_BOARD_TOKEN"
     case token of
       Nothing -> fail "the run asks for a Status, and DFREVIEW_BOARD_TOKEN was not given"
       Just value -> do
@@ -257,13 +258,13 @@ writeBoard config issue reportChangedAt outcome = case outcome of
                 Left why -> "The Status was not confirmed: " <> why <> "."
 
 -- | Refuse unless the reaction's comment is the one that started the run.
-ensureReaction :: StartArtifact -> Reaction -> IO ()
+ensureReaction :: forall m. (Monad m, MonadFail m, HasGithubWrite m) => StartArtifact -> Reaction -> m ()
 ensureReaction start reaction =
   unless (runCommentId (startRun start) == Just (reactionComment reaction)) $
     fail ("comment " <> show (reactionComment reaction) <> " is not the comment that started the run; nothing was written")
 
 -- | Post (no id) or edit (an id) the bot comment. Returns the line for the record.
-putComment :: GitHub -> Int -> Maybe Int -> Text -> Text -> IO Text
+putComment :: forall m. (Monad m, MonadFail m, HasGithubWrite m) => GitHub -> Int -> Maybe Int -> Text -> Text -> m Text
 putComment gh issue given body what = do
   answer <- case given of
     Just ident -> editComment gh ident body
@@ -273,7 +274,7 @@ putComment gh issue given body what = do
 
 -- | Add a reaction, or say in the record why it was not added. A reaction
 -- that fails stops nothing.
-addReaction :: GitHub -> Int -> Reaction -> Text -> IO [Text]
+addReaction :: forall m. (Monad m, MonadFail m, HasGithubRead m, HasGithubWrite m) => GitHub -> Int -> Reaction -> Text -> m [Text]
 addReaction gh issue reaction what = do
   answer <- comment gh (reactionComment reaction)
   case answer of
@@ -288,18 +289,18 @@ reactionWords :: Reaction -> Text -> Text
 reactionWords reaction what = "a " <> reactionContent reaction <> " reaction on " <> what
 
 -- | Whether the cc comment is already on the issue, posted by an earlier attempt.
-ccAlreadyPresent :: GitHub -> Text -> Int -> Text -> IO Bool
+ccAlreadyPresent :: forall m. (Monad m, MonadFail m, HasGithubRead m) => GitHub -> Text -> Int -> Text -> m Bool
 ccAlreadyPresent gh bot issue cc = do
   answer <- comments gh issue
   found <- either (fail . T.unpack . describeError) pure answer
   pure (any (\c -> T.toLower (commentAuthor c) == T.toLower bot && commentBody c == cc) found)
 
-checkOrFail :: Text -> Either Text () -> IO ()
+checkOrFail :: forall m. (MonadFail m) => Text -> Either Text () -> m ()
 checkOrFail label result = either (fail . T.unpack . ((label <> ": ") <>)) pure result
 
 -- | A +1 on a comment whose first line is a @\/wrong@ mark, a confused
 -- reaction on a @\/verify@ that starts no run, and nothing else.
-writeAck :: GitHub -> Int -> IO Text
+writeAck :: forall m. (Monad m, MonadFail m, HasGithubRead m, HasGithubWrite m) => GitHub -> Int -> m Text
 writeAck gh ident = do
   answer <- comment gh ident
   found <- either (fail . T.unpack . describeError) pure answer

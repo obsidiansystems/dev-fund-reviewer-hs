@@ -28,7 +28,7 @@ import Dfreview.Board.GitHub.Answers
   , StatusChangeNode (statusActorLogin, statusActorType, statusAt, statusAutomated, statusProject)
   )
 import Dfreview.Config (BoardConfig (..))
-import Dfreview.GitHub (GhError, GitHub, Issue (..), describeError, ghGraphql)
+import Dfreview.GitHub (GhError, GitHub, Issue (..), describeError, ghGraphqlRead, ghGraphqlWrite, HasGithubRead, HasGithubWrite)
 import Dfreview.Kind (isMilestoneIssue)
 
 -- | The ids a run resolved: the project, the field, the item, and the id of
@@ -51,15 +51,15 @@ data BoardIds = BoardIds
 -- | The organization's project, its Status field, every option name the
 -- config uses, and the issue's item. A missing piece is an error in words,
 -- never a guess.
-readBoard :: GitHub -> BoardConfig -> Int -> IO (Either Text (BoardIds, BoardView))
+readBoard :: forall m. (Monad m, HasGithubRead m) => GitHub -> BoardConfig -> Int -> m (Either Text (BoardIds, BoardView))
 readBoard gh config issue = case repositoryParts config of
   Nothing -> pure (Left ("the board's repository \"" <> boardRepository config <> "\" is not owner/name"))
   Just (owner, repo) -> do
-    projectAnswer <- ghGraphql gh boardQuery (object ["org" .= boardOrg config, "number" .= boardProjectNumber config, "field" .= boardField config])
+    projectAnswer <- ghGraphqlRead gh boardQuery (object ["org" .= boardOrg config, "number" .= boardProjectNumber config, "field" .= boardField config])
     case either (Left . describeError) (projectOf config) projectAnswer of
       Left why -> pure (Left why)
       Right (project, field, options) -> do
-        itemAnswer <- ghGraphql gh itemQuery (object ["owner" .= owner, "repo" .= repo, "number" .= issue, "field" .= boardField config])
+        itemAnswer <- ghGraphqlRead gh itemQuery (object ["owner" .= owner, "repo" .= repo, "number" .= issue, "field" .= boardField config])
         pure $ do
           answer <- either (Left . describeError) Right itemAnswer
           item <- itemOf config project issue answer
@@ -189,10 +189,10 @@ botActor node =
 
 -- | Set the Status to the named option, then read it back. The read-back
 -- decides: GitHub may answer an error after it applied the write.
-setStatus :: GitHub -> BoardConfig -> BoardIds -> Text -> IO (Either Text ())
+setStatus :: forall m. (Monad m, HasGithubRead m, HasGithubWrite m) => GitHub -> BoardConfig -> BoardIds -> Text -> m (Either Text ())
 setStatus gh config ids target = case (idsItem ids, Map.lookup target (idsOptions ids)) of
   (Just item, Just option) -> do
-    sent <- ghGraphql gh setStatusMutation (object ["project" .= idsProject ids, "item" .= item, "field" .= idsField ids, "option" .= option]) :: IO (Either GhError Value)
+    sent <- ghGraphqlWrite gh setStatusMutation (object ["project" .= idsProject ids, "item" .= item, "field" .= idsField ids, "option" .= option]) :: m (Either GhError Value)
     readBack <- itemStatusNow gh config ids
     pure $ case readBack of
       Right (Just name) | name == target -> Right ()
@@ -204,11 +204,11 @@ setStatus gh config ids target = case (idsItem ids, Map.lookup target (idsOption
   _ -> pure (Left "the item or the option is not known, so nothing was written")
 
 -- | The Status of the item, as it reads now.
-itemStatusNow :: GitHub -> BoardConfig -> BoardIds -> IO (Either Text (Maybe Text))
+itemStatusNow :: forall m. (Monad m, HasGithubRead m) => GitHub -> BoardConfig -> BoardIds -> m (Either Text (Maybe Text))
 itemStatusNow gh config ids = case repositoryParts config of
   Nothing -> pure (Left "the board's repository is not owner/name")
   Just (owner, repo) -> do
-    answer <- ghGraphql gh itemQuery (object ["owner" .= owner, "repo" .= repo, "number" .= idsIssue ids, "field" .= boardField config])
+    answer <- ghGraphqlRead gh itemQuery (object ["owner" .= owner, "repo" .= repo, "number" .= idsIssue ids, "field" .= boardField config])
     pure $ case answer of
       Left err -> Left (describeError err)
       Right item ->

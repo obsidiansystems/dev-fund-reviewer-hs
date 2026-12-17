@@ -14,7 +14,7 @@ build-type:         Simple
 
 common shared
   default-language:   GHC2024
-  default-extensions: OverloadedStrings
+  default-extensions: OverloadedStrings, ScopedTypeVariables
   ghc-options:        -Wall -Werror=missing-fields
 
 library
@@ -28,10 +28,12 @@ library
     , containers
     , crypton
     , directory
+    , exceptions
     , filepath
     , http-client
     , http-client-tls
     , http-types
+    , mtl
     , pcre2
     , text
     , time
@@ -67,5 +69,7 @@ executable dfreview-write
   build-depends:
     , base
     , dev-fund-reviewer-writer
+    , exceptions
+    , mtl
     , optparse-applicative
     , text
