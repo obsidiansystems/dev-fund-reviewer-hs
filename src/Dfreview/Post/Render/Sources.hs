@@ -1,7 +1,7 @@
 -- | The sources of one line, as the comment names them. A web address the
 -- second read confirmed is a link, when it can be written so that the
 -- checks before posting read no mention in it; every other address is
--- code, so the comment links nothing the verify job did not open. The
+-- code, so no source is linked that the verify job did not open. The
 -- addresses are also what the posting policy allows the comment to link.
 module Dfreview.Post.Render.Sources
   ( sourceWords
@@ -67,8 +67,8 @@ readsPercent = ["https://github.com/", "https://www.github.com/", "https://www.n
 -- | Every web address the second read confirmed, in a stable order: the
 -- sources of the confirmed claims that a reader can open. A run's id, a
 -- Scan path or a code check's id is not one, so a link to it would lead
--- nowhere. With the delivery comments' addresses, these are the only
--- addresses a comment may link.
+-- nowhere. With the delivery comments' addresses and the page of the
+-- review's own run, these are the only addresses a comment may link.
 confirmedUrls :: Rechecked -> [Text]
 confirmedUrls rechecked = nub (concatMap (filter isWeb . claimSources) claims)
   where

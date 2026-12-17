@@ -39,6 +39,10 @@ data ReviewData = ReviewData
   , reviewResult :: Maybe SandboxResult
   , reviewSandboxNote :: Maybe Text
   -- ^ Why the test host's result was not used, when it was not.
+  , reviewLogs :: [Text]
+  -- ^ The logs of the accepted result's runs that the run folder holds with
+  -- the sha256 the host signed, by name: in GitHub Actions, those the
+  -- artifact @dfreview-sandbox@ keeps.
   , reviewBoard :: Maybe BoardOutcome
   -- ^ What the run's outcome asks of the board; 'Nothing' leaves the board
   -- as it is.
@@ -85,8 +89,9 @@ buildReviewData
   -> Maybe AssessArtifact
   -> Maybe SandboxResult
   -> Maybe Text
+  -> [Text]
   -> ReviewData
-buildReviewData dailyRuns start checks evidence investigate assess result sandboxNote =
+buildReviewData dailyRuns start checks evidence investigate assess result sandboxNote logs =
   ReviewData
     { reviewStart = start
     , reviewChecks = checks
@@ -95,6 +100,7 @@ buildReviewData dailyRuns start checks evidence investigate assess result sandbo
     , reviewAssess = assess
     , reviewResult = result
     , reviewSandboxNote = sandboxNote
+    , reviewLogs = logs
     , reviewBoard =
         outcomeOf
           (runMode (startRun start))

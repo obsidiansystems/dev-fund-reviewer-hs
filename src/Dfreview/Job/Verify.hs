@@ -39,7 +39,7 @@ import Dfreview.Types.Writes
   , Reaction (..)
   , StartArtifact (..)
   )
-import Dfreview.Verify.Sources (Facts (..), liveSources)
+import Dfreview.Verify.Sources (Facts (..), keptLogs, liveSources)
 import System.FilePath ((</>))
 
 -- | The comment of one review, checked once more and written as
@@ -60,7 +60,8 @@ verifyJob env allowUnsigned = do
         Just (Right ok) -> (Just ok, Nothing)
         Just (Left why) -> (Nothing, Just why)
         Nothing -> (Nothing, Nothing)
-      review = buildReviewData (reviewRunsPerDay (limitsReview (envLimits env))) start checks evidence investigate assess result note
+  kept <- keptLogs (envDir env) (maybe [] resultRuns result)
+  let review = buildReviewData (reviewRunsPerDay (limitsReview (envLimits env))) start checks evidence investigate assess result note kept
   rechecked <- recheckedOf env review
   let plan = if retrospective review then TagPlan{tagPlanTags = [], tagPlanFresh = [], tagPlanItems = []} else tagsOf review rechecked
       cc = ccComment plan

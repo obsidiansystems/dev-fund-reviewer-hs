@@ -202,6 +202,7 @@ review state verdicts =
     , reviewAssess = Just (AssessArtifact{assessAssessment = Just (assessment verdicts), assessAiSkipped = Nothing, assessSandboxRefused = Nothing, assessSpend = memptySpend})
     , reviewResult = Just result
     , reviewSandboxNote = Nothing
+    , reviewLogs = []
     , reviewBoard = Just EvidenceIncomplete
     , reviewDailyRuns = 3
     }
@@ -210,10 +211,12 @@ review state verdicts =
 -- second read confirmed at an address, and the addresses the posting
 -- policy allows it to link.
 citing :: Text -> (Text, Set Text)
-citing address = (withState (emptyState 12) (renderComment (review Open verdicts) confirmed), allowedLinks (review Open verdicts) confirmed)
+citing address = (withState (emptyState 12) (renderComment reviewed confirmed), allowedLinks reviewed confirmed)
   where
     source = claim{claimSources = [address]}
     verdicts = [verdict "A1" Met "The SDK is published."]
+    -- no runs, since the comment would link their logs too
+    reviewed = (review Open verdicts){reviewResult = Nothing}
     confirmed = (rechecked verdicts){recheckedClaims = Map.fromList [(claimId source, source)]}
 
 -- | The comment of a review whose evidence check decided these items and
@@ -301,7 +304,7 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "1 printed a skip"
 
     it "gives the network, the exit and the log of a run that started" $
-      body `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`, with no network: exit 0, 2 passed, 1 failed, 1 skipped, 1 printed a skip. Log: `a1.log`, sha256 `0123456789ab`."
+      body `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`, with no network: exit 0, 2 passed, 1 failed, 1 skipped, 1 printed a skip. Log: `a1.log`, sha256 `0123456789ab`, "
 
     it "says why a run did not run, in place of its network, exit and counts" $
       notRunBody "the repository has no readable go.mod at the delivered commit" runRecord
@@ -403,6 +406,18 @@ spec = do
       filter (T.isInfixOf "@\x200dsomeone") (T.lines body) `shouldSatisfy` all (T.isPrefixOf "- **A1**, **A2** ")
       checkPublish 12 [] body Nothing `shouldBe` []
       linkProblems (allowedLinks (review Open verdicts) confirmed) body `shouldBe` []
+
+  describe "a run's log" $
+    it "is linked to the page of the review's own run, which the posting policy allows, and in a local run to nothing; it is in that run's artifact only when the run folder holds it" $ do
+      let withLog = (review Open []){reviewLogs = ["a1.log"]}
+          lacking = withLog{reviewLogs = []}
+          local = withLog{reviewStart = start{startRun = (startRun start){runLocal = True}}}
+          body review' = withState (emptyState 12) (renderComment review' (rechecked []))
+      map linkUrl (links (body withLog)) `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/actions/runs/3"]
+      linkProblems (allowedLinks withLog (rechecked [])) (body withLog) `shouldBe` []
+      body withLog `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`, in the artifact `dfreview-sandbox` of run [3]("
+      body lacking `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`, not in the artifact `dfreview-sandbox` of run [3]("
+      links (body local) `shouldBe` []
 
   describe "fitComment" $ do
     it "closes an open fold and code fence before the cut note, keeping the counts and footer" $ do

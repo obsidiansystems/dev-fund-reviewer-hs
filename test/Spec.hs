@@ -104,6 +104,7 @@ import Dfreview.Trigger.StatusSpec qualified
 import Dfreview.TriggerSpec qualified
 import Dfreview.Types.FindingsSpec qualified
 import Dfreview.Verify.ClaimsSpec qualified
+import Dfreview.Verify.SourcesSpec qualified
 import Dfreview.Verify.TrustSpec qualified
 import Dfreview.Verify.VerdictsSpec qualified
 import Dfreview.Verify.WordingSpec qualified
@@ -216,6 +217,7 @@ main = hspec $ do
   Dfreview.TriggerSpec.spec
   Dfreview.Types.FindingsSpec.spec
   Dfreview.Verify.ClaimsSpec.spec
+  Dfreview.Verify.SourcesSpec.spec
   Dfreview.Verify.TrustSpec.spec
   Dfreview.Verify.VerdictsSpec.spec
   Dfreview.Verify.WordingSpec.spec

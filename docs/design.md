@@ -156,7 +156,7 @@ The verdict rules look only at standing. A "Met" verdict needs at least one `Obs
 
 **The test host's key is stored as raw bytes.** Each entry in `config/test-host.json` contains the 32 bytes of an Ed25519 public key, encoded in base64.
 
-**Links are checked after the comment is written.** The code that writes the comment creates a link only for a source that the final check confirmed, and shows every other address as inline code. `Post.Policy.linkProblems` then parses the finished comment the way GitHub would. If the comment would link to anything else, the verify job fails.
+**Links are checked after the comment is written.** The code that writes the comment creates a link only for a source that the final check confirmed and for the page of the review's own run, whose artifacts hold the logs of the test runs that the sandbox job could fetch, and shows every other address as inline code or as text that GitHub does not link. `Post.Policy.linkProblems` then parses the finished comment the way GitHub would. If the comment would link to anything else, the verify job fails.
 
 ## 6. Security properties
 

@@ -165,7 +165,7 @@ From the outside in:
 - Left: a true source can still support a reason more weakly than the reason suggests.
 
 **T16. The posted comment links, tags or formats what it should not.**
-- Mitigation: every string from a submission or the model goes through `plain`, which removes hidden characters, escapes Markdown and HTML, and breaks mentions. A link is made only for an address that the second read confirmed; every other address is shown as code. `Post.Policy.linkProblems` parses the finished comment as GitHub would and fails the job if it links anything else. The main comment mentions nobody. Only the cc comment tags anyone: at most three people, and never a grantee. The writer checks the comment again with its own reader, which also counts a mention that follows a stray backtick.
+- Mitigation: every string from a submission or the model goes through `plain`, which removes hidden characters, escapes Markdown and HTML, and breaks mentions. A link is made only for an address that the second read confirmed and for the page of the review's own run; every other address is shown as code or as text that GitHub does not link. `Post.Policy.linkProblems` parses the finished comment as GitHub would and fails the job if it links anything else. The main comment mentions nobody. Only the cc comment tags anyone: at most three people, and never a grantee. The writer checks the comment again with its own reader, which also counts a mention that follows a stray backtick.
 - Where: `Post.Escape`; `Post.Render.*`; `Post.Policy`; `Write.Check`.
 - Left: a confirmed link can still point at a page the team controls.
 

@@ -9,14 +9,17 @@ module Dfreview.Verify.Sources
   , Release (..)
   , Facts (..)
   , liveSources
+  , keptLogs
   ) where
 
 import Control.Exception (IOException, try)
+import Control.Monad (filterM)
 import Data.Aeson (FromJSON (..), Value, eitherDecodeStrict', withObject, (.!=), (.:), (.:?))
 import Data.ByteString qualified as BS
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -99,7 +102,7 @@ liveSources gh http runFolder facts = do
       , sourceVersions = \eco name -> remember (memoVersions memo) (eco, name) (versionHistory http eco name)
       , sourceReleases = \repo -> remember (memoReleases memo) repo (releaseList gh repo)
       , sourceScan = \path -> remember (memoScans memo) path (scanAnswer http scanUrl path)
-      , sourceLog = \name -> remember (memoLogs memo) name (logAnswer runFolder facts name)
+      , sourceLog = \name -> remember (memoLogs memo) name (logAnswer runFolder (factsRuns facts) name)
       }
 
 -- | One 'IORef' per kind of answer, so that a record's fields keep their
@@ -210,10 +213,17 @@ scanAnswer http base path
 
 -- Logs -------------------------------------------------------------------
 
+-- | The names of the runs' logs that the run folder holds with the sha256
+-- the host signed. In GitHub Actions the folder has them from the artifact
+-- @dfreview-sandbox@, which keeps only the logs the sandbox job could
+-- fetch with that sha256.
+keptLogs :: FilePath -> [RunRecord] -> IO [Text]
+keptLogs runFolder runs = filterM (fmap isJust . logAnswer runFolder runs) [logName lf | record <- runs, Just lf <- [recordLog record]]
+
 -- | The bytes of a run's log, when a run record names that log and the
 -- file has the sha256 the host signed for it.
-logAnswer :: FilePath -> Facts -> Text -> IO (Maybe Text)
-logAnswer runFolder facts name = case namedLogs of
+logAnswer :: FilePath -> [RunRecord] -> Text -> IO (Maybe Text)
+logAnswer runFolder runs name = case namedLogs of
   [] -> pure Nothing
   logFile : _ -> do
     let fileName = T.unpack name
@@ -232,4 +242,4 @@ logAnswer runFolder facts name = case namedLogs of
                 | sha256Hex bytes == logSha256 logFile -> Just (TE.decodeUtf8Lenient bytes)
                 | otherwise -> Nothing
   where
-    namedLogs = [lf | record <- factsRuns facts, Just lf <- [recordLog record], logName lf == name]
+    namedLogs = [lf | record <- runs, Just lf <- [recordLog record], logName lf == name]
