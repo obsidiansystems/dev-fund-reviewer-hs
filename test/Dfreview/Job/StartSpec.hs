@@ -1,14 +1,21 @@
 -- | What the start prepares from a decision: the state entry, the comment
--- bodies and the reaction, on pure inputs.
+-- bodies and the reaction, on pure inputs; and, on a GitHub in memory, the
+-- bot's daily limit on reviews.
 module Dfreview.Job.StartSpec (spec) where
 
+import Data.Aeson (Value (Null), object, toJSON, (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), addUTCTime)
 import Data.Time.Calendar (fromGregorian)
-import Dfreview.Config (commentMarker)
+import Dfreview.Config (Root (..), commentMarker)
+import Dfreview.Config.Limits (Limits (..), ReviewLimits (..), loadLimits)
+import Dfreview.Environment (withVariable)
 import Dfreview.GitHub (Comment (..))
-import Dfreview.Job.Start (StartFacts (..), StartOptions (..), startArtifact)
+import Dfreview.Http (newHttp)
+import Dfreview.Job.Env (Env (..))
+import Dfreview.Job.Start (StartFacts (..), StartOptions (..), startArtifact, startJob)
+import Dfreview.StandIn (Call (..), answering, milestoneIssue)
 import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..))
 import Dfreview.Trigger qualified as Trigger
 import Dfreview.Trigger.Status (statusLineOf)
@@ -17,6 +24,7 @@ import Dfreview.Types.Run (BotInfo (..), Mode (..), Trigger (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
 import Dfreview.Types.Writes (CommentWrite (..), Reaction (..), StartArtifact (..))
 import Dfreview.Write.Check (checkComment)
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
 
 at :: UTCTime
@@ -102,6 +110,21 @@ measurementRequest =
 
 bodyOf :: CommentWrite -> Text
 bodyOf write = commentWriteBody write
+
+-- | The Fund's repository on a day when one review was dispatched at
+-- midnight, and runs 40 and 41 in one second after it: no lists, issue 7
+-- without comments, and those runs as GitHub lists them for the day the
+-- start asks about.
+lastReview :: Call -> (Int, Value)
+lastReview call
+  | path == "/repos/canton-foundation/canton-dev-fund/issues/7" = (200, milestoneIssue at 7 "grantee-one" "")
+  | path == "/repos/canton-foundation/canton-dev-fund/issues/7/comments?per_page=100&page=1" = (200, toJSON ([] :: [Value]))
+  | "/repos/canton-foundation/canton-dev-fund/actions/workflows/dfreview-review.yml/runs?" `T.isPrefixOf` path = (200, object ["workflow_runs" .= [dispatched 30 "00:00:00", dispatched 40 "00:00:01", dispatched 41 "00:00:01"]])
+  | otherwise = (404, Null)
+  where
+    path = callPath call
+    day = T.takeWhile (/= '&') (snd (T.breakOnEnd "created=%3E%3D" path))
+    dispatched n time = object ["id" .= (n :: Int), "created_at" .= (day <> "T" <> time <> "Z")]
 
 spec :: Spec
 spec = do
@@ -199,3 +222,24 @@ spec = do
       fmap (checkComment . bodyOf) (startComment refused) `shouldBe` Just (Right ())
       fmap (statusLineOf . bodyOf) (startComment started)
         `shouldBe` Just "Review started by `grantee` (delivery report) at 2026-10-28 12:00 UTC, run [9](https://github.com/canton-foundation/canton-dev-fund/actions/runs/9)."
+
+  describe "startJob" $
+    it "writes in start.json why a review does not go when the day's reviews are used up, and lets go the one dispatched just before it" $
+      withSystemTempDirectory "dfreview-start" $ \dir -> do
+        (gh, _) <- answering lastReview
+        limits <- loadLimits (Root ".")
+        http <- newHttp 1000
+        let env =
+              Env
+                { envRoot = Root "."
+                , envLimits = limits{limitsReview = (limitsReview limits){reviewReviewsPerDay = 2}}
+                , envGitHub = gh
+                , envHttp = http
+                , envDir = dir
+                , envDigests = mempty
+                }
+            start n = startJob env options{optTrigger = ByManual, optActor = Just "reviewer-one", optComment = Nothing, optRunId = n}
+        (earlier, later) <- withVariable "GITHUB_ACTIONS" "true" ((,) <$> start 40 <*> start 41)
+        startGo earlier `shouldBe` True
+        (startGo later, startReason later)
+          `shouldBe` (False, "Not run: the bot's limit of 2 reviews a day on all milestones (UTC) is reached. The next daily pass looks at this issue again.")
