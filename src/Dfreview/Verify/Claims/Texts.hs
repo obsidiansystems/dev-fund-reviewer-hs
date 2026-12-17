@@ -110,7 +110,7 @@ verifyNotVerifiable _ _ input reason searched
                 input
                 Independent
                 Unverifiable
-                (reasonWords reason <> searchedWords)
+                ("not verifiable: " <> reasonCode reason <> searchedWords)
                 Nothing
                 []
             )
@@ -136,6 +136,3 @@ isSearchId ident = case T.stripPrefix "s" ident of
 
 searchIdsOnly :: Text
 searchIdsOnly = "searched holds only the search_id values that search_code returned"
-
-reasonWords :: Reason -> Text
-reasonWords reason = "not verifiable: " <> reasonCode reason

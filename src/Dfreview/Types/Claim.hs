@@ -7,6 +7,7 @@ module Dfreview.Types.Claim
   , SpecDoc (..)
   , Reason (..)
   , reasonCode
+  , reasonWords
   , isRunLimit
   , ClaimInput (..)
   , claimType
@@ -80,12 +81,27 @@ data Reason
     RunNotAvailable
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
--- | The code the model writes and the comment shows: @NEEDS_DEVICE@.
+-- | The code the model writes and reads back: @NEEDS_DEVICE@.
 reasonCode :: Reason -> Text
 reasonCode = T.toUpper . T.pack . snake . show
   where
     snake [] = []
     snake (c : cs) = c : concatMap (\x -> if x `elem` ['A' .. 'Z'] then ['_', x] else [x]) cs
+
+-- | The reason as the comment writes it.
+reasonWords :: Reason -> Text
+reasonWords = \case
+  NeedsDevice -> "needs a device"
+  NeedsSharedNetwork -> "needs TestNet, DevNet or MainNet"
+  LocalnetFailed -> "the LocalNet step could not run"
+  LocalnetLacks -> "the review's LocalNet lacks what the step needs"
+  NeedsCredentials -> "needs credentials"
+  PrivateRepository -> "a private repository"
+  PrivateData -> "private data"
+  LoginOrBotWall -> "behind a login or a bot wall"
+  UsageOrAffiliation -> "usage and affiliation are not assessed"
+  NotFoundAfterSearch -> "not found after a search"
+  RunNotAvailable -> "the review could not run what it needs"
 
 instance ToJSON Reason where toJSON = toJSON . reasonCode
 

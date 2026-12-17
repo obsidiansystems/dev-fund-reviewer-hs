@@ -17,7 +17,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Post.Escape (codeOf, plain)
 import Dfreview.Post.Recheck (Rechecked (..))
-import Dfreview.Types.Claim (VerifiedClaim (..))
+import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), reasonWords)
 import Dfreview.Write.Check (liveMentions)
 import Numeric (showHex)
 
@@ -80,14 +80,21 @@ sourceWords :: Rechecked -> [Source] -> Text
 sourceWords rechecked sources = T.intercalate "; " (map (sourceWord rechecked) sources)
 
 -- | The sources of a criterion's line, in the order the verdict cites its
--- claims. A claim's first address is its source.
+-- claims. A claim's first address is its source. A source in the same
+-- words at the same address is named once; the verdict keeps every claim.
 numberedSources :: Rechecked -> [Text] -> [Source]
 numberedSources rechecked ids =
-  [ (claimSummary claim, firstOf (claimSources claim))
-  | ident <- ids
-  , Just claim <- [Map.lookup ident (recheckedClaims rechecked)]
-  ]
+  nub
+    [ (wordsOf claim, firstOf (claimSources claim))
+    | ident <- ids
+    , Just claim <- [Map.lookup ident (recheckedClaims rechecked)]
+    ]
   where
+    -- the summary of a claim that could not be verified gives the model the
+    -- reason's code and the searches it made; a reader gets the reason in words
+    wordsOf claim = case claimInput claim of
+      NotVerifiable reason _ -> "not verifiable: " <> reasonWords reason
+      _ -> claimSummary claim
     firstOf = \case
       [] -> Nothing
       url : _ -> Just url

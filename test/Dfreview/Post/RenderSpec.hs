@@ -26,7 +26,7 @@ import Dfreview.Types.Artifacts
   , noSpend
   )
 import Dfreview.Types.Check (Status (..), TestCounts (..))
-import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
+import Dfreview.Types.Claim (ClaimInput (..), Reason (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..))
 import Dfreview.Types.Gate (GateResult (..), Level (..))
 import Dfreview.Types.Milestone
@@ -393,6 +393,16 @@ spec = do
       linkProblems allowed body `shouldBe` []
       map linkUrl (links body) `shouldBe` ["https://docs.example.org/guide?part=2&amp;lang=en"]
 
+  describe "a claim that the review could not verify" $
+    it "names its reason in words, without the reason's code or the searches" $ do
+      let lacking = claim{claimId = "c0ffee", claimInput = NotVerifiable LocalnetLacks ["s2"], claimStanding = Unverifiable, claimSummary = "not verifiable: LOCALNET_LACKS after s2", claimSources = []}
+          verdicts = [(verdict "A1" CannotVerify "The PoC needs an identity provider."){verdictClaims = [claimId lacking]}]
+          confirmed = (rechecked verdicts){recheckedClaims = Map.fromList [(claimId lacking, lacking)]}
+          body = renderComment (review Open verdicts) confirmed
+      body `shouldSatisfy` T.isInfixOf "Sources: not verifiable: the review's LocalNet lacks what the step needs."
+      body `shouldSatisfy` (not . T.isInfixOf "LACKS")
+      body `shouldSatisfy` (not . T.isInfixOf "after s2")
+
   describe "the fold of what the sources say" $
     it "quotes each cited claim once, after the runs, as text that opens no fence, link or mention" $ do
       let quoted = claim{claimQuote = Just "```\n/verify @someone [the docs](https://evil.example)"}
@@ -470,6 +480,15 @@ spec = do
       sourceWords confirmed (numberedSources confirmed (map claimId claims))
         `shouldBe` "[README says it runs](<https://source.example/readme>); run a1, exit 0 `run a1`; the DSO party `Scan GET /v0/dso`; MS-NAMES passed `code check 1e4bb1`"
       confirmedUrls confirmed `shouldBe` ["https://source.example/readme"]
+
+  describe "numberedSources" $
+    it "names once two claims of a criterion in the same words at the same address, and both of two at different addresses" $ do
+      let searched ident search = claim{claimId = ident, claimInput = NotVerifiable NotFoundAfterSearch [search], claimStanding = Unverifiable, claimSummary = "not verifiable: NOT_FOUND_AFTER_SEARCH after " <> search, claimSources = []}
+          guide = claim{claimId = "abc124", claimSources = ["https://source.example/guide"]}
+          claims = [searched "c0ffe1" "s1", searched "c0ffe2" "s2", claim, guide]
+          confirmed = (rechecked []){recheckedClaims = Map.fromList [(claimId c, c) | c <- claims]}
+      numberedSources confirmed (map claimId claims)
+        `shouldBe` [("not verifiable: not found after a search", Nothing), ("README says it runs", Just "https://source.example/readme"), ("README says it runs", Just "https://source.example/guide")]
 
 -- | How often a text occurs in another, counted without overlapping.
 countOccurrences :: Text -> Text -> Int
