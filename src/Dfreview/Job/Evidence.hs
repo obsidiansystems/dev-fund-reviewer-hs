@@ -39,8 +39,8 @@ evidenceJob env = do
   let checklist = checksChecklist checks
   thirdParties <- loadThirdParties (envRoot env)
   (maybeMap, aiSkipped, spend) <- theMap env start (reviewFacts thirdParties context everyCheck)
-  readmes <- readReadmes env context
-  let facts = (factsOf context everyCheck){factsReadmes = readmes, factsMap = maybeMap}
+  (readmes, unread) <- readReadmes env context
+  let facts = (factsOf context everyCheck){factsReadmes = readmes, factsUnreadReadmes = unread, factsMap = maybeMap}
       complete = decideWith checklist facts
       stop = not (null (missingItems complete)) && ordinary (startRun start)
       artifact =
@@ -91,18 +91,18 @@ reviewFacts thirdParties context everyCheck =
     }
 
 -- | Each delivered repository's README, read from the workspace the checks
--- job unpacked. A repository with no README, or one that could not be
--- read, is absent from the map, so its steps are not called missing.
-readReadmes :: Env -> Context -> IO (Map Text Text)
+-- job unpacked, and the repositories whose README could not be read: the
+-- repository was not unpacked, or its README is not a text file of at
+-- most 1 MB. A repository with no README is in neither.
+readReadmes :: Env -> Context -> IO (Map Text Text, [Text])
 readReadmes env context = do
   workspace <- openWorkspace (envHttp env) (envDir env </> "workspace") (contextTargets context)
-  entries <- mapM (readmeOf workspace) (contextTargets context)
-  pure (Map.fromList (concat entries))
+  entries <- concat <$> mapM (readmeOf workspace) (contextTargets context)
+  pure (Map.fromList [(repo, body) | (repo, Just body) <- entries], [repo | (repo, Nothing) <- entries])
   where
-    readmeOf workspace target = case workspaceFiles workspace (targetRepo target) >>= find isReadme of
-      Nothing -> pure []
-      Just path -> do
+    readmeOf workspace target = case find isReadme <$> workspaceFiles workspace (targetRepo target) of
+      Nothing -> pure [(targetRepo target, Nothing)]
+      Just Nothing -> pure []
+      Just (Just path) -> do
         text <- workspaceRead workspace (targetRepo target) path
-        pure $ case text of
-          Just body -> [(targetRepo target, body)]
-          Nothing -> []
+        pure [(targetRepo target, text)]

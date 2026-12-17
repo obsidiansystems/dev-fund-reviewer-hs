@@ -2,14 +2,14 @@
 -- facts. These cover defects found in review: a condition whose
 -- pattern could never match, a signal with a check that read nothing,
 -- two signals that threw away every match, and versions and build steps
--- given in forms the signals did not read.
+-- given in forms or places the signals did not read.
 module Dfreview.Evidence.SignalsSpec (spec) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Signal (..))
-import Dfreview.Evidence.Signals (Answer (..), condition, factsOf, signal)
+import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
 import Dfreview.Types.Milestone
   ( Context (..)
   , Criterion (..)
@@ -67,6 +67,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "takes no words of a sentence for a command" $
       steps "We make test vectors for each case." `shouldBe` No "No build or test command is given, in the report or the README."
+
+    it "cannot tell when the README of a delivered repository could not be read" $
+      signal SignalTestSteps (factsOf (reviewOf [] "The SDK is delivered." [guessed]) []){factsUnreadReadmes = ["acme/sdk"]} `shouldBe` CannotTell
+
+    it "cannot tell when the report links a docs site" $ do
+      steps "Guide: https://docs.acme.io/quickstart" `shouldBe` CannotTell
+      steps "The docs are published at https://acme.github.io/sdk/" `shouldBe` CannotTell
 
   describe "the signal that the report states the Daml, Canton and toolchain versions" $ do
     it "finds the Daml SDK and Canton versions a sentence of the report states" $

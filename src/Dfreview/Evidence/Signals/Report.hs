@@ -22,6 +22,7 @@ import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Signals.Facts
+import Dfreview.Markdown (Link (..), links)
 import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
@@ -137,13 +138,17 @@ proposalPrText facts = case specProposal (contextSpec (factsContext facts)) of
 
 -- | A build or test command, in the report or the README, or a link to a
 -- README section of steps. A command is one in the text's own words, or
--- one that only code can hold.
+-- one that only code can hold. Code cannot tell when the steps may be in
+-- docs it did not read: a README the report names when none was read, a
+-- README that could not be read, or a docs site the report links.
 testSteps :: Facts -> Answer
 testSteps facts
   | Just command <- stepsIn (allText facts) = Yes ("a build or test command (" <> command <> ")")
   | Just command <- stepsIn (readmeText facts) = Yes ("a build or test command in the README (" <> command <> ")")
   | matches readmeStepsPattern (allText facts) = Yes "a link to a README section of steps"
   | Map.null (factsReadmes facts) && hasReadmeLink facts = CannotTell
+  | not (null (factsUnreadReadmes facts)) = CannotTell
+  | any (matches docsSitePattern . linkUrl) (links (allText facts)) = CannotTell
   | otherwise = No "No build or test command is given, in the report or the README."
   where
     hasReadmeLink = matches readmeWordPattern . allText

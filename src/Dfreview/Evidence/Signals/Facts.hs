@@ -26,6 +26,7 @@ module Dfreview.Evidence.Signals.Facts
   , codeCommandOf
   , readmeStepsPattern
   , readmeWordPattern
+  , docsSitePattern
   , videoPattern
   , picturePattern
   , ciRunPattern
@@ -62,6 +63,8 @@ data Facts = Facts
   , factsReadmes :: Map Text Text
   -- ^ Each delivered repository's README, by @owner/name@; a repository
   -- with none, or one that could not be read, is absent from the map.
+  , factsUnreadReadmes :: [Text]
+  -- ^ The delivered repositories whose README could not be read.
   , factsCriteria :: [CriterionEvidence]
   , factsKinds :: Set Kind
   , factsMap :: Maybe EvidenceMap
@@ -75,6 +78,7 @@ factsOf context checks =
     { factsContext = context
     , factsChecks = checks
     , factsReadmes = Map.empty
+    , factsUnreadReadmes = []
     , factsCriteria = []
     , factsKinds = Set.empty
     , factsMap = Nothing
@@ -223,6 +227,10 @@ readmeStepsPattern = regexI "README(?:\\.md)?#[\\w-]*(?:run|quick-?start|getting
 -- | The word README in the text.
 readmeWordPattern :: Regex
 readmeWordPattern = regexI "\\bREADME\\b"
+
+-- | A docs site, whose pages may hold the steps.
+docsSitePattern :: Regex
+docsSitePattern = regexI "^https?://(?!docs\\.google\\.com)(?:docs\\.[\\w.-]+|[\\w.-]+\\.(?:github\\.io|gitbook\\.io|readthedocs\\.io|mintlify\\.\\w+))\\b"
 
 -- | A video link, or a screenshot.
 videoPattern :: Regex
