@@ -11,8 +11,9 @@ import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (plural)
-import Dfreview.Types.Artifacts (EvidenceArtifact (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), missingItems)
+import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), missingItems)
+import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 
 -- | The section, as lines. A review with no evidence check has no section.
 evidenceSection :: Int -> ReviewData -> [Text]
@@ -21,11 +22,12 @@ evidenceSection issue review = case reviewEvidence review of
   Just evidence -> heading <> [""] <> body
     where
       completeness = evidenceCompleteness evidence
+      criteria = specCriteria (contextSpec (checksContext (reviewChecks review)))
       heading = ["### Evidence check: " <> stateWord (completenessNoReport completeness) (missingItems completeness)]
       body
         | completenessNoReport completeness = [noReportLine, ""]
         | otherwise =
-            missingLines issue completeness
+            missingLines issue criteria completeness
               <> [""]
               <> stopLines (reviewDailyRuns review) (evidenceStop evidence) (missingItems completeness)
               <> [""]
@@ -41,9 +43,25 @@ stateWord noReport missing
 noReportLine :: Text
 noReportLine = "No delivery report was found on this issue, so there is no evidence to check yet."
 
--- | One line per missing item, with what the grantee is asked to add.
-missingLines :: Int -> Completeness -> [Text]
-missingLines issue completeness = map (missingLine issue) (missingItems completeness)
+-- | One line per missing item, with what the grantee is asked to add, and
+-- under EC-G2 the criteria that have no evidence.
+missingLines :: Int -> [Criterion] -> Completeness -> [Text]
+missingLines issue criteria completeness = concatMap linesOf (missingItems completeness)
+  where
+    linesOf item
+      | checkedId item == "EC-G2" = missingLine issue item : criteriaLines issue criteria completeness
+      | otherwise = [missingLine issue item]
+
+-- | Under EC-G2, one line per criterion with no evidence: its id, its
+-- words and why it has none.
+criteriaLines :: Int -> [Criterion] -> Completeness -> [Text]
+criteriaLines issue criteria completeness =
+  [ "  - `" <> lineId issue "evidence" ("EC-G2|" <> criterionId criterion) <> "` " <> criterionId criterion <> ", \"" <> plain 120 (criterionText criterion) <> "\": " <> sentence (plain 200 (fromMaybe "" (criterionEvidenceWhy evidence)))
+  | criterion <- criteria
+  , evidence <- completenessCriteria completeness
+  , criterionEvidenceItem evidence == criterionId criterion
+  , criterionEvidenceState evidence == NoEvidence
+  ]
 
 -- | A missing item's line: its id, its title, why it is missing, and the ask.
 missingLine :: Int -> CheckedItem -> Text

@@ -23,7 +23,7 @@ import Dfreview.Types.Artifacts
   )
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), ItemState (..))
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..))
 import Dfreview.Types.Gate (GateResult (..), Level (..))
 import Dfreview.Types.Milestone
   ( Context (..)
@@ -201,6 +201,13 @@ review state verdicts =
     , reviewDailyRuns = 3
     }
 
+-- | The comment of a review whose evidence check decided these items and
+-- criteria.
+withEvidence :: [CheckedItem] -> [CriterionEvidence] -> Text
+withEvidence items criteria = renderComment (review Open []){reviewEvidence = Just decided} (rechecked [])
+  where
+    decided = evidence{evidenceCompleteness = (evidenceCompleteness evidence){completenessItems = items, completenessCriteria = criteria}}
+
 spec :: H.Spec
 spec = do
   describe "renderComment" $ do
@@ -218,6 +225,12 @@ spec = do
     it "writes the evidence-incomplete section with an ask" $ do
       body `shouldSatisfy` T.isInfixOf "### Evidence check: incomplete"
       body `shouldSatisfy` T.isInfixOf "Add a link to the delivered work."
+
+    it "names under the evidence item each criterion that has no evidence, with why" $ do
+      let item = CheckedItem{checkedId = "EC-G2", checkedTitle = "Evidence for each acceptance criterion", checkedState = Missing, checkedBlocks = True, checkedWhy = Just "No evidence is given for 1 of 2 criteria.", checkedAsk = "Under each criterion, give at least one thing a reviewer can open"}
+          statement = CriterionEvidence{criterionEvidenceItem = "A2", criterionEvidenceState = NoEvidence, criterionEvidenceWhy = Just "the report gives only a statement for it, with nothing a reviewer can open"}
+      withEvidence [item] [statement]
+        `shouldSatisfy` T.isInfixOf "A2, \"Errors are explained.\": the report gives only a statement for it, with nothing a reviewer can open."
 
     it "writes a gate line" $ do
       body `shouldSatisfy` T.isInfixOf "**Gate one**"
