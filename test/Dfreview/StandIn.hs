@@ -1,9 +1,9 @@
 -- | A GitHub in memory. Its client sends every request to a function of the
 -- test in place of the network, so a function that reads or writes GitHub
 -- runs in a test as it does against the real one.
-module Dfreview.StandIn (Call (..), answering) where
+module Dfreview.StandIn (Call (..), answering, milestoneIssue, issueComment) where
 
-import Data.Aeson (Value (..), decodeStrict', encode)
+import Data.Aeson (Value (..), decodeStrict', encode, object, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
@@ -13,6 +13,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Data.Time (UTCTime)
 import Dfreview.GitHub (GitHub (..))
 import Network.HTTP.Client (Manager, defaultManagerSettings, managerSetProxy, newManager, noProxy)
 import Network.HTTP.Client.Internal (Connection, ManagerSettings (..), makeConnection)
@@ -66,3 +67,31 @@ reply (status, value) =
   "HTTP/1.1 " <> BC.pack (show status) <> " Answer\r\nConnection: close\r\nContent-Length: " <> BC.pack (show (BS.length body)) <> "\r\n\r\n" <> body
   where
     body = BL.toStrict (encode value)
+
+-- | An open issue of the Fund's repository, titled Milestone 2, as GitHub's
+-- REST API gives it, cut to some of the fields the bot reads.
+milestoneIssue :: UTCTime -> Int -> Text -> Text -> Value
+milestoneIssue time number author body =
+  object
+    [ "number" .= number
+    , "title" .= ("Milestone 2" :: Text)
+    , "body" .= body
+    , "state" .= ("open" :: Text)
+    , "user" .= object ["login" .= author]
+    , "created_at" .= time
+    , "updated_at" .= time
+    , "html_url" .= ("https://github.com/canton-foundation/canton-dev-fund/issues/" <> T.pack (show number))
+    ]
+
+-- | A comment on an issue of the Fund's repository, as GitHub's REST API
+-- gives it, cut to some of the fields the bot reads.
+issueComment :: UTCTime -> Int -> Int -> Text -> Text -> Value
+issueComment time issue ident author body =
+  object
+    [ "id" .= ident
+    , "user" .= object ["login" .= author]
+    , "body" .= body
+    , "created_at" .= time
+    , "updated_at" .= time
+    , "html_url" .= ("https://github.com/canton-foundation/canton-dev-fund/issues/" <> T.pack (show issue) <> "#issuecomment-" <> T.pack (show ident))
+    ]
