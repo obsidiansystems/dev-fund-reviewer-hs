@@ -63,7 +63,30 @@ spec = do
       deliveredRepos upstreamOwners noProposal noIssue links' [] `shouldBe` ["daml/language"]
 
     it "leaves out a repository of an upstream organization nobody else links" $
-      deliveredRepos upstreamOwners noProposal noIssue (linksOf sample) ["nobody"] `shouldBe` ["acme/sdk", "acme/docs"]
+      deliveredRepos upstreamOwners noProposal noIssue ["https://github.com/acme/sdk", "https://github.com/canton-network/ledger"] ["acme"] `shouldBe` ["acme/sdk"]
+
+    it "keeps a repository whose owner the proposal also links or names in a code span" $ do
+      let proposal = "The SDK goes in `acme/sdk`; the tools stay at https://github.com/beta/tools."
+          links' = ["https://github.com/acme/docs", "https://github.com/beta/cli/tree/main", "https://github.com/other/toolkit"]
+      deliveredRepos upstreamOwners proposal noIssue links' [] `shouldBe` ["acme/docs", "beta/cli"]
+
+    it "keeps a repository the report pins to a release, a tag or a commit" $ do
+      let links' =
+            [ "https://github.com/acme/sdk/releases/tag/v1.0.0"
+            , "https://github.com/beta/cli/tree/v2.1.0"
+            , "https://github.com/gamma/lib/commit/0123456789abcdef"
+            , "https://github.com/reviewer/sdk/tree/review/fixes"
+            ]
+      deliveredRepos upstreamOwners noProposal noIssue links' [] `shouldBe` ["acme/sdk", "beta/cli", "gamma/lib"]
+
+    it "keeps a repository when the report links files of it and no other repository outside the upstream organizations" $ do
+      let links' = ["https://github.com/team/contracts", "https://github.com/team/contracts/blob/dev/DESIGN.md"]
+      deliveredRepos upstreamOwners noProposal noIssue links' ["acme"] `shouldBe` ["team/contracts"]
+      deliveredRepos upstreamOwners noProposal noIssue (links' <> ["https://github.com/aggregator/adapters"]) ["acme"] `shouldBe` []
+      deliveredRepos upstreamOwners noProposal noIssue (links' <> ["https://github.com/canton-network/ledger"]) ["acme"] `shouldBe` ["team/contracts"]
+
+    it "leaves out a repository nothing ties to the grant, when the report links only its page" $
+      deliveredRepos upstreamOwners noProposal noIssue ["https://github.com/aggregator/adapters"] ["acme"] `shouldBe` []
 
     it "does not take a repository as delivered because the report links one of its issues" $ do
       let links' = ["https://github.com/acme/sdk/tree/v1.0.0", "https://github.com/other/tool/issues/7", "https://github.com/other/tool/pull/9"]
@@ -72,7 +95,7 @@ spec = do
     it "never takes the Fund's own repository as delivered" $ do
       let links' = ["https://github.com/acme/sdk", "https://github.com/canton-foundation/canton-dev-fund/blob/main/proposals/acme.md"]
           proposal = "Tracked in https://github.com/canton-foundation/canton-dev-fund."
-      deliveredRepos upstreamOwners proposal noIssue links' [] `shouldBe` ["acme/sdk"]
+      deliveredRepos upstreamOwners proposal noIssue links' ["acme"] `shouldBe` ["acme/sdk"]
 
   describe "capRepos" $
     it "keeps at most the limit, first linked first" $

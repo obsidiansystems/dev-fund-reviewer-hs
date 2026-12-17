@@ -1,7 +1,8 @@
--- | Which repositories a delivery report delivers. They are the ones the
--- report links as code, except the Fund's own repository and, in most
--- cases, repositories of the ecosystem's own organizations. Everything
--- here is pure: the caller passes the texts and the links.
+-- | Which repositories a delivery report delivers: of those it links as
+-- code, the ones that something ties to the grant ('deliveredRepos'),
+-- except the Fund's own repository and, in most cases, repositories of the
+-- ecosystem's own organizations. Everything here is pure: the caller passes
+-- the texts and the links.
 module Dfreview.Checks.Repos
   ( -- * Repositories a text links
     reposOf
@@ -24,6 +25,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..), readReposPerReport)
+import Dfreview.Markdown (codeSpans)
+import Dfreview.Regex (Regex, matches, regex)
 
 -- | The organizations the ecosystem itself delivers through. A repository
 -- of one is upstream code, not the grantee's delivery.
@@ -128,6 +131,28 @@ inProposal proposal issueBody repo =
   repo `elem` mapMaybe repoOf (T.words (unmarked proposal <> " " <> unmarked issueBody))
     || any (\text -> T.toLower repo `T.isInfixOf` T.toLower text) (T.lines proposal <> T.lines issueBody)
 
+-- | The owners of the repositories a proposal links, or names as
+-- @owner/repo@ in a code span.
+proposalOwners :: Text -> [Text]
+proposalOwners proposal = map (T.takeWhile (/= '/')) (reposOf proposal <> filter isRepo (map snd (codeSpans proposal)))
+  where
+    isRepo named = repoOf ("github.com/" <> named) == Just named
+
+-- | Whether a link fixes a version of its repository, as the links that
+-- the delivered commit is read from do: a release or one of its files, a
+-- commit, or a file or folder at a commit or a version. A branch, such as
+-- @tree/main@, fixes none.
+pinsVersion :: Text -> Bool
+pinsVersion = matches pinPattern . githubPath
+
+pinPattern :: Regex
+pinPattern =
+  regex "^[^/]+/[^/]+/(?:releases/(?:tag|download)/[^/]+|commit/[0-9a-f]{7,40}|(?:tree|blob)/(?:[0-9a-f]{7,40}(?:/|$)|v?[0-9]+\\.[0-9]+\\.[0-9]+))"
+
+-- | Whether a link points at a file or a folder of its repository.
+linksFile :: Text -> Bool
+linksFile = matches (regex "^[^/]+/[^/]+/(?:blob|tree)/") . githubPath
+
 -- | The delivered repositories of a report, in order of first appearance.
 --
 --  * Only a link into a repository's code counts ('isCodeLink'). A link to
@@ -137,28 +162,38 @@ inProposal proposal issueBody repo =
 --  * A repository of an upstream organization is the delivery only when
 --    the proposal or the issue body also names it, its owner is a grantee,
 --    or it is the only repository the report links.
---  * Any other repository is the delivery.
+--  * Any other repository is the delivery only when its owner is a grantee
+--    or owns a repository the proposal links or names as @owner/repo@ in a
+--    code span, when the report pins it to a version ('pinsVersion'), or
+--    when the report links files of it and no other repository outside
+--    the upstream organizations. A link to its page alone is not enough:
+--    a report also links other parties' code as its evidence.
 --
 -- The caller caps the list with 'capRepos'; this returns all of them.
 deliveredRepos
   :: Upstreams
   -> Text
-  -- ^ The proposal text (its links say whose code the grant delivers).
+  -- ^ The proposal text (the repositories it names say whose code the grant delivers).
   -> Text
   -- ^ The issue body (a grantee who opens the issue writes it).
   -> [Text]
   -- ^ The links of the report.
   -> [Text]
-  -- ^ The logins of the grantee set and the grant's champions.
+  -- ^ The logins of the grantee set.
   -> [Text]
 deliveredRepos upstreams proposal issueBody reportLinks grantees = filter isDelivered linked
   where
     linked = filter (not . isFund) (reposOf (T.intercalate "\n" (filter isCodeLink reportLinks)))
     isFund repo = T.toLower repo == T.toLower fundRepo
+    owners = grantees <> proposalOwners proposal
+    linkedBy kind = map T.toLower (mapMaybe repoOf (filter kind reportLinks))
+    alone repo = map T.toLower linked == [T.toLower repo]
+    aloneBesideUpstream repo = [T.toLower other | other <- linked, not (isUpstream upstreams other)] == [T.toLower repo]
     isDelivered repo
       | isUpstream upstreams repo =
-          inProposal proposal issueBody repo || ownerIn grantees repo || map T.toLower linked == [T.toLower repo]
-      | otherwise = True
+          inProposal proposal issueBody repo || ownerIn grantees repo || alone repo
+      | otherwise =
+          ownerIn owners repo || T.toLower repo `elem` linkedBy pinsVersion || (aloneBesideUpstream repo && T.toLower repo `elem` linkedBy linksFile)
 
 -- | The repositories a review reads, at most the limit; the rest are not
 -- checked. The first linked are kept, so the report's order decides.
