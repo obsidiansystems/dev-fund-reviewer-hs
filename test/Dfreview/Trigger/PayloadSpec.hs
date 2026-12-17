@@ -136,11 +136,20 @@ spec = describe "the payloads of the events workflow" $ do
     -- A demo video link was appended to the evidence list.
     result <- readFixture "issues.edited.body-report.json" "issues"
     case result of
-      Right (Just (IssueEdited n body sender changed)) -> do
+      Right (Just (IssueEdited n body sender author changed)) -> do
         n `shouldBe` 90002
         sender `shouldBe` Sender "alice-dev" False
+        author `shouldBe` "alice-dev"
         changed `shouldBe` True
         longIssueText body
+      other -> expectationFailure ("unexpected event: " <> show other)
+
+  it "takes an edited issue's author from the issue, whoever edited it" $ do
+    result <- readFixtureAs (sentBy "carol-staff") "issues.edited.body-report.json" "issues"
+    case result of
+      Right (Just (IssueEdited _ _ sender author _)) -> do
+        sender `shouldBe` Sender "carol-staff" False
+        author `shouldBe` "alice-dev"
       other -> expectationFailure ("unexpected event: " <> show other)
 
   it "reads a labeled issue" $ do

@@ -221,14 +221,16 @@ reportChange who trigger by commentId = case role of
         }
 
 -- | A delivery report edited: who edited it, and who wrote it. A listed
--- reviewer's edit of a comment outside the grantee set starts nothing,
--- since only a text of the grantee set is the report; any other edit is a
--- report change by the editor.
+-- reviewer's edit of a comment or an issue body outside the grantee set
+-- starts nothing, since only a text of the grantee set is the report; any
+-- other edit is a report change by the editor.
 reportEdit :: Who -> Text -> Text -> Maybe Int -> Decision
 reportEdit who editor author commentId
   | whoCapacity who editor == AsReviewer && whoCapacity who author /= AsGrantee =
-      refuse CodeIgnored ("An edit by `" <> editor <> "`, who is a listed reviewer, of a comment outside the grantee set starts no review.") Nothing
+      refuse CodeIgnored ("An edit by `" <> editor <> "`, who is a listed reviewer, of " <> what <> " outside the grantee set starts no review.") Nothing
   | otherwise = reportChange who ByReportEdit editor commentId
+  where
+    what = maybe "an issue body" (const "a comment") commentId
 
 -- | A manual dispatch (@workflow_dispatch@) of the review workflow. The
 -- run counts against the daily limit when the person who dispatched it

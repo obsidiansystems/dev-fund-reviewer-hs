@@ -75,8 +75,8 @@ whoByBot who sender =
 --  * a comment whose first line is @/verify [@login...]@ is a start
 --    request, and so is the start label;
 --  * a comment or issue body that reads as a delivery report starts a run
---    when the grantee set wrote it, or when a listed reviewer edited the
---    issue body or a comment of the grantee set;
+--    when the grantee set wrote it, or when a listed reviewer edited a
+--    comment or the issue body of the grantee set ('reportEdit');
 --  * a manual dispatch starts a run for whoever dispatched it;
 --  * the daily pass is 'dailyDecision'.
 decide :: Who -> Event -> Decision
@@ -98,13 +98,13 @@ decide who event
         | otherwise -> reportEdit who (senderLogin editor) author (Just cid)
       IssueOpened _ body author
         | not (whoMilestone who) -> notMilestone
-        | not (whoCouldBeReport who body) -> notReport
+        | not (whoBodyCouldBeReport who body) -> notReport
         | otherwise -> reportChange who ByReport (senderLogin author) Nothing
-      IssueEdited _ body author changed
+      IssueEdited _ body editor author changed
         | not (whoMilestone who) -> notMilestone
         | not changed -> nothingChanged
-        | not (whoCouldBeReport who body) -> notReport
-        | otherwise -> reportChange who ByReportEdit (senderLogin author) Nothing
+        | not (whoBodyCouldBeReport who body) -> notReport
+        | otherwise -> reportEdit who (senderLogin editor) author Nothing
       IssueLabeled _ by label
         | T.toLower label /= T.toLower (whoStartLabel who) ->
             refuse CodeIgnored "Only the start label starts a review." Nothing

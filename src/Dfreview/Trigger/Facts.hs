@@ -27,7 +27,7 @@ import Data.Text qualified as T
 import Data.Time.Clock (UTCTime (..))
 import Dfreview.AsOf (issueAsOf)
 import Dfreview.Champion (findChampions, isChampion)
-import Dfreview.Checks.Report (looksLikeReport, pickReport)
+import Dfreview.Checks.Report (commentLooksLikeReport, looksLikeReport, pickReport)
 import Dfreview.Config (Root, fundRepo)
 import Dfreview.Fingerprint (reportHash)
 import Dfreview.GitHub (Comment (..), GitHub, Issue (..), Pull (..), describeError, getComments, getIssue, getPull)
@@ -67,8 +67,11 @@ data Who = Who
   -- ^ This login posted a delivery-report-like comment on the issue, read
   -- by the report's own rules. A reviewer links only logins that did.
   , whoCouldBeReport :: Text -> Bool
-  -- ^ This text could be a delivery report by anyone at all, read by its
+  -- ^ This comment could be a delivery report by anyone at all, read by its
   -- own words alone. A comment that fails it is never the report.
+  , whoBodyCouldBeReport :: Text -> Bool
+  -- ^ The same for the issue body, which the review reads by a rule of its
+  -- own.
   , whoReportHash :: Text
   -- ^ The report hash of the issue as it stands now, computed by the route
   -- with 'Dfreview.Fingerprint.reportHash'. The daily pass compares it with
@@ -190,7 +193,8 @@ whoOf options issue comments state lists spec grantees champions =
     , whoTeamStaff = isTeamStaff people
     , whoReported = not (null reports)
     , whoPostedReport = \login -> T.toLower login `elem` map reportAuthor reports
-    , whoCouldBeReport = looksLikeReport
+    , whoCouldBeReport = commentLooksLikeReport
+    , whoBodyCouldBeReport = looksLikeReport
     , whoReportHash = reportHash (issueNumber issue) (issueBody issue) reports
     , whoState = state
     , whoNow = factNow options

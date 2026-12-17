@@ -30,6 +30,7 @@ baseWho =
     , whoReported = True
     , whoPostedReport = const False
     , whoCouldBeReport = const False
+    , whoBodyCouldBeReport = const False
     , whoReportHash = ""
     , whoState = emptyState 7
     , whoNow = now

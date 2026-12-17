@@ -47,6 +47,7 @@ baseWho =
     , whoReported = True
     , whoPostedReport = (`elem` ["grantee"])
     , whoCouldBeReport = const True
+    , whoBodyCouldBeReport = const True
     , whoReportHash = "hash-of-now"
     , whoState = emptyState 7
     , whoNow = now
@@ -152,12 +153,16 @@ spec = do
     it "starts an uncharged run for a report a listed reviewer edited, on a closed issue too" $ do
       decide baseWho (CommentEdited 7 100 "The new text." (Sender "reviewer" False) "grantee" True)
         `shouldBe` said "Delivery report edited by `reviewer`." [] (start ByReportEdit (Just "reviewer") False False Nothing)
-      decide baseWho{whoOpen = False} (IssueEdited 7 "Delivered: repo at v1." (Sender "reviewer" False) True)
+      decide baseWho{whoOpen = False} (IssueEdited 7 "Delivered: repo at v1." (Sender "reviewer" False) "grantee" True)
         `shouldBe` withoutComment (said "Delivery report edited by `reviewer`." [] (start ByReportEdit (Just "reviewer") False False Nothing))
 
     it "starts nothing for a reviewer's edit of their own comment, for a reviewer answers a report" $
       decide baseWho (CommentEdited 7 100 "The new text." (Sender "reviewer" False) "reviewer" True)
         `shouldBe` refuse CodeIgnored "An edit by `reviewer`, who is a listed reviewer, of a comment outside the grantee set starts no review." Nothing
+
+    it "starts nothing for a reviewer's edit of an issue body that someone outside the grantee set wrote" $
+      decide baseWho (IssueEdited 7 "Delivered: repo at v1." (Sender "reviewer" False) "other" True)
+        `shouldBe` refuse CodeIgnored "An edit by `reviewer`, who is a listed reviewer, of an issue body outside the grantee set starts no review." Nothing
 
     it "takes a report the issue body carries when the issue is opened" $
       decide baseWho (IssueOpened 7 "Delivered: repo at v1." (Sender "grantee" False))
@@ -171,6 +176,12 @@ spec = do
       let who = baseWho{whoCouldBeReport = const False}
       decide who (comment "grantee" "Just a question." "grantee")
         `shouldBe` refuse CodeNotReport "The comment is not a delivery report." Nothing
+
+    it "reads an issue body by the body's report test, and a comment by the comment's" $ do
+      decide baseWho{whoCouldBeReport = const False} (IssueOpened 7 "Delivered: repo at v1." (Sender "grantee" False))
+        `shouldBe` withoutComment (said "Delivery report posted by `grantee`." [] (start ByReport (Just "grantee") True False Nothing))
+      decide baseWho{whoBodyCouldBeReport = const False} (comment "grantee" "Delivered: repo at v1." "grantee")
+        `shouldBe` said "Delivery report posted by `grantee`." [] (start ByReport (Just "grantee") True False Nothing)
 
     it "refuses the start label of another name" $
       decide baseWho (IssueLabeled 7 "reviewer" "other-label")

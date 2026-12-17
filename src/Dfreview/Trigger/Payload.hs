@@ -95,8 +95,8 @@ eventOf name payload = case name of
         (body, _author) <- bodyOf issue
         pure (IssueOpened n body (fromUser user))
       Just "edited" -> do
-        (body, _author) <- bodyOf issue
-        pure (IssueEdited n body (fromUser user) (bodyChanged payload body))
+        (body, author) <- bodyOf issue
+        pure (IssueEdited n body (fromUser user) author (bodyChanged payload body))
       Just "labeled" -> do
         label <- payloadLabel payload
         pure (IssueLabeled n (senderLogin (fromUser user)) label)

@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Report (laterComments, looksLikeReport, pickReport)
+import Dfreview.Checks.Report (commentLooksLikeReport, laterComments, looksLikeReport, pickReport)
 import Dfreview.GitHub (Comment (..), Issue (..))
 import Dfreview.Types.Milestone (ReportComment (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -58,6 +58,18 @@ sampleReport =
     , "of support are linked from https://acme.example/letters."
     ]
 
+-- A comment that reads as a report with one link, which an issue body
+-- would need two of.
+oneLinkReport :: Text
+oneLinkReport =
+  T.unlines
+    [ "We delivered milestone 2 of the grant. The scanner now covers every node"
+    , "of a LocalNet, and the ledger keeps its state across a restart. Each of"
+    , "the acceptance criteria is met: the tests of the suite pass on the main"
+    , "branch, the guide explains how to run the scanner on a node of your own,"
+    , "and the code is at https://github.com/acme/sdk/tree/v1.2.0 for review."
+    ]
+
 spec :: Spec
 spec = do
   describe "looksLikeReport" $ do
@@ -69,6 +81,12 @@ spec = do
       looksLikeReport ("Originally posted by @someone\n" <> sampleReport) `shouldBe` False
     it "refuses a delivery word with no links" $
       looksLikeReport "We delivered the work. The evidence went to the committee." `shouldBe` False
+
+  describe "commentLooksLikeReport" $ do
+    it "takes a comment long enough to be a report, with a delivery word and one link" $
+      commentLooksLikeReport oneLinkReport `shouldBe` True
+    it "refuses a short comment, even with two links" $
+      commentLooksLikeReport "Delivered: https://github.com/acme/sdk and https://acme.example/report." `shouldBe` False
 
   describe "pickReport" $ do
     let isGrantee login = login `elem` ["acme", "alice"]

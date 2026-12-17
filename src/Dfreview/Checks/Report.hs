@@ -4,6 +4,7 @@
 module Dfreview.Checks.Report
   ( -- * Is this a report?
     looksLikeReport
+  , commentLooksLikeReport
 
     -- * Which comments are the report
   , pickReport
@@ -93,19 +94,24 @@ issueToReport Issue{issueAuthor, issueCreatedAt, issueUpdatedAt, issueUrl, issue
     , reportBody = issueBody
     }
 
--- | A comment that reads as a delivery report of the grantee: long enough
--- to be a report, in its own words, with a delivery word and a link, and
--- not a bot's.
-reportLikeComment :: (Text -> Bool) -> Comment -> Bool
-reportLikeComment isGrantee Comment{commentAuthor, commentBody} =
-  not (isBotAuthor commentAuthor)
-    && isGrantee (T.toLower commentAuthor)
-    && not (quotesOther commentBody)
+-- | Whether a comment reads as a delivery report, whoever wrote it: long
+-- enough to be a report, in its own words, with a delivery word and a link.
+commentLooksLikeReport :: Text -> Bool
+commentLooksLikeReport body =
+  not (quotesOther body)
     && T.length own > 300
     && deliveryWord own
     && any (isWeb . linkUrl) (links own)
   where
-    own = ownText commentBody
+    own = ownText body
+
+-- | A comment that reads as a delivery report of the grantee, and not a
+-- bot's.
+reportLikeComment :: (Text -> Bool) -> Comment -> Bool
+reportLikeComment isGrantee Comment{commentAuthor, commentBody} =
+  not (isBotAuthor commentAuthor)
+    && isGrantee (T.toLower commentAuthor)
+    && commentLooksLikeReport commentBody
 
 -- | Where the delivery report stands on an issue: the issue body when the
 -- author is a grantee and the body reads as a report (comment id 0), or

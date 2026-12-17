@@ -110,7 +110,7 @@ eventIssueNumber = \case
   CommentCreated n _ _ _ -> n
   CommentEdited n _ _ _ _ _ -> n
   IssueOpened n _ _ -> n
-  IssueEdited n _ _ _ -> n
+  IssueEdited n _ _ _ _ -> n
   IssueLabeled n _ _ -> n
   Daily -> 0
   ManualDispatch n _ _ _ -> n

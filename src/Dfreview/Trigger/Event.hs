@@ -34,9 +34,9 @@ data Event
     CommentEdited Int Int Text Sender Text Bool
   | -- | @issues opened@: the issue, its body, its author.
     IssueOpened Int Text Sender
-  | -- | @issues edited@: the issue, its body, who edited it, and whether
-    -- the review's text changed.
-    IssueEdited Int Text Sender Bool
+  | -- | @issues edited@: the issue, its body, who edited it, who wrote
+    -- it, and whether the review's text changed.
+    IssueEdited Int Text Sender Text Bool
   | -- | @issues labeled@: the issue, who added the label, its name.
     IssueLabeled Int Text Text
   | -- | @schedule@: the daily pass for one issue.
@@ -52,7 +52,7 @@ senderOf = \case
   CommentCreated _ _ _ sender -> Just sender
   CommentEdited _ _ _ sender _ _ -> Just sender
   IssueOpened _ _ sender -> Just sender
-  IssueEdited _ _ sender _ -> Just sender
+  IssueEdited _ _ sender _ _ -> Just sender
   IssueLabeled _ by _ -> Just (Sender by False)
   Daily -> Nothing
   ManualDispatch _ actor _ _ -> Sender <$> actor <*> pure False

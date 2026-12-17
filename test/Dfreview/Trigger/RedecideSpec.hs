@@ -36,6 +36,7 @@ baseWho =
     , whoReported = True
     , whoPostedReport = (`elem` ["grantee"])
     , whoCouldBeReport = const True
+    , whoBodyCouldBeReport = const True
     , whoReportHash = "hash-of-now"
     , whoState = emptyState 7
     , whoNow = now
