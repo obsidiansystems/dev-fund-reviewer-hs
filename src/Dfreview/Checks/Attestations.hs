@@ -9,11 +9,13 @@ module Dfreview.Checks.Attestations
   , CiRun (..)
   , runVerdict
   , commitVerdict
+  , missingCheck
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
 
 import Data.List (nub)
+import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
@@ -26,7 +28,7 @@ import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
-import Dfreview.Workspace (workspaceSearch)
+import Dfreview.Workspace (workspaceFiles, workspaceSearch)
 
 -- | A link the report presents as an attestation, with the account it names.
 data Attestation = Attestation
@@ -215,8 +217,9 @@ traceCheck input runCommits (blockLine, blockText) = do
   let targets = contextTargets (inputContext input)
       commitCheck = commitVerdict (inputRules input) blockLine targets (logCommits blockText) runCommits
       testNames = take 50 (logTests blockText)
+      unread = [targetRepo target | target <- targets, isNothing (workspaceFiles (inputWorkspace input) (targetRepo target))]
   missing <- missingTests input targets testNames
-  pure (commitCheck : missingCheck (inputRules input) blockLine missing)
+  pure (commitCheck : missingCheck (inputRules input) blockLine unread missing)
 
 -- | Whether a test log belongs to a delivered commit: one of the commits
 -- it names or, when it names none, one of the commits GitHub records for
@@ -253,17 +256,21 @@ missingTests input targets names = fmap concat (mapM missingOne names)
           found <- fmap or (mapM (\target -> fmap (not . null) (workspaceSearch workspace (targetRepo target) ident)) targets)
           pure [name | not found]
 
-missingCheck :: Rules -> Int -> [Text] -> [Check]
-missingCheck _ _ [] = []
-missingCheck rules line missing =
+-- | The tests a log lists that the delivered code does not define. While a
+-- delivered tree could not be read, such a test may be defined there, so
+-- the check is unverified.
+missingCheck :: Rules -> Int -> [Text] -> [Text] -> [Check]
+missingCheck _ _ _ [] = []
+missingCheck rules line unread missing =
   [ ( check
         rules
         "AT-TRACE"
-        Fail
+        (if null unread then Fail else Unverified)
         "Test names"
-        ( "The test log names tests that the delivered code does not define: "
+        ( "The test log names tests that the delivered code "
+            <> (if null unread then "does not define: " else "that was read does not define: ")
             <> sentenceList (take 8 missing)
-            <> "."
+            <> (if null unread then "." else "; the delivered code of " <> sentenceList unread <> " could not be read.")
         )
     )
       { checkLine = Just line

@@ -1,7 +1,12 @@
--- | Tests of reading repository paths and root files out of report text.
+-- | Tests of reading repository paths and root files out of report text,
+-- and of checking them in the delivered trees.
 module Dfreview.Checks.FilesSpec (spec) where
 
+import Data.Map.Strict qualified as Map
+import Dfreview.Checks.Files (licenseChecks, pathChecks)
 import Dfreview.Checks.Paths (candidatePaths, licenseFile, pathInFiles)
+import Dfreview.Types.Check (Check (..), Status (..))
+import Dfreview.Types.Milestone (Target (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
@@ -38,3 +43,19 @@ spec = do
       licenseFile ["vendor/dep/LICENSE"] `shouldBe` Nothing
     it "finds a licence spelled with a c" $
       licenseFile ["LICENCE.md"] `shouldBe` Just "LICENCE.md"
+  describe "pathChecks" $
+    it "leaves a path unverified, not missing, while a delivered tree could not be read" $
+      map checkStatus (pathChecks Map.empty ["src/main.rs"] [(delivered "acme/sdk", Just ["README.md"]), (delivered "acme/cli", Nothing)])
+        `shouldBe` [Unverified]
+  describe "licenseChecks" $
+    it "leaves the license of a delivered tree that could not be read unverified" $
+      map checkStatus (licenseChecks Map.empty [(delivered "acme/cli", Nothing)]) `shouldBe` [Unverified]
+  where
+    delivered repo =
+      Target
+        { targetRepo = repo
+        , targetSha = "0123456789abcdef0123456789abcdef01234567"
+        , targetHow = "tag v1.0.0 named in the delivery report"
+        , targetGuessed = False
+        , targetBeforeReport = True
+        }

@@ -3,7 +3,7 @@ module Dfreview.Checks.AttestationsSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Dfreview.Checks.Attestations (Attestation (..), CiRun (..), commitVerdict, findAttestations, runVerdict)
+import Dfreview.Checks.Attestations (Attestation (..), CiRun (..), commitVerdict, findAttestations, missingCheck, runVerdict)
 import Dfreview.Checks.Trace (ciRunOf, logCommits, logTests, testIdent)
 import Dfreview.GitHub (GhError (..))
 import Dfreview.Markdown (Link (..))
@@ -89,6 +89,9 @@ spec = do
       verdict [] [] `shouldBe` Unverified
     it "leaves a log unverified when no delivered commit is known" $
       checkStatus (commitVerdict Map.empty 5 [] [targetSha delivered] []) `shouldBe` Unverified
+  describe "missingCheck" $
+    it "leaves tests unverified, not undefined, while a delivered tree could not be read" $
+      map checkStatus (missingCheck Map.empty 5 ["acme/cli"] ["test_pay"]) `shouldBe` [Unverified]
 
 commentLink :: Text -> Link
 commentLink url = Link url "attestation from @alice" 1
