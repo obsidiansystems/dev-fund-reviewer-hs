@@ -9,6 +9,7 @@ module Dfreview.Verify.Claims.Common
   , blobUrl
   , treeUrl
   , lineSlice
+  , linesWords
   , quoteText
   , oneLine
   , standingAt
@@ -75,6 +76,12 @@ blobUrl repo sha path range =
 -- | GitHub's page of a folder at a commit.
 treeUrl :: Text -> Text -> Text
 treeUrl repo sha = "https://github.com/" <> repo <> "/tree/" <> sha
+
+-- | The lines a claim cites, in words.
+linesWords :: Int -> Int -> Text
+linesWords from to
+  | from == to = "line " <> T.pack (show from)
+  | otherwise = "lines " <> T.pack (show from) <> " to " <> T.pack (show to)
 
 -- | Lines @from@ to @to@ of a text, refusing a range that is not there or
 -- is longer than 60 lines.

@@ -156,6 +156,7 @@ spec = do
   describe "SPEC_TEXT" $ do
     it "reads lines of the issue body" $ do
       claim <- expectRight =<< verifyClaim sources facts (SpecText IssueBody 1 1)
+      claimSummary claim `shouldBe` "line 1 of the issue body"
       claimStanding claim `shouldBe` Stated
       claimTrust claim `shouldBe` Independent
     it "refuses lines the issue body does not have" $ do

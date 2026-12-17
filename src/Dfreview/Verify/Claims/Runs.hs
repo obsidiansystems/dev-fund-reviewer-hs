@@ -52,7 +52,7 @@ verifyRunLines sources facts input runId from to = case runOf facts runId of
                 input
                 Grantee
                 Stated
-                ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " of the log of run " <> runId)
+                (linesWords from to <> " of the log of run " <> runId)
                 (quoteText sliced)
                 ["run " <> runId <> " log L" <> T.pack (show from) <> "-L" <> T.pack (show to)]
             )

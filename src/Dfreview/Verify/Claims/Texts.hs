@@ -58,7 +58,7 @@ verifyReportText _ facts input commentId from to =
             input
             Grantee
             Stated
-            ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " of comment " <> T.pack (show commentId))
+            (linesWords from to <> " of comment " <> T.pack (show commentId))
             (quoteText sliced)
             [reportUrl comment]
         )
@@ -77,7 +77,7 @@ verifySpecText _ facts input doc from to = case doc of
             input
             Independent
             Stated
-            ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " of the issue body")
+            (linesWords from to <> " of the issue body")
             (quoteText sliced)
             [issueRefUrl issue]
         )
@@ -90,7 +90,7 @@ verifySpecText _ facts input doc from to = case doc of
             input
             Independent
             Stated
-            ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " of the proposal")
+            (linesWords from to <> " of the proposal")
             (quoteText sliced)
             [blobUrl fundRepo (proposalCommit proposal) (T.pack (proposalPath proposal)) Nothing]
         )
