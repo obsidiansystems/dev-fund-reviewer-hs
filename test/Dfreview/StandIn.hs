@@ -16,6 +16,7 @@ module Dfreview.StandIn
   , issueComment
   , stateComment
   , issueAddress
+  , issuesPath
   , commentAddress
   ) where
 
@@ -133,7 +134,7 @@ reply (status, value) =
 -- issue, these comments, a hundred on the first page of their list and the
 -- others on the second, and a 404 to every other request.
 issueAnswers :: UTCTime -> Int -> Text -> [Value] -> Answers
-issueAnswers time number body comments call = case T.stripPrefix ("/repos/canton-foundation/canton-dev-fund/issues/" <> T.pack (show number)) (callPath call) of
+issueAnswers time number body comments call = case T.stripPrefix (issuesPath <> T.pack (show number)) (callPath call) of
   Just "" -> (200, milestoneIssue time number body)
   Just "/comments?per_page=100&page=1" -> (200, toJSON (take 100 comments))
   Just "/comments?per_page=100&page=2" -> (200, toJSON (drop 100 comments))
@@ -200,3 +201,7 @@ issueAddress number = "https://github.com/canton-foundation/canton-dev-fund/issu
 -- repository.
 commentAddress :: Int -> Int -> Text
 commentAddress issue ident = issueAddress issue <> "#issuecomment-" <> T.pack (show ident)
+
+-- | The path of the Fund's issues, as a client asks GitHub for them.
+issuesPath :: Text
+issuesPath = "/repos/canton-foundation/canton-dev-fund/issues/"
