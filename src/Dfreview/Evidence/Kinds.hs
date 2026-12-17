@@ -6,7 +6,7 @@
 -- audit, adoption, a period of upkeep, a performance run — are read from
 -- the first clause of each item alone, so a remark after the semicolon
 -- types no milestone.
-module Dfreview.Evidence.Kinds (milestoneKinds, leadOf, ownProduction) where
+module Dfreview.Evidence.Kinds (milestoneKinds, leadOf, ownProduction, withoutAdoption, ledgerStep) where
 
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -60,7 +60,9 @@ kindPattern = \case
   Node ->
     regexI
       ( "\\b(localnet|sandbox|devnet|testnet|mainnet|validators?|participants?|ledger api"
-          <> "|on-?ledger|on-?chain|end[- ]to[- ]end|e2e|canton coin|parties)\\b"
+          <> "|on-?ledger|on-?chain|end[- ]to[- ]end|e2e|canton coin|parties|"
+          <> ledgerStep
+          <> ")\\b"
       )
   Maintenance ->
     regexI
@@ -83,6 +85,16 @@ liveWord =
     <> "|\\blive\\s+(?:on|at)\\b|\\blive\\s+in\\s+production\\b"
     <> "|\\blive\\s+(?:apps?|application|site|website|deployment|instance|service|demo|url"
     <> "|endpoint|version|environment|dapps?|devnet|testnet|mainnet)\\b"
+
+-- | An on-ledger step: submitting a command, observing or reading back a
+-- transaction, querying the active contract set, allocating a party,
+-- uploading a DAR or exercising a choice. A verb alone, as the query in
+-- an SDK's create, query, withdraw and cancel calls, is none.
+ledgerStep :: Text
+ledgerStep =
+  "submit\\w*\\s+(?:a\\s+|the\\s+)?commands?|(?:observ\\w*|read\\w*\\s+back)\\s+(?:a\\s+|the\\s+)?transactions?"
+    <> "|quer\\w*\\s+(?:the\\s+)?(?:acs|active\\s+contract\\s+set)|allocat\\w*\\s+(?:a\\s+|the\\s+)?part(?:y|ies)"
+    <> "|upload\\w*\\s+(?:a\\s+|the\\s+)?dars?|exercis\\w*\\s+(?:a\\s+|the\\s+)?choices?"
 
 -- | A negation up to three words before the word, also as "hasn't" and
 -- "isn't", or "non" joined to it: a kind of work the criteria say they do
@@ -119,17 +131,61 @@ othersInProduction :: Regex
 othersInProduction =
   regexI ("(\\bused in (?=production by\\b(?! (?:our|its own)\\b))|" <> othersUse <> "(?:(?!" <> otherClause <> ")[^.;\\n]){0,60}?\\bin )production\\b")
 
--- | Users of the work other than the grantee, and their use of it: a
--- count of users, or users that are independent, external or
--- third-party, or other users where they open the sentence ("Other teams
--- run it", not "the dashboard and other apps run").
+-- | Users of the work other than the grantee, and their use of it.
 othersUse :: Text
-othersUse =
+othersUse = otherUsers <> "(?:[\\w-]+\\s+){0,2}?" <> theirUse
+
+-- | Users of the work other than the grantee: a count of users, or users
+-- that are independent, external or third-party, or other users where
+-- they open the sentence ("Other teams run it", not "the dashboard and
+-- other apps run").
+otherUsers :: Text
+otherUsers =
   "(?:\\b(?:(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\+?|independent|external|third[- ]party)"
     <> "|(?:^|[.;!?:])[\\s*_-]*other)\\s+(?:[\\w-]+\\s+){0,2}?"
     <> "(?:adopters?|evaluators?|users?|teams?|projects?|companies|organi[sz]ations?|validators?"
-    <> "|featured apps?|apps?|dapps?|applications?|integrators?|customers?|partners?)\\s+(?:[\\w-]+\\s+){0,2}?"
-    <> "(?:use|uses|used|using|adopt\\w*|run\\w*|integrat\\w*|build\\w*|built|deploy\\w*|onboard\\w*|confirm\\w*|have|has)\\b"
+    <> "|featured apps?|apps?|dapps?|applications?|integrators?|customers?|partners?)\\s+"
+
+-- | Their use of the work.
+theirUse :: Text
+theirUse = "(?:use|uses|used|using|adopt\\w*|run\\w*|integrat\\w*|build\\w*|built|deploy\\w*|onboard\\w*|confirm\\w*|have|has)\\b"
+
+-- | The text without the clauses that say others use the work, each from
+-- where it starts to the end of its sentence or line, a semicolon or
+-- another clause. A network such a clause names is where others use the
+-- work, not where the delivery's own steps run: "at least 5 Featured Apps
+-- use the SDK on MainNet" names no network of the delivery.
+withoutAdoption :: Text -> Text
+withoutAdoption = replaceAll adoptionClause ""
+
+-- | A clause that says others use the work: other users with their use
+-- or "in production" right after them, or with their use and "in
+-- production" a few words on; adoption by someone; use by a count of
+-- them; adopters confirming; or a network named as where adoption is
+-- counted ("MainNet adoption", "usage on TestNet"). A network between
+-- the users and their use stays the delivery's own: "2 validators on
+-- TestNet running the bridge".
+adoptionClause :: Regex
+adoptionClause =
+  regexI
+    ( "(?:"
+        <> otherUsers
+        <> "(?:"
+        <> theirUse
+        <> "|in production\\b)|"
+        <> othersUse
+        <> "(?:(?!"
+        <> otherClause
+        <> ")[^.;\\n]){0,60}?\\bin production\\b"
+        <> "|\\badopt(?:ed|ion) by\\b|\\bused in production by\\b"
+        <> "|\\bused by (?:at least )?(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\b"
+        <> "|\\b(?:adopters?|evaluators?) (?:confirm|comment|post)\\w*"
+        <> "|\\b(?:mainnet|testnet|devnet)\\s+(?:adoption|adopters?|usage)\\b"
+        <> "|\\b(?:adoption|adopters?|usage)\\s+(?:on|in)\\s+(?:canton\\s+)?(?:mainnet|testnet|devnet)\\b)"
+        <> "(?:(?!\\.(?:\\s|$)|"
+        <> otherClause
+        <> ")[^;\\n])*"
+    )
 
 -- | Another clause after other teams' use, which says something of its
 -- own: a comma, "which", or "and" or "but" with a subject and a verb

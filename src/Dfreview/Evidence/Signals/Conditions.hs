@@ -9,7 +9,7 @@ import Data.Set qualified as Set
 import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
-import Dfreview.Evidence.Kinds (ownProduction)
+import Dfreview.Evidence.Kinds (ledgerStep, ownProduction, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Regex (Regex, matches, regexI, replaceAll)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
@@ -28,7 +28,7 @@ condition = \case
   CondPublishesPackage -> publishesPackage
   CondCriteriaPromiseVersion -> criteriaPromiseVersion
   CondCriteriaNameOutputs -> \facts -> matches outputsPattern (criteriaText facts)
-  CondCriteriaNameNetwork -> \facts -> matches networkPattern (criteriaText facts)
+  CondCriteriaNameNetwork -> \facts -> matches networkPattern (withoutAdoption (criteriaText facts))
   CondCriteriaSayLive -> \facts -> matches livePattern (ownProduction (criteriaText facts))
   CondCriteriaNameWallet -> \facts -> matches walletPattern (criteriaText facts)
   CondCriteriaNamePrs -> \facts -> matches prsPattern (criteriaText facts)
@@ -158,12 +158,15 @@ reproduciblePattern =
         <> "|\\b(?:new )?(?:evaluator|developer|reviewer|user) can (?:clone|run|build|follow|reproduce)\\b"
     )
 
--- | A network a criterion names for the delivery's own steps.
+-- | A network, an end-to-end flow or an on-ledger step that a criterion
+-- names for the delivery's own steps.
 networkPattern :: Regex
 networkPattern =
   regexI
     ( "\\b(localnet|devnet|testnet|mainnet|cn-quickstart|(?:canton|daml|dpm) sandbox|on-?ledger"
-        <> "|ledger api|between parties|(?:across|multiple|two|several) participants)\\b"
+        <> "|ledger api|between parties|(?:across|multiple|two|several) participants|end[- ]to[- ]end|e2e|"
+        <> ledgerStep
+        <> ")\\b"
     )
 
 -- | The delivery is live, on a host, in the criteria's words; deployed

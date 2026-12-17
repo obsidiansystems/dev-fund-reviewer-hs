@@ -10,28 +10,89 @@ module Dfreview.Evidence.Signals.Kinds
   , upstreamPrs
   ) where
 
+import Control.Applicative ((<|>))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Signals.Conditions (condition)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Markdown (Link (..), links)
-import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI)
+import Dfreview.Markdown (Heading (..), Link (..), Outline (..), Row (..), Table (..), links, outline, ownText)
+import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI, replaceAll)
 import Dfreview.Text (lineRange, sentenceList)
+import Dfreview.Types.Milestone (Context (..), ReportComment (..))
 
 -- | The steps that need a node: update IDs, a CI run or log tied to the
--- network words, or a deployment on a shared network.
+-- network words, or a deployment on a shared network. Without them, the
+-- answer says the report names the network and a command only where a
+-- command stands in a part tied to the node.
 nodeSteps :: Facts -> Answer
 nodeSteps facts
   | matches updateIdPattern text = Yes "update IDs for the steps that need a node"
-  | matches ciRunPattern text && matches nodeWordPattern text = Yes "a CI run for the steps that need a node"
-  | matches runOutputPattern text && matches nodeWordPattern text = Yes "a log for the steps that need a node"
-  | matches nodeWordPattern text, Just _ <- commandOf text = No "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
+  | matches ciRunPattern tied = Yes "a CI run for the steps that need a node"
+  | matches runOutputPattern tied = Yes "a log for the steps that need a node"
+  | any (matches sharedNetworkPattern . fst) (deploymentLinks text) = Yes "the deployment on the network"
+  | matches nodeWordPattern text, Just _ <- commandOf text = No (noProof "No log, CI run or update IDs show that steps that need a node ran.")
   | Map.null (factsReadmes facts) && matches readmeWordPattern text = CannotTell
-  | otherwise = No "No network, steps, log or update IDs are given for the steps that need a node."
+  | otherwise = No (noProof "No network, steps, log or update IDs are given for the steps that need a node.")
   where
     text = allText facts
+    comments = contextDelivery (factsContext facts) <> contextLater (factsContext facts)
+    tied = T.unlines (concatMap (tiedParts . ownText . reportBody) comments)
+    noProof plain
+      | matches nodeWordPattern text, Just _ <- commandOf tied <|> codeCommandOf tied = "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
+      | otherwise = plain
+
+-- | The parts of one comment that its words tie to the steps that need a
+-- node: a paragraph, list item or table row that names the network, a
+-- participant or the live suite, or stands under a heading that does, and
+-- a code block that names them, stands under such a heading or follows
+-- such a paragraph.
+tiedParts :: Text -> [Text]
+tiedParts comment = go "" "" (zip [1 ..] (T.lines comment))
+  where
+    shape = outline comment
+    headings = [(headingLine heading, headingText heading) | heading <- outlineHeadings shape]
+    codeBlocks = outlineCodeBlocks shape
+    names = any (matches nodePlacePattern)
+    -- the first lines of a list item, a heading, a code block and each
+    -- row of a table, so that no row ties another
+    starts = outlineItemLines shape <> map fst headings <> map fst codeBlocks <> rowLines
+    rowLines = concat [tableLine table : map rowLine (tableRows table) | table <- outlineTables shape]
+    -- a line that ends a paragraph: a blank one, or the first of a block
+    ends (n, line) = T.null (T.strip line) || n `elem` starts
+    go _ _ [] = []
+    go heading before numbered@((n, line) : rest)
+      | Just title <- lookup n headings = go title "" rest
+      | Just to <- lookup n codeBlocks =
+          let (block, after) = span ((<= to) . fst) numbered
+              code = T.unlines (map snd block)
+           in [code | names [heading, before, code]] <> go heading before after
+      | T.null (T.strip line) = go heading before rest
+      | otherwise =
+          let (more, after) = break ends rest
+              part = T.unlines (line : map snd more)
+              -- a repository named for LocalNet ties nothing
+              words' = replaceAll addressPattern " " part
+           in [part | names [heading, words']] <> go heading words' after
+
+-- | The words that tie a log or a run to the steps that need a node: the
+-- network, a participant or the live suite. "node" is not one of them,
+-- as in "the tests that need no node".
+nodePlacePattern :: Regex
+nodePlacePattern =
+  regexI
+    ( "\\b(?:localnet|cn-quickstart|devnet|testnet|mainnet|sandbox|participants?|validators?"
+        <> "|live[ -](?:suite|tests?|runs?)|e2e|end[- ]to[- ]end)\\b"
+    )
+
+-- | A web address, which a reader does not read as words.
+addressPattern :: Regex
+addressPattern = regex "https?://\\S+"
+
+-- | A shared network, where a deployment of the delivery can be checked.
+sharedNetworkPattern :: Regex
+sharedNetworkPattern = regexI "\\b(?:devnet|testnet|mainnet)\\b"
 
 -- | An update ID, or the fingerprint of a party ID.
 updateIdPattern :: Regex

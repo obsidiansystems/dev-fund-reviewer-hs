@@ -212,6 +212,58 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` False
       condition CondCriteriaSayLive (factsOf (reviewOf ["The indexer runs in production on MainNet."] "" []) [])
         `shouldBe` True
+
+  describe "the condition that the criteria name a network, an end-to-end flow or an on-ledger step for the delivery's own steps" $ do
+    it "does not hold for a network named only where other teams use the work" $ do
+      condition CondCriteriaNameNetwork (factsOf (reviewOf ["At least 5 Featured Apps use the SDK in production on MainNet."] "" []) [])
+        `shouldBe` False
+      condition CondCriteriaNameNetwork (factsOf (reviewOf ["At least 5 Featured Apps use the SDK.", "The bridge settles a transfer on DevNet."] "" []) [])
+        `shouldBe` True
+      condition CondCriteriaNameNetwork (factsOf (reviewOf ["At least 3 Featured Apps in production on MainNet."] "" []) [])
+        `shouldBe` False
+      condition CondCriteriaNameNetwork (factsOf (reviewOf ["Deploy 2 validators on TestNet running the bridge."] "" []) [])
+        `shouldBe` True
+
+    it "holds for end-to-end examples of the delivery's own, and not for those other teams run" $ do
+      condition CondCriteriaNameNetwork (factsOf (reviewOf ["Add at least 2 end-to-end reference examples using generated types."] "" []) [])
+        `shouldBe` True
+      condition CondCriteriaNameNetwork (factsOf (reviewOf ["At least 3 partner teams run the e2e examples."] "" []) [])
+        `shouldBe` False
+
+    it "holds for a step on the ledger of the delivery's own, and not for a verb alone" $ do
+      condition CondCriteriaNameNetwork (factsOf (reviewOf ["Demonstrate codegen -> submit command -> observe transaction -> query ACS on both gRPC and JSON paths."] "" []) [])
+        `shouldBe` True
+      condition CondCriteriaNameNetwork (factsOf (reviewOf ["Initial SDK surface for create/query/withdraw/cancel."] "" []) [])
+        `shouldBe` False
+
+  describe "the signal that the steps that need a node ran" $ do
+    it "takes no CI run whose paragraph says nothing of the node" $
+      signal SignalNodeSteps (factsOf (reviewOf [] "Bring up LocalNet, then run `cargo test --test live`.\n\nThe unit tests need no node: https://github.com/acme/streams/actions/runs/90612" []) [])
+        `shouldBe` No "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
+
+    it "takes a pasted run only where its block or the paragraph before it names the node" $ do
+      signal SignalNodeSteps (factsOf (reviewOf [] "The live suite against LocalNet:\n\n```\ntest result: ok. 12 passed; 0 failed\n```" []) [])
+        `shouldBe` Yes "a log for the steps that need a node"
+      signal SignalNodeSteps (factsOf (reviewOf [] "The unit tests:\n\n```\ntest result: ok. 12 passed; 0 failed\n```\n\nBring up LocalNet, then run `cargo test --test live`." []) [])
+        `shouldBe` No "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
+
+    it "ties a table row to the node by its own words, not by another row's" $
+      signal SignalNodeSteps (factsOf (reviewOf [] "| Part | Evidence |\n| --- | --- |\n| Validator count | `localnet.yaml` |\n| Smoke test | `cargo test --test smoke`, https://github.com/acme/kit/actions/runs/7 |" []) [])
+        `shouldBe` No "No log, CI run or update IDs show that steps that need a node ran."
+
+    it "says the report names the network and a command only where a command stands in a part tied to the node" $ do
+      signal SignalNodeSteps (factsOf (reviewOf [] "Featured Apps run the SDK on MainNet.\n\nTo upgrade the bindings, run `cargo test`." []) [])
+        `shouldBe` No "No log, CI run or update IDs show that steps that need a node ran."
+      signal SignalNodeSteps (factsOf (reviewOf [] "Bring up LocalNet, then run `make e2e`." []) [])
+        `shouldBe` No "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
+
+    it "takes a deployment that a DevNet line links" $
+      signal SignalNodeSteps (factsOf (reviewOf [] "Bring up LocalNet, then run `cargo test --test live`.\n\n[streams.acme.org](https://streams.acme.org) - Live on DevNet" []) [])
+        `shouldBe` Yes "the deployment on the network"
+
+    it "takes no docs site for proof that the steps ran" $
+      signal SignalNodeSteps (factsOf (reviewOf [] "The steps are on the docs site: https://acme.github.io/streams" []) [])
+        `shouldBe` No "No network, steps, log or update IDs are given for the steps that need a node."
   where
     isYes = \case
       Yes _ -> True

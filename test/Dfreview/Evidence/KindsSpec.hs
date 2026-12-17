@@ -1,6 +1,7 @@
 -- | The kinds of a milestone, read from the words of its criteria: a word
 -- a negation stands before types nothing, and neither does a word cut
--- from a longer one or other teams' use in production.
+-- from a longer one or other teams' use in production; a step on the
+-- ledger types a node.
 module Dfreview.Evidence.KindsSpec (spec) where
 
 import Data.Set (Set)
@@ -23,6 +24,10 @@ spec = describe "Dfreview.Evidence.Kinds" $ do
   it "reads no kind from a word cut from a longer one" $
     kindsOf "Deliver the provider dashboard with an audit trail" `shouldBe` Set.fromList [Deployed]
 
+  it "reads a node from a step on the ledger, and none from a verb alone" $ do
+    filter (not . Set.member Node . kindsOf) ledgerSteps `shouldBe` []
+    Set.member Node (kindsOf "Initial SDK surface for create/query/withdraw/cancel") `shouldBe` False
+
 -- | The kinds of a milestone with this one criterion and an empty report.
 kindsOf :: Text -> Set Kind
 kindsOf criterion = milestoneKinds [criterion] "" []
@@ -44,4 +49,17 @@ othersProduction =
   [ "At least 3 teams use the wallet kit in production"
   , "Three partner apps run the library in production"
   , "The SDK is used in production by two teams"
+  ]
+
+-- | Criteria that name a step on the ledger.
+ledgerSteps :: [Text]
+ledgerSteps =
+  [ "Demonstrate codegen -> submit command -> observe transaction -> query ACS"
+  , "Observe the transaction in the update stream"
+  , "Query the ACS after the transfer"
+  , "The sample app reads back the transaction"
+  , "Query the active contract set over JSON"
+  , "Allocate a party"
+  , "Upload a DAR"
+  , "Exercise a choice from the CLI"
   ]
