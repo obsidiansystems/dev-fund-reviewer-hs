@@ -17,6 +17,7 @@ module Dfreview.Agent.Passes
   , recordLine
   ) where
 
+import Data.List (partition)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing)
@@ -34,11 +35,13 @@ import Dfreview.Agent.Tools.Read (readTools)
 import Dfreview.Agent.Tools.Verdicts (confirmVerdictTool, reviseVerdictTool, setVerdictTool)
 import Dfreview.Config (Root)
 import Dfreview.Config.Limits (PassCaps)
+import Dfreview.Sandbox.Templates (templateCommand)
 import Dfreview.Types.Check (Check (..), Status (..), findingId)
 import Dfreview.Types.Claim (VerifiedClaim (..), claimInput, claimType)
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Spec (..), SpecSource (..))
-import Dfreview.Types.Sandbox (QueuedRun, RunRecord (..), networkWords)
+import Dfreview.Types.Sandbox (QueuedRun (..), RunRecord (..), networkWords)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..))
+import Dfreview.Verify.Claims.Common (runStarted)
 import Dfreview.Verify.Sources (Facts (..))
 
 -- | The name of the not-refuted reason: a verdict the refute pass did not check.
@@ -136,7 +139,8 @@ sourceOf spec = case specSource spec of
   FromProposal -> "the approved proposal"
   FromIssue why -> "the issue body, because " <> why
 
--- | The runs pass's message: what ran, and the verdicts as they stand.
+-- | The runs pass's message: what ran, what did not start, what was asked
+-- for and came back with no record, and the verdicts as they stand.
 -- 'Nothing' when no run was asked for and none has a record. Every review
 -- has code checks, the delivery check at least, so they alone are no sign
 -- that anything ran; a run asked for with no record still needs the pass,
@@ -149,23 +153,28 @@ runsFirst
   -> Map Text ItemVerdict
   -> Maybe Text
 runsFirst _ _ [] [] _ = Nothing
-runsFirst facts checks _ runs standing =
+runsFirst facts checks queued runs standing =
   Just . T.unlines $
-    ( [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
-      , "The test environment has run this review's builds and tests."
-      ]
+    ( ["Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."]
+        <> ["The test environment has run " <> (if null unstarted && null unrecorded then "" else "some of ") <> "this review's builds and tests." | not (null started)]
         <> ["The code checks (get_code_checks; cite them as CODE_CHECK):"]
         <> [ "  " <> findingId check <> " " <> checkSubject check <> ": " <> statusWord (checkStatus check)
            | check <- checks
            ]
-        <> ["The runs, this review's own and the ones you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):"]
-        <> ["  " <> recordLine run | run <- runs]
+        <> ["The runs, this review's own and the ones you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):" | not (null started)]
+        <> ["  " <> recordLine run | run <- started]
+        <> ["The runs that did not start, so with no result or log (for an item that rests on one, cite a NOT_VERIFIABLE claim RUN_NOT_AVAILABLE):" | not (null unstarted)]
+        <> ["  " <> recordLine run | run <- unstarted]
+        <> ["The runs you asked for that came back with no record, so with no result or log (for an item that rests on one, cite a NOT_VERIFIABLE claim RUN_NOT_AVAILABLE):" | not (null unrecorded)]
+        <> ["  " <> queuedLine run | run <- unrecorded]
         <> ["The verdicts the earlier pass gave, which stand unless a run changes them:"]
         <> ["  " <> standingLine v | v <- Map.elems standing]
     )
   where
     context = factsContext facts
     issue = contextIssue context
+    (started, unstarted) = partition runStarted runs
+    unrecorded = [run | run <- queued, queuedId run `notElem` map recordId runs]
 
 statusWord :: Status -> Text
 statusWord = \case
@@ -202,6 +211,10 @@ recordLine run =
           <> (if recordTimedOut run then ", timed out" else "")
           <> ", "
           <> networkWords (recordNetwork run)
+
+-- | A run the earlier pass asked for: its id, its command and the repository.
+queuedLine :: QueuedRun -> Text
+queuedLine run = queuedId run <> ": " <> either id id (templateCommand (queuedTemplate run) (queuedArgs run)) <> " on " <> queuedRepo run
 
 standingLine :: ItemVerdict -> Text
 standingLine verdict =
