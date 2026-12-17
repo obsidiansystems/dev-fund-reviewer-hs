@@ -50,6 +50,9 @@ spec = do
     it "leaves a path unverified, not missing, while the cited version of a delivered repository could not be looked up" $
       map checkStatus (pathChecks Map.empty ["src/main.rs"] ["acme/cli"] [(delivered "acme/sdk", Just ["README.md"])])
         `shouldBe` [Unverified]
+    it "fails a path that no tree holds when every delivered tree was read" $
+      map checkStatus (pathChecks Map.empty ["src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"])])
+        `shouldBe` [Fail]
   describe "licenseChecks" $
     it "leaves the license of a delivered tree that could not be read unverified" $
       map checkStatus (licenseChecks Map.empty [(delivered "acme/cli", Nothing)]) `shouldBe` [Unverified]

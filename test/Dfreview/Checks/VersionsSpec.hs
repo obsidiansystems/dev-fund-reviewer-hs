@@ -31,6 +31,9 @@ spec = describe "claimedPackages" $ do
   it "reads one version after a line of crate pages as the version of each" $
     claimedPackages "**crates.io:** [`acme`](https://crates.io/crates/acme) · [`acme-auth`](https://crates.io/crates/acme-auth), all `0.1.0`"
       `shouldBe` [(Crates, "acme", "0.1.0"), (Crates, "acme-auth", "0.1.0")]
+  it "takes no version for a line of crate pages when more than one follows the last" $
+    claimedPackages "**crates.io:** [`acme`](https://crates.io/crates/acme) · [`acme-auth`](https://crates.io/crates/acme-auth), at `0.1.0` and `0.2.0`"
+      `shouldBe` []
   it "reads a version right after an npm page" $
     claimedPackages "[`@acme/tool`](https://www.npmjs.com/package/@acme/tool) 1.2.3"
       `shouldBe` [(Npm, "@acme/tool", "1.2.3")]
