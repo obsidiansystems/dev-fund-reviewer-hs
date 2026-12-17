@@ -174,6 +174,15 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) (queued CargoTest []){queuedEnv = [("LEDGER_URL", "LOCALNET_SCAN_URL")]}
         `shouldBe` Left "only a run on LocalNet sets variables"
 
+    it "is not started, and says why, when the host cannot plan it" $ do
+      let runs = planAll limits versions [] (const (Just (filesWith [("Cargo.toml", "[package]\n")]))) [target] [queued GoTest [], (queued CargoTest []){queuedRepo = "other/repo"}]
+      map plannedSkip runs
+        `shouldBe` [Nothing, Just "the repository has no readable go.mod at the delivered commit", Just "the repository is not one this review delivered"]
+
+    it "is not started, and says why, past the limit of runs" $ do
+      let runs = planAll limits versions [] (const (Just (filesWith [("Cargo.toml", "[package]\n")]))) [target] (replicate 5 (queued CargoTest []))
+      map plannedSkip (drop 1 runs) `shouldBe` replicate 4 Nothing <> [Just "at most 4 runs per review"]
+
   it "reads the sbt build file, so that an sbt project gets a run of its own" $
     wantedFiles `shouldSatisfy` elem "build.sbt"
 

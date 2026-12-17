@@ -26,6 +26,7 @@ module Dfreview.Sandbox.Plan
   ) where
 
 import Control.Applicative ((<|>))
+import Data.Either (fromRight)
 import Data.List (find)
 import Data.Maybe (isNothing, maybeToList)
 import Data.Text (Text)
@@ -221,17 +222,28 @@ planQueued versions imageSdks target files queued
     mainnet = if T.null (versionsMainnet versions) then Nothing else Just (versionsMainnet versions)
 
 -- | All runs of a review, in order: each delivered repository's own runs,
--- then the runs the model asked for. Each kind is cut off at its limit.
---
--- A repository whose build files could not be read gets no run. A run the
--- model asked for is dropped when its repository is not a delivered one or
--- its template or arguments are refused.
+-- up to their limit, then the runs the model asked for. A repository whose
+-- build files could not be read gets no run. A run the model asked for that
+-- is past its limit or cannot be planned is not started, and says why.
 planAll :: TestLimits -> Versions -> [Text] -> (Target -> Maybe ProjectFiles) -> [Target] -> [QueuedRun] -> [PlannedRun]
 planAll limits versions imageSdks filesAt targets queued =
   take (testPlannedRuns limits) (concat [planRepo imageSdks target files | target <- targets, files <- maybeToList (filesAt target)])
-    <> take (testAgentRuns limits) (concatMap queuedPlan queued)
+    <> zipWith queuedPlan [1 ..] queued
   where
-    queuedPlan run = do
-      target <- maybeToList (find ((== queuedRepo run) . targetRepo) targets)
-      files <- maybeToList (filesAt target)
-      either (const []) pure (planQueued versions imageSdks target files run)
+    targetOf run = find ((== queuedRepo run) . targetRepo) targets
+    queuedPlan number run = either (notPlanned run) id $ do
+      target <- maybe (Left "the repository is not one this review delivered") Right (targetOf run)
+      files <- maybe (Left "the build files of the repository could not be read") Right (filesAt target)
+      if number > testAgentRuns limits then Left ("at most " <> T.pack (show (testAgentRuns limits)) <> " runs per review") else planQueued versions imageSdks target files run
+    notPlanned run why =
+      PlannedRun
+        { plannedId = queuedId run
+        , plannedRepo = queuedRepo run
+        , plannedSha = maybe "" targetSha (targetOf run)
+        , plannedCommand = fromRight "" (templateCommand (queuedTemplate run) (queuedArgs run))
+        , plannedFetch = ""
+        , plannedTest = ""
+        , plannedSources = []
+        , plannedLocalnet = Nothing
+        , plannedSkip = Just why
+        }

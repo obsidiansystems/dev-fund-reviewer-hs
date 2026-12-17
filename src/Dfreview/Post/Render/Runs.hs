@@ -31,12 +31,12 @@ runLine issue record =
     <> ", "
     <> code (recordCommand record)
     <> " on "
-    <> code (recordRepo record)
-    <> " at `"
-    <> T.take 12 (recordSha record)
-    <> "`"
+    <> code repo
+    <> (if T.null (recordSha record) then "" else " at `" <> T.take 12 (recordSha record) <> "`")
     <> ended
   where
+    -- a run the host refused names its repository as the model wrote it, line breaks included
+    repo = T.unwords (T.words (recordRepo record))
     ended = case recordLog record of
       -- the host's own words, which can quote names the team chose
       Nothing -> ": " <> sentence (plain 400 (recordDetail record))

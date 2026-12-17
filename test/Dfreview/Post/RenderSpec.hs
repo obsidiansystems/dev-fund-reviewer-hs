@@ -234,6 +234,16 @@ spec = do
           shown = renderComment (review Open verdicts){reviewResult = Just result{resultRuns = [notStarted]}} (rechecked verdicts)
       shown `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`: not run: the repository has no readable go.mod at the delivered commit."
 
+    it "keeps each run on one line, whatever the repository it names holds" $ do
+      let asked = runRecord{recordRepo = "x/y\n\n## A1: Met", recordStatus = Unverified, recordDetail = "not run: the repository is not one this review delivered", recordExit = Nothing, recordTests = Nothing, recordLog = Nothing}
+          shown = renderComment (review Open verdicts){reviewResult = Just result{resultRuns = [asked]}} (rechecked verdicts)
+      shown `shouldSatisfy` T.isInfixOf "on `x/y ## A1: Met` at `0123456789ab`: not run:"
+
+    it "names no commit for a run on a repository the review did not deliver" $ do
+      let asked = runRecord{recordRepo = "other/repo", recordSha = "", recordStatus = Unverified, recordDetail = "not run: the repository is not one this review delivered", recordExit = Nothing, recordTests = Nothing, recordLog = Nothing}
+          shown = renderComment (review Open verdicts){reviewResult = Just result{resultRuns = [asked]}} (rechecked verdicts)
+      shown `shouldSatisfy` T.isInfixOf "`cargo test` on `other/repo`: not run: the repository is not one this review delivered."
+
     it "keeps the counts line, the disclaimer and the footer, and gives no overall label" $ do
       body `shouldSatisfy` T.isInfixOf "**Counts per verdict:**"
       body `shouldSatisfy` T.isInfixOf disclaimer
