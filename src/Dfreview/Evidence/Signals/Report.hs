@@ -15,6 +15,7 @@ module Dfreview.Evidence.Signals.Report
   , docsMatch
   ) where
 
+import Control.Applicative ((<|>))
 import Data.List (nub)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
@@ -135,16 +136,18 @@ proposalPrText facts = case specProposal (contextSpec (factsContext facts)) of
   Nothing -> ""
 
 -- | A build or test command, in the report or the README, or a link to a
--- README section of steps.
+-- README section of steps. A command is one in the text's own words, or
+-- one that only code can hold.
 testSteps :: Facts -> Answer
 testSteps facts
-  | Just command <- commandOf (allText facts) = Yes ("a build or test command (" <> command <> ")")
-  | Just command <- commandOf (readmeText facts) = Yes ("a build or test command in the README (" <> command <> ")")
+  | Just command <- stepsIn (allText facts) = Yes ("a build or test command (" <> command <> ")")
+  | Just command <- stepsIn (readmeText facts) = Yes ("a build or test command in the README (" <> command <> ")")
   | matches readmeStepsPattern (allText facts) = Yes "a link to a README section of steps"
   | Map.null (factsReadmes facts) && hasReadmeLink facts = CannotTell
   | otherwise = No "No build or test command is given, in the report or the README."
   where
     hasReadmeLink = matches readmeWordPattern . allText
+    stepsIn text = commandOf text <|> codeCommandOf text
 
 -- | The versions of Daml, Canton, Daml-LF and the toolchains the report
 -- and the README state.
