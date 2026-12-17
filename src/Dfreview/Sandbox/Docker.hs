@@ -18,6 +18,8 @@ module Dfreview.Sandbox.Docker
   , runtimeRefusal
   , Commands (..)
   , stepSeconds
+  , inTime
+  , windowEnded
   , runDocker
   , runDockerWithEnv
   , logCapBytes
@@ -37,7 +39,7 @@ import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Data.Time (UTCTime, diffUTCTime)
+import Data.Time (UTCTime, diffUTCTime, getCurrentTime)
 import Dfreview.Config.Limits (ContainerLimits (..))
 import Dfreview.Process (Cmd)
 import Dfreview.Sandbox.Names (Labels, labelArgs, sliceName)
@@ -267,6 +269,19 @@ stepSeconds :: UTCTime -> UTCTime -> Int -> Maybe Int
 stepSeconds end now seconds
   | now >= end = Nothing
   | otherwise = Just (min seconds (ceiling (diffUTCTime end now)))
+
+-- | Run a step with the seconds it may take: its own limit, cut to the
+-- session's end by 'stepSeconds'. After the end the step does not start,
+-- and 'Left' gives this reason.
+inTime :: UTCTime -> Int -> Text -> (Int -> IO (Either Text a)) -> IO (Either Text a)
+inTime end limit late step = do
+  now <- getCurrentTime
+  maybe (pure (Left late)) step (stepSeconds end now limit)
+
+-- | The first words of the reason why a step after the session's end does
+-- not start.
+windowEnded :: Text
+windowEnded = "the review's run window ended"
 
 -- | Run one docker command with a time limit in seconds. Its output and
 -- errors are written to the log file, at most 'logCapBytes' of them. The

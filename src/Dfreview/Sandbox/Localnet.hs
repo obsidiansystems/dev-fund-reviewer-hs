@@ -11,6 +11,7 @@ module Dfreview.Sandbox.Localnet
   , composeArgs
   , composeEnv
   , composeProblem
+  , bringUpSeconds
   , withLocalnet
   ) where
 
@@ -177,9 +178,10 @@ data LocalnetConfig = LocalnetConfig
 -- | The arguments of @docker compose up@ for one LocalNet: the release's
 -- own compose files, then the bot's override, which removes every
 -- published port and puts the containers on the session's network, then
--- the images by digest. Compose may neither pull nor build an image.
-composeArgs :: LocalnetConfig -> Bool -> [String]
-composeArgs config hasConstraints =
+-- the images by digest. Compose may neither pull nor build an image, and
+-- waits at most the given seconds for LocalNet to be healthy.
+composeArgs :: LocalnetConfig -> Bool -> Int -> [String]
+composeArgs config hasConstraints wait =
   concat
     [ ["compose", "-p", T.unpack (internalName (localnetNetwork config)), "--project-directory", tree]
     , ["--env-file", tree </> "compose.env", "--env-file", tree </> "env" </> "common.env"]
@@ -188,7 +190,7 @@ composeArgs config hasConstraints =
     , ["-f", pins </> "dfr-ln-override.yaml"]
     , ["-f", imagesFile pins (localnetVersion config)]
     , ["--profile", "sv", "--profile", "app-provider", "--profile", "app-user"]
-    , ["up", "-d", "--wait", "--wait-timeout", "300", "--pull", "never", "--no-build"]
+    , ["up", "-d", "--wait", "--wait-timeout", show wait, "--pull", "never", "--no-build"]
     ]
   where
     tree = treeDir (localnetBundles config) (localnetVersion config)
@@ -217,15 +219,25 @@ composeProblem timedOut printed
   | timedOut = "docker compose did not bring it up in time"
   | otherwise = "docker compose did not bring it up: " <> dockerError printed
 
+-- | The seconds that compose waits for LocalNet to be healthy.
+composeWait :: Int
+composeWait = 300
+
+-- | The seconds that the docker command which brings LocalNet up may
+-- take: a minute more than compose waits.
+bringUpSeconds :: Int
+bringUpSeconds = composeWait + 60
+
 -- | Run an action while the session's LocalNet is up, and take the
 -- LocalNet down afterwards, with its volumes and its network. 'Left' says
--- why the LocalNet did not start; the action is then not run.
+-- why the LocalNet did not start; the action is then not run. Compose has
+-- the given number of seconds to bring it up.
 --
 -- The compose tree on the host is checked against the pinned checksum list
 -- first, so a LocalNet never starts from files the bot's repository does
 -- not vouch for.
-withLocalnet :: Commands -> LocalnetConfig -> IO a -> IO (Either Text a)
-withLocalnet commands config action = do
+withLocalnet :: Commands -> Int -> LocalnetConfig -> IO a -> IO (Either Text a)
+withLocalnet commands seconds config action = do
   problem <- treeProblem (pinsDir (localnetRepository config)) (localnetBundles config) (localnetVersion config)
   case problem of
     Just why -> pure (Left why)
@@ -236,7 +248,7 @@ withLocalnet commands config action = do
         then pure (Left "its network could not be created")
         else do
           hasConstraints <- doesFileExist (treeDir (localnetBundles config) (localnetVersion config) </> "resource-constraints.yaml")
-          (started, timedOut) <- runDockerWithEnv commands (composeEnv config) (composeArgs config hasConstraints) 360 (localnetLog config)
+          (started, timedOut) <- runDockerWithEnv commands (composeEnv config) (composeArgs config hasConstraints (min composeWait seconds)) seconds (localnetLog config)
           if started /= Just 0
             then do
               close commands config

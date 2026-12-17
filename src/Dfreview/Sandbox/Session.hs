@@ -22,7 +22,7 @@ import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Sandbox.Disk (Workspace (..), withWorkspace)
 import Dfreview.Sandbox.Docker
 import Dfreview.Sandbox.Images (Images (..))
-import Dfreview.Sandbox.Localnet (LocalnetConfig (..), withLocalnet)
+import Dfreview.Sandbox.Localnet (LocalnetConfig (..), bringUpSeconds, withLocalnet)
 import Dfreview.Sandbox.Localnet.Attach (AttachConfig (..), attachLocalnet)
 import Dfreview.Sandbox.Localnet.Tree (pinsDir)
 import Dfreview.Sandbox.Names
@@ -127,12 +127,12 @@ runWithLocalnet open runs =
       let localnet = localnetOf open bundles version
           runNetwork = runNetworkOf open
           onLocalnet attached = each version (oneRun open (Just attached))
-      started <-
+      started <- inTime (openEnd open) bringUpSeconds (windowEnded <> " before it could start") $ \seconds ->
         bracket (createNetwork commands config runNetwork) (\_ -> removeNetwork commands (internalName runNetwork)) $ \made ->
           if made
             then
               join
-                <$> withLocalnet commands localnet (attachLocalnet commands (attachOf open localnet runNetwork) >>= traverse onLocalnet)
+                <$> withLocalnet commands seconds localnet (attachLocalnet commands (openEnd open) (attachOf open localnet runNetwork) >>= traverse onLocalnet)
             else pure (Left "its run network could not be created")
       case started of
         Right records -> pure records

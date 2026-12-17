@@ -48,7 +48,7 @@ spec = describe "Dfreview.Sandbox.Localnet" $ do
     pickVersion (filesWith [readme, (".env", "SPLICE_VERSION=0.9.4\n")]) versions `shouldBe` Just "0.9.4"
 
   describe "composeArgs" $ do
-    let args = composeArgs config True
+    let args = composeArgs config True 300
 
     it "starts the release's own compose files from the pulled tree" $ do
       args `shouldSatisfy` containsInOrder ["compose", "-p", "dfr-ln-s0123456789ab", "--project-directory", tree]
@@ -68,7 +68,7 @@ spec = describe "Dfreview.Sandbox.Localnet" $ do
       args `shouldSatisfy` elem "--no-build"
 
     it "leaves out the constraints file when the release has none" $
-      composeArgs config False `shouldSatisfy` notElem (tree <> "/resource-constraints.yaml")
+      composeArgs config False 300 `shouldSatisfy` notElem (tree <> "/resource-constraints.yaml")
 
   it "gives compose the session's labels and the slice" $ do
     let env = composeEnv config

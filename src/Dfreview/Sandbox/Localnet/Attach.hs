@@ -38,8 +38,9 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
+import Data.Time (UTCTime)
 import Dfreview.Process (cmd)
-import Dfreview.Sandbox.Docker (Commands (..), InternalNetwork (..), containerRemoveArgs, readLog, runDocker)
+import Dfreview.Sandbox.Docker (Commands (..), InternalNetwork (..), containerRemoveArgs, inTime, readLog, runDocker, windowEnded)
 import Dfreview.Sandbox.Localnet.Provision (Provisioned, localnetEnv, parseProvision, provisionEnv)
 import Dfreview.Sandbox.Names (Labels, labelArgs, sliceName)
 import System.Directory (copyFile, createDirectoryIfMissing)
@@ -175,9 +176,11 @@ localnetPrelude = "sh /dfr/localnet/forwarders.sh && set -a && . /dfr/localnet/l
 
 -- | Put the three services on the run network, check the network from
 -- inside, create the test parties, and write what a run reads. 'Left'
--- says why no run may use this LocalNet.
-attachLocalnet :: Commands -> AttachConfig -> IO (Either Text Attached)
-attachLocalnet commands config = case runHosts (internalSubnet network) of
+-- says why no run may use this LocalNet. Joining the run network, the
+-- probe and provisioning wait no longer than the session's end, and none of
+-- them starts after it.
+attachLocalnet :: Commands -> UTCTime -> AttachConfig -> IO (Either Text Attached)
+attachLocalnet commands end config = case runHosts (internalSubnet network) of
   Nothing -> pure (Left "the run network's subnet is not one the session numbers")
   Just hosts ->
     internalProblem [attachProject config, internalName network] `andThen` \() ->
@@ -221,8 +224,8 @@ attachLocalnet commands config = case runHosts (internalSubnet network) of
         go (service : rest) = do
           found <- containerOf service
           case (found, lookup service hosts) of
-            (Just container, Just address) | singleId container -> do
-              (code, _) <- runDocker commands (connectArgs (internalName network) address container) 60 "/dev/null"
+            (Just container, Just address) | singleId container -> inTime end 60 late $ \seconds -> do
+              (code, _) <- runDocker commands (connectArgs (internalName network) address container) seconds "/dev/null"
               if code == Just 0 then go rest else pure (Left (service <> " could not join the run network"))
             _ -> pure (Left ("LocalNet has no " <> service <> " container"))
 
@@ -250,26 +253,28 @@ attachLocalnet commands config = case runHosts (internalSubnet network) of
       route <- commandsOutput commands (cmd "ip" ["-4", "route", "get", "1.1.1.1"])
       let gateway = maybe "-" (<> ".1") (T.stripSuffix ".0/24" (internalSubnet network))
           hostAddress = fromMaybe "-" (route >>= routeSource)
-      (code, out) <- helper hosts "probe" ["/dfr/bin/probe.sh", postgres, gateway, hostAddress] 120
-      pure (maybe (Right ()) Left (probeProblem code out))
+      helper hosts "probe" ["/dfr/bin/probe.sh", postgres, gateway, hostAddress] 120 `andThen` \(code, out) ->
+        pure (maybe (Right ()) Left (probeProblem code out))
 
-    runProvision hosts = do
-      (code, out) <- helper hosts "provision" ["/dfr/bin/provision.sh"] 360
-      pure $ case parseProvision out of
-        Left why -> Left why
-        Right provisioned
-          | code == Just 0 -> Right provisioned
-          | otherwise -> Left "provisioning did not end cleanly"
+    runProvision hosts =
+      helper hosts "provision" ["/dfr/bin/provision.sh"] 360 `andThen` \(code, out) ->
+        pure $ case parseProvision out of
+          Left why -> Left why
+          Right provisioned
+            | code == Just 0 -> Right provisioned
+            | otherwise -> Left "provisioning did not end cleanly"
 
     -- One helper container: its output is kept as a log of the session,
     -- and the container is removed whatever became of it.
-    helper hosts role command seconds = do
+    helper hosts role command limit = inTime end limit late $ \seconds -> do
       let logFile = attachLogDir config </> ("localnet-" <> T.unpack role <> ".log")
       (code, _) <-
         runDocker commands (helperArgs config hosts role command) seconds logFile
           `finally` runDocker commands (containerRemoveArgs (helperName config role)) 60 "/dev/null"
       out <- readLog logFile
-      pure (code, out)
+      pure (Right (code, out))
+
+    late = windowEnded <> " before it was ready"
 
     writeRunDir :: Provisioned -> IO ()
     writeRunDir provisioned = do

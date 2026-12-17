@@ -77,9 +77,8 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     started calls `shouldBe` ["a2-fetch", "a2-test"]
 
   it "starts no run after the test environment's minutes for the review, and says so for each run" $ \dir -> do
-    let over config = config{sessionLimits = limits{testMinutesPerReview = 0}}
-        why = "not run: time limit: the review's run window ended before the run could start"
-    (records, calls) <- sessionWith over dir [] [planned "a1" Nothing, planned "a2" Nothing]
+    let why = "not run: time limit: the review's run window ended before the run could start"
+    (records, calls) <- sessionWith (lasting 0) dir [] [planned "a1" Nothing, planned "a2" Nothing]
     unstarted records `shouldBe` [("a1", why), ("a2", why)]
     started calls `shouldBe` []
     leftOver calls `shouldBe` []
@@ -225,6 +224,26 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
       filter (["docker", "compose"] `isPrefixOf`) calls `shouldBe` []
       leftOver calls `shouldBe` []
 
+    it "starts no LocalNet and makes no network for it when the session has no time left, and says so for a run that asked for one" $ \dir -> do
+      (records, calls) <- sessionWith (lasting 0) dir [] [planned "a2" (Just "0.9.3")]
+      unstarted records `shouldBe` withoutLocalnet "the review's run window ended before it could start"
+      length (filter (["docker", "network", "create"] `isPrefixOf`) calls) `shouldBe` 1
+      filter (["docker", "compose"] `isPrefixOf`) calls `shouldBe` []
+      leftOver calls `shouldBe` []
+
+    it "gives compose five minutes to bring LocalNet up and its docker command six, and neither longer than the session has left" $ \dir -> do
+      let given minutes = do
+            (commands, _) <- standIn healthy
+            config <- sessionIn dir
+            limitsOfUp <- newIORef []
+            let docker cap added args seconds logFile = do
+                  modifyIORef' limitsOfUp ([(read wait :: Int, seconds) | ("--wait-timeout", wait) <- zip args (drop 1 args)] <>)
+                  commandsDocker commands cap added args seconds logFile
+            _ <- runSession commands{commandsDocker = docker} (lasting minutes config) runs
+            readIORef limitsOfUp
+      given 60 `shouldReturn` [(300, 360)]
+      map (\(wait, seconds) -> max wait seconds <= 60) <$> given 1 `shouldReturn` [True]
+
     it "takes LocalNet down when compose does not bring it up, and quotes compose's error" $ \dir -> do
       let unhealthy = "dependency failed to start: container dfr-ln-sd44066b319cb-canton-1 is unhealthy"
       (records, calls) <- session dir [composeUp (answer 1 unhealthy)] runs
@@ -317,6 +336,10 @@ sessionWith change dir rules runs = do
   records <- runSession commands (change config) runs
   ran <- calls
   pure (records, ran)
+
+-- | The session's settings with this many minutes for the review.
+lasting :: Int -> SessionConfig -> SessionConfig
+lasting minutes config = config{sessionLimits = limits{testMinutesPerReview = minutes}}
 
 -- | 'session' with a deadline three seconds from now, which the rules are
 -- given. However long the session takes to open, its first fetch starts 1.5

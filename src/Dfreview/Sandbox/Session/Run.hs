@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
-import Data.Time (UTCTime, getCurrentTime)
+import Data.Time (UTCTime)
 import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Json (sha256Hex)
 import Dfreview.Process (cmd)
@@ -144,17 +144,15 @@ onePhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> IO (Either Text PhaseO
 onePhase open network run phase = do
   cpu <- sliceCpu (openCommands open)
   downloaded <- downloadedBytes (openProxyLog open) (openEnd open)
+  let reached = limitReached limits ((-) <$> cpu <*> openCpuBefore open) downloaded
   -- the clock is read last, since reading a long access log takes from the time left
-  now <- getCurrentTime
-  let timeLeft = stepSeconds (openEnd open) now (testMinutesPerStep limits * 60)
-      reached = limitReached limits ((-) <$> cpu <*> openCpuBefore open) downloaded
-  case (timeLeft, reached) of
-    (Nothing, _) -> pure (Left (windowEnded <> beforeStart))
-    (_, Just limit) -> pure (Left (limit <> beforeStart))
-    (Just seconds, Nothing) -> startPhase open network run phase seconds
+  inTime (openEnd open) (testMinutesPerStep limits * 60) (late <> beforeStart) $ \seconds ->
+    case reached of
+      Just limit -> pure (Left (limit <> beforeStart))
+      Nothing -> startPhase open network run phase seconds
   where
     limits = sessionLimits (openConfig open)
-    windowEnded = (if phase == Fetch then "time limit: " else "") <> "the review's run window ended"
+    late = (if phase == Fetch then "time limit: " else "") <> windowEnded
     beforeStart = case phase of
       Fetch -> " before the run could start"
       Test -> " before its command could run"
