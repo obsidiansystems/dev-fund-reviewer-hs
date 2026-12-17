@@ -13,6 +13,8 @@ spec = describe "Dfreview.Eval.Run" $ do
           EvalRecord
             { recordIssue = 250
             , recordCutoff = Just "2026-06-30T13:03:42Z"
+            , recordStarter = Nothing
+            , recordTeamStaff = False
             , recordChecks = Nothing
             , recordEvidence = Nothing
             , recordAssessment = Nothing
@@ -26,10 +28,15 @@ spec = describe "Dfreview.Eval.Run" $ do
     rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
     map verdictVerdict . assessmentVerdicts <$> recordAssessment rec `shouldBe` Just [CannotVerify]
 
+  it "takes a start that does not record whether staff of either team started the run as one that cannot show that none did" $ do
+    -- the fixture's start was written before the start recorded it
+    rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+    recordTeamStaff rec `shouldBe` True
+
   describe "cutoffProblem" $ do
     let delivered = Just (read "2026-06-30 13:03:42 UTC")
         cutoff = Just "2026-06-30T13:03:42Z"
-        ranUpTo at = EvalRecord{recordIssue = 250, recordCutoff = at, recordChecks = Nothing, recordEvidence = Nothing, recordAssessment = Nothing, recordError = Nothing}
+        ranUpTo at = EvalRecord{recordIssue = 250, recordCutoff = at, recordStarter = Nothing, recordTeamStaff = False, recordChecks = Nothing, recordEvidence = Nothing, recordAssessment = Nothing, recordError = Nothing}
     it "accepts a run cut off where its step 1 was, at the first delivery comment" $
       cutoffProblem delivered cutoff (ranUpTo cutoff) `shouldBe` Nothing
 

@@ -59,6 +59,8 @@ record =
   EvalRecord
     { recordIssue = 7
     , recordCutoff = Just "2026-06-30T13:03:42Z"
+    , recordStarter = Nothing
+    , recordTeamStaff = False
     , recordChecks = Nothing
     , recordEvidence = Nothing
     , recordAssessment = Nothing

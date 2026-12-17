@@ -26,7 +26,7 @@ import Data.Time (getCurrentTime)
 import Dfreview.Config (Root (..), findRoot, rootFile)
 import Dfreview.Config.Limits (limitsTolerance, loadLimits)
 import Dfreview.Eval.Beacon (quicknet, readBeacon, roundOneDayAfter)
-import Dfreview.Eval.Composition (Composition (..), Measured (..), composition, meetsComposition, ranOnLocalnet)
+import Dfreview.Eval.Composition (Composition (..), Measured (..), composition, countedLines, meetsComposition, ranOnLocalnet, sameIssueProblems)
 import Dfreview.Eval.Draw
 import Dfreview.Eval.Draw.Plan
 import Dfreview.Eval.Draw.Pool
@@ -34,7 +34,7 @@ import Dfreview.Eval.Frame
 import Dfreview.Eval.Gate
 import Dfreview.Eval.Guard (Hit (..), guardRoot)
 import Dfreview.Eval.Ledger (Ledger, ownGrantIssues, readLedger, teamIssues)
-import Dfreview.Eval.Run (EvalRecord, cutoffProblem, evalRecordIssue, readRecord)
+import Dfreview.Eval.Run (EvalRecord (..), cutoffProblem, evalRecordIssue, readRecord)
 import Dfreview.Eval.Score
 import Dfreview.Eval.Score.M1 (Count (..), M1Counts, M1Totals (..), m1Bar, m1Milestone, m1Totals)
 import Dfreview.Eval.Sheet
@@ -202,17 +202,15 @@ runScore runsDir sheetsDir out = do
       weights = Weights{weightsAccepted = length (poolAccepted p), weightsSentBack = length (poolSentBack p)}
   dirs <- subdirs runsDir
   scored <- forM dirs (scoreOne frame sheetsDir)
+  forM_ (sameIssueProblems [m | (_, _, m) <- scored]) (fail . T.unpack)
   heldOut <- heldOutNumbers
   let scores = [score | (score, _, _) <- scored]
-      m1 = [counts | (_, Just counts, _) <- scored]
-      measured =
-        [ Measured{measuredIssue = milestoneScoreIssue score, measuredRevealed = isJust counts, measuredLocalnet = localnet}
-        | (score, counts, localnet) <- scored
-        ]
-      made = composition (ownGrantIssues ledger) (teamIssues ledger) heldOut measured
-      scoredSummary = summarizeWithM1 (if null m1 then Nothing else Just (m1Totals m1)) weights scores
+      made = composition (ownGrantIssues ledger) (teamIssues ledger) heldOut [m | (_, _, m) <- scored]
+      m1 = countedLines made [(m, counts) | (_, Just counts, m) <- scored]
       -- a run with no second sheet at all is the held-out evaluation, not the measurement
-      summary = scoredSummary{summaryComposition = if null m1 then Nothing else Just made}
+      revealed = any (\(_, counts, _) -> isJust counts) scored
+      scoredSummary = summarizeWithM1 (if revealed then Just (m1Totals m1) else Nothing) weights scores
+      summary = scoredSummary{summaryComposition = if revealed then Just made else Nothing}
   writeJson out summary
   report summary
 
@@ -242,7 +240,7 @@ localnetRanIn dir = do
         (Right accepted, Right result) -> isNothing (assessSandboxRefused accepted) && ranOnLocalnet result
         _ -> False
 
-scoreOne :: Frame -> FilePath -> FilePath -> IO (MilestoneScore, Maybe M1Counts, Bool)
+scoreOne :: Frame -> FilePath -> FilePath -> IO (MilestoneScore, Maybe M1Counts, Measured)
 scoreOne frame sheetsDir dir = do
   rec <- readRun dir
   let issue = evalRecordIssue rec
@@ -254,7 +252,15 @@ scoreOne frame sheetsDir dir = do
     Nothing -> pure Nothing
     Just reveal -> Just <$> either (fail . T.unpack) pure (m1Milestone step1 reveal rec)
   localnet <- localnetRanIn dir
-  pure (scoreMilestone step1 rec, counts, localnet)
+  let measured =
+        Measured
+          { measuredIssue = issue
+          , measuredRevealed = isJust counts
+          , measuredLocalnet = localnet
+          , measuredStarter = recordStarter rec
+          , measuredTeamStaff = recordTeamStaff rec
+          }
+  pure (scoreMilestone step1 rec, counts, measured)
 
 readSheet :: FromJSON a => FilePath -> Int -> String -> IO (Maybe a)
 readSheet base issue name = do

@@ -207,6 +207,8 @@ measured =
   EvalRecord
     { recordIssue = 7
     , recordCutoff = Nothing
+    , recordStarter = Nothing
+    , recordTeamStaff = False
     , recordChecks = Nothing
     , recordEvidence = Just (evidenceWith [CheckedItem{checkedId = "EC-08", checkedTitle = "Release link", checkedState = Missing, checkedBlocks = True, checkedWhy = Nothing, checkedAsk = "Add a link to the release."}])
     , recordAssessment = Just Assessment{assessmentVerdicts = [itemVerdict "A1" Met], assessmentClaims = [], assessmentModel = "", assessmentStopped = Nothing}
