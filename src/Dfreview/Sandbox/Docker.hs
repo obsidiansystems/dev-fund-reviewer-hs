@@ -21,6 +21,7 @@ module Dfreview.Sandbox.Docker
   , runDockerWithEnv
   , logCapBytes
   , runDockerCapped
+  , runOrKill
   , copyCapped
   , readLog
   ) where
@@ -30,6 +31,7 @@ import Control.Exception (SomeException, try)
 import Control.Monad (when)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
+import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -41,7 +43,8 @@ import System.Directory (doesFileExist)
 import System.Environment (getEnvironment, lookupEnv)
 import System.Exit (ExitCode (..))
 import System.IO (Handle, IOMode (..), hClose, withFile)
-import System.Process (CreateProcess (..), StdStream (..), createPipe, proc, terminateProcess, waitForProcess, withCreateProcess)
+import System.Posix.Signals (sigKILL, signalProcess)
+import System.Process (CreateProcess (..), StdStream (..), createPipe, getPid, proc, terminateProcess, waitForProcess, withCreateProcess)
 import System.Timeout (timeout)
 
 -- | The two containers of one run.
@@ -279,7 +282,9 @@ runDockerWithEnv commands = commandsDocker commands logCapBytes
 -- copies into the log file up to the cap, so they never collect in this
 -- program's memory and a build that prints without end cannot fill the
 -- disk before its time limit. A command that is still running at the
--- time limit is ended; the caller removes its container.
+-- time limit is asked to end, and killed when it has not ended 30 seconds
+-- later: a @docker run@ waits for its container, which may not stop. The
+-- caller removes the container.
 runDockerCapped :: Int -> [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
 runDockerCapped cap environment args seconds logFile = do
   outcome <- try (withFile logFile WriteMode run)
@@ -308,6 +313,8 @@ runDockerCapped cap environment args seconds logFile = do
             Just code -> pure (exitOf code, False)
             Nothing -> do
               terminateProcess process
+              ended <- timeout (30 * 1_000_000) (waitForProcess process)
+              when (isNothing ended) (getPid process >>= mapM_ (signalProcess sigKILL))
               _ <- waitForProcess process
               pure (Just 124, True)
         wait copier
@@ -315,6 +322,26 @@ runDockerCapped cap environment args seconds logFile = do
     exitOf = \case
       ExitSuccess -> Just 0
       ExitFailure n -> Just n
+
+-- | Run a container in the foreground, as 'commandsDocker' does, and kill
+-- it once it outlives its time limit in seconds. Docker cannot kill a
+-- container that it has not started yet, so the kill is sent again each
+-- second until the container's @docker run@ has ended, which
+-- 'runDockerCapped' makes sure of within 30 seconds of the limit. The
+-- result is the exit code, 124 when the time limit ended the container,
+-- and whether it did.
+runOrKill :: Commands -> Text -> Int -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
+runOrKill commands name cap args seconds logFile =
+  withAsync (commandsDocker commands cap [] args seconds logFile) $ \running -> do
+    finished <- timeout (seconds * 1_000_000) (wait running)
+    case finished of
+      Just result -> pure result
+      Nothing -> killUntilEnded running >> pure (Just 124, True)
+  where
+    killUntilEnded running = do
+      _ <- runDocker commands ["kill", T.unpack name] 30 "/dev/null"
+      ended <- timeout 1_000_000 (wait running)
+      when (isNothing ended) (killUntilEnded running)
 
 -- | Copy a pipe into a file until the pipe ends, keeping the first @cap@
 -- bytes and a line that says the rest was dropped.

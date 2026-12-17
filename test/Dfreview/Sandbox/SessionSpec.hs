@@ -1,15 +1,17 @@
 -- | What a session does on a stand-in for Docker: which runs it starts,
--- on which LocalNet, why a run does not start, which hosts a failed
--- fetch names, and that it removes every container, network and LocalNet
--- it made, also when a step fails or throws. The stand-in answers in
--- the forms of Docker and of LocalNet's probe and provisioning scripts,
--- unless a rule of the example says otherwise.
+-- on which LocalNet, why a run does not start, how it kills a container
+-- that outlives its time limit, which hosts a failed fetch names, and that
+-- it removes every container, network and LocalNet it made, also when a
+-- step fails or throws. The stand-in answers in the forms of Docker and of
+-- LocalNet's probe and provisioning scripts, unless a rule of the example
+-- says otherwise.
 module Dfreview.Sandbox.SessionSpec (spec) where
 
+import Control.Concurrent.MVar (newEmptyMVar, readMVar, tryPutMVar)
 import Control.Monad (forM_)
 import Data.ByteString qualified as BS
 import Data.Containers.ListUtils (nubOrd)
-import Data.IORef (modifyIORef', newIORef, readIORef)
+import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef)
 import Data.List (isPrefixOf, isSuffixOf, (\\))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing, listToMaybe, mapMaybe)
@@ -34,6 +36,7 @@ import System.Environment (getEnv)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Posix.Files (setFileMode)
+import System.Timeout (timeout)
 import Test.Hspec
 
 spec :: Spec
@@ -75,6 +78,21 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     (records, calls) <- sessionWith over dir [] [planned "a1" Nothing, planned "a2" Nothing]
     unstarted records `shouldBe` [("a1", why), ("a2", why)]
     started calls `shouldBe` []
+    leftOver calls `shouldBe` []
+
+  it "kills a container that outlives its time limit, and again each second until the kill takes" $ \dir -> do
+    gone <- newEmptyMVar
+    kills <- newIORef (0 :: Int)
+    let instant config = config{sessionLimits = limits{testMinutesPerStep = 0}}
+        hang = container "-a1-fetch" (readMVar gone >> answer 137 "")
+        kill = on ["docker", "kill"] $ do
+          tries <- atomicModifyIORef' kills (\n -> (n + 1, n + 1))
+          if tries < 2
+            then answer 1 "Error response from daemon: container is not running"
+            else tryPutMVar gone () >> answer 0 ""
+    (records, calls) <- inTime (sessionWith instant dir [hang, kill] [planned "a1" Nothing])
+    map recordDetail records `shouldBe` ["the fetch of the dependencies reached its time limit"]
+    killed calls `shouldBe` ["a1-fetch", "a1-fetch"]
     leftOver calls `shouldBe` []
 
   it "removes the run's container, the proxy and the network when a run throws" $ \dir -> do
@@ -231,9 +249,20 @@ unstarted records = [(recordId record, recordDetail record) | record <- records,
 -- | The containers the session ran with @docker run@, in order, by the
 -- part of their names after the session's own: @a1-fetch@, @ln-probe@.
 started :: [[String]] -> [String]
-started calls = [drop (length prefix) name | "docker" : "run" : "--name" : name : _ <- calls]
-  where
-    prefix = T.unpack (sessionNetwork (sessionTag sessionName)) <> "-"
+started calls = [ownPart name | "docker" : "run" : "--name" : name : _ <- calls]
+
+-- | The containers the session killed, in order, named as in 'started'.
+killed :: [[String]] -> [String]
+killed calls = [ownPart name | ["docker", "kill", name] <- calls]
+
+-- | The part of a container's name after the session's own.
+ownPart :: String -> String
+ownPart = drop (length (T.unpack (sessionNetwork (sessionTag sessionName)) <> "-"))
+
+-- | The action's result, or a failure when it has not ended within ten
+-- seconds: a session that waits for a container nobody kills never ends.
+inTime :: IO a -> IO a
+inTime action = timeout 10_000_000 action >>= maybe (fail "the session did not end within ten seconds") pure
 
 -- | What the session made, or tried to make, and did not remove: each
 -- network, container and LocalNet, by kind and name.
@@ -294,7 +323,7 @@ standIn :: [Rule] -> IO (Commands, IO [[String]])
 standIn rules = do
   calls <- newIORef []
   let reply command = do
-        modifyIORef' calls (command :)
+        atomicModifyIORef' calls (\done -> (command : done, ()))
         fromMaybe (answer 0 "") (listToMaybe (mapMaybe ($ command) rules))
       docker _ _ args _ logFile = do
         said <- reply ("docker" : args)

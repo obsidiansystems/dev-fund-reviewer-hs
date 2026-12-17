@@ -144,10 +144,10 @@ onePhase open network run phase = do
     late Fetch = "time limit: the review's run window ended before the run could start"
     late Test = "the review's run window ended before its command could run"
 
--- | One phase of one run, in its own container, within a time limit in
--- seconds. The container is removed afterwards whatever became of it, which
--- also ends one that outlived its time limit. 'Left' says why docker did
--- not start the container.
+-- | One phase of one run, in its own container, which is killed when it
+-- outlives a time limit in seconds ('runOrKill'). The container is removed
+-- afterwards whatever became of it. 'Left' says why docker did not start
+-- the container.
 startPhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> Int -> IO (Either Text PhaseOutcome)
 startPhase open network run phase seconds = do
   let config = openConfig open
@@ -181,10 +181,10 @@ startPhase open network run phase seconds = do
   let proxyLog = if phase == Fetch then accessLogLines commands (proxyContainer (tagOf config)) (sessionDir config </> "proxy-access.log") else pure []
   before <- length <$> proxyLog
   (code, timedOut) <-
-    commandsDocker
+    runOrKill
       commands
+      (containerName container)
       (containerLogMiB (testContainer limits) * 1024 * 1024)
-      []
       (containerArgs (testContainer limits) container)
       seconds
       logFile
