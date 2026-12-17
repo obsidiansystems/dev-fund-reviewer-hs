@@ -416,6 +416,7 @@ test-suite spec
     Dfreview.StandInSpec
     Dfreview.StateSpec
     Dfreview.Trigger.CommandsSpec
+    Dfreview.Trigger.FactsSpec
     Dfreview.Trigger.HistorySpec
     Dfreview.Trigger.PayloadSpec
     Dfreview.Trigger.RedecideSpec

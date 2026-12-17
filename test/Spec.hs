@@ -98,6 +98,7 @@ import Dfreview.Spec.SentencesSpec qualified
 import Dfreview.StandInSpec qualified
 import Dfreview.StateSpec qualified
 import Dfreview.Trigger.CommandsSpec qualified
+import Dfreview.Trigger.FactsSpec qualified
 import Dfreview.Trigger.HistorySpec qualified
 import Dfreview.Trigger.PayloadSpec qualified
 import Dfreview.Trigger.RedecideSpec qualified
@@ -211,6 +212,7 @@ main = hspec $ do
   Dfreview.StandInSpec.spec
   Dfreview.StateSpec.spec
   Dfreview.Trigger.CommandsSpec.spec
+  Dfreview.Trigger.FactsSpec.spec
   Dfreview.Trigger.HistorySpec.spec
   Dfreview.Trigger.PayloadSpec.spec
   Dfreview.Trigger.RedecideSpec.spec
