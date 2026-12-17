@@ -17,13 +17,20 @@ import Dfreview.Host.Admin.Reap (reap)
 import Dfreview.Host.Admin.Setup (Part (..), requireRoot, setup)
 import Dfreview.Host.Config (ensureKey, readHostConfig)
 import Dfreview.Host.Server (startHost)
+import GHC.IO.Encoding (setLocaleEncoding, utf8)
 import Options.Applicative
 import System.Exit (exitFailure)
-import System.IO (hPutStrLn, stderr)
+import System.IO (hPutStrLn, hSetEncoding, stderr, stdout)
 import System.IO.Error (ioeGetErrorString, isUserError)
 
 main :: IO ()
-main = join (customExecParser (prefs showHelpOnEmpty) (info (commands <**> helper) description)) `catch` failed
+main = do
+  -- Read and write text as UTF-8 whatever the locale says: a run's log
+  -- holds what the delivery printed, which an ASCII locale cannot write.
+  setLocaleEncoding utf8
+  hSetEncoding stdout utf8
+  hSetEncoding stderr utf8
+  join (customExecParser (prefs showHelpOnEmpty) (info (commands <**> helper) description)) `catch` failed
   where
     description = progDesc "The test host of the Milestone Review Bot. With no command, it runs the service."
     -- a step that could not be done says why in one line
