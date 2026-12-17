@@ -59,7 +59,8 @@ verified input trust standing summary quote sources =
 targetOf :: Facts -> Text -> Maybe Target
 targetOf facts repo = find ((== T.toLower repo) . T.toLower . targetRepo) (contextTargets (factsContext facts))
 
--- | GitHub's page of a file at a commit, with a line range when one is cited.
+-- | GitHub's page of a file at a commit, with a line range when one is
+-- cited. GitHub shows the lines of a Markdown file only in its plain view.
 blobUrl :: Text -> Text -> Text -> Maybe (Int, Int) -> Text
 blobUrl repo sha path range =
   "https://github.com/"
@@ -68,8 +69,9 @@ blobUrl repo sha path range =
     <> sha
     <> "/"
     <> encoded
-    <> maybe "" (\(from, to) -> "#L" <> T.pack (show from) <> "-L" <> T.pack (show to)) range
+    <> maybe "" (\(from, to) -> plainView <> "#L" <> T.pack (show from) <> "-L" <> T.pack (show to)) range
   where
+    plainView = if any (`T.isSuffixOf` T.toLower path) [".md", ".markdown"] then "?plain=1" else ""
     encoded = T.intercalate "/" (map encodePart (T.splitOn "/" path))
     encodePart part = T.replace "#" "%23" (T.replace "?" "%3F" (T.replace " " "%20" part))
 

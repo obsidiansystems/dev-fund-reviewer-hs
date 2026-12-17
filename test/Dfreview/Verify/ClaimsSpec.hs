@@ -11,7 +11,7 @@ import Dfreview.Config (ThirdParties (..))
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..), findingId)
 import Dfreview.Types.Claim
-import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), ReportComment (..), SpecSource (..), Target (..))
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), Proposal (..), ReportComment (..), SpecSource (..), Target (..))
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..))
 import Dfreview.Types.Verdict ()
@@ -159,6 +159,9 @@ spec = do
       claimSummary claim `shouldBe` "line 1 of the issue body"
       claimStanding claim `shouldBe` Stated
       claimTrust claim `shouldBe` Independent
+    it "reads lines of the proposal" $ do
+      claim <- expectRight =<< verifyClaim sources facts{factsContext = reviewContext{contextSpec = (contextSpec reviewContext){Milestone.specProposal = Just proposal}}} (SpecText ProposalText 2 2)
+      claimSources claim `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/blob/abc123/proposals/acme-widget.md?plain=1#L2-L2"]
     it "refuses lines the issue body does not have" $ do
       refused =<< verifyClaim sources facts (SpecText IssueBody 90 91)
 
@@ -270,6 +273,19 @@ reviewContext =
     }
   where
     reportTime = time 2026 10 5
+
+proposal :: Proposal
+proposal =
+  Proposal
+    { proposalPr = 12
+    , proposalPath = "proposals/acme-widget.md"
+    , proposalCommit = "abc123"
+    , proposalText = "## Milestone 2\nD1. The widget works."
+    , proposalAuthor = "acme"
+    , proposalMergedAt = Nothing
+    , proposalSection = Nothing
+    , proposalParts = []
+    }
 
 filesCheck :: Check
 filesCheck = check "MS-FILES" Pass False

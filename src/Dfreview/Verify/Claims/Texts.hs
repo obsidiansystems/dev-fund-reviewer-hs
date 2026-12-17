@@ -92,7 +92,7 @@ verifySpecText _ facts input doc from to = case doc of
             Stated
             (linesWords from to <> " of the proposal")
             (quoteText sliced)
-            [blobUrl fundRepo (proposalCommit proposal) (T.pack (proposalPath proposal)) Nothing]
+            [blobUrl fundRepo (proposalCommit proposal) (T.pack (proposalPath proposal)) (Just (from, to))]
         )
 
 -- | The claim that something cannot be verified, with the reason and the
