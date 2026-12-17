@@ -56,6 +56,7 @@ linkCheck input (link, kind)
         existsCheck input link kind ("repos/" <> repo <> "/issues/comments/" <> T.pack (show ident))
       LinkActionRun repo ident ->
         existsCheck input link kind ("repos/" <> repo <> "/actions/runs/" <> T.pack (show ident))
+      LinkPage repo -> pageCheck input link repo
       LinkNpm name -> registryCheck input link "npm" Npm name
       LinkCrates name -> registryCheck input link "crates.io" Crates name
       LinkPypi name -> registryCheck input link "PyPI" Pypi name
@@ -121,15 +122,28 @@ existsCheck input link kind path = do
     Left err -> [unread input link (describeError err)]
     Right True -> [finding input link Pass "link opens" Nothing]
     Right False -> case kind of
-      LinkRepo _ ->
-        [ finding
-            input
-            link
-            Unverified
-            "GitHub does not show this repository; it may be private."
-            (Just MaybePrivate)
-        ]
+      LinkRepo _ -> [notShown input link]
       _ -> [finding input link Fail "The delivery report cites it, but GitHub does not have it." (Just Absent)]
+
+pageCheck :: CheckInput -> Link -> Text -> IO [Check]
+pageCheck input link repo = do
+  checks <- webCheck input link
+  if map checkCode checks == [Just Absent] then gone input link repo else pure checks
+
+-- | A page GitHub answers as missing, as it answers every page of a
+-- repository it does not show: gone only when the repository shows.
+gone :: CheckInput -> Link -> Text -> IO [Check]
+gone input link repo = do
+  shown <- ghExists (inputGitHub input) ("repos/" <> repo)
+  pure $ case shown of
+    Left err -> [unread input link (describeError err)]
+    Right True -> [finding input link Fail "The delivery report cites it, but GitHub does not have it." (Just Absent)]
+    Right False -> [notShown input link]
+
+-- | A repository GitHub answers as one it does not have, as it answers a
+-- private one.
+notShown :: CheckInput -> Link -> Check
+notShown input link = finding input link Unverified "GitHub does not show this repository; it may be private." (Just MaybePrivate)
 
 registryCheck :: CheckInput -> Link -> Text -> Ecosystem -> Text -> IO [Check]
 registryCheck input link registry ecosystem name = do

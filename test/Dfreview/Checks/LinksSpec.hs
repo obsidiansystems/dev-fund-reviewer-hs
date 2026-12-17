@@ -36,6 +36,12 @@ spec = describe "classifyLink" $ do
   it "reads an actions run" $
     classifyLink "https://github.com/acme/tool/actions/runs/12345"
       `shouldBe` LinkActionRun "acme/tool" 12345
+  it "reads another page of a repository as that page, not as the repository" $
+    map classifyLink ["https://github.com/acme/tool/wiki/Setup", "https://github.com/acme/tool/compare/v1.0.0...v1.1.0"]
+      `shouldBe` [LinkPage "acme/tool", LinkPage "acme/tool"]
+  it "skips a file attached to a comment, whose address names no repository" $
+    classifyLink "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f"
+      `shouldBe` LinkSkip "a file attached to a GitHub comment"
   it "reads a scoped npm page with its version" $
     classifyLink "https://www.npmjs.com/package/@acme/tool/v/1.2.3"
       `shouldBe` LinkNpm "@acme/tool"

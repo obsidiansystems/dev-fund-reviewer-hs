@@ -37,6 +37,9 @@ data LinkKind
     LinkIssueComment Text Int
   | -- | A GitHub Actions run: repository, run id.
     LinkActionRun Text Int
+  | -- | Another page of a repository on GitHub, such as its wiki, a
+    -- discussion or a comparison: repository.
+    LinkPage Text
   | -- | A package page on npm.
     LinkNpm Text
   | -- | A crate page on crates.io.
@@ -61,6 +64,7 @@ linkRepo = \case
   LinkIssue repo _ -> Just repo
   LinkIssueComment repo _ -> Just repo
   LinkActionRun repo _ -> Just repo
+  LinkPage repo -> Just repo
   _ -> Nothing
 
 -- | Read an address as one of the kinds above. Only the address is read,
@@ -109,6 +113,8 @@ kindOf host segments fragment =
     "pypi.org" -> registryKind LinkPypi "project" segments
     _ -> LinkWeb
   where
+    -- the path GitHub keeps for files attached to comments names no repository
+    githubKind ("user-attachments" : _) = LinkSkip "a file attached to a GitHub comment"
     githubKind (owner : name : "issues" : "comments" : idText : _)
       | Just commentId <- readSome idText = LinkIssueComment (owner <> "/" <> name) commentId
     githubKind (owner : name : rest)
@@ -137,7 +143,7 @@ kindOf host segments fragment =
         "actions" : "runs" : number : _
           | Just n <- readSome number -> LinkActionRun repo n
           | otherwise -> LinkWeb
-        _ -> LinkRepo repo
+        _ -> LinkPage repo
 
     -- the query names no file, and the file's name is written with
     -- percent escapes
