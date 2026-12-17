@@ -52,8 +52,8 @@ data TagPlan = TagPlan
 
 -- | Who to tag for the heads-ups: the champions first, then the tagging
 -- list for the heads-up criteria's areas and texts, never the grantee,
--- at most three. Someone the bot tagged before is asked again by name in
--- the comment, but not with a new mention in a cc comment.
+-- at most three, and nobody when no criterion has a heads-up. Someone
+-- the bot tagged on the issue before gets no new mention in a cc comment.
 chooseTags
   :: Tagging
   -- ^ The tagging list.
@@ -75,7 +75,7 @@ chooseTags tagging champions grantees before areas headsUps =
     , tagPlanItems = map fst headsUps
     }
   where
-    tags = take maxTags (championsFirst <> listedOnly)
+    tags = if null headsUps then [] else take maxTags (championsFirst <> listedOnly)
     championsFirst = [c | c <- champions, T.toLower c `notElem` map T.toLower grantees]
     listedOnly = [l | l <- tagsFor tagging areas texts, isTaggable l, T.toLower l `notElem` map T.toLower champions]
     texts = map snd headsUps

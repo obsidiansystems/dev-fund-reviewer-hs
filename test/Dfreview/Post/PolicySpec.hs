@@ -61,9 +61,21 @@ spec = do
               []
               []
               []
-              []
+              [("A1", "The tool handles errors.")]
       length (tagPlanTags plan) `shouldBe` 3
       tagPlanTags plan `shouldBe` ["champ-one", "champ-two", "champ-three"]
+
+    it "tags nobody and posts no cc when no criterion has a heads-up" $ do
+      let plan =
+            chooseTags
+              tagging
+              ["champ-one"]
+              ["grantee-one"]
+              []
+              ["sig"]
+              []
+      tagPlanTags plan `shouldBe` []
+      ccComment plan `shouldBe` Nothing
 
   describe "checkPublish" $ do
     it "accepts a comment that starts with the marker, names the issue and mentions nobody" $
