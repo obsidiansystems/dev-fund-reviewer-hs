@@ -126,6 +126,9 @@ spec = do
     it "is Stated for a passing run at a commit not shown to be there at the report" $ do
       claim <- expectRight =<< verifyClaim sources facts{factsRuns = [passingRun{recordRepo = "acme/late at " <> T.replicate 40 "b", recordSha = T.replicate 40 "b"}]} (RunResult "a1")
       claimStanding claim `shouldBe` Stated
+    it "gives the network and then the counts as the run's line does, with the tests that only printed a skip on top of those that passed" $ do
+      claim <- expectRight =<< verifyClaim sources facts{factsRuns = [passingRun{recordTests = Just (TestCounts 3 0 0 1)}]} (RunResult "a1")
+      claimSummary claim `shouldBe` "run a1 (cargo test), with no network, exit 0, 2 passed, and 1 more passed but only printed that they skipped their work"
     it "refuses a run the review does not have" $ do
       refused =<< verifyClaim sources facts (RunResult "a9")
 

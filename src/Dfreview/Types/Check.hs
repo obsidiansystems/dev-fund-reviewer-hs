@@ -7,6 +7,7 @@ module Dfreview.Types.Check
   , CheckCode (..)
   , TestCounts (..)
   , countedTests
+  , testWords
   , Check (..)
   , RuleId
   , findingId
@@ -68,6 +69,31 @@ instance FromJSON TestCounts where parseJSON = genericParseJSON (recordOptions "
 -- | Tests that ran their work and passed.
 countedTests :: TestCounts -> Int
 countedTests counts = testsPassed counts - testsPrintedSkip counts
+
+-- | What a test runner counted, in the comment's words: each count that is
+-- not zero. Tests that only printed that they skipped their work passed
+-- too; they come last, on top of those counted as passed. A run's line and
+-- the summary of its @RUN_RESULT@ claim both use these words.
+testWords :: TestCounts -> Text
+testWords tests
+  | null parts = "no tests"
+  | otherwise = T.intercalate ", " parts
+  where
+    parts = counted <> [printed | testsPrintedSkip tests > 0]
+    counted =
+      filter
+        (not . T.null)
+        [ count (countedTests tests) "passed"
+        , count (testsFailed tests) "failed"
+        , count (testsSkipped tests) "skipped"
+        ]
+    printed
+      | null counted = count (testsPrintedSkip tests) "passed" <> onlyPrinted
+      | otherwise = "and " <> count (testsPrintedSkip tests) "more passed" <> onlyPrinted
+    onlyPrinted = " but only printed that they skipped their work"
+    count n word
+      | n > 0 = T.pack (show n) <> " " <> word
+      | otherwise = ""
 
 -- | The id of a rule in @criteria/dev-fund.json@, such as @MS-FILES@.
 type RuleId = Text

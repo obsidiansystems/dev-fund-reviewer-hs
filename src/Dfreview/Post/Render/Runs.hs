@@ -10,7 +10,7 @@ import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (codeOf, oneLine, plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
-import Dfreview.Types.Check (TestCounts (..), countedTests)
+import Dfreview.Types.Check (testWords)
 import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), SandboxResult (..), networkWords)
 import Dfreview.Types.Writes (StartArtifact (..))
@@ -67,24 +67,6 @@ runText record = end <> counts
     counts = case recordTests record of
       Nothing -> ""
       Just tests -> ", " <> testWords tests
-
--- | What a test runner counted, each count that is not zero.
-testWords :: TestCounts -> Text
-testWords tests
-  | null parts = "no tests"
-  | otherwise = T.intercalate ", " parts
-  where
-    parts =
-      filter
-        (not . T.null)
-        [ count (countedTests tests) "passed"
-        , count (testsFailed tests) "failed"
-        , count (testsSkipped tests) "skipped"
-        , count (testsPrintedSkip tests) "printed a skip"
-        ]
-    count n word
-      | n > 0 = T.pack (show n) <> " " <> word
-      | otherwise = ""
 
 -- | Where a run's log is: by name and digest, and whether the artifact
 -- @dfreview-sandbox@ of the review's own run, whose page is linked, keeps
