@@ -62,15 +62,23 @@ exportRe = regex "(?:^|[\\s;(])export((?:\\s+[A-Z][A-Z0-9_]*[A-Z0-9](?![\\w=]))+
 
 -- | Names that a code span holds alone, outside tables, shaped as a setting
 -- is: capitals and digits joined by underscores, such as
--- @CANTON_TEST_ENDPOINT@. A table names settings only when it is about
--- them.
+-- @CANTON_TEST_ENDPOINT@, or a single word in capitals, such as @PARTY@,
+-- where a list gives it between two names of that shape. A table names
+-- settings only when it is about them.
 spanNames :: Text -> [Text]
-spanNames text = [name | (line, name) <- codeSpans text, line `notElem` rowLines, matches settingShape name]
+spanNames text = [name | (line, name) <- codeSpans text, line `notElem` rowLines, matches settingShape name || name `elem` listed]
   where
     rowLines = concat [tableLine table : map rowLine (tableRows table) | table <- tables text]
+    listed = concat (allCaptures listedWord text)
 
 settingShape :: Regex
 settingShape = regex "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$"
+
+-- | A single word in capitals in a code span, with a name shaped as a
+-- setting in the code spans right before and after it, the three parted
+-- by a slash or a comma.
+listedWord :: Regex
+listedWord = regex "`[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+`\\s*[/,]\\s*`([A-Z][A-Z0-9]*)`(?=\\s*[/,]\\s*`[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+`)"
 
 spanRe :: Regex
 spanRe = regex "`([^`\\n]+)`"

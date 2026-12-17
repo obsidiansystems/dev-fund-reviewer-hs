@@ -23,9 +23,12 @@ spec = describe "settingNames" $ do
   it "does not read a table about something else" $
     settingNames "| Release | Date |\n| --- | --- |\n| `VERSION_TAG` | today |\n"
       `shouldBe` []
-  it "reads names that stand alone in code spans, as the README of a Rust SDK lists them" $
+  it "does not read a single word in capitals at a list's end or beside one setting name" $
+    settingNames "Set `CANTON_TEST_ENDPOINT` / `PARTY`, and `DEBUG`, `LEDGER_URL`.\n"
+      `shouldBe` ["CANTON_TEST_ENDPOINT", "LEDGER_URL"]
+  it "reads names that stand alone in code spans, and a single word a list gives between two of them, as the README of a Rust SDK lists them" $
     settingNames "- **Live integration tests** run against a participant node when `CANTON_TEST_ENDPOINT` (and, for authenticated tests, `CANTON_TEST_TOKEN_URL` / `CLIENT_ID` / `CLIENT_SECRET` / `PARTY` / `LICENSING_PKG`; for admin, `CANTON_TEST_ADMIN_ENDPOINT` / `ADMIN_CLIENT_ID` / `ADMIN_CLIENT_SECRET`) are set; otherwise they skip.\n"
-      `shouldBe` ["CANTON_TEST_ENDPOINT", "CANTON_TEST_TOKEN_URL", "CLIENT_ID", "CLIENT_SECRET", "LICENSING_PKG", "CANTON_TEST_ADMIN_ENDPOINT", "ADMIN_CLIENT_ID", "ADMIN_CLIENT_SECRET"]
+      `shouldBe` ["CANTON_TEST_ENDPOINT", "CANTON_TEST_TOKEN_URL", "CLIENT_ID", "CLIENT_SECRET", "PARTY", "LICENSING_PKG", "CANTON_TEST_ADMIN_ENDPOINT", "ADMIN_CLIENT_ID", "ADMIN_CLIENT_SECRET"]
   it "leaves out names a toolchain reads by itself" $
     settingNames "Run `RUST_LOG=debug cargo test` with `JAVA_HOME` set.\n" `shouldBe` []
   it "leaves out the folder cargo gives a build script, which a README names in prose" $
