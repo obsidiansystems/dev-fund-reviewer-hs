@@ -15,6 +15,8 @@ module Dfreview.Checks.Delivered
   , deliveredTarget
   , whyGuessed
   , targetBeforeReport
+  , SuitePage
+  , suiteBeforeReport
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
@@ -154,13 +156,18 @@ commitShownBeforeReport :: GitHub -> UTCTime -> Text -> Text -> IO Bool
 commitShownBeforeReport gh reportAt repo sha = do
   suites <-
     ghGet gh ("repos/" <> repo <> "/commits/" <> sha <> "/check-suites?per_page=100")
-      :: IO (Either GhError [SuiteAnswer])
+      :: IO (Either GhError SuitePage)
   let suitesShown = case suites of
-        Right list -> any (\s -> maybe False (<= reportAt) (suiteCreatedAt s)) list
+        Right page -> suiteBeforeReport reportAt page
         Left _ -> False
   if suitesShown
     then pure True
     else pushShows gh repo sha reportAt
+
+-- | Whether GitHub created one of the commit's check suites by the time
+-- of the report.
+suiteBeforeReport :: UTCTime -> SuitePage -> Bool
+suiteBeforeReport reportAt (SuitePage suites) = any (\s -> maybe False (<= reportAt) (suiteCreatedAt s)) suites
 
 -- | Whether GitHub's record of pushes to the default branch holds a push
 -- of the commit before the report: one that made it the head.
@@ -201,6 +208,12 @@ data SuiteAnswer = SuiteAnswer {suiteCreatedAt :: Maybe UTCTime}
 
 instance FromJSON SuiteAnswer where
   parseJSON = withObject "check suite" $ \o -> SuiteAnswer <$> o .:? "created_at"
+
+-- | The check suites GitHub lists for a commit, at most 100.
+newtype SuitePage = SuitePage [SuiteAnswer]
+
+instance FromJSON SuitePage where
+  parseJSON = withObject "check suites" $ \o -> SuitePage <$> o .: "check_suites"
 
 -- | The commit a repository delivers, and the MS-REF check that says how
 -- it was determined.

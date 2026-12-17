@@ -2,13 +2,14 @@
 -- report cites, and which citation the review delivers.
 module Dfreview.Checks.DeliveredSpec (spec) where
 
+import Data.Aeson (eitherDecode)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, whyGuessed)
+import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, suiteBeforeReport, whyGuessed)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 -- | A test time, or the epoch-like fallback when the text is not one.
@@ -70,6 +71,15 @@ spec = do
     it "says when the named commit was made after the report" $
       whyGuessed "acme/sdk" cited [pick "v1.4.0" "ccc" (at "2026-01-10T00:00:00Z")]
         `shouldBe` "The delivery report names tag v1.4.0, but the commit there was made after the report."
+
+  describe "suiteBeforeReport" $ do
+    it "finds a check suite in GitHub's answer that was created by the time of the report" $
+      fmap (suiteBeforeReport (at "2026-01-05T00:00:00Z")) (eitherDecode suites) `shouldBe` Right True
+
+    it "finds none when every check suite was created after the report" $
+      fmap (suiteBeforeReport (at "2026-01-02T00:00:00Z")) (eitherDecode suites) `shouldBe` Right False
   where
     pick name sha when' =
       ResolvedRef (CitedRef name ("tag " <> name)) sha when'
+    suites =
+      "{\"total_count\": 1, \"check_suites\": [{\"id\": 31962558744, \"head_branch\": \"main\", \"head_sha\": \"abc0123456789abcdef0123456789abcdef01234\", \"status\": \"completed\", \"conclusion\": \"success\", \"created_at\": \"2026-01-03T00:00:00Z\", \"updated_at\": \"2026-01-03T00:04:12Z\"}]}"
