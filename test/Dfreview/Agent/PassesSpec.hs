@@ -2,8 +2,8 @@
 -- makes Can't verify of every verdict the refute pass never checked and of
 -- every criterion it never reached, and keeps only the claims cited; the
 -- runs pass starts only when a run was asked for or has a record; a
--- verdict is set as not yet checked, and only the runs pass refuses a
--- change that cites no run.
+-- verdict is set as not yet checked, only the runs pass refuses a change
+-- that cites no run, and the runs pass's list says why a run never started.
 module Dfreview.Agent.PassesSpec (spec) where
 
 import Data.Aeson (encode, object, (.=))
@@ -13,7 +13,7 @@ import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text.Encoding qualified as TE
 import Dfreview.Agent.Pass (Tool (..))
-import Dfreview.Agent.Passes (finishAssessment, investigateTools, notReached, notRefuted, runsFirst, runsTools)
+import Dfreview.Agent.Passes (finishAssessment, investigateTools, notReached, notRefuted, recordLine, runsFirst, runsTools)
 import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Agent.Tools.Verdicts (runsRefusal)
 import Dfreview.Config (ThirdParties (..))
@@ -91,6 +91,11 @@ spec = do
     it "allows a change to an item the earlier pass gave no verdict" $
       runsRefusal checks claims standing ((revised [claimId observed]){verdictItem = "A1"}) `shouldBe` Nothing
 
+  describe "recordLine" $
+    it "says why a run never started, in a block of the test host's, in place of its exit" $
+      recordLine notStarted
+        `shouldBe` "a1: go test -v ./... on acme/widget, not run: <data origin=\"test-host\">\nthe repository has no readable go.mod at the delivered commit\n</data>"
+
   describe "set_verdict" $ do
     it "stores a verdict as not yet checked, even one the model marked as confirmed" $ do
       state <- callSetVerdict investigateTools (stateWith Map.empty) ((draft "D1" Met){verdictRefutation = Just Confirmed})
@@ -152,6 +157,22 @@ runCheck =
 
 checks :: [Check]
 checks = [runCheck]
+
+notStarted :: RunRecord
+notStarted =
+  RunRecord
+    { recordId = "a1"
+    , recordRepo = "acme/widget"
+    , recordSha = "a1b2c3"
+    , recordCommand = "go test -v ./..."
+    , recordStatus = Unverified
+    , recordDetail = "not run: the repository has no readable go.mod at the delivered commit"
+    , recordExit = Nothing
+    , recordTimedOut = False
+    , recordNetwork = Offline
+    , recordTests = Nothing
+    , recordLog = Nothing
+    }
 
 standing :: Map.Map Text ItemVerdict
 standing = Map.fromList [("D1", draft "D1" Met)]

@@ -37,7 +37,7 @@ import Dfreview.Types.Milestone
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.People (noTagging)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
-import Dfreview.Types.Sandbox (Network (..), RunRecord (..), SandboxResult (..))
+import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..), SandboxResult (..))
 import Dfreview.Types.State (emptyState)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
 import Dfreview.Types.Writes (BoardOutcome (..), StartArtifact (..))
@@ -181,7 +181,7 @@ runRecord =
     , recordTimedOut = False
     , recordNetwork = Offline
     , recordTests = Just (TestCounts{testsPassed = 3, testsFailed = 1, testsSkipped = 1, testsPrintedSkip = 1})
-    , recordLog = Nothing
+    , recordLog = Just LogFile{logName = "a1.log", logBytes = 120, logSha256 = "0123456789abcdef"}
     }
 
 result :: SandboxResult
@@ -228,6 +228,11 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "1 failed"
       body `shouldSatisfy` T.isInfixOf "1 skipped"
       body `shouldSatisfy` T.isInfixOf "1 printed a skip"
+
+    it "says why a run did not run, in place of its network, exit and counts" $ do
+      let notStarted = runRecord{recordStatus = Unverified, recordDetail = "not run: the repository has no readable go.mod at the delivered commit", recordExit = Nothing, recordTests = Nothing, recordLog = Nothing}
+          shown = renderComment (review Open verdicts){reviewResult = Just result{resultRuns = [notStarted]}} (rechecked verdicts)
+      shown `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`: not run: the repository has no readable go.mod at the delivered commit."
 
     it "keeps the counts line, the disclaimer and the footer, and gives no overall label" $ do
       body `shouldSatisfy` T.isInfixOf "**Counts per verdict:**"

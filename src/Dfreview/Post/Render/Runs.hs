@@ -20,7 +20,8 @@ runsSection issue review = case maybe [] resultRuns (reviewResult review) of
   runs -> ["### Runs", ""] <> map (runLine issue) runs <> [""]
 
 -- | One run's line: its id, its command and commit, the network it had,
--- how it ended, its counts, and the log by its name and digest.
+-- how it ended, its counts, and the log by its name and digest. A run
+-- that never started says why in place of the network and the rest.
 runLine :: Int -> RunRecord -> Text
 runLine issue record =
   "- `"
@@ -33,11 +34,18 @@ runLine issue record =
     <> code (recordRepo record)
     <> " at `"
     <> T.take 12 (recordSha record)
-    <> "`, "
-    <> networkWords (recordNetwork record)
-    <> ": "
-    <> sentence (runText record)
-    <> logWords record
+    <> "`"
+    <> ended
+  where
+    ended = case recordLog record of
+      -- the host's own words, which can quote names the team chose
+      Nothing -> ": " <> sentence (plain 400 (recordDetail record))
+      Just _ ->
+        ", "
+          <> networkWords (recordNetwork record)
+          <> ": "
+          <> sentence (runText record)
+          <> logWords record
 
 -- | How a run ended, in the comment's words: its exit and its test counts.
 runText :: RunRecord -> Text

@@ -14,11 +14,12 @@ module Dfreview.Agent.Passes
   , finishAssessment
   , notRefuted
   , notReached
+  , recordLine
   ) where
 
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isNothing)
+import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Instructions (instructionsOf, knowledgeOf)
@@ -27,6 +28,7 @@ import Dfreview.Agent.Model (Model)
 import Dfreview.Agent.Pass (Budget, Pass (..), PassResult (..), Tool)
 import Dfreview.Agent.Pass qualified as Pass
 import Dfreview.Agent.State (AgentState (..))
+import Dfreview.Agent.Tools.Common (dataBlock)
 import Dfreview.Agent.Tools.Decide (finishTool, recordClaimTool, requestRunTool)
 import Dfreview.Agent.Tools.Read (readTools)
 import Dfreview.Agent.Tools.Verdicts (confirmVerdictTool, reviseVerdictTool, setVerdictTool)
@@ -170,6 +172,8 @@ statusWord = \case
   Dfreview.Types.Check.Fail -> "fail"
   Dfreview.Types.Check.Unverified -> "unverified"
 
+-- | One run as the runs pass's message lists it: how it ended, or why it
+-- never started.
 recordLine :: RunRecord -> Text
 recordLine run =
   recordId run
@@ -177,11 +181,17 @@ recordLine run =
     <> recordCommand run
     <> " on "
     <> recordRepo run
-    <> ", exit "
-    <> maybe "unknown" (T.pack . show) (recordExit run)
-    <> (if recordTimedOut run then ", timed out" else "")
-    <> ", "
-    <> networkWords (recordNetwork run)
+    <> ended
+  where
+    ended = case recordLog run of
+      -- the host's own words, which can quote names the team chose
+      Nothing -> ", not run: " <> dataBlock "test-host" (fromMaybe (recordDetail run) (T.stripPrefix "not run: " (recordDetail run)))
+      Just _ ->
+        ", exit "
+          <> maybe "unknown" (T.pack . show) (recordExit run)
+          <> (if recordTimedOut run then ", timed out" else "")
+          <> ", "
+          <> networkWords (recordNetwork run)
 
 standingLine :: ItemVerdict -> Text
 standingLine verdict =
