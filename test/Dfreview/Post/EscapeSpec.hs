@@ -26,6 +26,9 @@ spec = do
         `shouldBe` "Fixed in GH-\x200b\&7 and github.com/acme/sdk/pull\x200b/19, see acme/sdk/issues\x200b/3"
       plain 200 "gh-7, acme/sdk/Issues/3 and acme/sdk/discussions/4"
         `shouldBe` "gh-\x200b\&7, acme/sdk/Issues\x200b/3 and acme/sdk/discussions\x200b/4"
+    it "drops the characters a reader does not see, such as a right-to-left override" $
+      plain 200 "The tests pass\x202E on Linux\x200B."
+        `shouldBe` "The tests pass on Linux."
 
   describe "prose" $ do
     it "keeps the words after the last backquoted span" $
@@ -34,3 +37,6 @@ spec = do
     it "adds nothing after a backquoted span that ends the sentence" $
       prose 200 "The parse_config function is defined in `src/Config.hs`"
         `shouldBe` "The parse\\_config function is defined in `src/Config.hs`"
+    it "drops the characters a reader does not see from a sentence with a backquoted name" $
+      prose 200 "The `run` script\x202E exits 0."
+        `shouldBe` "The `run` script exits 0."

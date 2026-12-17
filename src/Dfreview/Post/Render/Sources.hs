@@ -15,9 +15,8 @@ import Data.List (nub)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Post.Escape (plain)
+import Dfreview.Post.Escape (codeOf, plain)
 import Dfreview.Post.Recheck (Rechecked (..))
-import Dfreview.Text (code)
 import Dfreview.Types.Claim (VerifiedClaim (..))
 import Dfreview.Write.Check (liveMentions)
 import Numeric (showHex)
@@ -34,7 +33,7 @@ type Source = (Text, Maybe Text)
 sourceWord :: Rechecked -> Source -> Text
 sourceWord rechecked (words0, Just url)
   | isConfirmed rechecked url, Just address <- linkAddress url = "[" <> plain 80 words0 <> "](<" <> T.replace "&" "&amp;" address <> ">)"
-  | otherwise = plain 120 words0 <> " " <> code url
+  | otherwise = plain 120 words0 <> " " <> codeOf url
 sourceWord _ (words0, Nothing) = plain 120 words0
 
 -- | Whether an address is a web address the second read confirmed.

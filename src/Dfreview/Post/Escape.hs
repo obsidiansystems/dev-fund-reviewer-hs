@@ -1,12 +1,14 @@
 -- | Text a submission or the model wrote, shown safely as Markdown: text
--- never renders as a heading, a link, a mention or HTML, and a span the
--- model put in single backquotes is shown as code.
+-- never renders as a heading, a link, a mention or HTML, it keeps no
+-- character a reader does not see, and a span the model put in single
+-- backquotes is shown as code.
 --
 -- Everything else in a comment is the bot's own words, which never need
 -- escaping. 'plain' and 'prose' cut to a length and mark what was cut.
 module Dfreview.Post.Escape
   ( plain
   , prose
+  , codeOf
   , escapedRun
   , defuseLinks
   ) where
@@ -14,22 +16,24 @@ module Dfreview.Post.Escape
 import Data.Char (isAlphaNum)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Markdown (isHiddenChar)
 import Dfreview.Regex qualified as R (regex, regexI, replaceAll)
-import Dfreview.Text (cut)
+import Dfreview.Text (code, cut)
 
 -- | Text that came from a submission: shown as text, never as Markdown,
 -- links, mentions or HTML, cut to at most @max@ characters.
 plain :: Int -> Text -> Text
-plain maxLen text = safeText (cut maxLen (oneLine text))
+plain maxLen text = safeText (cut maxLen (oneLine (shownChars text)))
 
 -- | A sentence of the model. A span it put in single backquotes, holding
 -- only a name (letters, digits and @_ . / : - @#@), is shown as code, and
 -- the rest is 'plain'. A span the cut goes into is text up to the cut.
 prose :: Int -> Text -> Text
-prose maxLen text = case spans text of
+prose maxLen raw = case spans text of
   [] -> plain maxLen text
   _ -> go 0 (spans text)
   where
+    text = shownChars raw
     go at [] = safeText (T.drop at text)
     go at ((from, to) : rest) =
       safeText (T.take (from - at) (T.drop at text))
@@ -103,6 +107,18 @@ htmlEscape = T.replace "<" "&lt;" . T.replace ">" "&gt;"
 -- it, is no paragraph break: the renderer writes its own.
 oneLine :: Text -> Text
 oneLine = T.unwords . T.words
+
+-- | A text without the characters a reader does not see, such as a
+-- zero-width space or a right-to-left override, which could hide words or
+-- show them in another order than the checks read them. They go before
+-- the escaping adds its own.
+shownChars :: Text -> Text
+shownChars = T.filter (not . isHiddenChar)
+
+-- | Text from outside shown as inline code, without the characters a
+-- reader does not see.
+codeOf :: Text -> Text
+codeOf = code . shownChars
 
 -- | The mark of an @\@mention@ broken: a zero-width joiner between the
 -- sign and the name, which GitHub does not read as a mention.

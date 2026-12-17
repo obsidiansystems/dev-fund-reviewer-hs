@@ -6,7 +6,7 @@ module Dfreview.Post.Render.Header (header) where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (disclaimer)
-import Dfreview.Post.Escape (plain)
+import Dfreview.Post.Escape (codeOf, plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Text (code)
 import Dfreview.Types.Artifacts (AssessArtifact (..), StaticAnalysisArtifact (..))
@@ -51,7 +51,7 @@ deliveredLine review = "Delivered: " <> listed
       | otherwise = T.intercalate ", " (map atCommit targets)
     targets = contextTargets (checksContext (reviewChecks review))
     atCommit target =
-      code (targetRepo target)
+      codeOf (targetRepo target)
         <> " at `"
         <> T.take 12 (targetSha target)
         <> "` ("
