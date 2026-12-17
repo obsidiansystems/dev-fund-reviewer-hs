@@ -204,12 +204,20 @@ runPass model budget pass state0 = do
     -- What the pass has left after this many tool calls.
     left r calls =
       "[turns left "
-        <> shown (capTurns caps - runningTurns r)
+        <> shown (turnsLeft r)
         <> " · tool calls left "
         <> shown (max 0 (capToolCalls caps - calls))
         <> " · input tokens left "
-        <> shown (max 0 (capInputTokens caps - inputUsed (runningUsage r)))
+        <> shown (inputLeft r)
         <> "]"
+
+    -- Each turn sends the whole conversation again, so the input tokens can
+    -- end the pass well before its turns do.
+    turnsLeft r = min (capTurns caps - runningTurns r) ((inputLeft r + conversation - 1) `div` conversation)
+      where
+        conversation = max 1 (runningKnown r)
+
+    inputLeft r = max 0 (capInputTokens caps - inputUsed (runningUsage r))
 
     end r stopped = do
       record ["stopped" .= stopped, "usd" .= runningCost r]

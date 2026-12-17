@@ -61,6 +61,14 @@ spec = do
                      ]
                    ]
 
+    it "counts as turns left only those the input tokens still pay for, the last one in part" $ do
+      -- The conversation has 15 tokens after the first turn. Three turns
+      -- that send it again leave one of the 46, so a fourth still starts.
+      (model, requests) <- scripted [answer [ask "t1" "read"], answer [ask "t2" "finish"]]
+      _ <- runPass model (budget 10) countingPass{passCaps = (caps 10 10){capInputTokens = 56}} start
+      sent <- requests
+      map (leftIn . last . messagesOf) (drop 1 sent) `shouldBe` [["[turns left 4 · tool calls left 9 · input tokens left 46]"]]
+
     it "asks for thinking, an effort, and a cache of the conversation" $ do
       (model, requests) <- scripted [answer [ask "t1" "finish"]]
       _ <- runPass model (budget 10) countingPass start
