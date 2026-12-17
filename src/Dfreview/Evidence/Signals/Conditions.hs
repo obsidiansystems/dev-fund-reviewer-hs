@@ -9,6 +9,7 @@ import Data.Set qualified as Set
 import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
+import Dfreview.Evidence.Kinds (ownProduction)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Regex (Regex, matches, regexI, replaceAll)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
@@ -28,7 +29,7 @@ condition = \case
   CondCriteriaPromiseVersion -> criteriaPromiseVersion
   CondCriteriaNameOutputs -> \facts -> matches outputsPattern (criteriaText facts)
   CondCriteriaNameNetwork -> \facts -> matches networkPattern (criteriaText facts)
-  CondCriteriaSayLive -> \facts -> matches livePattern (criteriaText facts)
+  CondCriteriaSayLive -> \facts -> matches livePattern (ownProduction (criteriaText facts))
   CondCriteriaNameWallet -> \facts -> matches walletPattern (criteriaText facts)
   CondCriteriaNamePrs -> \facts -> matches prsPattern (criteriaText facts)
   CondSecurityClaims -> \facts -> matches securityPattern (criteriaText facts)
@@ -165,7 +166,11 @@ networkPattern =
         <> "|ledger api|between parties|(?:across|multiple|two|several) participants)\\b"
     )
 
--- | The delivery is live, on a host, in the criteria's words.
+-- | The delivery is live, on a host, in the criteria's words; deployed
+-- to or hosted on LocalNet, a registry or a code host is not, with an
+-- adjective before it or none ("on a public GitHub repository"), and
+-- neither is code publicly available there or as a package ("a publicly
+-- available npm package").
 livePattern :: Regex
 livePattern =
   regexI
@@ -173,7 +178,23 @@ livePattern =
         <> "|\\blive\\s+(?:on|at)\\b|\\blive\\s+in\\s+production\\b|\\bin production\\b"
         <> "|\\b(?:running|available|deployed) on (?:devnet|testnet|mainnet)\\b"
         <> "|\\bpublic (?:url|endpoint|instance|deployment)\\b"
+        <> "|\\b(?:deployed (?:to|on|at)|hosted (?:at|on))\\b(?! "
+        <> noHost
+        <> ")|\\bpublic(?:ly)? (?:available|accessible)\\b(?! (?:on|via|from|through|in|at) "
+        <> noHost
+        <> "| (?:(?:on|via|from|through|in|at|as) )?"
+        <> package
+        <> "| under\\b| as open[- ]source)"
     )
+  where
+    noHost = article <> "(?:local ?net|local\\b|sandbox|docker|" <> codeHost <> ")"
+    -- a registry, a code host or a package, which may also follow
+    -- "publicly available" with no word between
+    package = article <> "(?:" <> codeHost <> "|(?:packages?|crates?|librar(?:y|ies)|source code)\\b)"
+    -- an article or "its", adjectives, both or neither: "a public GitHub
+    -- repository", "its own GitHub repository"
+    article = "(?:an? |the |our |its |their )?(?:(?:public|private|open(?:[- ]source)?|official|shared|own) )*"
+    codeHost = "npm|crates|pypi|github|gitlab|maven|nuget|(?:package )?registry|repos?\\b|repositor(?:y|ies)"
 
 -- | A wallet, or the words of a wallet flow.
 walletPattern :: Regex

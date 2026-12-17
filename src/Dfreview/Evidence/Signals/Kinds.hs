@@ -11,10 +11,14 @@ module Dfreview.Evidence.Signals.Kinds
   ) where
 
 import Data.Map.Strict qualified as Map
+import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Evidence.Checklist.Words (Condition (..))
+import Dfreview.Evidence.Signals.Conditions (condition)
 import Dfreview.Evidence.Signals.Facts
+import Dfreview.Markdown (Link (..), links)
 import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI)
-import Dfreview.Text (sentenceList)
+import Dfreview.Text (lineRange, sentenceList)
 
 -- | The steps that need a node: update IDs, a CI run or log tied to the
 -- network words, or a deployment on a shared network.
@@ -42,36 +46,62 @@ runOutputPattern :: Regex
 runOutputPattern = regexI "\\btest result: ok\\b|\\b\\d+ (?:passed|passing)\\b"
 
 -- | A public URL of the deployment: a link whose label or line calls it
--- live or deployed on a host that is not a docs site or a registry.
+-- live, deployed, hosted or a demo, on a host that can serve it. It is
+-- missing only where the criteria say the delivery is live, deployed or
+-- hosted, and a milestone whose criteria put it on LocalNet, and do not
+-- say it is live, needs none, though one it links counts.
 deploymentUrl :: Facts -> Answer
 deploymentUrl facts
-  | matches liveWordPattern (criteriaText facts) || matches deployedPattern (criteriaText facts) =
-      case deploymentLink of
-        Just url -> Yes ("the deployment at " <> url)
-        Nothing -> No "No public URL of the deployment is given."
+  | ((_, url) : _) <- deploymentLinks (allText facts) = Yes ("the deployment at " <> url)
+  | matches (regexI "\\blocalnet\\b") criteria && not live = CannotTell
+  | live || matches deployedPattern criteria = No "No public URL of the deployment is given."
   | otherwise = CannotTell
   where
-    deploymentLink = firstMatch deployedLinkPattern (allText facts)
-
--- | The criteria say the delivery is live.
-liveWordPattern :: Regex
-liveWordPattern =
-  regexI
-    ( "\\b(?:is|are|be|been|goes|go|going|went|now)\\s+live\\b|\\bgo(?:es|ing)?-live\\b"
-        <> "|\\blive\\s+(?:on|at)\\b|\\blive\\s+in\\s+production\\b"
-    )
+    criteria = criteriaText facts
+    live = condition CondCriteriaSayLive facts
 
 -- | The criteria say a deployment.
 deployedPattern :: Regex
 deployedPattern = regexI "\\b(deployed|deployment of|hosted)\\b"
 
--- | A link to a host that is not a docs site or a registry, called live
--- or deployed.
-deployedLinkPattern :: Regex
-deployedLinkPattern =
+-- | Each link of the text that its line calls live, deployed, hosted or a
+-- demo, with that line. The delivery's code, a registry, a local address,
+-- a video, docs and the Fund's and the network's own sites deploy
+-- nothing of it, and neither does a link whose label calls it docs or a
+-- guide.
+deploymentLinks :: Text -> [(Text, Text)]
+deploymentLinks text =
+  [ (line, url)
+  | link <- links text
+  , let url = linkUrl link
+  , Just line <- [lineRange (linkLine link) (linkLine link) text]
+  , matches deployedWordPattern line
+  , "https://" `T.isPrefixOf` url || "http://" `T.isPrefixOf` url
+  , not (any (`matches` url) [notDeployedPattern, videoPattern, docsHostPattern])
+  , not (matches guidePattern (linkLabel link))
+  ]
+
+-- | The words that call a link the deployment.
+deployedWordPattern :: Regex
+deployedWordPattern = regexI "\\b(?:live|deployed|hosted|demo)\\b"
+
+-- | An address of the delivery's code, a registry, the Fund's and the
+-- network's own sites, as the Featured App board, or a local address,
+-- which no reviewer can open.
+notDeployedPattern :: Regex
+notDeployedPattern =
   regexI
-    ( "\\b(?:live|deployed|hosted|demo)\\b[^\\n]{0,80}(?:https?://(?!docs\\.|github\\.com|npmjs\\.com"
-        <> "|crates\\.io|pypi\\.org)[\\w.-]+)"
+    ( "^https?://(?:[\\w-]+\\.)*(?:github\\.com|githubusercontent\\.com|npmjs\\.com|crates\\.io|pypi\\.org"
+        <> "|canton\\.foundation|canton\\.network|sync\\.global)\\b"
+        <> "|^https?://(?:(?:[\\w-]+\\.)*localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::1\\])(?![\\w.-])"
+    )
+
+-- | The words of a link's label that call it docs or a guide.
+guidePattern :: Regex
+guidePattern =
+  regexI
+    ( "\\b(?:guides?|docs?|documentation|tutorials?|instructions?|how[- ]to|setup|walkthrough|readme"
+        <> "|quick-?start|getting[- ]started)\\b"
     )
 
 -- | One paragraph that says which wallet the flow was tested with, on

@@ -168,10 +168,55 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` False
       condition CondCriteriaPromiseVersion (factsOf (reviewOf ["Deliver the SDK with tests."] "The crate `acme-core@1.2.3` is on crates.io." []) [])
         `shouldBe` False
+
+  describe "the signal that the report gives the public URL of the deployment" $ do
+    it "finds a link its line calls live, whichever words of the criteria made the milestone a deployed one" $
+      signal SignalDeploymentUrl (factsOf (reviewOf ["One working example dApp."] "The dApp is live at https://demo.acme.org" []) [])
+        `shouldBe` Yes "the deployment at https://demo.acme.org"
+
+    it "takes no video, docs site or code host for the deployment" $
+      signal SignalDeploymentUrl (factsOf (reviewOf ["The dApp is deployed."] (T.unlines ["Demo video: https://youtu.be/abc123", "Live docs: https://acme.github.io/sdk", "Deployed code: https://github.com/acme/dapp"]) []) [])
+        `shouldBe` No "No public URL of the deployment is given."
+
+    it "takes no local address for the public URL" $
+      signal SignalDeploymentUrl (factsOf (reviewOf ["The dApp is deployed."] (T.unlines ["Demo: http://127.0.0.1:3000", "Live demo at http://localhost:3000", "Live on LocalNet: http://wallet.localhost:2000", "Hosted at http://0.0.0.0:8080", "Deployed at [the node](http://[::1]:3000)"]) []) [])
+        `shouldBe` No "No public URL of the deployment is given."
+
+    it "asks no URL of a milestone whose criteria put it on LocalNet alone" $
+      signal SignalDeploymentUrl (factsOf (reviewOf ["The dashboard is deployed on LocalNet."] "" []) [])
+        `shouldBe` CannotTell
+
+    it "finds the deployment a report links where the criteria also name LocalNet" $
+      signal SignalDeploymentUrl (factsOf (reviewOf ["Deploy the explorer to DevNet; run its tests on LocalNet."] "Live on DevNet: https://explorer.acme.io" []) [])
+        `shouldBe` Yes "the deployment at https://explorer.acme.io"
+
+    it "asks the URL of a milestone deployed to TestNet whose tests run on LocalNet" $
+      signal SignalDeploymentUrl (factsOf (reviewOf ["The explorer is deployed to TestNet; its tests run on LocalNet."] "" []) [])
+        `shouldBe` No "No public URL of the deployment is given."
+
+    it "asks no URL of an SDK whose criteria name a dApp only in passing, and asks it of one deployed to TestNet" $ do
+      signal SignalDeploymentUrl (factsOf (reviewOf ["A Go SDK, aligned upstream with wallet and dApp interoperability."] "" []) [])
+        `shouldBe` CannotTell
+      signal SignalDeploymentUrl (factsOf (reviewOf ["A Go SDK, with a demo dApp deployed to TestNet."] "" []) [])
+        `shouldBe` No "No public URL of the deployment is given."
+
+  describe "the condition that the criteria say the delivery is live" $ do
+    it "does not hold for code on a code host or a registry, with an adjective before it or none, and holds for a deployment" $ do
+      filter saysLive ["Source code hosted on a public GitHub repository.", "Source code hosted on its own GitHub repository.", "A publicly available npm package.", "The SDK is publicly available as an npm package."]
+        `shouldBe` []
+      filter (not . saysLive) ["The explorer is deployed to DevNet.", "The explorer is hosted at https://explorer.acme.io.", "The explorer is publicly available.", "The explorer is publicly available on MainNet."]
+        `shouldBe` []
+
+    it "does not hold for other teams' use in production" $ do
+      condition CondCriteriaSayLive (factsOf (reviewOf ["At least 5 Featured Apps use the SDK in production on MainNet."] "" []) [])
+        `shouldBe` False
+      condition CondCriteriaSayLive (factsOf (reviewOf ["The indexer runs in production on MainNet."] "" []) [])
+        `shouldBe` True
   where
     isYes = \case
       Yes _ -> True
       _ -> False
+    saysLive criterion = condition CondCriteriaSayLive (factsOf (reviewOf [criterion] "" []) [])
     -- the answer for a guessed acme/sdk, after a later comment that says this
     afterLater body = signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [commentOf 2 body]} [])
     steps body = signal SignalTestSteps (factsOf (reviewOf [] body []) [])

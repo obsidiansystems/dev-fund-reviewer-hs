@@ -6,7 +6,7 @@
 -- audit, adoption, a period of upkeep, a performance run — are read from
 -- the first clause of each item alone, so a remark after the semicolon
 -- types no milestone.
-module Dfreview.Evidence.Kinds (milestoneKinds, leadOf) where
+module Dfreview.Evidence.Kinds (milestoneKinds, leadOf, ownProduction) where
 
 import Data.Set (Set)
 import Data.Set qualified as Set
