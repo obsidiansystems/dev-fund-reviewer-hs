@@ -33,7 +33,8 @@ data LinkKind
     LinkTree Text Text Text
   | -- | A commit: repository, hash as written.
     LinkCommit Text Text
-  | -- | A release tag: repository, tag.
+  | -- | A release tag: repository, tag. A tag of which no release was
+    -- made has the same page, which shows the tag alone.
     LinkRelease Text Text
   | -- | A pull request: repository, number.
     LinkPull Text Int

@@ -141,13 +141,16 @@ pullCheck input link repo number = do
 
 existsCheck :: CheckInput -> Link -> LinkKind -> Text -> IO [Check]
 existsCheck input link kind path = do
-  answer <- ghExists (inputGitHub input) path
-  pure $ case answer of
-    Left err -> [unread input link (describeError err)]
-    Right True -> [finding input link Pass "link opens" Nothing]
-    Right False -> case kind of
-      LinkRepo _ -> [notShown input link]
-      _ -> [finding input link Fail "The delivery report cites it, but GitHub does not have it." (Just Absent)]
+  found <- ghExists (inputGitHub input) path
+  answer <- case (kind, found) of
+    (LinkRelease repo tag, Right False) -> ghExists (inputGitHub input) ("repos/" <> repo <> "/git/ref/tags/" <> tag)
+    _ -> pure found
+  case answer of
+    Left err | not (noSuchRef err) -> pure [unread input link (describeError err)]
+    Right True -> pure [finding input link Pass "link opens" Nothing]
+    _ -> case kind of
+      LinkRepo _ -> pure [notShown input link]
+      _ -> maybe (pure [finding input link Fail "The delivery report cites it, but GitHub does not have it." (Just Absent)]) (gone input link) (linkRepo kind)
 
 -- | A file or folder of a repository the review does not deliver.
 otherPath :: CheckInput -> Link -> Text -> Text -> Text -> IO [Check]
