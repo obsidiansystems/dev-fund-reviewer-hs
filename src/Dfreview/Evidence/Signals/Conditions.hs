@@ -10,7 +10,7 @@ import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Regex (Regex, matches, regexI)
+import Dfreview.Regex (Regex, matches, regexI, replaceAll)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..))
@@ -82,16 +82,44 @@ publishPattern =
     )
 
 -- | The criteria promise a version: a package, or a version named beside
--- the words for publishing or releasing it.
+-- the words for publishing or releasing it. A package that only the
+-- report names is no promise, and neither a licence's version ("released
+-- under Apache 2.0") nor the platform's ("published with support for
+-- Canton 3.4") is the delivery's.
 criteriaPromiseVersion :: Facts -> Bool
 criteriaPromiseVersion facts =
-  matches packageClaimPattern (allText facts)
-    || matches promiseVersionPattern (criteriaText facts)
+  matches packageClaimPattern criteria
+    || matches promiseVersionPattern (replaceAll platformPattern "the platform" (replaceAll licencePattern "the licence" criteria))
+  where
+    criteria = criteriaText facts
 
--- | A version named beside the words for publishing or releasing it.
+-- | A version named beside the words for publishing or releasing it,
+-- after them or before.
 promiseVersionPattern :: Regex
 promiseVersionPattern =
-  regexI "\\b(?:publish\\w*|releas\\w*)\\b[^.\\n]{0,60}\\bv?\\d+\\.\\d+(?:\\.\\d+)?\\b"
+  regexI
+    ( "\\b(?:publish\\w*|releas\\w*)\\b[^.\\n]{0,60}\\bv?\\d+\\.\\d+(?:\\.\\d+)?\\b"
+        <> "|\\bv\\d+\\.\\d+(?:\\.\\d+)?\\b[^.\\n]{0,40}\\b(?:publish\\w*|releas\\w*|on npm|on crates\\.io|on pypi)\\b"
+    )
+
+-- | A licence named with its version: "Apache 2.0", "AGPL-3.0-or-later",
+-- "CC BY-SA 4.0".
+licencePattern :: Regex
+licencePattern =
+  regexI
+    ( "\\b(?:Apache|A?GPL|LGPL|MPL|EPL|EUPL|CC[- ]?BY(?:-(?:SA|NC|ND))*)(?:[\\s,-]+(?:Licen[cs]e|Version))*"
+        <> "[\\s,-]*v?\\d+(?:\\.\\d+)*(?:-(?:only|or-later))?\\b"
+    )
+
+-- | The platform named with its version: "Canton 3.4", "Daml SDK 3.4.9",
+-- "Daml-LF 2.1", "Splice 0.5.1", "protocol version 34"; not the end of a
+-- longer name, as "acme-daml v1.0".
+platformPattern :: Regex
+platformPattern =
+  regexI
+    ( "(?<![\\w.@-])(?:(?:Canton|Daml(?:[\\s-]+(?:SDK|LF))?|Splice)(?:[\\s-]+(?:protocol|version))*|protocol[\\s-]+version)"
+        <> "[\\s-]*v?\\d+(?:\\.\\d+)*\\b"
+    )
 
 -- | A sentence names an audit as the delivery, with no word that says the
 -- audit is only being prepared for.

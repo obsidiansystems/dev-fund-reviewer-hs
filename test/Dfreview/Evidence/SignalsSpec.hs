@@ -143,6 +143,31 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "credits a paragraph on the security review that holds a link" $
       signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
         `shouldBe` Yes "a paragraph on security, with a link"
+
+  describe "the condition that the criteria promise a version" $ do
+    it "holds for a version named before or after the word for publishing it" $ do
+      condition CondCriteriaPromiseVersion (factsOf (reviewOf ["Release v2.0.0 of the SDK on npm."] "" []) [])
+        `shouldBe` True
+      condition CondCriteriaPromiseVersion (factsOf (reviewOf ["`@acme/sdk` v1.0 published to npm"] "" []) [])
+        `shouldBe` True
+
+    it "does not hold for a version of the platform, and holds for the delivery's own beside it" $ do
+      condition CondCriteriaPromiseVersion (factsOf (reviewOf ["Publish the SDK to npm with support for Canton 3.4."] "" []) [])
+        `shouldBe` False
+      condition CondCriteriaPromiseVersion (factsOf (reviewOf ["Release the bindings for Daml SDK 3.4.9, Daml-LF 2.1, Splice 0.5.1 and protocol version 34."] "" []) [])
+        `shouldBe` False
+      condition CondCriteriaPromiseVersion (factsOf (reviewOf ["Publish v2.0 of the SDK for Canton 3.4."] "" []) [])
+        `shouldBe` True
+
+    it "holds for a version of a package whose name ends in the platform's" $
+      condition CondCriteriaPromiseVersion (factsOf (reviewOf ["Release acme-daml v1.0 to npm."] "" []) [])
+        `shouldBe` True
+
+    it "does not hold for a licence's version or for a package only the report names" $ do
+      condition CondCriteriaPromiseVersion (factsOf (reviewOf ["All code is released under the Apache 2.0 licence."] "" []) [])
+        `shouldBe` False
+      condition CondCriteriaPromiseVersion (factsOf (reviewOf ["Deliver the SDK with tests."] "The crate `acme-core@1.2.3` is on crates.io." []) [])
+        `shouldBe` False
   where
     isYes = \case
       Yes _ -> True
