@@ -100,7 +100,21 @@ phaseCommand command phase = case phase of
 envOf :: Text -> Phase -> [(Text, Text)]
 envOf proxyUrl phase = commonEnv <> proxyVars
   where
-    commonEnv = [("HOME", "/w/home"), ("CI", "1"), ("GIT_TERMINAL_PROMPT", "0")]
+    commonEnv =
+      [ ("HOME", "/w/home")
+      , ("CI", "1")
+      , ("GIT_TERMINAL_PROMPT", "0")
+      , -- corepack runs the manager the plan picked, whatever packageManager names, and leaves package.json as delivered
+        ("COREPACK_ENABLE_STRICT", "0")
+      , ("COREPACK_ENABLE_AUTO_PIN", "0")
+      , -- phase 2 runs the Yarn release phase 1 ran, not the project's own one that yarnPath in .yarnrc.yml names
+        ("YARN_IGNORE_PATH", "1")
+      , -- the same Yarn cache in both phases, though only phase 2 has .yarnrc.yml, which can name another
+        ("YARN_ENABLE_GLOBAL_CACHE", "false")
+      , ("YARN_CACHE_FOLDER", "/w/yarn-cache")
+      , -- the telemetry host is not an approved package source
+        ("YARN_ENABLE_TELEMETRY", "0")
+      ]
     proxyVars = case phase of
       Fetch ->
         [ ("HTTPS_PROXY", proxyUrl)
@@ -111,6 +125,8 @@ envOf proxyUrl phase = commonEnv <> proxyVars
         , ("no_proxy", "localhost,127.0.0.1,::1")
         , -- corepack downloads pnpm and Yarn with Node's own fetch, which reads the proxy variables only when this is set
           ("NODE_USE_ENV_PROXY", "1")
+        , -- Yarn 2 and later read the proxy only from their own setting
+          ("YARN_HTTPS_PROXY", proxyUrl)
         ]
       Test -> [("COREPACK_ENABLE_NETWORK", "0"), ("CARGO_NET_OFFLINE", "true"), ("npm_config_offline", "true")]
 
