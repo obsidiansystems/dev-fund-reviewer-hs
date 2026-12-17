@@ -6,13 +6,14 @@ module Dfreview.Post.Render.Evidence (evidenceSection) where
 
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (plural)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), missingItems)
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), missingItems)
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 
 -- | The section, as lines. A review with no evidence check has no section.
@@ -31,6 +32,8 @@ evidenceSection issue review = case reviewEvidence review of
               <> [""]
               <> stopLines (reviewDailyRuns review) (evidenceStop evidence) (missingItems completeness)
               <> [""]
+              <> cantVerifyLines issue completeness
+              <> alsoAsked issue completeness
 
 -- | The heading's word: what the evidence check found.
 stateWord :: Bool -> [CheckedItem] -> Text
@@ -74,6 +77,35 @@ missingLine issue item =
     <> sentence (plain 400 (fromMaybe "" (checkedWhy item)))
     <> " "
     <> sentence (plain 300 (checkedAsk item))
+
+-- | The items asked only for criteria whose evidence went to the
+-- committee, which are Can't verify and do not stop the review.
+cantVerifyLines :: Int -> Completeness -> [Text]
+cantVerifyLines issue completeness
+  | null held = []
+  | otherwise =
+      ["These are asked for only for criteria whose evidence went to the committee, so they are Can't verify and do not stop the review:", ""]
+        <> map (itemLine issue) held
+        <> [""]
+  where
+    held = [item | item <- completenessItems completeness, checkedState item == CantVerify]
+
+-- | The missing items that do not stop the review, in a fold: each with
+-- its title and why it is missing.
+alsoAsked :: Int -> Completeness -> [Text]
+alsoAsked issue completeness
+  | null others = []
+  | otherwise =
+      ["<details><summary>Reviewers have also asked for these on this kind of milestone (" <> T.pack (show (length others)) <> "). They do not stop the review.</summary>", ""]
+        <> map (itemLine issue) others
+        <> ["", "</details>", ""]
+  where
+    others = [item | item <- completenessItems completeness, checkedState item == Missing, not (checkedBlocks item)]
+
+-- | An item's line outside the list of what stops the review: its id, its
+-- title and why the report does not give it.
+itemLine :: Int -> CheckedItem -> Text
+itemLine issue item = "- `" <> lineId issue "evidence" (checkedId item) <> "` " <> sentence (plain 160 (checkedTitle item)) <> " " <> sentence (plain 300 (fromMaybe "" (checkedWhy item)))
 
 -- | Why the review stopped or went on, and, when the evidence check
 -- stopped it, how to start it again by editing the report.

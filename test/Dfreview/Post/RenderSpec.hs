@@ -232,6 +232,18 @@ spec = do
       withEvidence [item] [statement]
         `shouldSatisfy` T.isInfixOf "A2, \"Errors are explained.\": the report gives only a statement for it, with nothing a reviewer can open."
 
+    it "lists the missing items that do not stop the review in a fold of their own" $ do
+      let versions = CheckedItem{checkedId = "EC-02", checkedTitle = "Required and supported versions", checkedState = Missing, checkedBlocks = False, checkedWhy = Just "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version.", checkedAsk = "State the Daml SDK, Canton and toolchain versions"}
+          comment = withEvidence [versions] []
+      comment `shouldSatisfy` T.isInfixOf "Reviewers have also asked for these on this kind of milestone (1). They do not stop the review."
+      comment `shouldSatisfy` T.isInfixOf "Required and supported versions. The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
+
+    it "lists the items asked only for criteria whose evidence went to the committee" $ do
+      let nodeSteps = CheckedItem{checkedId = "EC-08", checkedTitle = "Steps that need a node, and proof they ran", checkedState = CantVerify, checkedBlocks = False, checkedWhy = Just "No network, steps, log or update IDs are given for the steps that need a node.", checkedAsk = "Say which network and how it starts"}
+          held = withEvidence [nodeSteps] []
+      held `shouldSatisfy` T.isInfixOf "so they are Can't verify and do not stop the review:"
+      held `shouldSatisfy` T.isInfixOf "Steps that need a node, and proof they ran. No network, steps, log or update IDs are given for the steps that need a node."
+
     it "writes a gate line" $ do
       body `shouldSatisfy` T.isInfixOf "**Gate one**"
       body `shouldSatisfy` T.isInfixOf "Pass"
