@@ -1,7 +1,8 @@
 -- | What one milestone's measurement run left, read from a run folder
 -- written by @dfreview review \<n\> --dry-run --mode measure --as-of
 -- \<cutoff\>@. The eval reads only the files of the jobs that decide: the
--- checks, the evidence check, and the model passes' verdicts.
+-- checks, the evidence check, and the verdicts as the verify job posts
+-- them after its second read.
 module Dfreview.Eval.Run
   ( EvalRecord (..)
   , readRecord
@@ -13,7 +14,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Json (readJsonFile)
-import Dfreview.Types.Artifacts (AssessArtifact (..), EvidenceArtifact (..), StaticAnalysisArtifact (..))
+import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Verdict (Assessment)
 import Dfreview.Types.Writes (StartArtifact (..))
 import System.FilePath ((</>))
@@ -49,19 +50,19 @@ readRecord dir = do
   start <- readJsonFile (dir </> "start.json")
   checks <- readJsonFile (dir </> "checks.json")
   evidence <- readJsonFile (dir </> "evidence.json")
-  assess <- readJsonFile (dir </> "assess.json")
-  pure $ case (start, checks, evidence, assess) of
+  posted <- readJsonFile (dir </> "verdicts.json")
+  pure $ case (start, checks, evidence, posted) of
     (Left err, _, _, _) -> Left err
     (_, Left err, _, _) -> Left err
     (_, _, Left err, _) -> Left err
     (_, _, _, Left err) -> Left err
-    (Right s, Right c, Right e, Right a) ->
+    (Right s, Right c, Right e, Right v) ->
       Right
         EvalRecord
           { recordIssue = startIssue s
           , recordCutoff = fmap (T.pack . iso8601Show) (startAsOf s)
           , recordChecks = Just c
           , recordEvidence = Just e
-          , recordAssessment = assessAssessment a
+          , recordAssessment = Just v
           , recordError = Nothing
           }

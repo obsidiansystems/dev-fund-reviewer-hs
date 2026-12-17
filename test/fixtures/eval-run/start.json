@@ -1,0 +1,15 @@
+{
+  "areas": [],
+  "asOf": "2026-06-30T13:03:42Z",
+  "bot": {"commit": "0123456789abcdef", "login": "bot", "version": "0.3.0"},
+  "champions": [],
+  "deadline": "2026-12-01T01:00:00Z",
+  "go": true,
+  "grantees": [],
+  "issue": 7,
+  "reason": "",
+  "reviewers": [],
+  "run": {"at": "2026-12-01T00:00:00Z", "attempt": 1, "charged": false, "force": true, "id": 1, "local": true, "mode": "measure", "trigger": "manual"},
+  "state": {"issue": 7, "linked": [], "runs": [], "tagged": []},
+  "tagging": {"areas": {}, "maxTags": 3, "never": [], "topics": []}
+}

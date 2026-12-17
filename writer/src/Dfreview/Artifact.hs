@@ -33,7 +33,7 @@ import System.Environment (lookupEnv)
 import System.FilePath ((</>))
 
 -- | The artifacts of a review, in the order the jobs write them.
-data Name = Start | Checks | Evidence | Investigate | Queued | Sandbox | Assess | Final | Publish | Manifest
+data Name = Start | Checks | Evidence | Investigate | Queued | Sandbox | Assess | Final | Verdicts | Publish | Manifest
   deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 -- | @start.json@, @checks.json@, ...
@@ -50,6 +50,7 @@ baseName = \case
   Sandbox -> "sandbox"
   Assess -> "assess"
   Final -> "final"
+  Verdicts -> "verdicts"
   Publish -> "publish"
   Manifest -> "manifest"
 
