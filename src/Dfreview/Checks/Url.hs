@@ -6,8 +6,11 @@ module Dfreview.Checks.Url
   ( LinkKind (..)
   , classifyLink
   , linkRepo
+  , needsRefNames
+  , splitRef
   ) where
 
+import Data.Char (isHexDigit)
 import Data.Either (fromRight)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -21,9 +24,12 @@ import Text.Read (readMaybe)
 data LinkKind
   = -- | A repository's own page, @owner\/name@.
     LinkRepo Text
-  | -- | A file at a ref: repository, ref, path.
+  | -- | A file at a ref: repository, ref, path. The ref is the first part
+    -- after @blob@; a branch or tag whose name holds a slash takes more
+    -- of the path, which only the repository's refs tell ('splitRef').
     LinkBlob Text Text Text
-  | -- | A folder (or a repository) at a ref: repository, ref, path (empty for the root).
+  | -- | A folder (or a repository) at a ref: repository, ref, path (empty
+    -- for the root). The ref is read as a file's is.
     LinkTree Text Text Text
   | -- | A commit: repository, hash as written.
     LinkCommit Text Text
@@ -66,6 +72,41 @@ linkRepo = \case
   LinkActionRun repo _ -> Just repo
   LinkPage repo -> Just repo
   _ -> Nothing
+
+-- | Whether only the repository's branches and tags tell where a file or
+-- folder link's ref ends: the ref may take more than the link's first
+-- part, and that part is no full commit hash and not @HEAD@, which git
+-- gives no branch as its name and GitHub reads as the default branch.
+needsRefNames :: Bool -> [Text] -> Bool
+needsRefNames folder parts = case parts of
+  first : _ -> lastRefEnd folder parts > 1 && not (isHash 40 first) && first /= "HEAD"
+  [] -> False
+
+-- | The ref and the path of a file or folder link, from its parts after
+-- @blob@ or @tree@ and the names of the repository's branches and tags
+-- that start with its first part. The ref ends where the one branch or tag
+-- the parts name ends, else after a short commit hash; 'Left' says why the
+-- link is not read.
+splitRef :: Bool -> [Text] -> [Text] -> Either Text (Text, Text)
+splitRef folder parts names
+  | any (`elem` [".", ".."]) parts = Left "the link's path has a \".\" or \"..\" part"
+  | not (needsRefNames folder parts) = Right (refAt 1)
+  | otherwise = case [k | k <- [1 .. lastRefEnd folder parts], fst (refAt k) `elem` names] of
+      [k] -> Right (refAt k)
+      [] | any (isHash 7) (take 1 parts) -> Right (refAt 1)
+      [] -> Left "where the link's ref ends is not known: no branch or tag of the repository starts the link's path, and it does not start with a commit hash"
+      _ -> Left "where the link's ref ends is not known: the link's path starts with more than one branch or tag of the repository"
+  where
+    refAt k = (T.intercalate "/" (take k parts), T.intercalate "/" (drop k parts))
+
+-- | The last part of a file or folder link that its ref can take: a file
+-- link leaves its file's name to the path.
+lastRefEnd :: Bool -> [Text] -> Int
+lastRefEnd folder parts = if folder then length parts else max 1 (length parts - 1)
+
+-- | Whether a text is a commit hash of at least so many hexadecimal digits.
+isHash :: Int -> Text -> Bool
+isHash least text = T.length text >= least && T.length text <= 40 && T.all isHexDigit text
 
 -- | Read an address as one of the kinds above. Only the address is read,
 -- never the network.

@@ -1,11 +1,28 @@
 -- | Tests of reading the addresses a report cites.
 module Dfreview.Checks.LinksSpec (spec) where
 
-import Dfreview.Checks.Url (LinkKind (..), classifyLink)
-import Test.Hspec (Spec, describe, it, shouldBe)
+import Data.Either (isLeft)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, needsRefNames, splitRef)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
-spec = describe "classifyLink" $ do
+spec = do
+  describe "classifyLink" classifyLinkSpec
+  describe "splitRef" $ do
+    it "ends a ref that holds a slash where the repository's branch ends" $
+      splitRef True ["review", "issue-554-regressions"] ["review/issue-554-regressions"]
+        `shouldBe` Right ("review/issue-554-regressions", "")
+    it "takes a short commit hash for the ref when no branch or tag starts the path" $
+      splitRef False ["0a1b2c3", "src", "Main.hs"] [] `shouldBe` Right ("0a1b2c3", "src/Main.hs")
+    it "does not split a path that no branch, tag or commit hash starts" $
+      splitRef False ["feature", "src", "Main.hs"] ["feature-old"] `shouldSatisfy` isLeft
+  describe "needsRefNames" $
+    it "reads no branches or tags where the address alone ends the ref" $
+      map (needsRefNames False) [["main", "README.md"], ["0123456789abcdef0123456789abcdef01234567", "src", "Main.hs"], ["HEAD", "src", "Main.hs"], ["main", "src", "Main.hs"]]
+        `shouldBe` [False, False, False, True]
+
+classifyLinkSpec :: Spec
+classifyLinkSpec = do
   it "reads a repository page" $
     classifyLink "https://github.com/acme/tool"
       `shouldBe` LinkRepo "acme/tool"

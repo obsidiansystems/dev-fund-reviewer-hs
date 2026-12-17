@@ -6,16 +6,20 @@
 -- checked: they point at the issue and the proposal, not at evidence.
 module Dfreview.Checks.Links (linkChecks) where
 
+import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.List (find)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Dfreview.Checks.Delivered (noSuchRef)
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Paths (pathInFiles)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo)
+import Dfreview.Checks.Paths (exactPathInFiles)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, needsRefNames, splitRef)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (check)
-import Dfreview.GitHub (Pull (..), PullState (..), describeError, getPull, ghExists)
+import Dfreview.GitHub (GhError (..), GitHub, Pull (..), PullState (..), describeError, getPull, ghExists, ghGet)
 import Dfreview.Http (Response (..), httpGet)
 import Dfreview.Markdown (Link (..), links, ownText)
 import Dfreview.Registry (versionHistory)
@@ -24,6 +28,7 @@ import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 import Dfreview.Workspace (workspaceFiles)
+import Network.HTTP.Types.URI (urlEncode)
 
 -- | The link checks of the delivery report: each link up to the read limit,
 -- then a note for the links the limit left out.
@@ -45,8 +50,8 @@ linkCheck input (link, kind)
   | fmap T.toLower (linkRepo kind) == Just (T.toLower fundRepo) = pure []
   | otherwise = case kind of
       LinkSkip _ -> pure []
-      LinkBlob repo _ path -> deliveredOr input link repo (\target -> deliveredPath input link target path)
-      LinkTree repo _ path -> deliveredOr input link repo (\target -> deliveredPath input link target path)
+      LinkBlob repo ref path -> fileCheck input link repo False ref path
+      LinkTree repo ref path -> fileCheck input link repo True ref path
       LinkPull repo number -> pullCheck input link repo number
       LinkRepo repo -> existsCheck input link kind ("repos/" <> repo)
       LinkCommit repo sha -> existsCheck input link kind ("repos/" <> repo <> "/commits/" <> sha)
@@ -62,13 +67,32 @@ linkCheck input (link, kind)
       LinkPypi name -> registryCheck input link "PyPI" Pypi name
       LinkWeb -> webCheck input link
 
--- | A link into a repository the review delivered is checked against the
--- files on disk; any other repository is checked through the API.
-deliveredOr :: CheckInput -> Link -> Text -> (Target -> Maybe [FilePath] -> IO [Check]) -> IO [Check]
-deliveredOr input link repo whenDelivered =
-  case targetOf (inputContext input) repo of
-    Just target -> whenDelivered target (workspaceFiles (inputWorkspace input) (targetRepo target))
-    Nothing -> existsCheck input link (LinkRepo repo) ("repos/" <> repo)
+-- | A link to a file or folder. A ref may hold slashes, so the repository's
+-- branches and tags tell where it ends, and until they do the link is not read.
+fileCheck :: CheckInput -> Link -> Text -> Bool -> Text -> Text -> IO [Check]
+fileCheck input link repo folder first rest = do
+  let parts = first : filter (not . T.null) (T.splitOn "/" rest)
+  names <- if needsRefNames folder parts then refNames (inputGitHub input) repo first else pure (Right [])
+  case splitRef folder parts <$> names of
+    Left GhNotFound -> pure [notShown input link]
+    Left err -> pure [unread input link ("the branches and tags of " <> repo <> " could not be read: " <> describeError err)]
+    Right (Left why) -> pure [unread input link why]
+    Right (Right (ref, path)) -> case targetOf (inputContext input) repo of
+      Just target -> deliveredPath input link target path (workspaceFiles (inputWorkspace input) (targetRepo target))
+      Nothing -> otherPath input link repo ref path
+
+-- | The names of a repository's branches and tags that start with a text.
+refNames :: GitHub -> Text -> Text -> IO (Either GhError [Text])
+refNames gh repo start = fmap concat . sequence <$> mapM named ["heads", "tags"]
+  where
+    named space =
+      fmap (mapMaybe (T.stripPrefix ("refs/" <> space <> "/") . refAnswerName)) <$> ghGet gh ("repos/" <> repo <> "/git/matching-refs/" <> space <> "/" <> escaped start)
+
+-- | A ref as GitHub lists it, by its whole name, such as @refs/heads/main@.
+newtype RefAnswer = RefAnswer {refAnswerName :: Text}
+
+instance FromJSON RefAnswer where
+  parseJSON = withObject "ref" $ \o -> RefAnswer <$> o .: "ref"
 
 -- | A link to a file or folder of a delivered repository. A link with no
 -- path is a link to the repository itself.
@@ -84,7 +108,7 @@ deliveredPath input link target path files
 
 pathCheck :: CheckInput -> Link -> Target -> Text -> [FilePath] -> IO [Check]
 pathCheck input link target path files
-  | pathInFiles files path = pure [finding input link Pass ("the path is in " <> commitOf target) Nothing]
+  | exactPathInFiles files path = pure [finding input link Pass ("the path is in " <> commitOf target) Nothing]
   | otherwise =
       pure
         [ finding
@@ -124,6 +148,23 @@ existsCheck input link kind path = do
     Right False -> case kind of
       LinkRepo _ -> [notShown input link]
       _ -> [finding input link Fail "The delivery report cites it, but GitHub does not have it." (Just Absent)]
+
+-- | A file or folder of a repository the review does not deliver.
+otherPath :: CheckInput -> Link -> Text -> Text -> Text -> IO [Check]
+otherPath input link repo ref path = do
+  answer <- ghExists (inputGitHub input) address
+  case answer of
+    Right True -> pure [finding input link Pass "link opens" Nothing]
+    Left err | not (noSuchRef err) -> pure [unread input link (describeError err)]
+    _ -> gone input link repo
+  where
+    address
+      | T.null path = "repos/" <> repo <> "/commits/" <> escaped ref
+      | otherwise = "repos/" <> repo <> "/contents/" <> T.intercalate "/" (map escaped (T.splitOn "/" path)) <> "?ref=" <> escaped ref
+
+-- | One part of an address, with every character but @A-Za-z0-9-_.~@ escaped.
+escaped :: Text -> Text
+escaped = TE.decodeLatin1 . urlEncode True . TE.encodeUtf8
 
 pageCheck :: CheckInput -> Link -> Text -> IO [Check]
 pageCheck input link repo = do
