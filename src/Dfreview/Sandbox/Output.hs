@@ -15,6 +15,7 @@ module Dfreview.Sandbox.Output
   , toolchainTooOld
   , buildExit
   , classify
+  , notStarted
   ) where
 
 import Data.Char (digitToInt, isSpace)
@@ -159,6 +160,23 @@ classify fetch test = case test of
               <> " of them printed that they skipped their work"
           )
         Nothing -> (Pass, "the project's own command exited 0")
+
+-- | Why docker did not start a phase's container, if it did not. Docker
+-- exits 125 when it cannot create or start a container, which then is not
+-- there or shows the year 1 as its start time; a command that ran in it
+-- and exited 125 itself shows a real one. The reason quotes docker's error.
+notStarted
+  :: Maybe Int
+  -- ^ How the docker command ended.
+  -> Maybe Text
+  -- ^ The container's start time as @docker inspect@ gives it, or
+  -- 'Nothing' when there is no container.
+  -> Text
+  -- ^ What the docker command printed.
+  -> Maybe Text
+notStarted exit startedAt logText
+  | exit == Just 125 && maybe True (T.isPrefixOf "0001-01-01") startedAt = Just ("docker could not start its container: " <> failLine logText)
+  | otherwise = Nothing
 
 -- | Whether the container was killed for its memory, which its log or its
 -- exit shows.

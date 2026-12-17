@@ -121,3 +121,14 @@ spec = describe "Dfreview.Sandbox.Output" $ do
 
     it "passes a run that printed a compiler's warning-like line but ended cleanly" $
       fst (ended 0 "note: error[E0425] is explained in the docs\ntest result: ok. 2 passed; 0 failed; 0 ignored") `shouldBe` Pass
+
+  describe "a container docker did not start" $ do
+    let refusal = "Unable to find image 'sha256:0123' locally\ndocker: Error response from daemon: pull access denied for sha256, repository does not exist.\nSee 'docker run --help'.\n"
+
+    it "is not run, and quotes docker's error, when it has no start time" $ do
+      notStarted (Just 125) Nothing refusal
+        `shouldBe` Just "docker could not start its container: docker: Error response from daemon: pull access denied for sha256, repository does not exist."
+      notStarted (Just 125) (Just "0001-01-01T00:00:00Z") refusal `shouldNotBe` Nothing
+
+    it "ran when it has a start time, though its own command exited 125" $
+      notStarted (Just 125) (Just "2026-12-12T17:13:15.512Z") "exit 125" `shouldBe` Nothing
