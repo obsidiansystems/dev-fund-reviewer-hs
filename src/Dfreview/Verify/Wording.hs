@@ -13,7 +13,12 @@
 -- or digit outside ASCII, other than in a name between backquotes, is
 -- refused. That covers every letter of another alphabet that looks like a
 -- Latin one, without a list of them.
-module Dfreview.Verify.Wording (checkSentence) where
+--
+-- The words the model chose for a claim's source are no sentence of the
+-- bot, though the comment shows them among its sources: only the checks
+-- that keep it from telling the committee how to decide hold them
+-- ('checkPhrase').
+module Dfreview.Verify.Wording (checkSentence, checkPhrase) where
 
 import Data.Char (isAlphaNum, isAscii)
 import Data.Text (Text)
@@ -31,16 +36,42 @@ checkSentence text
       Left ("write the sentence in plain English letters; \"" <> T.singleton letter <> "\" is not one, and a name that needs it goes between backquotes, without a blank")
   | Just mark <- firstMatch markup plain = Left (markupRefusal mark)
   | Just word <- firstMatch quality plain = Left ("the word \"" <> word <> "\" praises the work: say what was found")
-  | Just word <- firstMatch advice plain = Left ("\"" <> word <> "\" tells the committee how to decide: say what happened, or what a source says")
-  | Just word <- firstMatch recommendation plain = Left ("\"" <> word <> "\" is a recommendation: say what happened, or what a source says")
-  | Just [opening] <- captures order spoken = Left ("\"" <> opening <> "\" is an order: say what happened, or what a source says")
+  | Just why <- deciding plain spoken = Left (why <> ": say what happened, or what a source says")
   | otherwise = Right ()
   where
-    -- the lists of words read the sentence without its spans, the order
-    -- rule without its names, and the letter check reads both, since the
-    -- two may pair an odd backquote differently
-    plain = readAs (replaceAll codeSpan " " text)
-    spoken = readAs (replaceAll nameSpan " " text)
+    (plain, spoken) = readings text
+
+-- | Whether words the model chose for a claim's source, such as the path,
+-- name or tag an absence names, may stand among the comment's sources, or
+-- what in them may not. They are no sentence of the bot, so neither its
+-- length nor its quality words hold them, and the comment escapes links
+-- and mentions wherever it shows them. But they must not tell the
+-- committee how to decide, and so, as in a sentence, they hold no letter
+-- outside ASCII that could hide such a word.
+checkPhrase :: Text -> Either Text ()
+checkPhrase text
+  | Just letter <- T.find (\c -> isAlphaNum c && not (isAscii c)) (plain <> spoken) =
+      Left ("\"" <> T.singleton letter <> "\" is not a plain English letter, which only a name without a blank may hold")
+  | Just why <- deciding plain spoken = Left why
+  | otherwise = Right ()
+  where
+    (plain, spoken) = readings text
+
+-- | A text as the checks read it, as a reader sees it ('readAs'): without
+-- its spans between backquotes, for the lists of words, and without its
+-- names only, for the order rule. The letter check reads both, since the
+-- two may pair an odd backquote differently.
+readings :: Text -> (Text, Text)
+readings text = (readAs (replaceAll codeSpan " " text), readAs (replaceAll nameSpan " " text))
+
+-- | What in a text, read both ways, tells the committee how to decide:
+-- advice, a recommendation or an order.
+deciding :: Text -> Text -> Maybe Text
+deciding plain spoken
+  | Just word <- firstMatch advice plain = Just ("\"" <> word <> "\" tells the committee how to decide")
+  | Just word <- firstMatch recommendation plain = Just ("\"" <> word <> "\" is a recommendation")
+  | Just [opening] <- captures order spoken = Just ("\"" <> opening <> "\" is an order")
+  | otherwise = Nothing
 
 -- | A link, an @mention, a Markdown link or HTML.
 markup :: Regex

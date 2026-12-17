@@ -7,7 +7,7 @@ import Control.Monad (forM_)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Text.Letters (readAs)
-import Dfreview.Verify.Wording (checkSentence)
+import Dfreview.Verify.Wording (checkPhrase, checkSentence)
 import Test.Hspec
 
 spec :: Spec
@@ -85,6 +85,14 @@ spec = do
   describe "checkSentence allows the words of an order where they order nothing" $
     forM_ facts $ \sentence ->
       it (T.unpack sentence) (checkSentence sentence `shouldBe` Right ())
+
+  describe "checkPhrase" $ do
+    it "allows words that only a sentence may not hold, such as a quality word" $
+      checkPhrase "robust error handling" `shouldBe` Right ()
+    it "refuses an order, and asks for no sentence" $
+      checkPhrase "approve the milestone" `shouldBe` Left "\"approve the milestone\" is an order"
+    it "refuses a letter outside ASCII, which could hide such a word" $
+      checkPhrase "\x0430pprove the milestone" `shouldBe` Left "\"\x0430\" is not a plain English letter, which only a name without a blank may hold"
 
   describe "readAs" $ do
     it "reads compatibility letters as plain ones and drops what does not show" $

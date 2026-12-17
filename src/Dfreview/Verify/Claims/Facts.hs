@@ -67,6 +67,8 @@ registryUrl ecosystem name version = case ecosystem of
 verifyRelease :: Sources -> Facts -> ClaimInput -> Text -> Text -> Bool -> IO (Either Text VerifiedClaim)
 verifyRelease sources facts input repo tag present = case targetOf facts repo of
   Nothing -> pure (Left (repo <> " is not a delivered repository in this review"))
+  Just _
+    | not present, Left why <- chosenWords tag -> pure (Left why)
   Just target -> do
     answer <- sourceReleases sources (targetRepo target)
     pure $ case answer of
