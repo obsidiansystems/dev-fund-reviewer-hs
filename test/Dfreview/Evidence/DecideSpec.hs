@@ -223,6 +223,31 @@ spec = describe "Dfreview.Evidence.Decide" $ do
     [checkedState item | item <- completenessItems complete, checkedId item == "EC-08"] `shouldBe` [CantVerify]
     missingItems complete `shouldBe` []
 
+  it "decides node steps asked for a criterion whose evidence went to the committee and for one that says how the Fund decides: EC-08 is CantVerify" $ do
+    list <- theChecklist
+    let onTestNet = Criterion{criterionId = "A1", criterionKind = Acceptance, criterionText = "The demo runs on TestNet.", criterionLine = 1}
+        accepts = Criterion{criterionId = "A2", criterionKind = Acceptance, criterionText = "The committee accepts the milestone on LocalNet.", criterionLine = 2}
+        context =
+          theContext
+            { contextSpec = theSpec{M.specCriteria = [onTestNet, accepts]}
+            , contextDelivery = [aComment{reportBody = "The TestNet run and its logs went to the committee only."}]
+            }
+        private = EvidenceMap{evidenceMapFinished = True, evidenceMapMappings = [Mapping{mappingItem = "A1", mappingStatus = MapPrivate, mappingClaims = []}], evidenceMapClaims = []}
+    [checkedState item | item <- completenessItems (decide list context [] (Just private)), checkedId item == "EC-08"] `shouldBe` [CantVerify]
+
+  it "decides a guessed target when every criterion's evidence went to the committee: EC-G1, asked of every milestone, still blocks" $ do
+    list <- theChecklist
+    let private = EvidenceMap{evidenceMapFinished = True, evidenceMapMappings = [Mapping{mappingItem = ident, mappingStatus = MapPrivate, mappingClaims = []} | ident <- ["D1", "A1"]], evidenceMapClaims = []}
+        complete = decide list theContext{contextTargets = [aGuessedTarget]} [] (Just private)
+    [(checkedState item, checkedBlocks item) | item <- completenessItems complete, checkedId item == "EC-G1"] `shouldBe` [(Missing, True)]
+
+  it "counts in EC-G2's reason no criterion that only says how the Fund decides" $ do
+    list <- theChecklist
+    let accepts = Criterion{criterionId = "A2", criterionKind = Acceptance, criterionText = "The committee accepts the milestone.", criterionLine = 3}
+        context = theContext{contextSpec = theSpec{M.specCriteria = theCriteria <> [accepts]}}
+    [checkedWhy item | item <- completenessItems (decide list context [] (Just aFinishedMap)), checkedId item == "EC-G2"]
+      `shouldBe` [Just "No evidence is given for 1 of 2 criteria."]
+
   it "decides an unfinished map: EC-G2 is NotDecided and nothing blocks" $ do
     list <- theChecklist
     let complete = decide list theContext [] (Just anUnfinishedMap)
