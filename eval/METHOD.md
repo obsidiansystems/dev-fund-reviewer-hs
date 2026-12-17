@@ -135,7 +135,7 @@ The bar is 85%, computed in integers as `correct * 100 >= total * 85`. A report 
 
 ### What the Milestone 1 measurement counts
 
-The measurement scores this grant's own delivery and at least ten milestones of other grants, three of them with LocalNet steps that the bot ran (REQ-2 in `docs/requirements-m1.md`). Held-out milestones, their twins and the two teams' own milestones (the ledger's `team` and `teamAffiliated`) do not count.
+The measurement scores this grant's own delivery and at least ten milestones of other grants, three of them with LocalNet steps that the bot ran (REQ-2 in `docs/requirements-m1.md`). Held-out milestones, their twins and the two teams' own milestones (the ledger's `team` and `teamAffiliated`) other than this grant's do not count. Twins count once, through one with LocalNet steps where there is one; the scorer knows an issue's milestone from `eval/labels.json`, or else from an entry of the ledger that names the issue.
 
 The grader, or someone outside both teams whom the grader names, starts each run with the command of section 6 and `--actor` with their GitHub login. A run that names nobody, whose starter the Fund's lists make staff of either team, or whose start does not record whether staff started it, does not count, and the Milestone 1 totals leave it out.
 

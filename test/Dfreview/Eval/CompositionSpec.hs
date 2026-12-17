@@ -10,6 +10,7 @@ scored :: Bool -> Int -> Measured
 scored localnet issue =
   Measured
     { measuredIssue = issue
+    , measuredMilestone = Nothing
     , measuredRevealed = True
     , measuredLocalnet = localnet
     , measuredStarter = Just "grader"
@@ -62,6 +63,13 @@ spec = describe "Dfreview.Eval.Composition" $ do
     compositionOwn result `shouldBe` [900]
     compositionNotCounted result `shouldBe` [11, 12]
     length (compositionOther result) `shouldBe` 9
+
+  it "counts two issues of one milestone once, by the one with LocalNet steps" $ do
+    let twin localnet issue = (scored localnet issue){measuredMilestone = Just "98/1"}
+        result = made (scored False 900 : twin False 11 : twin True 12 : drop 3 others)
+    compositionNotCounted result `shouldBe` [11]
+    compositionLocalnet result `shouldBe` [12]
+    length (compositionOther result) `shouldBe` 8
 
   it "is not enough while there is no draw to show what is held out" $
     meetsComposition (composition (Set.fromList [900]) Set.empty Nothing (scored False 900 : others)) `shouldBe` False

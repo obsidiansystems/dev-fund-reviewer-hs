@@ -17,7 +17,8 @@ module Dfreview.Eval.Composition
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), decodeStrict', genericParseJSON, genericToJSON)
-import Data.List (sort)
+import Data.Function (on)
+import Data.List (nubBy, sort, sortOn)
 import Data.Maybe (isJust, isNothing)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -38,9 +39,12 @@ minOtherGrants = 10
 minLocalnet :: Int
 minLocalnet = 3
 
--- | One milestone of a measurement.
+-- | The run of one issue of a measurement.
 data Measured = Measured
   { measuredIssue :: Int
+  , measuredMilestone :: Maybe Text
+  -- ^ The milestone key the frame, or else a ledger entry, gives the issue,
+  -- which its twins share; 'Nothing' when neither gives one.
   , measuredRevealed :: Bool
   -- ^ The grader's second sheet exists, so the milestone's lines are scored.
   , measuredLocalnet :: Bool
@@ -58,13 +62,14 @@ data Composition = Composition
   { compositionOwn :: [Int]
   -- ^ Scored milestones of this grant.
   , compositionOther :: [Int]
-  -- ^ Scored milestones of other grants that count.
+  -- ^ Scored milestones of other grants that count, one issue for each.
   , compositionLocalnet :: [Int]
   -- ^ Those of the other grants' milestones with LocalNet steps the bot ran.
   , compositionNotCounted :: [Int]
   -- ^ Scored milestones that are held out, are one of the two teams' own
-  -- other than this grant's, or whose run staff of either team started or
-  -- names nobody who started it.
+  -- other than this grant's, or whose run staff of either team started,
+  -- names nobody who started it or does not record whether staff did, and
+  -- twins of a milestone that counts.
   , compositionUnrevealed :: [Int]
   -- ^ Milestones the grader has not yet seen the bot's lines of.
   , compositionProblems :: [Text]
@@ -88,7 +93,7 @@ composition own teams heldOut measured =
     { compositionOwn = ownScored
     , compositionOther = other
     , compositionLocalnet = localnet
-    , compositionNotCounted = sort (notCounted <> notByOutsider)
+    , compositionNotCounted = sort (notCounted <> notByOutsider <> twins)
     , compositionUnrevealed = unrevealed
     , compositionProblems =
         [ "This milestone's own delivery is not among the scored milestones."
@@ -111,7 +116,8 @@ composition own teams heldOut measured =
              | length localnet < minLocalnet
              ]
           <> notCounting notCounted "held out, or one of the two teams' own milestones"
-          <> notCounting notByOutsider "staff of either team started the run, or the run names nobody who started it"
+          <> notCounting notByOutsider "staff of either team started the run, the run names nobody who started it, or its start does not record whether staff did"
+          <> notCounting twins "another scored issue of the same milestone counts"
           <> [ numbers unrevealed
                  <> " "
                  <> (if length unrevealed == 1 then "has" else "have")
@@ -133,7 +139,12 @@ composition own teams heldOut measured =
     -- the proposal counts no run that either team's staff started, and a
     -- run that names nobody cannot show that no staff started it
     byOutsider m = isJust (measuredStarter m) && not (measuredTeamStaff m)
-    counted = [m | m <- scored, not (isOwn (measuredIssue m)), not (excluded (measuredIssue m)), byOutsider m]
+    countable = [m | m <- scored, not (isOwn (measuredIssue m)), not (excluded (measuredIssue m)), byOutsider m]
+    -- one issue stands for each milestone: one with LocalNet steps where
+    -- there is one, so that the milestone keeps them
+    counted = nubBy ((==) `on` milestoneOf) (sortOn (\m -> (not (measuredLocalnet m), measuredIssue m)) countable)
+    milestoneOf m = maybe (Left (measuredIssue m)) Right (measuredMilestone m)
+    twins = sort [measuredIssue m | m <- countable, measuredIssue m `notElem` map measuredIssue counted]
     other = sort (map measuredIssue counted)
     localnet = sort [measuredIssue m | m <- counted, measuredLocalnet m]
     notCounted = sort [measuredIssue m | m <- scored, not (isOwn (measuredIssue m)), excluded (measuredIssue m)]

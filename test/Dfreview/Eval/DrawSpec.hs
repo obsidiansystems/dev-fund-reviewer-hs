@@ -125,6 +125,14 @@ spec = describe "Dfreview.Eval.Draw" $ do
               guard = Set.fromList (heldOutGuard d)
           mapM_ (\n -> mapM_ (\twin -> Set.member twin guard `shouldBe` True) (twinsOf n)) drawn
 
+  describe "milestoneKey" $
+    it "takes an issue's key from the frame, or else from a ledger entry that names the issue" $ do
+      f <- frame
+      l <- ledger
+      -- 421 has its key in the frame; 649 and 883 are the issues of ledger
+      -- entries, 882 is in the via of 883's, and 874 has no key
+      map (milestoneKey f l) [421, 649, 882, 883, 874] `shouldBe` [Just "187/1", Just "187/1", Just "298/3", Just "298/3", Nothing]
+
 via :: a -> a
 via = id
 

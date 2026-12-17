@@ -8,6 +8,7 @@ module Dfreview.Eval.Draw
     rank
   , order
   , withTwins
+  , milestoneKey
   , HeldOut (..)
   , draw
   , drawWithPlan
@@ -17,7 +18,7 @@ import Crypto.Hash (Digest, SHA256, hash)
 import Data.Aeson (FromJSON (..), ToJSON (..), object, withObject, (.:), (.=))
 import Data.List (sort, sortOn)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, maybeToList)
+import Data.Maybe (fromMaybe, listToMaybe, maybeToList)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -58,6 +59,20 @@ withTwins numbers frame ledger = Set.toAscList out
     extra =
       [frameIssueNumber i | i <- frameIssues frame, Just k <- [frameIssueMilestone i], Set.member k keys]
         <> concat [ns | (Just k, ns) <- keyed, Set.member k keys]
+
+-- | The milestone key of an issue, which its twins share: the frame's, or
+-- else that of a ledger entry that names the issue, as 'withTwins' reads
+-- them. 'Nothing' when neither gives one.
+milestoneKey :: Frame -> Ledger -> Int -> Maybe Text
+milestoneKey frame ledger n = listToMaybe (inFrame <> named)
+  where
+    inFrame = [k | i <- frameIssues frame, frameIssueNumber i == n, Just k <- [frameIssueMilestone i]]
+    named =
+      [ k
+      | e <- concatMap (fromMaybe [] . categoryEntries) (Map.elems (ledgerCategories ledger))
+      , Just k <- [entryMilestone e]
+      , n `elem` maybeToList (entryIssue e) <> fromMaybe [] (entryIssues e) <> fromMaybe [] (entryVia e)
+      ]
 
 -- | The draw, as @eval/heldout.json@ holds it.
 data HeldOut = HeldOut

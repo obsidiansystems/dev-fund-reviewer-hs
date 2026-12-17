@@ -201,7 +201,7 @@ runScore runsDir sheetsDir out = do
   let p = pool defaultPlan frame ledger
       weights = Weights{weightsAccepted = length (poolAccepted p), weightsSentBack = length (poolSentBack p)}
   dirs <- subdirs runsDir
-  scored <- forM dirs (scoreOne frame sheetsDir)
+  scored <- forM dirs (scoreOne frame ledger sheetsDir)
   forM_ (sameIssueProblems [m | (_, _, m) <- scored]) (fail . T.unpack)
   heldOut <- heldOutNumbers
   let scores = [score | (score, _, _) <- scored]
@@ -240,8 +240,8 @@ localnetRanIn dir = do
         (Right accepted, Right result) -> isNothing (assessSandboxRefused accepted) && ranOnLocalnet result
         _ -> False
 
-scoreOne :: Frame -> FilePath -> FilePath -> IO (MilestoneScore, Maybe M1Counts, Measured)
-scoreOne frame sheetsDir dir = do
+scoreOne :: Frame -> Ledger -> FilePath -> FilePath -> IO (MilestoneScore, Maybe M1Counts, Measured)
+scoreOne frame ledger sheetsDir dir = do
   rec <- readRun dir
   let issue = evalRecordIssue rec
       delivered = listToMaybe [deliveryAt d | i <- frameIssues frame, frameIssueNumber i == issue, Just d <- [frameIssueDelivery i]]
@@ -255,6 +255,7 @@ scoreOne frame sheetsDir dir = do
   let measured =
         Measured
           { measuredIssue = issue
+          , measuredMilestone = milestoneKey frame ledger issue
           , measuredRevealed = isJust counts
           , measuredLocalnet = localnet
           , measuredStarter = recordStarter rec
