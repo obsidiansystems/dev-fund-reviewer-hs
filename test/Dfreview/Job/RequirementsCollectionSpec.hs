@@ -63,6 +63,7 @@ gatesData :: Issue -> [Comment] -> GatesData
 gatesData iss comments =
   GatesData
     { gdIssue = iss
+    , gdBodyEditedAt = Nothing
     , gdAllComments = comments
     , gdFilteredComments = comments
     , gdSpec = emptySpec

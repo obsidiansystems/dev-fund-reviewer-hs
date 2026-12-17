@@ -202,7 +202,8 @@ whoOf options issue comments state lists spec grantees champions =
   where
     people = listsPeople lists
     orgs = grantOrganizations spec lists
-    reports = pickReport (\login -> capacityOn people grantees orgs champions login == AsGrantee) issue comments
+    -- who posted the report and its hash need no time, so the body's last edit is not read
+    reports = pickReport (\login -> capacityOn people grantees orgs champions login == AsGrantee) Nothing issue comments
 
 -- | What a login is on the issue, with a champion who is not a listed
 -- reviewer standing as one.

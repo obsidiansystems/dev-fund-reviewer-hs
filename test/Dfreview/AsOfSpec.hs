@@ -3,7 +3,7 @@ module Dfreview.AsOfSpec (spec) where
 import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.AsOf (IssueEdits (..), Rename (..), Revision (..), bodyAt, revisionAt, splitAtCutoff, titleAt)
+import Dfreview.AsOf (IssueEdits (..), Rename (..), Revision (..), bodyAt, lastEditAt, revisionAt, splitAtCutoff, titleAt)
 import Dfreview.GitHub (Comment (..))
 import Test.Hspec
 
@@ -44,8 +44,8 @@ spec = describe "Dfreview.AsOf" $ do
           , revision (at 5 10) Nothing "edited before the cutoff"
           , revision (at 7 10) Nothing "edited after the cutoff"
           ]
-    it "reads the last revision made by the cutoff" $
-      revisionAt (at 5 12) revisions `shouldBe` Just "edited before the cutoff"
+    it "reads the last revision made by the cutoff, and when it was made" $
+      revisionAt (at 5 12) revisions `shouldBe` Just (at 5 10, "edited before the cutoff")
 
     it "reads nothing when that revision was deleted from the history" $
       revisionAt (at 5 12) (take 1 revisions <> [revision (at 5 10) (Just (at 8 10)) "hidden"]) `shouldBe` Nothing
@@ -76,6 +76,17 @@ spec = describe "Dfreview.AsOf" $ do
       bodyAt (at 5 12) "today" edited `shouldBe` Just "as opened"
     it "reads nothing when the revisions were not all read" $
       bodyAt (at 5 12) "today" edited{editsMoreRevisions = True} `shouldBe` Nothing
+
+  describe "lastEditAt" $ do
+    let edited =
+          edits
+            { editsLastEditedAt = Just (at 7 10)
+            , editsRevisions = [revision (at 4 10) Nothing "as opened", revision (at 5 10) Nothing "with the report", revision (at 7 10) Nothing "with the verdict"]
+            }
+    it "takes the time of the revision read at the cutoff, not that of a later edit" $
+      lastEditAt (Just (at 6 12)) edited `shouldBe` Just (at 5 10)
+    it "takes the last edit when it was made by the cutoff" $
+      lastEditAt (Just (at 8 12)) edited `shouldBe` Just (at 7 10)
 
 -- | An issue that was never edited or renamed.
 edits :: IssueEdits

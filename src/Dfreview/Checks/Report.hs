@@ -11,10 +11,11 @@ module Dfreview.Checks.Report
   , toReport
   ) where
 
+import Control.Monad (mfilter)
 import Data.List (sortOn)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time.Clock (diffUTCTime)
+import Data.Time.Clock (UTCTime, diffUTCTime)
 import Dfreview.GitHub (Comment (..), Issue (..), isBotLogin)
 import Dfreview.Markdown (linkUrl, links, ownText)
 import Dfreview.Regex (Regex, matches, regexI)
@@ -79,16 +80,13 @@ toReport Comment{commentId, commentAuthor, commentCreatedAt, commentUpdatedAt, c
 
 -- | The issue body treated as a delivery report, using id 0 as a sentinel
 -- to distinguish it from any comment.
-issueToReport :: Issue -> ReportComment
-issueToReport Issue{issueAuthor, issueCreatedAt, issueUpdatedAt, issueUrl, issueBody} =
+issueToReport :: Maybe UTCTime -> Issue -> ReportComment
+issueToReport bodyEdited Issue{issueAuthor, issueCreatedAt, issueUrl, issueBody} =
   ReportComment
     { reportId = 0
     , reportAuthor = T.toLower issueAuthor
     , reportCreatedAt = issueCreatedAt
-    , reportEditedAt =
-        if diffUTCTime issueUpdatedAt issueCreatedAt > 1
-          then Just issueUpdatedAt
-          else Nothing
+    , reportEditedAt = mfilter (\edited -> diffUTCTime edited issueCreatedAt > 1) bodyEdited
     , reportUrl = issueUrl
     , reportBody = issueBody
     }
@@ -110,10 +108,11 @@ reportLikeComment isGrantee Comment{commentAuthor, commentBody} =
 -- | Where the delivery report stands on an issue: the issue body when the
 -- author is a grantee and the body reads as a report (comment id 0), or
 -- else the grantee's report-like comments, oldest first, so that a report
--- spread over several comments is read whole.
-pickReport :: (Text -> Bool) -> Issue -> [Comment] -> [ReportComment]
-pickReport isGrantee issue@Issue{issueAuthor, issueBody} comments
-  | isGrantee (T.toLower issueAuthor) && looksLikeReport issueBody = [issueToReport issue]
+-- spread over several comments is read whole. The body was last edited at
+-- the time given: the issue's own last change moves with every comment.
+pickReport :: (Text -> Bool) -> Maybe UTCTime -> Issue -> [Comment] -> [ReportComment]
+pickReport isGrantee bodyEdited issue@Issue{issueAuthor, issueBody} comments
+  | isGrantee (T.toLower issueAuthor) && looksLikeReport issueBody = [issueToReport bodyEdited issue]
   | otherwise = sortOn reportCreatedAt . map toReport $ filter (reportLikeComment isGrantee) comments
 
 -- | The grantee's comments after the report: a change of plan the team

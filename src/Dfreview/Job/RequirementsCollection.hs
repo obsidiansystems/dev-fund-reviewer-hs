@@ -15,7 +15,7 @@ import Control.Concurrent.Async (concurrently)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
-import Dfreview.AsOf (asOfCutoff, issueAsOf)
+import Dfreview.AsOf (asOfCutoff, bodyEditedAt, issueAsOf)
 import Dfreview.Checks.Report (laterComments, pickReport)
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, upstreamOwners)
 import Dfreview.Config (fundRepo, rootFile)
@@ -135,6 +135,8 @@ collectForEvidence (Env{envRoot}) = do
 data GatesData = GatesData
   { gdIssue :: Issue
   -- ^ The grant milestone issue — the central object of the entire review.
+  , gdBodyEditedAt :: Maybe UTCTime
+  -- ^ When the issue's body was last edited, by the cutoff if there is one.
   , gdAllComments :: [Comment]
   -- ^ All comments before the cutoff, unfiltered.
   , gdFilteredComments :: [Comment]
@@ -152,17 +154,19 @@ collectForGates (Env{envGitHub}) (StartArtifact{startIssue, startAsOf}) = do
   let issueChain = do
         issueNow <- readIssueOr envGitHub startIssue
         (issue, issueNotes) <- issueAsOf envGitHub startAsOf issueNow
+        bodyEdited <- bodyEditedAt envGitHub startAsOf issueNow
         spec <- loadSpec envGitHub startAsOf issue
-        pure (issue, issueNotes, spec)
+        pure (issue, issueNotes, bodyEdited, spec)
       commentChain = do
         allComments <- readCommentsOr envGitHub startIssue
         (comments, commentNotes) <- asOfCutoff envGitHub startAsOf allComments
         pure (allComments, comments, commentNotes)
-  ((issue, issueNotes, spec), (allComments, comments, commentNotes)) <-
+  ((issue, issueNotes, bodyEdited, spec), (allComments, comments, commentNotes)) <-
     concurrently issueChain commentChain
   pure
     GatesData
       { gdIssue = issue
+      , gdBodyEditedAt = bodyEdited
       , gdAllComments = allComments
       , gdFilteredComments = comments
       , gdSpec = spec
@@ -205,9 +209,9 @@ data ChecksData = ChecksData
 -- | Derive delivery data from the gates data. Pure: everything is already
 -- in hand from the GitHub reads.
 collectForChecks :: ReadLimits -> [Text] -> GatesData -> ChecksData
-collectForChecks limits grantees gd@GatesData{gdFilteredComments} =
+collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments} =
   let isGrantee = (`elem` grantees)
-      reports = pickReport isGrantee (gdIssue gd) gdFilteredComments
+      reports = pickReport isGrantee gdBodyEditedAt (gdIssue gd) gdFilteredComments
       reportLinks = concatMap linksOfReport reports
       reportText = T.intercalate "\n\n" (map reportBody reports)
       reportAt = reportTimeOf reports (gdIssue gd)
