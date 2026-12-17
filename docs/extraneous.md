@@ -105,7 +105,7 @@ The same reasoning recurs, so it is stated once here:
 ## 14. Developer tooling: pre-flight checks, generated JSON Schemas, `check-step`, the HTTP cache
 
 - **Pre-flight checks** (`pipeline/preflight.ts`, 475 lines) told a developer what a one-machine review needed (Node version, Docker, sudo). `dfreview-host check` covers the host; the rest is a README section.
-- **Generated JSON Schemas and `check-step`** (`steps/check.ts`, 1,423 lines) defined a file format for Milestone 2 review steps written outside the bot. That is a Milestone 2 design question, and the Haskell types with their JSON instances are the schema of every file a job writes.
+- **Generated JSON Schemas and `check-step`** (`steps/check.ts`, 1,423 lines) defined a file format for Milestone 2 review steps written outside the bot. That is a Milestone 2 design question, and the Haskell types with their JSON instances are the schema of every file a job writes. A first version of that format is now such a type, `Types.Findings`, and `dfreview check-findings` reads a step's file with it (`docs/steps.md`).
 - **The on-disk HTTP cache** (most of `http.ts`) re-implemented HTTP caching to spare rate limits during development. A review fetches each source at most twice by design, and the second fetch must not come from a cache.
 
 ## 15. The size of the test suite

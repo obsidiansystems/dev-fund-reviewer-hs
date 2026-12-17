@@ -75,6 +75,8 @@ A range of lines holds at most 60 lines, as the bot's claim checker reads it (`V
 
 These are the fields and limits of the form FTP's prototype published (`schemas/findings.schema.json`), but for four fields the bot's claims do not have: `path`, `line` and `operation` of a `NAME_AT_REF`, since the bot looks for the one name a claim gives in the whole delivered commit, and `release` of a `RELEASE_AT_DATE`, since it reads releases and tags together. A `RELEASE_AT_DATE` names its `tag` also when `present` is false.
 
+`Findings` in `Types.Findings` is this form, and its reader refuses a file with any other field, kind of claim or value of the table. `dfreview check-findings FILE` reads a file with it. It prints the first fault and where it is, such as `security-review.findings.json: Error in $.findings[0].claims: a finding has 1 to 10 claims`, and exits with status 1, or prints nothing when the file has the form. It opens no claim, so a range of more than 60 lines, or of lines the text does not have, is refused only when the bot's claim checker opens it.
+
 ## Rules a step keeps
 
 - If it calls a model, its prompt is a file under `prompts/` and its model's name is in `config/`, as `model.name` in `config/limits.json` is for the bot's own passes. Both are in the commit the Fund pins with `REVIEWER_SHA`, and a change to either needs a fresh score of the held-out evaluation (`eval/METHOD.md`, section 8).

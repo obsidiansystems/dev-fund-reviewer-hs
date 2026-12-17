@@ -108,6 +108,7 @@ All modules are under `src/Dfreview/`.
 | `Types.Evidence` | `EvidenceMap`, `Completeness` |
 | `Types.Sandbox` | `Plan`, `QueuedRun`, `PlannedRun`, `RunRecord`, `SandboxResult`, `Signed` |
 | `Types.Artifacts` | One record for each file in the run folder |
+| `Types.Findings` | `Findings`, `Finding`, `Rating`: the file a review step writes (`docs/steps.md`) |
 
 ### Shared foundations
 
