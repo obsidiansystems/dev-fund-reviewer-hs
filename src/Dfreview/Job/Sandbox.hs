@@ -34,6 +34,7 @@ import Dfreview.Types.Milestone (Context (..), Target (..))
 import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.Sandbox (Network (..), Plan (..), PlannedRun (..), QueuedRun (..), RunRecord (..), SandboxResult (..), Signed)
 import Dfreview.Types.Writes (StartArtifact (..))
+import System.Directory (makeAbsolute)
 import System.FilePath ((</>))
 
 -- | What a review asks the test host to run: the plan's own fields, the
@@ -91,10 +92,11 @@ sandboxJob env secretKey = do
       failedTargets = [unreadRecord target problem | (target, problem) <- unread]
   -- The test host keeps every session under one folder, where its reaper
   -- looks for what a crashed session left. A developer's unsigned run keeps
-  -- its session in the run folder.
+  -- its session in the run folder. Docker reads a relative path as the
+  -- name of a volume, so this path is made absolute.
   sessionRoot <- case secretKey of
     Just _ -> sandboxRoot
-    Nothing -> pure (envDir env </> "sandbox")
+    Nothing -> makeAbsolute (envDir env </> "sandbox")
   let session = T.intercalate "-" (map (T.pack . show) [planIssue plan, planRun plan, planAttempt plan])
   records <- case images of
     Right loaded -> do
