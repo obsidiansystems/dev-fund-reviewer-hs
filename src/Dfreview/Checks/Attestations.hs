@@ -195,6 +195,8 @@ runVerdict rules targets (repo, ident) line answer =
       Left GhNotFound -> (Unverified, "The linked CI run could not be read: GitHub does not have it.")
       Left err -> (Unverified, "The linked CI run could not be read: " <> describeError err)
       Right run
+        | null targets ->
+            (Unverified, "GitHub records that the linked CI run ran at commit " <> short run <> ", and no delivered commit is known.")
         | not (isDelivered targets (ciHeadSha run)) ->
             (Fail, "GitHub records that the linked CI run ran at commit " <> short run <> ", which is not a delivered commit.")
         | ciConclusion run == Just "success" ->
@@ -228,6 +230,7 @@ commitVerdict rules line targets named runCommits =
       | otherwise = (named, "The test log names ")
     (status, detail) = case filter (isDelivered targets) commits of
       _ | null commits -> (Unverified, "The posted test log names no commit.")
+      _ | null targets -> (Unverified, subject <> sentenceList (map (T.take 12) commits) <> ", and no delivered commit is known.")
       commit : _ -> (Pass, subject <> "commit " <> T.take 12 commit <> ", which is a delivered commit.")
       [] ->
         ( Fail

@@ -3,13 +3,16 @@
 module Dfreview.Checks.DeliveredSpec (spec) where
 
 import Data.Aeson (eitherDecode)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, suiteBeforeReport, whyGuessed)
+import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, noSuchRef, suiteBeforeReport, unreadTarget, whyGuessed)
+import Dfreview.GitHub (GhError (..))
+import Dfreview.Types.Check (Check (..), Status (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 -- | A test time, or the epoch-like fallback when the text is not one.
@@ -20,16 +23,17 @@ spec :: Spec
 spec = do
   describe "citedRefs" $ do
     it "takes a release tag from a release link and a version from the text" $ do
-      let refs = citedRefs ["https://github.com/acme/sdk/releases/tag/v1.2.0"] "Released v1.3.0 today."
+      let refs = citedRefs "acme/sdk" ["https://github.com/acme/sdk/releases/tag/v1.2.0"] "Released v1.3.0 today."
       map citedRefName refs `shouldBe` ["v1.2.0", "v1.3.0"]
 
     it "takes a version from a tree link" $ do
-      let refs = citedRefs ["https://github.com/acme/sdk/tree/v1.2.3"] ""
+      let refs = citedRefs "acme/sdk" ["https://github.com/acme/sdk/tree/v1.2.3"] ""
       map citedRefName refs `shouldBe` ["v1.2.3"]
 
     it "takes a sha from a commit link and from a blob link" $ do
       let refs =
             citedRefs
+              "acme/sdk"
               [ "https://github.com/acme/sdk/commit/abc0123456789abcdef0123456789abcdef01234"
               , "https://github.com/acme/sdk/blob/def0123456789/src/Main.hs"
               ]
@@ -40,13 +44,17 @@ spec = do
     it "keeps the first spelling of a ref named twice" $ do
       let refs =
             citedRefs
+              "acme/sdk"
               ["https://github.com/acme/sdk/releases/tag/v1.2.0", "https://github.com/acme/sdk/tree/v1.2.0"]
               ""
       map citedRefName refs `shouldBe` ["v1.2.0"]
 
     it "leaves out a version that is part of an address, a package or a file name" $ do
-      let refs = citedRefs [] "See https://example.com/v1.2.3 and @acme/pkg@v1.2.3 and file v1.2.3.tar.gz."
+      let refs = citedRefs "acme/sdk" [] "See https://example.com/v1.2.3 and @acme/pkg@v1.2.3 and file v1.2.3.tar.gz."
       map citedRefName refs `shouldBe` []
+
+    it "leaves out a link into another repository" $
+      map citedRefName (citedRefs "acme/sdk" ["https://github.com/acme/cli/releases/tag/v2.0.0"] "") `shouldBe` []
 
   describe "chooseRef" $ do
     it "takes the newest citation whose commit was made by the report" $ do
@@ -58,6 +66,13 @@ spec = do
 
     it "takes nothing when every citation was made after the report" $
       chooseRef (at "2026-01-05T00:00:00Z") [pick "v1.4.0" "ccc" (at "2026-01-10T00:00:00Z")] `shouldBe` Nothing
+
+  describe "noSuchRef" $ do
+    it "takes GitHub's 404, and its 422 for a name that is no commit, for no such tag or commit" $
+      map noSuchRef [GhNotFound, GhStatus 422 "No commit found for SHA: v1.4.0"] `shouldBe` [True, True]
+
+    it "takes any other answer for a lookup that failed" $
+      map noSuchRef [GhStatus 502 "Bad Gateway", GhFailed "ResponseTimeout"] `shouldBe` [False, False]
 
   describe "whyGuessed" $ do
     let cited = [CitedRef "v1.4.0" "tag v1.4.0"]
@@ -72,6 +87,16 @@ spec = do
       whyGuessed "acme/sdk" cited [pick "v1.4.0" "ccc" (at "2026-01-10T00:00:00Z")]
         `shouldBe` "The delivery report names tag v1.4.0, but the commit there was made after the report."
 
+  describe "citedTarget" $
+    it "leaves the check unverified when another citation could not be looked up, though GitHub shows the chosen one" $
+      checkStatus (snd (citedTarget Map.empty "acme/sdk" unread (pick "v1.2.0" "bbb" (at "2026-01-03T00:00:00Z")) True))
+        `shouldBe` Unverified
+
+  describe "unreadTarget" $
+    it "says the delivered version is not known when a citation could not be looked up" $
+      checkDetail (snd (unreadTarget Map.empty "acme/sdk" unread))
+        `shouldBe` "The delivery report names tag v1.4.0, which could not be looked up in acme/sdk, so the delivered version is not known and its code was not checked: GitHub answered 502: Bad Gateway"
+
   describe "suiteBeforeReport" $ do
     it "finds a check suite in GitHub's answer that was created by the time of the report" $
       fmap (suiteBeforeReport (at "2026-01-05T00:00:00Z")) (eitherDecode suites) `shouldBe` Right True
@@ -81,5 +106,6 @@ spec = do
   where
     pick name sha when' =
       ResolvedRef (CitedRef name ("tag " <> name)) sha when'
+    unread = [(CitedRef{citedRefName = "v1.4.0", citedRefHow = "tag v1.4.0"}, "GitHub answered 502: Bad Gateway")]
     suites =
       "{\"total_count\": 1, \"check_suites\": [{\"id\": 31962558744, \"head_branch\": \"main\", \"head_sha\": \"abc0123456789abcdef0123456789abcdef01234\", \"status\": \"completed\", \"conclusion\": \"success\", \"created_at\": \"2026-01-03T00:00:00Z\", \"updated_at\": \"2026-01-03T00:04:12Z\"}]}"

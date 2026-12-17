@@ -75,6 +75,9 @@ spec = do
       verdict (Right CiRun{ciHeadSha = targetSha delivered, ciConclusion = Just "failure"}) `shouldBe` Fail
     it "leaves a run that cannot be read unverified" $
       verdict (Left GhNotFound) `shouldBe` Unverified
+    it "leaves a run unverified when no delivered commit is known" $
+      checkStatus (runVerdict Map.empty [] ("acme/tool", 7) 3 (Right CiRun{ciHeadSha = targetSha delivered, ciConclusion = Just "success"}))
+        `shouldBe` Unverified
   describe "commitVerdict" $ do
     let verdict named runCommits = checkStatus (commitVerdict Map.empty 5 [delivered] named runCommits)
     it "holds a log that names no commit to the commit of the CI run linked beside it" $ do
@@ -84,6 +87,8 @@ spec = do
       verdict ["ffffffff"] [targetSha delivered] `shouldBe` Fail
     it "leaves a log with no commit and no linked run unverified" $
       verdict [] [] `shouldBe` Unverified
+    it "leaves a log unverified when no delivered commit is known" $
+      checkStatus (commitVerdict Map.empty 5 [] [targetSha delivered] []) `shouldBe` Unverified
 
 commentLink :: Text -> Link
 commentLink url = Link url "attestation from @alice" 1
