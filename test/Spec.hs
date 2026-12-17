@@ -15,6 +15,7 @@ import Dfreview.Agent.WireSpec qualified
 import Dfreview.ArtifactSpec qualified
 import Dfreview.AsOfSpec qualified
 import Dfreview.Board.GitHub.AnswersSpec qualified
+import Dfreview.Board.GitHubSpec qualified
 import Dfreview.BoardSpec qualified
 import Dfreview.ChampionSpec qualified
 import Dfreview.Checks.AttestationsSpec qualified
@@ -150,6 +151,7 @@ main = hspec $ do
   Dfreview.ArtifactSpec.spec
   Dfreview.AsOfSpec.spec
   Dfreview.Board.GitHub.AnswersSpec.spec
+  Dfreview.Board.GitHubSpec.spec
   Dfreview.BoardSpec.spec
   Dfreview.ChampionSpec.spec
   Dfreview.Checks.AttestationsSpec.spec
