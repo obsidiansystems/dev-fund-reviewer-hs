@@ -2,9 +2,10 @@
 -- line. The sections are in 'Dfreview.Post.Render.Header',
 -- 'Dfreview.Post.Render.Notices', 'Dfreview.Post.Render.Gates',
 -- 'Dfreview.Post.Render.Evidence', 'Dfreview.Post.Render.Criteria',
--- 'Dfreview.Post.Render.Checks' and 'Dfreview.Post.Render.Runs'; this
--- module puts them together, adds the counts per verdict and the footer,
--- and keeps the whole to a comment's size.
+-- 'Dfreview.Post.Render.Checks', 'Dfreview.Post.Render.Runs' and
+-- 'Dfreview.Post.Render.Quotes'; this module puts them together, adds the
+-- counts per verdict and the footer, and keeps the whole to a comment's
+-- size.
 module Dfreview.Post.Render
   ( renderComment
   , fitComment
@@ -22,6 +23,7 @@ import Dfreview.Post.Render.Evidence (evidenceSection)
 import Dfreview.Post.Render.Gates (gates)
 import Dfreview.Post.Render.Header (header)
 import Dfreview.Post.Render.Notices (notices)
+import Dfreview.Post.Render.Quotes (quotesSection)
 import Dfreview.Post.Render.Runs (runsSection)
 import Dfreview.State (withState)
 import Dfreview.Types.State (BotState)
@@ -48,6 +50,7 @@ renderComment review rechecked = joinBlocks (header review <> notices review <> 
         <> criteriaSection issue review rechecked
         <> findingsSection review
         <> runsSection issue review
+        <> quotesSection review rechecked
     tailLines = ["" | counted] <> ["**Counts per verdict:** " <> countsLine <> "." | counted] <> ["", footer]
     -- a review whose criteria got no verdict shows no line of zeros
     counted = not (null (recheckedVerdicts rechecked))

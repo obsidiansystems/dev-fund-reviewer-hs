@@ -390,6 +390,20 @@ spec = do
       linkProblems allowed body `shouldBe` []
       map linkUrl (links body) `shouldBe` ["https://docs.example.org/guide?part=2&amp;lang=en"]
 
+  describe "the fold of what the sources say" $
+    it "quotes each cited claim once, after the runs, as text that opens no fence, link or mention" $ do
+      let quoted = claim{claimQuote = Just "```\n/verify @someone [the docs](https://evil.example)"}
+          verdicts = [verdict "A1" Met "The README shows the command.", verdict "A2" Met "The README says it again."]
+          confirmed = (rechecked verdicts){recheckedClaims = Map.fromList [(claimId quoted, quoted)]}
+          body = withState (emptyState 12) (renderComment (review Open verdicts) confirmed)
+          fromRuns = snd (T.breakOn "### Runs" (fst (T.breakOn "**Counts per verdict:**" body)))
+      countOccurrences "<details><summary>What the sources say</summary>" fromRuns `shouldBe` 1
+      fromRuns `shouldSatisfy` T.isInfixOf "- **A1**, **A2** [README says it runs](<https://source.example/readme>): \""
+      countOccurrences "/verify @\x200dsomeone" body `shouldBe` 1
+      filter (T.isInfixOf "@\x200dsomeone") (T.lines body) `shouldSatisfy` all (T.isPrefixOf "- **A1**, **A2** ")
+      checkPublish 12 [] body Nothing `shouldBe` []
+      linkProblems (allowedLinks (review Open verdicts) confirmed) body `shouldBe` []
+
   describe "fitComment" $ do
     it "closes an open fold and code fence before the cut note, keeping the counts and footer" $ do
       let long = "LONG" <> T.replicate 70_000 "x"

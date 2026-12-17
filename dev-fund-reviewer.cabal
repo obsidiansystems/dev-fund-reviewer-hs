@@ -198,6 +198,7 @@ library
     Dfreview.Post.Render.Gates
     Dfreview.Post.Render.Header
     Dfreview.Post.Render.Notices
+    Dfreview.Post.Render.Quotes
     Dfreview.Post.Render.Runs
     Dfreview.Post.Render.Sentence
     Dfreview.Post.Render.Sources
