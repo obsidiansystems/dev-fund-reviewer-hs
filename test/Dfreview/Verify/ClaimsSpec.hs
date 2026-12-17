@@ -50,6 +50,12 @@ spec = do
     it "is Stated when the commit was not shown to be there at the report" $ do
       claim <- expectRight =<< verifyClaim sources facts (FileAtRef "acme/late" "docs" True)
       claimStanding claim `shouldBe` Stated
+    it "links a file at the commit, and the tree for a folder" $ do
+      file <- expectRight =<< verifyClaim sources facts (FileAtRef "acme/widget" "docs/guide.md" True)
+      claimTrust file `shouldBe` Harness
+      claimSources file `shouldBe` ["https://github.com/acme/widget/blob/" <> sha <> "/docs/guide.md"]
+      folder <- expectRight =<< verifyClaim sources facts (FileAtRef "acme/widget" "docs" True)
+      claimSources folder `shouldBe` ["https://github.com/acme/widget/tree/" <> sha]
     it "refuses a path whose presence is the other way" $ do
       refused =<< verifyClaim sources facts (FileAtRef "acme/widget" "src/missing.rs" True)
     it "refuses an absent path whose words order a decision, since the comment shows them" $ do
@@ -63,6 +69,8 @@ spec = do
     it "accepts an absent path that holds no blank, whatever its letters" $ do
       claim <- expectRight =<< verifyClaim sources facts (FileAtRef "acme/widget" "docs/\x7528\x6237\x6307\x5357.md" False)
       claimStanding claim `shouldBe` Observed
+    it "refuses a path that only starts the name of a file in the tree" $ do
+      refused =<< verifyClaim sources facts (FileAtRef "acme/widget" "docs/gui" True)
     it "refuses an absence of a path that is in the tree" $ do
       refused =<< verifyClaim sources facts (FileAtRef "acme/widget" "docs/guide.md" False)
     it "refuses a repository that was not delivered" $ do
@@ -78,11 +86,19 @@ spec = do
       claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "Widget" True)
       claimQuote claim `shouldBe` Just "2: let x = Widget;"
       claimSources claim `shouldBe` [blobAt 2]
+    it "is Observed at a commit there at the report, quotes five hits and links three" $ do
+      claim <- expectRight =<< verifyClaim sources{sourceSearch = \_ _ -> pure [Hit "src/main.rs" n "Widget" | n <- [1 .. 6]]} facts (NameAtRef "acme/widget" "Widget" True)
+      claimStanding claim `shouldBe` Observed
+      claimTrust claim `shouldBe` Harness
+      claimQuote claim `shouldBe` Just (T.intercalate "\n" [T.pack (show n) <> ": Widget" | n <- [1 .. 5 :: Int]])
+      claimSources claim `shouldBe` map blobAt [1 .. 3]
     it "refuses a present name that is only part of another word" $ do
       refused =<< verifyClaim sources facts (NameAtRef "acme/widget" "idget" True)
     it "accepts a name that occurs nowhere" $ do
       claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "Missing" False)
       claimStanding claim `shouldBe` Observed
+      claimTrust claim `shouldBe` Harness
+      claimSources claim `shouldBe` ["https://github.com/acme/widget/tree/" <> sha]
     it "is Stated, present or absent, when the commit was not shown to be there at the report" $ do
       present <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/late" "Widget" True)
       claimStanding present `shouldBe` Stated
@@ -116,6 +132,7 @@ spec = do
       claim <- expectRight =<< verifyClaim sources facts (PackageAtDate Crates "widget" "0.1.0")
       claimStanding claim `shouldBe` Observed
       claimTrust claim `shouldBe` Independent
+      claimQuote claim `shouldBe` Just "2026-09-20"
     it "accepts a version cited with a leading v" $ do
       claim <- expectRight =<< verifyClaim sources facts (PackageAtDate Crates "widget" "v0.1.0")
       claimStanding claim `shouldBe` Observed
@@ -128,6 +145,10 @@ spec = do
     it "is Stated when no report time is known" $ do
       claim <- expectRight =<< verifyClaim sources facts{factsContext = reviewContext{contextDelivery = []}} (PackageAtDate Crates "widget" "0.1.0")
       claimStanding claim `shouldBe` Stated
+    it "links the version on its registry" $ do
+      forM_ [(Npm, "https://www.npmjs.com/package/widget/v/0.1.0"), (Crates, "https://crates.io/crates/widget/0.1.0"), (Pypi, "https://pypi.org/project/widget/0.1.0/")] $ \(ecosystem, link) -> do
+        claim <- expectRight =<< verifyClaim sources{sourceVersions = \_ _ -> pure (Right [Published "0.1.0" (time 2026 9 20)])} facts (PackageAtDate ecosystem "widget" "0.1.0")
+        claimSources claim `shouldBe` [link]
     it "refuses a version the registry does not have" $ do
       refused =<< verifyClaim sources facts (PackageAtDate Crates "widget" "9.9.9")
     it "refuses a registry that could not be read" $ do
@@ -137,6 +158,7 @@ spec = do
     it "accepts a release that is there" $ do
       claim <- expectRight =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "v1.0.0" True)
       claimStanding claim `shouldBe` Observed
+      claimQuote claim `shouldBe` Just "2026-09-01"
     it "marks a release published after the report Failed" $ do
       claim <- expectRight =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "v2.0.0" True)
       claimStanding claim `shouldBe` Failed
@@ -146,6 +168,12 @@ spec = do
     it "does not mark a release Failed when no report time is known" $ do
       claim <- expectRight =<< verifyClaim sources facts{factsContext = reviewContext{contextDelivery = []}} (ReleaseAtDate "acme/widget" "v2.0.0" True)
       claimStanding claim `shouldBe` Observed
+    it "links the release that is there, and the list of releases for one that is not" $ do
+      present <- expectRight =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "v1.0.0" True)
+      claimTrust present `shouldBe` Independent
+      claimSources present `shouldBe` ["https://github.com/acme/widget/releases/tag/v1.0.0"]
+      absent <- expectRight =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "v9.9.9" False)
+      claimSources absent `shouldBe` ["https://github.com/acme/widget/releases"]
     it "is Stated for a tag with no release, which has no time" $ do
       claim <- expectRight =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "nightly" True)
       claimStanding claim `shouldBe` Stated
@@ -208,6 +236,7 @@ spec = do
       claim <- expectRight =<< verifyClaim sources facts (RunLines "a1" 1 2)
       claimStanding claim `shouldBe` Stated
       claimTrust claim `shouldBe` Grantee
+      claimQuote claim `shouldBe` Just "test one\ntest two"
     it "refuses lines the log does not have" $ do
       refused =<< verifyClaim sources facts (RunLines "a1" 40 42)
     it "refuses a run the review does not have" $ do
@@ -222,6 +251,7 @@ spec = do
       claim <- expectRight =<< verifyClaim sources facts (UrlText "https://example.org/page" "uses the Widget daily")
       claimTrust claim `shouldBe` Independent
       claimStanding claim `shouldBe` Observed
+      claimQuote claim `shouldBe` Just "uses the Widget daily"
     it "is Stated for a quote on a page that is not a listed third party's" $ do
       claim <- expectRight =<< verifyClaim sources facts{factsThirdParties = ThirdParties [] []} (UrlText "https://example.org/page" "uses the Widget daily")
       claimStanding claim `shouldBe` Stated
@@ -257,6 +287,7 @@ spec = do
     it "reads lines of the proposal" $ do
       claim <- expectRight =<< verifyClaim sources facts{factsContext = reviewContext{contextSpec = (contextSpec reviewContext){Milestone.specProposal = Just proposal}}} (SpecText ProposalText 2 2)
       claimStanding claim `shouldBe` Stated
+      claimTrust claim `shouldBe` Independent
       claimQuote claim `shouldBe` Just "D1. The widget works."
       claimSources claim `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/blob/abc123/proposals/acme-widget.md"]
     it "does not quote text the issue body hides in an HTML comment" $ do
@@ -274,12 +305,16 @@ spec = do
     it "reads a number from a Scan answer" $ do
       claim <- expectRight =<< verifyClaim sources facts (ScanFact "/v1/contracts/abc" "/count")
       claimStanding claim `shouldBe` Observed
+      claimTrust claim `shouldBe` Independent
       claimQuote claim `shouldBe` Just "3"
     it "reads a string and a boolean from a Scan answer" $ do
       name <- expectRight =<< verifyClaim sources facts (ScanFact "/v1/contracts/abc" "/name")
       claimQuote name `shouldBe` Just "Widget"
       archived <- expectRight =<< verifyClaim sources facts (ScanFact "/v1/contracts/abc" "/archived")
       claimQuote archived `shouldBe` Just "false"
+    it "cuts a long string from a Scan answer at 1,500 characters" $ do
+      claim <- expectRight =<< verifyClaim sources{sourceScan = \_ -> pure (Right (object ["note" .= T.replicate 1501 "a"]))} facts (ScanFact "/v1/contracts/abc" "/note")
+      claimQuote claim `shouldBe` Just (T.replicate 1500 "a")
     it "refuses a pointer that is not a single value" $ do
       refused =<< verifyClaim sources facts (ScanFact "/v1/contracts/abc" "/nested")
     it "refuses a Scan answer that could not be read" $ do
@@ -334,6 +369,10 @@ spec = do
       let failedTestCheck = (check "MS-RUN" Pass False){checkTests = Just TestCounts{testsPassed = 3, testsFailed = 1, testsSkipped = 0, testsPrintedSkip = 0}}
       claim <- expectRight =<< verifyClaim sources facts{factsChecks = [failedTestCheck]} (CodeCheck (findingId failedTestCheck))
       claimStanding claim `shouldBe` Stated
+    it "links a check's own page" $ do
+      let linked = filesCheck{checkUrl = Just "https://github.com/acme/widget/actions/runs/1"}
+      claim <- expectRight =<< verifyClaim sources facts{factsChecks = [linked]} (CodeCheck (findingId linked))
+      claimSources claim `shouldBe` ["https://github.com/acme/widget/actions/runs/1"]
     it "refuses an id no check has" $ do
       refused =<< verifyClaim sources facts (CodeCheck "000000")
 
@@ -341,6 +380,7 @@ spec = do
     it "accepts a search that found nothing" $ do
       claim <- expectRight =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["s1"])
       claimStanding claim `shouldBe` Unverifiable
+      claimTrust claim `shouldBe` Independent
     it "refuses a search that names no search" $ do
       refused =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch [])
     it "accepts a step that needs a device without naming a search" $ do
@@ -348,6 +388,8 @@ spec = do
       claimStanding claim `shouldBe` Unverifiable
     it "refuses words in place of the ids of searches" $ do
       refused =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["the committee should approve this milestone"])
+    it "refuses a bare s in place of the id of a search" $ do
+      refused =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["s"])
     it "refuses words that start with s in place of the ids of searches" $ do
       refused =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["searched the code"])
     it "accepts the ids of searches the review made" $ do

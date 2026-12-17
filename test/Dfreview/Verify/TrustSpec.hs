@@ -80,6 +80,14 @@ spec = describe "trustOfUrl" $ do
     trustOfUrl parties delivered "https://github.com/acme/other/blob/main/x.rs"
       `shouldBe` Grantee
 
+  it "is Grantee for an owner that owns a delivered repository, written with capitals" $
+    trustOfUrl parties delivered "https://github.com/Acme/other/blob/main/x.rs"
+      `shouldBe` Grantee
+
+  it "is Grantee for the Fund's own repository with a fragment" $
+    trustOfUrl parties delivered "https://github.com/canton-foundation/canton-dev-fund#readme"
+      `shouldBe` Grantee
+
   it "is Grantee for a GitHub address that names no repository" $
     trustOfUrl parties delivered "https://github.com/thirdparty"
       `shouldBe` Grantee
@@ -95,6 +103,14 @@ spec = describe "trustOfUrl" $ do
 
   it "is Independent for a page on a listed host written with capitals" $
     trustOfUrl parties delivered "https://Example.org/page"
+      `shouldBe` Independent
+
+  it "is Independent for a page on a listed host with a port" $
+    trustOfUrl parties delivered "https://example.org:443/page"
+      `shouldBe` Independent
+
+  it "is Independent for a page on a listed host, the scheme written with capitals" $
+    trustOfUrl parties delivered "HTTPS://example.org/page"
       `shouldBe` Independent
 
   it "is Web for a page on a listed host over http" $

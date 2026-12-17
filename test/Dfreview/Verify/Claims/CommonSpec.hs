@@ -9,16 +9,20 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), Spec (..), SpecSource (..), Target (..))
-import Dfreview.Verify.Claims.Common (blobUrl, buildCommand, jsonPointer, lineSlice, normalizePath, quoteSpan, targetOf)
+import Dfreview.Verify.Claims.Common (blobUrl, buildCommand, jsonPointer, lineSlice, normalizePath, quoteSpan, quoteText, targetOf, wholeWordHits)
 import Dfreview.Verify.Sources (Facts (..))
+import Dfreview.Workspace (Hit (..))
 import Test.Hspec hiding (Spec)
 import Test.Hspec qualified as H
 
 spec :: H.Spec
 spec = do
-  describe "targetOf" $
+  describe "targetOf" $ do
     it "finds the delivered commit of a repository named in other letter case" $
       targetRepo <$> targetOf facts "Acme/Widget" `shouldBe` Just "acme/widget"
+
+    it "finds the delivered commit of a repository the report wrote with capitals" $
+      targetRepo <$> targetOf facts{factsContext = (factsContext facts){contextTargets = [Target "Acme/Widget" "abc123" "tag v1.0.0" False True]}} "acme/widget" `shouldBe` Just "Acme/Widget"
 
   describe "blobUrl" $
     it "escapes a space, a question mark and a hash in the path" $
@@ -33,6 +37,19 @@ spec = do
       lineSlice 0 1 "one\ntwo" `shouldBe` Left "lines 0-1 are not a range that starts at 1"
       lineSlice 2 1 "one\ntwo" `shouldBe` Left "lines 2-1 are not a range that starts at 1"
 
+  describe "quoteText" $
+    it "gives no quote for blank text, and cuts a quote at 1,500 characters" $ do
+      quoteText " \n " `shouldBe` Nothing
+      quoteText (T.replicate 1501 "a") `shouldBe` Just (T.replicate 1500 "a")
+
+  describe "wholeWordHits" $ do
+    it "reads a dot in the name as a dot, not as any character" $
+      wholeWordHits "Widget.new" [Hit "src/main.rs" 4 "Widget_new()"] `shouldBe` []
+
+    it "finds a name only as a whole word, in any letter case" $ do
+      wholeWordHits "Widget" [Hit "src/main.rs" 1 "Widgets are here"] `shouldBe` []
+      wholeWordHits "widget" [Hit "src/main.rs" 2 "let x = Widget;"] `shouldBe` [Hit "src/main.rs" 2 "let x = Widget;"]
+
   describe "buildCommand" $ do
     it "counts cargo build and the npm build script that the model asks for" $ do
       buildCommand "cargo build --offline --workspace" `shouldBe` True
@@ -43,6 +60,9 @@ spec = do
 
     it "counts a Daml build in a package folder" $
       buildCommand "cd 'contracts' && dpm build" `shouldBe` True
+
+    it "counts a Daml build that runs the tests after it" $
+      buildCommand "dpm build && dpm test" `shouldBe` True
 
     it "counts a build that first exports a variable" $
       buildCommand "export CI=1 && cargo build --offline" `shouldBe` True
@@ -57,6 +77,12 @@ spec = do
     it "does not find a quote whose letters differ in case" $
       quoteSpan "uses the widget every day" page `shouldBe` Nothing
 
+    it "finds a quote that ends with a space" $
+      quoteSpan "uses the Widget every day " page `shouldBe` Just "uses the Widget\n  every day"
+
+    it "finds no quote that is only white space" $
+      quoteSpan (T.replicate 12 " ") page `shouldBe` Nothing
+
   describe "jsonPointer" $ do
     it "reads an item of a list by its index, counted from 0" $
       jsonPointer "/scans/1/svName" scans `shouldBe` Just (String "sv-2")
@@ -66,6 +92,12 @@ spec = do
 
     it "names the whole answer with an empty pointer" $
       jsonPointer "" scans `shouldBe` Just scans
+
+    it "names nothing with a pointer that does not start with a slash" $
+      jsonPointer "xscans" scans `shouldBe` Nothing
+
+    it "names nothing below a string, a number or a boolean" $
+      jsonPointer "/scans/0/svName/x" scans `shouldBe` Nothing
 
     it "reads ~1 in a key as a slash, then ~0 as a tilde" $ do
       jsonPointer "/a~1b" (object ["a/b" .= True]) `shouldBe` Just (Bool True)
@@ -77,6 +109,7 @@ spec = do
 
     it "names nothing for the root, for an absolute path or for a path that steps back up" $ do
       normalizePath "./" `shouldBe` Nothing
+      normalizePath "." `shouldBe` Nothing
       normalizePath "../README.md" `shouldBe` Nothing
       normalizePath "/README.md" `shouldBe` Nothing
 
