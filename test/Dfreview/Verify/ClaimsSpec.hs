@@ -63,9 +63,11 @@ spec = do
       claimSources claim `shouldBe` [blobAt 2]
     it "refuses a present name that is only part of another word" $ do
       refused =<< verifyClaim sources facts (NameAtRef "acme/widget" "idget" True)
-    it "accepts a name that occurs nowhere" $ do
+    it "accepts a name that occurs nowhere, as the bot's search of the tree it names" $ do
       claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "Missing" False)
       claimStanding claim `shouldBe` Observed
+      claimSummary claim `shouldBe` "the bot's search finds no Missing in the text files at acme/widget@aaaaaaaaaaaa"
+      claimSources claim `shouldBe` ["https://github.com/acme/widget/tree/" <> sha]
     it "refuses an absence in a repository whose code could not be read" $ do
       verifyClaim sources facts (NameAtRef "acme/big" "compress" False)
         `shouldReturn` Left "the delivered code of acme/big could not be read"

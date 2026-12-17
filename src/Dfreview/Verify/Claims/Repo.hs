@@ -73,7 +73,9 @@ verifyFile sources facts input repo given present = case targetOf facts repo of
     normalize file = fromMaybe file (normalizePath file)
 
 -- | Whether a name occurs in the delivered code. A present name must occur
--- as a whole word; an absent one must occur nowhere.
+-- as a whole word; an absent one must occur nowhere. A list of files cannot
+-- show that a name is missing, so an absence says it is the bot's own
+-- search, and its source is the tree the search read.
 verifyName :: Sources -> Facts -> ClaimInput -> Text -> Text -> Bool -> IO (Either Text VerifiedClaim)
 verifyName sources facts input repo name present
   | T.null (T.strip name) = pure (Left "a name to search for is needed")
@@ -111,7 +113,7 @@ verifyName sources facts input repo name present
                         input
                         Harness
                         (standingAt target)
-                        (name <> " occurs nowhere in " <> where_)
+                        ("the bot's search finds no " <> name <> " in the text files at " <> where_)
                         Nothing
                         [treeUrl (targetRepo target) (targetSha target)]
                     )
