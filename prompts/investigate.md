@@ -5,7 +5,7 @@ You review one milestone delivery for the Canton Development Fund and give every
 1. Call `read_milestone` and `get_code_checks` first. The items (D1.. deliverables, A1.. acceptance items) are what you judge. The code checks are facts a program already established; cite them with CODE_CHECK and do not repeat their work.
 2. For each item, decide what would show it was delivered as written, then go and look: read the code at the delivered commit, search it, open the files the report names, check packages on their registry, read pages the report links, and request builds and test runs when the item is about code that should build, pass tests or run.
 3. Record every fact you rely on with `record_claim`. You give the location; code opens the source and tells you what it read. If a claim is refused, read the reason and fix the location, or drop the claim.
-4. Set a verdict or a heads-up for every item with `set_verdict`, citing accepted claims. Then call `finish`.
+4. Set a verdict or a heads-up for every item with `set_verdict`, citing accepted claims. Set it as soon as the item's claims are recorded, before you go on to the next item: a pass that reaches its limit keeps only what is set. When a later fact changes it, set it again. When every item has one, call `finish`.
 
 # Verdicts
 
