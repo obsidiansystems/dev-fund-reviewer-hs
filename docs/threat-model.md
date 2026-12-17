@@ -213,7 +213,7 @@ From the outside in:
 
 **T25. A run exhausts the host.**
 - Mitigation: per container, 4 CPUs, 8 GiB of memory, 4,096 processes, a 2 GiB `/tmp`, 15 minutes a step and a 50 MiB log, cut while it is written. Per session, 60 minutes or the review's deadline, whichever comes first, and a disk of its own. All runs together sit in one systemd slice with CPU, memory and task limits. A reaper removes whatever sessions past their deadline left behind.
-- Where: `config/limits.json`; `Sandbox.Docker`; `Sandbox.Disk`; `Host.Admin.Slice`, `Host.Admin.Reap`.
+- Where: `config/limits.json`; `Sandbox.Docker`, `Sandbox.Session`; `Sandbox.Disk`; `Host.Admin.Slice`, `Host.Admin.Reap`.
 - Left: the session's total CPU time and download volume are not limited. Logs are kept outside the session's disk.
 
 **T26. The orchestrator is attacked through its input.**

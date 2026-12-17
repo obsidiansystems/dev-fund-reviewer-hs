@@ -16,6 +16,7 @@ module Dfreview.Sandbox.Docker
   , runtimeName
   , runtimeRefusal
   , Commands (..)
+  , stepSeconds
   , runDocker
   , runDockerWithEnv
   , logCapBytes
@@ -32,6 +33,7 @@ import Data.ByteString.Char8 qualified as BC
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Data.Time (UTCTime, diffUTCTime)
 import Dfreview.Config.Limits (ContainerLimits (..))
 import Dfreview.Process (Cmd)
 import Dfreview.Sandbox.Names (Labels, labelArgs, sliceName)
@@ -244,6 +246,14 @@ data Commands = Commands
   , commandsOutput :: Cmd -> IO (Maybe Text)
   -- ^ What a short command printed, when it exited 0.
   }
+
+-- | The time limit in seconds of a step that starts at @now@: its own
+-- limit, cut to the time left before the session's @end@. 'Nothing' once
+-- the session has ended, since no step starts after that.
+stepSeconds :: UTCTime -> UTCTime -> Int -> Maybe Int
+stepSeconds end now seconds
+  | now >= end = Nothing
+  | otherwise = Just (min seconds (ceiling (diffUTCTime end now)))
 
 -- | Run one docker command with a time limit in seconds. Its output and
 -- errors are written to the log file, at most 'logCapBytes' of them. The

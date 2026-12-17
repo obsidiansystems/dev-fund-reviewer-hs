@@ -69,6 +69,14 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     (records, _) <- session dir rules [planned "a1" Nothing, planned "a2" Nothing]
     map recordDetail records `shouldBe` [needed "evil.example.com", needed "other.example.net"]
 
+  it "starts no run after the test environment's minutes for the review, and says so for each run" $ \dir -> do
+    let over config = config{sessionLimits = limits{testMinutesPerReview = 0}}
+        why = "not run: time limit: the review's run window ended before the run could start"
+    (records, calls) <- sessionWith over dir [] [planned "a1" Nothing, planned "a2" Nothing]
+    unstarted records `shouldBe` [("a1", why), ("a2", why)]
+    started calls `shouldBe` []
+    leftOver calls `shouldBe` []
+
   it "removes the run's container, the proxy and the network when a run throws" $ \dir -> do
     (commands, calls) <- standIn (container "-a1-test" (ioError (userError "the host's disk is full")) : healthy)
     config <- sessionIn dir
@@ -157,10 +165,14 @@ inFolder body =
 -- before those of a healthy host: the runs' records, and every command
 -- the session ran.
 session :: FilePath -> [Rule] -> [PlannedRun] -> IO ([RunRecord], [[String]])
-session dir rules runs = do
+session = sessionWith id
+
+-- | 'session' with a change to the session's settings.
+sessionWith :: (SessionConfig -> SessionConfig) -> FilePath -> [Rule] -> [PlannedRun] -> IO ([RunRecord], [[String]])
+sessionWith change dir rules runs = do
   (commands, calls) <- standIn (rules <> healthy)
   config <- sessionIn dir
-  records <- runSession commands config runs
+  records <- runSession commands (change config) runs
   ran <- calls
   pure (records, ran)
 

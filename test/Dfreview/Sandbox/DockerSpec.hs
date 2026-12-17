@@ -6,6 +6,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time (addUTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Config.Limits (ContainerLimits (..))
 import Dfreview.Sandbox.Docker
@@ -36,6 +37,12 @@ spec = describe "Dfreview.Sandbox.Docker" $ do
       hClose out
       readLog path `shouldReturn` "caf\xe9 caf\xfffd"
       readLog (path <> ".none") `shouldReturn` ""
+
+  it "cuts a step's time limit to what is left of the session, and starts no step after its end" $ do
+    let end = posixSecondsToUTCTime 1800000000
+    stepSeconds end (addUTCTime (-3600) end) 900 `shouldBe` Just 900
+    stepSeconds end (addUTCTime (-90.5) end) 900 `shouldBe` Just 91
+    stepSeconds end end 900 `shouldBe` Nothing
 
   it "lets only gVisor's runtimes run delivered code" $ do
     runtimeRefusal "runsc" `shouldBe` Nothing

@@ -62,6 +62,9 @@ data Open = Open
   , openNumber :: Int
   -- ^ Which of the session subnets this session got.
   , openProxyUrl :: Text
+  , openEnd :: UTCTime
+  -- ^ When the session ends: 'testMinutesPerReview' after it opened, or at
+  -- the review's deadline when that comes first.
   }
 
 -- | The session's short name, which is part of every name it gives.
@@ -74,17 +77,14 @@ labelsOf config = Labels{labelsSession = tagOf config, labelsDeadline = sessionD
 
 -- | One run: its two phases in two containers, its result classified, and
 -- its log kept under the run's id with its digest. A run that the plan
--- skips is not started, and one whose container docker did not start is
--- not run. A run with no test command stops after phase 1. A run that
--- asked for a LocalNet runs its phase 2 on the LocalNet given, and any
--- other run with no network.
+-- skips is not started, and one whose container docker did not start, or
+-- that the session's end left no time for, is not run. A run with no test
+-- command stops after phase 1. A run that asked for a LocalNet runs its
+-- phase 2 on the LocalNet given, and any other run with no network.
 oneRun :: Open -> Maybe Attached -> PlannedRun -> IO RunRecord
-oneRun open localnet run = do
-  now <- getCurrentTime
-  case plannedSkip run of
-    Just why -> pure (notRun run why)
-    Nothing | now > sessionDeadline config -> pure (notRun run "time limit: the review's run window ended before the run could start")
-    Nothing -> do
+oneRun open localnet run
+  | Just why <- plannedSkip run = pure (notRun run why)
+  | otherwise = do
       let network = networkPlanOf open localnet run
           hasTest = not (T.null (plannedTest run))
       fetched <- onePhase open network run Fetch
@@ -131,12 +131,25 @@ networkPlanOf open localnet run =
   where
     used = if isNothing (plannedLocalnet run) then Nothing else localnet
 
--- | One phase of one run, in its own container, within the time limit of
--- a step. The container is removed afterwards whatever became of it, which
--- also ends one that outlived its time limit. 'Left' says why docker did
--- not start the container.
+-- | One phase of one run, when the session's end leaves time to start it,
+-- with the time limit of a step cut to the time left. 'Left' says why it
+-- did not start.
 onePhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> IO (Either Text PhaseOutcome)
 onePhase open network run phase = do
+  now <- getCurrentTime
+  case stepSeconds (openEnd open) now (testMinutesPerStep (sessionLimits (openConfig open)) * 60) of
+    Just seconds -> startPhase open network run phase seconds
+    Nothing -> pure (Left (late phase))
+  where
+    late Fetch = "time limit: the review's run window ended before the run could start"
+    late Test = "the review's run window ended before its command could run"
+
+-- | One phase of one run, in its own container, within a time limit in
+-- seconds. The container is removed afterwards whatever became of it, which
+-- also ends one that outlived its time limit. 'Left' says why docker did
+-- not start the container.
+startPhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> Int -> IO (Either Text PhaseOutcome)
+startPhase open network run phase seconds = do
   let config = openConfig open
       commands = openCommands open
       limits = sessionLimits config
@@ -173,7 +186,7 @@ onePhase open network run phase = do
       (containerLogMiB (testContainer limits) * 1024 * 1024)
       []
       (containerArgs (testContainer limits) container)
-      (testMinutesPerStep limits * 60)
+      seconds
       logFile
       `onException` remove
   -- asked before the container is removed, and only after an exit that can mean it never started
