@@ -33,7 +33,7 @@ import Dfreview.Config.Limits (ReadLimits)
 import Dfreview.Config.Rules (Rules, check, loadRules)
 import Dfreview.GitHub (GitHub)
 import Dfreview.Http (Http)
-import Dfreview.Text (day, lower, plural, sentenceList)
+import Dfreview.Text (day, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone
   ( Context (..)
@@ -259,7 +259,7 @@ atGuess targets c
   | otherwise = c
   where
     guessed = [targetRepo t | t <- targets, targetGuessed t]
-    namesGuessedRepo = any (\repo -> lower repo `T.isInfixOf` lower (checkSubject c)) guessed
+    namesGuessedRepo = any (\repo -> T.toLower repo `T.isInfixOf` T.toLower (checkSubject c)) guessed
     everyTargetGuessed = not (null targets) && all targetGuessed targets
     unverified found = found{checkStatus = Unverified}
 

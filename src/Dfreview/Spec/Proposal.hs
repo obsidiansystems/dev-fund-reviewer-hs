@@ -10,7 +10,7 @@ module Dfreview.Spec.Proposal
 
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.Char (chr, isAlphaNum, ord)
-import Data.Maybe (isJust)
+import Data.Maybe (catMaybes, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, defaultTimeLocale, formatTime)
@@ -70,18 +70,16 @@ readProposal gh cutoff n = do
         else do
           listed <- ghGetAll gh 3 ("repos/" <> fundRepository <> "/pulls/" <> number n <> "/files")
           case listed of
-            Left err -> case err of
-              GhFailed message
-                | "longer than" `T.isInfixOf` message ->
-                    pure
-                      ( ReadNone
-                          ( "PR #"
-                              <> number n
-                              <> " changes at least 300 files, so the bot cannot tell which of them is the grant's proposal"
-                          )
-                          []
-                      )
-              _ -> failRead ("the files of PR #" <> number n) err
+            Left (GhFailed message) | "longer than" `T.isInfixOf` message ->
+              pure
+                ( ReadNone
+                    ( "PR #"
+                        <> number n
+                        <> " changes at least 300 files, so the bot cannot tell which of them is the grant's proposal"
+                    )
+                    []
+                )
+            Left err -> failRead ("the files of PR #" <> number n) err
             Right files -> do
               let paths = proposalFiles files
               if null paths
@@ -101,8 +99,9 @@ readProposal gh cutoff n = do
                         )
                     else do
                       results <- mapM (readFileAt gh cutoff pull merged) paths
-                      let loads = [l | (Just l, _) <- results]
-                          notes = concat [ns | (_, ns) <- results]
+                      let (mayLoads, notesList) = unzip results
+                          loads = catMaybes mayLoads
+                          notes = concat notesList
                       if null loads
                         then pure (ReadNone ("the proposal file of PR #" <> number n <> " could not be read") notes)
                         else pure (ReadFiles loads notes)
@@ -113,7 +112,8 @@ readFileAt :: GitHub -> Maybe UTCTime -> Pull -> Bool -> Text -> IO (Maybe Loade
 readFileAt gh cutoff pull merged path
   | merged = do
       (found, notes) <- readMerged gh cutoff pull path
-      pure (fmap (\(txt, commit) -> makeProposal pull path commit txt) found, notes)
+      let load (txt, commit) = makeProposal pull path commit txt
+      pure (load <$> found, notes)
   | otherwise = do
       let headSha = pullHeadSha pull
       answer <- ghRaw gh fundRepository headSha (T.unpack path)

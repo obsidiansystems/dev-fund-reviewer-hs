@@ -16,7 +16,7 @@ module Dfreview.Spec.Milestone
   ) where
 
 import Control.Applicative ((<|>))
-import Data.List (sortOn, unsnoc)
+import Data.List (partition, sortOn, unsnoc)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing)
 import Data.Set qualified as Set
@@ -83,7 +83,10 @@ bodyReading page =
 -- | The criteria of the milestone whose section was found.
 milestoneReading :: Page -> Layout -> Found -> Reading
 milestoneReading page layout found
-  | not (null items) && isNothing over =
+  | not (null items) && isNothing over = fullReading
+  | otherwise = emptyReading
+  where
+    fullReading =
       Reading
         { readingItems = items
         , readingGeneral = general
@@ -93,7 +96,7 @@ milestoneReading page layout found
         , readingParts = sortOn fst (entryParts <> sharedParts <> ranges (kept Nothing ((if replacement then [] else named) <> grant)))
         , readingNotes = map snd notes <> processNote
         }
-  | otherwise =
+    emptyReading =
       Reading
         { readingItems = []
         , readingGeneral = []
@@ -104,7 +107,6 @@ milestoneReading page layout found
         , -- the notes on where the criteria come from do not stay with a milestone that has none
           readingNotes = [note | (False, note) <- notes] <> processNote <> [noneNote]
         }
-  where
     section = foundSection found
     replacement = sectionReplacement section
     -- the milestones the section is read for: all that its heading names,
@@ -139,8 +141,9 @@ milestoneReading page layout found
               | otherwise =
                   (True, name <> " also " <> has <> " acceptance criteria at " <> place <> ", in the proposal's \"" <> blockHeading block <> "\" section.")
       ]
-    entryDraftsOf = if replacement then [] else concat [entryDrafts e | (_, own, _) <- wide, e <- own]
-    entryParts = if replacement then [] else [(entryStart e, entryEnd e) | (_, own, _) <- wide, e <- own]
+    ownEntries = if replacement then [] else [e | (_, own, _) <- wide, e <- own]
+    entryDraftsOf = concatMap entryDrafts ownEntries
+    entryParts = [(entryStart e, entryEnd e) | e <- ownEntries]
     sharedParts = if oneMilestone then [(blockStart b, blockEnd b) | b <- sharedBlocks] else []
     sharedBlocks = [block | (block, _, rest) <- wide, not (null rest)]
     sharedAt = linesText [(blockStart b, blockEnd b) | b <- sharedBlocks]
@@ -149,8 +152,7 @@ milestoneReading page layout found
     -- One past the bound is not known to be about how the Fund decides:
     -- past the bound it may ask for work, so it stays a criterion.
     decides d = not (draftOver d) && isProcess (draftText d)
-    process = filter decides allShared
-    shared = filter (not . decides) allShared
+    (process, shared) = partition decides allShared
 
     oneMilestone = not (null shared) && Set.size (planKeys plan) == 1
     closes = maybe False mine final
@@ -177,12 +179,11 @@ milestoneReading page layout found
     drafts = sectionDrafts page layout section <> extra
     title = Just (sectionTitle section)
     items = numbered title 0 drafts
-    ownAcceptance = length [() | c <- items, criterionKind c == Acceptance]
+    ownAcceptance = length (filter ((== Acceptance) . criterionKind) items)
     general = numbered Nothing ownAcceptance every
     marked = [c{criterionId = "P" <> T.pack (show i)} | (i, c) <- zip [1 :: Int ..] (numbered Nothing 0 process)]
     over = firstOver (kept title drafts <> kept Nothing shared)
 
-    at ds = "at " <> linesText (ranges (kept Nothing ds))
     -- each note with whether it says where criteria come from
     notes =
       [ (False, "The proposal's section at " <> linesText [(sectionStart section, sectionEnd section)] <> " names " <> severalNamed (sectionNames section) <> ". Its criteria are read for " <> (if length readFor > 1 then "each of them" else name) <> ".")
@@ -206,16 +207,26 @@ milestoneReading page layout found
            , not (b `within` sectionStart section)
            , any (\n -> any ((== numKey n) . numKey) (namedIn (blockHeading b))) readFor
            ]
-    processNote =
-      [ (if length marked == 1 then "One sentence" else T.pack (show (length marked)) <> " sentences")
-          <> " of the proposal's acceptance criteria at "
-          <> (if null sharedBlocks then linesText [(blockStart b, blockEnd b) | b <- layoutWide layout] else sharedAt)
-          <> (if length marked == 1 then " says" else " say")
-          <> " how the Fund decides, not what is delivered, and "
-          <> (if length marked == 1 then "is" else "are")
-          <> " not checked."
-      | not (null marked)
-      ]
+      where
+        at ds = "at " <> linesText (ranges (kept Nothing ds))
+    processNote
+      | null marked = []
+      | otherwise =
+          [ countWord
+              <> " of the proposal's acceptance criteria at "
+              <> place
+              <> " "
+              <> verb
+              <> " how the Fund decides, not what is delivered, and "
+              <> isAre
+              <> " not checked."
+          ]
+      where
+        n = length marked
+        countWord = if n == 1 then "One sentence" else T.pack (show n) <> " sentences"
+        verb = if n == 1 then "says" else "say"
+        isAre = if n == 1 then "is" else "are"
+        place = if null sharedBlocks then linesText [(blockStart b, blockEnd b) | b <- layoutWide layout] else sharedAt
     noneNote = case over of
       Just d -> overNote (draftLine d) "the proposal"
       Nothing ->

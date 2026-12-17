@@ -42,15 +42,17 @@ data Revision = Revision
 splitAtCutoff :: UTCTime -> [Comment] -> ([Comment], [Comment])
 splitAtCutoff cutoff comments = partition (not . editedAfter) kept
   where
-    kept = [c | c <- comments, commentCreatedAt c <= cutoff]
+    kept = filter (\c -> commentCreatedAt c <= cutoff) comments
     editedAfter c = commentUpdatedAt c > cutoff
 
 -- | The text of the last revision made at or before the cutoff, or
 -- 'Nothing' when there is none or its text was deleted.
 revisionAt :: UTCTime -> [Revision] -> Maybe Text
-revisionAt cutoff revisions = case sortOn (Down . revisionEditedAt) [r | r <- revisions, revisionEditedAt r <= cutoff] of
+revisionAt cutoff revisions = case sortOn (Down . revisionEditedAt) eligible of
   (latest : _) | not (revisionDeleted latest) -> revisionText latest
   _ -> Nothing
+  where
+    eligible = filter (\r -> revisionEditedAt r <= cutoff) revisions
 
 -- | The comments as the review sees them under a cutoff, in their order,
 -- and a note for each comment left out because its text at the cutoff
@@ -63,16 +65,16 @@ asOfCutoff gh (Just cutoff) comments = do
   let readBack = [c{commentBody = text} | (c, Right revisions) <- revised, Just text <- [revisionAt cutoff revisions]]
       missing = length edited - length readBack
       kept = sortOn commentCreatedAt (unedited <> readBack)
-      note =
-        [ plural missing "comment"
-            <> " edited after the cutoff "
-            <> (if missing == 1 then "was" else "were")
-            <> " left out, because "
-            <> (if missing == 1 then "its" else "their")
-            <> " text at the cutoff could not be read."
-        | missing > 0
-        ]
+      note = [missingNote missing | missing > 0]
   pure (kept, note)
+  where
+    missingNote n =
+      plural n "comment"
+        <> " edited after the cutoff "
+        <> (if n == 1 then "was" else "were")
+        <> " left out, because "
+        <> (if n == 1 then "its" else "their")
+        <> " text at the cutoff could not be read."
 
 -- | Every revision GitHub keeps of a comment, at most ten pages of them.
 commentRevisions :: GitHub -> Comment -> IO (Either Text [Revision])
@@ -80,7 +82,7 @@ commentRevisions gh comment
   | T.null (commentNodeId comment) = pure (Left "the comment has no GraphQL id")
   | otherwise = go (10 :: Int) Nothing []
   where
-    go 0 _ found = pure (Right found)
+    go 0 _ _ = pure (Left "too many revision pages")
     go pages after found = do
       answer <- ghGraphql gh revisionsQuery (object ["id" .= commentNodeId comment, "after" .= after])
       case answer of
@@ -91,7 +93,15 @@ commentRevisions gh comment
 
 revisionsQuery :: Text
 revisionsQuery =
-  "query($id: ID!, $after: String) { node(id: $id) { ... on IssueComment { userContentEdits(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { editedAt deletedAt diff } } } } }"
+  T.unwords
+    [ "query($id: ID!, $after: String) {"
+    , "node(id: $id) {"
+    , "... on IssueComment {"
+    , "userContentEdits(first: 100, after: $after) {"
+    , "pageInfo { hasNextPage endCursor }"
+    , "nodes { editedAt deletedAt diff }"
+    , "} } } }"
+    ]
 
 -- | One page of revisions, and the cursor of the next page when there is one.
 data RevisionPage = RevisionPage [Revision] (Maybe Text)
@@ -142,11 +152,13 @@ data IssueEdits = IssueEdits
 -- after the cutoff replaced, or today's title when there was none.
 -- 'Nothing' when there may be renames that were not read.
 titleAt :: UTCTime -> Text -> IssueEdits -> Maybe Text
-titleAt cutoff today edits = case sortOn renameAt [r | r <- editsRenames edits, renameAt r > cutoff] of
+titleAt cutoff today edits = case sortOn renameAt afterCutoff of
   (first : _) -> Just (renamePrevious first)
   []
     | editsMoreRenames edits -> Nothing
     | otherwise -> Just today
+  where
+    afterCutoff = filter (\r -> renameAt r > cutoff) (editsRenames edits)
 
 -- | The body an issue had at the cutoff: today's when it was not edited
 -- since, otherwise its last revision by then. 'Nothing' when that
@@ -202,7 +214,20 @@ issueAsOf gh (Just cutoff) issue
 
 issueEditsQuery :: Text
 issueEditsQuery =
-  "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { lastEditedAt userContentEdits(first: 100) { pageInfo { hasNextPage } nodes { editedAt deletedAt diff } } timelineItems(itemTypes: [RENAMED_TITLE_EVENT], first: 100) { pageInfo { hasNextPage } nodes { ... on RenamedTitleEvent { createdAt previousTitle } } } } } }"
+  T.unwords
+    [ "query($owner: String!, $name: String!, $number: Int!) {"
+    , "repository(owner: $owner, name: $name) {"
+    , "issue(number: $number) {"
+    , "lastEditedAt"
+    , "userContentEdits(first: 100) {"
+    , "pageInfo { hasNextPage }"
+    , "nodes { editedAt deletedAt diff }"
+    , "}"
+    , "timelineItems(itemTypes: [RENAMED_TITLE_EVENT], first: 100) {"
+    , "pageInfo { hasNextPage }"
+    , "nodes { ... on RenamedTitleEvent { createdAt previousTitle } }"
+    , "} } } }"
+    ]
 
 instance FromJSON IssueEdits where
   parseJSON = withObject "issue edits" $ \o -> do

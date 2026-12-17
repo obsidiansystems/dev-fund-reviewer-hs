@@ -21,19 +21,21 @@ pageText http url = fmap (>>= pageOfResponse) (httpGet http url)
 
 pageOfResponse :: Response -> Either Text Text
 pageOfResponse response
-  | responseStatus response < 200 || responseStatus response > 299 =
-      Left (statusWords (responseStatus response))
+  | status < 200 || status > 299 = Left (statusWords status)
   | otherwise = case mediaType (responseContentType response) of
-      "text/html" -> Right (htmlToText (decodeBody response))
-      "application/xhtml+xml" -> Right (htmlToText (decodeBody response))
+      "text/html" -> Right (htmlToText body)
+      "application/xhtml+xml" -> Right (htmlToText body)
       kind
-        | "text/" `T.isPrefixOf` kind -> Right (decodeBody response)
-        | kind == "application/json" -> Right (decodeBody response)
-        | "+json" `T.isSuffixOf` kind -> Right (decodeBody response)
-        | kind == "application/xml" -> Right (decodeBody response)
-        | "+xml" `T.isSuffixOf` kind -> Right (decodeBody response)
-        | T.null kind -> Right (decodeBody response)
+        | "text/" `T.isPrefixOf` kind -> Right body
+        | kind == "application/json" -> Right body
+        | "+json" `T.isSuffixOf` kind -> Right body
+        | kind == "application/xml" -> Right body
+        | "+xml" `T.isSuffixOf` kind -> Right body
+        | T.null kind -> Right body
         | otherwise -> Left ("the page is not text (" <> kind <> ")")
+  where
+    status = responseStatus response
+    body = decodeBody response
 
 -- | The media type alone: @text/html; charset=utf-8@ gives @text/html@.
 mediaType :: Text -> Text

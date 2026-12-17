@@ -18,7 +18,7 @@ import Data.ByteString.Lazy qualified as BL
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Data.Word (Word32, Word8)
+import Data.Word (Word16, Word32, Word8)
 import Network.HTTP.Client qualified as Client
 import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
 import Network.HTTP.Types (Header, hLocation, statusCode)
@@ -86,22 +86,24 @@ httpGetWith http headers = go (5 :: Int)
                         , responseContentType = maybe "" TE.decodeUtf8 (lookup "Content-Type" responseHeaders)
                         }
 
-    readCapped limit response = do
-      chunks <- Client.brReadSome (Client.responseBody response) (limit + 1)
-      let bytes = BL.toStrict chunks
-      pure
-        ( statusCode (Client.responseStatus response)
-        , Client.responseHeaders response
-        , BS.take limit bytes
-        , BS.length bytes > limit
-        )
+readCapped :: Int -> Client.Response Client.BodyReader -> IO (Int, [Header], ByteString, Bool)
+readCapped limit response = do
+  chunks <- Client.brReadSome (Client.responseBody response) (limit + 1)
+  let bytes = BL.toStrict chunks
+  pure
+    ( statusCode (Client.responseStatus response)
+    , Client.responseHeaders response
+    , BS.take limit bytes
+    , BS.length bytes > limit
+    )
 
-    resolveLocation request location
-      | "http://" `T.isPrefixOf` location || "https://" `T.isPrefixOf` location = location
-      | otherwise =
-          let scheme = if Client.secure request then "https://" else "http://"
-              origin = scheme <> TE.decodeUtf8 (Client.host request)
-           in if "/" `T.isPrefixOf` location then origin <> location else origin <> "/" <> location
+resolveLocation :: Client.Request -> Text -> Text
+resolveLocation request location
+  | "http://" `T.isPrefixOf` location || "https://" `T.isPrefixOf` location = location
+  | otherwise =
+      let scheme = if Client.secure request then "https://" else "http://"
+          origin = scheme <> TE.decodeUtf8 (Client.host request)
+       in if "/" `T.isPrefixOf` location then origin <> location else origin <> "/" <> location
 
 -- | Whether every address a host name resolves to is a public one.
 isPublicHost :: Text -> IO Bool
@@ -119,27 +121,30 @@ isPublicAddress = \case
   SockAddrInet _ address -> publicV4 (hostAddressToTuple address)
   SockAddrInet6 _ _ address _ -> publicV6 (hostAddress6ToTuple address)
   SockAddrUnix _ -> False
+
+publicV4 :: (Word8, Word8, Word8, Word8) -> Bool
+publicV4 (a, b, _, _) =
+  not . or $
+    [ a == 0
+    , a == 10
+    , a == 127
+    , a == 100 && b >= 64 && b <= 127
+    , a == 169 && b == 254
+    , a == 172 && b >= 16 && b <= 31
+    , a == 192 && b == 168
+    , a >= 224
+    ]
+
+publicV6 :: (Word16, Word16, Word16, Word16, Word16, Word16, Word16, Word16) -> Bool
+publicV6 (a, b, c, d, e, f, g, h)
+  | (a, b, c, d, e) == (0, 0, 0, 0, 0) && f == 0xffff = publicV4 (octets g h) -- an IPv4 address mapped into IPv6
+  | (a, b, c, d, e, f, g) == (0, 0, 0, 0, 0, 0, 0) = False -- unspecified and loopback
+  | a .&. 0xfe00 == 0xfc00 = False -- unique local
+  | a .&. 0xffc0 == 0xfe80 = False -- link-local
+  | a .&. 0xff00 == 0xff00 = False -- multicast
+  | otherwise = True
   where
-    publicV4 :: (Word8, Word8, Word8, Word8) -> Bool
-    publicV4 (a, b, _, _) =
-      not . or $
-        [ a == 0
-        , a == 10
-        , a == 127
-        , a == 100 && b >= 64 && b <= 127
-        , a == 169 && b == 254
-        , a == 172 && b >= 16 && b <= 31
-        , a == 192 && b == 168
-        , a >= 224
-        ]
-    publicV6 (a, b, c, d, e, f, g, h)
-      | (a, b, c, d, e) == (0, 0, 0, 0, 0) && f == 0xffff = publicV4 (octets g h) -- an IPv4 address mapped into IPv6
-      | (a, b, c, d, e, f, g) == (0, 0, 0, 0, 0, 0, 0) = False -- unspecified and loopback
-      | a .&. 0xfe00 == 0xfc00 = False -- unique local
-      | a .&. 0xffc0 == 0xfe80 = False -- link-local
-      | a .&. 0xff00 == 0xff00 = False -- multicast
-      | otherwise = True
-    octets g h =
-      let w = (fromIntegral g * 65536 + fromIntegral h) :: Word32
+    octets g' h' =
+      let w = (fromIntegral g' * 65536 + fromIntegral h') :: Word32
           byte n = fromIntegral ((w `shiftR` n) .&. 0xff) :: Word8
        in (byte 24, byte 16, byte 8, byte 0)

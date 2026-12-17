@@ -15,7 +15,7 @@ isProcess :: Text -> Bool
 isProcess text = any decides [seen, replaceAll inlineLabel "" seen] && not (matches work seen)
   where
     seen = replaceAll (regexI "\\A\\W+") "" (Md.plain text)
-    decides s = matches deciderActs s || matches decided s || matches acceptanceIs s
+    decides s = any (`matches` s) [deciderActs, decided, acceptanceIs]
 
 -- | Who decides on a milestone.
 decider :: Text

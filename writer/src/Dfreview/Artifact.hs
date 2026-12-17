@@ -59,8 +59,11 @@ type Digests = Map Name Text
 -- which the workflow sets from the outputs of the jobs before.
 digestsFromEnv :: IO Digests
 digestsFromEnv = do
-  found <- mapM (\name -> fmap (name,) <$> lookupEnv ("DFREVIEW_DIGEST_" <> map toUpper (baseName name))) [minBound .. maxBound]
+  found <- mapM lookupDigest [minBound .. maxBound]
   pure (Map.fromList [(name, T.pack digest) | Just (name, digest) <- found, not (null digest)])
+  where
+    lookupDigest name =
+      fmap (name,) <$> lookupEnv ("DFREVIEW_DIGEST_" <> map toUpper (baseName name))
 
 -- | Whether this program is running in a GitHub Actions job.
 inGitHubActions :: IO Bool

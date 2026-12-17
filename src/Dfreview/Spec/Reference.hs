@@ -79,10 +79,18 @@ data Piece = Mark Text | Digits Integer | Letters Text
 pieces :: Text -> [Piece]
 pieces text = case T.uncons text of
   Nothing -> []
-  Just (c, _)
-    | isDigit c -> let (run, rest) = T.span isDigit text in Digits (fromMaybe 0 (readMaybe (T.unpack run))) : pieces rest
-    | isAlpha c -> let (run, rest) = T.span isAlpha text in Letters run : pieces rest
-    | otherwise -> let (run, rest) = T.break (\x -> isDigit x || isAlpha x) text in Mark run : pieces rest
+  Just (c, _) ->
+    let (run, rest) = spanBy c
+     in mkPiece c run : pieces rest
+  where
+    spanBy c
+      | isDigit c = T.span isDigit text
+      | isAlpha c = T.span isAlpha text
+      | otherwise = T.break (\x -> isDigit x || isAlpha x) text
+    mkPiece c run
+      | isDigit c = Digits (fromMaybe 0 (readMaybe (T.unpack run)))
+      | isAlpha c = Letters run
+      | otherwise = Mark run
 
 -- | The milestones that a range or a list after a first number names.
 data Several = Several
@@ -114,7 +122,7 @@ listAfter first rest0 plural = go [first] 0 False rest0
         | not (stops spaced slash list word number) ->
             let taken' = taken + T.length whole
                 rest' = T.drop (T.length whole) rest
-                ranged = not (T.null tight && T.null to && T.null spaced)
+                ranged = any (not . T.null) [tight, to, spaced]
                 range = rangeAfter (maybe first snd (unsnoc numbers)) number
                 (numbers', unread')
                   | unread = (numbers, True)
@@ -147,8 +155,9 @@ rangeAfter a b = do
   (headB, lastB) <- unsnoc (T.splitOn "." b)
   from <- readDigits lastA
   to <- readDigits lastB
+  let prefix = T.concat (map (<> ".") headA)
   if length headA == length headB && map numKey headA == map numKey headB && to >= from
-    then Just [T.concat (map (<> ".") headA) <> T.pack (show k) | k <- take (maxSeveral + 1) [from + 1 .. to]]
+    then Just [prefix <> T.pack (show k) | k <- take (maxSeveral + 1) [from + 1 .. to]]
     else Nothing
 
 -- | What joins two milestones of a range or a list, then an optional @M@

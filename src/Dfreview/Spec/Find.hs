@@ -53,57 +53,66 @@ findSection page layout want = case sectionOf page layout want of
 -- | The section of the milestone, or the sections its number leaves a
 -- guess between.
 sectionOf :: Page -> Layout -> MilestoneRef -> Tie
-sectionOf page layout want = case pickIn (filter (not . underWide) originals <> added) <|> pickIn (filter underWide originals) of
-  Nothing -> NoSection
-  Just (Left guess) -> Guess guess
-  Just (Right (s, matched)) ->
-    let replacement = if sectionReplacement s then Nothing else replacementOf s
-     in Tied
-          Found
+sectionOf page layout want = toTie (pickIn primary <|> pickIn fallback)
+  where
+    (wide, nonWide) = partition underWide originals
+    primary = nonWide <> added
+    fallback = wide
+
+    toTie Nothing = NoSection
+    toTie (Just (Left guess)) = Guess guess
+    toTie (Just (Right (s, matched))) = Tied (toFound s matched)
+
+    toFound s matched =
+      let replacement = resolveReplacement s
+       in Found
             { foundSection = fromMaybe s replacement
             , foundMatched = matched
-            , foundReplaced = fmap (const s) replacement
+            , foundReplaced = s <$ replacement
             }
-  where
+
+    resolveReplacement s = if sectionReplacement s then Nothing else replacementOf s
+
     (replacements, originals) = partition sectionReplacement (layoutSections layout)
-    replacementOf s = find ((== numKey (sectionNumber s)) . numKey . sectionNumber) replacements
+    sectionKey = numKey . sectionNumber
+    replacementOf s = find ((== sectionKey s) . sectionKey) replacements
     underWide s = any (`within` sectionStart s) (layoutWide layout)
+    hasOriginal r = any ((== sectionKey r) . sectionKey) originals
     -- a milestone that an amendment adds has no original
-    added = [r | r <- replacements, not (any ((== numKey (sectionNumber r)) . numKey . sectionNumber) originals)]
+    added = filter (not . hasOriginal) replacements
 
-    -- the title that the tracker cuts from a heading that names several milestones, which its issue carries
-    cut s = case (sectionStyle s, sectionNames s) of
-      (TrackerHeading, _ : _) -> trackerTitle (lineAt page (sectionStart s))
-      _ -> Nothing
-    -- the replacement's title names the milestone as well as the title it replaced
-    titled s =
-      sameTitle (Just (sectionTitle s)) (refTitle want)
-        || sameTitle (cut s) (refTitle want)
-        || sameTitle (fmap sectionTitle (replacementOf s)) (refTitle want)
-
-    pickIn pool = go Nothing [TrackerHeading, OtherHeading, TableRow]
+    pickIn pool = tryStyle Nothing [TrackerHeading, OtherHeading, TableRow]
       where
-        go guess [] = fmap Left guess
-        go guess (style : more) =
+        -- the title that the tracker cuts from a heading that names several milestones, which its issue carries
+        cut s = case (sectionStyle s, sectionNames s) of
+          (TrackerHeading, _ : _) -> trackerTitle (lineAt page (sectionStart s))
+          _ -> Nothing
+        -- the replacement's title names the milestone as well as the title it replaced
+        titled s =
+          sameTitle (Just (sectionTitle s)) (refTitle want)
+            || sameTitle (cut s) (refTitle want)
+            || sameTitle (fmap sectionTitle (replacementOf s)) (refTitle want)
+        numberedIn candidates = case refNumber want of
+          Nothing -> []
+          Just number ->
+            -- the milestone's own heading first, then the copies of one that names several
+            let (own, shared) = partition (null . sectionNames) (filter ((== numKey number) . sectionKey) candidates)
+             in own <> shared
+        uniqueTitle (first : rest) | all ((== sectionStart first) . sectionStart) rest = Just first
+        uniqueTitle _ = Nothing
+        tryStyle guess [] = fmap Left guess
+        tryStyle guess (style : more) =
           let candidates = filter ((== style) . sectionStyle) pool
-              numbered = case refNumber want of
-                Nothing -> []
-                Just number ->
-                  -- the milestone's own heading first, then the copies of one that names several
-                  let (own, shared) = partition (null . sectionNames) (filter ((== numKey number) . numKey . sectionNumber) candidates)
-                   in own <> shared
+              numbered = numberedIn candidates
               byTitle = filter titled candidates
-              -- the sections of one heading or row are on the same lines
-              oneTitle = case byTitle of
-                first : rest | all ((== sectionStart first) . sectionStart) rest -> Just first
-                _ -> Nothing
+              oneTitle = uniqueTitle byTitle
            in case (find (`elem` byTitle) numbered, oneTitle, guess, numbered) of
                 (Just both, _, _, _) -> Just (Right (both, NumberAndTitle))
                 (_, Just one, _, _) -> Just (Right (one, Title))
                 -- after a guess, a section of a later kind is tied by its title only
-                (_, _, Just _, _) -> go guess more
+                (_, _, Just _, _) -> tryStyle guess more
                 (_, _, _, first : _)
                   | not (null (sectionNames first)) && any ((/= sectionStart first) . sectionStart) numbered ->
-                      go (Just numbered) more
+                      tryStyle (Just numbered) more
                   | otherwise -> Just (Right (first, Number))
-                _ -> go guess more
+                _ -> tryStyle guess more

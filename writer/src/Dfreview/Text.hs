@@ -10,7 +10,6 @@ module Dfreview.Text
   , day
   , minute
   , sentenceList
-  , lower
   ) where
 
 import Data.Text (Text)
@@ -25,10 +24,12 @@ linesOf = map (T.dropWhileEnd (== '\r')) . T.splitOn "\n"
 -- 'Nothing' when the text does not have them.
 lineRange :: Int -> Int -> Text -> Maybe Text
 lineRange from to text
-  | from < 1 || to < from || to > length ls = Nothing
-  | otherwise = Just (T.intercalate "\n" (take (to - from + 1) (drop (from - 1) ls)))
-  where
-    ls = linesOf text
+  | from < 1 || to < from = Nothing
+  | otherwise =
+      let selected = take (to - from + 1) (drop (from - 1) (linesOf text))
+      in if length selected == to - from + 1
+           then Just (T.intercalate "\n" selected)
+           else Nothing
 
 -- | A text with its line numbers in front, as the model is shown it, so
 -- that the model can cite lines.
@@ -72,6 +73,3 @@ sentenceList = \case
   [x] -> x
   xs -> T.intercalate ", " (init xs) <> " and " <> last xs
 
--- | The text in lower case.
-lower :: Text -> Text
-lower = T.toLower

@@ -51,61 +51,67 @@ data Bare = Bare
 -- A heading, a rule, a table and a label on a line of its own end the
 -- list.
 bareBullets :: Source -> Int -> Int -> Bool -> [Draft]
-bareBullets source from to underMilestone = map finish (IntMap.elems (bareDrafts (foldl' step start [from .. to])))
+bareBullets source from to underMilestone = map finish (IntMap.elems (bareDrafts (foldl' (step source underMilestone) start [from .. to])))
   where
     start = Bare{bareDrafts = IntMap.empty, bareInside = underMilestone, bareItem = Nothing, bareAccept = Nothing, bareLast = Nothing, bareOpen = []}
-    ended b = b{bareItem = Nothing, bareAccept = Nothing, bareLast = Nothing, bareOpen = []}
 
-    step b n = case source n of
-      (raw, Heading heading) ->
-        ended b{bareInside = if underMilestone then not (closes (Md.headingText heading)) else matches namesMilestone raw}
-      _ | not (bareInside b) -> b
-      (_, Blank) -> b{bareLast = Nothing}
-      (_, Rule) -> ended b
-      (_, TableHead _) -> ended b
-      (_, TableRest) -> ended b
-      (raw, Words) -> wordsLine n raw b
-      (_, Bullet item) -> bulletLine n item b
+ended :: Bare -> Bare
+ended b = b{bareItem = Nothing, bareAccept = Nothing, bareLast = Nothing, bareOpen = []}
 
-    wordsLine n raw b
-      | maybe False isLabel (labelOf False raw) = ended b
-      | Just i <- bareLast b = change i (\d -> wrap (joinOr " " d) t n d) b
-      -- after a blank line: the deepest open item whose text the paragraph is indented to
-      | (i, _) : _ <- reverse (filter ((leadOf raw >=) . snd) (bareOpen b)) =
-          (change i (\d -> append (joinOr (afterColon d) d) t n d) b){bareLast = Just i}
-      -- less indented, it ends the list for the paragraphs after it
-      | otherwise = b{bareOpen = [], bareLast = Nothing}
-      where
-        t = T.strip raw
+step :: Source -> Bool -> Bare -> Int -> Bare
+step source underMilestone b n = case source n of
+  (raw, Heading heading) ->
+    ended b{bareInside = if underMilestone then not (closes (Md.headingText heading)) else matches namesMilestone raw}
+  _ | not (bareInside b) -> b
+  (_, Blank) -> b{bareLast = Nothing}
+  (_, Rule) -> ended b
+  (_, TableHead _) -> ended b
+  (_, TableRest) -> ended b
+  (raw, Words) -> wordsLine n raw b
+  (_, Bullet item) -> bulletLine n item b
 
-    bulletLine n item b
-      | Just rest <- acceptanceText content =
-          let (i, made) = new (draft Acceptance rest n) b
-           in made
-                { bareAccept = Just (i, itemIndent item)
-                , bareLast = Just i
-                , bareOpen = filter ((== bareItem b) . Just . fst) (bareOpen b) <> [(i, itemColumn item)]
-                }
-      | itemIndent item == 0 =
-          -- "* **Payment:** ..." is no deliverable, and what is nested under it is no part of the one before
-          if maybe False (closes . labelName) (labelOf True content)
-            then ended b
-            else
-              let (i, made) = new (draft Deliverable content n) (ended b)
-               in made{bareItem = Just i, bareLast = Just i, bareOpen = [(i, itemColumn item)]}
-      | otherwise =
-          -- nested under the acceptance criterion when it stands further in than that one, else under the deliverable
-          let underAccept = case bareAccept b of
-                Just (i, indent) | itemIndent item > indent -> Just i
-                _ -> Nothing
-              under = underAccept <|> bareItem b
-              kept
-                | isJust underAccept = b
-                | otherwise = b{bareAccept = Nothing, bareOpen = filter ((/= fmap fst (bareAccept b)) . Just . fst) (bareOpen b)}
-              added i = change i (\d -> append (joinOr (afterColon d) d) (T.strip content) n d) kept
-           in (maybe kept added under){bareLast = under}
-      where
-        content = itemContent item
+wordsLine :: Int -> Text -> Bare -> Bare
+wordsLine n raw b
+  | maybe False isLabel (labelOf False raw) = ended b
+  | Just i <- bareLast b = change i (\d -> wrap (joinOr " " d) t n d) b
+  -- after a blank line: the deepest open item whose text the paragraph is indented to
+  | (i, _) : _ <- reverse (filter ((leadOf raw >=) . snd) (bareOpen b)) =
+      (change i (\d -> append (joinOr (afterColon d) d) t n d) b){bareLast = Just i}
+  -- less indented, it ends the list for the paragraphs after it
+  | otherwise = b{bareOpen = [], bareLast = Nothing}
+  where
+    t = T.strip raw
+
+bulletLine :: Int -> Item -> Bare -> Bare
+bulletLine n item b
+  | Just rest <- acceptanceText content = acceptanceLine rest
+  -- "* **Payment:** ..." is no deliverable, and what is nested under it is no part of the one before
+  | itemIndent item == 0, maybe False (closes . labelName) (labelOf True content) = ended b
+  | itemIndent item == 0 = deliverableLine
+  | otherwise = nestedLine
+  where
+    content = itemContent item
+    acceptanceLine rest =
+      let (i, made) = new (draft Acceptance rest n) b
+       in made
+            { bareAccept = Just (i, itemIndent item)
+            , bareLast = Just i
+            , bareOpen = filter ((== bareItem b) . Just . fst) (bareOpen b) <> [(i, itemColumn item)]
+            }
+    deliverableLine =
+      let (i, made) = new (draft Deliverable content n) (ended b)
+       in made{bareItem = Just i, bareLast = Just i, bareOpen = [(i, itemColumn item)]}
+    -- nested under the acceptance criterion when it stands further in than that one, else under the deliverable
+    nestedLine =
+      let underAccept = case bareAccept b of
+            Just (i, indent) | itemIndent item > indent -> Just i
+            _ -> Nothing
+          under = underAccept <|> bareItem b
+          kept
+            | isJust underAccept = b
+            | otherwise = b{bareAccept = Nothing, bareOpen = filter ((/= fmap fst (bareAccept b)) . Just . fst) (bareOpen b)}
+          added i = change i (\d -> append (joinOr (afterColon d) d) (T.strip content) n d) kept
+       in (maybe kept added under){bareLast = under}
 
 -- | The join before a nested item or a paragraph: none when the draft has
 -- no text of its own yet, as an acceptance label with nothing after it.

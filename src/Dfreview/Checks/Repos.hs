@@ -23,7 +23,6 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..), readReposPerReport)
-import Dfreview.Text (lower)
 
 -- | The organizations the ecosystem itself delivers through. A repository
 -- of one is upstream code, not the grantee's delivery.
@@ -49,6 +48,18 @@ isCodeLink url = case repoOf url of
 codeViews :: [Text]
 codeViews = ["tree", "blob", "blame", "raw", "commit", "commits", "releases", "tags", "compare", "archive"]
 
+dropScheme :: Text -> Text
+dropScheme text
+  | "http://" `T.isPrefixOf` text = T.drop 7 text
+  | "https://" `T.isPrefixOf` text = T.drop 8 text
+  | otherwise = text
+
+dropHost :: Text -> Text
+dropHost text
+  | "www.github.com/" `T.isPrefixOf` text = T.drop 15 text
+  | "github.com/" `T.isPrefixOf` text = T.drop 11 text
+  | otherwise = text
+
 -- | The @owner/repo@ of a GitHub address, or 'Nothing' for any other text.
 --
 -- A link may end the repository's name with @.git@, which is not part of
@@ -64,14 +75,6 @@ repoOf url
         _ -> Nothing
   where
     hostless text = T.dropWhile (== '/') (dropHost (dropScheme text))
-    dropHost text
-      | "github.com/" `T.isPrefixOf` text = T.drop 11 text
-      | "www.github.com/" `T.isPrefixOf` text = T.drop 15 text
-      | otherwise = text
-    dropScheme text
-      | "http://" `T.isPrefixOf` text = T.drop 7 text
-      | "https://" `T.isPrefixOf` text = T.drop 8 text
-      | otherwise = text
     isName part = not (T.null part) && not (T.any (\c -> c `elem` ("?#%\\ " :: String)) part)
     stripGit r = if ".git" `T.isSuffixOf` r then T.dropEnd 4 r else r
 
@@ -86,37 +89,31 @@ isGithub text =
 -- | The path of a GitHub address, without its scheme and host, without
 -- case for lookup.
 githubPath :: Text -> Text
-githubPath = lower . T.takeWhile (`notElem` ("?#:" :: String)) . dropHost . dropScheme
-  where
-    dropScheme text
-      | "http://" `T.isPrefixOf` text = T.drop 7 text
-      | "https://" `T.isPrefixOf` text = T.drop 8 text
-      | otherwise = text
-    dropHost text
-      | "www.github.com/" `T.isPrefixOf` text = T.drop 15 text
-      | "github.com/" `T.isPrefixOf` text = T.drop 11 text
-      | otherwise = text
+githubPath = T.toLower . T.takeWhile (`notElem` ("?#:" :: String)) . dropHost . dropScheme
+
+unmarked :: Text -> Text
+unmarked = T.replace "(" " " . T.replace ")" " "
 
 -- | The repositories a text links, as @owner/repo@. Each is listed once,
 -- in the spelling of its first mention.
 reposOf :: Text -> [Text]
-reposOf =
-  nubBy (\a b -> lower a == lower b) . mapMaybe repoOf . T.words . T.replace "(" " " . T.replace ")" " "
+reposOf = nubBy (\a b -> T.toLower a == T.toLower b) . mapMaybe repoOf . T.words . unmarked
 
 -- | Whether a repository belongs to an upstream owner, without case.
 isUpstream :: Upstreams -> Text -> Bool
 isUpstream upstreams repo = case T.splitOn "/" repo of
-  (owner : _) -> lower owner `elem` map lower upstreams
+  (owner : _) -> T.toLower owner `elem` map T.toLower upstreams
   [] -> False
+
+stripMarks :: Text -> Text
+stripMarks = T.filter (\c -> not (isSpace c || isPunctuation c)) . T.toLower
 
 -- | Whether a repository's owner is a grantee's or the grant's: the login
 -- without its marks matches, since an organization's legal name holds
 -- marks and blanks its login leaves out.
 ownerIn :: [Text] -> Text -> Bool
 ownerIn logins repo = case T.splitOn "/" repo of
-  (owner : _) ->
-    let stripped = T.filter (not . \c -> isSpace c || isPunctuation c) (lower owner)
-     in stripped `elem` map (T.filter (not . \c -> isSpace c || isPunctuation c) . lower) logins
+  (owner : _) -> stripMarks owner `elem` map stripMarks logins
   [] -> False
 
 -- | Whether a repository is linked by the proposal or the issue body:
@@ -124,9 +121,7 @@ ownerIn logins repo = case T.splitOn "/" repo of
 inProposal :: Text -> Text -> Text -> Bool
 inProposal proposal issueBody repo =
   repo `elem` mapMaybe repoOf (T.words (unmarked proposal <> " " <> unmarked issueBody))
-    || any (\text -> lower repo `T.isInfixOf` lower text) (T.lines proposal <> T.lines issueBody)
-  where
-    unmarked text = T.replace "(" " " (T.replace ")" " " text)
+    || any (\text -> T.toLower repo `T.isInfixOf` T.toLower text) (T.lines proposal <> T.lines issueBody)
 
 -- | The delivered repositories of a report, in order of first appearance.
 --
@@ -154,10 +149,10 @@ deliveredRepos
 deliveredRepos upstreams proposal issueBody reportLinks grantees = filter isDelivered linked
   where
     linked = filter (not . isFund) (reposOf (T.intercalate "\n" (filter isCodeLink reportLinks)))
-    isFund repo = lower repo == lower fundRepo
+    isFund repo = T.toLower repo == T.toLower fundRepo
     isDelivered repo
       | isUpstream upstreams repo =
-          inProposal proposal issueBody repo || ownerIn grantees repo || map lower linked == [lower repo]
+          inProposal proposal issueBody repo || ownerIn grantees repo || map T.toLower linked == [T.toLower repo]
       | otherwise = True
 
 -- | The repositories a review reads, at most the limit; the rest are not

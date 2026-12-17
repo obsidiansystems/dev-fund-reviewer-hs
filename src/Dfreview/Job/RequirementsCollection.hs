@@ -26,7 +26,6 @@ import Dfreview.GitHub (Comment (..), GhError, GitHub, Issue (..), describeError
 import Dfreview.Job.Env (Env (..))
 import Dfreview.Markdown (linkUrl, links, ownText)
 import Dfreview.Spec (loadSpec)
-import Dfreview.Text (lower)
 import Dfreview.Types.Milestone
   ( IssueRef (..)
   , IssueState (..)
@@ -75,19 +74,19 @@ data CollectedRequirements = CollectedRequirements
 -- delegating to three focused sub-steps.
 collectRequirements :: Env -> StartArtifact -> IO CollectedRequirements
 collectRequirements env start = do
-  (checklist, gd) <- concurrently (collectForEvidence env) (collectForGates env start)
-  let grantees = map lower (startGrantees start)
+  (checklist, gd@GatesData{gdIssue = issue}) <- concurrently (collectForEvidence env) (collectForGates env start)
+  let grantees = map T.toLower (startGrantees start)
       cd = collectForChecks (limitsReads (envLimits env)) grantees gd
       notes = gdNotes gd <> cdNotes cd
-      hash = reportHash (startIssue start) (issueBody (gdIssue gd)) (cdReports cd)
+      hash = reportHash (startIssue start) (issueBody issue) (cdReports cd)
   pure
     CollectedRequirements
-      { reqsIssue = gdIssue gd
+      { reqsIssue = issue
       , reqsAllComments = gdAllComments gd
       , reqsGrantees = grantees
       , reqsNotes = notes
       , reqsHash = hash
-      , reqsIssueRef = issueRefOf (gdIssue gd)
+      , reqsIssueRef = issueRefOf issue
       , reqsSpec = gdSpec gd
       , reqsReports = cdReports cd
       , reqsLaterComments = cdLaterComments cd

@@ -33,7 +33,7 @@ import Control.Exception (SomeException, try)
 import Data.Aeson (FromJSON (..), ToJSON, Value, eitherDecode', encode, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser)
 import Data.ByteString.Lazy qualified as BL
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -55,14 +55,9 @@ mkGitHub token = do
 
 -- | A client with the token of @GITHUB_TOKEN@ or @GH_TOKEN@, if either is set.
 newGitHub :: IO GitHub
-newGitHub = firstSet ["GITHUB_TOKEN", "GH_TOKEN"] >>= mkGitHub . fmap T.pack
-  where
-    firstSet [] = pure Nothing
-    firstSet (name : rest) = do
-      value <- lookupEnv name
-      case value of
-        Just v | not (null v) -> pure (Just v)
-        _ -> firstSet rest
+newGitHub = do
+  values <- mapM lookupEnv ["GITHUB_TOKEN", "GH_TOKEN"]
+  mkGitHub $ T.pack <$> listToMaybe [v | Just v <- values, not (null v)]
 
 -- | A client that sends this token with every request.
 gitHubWithToken :: Text -> IO GitHub
@@ -149,11 +144,11 @@ ghPatch gh path body = request gh "PATCH" path (Just (encode body))
 -- | A GraphQL query or mutation. The answer is the @data@ member; an
 -- answer with @errors@ is a failure.
 ghGraphql :: FromJSON a => GitHub -> Text -> Value -> IO (Either GhError a)
-ghGraphql gh query variables = do
-  answer <- request gh "POST" "graphql" (Just (encode (object ["query" .= query, "variables" .= variables])))
-  pure (answer >>= \(GraphqlAnswer result) -> result)
+ghGraphql gh query variables =
+  fmap (>>= graphqlAnswer) $
+    request gh "POST" "graphql" (Just (encode (object ["query" .= query, "variables" .= variables])))
 
-newtype GraphqlAnswer a = GraphqlAnswer (Either GhError a)
+newtype GraphqlAnswer a = GraphqlAnswer {graphqlAnswer :: Either GhError a}
 
 instance FromJSON a => FromJSON (GraphqlAnswer a) where
   parseJSON = withObject "GraphQL answer" $ \o -> do
@@ -193,8 +188,6 @@ isBotLogin login = "[bot]" `T.isSuffixOf` T.toLower login
 loginOf :: Value -> Parser Text
 loginOf = withObject "user" (.: "login")
 
-logins :: [Value] -> Parser [Text]
-logins = mapM loginOf
 
 data Issue = Issue
   { issueNumber :: Int
@@ -220,7 +213,7 @@ instance FromJSON Issue where
     state <- o .: "state"
     author <- o .: "user" >>= loginOf
     labels <- o .:? "labels" .!= [] >>= mapM (withObject "label" (.: "name"))
-    assignees <- o .:? "assignees" .!= [] >>= logins
+    assignees <- o .:? "assignees" .!= [] >>= mapM loginOf
     pullRequest <- o .:? "pull_request" :: Parser (Maybe Value)
     createdAt <- o .: "created_at"
     updatedAt <- o .: "updated_at"
@@ -303,7 +296,7 @@ instance FromJSON Pull where
     state <- o .: "state" :: Parser Text
     author <- o .: "user" >>= loginOf
     labels <- o .:? "labels" .!= [] >>= mapM (withObject "label" (.: "name"))
-    assignees <- o .:? "assignees" .!= [] >>= logins
+    assignees <- o .:? "assignees" .!= [] >>= mapM loginOf
     createdAt <- o .: "created_at"
     mergedAt <- o .:? "merged_at"
     closedAt <- o .:? "closed_at"

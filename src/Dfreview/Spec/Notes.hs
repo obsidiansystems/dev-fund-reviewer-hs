@@ -9,6 +9,7 @@ module Dfreview.Spec.Notes
   ) where
 
 import Data.Char (toUpper)
+import Data.List (partition)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -42,8 +43,8 @@ overNote line place =
 notJudgedNote :: Maybe Text -> [NotJudged] -> Text
 notJudgedNote final xs = "The proposal's acceptance criteria " <> T.intercalate ", and those " clauses <> ", so they are not judged at this milestone."
   where
-    whole = [x | x <- xs, null (notJudgedMilestones x)]
-    groups = Map.elems (Map.fromListWith (flip (<>)) [(map numKey (notJudgedMilestones x), [x]) | x <- xs, not (null (notJudgedMilestones x))])
+    (whole, withMilestones) = partition (null . notJudgedMilestones) xs
+    groups = Map.elems (Map.fromListWith (flip (<>)) [(map numKey (notJudgedMilestones x), [x]) | x <- withMilestones])
     at group = "at " <> linesText (joinRanges [(notJudgedLine x, notJudgedEnd x) | x <- group])
     clauses =
       [ at whole <> " are set for the whole grant" <> maybe "" (", and the bot judges them with the proposal's last milestone, Milestone " <>) final
@@ -61,7 +62,7 @@ linesText spans = word <> " " <> T.intercalate ", " (map one spans)
     word = case spans of
       [(a, b)] | a == b -> "line"
       _ -> "lines"
-    one (a, b) = if a == b then T.pack (show a) else T.pack (show a) <> "-" <> T.pack (show b)
+    one (a, b) = let sa = T.pack (show a) in if a == b then sa else sa <> "-" <> T.pack (show b)
 
 -- | A text with its first letter as a capital, to start a sentence with.
 capital :: Text -> Text

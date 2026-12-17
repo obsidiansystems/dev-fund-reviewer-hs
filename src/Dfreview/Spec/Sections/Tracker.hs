@@ -39,6 +39,8 @@ trackerSections page = concat (reverse (close (lineCount page) (foldl' step (Not
       let line = Md.headingLine h
           raw = lineAt page line
           lower = T.toLower raw
+          isAcceptance = "acceptance" `T.isInfixOf` lower
+          isDeliverable = "deliverable" `T.isInfixOf` lower
        in case trackerMilestone raw of
             Just (names, title) ->
               -- a range or a list the bot cannot read gives no section, and the heading still ends the one before it
@@ -47,7 +49,7 @@ trackerSections page = concat (reverse (close (lineCount page) (foldl' step (Not
               )
             Nothing -> case open of
               Just (_, _, _, level)
-                | (Md.headingLevel h <= 3 && not ("acceptance" `T.isInfixOf` lower) && not ("deliverable" `T.isInfixOf` lower))
+                | (Md.headingLevel h <= 3 && not (isAcceptance || isDeliverable))
                     || Md.headingLevel h < level ->
                     (Nothing, close (line - 1) state)
               _ -> state
@@ -58,23 +60,22 @@ trackerSections page = concat (reverse (close (lineCount page) (foldl' step (Not
 -- the bot cannot read names none. A hyphen that starts the title is no
 -- range: @### Milestone 2-4 Weeks: Build@ is Milestone 2.
 trackerMilestone :: Text -> Maybe ([Text], Text)
-trackerMilestone raw = case firstGroups trackerHead raw of
-  Just (whole, [lead, number, _]) ->
-    let after = T.drop (T.length lead + T.length number) raw
-     in Just $ case namedAfter number after False of
-          Nothing -> ([number], dropStars (T.stripEnd (T.drop (T.length whole) raw)))
-          Just several ->
-            (fromMaybe [] (severalNumbers several), dropStars (titleFrom (T.drop (severalLength several) after)))
-  _ -> Nothing
+trackerMilestone raw = do
+  (whole, [lead, number, _]) <- firstGroups trackerHead raw
+  let after = T.drop (T.length lead + T.length number) raw
+  pure $ case namedAfter number after False of
+    Nothing -> ([number], dropStars (T.stripEnd (T.drop (T.length whole) raw)))
+    Just several ->
+      (fromMaybe [] (severalNumbers several), dropStars (titleFrom (T.drop (severalLength several) after)))
   where
     dropStars = replaceAll (regex "\\*{1,2}\\z") ""
 
 -- | The title that the tracker gives the issue it cuts from a heading:
 -- what follows the separator after the number.
 trackerTitle :: Text -> Maybe Text
-trackerTitle raw = case firstGroups trackerHead raw of
-  Just (whole, _) -> Just (Md.plain (T.dropWhileEnd (== '*') (T.stripEnd (T.drop (T.length whole) raw))))
-  Nothing -> Nothing
+trackerTitle raw = do
+  (whole, _) <- firstGroups trackerHead raw
+  pure (Md.plain (T.dropWhileEnd (== '*') (T.stripEnd (T.drop (T.length whole) raw))))
 
 -- | The heading pattern of the Fund's milestone tracker: the text up to
 -- the number, the number, and what stands between it and the title.

@@ -22,6 +22,7 @@ module Dfreview.Spec.Walk
   , sourceOf
   ) where
 
+import Control.Applicative ((<|>))
 import Data.IntMap.Strict (IntMap)
 import Data.IntMap.Strict qualified as IntMap
 import Data.Maybe (isJust, isNothing, mapMaybe)
@@ -105,21 +106,12 @@ walk source from to base skip = settled (go from start)
           (_, Blank) -> go (n + 1) ((endPara (endText w)){walkCont = Nothing})
           (_, Heading heading) ->
             let name = Md.headingText heading
-                mode = case kindOf name of
-                  Just kind -> Just kind
-                  Nothing -> if closes name then Nothing else base
+                mode = kindOf name <|> if closes name then Nothing else base
              in go (n + 1) ((endBlock w){walkMode = mode})
           (_, Rule) -> go (n + 1) ((endBlock w){walkMode = Nothing})
           (_, TableRest) -> go (n + 1) ((endBlock w){walkMode = Nothing})
           (raw, Bullet item) -> go (n + 1) (line n raw (Just item) w)
           (raw, Words) -> go (n + 1) (line n raw Nothing w)
-
-    -- a skipped line: an empty draft for a list item, which numbering leaves out
-    skipped n what w0 =
-      let w = endText w0
-       in case (walkMode w, what) of
-            (Just kind, Bullet _) -> (push (draft kind "" n) (endPara w)){walkCont = Nothing}
-            _ -> w{walkCont = Nothing}
 
     line n raw bullet w0 = case labelOf (isJust bullet) (maybe raw itemContent bullet) of
       Just label | isLabel label -> labelled n raw bullet label (endText w0)
@@ -158,44 +150,54 @@ walk source from to base skip = settled (go from start)
         name = labelName label
         rest = labelRest label
 
-    plainLine n raw bullet w = case (walkMode w, bullet) of
-      (Nothing, _) -> w
-      (Just kind, Nothing) -> wordsLine kind n raw w
-      (Just kind, Just item) -> bulletLine kind n item (endPara (endText w))
+-- | A skipped line: an empty draft for a list item, which numbering leaves out.
+skipped :: Int -> Line -> Walk -> Walk
+skipped n what w0 =
+  let w = endText w0
+   in case (walkMode w, what) of
+        (Just kind, Bullet _) -> (push (draft kind "" n) (endPara w)){walkCont = Nothing}
+        _ -> w{walkCont = Nothing}
 
-    -- a line that is no list item: a label's text and a wrapped item go on
-    wordsLine kind n raw w
-      | Just (textKind, parts) <- walkText w = w{walkText = Just (textKind, (n, raw) : parts)}
-      | Just i <- walkCont w = change i (wrap " " t n) w
-      | Just (i, column) <- walkTop w, lead >= column = paragraph i w
-      | Just (column, target) <- walkOwn w
-      , not (null (walkBullets w))
-      , lead >= column = case target of
-          Just i -> paragraph i w
-          Nothing ->
-            let (i, made) = new (draft kind t n) w
-             in made{walkOut = i : walkOut made, walkOwn = Just (column, Just i), walkCont = Just i}
-      -- less indented, it ends the list for the paragraphs after it
-      | otherwise = w{walkPara = (n, raw) : walkPara w, walkTop = Nothing, walkOwn = Nothing}
-      where
-        t = T.strip raw
-        lead = leadOf raw
-        -- a paragraph after a blank line is part of the item it is indented to
-        paragraph i state = (change i (\d -> append (joinAfter d) t n d) state){walkCont = Just i}
+plainLine :: Int -> Text -> Maybe Item -> Walk -> Walk
+plainLine n raw bullet w = case (walkMode w, bullet) of
+  (Nothing, _) -> w
+  (Just kind, Nothing) -> wordsLine kind n raw w
+  (Just kind, Just item) -> bulletLine kind n item (endPara (endText w))
 
-    bulletLine kind n item w = case (walkBullets w, walkIndent w) of
-      -- an item nested under another is detail of the one above it
-      (lastItem : _, Just indent)
-        | itemIndent item > indent ->
-            (change lastItem (\d -> append (joinAfter d) (T.strip (itemContent item)) n d) w){walkCont = Just lastItem}
-      _ ->
-        let (i, made) = new (draft kind (itemContent item) n) w
-         in made
-              { walkBullets = i : walkBullets made
-              , walkCont = Just i
-              , walkTop = Just (i, itemColumn item)
-              , walkIndent = Just (maybe (itemIndent item) (min (itemIndent item)) (walkIndent w))
-              }
+-- | A line that is no list item: a label's text and a wrapped item go on.
+wordsLine :: CriterionKind -> Int -> Text -> Walk -> Walk
+wordsLine kind n raw w
+  | Just (textKind, parts) <- walkText w = w{walkText = Just (textKind, (n, raw) : parts)}
+  | Just i <- walkCont w = change i (wrap " " t n) w
+  | Just (i, column) <- walkTop w, lead >= column = paragraph i w
+  | Just (column, target) <- walkOwn w
+  , not (null (walkBullets w))
+  , lead >= column = case target of
+      Just i -> paragraph i w
+      Nothing ->
+        let (i, made) = new (draft kind t n) w
+         in made{walkOut = i : walkOut made, walkOwn = Just (column, Just i), walkCont = Just i}
+  | otherwise = w{walkPara = (n, raw) : walkPara w, walkTop = Nothing, walkOwn = Nothing}
+  where
+    t = T.strip raw
+    lead = leadOf raw
+    -- a paragraph after a blank line is part of the item it is indented to
+    paragraph i state = (change i (\d -> append (joinAfter d) t n d) state){walkCont = Just i}
+
+bulletLine :: CriterionKind -> Int -> Item -> Walk -> Walk
+bulletLine kind n item w = case (walkBullets w, walkIndent w) of
+  -- an item nested under another is detail of the one above it
+  (lastItem : _, Just indent)
+    | itemIndent item > indent ->
+        (change lastItem (\d -> append (joinAfter d) (T.strip (itemContent item)) n d) w){walkCont = Just lastItem}
+  _ ->
+    let (i, made) = new (draft kind (itemContent item) n) w
+     in made
+          { walkBullets = i : walkBullets made
+          , walkCont = Just i
+          , walkTop = Just (i, itemColumn item)
+          , walkIndent = Just (maybe (itemIndent item) (min (itemIndent item)) (walkIndent w))
+          }
 
 -- | What joins a nested item or a paragraph to a draft: the first one
 -- after a colon goes on with its sentence.

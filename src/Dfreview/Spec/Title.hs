@@ -42,7 +42,8 @@ milestoneOf title = case afterPr of
   where
     seen = Md.plain title
     afterPr = listToMaybe =<< captures (regex "#\\d+(.*)\\z") seen
-    none = MilestoneRef{refNumber = Nothing, refTitle = Nothing, refSeveral = [], refUnread = matches hasWord seen}
+    hasWordInSeen = matches hasWord seen
+    none = emptyRef{refUnread = hasWordInSeen}
 
 -- | Every milestone word with its number and what follows it, skipping any
 -- milestone that falls inside the list of the one before it.
@@ -64,25 +65,28 @@ milestoneWords text = go 0 (located milestoneWithNumber text)
 -- back to a phase\/stage\/tranche number or a short @M\<n\>@ reference.
 findMilestone :: Bool -> Text -> Maybe (Text, Text, Maybe Several)
 findMilestone lastOne text =
-  (if lastOne then fmap snd . unsnoc else listToMaybe) (milestoneWords text)
-    <|> case located phaseWithNumber text <> located shortWithNumber text of
+  pick (milestoneWords text) <|> phaseOrShortRef
+  where
+    pick = if lastOne then fmap snd . unsnoc else listToMaybe
+    phaseOrShortRef = case located phaseWithNumber text <> located shortWithNumber text of
       (at, whole, [number]) : _ ->
         let rest = T.drop (at + T.length whole) text
          in Just (number, rest, listAfter number rest False)
       _ -> Nothing
 
+emptyRef :: MilestoneRef
+emptyRef = MilestoneRef{refNumber = Nothing, refTitle = Nothing, refSeveral = [], refUnread = False}
+
 -- | Build a 'MilestoneRef' from a parsed milestone word.
 milestoneFromHead :: (Text, Text, Maybe Several) -> MilestoneRef
 milestoneFromHead (number, rest, list) = case list of
   Just several -> case severalNumbers several of
-    Nothing -> blank{refUnread = True}
-    Just [_] -> blank{refNumber = Just number}
-    Just numbers -> blank{refSeveral = numbers}
+    Nothing -> emptyRef{refUnread = True}
+    Just [_] -> emptyRef{refNumber = Just number}
+    Just numbers -> emptyRef{refSeveral = numbers}
   Nothing ->
     let name = if matches titleStart rest then titleFrom rest else ""
-     in blank{refNumber = Just number, refTitle = if T.null name then Nothing else Just name}
-  where
-    blank = MilestoneRef{refNumber = Nothing, refTitle = Nothing, refSeveral = [], refUnread = False}
+     in emptyRef{refNumber = Just number, refTitle = if T.null name then Nothing else Just name}
 
 milestoneWithNumber :: Regex
 milestoneWithNumber = regexI ("\\b(" <> milestoneWord <> ")\\s*#?\\s*(" <> numberPattern <> ")\\+?(?=\\W|\\z)")

@@ -23,7 +23,7 @@ module Dfreview.Spec.Draft
   ) where
 
 import Data.List (sortOn)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector qualified as V
@@ -80,7 +80,7 @@ draft kind raw line = (stated kind text line){draftRaw = T.take maxCriterion tri
   where
     trimmed = T.strip raw
     text = shown raw
-    over = T.length trimmed > maxCriterion || T.length text > maxCriterion
+    over = any ((> maxCriterion) . T.length) [trimmed, text]
 
 -- | What a reader sees of a piece of Markdown.
 shown :: Text -> Text
@@ -112,9 +112,7 @@ proseDrafts kind parts = go firstLine starts (sentencesAt whole)
     numbers = V.fromList (map fst parts)
     -- the place in what a reader sees at which each piece starts, with its line
     starts = [(place, fromMaybe firstLine (numbers V.!? (k - 1))) | (place, k) <- marks]
-    firstLine = case parts of
-      (line, _) : _ -> line
-      [] -> 0
+    firstLine = maybe 0 fst (listToMaybe parts)
 
     -- Each sentence with the lines it starts and ends on. The arguments
     -- are the line reached, the pieces still ahead, and the sentences
@@ -177,20 +175,18 @@ numbered :: Maybe Text -> Int -> [Draft] -> [Criterion]
 numbered title acceptanceFrom drafts = ofKind Deliverable "D" 0 <> ofKind Acceptance "A" acceptanceFrom
   where
     keep = kept title drafts
-    ofKind kind prefix from = zipWith (make kind prefix) [from + 1 ..] (filter ((== kind) . draftKind) keep)
-    make kind prefix i d =
+    ofKind kind prefix from = zipWith (make prefix) [from + 1 ..] (filter ((== kind) . draftKind) keep)
+    make prefix i d =
       Criterion
         { criterionId = prefix <> T.pack (show (i :: Int))
-        , criterionKind = kind
+        , criterionKind = draftKind d
         , criterionText = draftText d
         , criterionLine = draftLine d
         }
 
 -- | The first draft, by its line, that runs past 'maxCriterion'.
 firstOver :: [Draft] -> Maybe Draft
-firstOver drafts = case sortOn draftLine (filter draftOver drafts) of
-  first : _ -> Just first
-  [] -> Nothing
+firstOver = listToMaybe . sortOn draftLine . filter draftOver
 
 -- | The lines some drafts take, as ranges in line order. Ranges that touch
 -- are joined.

@@ -7,6 +7,7 @@ module Dfreview.Spec
   ) where
 
 import Data.Containers.ListUtils (nubOrd)
+import Data.List (partition)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -71,33 +72,35 @@ tryPrs gh cutoff ref n = go [] Nothing
       result <- readProposal gh cutoff pr
       case result of
         ReadNone why notes -> go ((pr, why, notes) : reasons) open rest
-        ReadFiles loads notes -> case (tiesOf loads, guessed loads) of
-          (tie : _, _)
-            | isMerged (loadedProposal (tieLoaded tie)) -> pure (Just (pr, tie, notes), reverse reasons)
-            | otherwise ->
-                go
-                  ((pr, "PR #" <> showText pr <> " is not merged", notes) : reasons)
-                  (Just (pr, tie, notes))
-                  rest
-          ([], True) ->
-            go
-              ( ( pr
-                , "PR #"
-                    <> showText pr
-                    <> " names Milestone "
-                    <> n
-                    <> " only in headings that name several milestones, and the number alone does not say which is meant"
-                , notes
+        ReadFiles loads notes -> do
+          let allFound = found loads
+          case (tiesOf allFound, guessed allFound) of
+            (tie : _, _)
+              | isMerged (loadedProposal (tieLoaded tie)) -> pure (Just (pr, tie, notes), reverse reasons)
+              | otherwise ->
+                  go
+                    ((pr, "PR #" <> showText pr <> " is not merged", notes) : reasons)
+                    (Just (pr, tie, notes))
+                    rest
+            ([], True) ->
+              go
+                ( ( pr
+                  , "PR #"
+                      <> showText pr
+                      <> " names Milestone "
+                      <> n
+                      <> " only in headings that name several milestones, and the number alone does not say which is meant"
+                  , notes
+                  )
+                    : reasons
                 )
-                  : reasons
-              )
-              open
-              rest
-          ([], False) ->
-            go
-              ((pr, "PR #" <> showText pr <> " has no section for Milestone " <> n, notes) : reasons)
-              open
-              rest
+                open
+                rest
+            ([], False) ->
+              go
+                ((pr, "PR #" <> showText pr <> " has no section for Milestone " <> n, notes) : reasons)
+                open
+                rest
 
     found loads =
       [ (loaded, page, layout, sectionOf page layout ref)
@@ -105,14 +108,17 @@ tryPrs gh cutoff ref n = go [] Nothing
       , let page = pageOf (proposalText (loadedProposal loaded))
       , let layout = layoutOf page
       ]
-    tiesOf loads =
+    tiesOf allFound =
       [ Tie{tieLoaded = loaded, tiePage = page, tieLayout = layout, tieFound = section}
-      | (loaded, page, layout, Find.Tied section) <- found loads
+      | (loaded, page, layout, Find.Tied section) <- allFound
       ]
-    guessed loads = not (null [() | (_, _, _, Find.Guess _) <- found loads])
+    guessed = any isGuess
+      where
+        isGuess (_, _, _, Find.Guess _) = True
+        isGuess _ = False
 
 isMerged :: Proposal -> Bool
-isMerged proposal = isJust (proposalMergedAt proposal)
+isMerged = isJust . proposalMergedAt
 
 fromProposal :: Int -> Tie -> [Text] -> Maybe Text -> Spec
 fromProposal pr tie notes number =
@@ -130,9 +136,10 @@ fromProposal pr tie notes number =
     proposal0 = loadedProposal (tieLoaded tie)
     text = proposalText proposal0
     section = foundSection (tieFound tie)
+    sectionSpan = (sectionStart section, sectionEnd section)
     proposal =
       proposal0
-        { proposalSection = Just (sectionStart section, sectionEnd section)
+        { proposalSection = Just sectionSpan
         , proposalParts = readingParts reading
         }
     reading = milestoneReading (tiePage tie) (tieLayout tie) (tieFound tie)
@@ -154,7 +161,7 @@ fromProposal pr tie notes number =
           <> " ("
           <> how
           <> "), "
-          <> linesText [(sectionStart section, sectionEnd section)]
+          <> linesText [sectionSpan]
           <> "."
       ]
 
@@ -200,8 +207,10 @@ countNote criteria start
           <> "."
       ]
   where
-    deliverables = length [c | c <- criteria, criterionKind c == Deliverable]
-    acceptances = length [c | c <- criteria, criterionKind c == Acceptance]
+    -- Wrong if CriterionKind gains a third constructor.
+    (ds, as) = partition ((== Deliverable) . criterionKind) criteria
+    deliverables = length ds
+    acceptances = length as
 
 -- | Why no PR that the issue names gave the milestone's section.
 noSectionReason :: Text -> [(Int, Text, [Text])] -> Text

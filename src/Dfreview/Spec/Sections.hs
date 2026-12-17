@@ -67,13 +67,12 @@ layoutOf page = Layout{layoutSections = sections, layoutWide = wide, layoutAmend
     taken = Set.fromList (map sectionStart tracker)
     found = tracker <> looseSections page taken <> rowSections page
     amendments = blocks page (matches amendHeading)
+    inAmendment s = any (`within` sectionStart s) amendments
+    markReplacement s = if inAmendment s then s{sectionReplacement = True} else s
     -- a milestone heading inside an "## Amendment ..." section replaces the original
-    sections = [if any (`within` sectionStart s) amendments then s{sectionReplacement = True} else s | s <- found]
-    wide =
-      [ b
-      | b <- blocks page (matches acceptHeading)
-      , not (any (\s -> sectionStart s <= blockStart b && blockStart b <= sectionEnd s) sections)
-      ]
+    sections = map markReplacement found
+    insideSection b = any (\s -> sectionStart s <= blockStart b && blockStart b <= sectionEnd s) sections
+    wide = filter (not . insideSection) (blocks page (matches acceptHeading))
 
 -- | Each heading whose text passes a test, with its lines.
 blocks :: Page -> (Text -> Bool) -> [Block]
@@ -113,7 +112,7 @@ looseSections page taken = concat (snd (mapAccumR sectionOf (Map.empty, Nothing)
       , Just [inside] <- [captures boldLine line]
       , Just named <- [nameOf inside]
       ]
-    marks = Map.elems (Map.fromList [(n, mark) | mark@(n, _, _) <- headingMarks <> boldMarks])
+    marks = Map.elems (Map.fromList (map (\mark@(n, _, _) -> (n, mark)) (headingMarks <> boldMarks)))
 
     -- The walk goes from the last mark to the first. It carries the line
     -- of the nearest heading of each level, and of the nearest milestone
@@ -126,22 +125,19 @@ looseSections page taken = concat (snd (mapAccumR sectionOf (Map.empty, Nothing)
           carried = case level of
             Just l -> (Map.insert l n nearest, nearestBold)
             Nothing -> (nearest, if isJust named then Just n else nearestBold)
-          made = case named of
-            Just found
-              | not (Set.member n taken) ->
-                  copies
-                    (namedNumbers found)
-                    Section
-                      { sectionNumber = ""
-                      , sectionTitle = titleFrom (namedRest found)
-                      , sectionStart = n
-                      , sectionEnd = end
-                      , sectionStyle = OtherHeading
-                      , sectionNames = []
-                      , sectionReplacement = namedReplacement found
-                      }
-            _ -> []
-       in (carried, made)
+       in (carried, maybe [] (makeLooseSection n end) named)
+    makeLooseSection n end found
+      | Set.member n taken = []
+      | otherwise =
+          copies (namedNumbers found) Section
+            { sectionNumber = ""
+            , sectionTitle = titleFrom (namedRest found)
+            , sectionStart = n
+            , sectionEnd = end
+            , sectionStyle = OtherHeading
+            , sectionNames = []
+            , sectionReplacement = namedReplacement found
+            }
 
 -- | The sections of the rows of every table that has a milestone column
 -- and a column of criteria. A row that names several milestones
@@ -151,22 +147,22 @@ rowSections page =
   [ made
   | table <- pageTables page
   , Just at <- [findIndex (matches milestoneColumn) (Md.tableHeader table)]
-  , or [isJust (columnKind header) | (i, header) <- zip [0 :: Int ..] (Md.tableHeader table), i /= at]
+  , let otherHeaders = [h | (i, h) <- zip [0 :: Int ..] (Md.tableHeader table), i /= at]
+  , any (isJust . columnKind) otherHeaders
   , row <- Md.tableRows table
   , Just [word, number, after] <- [captures rowLabel (fromMaybe "" (listToMaybe (drop at (Md.rowCells row))))]
   , let list = namedAfter number after ("s" `T.isSuffixOf` T.toLower word)
-  , made <-
-      copies
-        (maybe [number] (fromMaybe [] . severalNumbers) list)
-        Section
-          { sectionNumber = ""
-          , sectionTitle = titleFrom (maybe after (\several -> T.drop (severalLength several) after) list)
-          , sectionStart = Md.rowLine row
-          , sectionEnd = Md.rowLine row
-          , sectionStyle = TableRow
-          , sectionNames = []
-          , sectionReplacement = False
-          }
+  , let template =
+          Section
+            { sectionNumber = ""
+            , sectionTitle = titleFrom (maybe after (\several -> T.drop (severalLength several) after) list)
+            , sectionStart = Md.rowLine row
+            , sectionEnd = Md.rowLine row
+            , sectionStyle = TableRow
+            , sectionNames = []
+            , sectionReplacement = False
+            }
+  , made <- copies (maybe [number] (fromMaybe [] . severalNumbers) list) template
   ]
 
 -- | "phase", "stage" or "tranche" where a section is written with that
@@ -176,25 +172,27 @@ sectionWord page s = case fmap T.toLower found of
   Just word | word `elem` ["phase", "stage", "tranche"] -> Just word
   _ -> Nothing
   where
-    line = lineAt page (sectionStart s)
     found = case sectionStyle s of
-      TableRow -> do
-        table <- Map.lookup (sectionStart s) (pageTableLines page)
-        at <- findIndex (matches milestoneColumn) (Md.tableHeader table)
-        row <- listToMaybe [r | r <- Md.tableRows table, Md.rowLine r == sectionStart s]
-        let inRow = case captures rowLabel (fromMaybe "" (listToMaybe (drop at (Md.rowCells row)))) of
-              Just (word : _) | not (T.null word) -> Just word
-              _ -> Nothing
-            inHeader = fmap fst (firstGroups milestoneColumn (fromMaybe "" (listToMaybe (drop at (Md.tableHeader table)))))
-        inRow <|> inHeader
-      _ ->
-        let words0 = case Map.lookup (sectionStart s) (pageHeadings page) of
-              Just h -> Md.headingText h
-              Nothing -> maybe "" (Md.plain . T.concat) (captures boldLine (T.strip line))
-            name = replaceAll replacementWord "" words0
-         in case captures looseMilestone name of
-              Just (word : _) -> Just word
-              _ -> Nothing
+      TableRow -> tableWordAt
+      _ -> headingWordAt
+    tableWordAt = do
+      table <- Map.lookup (sectionStart s) (pageTableLines page)
+      at <- findIndex (matches milestoneColumn) (Md.tableHeader table)
+      row <- listToMaybe [r | r <- Md.tableRows table, Md.rowLine r == sectionStart s]
+      let inRow = case captures rowLabel (fromMaybe "" (listToMaybe (drop at (Md.rowCells row)))) of
+            Just (word : _) | not (T.null word) -> Just word
+            _ -> Nothing
+          inHeader = fmap fst (firstGroups milestoneColumn (fromMaybe "" (listToMaybe (drop at (Md.tableHeader table)))))
+      inRow <|> inHeader
+    headingWordAt =
+      let line = lineAt page (sectionStart s)
+          words0 = case Map.lookup (sectionStart s) (pageHeadings page) of
+            Just h -> Md.headingText h
+            Nothing -> maybe "" (Md.plain . T.concat) (captures boldLine (T.strip line))
+          name = replaceAll replacementWord "" words0
+       in case captures looseMilestone name of
+            Just (word : _) -> Just word
+            _ -> Nothing
 
 -- Patterns ---------------------------------------------------------------
 
