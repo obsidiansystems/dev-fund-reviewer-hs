@@ -1,15 +1,16 @@
 -- | Tests of the list of an issue's marks: who made each, which line of the
--- report it names, and the line the export writes for it.
+-- report it names, and the line the export writes for it; and of finding
+-- them, with the measure, in a page of comments as GitHub gives it.
 module Dfreview.Marks.IssueSpec (spec) where
 
-import Data.Aeson (decode, toJSON)
+import Data.Aeson (decode, eitherDecodeFileStrict', toJSON)
 import Data.ByteString.Lazy qualified as BL
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.GitHub (Comment (..))
-import Dfreview.Marks (MarkedBy (..), PostedLine (..), postedLines)
+import Dfreview.GitHub (Comment (..), isBotLogin)
+import Dfreview.Marks (KindStats (..), LineKind (..), MarkSummary (..), MarkedBy (..), PostedLine (..), postedLines)
 import Dfreview.Marks.Command (Mark (..))
 import Dfreview.Marks.Issue
 import Dfreview.Types.People (People (..), Person (..), Role (..), Team (..))
@@ -70,6 +71,23 @@ exported =
   \ \"mark\": {\"comment\": 7, \"url\": \"https://github.com/canton-foundation/canton-dev-fund/issues/12#issuecomment-7\",\
   \ \"by\": \"alice\", \"at\": \"2026-01-01T00:00:00Z\", \"target\": \"abc123\", \"standing\": \"reviewer\", \"reason\": \"the link is dead\", \"reportEditedSince\": false}}]"
 
+-- | A page of an issue's comments, as GitHub's REST API gives it. It is
+-- written by hand, since no bot comment with marks exists on GitHub yet;
+-- the bot's two reports are in the form the bot writes them, with the line
+-- ids it gives.
+pagePath :: FilePath
+pagePath = "test/fixtures/marks/comments.json"
+
+-- | On that page Carol is a listed reviewer outside the teams, Bob, the
+-- grantee, is listed too, Dave is Obsidian staff and Eve is not listed.
+pagePeople :: People
+pagePeople = People (Map.fromList [listed "bob-dev" Nothing, listed "carol-sig" Nothing, listed "dave-staff" (Just Obsidian)])
+
+-- | Each kind of line, with how many the report has and how many were
+-- marked wrong.
+counts :: MarkSummary -> [(LineKind, Int, Int)]
+counts summary = [(statsKind row, statsPosted row, statsMarked row) | row <- summaryKinds summary]
+
 spec :: Spec
 spec = do
   describe "listMarks" $ do
@@ -84,3 +102,25 @@ spec = do
   describe "the export" $
     it "writes a mark as a line of the prototype's marks.jsonl, without the fields it has no value for" $
       decode exported `shouldBe` Just (toJSON (listMarks people [] 12 reportEdited (postedLines report) [wrong 7 "alice" "abc123" "the link is dead"]))
+
+  describe "marksOfComments, on a page of comments as GitHub gives it" $ do
+    page <- runIO (eitherDecodeFileStrict' pagePath :: IO (Either String [Comment]))
+    case page of
+      Left err -> it "reads the page" $ expectationFailure err
+      Right comments -> do
+        let marksOn = marksOfComments pagePeople "dev-fund-reviewer[bot]" ["bob-dev"] 90001
+        it "counts against the oldest bot comment with the marker, and only the marks of a listed reviewer outside the teams and the grant" $
+          fmap (counts . fst) (marksOn comments)
+            `shouldBe` Right [(VerdictLine, 1, 1), (HeadsUpLine, 1, 0), (GateLine, 1, 0), (EvidenceLine, 0, 0), (CodeCheckLine, 1, 0), (RunLine, 1, 0), (OtherLine, 0, 0)]
+        it "lists the mark of every person, and no comment of the bot's own" $
+          fmap (map seen . snd) (marksOn comments)
+            `shouldBe` Right
+              [ ("carol-sig", ByReviewer, Just "29560f")
+              , ("dave-staff", ByTeam, Just "a1eeef")
+              , ("bob-dev", ByGrantee, Just "1b8740")
+              , ("eve-other", ByOther, Just "d47b8f")
+              , ("carol-sig", ByReviewer, Nothing)
+              ]
+        it "stops on an issue with no bot comment" $
+          marksOn (filter (not . isBotLogin . commentAuthor) comments)
+            `shouldBe` Left "# 90001 has no bot comment to count marks against"
