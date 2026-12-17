@@ -39,6 +39,10 @@ spec = do
     it "refuses another issue of the Fund even when the report links it" $
       pageRefusal facts Set.empty "https://github.com/canton-foundation/canton-dev-fund/issues/7" `shouldNotBe` Nothing
 
+    it "refuses a pull request or a discussion of the Fund, even from a page already read" $ do
+      pageRefusal facts (Set.fromList ["https://github.com/canton-foundation/canton-dev-fund/pull/7"]) "https://github.com/canton-foundation/canton-dev-fund/pull/7" `shouldNotBe` Nothing
+      pageRefusal facts (Set.fromList ["https://github.com/canton-foundation/canton-dev-fund/discussions/7"]) "https://github.com/canton-foundation/canton-dev-fund/discussions/7" `shouldNotBe` Nothing
+
     it "refuses the Fund's repository through the GitHub API, even from a page already read" $
       pageRefusal facts (Set.fromList ["https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/7"]) "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/7" `shouldNotBe` Nothing
 
