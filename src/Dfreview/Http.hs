@@ -7,6 +7,7 @@ module Dfreview.Http
   , Response (..)
   , httpGet
   , httpGetWith
+  , redirectTarget
   , isPublicAddress
   ) where
 
@@ -87,7 +88,9 @@ httpGetWith http headers address = do
                 , Just location <- lookup hLocation responseHeaders ->
                     if hops == 0
                       then pure (Left ("too many redirects from " <> url))
-                      else go deadline (hops - 1) (resolveLocation request (TE.decodeUtf8 location))
+                      else case redirectTarget request location of
+                        Nothing -> pure (Left ("the redirect from " <> url <> " gives an address that is not UTF-8 text"))
+                        Just next -> go deadline (hops - 1) next
                 | otherwise ->
                     pure . Right $
                       Response
@@ -95,7 +98,7 @@ httpGetWith http headers address = do
                         , responseBody = body
                         , responseCut = cut
                         , responseUrl = url
-                        , responseContentType = maybe "" TE.decodeUtf8 (lookup "Content-Type" responseHeaders)
+                        , responseContentType = maybe "" TE.decodeUtf8Lenient (lookup "Content-Type" responseHeaders)
                         }
 
 readCapped :: Int -> Client.Response Client.BodyReader -> IO (Int, [Header], ByteString, Bool)
@@ -108,6 +111,14 @@ readCapped limit response = do
     , BS.take limit bytes
     , BS.length bytes > limit
     )
+
+-- | Where a redirect leads, from the request it answers and its
+-- @Location@; 'Nothing' when that is not UTF-8 text, so that the one read
+-- fails and no other.
+redirectTarget :: Client.Request -> ByteString -> Maybe Text
+redirectTarget request bytes = case TE.decodeUtf8' bytes of
+  Left _ -> Nothing
+  Right location -> Just (resolveLocation request location)
 
 resolveLocation :: Client.Request -> Text -> Text
 resolveLocation request location
