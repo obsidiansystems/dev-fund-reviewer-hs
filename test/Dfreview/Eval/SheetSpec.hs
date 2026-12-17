@@ -209,7 +209,7 @@ spec = describe "Dfreview.Eval.Sheet" $ do
           unsourced = [(botVerdict "A1" NotMet long){verdictClaims = []}, (botVerdict "A2" HeadsUp "The guide is short."){verdictChecked = Just long, verdictClaims = []}]
           rec = shown{recordAssessment = (\a -> a{assessmentVerdicts = unsourced}) <$> recordAssessment shown}
       [botLineText l | l <- botLines rec, botLineKind l == VerdictLine]
-        `shouldBe` ["Not met. " <> cut <> " Sources: .", "Heads-up. Checked: " <> cut <> " Found: The guide is short. Sources: ."]
+        `shouldBe` ["Not met. " <> cut, "Heads-up. Checked: " <> cut <> " Found: The guide is short."]
 
     it "shows the evidence items the comment lists: those missing, and apart, after the title of their fold, those that do not stop a review" $
       [(botLineId l, botLineText l) | l <- botLines shown, botLineKind l == EvidenceLine]
