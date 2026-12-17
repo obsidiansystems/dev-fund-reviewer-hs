@@ -17,7 +17,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Dfreview.Types.Claim (VerifiedClaim)
+import Dfreview.Types.Claim (ClaimInput, VerifiedClaim)
 import Dfreview.Types.Evidence (Mapping (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), queuedIdOf)
 import Dfreview.Types.Verdict (ItemVerdict (..), Refutation (..))
@@ -31,6 +31,8 @@ data AgentState = AgentState
   , agentVerdicts :: Map Text ItemVerdict
   , agentMappings :: [Mapping]
   , agentQueued :: [QueuedRun]
+  , agentSteps :: Map Text ClaimInput
+  -- ^ The line of the team's that each queued run follows, by the run's id.
   , agentSearches :: Int
   -- ^ How many searches the passes that share this state have made. A
   -- NOT_VERIFIABLE claim recorded with this state may cite only their ids.
@@ -54,6 +56,7 @@ emptyState sources facts runsOpen =
     , agentVerdicts = Map.empty
     , agentMappings = []
     , agentQueued = []
+    , agentSteps = Map.empty
     , agentSearches = 0
     , agentFinished = False
     , agentRunsOpen = runsOpen
@@ -83,10 +86,15 @@ reviseVerdict :: Text -> Text -> ItemVerdict -> AgentState -> AgentState
 reviseVerdict item why verdict state =
   setVerdict verdict{verdictRefutation = Just (Revised why)} state{agentVerdicts = Map.delete item (agentVerdicts state)}
 
--- | Add a run the model asked for. The tool checks first that runs are
--- still taken and that the review has not used all of them.
-queueRun :: QueuedRun -> AgentState -> AgentState
-queueRun run state = state{agentQueued = agentQueued state <> [run]}
+-- | Add a run the model asked for, with the line its step cites, if it
+-- cites one. The tool checks first that runs are still taken and that the
+-- review has not used all of them.
+queueRun :: QueuedRun -> Maybe ClaimInput -> AgentState -> AgentState
+queueRun run step state =
+  state
+    { agentQueued = agentQueued state <> [run]
+    , agentSteps = maybe id (Map.insert (queuedId run)) step (agentSteps state)
+    }
 
 -- | The id of the next run the model may ask for: @a1@, @a2@, ...
 nextRunId :: [QueuedRun] -> Text

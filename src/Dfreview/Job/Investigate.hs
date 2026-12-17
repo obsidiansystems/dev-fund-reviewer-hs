@@ -46,6 +46,7 @@ investigateJob env = do
               { investigateVerdicts = Map.elems (agentVerdicts state)
               , investigateClaims = Map.elems (agentClaims state)
               , investigateQueued = agentQueued state
+              , investigateSteps = agentSteps state
               , investigateAiSkipped = Nothing
               , investigateSpend = addPass (passCostOf "investigate" result) spend
               }
@@ -61,6 +62,7 @@ investigateJob env = do
               { investigateVerdicts = []
               , investigateClaims = []
               , investigateQueued = []
+              , investigateSteps = Map.empty
               , investigateAiSkipped = Just why
               , investigateSpend = spend
               }

@@ -2,7 +2,7 @@
 
 `docs/comparison.md` marks some features of FTP's prototype as extraneous: the approved proposal does not ask for them, and they do not protect the review enough to justify their cost. This page argues each case. `docs/parity-plan.md` covers everything else the Haskell bot lacks.
 
-Each entry says what the feature did, what it cost, why the bot does not need it, what covers the risk it guarded against, and what evidence would change the judgement. Three entries are marked **arguable** (the gates-only refresh in entry 3, entry 7 and entry 16): the case for dropping them is weaker, and they should be the first to revisit.
+Each entry says what the feature did, what it cost, why the bot does not need it, what covers the risk it guarded against, and what evidence would change the judgement. Two entries are marked **arguable** (the gates-only refresh in entry 3, and entry 7): the case for dropping them is weaker, and they should be the first to revisit. Entry 16 was the third, and its cheap form is back.
 
 Quotes marked P are from the approved proposal. Line counts are of the prototype's source, without tests.
 
@@ -114,13 +114,13 @@ The prototype has 222,000 lines of tests, 2.4 times its source. Most of them pin
 
 That is not an argument that the Haskell bot is tested enough; it is not. The missing tests are of a different kind: parsers against answers GitHub really sends, and the sandbox against real logs. Phases B and E of the parity plan produce them.
 
-## 16. The cited line of a requested run — arguable
+## 16. The cited line of a requested run — back in its cheap form
 
 - **What it did:** every run the model asked for named a file and a line of the delivered repository, and each argument of the run had to appear on that line: the flags of `cargo run`, the make target, the script's path and its arguments. The test host built the command again from that line (about 500 lines of `agent/runs.ts`, and most of `host/rebuild.ts`).
 - **Why it was dropped:** it guarded two things. The first was the command line, which here is a fixed template whose arguments code checks, so no line is needed to make it safe. The second was that the bot runs what the team says to run, not what the model picks. A run the model picks cannot hurt the delivery's verdicts easily: a run that exits with an error is reported as "could not be verified", never as a finding against the delivery, unless its own tests fail or its code does not compile (`Sandbox.Output.classify`). A run that passes without counted tests is supporting evidence only.
 - **What covers the risk:** a script must be a file of the repository at the delivered commit, a make target must have a rule in the root Makefile, and the review's comment shows each command that ran.
-- **Why this is arguable:** the proposal says the bot "follows the team's build, test and demo steps". Without a cited line, nothing in code ties a requested run to a step the team described; only the tool's description asks the model to do so. A model that runs a script the team never mentioned, whose tests fail, produces a real but unasked-for finding.
-- **What would bring it back, cheaply:** one pure check in `request_run` that each argument appears as a word on a line the model cites, with the citation kept in the run's record. It does not need the host to rebuild anything.
+- **Why it is back:** the proposal says the bot "follows the team's build, test and demo steps". Without a cited line, only the tool's description asked the model to do so, and a run of a script the team never mentioned could give a real but unasked-for finding when its tests failed.
+- **What is back:** one pure check in `request_run` (`Agent.Tools.Decide.citedStep`). A run with arguments cites one line of a file of its repository, of the delivery report, of a later comment of the team's or of the proposal, numbered as a claim on it is, and each argument must be a word of that line as a reader sees it, as must a name of its tool, for a shell script its path. A run without arguments is the toolchain's own command and cites none. The citation is kept in `investigate.json` by the run's id, and the run's line in the comment names it. The plan is unchanged, and the host rebuilds nothing.
 
 ## Summary
 
@@ -141,4 +141,4 @@ That is not an argument that the Haskell bot is tested enough; it is not. The mi
 | Byte accounting of logs | 700 | Extraneous; T14 remains open in both |
 | Guard file-name folding and Git plumbing | 1,200 | Extraneous |
 | Pre-flight, schemas, `check-step`, HTTP cache | 2,300 | Extraneous |
-| The cited line of a requested run | 800 | Arguable: nothing ties a run to a described step |
+| The cited line of a requested run | 800 | Back in its cheap form: each argument a word of a cited line |

@@ -7,6 +7,7 @@ module Dfreview.Agent.Tools.Decide
   ( recordClaimTool
   , claimForms
   , requestRunTool
+  , citedStep
   , setEvidenceTool
   , finishMapTool
   , finishTool
@@ -14,6 +15,7 @@ module Dfreview.Agent.Tools.Decide
 
 import Control.Monad (unless, when)
 import Data.Aeson (object, (.=))
+import Data.Char (isSpace)
 import Data.List (find)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -24,13 +26,15 @@ import Dfreview.Agent.Tools.Common (accepted, block, jsonField, textField, toolO
 import Dfreview.Agent.Tools.Read (pageRefusal)
 import Dfreview.Agent.Tools.Verdicts (criteriaOf)
 import Dfreview.Agent.Wire (failure, refusal)
+import Dfreview.Checks.Repos (sameRepo)
 import Dfreview.Evidence.Artifacts (judgeMapping)
+import Dfreview.Markdown (visible, withoutEndMarks)
 import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
 import Dfreview.Spec.Process (isProcess)
-import Dfreview.Text (sentenceList)
-import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), claimType)
+import Dfreview.Text (lineRange, sentenceList)
+import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..), claimType)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
-import Dfreview.Types.Milestone (Criterion (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), Proposal (..), ReportComment (..), Spec (..), commentWithId)
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
@@ -138,6 +142,89 @@ absentScript state repo template args = case (template, args) of
 runNote :: Text
 runNote = "The run is queued: if it starts, the next pass reads its log with read_run_log and cites it with RUN_RESULT"
 
+-- | The text a run's step cites, from where a claim on it reads: a file
+-- of the run's repository, a delivery comment or the proposal.
+stepText :: AgentState -> Text -> ClaimInput -> IO (Maybe Text)
+stepText state repo = \case
+  TextAtRef _ path _ _ -> sourceFile (agentSources state) repo path
+  ReportText comment _ _ -> pure (reportBody <$> commentWithId context comment)
+  SpecText ProposalText _ _ -> pure (proposalText <$> specProposal (contextSpec context))
+  _ -> pure Nothing
+  where
+    context = factsContext (agentFacts state)
+
+-- | The line a run with arguments follows, or why the run is refused. A
+-- run without arguments is the toolchain's own command and follows none.
+-- Any other cites, as its step, one line of a file of the run's
+-- repository, of a delivery comment or of the proposal, numbered as a
+-- claim on that line is. One of its template's 'toolWords' and each
+-- argument must be a word of that line as a reader sees it, without hidden
+-- text. The text given is that file, comment or proposal.
+citedStep :: QueuedRun -> Maybe ClaimInput -> Maybe Text -> Either Text (Maybe ClaimInput)
+citedStep run step text
+  | null args = Right Nothing
+  | otherwise = do
+      number <- case rangeOf =<< step of
+        Just (from, to) | from == to -> Right from
+        _ -> Left citeOne
+      whole <- maybe (Left "the step cites a text this review has not read") Right text
+      line <- maybe (Left (noLine number)) Right (lineRange number number (visible whole))
+      let held = wordsOf line
+          missing = [T.intercalate " or " names | names <- needed, all (`notElem` held) names]
+      unless (null missing) $ Left (notHeld missing)
+      Right step
+  where
+    args = queuedArgs run
+    -- what the line must hold: a name of the template's tool, if it has one, and each argument
+    needed = filter (not . null) (toolWords (queuedTemplate run) : map pure args)
+    rangeOf = \case
+      TextAtRef repo _ from to | sameRepo repo (queuedRepo run) -> Just (from, to)
+      ReportText _ from to -> Just (from, to)
+      SpecText ProposalText from to -> Just (from, to)
+      _ -> Nothing
+    noLine number = "line " <> T.pack (show number) <> " is not in the text the step cites"
+    notHeld missing =
+      "not a word of the cited line: "
+        <> T.intercalate ", " missing
+        <> "; cite the line that tells a reader to run this, with each argument as it stands there"
+    citeOne =
+      "give as step the one line that tells a reader to run this: a REPORT_TEXT claim, a SPEC_TEXT claim on the proposal"
+        <> " or a TEXT_AT_REF claim on a file of this repository, with start_line and end_line the same"
+
+-- | The names a line runs a template's tool by. The line a run with
+-- arguments cites must hold one of them as a word, since a line of the
+-- build's own files can hold every argument and tell no reader to run it,
+-- as a target's rule in the Makefile, a script's entry in @package.json@,
+-- a module of @go.mod@ or an alias of @.cargo/config.toml@ does. A shell
+-- script is run by its path, its first argument, and needs no other name.
+toolWords :: RunTemplate -> [Text]
+toolWords = \case
+  NodeScript -> ["npm", "pnpm", "yarn"]
+  CargoTest -> ["cargo"]
+  CargoBuild -> ["cargo"]
+  CargoRun -> ["cargo"]
+  GoTest -> ["go"]
+  Pytest -> ["pytest"]
+  DamlTest -> ["dpm", "daml"]
+  DamlBuild -> ["dpm", "daml"]
+  MavenTest -> ["mvn", "./mvnw"]
+  GradleTest -> ["gradle", "./gradlew"]
+  SbtTask -> ["sbt"]
+  MakeTarget -> ["make"]
+  RepoScript -> []
+
+-- | The words of a line, as 'citedStep' looks for an argument: what stands
+-- between white space, quotes, brackets and the shell's separators, also
+-- without the punctuation of a sentence after it, and the parts of such a
+-- word on either side of an @=@.
+wordsOf :: Text -> [Text]
+wordsOf = concatMap spellings . T.split apart
+  where
+    apart c = isSpace c || c `elem` ("`'\"“”‘’()[]{}<>|&;*" :: String)
+    spellings word = word : bare : T.splitOn "=" bare
+      where
+        bare = withoutEndMarks word
+
 -- | Ask the test environment to build, test or run the delivered code.
 requestRunTool :: Tool AgentState
 requestRunTool =
@@ -148,11 +235,15 @@ requestRunTool =
         <> ". The templates:\n"
         <> describeTemplates
     )
-    ["repo", "template", "args", "localnet", "env"]
+    ["repo", "template", "args", "localnet", "env", "step"]
     False
-    (\state input -> pure (either ((,) state . failure) id (queue state input)))
+    ( \state input -> do
+        let step = either (const Nothing) Just (jsonField input "step")
+        text <- maybe (pure Nothing) (stepText state (textField input "repo")) step
+        pure (either ((,) state . failure) id (queue state input step text))
+    )
   where
-    queue state input = do
+    queue state input step text = do
       let name = textField input "template"
           args = T.words (textField input "args")
           repo = textField input "repo"
@@ -175,8 +266,9 @@ requestRunTool =
               , queuedLocalnet = localnet
               , queuedEnv = variables
               }
+      cited <- citedStep run step text
       Right
-        ( queueRun run state
+        ( queueRun run cited state
         , object
             [ "run_id" .= queuedId run
             , "note" .= (runNote <> "; this pass cannot.")
