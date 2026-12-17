@@ -7,6 +7,7 @@ module Dfreview.Checks.Repos
   ( -- * Repositories a text links
     reposOf
   , isCodeLink
+  , codeRepos
   , repoOf
   , sameRepo
   , githubPath
@@ -51,6 +52,13 @@ isCodeLink url = case repoOf url of
     [_owner, _repo] -> True
     (_owner : _repo : view : _) -> view `elem` codeViews
     _ -> False
+
+-- | The repositories a report links as code, in order of first appearance,
+-- never the Fund's own.
+codeRepos :: [Text] -> [Text]
+codeRepos reportLinks = filter (not . isFund) (reposOf (T.intercalate "\n" (filter isCodeLink reportLinks)))
+  where
+    isFund repo = T.toLower repo == T.toLower fundRepo
 
 dropScheme :: Text -> Text
 dropScheme text
@@ -183,8 +191,7 @@ deliveredRepos
   -> [Text]
 deliveredRepos upstreams proposal issueBody reportLinks grantees = filter isDelivered linked
   where
-    linked = filter (not . isFund) (reposOf (T.intercalate "\n" (filter isCodeLink reportLinks)))
-    isFund repo = T.toLower repo == T.toLower fundRepo
+    linked = codeRepos reportLinks
     owners = grantees <> proposalOwners proposal
     linkedBy kind = map T.toLower (mapMaybe repoOf (filter kind reportLinks))
     alone repo = map T.toLower linked == [T.toLower repo]

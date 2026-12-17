@@ -1,16 +1,18 @@
 -- | The header of the bot's comment: what the review is of, what was
--- delivered, who started it, and the fixed disclaimer with the model and
--- the bot's commit.
+-- delivered and which linked code was not read, who started it, and the
+-- fixed disclaimer with the model and the bot's commit.
 module Dfreview.Post.Render.Header (header) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Repos (codeRepos)
 import Dfreview.Config (disclaimer)
+import Dfreview.Markdown (linkUrl, links, ownText)
 import Dfreview.Post.Escape (codeOf, plain)
 import Dfreview.Post.Input (ReviewData (..))
-import Dfreview.Text (code)
+import Dfreview.Text (code, cut, sentenceList)
 import Dfreview.Types.Artifacts (AssessArtifact (..), StaticAnalysisArtifact (..))
-import Dfreview.Types.Milestone (IssueRef (..), Spec (..), Target (..), contextIssue, contextSpec, contextTargets)
+import Dfreview.Types.Milestone (IssueRef (..), ReportComment (..), Spec (..), Target (..), contextDelivery, contextIssue, contextSpec, contextTargets)
 import Dfreview.Types.Run (BotInfo (..), RunInfo (..), triggerWords)
 import Dfreview.Types.Verdict (Assessment (..))
 import Dfreview.Types.Writes (StartArtifact (..))
@@ -29,7 +31,7 @@ header review =
   , ""
   ]
   where
-    meta = T.intercalate " · " (issueLine : milestoneLine : deliveredLine review : [startLine review])
+    meta = T.intercalate " · " (issueLine : milestoneLine : deliveredLine review : notReadLine review <> [startLine review])
     start = reviewStart review
     issue = contextIssue context
     context = checksContext (reviewChecks review)
@@ -58,6 +60,18 @@ deliveredLine review = "Delivered: " <> listed
         <> plain 400 (targetHow target)
         <> (if targetGuessed target then ", a guess" else "")
         <> ")"
+
+-- | The repositories the report links as code whose code the review did
+-- not read: not taken as delivered, past the limit, or with no commit read.
+-- At most five are named.
+notReadLine :: ReviewData -> [Text]
+notReadLine review = case [repo | repo <- codeRepos reportLinks, T.toLower repo `notElem` map (T.toLower . targetRepo) targets] of
+  [] -> []
+  repos -> ["Linked as code but not read: " <> sentenceList (map (codeOf . cut 140) (take 5 repos) <> [T.pack (show (length repos - 5)) <> " more" | length repos > 5])]
+  where
+    context = checksContext (reviewChecks review)
+    targets = contextTargets context
+    reportLinks = [linkUrl link | comment <- contextDelivery context, link <- links (ownText (reportBody comment))]
 
 -- | Who started the run, in the comment's words: the starter's login in
 -- backticks, or the trigger alone for a run nobody started.

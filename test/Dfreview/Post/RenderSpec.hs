@@ -35,8 +35,10 @@ import Dfreview.Types.Milestone
   , CriterionKind (..)
   , IssueRef (..)
   , IssueState (..)
+  , ReportComment (..)
   , Spec (..)
   , SpecSource (..)
+  , Target (..)
   )
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.People (noTagging)
@@ -327,6 +329,21 @@ spec = do
 
     it "lists the criteria not judged at this milestone" $
       body `shouldSatisfy` T.isInfixOf "so they are not judged here:\n\n- D9"
+
+    it "names a repository the report links as code that the review did not read" $ do
+      let report =
+            ReportComment
+              { reportId = 0
+              , reportAuthor = "grantee-one"
+              , reportCreatedAt = at
+              , reportEditedAt = Nothing
+              , reportUrl = "https://example.test/issues/12"
+              , reportBody = "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0, used by https://github.com/other/toolkit/tree/main."
+              }
+          target = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
+          linked = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = [report], contextTargets = [target]}}
+          linkedBody = renderComment ((review Open verdicts){reviewChecks = linked}) (rechecked verdicts)
+      linkedBody `shouldSatisfy` T.isInfixOf " · Linked as code but not read: `other/toolkit` · Started by"
 
     it "escapes hostile text but keeps a backquoted span as code" $ do
       let hostile = "@someone #12 <img> [link](https://evil.example)"
