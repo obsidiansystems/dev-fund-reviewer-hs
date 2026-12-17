@@ -22,14 +22,15 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Dfreview.Json (readJsonFile)
-import Dfreview.Regex (captures, matches, regex)
+import Dfreview.Markdown (visible)
+import Dfreview.Regex (Regex, filledGroups, matches, regex, replaceAll)
 import Dfreview.Sandbox.Docker (Commands, InternalNetwork (..), networkCreateArgs, networkRemoveArgs, readLog, runDocker, runDockerWithEnv)
 import Dfreview.Sandbox.Localnet.Tree (imagesFile, pinsDir, treeDir, treeProblem)
 import Dfreview.Sandbox.Names (Labels (..), sliceName)
 import Dfreview.Sandbox.Output (dockerError)
 import Dfreview.Sandbox.Project (ProjectFiles, filesOf)
 import System.Directory (createDirectoryIfMissing, doesFileExist)
-import System.FilePath ((</>))
+import System.FilePath (takeExtension, (</>))
 
 -- | What @sandbox\/localnet\/versions.json@ says: the Splice version MainNet
 -- runs, and the release bundle of every version the bot pins.
@@ -73,10 +74,11 @@ loadVersions root = do
 
 -- | The Splice version a LocalNet for this repository should run.
 --
--- It is the version the repository's own files pin, preferring one the bot
--- has pinned too. When the files pin none but a README names LocalNet's
--- ports, hosts or variables, it is the version MainNet runs. 'Nothing'
--- means the delivery says nothing about a LocalNet.
+-- It is the version the repository's version files pin outside their
+-- comments, or else one a README pins where a reader sees it, preferring
+-- one the bot has pinned too. When nothing pins one but a README names
+-- LocalNet's ports, hosts or variables, it is the version MainNet runs.
+-- 'Nothing' means the delivery says nothing about a LocalNet.
 pickVersion :: ProjectFiles -> Versions -> Maybe Text
 pickVersion files versions = case pins of
   [] | any namesLocalnet readmeTexts -> mainnet
@@ -85,7 +87,8 @@ pickVersion files versions = case pins of
     known : _ -> Just known
     [] -> Just first
   where
-    pins = concatMap splicePins (mapMaybe (`filesOf` files) versionFilePaths)
+    own = [version | path <- versionFilePaths, Just text <- [filesOf path files], version <- splicePins (withoutComments path text)]
+    pins = if null own then concatMap (splicePins . visible) readmeTexts else own
     readmeTexts = mapMaybe (`filesOf` files) readmePaths
     mainnet =
       if T.null (versionsMainnet versions)
@@ -104,18 +107,28 @@ versionFilePaths =
   , "scripts/src/lib/version-config.json"
   ]
 
--- | The files whose text may name the LocalNet endpoints a test uses.
+-- | The files whose text may name the LocalNet endpoints a test uses, and
+-- which are read for a Splice pin when no version file has one.
 readmePaths :: [FilePath]
 readmePaths = ["README.md", "README.rst", "README.adoc", "readme.md", "Readme.md"]
 
--- | The Splice versions one file pins, in the forms the LocalNet tooling
+-- | A version file's text without its comments, which name no version.
+-- JSON has none.
+withoutComments :: FilePath -> Text -> Text
+withoutComments path text
+  | takeExtension path == ".json" = text
+  | otherwise = replaceAll hashComment "" text
+
+-- | A comment of a @.env@ file, a Makefile or a compose file: from a @#@
+-- at the start of a line or after a blank to the end of the line.
+hashComment :: Regex
+hashComment = regex "(?:^|[ \\t])#.*"
+
+-- | The Splice versions a text pins, in the forms the LocalNet tooling
 -- itself uses.
 splicePins :: Text -> [Text]
-splicePins text = mapMaybe pinOf pinPatterns
+splicePins text = concatMap (`filledGroups` text) pinPatterns
   where
-    pinOf pattern_ = case captures pattern_ text of
-      Just (version : _) -> Just version
-      _ -> Nothing
     pinPatterns =
       [ regex "\\bSPLICE_VERSION\\s*(?::=|\\?=|=|:)\\s*[\"']?v?(\\d+\\.\\d+\\.\\d+)"
       , regex "\\bspliceVersion[\"']?\\s*[:=]\\s*[\"']v?(\\d+\\.\\d+\\.\\d+)[\"']"

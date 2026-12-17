@@ -25,9 +25,27 @@ spec = describe "Dfreview.Sandbox.Localnet" $ do
     let files = filesWith [("README.md", "The wallet is at wallet.localhost and the ledger at localhost:3901.")]
     pickVersion files versions `shouldBe` Just "0.9.3"
 
-  it "says nothing when the delivery does not name a LocalNet" $ do
-    let files = filesWith [("README.md", "A library with no node of its own.")]
-    pickVersion files versions `shouldBe` Nothing
+  it "says nothing when the delivery does not name a LocalNet, or has no README" $ do
+    pickVersion (filesWith [("README.md", "A library with no node of its own.")]) versions `shouldBe` Nothing
+    pickVersion (filesWith []) versions `shouldBe` Nothing
+
+  it "reads no pin in a comment of a .env file, a Makefile, a compose file or a README" $ do
+    pickVersion (filesWith [(".env", "# SPLICE_VERSION=0.6.11\nSPLICE_VERSION=0.9.4\n")]) versions `shouldBe` Just "0.9.4"
+    pickVersion (filesWith [("Makefile", "SPLICE_VERSION ?= 0.9.4 # moved from 0.6.11_splice-node.tar.gz\n")]) versions `shouldBe` Just "0.9.4"
+    pickVersion (filesWith [("compose.yaml", "services:\n  # SPLICE_VERSION: 0.6.11\n  app: {environment: {SPLICE_VERSION: 0.9.4}}\n")]) versions `shouldBe` Just "0.9.4"
+    pickVersion (filesWith [("README.md", "<!-- was 0.6.11_splice-node.tar.gz -->\nInstall LocalNet from `0.9.3_splice-node.tar.gz`.\n")]) versions `shouldBe` Just "0.9.3"
+
+  it "reads a pin after a # that starts no comment, in JSON or inside a word" $ do
+    pickVersion (filesWith [("scripts/src/lib/version-config.json", "{\"note\": \"see #12\", \"spliceVersion\": \"0.9.4\"}")]) versions `shouldBe` Just "0.9.4"
+    pickVersion (filesWith [(".env", "BUNDLE=https://example.org/releases#0.9.4_splice-node.tar.gz\n")]) versions `shouldBe` Just "0.9.4"
+
+  it "reads every pin of a file, so that a later one the bot has pinned counts" $
+    pickVersion (filesWith [("Makefile", "SPLICE_VERSION ?= 0.7.0\nnext: SPLICE_VERSION := 0.9.3\n")]) versions `shouldBe` Just "0.9.3"
+
+  it "takes a README's pin only when no version file pins one" $ do
+    let readme = ("README.md", "Install LocalNet from `0.6.11_splice-node.tar.gz`.\n")
+    pickVersion (filesWith [readme]) versions `shouldBe` Just "0.6.11"
+    pickVersion (filesWith [readme, (".env", "SPLICE_VERSION=0.9.4\n")]) versions `shouldBe` Just "0.9.4"
 
   describe "composeArgs" $ do
     let args = composeArgs config True
