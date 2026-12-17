@@ -9,7 +9,7 @@ import Data.Text qualified as T
 import Dfreview.Config (commentMarker)
 import Dfreview.Post.Policy
 import Dfreview.State (withState)
-import Dfreview.Types.People (Tagging (..))
+import Dfreview.Types.People (TagRule (..), Tagging (..))
 import Dfreview.Types.State (emptyState)
 import Test.Hspec
 
@@ -98,6 +98,11 @@ spec = do
               []
       tagPlanTags plan `shouldBe` []
       ccComment plan `shouldBe` Nothing
+
+  describe "allowedTags" $ do
+    it "allows the champions and everyone on the tagging list, never a grantee or a login the list never tags" $ do
+      let listed = tagging{taggingTopics = [TagRule{tagRuleMatch = "audit", tagRuleLogins = ["topic-one"]}]}
+      allowedTags listed ["champ-one", "never-one"] ["grantee-one"] `shouldBe` ["champ-one", "listed-one", "topic-one"]
 
   describe "checkPublish" $ do
     it "accepts a comment that starts with the marker, names the issue and mentions nobody" $

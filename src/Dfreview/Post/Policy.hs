@@ -15,11 +15,14 @@ module Dfreview.Post.Policy
   , ccComment
 
     -- * What forbids posting
+  , allowedTags
   , allowedLinks
   , linkProblems
   , checkPublish
   ) where
 
+import Data.List (nub)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -34,7 +37,7 @@ import Dfreview.State (readState)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Milestone (ReportComment (..), contextDelivery, contextLater)
-import Dfreview.Types.People (Tagging (..))
+import Dfreview.Types.People (TagRule (..), Tagging (..))
 import Dfreview.Write.Check (checkCc, checkComment)
 
 -- | The most people one run tags.
@@ -98,6 +101,15 @@ ccComment plan =
             <> " the reviewers remain responsible for acceptance."
         ]
     )
+
+-- | The logins a cc comment may tag, in lower case: the champions and the
+-- people on the tagging list, never a grantee or a login the list never
+-- tags.
+allowedTags :: Tagging -> [Text] -> [Text] -> [Text]
+allowedTags tagging champions grantees = nub [login | login <- map T.toLower (champions <> listed), login `notElem` refused]
+  where
+    listed = concat (Map.elems (taggingAreas tagging)) <> concatMap tagRuleLogins (taggingTopics tagging)
+    refused = map T.toLower (taggingNever tagging <> grantees)
 
 -- | The addresses a comment may link: the web addresses among the sources
 -- of the claims the second read confirmed, and the comments of the
