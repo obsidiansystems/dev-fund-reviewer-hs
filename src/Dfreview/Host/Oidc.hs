@@ -98,6 +98,7 @@ data GitHubClaims = GitHubClaims
   , githubRepositoryId :: Text
   , githubOwnerId :: Text
   , githubRef :: Text
+  , githubWorkflowRef :: Text
   , githubEnvironment :: Text
   , githubEvent :: Text
   , githubRunner :: Text
@@ -116,6 +117,7 @@ instance FromJSON GitHubClaims where
     repositoryId <- o .: "repository_id"
     ownerId <- o .: "repository_owner_id"
     ref <- o .: "ref"
+    workflowRef <- o .: "workflow_ref"
     environment <- o .: "environment"
     event <- o .: "event_name"
     runner <- o .: "runner_environment"
@@ -129,6 +131,7 @@ instance FromJSON GitHubClaims where
         , githubRepositoryId = repositoryId
         , githubOwnerId = ownerId
         , githubRef = ref
+        , githubWorkflowRef = workflowRef
         , githubEnvironment = environment
         , githubEvent = event
         , githubRunner = runner
@@ -171,6 +174,7 @@ verifyToken x keys now token = do
   must githubRepositoryId (expectedRepositoryId x) "the token's repository id is not the Fund repository's"
   must githubOwnerId (expectedOwnerId x) "the token's repository owner id is not the Fund's"
   must githubRef "refs/heads/main" "the token's ref is not refs/heads/main"
+  must githubWorkflowRef workflow ("the token's workflow is not " <> workflow)
   must githubEnvironment "dfreview-sandbox" "the token's environment is not dfreview-sandbox"
   must githubEvent "workflow_dispatch" "the token is not from a dispatched run"
   must githubRunner "github-hosted" "the token is not from a GitHub-hosted runner"
@@ -186,6 +190,9 @@ verifyToken x keys now token = do
       }
   where
     wantedAudience = planAudience (expectedAudience x) (expectedPlanSha256 x)
+    -- Another workflow on main may use the environment too, so the token
+    -- must be the review workflow's, installed where its template says.
+    workflow = expectedRepository x <> "/.github/workflows/dfreview-review.yml@refs/heads/main"
     -- a text as a token names an issuer or an audience
     named :: Text -> Text -> Either Text StringOrURI
     named what text = maybe (refuse ("the host's " <> what <> " is not one a token can name")) Right (preview stringOrUri text)
