@@ -19,22 +19,27 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Word (Word16, Word32, Word8)
+import GHC.Clock (getMonotonicTime)
 import Network.HTTP.Client qualified as Client
 import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
 import Network.HTTP.Types (Header, hLocation, statusCode)
 import Network.Socket (AddrInfo (..), SockAddr (..), defaultHints, getAddrInfo, hostAddress6ToTuple, hostAddressToTuple)
+import System.Timeout (timeout)
 
 data Http = Http
   { httpManager :: Client.Manager
   , httpMaxBytes :: Int
   -- ^ Bytes read of one answer; the rest is dropped and 'responseCut' is set.
+  , httpSeconds :: Int
+  -- ^ The longest one read takes, from its first request to the last byte
+  -- of the answer, every redirect included. A slow name lookup is not cut.
   }
 
--- | A client with a 20-second timeout per answer.
+-- | A client whose every read ends after 20 seconds.
 newHttp :: Int -> IO Http
 newHttp maxBytes = do
   manager <- newTlsManagerWith tlsManagerSettings{Client.managerResponseTimeout = Client.responseTimeoutMicro 20_000_000}
-  pure Http{httpManager = manager, httpMaxBytes = maxBytes}
+  pure Http{httpManager = manager, httpMaxBytes = maxBytes, httpSeconds = 20}
 
 data Response = Response
   { responseStatus :: Int
@@ -51,11 +56,14 @@ httpGet :: Http -> Text -> IO (Either Text Response)
 httpGet http = httpGetWith http []
 
 -- | GET with extra request headers. Redirects are followed by hand, at
--- most five, so that every hop is held to a public address.
+-- most five, so that every hop is held to a public address. One deadline,
+-- 'httpSeconds' after the first request, ends every hop and the body.
 httpGetWith :: Http -> [Header] -> Text -> IO (Either Text Response)
-httpGetWith http headers = go (5 :: Int)
+httpGetWith http headers address = do
+  started <- getMonotonicTime
+  go (started + fromIntegral (httpSeconds http)) (5 :: Int) address
   where
-    go hops url = case Client.parseRequest (T.unpack url) of
+    go deadline hops url = case Client.parseRequest (T.unpack url) of
       Nothing -> pure (Left ("not an address: " <> url))
       Just request -> do
         public <- isPublicHost (TE.decodeUtf8 (Client.host request))
@@ -67,15 +75,19 @@ httpGetWith http headers = go (5 :: Int)
                     { Client.redirectCount = 0
                     , Client.requestHeaders = ("User-Agent", "dev-fund-reviewer") : headers
                     }
-            outcome <- try (Client.withResponse request' (httpManager http) (readCapped (httpMaxBytes http)))
+            now <- getMonotonicTime
+            -- each hop gets what is left of the one deadline: a timeout around
+            -- the whole loop would end inside this try, as a failed read
+            outcome <- try (timeout (max 0 (round ((deadline - now) * 1_000_000))) (Client.withResponse request' (httpManager http) (readCapped (httpMaxBytes http))))
             case outcome of
               Left (err :: SomeException) -> pure (Left ("could not read " <> url <> ": " <> T.pack (takeWhile (/= '\n') (show err))))
-              Right (status, responseHeaders, body, cut)
+              Right Nothing -> pure (Left ("could not read " <> url <> " within " <> T.pack (show (httpSeconds http)) <> " seconds"))
+              Right (Just (status, responseHeaders, body, cut))
                 | status `elem` [301, 302, 303, 307, 308]
                 , Just location <- lookup hLocation responseHeaders ->
                     if hops == 0
                       then pure (Left ("too many redirects from " <> url))
-                      else go (hops - 1) (resolveLocation request (TE.decodeUtf8 location))
+                      else go deadline (hops - 1) (resolveLocation request (TE.decodeUtf8 location))
                 | otherwise ->
                     pure . Right $
                       Response
