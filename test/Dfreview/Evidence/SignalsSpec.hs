@@ -17,6 +17,7 @@ import Dfreview.Types.Milestone
   , CriterionKind (..)
   , IssueRef (..)
   , IssueState (..)
+  , OtherComment (..)
   , ReportComment (..)
   , SpecSource (..)
   , Target (..)
@@ -264,6 +265,21 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "takes no docs site for proof that the steps ran" $
       signal SignalNodeSteps (factsOf (reviewOf [] "The steps are on the docs site: https://acme.github.io/streams" []) [])
         `shouldBe` No "No network, steps, log or update IDs are given for the steps that need a node."
+
+  describe "the signal that the report names the adopters" $ do
+    it "credits adopters in a labelled list, or a linked name that uses the work" $ do
+      signal SignalAdopters (factsOf (reviewOf [] "Teams using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []) [])
+        `shouldBe` Yes "the adopters, with links"
+      signal SignalAdopters (factsOf (reviewOf [] "[Acme Pay](https://acme.io) uses the SDK in production." []) [])
+        `shouldBe` Yes "the adopters, with links"
+
+    it "credits a comment another account posted on the issue before the report" $
+      signal SignalAdopters (factsOf (reviewOf [] "The SDK is used by seven teams." []){contextOthers = [OtherComment{otherAuthor = "acme-pay", otherUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2"}]} [])
+        `shouldBe` Yes "comments on the issue by other accounts"
+
+    it "calls the adopters missing when the report links none and no other account commented before it" $
+      signal SignalAdopters (factsOf (reviewOf [] "The SDK is used by seven teams." []) [])
+        `shouldBe` No "No adopter or evaluator is named with a link, and no other account commented on the issue before the report."
   where
     isYes = \case
       Yes _ -> True

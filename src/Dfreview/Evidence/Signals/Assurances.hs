@@ -22,6 +22,7 @@ import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (links)
 import Dfreview.Regex (Regex, allMatches, firstMatch, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
+import Dfreview.Types.Milestone (Context (..))
 
 -- | One paragraph on security with something a reader can open.
 securityReview :: Facts -> Answer
@@ -66,18 +67,20 @@ findingIdPattern = regexI "\\b[A-Z]{2,6}-\\d{2}-\\d{3}\\b|\\b(?:critical|high|me
 auditWordsPattern :: Regex
 auditWordsPattern = regexI "\\b(audit\\w*|auditors?)\\b"
 
--- | The adopters, with links, or a comment by another account.
+-- | The adopters, with links, a link to a comment on an issue, party IDs,
+-- or a comment another account posted on the issue before the report.
 adopters :: Facts -> Answer
 adopters facts
   | hasLinkedAdopters = Yes "the adopters, with links"
   | matches commentLinkPattern text = Yes "a link to a comment on an issue"
   | matches partyIdPattern text = Yes "party IDs"
+  | not (null (contextOthers (factsContext facts))) = Yes "comments on the issue by other accounts"
   | otherwise = No "No adopter or evaluator is named with a link, and no other account commented on the issue before the report."
   where
     text = allText facts
     hasLinkedAdopters =
       any linked (T.lines text)
-    linked line = matches adopterWordsPattern line && matches (regex "https?://") line
+    linked line = any (`matches` line) [adopterWordsPattern, adopterLabelPattern, usesAfterLinkPattern] && matches (regex "https?://") line
 
 -- | A word that names who uses the work.
 adopterWordsPattern :: Regex
@@ -86,6 +89,27 @@ adopterWordsPattern =
     ( "\\b(?:adopt\\w*|evaluators?|integrators?|customers?|partners?|featured apps?|testimonials?)\\b"
         <> "|\\b(?:used|in use|in production) (?:by|at)\\b|\\bfeedback (?:from|by)\\b"
         <> "|\\b(?:early|beta|pilot|external|independent|outside|third[- ]party)\\s+(?:users?|teams?|testers?|projects?|developers?|validators?)\\b"
+    )
+
+-- | A list of adopters under a label at the head of a line, "Teams using
+-- the library: ...", or in a table's first cell, "| Teams | ... |"; not
+-- "Users can now ...".
+adopterLabelPattern :: Regex
+adopterLabelPattern =
+  regexI
+    ( "^(?:[\\s>|-]|\\d{1,9}[.)])*(?:users|teams|projects|validators|apps|dapps|companies|organi[sz]ations"
+        <> "|wallets|exchanges|integrators|customers|partners|adopters|evaluators)"
+        <> "(?:[ \\t]+(?:using|running|on|that|who|which|with|building|built|integrating|adopting|in)\\b[^:|\\n]{0,40})?[ \\t]*[:|]"
+    )
+
+-- | A linked name that uses the work, read right after the link: "[Acme
+-- Pay](...) uses the SDK", "https://acme.io is running it"; not "the
+-- client uses [tonic](...)".
+usesAfterLinkPattern :: Regex
+usesAfterLinkPattern =
+  regexI
+    ( "(?:\\]\\([^)\\s]*\\)|https?://[^\\s)]+)[*_]*[ \\t]+(?:(?:is|are|now|also|has|have|already)[ \\t]+){0,2}"
+        <> "(?:uses|use|using|runs|run|running|integrates|integrated|integrating|adopted|adopts|deploys|deployed)\\b"
     )
 
 -- | A link to one comment of an issue.
