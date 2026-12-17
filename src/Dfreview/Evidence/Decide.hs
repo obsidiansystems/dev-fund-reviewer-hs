@@ -16,6 +16,7 @@ module Dfreview.Evidence.Decide
     -- * The decision
   , decide
   , decideWith
+  , stopsReview
   ) where
 
 import Data.List (find)
@@ -41,8 +42,10 @@ import Dfreview.Types.Evidence
   , ItemState (..)
   , MapStatus (..)
   , Mapping (..)
+  , missingItems
   )
 import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), Target (..))
+import Dfreview.Types.Run (Mode (..), RunInfo (..))
 
 -- | The decision, from the context, the code checks and the model's map.
 -- The READMEs of the delivered repositories are not passed through here:
@@ -68,6 +71,12 @@ decideWith checklist facts
     kinds = milestoneKinds criteriaTexts (allText facts) (map targetRepo (contextTargets (factsContext facts)))
     criteria = criterionStates facts
     decided = facts{factsKinds = kinds, factsCriteria = criteria}
+
+-- | Whether the review stops at the evidence check: an item that blocks
+-- is missing, and the run is a review that was not forced. A forced run
+-- and a measurement go on, with a report or without one.
+stopsReview :: RunInfo -> Completeness -> Bool
+stopsReview run complete = not (null (missingItems complete)) && runMode run == Review && not (runForce run)
 
 -- | With no delivery comment there is no evidence to check yet. One item
 -- is missing: the checklist's EC-G2, evidence for each criterion.

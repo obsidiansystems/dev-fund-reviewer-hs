@@ -16,14 +16,13 @@ import Dfreview.Artifact (Name (..), writeOutput)
 import Dfreview.Checks.Paths (isReadme)
 import Dfreview.Config (ThirdParties, loadThirdParties)
 import Dfreview.Config.Limits (Limits (..), ModelLimits (..))
-import Dfreview.Evidence.Decide (decideWith)
+import Dfreview.Evidence.Decide (decideWith, stopsReview)
 import Dfreview.Evidence.Signals (Facts (..), factsOf)
 import Dfreview.Job.Env (Env (..), readInput, writeResult)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), Spend (..), StaticAnalysisArtifact (..), noSpend)
 import Dfreview.Types.Check (Check)
-import Dfreview.Types.Evidence (EvidenceMap, missingItems)
+import Dfreview.Types.Evidence (EvidenceMap)
 import Dfreview.Types.Milestone (Context (..), Target (..))
-import Dfreview.Types.Run (Mode (..), RunInfo (..))
 import Dfreview.Types.Writes (StartArtifact (..))
 import Dfreview.Verify.Sources (Facts (..), liveSources)
 import Dfreview.Workspace (openWorkspace, workspaceFiles, workspaceRead)
@@ -42,7 +41,7 @@ evidenceJob env = do
   (readmes, unread) <- readReadmes env context
   let facts = (factsOf context everyCheck){factsReadmes = readmes, factsUnreadReadmes = unread, factsMap = maybeMap}
       complete = decideWith checklist facts
-      stop = not (null (missingItems complete)) && ordinary (startRun start)
+      stop = stopsReview (startRun start) complete
       artifact =
         EvidenceArtifact
           { evidenceCompleteness = complete
@@ -54,10 +53,6 @@ evidenceJob env = do
   _ <- writeResult env Evidence artifact
   writeOutput "stop" (if stop then "true" else "false")
   pure artifact
-
--- | Whether the run is an ordinary review that no listed reviewer forced.
-ordinary :: RunInfo -> Bool
-ordinary run = runMode run == Review && not (runForce run)
 
 -- | The model's map of the criteria to the report lines that hold their
 -- evidence. Without a model, or without a report and criteria to map, the

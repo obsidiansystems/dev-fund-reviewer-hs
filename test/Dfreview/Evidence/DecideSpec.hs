@@ -6,7 +6,7 @@ module Dfreview.Evidence.DecideSpec (spec) where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Checklist (Checklist (..), loadChecklist)
-import Dfreview.Evidence.Decide (decide)
+import Dfreview.Evidence.Decide (decide, stopsReview)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence
   ( CheckedItem (..)
@@ -28,6 +28,7 @@ import Dfreview.Types.Milestone
   , Target (..)
   )
 import Dfreview.Types.Milestone qualified as M
+import Dfreview.Types.Run (Mode (..), RunInfo (..), Trigger (..))
 import Test.Hspec hiding (context)
 
 -- | Two criteria: D1 delivers code, A1 asks for reproducible steps.
@@ -161,6 +162,27 @@ stateOfId list ident = do
     (item : _) -> pure (checkedState item)
     [] -> expectationFailure ("no item " <> T.unpack ident) >> pure NotApplicable
 
+-- | A run in a mode, forced by a listed reviewer or not.
+runOf :: Mode -> Bool -> RunInfo
+runOf mode force =
+  RunInfo
+    { runId = 1
+    , runAttempt = 1
+    , runAt = read "2026-01-11 10:00:00 UTC"
+    , runTrigger = ByDaily
+    , runMode = mode
+    , runStarter = Nothing
+    , runForce = force
+    , runCharged = False
+    , runCommentId = Nothing
+    , runLocal = False
+    }
+
+-- | Whether the evidence check stops an ordinary review, a forced one, a
+-- measurement and a forced measurement.
+stopsFor :: Completeness -> [Bool]
+stopsFor complete = [stopsReview (runOf mode force) complete | (mode, force) <- [(Review, False), (Review, True), (Measure, False), (Measure, True)]]
+
 spec :: Spec
 spec = describe "Dfreview.Evidence.Decide" $ do
   it "decides no report: EC-G2 is missing, and nothing else is asked" $ do
@@ -230,3 +252,15 @@ spec = describe "Dfreview.Evidence.Decide" $ do
     case [item | item <- completenessItems complete, checkedId item == "EC-G3"] of
       (item : _) -> checkedState item `shouldBe` Present
       [] -> expectationFailure "no EC-G3"
+
+  it "stops an ordinary review that misses a blocking item, and no forced run or measurement" $ do
+    list <- theChecklist
+    stopsFor (decide list theContext{contextTargets = [aGuessedTarget]} [] Nothing) `shouldBe` [True, False, False, False]
+
+  it "stops an ordinary review of an issue with no report, and no forced run or measurement" $ do
+    list <- theChecklist
+    stopsFor (decide list theContext{contextDelivery = [], contextLater = []} [] Nothing) `shouldBe` [True, False, False, False]
+
+  it "stops no run when no blocking item is missing" $ do
+    list <- theChecklist
+    stopsFor (decide list theContext [] (Just anUnfinishedMap)) `shouldBe` [False, False, False, False]
