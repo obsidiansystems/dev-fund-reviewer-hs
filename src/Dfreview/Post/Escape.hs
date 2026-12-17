@@ -112,17 +112,16 @@ atMark = "@\x200d"
 hashMark :: Text
 hashMark = "#\x200b"
 
--- | The mentions of a text that came from a submission are broken before
--- they are escaped, since an escaped one GitHub still links.
+-- | Every @\@@ of a text that came from a submission or the model, with a
+-- zero-width joiner after it, so that GitHub reads neither a mention nor
+-- an email address there.
 safeAt :: Text -> Text
-safeAt = R.replaceAll at atMark
-  where
-    at = R.regex "(?<![A-Za-z0-9])@"
+safeAt = T.replace "@" atMark
 
 -- | A bare address GitHub would link, written with a zero-width space
--- after its scheme.
+-- after its scheme or its "www".
 urlMark :: Text -> Text
-urlMark = T.replace "://" ":\x200b//"
+urlMark = T.replace "://" ":\x200b//" . T.replace "www." "www\x200b."
 
 -- | Break the things GitHub links on its own in already rendered text: a
 -- mention, an issue number and a bare address. The renderer uses this
