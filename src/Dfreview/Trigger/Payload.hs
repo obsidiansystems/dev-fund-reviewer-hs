@@ -81,10 +81,10 @@ eventOf name payload = case name of
     comment <- payloadComment payload
     n <- if onPullRequest issue then Nothing else number issue
     let user = payloadSender payload
-    (cid, body, _author) <- commentOf comment
+    (cid, body, author) <- commentOf comment
     case payloadAction payload of
       Just "created" -> Just (CommentCreated n cid body (fromUser user))
-      Just "edited" -> Just (CommentEdited n cid body (fromUser user) (bodyChanged payload body))
+      Just "edited" -> Just (CommentEdited n cid body (fromUser user) author (bodyChanged payload body))
       _ -> Nothing
   "issues" -> do
     issue <- payloadIssue payload

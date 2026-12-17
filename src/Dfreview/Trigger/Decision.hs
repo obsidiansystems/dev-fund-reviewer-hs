@@ -21,6 +21,7 @@ module Dfreview.Trigger.Decision
     -- * Building one
   , startRequest
   , reportChange
+  , reportEdit
   , manualDispatch
   , admit
   , refuse
@@ -180,29 +181,19 @@ startRequest who trigger by commentId named
     via = if trigger == ByCommand then "`/verify`" else "The start label"
 
 -- | A delivery report posted or edited. One from the grantee set starts a
--- run on an open issue, which counts against the daily limit. One from a
--- listed reviewer starts nothing, since reviewers answer reports rather
+-- run on an open issue, which counts against the daily limit. A listed
+-- reviewer's edit starts a run that does not count. A report a listed
+-- reviewer posts starts nothing, since reviewers answer reports rather
 -- than write them. One from any other account asks a listed reviewer to
 -- link that account to the grant.
 reportChange :: Who -> Trigger -> Text -> Maybe Int -> Decision
-reportChange who trigger by commentId = case whoCapacity who by of
+reportChange who trigger by commentId = case role of
   AsGrantee
     | not (whoOpen who) -> closed
-    | otherwise ->
-        admit
-          who
-          StartRequest
-            { requestTrigger = trigger
-            , requestStarter = Just by
-            , requestCharged = True
-            , requestForce = False
-            , requestCommentId = commentId
-            , requestLink = []
-            , requestReaction = Nothing
-            , requestMode = Review
-            , requestReason = "Delivery report " <> what <> " by `" <> by <> "`."
-            }
-  AsReviewer -> refuse CodeIgnored ("A delivery report by `" <> by <> "`, who is a listed reviewer, starts no review.") Nothing
+    | otherwise -> admit who run
+  AsReviewer
+    | trigger == ByReportEdit -> admit who run
+    | otherwise -> refuse CodeIgnored ("A delivery report by `" <> by <> "`, who is a listed reviewer, starts no review.") Nothing
   AsOther ->
     refuse
       CodeUnlinked
@@ -214,7 +205,30 @@ reportChange who trigger by commentId = case whoCapacity who by of
       )
       Nothing
   where
+    role = whoCapacity who by
     what = if trigger == ByReport then "posted" else "edited"
+    run =
+      StartRequest
+        { requestTrigger = trigger
+        , requestStarter = Just by
+        , requestCharged = role == AsGrantee
+        , requestForce = False
+        , requestCommentId = commentId
+        , requestLink = []
+        , requestReaction = Nothing
+        , requestMode = Review
+        , requestReason = "Delivery report " <> what <> " by `" <> by <> "`."
+        }
+
+-- | A delivery report edited: who edited it, and who wrote it. A listed
+-- reviewer's edit of a comment outside the grantee set starts nothing,
+-- since only a text of the grantee set is the report; any other edit is a
+-- report change by the editor.
+reportEdit :: Who -> Text -> Text -> Maybe Int -> Decision
+reportEdit who editor author commentId
+  | whoCapacity who editor == AsReviewer && whoCapacity who author /= AsGrantee =
+      refuse CodeIgnored ("An edit by `" <> editor <> "`, who is a listed reviewer, of a comment outside the grantee set starts no review.") Nothing
+  | otherwise = reportChange who ByReportEdit editor commentId
 
 -- | A manual dispatch (@workflow_dispatch@) of the review workflow. The
 -- run counts against the daily limit when the person who dispatched it

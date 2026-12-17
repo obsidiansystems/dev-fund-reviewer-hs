@@ -101,14 +101,14 @@ factOptions n now botLogin label runsPerDay =
 eventCommentId :: Event -> Maybe Int
 eventCommentId = \case
   CommentCreated _ cid _ _ -> Just cid
-  CommentEdited _ cid _ _ _ -> Just cid
+  CommentEdited _ cid _ _ _ _ -> Just cid
   _ -> Nothing
 
 -- | The issue an event is on.
 eventIssueNumber :: Event -> Int
 eventIssueNumber = \case
   CommentCreated n _ _ _ -> n
-  CommentEdited n _ _ _ _ -> n
+  CommentEdited n _ _ _ _ _ -> n
   IssueOpened n _ _ -> n
   IssueEdited n _ _ _ -> n
   IssueLabeled n _ _ -> n

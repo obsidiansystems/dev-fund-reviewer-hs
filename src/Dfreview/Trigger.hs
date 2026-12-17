@@ -75,7 +75,8 @@ whoByBot who sender =
 --  * a comment whose first line is @/verify [@login...]@ is a start
 --    request, and so is the start label;
 --  * a comment or issue body that reads as a delivery report starts a run
---    when the grantee set wrote it;
+--    when the grantee set wrote it, or when a listed reviewer edited the
+--    issue body or a comment of the grantee set;
 --  * a manual dispatch starts a run for whoever dispatched it;
 --  * the daily pass is 'dailyDecision'.
 decide :: Who -> Event -> Decision
@@ -90,11 +91,11 @@ decide who event
         | not (whoMilestone who) -> notMilestone
         | not (whoCouldBeReport who body) -> notReport
         | otherwise -> reportChange who ByReport (senderLogin author) (Just cid)
-      CommentEdited _ cid body author changed
+      CommentEdited _ cid body editor author changed
         | not (whoMilestone who) -> notMilestone
         | not changed -> nothingChanged
         | not (whoCouldBeReport who body) -> notReport
-        | otherwise -> reportChange who ByReportEdit (senderLogin author) (Just cid)
+        | otherwise -> reportEdit who (senderLogin editor) author (Just cid)
       IssueOpened _ body author
         | not (whoMilestone who) -> notMilestone
         | not (whoCouldBeReport who body) -> notReport
@@ -140,13 +141,15 @@ namedBy = fromMaybe ""
 
 -- | A report change the start decides again. The comment the dispatch names
 -- must read as a report when it is there; the issue body is the report when
--- it is not.
+-- it is not. The start passes a comment only when the run's actor wrote it,
+-- so an edit of it is decided as the route decides an edit by its author.
 reportRedecide :: Who -> Trigger -> Maybe Text -> Maybe (Int, Text) -> Decision
 reportRedecide who trigger actor comment = case comment of
   Nothing -> reportChange who trigger (namedBy actor) Nothing
   Just (cid, body)
-    | whoCouldBeReport who body -> reportChange who trigger (namedBy actor) (Just cid)
-    | otherwise -> notReport
+    | not (whoCouldBeReport who body) -> notReport
+    | trigger == ByReportEdit -> reportEdit who (namedBy actor) (namedBy actor) (Just cid)
+    | otherwise -> reportChange who trigger (namedBy actor) (Just cid)
 
 -- | A measurement: forced and uncharged whoever dispatched it, and of no
 -- trigger's rule.

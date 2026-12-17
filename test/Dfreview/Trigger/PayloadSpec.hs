@@ -5,6 +5,7 @@ module Dfreview.Trigger.PayloadSpec
   ) where
 
 import Data.Aeson qualified as Aeson
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy qualified as BL
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -19,11 +20,23 @@ fixturePath file = "test/fixtures/events" </> file
 
 -- | A payload read with the event name GitHub gives its workflow.
 readFixture :: FilePath -> Text -> IO (Either Text (Maybe Event))
-readFixture file event = do
+readFixture = readFixtureAs id
+
+-- | The same payload after a change to its value.
+readFixtureAs :: (Aeson.Value -> Aeson.Value) -> FilePath -> Text -> IO (Either Text (Maybe Event))
+readFixtureAs change file event = do
   bytes <- BL.readFile (fixturePath file)
   pure $ case Aeson.eitherDecode bytes of
     Left message -> Left (T.pack message)
-    Right value -> readEvent event value
+    Right value -> readEvent event (change value)
+
+-- | The payload as another account sent it: only the sender's login differs.
+sentBy :: Text -> Aeson.Value -> Aeson.Value
+sentBy login (Aeson.Object payload) = case KeyMap.lookup "sender" payload of
+  Just (Aeson.Object sender) ->
+    Aeson.Object (KeyMap.insert "sender" (Aeson.Object (KeyMap.insert "login" (Aeson.String login) sender)) payload)
+  _ -> Aeson.Object payload
+sentBy _ other = other
 
 -- | The report comment's body is long, so its length and start are compared.
 longText :: Text -> IO ()
@@ -102,12 +115,21 @@ spec = describe "the payloads of the events workflow" $ do
     -- A third evidence point (v1.2.1 fixes the reconnect bug) was appended.
     result <- readFixture "issue_comment.edited.report.json" "issue_comment"
     case result of
-      Right (Just (CommentEdited n cid body sender changed)) -> do
+      Right (Just (CommentEdited n cid body sender author changed)) -> do
         n `shouldBe` 90001
         cid `shouldBe` 7000000003
         sender `shouldBe` Sender "bob-dev" False
+        author `shouldBe` "bob-dev"
         changed `shouldBe` True
         longEditedText body
+      other -> expectationFailure ("unexpected event: " <> show other)
+
+  it "takes an edited comment's author from the comment, whoever edited it" $ do
+    result <- readFixtureAs (sentBy "carol-staff") "issue_comment.edited.report.json" "issue_comment"
+    case result of
+      Right (Just (CommentEdited _ _ _ sender author _)) -> do
+        sender `shouldBe` Sender "carol-staff" False
+        author `shouldBe` "bob-dev"
       other -> expectationFailure ("unexpected event: " <> show other)
 
   it "reads an edited issue whose text changed" $ do

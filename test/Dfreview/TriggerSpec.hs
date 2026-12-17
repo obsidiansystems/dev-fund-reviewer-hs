@@ -142,12 +142,22 @@ spec = do
         `shouldBe` refuse CodeUnlinked unlinked Nothing
 
     it "skips an edit that changed nothing the review reads" $
-      decide baseWho (CommentEdited 7 100 "The same text." (Sender "grantee" False) False)
+      decide baseWho (CommentEdited 7 100 "The same text." (Sender "grantee" False) "grantee" False)
         `shouldBe` refuse CodeNoChange "The edit changed nothing the review reads." Nothing
 
     it "starts a charged run for a report the grantee edited, when the text changed" $
-      decide baseWho (CommentEdited 7 100 "The new text." (Sender "grantee" False) True)
+      decide baseWho (CommentEdited 7 100 "The new text." (Sender "grantee" False) "grantee" True)
         `shouldBe` said "Delivery report edited by `grantee`." [] (start ByReportEdit (Just "grantee") True False Nothing)
+
+    it "starts an uncharged run for a report a listed reviewer edited, on a closed issue too" $ do
+      decide baseWho (CommentEdited 7 100 "The new text." (Sender "reviewer" False) "grantee" True)
+        `shouldBe` said "Delivery report edited by `reviewer`." [] (start ByReportEdit (Just "reviewer") False False Nothing)
+      decide baseWho{whoOpen = False} (IssueEdited 7 "Delivered: repo at v1." (Sender "reviewer" False) True)
+        `shouldBe` withoutComment (said "Delivery report edited by `reviewer`." [] (start ByReportEdit (Just "reviewer") False False Nothing))
+
+    it "starts nothing for a reviewer's edit of their own comment, for a reviewer answers a report" $
+      decide baseWho (CommentEdited 7 100 "The new text." (Sender "reviewer" False) "reviewer" True)
+        `shouldBe` refuse CodeIgnored "An edit by `reviewer`, who is a listed reviewer, of a comment outside the grantee set starts no review." Nothing
 
     it "takes a report the issue body carries when the issue is opened" $
       decide baseWho (IssueOpened 7 "Delivered: repo at v1." (Sender "grantee" False))

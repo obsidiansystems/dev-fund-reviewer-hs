@@ -30,12 +30,12 @@ data Event
   = -- | @issue_comment created@: the issue, its comment, who wrote it.
     CommentCreated Int Int Text Sender
   | -- | @issue_comment edited@: the issue, its comment as it now is, who
-    -- edited it, and whether the review's text changed.
-    CommentEdited Int Int Text Sender Bool
+    -- edited it, who wrote it, and whether the review's text changed.
+    CommentEdited Int Int Text Sender Text Bool
   | -- | @issues opened@: the issue, its body, its author.
     IssueOpened Int Text Sender
-  | -- | @issues edited@: the issue, its body, its author, and whether the
-    -- review's text changed.
+  | -- | @issues edited@: the issue, its body, who edited it, and whether
+    -- the review's text changed.
     IssueEdited Int Text Sender Bool
   | -- | @issues labeled@: the issue, who added the label, its name.
     IssueLabeled Int Text Text
@@ -50,7 +50,7 @@ data Event
 senderOf :: Event -> Maybe Sender
 senderOf = \case
   CommentCreated _ _ _ sender -> Just sender
-  CommentEdited _ _ _ sender _ -> Just sender
+  CommentEdited _ _ _ sender _ _ -> Just sender
   IssueOpened _ _ sender -> Just sender
   IssueEdited _ _ sender _ -> Just sender
   IssueLabeled _ by _ -> Just (Sender by False)
