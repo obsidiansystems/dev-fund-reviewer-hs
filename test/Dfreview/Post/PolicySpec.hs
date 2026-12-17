@@ -65,6 +65,17 @@ spec = do
       length (tagPlanTags plan) `shouldBe` 3
       tagPlanTags plan `shouldBe` ["champ-one", "champ-two", "champ-three"]
 
+    it "tags at most as many people as the tagging list's max_tags" $ do
+      let plan =
+            chooseTags
+              tagging{taggingMaxTags = 2}
+              ["champ-one", "champ-two", "champ-three"]
+              []
+              []
+              []
+              [("A1", "The tool handles errors.")]
+      tagPlanTags plan `shouldBe` ["champ-one", "champ-two"]
+
     it "tags nobody and posts no cc when no criterion has a heads-up" $ do
       let plan =
             chooseTags
