@@ -165,7 +165,7 @@ traceChecks input = concat <$> mapM commentTrace (contextDelivery (inputContext 
         mapM
           (traceCheck input runCommits)
           [block | block <- codeBlocks text, looksLikeTestLog (snd block)]
-      pure ([runVerdict rules targets run line answer | (run, line, answer) <- runs] <> concat logs)
+      pure ([runVerdict rules targets (inputUnresolved input) run line answer | (run, line, answer) <- runs] <> concat logs)
 
 -- | What GitHub records of an Actions run: the commit it ran at, and how
 -- it ended (@success@, @failure@ and so on; nothing while it runs).
@@ -187,9 +187,11 @@ readRun input (repo, ident) = ghGet (inputGitHub input) ("repos/" <> repo <> "/a
 isDelivered :: [Target] -> Text -> Bool
 isDelivered targets sha = any (\target -> T.toLower sha `T.isPrefixOf` T.toLower (targetSha target)) targets
 
--- | Whether a linked Actions run ran at a delivered commit and succeeded.
-runVerdict :: Rules -> [Target] -> (Text, Int) -> Int -> Either GhError CiRun -> Check
-runVerdict rules targets (repo, ident) line answer =
+-- | Whether a linked Actions run ran at a delivered commit and succeeded. A
+-- run of one of the unresolved repositories may have run at the commit that
+-- could not be looked up, so it does not fail.
+runVerdict :: Rules -> [Target] -> [Text] -> (Text, Int) -> Int -> Either GhError CiRun -> Check
+runVerdict rules targets unresolved (repo, ident) line answer =
   (check rules "AT-TRACE" status "CI run" detail){checkLine = Just line, checkUrl = Just url}
   where
     url = "https://github.com/" <> repo <> "/actions/runs/" <> T.pack (show ident)
@@ -199,6 +201,9 @@ runVerdict rules targets (repo, ident) line answer =
       Right run
         | null targets ->
             (Unverified, "GitHub records that the linked CI run ran at commit " <> short run <> ", and no delivered commit is known.")
+        | not (isDelivered targets (ciHeadSha run))
+        , T.toLower repo `elem` map T.toLower unresolved ->
+            (Unverified, "GitHub records that the linked CI run ran at commit " <> short run <> ", and the delivered commit of " <> repo <> " is not known.")
         | not (isDelivered targets (ciHeadSha run)) ->
             (Fail, "GitHub records that the linked CI run ran at commit " <> short run <> ", which is not a delivered commit.")
         | ciConclusion run == Just "success" ->
@@ -215,7 +220,7 @@ runVerdict rules targets (repo, ident) line answer =
 traceCheck :: CheckInput -> [Text] -> (Int, Text) -> IO [Check]
 traceCheck input runCommits (blockLine, blockText) = do
   let targets = contextTargets (inputContext input)
-      commitCheck = commitVerdict (inputRules input) blockLine targets (logCommits blockText) runCommits
+      commitCheck = commitVerdict (inputRules input) blockLine targets (inputUnresolved input) (logCommits blockText) runCommits
       testNames = take 50 (logTests blockText)
       unread = [targetRepo target | target <- targets, isNothing (workspaceFiles (inputWorkspace input) (targetRepo target))] <> inputUnresolved input
   missing <- missingTests input targets testNames
@@ -223,9 +228,10 @@ traceCheck input runCommits (blockLine, blockText) = do
 
 -- | Whether a test log belongs to a delivered commit: one of the commits
 -- it names or, when it names none, one of the commits GitHub records for
--- the CI runs linked beside it.
-commitVerdict :: Rules -> Int -> [Target] -> [Text] -> [Text] -> Check
-commitVerdict rules line targets named runCommits =
+-- the CI runs linked beside it. While a repository is unresolved, another
+-- commit may be its delivered one.
+commitVerdict :: Rules -> Int -> [Target] -> [Text] -> [Text] -> [Text] -> Check
+commitVerdict rules line targets unresolved named runCommits =
   (check rules "AT-TRACE" status "Test log" detail){checkLine = Just line}
   where
     (commits, subject)
@@ -235,6 +241,7 @@ commitVerdict rules line targets named runCommits =
       _ | null commits -> (Unverified, "The posted test log names no commit.")
       _ | null targets -> (Unverified, subject <> sentenceList (map (T.take 12) commits) <> ", and no delivered commit is known.")
       commit : _ -> (Pass, subject <> "commit " <> T.take 12 commit <> ", which is a delivered commit.")
+      [] | not (null unresolved) -> (Unverified, subject <> sentenceList (map (T.take 12) commits) <> ", and the delivered commit of " <> sentenceList unresolved <> " is not known.")
       [] ->
         ( Fail
         , subject

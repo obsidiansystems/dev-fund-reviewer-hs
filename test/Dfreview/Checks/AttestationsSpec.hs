@@ -66,7 +66,7 @@ spec = do
       ciRunOf "https://github.com/acme/tool/actions/workflows/ci.yml" `shouldBe` Nothing
       ciRunOf "https://example.com/acme/tool/actions/runs/1" `shouldBe` Nothing
   describe "runVerdict" $ do
-    let verdict = checkStatus . runVerdict Map.empty [delivered] ("acme/tool", 7) 3
+    let verdict = checkStatus . runVerdict Map.empty [delivered] [] ("acme/tool", 7) 3
     it "passes a run that GitHub records at a delivered commit and as a success" $
       verdict (Right CiRun{ciHeadSha = targetSha delivered, ciConclusion = Just "success"}) `shouldBe` Pass
     it "fails a run at another commit" $
@@ -76,10 +76,14 @@ spec = do
     it "leaves a run that cannot be read unverified" $
       verdict (Left GhNotFound) `shouldBe` Unverified
     it "leaves a run unverified when no delivered commit is known" $
-      checkStatus (runVerdict Map.empty [] ("acme/tool", 7) 3 (Right CiRun{ciHeadSha = targetSha delivered, ciConclusion = Just "success"}))
+      checkStatus (runVerdict Map.empty [] [] ("acme/tool", 7) 3 (Right CiRun{ciHeadSha = targetSha delivered, ciConclusion = Just "success"}))
         `shouldBe` Unverified
+    it "leaves a run unverified when the delivered commit of its own repository is not known" $ do
+      let elsewhere repo = checkStatus (runVerdict Map.empty [delivered] ["Acme/cli"] (repo, 7) 3 (Right CiRun{ciHeadSha = "ffffffffffffffffffffffffffffffffffffffff", ciConclusion = Just "success"}))
+      elsewhere "acme/cli" `shouldBe` Unverified
+      elsewhere "acme/tool" `shouldBe` Fail
   describe "commitVerdict" $ do
-    let verdict named runCommits = checkStatus (commitVerdict Map.empty 5 [delivered] named runCommits)
+    let verdict named runCommits = checkStatus (commitVerdict Map.empty 5 [delivered] [] named runCommits)
     it "holds a log that names no commit to the commit of the CI run linked beside it" $ do
       verdict [] [targetSha delivered] `shouldBe` Pass
       verdict [] ["ffffffffffffffffffffffffffffffffffffffff"] `shouldBe` Fail
@@ -88,7 +92,9 @@ spec = do
     it "leaves a log with no commit and no linked run unverified" $
       verdict [] [] `shouldBe` Unverified
     it "leaves a log unverified when no delivered commit is known" $
-      checkStatus (commitVerdict Map.empty 5 [] [targetSha delivered] []) `shouldBe` Unverified
+      checkStatus (commitVerdict Map.empty 5 [] [] [targetSha delivered] []) `shouldBe` Unverified
+    it "leaves a log at another commit unverified while the delivered commit of a repository is not known" $
+      checkStatus (commitVerdict Map.empty 5 [delivered] ["acme/cli"] ["ffffffff"] []) `shouldBe` Unverified
   describe "missingCheck" $
     it "leaves tests unverified, not undefined, while a delivered tree could not be read" $
       map checkStatus (missingCheck Map.empty 5 ["acme/cli"] ["test_pay"]) `shouldBe` [Unverified]
