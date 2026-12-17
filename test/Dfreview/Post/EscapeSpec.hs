@@ -20,3 +20,8 @@ spec = do
       linkProblems Set.empty shown `shouldBe` []
       liveMentions shown `shouldBe` []
       shown `shouldBe` "Contact dev@\x200d\&example.org for access"
+    it "breaks a GH- reference and the path of an issue, a pull request or a discussion, in any letter case, so that GitHub links none" $ do
+      plain 200 "Fixed in GH-7 and github.com/acme/sdk/pull/19, see acme/sdk/issues/3"
+        `shouldBe` "Fixed in GH-\x200b\&7 and github.com/acme/sdk/pull\x200b/19, see acme/sdk/issues\x200b/3"
+      plain 200 "gh-7, acme/sdk/Issues/3 and acme/sdk/discussions/4"
+        `shouldBe` "gh-\x200b\&7, acme/sdk/Issues\x200b/3 and acme/sdk/discussions\x200b/4"

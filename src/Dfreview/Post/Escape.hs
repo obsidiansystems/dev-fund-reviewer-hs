@@ -14,7 +14,7 @@ module Dfreview.Post.Escape
 import Data.Char (isAlphaNum)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex qualified as R (regex, replaceAll)
+import Dfreview.Regex qualified as R (regex, regexI, replaceAll)
 import Dfreview.Text (cut)
 
 -- | Text that came from a submission: shown as text, never as Markdown,
@@ -61,7 +61,8 @@ escaped :: Text -> Text
 escaped = T.replace "\n" " " . htmlEscape . entity . slashEscape
 
 -- | The same escaping, with the things GitHub links without Markdown syntax
--- broken too: a mention, an issue number and a bare address.
+-- broken too: a mention, an issue number or reference, and a bare address
+-- or issue path.
 safeText :: Text -> Text
 safeText = defuseLinks . escaped
 
@@ -123,13 +124,17 @@ safeAt = T.replace "@" atMark
 urlMark :: Text -> Text
 urlMark = T.replace "://" ":\x200b//" . T.replace "www." "www\x200b."
 
--- | Break the things GitHub links on its own in already rendered text: a
--- mention, an issue number and a bare address. The renderer uses this
--- before its own escaping; a text that is already Markdown uses it alone.
+-- | Break the things GitHub links on its own in already escaped text: a
+-- mention or an email address, an issue number or @GH-@ reference, a bare
+-- address, and the path of an issue, a pull request or a discussion, which
+-- needs no scheme. GitHub reads references and paths in any letter case.
+-- 'safeText' applies this after the escaping.
 defuseLinks :: Text -> Text
-defuseLinks = urlMark . safeAt . safeHash
+defuseLinks = urlMark . safeAt . safePath . safeRef . safeHash
   where
     safeHash = R.replaceAll (R.regex "#(?=\\d)") hashMark
+    safeRef = R.replaceAll (R.regexI "\\b(GH)-(?=\\d)") "$1-\x200b"
+    safePath = R.replaceAll (R.regexI "/(issues|pull|discussions)/(?=\\d)") "/$1\x200b/"
 
 -- | Everything a submission wrote, escaped, with mentions, issue numbers
 -- and bare addresses broken too. The renderer uses this through 'plain';
