@@ -4,7 +4,9 @@ import Data.Either (isLeft)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Eval.Frame (Stratum (..))
+import Dfreview.Eval.Outcome (Outcome (..))
 import Dfreview.Eval.Run (EvalRecord (..), readRecord)
+import Dfreview.Eval.Score (CriterionScore (..), MilestoneScore (..), scoreMilestone)
 import Dfreview.Eval.Sheet
 import Dfreview.Eval.Sheet.Publication
 import Dfreview.Eval.Sheet.Reveal
@@ -140,6 +142,13 @@ spec = describe "Dfreview.Eval.Sheet" $ do
         [] -> False
       step1Gaps ((sheet (Just GraderMet) (Just [])){step1Stratum = Just SentBack})
         `shouldSatisfy` \gaps -> "problems: none. A sent-back milestone has at least one problem a reviewer raised" `elem` gaps
+
+  describe "blindSheet" $
+    it "lists the criteria the run read, so that each pairs with the run's verdict on it" $ do
+      rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+      input <- either (fail . T.unpack) pure (blindInputOf rec)
+      let blank = blindSheet "00" input (Just Accepted) []
+      [(criterionScoreId c, criterionScoreBot c) | c <- milestoneScoreCriteria (scoreMilestone blank rec)] `shouldBe` [("A1", OutcomeCannotVerify)]
 
   describe "revealSheet" $ do
     it "refuses a step 1 that is not complete" $ do
