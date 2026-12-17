@@ -22,7 +22,7 @@ import Dfreview.Host.Admin.Egress (inputDropSetting)
 import Dfreview.Host.Admin.Iptables (chainRules, inputDrop, matchesBridge)
 import Dfreview.Host.Admin.Slice (parseSliceState)
 import Dfreview.Process (Cmd, Finished (..), cmd, output, run, succeeds)
-import Dfreview.Sandbox.Images (Images (..), loadImages)
+import Dfreview.Sandbox.Images (Pin (..), Pinned (..), findImage, loadImages)
 import Dfreview.Sandbox.Localnet (Versions (..), loadVersions)
 import Dfreview.Sandbox.Localnet.Tree (imageRefs, imagesFile, pinsDir, treeProblem)
 import Dfreview.Sandbox.Names (egressBridge, egressNetwork, localnetRoot, sandboxRoot, sliceName)
@@ -123,9 +123,9 @@ imageRows root = do
   loaded <- loadImages root
   images <- case loaded of
     Left problem -> pure [need "images" problem False]
-    Right found -> forM [("run", imagesRun found), ("proxy", imagesProxy found)] $ \(name, imageId') -> do
-      present <- succeeds (docker ["image", "inspect", T.unpack imageId'])
-      pure (need ("image " <> name) (imageId' <> (if present then "" else " is not loaded (dfreview-host setup images)")) present)
+    Right pinned -> forM [("run", pinnedRun pinned), ("proxy", pinnedProxy pinned)] $ \(name, pin) -> do
+      present <- isJust <$> findImage pin
+      pure (need ("image " <> name) (pinId pin <> (if present then "" else " is not loaded (dfreview-host setup images)")) present)
   sessions <- sandboxRoot
   free <- printed (cmd "df" ["-h", "--output=avail", sessions])
   pure (images <> [note ("free disk (" <> T.pack sessions <> ")") (T.strip (last' (T.lines free)))])

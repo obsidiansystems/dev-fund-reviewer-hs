@@ -53,10 +53,10 @@ spec = do
     it "reads an image's id and size" $
       parseInspect "sha256:aa 123" `shouldBe` Just ("sha256:aa", 123)
 
-    it "replaces an entry's tag, id and size and keeps its other fields" $
-      withBuilt "run" (Built "dfreview-run:new" "sha256:new" 5) images
+    it "replaces an entry's tag, id, identity and size and keeps its other fields" $
+      withBuilt "run" Built{builtTag = "dfreview-run:new", builtId = "sha256:new", builtIdentity = "sha256:same", builtBytes = 5} images
         `shouldBe` object
-          [ "run" .= object ["tag" .= ("dfreview-run:new" :: Text), "id" .= ("sha256:new" :: Text), "bytes" .= (5 :: Int), "daml" .= ["3.6.3" :: Text]]
+          [ "run" .= object ["tag" .= ("dfreview-run:new" :: Text), "id" .= ("sha256:new" :: Text), "identity" .= ("sha256:same" :: Text), "bytes" .= (5 :: Int), "daml" .= ["3.6.3" :: Text]]
           , "proxy" .= object ["id" .= ("sha256:proxy" :: Text)]
           ]
 

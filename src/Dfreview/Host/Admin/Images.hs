@@ -16,17 +16,19 @@ module Dfreview.Host.Admin.Images
   ) where
 
 import Control.Monad (forM)
-import Data.Aeson (Value (..), object, (.=))
+import Data.Aeson (Value (..), decodeStrict', object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as BS
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
 import Dfreview.Config (Root, rootFile)
 import Dfreview.Json (encodePretty, readJsonFile)
 import Dfreview.Process (cmd, must, pipeInto)
+import Dfreview.Sandbox.Images (imageIdentity)
 import System.Directory (doesFileExist, makeAbsolute)
 import System.FilePath ((</>))
 import Text.Read (readMaybe)
@@ -36,7 +38,10 @@ data Built = Built
   { builtTag :: Text
   -- ^ The name Docker loaded it under.
   , builtId :: Text
-  -- ^ The SHA-256 of its configuration, which containers are started by.
+  -- ^ The id Docker gave it: on the classic image store, the SHA-256 of
+  -- its configuration.
+  , builtIdentity :: Text
+  -- ^ The identity it has on either of Docker's image stores.
   , builtBytes :: Integer
   }
   deriving stock (Eq, Show)
@@ -84,7 +89,9 @@ buildImage flake target = do
   tag <- maybe (fail ("docker did not say which image it loaded for " <> T.unpack target)) pure (loadedImage loaded)
   inspected <- must (cmd "docker" ["image", "inspect", "--format", "{{.Id}} {{.Size}}", T.unpack tag])
   (imageId, bytes) <- maybe (fail ("unexpected answer from docker image inspect: " <> T.unpack inspected)) pure (parseInspect inspected)
-  pure Built{builtTag = tag, builtId = imageId, builtBytes = bytes}
+  answer <- must (cmd "docker" ["image", "inspect", T.unpack tag])
+  identity <- maybe (fail ("docker image inspect did not print one image for " <> T.unpack tag)) pure (decodeStrict' (TE.encodeUtf8 answer) >>= imageIdentity)
+  pure Built{builtTag = tag, builtId = imageId, builtIdentity = identity, builtBytes = bytes}
 
 -- | The image named on the last @Loaded image:@ line that
 -- @docker image load@ printed.
@@ -98,9 +105,9 @@ parseInspect text = case T.words text of
   [imageId, size] -> (,) imageId <$> readMaybe (T.unpack size)
   _ -> Nothing
 
--- | The contents of @images.json@ with one entry's tag, id and size
--- replaced. The entry's other fields, such as the Daml SDK versions of the
--- run image, are kept.
+-- | The contents of @images.json@ with one entry's tag, id, identity and
+-- size replaced. The entry's other fields, such as the Daml SDK versions of
+-- the run image, are kept.
 withBuilt :: Text -> Built -> Value -> Value
 withBuilt entry image = \case
   Object top -> Object (KeyMap.insert key (Object (KeyMap.union fresh (existing top))) top)
@@ -114,6 +121,7 @@ withBuilt entry image = \case
       KeyMap.fromList
         [ ("tag", String (builtTag image))
         , ("id", String (builtId image))
+        , ("identity", String (builtIdentity image))
         , ("bytes", Number (fromInteger (builtBytes image)))
         ]
 

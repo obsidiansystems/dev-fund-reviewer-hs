@@ -20,7 +20,7 @@ import Dfreview.Config.Limits (Limits (..))
 import Dfreview.GitHub (GhError (..), describeError, ghRaw)
 import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
 import Dfreview.Json (sha1Hex)
-import Dfreview.Sandbox.Images (Images (..), loadImages)
+import Dfreview.Sandbox.Images (Pinned (..), findImages, loadImages)
 import Dfreview.Sandbox.Localnet (loadVersions)
 import Dfreview.Sandbox.Names (sandboxRoot, sessionDirName, sessionTag)
 import Dfreview.Sandbox.Plan (planAll)
@@ -86,7 +86,7 @@ sandboxJob env secretKey = do
       filesOf' target = case Map.lookup (targetRepo target, targetSha target) found of
         Just (Right files) -> Just files
         _ -> Nothing
-      imageSdks = either (const []) imagesDamlSdks images
+      imageSdks = either (const []) pinnedDamlSdks images
       planned = planAll limits versions imageSdks filesOf' targets (planQueued plan)
       unread = [(target, problem) | (target, Left problem) <- zip targets readFiles]
       failedTargets = [unreadRecord target problem | (target, problem) <- unread]
@@ -98,7 +98,8 @@ sandboxJob env secretKey = do
     Just _ -> sandboxRoot
     Nothing -> makeAbsolute (envDir env </> "sandbox")
   let session = T.intercalate "-" (map (T.pack . show) [planIssue plan, planRun plan, planAttempt plan])
-  records <- case images of
+  ids <- either (pure . Left) findImages images
+  records <- case ids of
     Right loaded -> do
       let config =
             SessionConfig
