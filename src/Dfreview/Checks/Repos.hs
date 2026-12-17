@@ -19,7 +19,7 @@ module Dfreview.Checks.Repos
 
 import Data.Char (isPunctuation, isSpace)
 import Data.List (nub, nubBy)
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
@@ -44,48 +44,43 @@ codeViews = ["tree", "blob", "blame", "raw", "commit", "commits", "releases", "t
 isCodeLink :: Text -> Bool
 isCodeLink url = case repoOf url of
   Nothing -> False
-  Just _ -> case T.splitOn "/" (githubPath url) of
+  Just _ -> case filter (not . T.null) (T.splitOn "/" (githubPath url)) of
     [_owner, _repo] -> True
     (_owner : _repo : view : _) -> view `elem` codeViews
     _ -> False
 
 dropScheme :: Text -> Text
 dropScheme text
-  | "http://" `T.isPrefixOf` text = T.drop 7 text
-  | "https://" `T.isPrefixOf` text = T.drop 8 text
-  | otherwise = text
-
-dropHost :: Text -> Text
-dropHost text
-  | "www.github.com/" `T.isPrefixOf` text = T.drop 15 text
-  | "github.com/" `T.isPrefixOf` text = T.drop 11 text
+  | T.toLower (T.take 7 text) == "http://" = T.drop 7 text
+  | T.toLower (T.take 8 text) == "https://" = T.drop 8 text
   | otherwise = text
 
 -- | The @owner/repo@ of a GitHub address, or 'Nothing' for any other text.
 --
 -- A link may end the repository's name with @.git@, which is not part of
 -- the name. A full stop after the address ends the sentence and is not
--- part of the name either.
+-- part of the name either, and nor are a query and a fragment.
 repoOf :: Text -> Maybe Text
-repoOf url
-  | not (isGithub url) = Nothing
-  | otherwise =
-      case T.splitOn "/" (hostless (T.dropWhileEnd (== '.') url)) of
-        (owner : repo : _)
-          | isName owner && isName repo -> Just (owner <> "/" <> stripGit repo)
-        _ -> Nothing
+repoOf url = do
+  path <- afterHost url
+  case T.splitOn "/" (address path) of
+    (owner : repo : _)
+      | isName owner && isName repo -> Just (owner <> "/" <> stripGit repo)
+    _ -> Nothing
   where
-    hostless text = T.dropWhile (== '/') (dropHost (dropScheme text))
-    isName part = not (T.null part) && not (T.any (\c -> c `elem` ("?#%\\ " :: String)) part)
+    address = T.dropWhileEnd (== '.') . T.takeWhile (`notElem` ("?#" :: String)) . T.dropWhile (== '/')
+    isName part = not (T.null part) && not (T.any (\c -> c `elem` ("%\\ " :: String)) part)
     stripGit r = if ".git" `T.isSuffixOf` r then T.dropEnd 4 r else r
 
--- | Whether a text is a GitHub address, with or without a scheme.
-isGithub :: Text -> Bool
-isGithub text =
-  "github.com/" `T.isPrefixOf` text
-    || "www.github.com/" `T.isPrefixOf` text
-    || "https://github.com/" `T.isPrefixOf` text
-    || "http://github.com/" `T.isPrefixOf` text
+-- | What follows the host of a GitHub address, or 'Nothing' for any other
+-- text. The scheme may be left out and the host may start with @www.@;
+-- neither is read with case.
+afterHost :: Text -> Maybe Text
+afterHost text
+  | T.toLower host `elem` ["github.com", "www.github.com"] = Just (T.drop 1 rest)
+  | otherwise = Nothing
+  where
+    (host, rest) = T.breakOn "/" (dropScheme text)
 
 -- | Whether two @owner/repo@ names are the same repository, without case.
 sameRepo :: Text -> Text -> Bool
@@ -94,7 +89,7 @@ sameRepo a b = T.toLower a == T.toLower b
 -- | The path of a GitHub address, without its scheme and host, without
 -- case for lookup.
 githubPath :: Text -> Text
-githubPath = T.toLower . T.takeWhile (`notElem` ("?#:" :: String)) . dropHost . dropScheme
+githubPath = T.toLower . T.takeWhile (`notElem` ("?#:" :: String)) . fromMaybe "" . afterHost
 
 -- | Replace parentheses with spaces so that Markdown link syntax
 -- (@[label](url)@) does not attach the closing @)@ to the URL when the

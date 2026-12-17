@@ -28,6 +28,12 @@ spec = do
       isCodeLink "https://github.com/acme/sdk/tree/v1.2.0" `shouldBe` True
       isCodeLink "https://github.com/acme/sdk/commit/abc0123456789" `shouldBe` True
       isCodeLink "https://github.com/acme/sdk/releases/tag/v1.2.0" `shouldBe` True
+    it "takes a repository page with a closing slash, a query or a fragment, and any spelling of the host" $ do
+      isCodeLink "https://github.com/acme/sdk/" `shouldBe` True
+      isCodeLink "https://github.com/acme/sdk?tab=readme-ov-file" `shouldBe` True
+      isCodeLink "https://github.com/acme/sdk#readme" `shouldBe` True
+      isCodeLink "https://www.github.com/acme/sdk" `shouldBe` True
+      isCodeLink "https://GitHub.com/acme/sdk" `shouldBe` True
     it "refuses an issue, a pull request and an account" $ do
       isCodeLink "https://github.com/acme/sdk/issues/7" `shouldBe` False
       isCodeLink "https://github.com/acme/sdk/pull/9" `shouldBe` False
@@ -39,6 +45,10 @@ spec = do
 
     it "keeps the repositories of the report's own links, in order of first appearance" $ do
       deliveredRepos upstreamOwners noProposal noIssue (linksOf sample) ["acme"] `shouldBe` ["acme/sdk", "acme/docs"]
+
+    it "names the repository of a page link without its query or fragment" $ do
+      let links' = ["https://github.com/acme/sdk?tab=readme-ov-file", "https://GitHub.com/acme/docs/#readme"]
+      deliveredRepos upstreamOwners noProposal noIssue links' ["acme"] `shouldBe` ["acme/sdk", "acme/docs"]
 
     it "keeps a repository of an upstream organization that the proposal also links" $ do
       let proposal = "Built on https://github.com/canton-network/ledger."

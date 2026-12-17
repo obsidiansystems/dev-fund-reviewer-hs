@@ -55,6 +55,9 @@ classifyLinkSpec = do
   it "reads a file at a ref, with its path" $
     classifyLink "https://github.com/acme/tool/blob/main/src/Main.hs"
       `shouldBe` LinkBlob "acme/tool" "main" "src/Main.hs"
+  it "reads the host without case" $
+    classifyLink "https://GitHub.com/acme/tool/blob/main/src/Main.hs"
+      `shouldBe` LinkBlob "acme/tool" "main" "src/Main.hs"
   it "reads a folder at a ref" $
     classifyLink "https://github.com/acme/tool/tree/v1.0.0/docs"
       `shouldBe` LinkTree "acme/tool" "v1.0.0" "docs"

@@ -143,8 +143,11 @@ dropScheme url
   | "http://" `T.isPrefixOf` T.toLower url = T.drop 7 url
   | otherwise = url
 
+-- | The host in lower case, without a leading @www.@.
 stripWww :: Text -> Text
-stripWww host = fromMaybe host (T.stripPrefix "www." (T.toLower host))
+stripWww host = fromMaybe lowered (T.stripPrefix "www." lowered)
+  where
+    lowered = T.toLower host
 
 kindOf :: Text -> [Text] -> Text -> LinkKind
 kindOf host segments fragment =
