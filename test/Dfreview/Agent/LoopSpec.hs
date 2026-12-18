@@ -69,6 +69,28 @@ spec = do
       sent <- requests
       map (leftIn . last . messagesOf) (drop 1 sent) `shouldBe` [["[turns left 4 · tool calls left 9 · input tokens left 46]"]]
 
+    it "counts as turns left only those the cost limit still pays for" $ do
+      -- The first turn sends 100,000 tokens and costs USD 0.40. The second
+      -- reads them from the cache and costs 0.02. After either, the next
+      -- turn can cost 1.14 at most, so of USD 3.15 there is first 1.61 and
+      -- then 1.59 for the turns after it. Each of those is counted as a
+      -- cache read of 0.02 and what a turn has cost on average without its
+      -- cache reads, first 0.40 and then 0.20.
+      let again = object ["input_tokens" .= (10 :: Int), "cache_read_input_tokens" .= (100_000 :: Int), "output_tokens" .= (5 :: Int)]
+      (model, requests) <- scripted [answerWith "end_turn" bigUsage [ask "t1" "read"], answerWith "end_turn" again [ask "t2" "read"], answer [ask "t3" "finish"]]
+      _ <- runPass model (budget 3.15) countingPass start
+      sent <- requests
+      map (leftIn . last . messagesOf) (drop 1 sent)
+        `shouldBe` [ ["[turns left 3 · tool calls left 9 · input tokens left 900000]"]
+                   , ["[turns left 7 · tool calls left 8 · input tokens left 799990]"]
+                   ]
+
+    it "counts the turns left by their cap after an answer whose tokens the API did not count" $ do
+      (model, requests) <- scripted [answerWith "end_turn" (object []) [ask "t1" "read"], answer [ask "t2" "finish"]]
+      _ <- runPass model (budget 10) countingPass start
+      sent <- requests
+      map (leftIn . last . messagesOf) (drop 1 sent) `shouldBe` [["[turns left 9 · tool calls left 9 · input tokens left 1000000]"]]
+
     it "asks for thinking, an effort, and a cache of the conversation" $ do
       (model, requests) <- scripted [answer [ask "t1" "finish"]]
       _ <- runPass model (budget 10) countingPass start
@@ -94,8 +116,7 @@ spec = do
       -- tokens. The first turn may cost USD 2.64 at most. The second may
       -- cost 1.14 by the API's count, and would cost 2.64 again by bytes.
       let pass = countingPass{passSystem = [T.replicate 400_000 "x"]}
-          big = object ["input_tokens" .= (100_000 :: Int), "output_tokens" .= (5 :: Int)]
-      (model, _) <- scripted [answerWith "end_turn" big [ask "t1" "read"], answerWith "end_turn" big [ask "t2" "finish"]]
+      (model, _) <- scripted [answerWith "end_turn" bigUsage [ask "t1" "read"], answerWith "end_turn" bigUsage [ask "t2" "finish"]]
       result <- runPass model (budget 3) pass start
       resultStopped result `shouldBe` Nothing
       resultTurns result `shouldBe` 2
@@ -223,6 +244,10 @@ answerWith stop tokens content = object ["content" .= content, "stop_reason" .= 
 
 usage :: Value
 usage = object ["input_tokens" .= (10 :: Int), "output_tokens" .= (5 :: Int)]
+
+-- | The tokens of an answer to a request of 100,000 tokens.
+bigUsage :: Value
+bigUsage = object ["input_tokens" .= (100_000 :: Int), "output_tokens" .= (5 :: Int)]
 
 -- | A tool call, as an answer holds it.
 ask :: Text -> Text -> Value
