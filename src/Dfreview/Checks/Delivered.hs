@@ -9,23 +9,30 @@ module Dfreview.Checks.Delivered
 
     -- * The choice among the ones GitHub has
   , ResolvedRef (..)
+  , noSuchRef
   , chooseRef
 
     -- * The target
   , deliveredTarget
+  , citedTarget
+  , unreadTarget
   , whyGuessed
   , targetBeforeReport
+  , SuitePage
+  , suiteBeforeReport
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
+import Data.Either (partitionEithers)
 import Data.List (sortOn)
 import Data.Maybe (catMaybes, listToMaybe)
 import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime)
+import Dfreview.Checks.Repos (repoOf)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.GitHub (GhError (..), GitHub (..), ghGet)
+import Dfreview.GitHub (GhError (..), GitHub (..), describeError, ghGet)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check, Status (..))
@@ -81,16 +88,17 @@ textVersions = concatMap takeFirst . allCaptures versionPattern
     versionPattern =
       regex "(^|[^\\w.@/-])(v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[\\w-]+)*(?:\\+[\\w-]+)*)(?![\\w-]|\\.[a-zA-Z])"
 
--- | The tags and commits a report names: the ones its links give first (a
--- link fixes the code; a name in the words may be another repository's),
--- then the versions of the text. Each once, first spelling kept.
-citedRefs :: [Text] -> Text -> [CitedRef]
-citedRefs reportLinks reportText = foldl' keep [] (linkCitationsOf <> textCitationsOf)
+-- | The tags and commits a report names for a repository: the ones its
+-- links into the repository give first (a link fixes the code; a name in
+-- the words may be another repository's), then the versions of the text.
+-- Each once, first spelling kept.
+citedRefs :: Text -> [Text] -> Text -> [CitedRef]
+citedRefs repo reportLinks reportText = foldl' keep [] (linkCitationsOf <> textCitationsOf)
   where
     keep found ref
       | any ((== citedRefName ref) . citedRefName) found = found
       | otherwise = found <> [ref]
-    linkCitationsOf = concatMap linkCitations reportLinks
+    linkCitationsOf = concatMap linkCitations [link | link <- reportLinks, fmap T.toLower (repoOf link) == Just (T.toLower repo)]
     textCitationsOf = [citation v ("tag " <> v) | v <- textVersions reportText]
 
 -- | What GitHub answered for a citation: the commit the ref points at, and
@@ -128,14 +136,25 @@ instance FromJSON CommitAnswer where
 isoOf :: UTCTime -> Text
 isoOf at = T.pack (formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%SZ" (addUTCTime 1 at))
 
--- | The commit GitHub has for a citation; 'Nothing' when GitHub does not
--- have the ref or could not be read.
-lookupRef :: GitHub -> Text -> CitedRef -> IO (Maybe ResolvedRef)
+-- | The commit GitHub has for a citation, 'Nothing' when GitHub has no
+-- such tag or commit, or the citation and why GitHub could not be read.
+lookupRef :: GitHub -> Text -> CitedRef -> IO (Either (CitedRef, Text) (Maybe ResolvedRef))
 lookupRef gh repo ref = do
   answer <- ghGet gh ("repos/" <> repo <> "/commits/" <> citedRefName ref)
   pure $ case answer of
-    Right commit -> Just ResolvedRef{resolvedCited = ref, resolvedSha = commitAnswerSha commit, resolvedCommitterAt = commitAnswerDate commit}
-    Left _ -> Nothing
+    Right commit -> Right (Just ResolvedRef{resolvedCited = ref, resolvedSha = commitAnswerSha commit, resolvedCommitterAt = commitAnswerDate commit})
+    Left err
+      | noSuchRef err -> Right Nothing
+      | otherwise -> Left (ref, describeError err)
+
+-- | Whether GitHub's error says the repository has no such tag or commit,
+-- as against a read that failed. GitHub answers 422 for a name that is no
+-- commit of the repository.
+noSuchRef :: GhError -> Bool
+noSuchRef = \case
+  GhNotFound -> True
+  GhStatus 422 _ -> True
+  _ -> False
 
 -- | The sha of the branch's head at the report, from the one commit GitHub
 -- lists up to then.
@@ -154,13 +173,18 @@ commitShownBeforeReport :: GitHub -> UTCTime -> Text -> Text -> IO Bool
 commitShownBeforeReport gh reportAt repo sha = do
   suites <-
     ghGet gh ("repos/" <> repo <> "/commits/" <> sha <> "/check-suites?per_page=100")
-      :: IO (Either GhError [SuiteAnswer])
+      :: IO (Either GhError SuitePage)
   let suitesShown = case suites of
-        Right list -> any (\s -> maybe False (<= reportAt) (suiteCreatedAt s)) list
+        Right page -> suiteBeforeReport reportAt page
         Left _ -> False
   if suitesShown
     then pure True
     else pushShows gh repo sha reportAt
+
+-- | Whether GitHub created one of the commit's check suites by the time
+-- of the report.
+suiteBeforeReport :: UTCTime -> SuitePage -> Bool
+suiteBeforeReport reportAt (SuitePage suites) = any (\s -> maybe False (<= reportAt) (suiteCreatedAt s)) suites
 
 -- | Whether GitHub's record of pushes to the default branch holds a push
 -- of the commit before the report: one that made it the head.
@@ -202,6 +226,12 @@ data SuiteAnswer = SuiteAnswer {suiteCreatedAt :: Maybe UTCTime}
 instance FromJSON SuiteAnswer where
   parseJSON = withObject "check suite" $ \o -> SuiteAnswer <$> o .:? "created_at"
 
+-- | The check suites GitHub lists for a commit, at most 100.
+newtype SuitePage = SuitePage [SuiteAnswer]
+
+instance FromJSON SuitePage where
+  parseJSON = withObject "check suites" $ \o -> SuitePage <$> o .: "check_suites"
+
 -- | The commit a repository delivers, and the MS-REF check that says how
 -- it was determined.
 --
@@ -213,15 +243,22 @@ instance FromJSON SuiteAnswer where
 -- When the report cites nothing usable, the review takes the head of the
 -- default branch at the time of the report. That is a guess, and the
 -- target is marked as one.
+--
+-- A citation GitHub could not be read for may be the delivered one: the
+-- check is then unverified and names it, and no branch head is guessed in
+-- its place.
 deliveredTarget :: Rules -> GitHub -> UTCTime -> Text -> [Text] -> Text -> [ReportComment] -> IO (Target, Check)
 deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
-  let cited = citedRefs reportLinks reportText
-  resolved <- catMaybes <$> mapM (lookupRef gh repo) cited
+  let cited = citedRefs repo reportLinks reportText
+  (unread, found) <- partitionEithers <$> mapM (lookupRef gh repo) cited
+  let resolved = catMaybes found
   case chooseRef reportAt resolved of
     Just pick -> do
       shownByGitHub <- commitShownBeforeReport gh reportAt repo (resolvedSha pick)
-      pure (citedTarget rules repo pick (shownByGitHub || reportNamesSha reports (resolvedSha pick)))
-    Nothing -> guessedTarget rules repo cited resolved <$> headAtReport gh repo reportAt
+      pure (citedTarget rules repo unread pick (shownByGitHub || reportNamesSha reports (resolvedSha pick)))
+    Nothing
+      | null unread -> guessedTarget rules repo cited resolved <$> headAtReport gh repo reportAt
+      | otherwise -> pure (unreadTarget rules repo unread)
 
 -- | Whether a report comment contains the commit's full hash. Nobody can
 -- write a commit's hash before the commit exists, so a report that
@@ -234,9 +271,10 @@ reportNamesSha reports sha =
 
 -- | The target and check for a citation the repository has. The flag says
 -- whether something other than the commit's own date shows it was there
--- by the time of the report.
-citedTarget :: Rules -> Text -> ResolvedRef -> Bool -> (Target, Check)
-citedTarget rules repo pick shown =
+-- by the time of the report. A citation GitHub could not be read for may
+-- be a later delivery, so the check is then unverified.
+citedTarget :: Rules -> Text -> [(CitedRef, Text)] -> ResolvedRef -> Bool -> (Target, Check)
+citedTarget rules repo unread pick shown =
   ( Target
       { targetRepo = repo
       , targetSha = sha
@@ -244,7 +282,7 @@ citedTarget rules repo pick shown =
       , targetGuessed = False
       , targetBeforeReport = shown
       }
-  , check rules "MS-REF" (if shown then Pass else Unverified) repo (how <> " of " <> repo <> " is commit " <> T.take 12 sha <> evidence)
+  , check rules "MS-REF" (if shown && null unread then Pass else Unverified) repo (how <> " of " <> repo <> " is commit " <> T.take 12 sha <> evidence <> later)
   )
   where
     sha = resolvedSha pick
@@ -252,6 +290,36 @@ citedTarget rules repo pick shown =
     evidence
       | shown = ", and GitHub's own records show it was there when the report was posted."
       | otherwise = ", and only the date its committer set shows it was there before the report, which anyone can set."
+    later
+      | null unread = ""
+      | otherwise = " The delivery report also names " <> notLookedUp repo unread "a later version may be the delivered one"
+
+-- | The target and check when no citation fixes the code and GitHub could
+-- not be read for one of them. That one may be the delivered version, so
+-- no commit is taken in its place.
+unreadTarget :: Rules -> Text -> [(CitedRef, Text)] -> (Target, Check)
+unreadTarget rules repo unread =
+  ( Target
+      { targetRepo = repo
+      , targetSha = ""
+      , targetHow = "the delivered version could not be looked up"
+      , targetGuessed = False
+      , targetBeforeReport = False
+      }
+  , check rules "MS-REF" Unverified repo ("The delivery report names " <> notLookedUp repo unread "the delivered version is not known and its code was not checked")
+  )
+
+-- | The citations GitHub could not be read for, what follows from that,
+-- and why the first one could not be read.
+notLookedUp :: Text -> [(CitedRef, Text)] -> Text -> Text
+notLookedUp repo unread consequence =
+  sentenceList (map (citedRefHow . fst) unread)
+    <> ", which could not be looked up in "
+    <> repo
+    <> ", so "
+    <> consequence
+    <> ": "
+    <> maybe "" snd (listToMaybe unread)
 
 -- | The target and check when no citation fixes the code: the head of the
 -- default branch at the time of the report, if it could be read.
