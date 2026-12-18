@@ -320,6 +320,7 @@ test-suite spec
     Dfreview.Agent.Tools.DecideSpec
     Dfreview.Agent.Tools.ReadSpec
     Dfreview.Agent.Tools.VerdictsSpec
+    Dfreview.ArtifactSpec
     Dfreview.AsOfSpec
     Dfreview.BoardSpec
     Dfreview.ChampionSpec

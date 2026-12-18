@@ -98,8 +98,9 @@ ccComment plan =
         ]
     )
 
--- | The addresses a comment may link: the sources of the claims the
--- second read confirmed, and the comments of the delivery report itself.
+-- | The addresses a comment may link: the web addresses among the sources
+-- of the claims the second read confirmed, and the comments of the
+-- delivery report itself.
 allowedLinks :: ReviewData -> Rechecked -> Set Text
 allowedLinks review rechecked = Set.fromList (confirmedUrls rechecked <> map reportUrl reportComments)
   where

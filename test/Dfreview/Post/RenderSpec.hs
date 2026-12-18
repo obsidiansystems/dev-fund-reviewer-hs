@@ -13,6 +13,7 @@ import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render
 import Dfreview.Post.Render.Notices (notices)
+import Dfreview.Post.Render.Sources (confirmedUrls, numberedSources, sourceWords)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , EvidenceArtifact (..)
@@ -286,6 +287,20 @@ spec = do
       fitted `shouldSatisfy` T.isInfixOf "To mark a line wrong"
       fitted `shouldSatisfy` (not . T.isInfixOf "LONG")
       T.length fitted `shouldSatisfy` (< maxChars)
+
+  describe "sourceWords" $
+    it "links a confirmed https address but shows a run's id, a Scan path and a code check's id as code" $ do
+      let cited ident input summary source = claim{claimId = ident, claimInput = input, claimSummary = summary, claimSources = [source]}
+          claims =
+            [ claim
+            , cited "def456" (RunResult "a1") "run a1, exit 0" "run a1"
+            , cited "fed789" (ScanFact "/v0/dso" "/dso_party_id") "the DSO party" "Scan GET /v0/dso"
+            , cited "bead01" (CodeCheck "1e4bb1") "MS-NAMES passed" "code check 1e4bb1"
+            ]
+          confirmed = (rechecked []){recheckedClaims = Map.fromList [(claimId c, c) | c <- claims]}
+      sourceWords confirmed (numberedSources confirmed (map claimId claims))
+        `shouldBe` "[README says it runs](<https://source.example/readme>); run a1, exit 0 `run a1`; the DSO party `Scan GET /v0/dso`; MS-NAMES passed `code check 1e4bb1`"
+      confirmedUrls confirmed `shouldBe` ["https://source.example/readme"]
 
 -- | How often a text occurs in another, counted without overlapping.
 countOccurrences :: Text -> Text -> Int
