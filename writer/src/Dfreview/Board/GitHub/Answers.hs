@@ -21,8 +21,10 @@ import Dfreview.Json (recordOptions)
 import GHC.Generics (Generic)
 
 newtype BoardQuery = BoardQuery {queryOrganization :: Maybe OrgNode}
+  deriving stock (Eq, Show)
 
 newtype OrgNode = OrgNode {orgProjectV2 :: Maybe ProjectNode}
+  deriving stock (Eq, Show)
 
 data ProjectNode = ProjectNode
   { projectNodeId :: Text
@@ -30,7 +32,7 @@ data ProjectNode = ProjectNode
   , projectNodeClosed :: Bool
   , projectNodeField :: Maybe FieldNode
   }
-  deriving stock Generic
+  deriving stock (Eq, Show, Generic)
 
 data FieldNode = FieldNode
   { fieldNodeType :: Text
@@ -38,12 +40,13 @@ data FieldNode = FieldNode
   , fieldNodeName :: Text
   , fieldNodeOptions :: [OptionNode]
   }
+  deriving stock (Eq, Show)
 
 data OptionNode = OptionNode
   { optionNodeId :: Text
   , optionNodeName :: Text
   }
-  deriving stock Generic
+  deriving stock (Eq, Show, Generic)
 
 instance FromJSON BoardQuery where
   parseJSON = withObject "board" $ \o -> BoardQuery <$> o .:? "organization"
@@ -85,6 +88,7 @@ data ItemAnswer = ItemAnswer
   -- ^ 'Nothing' for an item GitHub returned as null.
   , answerChanges :: [StatusChangeNode]
   }
+  deriving stock (Eq, Show)
 
 data ItemNode = ItemNode
   { itemNodeId :: Text
@@ -92,6 +96,7 @@ data ItemNode = ItemNode
   , itemNodeArchived :: Bool
   , itemNodeStatus :: Maybe Text
   }
+  deriving stock (Eq, Show)
 
 data StatusChangeNode = StatusChangeNode
   { statusAt :: Maybe UTCTime
@@ -100,6 +105,7 @@ data StatusChangeNode = StatusChangeNode
   , statusActorLogin :: Maybe Text
   , statusProject :: Maybe Text
   }
+  deriving stock (Eq, Show)
 
 -- | The @id@ of a nested object such as @project { id }@, when present.
 nestedId :: Maybe Value -> Parser (Maybe Text)
@@ -114,7 +120,8 @@ instance FromJSON ItemNode where
     pure ItemNode{itemNodeId = itemId, itemNodeProject = project, itemNodeArchived = archived, itemNodeStatus = status}
 
 instance FromJSON ItemAnswer where
-  parseJSON = withObject "issue" $ \o -> do
+  parseJSON = withObject "item answer" $ \answer -> do
+    o <- answer .: "repository" >>= withObject "repository" (.: "issue")
     repository <- o .: "repository" >>= withObject "repository" (.: "nameWithOwner")
     author <- o .:? "author" >>= maybe (pure "") (withObject "author" (.: "login"))
     (labelsTotal, labels) <- o .: "labels" >>= withObject "labels" (\l -> (,) <$> l .: "totalCount" <*> (l .: "nodes" >>= mapM (withObject "label" (.: "name"))))
