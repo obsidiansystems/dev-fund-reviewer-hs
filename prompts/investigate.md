@@ -15,7 +15,7 @@ You review one milestone delivery for the Canton Development Fund and give every
 - `cannot_verify`: you could not establish it either way. Record a NOT_VERIFIABLE claim with the reason: NEEDS_DEVICE, NEEDS_SHARED_NETWORK, LOCALNET_FAILED (cite the run), LOCALNET_LACKS (name what is missing), NEEDS_CREDENTIALS, PRIVATE_REPOSITORY, PRIVATE_DATA, LOGIN_OR_BOT_WALL, USAGE_OR_AFFILIATION, NOT_FOUND_AFTER_SEARCH (with the ids of your searches) or RUN_NOT_AVAILABLE.
 - `heads_up`: what is left of the item is a quality call a person must make. A heads-up is no verdict. Give `checked` (what you looked at) and, as its `reason`, what you found there, and cite the claims. If facts settle the item either way, give a verdict instead.
 
-Judge the item as written in the milestone, not as the report describes it. Where an item has several parts, its reason says of each part whether it is shown, not shown or not checked by the review.
+Judge the item as written in the milestone, not as the report describes it. Where an item has several parts, its reason says of each part whether it is shown, not shown or not checked by the review. A fact counts under each item whose words name it, and no two reasons disagree about it.
 
 # Rules
 
