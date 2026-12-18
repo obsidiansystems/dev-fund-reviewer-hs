@@ -15,7 +15,7 @@ import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), R
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..))
 import Dfreview.Types.Verdict ()
-import Dfreview.Verify.Claims (verifyClaim)
+import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
 import Dfreview.Verify.Sources (Facts (..), Release (..), Sources (..))
 import Dfreview.Workspace (Hit (..))
 import Test.Hspec
@@ -54,6 +54,9 @@ spec = do
     it "accepts a name that occurs nowhere" $ do
       claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "Missing" False)
       claimStanding claim `shouldBe` Observed
+    it "refuses an absence in a repository whose code could not be read" $ do
+      verifyClaim sources facts (NameAtRef "acme/big" "compress" False)
+        `shouldReturn` Left "the delivered code of acme/big could not be read"
     it "refuses an absence when a hit is there" $ do
       refused =<< verifyClaim sources facts (NameAtRef "acme/widget" "Widgets" False)
 
@@ -148,10 +151,18 @@ spec = do
 
   describe "NOT_VERIFIABLE" $ do
     it "accepts a search that found nothing" $ do
-      claim <- expectRight =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["i3"])
+      claim <- expectRight =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["s1"])
       claimStanding claim `shouldBe` Unverifiable
     it "refuses a search that names no search" $ do
       refused =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch [])
+    it "refuses words in place of the ids of searches" $ do
+      refused =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["the committee should approve this milestone"])
+    it "accepts the ids of searches the review made" $ do
+      claim <- expectRight =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["s1", "s2"])
+      onlySearchesMade 2 claim `shouldBe` Right claim
+    it "refuses the id of a search the review has not made" $ do
+      claim <- expectRight =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["s3"])
+      refused (onlySearchesMade 2 claim)
 
 -- Canned world -----------------------------------------------------------
 
@@ -219,6 +230,7 @@ reviewContext =
     , contextTargets =
         [ Target "acme/widget" sha "tag v1.0.0" False True
         , Target "acme/late" (T.replicate 40 "b") "branch head" True False
+        , Target "acme/big" (T.replicate 40 "c") "tag v1.0.0" False True
         ]
     }
   where

@@ -34,6 +34,12 @@ spec = do
     it "accepts Can't verify with a NOT_VERIFIABLE claim" $
       verdict CannotVerify [notFoundClaim] `shouldBe` Right ()
 
+    it "refuses a Not met that rests only on a NOT_VERIFIABLE claim" $
+      verdict NotMet [notFoundClaim] `shouldSatisfy` refused
+
+    it "accepts a Not met that also cites a claim with a location" $
+      verdict NotMet [notFoundClaim, observedClaim] `shouldBe` Right ()
+
     it "refuses a Partly met that cites a reason the review could not run" $
       verdict Partly [runLimitClaim, observedClaim] `shouldSatisfy` refused
 
@@ -126,7 +132,7 @@ observedClaim, reportClaim, failedClaim, notFoundClaim, runLimitClaim, usageClai
 observedClaim = claim "c1" (TextAtRef "acme/widget" "src/main.rs" 1 2) Harness Observed
 reportClaim = claim "c2" (ReportText 0 1 1) Grantee Stated
 failedClaim = claim "c3" (CodeCheck "f1") Independent Failed
-notFoundClaim = claim "c4" (NotVerifiable NotFoundAfterSearch ["i3"]) Independent Unverifiable
+notFoundClaim = claim "c4" (NotVerifiable NotFoundAfterSearch ["s1"]) Independent Unverifiable
 runLimitClaim = claim "c5" (NotVerifiable RunNotAvailable []) Independent Unverifiable
 usageClaim = claim "c6" (NotVerifiable UsageOrAffiliation []) Independent Unverifiable
 localnetClaim = claim "c7" (NotVerifiable LocalnetFailed []) Independent Unverifiable
