@@ -123,5 +123,5 @@ writeOutput key value = do
 -- GitHub reads a value written this way only to the end of its line.
 outputLine :: Text -> Text -> Either Text Text
 outputLine key value
-  | T.any (`elem` ['\r', '\n']) value = Left ("the job output " <> key <> " holds a line break")
+  | T.any (\c -> c == '\r' || c == '\n') value = Left ("the job output " <> key <> " holds a line break")
   | otherwise = Right (key <> "=" <> value <> "\n")
