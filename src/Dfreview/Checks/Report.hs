@@ -24,12 +24,12 @@ import Dfreview.Types.Milestone (ReportComment (..))
 isBotAuthor :: Text -> Bool
 isBotAuthor login = isBotLogin login || T.toLower login `elem` ["git-vote", "github-actions"]
 
+-- | A word that says work was delivered. A spec also says "deliverables";
+-- a report says what was done.
 deliveryWordPattern :: Regex
 deliveryWordPattern =
   regexI "\\b(delivered|completed|evidence|released|is live|merged|shipped|delivery claim)\\b"
 
--- | A word that says work was delivered. A spec also says "deliverables";
--- a report says what was done.
 deliveryWord :: Text -> Bool
 deliveryWord = matches deliveryWordPattern
 
@@ -42,6 +42,7 @@ quotesOtherPattern = regexI "originally posted by"
 quotesOther :: Text -> Bool
 quotesOther = matches quotesOtherPattern
 
+-- | Whether a URL leads to a web page, as opposed to a local or relative path.
 isWeb :: Text -> Bool
 isWeb url = "http://" `T.isPrefixOf` url || "https://" `T.isPrefixOf` url
 
@@ -63,64 +64,67 @@ looksLikeReport body =
 -- a timestamp GitHub writes is only an edit when it is more than a second
 -- after the creation, since GitHub rounds some to the same second.
 toReport :: Comment -> ReportComment
-toReport c =
+toReport Comment{commentId, commentAuthor, commentCreatedAt, commentUpdatedAt, commentUrl, commentBody} =
   ReportComment
-    { reportId = commentId c
-    , reportAuthor = T.toLower (commentAuthor c)
-    , reportCreatedAt = commentCreatedAt c
+    { reportId = commentId
+    , reportAuthor = T.toLower commentAuthor
+    , reportCreatedAt = commentCreatedAt
     , reportEditedAt =
-        if diffUTCTime (commentUpdatedAt c) (commentCreatedAt c) > 1
-          then Just (commentUpdatedAt c)
+        if diffUTCTime commentUpdatedAt commentCreatedAt > 1
+          then Just commentUpdatedAt
           else Nothing
-    , reportUrl = commentUrl c
-    , reportBody = commentBody c
+    , reportUrl = commentUrl
+    , reportBody = commentBody
     }
 
+-- | The issue body treated as a delivery report, using id 0 as a sentinel
+-- to distinguish it from any comment.
 issueToReport :: Issue -> ReportComment
-issueToReport issue =
+issueToReport Issue{issueAuthor, issueCreatedAt, issueUpdatedAt, issueUrl, issueBody} =
   ReportComment
     { reportId = 0
-    , reportAuthor = T.toLower (issueAuthor issue)
-    , reportCreatedAt = issueCreatedAt issue
+    , reportAuthor = T.toLower issueAuthor
+    , reportCreatedAt = issueCreatedAt
     , reportEditedAt =
-        if diffUTCTime (issueUpdatedAt issue) (issueCreatedAt issue) > 1
-          then Just (issueUpdatedAt issue)
+        if diffUTCTime issueUpdatedAt issueCreatedAt > 1
+          then Just issueUpdatedAt
           else Nothing
-    , reportUrl = issueUrl issue
-    , reportBody = issueBody issue
+    , reportUrl = issueUrl
+    , reportBody = issueBody
     }
 
 -- | A comment that reads as a delivery report of the grantee: long enough
 -- to be a report, in its own words, with a delivery word and a link, and
 -- not a bot's.
 reportLikeComment :: (Text -> Bool) -> Comment -> Bool
-reportLikeComment isGrantee c =
-  not (isBotAuthor (commentAuthor c))
-    && isGrantee (T.toLower (commentAuthor c))
-    && not (quotesOther (commentBody c))
-    && T.length (ownText (commentBody c)) > 300
-    && deliveryWord (ownText (commentBody c))
-    && any (isWeb . linkUrl) (links (ownText (commentBody c)))
+reportLikeComment isGrantee Comment{commentAuthor, commentBody} =
+  not (isBotAuthor commentAuthor)
+    && isGrantee (T.toLower commentAuthor)
+    && not (quotesOther commentBody)
+    && T.length own > 300
+    && deliveryWord own
+    && any (isWeb . linkUrl) (links own)
+  where
+    own = ownText commentBody
 
 -- | Where the delivery report stands on an issue: the issue body when the
 -- author is a grantee and the body reads as a report (comment id 0), or
 -- else the grantee's report-like comments, oldest first, so that a report
 -- spread over several comments is read whole.
 pickReport :: (Text -> Bool) -> Issue -> [Comment] -> [ReportComment]
-pickReport isGrantee issue comments
-  | isGrantee (T.toLower (issueAuthor issue)) && looksLikeReport (issueBody issue) = [issueToReport issue]
-  | otherwise = sortOn reportCreatedAt (map toReport (filter (reportLikeComment isGrantee) comments))
+pickReport isGrantee issue@Issue{issueAuthor, issueBody} comments
+  | isGrantee (T.toLower issueAuthor) && looksLikeReport issueBody = [issueToReport issue]
+  | otherwise = sortOn reportCreatedAt . map toReport $ filter (reportLikeComment isGrantee) comments
 
 -- | The grantee's comments after the report: a change of plan the team
 -- says when the report no longer holds.
-laterComments :: (Text -> Bool) -> [ReportComment] -> [Comment] -> [ReportComment]
-laterComments isGrantee reports comments = case reverse reports of
+laterComments :: [ReportComment] -> [Comment] -> [ReportComment]
+laterComments reports comments = case reverse reports of
   [] -> []
-  (lastReport : _) ->
-    map toReport . filter (isAfter (reportAuthor lastReport) (reportId lastReport)) $ comments
+  (ReportComment{reportAuthor, reportId} : _) ->
+    map toReport . filter (isAfter reportAuthor reportId) $ comments
   where
-    isAfter author afterComment c =
-      T.toLower (commentAuthor c) == author
-        && isGrantee (T.toLower (commentAuthor c))
-        && commentId c > afterComment
-        && not (isBotAuthor (commentAuthor c))
+    isAfter author afterId Comment{commentAuthor, commentId} =
+      T.toLower commentAuthor == author
+        && commentId > afterId
+        && not (isBotAuthor commentAuthor)

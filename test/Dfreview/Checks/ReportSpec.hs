@@ -127,8 +127,8 @@ spec = do
           after = comment 12 "acme" "2026-01-06T10:00:00Z" "We also released the docs."
           before = comment 10 "acme" "2026-01-04T10:00:00Z" "Working on it."
           stranger = comment 13 "bob" "2026-01-06T11:00:00Z" "Looks good."
-          found = laterComments (const True) [report] [before, after, stranger]
+          found = laterComments [report] [before, after, stranger]
       map reportId found `shouldBe` [12]
 
     it "holds none when the report is empty" $
-      laterComments (const True) [] [] `shouldBe` []
+      laterComments [] [] `shouldBe` []
