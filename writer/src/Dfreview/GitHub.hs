@@ -33,7 +33,7 @@ import Control.Exception (SomeException, try)
 import Data.Aeson (FromJSON (..), ToJSON, Value, eitherDecode', encode, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser)
 import Data.ByteString.Lazy qualified as BL
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -48,21 +48,20 @@ data GitHub = GitHub
   , gitHubToken :: Maybe Text
   }
 
+mkGitHub :: Maybe Text -> IO GitHub
+mkGitHub token = do
+  manager <- newTlsManager
+  pure GitHub{gitHubManager = manager, gitHubToken = token}
+
 -- | A client with the token of @GITHUB_TOKEN@ or @GH_TOKEN@, if either is set.
 newGitHub :: IO GitHub
 newGitHub = do
-  token <- firstSet ["GITHUB_TOKEN", "GH_TOKEN"]
-  manager <- newTlsManager
-  pure GitHub{gitHubManager = manager, gitHubToken = T.pack <$> token}
-  where
-    firstSet [] = pure Nothing
-    firstSet (name : rest) = lookupEnv name >>= maybe (firstSet rest) (\v -> if null v then firstSet rest else pure (Just v))
+  values <- mapM lookupEnv ["GITHUB_TOKEN", "GH_TOKEN"]
+  mkGitHub $ T.pack <$> listToMaybe [v | Just v <- values, not (null v)]
 
 -- | A client that sends this token with every request.
 gitHubWithToken :: Text -> IO GitHub
-gitHubWithToken token = do
-  manager <- newTlsManager
-  pure GitHub{gitHubManager = manager, gitHubToken = Just token}
+gitHubWithToken = mkGitHub . Just
 
 data GhError
   = -- | 404 or 410. GitHub also answers this way for a private repository.
@@ -79,6 +78,9 @@ describeError = \case
   GhNotFound -> "GitHub does not have it, or does not show it to the bot"
   GhStatus code body -> "GitHub answered " <> T.pack (show code) <> ": " <> body
   GhFailed why -> "the read from GitHub failed: " <> why
+
+ghException :: SomeException -> GhError
+ghException = GhFailed . T.pack . takeWhile (/= '\n') . show
 
 -- | One request to @https://api.github.com/<path>@.
 request :: FromJSON a => GitHub -> Method -> Text -> Maybe BL.ByteString -> IO (Either GhError a)
@@ -102,7 +104,7 @@ requestUrl gh method url body = do
             }
     Client.httpLbs req (gitHubManager gh)
   pure $ case outcome of
-    Left (err :: SomeException) -> Left (GhFailed (T.pack (takeWhile (/= '\n') (show err))))
+    Left err -> Left (ghException err)
     Right response -> decodeAnswer (statusCode (Client.responseStatus response)) (Client.responseBody response)
   where
     decodeAnswer code bytes
@@ -142,11 +144,10 @@ ghPatch gh path body = request gh "PATCH" path (Just (encode body))
 -- | A GraphQL query or mutation. The answer is the @data@ member; an
 -- answer with @errors@ is a failure.
 ghGraphql :: FromJSON a => GitHub -> Text -> Value -> IO (Either GhError a)
-ghGraphql gh query variables = do
-  answer <- request gh "POST" "graphql" (Just (encode (object ["query" .= query, "variables" .= variables])))
-  pure (answer >>= \(GraphqlAnswer result) -> result)
+ghGraphql gh query variables =
+  (>>= graphqlAnswer) <$> request gh "POST" "graphql" (Just (encode (object ["query" .= query, "variables" .= variables])))
 
-newtype GraphqlAnswer a = GraphqlAnswer (Either GhError a)
+newtype GraphqlAnswer a = GraphqlAnswer {graphqlAnswer :: Either GhError a}
 
 instance FromJSON a => FromJSON (GraphqlAnswer a) where
   parseJSON = withObject "GraphQL answer" $ \o -> do
@@ -162,7 +163,7 @@ ghRaw gh repo ref path = do
     req <- Client.parseRequest (T.unpack ("https://raw.githubusercontent.com/" <> repo <> "/" <> ref <> "/" <> T.pack path))
     Client.httpLbs req{Client.requestHeaders = [("User-Agent", "dev-fund-reviewer")]} (gitHubManager gh)
   pure $ case outcome of
-    Left (err :: SomeException) -> Left (GhFailed (T.pack (takeWhile (/= '\n') (show err))))
+    Left err -> Left (ghException err)
     Right response -> case statusCode (Client.responseStatus response) of
       200 -> Right (TE.decodeUtf8Lenient (BL.toStrict (Client.responseBody response)))
       404 -> Left GhNotFound
@@ -185,9 +186,6 @@ isBotLogin login = "[bot]" `T.isSuffixOf` T.toLower login
 
 loginOf :: Value -> Parser Text
 loginOf = withObject "user" (.: "login")
-
-logins :: [Value] -> Parser [Text]
-logins = mapM loginOf
 
 data Issue = Issue
   { issueNumber :: Int
@@ -213,7 +211,7 @@ instance FromJSON Issue where
     state <- o .: "state"
     author <- o .: "user" >>= loginOf
     labels <- o .:? "labels" .!= [] >>= mapM (withObject "label" (.: "name"))
-    assignees <- o .:? "assignees" .!= [] >>= logins
+    assignees <- o .:? "assignees" .!= [] >>= mapM loginOf
     pullRequest <- o .:? "pull_request" :: Parser (Maybe Value)
     createdAt <- o .: "created_at"
     updatedAt <- o .: "updated_at"
@@ -296,7 +294,7 @@ instance FromJSON Pull where
     state <- o .: "state" :: Parser Text
     author <- o .: "user" >>= loginOf
     labels <- o .:? "labels" .!= [] >>= mapM (withObject "label" (.: "name"))
-    assignees <- o .:? "assignees" .!= [] >>= logins
+    assignees <- o .:? "assignees" .!= [] >>= mapM loginOf
     createdAt <- o .: "created_at"
     mergedAt <- o .:? "merged_at"
     closedAt <- o .:? "closed_at"
@@ -309,7 +307,10 @@ instance FromJSON Pull where
         { pullNumber = number
         , pullTitle = title
         , pullBody = body
-        , pullState = if isJust mergedAt then PullMerged else if state == "open" then PullOpen else PullClosed
+        , pullState = case (isJust mergedAt, state) of
+            (True, _) -> PullMerged
+            (_, "open") -> PullOpen
+            _ -> PullClosed
         , pullAuthor = author
         , pullLabels = labels
         , pullAssignees = assignees

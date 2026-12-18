@@ -37,7 +37,6 @@ import Dfreview.People (capacity, isTeamStaff, loadFundLists)
 import Dfreview.People.Org (splitOrgs)
 import Dfreview.Spec (loadSpec)
 import Dfreview.State (findBotComment, readState)
-import Dfreview.Text (lower)
 import Dfreview.Types.Milestone (Proposal (..), ReportComment (..), Spec (..))
 import Dfreview.Types.People (Capacity (..), FundLists (..), Grant (..), People (..), Tagging (..))
 import Dfreview.Types.Run (Mode (..))
@@ -191,7 +190,7 @@ whoOf options issue comments state lists spec grantees champions =
     , whoCapacity = capacityOn people grantees orgs champions
     , whoTeamStaff = isTeamStaff people
     , whoReported = not (null reports)
-    , whoPostedReport = \login -> lower login `elem` map reportAuthor reports
+    , whoPostedReport = \login -> T.toLower login `elem` map reportAuthor reports
     , whoCouldBeReport = looksLikeReport
     , whoReportHash = reportHash (issueNumber issue) (issueBody issue) reports
     , whoState = state
@@ -210,7 +209,7 @@ whoOf options issue comments state lists spec grantees champions =
 capacityOn :: People -> [Text] -> [Text] -> [Text] -> Text -> Capacity
 capacityOn people grantees orgs champions login = case capacity people grantees orgs login of
   AsOther
-    | lower login `elem` map lower champions -> AsReviewer
+    | T.toLower login `elem` map T.toLower champions -> AsReviewer
   role -> role
 
 -- | The grant's organizations, for the conflict rule: the proposal's

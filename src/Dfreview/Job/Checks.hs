@@ -15,6 +15,7 @@ module Dfreview.Job.Checks
 
 import Control.Exception (SomeException, displayException, try)
 import Control.Monad (forM)
+import Data.List (partition)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
@@ -33,7 +34,7 @@ import Dfreview.Config.Limits (ReadLimits)
 import Dfreview.Config.Rules (Rules, check, loadRules)
 import Dfreview.GitHub (GitHub)
 import Dfreview.Http (Http)
-import Dfreview.Text (day, lower, plural, sentenceList)
+import Dfreview.Text (day, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone
   ( Context (..)
@@ -171,15 +172,15 @@ deliveryCheck [] =
       , checkTests = Nothing
       }
   ]
-deliveryCheck (first : rest) =
+deliveryCheck reports@(first : _) =
   [ Check
       { checkRule = "MS-DELIVERY"
       , checkStatus = Pass
       , checkSubject = "Delivery report"
       , checkDetail =
-          plural (length (first : rest)) "delivery comment"
+          plural (length reports) "delivery comment"
             <> " by "
-            <> sentenceList (map reportAuthor (first : rest))
+            <> sentenceList (map reportAuthor reports)
             <> ", first on "
             <> day (reportCreatedAt first)
       , checkSeverity = Major
@@ -204,9 +205,9 @@ specChecks spec
           , checkDetail =
               plural (length deliverables) "deliverable"
                 <> " and "
-                <> T.pack (show (length acceptance))
+                <> T.pack (show nAcceptance)
                 <> " acceptance "
-                <> (if length acceptance == 1 then "criterion" else "criteria")
+                <> (if nAcceptance == 1 then "criterion" else "criteria")
                 <> " of its own, read from "
                 <> source
           , checkSeverity = Minor
@@ -219,8 +220,8 @@ specChecks spec
       ]
   where
     criteria = specCriteria spec
-    deliverables = [c | c <- criteria, isDeliverable c]
-    acceptance = [c | c <- criteria, not (isDeliverable c)]
+    (deliverables, acceptance) = partition isDeliverable criteria
+    nAcceptance = length acceptance
     source = case specSource spec of
       FromProposal -> "the proposal"
       FromIssue why -> "the issue body, because " <> why
@@ -259,7 +260,7 @@ atGuess targets c
   | otherwise = c
   where
     guessed = [targetRepo t | t <- targets, targetGuessed t]
-    namesGuessedRepo = any (\repo -> lower repo `T.isInfixOf` lower (checkSubject c)) guessed
+    namesGuessedRepo = any (\repo -> T.toLower repo `T.isInfixOf` T.toLower (checkSubject c)) guessed
     everyTargetGuessed = not (null targets) && all targetGuessed targets
     unverified found = found{checkStatus = Unverified}
 

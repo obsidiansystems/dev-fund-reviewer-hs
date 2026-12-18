@@ -34,12 +34,11 @@ sectionDrafts page layout section
       TableRow -> case Map.lookup (sectionStart section) (pageTableLines page) of
         Just table -> tableDrafts table (Just (sectionStart section))
         Nothing -> []
-      _ ->
-        -- a list whose first criteria label is nested under an item is read as a plain list
-        let walked
-              | not accept && labelUnderItem source from to = []
-              | otherwise = walk source from to (if accept then Just Acceptance else Nothing) Set.empty
-         in if null walked then bareBullets source from to True else walked
+      -- a list whose first criteria label is nested under an item is read as a plain list
+      _ -> if null walked then bareBullets source from to True else walked
+    walked
+      | not accept && labelUnderItem source from to = []
+      | otherwise = walk source from to (if accept then Just Acceptance else Nothing) Set.empty
 
 -- | The criteria an issue body lists: those of the whole body, read as one
 -- section.

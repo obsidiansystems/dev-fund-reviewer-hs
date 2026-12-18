@@ -12,7 +12,8 @@ module Dfreview.Spec.Sections.Names
   , replacementWord
   ) where
 
-import Data.Maybe (fromMaybe, isJust)
+import Control.Monad (guard)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
@@ -42,23 +43,20 @@ data Named = Named
 -- @Milestone 3 (GTM)@ and @M1: Design@ do, and @Phase 2 build state@ and
 -- @Phase 1 Funding Requested: ...@ do not.
 nameOf :: Text -> Maybe Named
-nameOf words0 = case captures looseMilestone name of
-  Just [word, number, after] ->
-    let list = namedAfter number after ("s" `T.isSuffixOf` T.toLower word)
-        rest = maybe after (\several -> T.drop (severalLength several) after) list
-     in if matches titleSeparator rest
-          then
-            Just
-              Named
-                { namedNumbers = maybe [number] (fromMaybe [] . severalNumbers) list
-                , namedRest = rest
-                , namedReplacement = isJust replaced || matches replacementNote rest
-                }
-          else Nothing
-  _ -> Nothing
+nameOf words0 = do
+  [word, number, after] <- captures looseMilestone name
+  let list = namedAfter number after ("s" `T.isSuffixOf` T.toLower word)
+      rest = maybe after (\several -> T.drop (severalLength several) after) list
+  guard (matches titleSeparator rest)
+  pure
+    Named
+      { namedNumbers = maybe [number] (fromMaybe [] . severalNumbers) list
+      , namedRest = rest
+      , namedReplacement = isJust replaced || matches replacementNote rest
+      }
   where
     seen = Md.plain words0
-    replaced = fmap fst (firstGroups replacementWord seen)
+    replaced = fst <$> firstGroups replacementWord seen
     name = maybe seen (\word -> T.drop (T.length word) seen) replaced
 
 -- | The one milestone a label starts with (@Milestone 2@,
@@ -66,12 +64,11 @@ nameOf words0 = case captures looseMilestone name of
 -- several (@Milestones 1-3@, @M1\/M2@), or with a milestone and the later
 -- ones (@Milestone 3+@).
 refOf :: Text -> Maybe Text
-refOf label = case firstGroups refStart label of
-  Just (whole, [word, number])
-    | not ("+" `T.isSuffixOf` whole)
-    , Nothing <- listAfter number (T.drop (T.length whole) label) ("s" `T.isSuffixOf` T.toLower word) ->
-        Just number
-  _ -> Nothing
+refOf label = do
+  (whole, [word, number]) <- firstGroups refStart label
+  guard (not ("+" `T.isSuffixOf` whole))
+  guard (isNothing (listAfter number (T.drop (T.length whole) label) ("s" `T.isSuffixOf` T.toLower word)))
+  pure number
 
 -- | A milestone word and its number at the start, and the rest. The word
 -- is "milestone", "phase", "stage", "tranche" or the short "M".

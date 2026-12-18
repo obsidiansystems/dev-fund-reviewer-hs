@@ -99,12 +99,14 @@ mentionsIn plan text = sortOn mentionAt (both <> phases)
               list = listAfter (first groups) (T.take listRoom (T.drop end text)) (plural groups)
               reached' = end + maybe 0 severalLength list
               numbers = filter (`keep` groups) (fromMaybe [first groups] (list >>= severalNumbers))
-              later = charAt (reached' - 1) == "+" || charAt reached' == "+"
+              later = charAt text (reached' - 1) == "+" || charAt text reached' == "+"
               made = Mention{mentionAt = place, mentionEnd = reached', mentionNumbers = numbers, mentionLater = later}
            in if inside
                 then go more others' reached
                 else [made | not (null numbers)] <> go more others' reached'
-    charAt i = if i < 0 then "" else T.take 1 (T.drop i text)
+
+charAt :: Text -> Int -> Text
+charAt text i = if i < 0 then "" else T.take 1 (T.drop i text)
 
 -- | The milestones that a mention sets a text for, by the words around
 -- it; nothing where it names no scope.
@@ -116,17 +118,17 @@ scopeOf plan text m
       if T.toLower word /= "from" || mentionLater m || matches onward after
         then Just (from first True)
         else -- "from Milestone 2 to Milestone 4" is a range; "code from Milestone 1" names no scope
-          if length (mentionNumbers m) > 1 then Just (mentionNumbers m) else Nothing
+          if length numbers > 1 then Just numbers else Nothing
   | matches startsClause before || (matches (regex "[(\\[]\\s*\\z") before && matches (regex "\\A\\s*[)\\]]") after) = Just onwardNumbers
   -- "... is live — Milestone 4."
   | matches (regex "\\s[—–-]\\s*\\z") before && matches (regex "\\A\\s*[.;]?\\s*\\z") after = Just (mentionNumbers m)
   | (place, _, _) : _ <- located preposition before =
       let wordsBefore = T.words (T.take place before)
-          (w3, w2, w1) = case reverse wordsBefore of
-            a : b : c : _ -> (c, b, a)
-            [a, b] -> ("", b, a)
-            [a] -> ("", "", a)
-            [] -> ("", "", "")
+          (w1, w2, w3) = case reverse wordsBefore of
+            a : b : c : _ -> (a, b, c)
+            a : b : _ -> (a, b, "")
+            a : _ -> (a, "", "")
+            _ -> ("", "", "")
        in if matches participle w1 && not (matches be w2) && not ("ly" `T.isSuffixOf` T.toLower w2 && matches be w3)
             then Nothing
             else Just onwardNumbers

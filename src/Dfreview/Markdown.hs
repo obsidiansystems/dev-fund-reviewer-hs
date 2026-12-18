@@ -133,59 +133,65 @@ codeBlocks text =
 plain :: Text -> Text
 plain = T.strip . inlineText . pure . parse
 
+stripQuotedLine :: Text -> Text
+stripQuotedLine line
+  | ">" `T.isPrefixOf` T.stripStart line = ""
+  | otherwise = line
+
 -- | A comment without the blocks it quotes from others ("> ..."), keeping line numbers.
 ownText :: Text -> Text
-ownText text = T.intercalate "\n" (map ownLine (T.splitOn "\n" (lf text)))
-  where
-    lf value = T.replace "\r\n" "\n" value
-    ownLine line
-      | ">" `T.isPrefixOf` T.stripStart line = ""
-      | otherwise = line
+ownText = T.intercalate "\n" . map stripQuotedLine . T.splitOn "\n" . T.replace "\r\n" "\n"
+
+fieldsOf :: Node -> [(Text, Text)]
+fieldsOf node = case typeOf node of
+  PARAGRAPH -> maybe [] pure (paragraphField node)
+  TABLE_ROW -> rowFields node
+  _ -> []
+
+paragraphField :: Node -> Maybe (Text, Text)
+paragraphField node = case childrenOf node of
+  strong : rest
+    | STRONG <- typeOf strong
+    , let raw = T.strip (inlineText (childrenOf strong))
+    , let (beforeColon, colonAndAfter) = T.breakOn ":" raw
+    , let name = T.strip beforeColon
+    , let afterName = T.strip (T.drop 1 colonAndAfter)
+    , let restText = T.strip (inlineText rest)
+    , usableName name
+    , not (T.null colonAndAfter) || ":" `T.isPrefixOf` restText
+    , let restValue =
+            if T.null colonAndAfter
+              then T.strip (T.dropWhile (== ':') restText)
+              else restText
+    , let value = T.strip (T.unwords (filter (not . T.null) [afterName, restValue])) ->
+        Just (name, value)
+  _ -> Nothing
+
+rowFields :: Node -> [(Text, Text)]
+rowFields node = case childrenOf node of
+  [a, b]
+    | let name = T.strip (T.dropWhileEnd (== ':') (T.strip (inlineText (childrenOf a))))
+    , usableName name
+    , let value = T.strip (inlineText (childrenOf b)) ->
+        [(name, value)]
+  _ -> []
 
 -- | Labelled values: @**Champion:** x@ lines and two-cell table rows @| **Champion** | x |@.
 fields :: Text -> [(Text, Text)]
 fields text = concatMap fieldsOf (everyNode (parse text))
-  where
-    fieldsOf node = case typeOf node of
-      PARAGRAPH -> maybe [] pure (paragraphField node)
-      TABLE_ROW -> rowFields node
-      _ -> []
-    paragraphField node = case childrenOf node of
-      strong : rest
-        | STRONG <- typeOf strong
-        , let raw = T.strip (inlineText (childrenOf strong))
-        , let (beforeColon, colonAndAfter) = T.breakOn ":" raw
-        , let name = T.strip beforeColon
-        , let afterName = T.strip (T.drop 1 colonAndAfter)
-        , let restText = T.strip (inlineText rest)
-        , usableName name
-        , not (T.null colonAndAfter) || ":" `T.isPrefixOf` restText
-        , let restValue =
-                if T.null colonAndAfter
-                  then T.strip (T.dropWhile (== ':') restText)
-                  else restText
-        , let value = T.strip (T.unwords (filter (not . T.null) [afterName, restValue])) ->
-            Just (name, value)
-      _ -> Nothing
-    rowFields node = case childrenOf node of
-      [a, b]
-        | let name = T.strip (T.dropWhileEnd (== ':') (T.strip (inlineText (childrenOf a))))
-        , usableName name
-        , let value = T.strip (inlineText (childrenOf b)) ->
-            [(name, value)]
-      _ -> []
+
+textMentions :: Text -> [Text]
+textMentions t =
+  [ login
+  | capture <- allCaptures mentionPattern t
+  , login <- capture
+  , not (T.null login)
+  , T.last login /= '-'
+  ]
 
 -- | The logins mentioned as @\@login@ outside code.
 mentions :: Text -> [Text]
 mentions text = nub (concatMap textMentions [t | node <- everyNode (parse text), TEXT t <- [typeOf node]])
-  where
-    textMentions t =
-      [ login
-      | capture <- allCaptures mentionPattern t
-      , login <- capture
-      , not (T.null login)
-      , T.last login /= '-'
-      ]
 
 mentionPattern :: Regex
 mentionPattern = regex "(?<![A-Za-z0-9_@-])@([A-Za-z0-9][A-Za-z0-9-]{0,38})"
