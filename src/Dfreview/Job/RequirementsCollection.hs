@@ -73,29 +73,50 @@ data CollectedRequirements = CollectedRequirements
 -- | Assemble what the pipeline needs before the gates and checks run, by
 -- delegating to three focused sub-steps.
 collectRequirements :: Env -> StartArtifact -> IO CollectedRequirements
-collectRequirements env start = do
-  (checklist, gd@GatesData{gdIssue = issue}) <- concurrently (collectForEvidence env) (collectForGates env start)
-  let grantees = map T.toLower (startGrantees start)
-      cd = collectForChecks (limitsReads (envLimits env)) grantees gd
-      notes = gdNotes gd <> cdNotes cd
-      hash = reportHash (startIssue start) (issueBody issue) (cdReports cd)
+collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startIssue} = do
+  (checklist, gd@GatesData{gdIssue = issue, gdNotes, gdAllComments, gdSpec}) <-
+    concurrently (collectForEvidence env) (collectForGates env start)
+  let grantees = map T.toLower startGrantees
+      ChecksData
+        { cdReports
+        , cdLaterComments
+        , cdRepos
+        , cdReportAt
+        , cdReportLinks
+        , cdReportText
+        , cdNotes
+        } = collectForChecks (limitsReads envLimits) grantees gd
+      notes = gdNotes <> cdNotes
+      hash = reportHash startIssue (issueBody issue) cdReports
   pure
     CollectedRequirements
       { reqsIssue = issue
-      , reqsAllComments = gdAllComments gd
+      , reqsAllComments = gdAllComments
       , reqsGrantees = grantees
       , reqsNotes = notes
       , reqsHash = hash
       , reqsIssueRef = issueRefOf issue
-      , reqsSpec = gdSpec gd
-      , reqsReports = cdReports cd
-      , reqsLaterComments = cdLaterComments cd
-      , reqsRepos = cdRepos cd
-      , reqsReportAt = cdReportAt cd
-      , reqsReportLinks = cdReportLinks cd
-      , reqsReportText = cdReportText cd
+      , reqsSpec = gdSpec
+      , reqsReports = cdReports
+      , reqsLaterComments = cdLaterComments
+      , reqsRepos = cdRepos
+      , reqsReportAt = cdReportAt
+      , reqsReportLinks = cdReportLinks
+      , reqsReportText = cdReportText
       , reqsChecklist = checklist
       }
+
+-- | The issue as the context reads it: its number, title, address, state
+-- and body.
+issueRefOf :: Issue -> IssueRef
+issueRefOf Issue{issueNumber, issueTitle, issueUrl, issueOpen, issueBody} =
+  IssueRef
+    { issueRefNumber = issueNumber
+    , issueRefTitle = issueTitle
+    , issueRefUrl = issueUrl
+    , issueRefState = if issueOpen then Open else Closed
+    , issueRefBody = issueBody
+    }
 
 -- Collecting for the evidence step -----------------------------------------
 
@@ -113,15 +134,19 @@ collectForEvidence (Env{envRoot}) = do
 -- gates step reads directly.
 data GatesData = GatesData
   { gdIssue :: Issue
+  -- ^ The grant milestone issue — the central object of the entire review.
   , gdAllComments :: [Comment]
   -- ^ All comments before the cutoff, unfiltered.
   , gdFilteredComments :: [Comment]
   -- ^ Comments after any as-of cutoff is applied; used to find the report.
   , gdSpec :: Spec
+  -- ^ The acceptance criteria the grant was approved against.
   , gdNotes :: [Text]
   -- ^ Notes from the as-of cutoff on the issue and comments.
   }
 
+-- | Fetch everything the gates need to reach a decision: the current issue,
+-- its comment history, and the accepted proposal.
 collectForGates :: Env -> StartArtifact -> IO GatesData
 collectForGates (Env{envGitHub}) (StartArtifact{startIssue, startAsOf}) = do
   let issueChain = do
@@ -144,79 +169,6 @@ collectForGates (Env{envGitHub}) (StartArtifact{startIssue, startAsOf}) = do
       , gdNotes = issueNotes <> commentNotes
       }
 
--- Collecting for the checks step -------------------------------------------
-
--- | The delivery data the checks step needs: which reports were found,
--- which repositories to resolve, and their links and timing.
-data ChecksData = ChecksData
-  { cdReports :: [ReportComment]
-  , cdLaterComments :: [ReportComment]
-  , cdRepos :: [Text]
-  , cdReportAt :: UTCTime
-  , cdReportLinks :: [Text]
-  , cdReportText :: Text
-  , cdNotes :: [Text]
-  -- ^ "No delivery report" note, when applicable.
-  }
-
--- | Derive delivery data from the gates data. Pure: everything is already
--- in hand from the GitHub reads.
-collectForChecks :: ReadLimits -> [Text] -> GatesData -> ChecksData
-collectForChecks limits grantees gd =
-  let isGrantee = (`elem` grantees)
-      reports = pickReport isGrantee (gdIssue gd) (gdFilteredComments gd)
-      reportLinks = concatMap linksOfReport reports
-      reportText = T.intercalate "\n\n" (map reportBody reports)
-      reportAt = reportTimeOf reports (gdIssue gd)
-      repos =
-        capRepos
-          limits
-          (deliveredRepos upstreamOwners (proposalTextOf (gdSpec gd)) (issueBody (gdIssue gd)) reportLinks grantees)
-   in ChecksData
-        { cdReports = reports
-        , cdLaterComments = laterComments isGrantee reports (gdFilteredComments gd)
-        , cdRepos = repos
-        , cdReportAt = reportAt
-        , cdReportLinks = reportLinks
-        , cdReportText = reportText
-        , cdNotes = noReportNote reports
-        }
-
--- Shared helpers -----------------------------------------------------------
-
--- | The time the delivered work is held to: when the report was posted or
--- last changed. With no report, the issue's last change.
-reportTimeOf :: [ReportComment] -> Issue -> UTCTime
-reportTimeOf reports issue = case reports of
-  [] -> issueUpdatedAt issue
-  _ -> maximum (map reportTime reports)
-
--- | The note that says the issue holds no delivery report.
-noReportNote :: [ReportComment] -> [Text]
-noReportNote [] = ["The issue holds no delivery report."]
-noReportNote _ = []
-
--- | The issue as the context reads it: its number, title, address, state
--- and body.
-issueRefOf :: Issue -> IssueRef
-issueRefOf issue =
-  IssueRef
-    { issueRefNumber = issueNumber issue
-    , issueRefTitle = issueTitle issue
-    , issueRefUrl = issueUrl issue
-    , issueRefState = if issueOpen issue then Open else Closed
-    , issueRefBody = issueBody issue
-    }
-
--- | The links of one report comment, in the order its text holds them.
--- Links inside text the comment quotes from someone else are left out.
-linksOfReport :: ReportComment -> [Text]
-linksOfReport = map linkUrl . links . ownText . reportBody
-
--- | The proposal text the criteria were read from, if a proposal was read.
-proposalTextOf :: Spec -> Text
-proposalTextOf = maybe "" proposalText . specProposal
-
 orFail :: Either GhError a -> IO a
 orFail = either (fail . T.unpack . describeError) pure
 
@@ -228,3 +180,67 @@ readIssueOr github issueNo = orFail =<< getIssue github fundRepo issueNo
 -- them.
 readCommentsOr :: GitHub -> Int -> IO [Comment]
 readCommentsOr github issueNo = orFail =<< getComments github fundRepo issueNo
+
+-- Collecting for the checks step -------------------------------------------
+
+-- | The delivery data the checks step needs: which reports were found,
+-- which repositories to resolve, and their links and timing.
+data ChecksData = ChecksData
+  { cdReports :: [ReportComment]
+  -- ^ What the grantee claims to have delivered — the starting point for all checks.
+  , cdLaterComments :: [ReportComment]
+  -- ^ Follow-ups the grantee posted after the report, in case the delivery was later revised.
+  , cdRepos :: [Text]
+  -- ^ Where to look for the delivered code.
+  , cdReportAt :: UTCTime
+  -- ^ The deadline for evidence: commits after this time do not count as delivered.
+  , cdReportLinks :: [Text]
+  -- ^ The evidence links the grantee provided in the report.
+  , cdReportText :: Text
+  -- ^ The grantee's delivery statement, joined in one place for steps that need to read it whole.
+  , cdNotes :: [Text]
+  -- ^ A warning surfaced to reviewers when the grantee has not submitted a report.
+  }
+
+-- | Derive delivery data from the gates data. Pure: everything is already
+-- in hand from the GitHub reads.
+collectForChecks :: ReadLimits -> [Text] -> GatesData -> ChecksData
+collectForChecks limits grantees gd@GatesData{gdFilteredComments} =
+  let isGrantee = (`elem` grantees)
+      reports = pickReport isGrantee (gdIssue gd) gdFilteredComments
+      reportLinks = concatMap linksOfReport reports
+      reportText = T.intercalate "\n\n" (map reportBody reports)
+      reportAt = reportTimeOf reports (gdIssue gd)
+      repos =
+        capRepos
+          limits
+          (deliveredRepos upstreamOwners (proposalTextOf (gdSpec gd)) (issueBody (gdIssue gd)) reportLinks grantees)
+   in ChecksData
+        { cdReports = reports
+        , cdLaterComments = laterComments reports gdFilteredComments
+        , cdRepos = repos
+        , cdReportAt = reportAt
+        , cdReportLinks = reportLinks
+        , cdReportText = reportText
+        , cdNotes = noReportNote reports
+        }
+
+-- | The time the delivered work is held to: when the report was posted or
+-- last changed. With no report, the issue's last change.
+reportTimeOf :: [ReportComment] -> Issue -> UTCTime
+reportTimeOf [] Issue{issueUpdatedAt} = issueUpdatedAt
+reportTimeOf reports _ = maximum (map reportTime reports)
+
+-- | The note that says the issue holds no delivery report.
+noReportNote :: [ReportComment] -> [Text]
+noReportNote [] = ["The issue holds no delivery report."]
+noReportNote _ = []
+
+-- | The links of one report comment, in the order its text holds them.
+-- Links inside text the comment quotes from someone else are left out.
+linksOfReport :: ReportComment -> [Text]
+linksOfReport = map linkUrl . links . ownText . reportBody
+
+-- | The proposal text the criteria were read from, if a proposal was read.
+proposalTextOf :: Spec -> Text
+proposalTextOf = maybe "" proposalText . specProposal

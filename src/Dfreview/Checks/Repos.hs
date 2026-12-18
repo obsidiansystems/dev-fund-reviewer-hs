@@ -32,21 +32,21 @@ upstreamOwners = ["digital-asset", "canton-network", "canton-foundation", "hyper
 -- | The owners of 'upstreamOwners', for lookup without case.
 type Upstreams = [Text]
 
+-- | Path segments that mean a GitHub link targets the repository's own
+-- code, as against an issue, a pull request, or someone's account.
+codeViews :: [Text]
+codeViews = ["tree", "blob", "blame", "raw", "commit", "commits", "releases", "tags", "compare", "archive"]
+
 -- | Whether a link points into a repository's own code (its page, a file
 -- or folder, a commit, a release, the tags or a comparison), as against a
 -- link to an issue, a pull request or someone's account.
 isCodeLink :: Text -> Bool
 isCodeLink url = case repoOf url of
   Nothing -> False
-  Just _ ->
-    let path = githubPath url
-     in case T.splitOn "/" path of
-          [_owner, _repo] -> True
-          (_owner : _repo : view : _) -> view `elem` codeViews
-          _ -> False
-
-codeViews :: [Text]
-codeViews = ["tree", "blob", "blame", "raw", "commit", "commits", "releases", "tags", "compare", "archive"]
+  Just _ -> case T.splitOn "/" (githubPath url) of
+    [_owner, _repo] -> True
+    (_owner : _repo : view : _) -> view `elem` codeViews
+    _ -> False
 
 dropScheme :: Text -> Text
 dropScheme text
@@ -91,6 +91,9 @@ isGithub text =
 githubPath :: Text -> Text
 githubPath = T.toLower . T.takeWhile (`notElem` ("?#:" :: String)) . dropHost . dropScheme
 
+-- | Replace parentheses with spaces so that Markdown link syntax
+-- (@[label](url)@) does not attach the closing @)@ to the URL when the
+-- text is split into words.
 unmarked :: Text -> Text
 unmarked = T.replace "(" " " . T.replace ")" " "
 
@@ -105,6 +108,8 @@ isUpstream upstreams repo = case T.splitOn "/" repo of
   (owner : _) -> T.toLower owner `elem` map T.toLower upstreams
   [] -> False
 
+-- | Strip punctuation and whitespace for fuzzy comparison: an
+-- organization's legal name (@Acme, Inc.@) matches its login (@acmeinc@).
 stripMarks :: Text -> Text
 stripMarks = T.filter (\c -> not (isSpace c || isPunctuation c)) . T.toLower
 
@@ -158,4 +163,4 @@ deliveredRepos upstreams proposal issueBody reportLinks grantees = filter isDeli
 -- | The repositories a review reads, at most the limit; the rest are not
 -- checked. The first linked are kept, so the report's order decides.
 capRepos :: ReadLimits -> [Text] -> [Text]
-capRepos limits = take (readReposPerReport limits) . nub
+capRepos ReadLimits{readReposPerReport} = take readReposPerReport . nub
