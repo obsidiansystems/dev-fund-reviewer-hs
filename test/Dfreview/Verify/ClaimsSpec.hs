@@ -260,6 +260,7 @@ reviewContext =
     , contextSpec = Milestone.Spec FromProposal Nothing [] [] Nothing [] Nothing []
     , contextDelivery = [ReportComment 0 "alice" reportTime Nothing "https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-1" "Delivery report\nWe shipped it."]
     , contextLater = []
+    , contextOthers = []
     , contextTargets =
         [ Target "acme/widget" sha "tag v1.0.0" False True
         , Target "acme/late" (T.replicate 40 "b") "branch head" True False

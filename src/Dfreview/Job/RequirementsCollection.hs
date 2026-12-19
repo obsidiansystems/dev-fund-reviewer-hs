@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.AsOf (asOfCutoff, issueAsOf)
-import Dfreview.Checks.Report (laterComments, pickReport)
+import Dfreview.Checks.Report (laterComments, othersBefore, pickReport)
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, upstreamOwners)
 import Dfreview.Config (fundRepo, rootFile)
 import Dfreview.Config.Limits (ReadLimits, limitsReads)
@@ -29,6 +29,7 @@ import Dfreview.Spec (loadSpec)
 import Dfreview.Types.Milestone
   ( IssueRef (..)
   , IssueState (..)
+  , OtherComment
   , Proposal (..)
   , ReportComment (..)
   , Spec (..)
@@ -58,6 +59,8 @@ data CollectedRequirements = CollectedRequirements
   -- ^ The delivery report comments.
   , reqsLaterComments :: [ReportComment]
   -- ^ Comments posted after the latest delivery report.
+  , reqsOthers :: [OtherComment]
+  -- ^ Comments other accounts posted before the delivery report.
   , reqsRepos :: [Text]
   -- ^ Repositories whose delivered commits the checks step resolves.
   , reqsReportAt :: UTCTime
@@ -80,6 +83,7 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startI
       ChecksData
         { cdReports
         , cdLaterComments
+        , cdOthers
         , cdRepos
         , cdReportAt
         , cdReportLinks
@@ -99,6 +103,7 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startI
       , reqsSpec = gdSpec
       , reqsReports = cdReports
       , reqsLaterComments = cdLaterComments
+      , reqsOthers = cdOthers
       , reqsRepos = cdRepos
       , reqsReportAt = cdReportAt
       , reqsReportLinks = cdReportLinks
@@ -190,6 +195,8 @@ data ChecksData = ChecksData
   -- ^ What the grantee claims to have delivered — the starting point for all checks.
   , cdLaterComments :: [ReportComment]
   -- ^ Follow-ups the grantee posted after the report, in case the delivery was later revised.
+  , cdOthers :: [OtherComment]
+  -- ^ Who else commented before the report, where an adopter may have confirmed.
   , cdRepos :: [Text]
   -- ^ Where to look for the delivered code.
   , cdReportAt :: UTCTime
@@ -218,6 +225,7 @@ collectForChecks limits grantees gd@GatesData{gdFilteredComments} =
    in ChecksData
         { cdReports = reports
         , cdLaterComments = laterComments reports gdFilteredComments
+        , cdOthers = othersBefore isGrantee reports gdFilteredComments
         , cdRepos = repos
         , cdReportAt = reportAt
         , cdReportLinks = reportLinks

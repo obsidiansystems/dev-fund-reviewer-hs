@@ -1,6 +1,7 @@
 -- | The delivery report of a milestone issue: whether a text reads as one,
--- which of the issue's texts are it, and what the grantee said after it.
--- Everything here is decided on the text alone; the caller reads GitHub.
+-- which of the issue's texts are it, what the grantee said after it, and
+-- who else commented before it. Everything here is decided on the text
+-- alone; the caller reads GitHub.
 module Dfreview.Checks.Report
   ( -- * Is this a report?
     looksLikeReport
@@ -8,6 +9,7 @@ module Dfreview.Checks.Report
     -- * Which comments are the report
   , pickReport
   , laterComments
+  , othersBefore
   , toReport
   ) where
 
@@ -18,7 +20,7 @@ import Data.Time.Clock (diffUTCTime)
 import Dfreview.GitHub (Comment (..), Issue (..), isBotLogin)
 import Dfreview.Markdown (linkUrl, links, ownText)
 import Dfreview.Regex (Regex, matches, regexI)
-import Dfreview.Types.Milestone (ReportComment (..))
+import Dfreview.Types.Milestone (OtherComment (..), ReportComment (..))
 
 -- | A bot account besides a GitHub App: the vote bot and the workflow's.
 isBotAuthor :: Text -> Bool
@@ -128,3 +130,17 @@ laterComments reports comments = case reverse reports of
       T.toLower commentAuthor == author
         && commentId > afterId
         && not (isBotAuthor commentAuthor)
+
+-- | The comments that accounts other than a bot or a grantee posted before
+-- the report, each by its author and address: an adopter may have
+-- confirmed there.
+othersBefore :: (Text -> Bool) -> [ReportComment] -> [Comment] -> [OtherComment]
+othersBefore isGrantee reports comments = case reports of
+  [] -> []
+  (ReportComment{reportCreatedAt} : _) ->
+    [ OtherComment{otherAuthor = commentAuthor, otherUrl = commentUrl}
+    | Comment{commentAuthor, commentCreatedAt, commentUrl} <- comments
+    , commentCreatedAt < reportCreatedAt
+    , not (isBotAuthor commentAuthor)
+    , not (isGrantee (T.toLower commentAuthor))
+    ]

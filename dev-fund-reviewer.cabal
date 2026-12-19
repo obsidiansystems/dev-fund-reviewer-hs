@@ -420,6 +420,7 @@ test-suite spec
     Dfreview.Trigger.StatusSpec
     Dfreview.TriggerSpec
     Dfreview.Types.FindingsSpec
+    Dfreview.Types.MilestoneSpec
     Dfreview.Verify.ClaimsSpec
     Dfreview.Verify.TrustSpec
     Dfreview.Verify.VerdictsSpec

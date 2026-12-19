@@ -94,6 +94,7 @@ milestone =
           }
     , contextDelivery = [report "The guide is at https://docs.acme.dev/guide. See also https://github.com/canton-foundation/canton-dev-fund/issues/7."]
     , contextLater = []
+    , contextOthers = []
     , contextTargets = []
     }
 

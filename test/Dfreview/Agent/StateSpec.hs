@@ -66,7 +66,7 @@ noSources =
 noFacts :: Facts
 noFacts =
   Facts
-    { factsContext = Context issue emptySpec [] [] []
+    { factsContext = Context issue emptySpec [] [] [] []
     , factsChecks = []
     , factsRuns = []
     , factsThirdParties = ThirdParties [] []

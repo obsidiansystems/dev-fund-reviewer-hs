@@ -26,6 +26,7 @@ theContext =
     , contextSpec = error "the artifacts read no criterion"
     , contextDelivery = [aComment 0 10 (T.unlines reportLines), aComment 5 20 (T.unlines laterLines)]
     , contextLater = []
+    , contextOthers = []
     , contextTargets = [aTarget "acme/sdk"]
     }
 

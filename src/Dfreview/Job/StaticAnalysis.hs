@@ -85,6 +85,7 @@ checksInputOf env reqs =
     , ciSpec = reqsSpec reqs
     , ciReports = reqsReports reqs
     , ciLaterComments = reqsLaterComments reqs
+    , ciOthers = reqsOthers reqs
     , ciRepos = reqsRepos reqs
     , ciReportAt = reqsReportAt reqs
     , ciReportLinks = reqsReportLinks reqs
