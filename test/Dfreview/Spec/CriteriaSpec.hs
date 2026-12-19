@@ -87,6 +87,61 @@ spec = describe "Dfreview.Spec.Criteria" $ do
       `shouldBe` Just ["A beta for every user.", "the fix example/repo#12 is released.", "All code is published under Apache 2.0."]
     fmap readingParts (readingFor doc "1") `shouldBe` Just []
 
+  -- Other bold words are a label only up to sixty characters, and this
+  -- label is longer.
+  it "reads no criteria from a list that a label says was shipped before the proposal" $ do
+    let doc =
+          T.unlines
+            [ "### Milestone 1: Alpha"
+            , "- **Deliverables:** A wallet for every user."
+            , ""
+            , "### Milestone 2: Beta"
+            , "- **Deliverables:** A beta for every user."
+            , ""
+            , "## Acceptance Criteria"
+            , ""
+            , "- All code is published under Apache 2.0."
+            , ""
+            , "**Already shipped as v0.1 (live at proposal submission; it will be replaced by this MVP):**"
+            , ""
+            , "- A local Canton runtime that starts with one command."
+            ]
+    fmap (map criterionText . readingCriteria) (readingFor doc "2")
+      `shouldBe` Just ["A beta for every user.", "All code is published under Apache 2.0."]
+
+  it "reads no criteria from a list under a heading of work done before the proposal" $ do
+    let doc =
+          T.unlines
+            [ "### Milestone 1: Alpha"
+            , "- **Deliverables:** A wallet for every user."
+            , ""
+            , "## Acceptance Criteria"
+            , ""
+            , "- All code is published under Apache 2.0."
+            , ""
+            , "### Prior work"
+            , ""
+            , "- A local Canton runtime that starts with one command."
+            ]
+    fmap (map criterionText . readingCriteria) (readingFor doc "1")
+      `shouldBe` Just ["A wallet for every user.", "All code is published under Apache 2.0."]
+
+  it "reads a bold item that starts with words of prior work but has no colon as an item, long or short" $ do
+    let doc =
+          T.unlines
+            [ "## Milestone 1: Alpha"
+            , "- **Deliverables:**"
+            , "  - **Already live on DevNet, the explorer moves to MainNet with full indexing** of every update."
+            , "  - **Already live** on TestNet, the indexer moves to MainNet."
+            , "  - A client library for the explorer."
+            ]
+    fmap (map criterionText . readingCriteria) (readingFor doc "1")
+      `shouldBe` Just
+        [ "Already live on DevNet, the explorer moves to MainNet with full indexing of every update."
+        , "Already live on TestNet, the indexer moves to MainNet."
+        , "A client library for the explorer."
+        ]
+
 draftsFor :: Text -> Text -> [Criterion]
 draftsFor text number = maybe [] readingCriteria (readingFor text number)
 

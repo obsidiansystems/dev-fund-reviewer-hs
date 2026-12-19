@@ -10,16 +10,17 @@
 --
 -- A /criteria label/ (\"Deliverables\", \"Acceptance criteria\",
 -- \"Verification\") opens a list of criteria of its kind ('kindOf'). A
--- /closing label/ says when the work is due, what it costs or what it is
--- about ('closes'): it yields no criterion, and it closes whichever list of
--- criteria was open. Any other label with a colon is the title of a part
--- (@**API Endpoints:**@).
+-- /closing label/ says when the work is due, what it costs, what it is
+-- about or what was done before the proposal ('closes'): it yields no
+-- criterion, and it closes whichever list of criteria was open. Any other
+-- label with a colon is the title of a part (@**API Endpoints:**@).
 module Dfreview.Spec.Labels
   ( Label (..)
   , labelOf
   , isLabel
   , kindOf
   , closes
+  , closing
   , columnKind
   ) where
 
@@ -55,10 +56,14 @@ data Label = Label
 -- criteria label or a closing label before its text
 -- (@Acceptance criteria: text@, @Funding: 300,000 CC@). In a list item
 -- those two are ordinary text, as @- Repository: ...@ is an item.
+--
+-- Bold words are a label up to sixty characters, and at any length when
+-- they say what was done before the proposal and end in a colon
+-- (@**Already shipped as v0.1 (live at submission, replaced by this MVP):**@).
 labelOf :: Bool -> Text -> Maybe Label
 labelOf bullet line = bold <|> whole <|> (if bullet then Nothing else emphasised <|> inline)
   where
-    bold = case captures boldLabel line of
+    bold = case captures boldLabel line <|> captures priorLabel line of
       Just [name, inside, after, rest] ->
         Just Label{labelName = T.strip name, labelRest = rest, labelColon = not (T.null inside && T.null after)}
       _ -> Nothing
@@ -83,7 +88,7 @@ labelOf bullet line = bold <|> whole <|> (if bullet then Nothing else emphasised
 -- a colon, or it is a criteria label or a closing label. A bold title with
 -- no colon (@**Session layer**@) heads a group inside a list, and is text.
 isLabel :: Label -> Bool
-isLabel label = labelColon label || isJust (kindOf (labelName label)) || closes (labelName label)
+isLabel label = labelColon label || isJust (kindOf (labelName label)) || closing label
 
 -- | The kind of criteria that a label or a heading opens a list of.
 kindOf :: Text -> Maybe CriterionKind
@@ -93,9 +98,18 @@ kindOf name
   | otherwise = Nothing
 
 -- | Whether a label or a heading closes a list of criteria: it names a
--- date, an amount, a description or the like.
+-- date, an amount, a description or the like, or work done before the
+-- proposal.
 closes :: Text -> Bool
 closes = matches closingLabel
+
+-- | Whether a label closes a list of criteria. Bold words of work done
+-- before the proposal close one only with a colon: without it
+-- (@**Already live** on DevNet@) they are the text of an item.
+closing :: Label -> Bool
+closing label = closes name && (labelColon label || not (matches priorStart name))
+  where
+    name = labelName label
 
 -- | Whether a table column holds criteria, by its header: deliverables,
 -- or acceptance criteria. A column of payments, amounts or dates holds
@@ -125,8 +139,16 @@ closingLabel :: Regex
 closingLabel =
   regexI
     ( "^(?:estimated|hard deadline|deadline|target date|due|focus|timeline|duration|payment|funding"
-        <> "|amount|budget|effort|description|notes?|status|repo|repository|release|dependencies|risks?)\\b"
+        <> "|amount|budget|effort|description|notes?|status|repo|repository|release|dependencies|risks?|"
+        <> priorWork
+        <> ")\\b"
     )
+
+-- | The words that say a list is of work done before the proposal
+-- (@Already shipped@, @Prior work@). As a pattern, to be matched without
+-- case.
+priorWork :: Text
+priorWork = "already (?:shipped|built|live|delivered)|prior work|previously delivered"
 
 notCriteria :: Regex
 notCriteria = regexI "\\b(?:payments?|paid|amount|funding|budget|price|cost|payout|deadline|date|timeline|cc)\\b"
@@ -142,6 +164,15 @@ deliverableColumn = regexI "\\bdeliverables?\\b(?! ?(?:type|format|category))"
 -- after them, and the rest of the line.
 boldLabel :: Regex
 boldLabel = regex "^\\*\\*([^*]{2,60}?)(:?)\\*\\*(:?)\\s*(.*)$"
+
+-- | Whether a name starts with the words of 'priorWork'.
+priorStart :: Regex
+priorStart = regexI ("^(?:" <> priorWork <> ")\\b")
+
+-- | The same for bold words of any length that start with 'priorWork',
+-- with a colon inside the marks or after them.
+priorLabel :: Regex
+priorLabel = regexI ("^\\*\\*((?:" <> priorWork <> ")\\b[^*]*?)(:?)\\*\\*(:?)(?:(?<=:)|(?<=:\\*\\*))\\s*(.*)$")
 
 -- | A capitalised name of a few words with its colon, and nothing else.
 wholeLabel :: Regex

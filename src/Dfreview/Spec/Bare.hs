@@ -19,7 +19,7 @@ import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
 import Dfreview.Regex (Regex, firstMatch, matches, regexI, replaceAll)
 import Dfreview.Spec.Draft (Draft (..), append, draft, finish, wrap)
-import Dfreview.Spec.Labels (Label (..), closes, isLabel, kindOf, labelOf)
+import Dfreview.Spec.Labels (Label (..), closes, closing, isLabel, kindOf, labelOf)
 import Dfreview.Spec.Page (Item (..), Line (..), leadOf)
 import Dfreview.Spec.Walk (Source)
 import Dfreview.Types.Milestone (CriterionKind (..))
@@ -86,7 +86,7 @@ bulletLine :: Int -> Item -> Bare -> Bare
 bulletLine n item b
   | Just rest <- acceptanceText content = acceptanceLine rest
   -- "* **Payment:** ..." is no deliverable, and what is nested under it is no part of the one before
-  | itemIndent item == 0, maybe False (closes . labelName) (labelOf True content) = ended b
+  | itemIndent item == 0, maybe False closing (labelOf True content) = ended b
   | itemIndent item == 0 = deliverableLine
   | otherwise = nestedLine
   where
@@ -172,10 +172,10 @@ labelUnderItem source from to = go from False
           (_, Bullet bullet) -> case labelOf True (itemContent bullet) of
             Just label | isJust (kindOf (labelName label)) -> itemIndent bullet > 0 && item
             found
-              | itemIndent bullet == 0 -> go (n + 1) (not (maybe False (closes . labelName) found))
+              | itemIndent bullet == 0 -> go (n + 1) (not (maybe False closing found))
               | otherwise -> go (n + 1) item
           (raw, Words) -> case labelOf False raw of
             Just label
               | isJust (kindOf (labelName label)) -> False
-              | labelColon label || closes (labelName label) -> go (n + 1) False
+              | labelColon label || closing label -> go (n + 1) False
             _ -> go (n + 1) item
