@@ -5,6 +5,7 @@
 -- @.github/dev-fund-reviewer/@, and change by pull request.
 module Dfreview.People
   ( parseReviewers
+  , sigDirectoryPath
   , parseTagging
   , parseGrants
   , loadFundLists
@@ -60,6 +61,12 @@ parseReviewers yaml sigDirectory = do
       | sigDirectoryPathOk path = Right ()
       | otherwise = Left ("reviewers.yml: " <> path <> " is not a path in the Fund repository")
 
+-- | The path, in the Fund's repository, of the SIG directory that
+-- reviewers.yml includes, when it includes one. A text that is not valid
+-- YAML includes none, and 'parseReviewers' refuses it.
+sigDirectoryPath :: Text -> Maybe Text
+sigDirectoryPath yaml = either (const Nothing) L.reviewersIncludeSig (decodeYaml "reviewers.yml" yaml)
+
 -- | Whether a relative path of the Fund repository may hold the SIG
 -- directory: a Markdown file that does not climb out of the repository.
 sigDirectoryPathOk :: Text -> Bool
@@ -113,7 +120,7 @@ buildPeople entries excluded teams roster =
       Person
         { personLogin = personLogin old
         , personName = personName new <|> personName old
-        , personRoles = personRoles old
+        , personRoles = personRoles old <> filter (`notElem` personRoles old) (personRoles new)
         , personOrgs = addOrgs (personOrgs new) (personOrgs old)
         , personTeam = personTeam new
         }
@@ -192,9 +199,11 @@ decodeYaml file yaml = case Yaml.decodeEither' (encodeUtf8 yaml) of
   Right value -> Right value
 
 -- | The three lists from the default branch of the Fund's repository. A list that is not there is empty.
+-- The SIG directory that reviewers.yml includes is read too, and must be there.
 loadFundLists :: GitHub -> IO (Either Text FundLists)
 loadFundLists gh = do
   reviewers <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/reviewers.yml"
+  sigDirectory <- traverse readIncluded (either (const Nothing) sigDirectoryPath reviewers)
   tagging <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/tagging.yml"
   grants <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/grantees.yml"
   tags <- case tagging of
@@ -203,7 +212,7 @@ loadFundLists gh = do
     Left why -> pure (Left (describeError why))
   pure $ do
     people <- case reviewers of
-      Right yaml -> parseReviewers yaml Nothing
+      Right yaml -> parseReviewers yaml =<< sequence sigDirectory
       Left GhNotFound -> Right (People Map.empty)
       Left why -> Left (describeError why)
     tagList <- tags
@@ -213,6 +222,7 @@ loadFundLists gh = do
       Left why -> Left (describeError why)
     pure FundLists{listsPeople = people, listsTagging = tagList, listsGrants = grantList}
   where
+    readIncluded path = first (\why -> path <> ": " <> describeError why) <$> ghRaw gh fundRepo "HEAD" (T.unpack path)
     -- every topic's pattern must compile, or the list is refused
     checkedTopics found = do
       problems <- mapM (compileRegex . tagRuleMatch) (taggingTopics found)
