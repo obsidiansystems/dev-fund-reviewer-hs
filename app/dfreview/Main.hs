@@ -34,12 +34,19 @@ import Dfreview.Marks (KindStats (..), MarkSummary (..), marksOfIssue)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, readFacts)
 import Dfreview.Types.People (FundLists (..))
 import Dfreview.Types.Run (Mode (..), Trigger (..))
+import GHC.IO.Encoding (setLocaleEncoding, utf8)
 import Options.Applicative
 import System.Environment (lookupEnv)
+import System.IO (hSetEncoding, stderr, stdout)
 import Text.Read (readMaybe)
 
 main :: IO ()
-main = join (customExecParser (prefs showHelpOnEmpty) (info (commands <**> helper) description))
+main = do
+  -- the comment holds characters that a machine with no UTF-8 locale cannot write
+  setLocaleEncoding utf8
+  hSetEncoding stdout utf8
+  hSetEncoding stderr utf8
+  join (customExecParser (prefs showHelpOnEmpty) (info (commands <**> helper) description))
   where
     description = progDesc "Milestone Review Bot for the Canton Development Fund"
 

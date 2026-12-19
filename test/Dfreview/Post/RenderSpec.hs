@@ -4,16 +4,20 @@
 module Dfreview.Post.RenderSpec (spec) where
 
 import Data.Map.Strict qualified as Map
+import Data.Set (Set)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Config (disclaimer)
 import Dfreview.Evidence.Checklist (Checklist (..))
+import Dfreview.Markdown (Link (..), links)
 import Dfreview.Post.Input (ReviewData (..))
+import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render
 import Dfreview.Post.Render.Notices (notices)
 import Dfreview.Post.Render.Sources (confirmedUrls, numberedSources, sourceWords)
+import Dfreview.State (withState)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , EvidenceArtifact (..)
@@ -38,9 +42,10 @@ import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.People (noTagging)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.Sandbox (Network (..), RunRecord (..), SandboxResult (..))
-import Dfreview.Types.State (emptyState)
+import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
 import Dfreview.Types.Writes (BoardOutcome (..), StartArtifact (..))
+import Dfreview.Write.Check (checkComment)
 import Test.Hspec
 import Test.Hspec qualified as H
 
@@ -201,6 +206,16 @@ review state verdicts =
     , reviewDailyRuns = 3
     }
 
+-- | The whole comment of a review whose one verdict cites a claim the
+-- second read confirmed at an address, and the addresses the posting
+-- policy allows it to link.
+citing :: Text -> (Text, Set Text)
+citing address = (withState (emptyState 12) (renderComment (review Open verdicts) confirmed), allowedLinks (review Open verdicts) confirmed)
+  where
+    source = claim{claimSources = [address]}
+    verdicts = [verdict "A1" Met "The SDK is published."]
+    confirmed = (rechecked verdicts){recheckedClaims = Map.fromList [(claimId source, source)]}
+
 spec :: H.Spec
 spec = do
   describe "renderComment" $ do
@@ -264,6 +279,24 @@ spec = do
       countOccurrences "@champ-one" closedBody `shouldBe` 0
       notices (review Closed []) `shouldSatisfy` elem note
 
+  describe "a link to a confirmed source" $ do
+    it "writes the letter after an @ of an npm address in its percent form, so that the posting checks read no mention" $ do
+      let (body, allowed) = citing "https://www.npmjs.com/package/@partylayer/sdk/v/0.16.0"
+      checkPublish 12 [] body Nothing `shouldBe` []
+      linkProblems allowed body `shouldBe` []
+      map linkUrl (links body) `shouldBe` ["https://www.npmjs.com/package/@%70artylayer/sdk/v/0.16.0"]
+
+    it "shows an address with an @ on another host as code" $ do
+      let (body, _) = citing "https://blog.example.org/@someone/the-guide"
+      checkPublish 12 [] body Nothing `shouldBe` []
+      links body `shouldBe` []
+      body `shouldSatisfy` T.isInfixOf "`https://blog.example.org/@someone/the-guide`"
+
+    it "links an address that holds a character reference as it was confirmed" $ do
+      let (body, allowed) = citing "https://docs.example.org/guide?part=2&amp;lang=en"
+      linkProblems allowed body `shouldBe` []
+      map linkUrl (links body) `shouldBe` ["https://docs.example.org/guide?part=2&amp;lang=en"]
+
   describe "fitComment" $ do
     it "closes an open fold and code fence before the cut note, keeping the counts and footer" $ do
       let long = "LONG" <> T.replicate 70_000 "x"
@@ -281,12 +314,20 @@ spec = do
               , ""
               , "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"
               ]
-          fitted = fitComment body
+          fitted = fitComment (emptyState 12) body
       fitted `shouldSatisfy` T.isInfixOf "</details>\n\n_Cut to fit a comment."
       fitted `shouldSatisfy` T.isInfixOf "**Counts per verdict:**"
       fitted `shouldSatisfy` T.isInfixOf "To mark a line wrong"
       fitted `shouldSatisfy` (not . T.isInfixOf "LONG")
       T.length fitted `shouldSatisfy` (< maxChars)
+
+    it "fits the whole comment, its marker and a long state line included, so that the writer accepts it" $ do
+      let state = (emptyState 12){stateRuns = [RunEntry{entryRun = run, entryAt = at, entryBy = Just "grantee-one", entryVia = ByCommand, entryCharged = True, entryRefunded = False} | run <- [1 .. 20]]}
+          passed = "- `256042` **A package link.** The package is on crates.io. MS-EVIDENCE, a tool rule"
+          -- 750 lines fit without the marker and the state line; 800 do not
+          body n = T.intercalate "\n" (replicate n passed <> ["", "**Counts per verdict:** Met 1 · Partly met 0.", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"])
+      checkComment (fitComment state (body 750)) `shouldBe` Right ()
+      checkComment (fitComment state (body 800)) `shouldBe` Right ()
 
   describe "sourceWords" $
     it "links a confirmed https address but shows a run's id, a Scan path and a code check's id as code" $ do
