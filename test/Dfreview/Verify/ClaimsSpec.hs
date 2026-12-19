@@ -423,6 +423,23 @@ spec = do
     it "is Stated for a link that opens on a listed host that answers every path" $ do
       claim <- checkClaimIn everyPathFacts listedPageCheck
       claimStanding claim `shouldBe` Stated
+    it "is Stated when a redirect led a link on a listed host to another host, and names the address that answered" $ do
+      claim <- checkClaim movedPageCheck
+      claimTrust claim `shouldBe` Web
+      claimStanding claim `shouldBe` Stated
+      claimSources claim `shouldBe` ["https://elsewhere.example/page"]
+    it "is Stated when a redirect that stayed on a listed host led a link to an address with a query, and names the address that answered" $ do
+      claim <- checkClaim searchPageCheck
+      claimTrust claim `shouldBe` Web
+      claimStanding claim `shouldBe` Stated
+      claimSources claim `shouldBe` ["https://example.org/search?q=old"]
+    it "is Stated when a redirect led a link on a listed host to a file of the delivered code" $ do
+      claim <- checkClaim movedToCodeCheck
+      claimTrust claim `shouldBe` Grantee
+      claimStanding claim `shouldBe` Stated
+    it "is Observed when a redirect led a link on a listed host to a listed third party's file" $ do
+      claim <- checkClaimIn facts movedToListedCheck
+      claimStanding claim `shouldBe` Observed
     it "is Observed for a merged pull request in a listed third party's repository" $ do
       claim <- checkClaimIn facts listedPullCheck
       claimStanding claim `shouldBe` Observed
@@ -684,6 +701,18 @@ teamPageCheck = linkCheck Pass "https://acme.example/blog/shipped"
 
 listedPageCheck :: Check
 listedPageCheck = linkCheck Pass "https://example.org/page"
+
+movedPageCheck :: Check
+movedPageCheck = (linkCheck Pass "https://example.org/moved"){checkUrl = Just "https://elsewhere.example/page"}
+
+searchPageCheck :: Check
+searchPageCheck = (linkCheck Pass "https://example.org/old"){checkUrl = Just "https://example.org/search?q=old"}
+
+movedToCodeCheck :: Check
+movedToCodeCheck = (linkCheck Pass "https://example.org/guide"){checkUrl = Just "https://github.com/acme/widget/blob/main/docs/guide.md"}
+
+movedToListedCheck :: Check
+movedToListedCheck = (linkCheck Pass "https://example.org/sdk"){checkUrl = Just "https://github.com/thirdparty/project/blob/main/docs/guide.md"}
 
 listedPullCheck :: Check
 listedPullCheck = linkCheck Pass "https://github.com/thirdparty/project/pull/12"

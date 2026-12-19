@@ -1,11 +1,32 @@
 -- | Tests of reading the addresses a report cites.
 module Dfreview.Checks.LinksSpec (spec) where
 
+import Data.Map.Strict qualified as Map
+import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Links (webFindings)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink)
+import Dfreview.Config.Limits (ReadLimits (..))
+import Dfreview.GitHub (newGitHub)
+import Dfreview.Http (Response (..), newHttp)
+import Dfreview.Markdown (Link (..))
+import Dfreview.Types.Check (Check (..))
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), SpecSource (..))
+import Dfreview.Types.Milestone qualified as Milestone
+import Dfreview.Workspace (localWorkspace)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
-spec = describe "classifyLink" $ do
+spec = do
+  describe "classifyLink" classifyLinkSpec
+  describe "webFindings" $
+    it "gives the check the address that answered after redirects, and keeps the cited one as its subject" $ do
+      input <- checkInput
+      let moved = Response{responseStatus = 200, responseBody = "", responseCut = False, responseUrl = "https://elsewhere.example/page", responseContentType = "text/html"}
+      [(checkSubject c, checkUrl c) | c <- webFindings input (Link "https://example.org/moved" "the page" 1) (Right moved)]
+        `shouldBe` [("https://example.org/moved", Just "https://elsewhere.example/page")]
+
+classifyLinkSpec :: Spec
+classifyLinkSpec = do
   it "reads a repository page" $
     classifyLink "https://github.com/acme/tool"
       `shouldBe` LinkRepo "acme/tool"
@@ -57,3 +78,22 @@ spec = describe "classifyLink" $ do
   it "reads a comment on the Fund's own issue, where attestations are often posted" $
     classifyLink "https://github.com/canton-foundation/canton-dev-fund/issues/12#issuecomment-345"
       `shouldBe` LinkIssueComment "canton-foundation/canton-dev-fund" 345
+
+-- | What the checks are given: no rules, limits of zero, no report and no
+-- delivered code.
+checkInput :: IO CheckInput
+checkInput = do
+  gitHub <- newGitHub
+  http <- newHttp 1000
+  workspace <- localWorkspace "." []
+  pure
+    CheckInput
+      { inputRules = Map.empty
+      , inputLimits = ReadLimits 0 0 0
+      , inputGitHub = gitHub
+      , inputHttp = http
+      , inputContext = Context (IssueRef 7 "Milestone 2" "https://github.com/canton-foundation/canton-dev-fund/issues/7" Open "") (Milestone.Spec FromProposal Nothing [] [] Nothing [] Nothing []) [] [] []
+      , inputWorkspace = workspace
+      , inputGrantees = []
+      , inputUnresolved = []
+      }

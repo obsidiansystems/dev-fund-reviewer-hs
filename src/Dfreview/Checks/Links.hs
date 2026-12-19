@@ -4,7 +4,7 @@
 -- check per link. Links past the read limit become one check that says how
 -- many were not read. Links into the Fund's own repository are not
 -- checked: they point at the issue and the proposal, not at evidence.
-module Dfreview.Checks.Links (linkChecks) where
+module Dfreview.Checks.Links (linkChecks, webFindings) where
 
 import Data.List (find)
 import Data.Text (Text)
@@ -147,11 +147,15 @@ registryCheck input link registry ecosystem name = do
     Right _ -> [finding input link Pass ("the package is on " <> registry) Nothing]
 
 webCheck :: CheckInput -> Link -> IO [Check]
-webCheck input link = do
-  answer <- httpGet (inputHttp input) (linkUrl link)
-  pure $ case answer of
+webCheck input link = webFindings input link <$> httpGet (inputHttp input) (linkUrl link)
+
+-- | The check of a link to a page on the web, from what reading the page
+-- gave: why it could not be read, or its answer.
+webFindings :: CheckInput -> Link -> Either Text Response -> [Check]
+webFindings input link answer =
+  case answer of
     Left why -> [unread input link why]
-    Right response -> case responseStatus response of
+    Right response -> map (answeredAt (responseUrl response)) $ case responseStatus response of
       status
         | status >= 200 && status < 300 -> [finding input link Pass "link opens" Nothing]
         | status == 401 || status == 403 ->
@@ -160,6 +164,9 @@ webCheck input link = do
             [finding input link Fail "The delivery report cites it, but the page is gone." (Just Absent)]
         | otherwise ->
             [finding input link Unverified ("the page answered " <> T.pack (show status)) Nothing]
+  where
+    -- a reader sees the page at the address that answered, after redirects
+    answeredAt answered c = c{checkUrl = Just answered}
 
 -- | A check about one link, at the link's line and address.
 finding :: CheckInput -> Link -> Status -> Text -> Maybe CheckCode -> Check

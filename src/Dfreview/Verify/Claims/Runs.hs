@@ -158,7 +158,7 @@ checkStanding facts check = case checkStatus check of
 -- what it read.
 checkTargets :: Facts -> Check -> [Target]
 checkTargets facts check
-  | checkRule check == "MS-EVIDENCE" = maybeToList (checkUrl check >>= linkRepo . classifyLink >>= targetOf facts)
+  | checkRule check == "MS-EVIDENCE" = maybeToList (linkRepo (classifyLink (checkSubject check)) >>= targetOf facts)
   | checkRule check `elem` ["MS-VERSION", "MS-ONCHAIN"] = []
   | otherwise = maybe (contextTargets (factsContext facts)) (: []) (targetOf facts (checkSubject check))
 
@@ -172,17 +172,22 @@ countedCheck check = maybe False (\tests -> countedTests tests > 0 && testsFaile
 -- commit, and a merged pull request in a known third party's repository
 -- on that party's merge. A link that opens on a host that answers every
 -- path with its home page shows only that the host is up, so that host is
--- no third party's for a link check.
+-- no third party's for a link check. A link that a redirect led to another
+-- address rests as well on the page at the address that answered.
 checkTrust :: Facts -> Check -> Trust
 checkTrust facts check
   | checkRule check == "MS-RUN" = Harness
   | checkRule check `elem` ["MS-DELIVERY", "MS-CLAIM", "MS-CI"] = Grantee
   | checkRule check == "MS-EVIDENCE"
-  , Just url <- checkUrl check
-  , not (offPage (classifyLink url)) =
-      trustOfUrl parties{thirdPartyHosts = filter (`notElem` thirdPartyEveryPath parties) (thirdPartyHosts parties)} delivered url
+  , Just answered <- checkUrl check
+  , not (offPage (classifyLink cited)) =
+      -- a redirect can lead a third party's address to a page the team writes
+      if trustOf cited == Independent then trustOf answered else trustOf cited
   | otherwise = Independent
   where
+    -- a link check's subject is the address the report cites
+    cited = checkSubject check
+    trustOf = trustOfUrl parties{thirdPartyHosts = filter (`notElem` thirdPartyEveryPath parties) (thirdPartyHosts parties)} delivered
     parties = factsThirdParties facts
     delivered = map targetRepo (contextTargets (factsContext facts))
     offPage = \case
