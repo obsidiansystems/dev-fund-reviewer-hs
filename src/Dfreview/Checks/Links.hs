@@ -29,7 +29,7 @@ import Dfreview.Registry (versionHistory)
 import Dfreview.Text (day, lineRange, plural)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Claim (Ecosystem (..))
-import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
+import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), reportTime)
 import Dfreview.Workspace (workspaceFiles)
 import GHC.Clock (getMonotonicTime)
 import Network.HTTP.Types.URI (urlEncode)
@@ -145,25 +145,26 @@ commitOf :: Target -> Text
 commitOf target = targetRepo target <> " at " <> T.take 12 (targetSha target)
 
 -- | A pull request a comment of the report cites, judged by the line it
--- stands on and by whether it was closed before the comment was posted.
+-- stands on and by whether it was closed before the comment was posted or
+-- last changed.
 pullCheck :: CheckInput -> ReportComment -> Link -> Text -> Int -> IO [Check]
 pullCheck input comment link repo number = do
   answer <- getPull (inputGitHub input) repo number
   pure $ case answer of
     Left err -> [unread input link (describeError err)]
     Right pull ->
-      let (status, detail) = pullVerdict (reportCreatedAt comment) said (pullState pull) (pullClosedAt pull)
+      let (status, detail) = pullVerdict (reportTime comment) said (pullState pull) (pullClosedAt pull)
        in [finding input link status detail Nothing]
   where
     said = fromMaybe "" (lineRange (linkLine link) (linkLine link) (ownText (reportBody comment)))
 
 -- | What a cited pull request shows, from when the comment that cites it
--- was posted, the line it stands on, its state and when it was closed,
--- which for a merged one is when it was merged. Merged passes, and says so
--- when the merge came after the comment was posted; open is not merged yet.
+-- was posted or last changed, the line it stands on, its state and when it
+-- was closed, which for a merged one is when it was merged. Merged passes,
+-- and says so when the merge came after that time; open is not merged yet.
 -- Closed without merging passes where the line says so, as a report may
--- cite one on purpose, and is a finding only when it was closed before the
--- comment was posted: one closed later may have been open then.
+-- cite one on purpose, and is a finding only when it was closed before
+-- that time: one closed later may have been open then.
 pullVerdict :: UTCTime -> Text -> PullState -> Maybe UTCTime -> (Status, Text)
 pullVerdict posted said state closedAt = case state of
   PullMerged
