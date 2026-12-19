@@ -3,7 +3,7 @@ module Dfreview.Checks.LinksSpec (spec) where
 
 import Data.Either (isLeft)
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Checks.Links (notCheckedDetail, pullVerdict)
+import Dfreview.Checks.Links (issueState, notCheckedDetail, pullVerdict)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, needsRefNames, splitRef)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Types.Check (Status (..))
@@ -42,6 +42,10 @@ spec = do
     it "passes one closed without merging where its line says so" $
       fst (pullVerdict (onDay 10) "On [#60](https://github.com/acme/tool/pull/60) the maintainers asked for another source. That PR was closed unmerged." PullClosed (Just (onDay 5)))
         `shouldBe` Pass
+  describe "issueState" $
+    it "says whether a cited issue is open, and when it was closed, after the report was posted where it was" $
+      map (uncurry (issueState (onDay 10))) [(True, Nothing), (False, Just (onDay 5)), (False, Just (onDay 15)), (False, Nothing)]
+        `shouldBe` ["the issue is open", "the issue was closed on 2026-10-05", "the issue was closed on 2026-10-15, after the report was posted", "the issue is closed; GitHub gives no time for the close"]
 
 classifyLinkSpec :: Spec
 classifyLinkSpec = do

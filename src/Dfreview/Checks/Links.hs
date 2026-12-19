@@ -5,7 +5,7 @@
 -- for links has passed, become one check that says how many were not read
 -- and why. Links into the Fund's own repository are not checked: they
 -- point at the issue and the proposal, not at evidence.
-module Dfreview.Checks.Links (linkChecks, notCheckedDetail, pullVerdict) where
+module Dfreview.Checks.Links (linkChecks, notCheckedDetail, pullVerdict, issueState) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.List (find)
@@ -21,7 +21,7 @@ import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, needsRefNames
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (check)
-import Dfreview.GitHub (GhError (..), GitHub, Pull (..), PullState (..), describeError, getPull, ghExists, ghGet)
+import Dfreview.GitHub (GhError (..), GitHub, Issue (..), Pull (..), PullState (..), describeError, getIssue, getPull, ghExists, ghGet)
 import Dfreview.Http (Response (..), httpGet)
 import Dfreview.Markdown (Link (..), links, ownText)
 import Dfreview.Regex (Regex, matches, regexI)
@@ -78,7 +78,7 @@ linkCheck input comment (link, kind)
       LinkRepo repo -> existsCheck input link kind ("repos/" <> repo)
       LinkCommit repo sha -> existsCheck input link kind ("repos/" <> repo <> "/commits/" <> sha)
       LinkRelease repo tag -> existsCheck input link kind ("repos/" <> repo <> "/releases/tags/" <> tag)
-      LinkIssue repo number -> existsCheck input link kind ("repos/" <> repo <> "/issues/" <> T.pack (show number))
+      LinkIssue repo number -> issueCheck input comment link repo number
       LinkIssueComment repo ident ->
         existsCheck input link kind ("repos/" <> repo <> "/issues/comments/" <> T.pack (show ident))
       LinkActionRun repo ident ->
@@ -181,6 +181,28 @@ pullVerdict posted said state closedAt = case state of
 -- not merged, as in "closed unmerged" and "superseded by".
 closedWords :: Regex
 closedWords = regexI "\\b(closed|unmerged|not merged|superseded|declined|rejected|abandoned)\\b"
+
+-- | An issue a comment of the report cites, read as its pull request when
+-- it is one.
+issueCheck :: CheckInput -> ReportComment -> Link -> Text -> Int -> IO [Check]
+issueCheck input comment link repo number = do
+  answer <- getIssue (inputGitHub input) repo number
+  case answer of
+    Right issue
+      | issueIsPull issue -> pullCheck input comment link repo number
+      | otherwise -> pure [finding input link Pass (issueState (reportTime comment) (issueOpen issue) (issueClosedAt issue)) Nothing]
+    Left GhNotFound -> gone input link repo
+    Left err -> pure [unread input link (describeError err)]
+
+-- | What a cited issue shows, from when the comment that cites it was
+-- posted or last changed: whether it is open, and when it was closed. An
+-- open one is no finding, as a report may cite one as a known limitation.
+issueState :: UTCTime -> Bool -> Maybe UTCTime -> Text
+issueState posted open closedAt
+  | open = "the issue is open"
+  | Just closed <- closedAt, closed > posted = "the issue was closed on " <> day closed <> ", after the report was posted"
+  | Just closed <- closedAt = "the issue was closed on " <> day closed
+  | otherwise = "the issue is closed; GitHub gives no time for the close"
 
 existsCheck :: CheckInput -> Link -> LinkKind -> Text -> IO [Check]
 existsCheck input link kind path = do
