@@ -18,6 +18,7 @@ module Dfreview.Spec.Page
   , leadOf
   ) where
 
+import Control.Applicative ((<|>))
 import Data.Char (isDigit, isSpace)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -59,7 +60,8 @@ pageOf text =
     }
   where
     -- the two Unicode line separators would end a line in the middle of a sentence
-    view = T.map (\c -> if c == '\x2028' || c == '\x2029' then ' ' else c) (Md.visible text)
+    lineSep c = c == '\x2028' || c == '\x2029'
+    view = T.map (\c -> if lineSep c then ' ' else c) (Md.visible text)
     shown = V.fromList (map (T.dropWhileEnd (== '\r')) (T.splitOn "\n" view))
     blocks = Md.outline view
     tables = Md.outlineTables blocks
@@ -140,12 +142,14 @@ leadOf = T.length . T.takeWhile isSpace
 -- | What follows the marker of a list item on its first line: a hyphen, a
 -- plus sign or an asterisk, or a number with a full stop or a bracket.
 afterMarker :: Text -> Maybe Text
-afterMarker line = case T.uncons line of
-  Just (c, rest) | c `elem` ("-+*" :: String) -> content rest
-  _ -> case T.uncons afterDigits of
-    Just (c, rest) | not (T.null digits), c `elem` (".)" :: String) -> content rest
-    _ -> Nothing
+afterMarker line = bulletMarker <|> numberedMarker
   where
+    bulletMarker = case T.uncons line of
+      Just (c, rest) | c `elem` ("-+*" :: String) -> content rest
+      _ -> Nothing
+    numberedMarker = case T.uncons afterDigits of
+      Just (c, rest) | not (T.null digits), c `elem` (".)" :: String) -> content rest
+      _ -> Nothing
     (digits, afterDigits) = T.span isDigit line
     content rest = case T.uncons rest of
       Nothing -> Just ""

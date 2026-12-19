@@ -22,11 +22,10 @@ import Dfreview.Config (fundRepo, rootFile)
 import Dfreview.Config.Limits (ReadLimits, limitsReads)
 import Dfreview.Evidence.Checklist (Checklist (..), loadChecklist)
 import Dfreview.Fingerprint (reportHash)
-import Dfreview.GitHub (Comment (..), Issue (..), describeError, getComments, getIssue)
+import Dfreview.GitHub (Comment (..), GhError, GitHub, Issue (..), describeError, getComments, getIssue)
 import Dfreview.Job.Env (Env (..))
 import Dfreview.Markdown (linkUrl, links, ownText)
 import Dfreview.Spec (loadSpec)
-import Dfreview.Text (lower)
 import Dfreview.Types.Milestone
   ( IssueRef (..)
   , IssueState (..)
@@ -75,19 +74,19 @@ data CollectedRequirements = CollectedRequirements
 -- delegating to three focused sub-steps.
 collectRequirements :: Env -> StartArtifact -> IO CollectedRequirements
 collectRequirements env start = do
-  (checklist, gd) <- concurrently (collectForEvidence env) (collectForGates env start)
-  let grantees = map lower (startGrantees start)
+  (checklist, gd@GatesData{gdIssue = issue}) <- concurrently (collectForEvidence env) (collectForGates env start)
+  let grantees = map T.toLower (startGrantees start)
       cd = collectForChecks (limitsReads (envLimits env)) grantees gd
       notes = gdNotes gd <> cdNotes cd
-      hash = reportHash (startIssue start) (issueBody (gdIssue gd)) (cdReports cd)
+      hash = reportHash (startIssue start) (issueBody issue) (cdReports cd)
   pure
     CollectedRequirements
-      { reqsIssue = gdIssue gd
+      { reqsIssue = issue
       , reqsAllComments = gdAllComments gd
       , reqsGrantees = grantees
       , reqsNotes = notes
       , reqsHash = hash
-      , reqsIssueRef = issueRefOf (gdIssue gd)
+      , reqsIssueRef = issueRefOf issue
       , reqsSpec = gdSpec gd
       , reqsReports = cdReports cd
       , reqsLaterComments = cdLaterComments cd
@@ -124,12 +123,18 @@ data GatesData = GatesData
   }
 
 collectForGates :: Env -> StartArtifact -> IO GatesData
-collectForGates env start = do
-  issueNow <- readIssueOr env (startIssue start)
-  (issue, issueNotes) <- issueAsOf (envGitHub env) (startAsOf start) issueNow
-  allComments <- readCommentsOr env (startIssue start)
-  (comments, commentNotes) <- asOfCutoff (envGitHub env) (startAsOf start) allComments
-  spec <- loadSpec (envGitHub env) (startAsOf start) issue
+collectForGates (Env{envGitHub}) (StartArtifact{startIssue, startAsOf}) = do
+  let issueChain = do
+        issueNow <- readIssueOr envGitHub startIssue
+        (issue, issueNotes) <- issueAsOf envGitHub startAsOf issueNow
+        spec <- loadSpec envGitHub startAsOf issue
+        pure (issue, issueNotes, spec)
+      commentChain = do
+        allComments <- readCommentsOr envGitHub startIssue
+        (comments, commentNotes) <- asOfCutoff envGitHub startAsOf allComments
+        pure (allComments, comments, commentNotes)
+  ((issue, issueNotes, spec), (allComments, comments, commentNotes)) <-
+    concurrently issueChain commentChain
   pure
     GatesData
       { gdIssue = issue
@@ -212,15 +217,14 @@ linksOfReport = map linkUrl . links . ownText . reportBody
 proposalTextOf :: Spec -> Text
 proposalTextOf = maybe "" proposalText . specProposal
 
+orFail :: Either GhError a -> IO a
+orFail = either (fail . T.unpack . describeError) pure
+
 -- | The issue as GitHub has it; the job cannot go on without it.
-readIssueOr :: Env -> Int -> IO Issue
-readIssueOr env issueNo = do
-  answer <- getIssue (envGitHub env) fundRepo issueNo
-  either (fail . T.unpack . describeError) pure answer
+readIssueOr :: GitHub -> Int -> IO Issue
+readIssueOr github issueNo = orFail =<< getIssue github fundRepo issueNo
 
 -- | The comments of the issue, oldest first; the job cannot go on without
 -- them.
-readCommentsOr :: Env -> Int -> IO [Comment]
-readCommentsOr env issueNo = do
-  answer <- getComments (envGitHub env) fundRepo issueNo
-  either (fail . T.unpack . describeError) pure answer
+readCommentsOr :: GitHub -> Int -> IO [Comment]
+readCommentsOr github issueNo = orFail =<< getComments github fundRepo issueNo

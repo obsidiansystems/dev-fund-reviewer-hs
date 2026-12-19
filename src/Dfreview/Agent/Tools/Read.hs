@@ -32,7 +32,7 @@ import Dfreview.Agent.Tools.Common (dataBlock, textField, toolOf, window)
 import Dfreview.Markdown (visible)
 import Dfreview.Regex (allMatches, captures, regex, regexI)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
-import Dfreview.Verify.Sources (Facts (..), sourceFile, sourcePage, sourceReleases, sourceScan, sourceSearch, sourceVersions)
+import Dfreview.Verify.Sources (Facts (..), sourceFile, sourceFiles, sourcePage, sourceReleases, sourceScan, sourceSearch, sourceVersions)
 import Text.Read (readMaybe)
 
 -- | The read tools, in the order the prompts name them.
@@ -121,10 +121,14 @@ searchCodeTool =
     ["repo", "words"]
     False
     ( \state input -> do
-        hits <- sourceSearch (agentSources state) (textField input "repo") (textField input "words")
-        let searches = agentSearches state + 1
-            ident = T.pack ("s" <> show searches)
-        pure (state{agentSearches = searches}, searchAnswer ident hits)
+        let repo = textField input "repo"
+        case sourceFiles (agentSources state) repo of
+          Nothing -> pure (state, object ["error" .= ("the review read no repository named " <> repo)])
+          Just _ -> do
+            hits <- sourceSearch (agentSources state) repo (textField input "words")
+            let searches = agentSearches state + 1
+                ident = T.pack ("s" <> show searches)
+            pure (state{agentSearches = searches}, searchAnswer ident hits)
     )
 
 -- | The published versions of a package, with their publish times.

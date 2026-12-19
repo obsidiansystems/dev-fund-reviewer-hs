@@ -7,14 +7,16 @@ module Dfreview.Verify.Claims.Texts
   , verifyReportText
   , verifySpecText
   , verifyNotVerifiable
+  , onlySearchesMade
   ) where
 
+import Data.Char (isDigit)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (visible)
-import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim, reasonCode)
+import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), reasonCode)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), Target (..))
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
@@ -95,10 +97,12 @@ verifySpecText _ facts input doc from to = case doc of
 
 -- | The claim that something cannot be verified, with the reason and the
 -- searches made. A search that found nothing names at least one search.
+-- Each search is named by its id, @s@ and a number.
 verifyNotVerifiable :: Sources -> Facts -> ClaimInput -> Reason -> [Text] -> IO (Either Text VerifiedClaim)
 verifyNotVerifiable _ _ input reason searched
   | reason == NotFoundAfterSearch && null searched =
       pure (Left "NOT_FOUND_AFTER_SEARCH needs the ids of the searches that answered and found nothing")
+  | not (all isSearchId searched) = pure (Left searchIdsOnly)
   | otherwise =
       pure
         ( Right
@@ -115,6 +119,23 @@ verifyNotVerifiable _ _ input reason searched
     searchedWords = case searched of
       [] -> ""
       ids -> " after " <> T.intercalate ", " ids
+
+-- | The claim, refused when its searched list holds anything but the ids
+-- of the searches made, @s1@ up to the count given.
+onlySearchesMade :: Int -> VerifiedClaim -> Either Text VerifiedClaim
+onlySearchesMade count claim
+  | NotVerifiable _ searched <- claimInput claim, any (`notElem` made) searched = Left searchIdsOnly
+  | otherwise = Right claim
+  where
+    made = [T.pack ("s" <> show n) | n <- [1 .. count]]
+
+isSearchId :: Text -> Bool
+isSearchId ident = case T.stripPrefix "s" ident of
+  Just digits -> not (T.null digits) && T.all isDigit digits
+  Nothing -> False
+
+searchIdsOnly :: Text
+searchIdsOnly = "searched holds only the search_id values that search_code returned"
 
 reasonWords :: Reason -> Text
 reasonWords reason = "not verifiable: " <> reasonCode reason

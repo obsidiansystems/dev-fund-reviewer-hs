@@ -77,6 +77,9 @@ verifyName sources facts input repo name present
   | T.null (T.strip name) = pure (Left "a name to search for is needed")
   | otherwise = case targetOf facts repo of
       Nothing -> pure (Left (repo <> " is not a delivered repository in this review"))
+      -- a search in code that was not read finds nothing, which shows no absence
+      Just target
+        | Nothing <- sourceFiles sources (targetRepo target) -> pure (Left ("the delivered code of " <> targetRepo target <> " could not be read"))
       Just target -> do
         hits <- sourceSearch sources (targetRepo target) name
         let good = wholeWordHits name hits

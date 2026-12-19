@@ -33,8 +33,8 @@ data AgentState = AgentState
   , agentMappings :: [Mapping]
   , agentQueued :: [QueuedRun]
   , agentSearches :: Int
-  -- ^ How many searches this review has made; a NOT_VERIFIABLE claim's
-  -- searches are counted against a cap.
+  -- ^ How many searches the passes that share this state have made. A
+  -- NOT_VERIFIABLE claim recorded with this state may cite only their ids.
   , agentFinished :: Bool
   , agentRunsOpen :: Bool
   -- ^ Whether the test environment still takes runs; False once its

@@ -1,8 +1,8 @@
 -- | The job that reads the runs and tries to break each verdict: it reads
 -- the start, the code checks, the investigate artifact and, when there is
--- one, the test host's signed result; it runs the runs pass when anything
--- ran, then the refute pass, and writes @assess.json@ from the pure
--- 'finishAssessment'.
+-- one, the test host's signed result; it runs the runs pass when a run was
+-- asked for or has a record, then the refute pass, and writes
+-- @assess.json@ from the pure 'finishAssessment'.
 module Dfreview.Job.Assess (assessJob) where
 
 import Data.Map.Strict qualified as Map
@@ -62,8 +62,8 @@ assessJob env allowUnsigned = do
               }
           deadline = startDeadline start
           transcript = envDir env </> "assess.transcript.jsonl"
-      -- The runs pass only when something ran; the refute pass always.
-      runsResult <- runsPass (envRoot env) model (budgetFor (envLimits env) deadline spend) runsCaps transcript (checksChecks checks) runs state0
+      -- The runs pass only when a run was asked for or has a record; the refute pass always.
+      runsResult <- runsPass (envRoot env) model (budgetFor (envLimits env) deadline spend) runsCaps transcript (checksChecks checks) queued runs state0
       let afterRuns = maybe state0 resultState runsResult
           spendAfterRuns = maybe spend (\result -> addPass (passCostOf "runs" result) spend) runsResult
       refute <- refutePass (envRoot env) model (budgetFor (envLimits env) deadline spendAfterRuns) refuteCaps transcript afterRuns

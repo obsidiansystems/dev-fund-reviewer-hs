@@ -116,8 +116,8 @@ data ThirdParties = ThirdParties
 
 instance FromJSON ThirdParties where
   parseJSON = withObject "third parties" $ \o -> do
-    owners <- o .: "github" >>= mapM (\e -> T.toLower <$> e .: "owner")
-    hosts <- o .: "hosts" >>= mapM (\e -> T.toLower <$> e .: "host")
+    owners <- o .: "github" >>= mapM (fmap T.toLower . (.: "owner"))
+    hosts <- o .: "hosts" >>= mapM (fmap T.toLower . (.: "host"))
     pure ThirdParties{thirdPartyOwners = owners, thirdPartyHosts = hosts}
 
 -- | @config/third-parties.json@.
@@ -134,7 +134,7 @@ data HostKey = HostKey
   }
   deriving stock (Eq, Show)
 
-newtype HostKeys = HostKeys [HostKey]
+newtype HostKeys = HostKeys {getHostKeys :: [HostKey]}
 
 instance FromJSON HostKeys where
   parseJSON = withObject "test host keys" $ \o -> do
@@ -149,6 +149,4 @@ instance FromJSON HostKeys where
 -- | The keys a review accepts a test result from. Empty until the host is
 -- set up: a review on GitHub then uses no build or test result.
 loadHostKeys :: Root -> IO [HostKey]
-loadHostKeys root = do
-  HostKeys keys <- loadJson root "config/test-host.json"
-  pure keys
+loadHostKeys root = getHostKeys <$> loadJson root "config/test-host.json"

@@ -42,18 +42,13 @@ proposalFiles files =
       matches (regexI "^(?:proposals|rfps)/.+\\.md$") (pullFilePath f)
         && pullFileStatus f /= "removed"
         && not (matches (regexI "(?:^|/)(?:_template|readme)\\.md$") (pullFilePath f))
-    rank (i, f) =
-      ( if pullFileStatus f == "added"
-          then 0 :: Int
-          else
-            if Just i == firstProposals
-              then 1
-              else
-                if pullFileStatus f == "renamed"
-                  then 2
-                  else 3
-      , i
-      )
+    rank (i, f) = (priority, i)
+      where
+        priority
+          | pullFileStatus f == "added" = 0 :: Int
+          | Just i == firstProposals = 1
+          | pullFileStatus f == "renamed" = 2
+          | otherwise = 3
 
 -- | The value of a labelled field of a proposal, such as @Champion@: a line
 -- @**Champion:** name@ or a two-cell table row. The label is read without case

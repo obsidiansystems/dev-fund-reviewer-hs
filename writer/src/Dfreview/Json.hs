@@ -26,6 +26,7 @@ import Data.Aeson qualified as Aeson
 import Data.Aeson.Encode.Pretty qualified as Pretty
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Builder (Builder)
@@ -107,6 +108,4 @@ encodePretty value = BL.toStrict (Pretty.encodePretty' config value) <> "\n"
 readJsonFile :: FromJSON a => FilePath -> IO (Either Text a)
 readJsonFile path = do
   bytes <- BS.readFile path
-  pure $ case eitherDecodeStrict' bytes of
-    Left err -> Left (T.pack path <> ": " <> T.pack err)
-    Right value -> Right value
+  pure $ first (\err -> T.pack path <> ": " <> T.pack err) (eitherDecodeStrict' bytes)

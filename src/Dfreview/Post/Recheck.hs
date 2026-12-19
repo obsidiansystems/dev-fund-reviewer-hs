@@ -4,7 +4,8 @@
 -- what is left.
 --
 -- A claim that fails the second read, or that reads with another standing
--- than the model pass recorded, is dropped. A verdict that lost a claim, or
+-- than the model pass recorded, is dropped, and so is a Scan fact whose
+-- value is not the one the model pass recorded. A verdict that lost a claim, or
 -- that no longer passes the verdict rules on the claims that passed,
 -- becomes Can't verify with the ids that are gone. A verdict the refute
 -- pass never looked at is Can't verify too, whatever its claims say.
@@ -23,7 +24,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Types.Claim (VerifiedClaim (..), claimIdOf)
+import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), claimIdOf)
 import Dfreview.Types.Milestone (Criterion)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..))
 import Dfreview.Verify.Claims (verifyClaim)
@@ -72,8 +73,11 @@ keptClaims :: [Text] -> [Dropped] -> [Text]
 keptClaims cited dropped = [ident | ident <- cited, ident `notElem` map droppedId dropped]
 
 -- | Check every claim the verdicts cite again. A claim that fails, that is
--- not among the assessment's claims, or that reads with another standing
--- than the one recorded, is dropped with why.
+-- not among the assessment's claims, whose id is not the hash of its
+-- location, or that reads with another standing than the one recorded, is
+-- dropped with why. A Scan fact names a path and a pointer but not the
+-- value there, so it is dropped too when that value is not the one
+-- recorded.
 recheck :: Sources -> Facts -> [Criterion] -> Assessment -> IO Rechecked
 recheck sources facts criteria assessment = do
   let cited = nub (concatMap verdictClaims (assessmentVerdicts assessment))
@@ -102,6 +106,9 @@ recheck sources facts criteria assessment = do
                               <> T.pack (show (claimStanding fresh))
                           )
                       )
+                | ScanFact{} <- claimInput claim
+                , claimSummary fresh /= claimSummary claim ->
+                    Left (droppedFor ident ("its value changed: " <> claimSummary fresh))
                 | otherwise -> Right fresh
     droppedFor ident why = Dropped{droppedId = ident, droppedWhy = why}
 

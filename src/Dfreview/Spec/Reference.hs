@@ -34,7 +34,7 @@ proposalPrs :: Text -> Text -> [Int]
 proposalPrs title body =
   take 3 (nubOrd (titlePrs <> bodyPrs))
   where
-    titlePrs = concatMap (mapMaybe readInt) (take 1 (allCaptures (regexI "#(\\d+)") title))
+    titlePrs = maybe [] (mapMaybe readInt) (listToMaybe (allCaptures (regexI "#(\\d+)") title))
     bodyPrs =
       concatMap (mapMaybe readInt) (allCaptures (regexI "canton-dev-fund/(?:pull|issues)/(\\d+)") (Md.visible body))
     readInt = readMaybe . T.unpack
@@ -64,7 +64,7 @@ numKey :: Text -> Text
 numKey number = T.intercalate "." (map partKey (T.splitOn "." number))
   where
     partKey part
-      | not (T.null part) && T.all isDigit part = maybe part (T.pack . show) (readMaybe (T.unpack part) :: Maybe Integer)
+      | T.all isDigit part = maybe part (T.pack . show) (readMaybe (T.unpack part) :: Maybe Integer)
       | otherwise = T.toLower part
 
 -- | Milestone numbers in reading order: @"2"@ before @"10"@, @"3a"@ before
@@ -79,10 +79,18 @@ data Piece = Mark Text | Digits Integer | Letters Text
 pieces :: Text -> [Piece]
 pieces text = case T.uncons text of
   Nothing -> []
-  Just (c, _)
-    | isDigit c -> let (run, rest) = T.span isDigit text in Digits (fromMaybe 0 (readMaybe (T.unpack run))) : pieces rest
-    | isAlpha c -> let (run, rest) = T.span isAlpha text in Letters run : pieces rest
-    | otherwise -> let (run, rest) = T.break (\x -> isDigit x || isAlpha x) text in Mark run : pieces rest
+  Just (c, _) ->
+    let (run, rest) = spanBy c
+     in mkPiece c run : pieces rest
+  where
+    spanBy c
+      | isDigit c = T.span isDigit text
+      | isAlpha c = T.span isAlpha text
+      | otherwise = T.break (\x -> isDigit x || isAlpha x) text
+    mkPiece c run
+      | isDigit c = Digits (fromMaybe 0 (readMaybe (T.unpack run)))
+      | isAlpha c = Letters run
+      | otherwise = Mark run
 
 -- | The milestones that a range or a list after a first number names.
 data Several = Several
@@ -114,7 +122,7 @@ listAfter first rest0 plural = go [first] 0 False rest0
         | not (stops spaced slash list word number) ->
             let taken' = taken + T.length whole
                 rest' = T.drop (T.length whole) rest
-                ranged = not (T.null tight && T.null to && T.null spaced)
+                ranged = any (not . T.null) [tight, to, spaced]
                 range = rangeAfter (maybe first snd (unsnoc numbers)) number
                 (numbers', unread')
                   | unread = (numbers, True)
@@ -135,6 +143,9 @@ listAfter first rest0 plural = go [first] 0 False rest0
 maxSeveral :: Int
 maxSeveral = 10
 
+readDigits :: Text -> Maybe Integer
+readDigits n = if T.all isDigit n then readMaybe (T.unpack n) else Nothing
+
 -- | The milestones after the first up to the second of a range. The two
 -- ends must share every part but the last, which is a whole number in
 -- both and does not run backwards: @5.1@ to @5.3@ gives @5.2@ and @5.3@.
@@ -142,15 +153,12 @@ rangeAfter :: Text -> Text -> Maybe [Text]
 rangeAfter a b = do
   (headA, lastA) <- unsnoc (T.splitOn "." a)
   (headB, lastB) <- unsnoc (T.splitOn "." b)
-  from <- whole lastA
-  to <- whole lastB
+  from <- readDigits lastA
+  to <- readDigits lastB
+  let prefix = T.concat (map (<> ".") headA)
   if length headA == length headB && map numKey headA == map numKey headB && to >= from
-    then Just [T.concat (map (<> ".") headA) <> T.pack (show k) | k <- take (maxSeveral + 1) [from + 1 .. to]]
+    then Just [prefix <> T.pack (show k) | k <- take (maxSeveral + 1) [from + 1 .. to]]
     else Nothing
-  where
-    whole part
-      | not (T.null part) && T.all isDigit part = readMaybe (T.unpack part) :: Maybe Integer
-      | otherwise = Nothing
 
 -- | What joins two milestones of a range or a list, then an optional @M@
 -- or @Milestone@, an optional @#@ and the next number. The groups: a tight
@@ -208,8 +216,9 @@ sameTitle a b
 severalNamed :: [Text] -> Text
 severalNamed numbers = "Milestones " <> if run then firstToLast else andList numbers
   where
-    values = mapM (\n -> if T.all isDigit n then readMaybe (T.unpack n) :: Maybe Integer else Nothing) numbers
-    run = length numbers > 2 && maybe False (\vs -> and (zipWith (\v w -> w == v + 1) vs (drop 1 vs))) values
+    values = mapM readDigits numbers
+    run = length numbers > 2 && maybe False consecutive values
+    consecutive vs = and (zipWith (\v w -> w == v + 1) vs (drop 1 vs))
     firstToLast = case (numbers, unsnoc numbers) of
       (first : _, Just (_, final)) -> first <> " to " <> final
       _ -> ""
