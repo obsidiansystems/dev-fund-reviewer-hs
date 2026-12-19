@@ -2,8 +2,11 @@
 module Dfreview.Checks.LinksSpec (spec) where
 
 import Data.Either (isLeft)
-import Dfreview.Checks.Links (notCheckedDetail)
+import Data.Time (UTCTime (..), fromGregorian)
+import Dfreview.Checks.Links (notCheckedDetail, pullVerdict)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, needsRefNames, splitRef)
+import Dfreview.GitHub (PullState (..))
+import Dfreview.Types.Check (Status (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
@@ -26,6 +29,19 @@ spec = do
       notCheckedDetail 3 0 `shouldBe` "3 links of the delivery report were not checked, past the read limit."
       notCheckedDetail 0 2 `shouldBe` "2 links of the delivery report were not checked, past the ten minutes the links are given."
       notCheckedDetail 3 2 `shouldBe` "5 links of the delivery report were not checked, past the read limit or the ten minutes the links are given."
+  describe "pullVerdict" $ do
+    it "fails a pull request closed without merging before the report was posted, though its line calls it merged" $
+      fst (pullVerdict (onDay 10) "Merged in [#60](https://github.com/acme/tool/pull/60)." PullClosed (Just (onDay 5))) `shouldBe` Fail
+    it "passes one merged after the report was posted, and says when" $
+      pullVerdict (onDay 10) "Fixed in [#60](https://github.com/acme/tool/pull/60)." PullMerged (Just (onDay 15))
+        `shouldBe` (Pass, "the pull request is merged, on 2026-10-15, after the report was posted")
+    it "does not fail one closed after the report was posted, which was open then" $
+      fst (pullVerdict (onDay 10) "Two fixes are open: [#60](https://github.com/acme/tool/pull/60)." PullClosed (Just (onDay 15))) `shouldBe` Unverified
+    it "does not fail one closed without merging when GitHub gives no time for the close" $
+      fst (pullVerdict (onDay 10) "Fixed in [#60](https://github.com/acme/tool/pull/60)." PullClosed Nothing) `shouldBe` Unverified
+    it "passes one closed without merging where its line says so" $
+      fst (pullVerdict (onDay 10) "On [#60](https://github.com/acme/tool/pull/60) the maintainers asked for another source. That PR was closed unmerged." PullClosed (Just (onDay 5)))
+        `shouldBe` Pass
 
 classifyLinkSpec :: Spec
 classifyLinkSpec = do
@@ -89,3 +105,7 @@ classifyLinkSpec = do
   it "reads a comment on the Fund's own issue, where attestations are often posted" $
     classifyLink "https://github.com/canton-foundation/canton-dev-fund/issues/12#issuecomment-345"
       `shouldBe` LinkIssueComment "canton-foundation/canton-dev-fund" 345
+
+-- | Midnight of a day of October 2026.
+onDay :: Int -> UTCTime
+onDay d = UTCTime (fromGregorian 2026 10 d) 0

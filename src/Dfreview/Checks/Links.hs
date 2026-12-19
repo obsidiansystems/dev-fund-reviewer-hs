@@ -5,14 +5,15 @@
 -- for links has passed, become one check that says how many were not read
 -- and why. Links into the Fund's own repository are not checked: they
 -- point at the issue and the proposal, not at evidence.
-module Dfreview.Checks.Links (linkChecks, notCheckedDetail) where
+module Dfreview.Checks.Links (linkChecks, notCheckedDetail, pullVerdict) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.List (find)
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Data.Time (UTCTime)
 import Dfreview.Checks.Delivered (noSuchRef)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Paths (exactPathInFiles)
@@ -23,8 +24,9 @@ import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (GhError (..), GitHub, Pull (..), PullState (..), describeError, getPull, ghExists, ghGet)
 import Dfreview.Http (Response (..), httpGet)
 import Dfreview.Markdown (Link (..), links, ownText)
+import Dfreview.Regex (Regex, matches, regexI)
 import Dfreview.Registry (versionHistory)
-import Dfreview.Text (plural)
+import Dfreview.Text (day, lineRange, plural)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
@@ -44,7 +46,7 @@ linkChecks :: CheckInput -> IO [Check]
 linkChecks input = do
   let context = inputContext input
       cited =
-        [ (link, classifyLink (linkUrl link))
+        [ (comment, link)
         | comment <- contextDelivery context
         , link <- links (ownText (reportBody comment))
         ]
@@ -55,23 +57,24 @@ linkChecks input = do
   pure (checks <> notChecked input (length leftOut) late)
   where
     openUntil _ [] = pure ([], 0)
-    openUntil deadline (next : rest) = do
+    openUntil deadline (next@(comment, link) : rest) = do
       now <- getMonotonicTime
       if now >= deadline
         then pure ([], length (next : rest))
         else do
-          found <- linkCheck input next
+          found <- linkCheck input comment (link, classifyLink (linkUrl link))
           (more, late) <- openUntil deadline rest
           pure (found <> more, late)
 
-linkCheck :: CheckInput -> (Link, LinkKind) -> IO [Check]
-linkCheck input (link, kind)
+-- | The checks of one link, which the comment cites.
+linkCheck :: CheckInput -> ReportComment -> (Link, LinkKind) -> IO [Check]
+linkCheck input comment (link, kind)
   | fmap T.toLower (linkRepo kind) == Just (T.toLower fundRepo) = pure []
   | otherwise = case kind of
       LinkSkip _ -> pure []
       LinkBlob repo ref path -> fileCheck input link repo False ref path
       LinkTree repo ref path -> fileCheck input link repo True ref path
-      LinkPull repo number -> pullCheck input link repo number
+      LinkPull repo number -> pullCheck input comment link repo number
       LinkRepo repo -> existsCheck input link kind ("repos/" <> repo)
       LinkCommit repo sha -> existsCheck input link kind ("repos/" <> repo <> "/commits/" <> sha)
       LinkRelease repo tag -> existsCheck input link kind ("repos/" <> repo <> "/releases/tags/" <> tag)
@@ -141,22 +144,42 @@ pathCheck input link target path files
 commitOf :: Target -> Text
 commitOf target = targetRepo target <> " at " <> T.take 12 (targetSha target)
 
-pullCheck :: CheckInput -> Link -> Text -> Int -> IO [Check]
-pullCheck input link repo number = do
+-- | A pull request a comment of the report cites, judged by the line it
+-- stands on and by whether it was closed before the comment was posted.
+pullCheck :: CheckInput -> ReportComment -> Link -> Text -> Int -> IO [Check]
+pullCheck input comment link repo number = do
   answer <- getPull (inputGitHub input) repo number
   pure $ case answer of
     Left err -> [unread input link (describeError err)]
-    Right pull -> case pullState pull of
-      PullMerged -> [finding input link Pass "the pull request is merged" Nothing]
-      PullOpen -> [finding input link Unverified "not merged yet" Nothing]
-      PullClosed ->
-        [ finding
-            input
-            link
-            Fail
-            "The delivery report cites a pull request that was closed without being merged."
-            Nothing
-        ]
+    Right pull ->
+      let (status, detail) = pullVerdict (reportCreatedAt comment) said (pullState pull) (pullClosedAt pull)
+       in [finding input link status detail Nothing]
+  where
+    said = fromMaybe "" (lineRange (linkLine link) (linkLine link) (ownText (reportBody comment)))
+
+-- | What a cited pull request shows, from when the comment that cites it
+-- was posted, the line it stands on, its state and when it was closed,
+-- which for a merged one is when it was merged. Merged passes, and says so
+-- when the merge came after the comment was posted; open is not merged yet.
+-- Closed without merging passes where the line says so, as a report may
+-- cite one on purpose, and is a finding only when it was closed before the
+-- comment was posted: one closed later may have been open then.
+pullVerdict :: UTCTime -> Text -> PullState -> Maybe UTCTime -> (Status, Text)
+pullVerdict posted said state closedAt = case state of
+  PullMerged
+    | Just merged <- closedAt, merged > posted -> (Pass, "the pull request is merged, on " <> day merged <> ", after the report was posted")
+    | otherwise -> (Pass, "the pull request is merged")
+  PullOpen -> (Unverified, "not merged yet")
+  PullClosed
+    | matches closedWords said -> (Pass, "closed without merging, as the delivery report says")
+    | Just closed <- closedAt, closed <= posted -> (Fail, "The delivery report cites a pull request that was closed without being merged on " <> day closed <> ", before the report was posted.")
+    | Just closed <- closedAt -> (Unverified, "closed without merging on " <> day closed <> ", after the report was posted")
+    | otherwise -> (Unverified, "closed without merging; GitHub gives no time for the close")
+
+-- | The words with which a report says that a pull request it cites was
+-- not merged, as in "closed unmerged" and "superseded by".
+closedWords :: Regex
+closedWords = regexI "\\b(closed|unmerged|not merged|superseded|declined|rejected|abandoned)\\b"
 
 existsCheck :: CheckInput -> Link -> LinkKind -> Text -> IO [Check]
 existsCheck input link kind path = do
