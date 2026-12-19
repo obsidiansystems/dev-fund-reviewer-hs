@@ -280,6 +280,46 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "calls the adopters missing when the report links none and no other account commented before it" $
       signal SignalAdopters (factsOf (reviewOf [] "The SDK is used by seven teams." []) [])
         `shouldBe` No "No adopter or evaluator is named with a link, and no other account commented on the issue before the report."
+
+    it "asks the party IDs of the apps or validators the criteria count, and not of the teams they count" $ do
+      signal SignalAdopters (factsOf (reviewOf ["At least 5 Featured Apps use the SDK."] "Featured Apps using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []) [])
+        `shouldBe` No "The criteria count apps or validators, and no party ID is given for them."
+      signal SignalAdopters (factsOf (reviewOf ["At least 5 Featured Apps use the SDK."] ("Featured Apps using the SDK: [Acme Pay](https://acme.io) (" <> partyOf "acme-pay" <> "), [Beta Wallet](https://beta.example) (" <> partyOf "beta-wallet" <> ")") []) [])
+        `shouldBe` Yes "party IDs"
+      signal SignalAdopters (factsOf (reviewOf ["At least 5 teams use the SDK."] "Teams using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []) [])
+        `shouldBe` Yes "the adopters, with links"
+      signal SignalAdopters (factsOf (reviewOf ["At least 5 validators use the API."] "Validators using the API: [Acme Node](https://acme.io), [Beta Node](https://beta.example)" []) [])
+        `shouldBe` No "The criteria count apps or validators, and no party ID is given for them."
+      signal SignalAdopters (factsOf (reviewOf ["The API is used by at least 5 validators."] "Validators using the API: [Acme Node](https://acme.io)" []) [])
+        `shouldBe` No "The criteria count apps or validators, and no party ID is given for them."
+
+    it "takes no party ID given for a payout" $
+      signal SignalAdopters (factsOf (reviewOf ["At least 5 Featured Apps use the SDK."] "Featured Apps using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []){contextLater = [commentOf 2 ("This is the party for the payout:\n\n" <> partyOf "acme"), commentOf 3 ("From now on the payouts go to " <> partyOf "acme-treasury")]} [])
+        `shouldBe` No "The criteria count apps or validators, and no party ID is given for them."
+
+    it "takes no single party ID, given once or twice, whatever words stand beside it" $ do
+      signal SignalAdopters (factsOf (reviewOf ["At least 5 Featured Apps use the SDK."] "Featured Apps using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []){contextLater = [commentOf 2 ("Here is the party we would like to use for this: `" <> partyOf "acme" <> "`")]} [])
+        `shouldBe` No "The criteria count apps or validators, and no party ID is given for them."
+      signal SignalAdopters (factsOf (reviewOf ["At least 5 Featured Apps use the SDK."] "Featured Apps using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []){contextLater = [commentOf 2 ("Here is the party we would like to use for this: `" <> partyOf "acme" <> "`"), commentOf 3 ("You can use the same wallet, " <> partyOf "acme")]} [])
+        `shouldBe` No "The criteria count apps or validators, and no party ID is given for them."
+
+    it "names no adopter by a word only listed among other things, on a line with no use verb" $ do
+      signal SignalAdopters (factsOf (reviewOf [] "The API serves the network surface (validators, Featured Apps, CC price): https://api.acme.io/openapi.json" []) [])
+        `shouldBe` No "No adopter or evaluator is named with a link, and no other account commented on the issue before the report."
+      signal SignalAdopters (factsOf (reviewOf [] "The API serves (Featured Apps, CC price): https://api.acme.io/openapi.json" []) [])
+        `shouldBe` No "No adopter or evaluator is named with a link, and no other account commented on the issue before the report."
+      signal SignalAdopters (factsOf (reviewOf [] "[Acme Pay](https://acme.io), Featured App, runs the SDK in production." []) [])
+        `shouldBe` Yes "the adopters, with links"
+
+  describe "the condition that the criteria count adopters" $ do
+    it "holds for two nouns joined by a slash, and for adopters that demonstrate, evaluate, try or give feedback" $
+      filter (not . countsAdopters) ["At least 7 external projects/teams demonstrate a LocalNet workflow.", "Three teams evaluate the SDK.", "Ten users try the wallet.", "Two partners give feedback on the API."]
+        `shouldBe` []
+    it "holds for a count in words after used by" $
+      countsAdopters "The SDK is used by three teams." `shouldBe` True
+    it "does not hold for the delivery's own samples and examples" $
+      filter countsAdopters ["Two sample dApps demonstrate the flows.", "Deliver 2 example projects demonstrating the SDK."]
+        `shouldBe` []
   where
     isYes = \case
       Yes _ -> True
@@ -288,6 +328,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     -- the answer for a guessed acme/sdk, after a later comment that says this
     afterLater body = signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [commentOf 2 body]} [])
     steps body = signal SignalTestSteps (factsOf (reviewOf [] body []) [])
+    countsAdopters criterion = condition CondCriteriaCountAdopters (factsOf (reviewOf [criterion] "" []) [])
 
 guessed :: Target
 guessed = Target{targetRepo = "acme/sdk", targetSha = "fedcba9876543210fedcba9876543210fedcba98", targetHow = "guessed", targetGuessed = True, targetBeforeReport = False}
@@ -317,3 +358,7 @@ reviewOf criteria body targets =
 -- | A comment of the grantee's, with its id and text.
 commentOf :: Int -> Text -> ReportComment
 commentOf ident body = ReportComment{reportId = ident, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "", reportBody = body}
+
+-- | A party ID with the given name.
+partyOf :: Text -> Text
+partyOf name = name <> "::1220" <> T.replicate 64 "a"

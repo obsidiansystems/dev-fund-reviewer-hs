@@ -1,7 +1,9 @@
 -- | The conditions of the evidence checklist: whether an item applies to
--- this milestone at all. Most read the words of the criteria.
+-- this milestone at all. Most read the words of the criteria, as does
+-- whether they count apps or validators, which the adopters signal asks.
 module Dfreview.Evidence.Signals.Conditions
   ( condition
+  , criteriaCountApps
   ) where
 
 import Data.Map.Strict qualified as Map
@@ -11,7 +13,7 @@ import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsI
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
 import Dfreview.Evidence.Kinds (ledgerStep, ownProduction, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Regex (Regex, matches, regexI, replaceAll)
+import Dfreview.Regex (Regex, allCaptures, matches, regexI, replaceAll)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..))
@@ -219,16 +221,36 @@ prsPattern =
 securityPattern :: Regex
 securityPattern = regexI "\\b(secur\\w*|threat model\\w*|vulnerab\\w*|authori[sz]ation|attacks?|exploits?)\\b"
 
--- | A count of people or apps that use the work.
+-- | A count of people or apps that use the work, with what it counts as
+-- its group: a noun, or two joined by a slash ("7 external
+-- projects/teams demonstrate a workflow"), or the noun after "used by"
+-- and a number. The delivery's own samples and examples are no adopters.
 countAdoptersPattern :: Regex
 countAdoptersPattern =
   regexI
-    ( "\\b(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\+?\\s+(?:[\\w-]+\\s+){0,2}?"
-        <> "(?:adopters?|evaluators?|users?|teams?|projects?|companies|organi[sz]ations?"
-        <> "|validators?|featured apps?|apps?|dapps?|integrators?|customers?|partners?)"
-        <> "\\s+(?:use|using|adopt\\w*|integrat\\w*|run\\w*|deploy\\w*|onboard\\w*|in production"
-        <> "|confirm\\w*|have|has)\\b|\\badopt(?:ed|ion) by\\b|\\bused by (?:at least )?\\d+\\b"
+    ( "\\b(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\+?\\s+(?:(?!(?:examples?|samples?|reference|demo)\\b)[\\w-]+\\s+){0,2}?("
+        <> counted
+        <> "(?:/"
+        <> counted
+        <> ")?)\\s+(?:use|using|adopt\\w*|integrat\\w*|run\\w*|deploy\\w*|onboard\\w*|in production"
+        <> "|confirm\\w*|have|has|demonstrat\\w*|evaluat\\w*|tr(?:y|ie[sd]|ying)|(?:giv\\w*|gave) feedback)\\b"
+        <> "|\\badopt(?:ed|ion) by\\b|\\bused by (?:at least )?(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\b(?:\\s+(?:[\\w-]+\\s+){0,2}?("
+        <> counted
+        <> "))?"
     )
+  where
+    counted =
+      "(?:adopters?|evaluators?|users?|teams?|projects?|companies|organi[sz]ations?"
+        <> "|validators?|featured apps?|apps?|dapps?|integrators?|customers?|partners?)"
+
+-- | The criteria count apps or validators that use the work, each with a
+-- party ID a reviewer can look up.
+criteriaCountApps :: Facts -> Bool
+criteriaCountApps facts = any (any (matches appsPattern)) (allCaptures countAdoptersPattern (criteriaText facts))
+
+-- | Apps or validators.
+appsPattern :: Regex
+appsPattern = regexI "\\b(?:d?apps?|validators?)\\b"
 
 -- | A part of a tiered payment, in the criteria, the issue or the
 -- proposal.
