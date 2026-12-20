@@ -26,6 +26,7 @@ import Dfreview.Eval.Run (EvalRecord (..), evalRecordIssue)
 import Dfreview.Eval.Sheet (Step1 (..), shortText, step1Gaps, step1Hash)
 import Dfreview.Eval.Sheet.Publication (Publication (..))
 import Dfreview.Json (digestOfJson, enumOptions, recordOptions)
+import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Criteria (verdictWords)
 import Dfreview.Post.Render.Sentence (sentence)
@@ -204,6 +205,10 @@ botLines rec =
           }
       | v <- assessmentVerdicts assessment
       ]
+    -- the items the comment's evidence check lists, in its order: those
+    -- missing that stop the review, under EC-G2 the criteria with no
+    -- evidence, then those it can't verify, then those of its fold, missing
+    -- and not stopping it; none where no report was found
     evidenceLines =
       [ line
       | Just evidence <- [recordEvidence rec]
@@ -214,20 +219,21 @@ botLines rec =
             <> [itemLine item "can't verify" | item <- completenessItems completeness, checkedState item == CantVerify]
             <> [itemLine item "missing; it does not stop the review" | item <- completenessItems completeness, checkedState item == Missing, not (checkedBlocks item)]
       ]
+    -- the words are escaped and cut as the comment shows them ('plain')
     missingLines completeness item =
       evidenceLine
         (checkedId item)
-        (checkedTitle item <> ": missing." <> maybe "" (\w -> " " <> sentence (shortText w 400)) (checkedWhy item) <> " " <> sentence (shortText (checkedAsk item) 300))
+        (plain 160 (checkedTitle item) <> ": missing." <> maybe "" (\w -> " " <> sentence (plain 400 w)) (checkedWhy item) <> " " <> sentence (plain 300 (checkedAsk item)))
         : [ evidenceLine
               ("EC-G2|" <> criterionId criterion)
-              (criterionId criterion <> ", \"" <> shortText (criterionText criterion) 120 <> "\": " <> sentence (shortText (fromMaybe "" (criterionEvidenceWhy found)) 200))
+              (criterionId criterion <> ", \"" <> plain 120 (criterionText criterion) <> "\": " <> sentence (plain 200 (fromMaybe "" (criterionEvidenceWhy found))))
           | checkedId item == "EC-G2"
           , criterion <- maybe [] (specCriteria . contextSpec . checksContext) (recordChecks rec)
           , found <- completenessCriteria completeness
           , criterionEvidenceItem found == criterionId criterion
           , criterionEvidenceState found == NoEvidence
           ]
-    itemLine item state = evidenceLine (checkedId item) (shortText (checkedTitle item) 160 <> ": " <> state <> "." <> maybe "" (\w -> " " <> sentence (shortText w 300)) (checkedWhy item))
+    itemLine item state = evidenceLine (checkedId item) (plain 160 (checkedTitle item) <> ": " <> state <> "." <> maybe "" (\w -> " " <> sentence (plain 300 w)) (checkedWhy item))
     evidenceLine ident text = BotLine{botLineId = "evidence:" <> ident, botLineKind = EvidenceLine, botLineItem = Just ident, botLineText = text}
     gateLines =
       [ BotLine

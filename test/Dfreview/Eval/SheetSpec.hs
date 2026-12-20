@@ -69,7 +69,8 @@ published :: Publication
 published = Publication{publicationUrl = "https://github.com/example/repo/issues/1#issuecomment-1", publicationAt = read "2026-11-30 00:00:00 UTC"}
 
 -- | A run whose comment shows a Met and a heads-up, each with its source,
--- and one missing evidence item, beside three items it does not show.
+-- and two missing evidence items, the one that does not stop the review in
+-- its fold, beside two items it does not show.
 shown :: EvalRecord
 shown =
   record
@@ -224,6 +225,14 @@ spec = describe "Dfreview.Eval.Sheet" $ do
                    , ("evidence:EC-G2|A1", "A1, \"The tool runs.\": the report gives only a statement for it.")
                    , ("evidence:EC-08", "Evidence: can't verify. None is given.")
                    ]
+
+    it "shows an item's title and words, and a criterion's words, escaped as the comment shows them" $ do
+      rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+      let item = CheckedItem{checkedId = "EC-G2", checkedTitle = "Evidence *each*", checkedState = Missing, checkedBlocks = True, checkedWhy = Just "It names a_b <here>.", checkedAsk = "Give it."}
+          none = CriterionEvidence{criterionEvidenceItem = "A1", criterionEvidenceState = NoEvidence, criterionEvidenceWhy = Just "only <b>"}
+          marked = rec{recordEvidence = (\e -> e{evidenceCompleteness = (evidenceCompleteness e){completenessItems = [item], completenessCriteria = [none]}}) <$> recordEvidence rec}
+      [botLineText l | l <- botLines marked, botLineKind l == EvidenceLine]
+        `shouldBe` ["Evidence \\*each\\*: missing. It names a\\_b &lt;here&gt;. Give it.", "A1, \"The tool runs.\": only &lt;b&gt;."]
 
     it "shows no evidence item where no report was found, as the comment lists none" $ do
       let noReport = shown{recordEvidence = (\e -> e{evidenceCompleteness = (evidenceCompleteness e){completenessNoReport = True}}) <$> recordEvidence shown}
