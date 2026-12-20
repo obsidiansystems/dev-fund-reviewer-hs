@@ -10,6 +10,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Config (disclaimer)
 import Dfreview.Evidence.Checklist (Checklist (..))
+import Dfreview.Job.Checks (deliveryCheck)
 import Dfreview.Markdown (Link (..), links)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
@@ -25,7 +26,7 @@ import Dfreview.Types.Artifacts
   , StaticAnalysisArtifact (..)
   , noSpend
   )
-import Dfreview.Types.Check (Status (..), TestCounts (..))
+import Dfreview.Types.Check (Check (..), Status (..), TestCounts (..))
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..))
 import Dfreview.Types.Gate (GateResult (..), Level (..))
@@ -109,6 +110,7 @@ checks :: IssueState -> StaticAnalysisArtifact
 checks state =
   StaticAnalysisArtifact
     { checksContext = Context{contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextTargets = []}
+    , checksUnlinked = []
     , checksChecklist = Checklist{checklistVersion = "", checklistNote = "", checklistItems = []}
     , checksChecks = []
     , checksGates = [GateResult{gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}]
@@ -354,6 +356,24 @@ spec = do
           reading delivery = renderComment (review Open verdicts){reviewStart = linked, reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = delivery}}} (rechecked verdicts)
       reading [byOutsider] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Report by `outsider`, linked to the grant by a listed reviewer · Delivered: "
       reading [byOutsider{reportAuthor = "grantee-one"}, byOutsider] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Delivered: "
+
+    it "says that a report by an account not linked to the grant was not read, and how a listed reviewer links it, with no mention" $ do
+      let noReport = evidence{evidenceCompleteness = (evidenceCompleteness evidence){completenessNoReport = True}}
+          unlinkedBody = withState (emptyState 12) (renderComment (review Open verdicts){reviewChecks = (checks Open){checksUnlinked = ["outsider"], checksChecks = deliveryCheck ["outsider"] []}, reviewEvidence = Just noReport} (rechecked verdicts))
+      unlinkedBody `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Report by `outsider`, not linked to the grant, not read · Delivered: "
+      unlinkedBody
+        `shouldSatisfy` T.isInfixOf
+          "### Evidence check: report not linked to the grant\n\nA delivery report by `outsider` was found. This account is not linked to the grant. \
+          \A listed reviewer can link it and start the review with `/verify @outsider`.\n"
+      unlinkedBody
+        `shouldSatisfy` T.isInfixOf
+          "**Delivery report.** none found from an account linked to the grant; report by `outsider`, not linked to the grant, not read. MS-DELIVERY, a tool rule"
+      checkPublish 12 [] unlinkedBody Nothing `shouldBe` []
+
+    it "shows a backquote in the detail of any check but the delivery check as text" $ do
+      let named = map (\c -> c{checkRule = "MS-NAMES", checkSubject = "Settings", checkDetail = "The README tells users to set `TOKEN`"}) (deliveryCheck [] [])
+          namedBody = renderComment (review Open verdicts){reviewChecks = (checks Open){checksChecks = named}} (rechecked verdicts)
+      namedBody `shouldSatisfy` T.isInfixOf "**Settings.** The README tells users to set \\`TOKEN\\`. MS-NAMES, a tool rule"
 
     it "says a closed issue is retrospective, and tags nobody" $ do
       let closedBody = renderComment (review Closed [verdict "A1" Met "The README shows the command."]) (rechecked [verdict "A1" Met "The README shows the command."])

@@ -115,12 +115,17 @@ spec = do
 
   describe "deliveryCheck" $ do
     it "says the issue holds none when there is no report" $ do
-      map checkStatus (deliveryCheck []) `shouldBe` [Unverified]
-      map checkDetail (deliveryCheck []) `shouldBe` ["none found"]
-      map checkUrl (deliveryCheck []) `shouldBe` [Nothing]
+      map checkStatus (deliveryCheck [] []) `shouldBe` [Unverified]
+      map checkDetail (deliveryCheck [] []) `shouldBe` ["none found"]
+      map checkUrl (deliveryCheck [] []) `shouldBe` [Nothing]
+
+    it "says that none is from an account linked to the grant, and names as code the accounts outside it that posted one" $ do
+      map checkStatus (deliveryCheck ["outsider", "other"] []) `shouldBe` [Unverified]
+      map checkDetail (deliveryCheck ["outsider", "other"] [])
+        `shouldBe` ["none found from an account linked to the grant; report by `outsider` and `other`, not linked to the grant, not read"]
 
     it "names the author and the day of a report" $ do
-      let checks = deliveryCheck [report "We delivered." (at 5 10)]
+      let checks = deliveryCheck [] [report "We delivered." (at 5 10)]
       map checkStatus checks `shouldBe` [Pass]
       map checkDetail checks `shouldBe` ["1 delivery comment by acme, first on 2026-01-05"]
       map checkUrl checks

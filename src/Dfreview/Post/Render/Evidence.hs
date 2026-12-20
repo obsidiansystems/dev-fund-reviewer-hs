@@ -1,7 +1,9 @@
 -- | The @### Evidence check@ section: whether the delivery report holds
 -- what a reviewer needs, what is missing and what the grantee is asked to
 -- add, why the review stopped or went on, and how to start it again by
--- editing the report, within the daily run limit.
+-- editing the report, within the daily run limit. A review that read no
+-- report says whether a report by an account not linked to the grant is
+-- on the issue.
 module Dfreview.Post.Render.Evidence (evidenceSection, alsoAskedTitle) where
 
 import Data.Maybe (fromMaybe, isJust, isNothing)
@@ -13,6 +15,7 @@ import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (code, plural)
+import Dfreview.Trigger.Status (unlinkedLine)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), missingItems)
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
@@ -27,10 +30,11 @@ evidenceSection issue review = case reviewEvidence review of
     where
       completeness = evidenceCompleteness evidence
       criteria = specCriteria (contextSpec (checksContext (reviewChecks review)))
+      unlinked = checksUnlinked (reviewChecks review)
       unmapped = leftToReview evidence
-      heading = ["### Evidence check: " <> stateWord (completenessNoReport completeness) (missingItems completeness) (isJust unmapped)]
+      heading = ["### Evidence check: " <> stateWord completeness unlinked (isJust unmapped)]
       body
-        | completenessNoReport completeness = [noReportLine, ""]
+        | completenessNoReport completeness = noReportLines unlinked <> [""]
         | otherwise =
             maybe [] (\why -> [why, ""]) unmapped
               <> missingLines issue criteria completeness
@@ -40,14 +44,19 @@ evidenceSection issue review = case reviewEvidence review of
               <> cantVerifyLines issue completeness
               <> alsoAsked issue completeness
 
--- | The heading's word: what the evidence check found. With nothing
--- missing, criteria left undecided make it partly checked.
-stateWord :: Bool -> [CheckedItem] -> Bool -> Text
-stateWord noReport missing undecided
+-- | The heading's word: what the evidence check found. A review that read
+-- no report says whether only accounts not linked to the grant posted one.
+-- With nothing missing, criteria left undecided make it partly checked.
+stateWord :: Completeness -> [Text] -> Bool -> Text
+stateWord completeness unlinked undecided
+  | noReport && not (null unlinked) = "report not linked to the grant"
   | noReport = "no delivery report"
   | null missing && undecided = "partly checked"
   | null missing = "complete"
   | otherwise = "incomplete"
+  where
+    noReport = completenessNoReport completeness
+    missing = missingItems completeness
 
 -- | Why the evidence of some criteria is left to the review: the evidence
 -- map was not made in this run, or did not finish.
@@ -59,9 +68,14 @@ leftToReview evidence
   where
     decided criterion = criterionEvidenceState criterion /= Undecided
 
--- | The line of a review that found no report.
-noReportLine :: Text
-noReportLine = "No delivery report was found on this issue, so there is no evidence to check yet."
+-- | The lines of a review that found no report of the grantee set: for each
+-- account not linked to the grant that posted one, the words of its status
+-- line, with how a listed reviewer links it; else that the issue holds no
+-- report.
+noReportLines :: [Text] -> [Text]
+noReportLines = \case
+  [] -> ["No delivery report was found on this issue, so there is no evidence to check yet."]
+  unlinked -> map (`unlinkedLine` True) unlinked
 
 -- | One line per missing item, with what the grantee is asked to add, and
 -- under EC-G2 the criteria that have no evidence.

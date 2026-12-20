@@ -9,11 +9,12 @@ module Dfreview.Checks.Report
     -- * Which comments are the report
   , pickReport
   , postedReport
+  , unlinkedAuthors
   , laterComments
   , toReport
   ) where
 
-import Data.List (sortOn)
+import Data.List (nub, sortOn)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock (diffUTCTime)
@@ -144,6 +145,17 @@ postedReport isGrantee issue comments login =
     && account `elem` map reportAuthor (pickReport (\author -> author == account || isGrantee author) issue comments)
   where
     account = T.toLower login
+
+-- | With no delivery report of the grantee set on the issue, the accounts
+-- the second predicate takes that posted one, read as the review would read
+-- theirs: whom a listed reviewer's @/verify \@login@ would link. Each once,
+-- the oldest report first, and never a bot; none when the set has a report.
+unlinkedAuthors :: (Text -> Bool) -> (Text -> Bool) -> Issue -> [Comment] -> [Text]
+unlinkedAuthors isGrantee isOutside issue comments
+  | null (pickReport isGrantee issue comments) = nub (map reportAuthor (pickReport outside issue comments))
+  | otherwise = []
+  where
+    outside login = isOutside login && not (isBotAuthor login)
 
 -- | The grantee's comments after the report: a change of plan the team
 -- says when the report no longer holds.

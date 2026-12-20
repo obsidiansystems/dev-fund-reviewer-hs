@@ -64,6 +64,10 @@ addPass pass (Spend passes) = Spend (passes <> [pass])
 -- | @checks.json@: everything decided without a model.
 data StaticAnalysisArtifact = StaticAnalysisArtifact
   { checksContext :: Context
+  , checksUnlinked :: [Text]
+  -- ^ With no delivery report of the grantee set, the accounts outside the
+  -- grant that posted one, which a listed reviewer can link. The review
+  -- reads none of it.
   , checksChecklist :: Checklist
   -- ^ The evidence checklist policy, loaded from @criteria/evidence-checklist.json@.
   , checksChecks :: [Check]

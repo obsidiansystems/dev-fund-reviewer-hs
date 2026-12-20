@@ -67,16 +67,16 @@ spec = do
 
   describe "runsFirst" $ do
     it "starts no runs pass when no run was asked for and none has a record, even with the delivery check" $
-      runsFirst facts (deliveryCheck []) [] [] standing `shouldBe` Nothing
+      runsFirst facts (deliveryCheck [] []) [] [] standing `shouldBe` Nothing
 
     it "starts the runs pass when a run was asked for and none came back" $
-      runsFirst facts (deliveryCheck []) [queuedRun] [] standing `shouldSatisfy` isJust
+      runsFirst facts (deliveryCheck [] []) [queuedRun] [] standing `shouldSatisfy` isJust
 
     it "starts the runs pass when a run has a record" $
-      runsFirst facts (deliveryCheck []) [] [runRecord] standing `shouldSatisfy` isJust
+      runsFirst facts (deliveryCheck [] []) [] [runRecord] standing `shouldSatisfy` isJust
 
     it "starts the runs pass when a run was asked for and one has a record" $
-      runsFirst facts (deliveryCheck []) [queuedRun] [runRecord] standing `shouldSatisfy` isJust
+      runsFirst facts (deliveryCheck [] []) [queuedRun] [runRecord] standing `shouldSatisfy` isJust
 
   describe "runsRefusal" $ do
     it "refuses a verdict change that cites no run" $

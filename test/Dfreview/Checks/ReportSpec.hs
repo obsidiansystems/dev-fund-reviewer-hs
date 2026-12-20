@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Report (commentLooksLikeReport, laterComments, looksLikeReport, pickReport, postedReport)
+import Dfreview.Checks.Report (commentLooksLikeReport, laterComments, looksLikeReport, pickReport, postedReport, unlinkedAuthors)
 import Dfreview.GitHub (Comment (..), Issue (..))
 import Dfreview.Types.Milestone (ReportComment (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -159,6 +159,24 @@ spec = do
 
     it "refuses a bot, which is never in the grantee set" $
       postedReport isGrantee (issue "tracker[bot]" sampleReport) [] "tracker[bot]" `shouldBe` False
+
+  describe "unlinkedAuthors" $ do
+    let isGrantee login = login `elem` ["acme", "alice"]
+        outside login = login `notElem` ["acme", "alice", "reviewer"]
+
+    it "takes each account outside the grant that posted a report, once and oldest report first, and no listed reviewer or bot" $ do
+      let bob = comment 11 "bob" "2026-01-05T10:00:00Z" sampleReport
+          carol = comment 12 "Carol" "2026-01-06T10:00:00Z" sampleReport
+          bobAgain = comment 13 "bob" "2026-01-07T10:00:00Z" sampleReport
+          reviewer = comment 14 "reviewer" "2026-01-04T10:00:00Z" sampleReport
+          bot = comment 15 "github-actions" "2026-01-03T10:00:00Z" sampleReport
+      unlinkedAuthors isGrantee outside (issue "someone" "Nothing here.") [bobAgain, carol, reviewer, bot, bob] `shouldBe` ["bob", "carol"]
+      unlinkedAuthors isGrantee outside (issue "bob" sampleReport) [] `shouldBe` ["bob"]
+
+    it "takes none when the grantee set has a report" $ do
+      let acme = comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport
+          bob = comment 12 "bob" "2026-01-06T10:00:00Z" sampleReport
+      unlinkedAuthors isGrantee outside (issue "someone" "Nothing here.") [acme, bob] `shouldBe` []
 
   describe "reportEditedAt" $ do
     it "is set when the comment was edited more than a second after it was created" $ do

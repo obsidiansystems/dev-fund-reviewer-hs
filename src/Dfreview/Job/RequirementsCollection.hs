@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.AsOf (asOfCutoff, issueAsOf)
-import Dfreview.Checks.Report (laterComments, pickReport)
+import Dfreview.Checks.Report (laterComments, pickReport, unlinkedAuthors)
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, upstreamOwners)
 import Dfreview.Config (fundRepo, rootFile)
 import Dfreview.Config.Limits (ReadLimits, limitsReads)
@@ -58,6 +58,9 @@ data CollectedRequirements = CollectedRequirements
   -- ^ The delivery report comments.
   , reqsLaterComments :: [ReportComment]
   -- ^ Comments posted after the latest delivery report.
+  , reqsUnlinked :: [Text]
+  -- ^ With no delivery report of the grantee set, the accounts outside the
+  -- grant that posted one, which a listed reviewer can link.
   , reqsRepos :: [Text]
   -- ^ Repositories whose delivered commits the checks step resolves.
   , reqsReportAt :: UTCTime
@@ -73,10 +76,12 @@ data CollectedRequirements = CollectedRequirements
 -- | Assemble what the pipeline needs before the gates and checks run, by
 -- delegating to three focused sub-steps.
 collectRequirements :: Env -> StartArtifact -> IO CollectedRequirements
-collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startIssue} = do
-  (checklist, gd@GatesData{gdIssue = issue, gdNotes, gdAllComments, gdSpec}) <-
+collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startReviewers, startChampions, startIssue} = do
+  (checklist, gd@GatesData{gdIssue = issue, gdNotes, gdAllComments, gdFilteredComments, gdSpec}) <-
     concurrently (collectForEvidence env) (collectForGates env start)
   let grantees = map T.toLower startGrantees
+      -- a listed reviewer's /verify links no grantee, listed reviewer or champion
+      linkable = (`notElem` (grantees <> map T.toLower (startReviewers <> startChampions)))
       ChecksData
         { cdReports
         , cdLaterComments
@@ -99,6 +104,7 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startI
       , reqsSpec = gdSpec
       , reqsReports = cdReports
       , reqsLaterComments = cdLaterComments
+      , reqsUnlinked = unlinkedAuthors (`elem` grantees) linkable issue gdFilteredComments
       , reqsRepos = cdRepos
       , reqsReportAt = cdReportAt
       , reqsReportLinks = cdReportLinks

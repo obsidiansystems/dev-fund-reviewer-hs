@@ -34,7 +34,7 @@ import Dfreview.Config.Limits (ReadLimits)
 import Dfreview.Config.Rules (Rules, check, loadRules)
 import Dfreview.GitHub (GitHub)
 import Dfreview.Http (Http)
-import Dfreview.Text (day, plural, sentenceList)
+import Dfreview.Text (code, day, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone
   ( Context (..)
@@ -60,6 +60,7 @@ data ChecksInput = ChecksInput
   , ciIssueRef :: IssueRef
   , ciSpec :: Spec
   , ciReports :: [ReportComment]
+  , ciUnlinked :: [Text]
   , ciLaterComments :: [ReportComment]
   , ciRepos :: [Text]
   , ciReportAt :: UTCTime
@@ -108,7 +109,7 @@ collectChecks input = do
   ioChecks <- readChecks checkInput
   let allChecks =
         msRefChecks
-          <> deliveryCheck (ciReports input)
+          <> deliveryCheck (ciUnlinked input) (ciReports input)
           <> specChecks (ciSpec input)
           <> hiddenChecks checkInput
           <> usageChecks checkInput
@@ -152,14 +153,17 @@ readChecks input =
               "These checks could not be run: " <> T.takeWhile (/= '\n') (T.pack (displayException problem))
           ]
 
--- | MS-DELIVERY: the delivery report is posted on the milestone issue.
-deliveryCheck :: [ReportComment] -> [Check]
-deliveryCheck [] =
+-- | MS-DELIVERY: the delivery report is posted on the milestone issue. Only
+-- a report of the grantee set counts. Without one, the check names, as
+-- code, the accounts not linked to the grant that posted a report, in the
+-- words of the review's header.
+deliveryCheck :: [Text] -> [ReportComment] -> [Check]
+deliveryCheck unlinked [] =
   [ Check
       { checkRule = "MS-DELIVERY"
       , checkStatus = Unverified
       , checkSubject = "Delivery report"
-      , checkDetail = "none found"
+      , checkDetail = noneFound
       , checkSeverity = Major
       , checkUrl = Nothing
       , checkLine = Nothing
@@ -168,7 +172,14 @@ deliveryCheck [] =
       , checkTests = Nothing
       }
   ]
-deliveryCheck reports@(first : _) =
+  where
+    noneFound
+      | null unlinked = "none found"
+      | otherwise =
+          "none found from an account linked to the grant; report by "
+            <> sentenceList (map code unlinked)
+            <> ", not linked to the grant, not read"
+deliveryCheck _ reports@(first : _) =
   [ Check
       { checkRule = "MS-DELIVERY"
       , checkStatus = Pass
