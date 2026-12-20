@@ -4,7 +4,7 @@ module Dfreview.Checks.NamesSpec (spec) where
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Names (assignedNames, firstReads, holdsWord, namesVerdict, settingNames)
+import Dfreview.Checks.Names (assignedNames, firstReads, holdsWord, namesVerdict, settingNames, undocumented)
 import Dfreview.Types.Check (Check (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
@@ -31,6 +31,10 @@ spec = do
     it "names the source file that reads a name before a Dockerfile and a compose file that pass it on, and such a file before a workflow that names it in a comment where no source file holds the name" $
       firstReads (pure . (`lookup` walletFiles)) (map fst walletFiles) ["WALLET_GATEWAY_URL", "WALLET_PORT"]
         `shouldReturn` [("WALLET_GATEWAY_URL", Just "packages/dashboard/src/config.ts"), ("WALLET_PORT", Just "docker/docker-compose.yml")]
+  describe "undocumented" $
+    it "leaves out a name the docs hold, one that ends in a name they ask for, and one every program has" $
+      filter (undocumented ["Run the live suite with `CANTON_TEST_ENDPOINT` set."] ["PARTY"]) ["CANTON_TEST_JSON_ENDPOINT", "CANTON_TEST_PARTY", "CANTON_TEST_ENDPOINT", "CI"]
+        `shouldBe` ["CANTON_TEST_JSON_ENDPOINT"]
   describe "namesVerdict" $ do
     it "passes the settings the code reads by the file that holds them" $
       map checkDetail (namesVerdict Map.empty "acme/sdk" "README" [("CANTON_TEST_ENDPOINT", Just "crates/canton-admin/tests/live.rs"), ("CANTON_TEST_PARTY", Just "crates/canton-ledger/tests/live.rs"), ("CANTON_TEST_TOKEN_URL", Just "crates/canton-admin/tests/live.rs")])

@@ -11,6 +11,7 @@ module Dfreview.Types.Check
   , RuleId
   , findingId
   , foldedDetail
+  , findingDetail
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -109,3 +110,8 @@ findingId c =
 -- comment shows: it cuts a longer detail there.
 foldedDetail :: Int
 foldedDetail = 400
+
+-- | The most characters of a check's detail that a finding's line of the
+-- posted comment shows: it cuts a longer detail there.
+findingDetail :: Int
+findingDetail = 900

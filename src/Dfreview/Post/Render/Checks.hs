@@ -10,7 +10,7 @@ import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
-import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId, foldedDetail)
+import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingDetail, findingId, foldedDetail)
 
 -- | The severity of a finding, as the section names it.
 severityWord :: Severity -> Text
@@ -63,7 +63,7 @@ checkGroup check = case checkStatus check of
 -- ("Dfreview.Eval.Sheet.Reveal").
 checkWords :: Check -> Text
 checkWords check
-  | checkStatus check == Fail = sentence (plain 900 (checkDetail check)) <> ruleOf check
+  | checkStatus check == Fail = sentence (plain findingDetail (checkDetail check)) <> ruleOf check
   | otherwise =
       "**"
         <> plain 140 (checkSubject check)

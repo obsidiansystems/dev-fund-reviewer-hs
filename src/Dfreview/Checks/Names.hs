@@ -1,13 +1,14 @@
 -- | MS-NAMES: the environment variables the delivery report and a
 -- repository's README tell users to set, against the code at the delivered
--- commit. The extraction is pure; the check reads the README and searches
--- the delivered files.
-module Dfreview.Checks.Names (settingNames, assignedNames, holdsWord, firstReads, namesVerdict, nameChecks) where
+-- commit, and the names the delivered tests need, against the report and
+-- the README. The extraction is pure; the check reads the README and
+-- searches the delivered files.
+module Dfreview.Checks.Names (settingNames, assignedNames, holdsWord, firstReads, undocumented, namesVerdict, nameChecks) where
 
 import Control.Monad (foldM)
 import Data.List (find, inits, isPrefixOf, nub, partition, sortOn)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust, listToMaybe)
+import Data.Maybe (fromMaybe, isJust, listToMaybe, maybeToList)
 import Data.Ord (Down (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -15,6 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Paths (givesSettings, isCodePath, isReadme)
+import Dfreview.Checks.TestReads (testSkips, testsVerdict, toolchain)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, ownText, tables)
 import Dfreview.Regex (Regex, allCaptures, literal, matches, regex, regexI)
@@ -228,11 +230,13 @@ orderedUnique = go Set.empty
       | Set.member x seen = go seen xs
       | otherwise = x : go (Set.insert x seen) xs
 
--- | MS-NAMES of each delivered repository that has a root README which
--- names settings, then of the settings the delivery report gives a value,
--- against the code of every delivered repository. The report's check is
--- left out when the code of a delivered repository was not read, as the
--- names may be there, and it is marked when a commit it read is a guess.
+-- | MS-NAMES of each delivered repository: the settings its root README
+-- names, and the names its tests skip or stop early without that neither
+-- the README nor the delivery report gives. Then the settings the
+-- report gives a value, against the code of every delivered repository.
+-- The report's check is left out when the code of a delivered repository
+-- was not read, as the names may be there, and it is marked when a commit
+-- it read is a guess.
 nameChecks :: CheckInput -> IO [Check]
 nameChecks input = do
   perRepo <- mapM oneTarget readTargets
@@ -241,15 +245,20 @@ nameChecks input = do
     rules = inputRules input
     context = inputContext input
     workspace = inputWorkspace input
-    asked = assignedNames (T.intercalate "\n\n" [ownText (reportBody comment) | comment <- contextDelivery context])
+    report = T.intercalate "\n\n" [ownText (reportBody comment) | comment <- contextDelivery context]
+    asked = filter (not . matches toolchain) (assignedNames report)
     (readTargets, unreadTargets) = partition (isJust . workspaceFiles workspace . targetRepo) (contextTargets context)
     oneTarget target = do
       let repo = targetRepo target
           code = filter isCodePath (fromMaybe [] (workspaceFiles workspace repo))
-      names <- maybe [] settingNames <$> readmeOf repo
+      readme <- readmeOf repo
+      let names = maybe [] settingNames readme
       settings <- firstReads (workspaceRead workspace repo) code names
       hits <- firstReads (workspaceRead workspace repo) code asked
-      pure (namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings], [(name, (\path -> T.pack path <> " of " <> repo) <$> found) | (name, found) <- hits])
+      skips <- testSkips workspace repo
+      let needed (name, _, _) = undocumented (report : maybeToList readme) (names <> asked) name
+          checks = namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings] <> testsVerdict rules target (filter needed skips)
+      pure (checks, [(name, (\path -> T.pack path <> " of " <> repo) <$> found) | (name, found) <- hits])
     reportCheck hits
       | null readTargets || not (null unreadTargets) || not (null (inputUnresolved input)) = []
       | otherwise = [c{checkAtGuess = any targetGuessed readTargets} | c <- namesVerdict rules "Delivery report" "delivery report" [(name, listToMaybe [place | found <- hits, Just (Just place) <- [lookup name found]]) | name <- asked]]
@@ -280,6 +289,16 @@ firstReads readPath paths names = do
 -- is not in @SOON_BSC_RPC@.
 holdsWord :: Text -> Text -> Bool
 holdsWord name = matches (regex ("\\b" <> literal name <> "\\b"))
+
+-- | Whether a name a delivered test needs is one the docs do not give: no
+-- text of theirs holds it as a whole word, and it does not end in a name
+-- they ask for, as @CANTON_TEST_PARTY@ ends in @PARTY@, which the check of
+-- the docs' names covers.
+undocumented :: [Text] -> [Text] -> Text -> Bool
+undocumented texts asked name =
+  accepted name
+    && not (any (holdsWord name) texts)
+    && not (any (\given -> ("_" <> given) `T.isSuffixOf` name) asked)
 
 -- | The check of the settings a text tells users to set, given each with
 -- the file of the delivered code that holds it, under a subject and the

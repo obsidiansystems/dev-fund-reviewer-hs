@@ -84,6 +84,7 @@ library
     Dfreview.Checks.Paths
     Dfreview.Checks.Report
     Dfreview.Checks.Repos
+    Dfreview.Checks.TestReads
     Dfreview.Checks.Trace
     Dfreview.Checks.Url
     Dfreview.Checks.Usage
@@ -338,6 +339,7 @@ test-suite spec
     Dfreview.Checks.OnChainSpec
     Dfreview.Checks.ReportSpec
     Dfreview.Checks.ReposSpec
+    Dfreview.Checks.TestReadsSpec
     Dfreview.Checks.UsageSpec
     Dfreview.Checks.VersionsSpec
     Dfreview.Eval.BeaconSpec
