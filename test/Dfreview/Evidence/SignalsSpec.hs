@@ -9,8 +9,10 @@ module Dfreview.Evidence.SignalsSpec (spec) where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Signal (..))
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
+import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Milestone
   ( Context (..)
   , Criterion (..)
@@ -42,6 +44,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "names every repository whose commit was guessed in one sentence" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk and https://github.com/acme/cli" [guessed, guessed{targetRepo = "acme/cli"}]) [])
         `shouldBe` No "The report names no tag or full commit that acme/sdk and acme/cli had by the time of the report."
+
+    it "gives the words of the failed MS-REF check of a repository that does not have the tag the report cites, also one linked at a branch" $ do
+      let absentTag = check mempty "MS-REF" Fail "acme/cli" "The delivery report names tag v1.0.0, which acme/cli does not have."
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk and https://github.com/acme/cli" [guessed, guessed{targetRepo = "acme/cli"}]) [absentTag])
+        `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report. The delivery report names tag v1.0.0, which acme/cli does not have."
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/cli/tree/main" [guessed{targetRepo = "acme/cli"}]) [absentTag])
+        `shouldBe` No "The delivery report names tag v1.0.0, which acme/cli does not have."
 
     it "credits a full commit hash in the same paragraph as the repository" $
       signal SignalNamedVersion (factsOf (reviewOf [] "acme/sdk is delivered at 0123456789abcdef0123456789abcdef01234567." [guessed]) [])

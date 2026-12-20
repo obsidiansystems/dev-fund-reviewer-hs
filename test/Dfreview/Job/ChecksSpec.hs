@@ -95,6 +95,11 @@ spec = do
       checkStatus check `shouldBe` Fail
       checkAtGuess check `shouldBe` False
 
+    it "leaves the failed MS-REF check of a guessed repository alone, as the report cites what the repository does not have" $ do
+      let check = atGuess [target "acme/sdk" True] (failedCheck "MS-REF" "acme/sdk")
+      checkStatus check `shouldBe` Fail
+      checkAtGuess check `shouldBe` False
+
     it "leaves a passing check alone even when its repository is guessed" $ do
       let passing = (failedCheck "MS-FILES" "acme/sdk"){checkStatus = Pass}
           check = atGuess [target "acme/sdk" True] passing

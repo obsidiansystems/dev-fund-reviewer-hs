@@ -12,7 +12,7 @@ import Data.Time.Clock (UTCTime (..))
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, guessedTarget, noSuchRef, pushedHead, suiteBeforeReport, unreadTarget, whyGuessed)
 import Dfreview.GitHub (GhError (..))
-import Dfreview.Types.Check (Check (..), Status (..))
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (Target (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
@@ -100,7 +100,7 @@ spec = do
       whyGuessed "acme/sdk" [] [] `shouldSatisfy` T.isInfixOf "names no tag or commit"
 
     it "says when the repository has none of the tags or commits the report names" $
-      whyGuessed "acme/sdk" cited [] `shouldBe` "The delivery report names tag v1.4.0, but acme/sdk has no such tag or commit."
+      whyGuessed "acme/sdk" cited [] `shouldBe` "The delivery report names tag v1.4.0, which acme/sdk does not have."
 
     it "says when the named commit was made after the report" $
       whyGuessed "acme/sdk" cited [pick "v1.4.0" "ccc" (at "2026-01-10T00:00:00Z")]
@@ -130,10 +130,24 @@ spec = do
     it "takes none when GitHub's record of pushes does not reach back to the report" $
       fmap (pushedHead (at "2026-01-01T00:00:00Z")) (eitherDecode pushes) `shouldBe` Right Nothing
 
-  describe "guessedTarget" $
+  describe "guessedTarget" $ do
     it "takes a branch head GitHub's record of pushes shows at the report as there by the report, and not the last commit its committer dated before it" $
       map ((\target -> (targetHow target, targetBeforeReport target)) . fst . guessedTarget Map.empty "acme/sdk" [] [] . Just) [("bbb0123456789abcdef0123456789abcdef01234", True), ("aaa0123456789abcdef0123456789abcdef01234", False)]
         `shouldBe` [("head of the default branch at the delivery report", True), ("last commit its committer dated before the delivery report", False)]
+
+    it "fails the check when the repository has none of the tags and commits the report cites, and still takes the branch head, but not when no commit of it could be read" $ do
+      let cited = [CitedRef "v1.4.0" "tag v1.4.0"]
+          (target, refCheck) = guessedTarget Map.empty "acme/sdk" cited [] (Just ("bbb0123456789abcdef0123456789abcdef01234", True))
+      (targetSha target, targetGuessed target) `shouldBe` ("bbb0123456789abcdef0123456789abcdef01234", True)
+      (checkStatus refCheck, checkCode refCheck, checkDetail refCheck) `shouldBe` (Fail, Just Absent, "The delivery report names tag v1.4.0, which acme/sdk does not have.")
+      checkStatus (snd (guessedTarget Map.empty "acme/sdk" cited [] Nothing)) `shouldBe` Unverified
+
+    it "neither fails the check on a release link to a tag the repository lacks, which MS-EVIDENCE fails as a link that does not open, nor names it when the check fails on another citation" $ do
+      let release = CitedRef "v1.4.0" "release v1.4.0"
+          branchHead = Just ("bbb0123456789abcdef0123456789abcdef01234", True)
+      checkStatus (snd (guessedTarget Map.empty "acme/sdk" [release] [] branchHead)) `shouldBe` Unverified
+      checkDetail (snd (guessedTarget Map.empty "acme/sdk" [release, CitedRef "v1.3.0" "tag v1.3.0"] [] branchHead))
+        `shouldBe` "The delivery report names tag v1.3.0, which acme/sdk does not have."
   where
     pick name sha when' =
       ResolvedRef (CitedRef name ("tag " <> name)) sha when'

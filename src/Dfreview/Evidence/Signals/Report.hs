@@ -31,26 +31,31 @@ import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..))
 import Dfreview.Types.Milestone (Context (..), Proposal (..), Spec (..), Target (..))
 
 -- | Every delivered repository has a fixed version. A repository whose
--- commit the review had to guess, because the report names no tag or
--- commit for it, still counts as named when a later comment gives a
+-- commit the review had to guess, because no version the report names
+-- fixes its code, still counts as named when a later comment gives a
 -- version for it, the report links a pull request into it, or a full
 -- commit hash stands in the same paragraph as its name.
 -- A link to it at a branch, such as @main@, is no fixed version, but it
 -- is not missing evidence either: such a repository is not listed as
 -- missing, and if no other is left the answer is 'CannotTell'.
+-- For a repository whose MS-REF check failed, linked at a branch or not,
+-- the answer gives that check's words, which name what the report cites
+-- that the repository does not have.
 namedVersion :: Facts -> Answer
 namedVersion facts
   | null targets && matches packageClaimPattern text = Yes "the package versions"
   | null targets && matches (pullInto "[\\w.-]+/[\\w.-]+") text = Yes "the pull requests, which fix the version"
   | null targets = CannotTell
   | null unpinned = Yes (sentenceList (map targetRepo targets) <> " at the delivered versions")
-  | null unnamed = CannotTell
-  | otherwise = No ("The report names no tag or full commit that " <> sentenceList unnamed <> " had by the time of the report.")
+  | null missing = CannotTell
+  | otherwise = No (T.unwords missing)
   where
     targets = contextTargets (factsContext facts)
     text = allText facts
     unpinned = [targetRepo target | target <- targets, targetGuessed target, not (namedElsewhere (targetRepo target))]
-    unnamed = [repo | repo <- unpinned, not (linkedAtBranch repo text)]
+    failed = [check | check <- checksOf facts "MS-REF", checkStatus check == Fail, checkSubject check `elem` unpinned]
+    unnamed = [repo | repo <- unpinned, repo `notElem` map checkSubject failed, not (linkedAtBranch repo text)]
+    missing = ["The report names no tag or full commit that " <> sentenceList unnamed <> " had by the time of the report." | not (null unnamed)] <> map checkDetail failed
     namedElsewhere repo =
       versionInLater repo (laterText facts)
         || matches (pullInto (literal repo)) text

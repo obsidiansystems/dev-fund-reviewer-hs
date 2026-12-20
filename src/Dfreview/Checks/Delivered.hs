@@ -41,7 +41,7 @@ import Dfreview.GitHub (GhError (..), GitHub (..), describeError, ghGet)
 import Dfreview.Markdown (Heading (..), Link (..), headings, links)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
-import Dfreview.Types.Check (Check, Status (..))
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (ReportComment (..), Target (..))
 
 -- | A tag or commit the report names, and how the report says it:
@@ -285,7 +285,9 @@ instance FromJSON SuitePage where
 --
 -- When the report cites nothing usable, the review takes the head of the
 -- default branch at the time of the report. That is a guess, and the
--- target is marked as one.
+-- target is marked as one. If the repository has none of the tags and
+-- commits the report cites, the check fails, unless they are all release
+-- links, which MS-EVIDENCE fails.
 --
 -- A citation GitHub could not be read for may be the delivered one: the
 -- check is then unverified and names it, and no branch head is guessed in
@@ -369,6 +371,14 @@ notLookedUp repo unread consequence =
 -- whether GitHub's record of pushes shows it was the head then. A push is a
 -- time GitHub records, so it shows the commit was there by the report; the
 -- date its committer set shows nothing.
+--
+-- The check fails when the report cites tags or commits and the
+-- repository has none of them, which no guess changes; its words then say
+-- only that, and the evidence check quotes them. A release link to a tag
+-- the repository lacks is a link that does not open, which MS-EVIDENCE
+-- fails, so the check neither fails on such links alone nor names them
+-- when it fails. When no commit of the repository could be read either,
+-- GitHub may not show the repository at all, so the check is unverified.
 guessedTarget :: Rules -> Text -> [CitedRef] -> [ResolvedRef] -> Maybe (Text, Bool) -> (Target, Check)
 guessedTarget rules repo cited resolved = \case
   Nothing ->
@@ -378,9 +388,17 @@ guessedTarget rules repo cited resolved = \case
   Just (sha, pushed) ->
     let how = if pushed then "head of the default branch at the delivery report" else "last commit its committer dated before the delivery report"
      in ( guess sha how pushed
-        , check rules "MS-REF" Unverified repo (whyGuessed repo cited resolved <> " Checks use the " <> how <> ", " <> T.take 12 sha <> ".")
+        , if absent
+            then (check rules "MS-REF" Fail repo (whyGuessed repo answered resolved)){checkCode = Just Absent}
+            else check rules "MS-REF" Unverified repo (why <> " Checks use the " <> how <> ", " <> T.take 12 sha <> ".")
         )
   where
+    why = whyGuessed repo cited resolved
+    -- the citations the check answers for: all but release links
+    answered = [ref | ref <- cited, not ("release " `T.isPrefixOf` citedRefHow ref)]
+    -- the repository has none of the tags and commits the report cites,
+    -- and the check answers for one of them
+    absent = null resolved && not (null answered)
     guess sha how shown =
       Target
         { targetRepo = repo
@@ -398,7 +416,7 @@ whyGuessed repo cited resolved
   | null cited =
       "The delivery report names no tag or commit for " <> repo <> ", so the delivered version is not fixed."
   | null resolved =
-      "The delivery report names " <> sentenceList (map citedRefHow cited) <> ", but " <> repo <> " has no such tag or commit."
+      "The delivery report names " <> sentenceList (map citedRefHow cited) <> ", which " <> repo <> " does not have."
   | otherwise =
       "The delivery report names "
         <> sentenceList (map (citedRefHow . resolvedCited) resolved)

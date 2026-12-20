@@ -247,9 +247,12 @@ isDeliverable _ = False
 -- the delivery: it is marked and turned unverified. A check names its
 -- repository when the subject holds it; the checks of the delivered tree
 -- name no repository, so they are marked when every target is a guess.
+-- MS-REF fails on what the report cites, not on the guessed commit, so
+-- its failure stands.
 atGuess :: [Target] -> Check -> Check
 atGuess targets c
   | checkStatus c /= Fail = c
+  | checkRule c == "MS-REF" = c
   | checkAtGuess c = unverified c
   | namesGuessedRepo = unverified c{checkAtGuess = True}
   | checkRule c `elem` treeRules && everyTargetGuessed = unverified c{checkAtGuess = True}
