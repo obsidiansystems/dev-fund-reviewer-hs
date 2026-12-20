@@ -28,6 +28,7 @@ module Dfreview.Evidence.Signals.Facts
   , readmeStepsPattern
   , readmeWordPattern
   , docsSitePattern
+  , networkSitePattern
   , videoPattern
   , picturePattern
   , ciRunPattern
@@ -244,6 +245,11 @@ readmeWordPattern = regexI "\\bREADME\\b"
 -- | A docs site, whose pages may hold the steps.
 docsSitePattern :: Regex
 docsSitePattern = regexI "^https?://(?!docs\\.google\\.com)(?:docs\\.[\\w.-]+|[\\w.-]+\\.(?:github\\.io|gitbook\\.io|readthedocs\\.io|mintlify\\.\\w+))\\b"
+
+-- | An address on a site of the Fund's or the network's own, Digital
+-- Asset's and Daml's among them, whose docs are never a delivery's.
+networkSitePattern :: Regex
+networkSitePattern = regexI "^https?://(?:[\\w-]+\\.)*(?:canton\\.foundation|canton\\.network|sync\\.global|digitalasset\\.com|daml\\.com)\\b"
 
 -- | A video link, or a screenshot.
 videoPattern :: Regex

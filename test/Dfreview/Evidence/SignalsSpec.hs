@@ -302,6 +302,44 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (isYes . nodeSteps) ["The steps are on the docs site: https://acme.github.io/streams", "Live demo: https://streams.acme.org"]
         `shouldBe` []
 
+  describe "the signal that the report gives one docs entry point" $ do
+    it "finds a site's docs page, a Mintlify site, a docs folder of a delivered repository or its index page" $
+      [signal SignalDocsEntry (factsOf (reviewOf [] body [guessed]) []) | body <- ["API docs: https://app.acme.io/docs", "Guides: https://github.com/acme/sdk/tree/main/docs/dev", "Start at `docs/README.md`.", "Start at ./docs/README.md.", "Docs: https://acme.mintlify.app"]]
+        `shouldSatisfy` all isYes
+
+    it "takes a docs folder whose address a full stop, a comma or a bracket ends" $
+      [signal SignalDocsEntry (factsOf (reviewOf [] body [guessed]) []) | body <- ["The docs are in https://github.com/acme/sdk/tree/main/docs.", "See https://github.com/acme/sdk/tree/main/docs, with the guides.", "Docs: <https://github.com/acme/sdk/tree/main/docs>"]]
+        `shouldSatisfy` all isYes
+
+    it "finds a portal by a first path segment that ends in docs" $
+      docs "API documentation portal: [`/api-docs`](https://acme.io/api-docs)." `shouldBe` Yes "the docs entry point (https://acme.io/api-docs)"
+
+    it "takes no file of the docs folder for the entry point, by a tree link either" $
+      signal SignalDocsEntry (factsOf (reviewOf [] "Guide: https://github.com/acme/sdk/tree/main/docs/guide.md" [guessed]) [])
+        `shouldBe` No "No docs URL or index page is given."
+
+    it "takes the docs of no other project's repository, and no docs page of the network's own sites" $ do
+      signal SignalDocsEntry (factsOf (reviewOf [] "The design follows https://github.com/other/spec/tree/main/docs" [guessed]) [])
+        `shouldBe` No "No docs URL or index page is given."
+      signal SignalDocsEntry (factsOf (reviewOf [] "Its index is https://github.com/other/spec/blob/main/docs/README.md" [guessed]) [])
+        `shouldBe` No "No docs URL or index page is given."
+      signal SignalDocsEntry (factsOf (reviewOf [] "See https://canton.network/docs/intro and https://docs.digitalasset.com/build/3.4/index.html" [guessed]) [])
+        `shouldBe` No "No docs URL or index page is given."
+
+    it "takes a delivered repository's docs folder whatever the case of its name" $
+      signal SignalDocsEntry (factsOf (reviewOf [] "Guides: https://github.com/Acme/SDK/tree/main/docs/dev" [guessed]) [])
+        `shouldBe` Yes "the docs entry point (https://github.com/Acme/SDK/tree/main/docs/dev)"
+
+    it "takes a delivered repository's docs folder only where the criteria place the docs in the repository or a README" $ do
+      signal SignalDocsEntry (factsOf (reviewOf ["Documentation and guides for integrators."] "Developer docs: https://github.com/acme/sdk/tree/main/docs/dev" [guessed]) [])
+        `shouldBe` No "The report links docs only in the repository (https://github.com/acme/sdk/tree/main/docs/dev), not hosted docs."
+      signal SignalDocsEntry (factsOf (reviewOf ["A README documents each flow."] "Developer docs: https://github.com/acme/sdk/tree/main/docs/dev" [guessed]) [])
+        `shouldBe` Yes "the docs entry point (https://github.com/acme/sdk/tree/main/docs/dev)"
+
+    it "takes no single page of another project's docs folder for the entry point" $
+      signal SignalDocsEntry (factsOf (reviewOf [] "The design follows https://github.com/other/spec/blob/main/docs/guide.md." [guessed]) [])
+        `shouldBe` No "No docs URL or index page is given."
+
   describe "the signal that the report names the adopters" $ do
     it "credits adopters in a labelled list, or a linked name that uses the work" $
       filter ((/= Yes "the adopters, with links") . adopters []) ["Teams using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)", "[Acme Pay](https://acme.io) uses the SDK.", "[Acme Pay](https://acme.io) is now running the SDK.", "[Acme Pay](https://acme.io), Featured App, runs the SDK.", "[Acme Pay](docs/acme-pay.md) uses the SDK: https://acme.io", "Featured Apps, by name: https://acme.io", "By name, adopters: https://acme.io", "The list (Featured Apps): https://acme.io", "[Acme Pay](https://acme.io) and [Beta Wallet](https://beta.example) integrate the SDK."]
@@ -379,6 +417,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     steps body = signal SignalTestSteps (factsOf (reviewOf [] body []) [])
     deploymentUrl criterion body = signal SignalDeploymentUrl (factsOf (reviewOf [criterion] body []) [])
     nodeSteps body = signal SignalNodeSteps (factsOf (reviewOf [] body []) [])
+    docs body = signal SignalDocsEntry (factsOf (reviewOf [] body []) [])
     adopters criteria body = signal SignalAdopters (factsOf (reviewOf criteria body []) [])
     noParty = No "The criteria count apps or validators, and fewer than two party IDs are given for them."
     -- the adopters of a report that links two Featured Apps, after these later comments

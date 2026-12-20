@@ -13,15 +13,16 @@ module Dfreview.Evidence.Signals.Kinds
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Repos (sameRepo)
 import Dfreview.Evidence.Artifacts (bareUrlPattern, isWeb)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (sharedNetworks)
 import Dfreview.Evidence.Signals.Conditions (condition)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Heading (..), Link (..), Outline (..), Row (..), Table (..), codeSpans, links, outline, ownText)
-import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI, replaceAll)
+import Dfreview.Regex (Regex, allMatches, matches, regex, regexI, replaceAll)
 import Dfreview.Text (lineRange, sentenceList)
-import Dfreview.Types.Milestone (ReportComment (..))
+import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 
 -- | The steps that need a node: update IDs, a CI run or log tied to the
 -- network words, or a deployment on a shared network. Without them, the
@@ -216,18 +217,61 @@ recording facts
 onRequestPattern :: Regex
 onRequestPattern = regexI "\\bon request\\b|\\bupon request\\b"
 
--- | A docs site, or the docs in the delivered repository.
+-- | The delivery's docs: a docs site or a docs page of a site that is not
+-- the network's own, or the docs folder or index page of a delivered
+-- repository. Code cannot tell another project's docs site from the
+-- delivery's, so a library's docs page counts too. The item asks for
+-- hosted docs: the folder is Markdown in the repository, which counts only
+-- where the criteria ask for docs there alone ('docsInRepository').
 docsEntry :: Facts -> Answer
 docsEntry facts
-  | Just url <- firstMatch docsHostPattern text = Yes ("the docs entry point (" <> url <> ")")
+  | (url : _) <- hosted <> [url | docsInRepository facts, url <- inRepository] = Yes ("the docs entry point (" <> url <> ")")
+  | (url : _) <- inRepository = No ("The report links docs only in the repository (" <> url <> "), not hosted docs.")
   | otherwise = No "No docs URL or index page is given."
   where
     text = allText facts
+    hosted = filter (not . matches networkSitePattern) (allMatches docsHostPattern text <> allMatches docsPathPattern text)
+    inRepository = [url | [url, repo] <- hits repositoryDocsPattern text, delivered repo] <> allMatches indexPagePattern text
+    delivered repo = any (sameRepo repo . targetRepo) (contextTargets (factsContext facts))
+
+-- | Whether the criteria ask for docs only in the repository: each one
+-- that names docs names the repository or a README too.
+docsInRepository :: Facts -> Bool
+docsInRepository facts = all (matches repositoryWordPattern) (filter (matches docsWordPattern) (criteriaTexts facts))
+
+-- | A word of a criterion for docs.
+docsWordPattern :: Regex
+docsWordPattern = regexI "\\b(?:documentation|docs|guides?|tutorials?|readme)\\b"
+
+-- | A word of a criterion that places the docs in the repository.
+repositoryWordPattern :: Regex
+repositoryWordPattern = regexI "\\b(?:readme|repos?|repositor(?:y|ies))\\b"
 
 -- | A host that serves a docs site.
 docsHostPattern :: Regex
 docsHostPattern =
-  regexI "https?://(?:docs\\.[\\w.-]+|[\\w.-]+\\.github\\.io|[\\w.-]+\\.gitbook\\.io|[\\w.-]+\\.readthedocs\\.io|docs\\.rs)\\b"
+  regexI "https?://(?:docs\\.[\\w.-]+|[\\w.-]+\\.github\\.io|[\\w.-]+\\.mintlify\\.\\w+|[\\w.-]+\\.gitbook\\.io|[\\w.-]+\\.readthedocs\\.io|docs\\.rs)\\b"
+
+-- | A site's docs page by its path: the site's first path segment ends in
+-- docs, as @/docs@ or @/api-docs@.
+docsPathPattern :: Regex
+docsPathPattern = regexI "https?://(?!github\\.com)[\\w.-]+/[\\w-]*docs\\b"
+
+-- | A repository's docs folder, a folder in it, or the index page in it,
+-- with the repository's name. One page of the folder is no entry point,
+-- and a full stop, a comma or a bracket may end the folder's address.
+repositoryDocsPattern :: Regex
+repositoryDocsPattern =
+  regexI
+    ( "((?:https?://)?github\\.com/([\\w.-]+/[\\w.-]+)/(?:(?:tree|blob)/[^/\\s]+/docs/?(?![\\w/-]|\\.\\w)"
+        <> "|tree/[^/\\s]+/docs(?:/[\\w-]+)+/?(?![\\w/-]|\\.\\w)"
+        <> "|blob/[^/\\s]+/docs/(?:README|index|SUMMARY)\\.md\\b))"
+    )
+
+-- | The index page of the docs folder by its path in the delivered
+-- repository, also from @./@, not as a part of another address.
+indexPagePattern :: Regex
+indexPagePattern = regexI "(?<![\\w/.-])(?:\\./)?docs/(?:README|index|SUMMARY)\\.md\\b"
 
 -- | A pull request, full or short.
 upstreamPrs :: Facts -> Answer
