@@ -4,7 +4,7 @@ module Dfreview.Checks.FilesSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Dfreview.Checks.Files (licenseChecks, pathChecks)
-import Dfreview.Checks.Paths (candidatePaths, isCodePath, licenseFile, pathInFiles)
+import Dfreview.Checks.Paths (candidatePaths, givesSettings, isCodePath, licenseFile, pathInFiles)
 import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Milestone (Target (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -47,6 +47,10 @@ spec = do
     it "leaves out a changelog, a document, a .env sample and a dependency, where a setting is only named" $
       map isCodePath ["src/config.rs", "CHANGELOG.md", "CONTRIBUTING.md", ".env.example", "env.sample", "node_modules/pkg/index.js"]
         `shouldBe` [True, False, False, False, False, False]
+  describe "givesSettings" $
+    it "takes a workflow, a compose file and a Dockerfile, bare or with a suffix, which set a setting or pass it on, and not the code that reads it, even in a file or folder named compose or docker" $
+      map givesSettings [".github/workflows/e2e.yml", "docker/docker-compose.yml", "docker-compose.prod.yml", "compose.yaml", "Dockerfile", "docker/Dockerfile.dashboard", "app.Dockerfile", "packages/dashboard/src/config.ts", "scripts/start-localnet.sh", "src/compose.js", "src/docker/run.ts"]
+        `shouldBe` [True, True, True, True, True, True, True, False, False, False, False]
   describe "pathChecks" $ do
     it "leaves a path unverified, not missing, while a delivered tree could not be read" $
       map checkStatus (pathChecks Map.empty ["src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"]), (delivered "acme/cli", Nothing)])

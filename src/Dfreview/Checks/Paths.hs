@@ -7,6 +7,7 @@ module Dfreview.Checks.Paths
   , licenseFile
   , isReadme
   , isCodePath
+  , givesSettings
   ) where
 
 import Data.List (nub)
@@ -149,3 +150,11 @@ isCodePath path =
         && not ("changelog" `T.isPrefixOf` base || ".env" `T.isPrefixOf` base || ".env" `T.isSuffixOf` base)
         && not (any (`elem` ["example", "sample", "template", "tmpl", "tpl", "dist"]) (drop 1 (T.splitOn "." base)))
         && all (`notElem` ["docs", "doc", "example", "examples", "node_modules", "target", "dist", "build", "vendor", ".git"]) parts
+
+-- | Whether a file of a delivered repository gives the code its settings
+-- rather than reads them: a workflow or another file under @.github@, a
+-- compose file or a Dockerfile, which sets a value or passes one on.
+givesSettings :: FilePath -> Bool
+givesSettings path = ".github/" `T.isPrefixOf` file || matches (regexI "(^|/)((docker-)?compose([.-][^/]*)?\\.ya?ml|([^/]*\\.)?dockerfile(\\.[^/]*)?)$") file
+  where
+    file = T.pack path

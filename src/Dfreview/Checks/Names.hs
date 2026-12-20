@@ -1,10 +1,10 @@
 -- | MS-NAMES: the environment variables a repository's README tells users to
 -- set, against the code at the delivered commit. The extraction is pure; the
 -- check reads the README and searches the delivered files.
-module Dfreview.Checks.Names (settingNames, holdsWord, nameChecks) where
+module Dfreview.Checks.Names (settingNames, holdsWord, firstReads, nameChecks) where
 
 import Control.Monad (foldM)
-import Data.List (find)
+import Data.List (find, isPrefixOf, sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Set (Set)
@@ -12,14 +12,14 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Paths (isCodePath, isReadme)
+import Dfreview.Checks.Paths (givesSettings, isCodePath, isReadme)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
 import Dfreview.Regex (Regex, allCaptures, literal, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), Target (..))
-import Dfreview.Workspace (Workspace, workspaceFiles, workspaceRead)
+import Dfreview.Workspace (workspaceFiles, workspaceRead)
 
 -- | The environment variable names a README tells users to set: assignments
 -- in code blocks and spans, the first column of a table about variables,
@@ -228,24 +228,30 @@ nameChecks input = concat <$> mapM oneTarget (contextTargets (inputContext input
     workspace = inputWorkspace input
     oneTarget target = do
       let repo = targetRepo target
+          code = filter isCodePath (fromMaybe [] (workspaceFiles workspace repo))
       names <- maybe [] settingNames <$> readmeOf repo
-      namesVerdict (inputRules input) repo <$> firstReads workspace repo names
+      namesVerdict (inputRules input) repo <$> firstReads (workspaceRead workspace repo) code names
     readmeOf repo = case workspaceFiles workspace repo >>= find isReadme of
       Nothing -> pure Nothing
       Just readme -> workspaceRead workspace repo readme
 
--- | Each name with the first source file of the repository that holds it
--- as a whole word. A file is read once for all the names.
-firstReads :: Workspace -> Text -> [Text] -> IO [(Text, Maybe FilePath)]
-firstReads workspace repo names = do
-  found <- foldM readOne Map.empty (filter isCodePath (fromMaybe [] (workspaceFiles workspace repo)))
+-- | Each name with the first of the files that holds it as a whole word,
+-- a file that is no test before a test, which may hold it only to check it,
+-- with the files that give the code its settings last ('givesSettings'),
+-- and of those a file under @.github@ last of all: a workflow, a compose
+-- file or a Dockerfile names a setting to set it, to pass it on or in a
+-- comment, not to read it, and a workflow often names it only in a
+-- comment. A file is read once for all the names.
+firstReads :: (FilePath -> IO (Maybe Text)) -> [FilePath] -> [Text] -> IO [(Text, Maybe FilePath)]
+firstReads readPath paths names = do
+  found <- foldM readOne Map.empty (sortOn (\path -> (givesSettings path, ".github/" `isPrefixOf` path, matches (regexI "\\btests?/|\\.test\\.|_test\\.|\\.spec\\.") (T.pack path))) paths)
   pure [(name, Map.lookup name found) | name <- names]
   where
     readers = [(name, holdsWord name) | name <- names]
     readOne found path
       | Map.size found == length names = pure found
       | otherwise = do
-          text <- workspaceRead workspace repo path
+          text <- readPath path
           pure (Map.union found (Map.fromList [(name, path) | Just content <- [text], (name, holds) <- readers, Map.notMember name found, holds content]))
 
 -- | Whether a text holds a name as a whole word, case and all: @BSC_RPC@

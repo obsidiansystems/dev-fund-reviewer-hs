@@ -2,8 +2,8 @@
 module Dfreview.Checks.NamesSpec (spec) where
 
 import Data.Text (Text)
-import Dfreview.Checks.Names (holdsWord, settingNames)
-import Test.Hspec (Spec, describe, it, shouldBe)
+import Dfreview.Checks.Names (firstReads, holdsWord, settingNames)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
 spec = do
@@ -12,6 +12,18 @@ spec = do
     it "finds a name only as a whole word, case and all, not inside a longer name" $
       map (holdsWord "BSC_RPC") ["const rpc = process.env.SOON_BSC_RPC", "const rpc = process.env.bsc_rpc", "const rpc = process.env.BSC_RPC"]
         `shouldBe` [False, False, True]
+  describe "firstReads" $ do
+    it "names a file that is no test before a test that holds a name, as one that checks the name is dropped" $
+      firstReads (pure . (`lookup` secretFiles)) (map fst secretFiles) ["CANTON_AUTH_SECRET"]
+        `shouldReturn` [("CANTON_AUTH_SECRET", Just "scripts/mint-token.mjs")]
+
+    it "names a source file that holds a name before a workflow that holds it in a comment" $
+      firstReads (pure . (`lookup` sdkFiles)) (map fst sdkFiles) ["CANTON_TEST_ENDPOINT"]
+        `shouldReturn` [("CANTON_TEST_ENDPOINT", Just "crates/canton-admin/tests/live.rs")]
+
+    it "names the source file that reads a name before a Dockerfile and a compose file that pass it on, and such a file before a workflow that names it in a comment where no source file holds the name" $
+      firstReads (pure . (`lookup` walletFiles)) (map fst walletFiles) ["WALLET_GATEWAY_URL", "WALLET_PORT"]
+        `shouldReturn` [("WALLET_GATEWAY_URL", Just "packages/dashboard/src/config.ts"), ("WALLET_PORT", Just "docker/docker-compose.yml")]
 
 settingNamesSpec :: Spec
 settingNamesSpec = do
@@ -44,6 +56,26 @@ settingNamesSpec = do
     settingNames "Run `RUST_LOG=debug cargo test` with `JAVA_HOME` set.\n" `shouldBe` []
   it "leaves out the folder cargo gives a build script, which a README names in prose" $
     settingNames "A build script writes the bindings into `OUT_DIR`, and the crate includes them from there.\n" `shouldBe` []
+
+sdkFiles :: [(FilePath, Text)]
+sdkFiles =
+  [ (".github/workflows/ci.yml", "      # Live tests skip without\n      # CANTON_TEST_ENDPOINT.\n      - run: cargo test --workspace --all-features\n")
+  , ("crates/canton-admin/tests/live.rs", "fn endpoint() -> Option<String> {\n    std::env::var(\"CANTON_TEST_ENDPOINT\").ok()\n}\n")
+  ]
+
+walletFiles :: [(FilePath, Text)]
+walletFiles =
+  [ (".github/workflows/e2e.yml", "      # WALLET_PORT is consumed by docker/docker-compose.yml.\n      - run: docker compose -f docker/docker-compose.yml up -d\n")
+  , ("docker/Dockerfile.dashboard", "ARG WALLET_GATEWAY_URL=http://localhost:3030\nENV WALLET_GATEWAY_URL=${WALLET_GATEWAY_URL}\n")
+  , ("docker/docker-compose.yml", "      args:\n        WALLET_GATEWAY_URL: ${WALLET_GATEWAY_URL}\n        WALLET_PORT: ${WALLET_PORT:-8080}\n")
+  , ("packages/dashboard/src/config.ts", "export const gatewayUrl = import.meta.env.WALLET_GATEWAY_URL ?? 'http://localhost:3030';\n")
+  ]
+
+secretFiles :: [(FilePath, Text)]
+secretFiles =
+  [ ("dapp/frontend/src/utils/env.test.ts", "expect(parseEnv({ ...DEFAULTS, CANTON_AUTH_SECRET: 'unsafe' })).toEqual(DEFAULTS)\n")
+  , ("scripts/mint-token.mjs", "const secret = process.env.CANTON_AUTH_SECRET\n")
+  ]
 
 readme :: Text
 readme =
