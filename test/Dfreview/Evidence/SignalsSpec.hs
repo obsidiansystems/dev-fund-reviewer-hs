@@ -857,6 +857,18 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter countsAdopters ["2 validators run the bridge on TestNet", "3 validators have deployed the package on DevNet", "Two validators deploy the package on DevNet", "2 validators run v1.2 of the bridge on a LocalNet", "Load test with 500 users running transfers for one hour", "Stress-tested with 500 users running transfers", "500 concurrent users run transfers for one hour"]
         `shouldBe` []
 
+  describe "the signal that the report declares evidence given in private" $ do
+    it "takes evidence given privately, by e-mail or only to the committee, under an NDA or under confidentiality, available on request or in a private repository" $ do
+      let given = ["The signed contracts were shared privately with the members of the committee.", "The pilot's logs were given to the reviewers in a private channel.", "The partner list went to Tech & Ops by e-mail.", "The customer contracts were e-mailed to the committee.", "The test report was emailed to the champion.", "The code is in a public repository. Its usage logs went to the committee only."]
+          byMail = ["The contracts were " <> sent <> " by e-mail." | sent <- ["sent to the grant's champion", "supplied to the Foundation", "provided to our third-party reviewers", "submitted to tech and ops", "disclosed to T&O", "forwarded to a reviewer"]]
+          kept = ["The pilot's figures are " <> how <> "." | how <- ["committee-only", "for the committee only", "shared only with the committee", "given only to the committee", "under NDA", "under a mutual NDA", "under confidentiality", "under strict third-party confidentiality", "available on request", "provided upon request", "shared on request", "in a private repo", "in private repos", "in a private repository", "in private repositories"]]
+      filter ((/= Yes "a note on evidence given in private") . answerTo SignalPrivateDeclared) (given <> byMail <> kept)
+        `shouldBe` []
+
+    it "takes no e-mail about a payout or a complaint, no tests an outside reviewer shared in private, and nothing submitted in the open, also with a sentence on an e-mail after it" $
+      filter ((/= CannotTell) . answerTo SignalPrivateDeclared) ["I have also e-mailed the party for the payout.", "I raised this by e-mail to the Foundation and had no reply.", "The outside review's three tests, shared privately with a partner outside of the committee, pass.", "The milestone was submitted to the committee.", "The milestone was submitted to the committee. The partners were told by e-mail."]
+        `shouldBe` []
+
   describe "the conditions on more than one criterion" $ do
     it "take no word or number that one criterion ends with for a part of the next" $ do
       let bridge = ["Support Canton 3.4", "Validators run the bridge on TestNet"]

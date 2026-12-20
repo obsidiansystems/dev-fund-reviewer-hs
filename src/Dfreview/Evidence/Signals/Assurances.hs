@@ -19,7 +19,7 @@ import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern)
-import Dfreview.Checks.Usage (CountPatterns, countOf, sentencesCounting)
+import Dfreview.Checks.Usage (CountPatterns, countOf, sentencesCounting, splitSentences)
 import Dfreview.Evidence.Artifacts (isWeb, saysPrivate, updatePattern)
 import Dfreview.Evidence.Signals.Conditions (criteriaCountApps)
 import Dfreview.Evidence.Signals.Facts
@@ -251,11 +251,39 @@ partNamedPattern =
         <> "|\\bmonthly\\s+(?:payments?|tranches?|claims?)\\b|\\bpartial(?:ly)?\\b"
     )
 
--- | The report says evidence went to the committee only, or is private.
+-- | The report says some evidence went to the committee only, or sits
+-- where the public cannot read it: a sentence has the words of
+-- 'privateOnlyPattern', or its words for private evidence ('saysPrivate')
+-- say how something was given to the committee, the Foundation, the
+-- reviewers or the champion. An e-mail about a payout or a complaint, and
+-- tests an outside reviewer shared in private, declare no evidence.
 privateDeclared :: Facts -> Answer
 privateDeclared facts
-  | saysPrivate (allText facts) = Yes "a note on evidence given in private"
+  | any declares (splitSentences (allText facts)) = Yes "a note on evidence given in private"
   | otherwise = CannotTell
+  where
+    declares sentence =
+      matches privateOnlyPattern sentence
+        || (saysPrivate sentence && all (`matches` sentence) [givenPattern, toCommitteePattern])
+
+-- | The words that say evidence went to the committee only, is under an
+-- NDA or under confidentiality, is available on request or is in a private
+-- repository.
+privateOnlyPattern :: Regex
+privateOnlyPattern =
+  regexI
+    ( "\\bcommittee[- ]only\\b|\\bonly (?:to|with) the committee\\b|\\bunder (?:[\\w-]+ ){0,2}(?:NDA|confidentiality)\\b"
+        <> "|\\b(?:available|provided|shared) (?:up)?on request\\b|\\bprivate repo(?:s|sitory|sitories)?\\b"
+    )
+
+-- | A verb that says something was given or went to someone.
+givenPattern :: Regex
+givenPattern = regexI "\\b(?:went|sent|shared|supplied|provided|given|submitted|disclosed|forwarded|e-?mailed)\\b"
+
+-- | The committee, the Foundation, the reviewers or the champion, as the
+-- ones something is given to, with at most four words before the name.
+toCommitteePattern :: Regex
+toCommitteePattern = regexI "\\b(?:to|with)\\s+(?:[\\w'-]+\\s+){0,4}(?:committee|foundation|reviewers?|champion|T&O|tech (?:&|and) ops)\\b"
 
 -- | A release, pull request, CI run or advisory, linked where maintenance
 -- or a fix is named.
