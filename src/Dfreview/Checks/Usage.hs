@@ -14,9 +14,9 @@ import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..))
 
 -- | The sentences of a text with a count of usage in them: a number within
--- two words of users, transactions, validators, wallets and the like. Dates,
--- versions, CIP numbers, test counts and amounts of CC are removed first,
--- because a number beside those words is not a usage claim.
+-- two words of users, transactions, validators, wallets, teams and the
+-- like. Dates, versions, CIP numbers, test counts and amounts of CC are
+-- removed first, because a number beside those words is not a usage claim.
 usageSentences :: Text -> [(Int, Text)]
 usageSentences text = concatMap perLine (zip [1 ..] (T.splitOn "\n" text))
   where
@@ -73,7 +73,7 @@ cipPattern = regexI "\\bCIP[- ]?\\d+"
 usageClaim :: Regex
 usageClaim =
   regexI
-    "\\b\\d[\\d,.]*(?:\\s*(?:k|m|million|thousand)\\+?|\\+)?\\s+(?:[A-Za-z-]+\\s+){0,2}(?:users?|transactions?|validators?|wallets?|downloads?|installs?|dapps?|tvl|contracts?|payments?|customers?|transfers?|volume|traffic)\\b"
+    "\\b\\d[\\d,.]*(?:\\s*(?:k|m|million|thousand)\\+?|\\+)?\\s+(?:[A-Za-z-]+\\s+){0,2}(?:users?|transactions?|validators?|wallets?|downloads?|installs?|dapps?|teams?|(?<!workspace )projects|partners?|integrations?|tvl|contracts?|payments?|customers?|transfers?|volume|traffic)\\b"
 
 -- | Up to ten usage claims of the delivery, each an unverified check.
 usageChecks :: CheckInput -> [Check]
