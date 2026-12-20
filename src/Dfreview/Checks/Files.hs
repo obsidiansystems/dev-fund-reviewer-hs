@@ -51,10 +51,13 @@ pathChecks rules named unresolved trees
     missing = [path | path <- named, not (holds path), path `notElem` served]
     -- with every tree read, a document that may be served is still not known
     served = [path | null unread, path <- named, not (holds path), mayBeServed path]
-    holds path = any (\(_, files) -> pathInFiles files (stripRepoPrefix path readable)) readable
+    holds path = any (\(_, files) -> inTree files path) readable
+    inTree files path = pathInFiles files (stripRepoPrefix path readable)
     at = deliveredAt readable
+    -- the pass names the trees that hold a found path, not every tree
+    holding = [tree | tree@(_, files) <- readable, any (inTree files) found]
     passChecks =
-      [ check rules "MS-FILES" Pass (plural (length found) "path") (mentioned found <> " found in " <> at <> ".")
+      [ check rules "MS-FILES" Pass (plural (length found) "path") (mentioned found <> " found in " <> deliveredAt holding <> ".")
       | not (null found)
       ]
     failChecks =
