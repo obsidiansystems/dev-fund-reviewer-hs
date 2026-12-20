@@ -1,16 +1,20 @@
 -- | The @\/wrong@ marks of one issue, for both teams to answer: the comment
 -- that makes each, who made it and who they are on the issue, and the line
 -- of the report it names. 'marksOfComments' finds them, with the measure
--- of "Dfreview.Marks", in the issue's comments.
+-- of "Dfreview.Marks", in the issue's comments. 'heldOutRefusal' keeps a
+-- held-out issue out of both.
 module Dfreview.Marks.Issue
   ( MarkEntry (..)
   , listMarks
   , describeMark
   , marksOfComments
+  , heldOutRefusal
   ) where
 
 import Data.Aeson (ToJSON (..), object, (.=))
 import Data.Maybe (maybeToList)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
@@ -126,3 +130,12 @@ marksOfComments people botLogin grantees issue comments = do
         , Just mark <- [parseMark (commentBody comment)]
         ]
   pure (summarize people grantees posted [(commentAuthor comment, mark) | (comment, mark) <- marks], listMarks people grantees issue (commentUpdatedAt report) posted marks)
+
+-- | Why the marks of an issue may not be read, if it is one of the held-out
+-- issues or their twins. The marks are calibration data, and none may come
+-- from a held-out issue or a twin of one (docs/calibration.md). While
+-- there is no draw, no issue is held out.
+heldOutRefusal :: Maybe (Set Int) -> Int -> Maybe Text
+heldOutRefusal heldOut issue
+  | maybe False (Set.member issue) heldOut = Just ("# " <> T.pack (show issue) <> " is held out or a twin of a held-out issue, and nothing used for calibration may come from one (docs/calibration.md)")
+  | otherwise = Nothing

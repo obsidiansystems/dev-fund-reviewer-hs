@@ -10,6 +10,7 @@ module Dfreview.Eval.Commands
   , runReveal
   , runScore
   , runGate
+  , heldOutNumbers
   ) where
 
 import Control.Monad (filterM, forM)

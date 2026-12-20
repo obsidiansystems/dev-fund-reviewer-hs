@@ -19,7 +19,7 @@ There are two sources of calibration data:
 
 ## Reading the marks
 
-`dfreview marks <issue>` reads an issue's comments and counts the marks on the bot's report. For each kind of line (verdict, heads-up, gate, evidence item, code check, run) it prints how many lines the report has and how many were marked wrong. Under the counts it lists every mark: its link, who made it and who they are on the issue (listed reviewer, grantee, team staff or not listed), and what it names and the line that is.
+`dfreview marks <issue>` reads an issue's comments and counts the marks on the bot's report. For each kind of line (verdict, heads-up, gate, evidence item, code check, run) it prints how many lines the report has and how many were marked wrong. Under the counts it lists every mark: its link, who made it and who they are on the issue (listed reviewer, grantee, team staff or not listed), and what it names and the line that is. It refuses a held-out issue and a twin of one, as the draw's guard list in `eval/heldout.json` gives them, before it reads anything of the issue; until the draw is made, it refuses no issue.
 
 Only marks from listed reviewers who belong to neither team and are not grantees count. These are the marks that matter for the grant's third milestone.
 

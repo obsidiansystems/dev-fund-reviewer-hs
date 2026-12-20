@@ -6,6 +6,7 @@ module Dfreview.Marks.IssueSpec (spec) where
 import Data.Aeson (decode, eitherDecodeFileStrict', toJSON)
 import Data.ByteString.Lazy qualified as BL
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
@@ -98,6 +99,14 @@ spec = do
     it "names no line for a criterion label that has no verdict or heads-up line, though a code check quotes it" $
       map seen (listMarks people [] 12 reportEdited (postedLines report) [wrong 5 "alice" "D2" ""])
         `shouldBe` [("alice", ByReviewer, Nothing)]
+
+  describe "heldOutRefusal" $ do
+    it "refuses an issue of the draw's guard list, a held-out issue or a twin of one" $
+      heldOutRefusal (Just (Set.fromList [12, 30])) 12
+        `shouldBe` Just "# 12 is held out or a twin of a held-out issue, and nothing used for calibration may come from one (docs/calibration.md)"
+    it "takes any other issue, and every issue while there is no draw" $ do
+      heldOutRefusal (Just (Set.fromList [30])) 12 `shouldBe` Nothing
+      heldOutRefusal Nothing 12 `shouldBe` Nothing
 
   describe "the export" $
     it "writes a mark as a line of the prototype's marks.jsonl, without the fields it has no value for" $

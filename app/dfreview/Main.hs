@@ -4,7 +4,7 @@
 -- This program never writes to GitHub. The writer is @dfreview-write@.
 module Main (main) where
 
-import Control.Monad (join, void)
+import Control.Monad (forM_, join, void)
 import Data.Aeson (encode)
 import Data.ByteString.Lazy qualified as BL
 import Data.Map.Strict qualified as Map
@@ -19,6 +19,7 @@ import Dfreview.Artifact (Digests, Name)
 import Dfreview.Config (findRoot)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..), loadLimits)
 import Dfreview.Eval.Cli (evalCommand)
+import Dfreview.Eval.Commands (heldOutNumbers)
 import Dfreview.GitHub (newGitHub)
 import Dfreview.Job.Assess (assessJob)
 import Dfreview.Job.Env (Env, newEnv)
@@ -33,7 +34,7 @@ import Dfreview.Job.Start (StartOptions (..), startJob)
 import Dfreview.Job.StaticAnalysis (staticAnalysisJob)
 import Dfreview.Job.Verify (verifyJob)
 import Dfreview.Marks (KindStats (..), MarkSummary (..))
-import Dfreview.Marks.Issue (MarkEntry (..), describeMark, marksOfComments)
+import Dfreview.Marks.Issue (MarkEntry (..), describeMark, heldOutRefusal, marksOfComments)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, readFacts)
 import Dfreview.Types.People (FundLists (..))
 import Dfreview.Types.Run (Mode (..), Trigger (..))
@@ -122,6 +123,8 @@ appSlug = maybe "dev-fund-reviewer" T.pack <$> lookupEnv "DFREVIEW_APP_SLUG"
 
 marks :: Int -> Bool -> IO ()
 marks issue asJsonLines = do
+  heldOut <- heldOutNumbers
+  forM_ (heldOutRefusal heldOut issue) (fail . T.unpack)
   root <- findRoot
   limits <- loadLimits root
   gitHub <- newGitHub
