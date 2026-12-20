@@ -119,7 +119,7 @@ alsoAsked issue completeness
 -- | An item's line outside the list of what stops the review: its id, its
 -- title and why the report does not give it.
 itemLine :: Int -> CheckedItem -> Text
-itemLine issue item = "- `" <> lineId issue "evidence" (checkedId item) <> "` " <> sentence (plain 160 (checkedTitle item)) <> " " <> sentence (plain 300 (fromMaybe "" (checkedWhy item)))
+itemLine issue item = "- `" <> lineId issue "evidence" (checkedId item) <> "` **" <> plain 160 (checkedTitle item) <> ".** " <> sentence (plain 300 (fromMaybe "" (checkedWhy item)))
 
 -- | Why the review stopped or went on, and, when the evidence check
 -- stopped it, how to start it again by editing the report.
