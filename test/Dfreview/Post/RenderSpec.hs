@@ -492,7 +492,7 @@ spec = do
               , ""
               , "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"
               ]
-          fitted = fitComment (emptyState 12) body
+          fitted = fitComment (startRun start) body
       fitted `shouldSatisfy` T.isInfixOf "</details>\n\n_Cut to fit a comment."
       fitted `shouldSatisfy` T.isInfixOf "**Counts per verdict:**"
       fitted `shouldSatisfy` T.isInfixOf "To mark a line wrong"
@@ -504,8 +504,23 @@ spec = do
           passed = "- `256042` **A package link.** The package is on crates.io. MS-EVIDENCE, a tool rule"
           -- 750 lines fit without the marker and the state line; 800 do not
           body n = T.intercalate "\n" (replicate n passed <> ["", "**Counts per verdict:** Met 1 · Partly met 0.", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"])
-      checkComment (fitComment state (body 750)) `shouldBe` Right ()
-      checkComment (fitComment state (body 800)) `shouldBe` Right ()
+      checkComment (fitComment (startRun start) (withState state (body 750))) `shouldBe` Right ()
+      checkComment (fitComment (startRun start) (withState state (body 800))) `shouldBe` Right ()
+
+    it "names the file that keeps a cut comment whole, and in GitHub Actions links the run whose artifacts hold it" $ do
+      let long = T.intercalate "\n" ["Intro", T.replicate 70_000 "x", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"]
+          outside = (startRun start){runLocal = True}
+      fitComment (startRun start) long
+        `shouldSatisfy` T.isInfixOf "_Cut to fit a comment. The full report is `full.md` in the artifact `dfreview-final` of run [3](https://github.com/canton-foundation/canton-dev-fund/actions/runs/3)._"
+      fitComment outside long `shouldSatisfy` T.isInfixOf "_Cut to fit a comment. The full report is `full.md` in the run folder._"
+
+  describe "fullComment" $
+    it "keeps a comment whole for full.md only when fitComment cuts it" $ do
+      let long = T.intercalate "\n" ["Intro", T.replicate 70_000 "x", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"]
+          short = T.intercalate "\n" ["Intro", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"]
+      fullComment long `shouldBe` Just long
+      fitComment (startRun start) short `shouldBe` short
+      fullComment short `shouldBe` Nothing
 
   describe "sourceWords" $ do
     it "links a confirmed https address but shows a run's id, a Scan path and a code check's id as code" $ do

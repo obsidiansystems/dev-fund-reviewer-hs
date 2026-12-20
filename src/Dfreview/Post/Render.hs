@@ -9,6 +9,7 @@
 module Dfreview.Post.Render
   ( renderComment
   , fitComment
+  , fullComment
   , maxChars
   , fits
   ) where
@@ -24,9 +25,8 @@ import Dfreview.Post.Render.Gates (gates)
 import Dfreview.Post.Render.Header (header)
 import Dfreview.Post.Render.Notices (notices)
 import Dfreview.Post.Render.Quotes (quotesSection)
-import Dfreview.Post.Render.Runs (runsSection)
-import Dfreview.State (withState)
-import Dfreview.Types.State (BotState)
+import Dfreview.Post.Render.Runs (runPage, runsSection)
+import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.Verdict (Verdict (..), verdictCounts)
 import Dfreview.Types.Writes (StartArtifact (..))
 
@@ -81,29 +81,43 @@ joinBlocks = T.intercalate "\n" . trimBlank . collapse . concatMap spaced
     collapse rest = rest
     trimBlank = dropWhile T.null . reverse . dropWhile T.null . reverse
 
--- | The whole comment, the marker and the state line above the body; a
--- comment too long for a comment is cut before the counts line with a
--- line that says it was cut. An open code fence and an open @details@ fold
--- are closed first, and the counts line and footer stay, so a reader still
--- sees how the criteria were judged.
-fitComment :: BotState -> Text -> Text
-fitComment state body
+-- | A whole comment, its marker and state line included; a comment too
+-- long for a comment is cut before the counts line with a line that says
+-- it was cut and where it is kept whole. An open code fence and an open
+-- @details@ fold are closed first, and the counts line and footer stay, so
+-- a reader still sees how the criteria were judged.
+fitComment :: RunInfo -> Text -> Text
+fitComment run whole
   | fits whole = whole
-  | otherwise = T.intercalate "\n" (kept <> closed <> ["", cutNote, ""] <> suffix)
+  | otherwise = T.intercalate "\n" (kept <> closed <> ["", note, ""] <> suffix)
   where
-    whole = withState state body
+    note = fullNote run
     allLines = T.splitOn "\n" whole
     (prefix, suffix) = breakAtTail allLines
-    kept = takeWithin (budget suffix) prefix
+    kept = takeWithin (budget note suffix) prefix
     closed = closeOpen kept
 
--- | The line a cut comment carries.
-cutNote :: Text
-cutNote = "_Cut to fit a comment. The full report is in the run's artifacts._"
+-- | What the verify job keeps as @full.md@: a comment that 'fitComment'
+-- cuts, whole. A comment that fits is posted whole, so no file keeps it
+-- again.
+fullComment :: Text -> Maybe Text
+fullComment whole
+  | fits whole = Nothing
+  | otherwise = Just whole
+
+-- | The line a cut comment carries. It names the file the verify job keeps
+-- the comment whole in, @full.md@ of the run folder, and in GitHub Actions
+-- links the run whose artifacts hold that file.
+fullNote :: RunInfo -> Text
+fullNote run = "_Cut to fit a comment. The full report is `full.md` in " <> place <> "._"
+  where
+    place = case runPage run of
+      Just page -> "the artifact `dfreview-final` of run [" <> T.pack (show (runId run)) <> "](" <> page <> ")"
+      Nothing -> "the run folder"
 
 -- | The room the cut comment may take, after the note and the tail it keeps.
-budget :: [Text] -> Int
-budget suffix = max 0 (maxChars - T.length cutNote - T.length (T.intercalate "\n" suffix) - 1024)
+budget :: Text -> [Text] -> Int
+budget note suffix = max 0 (maxChars - T.length note - T.length (T.intercalate "\n" suffix) - 1024)
 
 -- | The lines that must stay: the counts line and the footer, and whatever
 -- follows them.
