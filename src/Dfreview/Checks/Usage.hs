@@ -15,8 +15,8 @@ import Dfreview.Types.Milestone (Context (..), ReportComment (..))
 
 -- | The sentences of a text with a count of usage in them: a number within
 -- two words of users, transactions, validators, wallets and the like. Dates,
--- versions, test counts and amounts of CC are removed first, because a
--- number beside those words is not a usage claim.
+-- versions, CIP numbers, test counts and amounts of CC are removed first,
+-- because a number beside those words is not a usage claim.
 usageSentences :: Text -> [(Int, Text)]
 usageSentences text = concatMap perLine (zip [1 ..] (T.splitOn "\n" text))
   where
@@ -42,6 +42,7 @@ clean =
     . replaceAll versionPattern " "
     . replaceAll milestonePattern " "
     . replaceAll ratePattern " "
+    . replaceAll cipPattern " "
 
 urlPattern :: Regex
 urlPattern = regexI "https?://\\S+"
@@ -64,6 +65,10 @@ milestonePattern = regexI "\\b(?:month|week|day|milestone|phase|step|part|item|s
 
 ratePattern :: Regex
 ratePattern = regexI "\\b\\d[\\d,.]*\\s+\\w+\\s+(?:per|\\/)\\s*(?:second|minute|min|hour|s)\\b"
+
+-- | A CIP's number, as in CIP-0103: "CIP-0103 wallets" counts no wallets.
+cipPattern :: Regex
+cipPattern = regexI "\\bCIP[- ]?\\d+"
 
 usageClaim :: Regex
 usageClaim =

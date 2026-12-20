@@ -22,5 +22,7 @@ spec = describe "usageSentences" $ do
     usageSentences "Version 1.2.3 is tagged in the repository." `shouldBe` []
   it "does not read a rate limit" $
     usageSentences "The node allows 600 requests per minute." `shouldBe` []
+  it "does not read a CIP's number as a count" $
+    usageSentences "**CIP-0103 dApp Standard.** Go dApps work with any wallet that implements it." `shouldBe` []
   it "keeps the line of the sentence" $
     map fst (usageSentences "Intro.\nThe app has 900 users today.") `shouldBe` [2]
