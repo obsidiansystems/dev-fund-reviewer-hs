@@ -506,6 +506,18 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       holds CondTieredPayment ["Adoption: paid per validator onboarded, up to 20 validators."] `shouldBe` True
       holds CondTieredPayment ["The milestone is paid in one payment of 100,000 CC."] `shouldBe` False
 
+  describe "the condition that the report says the scope changed" $ do
+    it "holds for deferred work, also after a negation in an earlier clause or cell, and for a part of the milestone's work out of scope" $ do
+      let clauses = ["Criterion A3 is deferred to Milestone 3.", "The export was not ready so D2 is postponed.", "There is no export yet because D2 is descoped.", "D2 was not ready and is deprioritized.", "D2 was not dropped but moved to Milestone 3.", "No item (D1 to D4) was dropped but D5 moved to M3 (as agreed).", "No item was dropped (see below\nD2 is deferred (as agreed).", "D2 is not ready, deferred to M3 or later.", "D2 (not ready) is deferred to Milestone 3.", "| D2 | not ready | deferred to Milestone 3 |", "D2 is not ready (deferred to Milestone 3)."]
+          ends = ["D2 is not ready" <> end <> "deferred to Milestone 3." | end <- [". It is ", "! It is ", "? It is ", "; it is ", ": it is ", ", ", " - ", " – ", "—"]]
+          leftOut = [work <> " is out of scope." | work <- ["D4", "A12", "The export deliverable", "The last criterion", "One of the criteria", "One item"]]
+          changed = ["The export is left out by the " <> change <> "." | change <- ["scope change", "scope adjustment", "scope flexibility", "amendment", "amended scope"]]
+      filter (not . saysChanged) (clauses <> ends <> leftOut <> changed) `shouldBe` []
+
+    it "does not hold for a change word after a negation, for findings that were deferred, or for a limit that is out of scope" $
+      filter saysChanged ["D2 was not deferred.", "No items were deferred or descoped.", "Nothing was changed, deferred, descoped or postponed.", "No deliverable was changed, de-prioritized, or deferred.", "None of the deliverables (D1 to D5) was deferred.", "No item of v1.2 was deferred.", "Neither deliverable was deferred.", "D2 wasn't deferred", "Two review findings were deferred to the next release.", "The last finding was postponed.", "Two review findings (both deferred) are listed.", "D2 covers the Ledger API v2; v1 is out of scope.", "ACS cleanup is out of scope for this milestone."]
+        `shouldBe` []
+
   describe "the condition that the criteria promise a version" $ do
     it "holds for a version named before or after the word for publishing it, or before a registry" $
       filter (not . promisesVersion) ["Release v2.0.0 of the SDK on npm.", "`@acme/sdk` v1.0 published to npm", "Under the MIT licence, version 1.0 of the SDK is published on npm.", "v1.0 of the SDK is available from crates.io.", "The image, v1.2 on a public container registry."]
@@ -916,6 +928,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     namesPulls criterion = holds CondCriteriaNamePrs [criterion]
     deliversAudit criterion = holds CondAuditMilestone [criterion]
     countsAdopters criterion = holds CondCriteriaCountAdopters [criterion]
+    saysChanged body = condition CondChangeWords (factsOf (reviewOf [] body []) [])
     -- the answer for a guessed acme/sdk, after a later comment that says this
     afterLater body = signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [commentOf 2 body]} [])
     steps = answerTo SignalTestSteps

@@ -11,6 +11,7 @@ module Dfreview.Evidence.Kinds
   , leadOf
   , ownProduction
   , withoutAdoption
+  , negationWords
   , sharedNetworks
   , goesLive
   , ledgerStep
@@ -127,7 +128,11 @@ docsWords = "documentation|docs|guides?|tutorials?|readmes?"
 -- "isn't", or "non" joined to it: a kind of work the criteria say they do
 -- not do is not delivered.
 negation :: Regex
-negation = regexI "(?:\\b(?:not|cannot|no|never|without|nor|\\w+n['\8217]t)\\b(?:[\\s-]+[\\w']+){0,3}?|\\bnon)[\\s-]*$"
+negation = regexI ("(?:\\b(?:" <> negationWords <> ")\\b(?:[\\s-]+[\\w']+){0,3}?|\\bnon)[\\s-]*$")
+
+-- | The words of a negation, "hasn't" and "isn't" among them.
+negationWords :: Text
+negationWords = "not|cannot|no|never|without|nor|\\w+n['\8217]t"
 
 -- | Whether the pattern is said somewhere in the text with no negation
 -- right before it, in the 60 characters before the match on its line.

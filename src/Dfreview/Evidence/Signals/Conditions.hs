@@ -13,10 +13,10 @@ import Data.Text qualified as T
 import Dfreview.Checks.Usage (splitSentences)
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
-import Dfreview.Evidence.Kinds (beforeNoun, docsWords, ledgerStep, numeral, ownProduction, ownValidators, sharedNetworks, usedByCount, userNouns, verbsOfUse, withoutAdoption)
+import Dfreview.Evidence.Kinds (beforeNoun, docsWords, ledgerStep, negationWords, numeral, ownProduction, ownValidators, sharedNetworks, usedByCount, userNouns, verbsOfUse, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Evidence.Signals.Live (article, registries, saysLive, takenFrom)
-import Dfreview.Regex (Regex, allCaptures, matches, regexI, replaceAll)
+import Dfreview.Regex (Regex, allCaptures, matches, regexI, regexSource, replaceAll)
 import Dfreview.Spec.Reference (milestoneWord, numKey, numberPattern, shortWord)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), Mapping (..))
@@ -42,14 +42,14 @@ condition = \case
   CondAuditMilestone -> auditMilestone
   CondCriteriaCountAdopters -> anyCriterion (not . null . adopterCounts)
   CondTieredPayment -> \facts -> matches tieredPattern (criteriaText facts <> "\n" <> issueText facts)
-  CondChangeWords -> \facts -> matches changeWordsPattern (allText facts)
+  CondChangeWords -> changeWords
 
 -- | Whether one of the criteria passes the test, each read by itself: the
 -- number one ends with ("Canton 3.4") counts nothing in the next.
 anyCriterion :: (Text -> Bool) -> Facts -> Bool
 anyCriterion test = any test . criteriaTexts
 
--- | The clauses of a criterion: its sentences, cut at semicolons too.
+-- | The clauses of a text: its sentences, cut at semicolons too.
 clausesOf :: Text -> [Text]
 clausesOf = concatMap splitSentences . T.splitOn ";"
 
@@ -207,13 +207,55 @@ auditPrepPattern =
 namedMilestone :: Regex
 namedMilestone = regexI ("\\b(?:in|by) (?:" <> milestoneWord <> "|" <> shortWord <> ")\\s*(" <> numberPattern <> ")\\b")
 
--- | The words of a scope change, not "no findings were deferred".
+-- | A clause of the report says the scope changed: it has a change word,
+-- or it calls a part of the milestone's work out of scope. "v1 is out of
+-- scope" names a limit of the work, and "no items were deferred" says that
+-- nothing changed.
+changeWords :: Facts -> Bool
+changeWords facts = any said (clausesOf (replaceAll noChangePattern "" (allText facts)))
+  where
+    said clause = matches changeWordsPattern clause || all (`matches` clause) [outOfScopePattern, workPattern]
+
+-- | A negation, or the word findings, with the rest of its clause. A
+-- change word there changes no scope, as in "D2 was not deferred", or in
+-- the review findings that were deferred, which EC-G4 names.
+noChangePattern :: Regex
+noChangePattern =
+  regexI
+    ( "\\bfindings?\\b"
+        <> upTo clauseEnd
+        <> "|\\b(?:"
+        <> negationWords
+        <> "|neither|none|nothing)\\b"
+        <> upTo (changeInBracket <> "|" <> clauseEnd)
+    )
+  where
+    upTo end = "(?:" <> bracket <> "|.)*?(?=" <> end <> ")"
+    -- "no item (D1 to D5) was deferred" is one clause, and "D2 is not
+    -- ready (deferred to Milestone 3)" is two
+    bracket = "\\([^)\\n]*\\)"
+    changeInBracket = "\\((?=[^)\\n]*" <> regexSource changeWordsPattern <> ")"
+    -- a punctuation mark, a table's bar, or a word that starts the next
+    -- clause; not the comma of a list, "changed, dropped or deferred"
+    clauseEnd = "[.!?;:](?!\\w)|,(?!\\s*(?:[\\w-]+,?\\s+){0,2}or\\b)|\\s[-–]\\s|—|[)|]|\\b(?:and|but|so|because)\\b|$"
+
+-- | The words of a scope change.
 changeWordsPattern :: Regex
 changeWordsPattern =
   regexI
-    ( "\\b(deferred|descoped|de-?prioriti[sz]ed|postponed|out of scope|moved to (?:M|milestone)\\s*\\d+"
+    ( "\\b(deferred|descoped|de-?prioriti[sz]ed|postponed|moved to (?:M|milestone)\\s*\\d+"
         <> "|scope (?:change|adjustment|flexibility|amendment)|amendment|amended scope)\\b"
     )
+
+-- | The words for what the work leaves out.
+outOfScopePattern :: Regex
+outOfScopePattern = regexI "\\bout of scope\\b"
+
+-- | The milestone's work: a criterion, a deliverable, an item, or one by
+-- its id. The milestone itself is none, since "v1 is out of scope for this
+-- milestone" names a limit of the work too.
+workPattern :: Regex
+workPattern = regexI "\\b(?:criteri(?:on|a)|deliverables?|items?|[DA]\\d{1,2})\\b"
 
 -- | The words that say the criteria are reproducible from the docs. The
 -- name of a document ("a getting started guide"), the platform's CN
