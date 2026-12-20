@@ -138,7 +138,7 @@ readChecks input =
       [ run "MS-EVIDENCE" "Links of the delivery report" (linkChecks input)
       , run "MS-FILES" "Files, license and CI" (fileChecks input)
       , run "MS-VERSION" "Package versions" (versionChecks input)
-      , run "MS-NAMES" "Settings the README names" (nameChecks input)
+      , run "MS-NAMES" "Settings the README and the report name" (nameChecks input)
       , run "MS-ONCHAIN" "Update IDs" (onChainChecks input)
       , run "AT-ATTEST" "Attestations and test logs" (attestationChecks input)
       ]

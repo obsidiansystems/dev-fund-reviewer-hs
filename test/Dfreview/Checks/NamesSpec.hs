@@ -1,13 +1,19 @@
 -- | Tests of reading the settings a README tells users to set.
 module Dfreview.Checks.NamesSpec (spec) where
 
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Dfreview.Checks.Names (firstReads, holdsWord, settingNames)
+import Dfreview.Checks.Names (assignedNames, firstReads, holdsWord, namesVerdict, settingNames)
+import Dfreview.Types.Check (Check (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
 spec = do
   describe "settingNames" settingNamesSpec
+  describe "assignedNames" $
+    it "reads from a delivery report only the names it gives a value, not a constant it names in a code span" $
+      assignedNames "Set `CANTON_TEST_REQUIRE_LIVE=1` and the suites fail instead of skipping. A bump changes the `PACKAGE_ID` constant.\n"
+        `shouldBe` ["CANTON_TEST_REQUIRE_LIVE"]
   describe "holdsWord" $
     it "finds a name only as a whole word, case and all, not inside a longer name" $
       map (holdsWord "BSC_RPC") ["const rpc = process.env.SOON_BSC_RPC", "const rpc = process.env.bsc_rpc", "const rpc = process.env.BSC_RPC"]
@@ -24,6 +30,10 @@ spec = do
     it "names the source file that reads a name before a Dockerfile and a compose file that pass it on, and such a file before a workflow that names it in a comment where no source file holds the name" $
       firstReads (pure . (`lookup` walletFiles)) (map fst walletFiles) ["WALLET_GATEWAY_URL", "WALLET_PORT"]
         `shouldReturn` [("WALLET_GATEWAY_URL", Just "packages/dashboard/src/config.ts"), ("WALLET_PORT", Just "docker/docker-compose.yml")]
+  describe "namesVerdict" $
+    it "says that the delivered code does not name a setting no source file holds" $
+      map checkDetail (namesVerdict Map.empty "Delivery report" "delivery report" [("LEDGER_URL", Just "src/config.rs of acme/sdk"), ("LEDGER_TOKEN", Nothing)])
+        `shouldBe` ["The delivery report tells users to set LEDGER_TOKEN, which the delivered code does not name."]
 
 settingNamesSpec :: Spec
 settingNamesSpec = do

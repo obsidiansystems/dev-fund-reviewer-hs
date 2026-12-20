@@ -1,12 +1,13 @@
--- | MS-NAMES: the environment variables a repository's README tells users to
--- set, against the code at the delivered commit. The extraction is pure; the
--- check reads the README and searches the delivered files.
-module Dfreview.Checks.Names (settingNames, holdsWord, firstReads, nameChecks) where
+-- | MS-NAMES: the environment variables the delivery report and a
+-- repository's README tell users to set, against the code at the delivered
+-- commit. The extraction is pure; the check reads the README and searches
+-- the delivered files.
+module Dfreview.Checks.Names (settingNames, assignedNames, holdsWord, firstReads, namesVerdict, nameChecks) where
 
 import Control.Monad (foldM)
-import Data.List (find, isPrefixOf, sortOn)
+import Data.List (find, isPrefixOf, partition, sortOn)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -14,20 +15,26 @@ import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Paths (givesSettings, isCodePath, isReadme)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
+import Dfreview.Markdown (Row (..), Table (..), codeSpans, ownText, tables)
 import Dfreview.Regex (Regex, allCaptures, literal, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..))
-import Dfreview.Types.Milestone (Context (..), Target (..))
+import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 import Dfreview.Workspace (workspaceFiles, workspaceRead)
 
--- | The environment variable names a README tells users to set: assignments
--- in code blocks and spans, the first column of a table about variables,
--- and a name alone in a code span elsewhere. Names every program or its
--- toolchain sets or reads by itself, and words that only look like names,
--- are left out.
+-- | The environment variable names a README tells users to set: those it
+-- gives a value or exports ('assignedNames'), and a name alone in a code
+-- span elsewhere. Names every program or its toolchain sets or reads by
+-- itself, and words that only look like names, are left out.
 settingNames :: Text -> [Text]
-settingNames text = orderedUnique (filter accepted (assignments lines' <> tableNames lines' <> spanNames text))
+settingNames text = orderedUnique (assignedNames text <> filter accepted (spanNames text))
+
+-- | The environment variable names a text gives a value or exports, in
+-- code blocks and spans, and the first column of a table about variables.
+-- A delivery report is read for these alone, since its code spans also
+-- name constants and error codes.
+assignedNames :: Text -> [Text]
+assignedNames text = orderedUnique (filter accepted (assignments lines' <> tableNames lines'))
   where
     lines' = foldr glue [] (T.splitOn "\n" text)
     -- a line that ends in a backslash goes on with the next, as in a shell,
@@ -221,16 +228,30 @@ orderedUnique = go Set.empty
       | otherwise = x : go (Set.insert x seen) xs
 
 -- | MS-NAMES of each delivered repository that has a root README which
--- names settings.
+-- names settings, then of the settings the delivery report gives a value,
+-- against the code of every delivered repository. The report's check is
+-- left out when the code of a delivered repository was not read, as the
+-- names may be there, and it is marked when a commit it read is a guess.
 nameChecks :: CheckInput -> IO [Check]
-nameChecks input = concat <$> mapM oneTarget (contextTargets (inputContext input))
+nameChecks input = do
+  perRepo <- mapM oneTarget readTargets
+  pure (concatMap fst perRepo <> reportCheck (map snd perRepo))
   where
+    rules = inputRules input
+    context = inputContext input
     workspace = inputWorkspace input
+    asked = assignedNames (T.intercalate "\n\n" [ownText (reportBody comment) | comment <- contextDelivery context])
+    (readTargets, unreadTargets) = partition (isJust . workspaceFiles workspace . targetRepo) (contextTargets context)
     oneTarget target = do
       let repo = targetRepo target
           code = filter isCodePath (fromMaybe [] (workspaceFiles workspace repo))
       names <- maybe [] settingNames <$> readmeOf repo
-      namesVerdict (inputRules input) repo <$> firstReads (workspaceRead workspace repo) code names
+      settings <- firstReads (workspaceRead workspace repo) code names
+      hits <- firstReads (workspaceRead workspace repo) code asked
+      pure (namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings], [(name, (\path -> T.pack path <> " of " <> repo) <$> found) | (name, found) <- hits])
+    reportCheck hits
+      | null readTargets || not (null unreadTargets) || not (null (inputUnresolved input)) = []
+      | otherwise = [c{checkAtGuess = any targetGuessed readTargets} | c <- namesVerdict rules "Delivery report" "delivery report" [(name, listToMaybe [place | found <- hits, Just (Just place) <- [lookup name found]]) | name <- asked]]
     readmeOf repo = case workspaceFiles workspace repo >>= find isReadme of
       Nothing -> pure Nothing
       Just readme -> workspaceRead workspace repo readme
@@ -259,15 +280,15 @@ firstReads readPath paths names = do
 holdsWord :: Text -> Text -> Bool
 holdsWord name = matches (regex ("\\b" <> literal name <> "\\b"))
 
--- | The check for one repository, given each setting its README names and
--- the first source file that holds it. A README that names no settings
--- gives no check.
-namesVerdict :: Rules -> Text -> [(Text, Maybe FilePath)] -> [Check]
-namesVerdict rules repo settings
+-- | The check of the settings a text tells users to set, given each with
+-- the file of the delivered code that holds it, under a subject and the
+-- text's name. A text that names no settings gives no check.
+namesVerdict :: Rules -> Text -> Text -> [(Text, Maybe Text)] -> [Check]
+namesVerdict rules subject source settings
   | null settings = []
   | null notRead =
-      [check rules "MS-NAMES" Pass repo ("The README's settings are read by the code: " <> sentenceList [name <> " in " <> T.pack path | (name, Just path) <- settings] <> ".")]
+      [check rules "MS-NAMES" Pass subject ("The " <> source <> "'s settings are read by the code: " <> sentenceList [name <> " in " <> place | (name, Just place) <- settings] <> ".")]
   | otherwise =
-      [check rules "MS-NAMES" Fail repo ("The README tells users to set " <> sentenceList notRead <> ", which the delivered code does not read.")]
+      [check rules "MS-NAMES" Fail subject ("The " <> source <> " tells users to set " <> sentenceList notRead <> ", which the delivered code does not name.")]
   where
     notRead = [name | (name, Nothing) <- settings]
