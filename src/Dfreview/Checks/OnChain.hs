@@ -13,7 +13,6 @@ import Dfreview.Http (Response (..), httpGet)
 import Dfreview.Regex (Regex, allCaptures, allMatches, regex)
 import Dfreview.Text (plural)
 import Dfreview.Types.Check (Check (..), Status (..))
-import System.Environment (lookupEnv)
 
 -- | The update IDs a text cites: @1220@ and 64 hex characters, unless the
 -- same characters are the update part of a party ID (@name::1220...@).
@@ -28,18 +27,17 @@ updateRe = regex "\\b1220[0-9a-f]{64}\\b"
 partyRe :: Regex
 partyRe = regex "\\b[A-Za-z0-9_.:-]{1,185}::(1220[0-9a-f]{64})\\b"
 
--- | The check of the cited update IDs on the configured Scan. With no Scan
--- configured, one unverified check says so; with no IDs cited, no check.
-onChainChecks :: CheckInput -> IO [Check]
-onChainChecks input = do
+-- | The check of the cited update IDs on the Scan at the configured
+-- address. With no Scan configured, one unverified check says so; with no
+-- IDs cited, no check.
+onChainChecks :: CheckInput -> Maybe Text -> IO [Check]
+onChainChecks input configured = do
   let ids = updateIds (reportText (inputContext input))
   if null ids
     then pure []
-    else do
-      configured <- lookupEnv "DFREVIEW_SCAN_URL"
-      case configured of
-        Nothing -> pure [noScan (inputRules input) (length ids)]
-        Just base -> lookUp input (trimSlash (T.pack base)) ids
+    else case configured of
+      Nothing -> pure [noScan (inputRules input) (length ids)]
+      Just base -> lookUp input base ids
 
 -- | The most update IDs of one report that are looked up.
 lookedUpAtMost :: Int
@@ -119,6 +117,3 @@ noScan rules count =
     Unverified
     "Update IDs"
     ("No Scan is configured to check the " <> plural count "update ID" <> " that the delivery report cites.")
-
-trimSlash :: Text -> Text
-trimSlash = T.dropWhileEnd (== '/')

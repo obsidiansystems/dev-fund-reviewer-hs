@@ -50,6 +50,7 @@ import Dfreview.Types.Milestone
   , Target (..)
   , reportAuthors
   )
+import Dfreview.Verify.Sources (configuredScan)
 import Dfreview.Workspace (openWorkspace, workspaceProblems)
 import System.FilePath ((</>))
 
@@ -155,7 +156,7 @@ readChecks input =
       , run "MS-FILES" "Files, license and CI" (fileChecks input)
       , run "MS-VERSION" "Package versions" (versionChecks input)
       , run "MS-NAMES" "Settings the README and the report name" (nameChecks input)
-      , run "MS-ONCHAIN" "Update IDs" (onChainChecks input)
+      , run "MS-ONCHAIN" "Update IDs" (onChainChecks input =<< configuredScan)
       , run "AT-ATTEST" "Attestations and test logs" (attestationChecks input)
       ]
   where

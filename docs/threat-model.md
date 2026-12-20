@@ -172,7 +172,7 @@ From the outside in:
 **T17. A link check reaches an internal address.**
 - Mitigation: HTTP and HTTPS only. Redirects are followed by hand, and before each hop every address the host name resolves to is checked: loopback, private, link-local, carrier-grade NAT and multicast addresses are refused. Bodies are read up to `bodyBytes`.
 - Where: `Http`.
-- Left: the name is resolved again when the request connects (DNS rebinding). The Scan URL may be private by configuration.
+- Left: the name is resolved again when the request connects (DNS rebinding). The configured Scan is read under the same rule, so one at a private address cannot be read.
 
 **T18. A hostile archive or file.**
 - Mitigation: delivered code comes from GitHub's archive of the delivered commit, read up to 150 MB. The archive is unpacked by the `tar` and `zlib` libraries: only regular files and folders are written, a path that is absolute or holds `..` refuses the archive, and so does an archive that unpacks to more than 2 GB or holds more than 200,000 entries. Files over 1 MB are not read, and paths are resolved inside the tree.
