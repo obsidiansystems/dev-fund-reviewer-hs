@@ -18,6 +18,7 @@ module Dfreview.Checks.Delivered
   , deliveredTarget
   , citedTarget
   , unreadTarget
+  , guessedTarget
   , whyGuessed
   , targetBeforeReport
   , SuitePage
@@ -344,26 +345,28 @@ notLookedUp repo unread consequence =
 
 -- | The target and check when no citation fixes the code: the head of the
 -- default branch at the time of the report, if it could be read, and
--- whether GitHub's record of pushes shows it was the head then.
+-- whether GitHub's record of pushes shows it was the head then. A push is a
+-- time GitHub records, so it shows the commit was there by the report; the
+-- date its committer set shows nothing.
 guessedTarget :: Rules -> Text -> [CitedRef] -> [ResolvedRef] -> Maybe (Text, Bool) -> (Target, Check)
 guessedTarget rules repo cited resolved = \case
   Nothing ->
-    ( guess "" "no commit before the report could be read"
+    ( guess "" "no commit before the report could be read" False
     , check rules "MS-REF" Unverified repo "No commit of the repository before the delivery report could be read."
     )
   Just (sha, pushed) ->
     let how = if pushed then "head of the default branch at the delivery report" else "last commit its committer dated before the delivery report"
-     in ( guess sha how
+     in ( guess sha how pushed
         , check rules "MS-REF" Unverified repo (whyGuessed repo cited resolved <> " Checks use the " <> how <> ", " <> T.take 12 sha <> ".")
         )
   where
-    guess sha how =
+    guess sha how shown =
       Target
         { targetRepo = repo
         , targetSha = sha
         , targetHow = how
         , targetGuessed = True
-        , targetBeforeReport = False
+        , targetBeforeReport = shown
         }
 
 -- | Why the report's citations do not fix the delivered code: there are

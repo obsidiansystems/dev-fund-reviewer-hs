@@ -10,9 +10,10 @@ import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, noSuchRef, pushedHead, suiteBeforeReport, unreadTarget, whyGuessed)
+import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, guessedTarget, noSuchRef, pushedHead, suiteBeforeReport, unreadTarget, whyGuessed)
 import Dfreview.GitHub (GhError (..))
 import Dfreview.Types.Check (Check (..), Status (..))
+import Dfreview.Types.Milestone (Target (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 -- | A test time, or the epoch-like fallback when the text is not one.
@@ -110,6 +111,11 @@ spec = do
 
     it "takes none when GitHub's record of pushes does not reach back to the report" $
       fmap (pushedHead (at "2026-01-01T00:00:00Z")) (eitherDecode pushes) `shouldBe` Right Nothing
+
+  describe "guessedTarget" $
+    it "takes a branch head GitHub's record of pushes shows at the report as there by the report, and not the last commit its committer dated before it" $
+      map ((\target -> (targetHow target, targetBeforeReport target)) . fst . guessedTarget Map.empty "acme/sdk" [] [] . Just) [("bbb0123456789abcdef0123456789abcdef01234", True), ("aaa0123456789abcdef0123456789abcdef01234", False)]
+        `shouldBe` [("head of the default branch at the delivery report", True), ("last commit its committer dated before the delivery report", False)]
   where
     pick name sha when' =
       ResolvedRef (CitedRef name ("tag " <> name)) sha when'
