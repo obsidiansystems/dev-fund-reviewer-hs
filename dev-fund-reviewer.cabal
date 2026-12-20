@@ -412,6 +412,8 @@ test-suite spec
     Dfreview.Spec.ScopeSpec
     Dfreview.Spec.SectionsSpec
     Dfreview.Spec.SentencesSpec
+    Dfreview.StandIn
+    Dfreview.StandInSpec
     Dfreview.StateSpec
     Dfreview.Trigger.CommandsSpec
     Dfreview.Trigger.HistorySpec
