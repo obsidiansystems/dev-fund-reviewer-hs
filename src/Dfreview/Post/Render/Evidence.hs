@@ -11,10 +11,12 @@ import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
-import Dfreview.Text (plural)
+import Dfreview.Text (code, plural)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), missingItems)
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
+import Dfreview.Types.Run (Mode (..), RunInfo (..), Trigger (..))
+import Dfreview.Types.Writes (StartArtifact (..))
 
 -- | The section, as lines. A review with no evidence check has no section.
 evidenceSection :: Int -> ReviewData -> [Text]
@@ -32,7 +34,7 @@ evidenceSection issue review = case reviewEvidence review of
             maybe [] (\why -> [why, ""]) unmapped
               <> missingLines issue criteria completeness
               <> [""]
-              <> stopLines (reviewDailyRuns review) (evidenceStop evidence) (missingItems completeness)
+              <> stopLines (reviewDailyRuns review) (startRun (reviewStart review)) (evidenceStop evidence) (missingItems completeness)
               <> [""]
               <> cantVerifyLines issue completeness
               <> alsoAsked issue completeness
@@ -123,13 +125,21 @@ itemLine issue item = "- `" <> lineId issue "evidence" (checkedId item) <> "` **
 
 -- | Why the review stopped or went on, and, when the evidence check
 -- stopped it, how to start it again by editing the report.
-stopLines :: Int -> Bool -> [CheckedItem] -> [Text]
-stopLines dailyRuns stopped missing
+stopLines :: Int -> RunInfo -> Bool -> [CheckedItem] -> [Text]
+stopLines dailyRuns run stopped missing
   | null missing = []
-  | not stopped = ["The review continued even though evidence is missing, because a listed reviewer started it or because it is a measurement run."]
+  | not stopped = ["The review continued even though evidence is missing, because " <> reason <> "."]
   | otherwise =
       [ "The review stopped before checking the acceptance criteria."
       , "Edit the delivery report and the check runs again. The grantee has "
           <> plural dailyRuns "run"
           <> " a day, edits included. A listed reviewer can continue the review without these with `/verify`."
       ]
+  where
+    -- Only these runs go on ('Dfreview.Trigger'): a measurement, a run
+    -- dispatched by hand that nobody in the grantee set started, and a
+    -- listed reviewer's `/verify` or start label.
+    reason
+      | runMode run == Measure = "it is a measurement run"
+      | runTrigger run == ByManual = "it was started by hand"
+      | otherwise = "a listed reviewer" <> maybe "" (\login -> ", " <> code login <> ",") (runStarter run) <> " started it"

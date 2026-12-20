@@ -226,6 +226,14 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "### Evidence check: incomplete"
       body `shouldSatisfy` T.isInfixOf "Add a link to the delivered work."
 
+    it "gives the one reason the review went on past missing evidence" $ do
+      let goneOn run = renderComment (review Open []){reviewStart = start{startRun = run}, reviewEvidence = Just evidence{evidenceStop = False}} (rechecked [])
+          because reason = T.isInfixOf ("The review continued even though evidence is missing, because " <> reason <> ".")
+          byCommand = startRun start
+      goneOn byCommand{runForce = True} `shouldSatisfy` because "a listed reviewer, `alice`, started it"
+      goneOn byCommand{runTrigger = ByManual, runStarter = Nothing, runForce = True} `shouldSatisfy` because "it was started by hand"
+      goneOn byCommand{runTrigger = ByManual, runMode = Measure, runForce = True} `shouldSatisfy` because "it is a measurement run"
+
     it "names under the evidence item each criterion that has no evidence, with why" $ do
       let item = CheckedItem{checkedId = "EC-G2", checkedTitle = "Evidence for each acceptance criterion", checkedState = Missing, checkedBlocks = True, checkedWhy = Just "No evidence is given for 1 of 2 criteria.", checkedAsk = "Under each criterion, give at least one thing a reviewer can open"}
           statement = CriterionEvidence{criterionEvidenceItem = "A2", criterionEvidenceState = NoEvidence, criterionEvidenceWhy = Just "the report gives only a statement for it, with nothing a reviewer can open"}

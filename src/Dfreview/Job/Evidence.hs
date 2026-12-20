@@ -55,7 +55,7 @@ evidenceJob env = do
   writeOutput "stop" (if stop then "true" else "false")
   pure artifact
 
--- | Whether the run is an ordinary review that no listed reviewer forced.
+-- | Whether the run is an ordinary review that nothing forced.
 ordinary :: RunInfo -> Bool
 ordinary run = runMode run == Review && not (runForce run)
 
