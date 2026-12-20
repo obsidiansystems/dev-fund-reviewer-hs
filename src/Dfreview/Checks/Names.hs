@@ -4,7 +4,6 @@
 module Dfreview.Checks.Names (settingNames, nameChecks) where
 
 import Data.List (find)
-import Data.Maybe (mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -92,7 +91,7 @@ tableNames = go
       | isRow header
       , isSeparator separator =
           let rows = takeWhile isRow rest
-              names = if headerWanted header then mapMaybe firstCellName rows else []
+              names = if headerWanted header then concatMap firstCellNames rows else []
            in names <> go (dropWhile isRow rest)
     go (_ : rest) = go rest
     go [] = []
@@ -106,13 +105,16 @@ isSeparator line = "-" `T.isInfixOf` line && T.all (`elem` ("-:| \t" :: String))
 headerWanted :: Text -> Bool
 headerWanted header = any (matches (regexI "\\b(variable|env)")) (cells header)
 
-firstCellName :: Text -> Maybe Text
-firstCellName row =
+-- | The names in the first cell of a row: one, or several parted by commas
+-- or each in a code span of its own. A cell that holds other words gives
+-- none.
+firstCellNames :: Text -> [Text]
+firstCellNames row =
   case cells row of
     (cell : _) ->
-      let name = T.dropAround (\c -> c `elem` ("`* \t" :: String)) cell
-       in if validName name then Just name else Nothing
-    [] -> Nothing
+      let names = filter (not . T.null) (map (T.dropAround (\c -> c `elem` ("* \t" :: String))) (T.split (\c -> c `elem` (",`" :: String)) cell))
+       in if all validName names then names else []
+    [] -> []
 
 cells :: Text -> [Text]
 cells = filter (not . T.null) . map T.strip . T.splitOn "|"

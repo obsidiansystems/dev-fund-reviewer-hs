@@ -20,6 +20,9 @@ spec = describe "settingNames" $ do
       `shouldBe` ["LEDGER_URL"]
   it "reads a name from a code span outside a code block" $
     settingNames "Run `export GRANT_TOKEN=abc` first." `shouldBe` ["GRANT_TOKEN"]
+  it "reads each name of a variable table's first cell, as a cell that gives two of them" $
+    settingNames "| Variable | What it gates |\n|---|---|\n| `CANTON_TEST_ADMIN_ENDPOINT` | topology reads |\n| `CANTON_TEST_ADMIN_CLIENT_ID`, `CANTON_TEST_ADMIN_CLIENT_SECRET` | party-admin RPCs |\n"
+      `shouldBe` ["CANTON_TEST_ADMIN_ENDPOINT", "CANTON_TEST_ADMIN_CLIENT_ID", "CANTON_TEST_ADMIN_CLIENT_SECRET"]
   it "does not read a table about something else" $
     settingNames "| Release | Date |\n| --- | --- |\n| `VERSION_TAG` | today |\n"
       `shouldBe` []
