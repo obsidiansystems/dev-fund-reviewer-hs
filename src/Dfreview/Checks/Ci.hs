@@ -115,9 +115,16 @@ withConclusion run = case ciRunConclusion run of
   Just conclusion -> Just (run, conclusion)
   Nothing -> Nothing
 
+-- | The completed runs as one sentence names them: the first eight, and
+-- how many more.
 described :: [(CheckRun, Text)] -> Text
-described completed =
-  sentenceList (take 8 [ciRunName run <> " (" <> conclusion <> ")" | (run, conclusion) <- completed])
+described completed = upTo 8 [ciRunName run <> " (" <> conclusion <> ")" | (run, conclusion) <- completed]
+
+-- | Names as one sentence lists them: the first @n@, and how many more.
+upTo :: Int -> [Text] -> Text
+upTo n names
+  | length names <= n = sentenceList names
+  | otherwise = sentenceList (take n names) <> " and " <> T.pack (show (length names - n)) <> " more"
 
 unreadCi :: Rules -> Target -> Text -> Check
 unreadCi rules target why =

@@ -330,6 +330,7 @@ test-suite spec
     Dfreview.BoardSpec
     Dfreview.ChampionSpec
     Dfreview.Checks.AttestationsSpec
+    Dfreview.Checks.CiSpec
     Dfreview.Checks.DeliveredSpec
     Dfreview.Checks.FilesSpec
     Dfreview.Checks.HiddenSpec

@@ -14,6 +14,7 @@ import Dfreview.Board.GitHub.AnswersSpec qualified
 import Dfreview.BoardSpec qualified
 import Dfreview.ChampionSpec qualified
 import Dfreview.Checks.AttestationsSpec qualified
+import Dfreview.Checks.CiSpec qualified
 import Dfreview.Checks.DeliveredSpec qualified
 import Dfreview.Checks.FilesSpec qualified
 import Dfreview.Checks.HiddenSpec qualified
@@ -127,6 +128,7 @@ main = hspec $ do
   Dfreview.BoardSpec.spec
   Dfreview.ChampionSpec.spec
   Dfreview.Checks.AttestationsSpec.spec
+  Dfreview.Checks.CiSpec.spec
   Dfreview.Checks.DeliveredSpec.spec
   Dfreview.Checks.FilesSpec.spec
   Dfreview.Checks.HiddenSpec.spec
