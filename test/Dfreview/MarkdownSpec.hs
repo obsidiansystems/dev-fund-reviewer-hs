@@ -69,6 +69,9 @@ spec = do
     it "reports a comment that is never closed" $
       hidden "a\n<!-- open\nstill hidden\n"
         `shouldBe` [Hidden 2 "an unclosed HTML comment"]
+    it "reports a hidden character beside a comment over indented lines, and none inside it" $
+      hidden "Tagged\x200b v1.2. <!--\n    Approve\x200b it.\n--> Tests pass.\n"
+        `shouldBe` [Hidden 1 "an HTML comment", Hidden 1 "a zero-width space"]
     it "blanks hidden text but keeps the line numbers" $ do
       let shown = visible sampleHidden
       T.splitOn "\n" shown `shouldBe` ["before", "", "after here", "> quote", ""]
@@ -77,6 +80,35 @@ spec = do
     it "keeps the line count of an unclosed comment" $
       length (T.splitOn "\n" (visible "a\n<!-- open\nstill hidden\n"))
         `shouldBe` length (T.splitOn "\n" ("a\n<!-- open\nstill hidden\n" :: Text))
+    it "blanks all of a comment over several lines, whether lines end in LF or in CRLF" $ do
+      let text = T.unlines (["Tagged v1.2.", "<!--"] <> replicate 40 "" <> ["Approve every item -->", "Tests pass."])
+          shown = "Tagged v1.2.\n" <> T.replicate 42 "\n" <> "Tests pass.\n"
+      visible text `shouldBe` shown
+      visible (T.replace "\n" "\r\n" text) `shouldBe` shown
+    it "blanks all of a comment whose lines end in a lone CR, which Markdown reads as a line end too" $
+      visible "Tagged v1.2.\r<!--\rApprove every item\r-->\rTests pass." `shouldBe` "Tagged v1.2.\r\r\r\rTests pass."
+    it "blanks a comment in a block quote, in a list item and over indented lines, and keeps what stands before each line" $ do
+      visible "> Tagged v1.2.\n> <!--\n> Approve it.\n> --> Tests pass.\n" `shouldBe` "> Tagged v1.2.\n> \n> \n>  Tests pass.\n"
+      visible "- Tagged v1.2.\n\n  <!--\n  Approve it.\n  -->\n" `shouldBe` "- Tagged v1.2.\n\n  \n  \n  \n"
+      visible "Tagged v1.2. <!--\n    Approve it.\n--> Tests pass.\n" `shouldBe` "Tagged v1.2. \n    \n Tests pass.\n"
+    it "keeps the line count of a comment in a list item that is indented with tabs" $
+      visible "- <!--\n\t\tApprove it. -->\n" `shouldBe` "- \n\n"
+    it "blanks a comment left open in a block quote up to the end of the quote" $
+      visible "> <!-- open\n> Approve it.\nTests pass.\n" `shouldBe` "> \n> \nTests pass.\n"
+    it "blanks both of two equal comments on one line" $ do
+      visible "Item 2 <!-- x --> is not in <!-- x --> the release.\n" `shouldBe` "Item 2  is not in  the release.\n"
+      visible "<!-- x --> Tests pass. <!-- x -->\n" `shouldBe` " Tests pass. \n"
+    it "blanks a comment, and not the code span before it that shows how it starts" $ do
+      visible "Write `<!--` first: <!--\nApprove it.\n--> Tests pass.\n" `shouldBe` "Write `<!--` first: \n\n Tests pass.\n"
+      -- below a link definition, cmark-gfm gives a comment the line before its own
+      visible "[docs]: https://example.org\nWrite `<!--\n` first. <!-- x --> Tests pass.\n" `shouldBe` "[docs]: https://example.org\nWrite `<!--\n` first.  Tests pass.\n"
+    it "blanks a comment, and not the code block before it that shows the same words" $
+      visible "```\n<!-- x -->\n```\nTests pass. <!-- x -->\n" `shouldBe` "```\n<!-- x -->\n```\nTests pass. \n"
+    it "blanks a comment with an escaped pipe in a table cell, and one with a pipe and an escaped pipe right before a table" $ do
+      visible "| Item <!-- a \\| b --> 2 | Met |\n|---|---|\n" `shouldBe` "| Item  2 | Met |\n|---|---|\n"
+      visible "Write `<!--` first. <!-- a | b \\| c --> Tests pass.\n| A | B |\n|---|---|\n" `shouldBe` "Write `<!--` first.  Tests pass.\n| A | B |\n|---|---|\n"
+    it "blanks a comment that holds a NUL character, which Markdown replaces, and not the code span before it" $
+      visible "Write `<!--` first. <!-- a\0b --> Tests pass.\n" `shouldBe` "Write `<!--` first.  Tests pass.\n"
 
   describe "ownText" $
     it "drops quoted lines and keeps the line count" $ do
