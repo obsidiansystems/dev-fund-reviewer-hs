@@ -35,6 +35,7 @@ import Dfreview.Types.Milestone
   , CriterionKind (..)
   , IssueRef (..)
   , IssueState (..)
+  , ReportComment (..)
   , Spec (..)
   , SpecSource (..)
   )
@@ -346,6 +347,13 @@ spec = do
       hostileBody `shouldSatisfy` T.isInfixOf "&lt;img&gt;"
       hostileBody `shouldSatisfy` (not . T.isInfixOf "](https://evil.example)")
       hostileBody `shouldSatisfy` T.isInfixOf "`foo`"
+
+    it "names the authors of a report that a listed reviewer linked to the grant, when the review reads only theirs" $ do
+      let byOutsider = ReportComment{reportId = 5, reportAuthor = "outsider", reportCreatedAt = at, reportEditedAt = Nothing, reportUrl = "https://example.test/issues/12#issuecomment-5", reportBody = "Delivered."}
+          linked = start{startState = (emptyState 12){stateLinked = ["outsider"]}}
+          reading delivery = renderComment (review Open verdicts){reviewStart = linked, reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = delivery}}} (rechecked verdicts)
+      reading [byOutsider] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Report by `outsider`, linked to the grant by a listed reviewer · Delivered: "
+      reading [byOutsider{reportAuthor = "grantee-one"}, byOutsider] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Delivered: "
 
     it "says a closed issue is retrospective, and tags nobody" $ do
       let closedBody = renderComment (review Closed [verdict "A1" Met "The README shows the command."]) (rechecked [verdict "A1" Met "The README shows the command."])

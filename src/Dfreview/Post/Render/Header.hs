@@ -1,17 +1,19 @@
--- | The header of the bot's comment: what the review is of, what was
--- delivered, who started it, and the fixed disclaimer with the model and
--- the bot's commit.
+-- | The header of the bot's comment: what the review is of, whose report
+-- it read when that is not the grantee set's own, what was delivered, who
+-- started it, and the fixed disclaimer with the model and the bot's commit.
 module Dfreview.Post.Render.Header (header) where
 
+import Data.List (nub)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (disclaimer)
 import Dfreview.Post.Escape (codeOf, plain)
 import Dfreview.Post.Input (ReviewData (..))
-import Dfreview.Text (code)
+import Dfreview.Text (code, sentenceList)
 import Dfreview.Types.Artifacts (AssessArtifact (..), StaticAnalysisArtifact (..))
-import Dfreview.Types.Milestone (IssueRef (..), Spec (..), Target (..), contextIssue, contextSpec, contextTargets)
+import Dfreview.Types.Milestone (IssueRef (..), ReportComment (..), Spec (..), Target (..), contextDelivery, contextIssue, contextSpec, contextTargets)
 import Dfreview.Types.Run (BotInfo (..), RunInfo (..), triggerWords)
+import Dfreview.Types.State (BotState (..))
 import Dfreview.Types.Verdict (Assessment (..))
 import Dfreview.Types.Writes (StartArtifact (..))
 
@@ -29,7 +31,7 @@ header review =
   , ""
   ]
   where
-    meta = T.intercalate " · " (issueLine : milestoneLine : deliveredLine review : [startLine review])
+    meta = T.intercalate " · " ([issueLine, milestoneLine] <> reportLine review <> [deliveredLine review, startLine review])
     start = reviewStart review
     issue = contextIssue context
     context = checksContext (reviewChecks review)
@@ -39,6 +41,18 @@ header review =
     commitWords = case T.take 12 (botCommit (startBot start)) of
       "" -> ""
       short -> " Bot commit: `" <> short <> "`."
+
+-- | Whose report the review read, when every comment of it is by an
+-- account a listed reviewer linked to the grant, so that the grantee set
+-- alone would not have given it. Any other review has no such part.
+reportLine :: ReviewData -> [Text]
+reportLine review
+  | not (null authors) && all (`elem` linked) authors =
+      ["Report by " <> sentenceList (map code authors) <> ", linked to the grant by a listed reviewer"]
+  | otherwise = []
+  where
+    authors = nub (map reportAuthor (contextDelivery (checksContext (reviewChecks review))))
+    linked = map T.toLower (stateLinked (startState (reviewStart review)))
 
 -- | What was delivered: each delivered repository at its commit, in the
 -- header's words. A commit the report named by no version of its own is
