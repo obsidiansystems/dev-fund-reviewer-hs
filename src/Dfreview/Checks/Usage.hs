@@ -7,7 +7,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.Markdown (ownText)
+import Dfreview.Markdown (ownText, visible)
 import Dfreview.Regex (Regex, matches, regex, regexI, replaceAll)
 import Dfreview.Text (cut)
 import Dfreview.Types.Check (Check (..), Status (..))
@@ -16,9 +16,10 @@ import Dfreview.Types.Milestone (Context (..), ReportComment (..))
 -- | The sentences of a text with a count of usage in them: a number within
 -- two words of users, transactions, validators, wallets and the like. Dates,
 -- versions, test counts and amounts of CC are removed first, because a
--- number beside those words is not a usage claim.
+-- number beside those words is not a usage claim. Text a reader does not
+-- see is left out.
 usageSentences :: Text -> [(Int, Text)]
-usageSentences text = concatMap perLine (zip [1 ..] (T.splitOn "\n" text))
+usageSentences text = concatMap perLine (zip [1 ..] (T.splitOn "\n" (visible text)))
   where
     perLine (number, line) =
       [ (number, T.strip sentence)
