@@ -133,13 +133,19 @@ isReadme path = notElem '/' path && T.toLower (T.pack path) `elem` readmeNames
 readmeNames :: [Text]
 readmeNames = ["readme", "readme.md", "readme.markdown", "readme.txt", "readme.rst"]
 
--- | A file of a delivered repository that may read a setting. READMEs,
--- documentation and example files only tell a reader about the setting,
--- so a name found there alone is not read by the code.
+-- | A file of a delivered repository that may read a setting. READMEs and
+-- other documents, changelogs, @.env@ files, and examples, samples and
+-- templates such as @env.sample@ only tell a reader about the setting or
+-- give it a value, and the folders of dependencies and build output hold
+-- no code of the delivery's own, so a name found there alone is not read
+-- by the code.
 isCodePath :: FilePath -> Bool
 isCodePath path =
   let parts = map T.toLower (T.splitOn "/" (T.pack path))
       base = if null parts then "" else last parts
    in not (isReadme path)
         && base `notElem` readmeNames
-        && all (`notElem` ["docs", "doc", "example", "examples"]) parts
+        && not (any (`T.isSuffixOf` base) [".md", ".markdown", ".mdx", ".rst", ".adoc"])
+        && not ("changelog" `T.isPrefixOf` base || ".env" `T.isPrefixOf` base || ".env" `T.isSuffixOf` base)
+        && not (any (`elem` ["example", "sample", "template", "tmpl", "tpl", "dist"]) (drop 1 (T.splitOn "." base)))
+        && all (`notElem` ["docs", "doc", "example", "examples", "node_modules", "target", "dist", "build", "vendor", ".git"]) parts

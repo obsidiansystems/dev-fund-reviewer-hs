@@ -2,11 +2,19 @@
 module Dfreview.Checks.NamesSpec (spec) where
 
 import Data.Text (Text)
-import Dfreview.Checks.Names (settingNames)
+import Dfreview.Checks.Names (holdsWord, settingNames)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
-spec = describe "settingNames" $ do
+spec = do
+  describe "settingNames" settingNamesSpec
+  describe "holdsWord" $
+    it "finds a name only as a whole word, case and all, not inside a longer name" $
+      map (holdsWord "BSC_RPC") ["const rpc = process.env.SOON_BSC_RPC", "const rpc = process.env.bsc_rpc", "const rpc = process.env.BSC_RPC"]
+        `shouldBe` [False, False, True]
+
+settingNamesSpec :: Spec
+settingNamesSpec = do
   it "reads exports and assignments in code blocks, and names in a variable table" $
     settingNames readme
       `shouldBe` ["API_TOKEN", "DATABASE_URL", "DEBUG", "RPC_URL"]

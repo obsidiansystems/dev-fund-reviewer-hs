@@ -4,7 +4,7 @@ module Dfreview.Checks.FilesSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Dfreview.Checks.Files (licenseChecks, pathChecks)
-import Dfreview.Checks.Paths (candidatePaths, licenseFile, pathInFiles)
+import Dfreview.Checks.Paths (candidatePaths, isCodePath, licenseFile, pathInFiles)
 import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Milestone (Target (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -43,6 +43,10 @@ spec = do
       licenseFile ["vendor/dep/LICENSE"] `shouldBe` Nothing
     it "finds a licence spelled with a c" $
       licenseFile ["LICENCE.md"] `shouldBe` Just "LICENCE.md"
+  describe "isCodePath" $
+    it "leaves out a changelog, a document, a .env sample and a dependency, where a setting is only named" $
+      map isCodePath ["src/config.rs", "CHANGELOG.md", "CONTRIBUTING.md", ".env.example", "env.sample", "node_modules/pkg/index.js"]
+        `shouldBe` [True, False, False, False, False, False]
   describe "pathChecks" $ do
     it "leaves a path unverified, not missing, while a delivered tree could not be read" $
       map checkStatus (pathChecks Map.empty ["src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"]), (delivered "acme/cli", Nothing)])
