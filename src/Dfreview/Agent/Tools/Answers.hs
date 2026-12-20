@@ -22,7 +22,7 @@ import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Dfreview.Agent.Tools.Common (dataBlock, teamText, textField, window)
+import Dfreview.Agent.Tools.Common (block, dataBlock, teamText, textField, window)
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), Status (..), findingId)
 import Dfreview.Types.Claim (Ecosystem (..))
@@ -50,7 +50,7 @@ milestoneAnswer facts =
     ]
   where
     context = factsContext facts
-    criterionOf item = object ["id" .= criterionId item, "text" .= criterionText item, "line" .= criterionLine item]
+    criterionOf item = object ["id" .= criterionId item, "text" .= block "team" (criterionText item), "line" .= criterionLine item]
 
 -- | The report comments, each numbered by line.
 reportAnswer :: Facts -> Value

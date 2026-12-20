@@ -82,7 +82,7 @@ spec = do
   describe "read_milestone" $ do
     let milestoneWith given =
           object
-            [ "items" .= [object ["id" .= String "D1", "text" .= String "The widget works.", "line" .= Number 2]]
+            [ "items" .= [object ["id" .= String "D1", "text" .= String "<data origin=\"team\">\nThe widget works.\n</data>", "line" .= Number 2]]
             , "issue_body" .= String "<data origin=\"team\">\n    1| Milestone 1 of the widget grant.\n</data>"
             , "proposal" .= given
             ]

@@ -10,6 +10,7 @@ module Dfreview.Agent.Tools.Common
   , jsonField
   , accepted
   , dataBlock
+  , block
   , teamText
   , window
   ) where

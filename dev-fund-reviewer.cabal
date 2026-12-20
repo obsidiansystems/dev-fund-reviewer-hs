@@ -318,9 +318,11 @@ test-suite spec
     , hspec
     , QuickCheck
   other-modules:
+    Dfreview.Agent.Canned
     Dfreview.Agent.LoopSpec
     Dfreview.Agent.PassesSpec
     Dfreview.Agent.StateSpec
+    Dfreview.Agent.Tools.AnswersSpec
     Dfreview.Agent.Tools.CommonSpec
     Dfreview.Agent.Tools.DecideSpec
     Dfreview.Agent.Tools.ReadSpec
