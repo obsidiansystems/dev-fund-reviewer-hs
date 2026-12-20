@@ -1,7 +1,7 @@
 -- | MS-CI: the project's own CI at each delivered commit, read from GitHub's
--- check runs. A run that failed fails the check; a commit whose runs all
--- passed passes. It is the project's CI, not an independent run, and the
--- wording says so.
+-- check runs. A run that failed fails the check; a commit whose runs were
+-- all read and all passed passes. It is the project's CI, not an
+-- independent run, and the wording says so.
 module Dfreview.Checks.Ci
   ( CheckRun (..)
   , CheckRuns (..)
@@ -36,16 +36,19 @@ instance FromJSON CheckRun where
     conclusion <- object .:? "conclusion"
     pure (CheckRun{ciRunName = name, ciRunConclusion = conclusion})
 
--- | The check runs GitHub lists for a commit, at most 100.
+-- | The check runs GitHub lists for a commit, at most 100, and how many
+-- there are in all.
 data CheckRuns = CheckRuns
   { ciRuns :: [CheckRun]
   -- ^ The runs in the first page of GitHub's answer.
+  , ciTotal :: Int
+  -- ^ How many runs the commit has, those past the first page too.
   }
   deriving stock (Eq, Show)
 
 instance FromJSON CheckRuns where
   parseJSON = withObject "check runs" $ \object ->
-    CheckRuns <$> object .: "check_runs"
+    CheckRuns <$> object .: "check_runs" <*> object .: "total_count"
 
 -- | The check of each delivered commit's own CI.
 ciChecks :: CheckInput -> IO [Check]
@@ -66,9 +69,12 @@ oneTarget input target = do
 -- | What the check runs at a delivered commit say about the project's CI.
 -- Only a run that succeeded is read as passing; a failed, cancelled or timed
 -- out run is a finding, and a commit with no completed run is unverified.
+-- So is a commit with more runs than GitHub's answer holds, when none in
+-- the answer failed: a run that was not read could have failed. The
+-- sentence says how many were not read.
 decideCi :: Rules -> Target -> CheckRuns -> Check
 decideCi rules target runs =
-  (check rules "MS-CI" status subject detail)
+  (check rules "MS-CI" status subject (detail <> "."))
     { checkUrl = Just ("https://github.com/" <> repo <> "/commit/" <> sha)
     }
   where
@@ -80,35 +86,50 @@ decideCi rules target runs =
     failures = [(ciRunName run, conclusion) | (run, conclusion) <- completed, conclusion `notElem` allowed]
     allowed = ["success", "skipped", "neutral"]
     successes = [run | (run, conclusion) <- completed, conclusion == "success"]
+    unread = ciTotal runs - length (ciRuns runs)
     status
       | not (null failures) = Fail
-      | null successes = Unverified
+      | null successes || unread > 0 = Unverified
       | otherwise = Pass
     detail
       | not (null failures) =
           "The project's own CI at "
             <> short
             <> " has "
-            <> plural (length failures) "check run"
-            <> " not passing: "
-            <> sentenceList (take 4 [name <> " (" <> conclusion <> ")" | (name, conclusion) <- nub failures])
-            <> "."
+            <> T.pack (show (length failures))
+            <> " of "
+            <> plural (length completed) "check run"
+            <> " not passing"
+            <> notRead
+            <> ": "
+            <> sentenceList (take 4 failedNames)
+            <> moreNames
       | null completed =
-          "the project's own CI at " <> short <> " has no completed check run."
+          "the project's own CI at " <> short <> " has no completed check run" <> notRead
       | null successes =
           "The project's own CI at "
             <> short
-            <> " has no check run that passed: "
+            <> " has no check run that passed"
+            <> notRead
+            <> ": "
             <> described completed
-            <> "."
       | otherwise =
           "the project's own CI at "
             <> short
             <> " has "
             <> plural (length completed) "completed check run"
+            <> notRead
             <> ": "
             <> described completed
-            <> "."
+    -- each name with its conclusion once, as one name can stand for
+    -- several runs; the ones left out are counted as names
+    failedNames = [name <> " (" <> conclusion <> ")" | (name, conclusion) <- nub failures]
+    moreNames
+      | length failedNames > 4 = " and " <> plural (length failedNames - 4) "more name"
+      | otherwise = ""
+    notRead
+      | unread > 0 = " (" <> T.pack (show unread) <> " more not read)"
+      | otherwise = ""
 
 withConclusion :: CheckRun -> Maybe (CheckRun, Text)
 withConclusion run = case ciRunConclusion run of
