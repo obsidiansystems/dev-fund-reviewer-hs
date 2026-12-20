@@ -103,7 +103,7 @@ collectChecks input = do
           , inputContext = context
           , inputWorkspace = workspace
           , inputGrantees = ciGrantees input
-          , inputUnresolved = [targetRepo t | (t, _) <- delivered, T.null (targetSha t), not (targetGuessed t)]
+          , inputUnresolved = [targetRepo t | (t, _) <- delivered, T.null (targetSha t)]
           }
   ioChecks <- readChecks checkInput
   let allChecks =

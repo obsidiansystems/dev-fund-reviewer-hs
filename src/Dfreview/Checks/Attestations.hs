@@ -188,8 +188,8 @@ isDelivered :: [Target] -> Text -> Bool
 isDelivered targets sha = any (\target -> T.toLower sha `T.isPrefixOf` T.toLower (targetSha target)) targets
 
 -- | Whether a linked Actions run ran at a delivered commit and succeeded. A
--- run of one of the unresolved repositories may have run at the commit that
--- could not be looked up, so it does not fail.
+-- run of a repository whose delivered commit is not known may have run at
+-- that commit, so it does not fail.
 runVerdict :: Rules -> [Target] -> [Text] -> (Text, Int) -> Int -> Either GhError CiRun -> Check
 runVerdict rules targets unresolved (repo, ident) line answer =
   (check rules "AT-TRACE" status "CI run" detail){checkLine = Just line, checkUrl = Just url}

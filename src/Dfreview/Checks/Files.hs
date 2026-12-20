@@ -35,9 +35,9 @@ reportPaths input =
 -- | The paths named in the report, split into those a delivered tree holds
 -- and those it does not. A path may be written with the repository name in
 -- front; that prefix is not part of the path in the tree. While a delivered
--- tree could not be read, or the cited version of a delivered repository
--- could not be looked up, a path the others do not hold may be in it, so
--- it is unverified rather than missing.
+-- tree could not be read, or the delivered commit of a repository is not
+-- known, a path the others do not hold may be in it, so it is unverified
+-- rather than missing.
 pathChecks :: Rules -> [Text] -> [Text] -> [(Target, Maybe [FilePath])] -> [Check]
 pathChecks _ _ _ [] = []
 pathChecks rules named unresolved trees

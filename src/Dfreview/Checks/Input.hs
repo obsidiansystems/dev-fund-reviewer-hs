@@ -20,8 +20,9 @@ data CheckInput = CheckInput
   -- ^ The delivered code on disk.
   , inputGrantees :: [Text]
   , inputUnresolved :: [Text]
-  -- ^ The delivered repositories whose cited tag or commit could not be
-  -- looked up, so that none of their code was read.
+  -- ^ The delivered repositories whose delivered commit is not known: a
+  -- cited tag or commit could not be looked up, or no branch head before
+  -- the report could be read. None of their code was read.
   }
 
 -- | The delivered repositories, each with its files, or 'Nothing' when
