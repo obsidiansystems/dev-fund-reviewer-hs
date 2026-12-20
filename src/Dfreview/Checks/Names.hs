@@ -260,7 +260,7 @@ nameChecks input = do
       envReads <- if null unread then pure [] else concat <$> mapM (fmap (maybe [] (filter (not . matches toolchain) . envNames)) . workspaceRead workspace repo) code
       let needed (name, _, _) = undocumented (report : maybeToList (snd <$> readme)) (names <> asked) name
           readmeChecks = case readme of
-            Just (path, text) | not (null unread) -> [unreadVerdict rules target path text envReads unread]
+            Just (path, text) | not (null unread) -> unreadVerdict rules target path text envReads settings
             _ -> namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings]
           checks = readmeChecks <> testsVerdict rules target (filter needed skips)
       pure (checks, [(name, (\path -> T.pack path <> " of " <> repo) <$> found) | (name, found) <- hits])
@@ -341,18 +341,23 @@ readByCode whose found = fromMaybe inFiles (find ((<= foldedDetail) . T.length) 
         others = (if null named then "" else "the other ") <> sentenceList [T.pack (show (length (namesIn file))) <> " in " <> file | file <- counted]
     inFiles = lead <> ", in " <> plural (length files) "file" <> "."
 
--- | The finding of the settings a README tells users to set that the
--- delivered code does not name, given the README's path and text, the
--- names the code reads from the environment, and the unread names. It
--- names the README's first line that holds each of them. Where the code
--- reads each of them with one prefix, as @CANTON_TEST_PARTY@ for @PARTY@,
--- it names that prefix; otherwise it names up to three names the code
--- reads that end in an underscore and one of them, and how many more
--- there are.
-unreadVerdict :: Rules -> Target -> FilePath -> Text -> [Text] -> [Text] -> Check
-unreadVerdict rules target path text envReads unread =
+-- | The checks of the settings a README tells users to set when the
+-- delivered code does not name some of them, given the README's path and
+-- text, the names the code reads from the environment, and each setting
+-- with the first file of the code that holds it. The finding names the
+-- README's first line that holds each unread one. Where the code reads each
+-- of them with one prefix, as @CANTON_TEST_PARTY@ for @PARTY@, it names
+-- that prefix; otherwise it names up to three names the code reads that
+-- end in an underscore and one of them, and how many more there are. The
+-- other settings pass beside it with the files that hold them
+-- ('readByCode'), so that a reader can see a hit in a comment.
+unreadVerdict :: Rules -> Target -> FilePath -> Text -> [Text] -> [(Text, Maybe FilePath)] -> [Check]
+unreadVerdict rules target path text envReads settings =
   finding{checkUrl = Just url}
+    : [check rules "MS-NAMES" Pass (targetRepo target <> ": README settings the code reads") (readByCode "The README's other" found) | not (null found)]
   where
+    unread = [name | (name, Nothing) <- settings]
+    found = [(name, T.pack place) | (name, Just place) <- settings]
     holds = map holdsWord unread
     line = listToMaybe [n | (n, row) <- zip [1 :: Int ..] (T.lines text), any ($ row) holds]
     -- the README's first line that holds each unread name

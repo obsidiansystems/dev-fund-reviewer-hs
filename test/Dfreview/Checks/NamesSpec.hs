@@ -67,20 +67,28 @@ spec = do
         verdict envReads = unreadVerdict rules sdk "README.md" "# SDK\n\nLive tests read `CANTON_TEST_ENDPOINT` / `CANTON_TEST_TOKEN_URL` / `PARTY` / `LICENSING_PKG`.\n" envReads
 
     it "gives the README's line and the prefix with which the code reads each of the names it does not, or the names it reads in their place, and keeps the rule's severity" $ do
-      let unread = ["PARTY", "LICENSING_PKG"]
-      map (\c -> (checkDetail c, checkSeverity c)) [verdict ["CANTON_TEST_ENDPOINT", "CANTON_TEST_PARTY", "CANTON_TEST_LICENSING_PKG"] unread, verdict ["CANTON_TEST_PARTY"] unread]
+      let unread = [("PARTY", Nothing), ("LICENSING_PKG", Nothing)]
+      map (\c -> (checkDetail c, checkSeverity c)) (verdict ["CANTON_TEST_ENDPOINT", "CANTON_TEST_PARTY", "CANTON_TEST_LICENSING_PKG"] unread <> verdict ["CANTON_TEST_PARTY"] unread)
         `shouldBe` [ ("README.md line 3 tells users to set PARTY and LICENSING_PKG, which the delivered code reads with the prefix CANTON_TEST_ that the README leaves out.", Major)
                    , ("README.md line 3 tells users to set PARTY and LICENSING_PKG, which the delivered code does not name; it reads CANTON_TEST_PARTY.", Major)
                    ]
-      checkUrl (verdict [] unread) `shouldBe` Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md#L3"
+      map checkUrl (verdict [] unread) `shouldBe` [Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md#L3"]
+
+    it "passes the settings the code reads beside the finding, by the file that holds them" $
+      map checkDetail (verdict ["CANTON_TEST_ENDPOINT", "CANTON_TEST_TOKEN_URL", "CANTON_TEST_PARTY"] [("CANTON_TEST_ENDPOINT", Just "crates/canton-admin/tests/live.rs"), ("CANTON_TEST_TOKEN_URL", Just "crates/canton-admin/tests/live.rs"), ("PARTY", Nothing)])
+        `shouldBe` [ "README.md line 3 tells users to set PARTY, which the delivered code reads with the prefix CANTON_TEST_ that the README leaves out."
+                   , "The README's other settings are read by the code: CANTON_TEST_ENDPOINT and CANTON_TEST_TOKEN_URL in crates/canton-admin/tests/live.rs."
+                   ]
 
     it "ends the names the code reads in place of the others with how many more there are, where no one prefix gives them all" $
-      checkDetail (unreadVerdict rules sdk "README.md" "# SDK\n\nSet `CLIENT_ID` / `CLIENT_SECRET` / `PARTY` / `LICENSING_PKG`.\n" ["CANTON_TEST_CLIENT_ID", "CANTON_TEST_ADMIN_CLIENT_ID", "CANTON_TEST_CLIENT_SECRET", "CANTON_TEST_ADMIN_CLIENT_SECRET", "CANTON_TEST_PARTY"] ["CLIENT_ID", "CLIENT_SECRET", "PARTY", "LICENSING_PKG"])
-        `shouldBe` "README.md line 3 tells users to set CLIENT_ID, CLIENT_SECRET, PARTY and LICENSING_PKG, which the delivered code does not name; it reads CANTON_TEST_CLIENT_ID, CANTON_TEST_ADMIN_CLIENT_ID, CANTON_TEST_CLIENT_SECRET and 2 more."
+      map checkDetail (unreadVerdict rules sdk "README.md" "# SDK\n\nSet `CLIENT_ID` / `CLIENT_SECRET` / `PARTY` / `LICENSING_PKG`.\n" ["CANTON_TEST_CLIENT_ID", "CANTON_TEST_ADMIN_CLIENT_ID", "CANTON_TEST_CLIENT_SECRET", "CANTON_TEST_ADMIN_CLIENT_SECRET", "CANTON_TEST_PARTY"] [("CLIENT_ID", Nothing), ("CLIENT_SECRET", Nothing), ("PARTY", Nothing), ("LICENSING_PKG", Nothing)])
+        `shouldBe` ["README.md line 3 tells users to set CLIENT_ID, CLIENT_SECRET, PARTY and LICENSING_PKG, which the delivered code does not name; it reads CANTON_TEST_CLIENT_ID, CANTON_TEST_ADMIN_CLIENT_ID, CANTON_TEST_CLIENT_SECRET and 2 more."]
 
     it "gives the line of each setting the code does not name, where they are on more than one" $
-      checkDetail (unreadVerdict rules sdk "README.md" "# Adapters\n\n```\nETHEREUM_RPC=\"...\"\nBSC_RPC=\"...\"\nPOLYGON_RPC=\"...\"\n```\n" [] ["BSC_RPC", "POLYGON_RPC"])
-        `shouldBe` "README.md tells users to set BSC_RPC (line 5) and POLYGON_RPC (line 6), which the delivered code does not name."
+      map checkDetail (unreadVerdict rules sdk "README.md" "# Adapters\n\n```\nETHEREUM_RPC=\"...\"\nBSC_RPC=\"...\"\nPOLYGON_RPC=\"...\"\n```\n" [] [("ETHEREUM_RPC", Just "utils/rpc.js"), ("BSC_RPC", Nothing), ("POLYGON_RPC", Nothing)])
+        `shouldBe` [ "README.md tells users to set BSC_RPC (line 5) and POLYGON_RPC (line 6), which the delivered code does not name."
+                   , "The README's other settings are read by the code: ETHEREUM_RPC in utils/rpc.js."
+                   ]
 
 settingNamesSpec :: Spec
 settingNamesSpec = do
