@@ -94,6 +94,10 @@ spec = do
       lookupKind VerdictLine summary `shouldBe` KindStats VerdictLine 1 1 1.0
       lookupKind HeadsUpLine summary `shouldBe` KindStats HeadsUpLine 1 1 1.0
       lookupKind CodeCheckLine summary `shouldBe` KindStats CodeCheckLine 1 0 0.0
+    it "counts a mark against the one line it names" $ do
+      let summary = summarize people [] (postedLines (report <> evidence)) [("alice", Mark "A2" ""), ("alice", Mark "A3" "")]
+      lookupKind HeadsUpLine summary `shouldBe` KindStats HeadsUpLine 1 1 1.0
+      lookupKind EvidenceLine summary `shouldBe` KindStats EvidenceLine 2 0 0.0
 
 lookupKind :: LineKind -> MarkSummary -> KindStats
 lookupKind kind summary =

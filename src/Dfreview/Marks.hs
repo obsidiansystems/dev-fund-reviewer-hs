@@ -27,7 +27,7 @@ import Data.Aeson (ToJSON (..), genericToJSON)
 import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, listToMaybe)
+import Data.Maybe (isJust, listToMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -195,7 +195,8 @@ newtype MarkSummary = MarkSummary {summaryKinds :: [KindStats]}
 
 -- | Count each line once, however many eligible reviewers marked it. A
 -- listed reviewer counts when they are neither team staff nor a grantee of
--- this issue; everyone else's marks are ignored.
+-- this issue; everyone else's marks are ignored. A mark counts against the
+-- one line 'markedLine' gives.
 summarize :: People -> [Text] -> [PostedLine] -> [(Text, Mark)] -> MarkSummary
 summarize people grantees postedLines_ marks =
   MarkSummary (map row allLineKinds)
@@ -204,9 +205,9 @@ summarize people grantees postedLines_ marks =
     marked :: Map LineKind (Set Text)
     marked =
       foldl'
-        (\acc (line, _mark) -> Map.insertWith Set.union (postedLineKind line) (Set.singleton (postedLineId line)) acc)
+        (\acc line -> Map.insertWith Set.union (postedLineKind line) (Set.singleton (postedLineId line)) acc)
         Map.empty
-        [(line, mark) | mark <- eligibleMarks, line <- postedLines_, namesLine mark line]
+        (mapMaybe (markedLine postedLines_) eligibleMarks)
     posted kind = length [() | line <- postedLines_, postedLineKind line == kind]
     row kind =
       let count = posted kind
@@ -217,12 +218,6 @@ summarize people grantees postedLines_ marks =
             , statsMarked = wrong
             , statsShare = if count == 0 then 0 else fromIntegral wrong / fromIntegral count
             }
-
--- | Whether a mark names a posted line, by its id or by its criterion label.
-namesLine :: Mark -> PostedLine -> Bool
-namesLine mark line =
-  markTarget mark == T.toLower (postedLineId line)
-    || maybe False ((== markTarget mark) . T.toUpper) (postedLineLabel line)
 
 -- | The line of the report a mark names: the line with its id, whatever its
 -- kind, or for a criterion label the criterion's verdict or heads-up line.
