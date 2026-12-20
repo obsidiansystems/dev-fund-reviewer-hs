@@ -10,8 +10,10 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Signal (..))
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
+import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Milestone
   ( Context (..)
   , Criterion (..)
@@ -167,11 +169,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
   describe "the signal that the README agrees with the delivery" $ do
     it "reads a sentence on work still to come as stale only when it names a release or a milestone" $ do
       readme "The V1 lane is for assets that have not yet published V2 interfaces." `shouldBe` Yes "a README with no stale status line"
-      readme "The crates.io release is not yet out." `shouldBe` No "The README says, on line 1: \"The crates.io release is not yet out.\", that the work is still to come."
+      readme "The crates.io release is not yet out." `shouldBe` No "The README still says the work is to come, on line 1: \"The crates.io release is not yet out.\"."
 
     it "quotes the sentence of a long line that says the release is still to come" $
       readme "> **Status: Milestone 1 code-complete.** Every deliverable is verified. The remaining step before the submission is the first crates.io release."
-        `shouldBe` No "The README says, on line 1: \"The remaining step before the submission is the first crates.io release.\", that the work is still to come."
+        `shouldBe` No "The README still says the work is to come, on line 1: \"The remaining step before the submission is the first crates.io release.\"."
 
     it "reads a sentence wrapped over lines, also in a quote, whole and from the line it starts on, and no heading, code fence or list item into another" $ do
       readme "The SDK is ready.\nThe crates.io release is\nnot yet out." `shouldSatisfy` noWith "on line 2: \"The crates.io release is not yet out.\""
@@ -181,6 +183,15 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "cannot tell when no README was read" $
       signal SignalDocsMatch (factsOf (reviewOf [] "The SDK is delivered." []) []) `shouldBe` CannotTell
+
+    it "quotes the README's sentence first, then points to the finding on the setting names the code does not read" $ do
+      let unread = check mempty "MS-NAMES" Fail "acme/sdk" "The README tells users to set PARTY, which the delivered code does not read."
+      signal SignalDocsMatch (factsOf (reviewOf [] "" []) [unread]){factsReadmes = Map.fromList [("acme/sdk", "The crates.io release is not yet out.")]}
+        `shouldBe` No "The README still says the work is to come, on line 1: \"The crates.io release is not yet out.\". The docs and the code do not agree on environment variable names; see 1 MS-NAMES finding."
+
+    it "points to the failed MS-NAMES checks by their rule and count, not to a passing one, and leaves their words to their findings" $
+      signal SignalDocsMatch (factsOf (reviewOf [] "" []) [check mempty "MS-NAMES" Pass "acme/sdk" "The README's settings are read by the code: A_B.", check mempty "MS-NAMES" Fail "acme/cli" "The README tells users to set PARTY, which the delivered code does not read.", check mempty "MS-NAMES" Fail "acme/sdk" "The README tells users to set TOKEN, which the delivered code does not read."])
+        `shouldBe` No "The docs and the code do not agree on environment variable names; see 2 MS-NAMES findings."
 
   describe "the signal that a paragraph on security has something a reader can open" $ do
     it "credits a paragraph on the security review that holds a link" $

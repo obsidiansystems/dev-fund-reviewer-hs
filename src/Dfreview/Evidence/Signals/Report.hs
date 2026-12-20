@@ -25,7 +25,7 @@ import Dfreview.Checks.Usage (splitSentences)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Link (..), links)
 import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI)
-import Dfreview.Text (sentenceList)
+import Dfreview.Text (plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..))
 import Dfreview.Types.Milestone (Context (..), Proposal (..), Spec (..), Target (..))
@@ -275,17 +275,23 @@ testCountPattern = regexI "\\b\\d+\\s+(?:tests?|test cases|scenarios|specs)\\b"
 testFilePattern :: Regex
 testFilePattern = regexI "`[^`]*(?:\\btests?/|\\.test\\.|_test\\.|\\.spec\\.)[^`]*`"
 
--- | The README agrees with the code: no failed MS-NAMES check, and no
--- sentence of a README line that says a release or a milestone is still
--- to come. Code cannot tell when it read no README and checked no names.
+-- | The README agrees with the code: no sentence of a README that says a
+-- release or a milestone is still to come, and no failed MS-NAMES
+-- check. The reason gives both when both are wrong: first the README's
+-- sentence, with its line and quote, then a pointer to the failed checks,
+-- which the comment lists as findings of their own. Code cannot tell when
+-- it read no README and checked no names.
 docsMatch :: Facts -> Answer
 docsMatch facts
-  | failedOf facts "MS-NAMES" = No (maybe "" checkDetail (firstCheckOf (checksOf facts "MS-NAMES")))
-  | not (null stale) = No ("The README says, on line " <> T.intercalate "; on line " stale <> ", that the work is still to come.")
+  | not (null wrong) = No (T.unwords wrong)
   | any unverified (checksOf facts "MS-NAMES") = CannotTell
   | Map.null (factsReadmes facts) && not (passedOf facts "MS-NAMES") = CannotTell
   | otherwise = Yes "a README with no stale status line"
   where
+    wrong =
+      ["The README still says the work is to come, on line " <> T.intercalate "; on line " stale <> "." | not (null stale)]
+        <> ["The docs and the code do not agree on environment variable names; see " <> plural (length failedNames) "MS-NAMES finding" <> "." | not (null failedNames)]
+    failedNames = [check | check <- checksOf facts "MS-NAMES", checkStatus check == Fail]
     stale = concatMap staleLines (Map.toList (factsReadmes facts))
     unverified check = checkStatus check == Unverified
     staleLines (_, readme) =
