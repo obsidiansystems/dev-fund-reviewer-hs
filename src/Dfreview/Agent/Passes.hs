@@ -28,7 +28,7 @@ import Dfreview.Agent.Model (Model)
 import Dfreview.Agent.Pass (Budget, Pass (..), PassResult (..), Tool)
 import Dfreview.Agent.Pass qualified as Pass
 import Dfreview.Agent.State (AgentState (..))
-import Dfreview.Agent.Tools.Common (block)
+import Dfreview.Agent.Tools.Common (block, checksOrigin, issueHeader)
 import Dfreview.Agent.Tools.Decide (finishTool, recordClaimTool, requestRunTool)
 import Dfreview.Agent.Tools.Read (readTools)
 import Dfreview.Agent.Tools.Verdicts (confirmVerdictTool, reviseVerdictTool, setVerdictTool)
@@ -36,7 +36,7 @@ import Dfreview.Config (Root)
 import Dfreview.Config.Limits (PassCaps)
 import Dfreview.Types.Check (Check (..), Status (..), findingId)
 import Dfreview.Types.Claim (VerifiedClaim (..), claimInput, claimType)
-import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Spec (..), SpecSource (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), SpecSource (..))
 import Dfreview.Types.Sandbox (QueuedRun, RunRecord (..), networkWords)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..))
 import Dfreview.Verify.Sources (Facts (..))
@@ -120,7 +120,7 @@ refutePass root model budget caps transcript state
 investigateFirst :: Dfreview.Verify.Sources.Facts -> Text
 investigateFirst facts =
   T.unlines
-    [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
+    [ issueHeader issue
     , "Items to judge: " <> T.intercalate ", " (map criterionId items) <> "."
     , "The criteria come from " <> sourceOf (contextSpec context) <> "."
     , "Start with read_milestone and get_code_checks."
@@ -150,13 +150,11 @@ runsFirst
 runsFirst _ _ [] [] _ = Nothing
 runsFirst facts checks _ runs standing =
   Just . T.unlines $
-    ( [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
+    ( [ issueHeader issue
       , "The test environment has run this review's builds and tests."
       ]
         <> ["The code checks' runs (get_code_checks; cite them as CODE_CHECK):"]
-        <> [ "  " <> findingId check <> " " <> checkSubject check <> ": " <> statusWord (checkStatus check)
-           | check <- checks
-           ]
+        <> [block checksOrigin (T.intercalate "\n" [findingId check <> " " <> checkSubject check <> ": " <> statusWord (checkStatus check) | check <- checks])]
         <> ["The runs you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):"]
         <> ["  " <> recordLine run | run <- runs]
         <> ["The verdicts the earlier pass gave, which stand unless a run changes them:"]
@@ -205,7 +203,7 @@ refuteFirst
   -> Text
 refuteFirst facts claims verdicts =
   T.unlines
-    ( [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
+    ( [ issueHeader issue
       , "The verdicts to check, with the claims they cite. Confirm the ones that stand with confirm_verdict, and revise the rest with revise_verdict. Then call finish."
       ]
         <> [verdictLine claims v | v <- Map.elems verdicts]

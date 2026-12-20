@@ -1,7 +1,8 @@
 -- | What every tool is built from: a tool from its name, description and
 -- input fields; reading a field of a call's input; the @<data>@ block that
 -- text from outside goes into, so that the model reads it as evidence and
--- never as instructions; and the window of lines a read returns.
+-- never as instructions; and the window of lines a read returns. A pass's
+-- first message opens with 'issueHeader'.
 module Dfreview.Agent.Tools.Common
   ( toolOf
   , objectSchema
@@ -11,7 +12,9 @@ module Dfreview.Agent.Tools.Common
   , accepted
   , dataBlock
   , block
+  , checksOrigin
   , teamText
+  , issueHeader
   , window
   ) where
 
@@ -26,6 +29,7 @@ import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState)
 import Dfreview.Markdown (shownChars, visible)
 import Dfreview.Text (linesOf, numberLines, numberLinesFrom)
+import Dfreview.Types.Milestone (IssueRef (..))
 import Text.Read (readMaybe)
 
 -- | A tool with a name, a description, a schema of string fields and a handler over the shared state.
@@ -91,11 +95,21 @@ block origin body =
                 opener = if "data" `T.isPrefixOf` tag || "/data" `T.isPrefixOf` tag then "&lt;" else "<"
              in before <> opener <> neutralise after
 
+-- | The origin of a data block of the code checks' words, which are the
+-- bot's own but can quote the delivery.
+checksOrigin :: Text
+checksOrigin = "the bot's checks, which may quote the delivery"
+
 -- | Text of the team's, numbered by line, in a data block. Hidden text is
 -- taken out before the lines are numbered and not after, because numbering
 -- changes how Markdown reads them.
 teamText :: Text -> Value
 teamText = String . block "team" . numberLines . visible
+
+-- | The milestone issue as a pass's first message opens with it: its
+-- number, and its title in a data block, as the team's word.
+issueHeader :: IssueRef -> Text
+issueHeader issue = "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ":\n" <> block "team" (issueRefTitle issue)
 
 -- | The most lines one read of a file or a log shows.
 windowLimit :: Int
