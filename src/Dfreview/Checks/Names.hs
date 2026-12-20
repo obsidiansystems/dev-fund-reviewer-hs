@@ -3,7 +3,7 @@
 -- commit, and the names the delivered tests need, against the report and
 -- the README. The extraction is pure; the check reads the README and
 -- searches the delivered files.
-module Dfreview.Checks.Names (settingNames, assignedNames, holdsWord, firstReads, undocumented, namesVerdict, nameChecks) where
+module Dfreview.Checks.Names (settingNames, assignedNames, holdsWord, firstReads, undocumented, namesVerdict, unreadVerdict, nameChecks) where
 
 import Control.Monad (foldM)
 import Data.List (find, inits, isPrefixOf, nub, partition, sortOn)
@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Paths (givesSettings, isCodePath, isReadme)
-import Dfreview.Checks.TestReads (testSkips, testsVerdict, toolchain)
+import Dfreview.Checks.TestReads (envNames, testSkips, testsVerdict, toolchain)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, ownText, tables)
 import Dfreview.Regex (Regex, allCaptures, literal, matches, regex, regexI)
@@ -252,19 +252,24 @@ nameChecks input = do
       let repo = targetRepo target
           code = filter isCodePath (fromMaybe [] (workspaceFiles workspace repo))
       readme <- readmeOf repo
-      let names = maybe [] settingNames readme
+      let names = maybe [] (settingNames . snd) readme
       settings <- firstReads (workspaceRead workspace repo) code names
       hits <- firstReads (workspaceRead workspace repo) code asked
       skips <- testSkips workspace repo
-      let needed (name, _, _) = undocumented (report : maybeToList readme) (names <> asked) name
-          checks = namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings] <> testsVerdict rules target (filter needed skips)
+      let unread = [name | (name, Nothing) <- settings]
+      envReads <- if null unread then pure [] else concat <$> mapM (fmap (maybe [] (filter (not . matches toolchain) . envNames)) . workspaceRead workspace repo) code
+      let needed (name, _, _) = undocumented (report : maybeToList (snd <$> readme)) (names <> asked) name
+          readmeChecks = case readme of
+            Just (path, text) | not (null unread) -> [unreadVerdict rules target path text envReads unread]
+            _ -> namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings]
+          checks = readmeChecks <> testsVerdict rules target (filter needed skips)
       pure (checks, [(name, (\path -> T.pack path <> " of " <> repo) <$> found) | (name, found) <- hits])
     reportCheck hits
       | null readTargets || not (null unreadTargets) || not (null (inputUnresolved input)) = []
       | otherwise = [c{checkAtGuess = any targetGuessed readTargets} | c <- namesVerdict rules "Delivery report" "delivery report" [(name, listToMaybe [place | found <- hits, Just (Just place) <- [lookup name found]]) | name <- asked]]
     readmeOf repo = case workspaceFiles workspace repo >>= find isReadme of
       Nothing -> pure Nothing
-      Just readme -> workspaceRead workspace repo readme
+      Just path -> fmap (path,) <$> workspaceRead workspace repo path
 
 -- | Each name with the first of the files that holds it as a whole word,
 -- a file that is no test before a test, which may hold it only to check it,
@@ -335,3 +340,35 @@ readByCode whose found = fromMaybe inFiles (find ((<= foldedDetail) . T.length) 
         named = [sentenceList (namesIn file) <> " in " <> file | file <- files, file `notElem` counted]
         others = (if null named then "" else "the other ") <> sentenceList [T.pack (show (length (namesIn file))) <> " in " <> file | file <- counted]
     inFiles = lead <> ", in " <> plural (length files) "file" <> "."
+
+-- | The finding of the settings a README tells users to set that the
+-- delivered code does not name, given the README's path and text, the
+-- names the code reads from the environment, and the unread names. It
+-- names the README's first line that holds each of them. Where the code
+-- reads each of them with one prefix, as @CANTON_TEST_PARTY@ for @PARTY@,
+-- it names that prefix; otherwise it names up to three names the code
+-- reads that end in an underscore and one of them, and how many more
+-- there are.
+unreadVerdict :: Rules -> Target -> FilePath -> Text -> [Text] -> [Text] -> Check
+unreadVerdict rules target path text envReads unread =
+  finding{checkUrl = Just url}
+  where
+    holds = map holdsWord unread
+    line = listToMaybe [n | (n, row) <- zip [1 :: Int ..] (T.lines text), any ($ row) holds]
+    -- the README's first line that holds each unread name
+    lineOf = [listToMaybe [n | (n, row) <- zip [1 :: Int ..] (T.lines text), has row] | has <- holds]
+    longer name = filter (("_" <> name) `T.isSuffixOf`) envReads
+    instead = nub (concatMap longer unread)
+    -- the prefix with which the code reads every unread name, from the
+    -- names it reads in place of the first
+    prefix = find (\candidate -> all ((`elem` envReads) . (candidate <>)) unread) [T.dropEnd (T.length name) long | name <- take 1 unread, long <- longer name]
+    url = "https://github.com/" <> targetRepo target <> "/blob/" <> targetSha target <> "/" <> T.pack path <> maybe "" (("#L" <>) . T.pack . show) line
+    finding = check rules "MS-NAMES" Fail (targetRepo target) detail
+    detail = T.pack path <> told <> readInstead
+    -- the one line that holds every unread name, or the line of each
+    told = case nub lineOf of
+      [one] -> maybe "" ((" line " <>) . T.pack . show) one <> " tells users to set " <> sentenceList unread
+      _ -> " tells users to set " <> sentenceList [name <> maybe "" (\n -> " (line " <> T.pack (show n) <> ")") at | (name, at) <- zip unread lineOf]
+    readInstead = case prefix of
+      Just shared -> ", which the delivered code reads with the prefix " <> shared <> " that the README leaves out."
+      Nothing -> ", which the delivered code does not name" <> (if null instead then "." else "; it reads " <> sentenceList (take 3 instead <> [T.pack (show (length instead - 3)) <> " more" | length instead > 3]) <> ".")

@@ -4,7 +4,7 @@
 -- Rust, Go, Python and JavaScript or TypeScript, the lines of each by
 -- indentation, and its statements by the lines at its body's first
 -- indentation. Nothing is parsed.
-module Dfreview.Checks.TestReads (skippingTests, testSkips, testsVerdict, toolchain) where
+module Dfreview.Checks.TestReads (envNames, skippingTests, testSkips, testsVerdict, toolchain) where
 
 import Data.List (find, isPrefixOf, isSuffixOf, nub)
 import Data.Maybe (fromMaybe, isJust, listToMaybe)

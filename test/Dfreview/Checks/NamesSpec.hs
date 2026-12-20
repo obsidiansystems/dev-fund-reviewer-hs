@@ -4,8 +4,10 @@ module Dfreview.Checks.NamesSpec (spec) where
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Names (assignedNames, firstReads, holdsWord, namesVerdict, settingNames, undocumented)
-import Dfreview.Types.Check (Check (..))
+import Dfreview.Checks.Names (assignedNames, firstReads, holdsWord, namesVerdict, settingNames, undocumented, unreadVerdict)
+import Dfreview.Config.Rules (Rule (..))
+import Dfreview.Types.Check (Check (..), Severity (..))
+import Dfreview.Types.Milestone (Target (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
@@ -59,6 +61,26 @@ spec = do
     it "says that the delivered code does not name a setting no source file holds" $
       map checkDetail (namesVerdict Map.empty "Delivery report" "delivery report" [("LEDGER_URL", Just "src/config.rs of acme/sdk"), ("LEDGER_TOKEN", Nothing)])
         `shouldBe` ["The delivery report tells users to set LEDGER_TOKEN, which the delivered code does not name."]
+  describe "unreadVerdict" $ do
+    let rules = Map.singleton "MS-NAMES" (Rule{ruleId = "MS-NAMES", ruleSeverity = Major, ruleTitle = "Settings"})
+        sdk = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
+        verdict envReads = unreadVerdict rules sdk "README.md" "# SDK\n\nLive tests read `CANTON_TEST_ENDPOINT` / `CANTON_TEST_TOKEN_URL` / `PARTY` / `LICENSING_PKG`.\n" envReads
+
+    it "gives the README's line and the prefix with which the code reads each of the names it does not, or the names it reads in their place, and keeps the rule's severity" $ do
+      let unread = ["PARTY", "LICENSING_PKG"]
+      map (\c -> (checkDetail c, checkSeverity c)) [verdict ["CANTON_TEST_ENDPOINT", "CANTON_TEST_PARTY", "CANTON_TEST_LICENSING_PKG"] unread, verdict ["CANTON_TEST_PARTY"] unread]
+        `shouldBe` [ ("README.md line 3 tells users to set PARTY and LICENSING_PKG, which the delivered code reads with the prefix CANTON_TEST_ that the README leaves out.", Major)
+                   , ("README.md line 3 tells users to set PARTY and LICENSING_PKG, which the delivered code does not name; it reads CANTON_TEST_PARTY.", Major)
+                   ]
+      checkUrl (verdict [] unread) `shouldBe` Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md#L3"
+
+    it "ends the names the code reads in place of the others with how many more there are, where no one prefix gives them all" $
+      checkDetail (unreadVerdict rules sdk "README.md" "# SDK\n\nSet `CLIENT_ID` / `CLIENT_SECRET` / `PARTY` / `LICENSING_PKG`.\n" ["CANTON_TEST_CLIENT_ID", "CANTON_TEST_ADMIN_CLIENT_ID", "CANTON_TEST_CLIENT_SECRET", "CANTON_TEST_ADMIN_CLIENT_SECRET", "CANTON_TEST_PARTY"] ["CLIENT_ID", "CLIENT_SECRET", "PARTY", "LICENSING_PKG"])
+        `shouldBe` "README.md line 3 tells users to set CLIENT_ID, CLIENT_SECRET, PARTY and LICENSING_PKG, which the delivered code does not name; it reads CANTON_TEST_CLIENT_ID, CANTON_TEST_ADMIN_CLIENT_ID, CANTON_TEST_CLIENT_SECRET and 2 more."
+
+    it "gives the line of each setting the code does not name, where they are on more than one" $
+      checkDetail (unreadVerdict rules sdk "README.md" "# Adapters\n\n```\nETHEREUM_RPC=\"...\"\nBSC_RPC=\"...\"\nPOLYGON_RPC=\"...\"\n```\n" [] ["BSC_RPC", "POLYGON_RPC"])
+        `shouldBe` "README.md tells users to set BSC_RPC (line 5) and POLYGON_RPC (line 6), which the delivered code does not name."
 
 settingNamesSpec :: Spec
 settingNamesSpec = do
