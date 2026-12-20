@@ -24,8 +24,26 @@ spec :: Spec
 spec = do
   describe "citedRefs" $ do
     it "takes a release tag from a release link and a version from the text" $ do
-      let refs = citedRefs "acme/sdk" ["https://github.com/acme/sdk/releases/tag/v1.2.0"] "Released v1.3.0 today."
+      let refs = citedRefs "acme/sdk" ["https://github.com/acme/sdk/releases/tag/v1.2.0"] "Released v1.3.0 of https://github.com/acme/sdk today."
       map citedRefName refs `shouldBe` ["v1.2.0", "v1.3.0"]
+
+    it "takes a version of the text only for the repositories linked in its section, from a heading to the next" $ do
+      let report =
+            T.unlines
+              [ "**Repo:** https://github.com/acme/sdk"
+              , ""
+              , "## Templates"
+              , ""
+              , "Both templates are tagged `v1.0.0`."
+              , ""
+              , "- https://github.com/acme/ui"
+              , ""
+              , "## Acceptance criteria"
+              , ""
+              , "- Templates tagged `v1.0.0`."
+              ]
+      map citedRefName (citedRefs "acme/ui" [] report) `shouldBe` ["v1.0.0"]
+      map citedRefName (citedRefs "acme/sdk" [] report) `shouldBe` []
 
     it "takes a version from a tree link" $ do
       let refs = citedRefs "acme/sdk" ["https://github.com/acme/sdk/tree/v1.2.3"] ""
@@ -51,7 +69,7 @@ spec = do
       map citedRefName refs `shouldBe` ["v1.2.0"]
 
     it "leaves out a version that is part of an address, a package or a file name" $ do
-      let refs = citedRefs "acme/sdk" [] "See https://example.com/v1.2.3 and @acme/pkg@v1.2.3 and file v1.2.3.tar.gz."
+      let refs = citedRefs "acme/sdk" [] "In https://github.com/acme/sdk, see https://example.com/v1.2.3 and @acme/pkg@v1.2.3 and file v1.2.3.tar.gz."
       map citedRefName refs `shouldBe` []
 
     it "leaves out a link into another repository" $

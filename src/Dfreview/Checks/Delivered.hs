@@ -38,6 +38,7 @@ import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime)
 import Dfreview.Checks.Url (linksInto)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (GhError (..), GitHub (..), describeError, ghGet)
+import Dfreview.Markdown (Heading (..), Link (..), headings, links)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check, Status (..))
@@ -99,7 +100,8 @@ textVersions = concatMap takeFirst . allCaptures versionPattern
 
 -- | The tags and commits a report names for a repository: the ones its
 -- links into the repository give first (a link fixes the code; a name in
--- the words may be another repository's), then the versions of the text.
+-- the words may be another repository's), then the versions of the text
+-- in each section that links the repository, from a heading to the next.
 -- Each once, first spelling kept.
 citedRefs :: Text -> [Text] -> Text -> [CitedRef]
 citedRefs repo reportLinks reportText = foldl' keep [] (linkCitationsOf <> textCitationsOf)
@@ -108,7 +110,26 @@ citedRefs repo reportLinks reportText = foldl' keep [] (linkCitationsOf <> textC
       | any ((== citedRefName ref) . citedRefName) found = found
       | otherwise = found <> [ref]
     linkCitationsOf = concatMap linkCitations (linksInto repo reportLinks)
-    textCitationsOf = [citation v ("tag " <> v) | v <- textVersions reportText]
+    textCitationsOf =
+      [ citation v ("tag " <> v)
+      | (section, linked) <- cutBefore (map headingLine (headings reportText)) reportText
+      , not (null (linksInto repo linked))
+      , v <- textVersions section
+      ]
+
+-- | The parts of a text cut before each of the given lines, which come
+-- in order, each with the addresses of the links that start in it.
+cutBefore :: [Int] -> Text -> [(Text, [Text])]
+cutBefore cuts text = zipWith part starts ends
+  where
+    textLines = T.lines text
+    found = links text
+    starts = 1 : filter (> 1) cuts
+    ends = map (subtract 1) (drop 1 starts) <> [length textLines]
+    part from to =
+      ( T.unlines (take (to - from + 1) (drop (from - 1) textLines))
+      , [linkUrl link | link <- found, linkLine link >= from, linkLine link <= to]
+      )
 
 -- | What GitHub answered for a citation: the commit the ref points at, and
 -- the time its committer set, which anyone can set.
