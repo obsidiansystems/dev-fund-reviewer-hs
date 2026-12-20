@@ -107,7 +107,17 @@ spec = do
 
   describe "get_code_checks" $ do
     let checksWorded word =
-          object ["checks" .= [object ["id" .= findingId filesCheck, "rule" .= String "MS-FILES", "status" .= String word, "subject" .= String "docs/guide.md", "detail" .= String "The path is not in the delivered commit."]]]
+          object
+            [ "checks"
+                .= [ object
+                       [ "id" .= findingId filesCheck
+                       , "rule" .= String "MS-FILES"
+                       , "status" .= String word
+                       , "subject" .= String "<data origin=\"the bot's checks, which may quote the delivery\">\ndocs/guide.md\n</data>"
+                       , "detail" .= String "<data origin=\"the bot's checks, which may quote the delivery\">\nThe path is not in the delivered commit.\n</data>"
+                       ]
+                   ]
+            ]
 
     it "gives each check with the finding id a claim cites" $
       call codeChecksTool [] `shouldReturn` checksWorded "fail"
@@ -120,11 +130,15 @@ spec = do
   describe "list_files" $ do
     it "lists the paths of a delivered repository that start with the prefix" $
       call listFilesTool [("repo", "acme/widget"), ("prefix", "src/")]
-        `shouldReturn` object ["repo" .= String "acme/widget", "paths" .= [String "src/lib.rs", String "src/main.rs"]]
+        `shouldReturn` object ["repo" .= String "acme/widget", "paths" .= String "<data origin=\"code\">\n[\"src/lib.rs\",\"src/main.rs\"]\n</data>"]
 
     it "lists every path when the prefix is empty" $
       call listFilesTool [("repo", "acme/widget"), ("prefix", "")]
-        `shouldReturn` object ["repo" .= String "acme/widget", "paths" .= [String "Cargo.toml", String "src/lib.rs", String "src/main.rs"]]
+        `shouldReturn` object ["repo" .= String "acme/widget", "paths" .= String "<data origin=\"code\">\n[\"Cargo.toml\",\"src/lib.rs\",\"src/main.rs\"]\n</data>"]
+
+    it "lists no path when none starts with the prefix" $
+      call listFilesTool [("repo", "acme/widget"), ("prefix", "docs/")]
+        `shouldReturn` object ["repo" .= String "acme/widget", "paths" .= String "<data origin=\"code\">\n[]\n</data>"]
 
     it "refuses a repository the review does not hold" $
       call listFilesTool [("repo", "other/project"), ("prefix", "")]
@@ -191,7 +205,7 @@ spec = do
 
   describe "registry_versions" $ do
     let versionsOfWidget ecosystem versions =
-          object ["ecosystem" .= String ecosystem, "name" .= String "widget", "versions" .= [object ["version" .= String version, "published" .= String "2026-09-20T00:00:00Z"] | version <- versions]]
+          object ["ecosystem" .= String ecosystem, "name" .= String "widget", "versions" .= [object ["version" .= String ("<data origin=\"team\">\n" <> version <> "\n</data>"), "published" .= String "2026-09-20T00:00:00Z"] | version <- versions]]
 
     it "lists the published versions of a package with their times" $
       call registryVersionsTool [("ecosystem", "crates"), ("name", "widget")]
@@ -224,8 +238,8 @@ spec = do
         `shouldReturn` object
           [ "repo" .= String "acme/widget"
           , "releases"
-              .= [ object ["tag" .= String "v0.1.0", "published" .= String "2026-09-20T00:00:00Z", "release" .= True]
-                 , object ["tag" .= String "nightly", "published" .= Null, "release" .= False]
+              .= [ object ["tag" .= String "<data origin=\"team\">\nv0.1.0\n</data>", "published" .= String "2026-09-20T00:00:00Z", "release" .= True]
+                 , object ["tag" .= String "<data origin=\"team\">\nnightly\n</data>", "published" .= Null, "release" .= False]
                  ]
           ]
 

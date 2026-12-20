@@ -20,7 +20,7 @@ import Data.Aeson (Value (..), object, (.=))
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Agent.Tools.Common (block, dataBlock, teamText, textField, window)
+import Dfreview.Agent.Tools.Common (block, checksOrigin, dataBlock, teamText, textField, window)
 import Dfreview.Agent.Wire (jsonText)
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), Status (..), findingId)
@@ -59,7 +59,8 @@ reportAnswer facts =
     context = factsContext facts
     commentOf comment = object ["id" .= reportId comment, "body" .= teamText (reportBody comment)]
 
--- | The code checks, each with the finding id a claim cites.
+-- | The code checks, each with the finding id a claim cites. A subject and
+-- a detail can quote the delivery, so each is in a data block.
 checksAnswer :: Facts -> Value
 checksAnswer facts = object ["checks" .= map checkOf (factsChecks facts)]
   where
@@ -68,19 +69,20 @@ checksAnswer facts = object ["checks" .= map checkOf (factsChecks facts)]
         [ "id" .= findingId check
         , "rule" .= checkRule check
         , "status" .= statusWord (checkStatus check)
-        , "subject" .= checkSubject check
-        , "detail" .= checkDetail check
+        , "subject" .= block checksOrigin (checkSubject check)
+        , "detail" .= block checksOrigin (checkDetail check)
         ]
     statusWord = \case
       Pass -> "pass" :: Text
       Fail -> "fail"
       Unverified -> "unverified"
 
--- | The paths of a repository that start with the prefix.
+-- | The paths of a repository that start with the prefix, as a JSON list
+-- in a data block.
 filesAnswer :: Sources -> Text -> Text -> Value
 filesAnswer sources repo prefix = case sourceFiles sources repo of
   Nothing -> object ["error" .= ("no delivered repository " <> repo)]
-  Just paths -> object ["repo" .= repo, "paths" .= [T.pack path | path <- paths, prefix `T.isPrefixOf` T.pack path]]
+  Just paths -> object ["repo" .= repo, "paths" .= block "code" (jsonText [T.pack path | path <- paths, prefix `T.isPrefixOf` T.pack path])]
 
 -- | The first 100 hits of a search, as one data block, with the id that names it.
 searchAnswer :: Text -> [Hit] -> Value
@@ -91,7 +93,8 @@ searchAnswer ident hits =
     , "hits" .= dataBlock "code" (T.unlines [T.pack (hitPath hit) <> ":" <> T.pack (show (hitLine hit)) <> ": " <> hitText hit | hit <- take 100 hits])
     ]
 
--- | The versions a registry has, with their publish times.
+-- | The versions a registry has, each in a data block as the team's word,
+-- with their publish times.
 versionsAnswer :: Text -> Text -> Either Text [Published] -> Value
 versionsAnswer eco name history = case history of
   Left why -> object ["error" .= why]
@@ -99,17 +102,18 @@ versionsAnswer eco name history = case history of
     object
       [ "ecosystem" .= eco
       , "name" .= name
-      , "versions" .= [object ["version" .= publishedVersion p, "published" .= publishedAt p] | p <- take 100 published]
+      , "versions" .= [object ["version" .= block "team" (publishedVersion p), "published" .= publishedAt p] | p <- take 100 published]
       ]
 
--- | The releases and tags GitHub lists.
+-- | The releases and tags GitHub lists, each tag in a data block as the
+-- team's word.
 releasesAnswer :: Text -> Either Text [Release] -> Value
 releasesAnswer repo history = case history of
   Left why -> object ["error" .= why]
   Right releases ->
     object
       [ "repo" .= repo
-      , "releases" .= [object ["tag" .= releaseTag r, "published" .= releaseAt r, "release" .= releaseIsRelease r] | r <- releases]
+      , "releases" .= [object ["tag" .= block "team" (releaseTag r), "published" .= releaseAt r, "release" .= releaseIsRelease r] | r <- releases]
       ]
 
 -- | A page's text, cut at 20,000 characters, in a data block.
