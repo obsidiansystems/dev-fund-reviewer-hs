@@ -2,7 +2,7 @@
 -- scoped npm versions the milestone promises. A version has to exist on its
 -- registry and to have been published by the day of the report; a version
 -- published later is a minor finding.
-module Dfreview.Checks.Versions (claimedPackages, linkedReleases, promisedPackages, promisedVerdict, versionChecks) where
+module Dfreview.Checks.Versions (claimedPackages, linkedReleases, neverPublished, promisedPackages, promisedVerdict, versionChecks) where
 
 import Data.Char (isDigit)
 import Data.Containers.ListUtils (nubOrd)
@@ -14,7 +14,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), diffDays)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.Markdown (Row (..), Table (..), ownText, tables)
+import Dfreview.Markdown (Row (..), Table (..), codeSpans, ownText, tables)
 import Dfreview.Regex (Regex, allCaptures, captures, matches, regex, regexI)
 import Dfreview.Registry (Published (..), versionHistory)
 import Dfreview.Text (day, plural)
@@ -30,10 +30,14 @@ import Text.Read (readMaybe)
 -- PyPI is read when it carries a version, and an npm address also when a
 -- version comes right after it. A crate address without a version takes
 -- the one version written after the last crate address of its line, as
--- in "all `0.1.0`".
+-- in "all `0.1.0`". A scoped package in backticks takes the one version
+-- its paragraph writes right after the word npm, as in "Three libraries
+-- are published to npm (0.4.0):", when all the scoped packages in backticks
+-- there share one scope; a paragraph runs to the next blank line, so it
+-- holds the list written right under such a sentence.
 claimedPackages :: Text -> [(Ecosystem, Text, Text)]
 claimedPackages text =
-  nubOrd (linked Npm backtickClaim <> inTables <> linked Npm npmClaim <> concatMap lineCrates (T.lines text) <> linked Pypi pypiClaim)
+  nubOrd (linked Npm backtickClaim <> inTables <> listedPackages text <> linked Npm npmClaim <> concatMap lineCrates (T.lines text) <> linked Pypi pypiClaim)
   where
     linked ecosystem pattern =
       [ (ecosystem, clean name, clean version)
@@ -54,7 +58,24 @@ claimedPackages text =
       , let version = if T.null own then afterCrates line else own
       , not (T.null version)
       ]
-    clean = T.dropWhileEnd (\c -> c `elem` (".;,:)" :: String))
+
+-- | The scoped packages in backticks that take the one version their
+-- paragraph writes right after the word npm, as 'claimedPackages' reads
+-- them. A line of spaces ends a paragraph, as an empty line does.
+listedPackages :: Text -> [(Ecosystem, Text, Text)]
+listedPackages text =
+  [ (Npm, clean name, version)
+  | paragraph <- T.splitOn "\n\n" (T.unlines (map T.stripEnd (T.lines text)))
+  , [version] <- [nubOrd [found | (found : _) <- allCaptures npmVersion paragraph]]
+  , let names = [name | (_, name) <- codeSpans paragraph, matches scopedPackage name]
+  , [_] <- [nubOrd (map (T.takeWhile (/= '/')) names)]
+  , name <- names
+  ]
+
+-- | A name or a version without the punctuation that may follow it in a
+-- sentence.
+clean :: Text -> Text
+clean = T.dropWhileEnd (\c -> c `elem` (".;,:)" :: String))
 
 -- | The version written after the last crate address of a line, when it is
 -- the only one there; empty otherwise.
@@ -69,13 +90,20 @@ backtickClaim =
   regex
     "`(@?[A-Za-z0-9][\\w.-]*(?:/[A-Za-z0-9][\\w.-]*)?)@v?(\\d+\\.\\d+\\.\\d+[\\w.+-]*)`"
 
--- | A scoped npm package, as a table cell names it.
+-- | A scoped npm package, as a table cell or a code span names it.
 scopedPackage :: Regex
 scopedPackage = regex "^@[A-Za-z0-9][\\w.-]*/[A-Za-z0-9][\\w.-]*$"
 
 -- | The version a table cell starts with.
 cellVersion :: Regex
 cellVersion = regex "^[vV]?(\\d+\\.\\d+\\.\\d+[\\w.+-]*)"
+
+-- | The word npm and a version right after it in a parenthesis, as in
+-- "published to npm (0.4.0)". Neither npm's own version, as in
+-- "npm 10.2.4", "npm: 10.2.4" or "`npm` 10.2.4", nor a version further on,
+-- past other words, is the one the packages share.
+npmVersion :: Regex
+npmVersion = regexI "\\bnpm\\b[*_]*[ \\t]*\\([ \\t`]*v?(\\d+\\.\\d+\\.\\d+(?:-[\\w.]+)?)\\b"
 
 -- | An npm address with the version in the address or right after it. A
 -- version further on in the line, past other words, is not the package's.
@@ -184,7 +212,7 @@ versionChecks input = do
           "MS-VERSION"
           Fail
           (label ecosystem name version)
-          ("The delivery report names " <> label ecosystem name version <> ", which was never published.")
+          (neverPublished (reportText (inputContext input)) (ecosystem, name, version))
       )
         { checkCode = Just Absent
         , checkUrl = Just (registryUrl ecosystem name version)
@@ -233,6 +261,14 @@ versionChecks input = do
       )
         { checkUrl = Just (registryUrl ecosystem name version)
         }
+
+-- | The finding on a claimed version that was never published, given the
+-- report's text: the report names the package at that version, or gives
+-- that version for the npm packages it lists ('listedPackages').
+neverPublished :: Text -> (Ecosystem, Text, Text) -> Text
+neverPublished text claim@(ecosystem, name, version)
+  | claim `elem` listedPackages text = "The delivery report gives " <> version <> " for the npm packages it lists, and " <> label ecosystem name version <> " was never published."
+  | otherwise = "The delivery report names " <> label ecosystem name version <> ", which was never published."
 
 lookupVersion :: Text -> [Published] -> Maybe Published
 lookupVersion version published =

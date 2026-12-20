@@ -4,7 +4,7 @@ module Dfreview.Checks.VersionsSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Checks.Versions (claimedPackages, linkedReleases, promisedPackages, promisedVerdict)
+import Dfreview.Checks.Versions (claimedPackages, linkedReleases, neverPublished, promisedPackages, promisedVerdict)
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Claim (Ecosystem (..))
@@ -14,6 +14,10 @@ import Test.Hspec (Spec, describe, it, shouldBe)
 spec :: Spec
 spec = do
   describe "claimedPackages" claimedSpec
+  describe "neverPublished" $
+    it "says what the report wrote of a version npm never had: the version it gives the npm packages it lists, or the package at that version" $
+      map (neverPublished "Two libraries are published to npm (0.4.0), both built on `@acme/base`:\n  - `@acme/core`\n  - `@acme/react`\n\nIt also uses `@acme/tool@1.2.3`.") [(Npm, "@acme/base", "0.4.0"), (Npm, "@acme/tool", "1.2.3")]
+        `shouldBe` ["The delivery report gives 0.4.0 for the npm packages it lists, and npm @acme/base@0.4.0 was never published.", "The delivery report names npm @acme/tool@1.2.3, which was never published."]
   describe "promisedPackages" $ do
     it "reads a scoped package and its version from a criterion that names npm" $
       promisedPackages [criterion "D7" "@acme/react-native v1.0; Mobile wallet connectivity for React Native applications", criterion "D2" "@acme/vue v1.0; Vue bindings over the shared core", criterion "A8" "@acme/react-native v1.0 published to npm with mobile wallet connectivity demonstrated"]
@@ -83,3 +87,15 @@ claimedSpec = do
   it "does not take a version further on in the line for an npm page" $
     claimedPackages "[`@acme/tool`](https://www.npmjs.com/package/@acme/tool) works with the templates tagged v1.0.0."
       `shouldBe` []
+  it "gives the version written right after npm to each scoped package of its paragraph, and to no path, command or package of another paragraph" $
+    claimedPackages "The CLI is published to npm as `@acme/cli`.\n\nTwo libraries are published to npm (0.4.0):\n  - `@acme/core` (in `packages/core`)\n  - `@acme/react`, added with `pnpm add @acme/react`"
+      `shouldBe` [(Npm, "@acme/core", "0.4.0"), (Npm, "@acme/react", "0.4.0")]
+  it "gives the version written right after npm to no package of a paragraph that names packages of two scopes" $
+    claimedPackages "Two libraries are published to npm (0.4.0), both built on `@other/sdk`:\n  - `@acme/core`\n  - `@acme/react`"
+      `shouldBe` []
+  it "takes neither npm's own version nor one further on, past other words, for the scoped packages" $
+    map claimedPackages ["Use npm 10.2.4 to install `@acme/sdk`.", "Node 20.11.1 and `npm` 10.2.4 build `@acme/sdk`.", "Tested with node: 20.11.1 and npm: 10.2.4, as `@acme/sdk` asks.", "The SDK is on npm as `@acme/sdk` and runs on Canton 3.5.7."]
+      `shouldBe` [[], [], [], []]
+  it "ends the paragraph of the version written right after npm at a line of spaces, as at an empty line" $
+    claimedPackages "Two libraries are published to npm (0.4.0):\n  - `@acme/core`\n  - `@acme/react`\n  \nThe CLI is published to npm as `@acme/cli`."
+      `shouldBe` [(Npm, "@acme/core", "0.4.0"), (Npm, "@acme/react", "0.4.0")]
