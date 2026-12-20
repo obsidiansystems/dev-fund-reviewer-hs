@@ -53,6 +53,11 @@ spec = do
       routed "issue_comment" "test/fixtures/events/issue_comment.created.report.json" linking
         `shouldReturn` ("runs=" <> outputJson [byReport] <> "\nacks=[]\n")
 
+    it "dispatches the review a listed reviewer's start label asks for, and none for one added by someone neither grantee nor listed reviewer" $ do
+      let labelling listed = routed "issues" "test/fixtures/events/issues.labeled.json" (listing listed)
+      labelling ["carol-sig"] `shouldReturn` ("runs=" <> outputJson [byLabel] <> "\nacks=[]\n")
+      labelling [] `shouldReturn` "runs=[]\nacks=[]\n"
+
 -- | The job outputs the route writes for an event of this name, whose
 -- payload is in this file, as GitHub Actions gives them, with dfreview/run
 -- as the start label and GitHub answering as the function says.
@@ -123,6 +128,18 @@ byReport =
     , "trigger" .= ("report" :: Text)
     , "actor" .= ("bob-dev" :: Text)
     , "comment_id" .= (7000000003 :: Int)
+    , "mode" .= ("review" :: Text)
+    ]
+
+-- | The run the route dispatches for carol-sig's start label of the
+-- recorded events.
+byLabel :: Value
+byLabel =
+  object
+    [ "issue" .= (90001 :: Int)
+    , "trigger" .= ("label" :: Text)
+    , "actor" .= ("carol-sig" :: Text)
+    , "comment_id" .= Null
     , "mode" .= ("review" :: Text)
     ]
 
