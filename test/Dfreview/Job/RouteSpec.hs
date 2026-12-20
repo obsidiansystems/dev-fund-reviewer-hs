@@ -5,8 +5,9 @@ import Control.Exception (AsyncException (UserInterrupt), toException)
 import Data.Aeson (Value (Null), object, toJSON, (.=))
 import Data.Maybe (isJust)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Data.Time (UTCTime (..))
+import Data.Time (UTCTime (..), getCurrentTime)
 import Data.Time.Calendar (fromGregorian)
 import Dfreview.Artifact (outputLine)
 import Dfreview.Config (Root (..))
@@ -58,6 +59,11 @@ spec = do
       labelling ["carol-sig"] `shouldReturn` ("runs=" <> outputJson [byLabel] <> "\nacks=[]\n")
       labelling [] `shouldReturn` "runs=[]\nacks=[]\n"
 
+    it "dispatches the daily pass's review of an issue it can read, past one it cannot, and says that it skipped one" $ do
+      now <- getCurrentTime
+      routed "schedule" "test/fixtures/events/schedule.json" (dailyPass now)
+        `shouldReturn` ("runs=" <> outputJson [daily 7] <> "\nacks=[]\nskipped=true\n")
+
 -- | The job outputs the route writes for an event of this name, whose
 -- payload is in this file, as GitHub Actions gives them, with dfreview/run
 -- as the start label and GitHub answering as the function says.
@@ -96,6 +102,22 @@ linking call = case callPath call of
   where
     at = UTCTime (fromGregorian 2026 10 28) 0
     linked = (emptyState 90001){stateLinked = ["bob-dev"]}
+
+-- | The Fund's repository on the daily pass: no lists, and two open
+-- milestone issues that changed now. Issue 8 cannot be read. Issue 7 holds
+-- a report by an account a listed reviewer linked to the grant, which
+-- changed since the review its bot comment shows.
+dailyPass :: UTCTime -> Call -> (Int, Value)
+dailyPass now call = case T.stripPrefix "/repos/canton-foundation/canton-dev-fund/issues" (callPath call) of
+  Just "/7" -> (200, issue 7)
+  Just "/7/comments?per_page=100&page=1" -> (200, toJSON [issueComment now 7 1 "dev-fund-reviewer[bot]" (withState reviewed "**Status:** Review posted.")])
+  Just "/8" -> (500, Null)
+  Just query
+    | "?state=open" `T.isPrefixOf` query -> (200, toJSON [issue 8, issue 7])
+  _ -> (404, Null)
+  where
+    issue n = milestoneIssue now n "grantee-one" "Delivered: https://github.com/acme/widget/releases/tag/v2.0.0 and https://github.com/acme/widget/pull/12."
+    reviewed = (emptyState 7){stateReportHash = Just "hash-of-the-posted-review", stateLinked = ["grantee-one"]}
 
 run :: Value
 run =
