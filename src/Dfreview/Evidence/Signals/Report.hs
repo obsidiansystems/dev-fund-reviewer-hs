@@ -45,7 +45,7 @@ namedVersion facts
   | null targets = CannotTell
   | null unpinned = Yes (sentenceList (map targetRepo targets) <> " at the delivered versions")
   | null unnamed = CannotTell
-  | otherwise = No (T.unwords ["No fixed version is named for " <> repo <> "." | repo <- unnamed])
+  | otherwise = No ("The report names no tag or full commit that " <> sentenceList unnamed <> " had by the time of the report.")
   where
     targets = contextTargets (factsContext facts)
     text = allText facts
