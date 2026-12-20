@@ -173,7 +173,9 @@ statusWord = \case
   Dfreview.Types.Check.Unverified -> "unverified"
 
 -- | One run as the runs pass's message lists it: how it ended, or why it
--- never started.
+-- never started. A run that did not pass says why, as the test host
+-- judged it: a build before the tests can fail a run whose own command
+-- exited 0.
 recordLine :: RunRecord -> Text
 recordLine run =
   recordId run
@@ -192,6 +194,10 @@ recordLine run =
           <> (if recordTimedOut run then ", timed out" else "")
           <> ", "
           <> networkWords (recordNetwork run)
+          <> judged
+    judged
+      | recordStatus run == Dfreview.Types.Check.Pass = ""
+      | otherwise = ", " <> statusWord (recordStatus run) <> ": " <> dataBlock "test-host" (recordDetail run)
 
 standingLine :: ItemVerdict -> Text
 standingLine verdict =

@@ -318,6 +318,14 @@ spec = do
     it "gives the network, the exit and the log of a run that started" $
       body `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`, with no network: exit 0, 2 passed, 1 failed, 1 skipped, and 1 more passed but only printed that they skipped their work. Log: `a1.log`, sha256 `0123456789ab`, "
 
+    it "says why a run failed after its exit and counts, though its command exited 0" $
+      withRun runRecord{recordStatus = Fail, recordDetail = "the delivered code did not compile: src/a.test.ts(34,7): error TS2722", recordTests = Just TestCounts{testsPassed = 5, testsFailed = 0, testsSkipped = 1, testsPrintedSkip = 0}}
+        `shouldSatisfy` T.isInfixOf "with no network: exit 0, 5 passed, 1 skipped; failed: the delivered code did not compile: src/a.test.ts\\(34,7\\): error TS2722. Log: "
+
+    it "says why a run could not be verified after its exit, in the host's words" $
+      withRun runRecord{recordStatus = Unverified, recordDetail = "the run reached its time limit before it ended", recordExit = Nothing, recordTimedOut = True, recordTests = Nothing}
+        `shouldSatisfy` T.isInfixOf "with no network: no exit code, timed out; could not be verified: the run reached its time limit before it ended. Log: "
+
     it "says why a run did not run, in place of its network, exit and counts" $
       notRunBody "the repository has no readable go.mod at the delivered commit" runRecord
         `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`: not run: the repository has no readable go.mod at the delivered commit."

@@ -10,6 +10,7 @@ import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (codeOf, oneLine, plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
+import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), SandboxResult (..), networkWords, runText)
 import Dfreview.Types.Writes (StartArtifact (..))
@@ -41,7 +42,7 @@ runLine issue review record =
         ", "
           <> networkWords (recordNetwork record)
           <> ": "
-          <> sentence (runText record)
+          <> sentence (runText record <> whyText record)
           <> logWords review logFile
 
 -- | The repository of a run and its commit, cut short, for the run's line.
@@ -56,6 +57,15 @@ repoOf record
   where
     named = oneLine (recordRepo record)
     sha = recordSha record
+
+-- | Why a run did not pass, after how it ended, in the host's words, which
+-- can quote names the team chose. A build before the tests can fail a run
+-- whose own command exited 0. A run that passed has no such words.
+whyText :: RunRecord -> Text
+whyText record = case recordStatus record of
+  Pass -> ""
+  Fail -> "; failed: " <> plain 200 (recordDetail record)
+  Unverified -> "; could not be verified: " <> plain 200 (recordDetail record)
 
 -- | Where a run's log is: by name and digest, and whether the artifact
 -- @dfreview-sandbox@ of the review's own run, whose page is linked, keeps

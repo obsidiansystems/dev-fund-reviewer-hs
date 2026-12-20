@@ -107,6 +107,14 @@ spec = do
       recordLine notStarted{recordCommand = "", recordDetail = "not run: its build files could not be read"}
         `shouldBe` "a1: on acme/widget, not run: <data origin=\"test-host\">\nits build files could not be read\n</data>"
 
+    it "says why a run failed, in a block of the test host's, after its exit, though its command exited 0" $
+      recordLine runRecord{recordStatus = Fail, recordDetail = "the delivered code did not compile: src/main.rs:3: error[E0425]"}
+        `shouldBe` "a1: cargo build on acme/widget, exit 0, with no network, fail: <data origin=\"test-host\">\nthe delivered code did not compile: src/main.rs:3: error[E0425]\n</data>"
+
+    it "says why a run could not be verified, in a block of the test host's, after its exit" $
+      recordLine runRecord{recordStatus = Unverified, recordDetail = "the run reached its time limit before it ended", recordExit = Nothing, recordTimedOut = True}
+        `shouldBe` "a1: cargo build on acme/widget, exit unknown, timed out, with no network, unverified: <data origin=\"test-host\">\nthe run reached its time limit before it ended\n</data>"
+
   describe "set_verdict" $ do
     it "stores a verdict as not yet checked, even one the model marked as confirmed" $ do
       state <- callSetVerdict investigateTools (stateWith Map.empty) ((draft "D1" Met){verdictRefutation = Just Confirmed})

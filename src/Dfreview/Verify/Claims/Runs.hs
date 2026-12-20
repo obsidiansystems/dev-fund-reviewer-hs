@@ -102,10 +102,14 @@ runTarget facts record =
     (contextTargets (factsContext facts))
 
 -- | One line: the command, its network and how it ended, as the run's line
--- has them.
+-- has them. A run that did not pass says that it failed or could not be
+-- verified right after its id, where words cut to fit a criterion's line
+-- keep it.
 runSummary :: RunRecord -> Text
 runSummary record =
-  T.intercalate ", " ["run " <> recordId record <> " (" <> recordCommand record <> ")", networkWords (recordNetwork record), runText record]
+  T.intercalate ", " ["run " <> recordId record <> judged <> " (" <> recordCommand record <> ")", networkWords (recordNetwork record), runText record]
+  where
+    judged = if recordStatus record == Pass then "" else " " <> statusWord (recordStatus record)
 
 -- | The rules whose pass shows the delivered work itself.
 observingRule :: Text -> Bool
