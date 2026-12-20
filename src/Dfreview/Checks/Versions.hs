@@ -1,21 +1,27 @@
--- | MS-VERSION: the package versions the delivery report claims. A version
--- has to exist on its registry and to have been published by the day of the
--- report; a version published later is a minor finding.
-module Dfreview.Checks.Versions (claimedPackages, versionChecks) where
+-- | MS-VERSION: the package versions the delivery report claims, and the
+-- scoped npm versions the milestone promises. A version has to exist on its
+-- registry and to have been published by the day of the report; a version
+-- published later is a minor finding.
+module Dfreview.Checks.Versions (claimedPackages, linkedReleases, promisedPackages, promisedVerdict, versionChecks) where
 
+import Data.Char (isDigit)
 import Data.Containers.ListUtils (nubOrd)
-import Data.List (find)
+import Data.List (find, sortOn)
+import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time (UTCTime (..), diffDays)
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Config.Rules (check)
+import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), ownText, tables)
-import Dfreview.Regex (Regex, allCaptures, captures, matches, regex)
+import Dfreview.Regex (Regex, allCaptures, captures, matches, regex, regexI)
 import Dfreview.Registry (Published (..), versionHistory)
-import Dfreview.Text (day)
+import Dfreview.Text (day, plural)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
 import Dfreview.Types.Claim (Ecosystem (..), ecosystemName)
-import Dfreview.Types.Milestone (Context (..), ReportComment (..), contextReportTime)
+import Dfreview.Types.Milestone (Context (..), Criterion (..), ReportComment (..), Spec (..), Target (..), contextReportTime)
+import Text.Read (readMaybe)
 
 -- | The package versions a text claims. A pair in backticks, such as
 -- @`name\@1.2.3`@, is read as an npm package, since that is npm's own way
@@ -94,10 +100,78 @@ pypiClaim :: Regex
 pypiClaim =
   regex "https?://pypi\\.org/project/([\\w.-]+)(?:/(\\d+(?:\\.\\d+)+[\\w.-]*))?"
 
--- | One check per claimed version, at the day of the report.
-versionChecks :: CheckInput -> IO [Check]
-versionChecks input = mapM one (claimedPackages (reportText (inputContext input)))
+-- | The npm packages the milestone promises at a version: a scoped name
+-- and a version right after it, in a criterion that names npm. A name with
+-- no scope is left out, as a criterion's text has lost its backticks.
+promisedPackages :: [Criterion] -> [(Text, Text)]
+promisedPackages criteria = nubOrd [(name, version) | criterion <- criteria, matches npmWord (criterionText criterion), (name : version : _) <- allCaptures promisedPackage (criterionText criterion)]
+
+-- | A scoped npm package and the version right after it.
+promisedPackage :: Regex
+promisedPackage = regexI "(@[a-z0-9][\\w.-]*/[a-z0-9][\\w.-]*)(?:@|\\s+(?:version\\s+)?v?)(\\d+\\.\\d+(?:\\.\\d+)?)\\b"
+
+-- | The word npm, or npmjs as in npmjs.com.
+npmWord :: Regex
+npmWord = regexI "\\bnpm(?:js)?\\b"
+
+-- | The tag of each release of the given repositories that a text links.
+linkedReleases :: [Text] -> Text -> [Text]
+linkedReleases repos text = [tag | (repo : tag : _) <- allCaptures releaseLink text, T.toLower repo `elem` map T.toLower repos]
+
+-- | A release on GitHub: its repository and its tag.
+releaseLink :: Regex
+releaseLink = regex "github\\.com/([\\w.-]+/[\\w.-]+)/releases/tag/([^\\s/?#)\\]>]+)"
+
+-- | The check of a version the milestone promises, given the time of the
+-- report, the release tags the report links on GitHub, and the registry's
+-- record. As the checklist reads a promise, a release of the same major
+-- version, at or after it and out by the day of the report, meets it; so
+-- may a linked release on GitHub, which leaves the check unverified.
+promisedVerdict :: Rules -> UTCTime -> [Text] -> (Text, Text) -> Either Text [Published] -> Check
+promisedVerdict rules reportAt released (name, version) = \case
+  Left why -> promised Unverified ("the npm registry could not be read for " <> name <> ": " <> why)
+  Right published -> verdict published
   where
+    named = "npm " <> name <> " " <> version
+    promised status detail = (check rules "MS-VERSION" status ("promised " <> named) detail){checkUrl = Just ("https://www.npmjs.com/package/" <> name <> "?activeTab=versions")}
+    onTime found = utctDay (publishedAt found) <= utctDay reportAt
+    verdict published
+      | (found : _) <- filter onTime meeting = promised Pass (name <> " " <> publishedVersion found <> " was published " <> day (publishedAt found) <> ", by the day of the delivery report, as the milestone promises.")
+      | any (meets version . T.takeWhileEnd (\c -> isDigit c || c == '.')) released = promised Unverified ("The milestone promises " <> named <> ", which npm did not have by the day of the delivery report; the report links a release on GitHub at that version.")
+      | (found : _) <- meeting = (promised Fail ("The milestone promises " <> named <> "; " <> publishedVersion found <> " was published " <> plural (fromInteger (diffDays (utctDay (publishedAt found)) (utctDay reportAt))) "day" <> " after the delivery report, when " <> maybe "npm had no version of it" ("the latest version was " <>) (newest (filter onTime published)) <> ".")){checkSeverity = Minor}
+      | otherwise = (promised Fail ("The milestone promises " <> named <> ", but no such version has been published; on the delivery date " <> latest <> ".")){checkCode = Just Absent}
+      where
+        meeting = sortOn publishedAt (filter (meets version . publishedVersion) published)
+        latest = case (newest (filter onTime published), newest published) of
+          (Just atReport, Just today) -> "the latest was " <> atReport <> ", and today it is " <> today
+          (Nothing, Just today) -> "npm had no version of it, and today the latest is " <> today
+          (_, Nothing) -> "npm had no version of it"
+    newest = fmap publishedVersion . listToMaybe . sortOn (Down . publishedAt)
+
+-- | Whether a version meets a promised one: the same major version, and
+-- the promised release or a later one in it, so that 2.0.3 and 2.1.0 meet
+-- a promise of 2.0. A pre-release such as 2.0.0-rc.1 meets none.
+meets :: Text -> Text -> Bool
+meets promise version = case (numbers promise, numbers version) of
+  (major : rest, major' : rest') -> major == major' && rest' >= rest && not ("-" `T.isInfixOf` version)
+  _ -> False
+  where
+    numbers :: Text -> [Int]
+    numbers = mapMaybe (readMaybe . T.unpack) . T.splitOn "." . T.takeWhile (\c -> isDigit c || c == '.')
+
+-- | One check per claimed version, at the day of the report, and one per
+-- version the milestone promises that no claimed version stands for.
+versionChecks :: CheckInput -> IO [Check]
+versionChecks input = do
+  claimedChecks <- mapM one claimed
+  promisedChecks <- case contextReportTime (inputContext input) of
+    Nothing -> pure []
+    Just reportAt -> mapM (promise reportAt) [(name, version) | (name, version) <- promisedPackages (specCriteria (contextSpec (inputContext input))), not (any (standsFor name version) claimed)]
+  pure (claimedChecks <> promisedChecks)
+  where
+    claimed = claimedPackages (reportText (inputContext input))
+    standsFor name version (ecosystem, name', version') = ecosystem == Npm && name' == name && meets version version'
+    promise reportAt (name, version) = promisedVerdict (inputRules input) reportAt (linkedReleases (map targetRepo (contextTargets (inputContext input))) (reportText (inputContext input))) (name, version) <$> versionHistory (inputHttp input) Npm name
     reportDay = day <$> contextReportTime (inputContext input)
     one (ecosystem, name, version) = do
       answer <- versionHistory (inputHttp input) ecosystem name
