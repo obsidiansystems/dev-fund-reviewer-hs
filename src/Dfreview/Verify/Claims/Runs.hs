@@ -59,7 +59,10 @@ verifyRunLines sources facts input runId from to = case runOf facts runId of
                 ["run " <> runId <> " log L" <> T.pack (show from) <> "-L" <> T.pack (show to)]
             )
 
--- | One code check, by the id the comment gives it.
+-- | One code check, by the id the comment gives it. Its summary names
+-- what the check is about after its rule and status and before what it
+-- found, so that two checks of one rule read apart where a line names
+-- both, and words cut to fit a link lose what it found first.
 verifyCodeCheck :: Sources -> Facts -> ClaimInput -> Text -> IO (Either Text VerifiedClaim)
 verifyCodeCheck _ facts input ident = pure $ case find ((== ident) . findingId) (factsChecks facts) of
   Nothing -> Left ("no code check with id " <> ident)
@@ -69,7 +72,7 @@ verifyCodeCheck _ facts input ident = pure $ case find ((== ident) . findingId) 
           input
           (checkTrust check)
           (checkStanding check)
-          (checkRule check <> " " <> statusWord (checkStatus check) <> ": " <> checkDetail check)
+          (checkRule check <> " " <> statusWord (checkStatus check) <> " (" <> checkSubject check <> "): " <> checkDetail check)
           Nothing
           (maybe ["code check " <> ident] (: []) (checkUrl check))
       )

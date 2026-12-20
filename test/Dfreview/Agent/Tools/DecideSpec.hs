@@ -1,11 +1,12 @@
--- | What the decision tools tell the model about the claims it may record.
+-- | What the decision tools tell the model about the claims it may record,
+-- and how they give it what code read.
 module Dfreview.Agent.Tools.DecideSpec (spec) where
 
 import Data.Aeson (eitherDecodeStrict')
 import Data.List (sort)
 import Data.Text.Encoding (encodeUtf8)
-import Dfreview.Agent.Tools.Decide (claimForms)
-import Dfreview.Types.Claim (ClaimInput, claimType)
+import Dfreview.Agent.Tools.Decide (claimForms, modelSummary)
+import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..), claimType)
 import Test.Hspec
 
 spec :: Spec
@@ -28,5 +29,23 @@ spec = do
           , "TEXT_AT_REF"
           , "URL_TEXT"
           ]
+
+  describe "modelSummary" $
+    it "gives a code check's words in a data block of the team's, since they name what the check looked at" $
+      modelSummary checked
+        `shouldBe` "<data origin=\"team\">\nMS-EVIDENCE passed (https://acme.example/blog/shipped): link opens\n</data>"
   where
     claimOf (_, form) = eitherDecodeStrict' (encodeUtf8 form) :: Either String ClaimInput
+
+-- | A claim on the code check of a page the report links.
+checked :: VerifiedClaim
+checked =
+  VerifiedClaim
+    { claimId = "c0ffee"
+    , claimInput = CodeCheck "1e4bb1"
+    , claimTrust = Independent
+    , claimStanding = Observed
+    , claimSummary = "MS-EVIDENCE passed (https://acme.example/blog/shipped): link opens"
+    , claimQuote = Nothing
+    , claimSources = ["https://acme.example/blog/shipped"]
+    }

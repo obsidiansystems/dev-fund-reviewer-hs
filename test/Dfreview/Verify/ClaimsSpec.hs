@@ -172,9 +172,16 @@ spec = do
   describe "REPORT_TEXT" $ do
     it "reads lines of the delivery comment as the team's word" $ do
       claim <- expectRight =<< verifyClaim sources facts (ReportText 0 1 2)
-      claimSummary claim `shouldBe` "lines 1 to 2 of comment 0"
+      claimSummary claim `shouldBe` "lines 1 to 2 of the delivery report"
       claimStanding claim `shouldBe` Stated
       claimTrust claim `shouldBe` Grantee
+    it "names the delivery report, one of its comments by its place, and a later comment by its day" $ do
+      let comment n posted = ReportComment{reportId = n, reportAuthor = "acme", reportCreatedAt = time 2026 10 posted, reportEditedAt = Nothing, reportUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-" <> T.pack (show n), reportBody = "We shipped it."}
+          twoComments = reviewContext{contextDelivery = [comment 1 5, comment 2 5], contextLater = [comment 3 6]}
+      report <- expectRight =<< verifyClaim sources facts (ReportText 0 1 2)
+      second <- expectRight =<< verifyClaim sources facts{factsContext = twoComments} (ReportText 2 1 1)
+      later <- expectRight =<< verifyClaim sources facts{factsContext = twoComments} (ReportText 3 1 1)
+      map claimSummary [report, second, later] `shouldBe` ["lines 1 to 2 of the delivery report", "line 1 of delivery comment 2", "line 1 of the grantee's later comment of 2026-10-06"]
     it "refuses a comment that is not the grantee's" $ do
       refused =<< verifyClaim sources facts (ReportText 99 1 1)
 
@@ -210,6 +217,13 @@ spec = do
     it "marks a failing check Failed" $ do
       claim <- expectRight =<< verifyClaim sources facts (CodeCheck (findingId failingCheck))
       claimStanding claim `shouldBe` Failed
+    it "names what a check is about before what it found, so that two checks of one rule read apart where words are cut" $ do
+      let page address = (check "MS-EVIDENCE" Pass False){checkSubject = address}
+          team = page "https://acme.example/blog/shipped"
+          listed = page "https://example.org/page"
+      teamClaim <- expectRight =<< verifyClaim sources facts{factsChecks = [team, listed]} (CodeCheck (findingId team))
+      listedClaim <- expectRight =<< verifyClaim sources facts{factsChecks = [team, listed]} (CodeCheck (findingId listed))
+      map claimSummary [teamClaim, listedClaim] `shouldBe` ["MS-EVIDENCE passed (https://acme.example/blog/shipped): the check ran", "MS-EVIDENCE passed (https://example.org/page): the check ran"]
     it "refuses an id no check has" $ do
       refused =<< verifyClaim sources facts (CodeCheck "000000")
 

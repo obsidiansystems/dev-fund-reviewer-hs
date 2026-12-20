@@ -16,6 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (visible)
+import Dfreview.Text (day)
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), reasonCode)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), Target (..))
 import Dfreview.Verify.Claims.Common
@@ -46,7 +47,9 @@ verifyUrlText sources facts input url quote
                       [url]
                   )
 
--- | Lines of a delivery comment, or of a later comment by the grantee.
+-- | Lines of a delivery comment, or of a later comment by the grantee. The
+-- summary names the comment as a reader knows it: the delivery report, one
+-- of its comments by its place, or a later comment by its day.
 verifyReportText :: Sources -> Facts -> ClaimInput -> Int -> Int -> Int -> IO (Either Text VerifiedClaim)
 verifyReportText _ facts input commentId from to =
   pure $ case find ((== commentId) . reportId) (delivery <> later) of
@@ -58,12 +61,17 @@ verifyReportText _ facts input commentId from to =
             input
             Grantee
             Stated
-            (linesWords from to <> " of comment " <> T.pack (show commentId))
+            (linesWords from to <> " of " <> named comment)
             (quoteText sliced)
             [reportUrl comment]
         )
   where
     Context{contextDelivery = delivery, contextLater = later} = factsContext facts
+    named comment = case lookup (reportId comment) (zip (map reportId delivery) [1 :: Int ..]) of
+      Nothing -> "the grantee's later comment of " <> day (reportCreatedAt comment)
+      Just n
+        | length delivery == 1 -> "the delivery report"
+        | otherwise -> "delivery comment " <> T.pack (show n)
 
 -- | Lines of the issue body or of the approved proposal.
 verifySpecText :: Sources -> Facts -> ClaimInput -> SpecDoc -> Int -> Int -> IO (Either Text VerifiedClaim)

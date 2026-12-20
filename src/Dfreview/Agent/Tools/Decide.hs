@@ -6,6 +6,7 @@
 module Dfreview.Agent.Tools.Decide
   ( recordClaimTool
   , claimForms
+  , modelSummary
   , requestRunTool
   , setEvidenceTool
   , finishTool
@@ -19,11 +20,11 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..), nextRunId, queueRun, setEvidence)
-import Dfreview.Agent.Tools.Common (accepted, jsonField, textField, toolOf)
+import Dfreview.Agent.Tools.Common (accepted, dataBlock, jsonField, textField, toolOf)
 import Dfreview.Agent.Wire (failure, refusal)
 import Dfreview.Evidence.Artifacts (judgeMapping)
 import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
-import Dfreview.Types.Claim (Standing (..), Trust (..), VerifiedClaim (..), claimType)
+import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..), claimType)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
@@ -74,10 +75,18 @@ recordClaimTool =
                   , "type" .= claimType (claimInput verified)
                   , "trust" .= trustWord (claimTrust verified)
                   , "standing" .= standingWord (claimStanding verified)
-                  , "summary" .= claimSummary verified
+                  , "summary" .= modelSummary verified
                   ]
               )
     )
+
+-- | A claim's summary as the model reads it in the answer. A code check's
+-- names what the check looked at, such as an address the report gives,
+-- which the team controls, so it comes in a data block of the team's.
+modelSummary :: VerifiedClaim -> Text
+modelSummary claim = case claimInput claim of
+  CodeCheck _ -> dataBlock "team" (claimSummary claim)
+  _ -> claimSummary claim
 
 trustWord :: Trust -> Text
 trustWord = \case
