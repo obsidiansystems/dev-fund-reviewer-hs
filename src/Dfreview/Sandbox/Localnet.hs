@@ -9,22 +9,26 @@ module Dfreview.Sandbox.Localnet
   , LocalnetConfig (..)
   , composeArgs
   , composeEnv
+  , composeProblem
   , withLocalnet
   ) where
 
 import Control.Exception (finally)
 import Data.Aeson (FromJSON (..), withObject, (.:))
+import Data.ByteString qualified as BS
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Dfreview.Json (readJsonFile)
 import Dfreview.Regex (captures, matches, regex)
 import Dfreview.Sandbox.Docker (Commands, InternalNetwork (..), networkCreateArgs, networkRemoveArgs, runDocker, runDockerWithEnv)
 import Dfreview.Sandbox.Localnet.Tree (imagesFile, pinsDir, treeDir, treeProblem)
 import Dfreview.Sandbox.Names (Labels (..), sliceName)
+import Dfreview.Sandbox.Output (failLine)
 import Dfreview.Sandbox.Project (ProjectFiles, filesOf)
 import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.FilePath ((</>))
@@ -182,6 +186,14 @@ composeEnv config =
   where
     labels = localnetLabels config
 
+-- | Why @docker compose up@ did not bring a LocalNet up: that the time
+-- limit ended it, or else compose's own error, the line of its output
+-- most worth quoting.
+composeProblem :: Bool -> Text -> Text
+composeProblem timedOut printed
+  | timedOut = "docker compose did not bring it up in time"
+  | otherwise = "docker compose did not bring it up: " <> failLine printed
+
 -- | Run an action while the session's LocalNet is up, and take the
 -- LocalNet down afterwards, with its volumes and its network. 'Left' says
 -- why the LocalNet did not start; the action is then not run.
@@ -201,9 +213,13 @@ withLocalnet commands config action = do
         then pure (Left "its network could not be created")
         else do
           hasConstraints <- doesFileExist (treeDir (localnetBundles config) (localnetVersion config) </> "resource-constraints.yaml")
-          (started, _) <- runDockerWithEnv commands (composeEnv config) (composeArgs config hasConstraints) 360 (localnetLog config)
+          (started, timedOut) <- runDockerWithEnv commands (composeEnv config) (composeArgs config hasConstraints) 360 (localnetLog config)
           if started /= Just 0
-            then close commands config >> pure (Left "docker compose did not bring it up in time")
+            then do
+              close commands config
+              present <- doesFileExist (localnetLog config)
+              printed <- if present then TE.decodeUtf8Lenient <$> BS.readFile (localnetLog config) else pure ""
+              pure (Left (composeProblem timedOut printed))
             else Right <$> (action `finally` close commands config)
 
 -- | Take the LocalNet down, with its volumes, and remove its network.

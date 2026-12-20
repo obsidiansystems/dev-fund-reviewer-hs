@@ -86,9 +86,10 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
       filter (["docker", "compose"] `isPrefixOf`) calls `shouldBe` []
       leftOver calls `shouldBe` []
 
-    it "takes LocalNet down when compose does not bring it up" $ \dir -> do
-      (records, calls) <- session dir [composeUp (answer 1 "dependency failed to start: container dfr-ln-sd44066b319cb-canton-1 is unhealthy")] runs
-      unstarted records `shouldBe` withoutLocalnet "docker compose did not bring it up in time"
+    it "takes LocalNet down when compose does not bring it up, and quotes compose's error" $ \dir -> do
+      let unhealthy = "dependency failed to start: container dfr-ln-sd44066b319cb-canton-1 is unhealthy"
+      (records, calls) <- session dir [composeUp (answer 1 unhealthy)] runs
+      unstarted records `shouldBe` withoutLocalnet ("docker compose did not bring it up: " <> unhealthy)
       started calls `shouldBe` ["a1-fetch", "a1-test"]
       leftOver calls `shouldBe` []
 

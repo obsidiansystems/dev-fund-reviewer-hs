@@ -60,6 +60,14 @@ spec = describe "Dfreview.Sandbox.Localnet" $ do
     lookup "DOCKER_NETWORK" env `shouldBe` Just "dfr-ln-s0123456789ab"
     lookup "IMAGE_TAG" env `shouldBe` Just "0.9.3"
 
+  describe "composeProblem" $ do
+    it "quotes compose's own error" $
+      composeProblem False " Container dfr-ln-s0123456789ab-postgres-1  Healthy\ndependency failed to start: container dfr-ln-s0123456789ab-canton-1 is unhealthy\n"
+        `shouldBe` "docker compose did not bring it up: dependency failed to start: container dfr-ln-s0123456789ab-canton-1 is unhealthy"
+
+    it "says only that the time ran out when the time limit ended compose" $
+      composeProblem True " Container dfr-ln-s0123456789ab-canton-1  Waiting\n" `shouldBe` "docker compose did not bring it up in time"
+
 tree :: FilePath
 tree = "/srv/bundle/0.9.3/splice-node/docker-compose/localnet"
 
