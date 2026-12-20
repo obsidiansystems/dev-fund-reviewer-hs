@@ -19,7 +19,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..), nextRunId, queueRun, setEvidence)
-import Dfreview.Agent.Tools.Common (accepted, jsonField, textField, toolOf)
+import Dfreview.Agent.Tools.Common (accepted, block, jsonField, textField, toolOf)
 import Dfreview.Agent.Wire (failure, refusal)
 import Dfreview.Evidence.Artifacts (judgeMapping)
 import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
@@ -74,7 +74,7 @@ recordClaimTool =
                   , "type" .= claimType (claimInput verified)
                   , "trust" .= trustWord (claimTrust verified)
                   , "standing" .= standingWord (claimStanding verified)
-                  , "summary" .= claimSummary verified
+                  , "summary" .= block "the bot's reading of the source, which may quote it" (claimSummary verified)
                   ]
               )
     )

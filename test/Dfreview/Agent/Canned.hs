@@ -1,13 +1,15 @@
--- | A small review for the specs of the agent's tools.
+-- | A small review for the specs of the agent's tools, and sources that
+-- hold nothing.
 module Dfreview.Agent.Canned
   ( facts
   , usageCheck
+  , noSources
   ) where
 
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), IssueState (..), Spec (..), SpecSource (..))
-import Dfreview.Verify.Sources (Facts (..))
+import Dfreview.Verify.Sources (Facts (..), Sources (..))
 
 -- | A review of a milestone whose one item and one usage claim of its
 -- report try to close their blocks and give an order.
@@ -61,4 +63,17 @@ usageCheck =
     , checkCode = Nothing
     , checkAtGuess = False
     , checkTests = Nothing
+    }
+
+noSources :: Sources
+noSources =
+  Sources
+    { sourceFiles = const Nothing
+    , sourceFile = \_ _ -> pure Nothing
+    , sourceSearch = \_ _ -> pure []
+    , sourcePage = \_ -> pure (Left "not read")
+    , sourceVersions = \_ _ -> pure (Right [])
+    , sourceReleases = \_ -> pure (Right [])
+    , sourceScan = \_ -> pure (Left "not read")
+    , sourceLog = \_ -> pure Nothing
     }
