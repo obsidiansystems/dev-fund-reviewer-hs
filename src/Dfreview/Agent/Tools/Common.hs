@@ -72,8 +72,12 @@ accepted = object ["ok" .= True]
 -- text is shown as @&lt;data@, so that the text can neither close the
 -- block early nor open one of its own.
 dataBlock :: Text -> Text -> Text
-dataBlock origin body =
-  "<data origin=\"" <> origin <> "\">\n" <> neutralise (visible body) <> "\n</data>"
+dataBlock origin body = block origin (visible body)
+
+-- | 'dataBlock' of a text whose hidden text is already taken out.
+block :: Text -> Text -> Text
+block origin body =
+  "<data origin=\"" <> origin <> "\">\n" <> neutralise body <> "\n</data>"
   where
     neutralise text = case T.breakOn "<" text of
       (before, rest)
@@ -84,9 +88,11 @@ dataBlock origin body =
                 opener = if "data" `T.isPrefixOf` tag || "/data" `T.isPrefixOf` tag then "&lt;" else "<"
              in before <> opener <> neutralise after
 
--- | Text of the team's, numbered by line, in a data block.
+-- | Text of the team's, numbered by line, in a data block. Hidden text is
+-- taken out before the lines are numbered and not after, because numbering
+-- changes how Markdown reads them.
 teamText :: Text -> Value
-teamText = String . dataBlock "team" . numberLines
+teamText = String . block "team" . numberLines . visible
 
 -- | The most lines one read of a file or a log shows.
 windowLimit :: Int

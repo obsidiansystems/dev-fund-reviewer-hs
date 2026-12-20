@@ -24,7 +24,7 @@ The same reasoning recurs, so it is stated once here:
 
 - **What it did:** `held.ts` (1,525), `page.ts` (825), `pages.ts`, the page recorder and watcher (485) and an emoji table. For every text the model reads, the bot fetched GitHub's HTML of it, aligned its own reading word by word with the page, and removed words the page does not show.
 - **Why extraneous:** this was a check of the hand-written parser against the real renderer. With GitHub's own parser there is nothing left to check against. It also cost a rendering request per text and depended on the exact HTML GitHub emits, which changes without notice: the recorder and watcher existed to detect that.
-- **What covers the risk:** REF-HIDDEN still reports hidden text, now from the source (`Checks.Hidden`): HTML comments, unused link definitions, invisible characters. Text reaches the model with those removed.
+- **What covers the risk:** REF-HIDDEN still reports hidden text, now from the source (`Checks.Hidden`): HTML comments and invisible characters. Text reaches the model with those removed.
 - **What would change this:** the same evidence as entry 1.
 
 ## 3. Deferred runs, gates-only refreshes and merging cancelled runs
