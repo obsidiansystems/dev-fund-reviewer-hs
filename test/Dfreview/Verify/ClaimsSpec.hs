@@ -155,6 +155,9 @@ spec = do
       claimSummary claim `shouldBe` "lines 1 to 2 of the log of run a1"
       claimStanding claim `shouldBe` Stated
       claimTrust claim `shouldBe` Grantee
+    it "quotes the lines without the sequences that colour a terminal's output" $ do
+      claim <- expectRight =<< verifyClaim sources{sourceLog = \_ -> pure (Just "\ESC[32m✓\ESC[39m src/a.test.ts\n\ESC[2mTests\ESC[22m \ESC[1m\ESC[32m60 passed\ESC[39m\ESC[22m")} facts (RunLines "a1" 1 2)
+      claimQuote claim `shouldBe` Just "✓ src/a.test.ts\nTests 60 passed"
     it "refuses lines the log does not have" $ do
       refused =<< verifyClaim sources facts (RunLines "a1" 40 42)
 

@@ -326,6 +326,10 @@ spec = do
       withRun runRecord{recordStatus = Unverified, recordDetail = "the run reached its time limit before it ended", recordExit = Nothing, recordTimedOut = True, recordTests = Nothing}
         `shouldSatisfy` T.isInfixOf "with no network: no exit code, timed out; could not be verified: the run reached its time limit before it ended. Log: "
 
+    it "says why a run failed without the codes that colour a terminal's output in the log line the host quotes" $
+      withRun runRecord{recordStatus = Fail, recordExit = Just 1, recordDetail = "the project's own tests failed: \ESC[1m\ESC[31m2 failed\ESC[39m\ESC[22m"}
+        `shouldSatisfy` T.isInfixOf "; failed: the project's own tests failed: 2 failed. Log: "
+
     it "says why a run did not run, in place of its network, exit and counts" $
       notRunBody "the repository has no readable go.mod at the delivered commit" runRecord
         `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`: not run: the repository has no readable go.mod at the delivered commit."

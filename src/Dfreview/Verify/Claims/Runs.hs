@@ -11,6 +11,7 @@ module Dfreview.Verify.Claims.Runs
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Sandbox.Output.Counts (clean)
 import Dfreview.Types.Check (Check (..), Status (..), TestCounts (..), countedTests, findingId)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim)
 import Dfreview.Types.Milestone (Target (..), contextTargets)
@@ -46,7 +47,8 @@ verifyRunLines sources facts input runId from to = case runOf facts runId of
       pure $ case content of
         Nothing -> Left ("the log of run " <> runId <> " is not there with the digest the test host signed")
         Just text -> do
-          sliced <- lineSlice from to text
+          -- a runner's colour codes would show in the quote as text such as [90m
+          sliced <- clean <$> lineSlice from to text
           pure
             ( verified
                 input

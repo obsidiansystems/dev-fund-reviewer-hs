@@ -26,6 +26,7 @@
 module Dfreview.Sandbox.Output.Counts
   ( testCounts
   , saysSkipped
+  , clean
   ) where
 
 import Data.Maybe (catMaybes)

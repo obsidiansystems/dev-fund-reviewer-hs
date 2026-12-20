@@ -10,6 +10,7 @@ import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (codeOf, oneLine, plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
+import Dfreview.Sandbox.Output.Counts (clean)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), SandboxResult (..), networkWords, runText)
@@ -60,12 +61,16 @@ repoOf record
 
 -- | Why a run did not pass, after how it ended, in the host's words, which
 -- can quote names the team chose. A build before the tests can fail a run
--- whose own command exited 0. A run that passed has no such words.
+-- whose own command exited 0. A run that passed has no such words. The host
+-- quotes a line of the log, whose colour codes would show as text such as
+-- [31m, so they go first.
 whyText :: RunRecord -> Text
 whyText record = case recordStatus record of
   Pass -> ""
-  Fail -> "; failed: " <> plain 200 (recordDetail record)
-  Unverified -> "; could not be verified: " <> plain 200 (recordDetail record)
+  Fail -> "; failed: " <> why
+  Unverified -> "; could not be verified: " <> why
+  where
+    why = plain 200 (clean (recordDetail record))
 
 -- | Where a run's log is: by name and digest, and whether the artifact
 -- @dfreview-sandbox@ of the review's own run, whose page is linked, keeps
