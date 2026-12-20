@@ -1,10 +1,14 @@
 -- | The status line of the bot's comment: who started the run, how it came,
--- when, and where the run is.
+-- when, and where the run is, or that a delivery report's author is not
+-- linked to the grant.
 --
--- The writer posts the line the start prepares; nothing else writes it.
+-- The writer posts the line the start prepares, and the line for a report
+-- by an account not linked to the grant; nothing else writes it.
 module Dfreview.Trigger.Status
   ( statusLine
+  , unlinkedLine
   , statusLineOf
+  , reviewRunning
   , withStatusLine
   , withStatusAndState
   ) where
@@ -13,7 +17,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (commentMarker)
 import Dfreview.State (withState)
-import Dfreview.Text (minute)
+import Dfreview.Text (code, minute)
 import Dfreview.Types.Run (Mode (..), RunInfo (..), triggerWords)
 import Dfreview.Types.State (BotState)
 
@@ -43,12 +47,28 @@ statusLine run url =
       | otherwise = "run " <> runNamedNoLink
     runNamedNoLink = T.pack (show (runId run))
 
+-- | The status line for a delivery report by an account not linked to the
+-- grant, with how a listed reviewer links it when a @/verify@ that names
+-- the account would. The login and the command are code, so that nobody is
+-- tagged.
+unlinkedLine :: Text -> Bool -> Text
+unlinkedLine login linkable = T.unwords (found : advice)
+  where
+    found = "A delivery report by " <> code login <> " was found. This account is not linked to the grant."
+    advice = ["A listed reviewer can link it and start the review with " <> code ("/verify @" <> login) <> "." | linkable]
+
 -- | The status line the bot comment shows while a review runs, or empty
 -- when the body has none where one stands.
 statusLineOf :: Text -> Text
 statusLineOf body = case drop 2 (T.lines body) of
   (line : _) | statusPrefix `T.isPrefixOf` line -> T.drop (T.length statusPrefix) line
   _ -> ""
+
+-- | Whether the bot comment shows a review that is running: its status
+-- line is the one 'statusLine' writes for a review, which stands until the
+-- run posts its review or says that it could not finish.
+reviewRunning :: Text -> Bool
+reviewRunning body = "Review started " `T.isPrefixOf` statusLineOf body
 
 statusPrefix :: Text
 statusPrefix = "**Status:** "

@@ -7,7 +7,9 @@
 -- of its own, and the state line a later run may have written.
 module Dfreview.Write.Check
   ( checkComment
+  , maxChars
   , checkCc
+  , checkLogin
   , movedOn
   , firstLine
   , markerFirst
@@ -22,6 +24,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (commentMarker)
+import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..))
 import Dfreview.Types.Writes (StartArtifact (..))
@@ -98,6 +101,18 @@ ccFirstLine :: Text -> Bool
 ccFirstLine line = not (null logins) && T.strip line == "cc " <> T.intercalate " " (map ("@" <>) logins)
   where
     logins = mentionsIn line
+
+-- | The check of the account a status line names: a GitHub login, which is
+-- at most 39 letters, digits and single hyphens, with no hyphen at either
+-- end, and nothing else. The line then holds no Markdown, mention or line
+-- break the account chose.
+checkLogin :: Text -> Either Text ()
+checkLogin login
+  | matches loginPattern login = Right ()
+  | otherwise = Left "the account is not a GitHub login"
+
+loginPattern :: Regex
+loginPattern = regex "\\A(?=[A-Za-z0-9-]{1,39}\\z)[A-Za-z0-9](?:-?[A-Za-z0-9])*\\z"
 
 -- | Whether the bot comment has moved on since this run's start. The live
 -- state names a run newer than this one that the start did not know: another

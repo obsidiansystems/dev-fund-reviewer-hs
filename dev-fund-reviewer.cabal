@@ -267,7 +267,6 @@ library
     Dfreview.Trigger.Facts
     Dfreview.Trigger.History
     Dfreview.Trigger.Payload
-    Dfreview.Trigger.Status
     Dfreview.Types.Artifacts
     Dfreview.Types.Check
     Dfreview.Types.Claim
@@ -427,3 +426,4 @@ test-suite spec
     Dfreview.Workspace.ArchiveSpec
     Dfreview.WorkspaceSpec
     Dfreview.Write.CheckSpec
+    Dfreview.Write.MainSpec

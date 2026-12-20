@@ -1,12 +1,14 @@
 -- | The writer: the only program that runs where the GitHub App's token is.
--- It calls no model. Each command reads an artifact by the digest its job
--- gave, re-checks what it is about to post, and only then makes its fixed
--- calls. What it read of the bot comment decides whether a later run has
--- written there since.
+-- It calls no model. A command that writes from an artifact reads it by the
+-- digest its job gave; every command re-checks what it is about to write,
+-- and only then makes its fixed calls. What it read of the bot comment
+-- decides whether a later run has written there since.
 module Dfreview.Write.Main
   ( writeStart
   , writePublish
   , writeAck
+  , writeUnlinked
+  , unlinkedWrite
   ) where
 
 import Control.Exception (SomeException, displayException, throwIO, try)
@@ -26,10 +28,11 @@ import Dfreview.GitHub (Comment (..), GitHub, describeError, gitHubWithToken)
 import Dfreview.Marks.Command (parseMark)
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.State (findBotComment, readState)
+import Dfreview.Trigger.Status (reviewRunning, statusLineOf, unlinkedLine, withStatusAndState, withStatusLine)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..))
-import Dfreview.Types.State (BotState)
+import Dfreview.Types.State (BotState, emptyState)
 import Dfreview.Types.Writes (BoardOutcome, CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..))
-import Dfreview.Write.Check (checkCc, checkComment, firstLine, markerFirst, movedOn)
+import Dfreview.Write.Check (checkCc, checkComment, checkLogin, firstLine, markerFirst, maxChars, movedOn)
 import Dfreview.Write.GitHub (comment, comments, createComment, editComment, react)
 import System.Environment (lookupEnv)
 
@@ -316,3 +319,49 @@ writeAck gh ident = do
 
 verifyPattern :: Regex
 verifyPattern = regex "^/verify(?:[ \\t,]+@[A-Za-z0-9][A-Za-z0-9-]{0,38})*[ \\t,]*$"
+
+-- | The status line for a delivery report by an account not linked to the
+-- grant, written into the bot comment on the issue, or posted with a new
+-- bot comment when the issue has none. The events workflow gives the issue
+-- and the account of its own event, and whether a listed reviewer's
+-- @\/verify@ would link the account; of GitHub, the writer reads only the
+-- issue's comments.
+writeUnlinked :: GitHub -> Int -> Text -> Bool -> IO Text
+writeUnlinked gh issue login linkable = do
+  config <- writerConfig
+  ensureRepository config
+  bot <- botFromEnvironment
+  checkOrFail "the status line" (checkLogin login)
+  answer <- comments gh issue
+  found <- either (fail . T.unpack . describeError) pure answer
+  case unlinkedWrite bot issue login linkable found of
+    Nothing -> pure "the bot comment already shows the status line, or a review running, or has no room for the line, so nothing was written"
+    Just write -> do
+      checkOrFail "the status line" (checkComment (commentWriteBody write))
+      putComment gh issue (commentWriteId write) (commentWriteBody write) "the bot comment with the status line"
+
+-- | What the status line for a report by an account not linked to the
+-- grant writes, given the issue's comments: the bot comment with the line
+-- in place of its status line, or a new bot comment with the issue's empty
+-- state and the line. Nothing, when the bot comment's status line is this
+-- line already, so that a second report or an edit by the account writes
+-- nothing new; and nothing while the bot comment shows a review running:
+-- that review writes the whole comment when it ends, and this write, which
+-- waits for no review, could put the comment back over it as it was read.
+-- Nothing, too, when the line would make the comment longer than GitHub
+-- takes, as it can over a posted review, which has no status line for it
+-- to replace: a report outside the grant never cuts a review.
+-- The review says in its header whose report outside the grant it did not
+-- read, when it read none of the grantee set.
+unlinkedWrite :: Text -> Int -> Text -> Bool -> [Comment] -> Maybe CommentWrite
+unlinkedWrite bot issue login linkable found = case findBotComment bot found of
+  Nothing -> Just CommentWrite{commentWriteId = Nothing, commentWriteBody = withStatusAndState (emptyState issue) line ""}
+  Just existing
+    | statusLineOf (commentBody existing) == line -> Nothing
+    | reviewRunning (commentBody existing) -> Nothing
+    | T.length written > maxChars -> Nothing
+    | otherwise -> Just CommentWrite{commentWriteId = Just (commentId existing), commentWriteBody = written}
+    where
+      written = withStatusLine line (commentBody existing)
+  where
+    line = unlinkedLine login linkable

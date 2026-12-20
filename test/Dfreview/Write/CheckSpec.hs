@@ -80,6 +80,12 @@ spec = do
     it "refuses words after the logins on the first line" $
       checkCc ["alice"] "cc @alice please look" `shouldSatisfy` isLeft
 
+  describe "checkLogin" $ do
+    it "accepts a GitHub login of one to 39 characters, hyphens counted" $
+      map checkLogin ["a", "alice", "a-b1", T.replicate 39 "a", "a" <> T.replicate 19 "-a"] `shouldBe` replicate 5 (Right ())
+    it "refuses anything else, so that a status line holds the login and nothing more" $
+      filter (not . isLeft . checkLogin) ["", "-alice", "alice-", "a--b", "x[bot]", "alice\n/verify", "@alice", T.replicate 40 "a", "aa" <> T.replicate 19 "-a"] `shouldBe` []
+
   describe "movedOn" $ do
     it "sees a run newer than this one that the start did not know" $
       movedOn (live 8) start `shouldBe` True

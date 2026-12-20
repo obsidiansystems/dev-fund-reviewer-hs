@@ -110,6 +110,7 @@ import Dfreview.Verify.WordingSpec qualified
 import Dfreview.Workspace.ArchiveSpec qualified
 import Dfreview.WorkspaceSpec qualified
 import Dfreview.Write.CheckSpec qualified
+import Dfreview.Write.MainSpec qualified
 import Test.Hspec (hspec)
 
 main :: IO ()
@@ -222,3 +223,4 @@ main = hspec $ do
   Dfreview.Workspace.ArchiveSpec.spec
   Dfreview.WorkspaceSpec.spec
   Dfreview.Write.CheckSpec.spec
+  Dfreview.Write.MainSpec.spec
