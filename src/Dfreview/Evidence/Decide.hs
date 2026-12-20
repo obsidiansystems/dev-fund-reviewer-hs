@@ -32,7 +32,7 @@ import Dfreview.Evidence.Checklist
 import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (milestoneKinds)
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
-import Dfreview.Evidence.Signals.Facts (allText, claimsOf, criteriaTexts, mappingsOf)
+import Dfreview.Evidence.Signals.Facts (allText, claimsOf, criteriaOf, criteriaTexts, mappingsOf)
 import Dfreview.Spec.Process (isProcess)
 import Dfreview.Text (isAre, upTo)
 import Dfreview.Types.Check (Check)
@@ -110,7 +110,7 @@ missingReport checklist =
 -- all it cites is gone, and its reason names the first link or path that
 -- is gone and counts the rest.
 criterionStates :: Facts -> [CriterionEvidence]
-criterionStates facts = map stateOf (specCriteria (contextSpec (factsContext facts)))
+criterionStates facts = map stateOf (criteriaOf facts)
   where
     mappings = mappingsOf facts
     claims = claimsOf facts
@@ -168,7 +168,7 @@ checkedItem facts item
     blockingStates =
       [ criterionEvidenceState evidence
       | itemBlocks item /= CondAlways
-      , criterion <- specCriteria (contextSpec context)
+      , criterion <- criteriaOf facts
       , condition (itemBlocks item) (alone criterion)
       , evidence <- factsCriteria facts
       , criterionEvidenceItem evidence == criterionId criterion

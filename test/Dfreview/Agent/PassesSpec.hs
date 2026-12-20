@@ -238,8 +238,8 @@ spec = do
 
 criteria :: [Criterion]
 criteria =
-  [ Criterion "D1" Deliverable "The widget works." 1
-  , Criterion "A1" Acceptance "The tests pass." 2
+  [ Criterion{criterionId = "D1", criterionKind = Deliverable, criterionText = "The widget works.", criterionRaw = Nothing, criterionLine = 1}
+  , Criterion{criterionId = "A1", criterionKind = Acceptance, criterionText = "The tests pass.", criterionRaw = Nothing, criterionLine = 2}
   ]
 
 claims :: Map.Map Text VerifiedClaim
@@ -380,7 +380,7 @@ milestone =
   Milestone.Spec
     { specSource = FromProposal
     , specMilestone = Just "2"
-    , specCriteria = criteria <> [Criterion "A2" Acceptance "The Tech & Ops Committee accepts each milestone against the criteria above." 3]
+    , specCriteria = criteria <> [Criterion{criterionId = "A2", criterionKind = Acceptance, criterionText = "The Tech & Ops Committee accepts each milestone against the criteria above.", criterionRaw = Nothing, criterionLine = 3}]
     , specNotJudged = []
     , specProposal = Nothing
     , specChampionLines = []

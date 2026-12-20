@@ -8,7 +8,9 @@ module Dfreview.Evidence.Signals.Facts
   , laterText
   , allText
   , allComments
+  , criteriaOf
   , criteriaTexts
+  , criteriaMarkdown
   , criteriaText
   , readmeText
   , issueText
@@ -137,9 +139,18 @@ allComments facts = contextDelivery context <> contextLater context
   where
     context = factsContext facts
 
+-- | The milestone's criteria.
+criteriaOf :: Facts -> [Criterion]
+criteriaOf = specCriteria . contextSpec . factsContext
+
 -- | Each criterion's own words.
 criteriaTexts :: Facts -> [Text]
-criteriaTexts facts = map criterionText (specCriteria (contextSpec (factsContext facts)))
+criteriaTexts = map criterionText . criteriaOf
+
+-- | Each criterion's Markdown, where code keeps its backticks and a link
+-- its address.
+criteriaMarkdown :: Facts -> [Text]
+criteriaMarkdown = mapMaybe criterionRaw . criteriaOf
 
 -- | The criteria's own words, as one text.
 criteriaText :: Facts -> Text

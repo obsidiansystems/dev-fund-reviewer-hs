@@ -13,10 +13,10 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Signal (..))
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
+import Dfreview.Spec.Draft (draft, numbered)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone
   ( Context (..)
-  , Criterion (..)
   , CriterionKind (..)
   , IssueRef (..)
   , IssueState (..)
@@ -36,8 +36,16 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       condition CondCriteriaNameOutputs (factsOf (reviewOf ["The CLI prints the `balance` and `owner` fields."] "" []) [])
         `shouldBe` True
 
+    it "holds when a criterion names the fields in code, which its text shows without backticks, in words with a link between them, or before the word for printing" $
+      filter (not . namesOutputs) ["The CLI prints `balance` and `owner`.", "The CLI prints the [balance](https://acme.io/balance) and owner fields.", "The columns of the report are balance and owner."]
+        `shouldBe` []
+
     it "does not hold for a criterion about something else" $
       condition CondCriteriaNameOutputs (factsOf (reviewOf ["Deliver a Daml library with tests."] "" []) []) `shouldBe` False
+
+    it "does not hold for a name in code, or the word fields, in another list item than the word for printing" $
+      filter namesOutputs ["`<PartyAvatar />`: a party's identity display; `<NetworkSwitcher />`: a dialog to select the network", "A form with five fields; weekly reports on the pilot"]
+        `shouldBe` []
 
   describe "the signal that each delivered repository has a fixed version" $ do
     it "misses a repository whose commit was guessed" $
@@ -549,6 +557,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "holds for a package whose name ends in the platform's, and for one named with its version" $
       filter (not . promisesVersion) ["Release acme-daml v1.0 to npm.", "Deliver `acme-core@1.2.3` with tests.", "Deliver `@acme/core@1.2.3` with tests."] `shouldBe` []
 
+    it "holds when only one of the criteria names a package with its version" $
+      holds CondCriteriaPromiseVersion ["Deliver the docs.", "Deliver `acme-core@1.2.3` with tests."] `shouldBe` True
+
+    it "holds for a package whose registry page a criterion gives, and not for one that it only links its words to" $ do
+      promisesVersion "The flow ships on https://www.npmjs.com/package/@beta/wallet-gateway." `shouldBe` True
+      promisesVersion "The flow ships on [`wallet-gateway`](https://www.npmjs.com/package/@beta/wallet-gateway)." `shouldBe` False
+
     it "does not hold for a licence's version or for a package only the report names" $ do
       filter promisesVersion ["All code is released under the Apache 2.0 licence.", "It is released under the Apache License, Version 2.0.", "It is released under the Apache Software License 2.0.", "It is released under the Business Source License 1.1.", "It is released under AGPL-3.0-or-later.", "It is released under the GNU General Public License v3.0.", "It is released under the Eclipse Public License - v 2.0.", "The docs are released under CC BY-SA 4.0.", "The docs are released under CC BY SA 4.0."]
         `shouldBe` []
@@ -932,6 +947,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       Yes _ -> True
       _ -> False
     holds asked criteria = condition asked (factsOf (reviewOf criteria "" []) [])
+    namesOutputs criterion = holds CondCriteriaNameOutputs [criterion]
     saysReproducible criterion = holds CondCriteriaSayReproducible [criterion]
     publishesPackage criterion = holds CondPublishesPackage [criterion]
     promisesVersion criterion = holds CondCriteriaPromiseVersion [criterion]
@@ -964,7 +980,9 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 guessed :: Target
 guessed = Target{targetRepo = "acme/sdk", targetSha = "fedcba9876543210fedcba9876543210fedcba98", targetHow = "guessed", targetGuessed = True, targetBeforeReport = False}
 
--- | A context with the given criteria, report text and targets.
+-- | A context with the given criteria, report text and targets. The
+-- criteria are given as Markdown, and the text of each is what a reader
+-- sees of it.
 reviewOf :: [Text] -> Text -> [Target] -> Context
 reviewOf criteria body targets =
   Context
@@ -973,7 +991,7 @@ reviewOf criteria body targets =
         M.Spec
           { M.specSource = FromProposal
           , M.specMilestone = Just "1"
-          , M.specCriteria = [Criterion{criterionId = "A" <> T.pack (show n), criterionKind = Acceptance, criterionText = text, criterionLine = n} | (n, text) <- zip [1 ..] criteria]
+          , M.specCriteria = numbered Nothing 0 (zipWith (draft Acceptance) criteria [1 ..])
           , M.specNotJudged = []
           , M.specProposal = Nothing
           , M.specChampionLines = []

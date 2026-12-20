@@ -59,7 +59,7 @@ at :: UTCTime
 at = UTCTime (fromGregorian 2026 1 1) 0
 
 criterion :: Text -> Text -> Criterion
-criterion ident text = Criterion{criterionId = ident, criterionKind = Acceptance, criterionText = text, criterionLine = 1}
+criterion ident text = Criterion{criterionId = ident, criterionKind = Acceptance, criterionText = text, criterionRaw = Nothing, criterionLine = 1}
 
 issueRef :: IssueState -> IssueRef
 issueRef state = IssueRef{issueRefNumber = 12, issueRefTitle = "Milestone 1", issueRefUrl = "https://example.test/issues/12", issueRefState = state, issueRefBody = ""}

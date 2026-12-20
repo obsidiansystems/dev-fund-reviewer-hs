@@ -13,7 +13,7 @@ import Data.Text qualified as T
 import Dfreview.Checks.Usage (splitSentences)
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
-import Dfreview.Evidence.Kinds (beforeNoun, docsWords, ledgerStep, negationWords, numeral, ownProduction, ownValidators, sharedNetworks, usedByCount, userNouns, verbsOfUse, withoutAdoption)
+import Dfreview.Evidence.Kinds (beforeNoun, docsWords, ledgerStep, namesPackage, negationWords, numeral, ownProduction, ownValidators, sharedNetworks, usedByCount, userNouns, verbsOfUse, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Evidence.Signals.Live (article, registries, saysLive, takenFrom)
 import Dfreview.Regex (Regex, allCaptures, matches, regexI, regexSource, replaceAll)
@@ -33,7 +33,7 @@ condition = \case
   CondOnlyEvidence -> onlyEvidence
   CondPublishesPackage -> publishesPackage
   CondCriteriaPromiseVersion -> criteriaPromiseVersion
-  CondCriteriaNameOutputs -> anyCriterion (matches outputsPattern)
+  CondCriteriaNameOutputs -> criteriaNameOutputs
   CondCriteriaNameNetwork -> anyCriterion (matches networkPattern . withoutAdoption)
   CondCriteriaSayLive -> anyCriterion (any saysLive . clausesOf . ownProduction)
   CondCriteriaNameWallet -> anyCriterion (matches walletPattern)
@@ -116,13 +116,16 @@ buildTool =
 
 -- | The criteria promise a version: a package, or a version named beside
 -- the words for publishing or releasing it. A package that only the
--- report names is no promise, and neither a licence's version ("released
+-- report names is no promise, nor is one whose registry page stands only
+-- behind the words of a link, and neither a licence's version ("released
 -- under Apache 2.0") nor that of the platform or a tool ("published with
 -- support for Canton 3.4") is the delivery's.
 criteriaPromiseVersion :: Facts -> Bool
-criteriaPromiseVersion = anyCriterion $ \criterion ->
-  matches packageClaimPattern criterion
-    || matches promiseVersionPattern (replaceAll platformPattern "the platform" (replaceAll licencePattern "the licence" criterion))
+criteriaPromiseVersion facts = any namesPackage (criteriaMarkdown facts) || anyCriterion versioned facts
+  where
+    versioned criterion =
+      matches packageClaimPattern criterion
+        || matches promiseVersionPattern (replaceAll platformPattern "the platform" (replaceAll licencePattern "the licence" criterion))
 
 -- | A version named beside the words for publishing or releasing it,
 -- after them or before, or before the registry it is taken from. A line
@@ -389,11 +392,20 @@ tieredPattern =
         <> "|bonus|quarterly payments?|monthly payments?)\\b"
     )
 
--- | A criterion that names what a program prints.
+-- | One of the criteria names what a program prints. Its Markdown is read,
+-- where code keeps its backticks, and its text too, since the address of a
+-- link in the Markdown has a full stop, which ends a clause.
+criteriaNameOutputs :: Facts -> Bool
+criteriaNameOutputs facts = any (matches outputsPattern) (criteriaTexts facts <> criteriaMarkdown facts)
+
+-- | A criterion that names what a program prints: fields named in code,
+-- which keeps its backticks only in the criterion's Markdown, or the word
+-- field or column, in one clause with the word for printing. A semicolon
+-- joins the items of a criterion's list.
 outputsPattern :: Regex
 outputsPattern =
   regexI
-    ( "\\b(outputs?|reports?|prints?|shows?|displays?|lists?|emits?)\\b[^.\\n]{0,80}"
+    ( "\\b(outputs?|reports?|prints?|shows?|displays?|lists?|emits?)\\b[^.;\\n]{0,80}"
         <> "(?:`[^`]+`|\\bfields?\\b|\\bcolumns?\\b)"
-        <> "|\\b(?:fields?|columns?)\\b[^.\\n]{0,40}\\b(?:outputs?|reports?)\\b"
+        <> "|\\b(?:fields?|columns?)\\b[^.;\\n]{0,40}\\b(?:outputs?|reports?)\\b"
     )

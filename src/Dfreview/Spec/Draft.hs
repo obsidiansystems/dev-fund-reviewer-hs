@@ -182,6 +182,7 @@ numbered title acceptanceFrom drafts = ofKind Deliverable "D" 0 <> ofKind Accept
         { criterionId = prefix <> T.pack (show (i :: Int))
         , criterionKind = draftKind d
         , criterionText = draftText d
+        , criterionRaw = Just (draftRaw d)
         , criterionLine = draftLine d
         }
 

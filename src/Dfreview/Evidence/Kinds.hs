@@ -16,6 +16,7 @@ module Dfreview.Evidence.Kinds
   , goesLive
   , ledgerStep
   , docsWords
+  , namesPackage
   , numeral
   , beforeNoun
   , ownValidators
