@@ -336,6 +336,12 @@ spec = describe "Dfreview.Evidence.Decide" $ do
     -- EC-12 asks for a docs entry, and this milestone delivers no docs.
     stateOfId list "EC-12" >>= (`shouldBe` NotApplicable)
 
+  it "decides EC-19, evidence that went to the committee, as present when the report declares some and as not applicable when it declares none, and blocks nothing for it" $ do
+    list <- theChecklist
+    let decided context = [(checkedState item, checkedBlocks item) | item <- completenessItems (decide list context [] (Just aFinishedMap)), checkedId item == "EC-19"]
+    decided theContext `shouldBe` [(NotApplicable, False)]
+    decided theContext{contextDelivery = [aComment{reportBody = "The TestNet run and its logs went to the committee only."}]} `shouldBe` [(Present, False)]
+
   it "decides an item that is present: EC-G3, whose links all open" $ do
     list <- theChecklist
     let complete = decide list theContext [] (Just aFinishedMap)

@@ -145,11 +145,14 @@ criterionStates facts = map stateOf (specCriteria (contextSpec (factsContext fac
 -- that, the first that finds it missing; failing that, code cannot tell.
 -- Only a missing or undecided item can block the review. A missing item
 -- that would block only for criteria whose evidence went to the committee
--- is Can't verify, and blocks nothing.
+-- is Can't verify, and blocks nothing. The item that asks the report to
+-- declare such evidence is never missing: with none declared, it does not
+-- apply.
 checkedItem :: Facts -> ChecklistItem -> CheckedItem
 checkedItem facts item
   | not applies = result NotApplicable Nothing False
   | (_ : _) <- [found | Yes found <- answers] = result Present Nothing False
+  | itemBlocks item == CondCantVerify = result NotApplicable Nothing False
   | why : _ <- [why | No why <- answers] = missing why
   | otherwise = result NotDecided Nothing blocks
   where
