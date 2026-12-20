@@ -27,6 +27,8 @@ spec = do
       candidatePaths ["https://example.com/src/Main.hs"] `shouldBe` []
     it "keeps the dot that starts a folder's name, and drops the ./ in front of a path" $
       candidatePaths [".github/workflows/ci.yml", "./src/Main.hs"] `shouldBe` [".github/workflows/ci.yml", "src/Main.hs"]
+    it "drops a pattern and a place on a server" $
+      candidatePaths ["daml_lf*.proto", "src/test_?.rs", "packages/daml/main/**/Stream/", "/api/v1/openapi.json", "/v1/"] `shouldBe` []
   describe "pathInFiles" $ do
     it "matches a path exactly" $
       pathInFiles ["src/Main.hs", "README.md"] "src/Main.hs" `shouldBe` True

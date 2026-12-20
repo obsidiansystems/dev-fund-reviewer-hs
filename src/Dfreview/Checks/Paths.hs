@@ -19,7 +19,8 @@ import System.FilePath (takeExtension)
 -- | The repository paths a piece of report text names in code spans. A span
 -- that holds a command contributes the path-shaped words of that command.
 -- Paths that only look like paths (a domain, a package scope, a line with
--- @..@) are left out.
+-- @..@, a pattern with @*@ or @?@, a place on a server or a machine such as
+-- @\/api\/v1\/@) are left out.
 candidatePaths :: [Text] -> [Text]
 candidatePaths = nub . concatMap (mapMaybe cleanPath . T.words . T.replace "\n" " ")
 
@@ -28,6 +29,8 @@ cleanPath token
   | T.null word = Nothing
   | "://" `T.isInfixOf` word = Nothing
   | "…" `T.isInfixOf` word = Nothing
+  | T.any (`elem` ("*?" :: String)) word = Nothing
+  | "/" `T.isPrefixOf` word = Nothing
   | any dottedSegment segments = Nothing
   | isFundDocument word = Nothing
   | "@" `T.isPrefixOf` word = Nothing
