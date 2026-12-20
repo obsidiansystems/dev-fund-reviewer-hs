@@ -26,6 +26,7 @@ import Dfreview.Types.Milestone
   , Target (..)
   )
 import Dfreview.Types.Milestone qualified as M
+import Dfreview.Types.TestMilestone (openProposal)
 import Test.Hspec
 
 spec :: Spec
@@ -517,6 +518,17 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "does not hold for a change word after a negation, for findings that were deferred, or for a limit that is out of scope" $
       filter saysChanged ["D2 was not deferred.", "No items were deferred or descoped.", "Nothing was changed, deferred, descoped or postponed.", "No deliverable was changed, de-prioritized, or deferred.", "None of the deliverables (D1 to D5) was deferred.", "No item of v1.2 was deferred.", "Neither deliverable was deferred.", "D2 wasn't deferred", "Two review findings were deferred to the next release.", "The last finding was postponed.", "Two review findings (both deferred) are listed.", "D2 covers the Ledger API v2; v1 is out of scope.", "ACS cleanup is out of scope for this milestone."]
         `shouldBe` []
+
+  describe "the signal that the report links the amendment to the proposal" $
+    it "takes a pull request of the Fund's repository other than the proposal's own, and none into the delivered code" $ do
+      answerTo SignalAmendment "A3 is deferred to Milestone 3, as amended in https://github.com/canton-foundation/canton-dev-fund/pull/385."
+        `shouldBe` Yes "the amendment"
+      answerTo SignalAmendment "A3 is deferred to Milestone 3; the work so far is in https://github.com/acme/sdk/pull/12."
+        `shouldBe` No "The report says the scope changed, but links no amendment to the proposal."
+      let review = reviewOf [] "A3 of https://github.com/canton-foundation/canton-dev-fund/pull/262 is deferred to Milestone 3." []
+          own = openProposal{M.proposalPr = 262}
+      signal SignalAmendment (factsOf review{contextSpec = (contextSpec review){M.specProposal = Just own}} [])
+        `shouldBe` No "The report says the scope changed, but links no amendment to the proposal."
 
   describe "the condition that the criteria promise a version" $ do
     it "holds for a version named before or after the word for publishing it, or before a registry" $

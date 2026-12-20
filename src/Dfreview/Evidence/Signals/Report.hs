@@ -23,6 +23,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (linkCitations)
 import Dfreview.Checks.Paths (testPath)
+import Dfreview.Checks.Url (sameRepo)
+import Dfreview.Config (fundRepo)
 import Dfreview.Evidence.Kinds (sharedNetworks)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Link (..), links)
@@ -161,7 +163,7 @@ amendment facts
   | otherwise = No "The report says the scope changed, but links no amendment to the proposal."
   where
     text = allText facts <> "\n" <> issueText facts
-    pulls = [n | [_, n] <- pullGroups text]
+    pulls = [n | [repo, n] <- pullGroups text, sameRepo repo fundRepo]
     hasAmendmentPull = any (/= proposalPrText facts) pulls
 
 -- | The proposal PR's number, as the text writes it, or @""@ when the
