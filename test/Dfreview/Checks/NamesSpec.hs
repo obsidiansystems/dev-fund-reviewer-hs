@@ -12,11 +12,24 @@ spec = describe "settingNames" $ do
       `shouldBe` ["API_TOKEN", "DATABASE_URL", "DEBUG", "RPC_URL"]
   it "drops names every program has" $
     settingNames "```\nexport PATH=/usr/bin\n```\n" `shouldBe` []
+  it "reads the names an export gives without values, on the lines a backslash joins" $
+    settingNames "```bash\nexport LEDGER_API_URL ADMIN_PARTY \\\n  PORT\nDOTENV_CONFIG_PATH=/dev/null pnpm start\n```\n"
+      `shouldBe` ["LEDGER_API_URL", "ADMIN_PARTY", "PORT", "DOTENV_CONFIG_PATH"]
+  it "does not join a line that ends in a backslash to the fence that closes its code block" $
+    settingNames "```bash\ncargo build --release \\\n```\n\n```bash\nexport LEDGER_URL=http://localhost:5011\n```\n"
+      `shouldBe` ["LEDGER_URL"]
   it "reads a name from a code span outside a code block" $
     settingNames "Run `export GRANT_TOKEN=abc` first." `shouldBe` ["GRANT_TOKEN"]
   it "does not read a table about something else" $
     settingNames "| Release | Date |\n| --- | --- |\n| `VERSION_TAG` | today |\n"
       `shouldBe` []
+  it "reads names that stand alone in code spans, as the README of a Rust SDK lists them" $
+    settingNames "- **Live integration tests** run against a participant node when `CANTON_TEST_ENDPOINT` (and, for authenticated tests, `CANTON_TEST_TOKEN_URL` / `CLIENT_ID` / `CLIENT_SECRET` / `PARTY` / `LICENSING_PKG`; for admin, `CANTON_TEST_ADMIN_ENDPOINT` / `ADMIN_CLIENT_ID` / `ADMIN_CLIENT_SECRET`) are set; otherwise they skip.\n"
+      `shouldBe` ["CANTON_TEST_ENDPOINT", "CANTON_TEST_TOKEN_URL", "CLIENT_ID", "CLIENT_SECRET", "LICENSING_PKG", "CANTON_TEST_ADMIN_ENDPOINT", "ADMIN_CLIENT_ID", "ADMIN_CLIENT_SECRET"]
+  it "leaves out names a toolchain reads by itself" $
+    settingNames "Run `RUST_LOG=debug cargo test` with `JAVA_HOME` set.\n" `shouldBe` []
+  it "leaves out the folder cargo gives a build script, which a README names in prose" $
+    settingNames "A build script writes the bindings into `OUT_DIR`, and the crate includes them from there.\n" `shouldBe` []
 
 readme :: Text
 readme =

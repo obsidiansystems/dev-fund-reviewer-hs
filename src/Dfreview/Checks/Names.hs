@@ -12,6 +12,7 @@ import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Paths (isCodePath, isReadme)
 import Dfreview.Config.Rules (Rules, check)
+import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..))
@@ -19,16 +20,23 @@ import Dfreview.Types.Milestone (Context (..), Target (..))
 import Dfreview.Workspace (Hit (..), workspaceFiles, workspaceRead, workspaceSearch)
 
 -- | The environment variable names a README tells users to set: assignments
--- in code blocks and spans, and the first column of a table about
--- variables. Names every program has, and words that only look like names,
+-- in code blocks and spans, the first column of a table about variables,
+-- and a name alone in a code span elsewhere. Names every program or its
+-- toolchain sets or reads by itself, and words that only look like names,
 -- are left out.
 settingNames :: Text -> [Text]
-settingNames text = orderedUnique (filter accepted (assignments lines' <> tableNames lines'))
+settingNames text = orderedUnique (filter accepted (assignments lines' <> tableNames lines' <> spanNames text))
   where
-    lines' = T.splitOn "\n" text
+    lines' = foldr glue [] (T.splitOn "\n" text)
+    -- a line that ends in a backslash goes on with the next, as in a shell,
+    -- unless the next one opens or closes a code block
+    glue line (next : rest)
+      | Just start <- T.stripSuffix "\\" line, not (isFence next) = start <> " " <> next : rest
+    glue line rest = line : rest
 
--- | Names in @export NAME=@ and @NAME=value@ lines: everywhere in a code
--- block, and in code spans outside one.
+-- | Names in @export NAME=@ and @NAME=value@ lines, and in an @export@ of
+-- names without values: everywhere in a code block, and in code spans
+-- outside one.
 assignments :: [Text] -> [Text]
 assignments = snd . foldl' step (False, [])
   where
@@ -36,7 +44,7 @@ assignments = snd . foldl' step (False, [])
       | isFence line = (not inFence, names)
       | inFence = (inFence, names <> namesIn line)
       | otherwise = (inFence, names <> concatMap namesIn (spans line))
-    namesIn piece = [name | (name : _) <- allCaptures assignmentRe piece]
+    namesIn piece = [name | (name : _) <- allCaptures assignmentRe piece] <> [name | (exported : _) <- allCaptures exportRe piece, name <- T.words exported]
     spans line = concat (allCaptures spanRe line)
 
 isFence :: Text -> Bool
@@ -46,6 +54,23 @@ isFence line =
 
 assignmentRe :: Regex
 assignmentRe = regex "(?:^|[\\s;(])(?:export\\s+|set\\s+|\\$env:)?([A-Z][A-Z0-9_]*[A-Z0-9])="
+
+-- | The names an @export@ gives without values, as @export LEDGER_URL PORT@
+-- does.
+exportRe :: Regex
+exportRe = regex "(?:^|[\\s;(])export((?:\\s+[A-Z][A-Z0-9_]*[A-Z0-9](?![\\w=]))+)"
+
+-- | Names that a code span holds alone, outside tables, shaped as a setting
+-- is: capitals and digits joined by underscores, such as
+-- @CANTON_TEST_ENDPOINT@. A table names settings only when it is about
+-- them.
+spanNames :: Text -> [Text]
+spanNames text = [name | (line, name) <- codeSpans text, line `notElem` rowLines, matches settingShape name]
+  where
+    rowLines = concat [tableLine table : map rowLine (tableRows table) | table <- tables text]
+
+settingShape :: Regex
+settingShape = regex "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$"
 
 spanRe :: Regex
 spanRe = regex "`([^`\\n]+)`"
@@ -122,6 +147,18 @@ commonNames =
     , "GITHUB_TOKEN"
     , "GH_TOKEN"
     , "DOCKER_HOST"
+    , "NODE_ENV"
+    , "NODE_OPTIONS"
+    , "RUST_LOG"
+    , "RUST_BACKTRACE"
+    , "OUT_DIR"
+    , "JAVA_HOME"
+    , "JAVA_OPTS"
+    , "HTTP_PROXY"
+    , "HTTPS_PROXY"
+    , "NO_PROXY"
+    , "GOPATH"
+    , "GOFLAGS"
     ]
 
 -- | Words in capitals that are not environment variables.
