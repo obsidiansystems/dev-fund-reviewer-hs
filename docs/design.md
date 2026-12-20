@@ -17,7 +17,7 @@ A review is a sequence of jobs. All the jobs of one review share a folder, calle
 
 | Job | Output | What it does |
 |---|---|---|
-| route | (none) | Looks at an event in the Fund's repository and decides whether it starts a review. |
+| route | (none) | Looks at an event in the Fund's repository and decides whether it starts a review, and whether a delivery report in it gets a status line saying that its author is not linked to the grant. |
 | start | `start.json` | Works out who started the run, whether the run limit allows it, who the grantees and the champion are, and when the review must finish. |
 | write start | (a GitHub comment) | The writer posts a status line saying that a review has started. |
 | checks | `checks.json` | Runs the committee's gates and then the code checks. No model is involved. |
@@ -32,7 +32,7 @@ A review is a sequence of jobs. All the jobs of one review share a folder, calle
 The bot is split into three programs because each one is trusted with something different:
 
 - **`dfreview`** runs every job above except the two that write to GitHub. It never holds a write credential.
-- **`dfreview-write`** is the writer. It is the only program that runs with the GitHub App's token. It calls no model. It posts the contents of `start.json` and `final.json` after checking them again.
+- **`dfreview-write`** is the writer. It is the only program that runs with the GitHub App's token. It calls no model. It posts the contents of `start.json` and `final.json` after checking them again. For a delivery report by an account not linked to the grant, it writes the status line itself, from the issue and the account that the events workflow takes from its event, and whether a listed reviewer's `/verify` would link the account.
 - **`dfreview-host`** is the service that runs on the test host. It holds the key that signs test results and no GitHub credential. The same program sets up and checks the host it runs on; those commands run as root, as the service does.
 
 ### Terms
