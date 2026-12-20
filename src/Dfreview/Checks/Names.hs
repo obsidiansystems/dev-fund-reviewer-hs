@@ -5,9 +5,10 @@
 module Dfreview.Checks.Names (settingNames, assignedNames, holdsWord, firstReads, namesVerdict, nameChecks) where
 
 import Control.Monad (foldM)
-import Data.List (find, isPrefixOf, partition, sortOn)
+import Data.List (find, inits, isPrefixOf, nub, partition, sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
+import Data.Ord (Down (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -17,8 +18,8 @@ import Dfreview.Checks.Paths (givesSettings, isCodePath, isReadme)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, ownText, tables)
 import Dfreview.Regex (Regex, allCaptures, literal, matches, regex, regexI)
-import Dfreview.Text (sentenceList)
-import Dfreview.Types.Check (Check (..), Status (..))
+import Dfreview.Text (plural, sentenceList)
+import Dfreview.Types.Check (Check (..), Status (..), foldedDetail)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 import Dfreview.Workspace (workspaceFiles, workspaceRead)
 
@@ -287,8 +288,31 @@ namesVerdict :: Rules -> Text -> Text -> [(Text, Maybe Text)] -> [Check]
 namesVerdict rules subject source settings
   | null settings = []
   | null notRead =
-      [check rules "MS-NAMES" Pass subject ("The " <> source <> "'s settings are read by the code: " <> sentenceList [name <> " in " <> place | (name, Just place) <- settings] <> ".")]
+      [check rules "MS-NAMES" Pass subject (readByCode ("The " <> source <> "'s") [(name, place) | (name, Just place) <- settings])]
   | otherwise =
       [check rules "MS-NAMES" Fail subject ("The " <> source <> " tells users to set " <> sentenceList notRead <> ", which the delivered code does not name.")]
   where
     notRead = [name | (name, Nothing) <- settings]
+
+-- | The sentence that settings are read by the code, given whose they are
+-- and each with the file that holds it, no longer than a fold shows of a
+-- check's detail ('foldedDetail'): the names by the file that holds them;
+-- where that is longer, the names of the files that hold fewest and the
+-- count of the others in the file that holds most, so that a reader who
+-- knows the names can tell where each one is; where that is longer too,
+-- the counts in more of the files that hold most; and where even the
+-- counts in all the files are, the count of files.
+readByCode :: Text -> [(Text, Text)] -> Text
+readByCode whose found = fromMaybe inFiles (find ((<= foldedDetail) . T.length) (map counting (inits most)))
+  where
+    files = nub (map snd found)
+    namesIn file = [name | (name, place) <- found, place == file]
+    most = sortOn (Down . length . namesIn) files
+    lead = whose <> " settings are read by the code"
+    -- the sentence with the names by the file that holds them, but for
+    -- the files given, whose names it counts at its end
+    counting counted = lead <> ": " <> T.intercalate "; " (named <> [others | not (null counted)]) <> "."
+      where
+        named = [sentenceList (namesIn file) <> " in " <> file | file <- files, file `notElem` counted]
+        others = (if null named then "" else "the other ") <> sentenceList [T.pack (show (length (namesIn file))) <> " in " <> file | file <- counted]
+    inFiles = lead <> ", in " <> plural (length files) "file" <> "."

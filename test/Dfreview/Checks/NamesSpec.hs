@@ -3,6 +3,7 @@ module Dfreview.Checks.NamesSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Data.Text qualified as T
 import Dfreview.Checks.Names (assignedNames, firstReads, holdsWord, namesVerdict, settingNames)
 import Dfreview.Types.Check (Check (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
@@ -30,7 +31,27 @@ spec = do
     it "names the source file that reads a name before a Dockerfile and a compose file that pass it on, and such a file before a workflow that names it in a comment where no source file holds the name" $
       firstReads (pure . (`lookup` walletFiles)) (map fst walletFiles) ["WALLET_GATEWAY_URL", "WALLET_PORT"]
         `shouldReturn` [("WALLET_GATEWAY_URL", Just "packages/dashboard/src/config.ts"), ("WALLET_PORT", Just "docker/docker-compose.yml")]
-  describe "namesVerdict" $
+  describe "namesVerdict" $ do
+    it "passes the settings the code reads by the file that holds them" $
+      map checkDetail (namesVerdict Map.empty "acme/sdk" "README" [("CANTON_TEST_ENDPOINT", Just "crates/canton-admin/tests/live.rs"), ("CANTON_TEST_PARTY", Just "crates/canton-ledger/tests/live.rs"), ("CANTON_TEST_TOKEN_URL", Just "crates/canton-admin/tests/live.rs")])
+        `shouldBe` ["The README's settings are read by the code: CANTON_TEST_ENDPOINT and CANTON_TEST_TOKEN_URL in crates/canton-admin/tests/live.rs; CANTON_TEST_PARTY in crates/canton-ledger/tests/live.rs."]
+
+    it "names the settings of the files that hold fewest and counts the others in the file that holds them where all the names would not fit in a fold, as for the README of a Rust SDK" $
+      map checkDetail (namesVerdict Map.empty "acme/sdk" "README" sdkSettings)
+        `shouldBe` ["The README's settings are read by the code: CANTON_TEST_JSON_ENDPOINT and CANTON_TEST_PARTY in crates/canton-ledger/tests/live.rs; CANTON_ENDPOINT and CANTON_TOKEN in crates/canton-core/src/localnet.rs; the other 10 in crates/canton-admin/tests/live.rs."]
+
+    it "counts the names in more of the files that hold most where the names of all files but one would not fit" $
+      map checkDetail (namesVerdict Map.empty "acme/sdk" "README" (sdkSettings <> [("CANTON_TEST_LEDGER_" <> n, Just "crates/canton-ledger/tests/live.rs") | n <- map (T.pack . show) [1 .. 9 :: Int]]))
+        `shouldBe` ["The README's settings are read by the code: CANTON_ENDPOINT and CANTON_TOKEN in crates/canton-core/src/localnet.rs; the other 11 in crates/canton-ledger/tests/live.rs and 10 in crates/canton-admin/tests/live.rs."]
+
+    it "gives only the count of the names in their one file where they would not fit" $
+      map checkDetail (namesVerdict Map.empty "acme/sdk" "README" [(name, Just "crates/canton-admin/tests/live.rs") | (name, _) <- sdkSettings])
+        `shouldBe` ["The README's settings are read by the code: 14 in crates/canton-admin/tests/live.rs."]
+
+    it "gives only the count of files where even each file with its count would not fit" $
+      map checkDetail (namesVerdict Map.empty "acme/sdk" "README" [("SETTING_" <> n, Just ("crates/part-" <> n <> "/src/config.rs")) | n <- map (T.pack . show) [1 .. 20 :: Int]])
+        `shouldBe` ["The README's settings are read by the code, in 20 files."]
+
     it "says that the delivered code does not name a setting no source file holds" $
       map checkDetail (namesVerdict Map.empty "Delivery report" "delivery report" [("LEDGER_URL", Just "src/config.rs of acme/sdk"), ("LEDGER_TOKEN", Nothing)])
         `shouldBe` ["The delivery report tells users to set LEDGER_TOKEN, which the delivered code does not name."]
@@ -71,6 +92,24 @@ sdkFiles :: [(FilePath, Text)]
 sdkFiles =
   [ (".github/workflows/ci.yml", "      # Live tests skip without\n      # CANTON_TEST_ENDPOINT.\n      - run: cargo test --workspace --all-features\n")
   , ("crates/canton-admin/tests/live.rs", "fn endpoint() -> Option<String> {\n    std::env::var(\"CANTON_TEST_ENDPOINT\").ok()\n}\n")
+  ]
+
+sdkSettings :: [(Text, Maybe Text)]
+sdkSettings =
+  [ ("CANTON_TEST_REQUIRE_LIVE", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_ENDPOINT", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_JSON_ENDPOINT", Just "crates/canton-ledger/tests/live.rs")
+  , ("CANTON_TEST_TOKEN_URL", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_CLIENT_ID", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_CLIENT_SECRET", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_PARTY", Just "crates/canton-ledger/tests/live.rs")
+  , ("CANTON_TEST_LICENSING_PKG", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_ADMIN_ENDPOINT", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_ADMIN_CLIENT_ID", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_ADMIN_CLIENT_SECRET", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_SYNC_ID", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_ENDPOINT", Just "crates/canton-core/src/localnet.rs")
+  , ("CANTON_TOKEN", Just "crates/canton-core/src/localnet.rs")
   ]
 
 walletFiles :: [(FilePath, Text)]
