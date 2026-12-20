@@ -30,6 +30,10 @@ spec = do
       firstReads (pure . (`lookup` sdkFiles)) (map fst sdkFiles) ["CANTON_TEST_ENDPOINT"]
         `shouldReturn` [("CANTON_TEST_ENDPOINT", Just "crates/canton-admin/tests/live.rs")]
 
+    it "passes over a file that writes a name short beside a read of its longer form, as a skip message does, for a later file that holds it" $
+      firstReads (pure . (`lookup` shortFiles)) (map fst shortFiles) ["CLIENT_ID", "PARTY"]
+        `shouldReturn` [("CLIENT_ID", Just "docker-compose.yml"), ("PARTY", Nothing)]
+
     it "names the source file that reads a name before a Dockerfile and a compose file that pass it on, and such a file before a workflow that names it in a comment where no source file holds the name" $
       firstReads (pure . (`lookup` walletFiles)) (map fst walletFiles) ["WALLET_GATEWAY_URL", "WALLET_PORT"]
         `shouldReturn` [("WALLET_GATEWAY_URL", Just "packages/dashboard/src/config.ts"), ("WALLET_PORT", Just "docker/docker-compose.yml")]
@@ -126,6 +130,12 @@ sdkFiles :: [(FilePath, Text)]
 sdkFiles =
   [ (".github/workflows/ci.yml", "      # Live tests skip without\n      # CANTON_TEST_ENDPOINT.\n      - run: cargo test --workspace --all-features\n")
   , ("crates/canton-admin/tests/live.rs", "fn endpoint() -> Option<String> {\n    std::env::var(\"CANTON_TEST_ENDPOINT\").ok()\n}\n")
+  ]
+
+shortFiles :: [(FilePath, Text)]
+shortFiles =
+  [ ("test/live.test.ts", "const id = process.env.CANTON_TEST_CLIENT_ID; const party = process.env.CANTON_TEST_PARTY; if (!id) console.log('skipped: set CLIENT_ID and PARTY');")
+  , ("docker-compose.yml", "CLIENT_ID: ${CLIENT_ID}")
   ]
 
 sdkSettings :: [(Text, Maybe Text)]

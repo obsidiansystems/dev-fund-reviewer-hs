@@ -74,7 +74,7 @@ The same reasoning recurs, so it is stated once here:
 ## 9. Per-language comment masking, Git LFS and `export-ignore` in the README-settings check
 
 - **What it did:** most of `milestone/names.ts` (3,751 lines): masking comments and strings in a dozen languages (Ruby and PHP here-documents, Groovy slashy strings, Nix strings, `#if 0`), 2,000 lines of readers of how each ecosystem reads a setting, and reconciliation of the downloaded archive with `.gitattributes`, LFS pointers and `export-ignore`.
-- **Why extraneous:** P asks for one check, "whether the README's settings match the code". A whole-word search for each documented name in source files answers it. Masking comments changes the answer only when a setting is named in a comment and nowhere else, and LFS matters only when source code is stored in LFS. FTP's triage rates the file as 15% essential.
+- **Why extraneous:** P asks for one check, "whether the README's settings match the code". A whole-word search for each documented name in source files answers it, except in a file that reads the name only with a prefix, as `CANTON_TEST_CLIENT_ID` for `CLIENT_ID`, and writes it short in a message; such a file is passed over. Masking comments changes the answer only when a setting is named in a comment and nowhere else, and LFS matters only when source code is stored in LFS. FTP's triage rates the file as 15% essential.
 - **What covers the risk:** the check reports where it found each name, so a reviewer can see a hit in a comment.
 - **What would change this:** Phase E of the parity plan compares this check's results on real deliveries. A pattern of wrong results there justifies a narrow fix for that language.
 

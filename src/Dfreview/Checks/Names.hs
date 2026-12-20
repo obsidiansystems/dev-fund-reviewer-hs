@@ -277,7 +277,10 @@ nameChecks input = do
 -- and of those a file under @.github@ last of all: a workflow, a compose
 -- file or a Dockerfile names a setting to set it, to pass it on or in a
 -- comment, not to read it, and a workflow often names it only in a
--- comment. A file is read once for all the names.
+-- comment. A file that reads a longer name ending in an underscore and
+-- the name, as @CANTON_TEST_CLIENT_ID@ ends in @CLIENT_ID@, and not the
+-- name itself, writes the name short, as a test's skip message does, and
+-- is passed over. A file is read once for all the names.
 firstReads :: (FilePath -> IO (Maybe Text)) -> [FilePath] -> [Text] -> IO [(Text, Maybe FilePath)]
 firstReads readPath paths names = do
   found <- foldM readOne Map.empty (sortOn (\path -> (givesSettings path, ".github/" `isPrefixOf` path, matches (regexI "\\btests?/|\\.test\\.|_test\\.|\\.spec\\.") (T.pack path))) paths)
@@ -288,7 +291,13 @@ firstReads readPath paths names = do
       | Map.size found == length names = pure found
       | otherwise = do
           text <- readPath path
-          pure (Map.union found (Map.fromList [(name, path) | Just content <- [text], (name, holds) <- readers, Map.notMember name found, holds content]))
+          pure (Map.union found (Map.fromList [(name, path) | Just content <- [text], let fileReads = envNames content, (name, holds) <- readers, Map.notMember name found, holds content, not (writesShort fileReads name)]))
+
+-- | Whether a file that reads these names from the environment writes a
+-- name short: it reads a longer one that ends in an underscore and the
+-- name, and not the name itself.
+writesShort :: [Text] -> Text -> Bool
+writesShort fileReads name = name `notElem` fileReads && any (("_" <> name) `T.isSuffixOf`) fileReads
 
 -- | Whether a text holds a name as a whole word, case and all: @BSC_RPC@
 -- is not in @SOON_BSC_RPC@.
