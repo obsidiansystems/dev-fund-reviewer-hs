@@ -3,22 +3,24 @@
 -- the pass, and what the model is told when a call is not run.
 module Dfreview.Agent.LoopSpec (spec) where
 
-import Data.Aeson (Key, Value (..), encode, object, (.=))
+import Data.Aeson (Key, Value (..), decode, object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy qualified as BL
+import Data.ByteString.Lazy.Char8 qualified as BLC
 import Data.Foldable (toList)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
 import Data.Time (Day (..), UTCTime (..), addUTCTime)
 import Dfreview.Agent.Loop (runPass)
 import Dfreview.Agent.Model (Model (..))
 import Dfreview.Agent.Pass
-import Dfreview.Agent.Wire (failure)
+import Dfreview.Agent.Wire (failure, jsonText)
 import Dfreview.Config.Limits (PassCaps (..))
 import Dfreview.Config.Prices (Price (..))
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
 
 spec :: Spec
@@ -60,6 +62,19 @@ spec = do
                      , "[turns left 9 · tool calls left 8 · input tokens left 999990]"
                      ]
                    ]
+
+    it "sends the model a long answer cut, and keeps it whole in the transcript, which marks it as cut" $
+      withSystemTempDirectory "dfreview-loop" $ \dir -> do
+        let long = object ["text" .= T.replicate 300_000 "x"]
+            readsLong tool = if toolName tool == "read" then tool{toolRun = \s _ -> pure (s, long)} else tool
+            transcript = dir </> "test.transcript.jsonl"
+        (model, requests) <- scripted [answer [ask "t1" "read"], answer [ask "t2" "finish"]]
+        _ <- runPass model (budget 10) countingPass{passTools = map readsLong (passTools countingPass), passTranscript = Just transcript} start
+        sent <- requests
+        map (resultsIn . last . messagesOf) (drop 1 sent) `shouldBe` [[("t1", T.take 200_000 (said long) <> "\n[The answer was cut here.]", False)]]
+        written <- BLC.lines <$> BL.readFile transcript
+        [(member "result" line, member "cut" line) | Just line <- map decode written, member "tool" line /= Null]
+          `shouldBe` [(long, Bool True), (object [], Bool False)]
 
     it "asks for thinking, an effort, and a cache of the conversation" $ do
       (model, requests) <- scripted [answer [ask "t1" "finish"]]
@@ -256,7 +271,7 @@ listOf = \case
 
 -- | A tool's answer as it goes back: the text of its JSON.
 said :: Value -> Text
-said = TE.decodeUtf8Lenient . BL.toStrict . encode
+said = jsonText
 
 -- State and pass ---------------------------------------------------------
 

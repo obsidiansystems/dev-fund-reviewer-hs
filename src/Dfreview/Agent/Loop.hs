@@ -161,7 +161,7 @@ runPass model budget pass state0 = do
             ]
           message = toolResults results
       for_ results $ \result ->
-        record ["tool_use_id" .= callId (resultCall result), "tool" .= callTool (resultCall result), "input" .= callInput (resultCall result), "result" .= resultValue result]
+        record ["tool_use_id" .= callId (resultCall result), "tool" .= callTool (resultCall result), "input" .= callInput (resultCall result), "result" .= resultValue result, "cut" .= isCut (resultValue result)]
       beforeTurn
         r
           { runningState = (if undone then passReopen pass else id) (roundState done)

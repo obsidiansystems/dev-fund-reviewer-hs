@@ -8,6 +8,7 @@ import Dfreview.Agent.StateSpec qualified
 import Dfreview.Agent.Tools.DecideSpec qualified
 import Dfreview.Agent.Tools.ReadSpec qualified
 import Dfreview.Agent.Tools.VerdictsSpec qualified
+import Dfreview.Agent.WireSpec qualified
 import Dfreview.ArtifactSpec qualified
 import Dfreview.AsOfSpec qualified
 import Dfreview.Board.GitHub.AnswersSpec qualified
@@ -121,6 +122,7 @@ main = hspec $ do
   Dfreview.Agent.Tools.DecideSpec.spec
   Dfreview.Agent.Tools.ReadSpec.spec
   Dfreview.Agent.Tools.VerdictsSpec.spec
+  Dfreview.Agent.WireSpec.spec
   Dfreview.ArtifactSpec.spec
   Dfreview.AsOfSpec.spec
   Dfreview.Board.GitHub.AnswersSpec.spec

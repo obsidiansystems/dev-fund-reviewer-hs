@@ -6,16 +6,15 @@
 -- that cites no run, and the runs pass's list says why a run never started.
 module Dfreview.Agent.PassesSpec (spec) where
 
-import Data.Aeson (encode, object, (.=))
-import Data.ByteString.Lazy qualified as BL
+import Data.Aeson (object, (.=))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Text (Text)
-import Data.Text.Encoding qualified as TE
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.Passes (finishAssessment, investigateTools, notReached, notRefuted, recordLine, runsFirst, runsTools)
 import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Agent.Tools.Verdicts (runsRefusal)
+import Dfreview.Agent.Wire (jsonText)
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.Job.Checks (deliveryCheck)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId)
@@ -206,7 +205,7 @@ revised cited = (draft "D1" NotMet){verdictClaims = cited}
 -- in a pass that has these tools.
 callSetVerdict :: [Tool AgentState] -> AgentState -> ItemVerdict -> IO AgentState
 callSetVerdict tools state verdict = case filter ((== "set_verdict") . toolName) tools of
-  tool : _ -> fst <$> toolRun tool state (object ["verdict" .= TE.decodeUtf8Lenient (BL.toStrict (encode verdict))])
+  tool : _ -> fst <$> toolRun tool state (object ["verdict" .= jsonText verdict])
   [] -> fail "no set_verdict in this pass"
 
 -- | A pass's state: the criteria and claims above, and these verdicts.

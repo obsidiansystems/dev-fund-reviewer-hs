@@ -14,6 +14,9 @@ module Dfreview.Agent.Wire
   , assistantEcho
   , ToolResult (..)
   , toolResults
+  , toolText
+  , isCut
+  , jsonText
   , failure
   , refusal
   , isFailure
@@ -27,7 +30,7 @@ module Dfreview.Agent.Wire
   , parseAnswer
   ) where
 
-import Data.Aeson (Value (..), encode, object, withObject, (.!=), (.:), (.:?), (.=))
+import Data.Aeson (ToJSON, Value (..), encode, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Parser, parseEither)
 import Data.Bifunctor (first)
@@ -103,8 +106,8 @@ data ToolResult = ToolResult
   }
 
 -- | The message that answers the tool calls of one answer, in their order.
--- Each result is two texts: the tool's answer as JSON, and the line on
--- what is left. A result that is a 'failure' is marked as an error.
+-- Each result is two texts, the tool's answer as 'toolText' gives it and
+-- the line on what is left. A result that is a 'failure' is marked as an error.
 toolResults :: [ToolResult] -> Value
 toolResults results = object ["role" .= ("user" :: Text), "content" .= map block results]
   where
@@ -112,12 +115,49 @@ toolResults results = object ["role" .= ("user" :: Text), "content" .= map block
       object
         ( [ "type" .= ("tool_result" :: Text)
           , "tool_use_id" .= callId (resultCall result)
-          , "content" .= [text (TE.decodeUtf8Lenient (BL.toStrict (encode (resultValue result)))), text (resultLeft result)]
+          , "content" .= [text (toolText (resultCall result) (resultValue result)), text (resultLeft result)]
           ]
             <> ["is_error" .= True | isFailure (resultValue result)]
         )
     text :: Text -> Value
     text words' = object ["type" .= ("text" :: Text), "text" .= words']
+
+-- | The text the model reads of a tool's answer to a call, which is its
+-- JSON, cut at 200,000 characters. A cut closes a data block it left open
+-- and adds a line that says so and, when the call gives a range, a prefix
+-- or words, asks the model to narrow its request.
+toolText :: Call -> Value -> Text
+toolText call value
+  | T.null rest = shown
+  | otherwise = shown <> closing <> "\n[The answer was cut here." <> narrow <> "]"
+  where
+    (shown, rest) = splitAnswer value
+    -- No data block's text holds a data tag, so the block of the last
+    -- opening tag is open when no closing tag follows it. In JSON the line
+    -- break before a closing tag is escaped.
+    (opened, after) = T.breakOnEnd "<data" shown
+    closing = if T.null opened || "</data>" `T.isInfixOf` after then "" else "\\n</data>"
+    narrow = if any (`hasMember` callInput call) narrowingFields then " Narrow the request." else ""
+
+-- | The input fields that ask for less: read_file and read_run_log take a
+-- range, list_files a prefix and search_code words. The other tools take
+-- nothing that asks for less.
+narrowingFields :: [KeyMap.Key]
+narrowingFields = ["start_line", "prefix", "words"]
+
+-- | Whether 'toolText' cuts a tool's answer.
+isCut :: Value -> Bool
+isCut = not . T.null . snd . splitAnswer
+
+-- | A tool's answer as JSON, split at 200,000 characters, where 'toolText'
+-- cuts it: room for a whole proposal or delivery report, which the model
+-- cannot read in parts.
+splitAnswer :: Value -> (Text, Text)
+splitAnswer = T.splitAt 200_000 . jsonText
+
+-- | A value's JSON as text.
+jsonText :: ToJSON a => a -> Text
+jsonText = TE.decodeUtf8Lenient . BL.toStrict . encode
 
 -- | What a tool answers when it could not do what was asked.
 failure :: Text -> Value
