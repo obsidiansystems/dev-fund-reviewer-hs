@@ -57,6 +57,12 @@ spec = do
     it "fails a path that no tree holds when every delivered tree was read" $
       map checkStatus (pathChecks Map.empty ["src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"])])
         `shouldBe` [Fail]
+    it "counts a document named in lower case with no folder that a tree holds, and leaves one it lacks unverified rather than missing" $
+      map checkStatus (pathChecks Map.empty ["scheme.md", "version.txt"] [] [(delivered "acme/sdk", Just ["docs/scheme.md"])])
+        `shouldBe` [Pass, Unverified]
+    it "lists a document named in lower case with no folder among the paths not known while a delivered tree could not be read" $
+      map checkDetail (pathChecks Map.empty ["version.txt"] [] [(delivered "acme/sdk", Just ["README.md"]), (delivered "acme/cli", Nothing)])
+        `shouldBe` ["The delivery report names version.txt, which is not in acme/sdk at 0123456789ab; the delivered code of acme/cli could not be read."]
   describe "licenseChecks" $
     it "leaves the license of a delivered tree that could not be read unverified" $
       map checkStatus (licenseChecks Map.empty [(delivered "acme/cli", Nothing)]) `shouldBe` [Unverified]

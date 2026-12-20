@@ -7,8 +7,10 @@ module Dfreview.Checks.Paths
   , licenseFile
   , isReadme
   , isCodePath
+  , mayBeServed
   ) where
 
+import Data.Char (isUpper)
 import Data.List (nub)
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
@@ -54,6 +56,17 @@ trimPunctuation =
     . T.strip
   where
     around = ",;:()[]{}<>\"'" :: String
+
+-- | Whether a path is a document named in lower case with no folder, as
+-- @version.txt@ is. Such a file may be one that a deployment serves or a
+-- build writes rather than one the repository holds, so a tree without it
+-- leaves it unverified rather than missing; a tree that holds it still
+-- counts it.
+mayBeServed :: Text -> Bool
+mayBeServed path =
+  T.all (/= '/') path
+    && not (T.any isUpper (T.take 1 path))
+    && T.toLower (T.pack (takeExtension (T.unpack path))) `elem` [".md", ".markdown", ".txt"]
 
 dropDotSlash :: Text -> Text
 dropDotSlash text =

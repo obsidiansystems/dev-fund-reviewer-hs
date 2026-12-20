@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Ci (ciChecks)
 import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, unreadRepos)
-import Dfreview.Checks.Paths (candidatePaths, licenseFile, pathInFiles)
+import Dfreview.Checks.Paths (candidatePaths, licenseFile, mayBeServed, pathInFiles)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (codeSpans, ownText)
 import Dfreview.Text (plural, sentenceList)
@@ -37,17 +37,20 @@ reportPaths input =
 -- front; that prefix is not part of the path in the tree. While a delivered
 -- tree could not be read, or the cited version of a delivered repository
 -- could not be looked up, a path the others do not hold may be in it, so
--- it is unverified rather than missing.
+-- it is unverified rather than missing. So is a document named in lower
+-- case with no folder that no tree holds ('mayBeServed').
 pathChecks :: Rules -> [Text] -> [Text] -> [(Target, Maybe [FilePath])] -> [Check]
 pathChecks _ _ _ [] = []
 pathChecks rules named unresolved trees
   | null named = []
-  | otherwise = passChecks <> failChecks <> unreadChecks
+  | otherwise = passChecks <> failChecks <> unreadChecks <> servedChecks
   where
     readable = [(target, files) | (target, Just files) <- trees]
     unread = unreadRepos trees unresolved
     found = [path | path <- named, holds path]
-    missing = [path | path <- named, not (holds path)]
+    missing = [path | path <- named, not (holds path), path `notElem` served]
+    -- with every tree read, a document that may be served is still not known
+    served = [path | null unread, path <- named, not (holds path), mayBeServed path]
     holds path = any (\(_, files) -> pathInFiles files (stripRepoPrefix path readable)) readable
     at = deliveredAt readable
     passChecks =
@@ -84,6 +87,13 @@ pathChecks rules named unresolved trees
             <> " could not be read."
       | not (null missing)
       , not (null unread)
+      ]
+    servedChecks =
+      [ check rules "MS-FILES" Unverified (plural (length served) "document" <> " not known") $
+          "The delivery report names "
+            <> mentioned served
+            <> ", which no delivered tree holds; such a document may be one a deployment serves or a build writes."
+      | not (null served)
       ]
     isAre = if length missing == 1 then "is" else "are"
 
