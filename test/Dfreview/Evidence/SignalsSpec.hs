@@ -164,6 +164,24 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalVersionsStated (factsOf (reviewOf [] "The SDK is delivered." []) []){factsReadmes = Map.fromList [("acme/sdk", "A Rust SDK for the ledger.")]}
         `shouldBe` No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
 
+  describe "the signal that the README agrees with the delivery" $ do
+    it "reads a sentence on work still to come as stale only when it names a release or a milestone" $ do
+      readme "The V1 lane is for assets that have not yet published V2 interfaces." `shouldBe` Yes "a README with no stale status line"
+      readme "The crates.io release is not yet out." `shouldBe` No "The README says, on line 1: \"The crates.io release is not yet out.\", that the work is still to come."
+
+    it "quotes the sentence of a long line that says the release is still to come" $
+      readme "> **Status: Milestone 1 code-complete.** Every deliverable is verified. The remaining step before the submission is the first crates.io release."
+        `shouldBe` No "The README says, on line 1: \"The remaining step before the submission is the first crates.io release.\", that the work is still to come."
+
+    it "reads a sentence wrapped over lines, also in a quote, whole and from the line it starts on, and no heading, code fence or list item into another" $ do
+      readme "The SDK is ready.\nThe crates.io release is\nnot yet out." `shouldSatisfy` noWith "on line 2: \"The crates.io release is not yet out.\""
+      readme "## Status\nThe crates.io release is not yet out.\n```\nnpm test\n```\nThe npm release is not yet out." `shouldSatisfy` noWith "on line 2: \"The crates.io release is not yet out.\"; on line 6: \"The npm release is not yet out.\""
+      readme "> **Status:** the npm release\n> is not yet out." `shouldSatisfy` noWith "on line 1: \"**Status:** the npm release is not yet out.\""
+      readme "- Publish to npm\n- TODO: write the guide" `shouldBe` Yes "a README with no stale status line"
+
+    it "cannot tell when no README was read" $
+      signal SignalDocsMatch (factsOf (reviewOf [] "The SDK is delivered." []) []) `shouldBe` CannotTell
+
   describe "the signal that a paragraph on security has something a reader can open" $ do
     it "credits a paragraph on the security review that holds a link" $
       signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
@@ -418,6 +436,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     deploymentUrl criterion body = signal SignalDeploymentUrl (factsOf (reviewOf [criterion] body []) [])
     nodeSteps body = signal SignalNodeSteps (factsOf (reviewOf [] body []) [])
     docs body = signal SignalDocsEntry (factsOf (reviewOf [] body []) [])
+    readme body = signal SignalDocsMatch (factsOf (reviewOf [] "" []) []){factsReadmes = Map.fromList [("acme/sdk", body)]}
+    -- whether the answer is No, with these words in its reason
+    noWith quote = \case
+      No why -> quote `T.isInfixOf` why
+      _ -> False
     adopters criteria body = signal SignalAdopters (factsOf (reviewOf criteria body []) [])
     noParty = No "The criteria count apps or validators, and fewer than two party IDs are given for them."
     -- the adopters of a report that links two Featured Apps, after these later comments

@@ -21,6 +21,7 @@ import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (linkCitations)
+import Dfreview.Checks.Usage (splitSentences)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Link (..), links)
 import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI)
@@ -275,22 +276,65 @@ testFilePattern :: Regex
 testFilePattern = regexI "`[^`]*(?:\\btests?/|\\.test\\.|_test\\.|\\.spec\\.)[^`]*`"
 
 -- | The README agrees with the code: no failed MS-NAMES check, and no
--- line of a README that says the work is still to come.
+-- sentence of a README line that says a release or a milestone is still
+-- to come. Code cannot tell when it read no README and checked no names.
 docsMatch :: Facts -> Answer
 docsMatch facts
   | failedOf facts "MS-NAMES" = No (maybe "" checkDetail (firstCheckOf (checksOf facts "MS-NAMES")))
   | not (null stale) = No ("The README says, on line " <> T.intercalate "; on line " stale <> ", that the work is still to come.")
   | any unverified (checksOf facts "MS-NAMES") = CannotTell
+  | Map.null (factsReadmes facts) && not (passedOf facts "MS-NAMES") = CannotTell
   | otherwise = Yes "a README with no stale status line"
   where
     stale = concatMap staleLines (Map.toList (factsReadmes facts))
     unverified check = checkStatus check == Unverified
     staleLines (_, readme) =
-      [ T.pack (show line) <> ": \"" <> T.take 160 lineText <> "\""
-      | (line, lineText) <- zip [1 :: Int ..] (T.lines readme)
-      , matches staleStatusPattern lineText
+      [ T.pack (show line) <> ": \"" <> T.take 160 sentence <> "\""
+      | (line, sentence) <- readmeSentences readme
+      , matches staleStatusPattern sentence
+      , matches releaseWordsPattern sentence
       ]
 
--- | A line that says the work is still to come.
+-- | Each sentence of a README with the line it starts on. The lines of a
+-- paragraph are read as one text, without the marks of a quote, so that a
+-- sentence wrapped over lines is read whole. A blank line ends a
+-- paragraph, and a heading, a list item, a table row or a code fence
+-- starts one. A heading or a code fence is a paragraph of its own.
+readmeSentences :: Text -> [(Int, Text)]
+readmeSentences readme = concatMap sentencesOf (paragraphs (zip [1 ..] (map unquote (T.lines readme))))
+  where
+    unquote line = maybe line T.stripStart (T.stripPrefix ">" (T.stripStart line))
+    paragraphs numbered = case dropWhile (blank . snd) numbered of
+      [] -> []
+      first : rest
+        | matches loneLinePattern (snd first) -> [first] : paragraphs rest
+        | otherwise -> let (more, after) = break ends rest in (first : more) : paragraphs after
+    ends (_, line) = blank line || matches blockStartPattern line
+    blank = T.null . T.strip
+    -- each sentence with the line its first word is on
+    sentencesOf paragraph = zip [n | n : _ <- map (`drop` wordLines) starts] sentences
+      where
+        wordLines = [n | (n, line) <- paragraph, _ <- T.words line]
+        sentences = splitSentences (T.unwords (concatMap (T.words . snd) paragraph))
+        starts = scanl (+) 0 (map (length . T.words) sentences)
+
+-- | A line that starts a block of its own: a heading, a list item, a table
+-- row or a code fence.
+blockStartPattern :: Regex
+blockStartPattern = regex "^\\s*(?:#|\\||[-*+]\\s|\\d+[.)]\\s|```|~~~)"
+
+-- | A line that is a block of its own: a heading or a code fence.
+loneLinePattern :: Regex
+loneLinePattern = regex "^\\s*(?:#|```|~~~)"
+
+-- | Words that say the work is still to come.
 staleStatusPattern :: Regex
 staleStatusPattern = regexI "\\b(remaining|todo|not yet|coming soon|wip|work in progress)\\b"
+
+-- | A release or a milestone, or where a release goes. Only a sentence that
+-- names one is read as stale: words on work still to come may be about
+-- other work, as "assets that have not yet published V2 interfaces", and
+-- code cannot tell such a sentence from one about the delivery, as "The
+-- withdraw flow is not yet implemented.", which is not read either.
+releaseWordsPattern :: Regex
+releaseWordsPattern = regexI "\\b(release\\w*|crates\\.io|npm|pypi|milestone|mainnet|testnet)\\b"
