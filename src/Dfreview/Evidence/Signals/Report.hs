@@ -158,26 +158,32 @@ proposalPrText facts = case specProposal (contextSpec (factsContext facts)) of
 -- | A build or test command, in the report or the README, or a link to a
 -- README section of steps. A command is one in the text's own words, or
 -- one that only code can hold. Code cannot tell when the steps may be in
--- docs it did not read: a README the report names when none was read, a
--- README that could not be read, or a docs site the report links.
+-- docs it did not read ('unreadDocs').
 testSteps :: Facts -> Answer
 testSteps facts
   | Just command <- stepsIn (allText facts) = Yes ("a build or test command (" <> command <> ")")
   | Just command <- stepsIn (readmeText facts) = Yes ("a build or test command in the README (" <> command <> ")")
   | matches readmeStepsPattern (allText facts) = Yes "a link to a README section of steps"
-  | Map.null (factsReadmes facts) && hasReadmeLink facts = CannotTell
-  | not (null (factsUnreadReadmes facts)) = CannotTell
-  | any (matches docsSitePattern . linkUrl) (links (allText facts)) = CannotTell
+  | unreadDocs facts = CannotTell
   | otherwise = No "No build or test command is given, in the report or the README."
-  where
-    hasReadmeLink = matches readmeWordPattern . allText
+
+-- | Whether what a signal looks for may be in docs the review did not
+-- read: a README the report names when none was read, a README that could
+-- not be read, or a docs site the report links.
+unreadDocs :: Facts -> Bool
+unreadDocs facts =
+  (Map.null (factsReadmes facts) && matches readmeWordPattern (allText facts))
+    || not (null (factsUnreadReadmes facts))
+    || any (matches docsSitePattern . linkUrl) (links (allText facts))
 
 -- | The versions of Daml, Canton, Daml-LF and the toolchains the report
--- and the README state.
+-- and the README state. Code cannot tell when they may be in docs it did
+-- not read ('unreadDocs').
 versionsStated :: Facts -> Answer
 versionsStated facts
-  | null said = No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
-  | otherwise = Yes ("versions (" <> sentenceList said <> ")")
+  | not (null said) = Yes ("versions (" <> sentenceList said <> ")")
+  | unreadDocs facts = CannotTell
+  | otherwise = No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
   where
     said = take 3 (concatMap versionsIn [allText facts, readmeText facts])
     versionsIn text = statedVersions text <> toolchainVersions text

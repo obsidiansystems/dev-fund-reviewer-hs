@@ -148,6 +148,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalVersionsStated (factsOf (reviewOf [] "Cargo.toml sets the rust-version, Rust **1.88**, and the CLI needs Go 1.22 and Node.js 22+." []) [])
         `shouldBe` Yes "versions (Rust 1.88, Go 1.22 and Node.js 22)"
 
+    it "cannot tell when the versions may be in docs it did not read: a README the report names, one that could not be read, or a docs site" $ do
+      signal SignalVersionsStated (factsOf (reviewOf [] "Install it as the README says." []) []) `shouldBe` CannotTell
+      signal SignalVersionsStated (factsOf (reviewOf [] "The SDK is delivered." [guessed]) []){factsUnreadReadmes = ["acme/sdk"]} `shouldBe` CannotTell
+      signal SignalVersionsStated (factsOf (reviewOf [] "Compatibility: https://acme.github.io/sdk/compatibility" []) []) `shouldBe` CannotTell
+
   describe "the signal that a paragraph on security has something a reader can open" $ do
     it "credits a paragraph on the security review that holds a link" $
       signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
