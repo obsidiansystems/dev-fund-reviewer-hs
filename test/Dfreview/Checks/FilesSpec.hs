@@ -25,6 +25,8 @@ spec = do
       candidatePaths ["proposals/2026-10-my-grant.md", "rfps/rfp.md"] `shouldBe` []
     it "drops a web address" $
       candidatePaths ["https://example.com/src/Main.hs"] `shouldBe` []
+    it "keeps the dot that starts a folder's name, and drops the ./ in front of a path" $
+      candidatePaths [".github/workflows/ci.yml", "./src/Main.hs"] `shouldBe` [".github/workflows/ci.yml", "src/Main.hs"]
   describe "pathInFiles" $ do
     it "matches a path exactly" $
       pathInFiles ["src/Main.hs", "README.md"] "src/Main.hs" `shouldBe` True

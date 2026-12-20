@@ -42,11 +42,15 @@ cleanPath token
     path = T.dropWhileEnd (== '/') withoutPrefix
     segments = T.splitOn "/" path
 
--- | The words around a path in prose: quotes, brackets and a full stop.
+-- | The words around a path in prose: quotes, brackets and a full stop
+-- after it. A dot in front is the name's own, as in @.github@.
 trimPunctuation :: Text -> Text
 trimPunctuation =
-  T.dropAround (\c -> c `elem` (".,;:()[]{}<>\"'" :: String))
+  T.dropWhileEnd (`elem` ('.' : around))
+    . T.dropWhile (`elem` around)
     . T.strip
+  where
+    around = ",;:()[]{}<>\"'" :: String
 
 dropDotSlash :: Text -> Text
 dropDotSlash text =
