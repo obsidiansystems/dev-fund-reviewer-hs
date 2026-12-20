@@ -8,6 +8,9 @@ module Dfreview.Checks.Delivered
   , linkCitations
   , pathCitations
   , citedRefs
+  , versionsWithoutV
+  , unlinkedVersions
+  , publishedVersions
 
     -- * The choice among the ones GitHub has
   , ResolvedRef (..)
@@ -29,13 +32,13 @@ module Dfreview.Checks.Delivered
 
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
 import Data.Either (fromRight, partitionEithers)
-import Data.List (sortOn)
-import Data.Maybe (catMaybes, listToMaybe)
+import Data.List (nub, sortOn)
+import Data.Maybe (catMaybes, isNothing, listToMaybe)
 import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime)
-import Dfreview.Checks.Url (linksInto)
+import Dfreview.Checks.Url (linksInto, repoOf)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (GhError (..), GitHub (..), describeError, ghGet)
 import Dfreview.Markdown (Heading (..), Link (..), headings, links)
@@ -45,7 +48,8 @@ import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (ReportComment (..), Target (..))
 
 -- | A tag or commit the report names, and how the report says it:
--- @release v1.2.0@, @commit abc012345678@, @tag v1.2.0@.
+-- @release v1.2.0@, @commit abc012345678@, @tag v1.2.0@, or @version 1.2.0@
+-- for a version it states with no leading v.
 data CitedRef = CitedRef
   { citedRefName :: Text
   , citedRefHow :: Text
@@ -116,6 +120,70 @@ citedRefs repo reportLinks reportText = foldl' keep [] (linkCitationsOf <> textC
       , not (null (linksInto repo linked))
       , v <- textVersions section
       ]
+
+-- | The tags the versions that the report's words cite for a repository
+-- ('citedRefs') may also be: each without its leading v, with the
+-- citation's words. A version a release link cites too is the tag the link
+-- names, so it is left out.
+versionsWithoutV :: Text -> [Text] -> Text -> [CitedRef]
+versionsWithoutV repo reportLinks reportText =
+  [citation (T.drop 1 (citedRefName ref)) (citedRefHow ref) | ref <- citedRefs repo [] reportText, ref `elem` cited]
+  where
+    cited = citedRefs repo reportLinks reportText
+
+-- | The tags a version of the report's words may be, with the v and
+-- without, in each section that links no repository, from a heading to
+-- the next: such a version, as in "all repositories are tagged v1.0.0",
+-- may be any repository's.
+unlinkedVersions :: Text -> [CitedRef]
+unlinkedVersions reportText =
+  nub
+    [ citation name ("tag " <> version)
+    | (section, linked) <- cutBefore (map headingLine (headings reportText)) reportText
+    , all (isNothing . repoOf) linked
+    , version <- textVersions section
+    , name <- [version, T.drop 1 version]
+    ]
+
+-- | The tags a version the report states for a repository may be, with a
+-- leading v and without: a version written with none, as @0.4.0@ in
+-- "three libraries are published to npm (0.4.0)", in a paragraph that
+-- links the repository and says something is published, released or
+-- tagged. A version in another paragraph may be another repository's, and
+-- one after a product's name ('productName'), as in @Canton 3.5.7@, is
+-- that product's.
+publishedVersions :: Text -> Text -> [CitedRef]
+publishedVersions repo reportText =
+  nub
+    [ citation name ("version " <> version)
+    | (paragraph, linked) <- cutBefore blankLines reportText
+    , not (null (linksInto repo linked))
+    , matches statedWord paragraph
+    , [named, version] <- allCaptures bareVersion paragraph
+    , T.null named
+    , name <- ["v" <> version, version]
+    ]
+  where
+    blankLines = [n | (n, line) <- zip [1 ..] (T.lines reportText), T.null (T.strip line)]
+
+-- | A word that says a version is out: published, released or tagged.
+statedWord :: Regex
+statedWord = regexI "\\b(?:published|released|tagged)\\b"
+
+-- | A version with no leading v, and the product's name it follows, if
+-- any. What stands around the version keeps an address, a package
+-- version, a file name, a pre-release or a longer number from counting.
+bareVersion :: Regex
+bareVersion = regex (productName <> "?(?<![\\w.@/-])([0-9]+\\.[0-9]+\\.[0-9]+)(?![\\w-]|\\.[0-9a-zA-Z])")
+
+-- | The name of a product right before its version, with the blanks after
+-- it, as a pattern's group: a word that starts with a capital inside a
+-- sentence, as @Canton@ in @run against Canton 3.5.7@. The first word of a
+-- line, also after a list's or a quote's mark, and the one after a full
+-- stop, an exclamation mark or a question mark and a blank may be any
+-- word, as @Version@ in @Version 0.4.0 is published@, so they are no name.
+productName :: Text
+productName = "((?<!^|^[-*+>]\\s|[.!?]\\s)\\b[A-Z][\\w.-]*\\s+)"
 
 -- | The parts of a text cut before each of the given lines, which come
 -- in order, each with the addresses of the links that start in it.
@@ -289,20 +357,31 @@ instance FromJSON SuitePage where
 -- commits the report cites, the check fails, unless they are all release
 -- links, which MS-EVIDENCE fails.
 --
+-- A version the report states with no leading v ('publishedVersions') is
+-- looked up as a tag too, and fixes the code as a citation does. It names
+-- no tag, so the check does not fail when the repository has none for it.
+-- The same holds for a version of a section that links no repository
+-- ('unlinkedVersions'), which is looked up for every repository, as it
+-- may be any one's.
+-- A version the report's words cite is looked up without its leading v
+-- too ('versionsWithoutV') and stands for the citation, so the check fails
+-- only when the repository has the tag in neither spelling.
+--
 -- A citation GitHub could not be read for may be the delivered one: the
 -- check is then unverified and names it, and no branch head is guessed in
 -- its place.
 deliveredTarget :: Rules -> GitHub -> UTCTime -> Text -> [Text] -> Text -> [ReportComment] -> IO (Target, Check)
 deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
   let cited = citedRefs repo reportLinks reportText
-  (unread, found) <- partitionEithers <$> mapM (lookupRef gh repo) cited
+      stated = nub [ref | ref <- publishedVersions repo reportText <> versionsWithoutV repo reportLinks reportText <> unlinkedVersions reportText, citedRefName ref `notElem` map citedRefName cited]
+  (unread, found) <- partitionEithers <$> mapM (lookupRef gh repo) (cited <> stated)
   let resolved = catMaybes found
   case chooseRef reportAt resolved of
     Just pick -> do
       shownByGitHub <- commitShownBeforeReport gh reportAt repo (resolvedSha pick)
       pure (citedTarget rules repo unread pick (shownByGitHub || reportNamesSha reports (resolvedSha pick)))
     Nothing
-      | null unread -> guessedTarget rules repo cited resolved <$> headAtReport gh repo reportAt
+      | null unread -> guessedTarget rules repo cited [ref | ref <- resolved, citedRefHow (resolvedCited ref) `elem` map citedRefHow cited] <$> headAtReport gh repo reportAt
       | otherwise -> pure (unreadTarget rules repo unread)
 
 -- | Whether a report comment contains the commit's full hash. Nobody can
@@ -354,11 +433,12 @@ unreadTarget rules repo unread =
   , check rules "MS-REF" Unverified repo ("The delivery report names " <> notLookedUp repo unread "the delivered version is not known and its code was not checked")
   )
 
--- | The citations GitHub could not be read for, what follows from that,
--- and why the first one could not be read.
+-- | The citations GitHub could not be read for, each named once (a version
+-- is tried with a leading v and without), what follows from that, and why
+-- the first one could not be read.
 notLookedUp :: Text -> [(CitedRef, Text)] -> Text -> Text
 notLookedUp repo unread consequence =
-  sentenceList (map (citedRefHow . fst) unread)
+  sentenceList (nub (map (citedRefHow . fst) unread))
     <> ", which could not be looked up in "
     <> repo
     <> ", so "
@@ -419,5 +499,5 @@ whyGuessed repo cited resolved
       "The delivery report names " <> sentenceList (map citedRefHow cited) <> ", which " <> repo <> " does not have."
   | otherwise =
       "The delivery report names "
-        <> sentenceList (map (citedRefHow . resolvedCited) resolved)
+        <> sentenceList (nub (map (citedRefHow . resolvedCited) resolved))
         <> ", but the commit there was made after the report."

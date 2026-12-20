@@ -10,7 +10,7 @@ import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, guessedTarget, noSuchRef, pushedHead, suiteBeforeReport, unreadTarget, whyGuessed)
+import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, guessedTarget, noSuchRef, publishedVersions, pushedHead, suiteBeforeReport, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
 import Dfreview.GitHub (GhError (..))
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (Target (..))
@@ -75,6 +75,46 @@ spec = do
     it "leaves out a link into another repository" $
       map citedRefName (citedRefs "acme/sdk" ["https://github.com/acme/cli/releases/tag/v2.0.0"] "") `shouldBe` []
 
+  describe "versionsWithoutV" $
+    it "takes a version the report's words cite for the repository without its leading v, with the citation's words, but not one a release link cites too" $
+      versionsWithoutV "acme/sdk" ["https://github.com/acme/sdk/releases/tag/v1.2.0"] "The SDK at https://github.com/acme/sdk is tagged v1.1.0 and released as v1.2.0."
+        `shouldBe` [CitedRef "1.1.0" "tag v1.1.0"]
+
+  describe "unlinkedVersions" $
+    it "takes a version of a section that links no repository, with the v and without, and none of a section that links one" $ do
+      let report =
+            T.unlines
+              [ "All repositories are tagged `v1.0.0`."
+              , ""
+              , "## SDK"
+              , ""
+              , "The SDK at https://github.com/acme/sdk is tagged v1.1.0."
+              ]
+      unlinkedVersions report `shouldBe` [CitedRef "v1.0.0" "tag v1.0.0", CitedRef "1.0.0" "tag v1.0.0"]
+
+  describe "publishedVersions" $ do
+    it "takes a version with no leading v that a paragraph linking the repository says is published, with the v and without" $
+      publishedVersions "acme/kit" "The kit is at https://github.com/acme/kit. Three libraries are published to npm (0.4.0):"
+        `shouldBe` [CitedRef "v0.4.0" "version 0.4.0", CitedRef "0.4.0" "version 0.4.0"]
+
+    it "leaves out a version of a paragraph that links another repository, and one after a product's name" $ do
+      let report =
+            T.unlines
+              [ "The kit is at https://github.com/acme/kit. Three libraries are published to npm (0.4.0)."
+              , ""
+              , "The node is at https://github.com/acme/node, published to npm and run against Canton 3.5.7."
+              ]
+      publishedVersions "acme/node" report `shouldBe` []
+
+    it "takes a version after the first word of a line, a list item or a sentence, which may be any word, as Version in Version 0.4.0" $ do
+      let found = [CitedRef "v0.4.0" "version 0.4.0", CitedRef "0.4.0" "version 0.4.0"]
+      publishedVersions "acme/kit" "The kit is at https://github.com/acme/kit. Version 0.4.0 of it is published." `shouldBe` found
+      publishedVersions "acme/kit" "The kit is at https://github.com/acme/kit.\n- Released 0.4.0 to npm." `shouldBe` found
+
+    it "leaves out a version of a paragraph that says nothing is published, released or tagged, and one that is part of an address, a package, a file name, a pre-release or a longer number" $ do
+      publishedVersions "acme/kit" "**Repo:** https://github.com/acme/kit\n**Release:** every library is at `0.4.0`." `shouldBe` []
+      publishedVersions "acme/kit" "The kit, https://github.com/acme/kit, is published: see https://example.com/0.4.0, @acme/kit@0.4.0, kit-0.4.0.tgz, 0.4.0-beta.1 and 0.4.0.1." `shouldBe` []
+
   describe "chooseRef" $ do
     it "takes the newest citation whose commit was made by the report" $ do
       let older = pick "v1.0.0" "aaa" (at "2026-01-01T00:00:00Z")
@@ -106,15 +146,23 @@ spec = do
       whyGuessed "acme/sdk" cited [pick "v1.4.0" "ccc" (at "2026-01-10T00:00:00Z")]
         `shouldBe` "The delivery report names tag v1.4.0, but the commit there was made after the report."
 
+    it "names a cited version once when the repository has it with the v and without, made after the report" $
+      whyGuessed "acme/sdk" cited [pick "v1.4.0" "ccc" (at "2026-01-10T00:00:00Z"), ResolvedRef (CitedRef "1.4.0" "tag v1.4.0") "ddd" (at "2026-01-11T00:00:00Z")]
+        `shouldBe` "The delivery report names tag v1.4.0, but the commit there was made after the report."
+
   describe "citedTarget" $
     it "leaves the check unverified when another citation could not be looked up, though GitHub shows the chosen one" $
       checkStatus (snd (citedTarget Map.empty "acme/sdk" unread (pick "v1.2.0" "bbb" (at "2026-01-03T00:00:00Z")) True))
         `shouldBe` Unverified
 
-  describe "unreadTarget" $
+  describe "unreadTarget" $ do
     it "says the delivered version is not known when a citation could not be looked up" $
       checkDetail (snd (unreadTarget Map.empty "acme/sdk" unread))
         `shouldBe` "The delivery report names tag v1.4.0, which could not be looked up in acme/sdk, so the delivered version is not known and its code was not checked: GitHub answered 502: Bad Gateway"
+
+    it "names a version once when it could be looked up with neither spelling" $
+      checkDetail (snd (unreadTarget Map.empty "acme/sdk" [(CitedRef "v0.4.0" "version 0.4.0", "GitHub answered 502: Bad Gateway"), (CitedRef "0.4.0" "version 0.4.0", "GitHub answered 502: Bad Gateway")]))
+        `shouldBe` "The delivery report names version 0.4.0, which could not be looked up in acme/sdk, so the delivered version is not known and its code was not checked: GitHub answered 502: Bad Gateway"
 
   describe "suiteBeforeReport" $ do
     it "finds a check suite in GitHub's answer that was created by the time of the report" $
