@@ -7,18 +7,16 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Input (CheckInput)
 import Dfreview.Checks.Links (Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullCode, pullVerdict, webFindings, wholeRepository)
+import Dfreview.Checks.TestInput (inputOnDisk)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, linksInto, needsRefNames, splitRef)
-import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (check)
-import Dfreview.GitHub (PullState (..), newGitHub)
-import Dfreview.Http (Response (..), newHttp)
+import Dfreview.GitHub (PullState (..))
+import Dfreview.Http (Response (..))
 import Dfreview.Markdown (Link (..))
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
-import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), ReportComment (..), SpecSource (..), Target (..))
-import Dfreview.Types.Milestone qualified as Milestone
-import Dfreview.Workspace (localWorkspace)
+import Dfreview.Types.Milestone (Target (..))
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -226,50 +224,16 @@ classifyLinkSpec = do
     classifyLink "https://github.com/canton-foundation/canton-dev-fund/issues/12#issuecomment-345"
       `shouldBe` LinkIssueComment "canton-foundation/canton-dev-fund" 345
 
--- | What the checks are given: no rules, limits of zero, no report and no
--- delivered code.
+-- | What the checks are given: no rules, no report and no delivered code.
 checkInput :: IO CheckInput
-checkInput = do
-  gitHub <- newGitHub
-  http <- newHttp 1000
-  workspace <- localWorkspace "." []
-  pure
-    CheckInput
-      { inputRules = Map.empty
-      , inputLimits = ReadLimits 0 0 0
-      , inputGitHub = gitHub
-      , inputHttp = http
-      , inputContext = Context (IssueRef 7 "Milestone 2" "https://github.com/canton-foundation/canton-dev-fund/issues/7" Open "") (Milestone.Spec FromProposal Nothing [] [] Nothing [] Nothing []) [] [] [] []
-      , inputWorkspace = workspace
-      , inputGrantees = []
-      , inputUnresolved = []
-      }
+checkInput = inputOnDisk [] []
 
 -- | What the checks are given when acme/tool is delivered, its files in a
--- folder, and the delivery report links these addresses. A read of GitHub
--- or of the web fails here, which leaves its link unverified.
+-- folder, and the delivery report links these addresses. GitHub and the web
+-- have nothing here.
 inputOf :: FilePath -> [Text] -> IO CheckInput
-inputOf folder cited = do
-  workspace <- localWorkspace folder [("acme/tool", folder)]
-  pure
-    CheckInput
-      { inputRules = Map.empty
-      , inputLimits = ReadLimits{readLinksPerReport = 80, readReposPerReport = 3, readBodyBytes = 1000}
-      , inputGitHub = error "no link of this report is looked up on GitHub"
-      , inputHttp = error "no link of this report is opened"
-      , inputContext =
-          Context
-            { contextIssue = error "linkChecks does not read contextIssue"
-            , contextSpec = error "linkChecks does not read contextSpec"
-            , contextDelivery = [ReportComment{reportId = 0, reportAuthor = "acme", reportCreatedAt = onDay 10, reportEditedAt = Nothing, reportUrl = "", reportBody = T.unlines cited}]
-            , contextLater = []
-            , contextOthers = []
-            , contextTargets = [Target{targetRepo = "acme/tool", targetSha = "0123456789abcdef0123456789abcdef01234567", targetHow = "", targetGuessed = False, targetBeforeReport = True}]
-            }
-      , inputWorkspace = workspace
-      , inputGrantees = ["acme"]
-      , inputUnresolved = []
-      }
+inputOf folder cited =
+  inputOnDisk [T.unlines cited] [(Target{targetRepo = "acme/tool", targetSha = "0123456789abcdef0123456789abcdef01234567", targetHow = "", targetGuessed = False, targetBeforeReport = True}, folder)]
 
 -- | Midnight of a day of October 2026.
 onDay :: Int -> UTCTime

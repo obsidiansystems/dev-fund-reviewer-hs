@@ -1,0 +1,76 @@
+-- | What the code checks read of a review, and what they say of it, for the
+-- specs. A review is a delivery report and the delivered commits, and a
+-- GitHub in memory answers the reads of GitHub and of the web.
+module Dfreview.Checks.TestInput (checking, inputOnDisk, sdk, outcome) where
+
+import Data.Aeson (Value (..))
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Time (UTCTime (..), fromGregorian)
+import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Config.Limits (ReadLimits (..))
+import Dfreview.GitHub (GitHub)
+import Dfreview.StandIn (Answers, answering, asking, commentAddress, issueAddress, webReader)
+import Dfreview.Types.Check (Check (..), Status)
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), ReportComment (..), Spec (..), SpecSource (..), Target (..))
+import Dfreview.Workspace (localWorkspace)
+
+-- | What these checks give for a review whose delivery report is these
+-- comments and which delivers these commits, when GitHub and the web answer
+-- so, and the paths they asked for.
+checking :: (CheckInput -> IO a) -> [Text] -> [Target] -> Answers -> IO (a, [Text])
+checking checks report targets answer = asking answer $ \gh -> checks =<< testInput gh report targets
+
+-- | The input of the checks of a review whose delivery report is these
+-- comments, which grantee-one posted on 5 January 2026, and which delivers
+-- these commits, with no delivered code on disk.
+testInput :: GitHub -> [Text] -> [Target] -> IO CheckInput
+testInput gh report targets = do
+  workspace <- localWorkspace "" []
+  pure
+    CheckInput
+      { inputRules = Map.empty
+      , inputLimits = ReadLimits{readLinksPerReport = 80, readReposPerReport = 6, readBodyBytes = 100_000}
+      , inputGitHub = gh
+      , inputHttp = webReader gh
+      , inputContext =
+          Context
+            { contextIssue = IssueRef{issueRefNumber = issue, issueRefTitle = "Milestone 1", issueRefUrl = issueAddress issue, issueRefState = Open, issueRefBody = ""}
+            , contextSpec = Spec{specSource = FromProposal, specMilestone = Just "1", specCriteria = [], specNotJudged = [], specProposal = Nothing, specChampionLines = [], specOrganization = Nothing, specNotes = []}
+            , contextDelivery = zipWith comment [1 ..] report
+            , contextLater = []
+            , contextOthers = []
+            , contextTargets = targets
+            }
+      , inputWorkspace = workspace
+      , inputGrantees = ["grantee-one"]
+      , inputUnresolved = []
+      }
+  where
+    issue = 7
+    comment ident body =
+      ReportComment
+        { reportId = ident
+        , reportAuthor = "grantee-one"
+        , reportCreatedAt = UTCTime (fromGregorian 2026 1 5) 0
+        , reportEditedAt = Nothing
+        , reportUrl = commentAddress issue ident
+        , reportBody = body
+        }
+
+-- | That input with the code of each delivered commit in a folder. GitHub
+-- and the web have nothing here.
+inputOnDisk :: [Text] -> [(Target, FilePath)] -> IO CheckInput
+inputOnDisk report delivered = do
+  (gh, _) <- answering (const (404, Null))
+  input <- testInput gh report (map fst delivered)
+  workspace <- localWorkspace "" [(targetRepo target, folder) | (target, folder) <- delivered]
+  pure input{inputWorkspace = workspace}
+
+-- | A delivered commit of acme/sdk, named in the report by its release.
+sdk :: Target
+sdk = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
+
+-- | The status and the sentence of a check.
+outcome :: Check -> (Status, Text)
+outcome check = (checkStatus check, checkDetail check)
