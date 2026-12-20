@@ -1,15 +1,20 @@
--- | Tests of attestation discovery and of reading a posted test log.
+-- | Tests of attestation discovery, of who posted an attestation, and of
+-- reading a posted test log.
 module Dfreview.Checks.AttestationsSpec (spec) where
 
+import Data.Aeson (Value (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Dfreview.Checks.Attestations (Attestation (..), CiRun (..), commitVerdict, findAttestations, missingCheck, runVerdict)
+import Data.Time (UTCTime (..), fromGregorian)
+import Dfreview.Checks.Attestations (Attestation (..), CiRun (..), attestationChecks, commitVerdict, findAttestations, missingCheck, runVerdict)
+import Dfreview.Checks.TestInput (checking, outcome)
 import Dfreview.Checks.Trace (ciRunOf, logCommits, logTests, testIdent)
 import Dfreview.GitHub (GhError (..))
 import Dfreview.Markdown (Link (..))
+import Dfreview.StandIn (issueComment, milestoneIssue, recorded)
 import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Milestone (Target (..))
-import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
 spec = do
@@ -34,6 +39,34 @@ spec = do
         "An attestation from @alice is [here](https://example.com/letter)."
         [commentLink "https://example.com/letter"]
         `shouldBe` []
+  describe "attestationChecks" $ do
+    -- what the checks say of a report, and the paths they asked for, when
+    -- this is GitHub's answer
+    let said report targets answer = checking (fmap (map outcome) . attestationChecks) [report] targets (const answer)
+        -- the same of a report that gives a comment as reviewer-one's attestation
+        attested = said "An attestation from @reviewer-one: [the comment](https://github.com/canton-foundation/canton-dev-fund/issues/12#issuecomment-345)." []
+        postedBy author = (200, issueComment (UTCTime (fromGregorian 2026 1 4) 0) 12 345 author "I ran the release on our node.")
+        asked = ["/repos/canton-foundation/canton-dev-fund/issues/comments/345"]
+    it "passes an attestation whose comment GitHub records as posted by the account the report names, in other letter case" $
+      attested (postedBy "Reviewer-One")
+        `shouldReturn` ([(Pass, "The comment is by @Reviewer-One, the account the delivery report names.")], asked)
+    it "fails an attestation whose comment GitHub records as posted by another account than the report names" $
+      attested (postedBy "grantee-one")
+        `shouldReturn` ([(Fail, "The delivery report names @reviewer-one, but the comment is by @grantee-one.")], asked)
+    it "leaves an attestation unverified when GitHub does not have its comment" $
+      attested (404, Null)
+        `shouldReturn` ([(Unverified, "the comment could not be read: GitHub does not have it")], asked)
+    it "holds an attestation given as an issue to the account that opened it" $ do
+      (checks, paths) <- said "An attestation from @grantee-one: [the issue](https://github.com/canton-foundation/canton-dev-fund/issues/12)." [] (200, milestoneIssue (UTCTime (fromGregorian 2026 1 4) 0) 12 "The release runs on our node.")
+      map fst checks `shouldBe` [Pass]
+      paths `shouldBe` ["/repos/canton-foundation/canton-dev-fund/issues/12"]
+    it "reads from GitHub the commit a linked Actions run ran at, and holds a test log that names no commit to it" $ do
+      (checks, paths) <- said "The tests pass in [CI](https://github.com/acme/tool/actions/runs/7).\n\n```\ntest result: ok. 2 passed; 0 failed\n```" [delivered] (200, actionsRun)
+      checks
+        `shouldBe` [ (Pass, "GitHub records that the linked CI run ran at commit 0123456789ab, a delivered commit, and succeeded.")
+                   , (Pass, "The posted test log names no commit. The CI run linked beside it ran at commit 0123456789ab, which is a delivered commit.")
+                   ]
+      paths `shouldBe` ["/repos/acme/tool/actions/runs/7"]
   describe "logCommits" $ do
     it "reads the commit a rebuild names" $
       logCommits "HEAD is now at 1234abc Build the client"
@@ -111,6 +144,12 @@ delivered =
     , targetGuessed = False
     , targetBeforeReport = True
     }
+
+-- | GitHub's answer for Actions run 7 of acme/tool, which succeeded at the
+-- delivered commit.
+actionsRun :: Value
+actionsRun =
+  recorded "{\"id\": 7, \"name\": \"CI\", \"head_branch\": \"main\", \"head_sha\": \"0123456789abcdef0123456789abcdef01234567\", \"status\": \"completed\", \"conclusion\": \"success\"}"
 
 cargoLog :: Text
 cargoLog =
