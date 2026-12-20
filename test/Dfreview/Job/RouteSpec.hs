@@ -2,16 +2,22 @@
 module Dfreview.Job.RouteSpec (spec) where
 
 import Control.Exception (AsyncException (UserInterrupt), toException)
-import Data.Aeson (Value (Null), object, (.=))
+import Data.Aeson (Value (Null), object, toJSON, (.=))
 import Data.Maybe (isJust)
 import Data.Text (Text)
+import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime (..))
 import Data.Time.Calendar (fromGregorian)
 import Dfreview.Artifact (outputLine)
-import Dfreview.Job.Route (dailyRuns, outputJson, readFailure)
+import Dfreview.Config (Root (..))
+import Dfreview.Environment (withVariable)
+import Dfreview.Job.Route (dailyRuns, outputJson, readFailure, routeJob)
+import Dfreview.StandIn (Call (..), answering, milestoneIssue)
 import Dfreview.Trigger (Who (..))
 import Dfreview.Types.People (Capacity (..))
 import Dfreview.Types.State (emptyState)
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
 
 spec :: Spec
@@ -36,6 +42,40 @@ spec = do
       map (isJust . readFailure) [toException UserInterrupt, toException (userError "GitHub answered 502")]
         `shouldBe` [False, True]
 
+  describe "routeJob" $
+    it "dispatches the review a listed reviewer's /verify asks for, with its comment and its author, and none for someone neither grantee nor listed reviewer" $ do
+      let verifying listed = routed "issue_comment" "test/fixtures/events/issue_comment.created.verify.json" (listing listed)
+      verifying ["carol-sig"] `shouldReturn` ("runs=" <> outputJson [verify] <> "\nacks=[]\n")
+      verifying [] `shouldReturn` "runs=[]\nacks=[]\n"
+
+-- | The job outputs the route writes for an event of this name, whose
+-- payload is in this file, as GitHub Actions gives them, with dfreview/run
+-- as the start label and GitHub answering as the function says.
+routed :: String -> FilePath -> (Call -> (Int, Value)) -> IO Text
+routed name event answer =
+  withSystemTempDirectory "dfreview-route" $ \dir -> do
+    (gh, _) <- answering answer
+    let variables =
+          [ ("GITHUB_EVENT_NAME", name)
+          , ("GITHUB_EVENT_PATH", event)
+          , ("GITHUB_OUTPUT", dir </> "output")
+          , ("DFREVIEW_APP_SLUG", "dev-fund-reviewer")
+          , ("DFREVIEW_LABEL", "dfreview/run")
+          ]
+    foldr (uncurry withVariable) (routeJob (Root ".") gh) variables
+    TIO.readFile (dir </> "output")
+
+-- | The Fund's repository with a reviewers.yml that lists these logins, and
+-- issue 90001 without comments. It is titled Milestone 2 and names no
+-- proposal, unlike the recorded events' issue, so that no proposal is read.
+listing :: [Text] -> Call -> (Int, Value)
+listing logins call = case callPath call of
+  -- a list is YAML, and JSON is YAML too
+  "/canton-foundation/canton-dev-fund/HEAD/.github/dev-fund-reviewer/reviewers.yml" -> (200, object ["reviewers" .= object ["sig" .= [object ["login" .= login] | login <- logins]]])
+  "/repos/canton-foundation/canton-dev-fund/issues/90001" -> (200, milestoneIssue (UTCTime (fromGregorian 2026 10 28) 0) 90001 "grantee-one" "")
+  "/repos/canton-foundation/canton-dev-fund/issues/90001/comments?per_page=100&page=1" -> (200, toJSON ([] :: [Value]))
+  _ -> (404, Null)
+
 run :: Value
 run =
   object
@@ -43,6 +83,18 @@ run =
     , "trigger" .= ("report" :: Text)
     , "actor" .= ("a-grantee" :: Text)
     , "comment_id" .= (5052988455 :: Int)
+    , "mode" .= ("review" :: Text)
+    ]
+
+-- | The run the route dispatches for carol-sig's /verify of the recorded
+-- events.
+verify :: Value
+verify =
+  object
+    [ "issue" .= (90001 :: Int)
+    , "trigger" .= ("command" :: Text)
+    , "actor" .= ("carol-sig" :: Text)
+    , "comment_id" .= (7000000005 :: Int)
     , "mode" .= ("review" :: Text)
     ]
 
