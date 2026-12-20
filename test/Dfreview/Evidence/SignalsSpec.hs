@@ -6,6 +6,7 @@
 -- branch read as missing evidence.
 module Dfreview.Evidence.SignalsSpec (spec) where
 
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
@@ -126,7 +127,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       steps "The tests:\n\n```\n$ make test\n```" `shouldSatisfy` isYes
 
     it "takes no words of a sentence for a command" $
-      steps "We make test vectors for each case." `shouldBe` No "No build or test command is given, in the report or the README."
+      steps "We make test vectors for each case." `shouldBe` No "No build or test command is given in the report."
+
+    it "names the README in its reason only when a README was read" $
+      signal SignalTestSteps (factsOf (reviewOf [] "We make test vectors for each case." []) []){factsReadmes = Map.fromList [("acme/sdk", "Test vectors for each case.")]}
+        `shouldBe` No "No build or test command is given, in the report or the README."
 
     it "cannot tell when the README of a delivered repository could not be read" $
       signal SignalTestSteps (factsOf (reviewOf [] "The SDK is delivered." [guessed]) []){factsUnreadReadmes = ["acme/sdk"]} `shouldBe` CannotTell
@@ -152,6 +157,12 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalVersionsStated (factsOf (reviewOf [] "Install it as the README says." []) []) `shouldBe` CannotTell
       signal SignalVersionsStated (factsOf (reviewOf [] "The SDK is delivered." [guessed]) []){factsUnreadReadmes = ["acme/sdk"]} `shouldBe` CannotTell
       signal SignalVersionsStated (factsOf (reviewOf [] "Compatibility: https://acme.github.io/sdk/compatibility" []) []) `shouldBe` CannotTell
+
+    it "names the README in its reason only when a README was read" $ do
+      signal SignalVersionsStated (factsOf (reviewOf [] "The SDK is delivered." []) [])
+        `shouldBe` No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
+      signal SignalVersionsStated (factsOf (reviewOf [] "The SDK is delivered." []) []){factsReadmes = Map.fromList [("acme/sdk", "A Rust SDK for the ledger.")]}
+        `shouldBe` No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
 
   describe "the signal that a paragraph on security has something a reader can open" $ do
     it "credits a paragraph on the security review that holds a link" $
