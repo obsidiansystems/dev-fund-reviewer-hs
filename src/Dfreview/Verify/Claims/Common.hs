@@ -14,6 +14,7 @@ module Dfreview.Verify.Claims.Common
   , standingAt
   , runStarted
   , buildCommand
+  , markdownPath
   , wholeWordHits
   , quoteSpan
   , jsonPointer
@@ -121,6 +122,16 @@ buildCommand command = any (`T.isPrefixOf` plain) ["cargo build --offline", "npm
       (before, rest)
         | not (T.null rest), "cd '" `T.isPrefixOf` before -> T.drop 4 rest
         | otherwise -> afterExport
+
+-- | Whether a path names a file that GitHub renders as Markdown, which it
+-- shows without its HTML comments.
+markdownPath :: Text -> Bool
+markdownPath path = any (`T.isSuffixOf` T.toLower path) markdownExtensions
+
+-- | The extensions of the files GitHub renders as Markdown, as its
+-- github/markup lists them.
+markdownExtensions :: [Text]
+markdownExtensions = [".md", ".markdown", ".mdown", ".mdwn", ".mkd", ".mkdn", ".mdx", ".litcoffee"]
 
 -- | The hits that hold the name as a whole word: not joined to another
 -- letter, digit or underscore.

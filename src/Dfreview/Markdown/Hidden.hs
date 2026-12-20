@@ -3,12 +3,13 @@
 -- REF-HIDDEN reports each HTML comment and each invisible character with
 -- its line, never with the words it hides. The model is shown 'visible':
 -- the same text with each CRLF made LF, those spans blanked and the line
--- numbers kept.
+-- numbers kept. Code and logs, where GitHub shows an HTML comment, go
+-- through 'shownChars' only.
 module Dfreview.Markdown.Hidden
   ( Hidden (..)
   , hidden
   , visible
-  , isHiddenChar
+  , shownChars
   ) where
 
 import CMarkGFM (NodeType (..))
@@ -39,9 +40,9 @@ hidden text = sortOn hiddenLine (commentHiddens <> characterHiddens)
       ]
     inside offset (from, to) = offset >= from && offset < to
 
--- | The text with each CRLF made LF and what 'hidden' finds blanked out, keeping line numbers. Models are shown only this.
+-- | The text with each CRLF made LF and what 'hidden' finds blanked out, keeping line numbers. The model reads Markdown only through this.
 visible :: Text -> Text
-visible text = T.filter (not . isHiddenChar) (T.concat (outside 0 lfText (concatMap fst (allComments lfText))))
+visible text = shownChars (T.concat (outside 0 lfText (concatMap fst (allComments lfText))))
   where
     lfText = T.replace "\r\n" "\n" text
     outside _ rest [] = [rest]
@@ -52,6 +53,12 @@ isHiddenChar :: Char -> Bool
 isHiddenChar c = case invisibleWhat c of
   Nothing -> False
   Just _ -> True
+
+-- | A text without the characters a reader does not see, such as a
+-- zero-width space or a right-to-left override, which could hide words or
+-- show them in another order than the checks read them.
+shownChars :: Text -> Text
+shownChars = T.filter (not . isHiddenChar)
 
 invisibleWhat :: Char -> Maybe Text
 invisibleWhat c

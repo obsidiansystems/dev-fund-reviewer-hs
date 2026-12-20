@@ -17,12 +17,13 @@ module Dfreview.Post.Escape
 import Data.Char (isAlphaNum)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Markdown (isHiddenChar)
+import Dfreview.Markdown (shownChars)
 import Dfreview.Regex qualified as R (regex, regexI, replaceAll)
 import Dfreview.Text (code, cut)
 
 -- | Text that came from a submission: shown as text, never as Markdown,
--- links, mentions or HTML, cut to at most @max@ characters.
+-- links, mentions or HTML, cut to at most @max@ characters. The characters
+-- a reader does not see go first, before the escaping adds its own.
 plain :: Int -> Text -> Text
 plain maxLen text = safeText (cut maxLen (oneLine (shownChars text)))
 
@@ -108,13 +109,6 @@ htmlEscape = T.replace "<" "&lt;" . T.replace ">" "&gt;"
 -- it, is no paragraph break: the renderer writes its own.
 oneLine :: Text -> Text
 oneLine = T.unwords . T.words
-
--- | A text without the characters a reader does not see, such as a
--- zero-width space or a right-to-left override, which could hide words or
--- show them in another order than the checks read them. They go before
--- the escaping adds its own.
-shownChars :: Text -> Text
-shownChars = T.filter (not . isHiddenChar)
 
 -- | Text from outside shown as inline code, without the characters a
 -- reader does not see.

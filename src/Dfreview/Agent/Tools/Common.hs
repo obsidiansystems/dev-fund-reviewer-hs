@@ -24,7 +24,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState)
-import Dfreview.Markdown (visible)
+import Dfreview.Markdown (shownChars, visible)
 import Dfreview.Text (linesOf, numberLines, numberLinesFrom)
 import Text.Read (readMaybe)
 
@@ -75,10 +75,12 @@ accepted = object ["ok" .= True]
 dataBlock :: Text -> Text -> Text
 dataBlock origin body = block origin (visible body)
 
--- | 'dataBlock' of a text whose hidden text is already taken out.
+-- | 'dataBlock' of a text that GitHub shows as it is written, such as code,
+-- a log or a name: an HTML comment shows there, so only the characters a
+-- reader does not see are taken out.
 block :: Text -> Text -> Text
 block origin body =
-  "<data origin=\"" <> origin <> "\">\n" <> neutralise body <> "\n</data>"
+  "<data origin=\"" <> origin <> "\">\n" <> neutralise (shownChars body) <> "\n</data>"
   where
     neutralise text = case T.breakOn "<" text of
       (before, rest)

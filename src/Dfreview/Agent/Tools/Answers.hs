@@ -16,13 +16,12 @@ module Dfreview.Agent.Tools.Answers
   , runLogAnswer
   ) where
 
-import Data.Aeson (Value (..), encode, object, (.=))
-import Data.ByteString.Lazy qualified as BL
+import Data.Aeson (Value (..), object, (.=))
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
 import Dfreview.Agent.Tools.Common (block, dataBlock, teamText, textField, window)
+import Dfreview.Agent.Wire (jsonText)
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), Status (..), findingId)
 import Dfreview.Types.Claim (Ecosystem (..))
@@ -119,13 +118,14 @@ pageAnswer url page = case page of
   Left why -> object ["error" .= why]
   Right text -> object ["url" .= url, "text" .= dataBlock "web" (T.take 20000 text)]
 
--- | A Scan answer as JSON in a data block, or why it could not be read.
+-- | A Scan answer as JSON in a data block, or why it could not be read. A
+-- reader sees JSON as it is written, so what looks like an HTML comment stays.
 scanAnswerOf :: Text -> Either Text Value -> Value
 scanAnswerOf path answer = case answer of
   Left why -> object ["error" .= why]
-  Right value -> object ["path" .= path, "answer" .= dataBlock "scan" (TE.decodeUtf8Lenient (BL.toStrict (encode value)))]
+  Right value -> object ["path" .= path, "answer" .= block "scan" (jsonText value)]
 
--- | The log of a run, numbered, at most 400 lines at a time.
+-- | The log of a run, numbered as it is written, at most 400 lines at a time.
 runLogAnswer :: Facts -> Sources -> Value -> IO Value
 runLogAnswer facts sources input = case find ((== runId) . recordId) (factsRuns facts) of
   Nothing -> pure (object ["error" .= ("no run " <> runId)])
@@ -137,6 +137,6 @@ runLogAnswer facts sources input = case find ((== runId) . recordId) (factsRuns 
         Nothing -> object ["error" .= ("the log of run " <> runId <> " is not there")]
         Just text -> case window input text of
           Left why -> object ["error" .= why]
-          Right shown -> object ["run" .= runId, "lines" .= dataBlock "log" shown]
+          Right shown -> object ["run" .= runId, "lines" .= block "log" shown]
   where
     runId = textField input "run_id"

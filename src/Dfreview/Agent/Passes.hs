@@ -28,7 +28,7 @@ import Dfreview.Agent.Model (Model)
 import Dfreview.Agent.Pass (Budget, Pass (..), PassResult (..), Tool)
 import Dfreview.Agent.Pass qualified as Pass
 import Dfreview.Agent.State (AgentState (..))
-import Dfreview.Agent.Tools.Common (dataBlock)
+import Dfreview.Agent.Tools.Common (block)
 import Dfreview.Agent.Tools.Decide (finishTool, recordClaimTool, requestRunTool)
 import Dfreview.Agent.Tools.Read (readTools)
 import Dfreview.Agent.Tools.Verdicts (confirmVerdictTool, reviseVerdictTool, setVerdictTool)
@@ -185,7 +185,7 @@ recordLine run =
   where
     ended = case recordLog run of
       -- the host's own words, which can quote names the team chose
-      Nothing -> ", not run: " <> dataBlock "test-host" (fromMaybe (recordDetail run) (T.stripPrefix "not run: " (recordDetail run)))
+      Nothing -> ", not run: " <> block "test-host" (fromMaybe (recordDetail run) (T.stripPrefix "not run: " (recordDetail run)))
       Just _ ->
         ", exit "
           <> maybe "unknown" (T.pack . show) (recordExit run)
