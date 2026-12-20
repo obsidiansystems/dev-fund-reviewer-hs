@@ -2,6 +2,7 @@
 module Dfreview.Checks.LinksSpec (spec) where
 
 import Control.Monad (forM_)
+import Data.Aeson (Value (..), object)
 import Data.Either (isLeft)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -9,22 +10,27 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput)
 import Dfreview.Checks.Links (Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullCode, pullVerdict, webFindings, wholeRepository)
-import Dfreview.Checks.TestInput (inputOnDisk)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, linksInto, needsRefNames, splitRef)
+import Dfreview.Checks.TestInput (checking, inputOnDisk, outcome)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, linksInto, needsRefNames, splitRef)
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Http (Response (..))
 import Dfreview.Markdown (Link (..))
+import Dfreview.StandIn (Call (..), recorded)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (Target (..))
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
-import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
 
 spec :: Spec
 spec = do
   describe "classifyLink" classifyLinkSpec
+  describe "linkRepo" $
+    it "names the repository of an address on GitHub, and none for a file attached to a comment or a package page" $
+      map (linkRepo . classifyLink) ["https://github.com/acme/widget/actions/runs/7", "https://github.com/acme/widget/wiki/Setup", "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f", "https://www.npmjs.com/package/@acme/widget"]
+        `shouldBe` [Just "acme/widget", Just "acme/widget", Nothing, Nothing]
   describe "linksInto" $
     it "takes the links into a repository, its name in any letter case, and no others" $
       linksInto "acme/tool" ["https://github.com/Acme/Tool/issues/7", "https://github.com/acme/cli", "https://acme.example/tool"]
@@ -64,7 +70,10 @@ spec = do
           private = shown{checkStatus = Unverified, checkCode = Just MaybePrivate}
       map wholeRepository [shown, private] `shouldBe` [shown{checkCode = Just WholeRepository}, private]
 
-  describe "linkChecks" $
+  describe "linkChecks" $ do
+    let opening report = checking linkChecks [report] []
+        -- a GitHub that has this path and no other
+        onlyAt path call = if callPath call == path then (200, object []) else (404, Null)
     it "looks up a link into the delivered code in its files, leaves a link it cannot read unverified, and checks no page of the Fund's own repository" $
       withSystemTempDirectory "dfreview-links" $ \folder -> do
         createDirectoryIfMissing True (folder </> "docs")
@@ -80,6 +89,35 @@ spec = do
               ]
         checks <- linkChecks =<< inputOf folder (map fst expected)
         [(url, [checkStatus c | c <- checks, checkSubject c == url]) | (url, _) <- expected] `shouldBe` expected
+    it "fails a cited issue GitHub does not have, and leaves it unverified when its repository does not show or GitHub answers 500" $ do
+      let opened answer = do
+            (checks, paths) <- opening "Fixed in [issue 3](https://github.com/acme/widget/issues/3)." answer
+            pure ([(checkStatus c, checkCode c) | c <- checks], paths)
+          issue = "/repos/acme/widget/issues/3"
+      opened (onlyAt "/repos/acme/widget") `shouldReturn` ([(Fail, Just Absent)], [issue, "/repos/acme/widget"])
+      opened (const (404, Null)) `shouldReturn` ([(Unverified, Just MaybePrivate)], [issue, "/repos/acme/widget"])
+      opened (const (500, Null)) `shouldReturn` ([(Unverified, Nothing)], [issue])
+    it "passes a cited pull request that was merged, which GitHub gives as closed" $ do
+      (checks, paths) <- opening "Fixed in [#60](https://github.com/acme/widget/pull/60)." (const (200, mergedPull))
+      map outcome checks `shouldBe` [(Pass, "the pull request is merged")]
+      paths `shouldBe` ["/repos/acme/widget/pulls/60"]
+    it "passes a link to a tag that has no release, whose page GitHub shows all the same" $ do
+      (checks, paths) <- opening "Released as [v1.2.0](https://github.com/acme/widget/releases/tag/v1.2.0)." (onlyAt "/repos/acme/widget/git/ref/tags/v1.2.0")
+      map checkStatus checks `shouldBe` [Pass]
+      paths `shouldBe` ["/repos/acme/widget/releases/tags/v1.2.0", "/repos/acme/widget/git/ref/tags/v1.2.0"]
+    it "asks where the ref of a branch link ends, and looks its path up there in a repository the review does not deliver" $ do
+      (checks, paths) <- opening "Built on [the guide](https://github.com/acme/widget/blob/feature/cli/docs/guide.md)." $ \call -> case callPath call of
+        "/repos/acme/widget/git/matching-refs/heads/feature" -> (200, recorded "[{\"ref\": \"refs/heads/feature/cli\"}]")
+        "/repos/acme/widget/git/matching-refs/tags/feature" -> (200, recorded "[]")
+        "/repos/acme/widget/contents/docs/guide.md?ref=feature%2Fcli" -> (200, object [])
+        _ -> (404, Null)
+      map outcome checks `shouldBe` [(Pass, "link opens")]
+      paths `shouldBe` ["/repos/acme/widget/git/matching-refs/heads/feature", "/repos/acme/widget/git/matching-refs/tags/feature", "/repos/acme/widget/contents/docs/guide.md?ref=feature%2Fcli"]
+    it "fails a page that is gone at a public address, and reads no page at a link-local one" $ do
+      (checks, paths) <- opening "The [guide](https://93.184.216.34/guide) and [metadata](https://169.254.169.254/latest/meta-data)." (const (404, Null))
+      map outcome checks
+        `shouldBe` [(Fail, "The delivery report cites it, but the page is gone."), (Unverified, "the address is not a public one: https://169.254.169.254/latest/meta-data")]
+      paths `shouldBe` ["/guide"]
   describe "notCheckedDetail" $
     it "says whether the read limit, the time for links or both left links out" $ do
       notCheckedDetail 3 0 `shouldBe` "3 links of the delivery report were not checked, past the read limit."
@@ -234,6 +272,12 @@ checkInput = inputOnDisk [] []
 inputOf :: FilePath -> [Text] -> IO CheckInput
 inputOf folder cited =
   inputOnDisk [T.unlines cited] [(Target{targetRepo = "acme/tool", targetSha = "0123456789abcdef0123456789abcdef01234567", targetHow = "", targetGuessed = False, targetBeforeReport = True}, folder)]
+
+-- | GitHub's answer for pull request 60 of acme/widget, merged the day
+-- before the delivery report.
+mergedPull :: Value
+mergedPull =
+  recorded "{\"number\": 60, \"title\": \"Fix the widget\", \"state\": \"closed\", \"user\": {\"login\": \"grantee-one\"}, \"created_at\": \"2026-01-03T00:00:00Z\", \"closed_at\": \"2026-01-04T00:00:00Z\", \"merged_at\": \"2026-01-04T00:00:00Z\", \"head\": {\"ref\": \"fix\", \"sha\": \"abc0123456789abcdef0123456789abcdef01234\"}, \"base\": {\"ref\": \"main\"}, \"html_url\": \"https://github.com/acme/widget/pull/60\"}"
 
 -- | Midnight of a day of October 2026.
 onDay :: Int -> UTCTime
