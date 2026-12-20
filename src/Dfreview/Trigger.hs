@@ -75,8 +75,9 @@ whoByBot who sender =
 --  * a comment whose first line is @/verify [@login...]@ is a start
 --    request, and so is the start label;
 --  * a comment or issue body that reads as a delivery report starts a run
---    when the grantee set wrote it, or when a listed reviewer edited a
---    comment or the issue body of the grantee set ('reportEdit');
+--    when the grantee set posts it, or when the grantee set or a listed
+--    reviewer edits a comment or issue body that the grantee set wrote
+--    ('reportEdit');
 --  * a manual dispatch starts a run for whoever dispatched it;
 --  * the daily pass is 'dailyDecision'.
 decide :: Who -> Event -> Decision

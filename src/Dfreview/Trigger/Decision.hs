@@ -55,7 +55,8 @@ data Code
     CodeNotReport
   | -- | The edit changed nothing the review reads.
     CodeNoChange
-  | -- | Someone neither grantee nor listed reviewer asked for the run.
+  | -- | Someone neither grantee nor listed reviewer asked for the run, or
+    -- edited the grantee set's report.
     CodeNotEligible
   | -- | A report by an account not linked to the grant.
     CodeUnlinked
@@ -183,12 +184,13 @@ startRequest who trigger by commentId named
         <> ["Not linked, as the review would read no delivery report of theirs on this issue: " <> codeList refused <> "." | not (null refused)]
     via = if trigger == ByCommand then "`/verify`" else "The start label"
 
--- | A delivery report posted or edited. One from the grantee set starts a
--- run on an open issue, which counts against the daily limit. A listed
--- reviewer's edit starts a run that does not count. A report a listed
--- reviewer posts starts nothing, since reviewers answer reports rather
--- than write them. One from any other account asks a listed reviewer to
--- link that account to the grant, when the review would then read it.
+-- | A delivery report posted, or the grantee set's report edited, by this
+-- account. One from the grantee set starts a run on an open issue, which
+-- counts against the daily limit. A listed reviewer's edit starts a run
+-- that does not count. A report a listed reviewer posts starts nothing,
+-- since reviewers answer reports rather than write them. Any other
+-- account's edit starts nothing, and its report asks a listed reviewer to
+-- link it to the grant when the review would then read the report.
 reportChange :: Who -> Trigger -> Text -> Maybe Int -> Decision
 reportChange who trigger by commentId = case role of
   AsGrantee
@@ -197,7 +199,9 @@ reportChange who trigger by commentId = case role of
   AsReviewer
     | trigger == ByReportEdit -> admit who run
     | otherwise -> refuse CodeIgnored ("A delivery report by `" <> by <> "`, who is a listed reviewer, starts no review.") Nothing
-  AsOther -> refuse CodeUnlinked (T.unwords (["A delivery report by `" <> by <> "` was found. This account is not linked to the grant."] <> advice)) Nothing
+  AsOther
+    | trigger == ByReportEdit -> refuse CodeNotEligible ("An edit by `" <> by <> "`, who is neither the grantee nor a listed reviewer, starts nothing.") Nothing
+    | otherwise -> refuse CodeUnlinked (T.unwords (["A delivery report by `" <> by <> "` was found. This account is not linked to the grant."] <> advice)) Nothing
   where
     role = whoCapacity who by
     what = if trigger == ByReport then "posted" else "edited"
@@ -215,15 +219,17 @@ reportChange who trigger by commentId = case role of
         , requestReason = "Delivery report " <> what <> " by `" <> by <> "`."
         }
 
--- | A delivery report edited: who edited it, and who wrote it. A listed
--- reviewer's edit of a comment or an issue body outside the grantee set
--- starts nothing, since only a text of the grantee set is the report; any
--- other edit is a report change by the editor.
+-- | A delivery report edited: who edited it, and who wrote it. Only a text
+-- of the grantee set is the report, and an edit of one is a report change
+-- by the editor. An edit of any other text starts nothing: one by a listed
+-- reviewer says so, and any other is refused as the text would be if its
+-- author posted it.
 reportEdit :: Who -> Text -> Text -> Maybe Int -> Decision
 reportEdit who editor author commentId
-  | whoCapacity who editor == AsReviewer && whoCapacity who author /= AsGrantee =
+  | whoCapacity who author == AsGrantee = reportChange who ByReportEdit editor commentId
+  | whoCapacity who editor == AsReviewer =
       refuse CodeIgnored ("An edit by `" <> editor <> "`, who is a listed reviewer, of " <> what <> " outside the grantee set starts no review.") Nothing
-  | otherwise = reportChange who ByReportEdit editor commentId
+  | otherwise = reportChange who ByReport author commentId
   where
     what = maybe "an issue body" (const "a comment") commentId
 

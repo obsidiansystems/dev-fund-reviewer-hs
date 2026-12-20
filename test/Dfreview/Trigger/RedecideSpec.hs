@@ -78,6 +78,10 @@ spec = describe "redecide" $ do
     redecide baseWho ByReportEdit (Just "reviewer") Nothing Review
       `shouldBe` withoutComment (start ByReportEdit (Just "reviewer") False False Nothing)
 
+  it "refuses a report edit by an account outside the grant, as the route does" $
+    redecide baseWho ByReportEdit (Just "other") Nothing Review
+      `shouldBe` refuse CodeNotEligible "An edit by `other`, who is neither the grantee nor a listed reviewer, starts nothing." Nothing
+
   it "refuses a listed reviewer's report edit that names their own comment, with the route's reason" $
     redecide baseWho ByReportEdit (Just "reviewer") (Just (100, "Delivered: repo at v1.")) Review
       `shouldBe` refuse CodeIgnored "An edit by `reviewer`, who is a listed reviewer, of a comment outside the grantee set starts no review." Nothing

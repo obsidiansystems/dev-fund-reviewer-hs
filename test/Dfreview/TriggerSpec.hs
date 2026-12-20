@@ -172,6 +172,18 @@ spec = do
       decide baseWho (IssueEdited 7 "Delivered: repo at v1." (Sender "reviewer" False) "other" True)
         `shouldBe` refuse CodeIgnored "An edit by `reviewer`, who is a listed reviewer, of an issue body outside the grantee set starts no review." Nothing
 
+    it "starts nothing for an edit of the grantee's report by an account outside the grant, and names who made it" $
+      decide baseWho (CommentEdited 7 100 "The new text." (Sender "other" False) "grantee" True)
+        `shouldBe` refuse CodeNotEligible "An edit by `other`, who is neither the grantee nor a listed reviewer, starts nothing." Nothing
+
+    it "refuses any other edit of a text outside the grantee set as that text, naming who wrote it" $ do
+      decide baseWho (CommentEdited 7 100 "The new text." (Sender "grantee" False) "other" True)
+        `shouldBe` refuse CodeUnlinked unlinked Nothing
+      decide baseWho (CommentEdited 7 100 "The new text." (Sender "stranger" False) "other" True)
+        `shouldBe` refuse CodeUnlinked unlinked Nothing
+      decide baseWho (IssueEdited 7 "Delivered: repo at v1." (Sender "grantee" False) "reviewer" True)
+        `shouldBe` refuse CodeIgnored "A delivery report by `reviewer`, who is a listed reviewer, starts no review." Nothing
+
     it "takes a report the issue body carries when the issue is opened" $
       decide baseWho (IssueOpened 7 "Delivered: repo at v1." (Sender "grantee" False))
         `shouldBe` withoutComment (said "Delivery report posted by `grantee`." [] (start ByReport (Just "grantee") True False Nothing))
