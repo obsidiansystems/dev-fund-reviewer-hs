@@ -6,11 +6,14 @@
 -- branch read as missing evidence.
 module Dfreview.Evidence.SignalsSpec (spec) where
 
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Signal (..))
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
+import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Milestone
   ( Context (..)
   , Criterion (..)
@@ -143,6 +146,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "credits a paragraph on the security review that holds a link" $
       signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
         `shouldBe` Yes "a paragraph on security, with a link"
+
+  describe "the signal that the docs agree with the code" $
+    it "gives the failed MS-NAMES check as the reason, not a passing one before it" $
+      signal SignalDocsMatch (factsOf (reviewOf [] "" []) [check Map.empty "MS-NAMES" Pass "acme/sdk" "The README's settings are read by the code: LEDGER_URL in src/config.rs.", check Map.empty "MS-NAMES" Fail "acme/cli" "The README tells users to set LEDGER_TOKEN, which the delivered code does not read."])
+        `shouldBe` No "The README tells users to set LEDGER_TOKEN, which the delivered code does not read."
   where
     isYes = \case
       Yes _ -> True
