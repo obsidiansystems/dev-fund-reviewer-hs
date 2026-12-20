@@ -38,6 +38,7 @@ module Dfreview.Evidence.Signals.Facts
   , picturePattern
   , ciRunPattern
   , pullPattern
+  , withoutMarks
   , firstOf
   , firstMaybe
   ) where
@@ -320,6 +321,11 @@ ciRunPattern = regexI "github\\.com/[\\w.-]+/[\\w.-]+/actions/runs/\\d+"
 -- | A pull request into a repository, full.
 pullPattern :: Regex
 pullPattern = regexI "github\\.com/[\\w.-]+/[\\w.-]+/pull/\\d+"
+
+-- | The text without the marks of bold and of code, so that a number in
+-- them reads as one without: "Rust **1.88**" is Rust 1.88.
+withoutMarks :: Text -> Text
+withoutMarks = T.filter (\c -> c /= '*' && c /= '`')
 
 -- | The first of a list of texts, or @""@ when there is none: every
 -- caller that reads it has just found one.

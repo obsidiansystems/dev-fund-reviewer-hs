@@ -429,15 +429,15 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter publishesPackage ["npm ci && npm test passes", "npm ci && npm run build && npm test passes on Node.js 22", "CI runs npm audit", "Works with npm 10", "Works with npm version 10", "Works with npm >= 10", "Works with npm ≥ 10", "The project builds with Maven"]
         `shouldBe` []
 
-  describe "the signals that ask for a link beside an audit, a performance run and an amount of CC" $
-    it "count a link, in any letter case, in the paragraph of the first two and on the line of an amount, and none further on" $ do
-      let asked signalled bodies = [signal signalled (factsOf (reviewOf [] body []) []) | body <- bodies]
+  describe "the signals that ask for a link beside an audit, a performance run and a usage number" $
+    it "count a link, in any letter case, in the paragraph of the first two and on the line of a usage number, and none further on" $ do
+      let asked signalled = map (answerTo signalled)
       asked SignalAuditReport ["Audited by Acme Security.\nHTTPS://acme.io/summary", "Audited by Acme Security.\n\nhttps://acme.io/summary"]
         `shouldBe` [Yes "a paragraph on the audit, with a link", No "No auditor, scope, audited commit or audit report is given."]
       asked SignalPerformanceRun ["Throughput of 40 a second.\nHTTPS://acme.io/run", "Throughput of 40 a second.\n\nhttps://acme.io/run"]
         `shouldBe` [Yes "a measure of performance (Throughput), with a link", No "No metric, duration, environment or log is given for the performance run."]
-      asked SignalUsageSources ["Fees of 1,200 CC: HTTPS://acme.io/fees", "Fees of 1,200 CC.\nhttps://acme.io/fees"]
-        `shouldBe` [Yes "a link next to each usage number found", No "1 usage numbers have no source, for example: 1,200 CC"]
+      asked SignalUsageSources ["It has 1,200 active users: HTTPS://acme.io/stats", "It has 1,200 active users.\nhttps://acme.io/stats"]
+        `shouldBe` [Yes "a source next to each usage number found", No "No source is given for 1 sentence with a usage number, for example: It has 1,200 active users."]
 
   describe "the signals that read the report, a later comment, a README or the issue" $
     it "take an update ID, a CI run, a release, a command and an amendment that a reader sees, and none that an HTML comment hides" $ do
@@ -752,6 +752,27 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       docsEntry [] "The design follows https://github.com/other/spec/blob/main/docs/guide.md."
         `shouldBe` No "No docs URL or index page is given."
 
+  describe "the signal that each usage number has a source" $ do
+    it "reads counts of users, accounts, Canton parties and transactions as usage numbers, in bold, in code or after a label too, and no amount of Canton Coin, count of teams or user guides, or unlabelled count in a sentence of under twenty characters" $ do
+      filter ((== CannotTell) . usage) ["The explorer has **1,200** active users.", "The wallet holds 3k+ funded accounts.", "The wallet created 340 different Canton parties.", "The bridge settled `1.2 million` transactions.", "It has 50 new users.", "**Registered users:** 20,000", "User count: 20,000"]
+        `shouldBe` []
+      filter ((/= CannotTell) . usage) ["We claim 50,000 CC for this milestone.", "Nearly 20 applicant teams planned to build on the SDK.", "The docs hold 3 user guides.", "It has 5 new users."]
+        `shouldBe` []
+
+    it "takes a link, a party ID or an update ID on the number's line for its source, also beside a video, but no video alone" $ do
+      filter ((/= Yes "a source next to each usage number found") . usage) ["The dashboard counts 1,200 active users: https://acme.io/stats", "The wallet created 340 Canton parties, among them " <> partyOf "acme" <> ".", "The bridge settled 12,000 transactions, the last in update 1220" <> T.replicate 64 "b" <> ".", "Talk: https://youtu.be/abc123. The explorer has 1,200 active users: https://acme.io/stats", "The explorer has 1,200 active users. See https://acme.io/stats."]
+        `shouldBe` []
+      usage "Talk: https://youtu.be/abc123. The explorer has 1,200 active users."
+        `shouldBe` No "No source is given for 1 sentence with a usage number, for example: The explorer has 1,200 active users."
+
+    it "counts the sentences whose line has no source and quotes the first without its Markdown or a colon at its end, cut at 120 characters" $ do
+      usage "The explorer has 1,200 active users: https://acme.io/stats\n- The bridge settled 12,000 transactions.\n- The wallet holds 3,400 funded accounts."
+        `shouldBe` No "No source is given for 2 sentences with a usage number, for example: The bridge settled 12,000 transactions."
+      usage "At least 1,200 users signed up in the first week:"
+        `shouldBe` No "No source is given for 1 sentence with a usage number, for example: At least 1,200 users signed up in the first week"
+      usage ("The explorer has 1,200 users " <> T.replicate 200 "x")
+        `shouldBe` No ("No source is given for 1 sentence with a usage number, for example: The explorer has 1,200 users " <> T.replicate 90 "x" <> "…")
+
   describe "the signal that the report names the adopters" $ do
     it "credits adopters in a labelled list, or a linked name that uses the work" $
       filter ((/= Yes "the adopters, with links") . adopters []) ["Teams using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)", "[Acme Pay](https://acme.io) uses the SDK.", "[Acme Pay](https://acme.io) is now running the SDK.", "[Acme Pay](https://acme.io), Featured App, runs the SDK.", "[Acme Pay](docs/acme-pay.md) uses the SDK: https://acme.io", "Featured Apps, by name: https://acme.io", "By name, adopters: https://acme.io", "The list (Featured Apps): https://acme.io", "[Acme Pay](https://acme.io) and [Beta Wallet](https://beta.example) integrate the SDK."]
@@ -890,6 +911,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     versionsWithReadme text body = signal SignalVersionsStated (factsOf (reviewOf [] body []) []){factsReadmes = Map.fromList [("acme/sdk", text)]}
     deploymentUrl criterion body = signal SignalDeploymentUrl (factsOf (reviewOf [criterion] body []) [])
     nodeSteps = answerTo SignalNodeSteps
+    usage = answerTo SignalUsageSources
     docsEntry criteria body = signal SignalDocsEntry (factsOf (reviewOf criteria body [guessed]) [])
     docsMatch readmes checks = signal SignalDocsMatch (factsOf (reviewOf [] "" []) checks){factsReadmes = Map.fromList readmes}
     readme body = docsMatch [("acme/sdk", body)] []

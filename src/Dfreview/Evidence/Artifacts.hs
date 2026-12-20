@@ -11,6 +11,7 @@ module Dfreview.Evidence.Artifacts
   , artifactKindWord
   , artifactsIn
   , showsTestLog
+  , updatePattern
 
     -- * What the checks found about one
   , ArtifactState (..)
