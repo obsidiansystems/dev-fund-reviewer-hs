@@ -12,10 +12,11 @@ import Dfreview.Artifact (outputLine)
 import Dfreview.Config (Root (..))
 import Dfreview.Environment (withVariable)
 import Dfreview.Job.Route (dailyRuns, outputJson, readFailure, routeJob)
-import Dfreview.StandIn (Call (..), answering, milestoneIssue)
+import Dfreview.StandIn (Call (..), answering, issueComment, milestoneIssue)
+import Dfreview.State (withState)
 import Dfreview.Trigger (Who (..))
 import Dfreview.Types.People (Capacity (..))
-import Dfreview.Types.State (emptyState)
+import Dfreview.Types.State (BotState (..), emptyState)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
@@ -42,11 +43,15 @@ spec = do
       map (isJust . readFailure) [toException UserInterrupt, toException (userError "GitHub answered 502")]
         `shouldBe` [False, True]
 
-  describe "routeJob" $
+  describe "routeJob" $ do
     it "dispatches the review a listed reviewer's /verify asks for, with its comment and its author, and none for someone neither grantee nor listed reviewer" $ do
       let verifying listed = routed "issue_comment" "test/fixtures/events/issue_comment.created.verify.json" (listing listed)
       verifying ["carol-sig"] `shouldReturn` ("runs=" <> outputJson [verify] <> "\nacks=[]\n")
       verifying [] `shouldReturn` "runs=[]\nacks=[]\n"
+
+    it "dispatches the review a delivery report by the grantee set starts" $
+      routed "issue_comment" "test/fixtures/events/issue_comment.created.report.json" linking
+        `shouldReturn` ("runs=" <> outputJson [byReport] <> "\nacks=[]\n")
 
 -- | The job outputs the route writes for an event of this name, whose
 -- payload is in this file, as GitHub Actions gives them, with dfreview/run
@@ -76,6 +81,17 @@ listing logins call = case callPath call of
   "/repos/canton-foundation/canton-dev-fund/issues/90001/comments?per_page=100&page=1" -> (200, toJSON ([] :: [Value]))
   _ -> (404, Null)
 
+-- | The Fund's repository with no lists, and issue 90001, titled Milestone 2,
+-- whose bot comment holds a state that links bob-dev to the grant.
+linking :: Call -> (Int, Value)
+linking call = case callPath call of
+  "/repos/canton-foundation/canton-dev-fund/issues/90001" -> (200, milestoneIssue at 90001 "grantee-one" "")
+  "/repos/canton-foundation/canton-dev-fund/issues/90001/comments?per_page=100&page=1" -> (200, toJSON [issueComment at 90001 1 "dev-fund-reviewer[bot]" (withState linked "**Status:** Review posted.")])
+  _ -> (404, Null)
+  where
+    at = UTCTime (fromGregorian 2026 10 28) 0
+    linked = (emptyState 90001){stateLinked = ["bob-dev"]}
+
 run :: Value
 run =
   object
@@ -95,6 +111,18 @@ verify =
     , "trigger" .= ("command" :: Text)
     , "actor" .= ("carol-sig" :: Text)
     , "comment_id" .= (7000000005 :: Int)
+    , "mode" .= ("review" :: Text)
+    ]
+
+-- | The run the route dispatches for bob-dev's delivery report of the
+-- recorded events.
+byReport :: Value
+byReport =
+  object
+    [ "issue" .= (90001 :: Int)
+    , "trigger" .= ("report" :: Text)
+    , "actor" .= ("bob-dev" :: Text)
+    , "comment_id" .= (7000000003 :: Int)
     , "mode" .= ("review" :: Text)
     ]
 
