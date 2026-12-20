@@ -10,7 +10,7 @@ import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, noSuchRef, suiteBeforeReport, unreadTarget, whyGuessed)
+import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, noSuchRef, pushedHead, suiteBeforeReport, unreadTarget, whyGuessed)
 import Dfreview.GitHub (GhError (..))
 import Dfreview.Types.Check (Check (..), Status (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
@@ -103,9 +103,18 @@ spec = do
 
     it "finds none when every check suite was created after the report" $
       fmap (suiteBeforeReport (at "2026-01-02T00:00:00Z")) (eitherDecode suites) `shouldBe` Right False
+
+  describe "pushedHead" $ do
+    it "takes the commit the last push before the report left on the branch, whatever a later push did" $
+      fmap (pushedHead (at "2026-01-05T00:00:00Z")) (eitherDecode pushes) `shouldBe` Right (Just "bbb0123456789abcdef0123456789abcdef01234")
+
+    it "takes none when GitHub's record of pushes does not reach back to the report" $
+      fmap (pushedHead (at "2026-01-01T00:00:00Z")) (eitherDecode pushes) `shouldBe` Right Nothing
   where
     pick name sha when' =
       ResolvedRef (CitedRef name ("tag " <> name)) sha when'
     unread = [(CitedRef{citedRefName = "v1.4.0", citedRefHow = "tag v1.4.0"}, "GitHub answered 502: Bad Gateway")]
     suites =
       "{\"total_count\": 1, \"check_suites\": [{\"id\": 31962558744, \"head_branch\": \"main\", \"head_sha\": \"abc0123456789abcdef0123456789abcdef01234\", \"status\": \"completed\", \"conclusion\": \"success\", \"created_at\": \"2026-01-03T00:00:00Z\", \"updated_at\": \"2026-01-03T00:04:12Z\"}]}"
+    pushes =
+      "[{\"before\": \"bbb0123456789abcdef0123456789abcdef01234\", \"after\": \"ccc0123456789abcdef0123456789abcdef01234\", \"ref\": \"refs/heads/main\", \"timestamp\": \"2026-01-07T00:00:00Z\", \"activity_type\": \"force_push\"}, {\"before\": \"aaa0123456789abcdef0123456789abcdef01234\", \"after\": \"bbb0123456789abcdef0123456789abcdef01234\", \"ref\": \"refs/heads/main\", \"timestamp\": \"2026-01-03T00:00:00Z\", \"activity_type\": \"push\"}, {\"before\": \"0000000000000000000000000000000000000000\", \"after\": \"aaa0123456789abcdef0123456789abcdef01234\", \"ref\": \"refs/heads/main\", \"timestamp\": \"2026-01-02T00:00:00Z\", \"activity_type\": \"branch_creation\"}]"

@@ -22,10 +22,12 @@ module Dfreview.Checks.Delivered
   , targetBeforeReport
   , SuitePage
   , suiteBeforeReport
+  , PushAnswer
+  , pushedHead
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
-import Data.Either (partitionEithers)
+import Data.Either (fromRight, partitionEithers)
 import Data.List (sortOn)
 import Data.Maybe (catMaybes, listToMaybe)
 import Data.Ord (Down (..))
@@ -162,14 +164,26 @@ noSuchRef = \case
   GhStatus 422 _ -> True
   _ -> False
 
--- | The sha of the branch's head at the report, from the one commit GitHub
--- lists up to then.
-headAtReport :: GitHub -> Text -> UTCTime -> IO (Maybe Text)
+-- | The head of the default branch at the report, and whether it was found
+-- by GitHub's record of pushes: where the record does not reach back to the
+-- report, it is the one commit GitHub lists up to then, which goes by the
+-- date its committer set.
+headAtReport :: GitHub -> Text -> UTCTime -> IO (Maybe (Text, Bool))
 headAtReport gh repo reportAt = do
-  answer <- ghGet gh ("repos/" <> repo <> "/commits?until=" <> isoOf reportAt <> "&per_page=1")
-  pure $ case answer of
-    Right (commit : _) -> Just (commitAnswerSha commit)
-    _ -> Nothing
+  pushes <- branchPushes gh repo
+  case pushedHead reportAt pushes of
+    Just sha -> pure (Just (sha, True))
+    Nothing -> do
+      answer <- ghGet gh ("repos/" <> repo <> "/commits?until=" <> isoOf reportAt <> "&per_page=1")
+      pure $ case answer of
+        Right (commit : _) -> Just (commitAnswerSha commit, False)
+        _ -> Nothing
+
+-- | What the default branch held at the report, by GitHub's record of
+-- pushes to it: what the last push by then left there. 'Nothing' when the
+-- record holds no push made by then.
+pushedHead :: UTCTime -> [PushAnswer] -> Maybe Text
+pushedHead reportAt pushes = pushAfter <$> listToMaybe (sortOn (Down . pushAt) [push | push <- pushes, maybe False (<= reportAt) (pushAt push)])
 
 -- | Whether a time the team cannot set shows the commit was in the
 -- repository when the report was posted: a check suite GitHub created for
@@ -195,17 +209,16 @@ suiteBeforeReport reportAt (SuitePage suites) = any (\s -> maybe False (<= repor
 -- | Whether GitHub's record of pushes to the default branch holds a push
 -- of the commit before the report: one that made it the head.
 pushShows :: GitHub -> Text -> Text -> UTCTime -> IO Bool
-pushShows gh repo sha reportAt = do
+pushShows gh repo sha reportAt = any (\p -> pushAfter p == sha && maybe False (<= reportAt) (pushAt p)) <$> branchPushes gh repo
+
+-- | GitHub's record of the newest pushes to the default branch, at most
+-- 100; none when it could not be read.
+branchPushes :: GitHub -> Text -> IO [PushAnswer]
+branchPushes gh repo = do
   branch <- defaultBranch gh repo
   case branch of
-    Nothing -> pure False
-    Just name -> do
-      answer <-
-        ghGet gh ("repos/" <> repo <> "/activity?ref=refs%2Fheads%2F" <> name <> "&per_page=100")
-          :: IO (Either GhError [PushAnswer])
-      pure $ case answer of
-        Right pushes -> any (\p -> pushAfter p == sha && maybe False (<= reportAt) (pushAt p)) pushes
-        Left _ -> False
+    Nothing -> pure []
+    Just name -> fromRight [] <$> ghGet gh ("repos/" <> repo <> "/activity?ref=refs%2Fheads%2F" <> name <> "&per_page=100")
 
 defaultBranch :: GitHub -> Text -> IO (Maybe Text)
 defaultBranch gh repo = do
@@ -219,6 +232,8 @@ data RepoAnswer = RepoAnswer {repoDefaultBranch :: Text}
 instance FromJSON RepoAnswer where
   parseJSON = withObject "repository" $ \o -> RepoAnswer <$> o .: "default_branch"
 
+-- | A push GitHub records: the commit it left as the branch's head, and
+-- when it was made.
 data PushAnswer = PushAnswer
   { pushAfter :: Text
   , pushAt :: Maybe UTCTime
@@ -328,17 +343,19 @@ notLookedUp repo unread consequence =
     <> maybe "" snd (listToMaybe unread)
 
 -- | The target and check when no citation fixes the code: the head of the
--- default branch at the time of the report, if it could be read.
-guessedTarget :: Rules -> Text -> [CitedRef] -> [ResolvedRef] -> Maybe Text -> (Target, Check)
+-- default branch at the time of the report, if it could be read, and
+-- whether GitHub's record of pushes shows it was the head then.
+guessedTarget :: Rules -> Text -> [CitedRef] -> [ResolvedRef] -> Maybe (Text, Bool) -> (Target, Check)
 guessedTarget rules repo cited resolved = \case
   Nothing ->
     ( guess "" "no commit before the report could be read"
     , check rules "MS-REF" Unverified repo "No commit of the repository before the delivery report could be read."
     )
-  Just sha ->
-    ( guess sha "last commit before the delivery report"
-    , check rules "MS-REF" Unverified repo (whyGuessed repo cited resolved <> " Checks use the branch head at the report, " <> T.take 12 sha <> ".")
-    )
+  Just (sha, pushed) ->
+    let how = if pushed then "head of the default branch at the delivery report" else "last commit its committer dated before the delivery report"
+     in ( guess sha how
+        , check rules "MS-REF" Unverified repo (whyGuessed repo cited resolved <> " Checks use the " <> how <> ", " <> T.take 12 sha <> ".")
+        )
   where
     guess sha how =
       Target
