@@ -272,14 +272,18 @@ missingCheck rules line unread missing =
   [ ( check
         rules
         "AT-TRACE"
-        (if null unread then Fail else Unverified)
+        status
         "Test names"
         ( "The test log names tests that the delivered code "
-            <> (if null unread then "does not define: " else "that was read does not define: ")
+            <> notDefined
             <> sentenceList (take 8 missing)
-            <> (if null unread then "." else "; the delivered code of " <> sentenceList unread <> " could not be read.")
+            <> ending
         )
     )
       { checkLine = Just line
       }
   ]
+  where
+    (status, notDefined, ending)
+      | null unread = (Fail, "does not define: ", ".")
+      | otherwise = (Unverified, "that was read does not define: ", "; the delivered code of " <> sentenceList unread <> " could not be read.")
