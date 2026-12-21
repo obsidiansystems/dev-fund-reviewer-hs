@@ -217,7 +217,7 @@ The last two rows are the most important difference. The prototype is large and 
 **Required.** P: "Anyone can mark a wrong verdict or finding with a command in the issue, and the teams answer every mark. Marks by listed reviewers count toward Milestone 3."
 
 - **Prototype** (`stats.ts` 1,604): mark parsing, Milestone 3 counting, cost tables, a calibration export, a renderer.
-- **Haskell** (`Marks` 229, `Marks.Issue` 141): mark parsing, counting with the exclusions the proposal sets, and acknowledgement by reaction. `dfreview marks` prints the counts and lists each mark with who made it and the line it names; with `--jsonl` it prints the marks in the prototype's `marks.jsonl` format.
+- **Haskell** (`Marks` 234, `Marks.Issue` 141): mark parsing, counting with the exclusions the proposal sets, and acknowledgement by reaction. `dfreview marks` prints the counts and lists each mark with who made it and the line it names; with `--jsonl` it prints the marks in the prototype's `marks.jsonl` format.
 - **Worth having, missing:** the fields of the `marks.jsonl` export that this version has no value for, and cost reports. Someone needs the cost reports to apply the re-scope rule (P: "Builds or monthly runs above the limits … trigger a re-scope").
 
 **Quality.** Small and clear. **Reviewability: Haskell better.**

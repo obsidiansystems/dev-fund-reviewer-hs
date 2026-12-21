@@ -226,4 +226,9 @@ markedLine posted mark = find names posted
   where
     names line =
       markTarget mark == T.toLower (postedLineId line)
-        || (postedLineKind line `elem` [VerdictLine, HeadsUpLine] && maybe False ((== markTarget mark) . T.toUpper) (postedLineLabel line))
+        || (postedLineKind line `elem` criterionLineKinds && maybe False ((== markTarget mark) . T.toUpper) (postedLineLabel line))
+
+-- | The kinds of line a criterion label names: the criterion's verdict and
+-- heads-up lines, not an evidence line or a code check that quotes it.
+criterionLineKinds :: [LineKind]
+criterionLineKinds = [VerdictLine, HeadsUpLine]
