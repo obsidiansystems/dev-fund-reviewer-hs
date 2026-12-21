@@ -92,15 +92,16 @@ treeTag = regex "^[^/]+/[^/]+/(?:tree|blob)/(v?[0-9]+\\.[0-9]+\\.[0-9]+[^/#?]*)"
 
 -- | A version written in the report's own words: @v1.2.3@, at a sentence's
 -- end too. What stands around it keeps an address, a package version or a
--- file name from counting.
+-- file name from counting, and one after a product's name ('productName'),
+-- as in @Canton v3.5.7@, is that product's.
 textVersions :: Text -> [Text]
 textVersions = concatMap takeFirst . allCaptures versionPattern
   where
     takeFirst = \case
-      (_ : version : _) -> [version]
+      [named, version] | T.null named -> [version]
       _ -> []
     versionPattern =
-      regex "(^|[^\\w.@/-])(v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[\\w-]+)*(?:\\+[\\w-]+)*)(?![\\w-]|\\.[a-zA-Z])"
+      regex (productName <> "?(?<![\\w.@/-])(v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[\\w-]+)*(?:\\+[\\w-]+)*)(?![\\w-]|\\.[a-zA-Z])")
 
 -- | The tags and commits a report names for a repository: the ones its
 -- links into the repository give first (a link fixes the code; a name in

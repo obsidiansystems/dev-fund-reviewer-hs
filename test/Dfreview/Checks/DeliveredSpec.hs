@@ -75,6 +75,10 @@ spec = do
     it "leaves out a link into another repository" $
       map citedRefName (citedRefs "acme/sdk" ["https://github.com/acme/cli/releases/tag/v2.0.0"] "") `shouldBe` []
 
+    it "leaves out a version right after a product's name, as Canton v3.5.7, but not one after the first word of a sentence" $
+      map citedRefName (citedRefs "acme/sdk" [] "The SDK at https://github.com/acme/sdk runs against Canton v3.5.7. In v1.2.0 it is tagged.")
+        `shouldBe` ["v1.2.0"]
+
   describe "versionsWithoutV" $
     it "takes a version the report's words cite for the repository without its leading v, with the citation's words, but not one a release link cites too" $
       versionsWithoutV "acme/sdk" ["https://github.com/acme/sdk/releases/tag/v1.2.0"] "The SDK at https://github.com/acme/sdk is tagged v1.1.0 and released as v1.2.0."
