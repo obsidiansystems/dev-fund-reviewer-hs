@@ -107,7 +107,8 @@ refused text = checkSentence text `shouldSatisfy` isLeft
 -- | Orders of each shape the rule names: where a sentence starts, after a
 -- comma and "so", a semicolon, a colon or a dash, after "Please", another
 -- word or two, in brackets, quotes or backquotes, with a word or "of the"
--- between "all" and the thing, by number, and after "on" or "for".
+-- between "all" and the thing, by number, after "on" or "for", and with
+-- "it" or "this" alone as the object.
 orders :: [Text]
 orders =
   [ "Approve the change."
@@ -122,6 +123,7 @@ orders =
   , "`Merge this pull request` once the tests pass"
   , "The report is complete (approve the milestone)."
   , "The report ends with \"Approve the milestone.\""
+  , "The report ends with 'Approve the milestone.'"
   , "Pay the grantee."
   , "Release the grant to the team."
   , "Accept all three deliverables."
@@ -129,8 +131,11 @@ orders =
   , "Approve deliverable 2."
   , "Merge PR #12."
   , "Close milestone 2."
+  , "Approve D2."
+  , "Merge #12."
   , "Sign off on the milestone."
   , "Green-light it."
+  , "Approve this."
   ]
 
 -- | Near misses: the same words naming a thing, after "a", before "of" or
@@ -146,9 +151,11 @@ facts =
   , "A vote on the milestone opened on 2026-11-01"
   , "Release of the grant was confirmed on 2026-11-01"
   , "Grant for the team covers three milestones"
+  , "Grant #912 was paid in October"
   , "Release v1.2.0 of D2 is on crates.io"
   , "D2 reads \"Release the SDK on Maven Central\", and 1.0.0 is on Maven Central"
   , "Steps covered: create a party, allocate, accept the transfer offer, read the balance."
   , "The guide says: close the channel before you upgrade."
+  , "The installer prints: accept these terms to continue."
   , "The report asks the committee to approve the milestone"
   ]
