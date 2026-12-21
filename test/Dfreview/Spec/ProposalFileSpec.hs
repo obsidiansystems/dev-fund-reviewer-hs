@@ -1,7 +1,9 @@
 module Dfreview.Spec.ProposalFileSpec (spec) where
 
+import Data.Aeson (eitherDecodeStrict)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding (encodeUtf8)
 import Dfreview.Spec.Proposal.File
 import Test.Hspec
 
@@ -33,6 +35,27 @@ spec = describe "Dfreview.Spec.Proposal.File" $ do
   it "names no champion for a proposal that names none" $ do
     championLines "**Champion:**\n\n**Organization:** Obsidian Systems and FTP\n" `shouldBe` Nothing
 
+  -- An amended proposal states the field twice: a table row with names and no
+  -- logins, and prose lines with the logins. Every place it is stated is read,
+  -- or a champion named in only one of the two is lost.
+  it "keeps every champion when a proposal states the field twice" $ do
+    case championLines amendedShape of
+      Nothing -> expectationFailure "the amended shape named no champion"
+      Just line -> do
+        "@akshaysinha100" `T.isInfixOf` line `shouldBe` True
+        "@VinyoDA" `T.isInfixOf` line `shouldBe` True
+
+  -- An amendment that renames a proposal takes the path the proposal PR named
+  -- with it, so the record is read at the new path: the commit that took the
+  -- old path away is the one that says where the file went.
+  it "follows a proposal file to the path a commit renamed it to" $ do
+    case eitherDecodeStrict (encodeUtf8 commitWithRename) of
+      Left why -> expectationFailure ("the commit did not parse: " <> why)
+      Right (CommitFiles files) -> do
+        renamedTo files "proposals/decentralization-manager-phase-2.md"
+          `shouldBe` Just "proposals/2026-07-BitSafe-decentralization-manager-phase-2.md"
+        renamedTo files "proposals/untouched.md" `shouldBe` Nothing
+
   it "keeps the proposal Markdown files and leaves templates, readmes and other files out" $
     proposalFiles
       [ PullFile "proposals/a.md" "modified"
@@ -53,3 +76,33 @@ spec = describe "Dfreview.Spec.Proposal.File" $ do
 
 sampleText :: IO Text
 sampleText = T.pack <$> readFile "test/fixtures/proposal-table-style.md"
+
+-- | A proposal amended in place: the field in its table of fields with names
+-- only, and in its prose with the logins, as the BitSafe amendment has it.
+amendedShape :: Text
+amendedShape =
+  T.unlines
+    [ "| Field | Details |"
+    , "| :---- | :---- |"
+    , "| **Champion** | Akshay Sinha, Alpend (co-champion: Tobias von Vignau, Digital Asset) |"
+    , ""
+    , "- **Champion:** Akshay Sinha, Alpend ([@akshaysinha100](https://github.com/akshaysinha100))"
+    , "- **Co-Champions:** Tobias von Vignau, Digital Asset ([@VinyoDA](https://github.com/VinyoDA))"
+    ]
+
+-- | The shape of GitHub's read of the commit that renamed the BitSafe phase 2
+-- proposal: the renamed file with the path it had before, and one file the
+-- commit only edited.
+commitWithRename :: Text
+commitWithRename =
+  T.unlines
+    [ "{"
+    , "  \"sha\": \"2ba40f9bf9\","
+    , "  \"files\": ["
+    , "    {\"filename\": \"proposals/2026-07-BitSafe-decentralization-manager-phase-2.md\","
+    , "     \"status\": \"renamed\","
+    , "     \"previous_filename\": \"proposals/decentralization-manager-phase-2.md\"},"
+    , "    {\"filename\": \"proposals/untouched.md\", \"status\": \"modified\"}"
+    , "  ]"
+    , "}"
+    ]

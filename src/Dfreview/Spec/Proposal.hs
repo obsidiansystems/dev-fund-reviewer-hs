@@ -1,7 +1,9 @@
 -- | Reading the proposal file a PR changes: the files of the PR that could hold a
--- proposal, the text at the merge commit or at the PR's head, and the Champion
--- and Organization fields of an approved text. The deciding rules for which
--- files count and what to read are pure; the reads themselves are thin.
+-- proposal, the newest text at or before the cutoff or the PR's head, and the
+-- Champion and Organization fields of an approved text. A file renamed since it
+-- was approved is followed to its new path, so an amendment is not lost by the
+-- rename that came with it. The deciding rules for which files count and what to
+-- read are pure; the reads themselves are thin.
 module Dfreview.Spec.Proposal
   ( Loaded (..)
   , ReadResult (..)
@@ -24,7 +26,7 @@ import Dfreview.GitHub
   , ghGetAll
   , ghRaw
   )
-import Dfreview.Spec.Proposal.File (proposalFiles)
+import Dfreview.Spec.Proposal.File (CommitFiles (..), proposalFiles, renamedTo)
 import Dfreview.Types.Milestone (Proposal (..))
 
 -- | The Fund's own repository.
@@ -132,23 +134,48 @@ readFileAt gh cutoff pull merged path
             Left err -> failRead path err
         Left err -> failRead path err
 
+-- | The proposal file's newest text at or before the cutoff, and the commit it
+-- was read at. A file renamed since it was approved is followed to its new path:
+-- the amendment that renamed it is part of the record, and the commit that took
+-- the old path away names the new one. A file that cannot be found is read at the
+-- merge commit, which is the approved text.
 readMerged :: GitHub -> Maybe UTCTime -> Pull -> Text -> IO (Maybe (Text, Text), [Text])
-readMerged gh cutoff pull path = do
-  commits <- ghGet gh (commitsPath path cutoff)
-  case commits of
-    Left err -> failRead ("the commits of " <> path) err
-    Right (c : _) -> readAt (commitRefSha c)
-    Right [] -> case cutoff of
-      Nothing -> readAt "HEAD"
-      Just _ -> pure (Nothing, ["no commit of " <> path <> " is at or before the cutoff"])
+readMerged gh cutoff pull path = atPath path [] (0 :: Int)
   where
-    readAt ref = do
-      answer <- ghRaw gh fundRepository ref (T.unpack path)
-      case answer of
-        Right txt -> pure (Just (txt, ref), [])
-        Left GhNotFound -> fallback []
-        Left err -> failRead path err
+    atPath here notes hops = do
+      commits <- ghGet gh (commitsPath here cutoff)
+      case commits of
+        Left err -> failRead ("the commits of " <> here) err
+        Right (c : _) -> readHere here (commitRefSha c) notes hops
+        Right [] -> case cutoff of
+          Nothing -> readHere here "HEAD" notes hops
+          Just _ -> pure (Nothing, notes <> ["no commit of " <> here <> " is at or before the cutoff"])
 
+    readHere here ref notes hops = do
+      answer <- ghRaw gh fundRepository ref (T.unpack here)
+      case answer of
+        Right txt -> pure (Just (txt, ref), notes)
+        Left GhNotFound -> hop here ref notes hops
+        Left err -> failRead here err
+
+    -- The path is gone at that commit. A rename says where the file went, and a
+    -- hop stays at or before the cutoff: the commit came from a listing the
+    -- cutoff bounded, and the new path is listed under the cutoff again.
+    hop here ref notes hops
+      | hops >= maxRenames = fallback notes
+      | otherwise = do
+          answer <- ghGet gh ("repos/" <> fundRepository <> "/commits/" <> ref)
+          case answer of
+            Left err -> fallback (notes <> [describeError err])
+            Right (CommitFiles files) -> case renamedTo files here of
+              Nothing -> fallback notes
+              Just new ->
+                atPath
+                  new
+                  (notes <> [here <> " was renamed to " <> new <> ", so the text at its new path is read"])
+                  (hops + 1)
+
+    -- The approved text, at the path the proposal PR wrote it to.
     fallback notes = case pullMergeCommit pull of
       Nothing -> pure (Nothing, notes)
       Just sha -> do
@@ -161,6 +188,12 @@ readMerged gh cutoff pull path = do
               )
           Left GhNotFound -> pure (Nothing, notes)
           Left err -> failRead path err
+
+-- | How many renames a proposal file is followed through before the bot reads
+-- the approved text instead. An amendment that renames a proposal renames it
+-- once, so this is a guard against a history that goes round about.
+maxRenames :: Int
+maxRenames = 5
 
 makeProposal :: Pull -> Text -> Text -> Text -> Loaded
 makeProposal pull path commit txt =

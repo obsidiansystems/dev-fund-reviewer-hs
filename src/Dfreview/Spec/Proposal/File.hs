@@ -3,11 +3,15 @@
 module Dfreview.Spec.Proposal.File
   ( PullFile (..)
   , proposalFiles
+  , CommitFile (..)
+  , CommitFiles (..)
+  , renamedTo
   , fieldValue
+  , fieldValues
   , championLines
   ) where
 
-import Data.Aeson (FromJSON (..), withObject, (.:))
+import Data.Aeson (FromJSON (..), withObject, (.!=), (.:), (.:?))
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (sortOn)
 import Data.Maybe (listToMaybe)
@@ -52,17 +56,60 @@ proposalFiles files =
           | pullFileStatus f == "renamed" = 2
           | otherwise = 3
 
+-- | One file a commit changes, read only as far as a rename matters: the path
+-- the file had before, when the commit renamed it.
+data CommitFile = CommitFile
+  { commitFileName :: Text
+  , commitFileStatus :: Text
+  , commitFilePrevious :: Maybe Text
+  }
+  deriving stock (Eq, Show)
+
+instance FromJSON CommitFile where
+  parseJSON = withObject "commit file" $ \o -> do
+    name <- o .: "filename"
+    status <- o .: "status"
+    previous <- o .:? "previous_filename"
+    pure CommitFile{commitFileName = name, commitFileStatus = status, commitFilePrevious = previous}
+
+-- | The files one commit changes. A commit that changes more files than GitHub
+-- returns in one read has no list at all, which reads as no rename.
+newtype CommitFiles = CommitFiles {commitFiles :: [CommitFile]}
+  deriving stock (Eq, Show)
+
+instance FromJSON CommitFiles where
+  parseJSON = withObject "commit" $ \o -> CommitFiles <$> o .:? "files" .!= []
+
+-- | Where a commit moved a path to, when it renamed it: the entry of the
+-- commit's files that says it renamed the path we read. GitHub's word for a
+-- rename is @renamed@, and only such an entry names a previous path.
+renamedTo :: [CommitFile] -> Text -> Maybe Text
+renamedTo files path =
+  listToMaybe
+    [ commitFileName file
+    | file <- files
+    , commitFilePrevious file == Just path
+    , T.toLower (commitFileStatus file) == "renamed"
+    ]
+
 -- | The value of a labelled field of a proposal, such as @Champion@: a line
 -- @**Champion:** name@ or a two-cell table row. The label is read without case
--- or Markdown marks.
+-- or Markdown marks. The first of them, when the proposal states the field more
+-- than once: the table of fields comes first, and it is what the field means.
 fieldValue :: Text -> Text -> Maybe Text
-fieldValue name text =
-  listToMaybe
-    [ T.strip value
-    | (label, value) <- fields text
-    , cleanLabel label == cleanLabel name
-    , not (T.null (T.strip value))
-    ]
+fieldValue name = listToMaybe . fieldValues name
+
+-- | Every value of a labelled field, in document order. A proposal that states
+-- a field twice, once in its table of fields and once in its prose, states it
+-- twice: the first is what a field means, but a champion named only in the
+-- other place is still a champion.
+fieldValues :: Text -> Text -> [Text]
+fieldValues name text =
+  [ T.strip value
+  | (label, value) <- fields text
+  , cleanLabel label == cleanLabel name
+  , not (T.null (T.strip value))
+  ]
 
 -- | The lines naming a milestone's champions: the @Champion@ field, and any
 -- field that names co-champions, such as @Co-Champions@ or the plural
@@ -76,7 +123,7 @@ championLines text = case nubOrd named of
   [] -> Nothing
   values -> Just (T.intercalate ", " values)
   where
-    named = [value | name <- championFields, Just value <- [fieldValue name text]]
+    named = concatMap (`fieldValues` text) championFields
     championFields = ["Champion", "Champions", "Co-Champion", "Co-Champions"]
 
 cleanLabel :: Text -> Text
