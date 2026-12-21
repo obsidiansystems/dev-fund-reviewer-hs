@@ -24,6 +24,11 @@ spec = describe "Findings" $ do
     faultOf "{\"schema\": \"dfreview.findings/2\", \"step\": \"security-review\", \"findings\": []}"
       `shouldBe` Just "Error in $.schema: the schema is dfreview.findings/1"
 
+  it "refuses a step's name that starts with a digit or has 41 characters" $
+    mapM_
+      (\step -> faultOf (fileOf step []) `shouldBe` Just "Error in $.step: a step's name is 1 to 40 lower-case letters, digits and hyphens, and starts with a letter")
+      ["2-security-review", BLC.replicate 41 'a']
+
   it "refuses a finding with no claim, at its claims" $
     faultOf (file [finding controller []])
       `shouldBe` Just "Error in $.findings[0].claims: a finding has 1 to 10 claims"
@@ -76,7 +81,11 @@ faultOf text = case eitherDecode text :: Either String Findings of
 
 -- | A findings file of a security review step, with these findings.
 file :: [BL.ByteString] -> BL.ByteString
-file findings = "{\"schema\": \"dfreview.findings/1\", \"step\": \"security-review\", \"findings\": [" <> BL.intercalate ", " findings <> "]}"
+file = fileOf "security-review"
+
+-- | A findings file of the step with this name, with these findings.
+fileOf :: BL.ByteString -> [BL.ByteString] -> BL.ByteString
+fileOf step findings = "{\"schema\": \"dfreview.findings/1\", \"step\": \"" <> step <> "\", \"findings\": [" <> BL.intercalate ", " findings <> "]}"
 
 -- | A high finding named transfer-controller, with this statement and these
 -- claims.
