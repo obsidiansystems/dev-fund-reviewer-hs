@@ -42,6 +42,11 @@ import Text.Read (readMaybe)
 data Kind = Container | Volume | Network
   deriving stock (Eq, Show, Enum, Bounded)
 
+-- | A kind in words, for the messages of the reaper and the cleanup:
+-- container, volume or network.
+kindText :: Kind -> Text
+kindText kind = T.toLower (T.pack (show kind))
+
 -- | One labelled resource.
 data Resource = Resource
   { resourceKind :: Kind
@@ -103,7 +108,7 @@ expired now margin resource = case resourceDeadline resource of
 readListing :: Kind -> Finished -> Either Text [Resource]
 readListing kind finished
   | finishedExit finished == 0 = Right (parseResources kind (finishedOut finished))
-  | otherwise = Left ("docker could not list the " <> T.toLower (T.pack (show kind)) <> "s: " <> T.strip (finishedErr finished))
+  | otherwise = Left ("docker could not list the " <> kindText kind <> "s: " <> T.strip (finishedErr finished))
 
 -- | The Docker resources of one kind that carry the bot's labels. A
 -- listing that fails stops the program before it removes anything.
@@ -115,7 +120,7 @@ listResources kind = do
 -- | A resource in words, for the messages of the reaper and the cleanup.
 resourceText :: Resource -> Text
 resourceText resource =
-  T.toLower (T.pack (show (resourceKind resource))) <> " " <> resourceName resource <> " of session " <> resourceSession resource
+  kindText (resourceKind resource) <> " " <> resourceName resource <> " of session " <> resourceSession resource
 
 -- | Remove one resource. A failure is printed and does not stop the rest.
 removeResource :: Resource -> IO ()
