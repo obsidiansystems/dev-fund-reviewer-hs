@@ -355,6 +355,7 @@ test-suite spec
     Dfreview.Gates.ConfigSpec
     Dfreview.Gates.DepsSpec
     Dfreview.Gates.VoteSpec
+    Dfreview.GitHubSpec
     Dfreview.GranteesSpec
     Dfreview.Host.Admin.CheckSpec
     Dfreview.Host.Admin.EgressSpec

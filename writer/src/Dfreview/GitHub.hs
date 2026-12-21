@@ -17,6 +17,8 @@ module Dfreview.GitHub
   , ghGraphql
   , ghRaw
   , ghExists
+  , graphqlWaits
+  , retrying
 
     -- * Issues, comments and pull requests
   , Issue (..)
@@ -29,7 +31,8 @@ module Dfreview.GitHub
   , isBotLogin
   ) where
 
-import Control.Exception (SomeException, try)
+import Control.Concurrent (threadDelay)
+import Control.Exception (SomeException, throwIO, try)
 import Data.Aeson (FromJSON (..), ToJSON, Value, eitherDecode', encode, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser)
 import Data.ByteString.Lazy qualified as BL
@@ -82,12 +85,46 @@ describeError = \case
 ghException :: SomeException -> GhError
 ghException = GhFailed . T.pack . takeWhile (/= '\n') . show
 
--- | One request to @https://api.github.com/<path>@.
-request :: FromJSON a => GitHub -> Method -> Text -> Maybe BL.ByteString -> IO (Either GhError a)
-request gh method path body = requestUrl gh method ("https://api.github.com/" <> T.dropWhile (== '/') path) body
+-- | The seconds to wait before each of the four new tries of a read, as
+-- for the model's API ("Dfreview.Agent.Model").
+readWaits :: [Int]
+readWaits = [2, 4, 8, 16]
 
-requestUrl :: FromJSON a => GitHub -> Method -> Text -> Maybe BL.ByteString -> IO (Either GhError a)
-requestUrl gh method url body = do
+-- | The waits of a GraphQL text: one that starts with @query@ is a read,
+-- and any other, such as a mutation, is sent once.
+graphqlWaits :: Text -> [Int]
+graphqlWaits query = if "query" `T.isPrefixOf` query then readWaits else []
+
+-- | Send a request, and send it again after each of the waits, in seconds,
+-- while it fails in a way that may pass: the status of its answer, as the
+-- function reads it, is 502, 503 or 504, or the HTTP client failed before
+-- an answer came, for any reason but a response timeout. As with the model's
+-- API, a request whose answer did not come in time is not sent again. The
+-- last try's answer or failure is the request's.
+retrying :: [Int] -> (answer -> Int) -> IO answer -> IO answer
+retrying waits status send = case waits of
+  [] -> send
+  seconds : later -> do
+    outcome <- try send
+    if either mayPass ((`elem` [502, 503, 504]) . status) outcome
+      then do
+        threadDelay (seconds * 1_000_000)
+        retrying later status send
+      else either throwIO pure outcome
+  where
+    mayPass = \case
+      Client.HttpExceptionRequest _ Client.ResponseTimeout -> False
+      Client.HttpExceptionRequest _ _ -> True
+      Client.InvalidUrlException _ _ -> False
+
+-- | One request to @https://api.github.com/<path>@, sent again after each
+-- of the waits as 'retrying' says. A write is given none: GitHub may have
+-- carried out a try whose answer failed.
+request :: FromJSON a => GitHub -> [Int] -> Method -> Text -> Maybe BL.ByteString -> IO (Either GhError a)
+request gh waits method path body = requestUrl gh waits method ("https://api.github.com/" <> T.dropWhile (== '/') path) body
+
+requestUrl :: FromJSON a => GitHub -> [Int] -> Method -> Text -> Maybe BL.ByteString -> IO (Either GhError a)
+requestUrl gh waits method url body = do
   outcome <- try $ do
     initial <- Client.parseRequest (T.unpack url)
     let req =
@@ -102,7 +139,7 @@ requestUrl gh method url body = do
             , Client.requestBody = maybe mempty Client.RequestBodyLBS body
             , Client.responseTimeout = Client.responseTimeoutMicro 30_000_000
             }
-    Client.httpLbs req (gitHubManager gh)
+    retrying waits (statusCode . Client.responseStatus) (Client.httpLbs req (gitHubManager gh))
   pure $ case outcome of
     Left err -> Left (ghException err)
     Right response -> decodeAnswer (statusCode (Client.responseStatus response)) (Client.responseBody response)
@@ -114,7 +151,7 @@ requestUrl gh method url body = do
 
 -- | @ghGet gh "repos/owner/name/issues/7"@
 ghGet :: FromJSON a => GitHub -> Text -> IO (Either GhError a)
-ghGet gh path = request gh "GET" path Nothing
+ghGet gh path = request gh readWaits "GET" path Nothing
 
 -- | Every page of a list, 100 entries a page, up to a number of pages. A
 -- list that is longer than that is an error, never a partial answer: a
@@ -135,17 +172,17 @@ ghGetAll gh maxPages path = go 1 []
 
 -- | POST a JSON body to a REST path and read the JSON answer.
 ghPost :: (ToJSON b, FromJSON a) => GitHub -> Text -> b -> IO (Either GhError a)
-ghPost gh path body = request gh "POST" path (Just (encode body))
+ghPost gh path body = request gh [] "POST" path (Just (encode body))
 
 -- | PATCH a REST path with a JSON body and read the JSON answer.
 ghPatch :: (ToJSON b, FromJSON a) => GitHub -> Text -> b -> IO (Either GhError a)
-ghPatch gh path body = request gh "PATCH" path (Just (encode body))
+ghPatch gh path body = request gh [] "PATCH" path (Just (encode body))
 
 -- | A GraphQL query or mutation. The answer is the @data@ member; an
 -- answer with @errors@ is a failure.
 ghGraphql :: FromJSON a => GitHub -> Text -> Value -> IO (Either GhError a)
 ghGraphql gh query variables =
-  (>>= graphqlAnswer) <$> request gh "POST" "graphql" (Just (encode (object ["query" .= query, "variables" .= variables])))
+  (>>= graphqlAnswer) <$> request gh (graphqlWaits query) "POST" "graphql" (Just (encode (object ["query" .= query, "variables" .= variables])))
 
 newtype GraphqlAnswer a = GraphqlAnswer {graphqlAnswer :: Either GhError a}
 
@@ -161,7 +198,7 @@ ghRaw :: GitHub -> Text -> Text -> FilePath -> IO (Either GhError Text)
 ghRaw gh repo ref path = do
   outcome <- try $ do
     req <- Client.parseRequest (T.unpack ("https://raw.githubusercontent.com/" <> repo <> "/" <> ref <> "/" <> T.pack path))
-    Client.httpLbs req{Client.requestHeaders = [("User-Agent", "dev-fund-reviewer")]} (gitHubManager gh)
+    retrying readWaits (statusCode . Client.responseStatus) (Client.httpLbs req{Client.requestHeaders = [("User-Agent", "dev-fund-reviewer")]} (gitHubManager gh))
   pure $ case outcome of
     Left err -> Left (ghException err)
     Right response -> case statusCode (Client.responseStatus response) of
