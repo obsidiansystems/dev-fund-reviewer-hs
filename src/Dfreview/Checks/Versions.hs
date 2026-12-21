@@ -3,7 +3,8 @@
 -- report; a version published later is a minor finding.
 module Dfreview.Checks.Versions (claimedPackages, versionChecks) where
 
-import Data.List (find, nub)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
@@ -26,7 +27,7 @@ import Dfreview.Types.Milestone (Context (..), ReportComment (..), contextReport
 -- in "all `0.1.0`".
 claimedPackages :: Text -> [(Ecosystem, Text, Text)]
 claimedPackages text =
-  nub (linked Npm backtickClaim <> inTables <> linked Npm npmClaim <> concatMap lineCrates (T.lines text) <> linked Pypi pypiClaim)
+  nubOrd (linked Npm backtickClaim <> inTables <> linked Npm npmClaim <> concatMap lineCrates (T.lines text) <> linked Pypi pypiClaim)
   where
     linked ecosystem pattern =
       [ (ecosystem, clean name, clean version)
@@ -53,7 +54,7 @@ claimedPackages text =
 -- the only one there; empty otherwise.
 afterCrates :: Text -> Text
 afterCrates line =
-  case nub [version | (rest : _) <- allCaptures crateTail line, (version : _) <- allCaptures semver rest] of
+  case nubOrd [version | (rest : _) <- allCaptures crateTail line, (version : _) <- allCaptures semver rest] of
     [one] -> one
     _ -> ""
 
