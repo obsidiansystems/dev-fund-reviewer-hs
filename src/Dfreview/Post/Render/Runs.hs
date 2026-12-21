@@ -6,7 +6,7 @@ module Dfreview.Post.Render.Runs (runsSection) where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Fingerprint (lineId)
-import Dfreview.Post.Escape (plain)
+import Dfreview.Post.Escape (oneLine, plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (code)
@@ -36,7 +36,7 @@ runLine issue record =
     <> ended
   where
     -- a run the host refused names its repository as the model wrote it, line breaks included
-    repo = T.unwords (T.words (recordRepo record))
+    repo = oneLine (recordRepo record)
     ended = case recordLog record of
       -- the host's own words, which can quote names the team chose
       Nothing -> ": " <> sentence (plain 400 (recordDetail record))

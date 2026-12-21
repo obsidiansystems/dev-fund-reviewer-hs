@@ -9,6 +9,7 @@ module Dfreview.Post.Escape
   , prose
   , escapedRun
   , defuseLinks
+  , oneLine
   ) where
 
 import Data.Char (isAlphaNum)
