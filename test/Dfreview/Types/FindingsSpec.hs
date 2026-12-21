@@ -28,6 +28,10 @@ spec = describe "Findings" $ do
     faultOf (file [finding controller []])
       `shouldBe` Just "Error in $.findings[0].claims: a finding has 1 to 10 claims"
 
+  it "refuses a finding with 11 claims, at its claims" $
+    faultOf (file [finding controller (replicate 11 transferLines)])
+      `shouldBe` Just "Error in $.findings[0].claims: a finding has 1 to 10 claims"
+
   it "refuses a field the form does not have, such as the line FTP's prototype gave a NAME_AT_REF" $
     faultOf (file [finding controller [nameWithLine]])
       `shouldBe` Just "Error in $.findings[0].claims[0].line: dfreview.findings/1 has no such field"
