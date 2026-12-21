@@ -67,6 +67,12 @@ spec = describe "Findings" $ do
     faultOf (file [finding controller ["{\"type\": \"NOT_VERIFIABLE\", \"reason\": \"NEEDS_DEVICE\"}"]])
       `shouldBe` Just "Error in $.findings[0].claims[0].type: a finding does not cite NOT_VERIFIABLE"
 
+  it "refuses a claim of a web page or of a Scan answer" $ do
+    faultOf (file [finding controller ["{\"type\": \"URL_TEXT\", \"url\": \"https://example.org/page\", \"quote\": \"uses the Widget daily\"}"]])
+      `shouldBe` Just "Error in $.findings[0].claims[0].type: a finding does not cite URL_TEXT"
+    faultOf (file [finding controller ["{\"type\": \"SCAN_FACT\", \"path\": \"/v1/contracts/abc\", \"pointer\": \"/count\"}"]])
+      `shouldBe` Just "Error in $.findings[0].claims[0].type: a finding does not cite SCAN_FACT"
+
   it "refuses a statement of two lines" $
     faultOf (file [finding "The Transfer choice names the receiver.\\nIt has no other controller." [transferLines]])
       `shouldBe` Just "Error in $.findings[0].statement: a statement is one line of 1 to 200 characters, with no control character"
