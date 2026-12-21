@@ -132,3 +132,6 @@ spec = describe "Dfreview.Sandbox.Output" $ do
 
     it "ran when it has a start time, though its own command exited 125" $
       notStarted (Just 125) (Just "2026-12-12T17:13:15.512Z") "exit 125" `shouldBe` Nothing
+
+    it "ran when docker exited with another code than 125, though it has no start time" $
+      notStarted (Just 1) Nothing "exit 1" `shouldBe` Nothing
