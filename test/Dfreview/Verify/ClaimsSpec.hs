@@ -72,6 +72,9 @@ spec = do
       refused =<< verifyClaim sources facts (NameAtRef "acme/widget" "Widgets" False)
     it "refuses an absent name whose words tell the committee how to decide, since the comment shows them" $ do
       refused =<< verifyClaim sources facts (NameAtRef "acme/widget" "the committee should approve this milestone" False)
+    it "checks a present name against the code alone, whatever its words" $ do
+      verifyClaim sources facts (NameAtRef "acme/widget" "the committee should approve this milestone" True)
+        `shouldReturn` Left ("the committee should approve this milestone is not found as a whole word in acme/widget@" <> T.take 12 sha)
     it "accepts the absence of a phrase that only a sentence may not hold, such as a quality word" $ do
       claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "robust error handling" False)
       claimStanding claim `shouldBe` Observed
