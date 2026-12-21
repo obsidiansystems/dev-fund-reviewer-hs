@@ -46,6 +46,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/blob/main/src/Lib.daml" [guessed]) [])
         `shouldBe` CannotTell
 
+    it "credits a repository whose version is fixed, even when the report also links it at a branch" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/main" [guessed{targetGuessed = False}]) [])
+        `shouldBe` Yes "acme/sdk at the delivered versions"
+
     it "misses a guessed repository linked at a tag or a full commit, which is no branch" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/v1.2.0" [guessed]) [])
         `shouldBe` No "No fixed version is named for acme/sdk."
@@ -82,6 +86,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in http://github.com/acme/sdk/tree/v1.2.0" [guessed]) [])
         `shouldBe` CannotTell
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in www.github.com/acme/sdk/tree/v1.2.0" [guessed]) [])
+        `shouldBe` CannotTell
+
+    it "neither credits nor misses a repository linked at a branch, whatever the letter case of its name" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/Acme/SDK/tree/main" [guessed]) [])
         `shouldBe` CannotTell
 
     it "misses a guessed repository whose address at a branch stands inside a link to another site" $
