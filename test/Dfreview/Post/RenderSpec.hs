@@ -316,6 +316,18 @@ spec = do
       linkProblems allowed body `shouldBe` []
       map linkUrl (links body) `shouldBe` ["https://www.npmjs.com/package/@%70artylayer/sdk/v/0.16.0"]
 
+    it "writes the letter after an @ in its percent form on npmjs.com, which redirects to www.npmjs.com" $ do
+      let (body, allowed) = citing "https://npmjs.com/package/@partylayer/sdk/v/0.16.0"
+      checkPublish 12 [] body Nothing `shouldBe` []
+      linkProblems allowed body `shouldBe` []
+      map linkUrl (links body) `shouldBe` ["https://npmjs.com/package/@%70artylayer/sdk/v/0.16.0"]
+
+    it "writes the letter after an @ in its percent form on www.github.com, which redirects to github.com" $ do
+      let (body, allowed) = citing "https://www.github.com/acme/sdk/tree/main/packages/@acme/ledger"
+      checkPublish 12 [] body Nothing `shouldBe` []
+      linkProblems allowed body `shouldBe` []
+      map linkUrl (links body) `shouldBe` ["https://www.github.com/acme/sdk/tree/main/packages/@%61cme/ledger"]
+
     it "shows an address with an @ on another host as code" $ do
       let (body, _) = citing "https://blog.example.org/@someone/the-guide"
       checkPublish 12 [] body Nothing `shouldBe` []

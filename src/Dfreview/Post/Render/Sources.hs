@@ -44,8 +44,8 @@ isConfirmed rechecked url = url `elem` confirmedUrls rechecked
 -- or 'Nothing' when it is shown as code. The checks before posting read an
 -- @\@@ in an address as a mention, so the letter or digit after one is
 -- written in its percent form, which RFC 3986 holds to be the same
--- address. Not every host reads it so; on any other host an address that
--- holds an @\@@ is shown as code.
+-- address. Not every host reads it so; on a host not in 'readsPercent' an
+-- address that holds an @\@@ is shown as code.
 linkAddress :: Text -> Maybe Text
 linkAddress url
   | not ("@" `T.isInfixOf` url) = Just url
@@ -53,12 +53,16 @@ linkAddress url
   | otherwise = Nothing
   where
     written = T.concat (zipWith percent (' ' : T.unpack url) (T.unpack url))
-    -- the hosts of the bot's sources that were seen to open the percent form as the same page
-    readsPercent = ["https://github.com/", "https://www.npmjs.com/"]
     -- a letter or digit after an "@" in its percent form, in capitals as RFC 3986 asks
     percent before c
       | before == '@' && isAscii c && isAlphaNum c = "%" <> T.toUpper (T.pack (showHex (ord c) ""))
       | otherwise = T.singleton c
+
+-- | The hosts on which an address that holds an @\@@ may still be a link,
+-- because they open the percent form as the same page. @www.github.com@
+-- and @npmjs.com@ redirect to the same path on the hosts beside them.
+readsPercent :: [Text]
+readsPercent = ["https://github.com/", "https://www.github.com/", "https://www.npmjs.com/", "https://npmjs.com/"]
 
 -- | Every web address the second read confirmed, in a stable order: the
 -- sources of the confirmed claims that a reader can open. A run's id, a
