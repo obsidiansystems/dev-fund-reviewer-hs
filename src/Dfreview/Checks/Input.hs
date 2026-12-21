@@ -1,12 +1,12 @@
 -- | What every code check is given.
-module Dfreview.Checks.Input (CheckInput (..)) where
+module Dfreview.Checks.Input (CheckInput (..), unreadRepos) where
 
 import Data.Text (Text)
 import Dfreview.Config.Limits (ReadLimits)
 import Dfreview.Config.Rules (Rules)
 import Dfreview.GitHub (GitHub)
 import Dfreview.Http (Http)
-import Dfreview.Types.Milestone (Context)
+import Dfreview.Types.Milestone (Context, Target (..))
 import Dfreview.Workspace (Workspace)
 
 data CheckInput = CheckInput
@@ -23,3 +23,8 @@ data CheckInput = CheckInput
   -- ^ The delivered repositories whose cited tag or commit could not be
   -- looked up, so that none of their code was read.
   }
+
+-- | The delivered repositories whose code was not read: those whose tree
+-- could not be read, then the unresolved ones.
+unreadRepos :: [(Target, Maybe [FilePath])] -> [Text] -> [Text]
+unreadRepos trees unresolved = [targetRepo target | (target, Nothing) <- trees] <> unresolved

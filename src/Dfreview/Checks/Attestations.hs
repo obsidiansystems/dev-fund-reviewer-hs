@@ -15,10 +15,9 @@ module Dfreview.Checks.Attestations
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
 
 import Data.List (nub)
-import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Input (CheckInput (..), unreadRepos)
 import Dfreview.Checks.Trace (ciRunOf, logCommits, logTests, looksLikeTestLog, testIdent)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink)
 import Dfreview.Config.Rules (Rules, check)
@@ -222,7 +221,7 @@ traceCheck input runCommits (blockLine, blockText) = do
   let targets = contextTargets (inputContext input)
       commitCheck = commitVerdict (inputRules input) blockLine targets (inputUnresolved input) (logCommits blockText) runCommits
       testNames = take 50 (logTests blockText)
-      unread = [targetRepo target | target <- targets, isNothing (workspaceFiles (inputWorkspace input) (targetRepo target))] <> inputUnresolved input
+      unread = unreadRepos [(target, workspaceFiles (inputWorkspace input) (targetRepo target)) | target <- targets] (inputUnresolved input)
   missing <- missingTests input targets testNames
   pure (commitCheck : missingCheck (inputRules input) blockLine unread missing)
 

@@ -7,7 +7,7 @@ import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Ci (ciChecks)
-import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Input (CheckInput (..), unreadRepos)
 import Dfreview.Checks.Paths (candidatePaths, licenseFile, pathInFiles)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (codeSpans, ownText)
@@ -54,7 +54,7 @@ pathChecks rules named unresolved trees
   | otherwise = passChecks <> failChecks <> unreadChecks
   where
     readable = [(target, files) | (target, Just files) <- trees]
-    unread = [targetRepo target | (target, Nothing) <- trees] <> unresolved
+    unread = unreadRepos trees unresolved
     found = [path | path <- named, holds path]
     missing = [path | path <- named, not (holds path)]
     holds path = any (\(_, files) -> pathInFiles files (stripRepoPrefix path readable)) readable
