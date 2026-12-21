@@ -140,6 +140,18 @@ spec = do
               ]
       parseReviewers yaml Nothing `shouldBe` Left "reviewers.yml: ann-staff has two teams"
 
+    it "keeps the one team that a login written with capitals names twice" $ do
+      let yaml =
+            T.unlines
+              [ "reviewers:"
+              , "  foundation:"
+              , "    - {login: Ann-Staff, team: ftp}"
+              , "  committee:"
+              , "    - {login: Ann-Staff, team: ftp}"
+              ]
+      people <- either (fail . T.unpack) pure (parseReviewers yaml Nothing)
+      isTeamStaff people "ann-staff" `shouldBe` True
+
     it "parses the tagging example" $ do
       yaml <- exampleFile "tagging.example.yml"
       case parseTagging yaml of
