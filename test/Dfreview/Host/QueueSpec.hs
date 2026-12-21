@@ -134,12 +134,12 @@ spec = do
       fmap planRecordError (Map.lookup "running" plans)
         `shouldBe` Just (Just "The test host restarted while this plan ran.")
 
-    it "leaves a queued plan of its own commit, and done and failed plans, unchanged" $ do
+    it "leaves a queued plan of its own commit, and done and failed plans of another, unchanged" $ do
       let plans =
             plansWith
               [ taken "queued" 7 (later 1)
-              , (taken "done" 7 (later 2)){planRecordState = Done}
-              , (taken "failed" 7 (later 3)){planRecordState = Failed, planRecordError = Just "it broke"}
+              , (taken "done" 7 (later 2)){planRecordState = Done, planRecordCommit = Just there}
+              , (taken "failed" 7 (later 3)){planRecordState = Failed, planRecordError = Just "it broke", planRecordCommit = Just there}
               ]
       afterRestart (Just here) plans `shouldBe` plans
 
@@ -153,6 +153,7 @@ spec = do
       let unnamed = plansWith [(taken "queued" 7 (later 1)){planRecordCommit = Nothing}]
       fmap planRecordState (Map.lookup "queued" (afterRestart (Just here) unnamed)) `shouldBe` Just Failed
       fmap planRecordState (Map.lookup "queued" (afterRestart Nothing (plansWith [taken "queued" 7 (later 1)]))) `shouldBe` Just Failed
+      fmap planRecordState (Map.lookup "queued" (afterRestart Nothing unnamed)) `shouldBe` Just Failed
 
   describe "forget" $ do
     it "drops a done plan accepted 31 days ago" $
