@@ -10,12 +10,15 @@ module Dfreview.Types.People
   , noTagging
   , Grant (..)
   , FundLists (..)
+  , ListsSource (..)
+  , describeListsSource
   , Capacity (..)
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.Map.Strict (Map)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Dfreview.Json (enumOptions, recordOptions)
 import GHC.Generics (Generic)
 
@@ -95,11 +98,30 @@ data Grant = Grant
 instance ToJSON Grant where toJSON = genericToJSON (recordOptions "grant")
 instance FromJSON Grant where parseJSON = genericParseJSON (recordOptions "grant")
 
--- | The three Fund-side lists together.
+-- | Where a run's lists came from. The roster decides who exists, so a
+-- reader of a verdict is owed the answer, and the bot's own examples are
+-- read only when someone asks for them.
+data ListsSource
+  = -- | The Fund's repository, under @.github/dev-fund-reviewer/@ on its
+    -- default branch.
+    ListsFund
+  | -- | The bot's own example lists, from this path of its repository.
+    ListsExamples FilePath
+  deriving stock (Eq, Show, Generic)
+
+-- | Where a list was read from, in the words a report shows: a gate that
+-- names people has to say whose list it was working from.
+describeListsSource :: ListsSource -> Text
+describeListsSource source = case source of
+  ListsFund -> "the Fund's repository"
+  ListsExamples file -> "the bot's own example list " <> T.pack file
+
+-- | The three Fund-side lists together, and where they were read from.
 data FundLists = FundLists
   { listsPeople :: People
   , listsTagging :: Tagging
   , listsGrants :: [Grant]
+  , listsSource :: ListsSource
   }
   deriving stock (Eq, Show, Generic)
 

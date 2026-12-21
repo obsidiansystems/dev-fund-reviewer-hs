@@ -14,7 +14,7 @@ import Dfreview.GitHub (Comment, GitHub, Issue)
 import Dfreview.People (loadFundLists)
 import Dfreview.Types.Gate (GateResult)
 import Dfreview.Types.Milestone (ReportComment, Spec)
-import Dfreview.Types.People (FundLists (..), People (..))
+import Dfreview.Types.People (FundLists (..), People (..), describeListsSource)
 import Dfreview.Types.Writes (StartArtifact (..))
 
 -- | The data the gates step receives from the orchestrator.
@@ -39,7 +39,7 @@ collectGates (giStart -> startAsOf -> Just _) =
     , ["The gates are not run for a measurement with a cutoff, since they read the issue as it is now."]
     )
 collectGates GatesInput{giRoot, giGitHub, giStart, giIssue, giComments, giSpec, giReports} = do
-  (people, peopleNotes) <- readPeople giGitHub
+  (people, peopleNotes) <- readPeople giRoot giGitHub
   results <-
     runGates
       GateEnv
@@ -56,11 +56,22 @@ collectGates GatesInput{giRoot, giGitHub, giStart, giIssue, giComments, giSpec, 
   pure (results, peopleNotes)
 
 -- | The people lists the gates read; when one cannot be read, empty lists
--- and a note saying so.
-readPeople :: GitHub -> IO (People, [Text])
-readPeople gitHub = do
-  answer <- loadFundLists gitHub
+-- and a note saying so. An empty list is said too, since a gate that names no
+-- one is the difference between a champion who is not listed and no list at
+-- all, and a reader cannot tell them apart from the verdict alone.
+readPeople :: Root -> GitHub -> IO (People, [Text])
+readPeople root gitHub = do
+  answer <- loadFundLists root gitHub
   pure $ case answer of
+    Right lists
+      | Map.null (peopleByLogin (listsPeople lists)) ->
+          ( listsPeople lists
+          ,
+            [ "No reviewer was listed in "
+                <> describeListsSource (listsSource lists)
+                <> ", so a champion the board names cannot be matched to a login."
+            ]
+          )
     Right lists -> (listsPeople lists, [])
     Left why ->
       ( People Map.empty

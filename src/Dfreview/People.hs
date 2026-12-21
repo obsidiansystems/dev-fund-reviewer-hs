@@ -2,12 +2,15 @@
 -- holds them, and what a login is on a grant: who is a listed reviewer, who
 -- is staff of one of the bot's two teams, and who counts as the grantee
 -- under the conflict rule. The lists live in the Fund's repository, under
--- @.github/dev-fund-reviewer/@, and change by pull request.
+-- @.github/dev-fund-reviewer/@, and change by pull request. With
+-- @DFREVIEW_EXAMPLE_LISTS@ set, the examples in @fund/@ are read instead, for
+-- a run that is not a review of a real grant.
 module Dfreview.People
   ( parseReviewers
   , parseTagging
   , parseGrants
   , loadFundLists
+  , listsFile
   , isReviewer
   , isTeamStaff
   , hasRole
@@ -28,8 +31,9 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
+import Data.Text.IO qualified as TIO
 import Data.Yaml qualified as Yaml
-import Dfreview.Config (fundRepo)
+import Dfreview.Config (Root, fundRepo, rootFile)
 import Dfreview.GitHub (GhError (..), GitHub (..), describeError, ghRaw)
 import Dfreview.People.Lists qualified as L
 import Dfreview.People.Org qualified as Org
@@ -37,6 +41,8 @@ import Dfreview.People.Sig (rosterRows)
 import Dfreview.People.Sig qualified as S
 import Dfreview.Regex (compileRegex, matches, regexI)
 import Dfreview.Types.People
+import System.Directory (doesFileExist)
+import System.Environment (lookupEnv)
 
 -- | @reviewers.yml@, with the text of the SIG directory when the file includes it.
 parseReviewers :: Text -> Maybe Text -> Either Text People
@@ -191,12 +197,39 @@ decodeYaml file yaml = case Yaml.decodeEither' (encodeUtf8 yaml) of
   Left why -> Left (file <> ": not valid YAML: " <> T.pack (Yaml.prettyPrintParseException why))
   Right value -> Right value
 
--- | The three lists from the default branch of the Fund's repository. A list that is not there is empty.
-loadFundLists :: GitHub -> IO (Either Text FundLists)
-loadFundLists gh = do
-  reviewers <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/reviewers.yml"
-  tagging <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/tagging.yml"
-  grants <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/grantees.yml"
+-- | The environment variable that asks for the bot's own example lists in
+-- place of the Fund's. A local run and a check of the bot's own behaviour
+-- both want it; a review of a real grant never does.
+exampleListsEnv :: String
+exampleListsEnv = "DFREVIEW_EXAMPLE_LISTS"
+
+-- | The path of one list in the repository it is read from: the Fund's, under
+-- @.github/dev-fund-reviewer/@, or the bot's own examples under @fund/@.
+listsFile :: Bool -> Text -> FilePath
+listsFile example name
+  | example = "fund/" <> T.unpack name <> ".example.yml"
+  | otherwise = ".github/dev-fund-reviewer/" <> T.unpack name <> ".yml"
+
+-- | The three lists, from the default branch of the Fund's repository, or
+-- from the bot's own examples under @fund/@ when @DFREVIEW_EXAMPLE_LISTS@ asks
+-- for them. A list that is not there is empty, and where they came from is
+-- kept, because the roster is what decides who exists.
+loadFundLists :: Root -> GitHub -> IO (Either Text FundLists)
+loadFundLists root gh = do
+  asked <- lookupEnv exampleListsEnv
+  let examples = maybe False (not . null) asked
+      source = if examples then ListsExamples (listsFile True "reviewers") else ListsFund
+      readList name
+        | not examples = ghRaw gh fundRepo "HEAD" (listsFile False name)
+        | otherwise = do
+            let path = rootFile root (listsFile True name)
+            found <- doesFileExist path
+            if found
+              then Right <$> TIO.readFile path
+              else pure (Left GhNotFound)
+  reviewers <- readList "reviewers"
+  tagging <- readList "tagging"
+  grants <- readList "grantees"
   tags <- case tagging of
     Right yaml -> either (pure . Left) checkedTopics (parseTagging yaml)
     Left GhNotFound -> pure (Right noTagging)
@@ -211,7 +244,13 @@ loadFundLists gh = do
       Right yaml -> parseGrants yaml
       Left GhNotFound -> Right []
       Left why -> Left (describeError why)
-    pure FundLists{listsPeople = people, listsTagging = tagList, listsGrants = grantList}
+    pure
+      FundLists
+        { listsPeople = people
+        , listsTagging = tagList
+        , listsGrants = grantList
+        , listsSource = source
+        }
   where
     -- every topic's pattern must compile, or the list is refused
     checkedTopics found = do

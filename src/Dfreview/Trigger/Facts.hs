@@ -28,7 +28,7 @@ import Data.Time.Clock (UTCTime (..))
 import Dfreview.AsOf (issueAsOf)
 import Dfreview.Champion (findChampions)
 import Dfreview.Checks.Report (looksLikeReport, pickReport)
-import Dfreview.Config (fundRepo)
+import Dfreview.Config (Root, fundRepo)
 import Dfreview.Fingerprint (reportHash)
 import Dfreview.GitHub (Comment (..), GitHub, Issue (..), Pull (..), describeError, getComments, getIssue, getPull)
 import Dfreview.Grantees (resolveGrantees)
@@ -138,9 +138,9 @@ data Facts = Facts
   }
 
 -- | Read the Fund's lists and then the issue.
-readFacts :: GitHub -> FactOptions -> IO Facts
-readFacts gh options = do
-  lists <- loadLists gh
+readFacts :: Root -> GitHub -> FactOptions -> IO Facts
+readFacts root gh options = do
+  lists <- loadLists root gh
   readFactsWithLists gh options lists
 
 -- | Read one issue's facts, with the Fund's lists already read.
@@ -237,9 +237,9 @@ readComments gh n = do
   answer <- getComments gh fundRepo n
   either (fail . T.unpack . describeError) pure answer
 
-loadLists :: GitHub -> IO FundLists
-loadLists gh = do
-  lists <- loadFundLists gh
+loadLists :: Root -> GitHub -> IO FundLists
+loadLists root gh = do
+  lists <- loadFundLists root gh
   either (fail . T.unpack) pure lists
 
 -- | The labels of the proposal PR that are keys of the tagging list.

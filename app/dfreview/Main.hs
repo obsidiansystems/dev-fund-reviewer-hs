@@ -126,6 +126,7 @@ marks issue = do
   botLogin <- botLoginFor <$> appSlug
   facts <-
     readFacts
+      root
       gitHub
       FactOptions
         { factIssue = issue
