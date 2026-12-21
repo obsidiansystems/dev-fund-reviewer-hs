@@ -42,8 +42,8 @@ namedVersion facts
   | null targets && matches packageClaimPattern text = Yes "the package versions"
   | null targets && matches pullPattern text = Yes "the pull requests, which fix the version"
   | null targets = CannotTell
-  | null unnamed && not (null unpinned) = CannotTell
-  | null unnamed = Yes (sentenceList (map targetRepo targets) <> " at the delivered versions")
+  | null unpinned = Yes (sentenceList (map targetRepo targets) <> " at the delivered versions")
+  | null unnamed = CannotTell
   | otherwise = No (T.unwords ["No fixed version is named for " <> repo <> "." | repo <- unnamed])
   where
     targets = contextTargets (factsContext facts)
