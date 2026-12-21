@@ -107,9 +107,10 @@ retryStatuses = [502, 503, 504]
 -- | Send a request, and send it again after each of the waits, in seconds,
 -- while it fails in a way that may pass: the status of its answer, as the
 -- function reads it, is in 'retryStatuses', or the HTTP client failed before
--- an answer came, for any reason but a response timeout. As with the model's
--- API, a request whose answer did not come in time is not sent again. The
--- last try's answer or failure is the request's.
+-- an answer came, for any reason but a response timeout or an address it
+-- could not read. As with the model's API, a request whose answer did not
+-- come in time is not sent again. The last try's answer or failure is the
+-- request's.
 retrying :: [Int] -> (answer -> Int) -> IO answer -> IO answer
 retrying waits status send = case waits of
   [] -> send
