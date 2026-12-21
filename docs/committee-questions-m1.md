@@ -18,7 +18,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## Evidence and stops
 
-9. **Stops.** Default (`criteria/evidence-checklist.json`, `Evidence.Decide`): the review stops, with a list of what is missing, only when a checklist item is missing whose `blocks` condition holds for this milestone. Examples: no delivered version; no evidence for an acceptance criterion; or a promised package version, deployed address, run on a node, audit report or adopter confirmation that is not there. Every other gap is listed without stopping the review. Is that the right line?
+9. **Stops.** Default (`criteria/evidence-checklist.json`, `Evidence.Decide`): the review stops, with a list of what is missing, only when a checklist item is missing whose `blocks` condition holds for this milestone. Examples: no delivered version; no evidence for an acceptance criterion; or a promised package version, deployed address, run on a node, audit report or adopter confirmation that is not there. A criterion that only says how the Fund decides needs no evidence, and an item asked only for criteria whose evidence went to the committee is Can't verify; neither stops the review. Every other gap is listed without stopping the review. Is that the right line?
 10. **The evidence checklist.** It was built from reviewer comments on past milestones. Are there things you always ask for that it should include?
 
 ## People and tags
