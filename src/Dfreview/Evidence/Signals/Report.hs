@@ -15,15 +15,16 @@ module Dfreview.Evidence.Signals.Report
   , docsMatch
   ) where
 
+import Data.List (nub)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Regex (Regex, firstMatch, literal, matches, regex, regexI)
+import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
-import Dfreview.Types.Evidence (CriterionState (..))
+import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..))
 import Dfreview.Types.Milestone (Context (..), Proposal (..), Spec (..), Target (..))
 
 -- | Every delivered repository has a fixed version. A repository whose
@@ -64,7 +65,8 @@ shaBeside repo text = any both (T.splitOn "\n\n" text)
     shaPattern = regex "(?<![\\w/.-])[0-9a-f]{40}(?![\\w/-]|\\.\\w)"
 
 -- | The evidence states of the criteria: any with none, or any the map
--- left undecided.
+-- left undecided. A criterion that says how the Fund decides is not
+-- counted.
 evidenceMap :: Facts -> Answer
 evidenceMap facts
   | null stated = CannotTell
@@ -72,7 +74,7 @@ evidenceMap facts
   | not (null undecided) = CannotTell
   | otherwise = Yes "an answer for each criterion"
   where
-    stated = criteriaStates facts
+    stated = [one | one <- criteriaStates facts, criterionEvidenceState one /= Process]
     missing = criteriaIn [NoEvidence] facts
     undecided = criteriaIn [Undecided] facts
     count = T.pack . show . length
@@ -132,7 +134,7 @@ versionsStated facts
 
 -- | The versions the text states, each once.
 statedVersions :: Text -> [Text]
-statedVersions text = [T.strip v | v <- hits' versionPattern text]
+statedVersions text = nub [T.strip v | v <- allMatches versionPattern text]
   where
     versionPattern =
       regexI
@@ -140,9 +142,6 @@ statedVersions text = [T.strip v | v <- hits' versionPattern text]
             <> "|\\b(?:Canton|Splice)\\s+v?\\d+\\.\\d+(?:\\.\\d+)?\\b"
             <> "|\\b(?:Daml-)?LF\\s*[12]\\.\\d+\\b|\\bLedger API v2\\b|\\bMSRV\\b"
         )
-    hits' pattern = mapMaybe headMaybe . hits pattern
-    headMaybe (x : _) = Just x
-    headMaybe [] = Nothing
 
 -- | The files the report names are in the delivered commit: an MS-FILES
 -- failure says which are not.
