@@ -26,6 +26,7 @@ module Dfreview.Markdown
   , Hidden (..)
   , hidden
   , visible
+  , isHiddenChar
   , fields
   , mentions
   ) where
@@ -47,7 +48,7 @@ import Dfreview.Markdown.Blocks
   , seenOf
   , tablesIn
   )
-import Dfreview.Markdown.Hidden (Hidden (..), hidden, visible)
+import Dfreview.Markdown.Hidden (Hidden (..), hidden, isHiddenChar, visible)
 import Dfreview.Markdown.Node (Node, childrenOf, everyNode, inlineText, lineOf, parse, typeOf)
 import Dfreview.Regex (Regex, allCaptures, regex)
 

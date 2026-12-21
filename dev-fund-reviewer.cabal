@@ -377,6 +377,7 @@ test-suite spec
     Dfreview.MarksSpec
     Dfreview.PageSpec
     Dfreview.PeopleSpec
+    Dfreview.Post.EscapeSpec
     Dfreview.Post.InputSpec
     Dfreview.Post.PolicySpec
     Dfreview.Post.RecheckSpec

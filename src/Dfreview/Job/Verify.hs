@@ -16,11 +16,11 @@ import Dfreview.Config.Limits (Limits (..), ReviewLimits (..))
 import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
 import Dfreview.Job.Sandbox (planOf)
 import Dfreview.Post.Input (ReviewData (..), buildReviewData, wasRefunded)
-import Dfreview.Post.Policy (TagPlan (..), allowedLinks, ccComment, checkPublish, chooseTags, linkProblems)
+import Dfreview.Post.Policy (TagPlan (..), allowedLinks, allowedTags, ccComment, checkPublish, chooseTags, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..), recheck)
 import Dfreview.Post.Render (fitComment, renderComment)
 import Dfreview.Sandbox.Signing (acceptResult)
-import Dfreview.State (refundRun, withState)
+import Dfreview.State (refundRun)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , InvestigateArtifact (..)
@@ -61,12 +61,13 @@ verifyJob env allowUnsigned = do
   rechecked <- recheckedOf env review
   let plan = if retrospective review then TagPlan{tagPlanTags = [], tagPlanFresh = [], tagPlanItems = []} else tagsOf review rechecked
       cc = ccComment plan
+      allowTags = allowedTags (startTagging start) (startChampions start) (startGrantees start)
       state = nextState review (tagPlanFresh plan)
-      body = withState state (fitComment (renderComment review rechecked))
+      body = fitComment state (renderComment review rechecked)
       post = not (isMeasurement review)
       board = if retrospective review then Nothing else reviewBoard review
       problems =
-        checkPublish (startIssue start) (tagPlanTags plan) body cc
+        checkPublish (startIssue start) allowTags body cc
           <> linkProblems (allowedLinks review rechecked) body
   unless (null problems) $
     fail (T.unpack ("the comment breaks the posting policy: " <> T.intercalate "; " problems))
@@ -77,7 +78,7 @@ verifyJob env allowUnsigned = do
           , finalPost = post
           , finalComment = CommentWrite{commentWriteId = startComment start >>= commentWriteId, commentWriteBody = body}
           , finalCc = cc
-          , finalAllowTags = tagPlanTags plan
+          , finalAllowTags = allowTags
           , finalBoard = board
           , finalReaction =
               if post
