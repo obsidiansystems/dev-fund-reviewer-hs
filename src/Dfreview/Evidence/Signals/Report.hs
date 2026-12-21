@@ -182,21 +182,29 @@ unreadDocs canHold facts =
 -- | The versions of Daml, Canton, Daml-LF and the toolchains the report
 -- and the README state. Daml code, which a report names by Daml, a DAR or
 -- dpm, needs a Daml SDK, Canton or Daml-LF version, so a toolchain's alone
--- does not answer for it, linked docs or not. Code cannot tell when they
--- may be in docs it did not read ('unreadDocs') that can hold the
--- delivery's versions, which no site of the network's own does. The reason
--- names the README only when one was read.
+-- does not answer for it, even where the report links a docs site. Code
+-- cannot tell when they may be in docs it did not read that can hold the
+-- delivery's versions, which no site of the network's own does: a README
+-- or a docs site ('unreadDocs'), or a compatibility document the report
+-- names. The reason names the README only when one was read.
 versionsStated :: Facts -> Answer
 versionsStated facts
   | not (null said) = Yes ("versions (" <> sentenceList said <> ")")
+  | unreadDocs (const False) facts || any ownDocs (allMatches compatibilityPattern (allText facts)) = CannotTell
   | not (null tools) = No ("No Daml SDK, Canton or Daml-LF version is stated, only " <> sentenceList tools <> ".")
-  | unreadDocs (not . matches networkSitePattern) facts = CannotTell
+  | unreadDocs ownDocs facts = CannotTell
   | Map.null (factsReadmes facts) = No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
   | otherwise = No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
   where
+    ownDocs = not . matches networkSitePattern
     texts = [allText facts, readmeText facts]
     tools = take 3 (nub (concatMap toolchainVersions texts))
     said = take 3 (concatMap statedVersions texts <> [tool | not (matches damlCodePattern (allText facts)), tool <- tools])
+
+-- | The address or path of a compatibility document, as
+-- @docs/compatibility.md@ or a section such as @#v2-release-compatibility@.
+compatibilityPattern :: Regex
+compatibilityPattern = regexI "[\\w.:/#-]*[/#][\\w.-]*compatibility[\\w.-]*"
 
 -- | The words by which a report names Daml code: Daml, a DAR or dpm.
 damlCodePattern :: Regex

@@ -166,7 +166,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalVersionsStated (factsOf (reviewOf [] "The SDK is delivered." []) []){factsReadmes = Map.fromList [("acme/sdk", "A Rust SDK for the ledger.")]}
         `shouldBe` No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
 
-    it "asks a report on Daml code for a Daml SDK, Canton or Daml-LF version, which a toolchain's alone does not give, linked docs or not" $ do
+    it "asks a report on Daml code for a Daml SDK, Canton or Daml-LF version, which a toolchain's alone does not give, even where the report links a docs site" $ do
       signal SignalVersionsStated (factsOf (reviewOf [] "Install it as a dpm component; the reference docs are at https://docs.acme.io." []) []){factsReadmes = Map.fromList [("acme/sdk", "Requires Node 24.")]}
         `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node 24."
       signal SignalVersionsStated (factsOf (reviewOf [] "Install it as a dpm component on Node.js 22+." []) []){factsReadmes = Map.fromList [("acme/sdk", "Requires Node.js 22+.")]}
@@ -178,6 +178,17 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalVersionsStated (factsOf (reviewOf [] "Built on https://docs.digitalasset.com/build/3.4/index.html." []) [])
         `shouldBe` No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
       steps "Built on https://docs.digitalasset.com/build/3.4/index.html." `shouldBe` CannotTell
+
+    it "cannot tell when the report names a compatibility document, unless it is the network's own" $ do
+      signal SignalVersionsStated (factsOf (reviewOf [] "See `docs/tokens.md#v2-release-compatibility` for what each release supports." []) [])
+        `shouldBe` CannotTell
+      signal SignalVersionsStated (factsOf (reviewOf [] "Canton's matrix: https://docs.digitalasset.com/overview/3.4/compatibility.html" []) [])
+        `shouldBe` No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
+
+    it "cannot tell on Daml code that states only a toolchain version when a compatibility document or a README it did not read may hold the rest" $ do
+      signal SignalVersionsStated (factsOf (reviewOf [] "Install it as a dpm component; `docs/compatibility.md` lists what it supports." []) []){factsReadmes = Map.fromList [("acme/sdk", "Requires Node 24.")]}
+        `shouldBe` CannotTell
+      signal SignalVersionsStated (factsOf (reviewOf [] "Install it as a dpm component on Node 24, as the README says." []) []) `shouldBe` CannotTell
 
   describe "the signal that the README agrees with the delivery" $ do
     it "reads a sentence on work still to come as stale only when it names a release or a milestone" $ do
