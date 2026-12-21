@@ -334,6 +334,12 @@ spec = do
       links body `shouldBe` []
       body `shouldSatisfy` T.isInfixOf "`https://blog.example.org/@someone/the-guide`"
 
+    it "shows a GitHub address with a non-ASCII letter after an @ as code, so that the posting checks read no mention" $ do
+      let (body, _) = citing "https://github.com/@émile/notes"
+      checkPublish 12 [] body Nothing `shouldBe` []
+      links body `shouldBe` []
+      body `shouldSatisfy` T.isInfixOf "`https://github.com/@émile/notes`"
+
     it "links an address that holds a character reference as it was confirmed" $ do
       let (body, allowed) = citing "https://docs.example.org/guide?part=2&amp;lang=en"
       linkProblems allowed body `shouldBe` []
