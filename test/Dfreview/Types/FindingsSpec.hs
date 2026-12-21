@@ -5,6 +5,7 @@ module Dfreview.Types.FindingsSpec (spec) where
 
 import Data.Aeson (eitherDecode)
 import Data.ByteString.Lazy qualified as BL
+import Data.ByteString.Lazy.Char8 qualified as BLC
 import Dfreview.Types.Claim (ClaimInput (..))
 import Dfreview.Types.Findings
 import Test.Hspec
@@ -41,6 +42,14 @@ spec = describe "Findings" $ do
     faultOf (file [finding controller [transferLines], finding controller [transferLines]])
       `shouldBe` Just "Error in $.findings[1].key: an earlier finding has the key transfer-controller"
 
+  it "refuses a key that is empty, starts with a hyphen, has 65 characters, or holds an upper-case letter or a letter outside ASCII" $
+    mapM_
+      (\key -> faultOf (file [findingOf key controller [transferLines]]) `shouldBe` Just "Error in $.findings[0].key: a key is 1 to 64 lower-case letters, digits and hyphens, and starts with a letter or a digit")
+      ["", "-transfer", BLC.replicate 65 'a', "transfer-Controller", "transfer-contr\\u00f4leur"]
+
+  it "reads a key that starts with a digit" $
+    faultOf (file [findingOf "2-controllers" controller [transferLines]]) `shouldBe` Nothing
+
   it "refuses a claim that names no place" $
     faultOf (file [finding controller ["{\"type\": \"NOT_VERIFIABLE\", \"reason\": \"NEEDS_DEVICE\"}"]])
       `shouldBe` Just "Error in $.findings[0].claims[0].type: a finding does not cite NOT_VERIFIABLE"
@@ -63,7 +72,11 @@ file findings = "{\"schema\": \"dfreview.findings/1\", \"step\": \"security-revi
 -- | A high finding named transfer-controller, with this statement and these
 -- claims.
 finding :: BL.ByteString -> [BL.ByteString] -> BL.ByteString
-finding statement claims = "{\"key\": \"transfer-controller\", \"severity\": \"high\", \"statement\": \"" <> statement <> "\", \"claims\": [" <> BL.intercalate ", " claims <> "]}"
+finding = findingOf "transfer-controller"
+
+-- | A high finding with this key, statement and claims.
+findingOf :: BL.ByteString -> BL.ByteString -> [BL.ByteString] -> BL.ByteString
+findingOf key statement claims = "{\"key\": \"" <> key <> "\", \"severity\": \"high\", \"statement\": \"" <> statement <> "\", \"claims\": [" <> BL.intercalate ", " claims <> "]}"
 
 -- | The statement of the finding docs/steps.md shows.
 controller :: BL.ByteString
