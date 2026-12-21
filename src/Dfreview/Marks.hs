@@ -27,16 +27,17 @@ import Data.Aeson (ToJSON (..), genericToJSON)
 import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, listToMaybe, mapMaybe)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Json (enumOptions)
 import Dfreview.Marks.Command (Mark (..))
+import Dfreview.People (isReviewer, isTeamStaff)
 import Dfreview.Regex (Regex, allCaptures, regex)
 import Dfreview.Text (linesOf)
-import Dfreview.Types.People (People (..), Person (..))
+import Dfreview.Types.People (People)
 import GHC.Generics (Generic)
 
 -- | What kind of line an id leads. Gates, evidence and runs names no verdict
@@ -166,12 +167,10 @@ instance ToJSON MarkedBy where toJSON = genericToJSON (enumOptions "By" '-')
 -- a grantee, then a listed reviewer.
 markedBy :: People -> [Text] -> Text -> MarkedBy
 markedBy people grantees login
-  | Just person <- listed, isJust (personTeam person) = ByTeam
+  | isTeamStaff people login = ByTeam
   | T.toLower login `elem` map T.toLower grantees = ByGrantee
-  | isJust listed = ByReviewer
+  | isReviewer people login = ByReviewer
   | otherwise = ByOther
-  where
-    listed = Map.lookup (T.toLower login) (peopleByLogin people)
 
 -- ---------------------------------------------------------------------------
 -- The measure
