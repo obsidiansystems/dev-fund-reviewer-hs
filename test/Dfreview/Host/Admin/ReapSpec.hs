@@ -34,6 +34,10 @@ spec = do
       readListing Container Finished{finishedExit = 1, finishedOut = "", finishedErr = "Cannot connect to the Docker daemon"}
         `shouldSatisfy` isLeft
 
+    it "reads the resources of a listing that Docker made, and none of an empty one" $ do
+      readListing Container Finished{finishedExit = 0, finishedOut = listing, finishedErr = ""} `shouldBe` Right resources
+      readListing Container Finished{finishedExit = 0, finishedOut = "", finishedErr = ""} `shouldBe` Right []
+
   describe "Dfreview.Host.Admin.Daemon" $ do
     let runsc = object ["path" .= ("/usr/bin/runsc" :: Text)]
 
