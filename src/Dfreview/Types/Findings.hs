@@ -86,7 +86,7 @@ instance FromJSON Findings where
 stepClaim :: Value -> Parser ClaimInput
 stepClaim = withObject "claim" $ \o -> do
   claim <- parseJSON (Object o)
-  when (claimType claim `elem` ["URL_TEXT", "SCAN_FACT", "NOT_VERIFIABLE"]) $
+  when (claimType claim `elem` notCited) $
     fail ("a finding does not cite " <> T.unpack (claimType claim)) <?> Key "type"
   -- The fields of a claim are those the bot writes for its kind.
   let written = case toJSON claim of
@@ -94,6 +94,11 @@ stepClaim = withObject "claim" $ \o -> do
         _ -> []
   onlyFields written o
   pure claim
+
+-- | The kinds of claim a finding does not cite: a web page, a Scan answer,
+-- and a claim that names no place.
+notCited :: [Text]
+notCited = ["URL_TEXT", "SCAN_FACT", "NOT_VERIFIABLE"]
 
 -- | Fail at the first field of an object that is not one of these, so that
 -- a field the bot does not read is never passed over.
