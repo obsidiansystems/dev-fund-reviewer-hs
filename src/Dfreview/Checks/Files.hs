@@ -7,14 +7,13 @@ import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Ci (ciChecks)
-import Dfreview.Checks.Input (CheckInput (..), unreadRepos)
+import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, unreadRepos)
 import Dfreview.Checks.Paths (candidatePaths, licenseFile, pathInFiles)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (codeSpans, ownText)
 import Dfreview.Text (plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
-import Dfreview.Workspace (workspaceFiles)
 
 -- | The file, license and CI checks of the delivery.
 fileChecks :: CheckInput -> IO [Check]
@@ -23,14 +22,6 @@ fileChecks input = do
       paths = reportPaths input
   ci <- ciChecks input
   pure (pathChecks (inputRules input) paths (inputUnresolved input) trees <> licenseChecks (inputRules input) trees <> ci)
-
--- | The delivered repositories, each with its files, or 'Nothing' when
--- its code could not be read.
-deliveredTrees :: CheckInput -> [(Target, Maybe [FilePath])]
-deliveredTrees input =
-  [ (target, workspaceFiles (inputWorkspace input) (targetRepo target))
-  | target <- contextTargets (inputContext input)
-  ]
 
 -- | The paths the report names in code spans.
 reportPaths :: CheckInput -> [Text]

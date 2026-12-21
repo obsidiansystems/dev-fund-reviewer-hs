@@ -17,7 +17,7 @@ import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
 import Data.List (nub)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Input (CheckInput (..), unreadRepos)
+import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, unreadRepos)
 import Dfreview.Checks.Repos (sameRepo)
 import Dfreview.Checks.Trace (ciRunOf, logCommits, logTests, looksLikeTestLog, testIdent)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink)
@@ -28,7 +28,7 @@ import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
-import Dfreview.Workspace (workspaceFiles, workspaceSearch)
+import Dfreview.Workspace (workspaceSearch)
 
 -- | A link the report presents as an attestation, with the account it names.
 data Attestation = Attestation
@@ -222,7 +222,7 @@ traceCheck input runCommits (blockLine, blockText) = do
   let targets = contextTargets (inputContext input)
       commitCheck = commitVerdict (inputRules input) blockLine targets (inputUnresolved input) (logCommits blockText) runCommits
       testNames = take 50 (logTests blockText)
-      unread = unreadRepos [(target, workspaceFiles (inputWorkspace input) (targetRepo target)) | target <- targets] (inputUnresolved input)
+      unread = unreadRepos (deliveredTrees input) (inputUnresolved input)
   missing <- missingTests input targets testNames
   pure (commitCheck : missingCheck (inputRules input) blockLine unread missing)
 
