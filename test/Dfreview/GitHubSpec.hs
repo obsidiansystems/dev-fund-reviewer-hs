@@ -38,6 +38,11 @@ spec = do
       retrying atOnce id refused `shouldReturn` 403
       sentRefused `shouldReturn` 1
 
+    it "does not send a read again after an answer of 500" $ do
+      (send, sent) <- scripted [pure 500, pure 200]
+      retrying atOnce id send `shouldReturn` 500
+      sent `shouldReturn` 1
+
     it "does not send a read again that timed out" $ do
       (send, sent) <- scripted [timedOut, pure 200]
       retrying atOnce id send `shouldThrow` anyException
