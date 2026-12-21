@@ -136,7 +136,7 @@ requestRunTool :: Tool AgentState
 requestRunTool =
   toolOf
     "request_run"
-    ( "Build, test or run the delivered code in the test environment. The run is queued: the next pass reads its log with read_run_log and cites it with RUN_RESULT. The templates:\n"
+    ( "Build, test or run the delivered code in the test environment. Only the pass that gives the first verdicts asks for runs: in a later pass this tool refuses. The run is queued: the next pass reads its log with read_run_log and cites it with RUN_RESULT. The templates:\n"
         <> describeTemplates
     )
     ["repo", "template", "args", "localnet", "env"]
