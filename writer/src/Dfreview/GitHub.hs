@@ -95,9 +95,15 @@ readWaits = [2, 4, 8, 16]
 graphqlWaits :: Text -> [Int]
 graphqlWaits query = if "query" `T.isPrefixOf` query then readWaits else []
 
+-- | The statuses after which 'retrying' sends a request again: the answers
+-- of a gateway or a server that could not serve it at that moment. Any
+-- other answer, 500 and 429 included, is the request's.
+retryStatuses :: [Int]
+retryStatuses = [502, 503, 504]
+
 -- | Send a request, and send it again after each of the waits, in seconds,
 -- while it fails in a way that may pass: the status of its answer, as the
--- function reads it, is 502, 503 or 504, or the HTTP client failed before
+-- function reads it, is in 'retryStatuses', or the HTTP client failed before
 -- an answer came, for any reason but a response timeout. As with the model's
 -- API, a request whose answer did not come in time is not sent again. The
 -- last try's answer or failure is the request's.
@@ -106,7 +112,7 @@ retrying waits status send = case waits of
   [] -> send
   seconds : later -> do
     outcome <- try send
-    if either mayPass ((`elem` [502, 503, 504]) . status) outcome
+    if either mayPass ((`elem` retryStatuses) . status) outcome
       then do
         threadDelay (seconds * 1_000_000)
         retrying later status send
