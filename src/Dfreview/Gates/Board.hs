@@ -196,12 +196,11 @@ instance FromJSON ItemNode where
   parseJSON = withObject "item" $ \o -> do
     project <- o .:? "project"
     pId <- maybe (pure Nothing) (.:? "id") project
-    -- pId <- project .:? "id"
-    field <- o .:? "fieldValueByName" :: Parser (Maybe (Maybe FieldValue))
+    field <- o .:? "fieldValueByName"
     pure
       ItemNode
-        { itemProject = joinMaybe pId -- fmap projectId (joinMaybe project)
-        , itemStatus = fmap fieldValueName (joinMaybe field)
+        { itemProject = pId
+        , itemStatus = fmap fieldValueName field
         }
 
 instance FromJSON FieldValue where
@@ -218,10 +217,6 @@ instance FromJSON MoveNode where
     to <- o .:? "status"
     project <- o .:? "project" >>= maybe (pure Nothing) (withObject "project" (.:? "id"))
     pure MoveNode{moveAt = at, moveBy = by, moveFrom = from, moveTo = to, moveProject = project}
-
-joinMaybe :: Maybe (Maybe a) -> Maybe a
-joinMaybe (Just (Just a)) = Just a
-joinMaybe _ = Nothing
 
 -- | Turn the GraphQL answer into a 'BoardRead', checking the project's
 -- title against the configuration so that a renamed project is noticed.

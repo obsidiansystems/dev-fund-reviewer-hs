@@ -29,6 +29,7 @@ common shared
     , iproute
     , jose
     , lens
+    , lens-aeson
     , network
     , network-uri
     , optparse-applicative
