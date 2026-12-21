@@ -3,7 +3,8 @@
 -- them, with the measure, in a page of comments as GitHub gives it.
 module Dfreview.Marks.IssueSpec (spec) where
 
-import Data.Aeson (decode, eitherDecodeFileStrict', toJSON)
+import Data.Aeson (Value (..), decode, eitherDecodeFileStrict', toJSON, withObject, (.:))
+import Data.Aeson.Types (parseMaybe)
 import Data.ByteString.Lazy qualified as BL
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -72,6 +73,10 @@ exported =
   \ \"mark\": {\"comment\": 7, \"url\": \"https://github.com/canton-foundation/canton-dev-fund/issues/12#issuecomment-7\",\
   \ \"by\": \"alice\", \"at\": \"2026-01-01T00:00:00Z\", \"target\": \"abc123\", \"standing\": \"reviewer\", \"reason\": \"the link is dead\", \"reportEditedSince\": false}}]"
 
+-- | The kind the export gives the line a mark names.
+exportedKind :: MarkEntry -> Maybe Value
+exportedKind entry = parseMaybe (withObject "mark" (\o -> o .: "line" >>= (.: "kind"))) (toJSON entry)
+
 -- | A page of an issue's comments, as GitHub's REST API gives it. It is
 -- written by hand, since no bot comment with marks exists on GitHub yet;
 -- the bot's two reports are in the form the bot writes them, with the line
@@ -108,9 +113,12 @@ spec = do
       heldOutRefusal (Just (Set.fromList [30])) 12 `shouldBe` Nothing
       heldOutRefusal Nothing 12 `shouldBe` Nothing
 
-  describe "the export" $
+  describe "the export" $ do
     it "writes a mark as a line of the prototype's marks.jsonl, without the fields it has no value for" $
       decode exported `shouldBe` Just (toJSON (listMarks people [] 12 reportEdited (postedLines report) [wrong 7 "alice" "abc123" "the link is dead"]))
+    it "gives a line a kind only when it is a verdict, a heads-up or a code check" $
+      map exportedKind (listMarks people [] 12 reportEdited (postedLines report) [wrong 8 "alice" target "" | target <- ["abc123", "def456", "bbb222", "aaa111"]])
+        `shouldBe` [Just "verdict", Just "heads-up", Just "code-check", Just Null]
 
   describe "marksOfComments, on a page of comments as GitHub gives it" $ do
     page <- runIO (eitherDecodeFileStrict' pagePath :: IO (Either String [Comment]))
