@@ -130,6 +130,15 @@ spec = do
               , ("eve-other", ByOther, Just "d47b8f")
               , ("carol-sig", ByReviewer, Nothing)
               ]
+        it "describes each mark by its link, who made it and who they are, and the line it names" $
+          fmap (map describeMark . snd) (marksOn comments)
+            `shouldBe` Right
+              [ "https://github.com/canton-foundation/canton-dev-fund/issues/90001#issuecomment-7000000004 carol-sig (listed reviewer) marked 29560f (VerdictLine D1)"
+              , "https://github.com/canton-foundation/canton-dev-fund/issues/90001#issuecomment-7000000005 dave-staff (team staff) marked a1eeef (RunLine)"
+              , "https://github.com/canton-foundation/canton-dev-fund/issues/90001#issuecomment-7000000006 bob-dev (grantee) marked A1 (HeadsUpLine A1)"
+              , "https://github.com/canton-foundation/canton-dev-fund/issues/90001#issuecomment-7000000007 eve-other (not listed) marked d47b8f (CodeCheckLine)"
+              , "https://github.com/canton-foundation/canton-dev-fund/issues/90001#issuecomment-7000000008 carol-sig (listed reviewer) marked 0efa9b (no line of the report)"
+              ]
         it "stops on an issue with no bot comment" $
           marksOn (filter (not . isBotLogin . commentAuthor) comments)
             `shouldBe` Left "# 90001 has no bot comment to count marks against"
