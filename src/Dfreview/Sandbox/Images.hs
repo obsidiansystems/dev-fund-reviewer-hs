@@ -12,6 +12,7 @@ module Dfreview.Sandbox.Images
   , Pinned (..)
   , Images (..)
   , loadImages
+  , pinProblem
   , imageId
   , imageIdentity
   , taggedId

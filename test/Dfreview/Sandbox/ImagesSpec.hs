@@ -1,5 +1,6 @@
 -- | Whether an image is found on either of Docker's image stores: its
--- identity as each store printed it, and the id an image is started by.
+-- identity as each store printed it, and the id an image is started by;
+-- and which pins of @sandbox\/images.json@ are refused.
 module Dfreview.Sandbox.ImagesSpec (spec) where
 
 import Data.Aeson (Value (..), eitherDecodeFileStrict')
@@ -23,6 +24,12 @@ spec = describe "Dfreview.Sandbox.Images" $ do
   it "does not take the image with the pinned identity by an id that is not an image id" $ do
     runImage <- inspected "containerd-run"
     taggedId runPin (withId "--privileged" runImage) `shouldBe` Nothing
+
+  it "refuses a pin whose id or identity is not an image id, or whose tag starts like an option" $ do
+    pinProblem "run" runPin `shouldBe` Nothing
+    pinProblem "run" runPin{pinId = "5f109d54"} `shouldBe` Just "sandbox/images.json: the run image id is not sha256:<64 hex>: 5f109d54"
+    pinProblem "run" runPin{pinIdentity = "54f6fcec"} `shouldBe` Just "sandbox/images.json: the run image identity is not sha256:<64 hex>: 54f6fcec"
+    pinProblem "run" runPin{pinTag = "--privileged"} `shouldBe` Just "sandbox/images.json: the run image tag starts like an option: --privileged"
 
 -- | What @docker image inspect@ printed of one image.
 inspected :: FilePath -> IO Value
