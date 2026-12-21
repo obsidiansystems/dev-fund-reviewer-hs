@@ -15,11 +15,11 @@ module Dfreview.Evidence.Signals.Assurances
   ) where
 
 import Data.List (find)
-import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts (saysPrivate)
 import Dfreview.Evidence.Signals.Facts
+import Dfreview.Markdown (links)
 import Dfreview.Regex (Regex, allMatches, firstMatch, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 
@@ -33,21 +33,12 @@ securityReview facts
       [ "a paragraph on security, with a link"
       | paragraph <- T.splitOn "\n\n" (allText facts)
       , matches securityWordsPattern paragraph
-      , not (null (mdLinks paragraph))
+      , not (null (links paragraph))
       ]
 
 -- | The words on security.
 securityWordsPattern :: Regex
 securityWordsPattern = regexI "\\b(threat model|security review|audit\\w*|findings?|severity|vulnerabilit\\w*|pen-?test\\w*)\\b"
-
--- | The links of a text.
-mdLinks :: Text -> [Text]
-mdLinks text = hitsOf linkPattern text
-  where
-    linkPattern = regex "https?://[^\\s<>()\\[\\]\"']+"
-    hitsOf pattern = mapMaybe headMaybe . hits pattern
-    headMaybe (x : _) = Just x
-    headMaybe [] = Nothing
 
 -- | One paragraph on the audit, with a link, a PDF or finding IDs.
 auditReport :: Facts -> Answer

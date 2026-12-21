@@ -27,7 +27,7 @@ import Dfreview.Types.Artifacts
   )
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), ItemState (..))
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..))
 import Dfreview.Types.Gate (GateResult (..), Level (..))
 import Dfreview.Types.Milestone
   ( Context (..)
@@ -216,6 +216,13 @@ citing address = (withState (emptyState 12) (renderComment (review Open verdicts
     verdicts = [verdict "A1" Met "The SDK is published."]
     confirmed = (rechecked verdicts){recheckedClaims = Map.fromList [(claimId source, source)]}
 
+-- | The comment of a review whose evidence check decided these items and
+-- criteria.
+withEvidence :: [CheckedItem] -> [CriterionEvidence] -> Text
+withEvidence items criteria = renderComment (review Open []){reviewEvidence = Just decided} (rechecked [])
+  where
+    decided = evidence{evidenceCompleteness = (evidenceCompleteness evidence){completenessItems = items, completenessCriteria = criteria}}
+
 spec :: H.Spec
 spec = do
   describe "renderComment" $ do
@@ -233,6 +240,29 @@ spec = do
     it "writes the evidence-incomplete section with an ask" $ do
       body `shouldSatisfy` T.isInfixOf "### Evidence check: incomplete"
       body `shouldSatisfy` T.isInfixOf "Add a link to the delivered work."
+
+    it "names under the evidence item each criterion that has no evidence, with why" $ do
+      let item = CheckedItem{checkedId = "EC-G2", checkedTitle = "Evidence for each acceptance criterion", checkedState = Missing, checkedBlocks = True, checkedWhy = Just "No evidence is given for 1 of 2 criteria.", checkedAsk = "Under each criterion, give at least one thing a reviewer can open"}
+          statement = CriterionEvidence{criterionEvidenceItem = "A2", criterionEvidenceState = NoEvidence, criterionEvidenceWhy = Just "the report gives only a statement for it, with nothing a reviewer can open"}
+      withEvidence [item] [statement]
+        `shouldSatisfy` T.isInfixOf "A2, \"Errors are explained.\": the report gives only a statement for it, with nothing a reviewer can open."
+
+    it "lists the missing items that do not stop the review in a fold of their own" $ do
+      let versions = CheckedItem{checkedId = "EC-02", checkedTitle = "Required and supported versions", checkedState = Missing, checkedBlocks = False, checkedWhy = Just "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version.", checkedAsk = "State the Daml SDK, Canton and toolchain versions"}
+          comment = withEvidence [versions] []
+      comment `shouldSatisfy` T.isInfixOf "Reviewers have also asked for these on this kind of milestone (1). They do not stop the review."
+      comment `shouldSatisfy` T.isInfixOf "Required and supported versions. The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
+
+    it "lists the items asked only for criteria whose evidence went to the committee" $ do
+      let nodeSteps = CheckedItem{checkedId = "EC-08", checkedTitle = "Steps that need a node, and proof they ran", checkedState = CantVerify, checkedBlocks = False, checkedWhy = Just "No network, steps, log or update IDs are given for the steps that need a node.", checkedAsk = "Say which network and how it starts"}
+          held = withEvidence [nodeSteps] []
+      held `shouldSatisfy` T.isInfixOf "so they are Can't verify and do not stop the review:"
+      held `shouldSatisfy` T.isInfixOf "Steps that need a node, and proof they ran. No network, steps, log or update IDs are given for the steps that need a node."
+
+    it "says the evidence check is partly done when the evidence map was not made" $ do
+      let undecided ident = CriterionEvidence{criterionEvidenceItem = ident, criterionEvidenceState = Undecided, criterionEvidenceWhy = Just "the evidence map was not made in this run"}
+      withEvidence [] [undecided "A1", undecided "A2"]
+        `shouldSatisfy` T.isInfixOf "### Evidence check: partly checked\n\nThe evidence map was not made in this run; the evidence for each criterion is left to the review."
 
     it "writes a gate line" $ do
       body `shouldSatisfy` T.isInfixOf "**Gate one**"

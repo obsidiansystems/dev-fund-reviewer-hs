@@ -355,6 +355,7 @@ test-suite spec
     Dfreview.Gates.ConfigSpec
     Dfreview.Gates.DepsSpec
     Dfreview.Gates.VoteSpec
+    Dfreview.GranteesSpec
     Dfreview.Host.Admin.CheckSpec
     Dfreview.Host.Admin.EgressSpec
     Dfreview.Host.Admin.IptablesSpec
@@ -369,6 +370,7 @@ test-suite spec
     Dfreview.Job.ChecksSpec
     Dfreview.Job.ManifestSpec
     Dfreview.Job.RequirementsCollectionSpec
+    Dfreview.Job.RouteSpec
     Dfreview.Job.StartSpec
     Dfreview.KindSpec
     Dfreview.MarkdownSpec
