@@ -169,7 +169,7 @@ readPageTool :: Tool AgentState
 readPageTool =
   toolOf
     "read_page"
-    "Read a web page whose https address appears whole in the issue, the proposal, the delivery report or a page already read."
+    "Read a web page whose https address appears whole in the issue, the proposal, the delivery report or a page already read, and is not another issue, pull request or discussion of the Fund or a GitHub API address of its repository."
     ["url"]
     False
     ( \state input -> do
