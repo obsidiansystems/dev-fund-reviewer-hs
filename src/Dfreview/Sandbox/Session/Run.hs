@@ -88,32 +88,32 @@ oneRun open localnet run = do
       let network = networkPlanOf open localnet run
           hasTest = not (T.null (plannedTest run))
       fetched <- onePhase open network run Fetch
-      tested <- case fetched of
-        Right fetch | phaseExit fetch == Just 0 && hasTest -> Just <$> onePhase open network run Test
-        _ -> pure Nothing
-      case (fetched, sequence tested) of
-        (Left why, _) -> pure (notRun run why)
-        (Right _, Left why) -> pure (notRun run ("its dependencies were fetched, but " <> why))
-        (Right fetch, Right test) -> do
-          let (status, detail) = classify fetch test
-              name = plannedId run <> ".log"
-              bytes = combinedLog fetch test
-              final = fromMaybe fetch test
-          TIO.writeFile (sessionLogDir config </> T.unpack name) bytes
-          pure
-            RunRecord
-              { recordId = plannedId run
-              , recordRepo = plannedRepo run
-              , recordSha = plannedSha run
-              , recordCommand = plannedCommand run
-              , recordStatus = status
-              , recordDetail = detail
-              , recordExit = phaseExit final
-              , recordTimedOut = phaseTimedOut final
-              , recordNetwork = if T.null (networkTest network) then Offline else Localnet
-              , recordTests = testCounts (phaseLog final)
-              , recordLog = Just LogFile{logName = name, logBytes = T.length bytes, logSha256 = sha256Hex (TE.encodeUtf8 bytes)}
-              }
+      case fetched of
+        Left why -> pure (notRun run why)
+        Right fetch -> do
+          tested <- if phaseExit fetch == Just 0 && hasTest then Just <$> onePhase open network run Test else pure Nothing
+          case sequence tested of
+            Left why -> pure (notRun run ("its dependencies were fetched, but " <> why))
+            Right test -> do
+              let (status, detail) = classify fetch test
+                  name = plannedId run <> ".log"
+                  bytes = combinedLog fetch test
+                  final = fromMaybe fetch test
+              TIO.writeFile (sessionLogDir config </> T.unpack name) bytes
+              pure
+                RunRecord
+                  { recordId = plannedId run
+                  , recordRepo = plannedRepo run
+                  , recordSha = plannedSha run
+                  , recordCommand = plannedCommand run
+                  , recordStatus = status
+                  , recordDetail = detail
+                  , recordExit = phaseExit final
+                  , recordTimedOut = phaseTimedOut final
+                  , recordNetwork = if T.null (networkTest network) then Offline else Localnet
+                  , recordTests = testCounts (phaseLog final)
+                  , recordLog = Just LogFile{logName = name, logBytes = T.length bytes, logSha256 = sha256Hex (TE.encodeUtf8 bytes)}
+                  }
   where
     config = openConfig open
 
