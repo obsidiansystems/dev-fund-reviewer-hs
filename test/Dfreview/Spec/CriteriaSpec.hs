@@ -109,6 +109,20 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     fmap (map criterionText . readingCriteria) (readingFor doc "2")
       `shouldBe` Just ["A beta for every user.", "All code is published under Apache 2.0."]
 
+  it "reads no criteria from a list under a long label of prior work with its colon after the bold marks" $ do
+    let doc =
+          T.unlines
+            [ "## Milestone 1: Alpha"
+            , "- **Deliverables:**"
+            , "  - A client library for the explorer."
+            , ""
+            , "**Already shipped as v0.1 (live at proposal submission; it will be replaced by this MVP)**:"
+            , ""
+            , "- A local Canton runtime that starts with one command."
+            ]
+    fmap (map criterionText . readingCriteria) (readingFor doc "1")
+      `shouldBe` Just ["A client library for the explorer."]
+
   it "reads no criteria from a list under a heading of work done before the proposal" $ do
     let doc =
           T.unlines
