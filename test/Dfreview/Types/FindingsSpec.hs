@@ -58,6 +58,11 @@ spec = describe "Findings" $ do
     faultOf (file [finding "The Transfer choice names the receiver.\\nIt has no other controller." [transferLines]])
       `shouldBe` Just "Error in $.findings[0].statement: a statement is one line of 1 to 200 characters, with no control character"
 
+  it "refuses a statement that is empty, has 201 characters, or holds a line or paragraph separator" $
+    mapM_
+      (\statement -> faultOf (file [finding statement [transferLines]]) `shouldBe` Just "Error in $.findings[0].statement: a statement is one line of 1 to 200 characters, with no control character")
+      ["", BLC.replicate 201 'a', "The Transfer choice names the receiver.\\u2028It has no other controller.", "The Transfer choice names the receiver.\\u2029It has no other controller."]
+
 -- | The fault the reader stops at, as @dfreview check-findings@ prints it
 -- after the file's name, or 'Nothing' when it reads the text.
 faultOf :: BL.ByteString -> Maybe String
