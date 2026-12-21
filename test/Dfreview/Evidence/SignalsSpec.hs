@@ -166,6 +166,14 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalVersionsStated (factsOf (reviewOf [] "The SDK is delivered." []) []){factsReadmes = Map.fromList [("acme/sdk", "A Rust SDK for the ledger.")]}
         `shouldBe` No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
 
+    it "asks a report on Daml code for a Daml SDK, Canton or Daml-LF version, which a toolchain's alone does not give, linked docs or not" $ do
+      signal SignalVersionsStated (factsOf (reviewOf [] "Install it as a dpm component; the reference docs are at https://docs.acme.io." []) []){factsReadmes = Map.fromList [("acme/sdk", "Requires Node 24.")]}
+        `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node 24."
+      signal SignalVersionsStated (factsOf (reviewOf [] "Install it as a dpm component on Node.js 22+." []) []){factsReadmes = Map.fromList [("acme/sdk", "Requires Node.js 22+.")]}
+        `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node.js 22."
+      signal SignalVersionsStated (factsOf (reviewOf [] "The script builds the DAR with Daml SDK 3.4.11 and needs Node.js 22+." []) [])
+        `shouldBe` Yes "versions (Daml SDK 3.4.11)"
+
   describe "the signal that the README agrees with the delivery" $ do
     it "reads a sentence on work still to come as stale only when it names a release or a milestone" $ do
       readme "The V1 lane is for assets that have not yet published V2 interfaces." `shouldBe` Yes "a README with no stale status line"

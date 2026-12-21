@@ -180,18 +180,26 @@ unreadDocs facts =
     || any (matches docsSitePattern . linkUrl) (links (allText facts))
 
 -- | The versions of Daml, Canton, Daml-LF and the toolchains the report
--- and the README state. Code cannot tell when they may be in docs it did
--- not read ('unreadDocs'). The reason names the README only when one was
--- read.
+-- and the README state. Daml code, which a report names by Daml, a DAR or
+-- dpm, needs a Daml SDK, Canton or Daml-LF version, so a toolchain's alone
+-- does not answer for it, linked docs or not. Code cannot tell when they
+-- may be in docs it did not read ('unreadDocs'). The reason names the
+-- README only when one was read.
 versionsStated :: Facts -> Answer
 versionsStated facts
   | not (null said) = Yes ("versions (" <> sentenceList said <> ")")
+  | not (null tools) = No ("No Daml SDK, Canton or Daml-LF version is stated, only " <> sentenceList tools <> ".")
   | unreadDocs facts = CannotTell
   | Map.null (factsReadmes facts) = No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
   | otherwise = No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
   where
-    said = take 3 (concatMap versionsIn [allText facts, readmeText facts])
-    versionsIn text = statedVersions text <> toolchainVersions text
+    texts = [allText facts, readmeText facts]
+    tools = take 3 (nub (concatMap toolchainVersions texts))
+    said = take 3 (concatMap statedVersions texts <> [tool | not (matches damlCodePattern (allText facts)), tool <- tools])
+
+-- | The words by which a report names Daml code: Daml, a DAR or dpm.
+damlCodePattern :: Regex
+damlCodePattern = regexI "\\b(?:Daml|DARs?|dpm)\\b"
 
 -- | The versions the text states, each once.
 statedVersions :: Text -> [Text]
