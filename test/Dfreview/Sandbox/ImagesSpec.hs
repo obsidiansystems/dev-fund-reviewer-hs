@@ -2,7 +2,8 @@
 -- identity as each store printed it, and the id an image is started by.
 module Dfreview.Sandbox.ImagesSpec (spec) where
 
-import Data.Aeson (Value, eitherDecodeFileStrict')
+import Data.Aeson (Value (..), eitherDecodeFileStrict')
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Text (Text)
 import Dfreview.Sandbox.Images
 import Test.Hspec
@@ -19,9 +20,23 @@ spec = describe "Dfreview.Sandbox.Images" $ do
     taggedId runPin runImage `shouldBe` Just "sha256:e61a4252f63cd07603ba8ff091752fe80cbdc7b332b8af4285941be019c578ef"
     taggedId runPin proxyImage `shouldBe` Nothing
 
+  it "does not take the image with the pinned identity by an id that is not an image id" $ do
+    runImage <- inspected "containerd-run"
+    taggedId runPin (withId "--privileged" runImage) `shouldBe` Nothing
+
 -- | What @docker image inspect@ printed of one image.
 inspected :: FilePath -> IO Value
 inspected name = eitherDecodeFileStrict' ("test/fixtures/images/" <> name <> ".json") >>= either fail pure
+
+-- | What @docker image inspect@ printed, with another id for its image.
+withId :: Text -> Value -> Value
+withId ident = \case
+  Array images -> Array (fmap renamed images)
+  other -> other
+  where
+    renamed = \case
+      Object image -> Object (KeyMap.insert "Id" (String ident) image)
+      other -> other
 
 -- | The identities the recorded images were pinned with.
 runIdentity, proxyIdentity :: Text
