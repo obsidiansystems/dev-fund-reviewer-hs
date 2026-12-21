@@ -48,6 +48,9 @@ spec = do
     it "refuses an absent path with a blank and a letter outside ASCII, and asks for no sentence" $ do
       verifyClaim sources facts (FileAtRef "acme/widget" "docs/\x7528\x6237 \x6307\x5357.md" False)
         `shouldReturn` Left "the comment shows these words among its sources, and \"\x7528\" is not a plain English letter, which only a name without a blank may hold: name something else, or leave the claim out"
+    it "accepts an absent path that holds no blank, whatever its letters" $ do
+      claim <- expectRight =<< verifyClaim sources facts (FileAtRef "acme/widget" "docs/\x7528\x6237\x6307\x5357.md" False)
+      claimStanding claim `shouldBe` Observed
 
   describe "NAME_AT_REF" $ do
     it "quotes the first whole-word hits" $ do
