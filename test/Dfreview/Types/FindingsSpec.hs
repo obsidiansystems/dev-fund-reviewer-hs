@@ -29,6 +29,10 @@ spec = describe "Findings" $ do
       (\step -> faultOf (fileOf step []) `shouldBe` Just "Error in $.step: a step's name is 1 to 40 lower-case letters, digits and hyphens, and starts with a letter")
       ["2-security-review", BLC.replicate 41 'a']
 
+  it "refuses a file with 51 findings, at its findings" $
+    faultOf (file (replicate 51 (finding controller [transferLines])))
+      `shouldBe` Just "Error in $.findings: a file has at most 50 findings"
+
   it "refuses a finding with no claim, at its claims" $
     faultOf (file [finding controller []])
       `shouldBe` Just "Error in $.findings[0].claims: a finding has 1 to 10 claims"
