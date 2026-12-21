@@ -177,5 +177,5 @@ labelUnderItem source from to = go from False
           (raw, Words) -> case labelOf False raw of
             Just label
               | isJust (kindOf (labelName label)) -> False
-              | labelColon label || closing label -> go (n + 1) False
+              | isLabel label -> go (n + 1) False
             _ -> go (n + 1) item
