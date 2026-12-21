@@ -179,10 +179,15 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) (queued CargoTest []){queuedEnv = [("LEDGER_URL", "LOCALNET_SCAN_URL")]}
         `shouldBe` Left "only a run on LocalNet sets variables"
 
-    it "is not started, and says why, when the host cannot plan it" $ do
+    it "is not started, and says why, when the host cannot plan it, and names the commit only of a delivered repository" $ do
       let runs = planAll limits versions [] (const (Just (filesWith [("Cargo.toml", "[package]\n")]))) [target] [queued GoTest [], (queued CargoTest []){queuedRepo = "other/repo"}]
       map plannedSkip runs
         `shouldBe` [Nothing, Just "the repository has no readable go.mod at the delivered commit", Just "the repository is not one this review delivered"]
+      map plannedSha runs `shouldBe` [targetSha target, targetSha target, ""]
+
+    it "is not started, and says why, when the build files of its repository could not be read" $
+      map plannedSkip (planAll limits versions [] (const Nothing) [target] [queued CargoTest []])
+        `shouldBe` [Just "the build files of the repository could not be read"]
 
     it "is not started, and says why, past the limit of runs" $ do
       let runs = planAll limits versions [] (const (Just (filesWith [("Cargo.toml", "[package]\n")]))) [target] (replicate 5 (queued CargoTest []))
