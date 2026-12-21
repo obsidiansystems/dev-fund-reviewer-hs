@@ -30,6 +30,7 @@ import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Checks (checkGroup, checkWords)
 import Dfreview.Post.Render.Criteria (verdictWords)
+import Dfreview.Post.Render.Evidence (alsoAskedTitle)
 import Dfreview.Post.Render.Gates (gateWords)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
@@ -219,8 +220,8 @@ botLines rec =
       , not (completenessNoReport completeness)
       , line <-
           concatMap (missingLines completeness) (missingItems completeness)
-            <> [itemLine item "can't verify" | item <- completenessItems completeness, checkedState item == CantVerify]
-            <> [itemLine item "missing; it does not stop the review" | item <- completenessItems completeness, checkedState item == Missing, not (checkedBlocks item)]
+            <> [itemLine "" item "can't verify" | item <- completenessItems completeness, checkedState item == CantVerify]
+            <> [itemLine (alsoAskedTitle <> ". ") item "missing; it does not stop the review" | item <- completenessItems completeness, checkedState item == Missing, not (checkedBlocks item)]
       ]
     -- the words are escaped and cut as the comment shows them ('plain')
     missingLines completeness item =
@@ -236,7 +237,7 @@ botLines rec =
           , criterionEvidenceItem found == criterionId criterion
           , criterionEvidenceState found == NoEvidence
           ]
-    itemLine item state = evidenceLine (checkedId item) (plain 160 (checkedTitle item) <> ": " <> state <> "." <> maybe "" (\w -> " " <> sentence (plain 300 w)) (checkedWhy item))
+    itemLine heading item state = evidenceLine (checkedId item) (heading <> plain 160 (checkedTitle item) <> ": " <> state <> "." <> maybe "" (\w -> " " <> sentence (plain 300 w)) (checkedWhy item))
     evidenceLine ident text = BotLine{botLineId = "evidence:" <> ident, botLineKind = EvidenceLine, botLineItem = Just ident, botLineText = text}
     gateLines =
       [ BotLine

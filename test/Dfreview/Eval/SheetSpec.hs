@@ -211,10 +211,10 @@ spec = describe "Dfreview.Eval.Sheet" $ do
       [botLineText l | l <- botLines rec, botLineKind l == VerdictLine]
         `shouldBe` ["Not met. " <> cut <> " Sources: .", "Heads-up. Checked: " <> cut <> " Found: The guide is short. Sources: ."]
 
-    it "shows the evidence items the comment lists: those missing, and apart those that do not stop a review" $
+    it "shows the evidence items the comment lists: those missing, and apart, after the title of their fold, those that do not stop a review" $
       [(botLineId l, botLineText l) | l <- botLines shown, botLineKind l == EvidenceLine]
         `shouldBe` [ ("evidence:EC-01", "Release link: missing. The report does not link the release. Add a link to the release.")
-                   , ("evidence:EC-04", "Release link: missing; it does not stop the review. The report does not link the release.")
+                   , ("evidence:EC-04", "Reviewers have also asked for these on this kind of milestone. Release link: missing; it does not stop the review. The report does not link the release.")
                    ]
 
     it "shows under EC-G2 each criterion with no evidence, and an item asked only for criteria whose evidence went to the committee as Can't verify" $ do
