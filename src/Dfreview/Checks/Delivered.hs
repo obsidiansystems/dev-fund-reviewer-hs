@@ -5,6 +5,7 @@
 module Dfreview.Checks.Delivered
   ( -- * What the report cites
     CitedRef (..)
+  , linkCitations
   , citedRefs
 
     -- * The choice among the ones GitHub has
