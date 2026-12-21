@@ -4,9 +4,11 @@ module Dfreview.Spec.Proposal.File
   ( PullFile (..)
   , proposalFiles
   , fieldValue
+  , championLines
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:))
+import Data.Containers.ListUtils (nubOrd)
 import Data.List (sortOn)
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
@@ -61,6 +63,21 @@ fieldValue name text =
     , cleanLabel label == cleanLabel name
     , not (T.null (T.strip value))
     ]
+
+-- | The lines naming a milestone's champions: the @Champion@ field, and any
+-- field that names co-champions, such as @Co-Champions@ or the plural
+-- @Champions@ of the pull request template. A co-champion who reviews a
+-- delivery reviews it as a champion, so the gates are shown both lines: a
+-- proposal that names them apart names one set of champions, and a co-champion
+-- must not read as nobody. The values are joined into one line because the
+-- champion rules read one line, for its @\@logins@ and then its name.
+championLines :: Text -> Maybe Text
+championLines text = case nubOrd named of
+  [] -> Nothing
+  values -> Just (T.intercalate ", " values)
+  where
+    named = [value | name <- championFields, Just value <- [fieldValue name text]]
+    championFields = ["Champion", "Champions", "Co-Champion", "Co-Champions"]
 
 cleanLabel :: Text -> Text
 cleanLabel =

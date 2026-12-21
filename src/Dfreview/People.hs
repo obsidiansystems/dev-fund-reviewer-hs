@@ -214,6 +214,10 @@ listsFile example name
 -- from the bot's own examples under @fund/@ when @DFREVIEW_EXAMPLE_LISTS@ asks
 -- for them. A list that is not there is empty, and where they came from is
 -- kept, because the roster is what decides who exists.
+--
+-- A list that includes the SIG directory is read with it: the include names a
+-- file of the same repository, its rows are most of the roster, and a list
+-- whose include cannot be read is an error rather than a short roster.
 loadFundLists :: Root -> GitHub -> IO (Either Text FundLists)
 loadFundLists root gh = do
   asked <- lookupEnv exampleListsEnv
@@ -227,7 +231,37 @@ loadFundLists root gh = do
             if found
               then Right <$> TIO.readFile path
               else pure (Left GhNotFound)
+      -- A file a list names rather than one of the three, which is the SIG
+      -- directory. The examples name the Fund's own, since this repository
+      -- does not copy it, so an example run reads it from the Fund unless a
+      -- copy sits beside the examples.
+      readNamed path
+        | examples = do
+            let local = rootFile root ("fund/" <> T.unpack path)
+            found <- doesFileExist local
+            if found
+              then Right <$> TIO.readFile local
+              else ghRaw gh fundRepo "HEAD" (T.unpack path)
+        | otherwise = ghRaw gh fundRepo "HEAD" (T.unpack path)
+      -- The SIG directory reviewers.yml names, when it parses and names one.
+      includeOf yaml = case yaml of
+        Right text -> either (const Nothing) L.reviewersIncludeSig (decodeYaml "reviewers.yml" text)
+        Left _ -> Nothing
   reviewers <- readList "reviewers"
+  -- The SIG directory reviewers.yml includes, if it includes one. A path that
+  -- is not one of the Fund's, or a named file that is not there, is refused
+  -- here rather than read as a roster of nobody.
+  sig <- case includeOf reviewers of
+    Nothing -> pure (Right Nothing)
+    Just path
+      | not (sigDirectoryPathOk path) ->
+          pure (Left ("reviewers.yml: " <> path <> " is not a path in the Fund repository"))
+      | otherwise -> do
+          answer <- readNamed path
+          pure $ case answer of
+            Right md -> Right (Just md)
+            Left GhNotFound -> Left ("reviewers.yml includes " <> path <> ", which is not in " <> fundRepo)
+            Left why -> Left (describeError why)
   tagging <- readList "tagging"
   grants <- readList "grantees"
   tags <- case tagging of
@@ -235,8 +269,9 @@ loadFundLists root gh = do
     Left GhNotFound -> pure (Right noTagging)
     Left why -> pure (Left (describeError why))
   pure $ do
+    rosterText <- sig
     people <- case reviewers of
-      Right yaml -> parseReviewers yaml Nothing
+      Right yaml -> parseReviewers yaml rosterText
       Left GhNotFound -> Right (People Map.empty)
       Left why -> Left (describeError why)
     tagList <- tags

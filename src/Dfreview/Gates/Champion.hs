@@ -18,12 +18,13 @@ module Dfreview.Gates.Champion
   , ChampionFacts (..)
   , decide
   , entryMove
+  , stayMoves
   , championSettings
   , gather
   , championGate
   ) where
 
-import Data.List (sortOn)
+import Data.List (find, sortOn)
 import Data.Maybe (fromMaybe, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -97,20 +98,27 @@ championGate entry facts = case championSettings entry of
   where
     title = fromMaybe (knownGateTitle (gateEntryId entry)) (gateEntryTitle entry)
 
--- | The move that began the milestone's current stay in the given columns.
--- Later moves from one of these columns to another, such as from "Ready
--- for Vote" to "Milestone Approved", belong to the same stay. 'Nothing'
--- when the latest move did not go into one of the columns.
-entryMove :: [Text] -> [BoardMove] -> Maybe BoardMove
-entryMove columns moves = listToMaybe (reverse currentStay)
+-- | The moves of the milestone's current stay in the given columns, oldest
+-- first: the latest move into one of them and every later move that stayed in
+-- them, such as from "Ready for Vote" to "Milestone Approved". Empty when the
+-- latest move did not go into one of the columns.
+stayMoves :: [Text] -> [BoardMove] -> [BoardMove]
+stayMoves columns moves = reverse currentStay
   where
     newestFirst = reverse (sortOn boardMoveAt moves)
     currentStay = takeWhile ((`elem` columns) . boardMoveTo) newestFirst
 
+-- | The move that began the milestone's current stay in the given columns:
+-- the oldest move of 'stayMoves'. 'Nothing' when the latest move did not go
+-- into one of the columns.
+entryMove :: [Text] -> [BoardMove] -> Maybe BoardMove
+entryMove columns = listToMaybe . stayMoves columns
+
 -- | The gate's decision. The first rule that applies decides:
 --
 --   1. No champion is known: unknown.
---   2. A champion moved the milestone into an endorsed column: pass.
+--   2. A champion moved the milestone into an endorsed column, or on from it:
+--      pass.
 --   3. A champion commented after the latest delivery report: pass.
 --   4. The milestone is in an endorsed column, but not through a
 --      champion's move: flag.
@@ -119,9 +127,8 @@ entryMove columns moves = listToMaybe (reverse currentStay)
 decide :: ChampionSettings -> ChampionFacts -> GateResult
 decide settings facts
   | null champions = answer GateUnknown "The bot could not tell who the champion is: no source names one." []
-  | Just move <- entry
-  , Just mover <- boardMoveBy move
-  , isChampion mover =
+  | Just move <- championMove
+  , Just mover <- boardMoveBy move =
       answer
         GatePass
         (mover <> ", the champion, moved this milestone to " <> boardMoveTo move <> " on " <> day (boardMoveAt move) <> "." <> alsoGrantee mover)
@@ -176,6 +183,15 @@ decide settings facts
       Just status | status `elem` endorsedColumns -> Just status
       _ -> Nothing
     entry = endorsedStatus >> readableBoard >>= entryMove endorsedColumns . boardMoves
+
+    -- The first move of the stay that a champion made. Someone else may have
+    -- moved the milestone into the endorsed column, and a champion who moved
+    -- it on from there has endorsed it just the same: the columns after the
+    -- endorsed one say the milestone is past the champion's review.
+    championMove =
+      endorsedStatus
+        >> readableBoard
+        >>= find (\move -> maybe False isChampion (boardMoveBy move)) . stayMoves endorsedColumns . boardMoves
 
     commentsAfterReport = case champLatestReport facts of
       Nothing -> []
