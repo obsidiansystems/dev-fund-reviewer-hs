@@ -78,6 +78,9 @@ spec = do
     it "is Stated for a tag with no release, which has no time" $ do
       claim <- expectRight =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "nightly" True)
       claimStanding claim `shouldBe` Stated
+    it "accepts present false when no release or tag is there" $ do
+      claim <- expectRight =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "v9.9.9" False)
+      claimStanding claim `shouldBe` Observed
     it "refuses present false when a release is there" $ do
       refused =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "v1.0.0" False)
 
