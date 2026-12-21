@@ -80,7 +80,7 @@ checksAnswer facts = object ["checks" .= map checkOf (factsChecks facts)]
 -- | The paths of a repository that start with the prefix.
 filesAnswer :: Sources -> Text -> Text -> Value
 filesAnswer sources repo prefix = case sourceFiles sources repo of
-  Nothing -> object ["error" .= ("no delivered repository " <> repo)]
+  Nothing -> object ["error" .= ("the review read no repository named " <> repo)]
   Just paths -> object ["repo" .= repo, "paths" .= [T.pack path | path <- paths, prefix `T.isPrefixOf` T.pack path]]
 
 -- | The first 100 hits of a search, as one data block, with the id that names it.

@@ -1,5 +1,5 @@
 -- | Which pages the model may open with read_page, and which repositories
--- it may search with search_code.
+-- it may search with search_code and list with list_files.
 module Dfreview.Agent.Tools.ReadSpec (spec) where
 
 import Data.Aeson (Value, object, (.=))
@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (emptyState)
-import Dfreview.Agent.Tools.Read (pageRefusal, searchCodeTool)
+import Dfreview.Agent.Tools.Read (listFilesTool, pageRefusal, searchCodeTool)
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.Types.Milestone
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
@@ -43,9 +43,17 @@ spec = do
     it "answers an error for a repository name that differs only in letter case" $
       search "Acme/Widget" `shouldReturn` object ["error" .= ("the review read no repository named Acme/Widget" :: Text)]
 
+  describe "list_files" $
+    it "answers for a repository the review could not read that it read none of that name, not that none was delivered" $
+      listed "acme/big" `shouldReturn` object ["error" .= ("the review read no repository named acme/big" :: Text)]
+
 -- | What search_code answers to a search for "compress" in a repository.
 search :: Text -> IO Value
 search repo = snd <$> toolRun searchCodeTool (emptyState sources facts False) (object ["repo" .= repo, "words" .= ("compress" :: Text)])
+
+-- | What list_files answers for every path of a repository.
+listed :: Text -> IO Value
+listed repo = snd <$> toolRun listFilesTool (emptyState sources facts False) (object ["repo" .= repo, "prefix" .= ("" :: Text)])
 
 -- | The review read the code of acme/widget and of no other repository.
 sources :: Sources
