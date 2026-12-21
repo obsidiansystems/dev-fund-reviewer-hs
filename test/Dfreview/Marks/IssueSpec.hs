@@ -104,6 +104,9 @@ spec = do
     it "names no line for a criterion label that has no verdict or heads-up line, though a code check quotes it" $
       map seen (listMarks people [] 12 reportEdited (postedLines report) [wrong 5 "alice" "D2" ""])
         `shouldBe` [("alice", ByReviewer, Nothing)]
+    it "says when the bot edited its report after the mark" $
+      map entryReportEditedSince (listMarks people [] 12 (UTCTime (fromGregorian 2026 1 2) 0) (postedLines report) [wrong 6 "alice" "abc123" ""])
+        `shouldBe` [True]
 
   describe "heldOutRefusal" $ do
     it "refuses an issue of the draw's guard list, a held-out issue or a twin of one" $
