@@ -156,6 +156,23 @@ spec = describe "Dfreview.Spec.Criteria" $ do
         , "A client library for the explorer."
         ]
 
+  -- The first criteria label is nested under an item, so the list is read
+  -- as a plain list.
+  it "reads an item of a plain list that starts with words of prior work but has no colon as a deliverable" $ do
+    let doc =
+          T.unlines
+            [ "## Milestone 1: Alpha"
+            , "- **Already live** on TestNet, the indexer moves to MainNet."
+            , "  - **Acceptance:** the indexer serves every MainNet update."
+            , "- A client library for the explorer."
+            ]
+    fmap (map criterionText . readingCriteria) (readingFor doc "1")
+      `shouldBe` Just
+        [ "Already live on TestNet, the indexer moves to MainNet."
+        , "A client library for the explorer."
+        , "the indexer serves every MainNet update."
+        ]
+
 draftsFor :: Text -> Text -> [Criterion]
 draftsFor text number = maybe [] readingCriteria (readingFor text number)
 
