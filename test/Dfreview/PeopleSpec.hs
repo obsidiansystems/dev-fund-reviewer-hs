@@ -3,6 +3,7 @@
 -- follows the conflict rule.
 module Dfreview.PeopleSpec (spec) where
 
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -151,6 +152,18 @@ spec = do
               ]
       people <- either (fail . T.unpack) pure (parseReviewers yaml Nothing)
       isTeamStaff people "ann-staff" `shouldBe` True
+
+    it "reads the team field before the team of the login's organization" $ do
+      let yaml =
+            T.unlines
+              [ "teams:"
+              , "  ftp: [\"FTP\"]"
+              , "reviewers:"
+              , "  committee:"
+              , "    - {login: obi-staff, org: \"FTP\", team: obsidian}"
+              ]
+      people <- either (fail . T.unpack) pure (parseReviewers yaml Nothing)
+      fmap personTeam (Map.lookup "obi-staff" (peopleByLogin people)) `shouldBe` Just (Just Obsidian)
 
     it "parses the tagging example" $ do
       yaml <- exampleFile "tagging.example.yml"
