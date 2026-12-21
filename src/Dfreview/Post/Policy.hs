@@ -21,7 +21,7 @@ module Dfreview.Post.Policy
   , checkPublish
   ) where
 
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing, mapMaybe)
 import Data.Set (Set)
@@ -106,7 +106,7 @@ ccComment plan =
 -- people on the tagging list, never a grantee or a login the list never
 -- tags.
 allowedTags :: Tagging -> [Text] -> [Text] -> [Text]
-allowedTags tagging champions grantees = nub [login | login <- map T.toLower (champions <> listed), login `notElem` refused]
+allowedTags tagging champions grantees = nubOrd [login | login <- map T.toLower (champions <> listed), login `notElem` refused]
   where
     listed = concat (Map.elems (taggingAreas tagging)) <> concatMap tagRuleLogins (taggingTopics tagging)
     refused = map T.toLower (taggingNever tagging <> grantees)
