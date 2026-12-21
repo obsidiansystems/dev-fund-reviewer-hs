@@ -30,10 +30,11 @@ import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, 
 import Data.List (find, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isNothing, mapMaybe)
+import Data.Maybe (isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, utctDay)
+import Dfreview.Host.Plan (commitRefusal)
 import Dfreview.Json (recordOptions)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (recordLog), SandboxResult (..))
 import GHC.Generics (Generic)
@@ -115,7 +116,7 @@ afterRestart own = Map.map restartOne
             { planRecordState = Failed
             , planRecordError = Just "The test host restarted while this plan ran."
             }
-      | planRecordState record == Queued && (isNothing own || planRecordCommit record /= own) =
+      | planRecordState record == Queued && isJust (commitRefusal own (planRecordCommit record)) =
           record
             { planRecordState = Failed
             , planRecordError = Just "The test host restarted at another commit of the bot while this plan waited."
