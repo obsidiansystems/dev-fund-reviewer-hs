@@ -46,7 +46,7 @@ import Dfreview.Sandbox.Project (ProjectFiles, filesOf, hasFile)
 import Dfreview.Sandbox.Shell (shellQuote, validRef, validRepo, validSha)
 import Dfreview.Sandbox.Templates (definesTarget, localnetExports, templateCommand)
 import Dfreview.Types.Milestone (Target (..))
-import Dfreview.Types.Sandbox (PlannedRun (..), QueuedRun (..), RunTemplate (..))
+import Dfreview.Types.Sandbox (PlannedRun (..), QueuedRun (..), RunTemplate (..), queuedIdOf)
 
 -- | Configuration files that a repository may contain and that tell a
 -- package manager where to download from, or make it run code of the
@@ -206,7 +206,7 @@ planFor imageSdks target files template args = case template of
 -- is taken only in the form the review gives it, a1 to a99.
 planQueued :: Versions -> [Text] -> Target -> ProjectFiles -> QueuedRun -> Either Text PlannedRun
 planQueued versions imageSdks target files queued
-  | queuedId queued `notElem` [T.pack ("a" <> show n) | n <- [1 .. 99 :: Int]] = Left "the run's id is not one of a1 to a99"
+  | queuedId queued `notElem` map queuedIdOf [1 .. 99] = Left "the run's id is not one of a1 to a99"
   | not (cloneable target) = Left ("the repository or its commit is not one the test environment clones: " <> targetRepo target)
   | not (queuedLocalnet queued) && not (null (queuedEnv queued)) = Left "only a run on LocalNet sets variables"
   | otherwise = do

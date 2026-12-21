@@ -9,6 +9,7 @@ module Dfreview.Types.Sandbox
   , networkWords
   , RunTemplate (..)
   , QueuedRun (..)
+  , queuedIdOf
   , Plan (..)
   , PlannedRun (..)
   , RunRecord (..)
@@ -20,6 +21,7 @@ module Dfreview.Types.Sandbox
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.Json (enumOptions, recordOptions)
 import Dfreview.Types.Check (Status, TestCounts)
@@ -82,6 +84,10 @@ data QueuedRun = QueuedRun
 
 instance ToJSON QueuedRun where toJSON = genericToJSON (recordOptions "queued")
 instance FromJSON QueuedRun where parseJSON = genericParseJSON (recordOptions "queued")
+
+-- | The 'queuedId' of the @n@th run the model asks for: @a1@, @a2@, ...
+queuedIdOf :: Int -> Text
+queuedIdOf n = T.pack ("a" <> show n)
 
 -- | What a review asks the test host to run. The host's result names the
 -- plan by its digest, so a result made for another review, or another
