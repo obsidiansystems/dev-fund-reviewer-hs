@@ -55,6 +55,10 @@ reviewersWithSig = do
   yaml <- exampleFile "reviewers.example.yml"
   pure (either (error . T.unpack) id (parseReviewers yaml (Just sigDirectory)))
 
+-- | The listed reviewers of a reviewers.yml that includes no SIG directory.
+reviewersOf :: Text -> IO People
+reviewersOf yaml = either (fail . T.unpack) pure (parseReviewers yaml Nothing)
+
 spec :: Spec
 spec = do
   describe "Dfreview.People" $ do
@@ -122,12 +126,12 @@ spec = do
               , "  committee:"
               , "    - {login: ann-staff, org: null}"
               ]
-      people <- either (fail . T.unpack) pure (parseReviewers yaml Nothing)
+      people <- reviewersOf yaml
       isTeamStaff people "ann-staff" `shouldBe` True
 
     it "makes a login team staff by its team field alone" $ do
       let yaml = T.unlines ["reviewers:", "  committee:", "    - {login: obi-staff, org: null, team: obsidian}"]
-      people <- either (fail . T.unpack) pure (parseReviewers yaml Nothing)
+      people <- reviewersOf yaml
       isTeamStaff people "obi-staff" `shouldBe` True
 
     it "refuses a login whose entries name two teams" $ do
@@ -150,7 +154,7 @@ spec = do
               , "  committee:"
               , "    - {login: Ann-Staff, team: ftp}"
               ]
-      people <- either (fail . T.unpack) pure (parseReviewers yaml Nothing)
+      people <- reviewersOf yaml
       isTeamStaff people "ann-staff" `shouldBe` True
 
     it "reads the team field before the team of the login's organization" $ do
@@ -162,7 +166,7 @@ spec = do
               , "  committee:"
               , "    - {login: obi-staff, org: \"FTP\", team: obsidian}"
               ]
-      people <- either (fail . T.unpack) pure (parseReviewers yaml Nothing)
+      people <- reviewersOf yaml
       fmap personTeam (Map.lookup "obi-staff" (peopleByLogin people)) `shouldBe` Just (Just Obsidian)
 
     it "parses the tagging example" $ do
