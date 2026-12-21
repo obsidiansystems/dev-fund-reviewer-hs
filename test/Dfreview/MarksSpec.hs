@@ -74,6 +74,10 @@ spec = do
     it "skips fenced code" $
       postedLines (report <> "\n```\n- `999999` not a line\n```") `shouldSatisfy` \found -> all ((/= "999999") . postedLineId) found
 
+  describe "markedBy" $
+    it "takes team staff before a grantee, and a grantee who is not listed, matching logins without case" $
+      map (markedBy people ["bob", "DAVE"]) ["bob", "Dave"] `shouldBe` [ByTeam, ByGrantee]
+
   describe "markedLine" $
     it "names the line with the id, whatever its kind, and for a criterion label only its verdict or heads-up line" $
       map (fmap postedLineId . markedLine (postedLines (report <> evidence))) [Mark "112233" "", Mark "A2" "", Mark "A3" ""]
