@@ -151,13 +151,13 @@ deploymentLinks text =
 deployedWordPattern :: Regex
 deployedWordPattern = regexI "\\b(?:live|deployed|hosted|demo)\\b"
 
--- | An address of the delivery's code, a registry, the Fund's and the
--- network's own sites, as the Featured App board, or an address of one
--- machine or a private network, which no reviewer can open.
+-- | An address of the delivery's code, a registry, a Google document, the
+-- Fund's and the network's own sites, as the Featured App board, or an
+-- address of one machine or a private network, which no reviewer can open.
 notDeployedPattern :: Regex
 notDeployedPattern =
   regexI
-    ( "^https?://(?:[\\w-]+\\.)*(?:github\\.com|githubusercontent\\.com|gitlab\\.com|npmjs\\.com|crates\\.io|pypi\\.org"
+    ( "^https?://(?:[\\w-]+\\.)*(?:github\\.com|githubusercontent\\.com|gitlab\\.com|npmjs\\.com|crates\\.io|pypi\\.org|docs\\.google\\.com"
         <> "|canton\\.foundation|canton\\.network|sync\\.global)\\b"
         <> "|^https?://(?:(?:[\\w-]+\\.)*local(?:host)?|\\[::1\\]|(?:0|10|127)(?:\\.\\d{1,3}){3}"
         <> "|(?:192\\.168|172\\.(?:1[6-9]|2\\d|3[01]))(?:\\.\\d{1,3}){2})(?![\\w.-])"
@@ -247,10 +247,10 @@ docsWordPattern = regexI "\\b(?:documentation|docs|guides?|tutorials?|readme)\\b
 repositoryWordPattern :: Regex
 repositoryWordPattern = regexI "\\b(?:readme|repos?|repositor(?:y|ies))\\b"
 
--- | A host that serves a docs site.
+-- | A host that serves a docs site, which a Google document is not.
 docsHostPattern :: Regex
 docsHostPattern =
-  regexI "https?://(?:docs\\.[\\w.-]+|[\\w.-]+\\.github\\.io|[\\w.-]+\\.mintlify\\.\\w+|[\\w.-]+\\.gitbook\\.io|[\\w.-]+\\.readthedocs\\.io|docs\\.rs)\\b"
+  regexI "https?://(?!docs\\.google\\.com)(?:docs\\.[\\w.-]+|[\\w.-]+\\.github\\.io|[\\w.-]+\\.mintlify\\.\\w+|[\\w.-]+\\.gitbook\\.io|[\\w.-]+\\.readthedocs\\.io|docs\\.rs)\\b"
 
 -- | A site's docs page by its path: the site's first path segment ends in
 -- docs, as @/docs@ or @/api-docs@.

@@ -393,6 +393,9 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalDocsEntry (factsOf (reviewOf ["A README documents each flow."] "Developer docs: https://github.com/acme/sdk/tree/main/docs/dev" [guessed]) [])
         `shouldBe` Yes "the docs entry point (https://github.com/acme/sdk/tree/main/docs/dev)"
 
+    it "takes no Google document for the docs entry point" $
+      docs "Design notes: https://docs.google.com/document/d/abc123" `shouldBe` No "No docs URL or index page is given."
+
     it "takes no single page of another project's docs folder for the entry point" $
       signal SignalDocsEntry (factsOf (reviewOf [] "The design follows https://github.com/other/spec/blob/main/docs/guide.md." [guessed]) [])
         `shouldBe` No "No docs URL or index page is given."
