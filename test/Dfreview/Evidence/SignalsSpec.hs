@@ -205,6 +205,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       readme "> **Status:** the npm release\n> is not yet out." `shouldSatisfy` noWith "on line 1: \"**Status:** the npm release is not yet out.\""
       readme "- Publish to npm\n- TODO: write the guide" `shouldBe` Yes "a README with no stale status line"
 
+    it "marks where it cuts a long sentence it quotes" $ do
+      let sentence = "The crates.io release is not yet out, " <> T.replicate 20 "and more words " <> "follow."
+      readme sentence `shouldBe` No ("The README still says the work is to come, on line 1: \"" <> T.take 159 sentence <> "…\".")
+
     it "cannot tell when no README was read" $
       signal SignalDocsMatch (factsOf (reviewOf [] "The SDK is delivered." []) []) `shouldBe` CannotTell
 

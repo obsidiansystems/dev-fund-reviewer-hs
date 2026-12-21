@@ -25,7 +25,7 @@ import Dfreview.Checks.Usage (splitSentences)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Link (..), links)
 import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI)
-import Dfreview.Text (plural, sentenceList)
+import Dfreview.Text (cut, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..))
 import Dfreview.Types.Milestone (Context (..), Proposal (..), Spec (..), Target (..))
@@ -312,7 +312,7 @@ docsMatch facts
     stale = concatMap staleLines (Map.toList (factsReadmes facts))
     unverified check = checkStatus check == Unverified
     staleLines (_, readme) =
-      [ T.pack (show line) <> ": \"" <> T.take 160 sentence <> "\""
+      [ T.pack (show line) <> ": \"" <> cut 160 sentence <> "\""
       | (line, sentence) <- readmeSentences readme
       , matches staleStatusPattern sentence
       , matches releaseWordsPattern sentence
