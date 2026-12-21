@@ -45,6 +45,9 @@ spec = do
       refused =<< verifyClaim sources facts (FileAtRef "acme/widget" "src/missing.rs" True)
     it "refuses an absent path whose words order a decision, since the comment shows them" $ do
       refused =<< verifyClaim sources facts (FileAtRef "acme/widget" "Approve the milestone" False)
+    it "checks a present path against the tree alone, whatever its words" $ do
+      verifyClaim sources facts (FileAtRef "acme/widget" "Approve the milestone" True)
+        `shouldReturn` Left "Approve the milestone is not in the tree"
     it "refuses an absent path with a blank and a letter outside ASCII, and asks for no sentence" $ do
       verifyClaim sources facts (FileAtRef "acme/widget" "docs/\x7528\x6237 \x6307\x5357.md" False)
         `shouldReturn` Left "the comment shows these words among its sources, and \"\x7528\" is not a plain English letter, which only a name without a blank may hold: name something else, or leave the claim out"
