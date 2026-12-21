@@ -48,6 +48,11 @@ spec = do
       retrying atOnce id send `shouldThrow` anyException
       sent `shouldReturn` 1
 
+    it "does not send a read again whose address the HTTP client could not read" $ do
+      (send, sent) <- scripted [badAddress, pure 200]
+      retrying atOnce id send `shouldThrow` anyException
+      sent `shouldReturn` 1
+
     it "sends a write once, since it is given no waits: GitHub may have carried out a try whose answer failed" $ do
       (send, sent) <- scripted [pure 502, pure 201]
       retrying [] id send `shouldReturn` 502
@@ -88,3 +93,7 @@ unreached = throwIO (Client.HttpExceptionRequest Client.defaultRequest (Client.C
 -- | A try that got no answer within its time limit.
 timedOut :: IO answer
 timedOut = throwIO (Client.HttpExceptionRequest Client.defaultRequest Client.ResponseTimeout)
+
+-- | A try whose address the HTTP client could not read.
+badAddress :: IO answer
+badAddress = throwIO (Client.InvalidUrlException "api.github.com/user" "Invalid URL")
