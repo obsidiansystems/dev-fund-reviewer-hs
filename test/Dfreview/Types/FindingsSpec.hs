@@ -31,6 +31,12 @@ spec = describe "Findings" $ do
     faultOf (file [finding controller [nameWithLine]])
       `shouldBe` Just "Error in $.findings[0].claims[0].line: dfreview.findings/1 has no such field"
 
+  it "refuses a field the form does not have on a finding or on the file, such as a verdict" $ do
+    faultOf (file [withVerdict (finding controller [transferLines])])
+      `shouldBe` Just "Error in $.findings[0].verdict: dfreview.findings/1 has no such field"
+    faultOf (withVerdict (file []))
+      `shouldBe` Just "Error in $.verdict: dfreview.findings/1 has no such field"
+
   it "refuses a second finding with the key of an earlier one, at its key" $
     faultOf (file [finding controller [transferLines], finding controller [transferLines]])
       `shouldBe` Just "Error in $.findings[1].key: an earlier finding has the key transfer-controller"
@@ -70,3 +76,8 @@ transferLines = "{\"type\": \"TEXT_AT_REF\", \"repo\": \"example-org/example-app
 -- | A name in the delivery, with the line FTP's prototype took beside it.
 nameWithLine :: BL.ByteString
 nameWithLine = "{\"type\": \"NAME_AT_REF\", \"repo\": \"example-org/example-app\", \"name\": \"Transfer\", \"present\": true, \"line\": 41}"
+
+-- | An object with a verdict before its fields, which the form does not
+-- have.
+withVerdict :: BL.ByteString -> BL.ByteString
+withVerdict object = "{\"verdict\": \"fail\", " <> BL.drop 1 object
