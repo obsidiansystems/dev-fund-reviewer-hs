@@ -7,6 +7,7 @@ module Dfreview.Checks.Repos
     reposOf
   , isCodeLink
   , repoOf
+  , sameRepo
   , githubPath
   , Upstreams
   , upstreamOwners
@@ -85,6 +86,10 @@ isGithub text =
     || "www.github.com/" `T.isPrefixOf` text
     || "https://github.com/" `T.isPrefixOf` text
     || "http://github.com/" `T.isPrefixOf` text
+
+-- | Whether two @owner/repo@ names are the same repository, without case.
+sameRepo :: Text -> Text -> Bool
+sameRepo a b = T.toLower a == T.toLower b
 
 -- | The path of a GitHub address, without its scheme and host, without
 -- case for lookup.

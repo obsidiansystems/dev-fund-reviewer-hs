@@ -18,6 +18,7 @@ import Data.List (nub)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..), unreadRepos)
+import Dfreview.Checks.Repos (sameRepo)
 import Dfreview.Checks.Trace (ciRunOf, logCommits, logTests, looksLikeTestLog, testIdent)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink)
 import Dfreview.Config.Rules (Rules, check)
@@ -201,7 +202,7 @@ runVerdict rules targets unresolved (repo, ident) line answer =
         | null targets ->
             (Unverified, "GitHub records that the linked CI run ran at commit " <> short run <> ", and no delivered commit is known.")
         | not (isDelivered targets (ciHeadSha run))
-        , T.toLower repo `elem` map T.toLower unresolved ->
+        , any (sameRepo repo) unresolved ->
             (Unverified, "GitHub records that the linked CI run ran at commit " <> short run <> ", and the delivered commit of " <> repo <> " is not known.")
         | not (isDelivered targets (ciHeadSha run)) ->
             (Fail, "GitHub records that the linked CI run ran at commit " <> short run <> ", which is not a delivered commit.")
