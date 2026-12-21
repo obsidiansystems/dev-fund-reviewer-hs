@@ -123,6 +123,11 @@ retrying waits status send = case waits of
       Client.HttpExceptionRequest _ _ -> True
       Client.InvalidUrlException _ _ -> False
 
+-- | Send a request with the client's manager, and send it again after each
+-- of the waits as 'retrying' says.
+httpRetrying :: GitHub -> [Int] -> Client.Request -> IO (Client.Response BL.ByteString)
+httpRetrying gh waits req = retrying waits (statusCode . Client.responseStatus) (Client.httpLbs req (gitHubManager gh))
+
 -- | One request to @https://api.github.com/<path>@, sent again after each
 -- of the waits as 'retrying' says. A write is given none: GitHub may have
 -- carried out a try whose answer failed.
@@ -145,7 +150,7 @@ requestUrl gh waits method url body = do
             , Client.requestBody = maybe mempty Client.RequestBodyLBS body
             , Client.responseTimeout = Client.responseTimeoutMicro 30_000_000
             }
-    retrying waits (statusCode . Client.responseStatus) (Client.httpLbs req (gitHubManager gh))
+    httpRetrying gh waits req
   pure $ case outcome of
     Left err -> Left (ghException err)
     Right response -> decodeAnswer (statusCode (Client.responseStatus response)) (Client.responseBody response)
@@ -204,7 +209,7 @@ ghRaw :: GitHub -> Text -> Text -> FilePath -> IO (Either GhError Text)
 ghRaw gh repo ref path = do
   outcome <- try $ do
     req <- Client.parseRequest (T.unpack ("https://raw.githubusercontent.com/" <> repo <> "/" <> ref <> "/" <> T.pack path))
-    retrying readWaits (statusCode . Client.responseStatus) (Client.httpLbs req{Client.requestHeaders = [("User-Agent", "dev-fund-reviewer")]} (gitHubManager gh))
+    httpRetrying gh readWaits req{Client.requestHeaders = [("User-Agent", "dev-fund-reviewer")]}
   pure $ case outcome of
     Left err -> Left (ghException err)
     Right response -> case statusCode (Client.responseStatus response) of
