@@ -27,6 +27,7 @@ import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Links (linkChecks)
 import Dfreview.Checks.Names (nameChecks)
 import Dfreview.Checks.OnChain (onChainChecks)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink)
 import Dfreview.Checks.Usage (usageChecks)
 import Dfreview.Checks.Versions (versionChecks)
 import Dfreview.Config (Root)
@@ -244,9 +245,14 @@ isDeliverable (criterionId -> T.uncons -> Just (c, _)) = c == 'D' || c == 'd'
 isDeliverable _ = False
 
 -- | A check that failed at a commit the bot guessed says nothing sure of
--- the delivery: it is marked and turned unverified. A check names its
--- repository when the subject holds it; the checks of the delivered tree
--- name no repository, so they are marked when every target is a guess.
+-- the delivery: it is marked and turned unverified. A check of a guessed
+-- repository's tree has the repository as its subject up to a blank or a
+-- colon, as MS-CI's "acme/sdk CI at 0123456789ab" does, and a link check
+-- of a file or a folder in it has a link into it as its subject; the
+-- checks of the delivered trees that name no repository are marked when
+-- every target is a guess. A check of another repository, or of a pull
+-- request, a release or a package, was not made at the guessed commit, so
+-- its failure stands.
 -- MS-REF fails on what the report cites, not on the guessed commit, so
 -- its failure stands.
 atGuess :: [Target] -> Check -> Check
@@ -254,12 +260,15 @@ atGuess targets c
   | checkStatus c /= Fail = c
   | checkRule c == "MS-REF" = c
   | checkAtGuess c = unverified c
-  | namesGuessedRepo = unverified c{checkAtGuess = True}
+  | madeInGuessedRepo = unverified c{checkAtGuess = True}
   | checkRule c `elem` treeRules && everyTargetGuessed = unverified c{checkAtGuess = True}
   | otherwise = c
   where
-    guessed = [targetRepo t | t <- targets, targetGuessed t]
-    namesGuessedRepo = any (\repo -> T.toLower repo `T.isInfixOf` T.toLower (checkSubject c)) guessed
+    guessed = [T.toLower (targetRepo t) | t <- targets, targetGuessed t]
+    madeInGuessedRepo = case (checkRule c, classifyLink (checkSubject c)) of
+      ("MS-EVIDENCE", LinkBlob repo _ _) -> T.toLower repo `elem` guessed
+      ("MS-EVIDENCE", LinkTree repo _ _) -> T.toLower repo `elem` guessed
+      (rule, _) -> rule `elem` treeRules && T.toLower (T.takeWhile (`notElem` [' ', ':']) (checkSubject c)) `elem` guessed
     everyTargetGuessed = not (null targets) && all targetGuessed targets
     unverified found = found{checkStatus = Unverified}
 

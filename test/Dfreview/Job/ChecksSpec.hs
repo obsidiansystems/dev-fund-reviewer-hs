@@ -90,6 +90,25 @@ spec = do
       checkStatus check `shouldBe` Unverified
       checkAtGuess check `shouldBe` True
 
+    it "softens a failed check of a file the report links in a guessed repository, as it was made at the guessed commit" $
+      checkStatus (atGuess [target "acme/sdk" True, target "acme/docs" False] (failedCheck "MS-EVIDENCE" "https://github.com/acme/sdk/blob/main/docs/guide.md")) `shouldBe` Unverified
+
+    it "leaves a failed check of a pull request into a guessed repository alone, as it was not made at the guessed commit" $ do
+      let check = atGuess [target "acme/sdk" True] (failedCheck "MS-EVIDENCE" "https://github.com/acme/sdk/pull/12")
+      checkStatus check `shouldBe` Fail
+      checkAtGuess check `shouldBe` False
+
+    it "softens a failed check of a guessed repository's tree, whose subject starts with the repository, though another target is fixed" $ do
+      let check = atGuess [target "acme/sdk" True, target "acme/docs" False] (failedCheck "MS-CI" "acme/sdk CI at 0123456789ab")
+      checkStatus check `shouldBe` Unverified
+      checkAtGuess check `shouldBe` True
+
+    it "softens a failed check of a guessed repository's tree whose subject puts a colon after the repository, though another target is fixed" $
+      checkStatus (atGuess [target "acme/sdk" True, target "acme/docs" False] (failedCheck "MS-NAMES" "acme/sdk: environment its tests read")) `shouldBe` Unverified
+
+    it "leaves a failed check of another repository alone, though its name starts as a guessed repository's does" $
+      checkStatus (atGuess [target "acme/sdk" True, target "acme/sdk-cli" False] (failedCheck "MS-LICENSE" "acme/sdk-cli")) `shouldBe` Fail
+
     it "leaves a failure at a fixed commit alone" $ do
       let check = atGuess [target "acme/sdk" False] (failedCheck "MS-REF" "acme/sdk")
       checkStatus check `shouldBe` Fail
