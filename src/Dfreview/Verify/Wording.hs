@@ -32,7 +32,7 @@ checkSentence :: Text -> Either Text ()
 checkSentence text
   | T.null (T.strip text) = Left "write one plain sentence that says what was found"
   | T.length text > 200 = Left "keep the sentence to at most 200 characters"
-  | Just letter <- T.find (\c -> isAlphaNum c && not (isAscii c)) (plain <> spoken) =
+  | Just letter <- outsideAscii plain spoken =
       Left ("write the sentence in plain English letters; \"" <> T.singleton letter <> "\" is not one, and a name that needs it goes between backquotes, without a blank")
   | Just mark <- firstMatch markup plain = Left (markupRefusal mark)
   | Just word <- firstMatch quality plain = Left ("the word \"" <> word <> "\" praises the work: say what was found")
@@ -50,7 +50,7 @@ checkSentence text
 -- outside ASCII that could hide such a word.
 checkPhrase :: Text -> Either Text ()
 checkPhrase text
-  | Just letter <- T.find (\c -> isAlphaNum c && not (isAscii c)) (plain <> spoken) =
+  | Just letter <- outsideAscii plain spoken =
       Left ("\"" <> T.singleton letter <> "\" is not a plain English letter, which only a name without a blank may hold")
   | Just why <- deciding plain spoken = Left why
   | otherwise = Right ()
@@ -63,6 +63,11 @@ checkPhrase text
 -- two may pair an odd backquote differently.
 readings :: Text -> (Text, Text)
 readings text = (readAs (replaceAll codeSpan " " text), readAs (replaceAll nameSpan " " text))
+
+-- | A letter or digit outside ASCII in a text, read both ways, which could
+-- hide a word from the checks.
+outsideAscii :: Text -> Text -> Maybe Char
+outsideAscii plain spoken = T.find (\c -> isAlphaNum c && not (isAscii c)) (plain <> spoken)
 
 -- | What in a text, read both ways, tells the committee how to decide:
 -- advice, a recommendation or an order.
