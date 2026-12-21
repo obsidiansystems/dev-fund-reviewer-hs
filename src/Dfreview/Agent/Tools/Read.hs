@@ -192,7 +192,7 @@ readPageTool =
 pageRefusal :: Facts -> Set Text -> Text -> Maybe Text
 pageRefusal facts seen url
   | not ("https://" `T.isPrefixOf` url) = Just "it opens https addresses only"
-  | otherFundThread = Just "it is another issue, pull request or discussion of the Fund, which this review does not read"
+  | otherFundThread = Just "it is another issue, pull request or discussion of the Fund, which this review does not read, or a GitHub API address of the Fund's repository"
   | not (Set.member url seen || url `elem` concatMap addressesIn milestoneTexts) =
       Just "the address does not appear whole in the issue, the proposal, the delivery report or a page already read"
   | otherwise = Nothing

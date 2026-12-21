@@ -33,6 +33,10 @@ spec = do
     it "refuses another issue of the Fund even when the report links it" $
       pageRefusal facts Set.empty "https://github.com/canton-foundation/canton-dev-fund/issues/7" `shouldNotBe` Nothing
 
+    it "refuses the milestone's own issue on GitHub's API with words that name a GitHub API address of the Fund's repository" $
+      pageRefusal facts Set.empty "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/42"
+        `shouldBe` Just "it is another issue, pull request or discussion of the Fund, which this review does not read, or a GitHub API address of the Fund's repository"
+
     it "refuses plain http" $
       pageRefusal facts Set.empty "http://docs.acme.dev/guide" `shouldNotBe` Nothing
 
