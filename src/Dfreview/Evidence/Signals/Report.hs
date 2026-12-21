@@ -159,37 +159,38 @@ proposalPrText facts = case specProposal (contextSpec (factsContext facts)) of
 -- | A build or test command, in the report or the README, or a link to a
 -- README section of steps. A command is one in the text's own words, or
 -- one that only code can hold. Code cannot tell when the steps may be in
--- docs it did not read ('unreadDocs'). The reason names the README only
--- when one was read.
+-- docs it did not read ('unreadDocs'), on any docs site the report links
+-- among them. The reason names the README only when one was read.
 testSteps :: Facts -> Answer
 testSteps facts
   | Just command <- stepsIn (allText facts) = Yes ("a build or test command (" <> command <> ")")
   | Just command <- stepsIn (readmeText facts) = Yes ("a build or test command in the README (" <> command <> ")")
   | matches readmeStepsPattern (allText facts) = Yes "a link to a README section of steps"
-  | unreadDocs facts = CannotTell
+  | unreadDocs (const True) facts = CannotTell
   | Map.null (factsReadmes facts) = No "No build or test command is given in the report."
   | otherwise = No "No build or test command is given, in the report or the README."
 
 -- | Whether what a signal looks for may be in docs the review did not
 -- read: a README the report names when none was read, a README that could
--- not be read, or a docs site the report links.
-unreadDocs :: Facts -> Bool
-unreadDocs facts =
+-- not be read, or a docs site the report links that can hold it.
+unreadDocs :: (Text -> Bool) -> Facts -> Bool
+unreadDocs canHold facts =
   (Map.null (factsReadmes facts) && matches readmeWordPattern (allText facts))
     || not (null (factsUnreadReadmes facts))
-    || any (matches docsSitePattern . linkUrl) (links (allText facts))
+    || any (matches docsSitePattern) (filter canHold (map linkUrl (links (allText facts))))
 
 -- | The versions of Daml, Canton, Daml-LF and the toolchains the report
 -- and the README state. Daml code, which a report names by Daml, a DAR or
 -- dpm, needs a Daml SDK, Canton or Daml-LF version, so a toolchain's alone
 -- does not answer for it, linked docs or not. Code cannot tell when they
--- may be in docs it did not read ('unreadDocs'). The reason names the
--- README only when one was read.
+-- may be in docs it did not read ('unreadDocs') that can hold the
+-- delivery's versions, which no site of the network's own does. The reason
+-- names the README only when one was read.
 versionsStated :: Facts -> Answer
 versionsStated facts
   | not (null said) = Yes ("versions (" <> sentenceList said <> ")")
   | not (null tools) = No ("No Daml SDK, Canton or Daml-LF version is stated, only " <> sentenceList tools <> ".")
-  | unreadDocs facts = CannotTell
+  | unreadDocs (not . matches networkSitePattern) facts = CannotTell
   | Map.null (factsReadmes facts) = No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
   | otherwise = No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
   where

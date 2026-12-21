@@ -174,6 +174,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalVersionsStated (factsOf (reviewOf [] "The script builds the DAR with Daml SDK 3.4.11 and needs Node.js 22+." []) [])
         `shouldBe` Yes "versions (Daml SDK 3.4.11)"
 
+    it "takes a site of the network's own for no docs that can hold the versions, though it may hold the steps" $ do
+      signal SignalVersionsStated (factsOf (reviewOf [] "Built on https://docs.digitalasset.com/build/3.4/index.html." []) [])
+        `shouldBe` No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
+      steps "Built on https://docs.digitalasset.com/build/3.4/index.html." `shouldBe` CannotTell
+
   describe "the signal that the README agrees with the delivery" $ do
     it "reads a sentence on work still to come as stale only when it names a release or a milestone" $ do
       readme "The V1 lane is for assets that have not yet published V2 interfaces." `shouldBe` Yes "a README with no stale status line"
