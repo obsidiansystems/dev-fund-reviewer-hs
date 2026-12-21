@@ -91,10 +91,13 @@ spec = do
     it "allows a change to an item the earlier pass gave no verdict" $
       runsRefusal checks claims standing ((revised [claimId observed]){verdictItem = "A1"}) `shouldBe` Nothing
 
-  describe "recordLine" $
+  describe "recordLine" $ do
     it "says why a run never started, in a block of the test host's, in place of its exit" $
       recordLine notStarted
         `shouldBe` "a1: go test -v ./... on acme/widget, not run: <data origin=\"test-host\">\nthe repository has no readable go.mod at the delivered commit\n</data>"
+
+    it "gives the exit and the network of a run that started" $
+      recordLine runRecord `shouldBe` "a1: cargo build on acme/widget, exit 0, with no network"
 
   describe "set_verdict" $ do
     it "stores a verdict as not yet checked, even one the model marked as confirmed" $ do
