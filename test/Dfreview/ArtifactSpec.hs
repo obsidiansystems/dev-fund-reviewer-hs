@@ -1,5 +1,6 @@
--- | "Dfreview.Artifact": the files of a run folder, read only when their
--- bytes have the digest their job gave.
+-- | "Dfreview.Artifact": the job outputs a job sets for the workflow, and
+-- the files of a run folder, read only when their bytes have the digest
+-- their job gave.
 module Dfreview.ArtifactSpec (spec) where
 
 import Control.Exception (bracket)
@@ -7,7 +8,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Dfreview.Artifact (Name (..), digestsFromEnv, fileName, readArtifact, readOptional, writeArtifact)
+import Dfreview.Artifact (Name (..), digestsFromEnv, fileName, outputLine, readArtifact, readOptional, writeArtifact)
 import System.Environment (lookupEnv, setEnv, unsetEnv)
 import System.Environment.Blank qualified as Blank
 import System.FilePath ((</>))
@@ -17,6 +18,13 @@ import Test.Hspec
 
 spec :: Spec
 spec = do
+  describe "outputLine" $ do
+    it "sets a job output as one line of key=value" $
+      outputLine "stop" "true" `shouldBe` Right "stop=true\n"
+    it "refuses a value with a line break, which GitHub would cut or drop" $ do
+      outputLine "runs" "[\n  {}\n]" `shouldBe` Left "the job output runs holds a line break"
+      outputLine "runs" "a\rb" `shouldBe` Left "the job output runs holds a line break"
+
   describe "readArtifact" $ do
     it "reads back what writeArtifact wrote, by the digest it returned" $
       withSystemTempDirectory "dfreview-artifact" $ \dir -> do

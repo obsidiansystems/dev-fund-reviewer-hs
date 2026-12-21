@@ -1,13 +1,15 @@
 -- | The grantee set of a milestone issue: who may start a review and whose
 -- report counts as the delivery. It reads the Fund repository and the
--- issue; 'granteeSet' holds the rule and is where the tests are.
+-- issue; 'granteeSet' holds the rule.
 module Dfreview.Grantees
   ( resolveGrantees
   , granteeSet
+  , CommitAuthor (..)
   ) where
 
+import Data.Aeson (FromJSON (..), withObject, (.:?))
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isNothing)
+import Data.Maybe (isNothing, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -36,7 +38,7 @@ resolveGrantees gh lists state spec issue comments =
 
 -- | The authors of a proposal PR's commits, at most three pages of 100.
 commitAuthors :: GitHub -> Int -> IO [Text]
-commitAuthors gh pr = go (1 :: Int) []
+commitAuthors gh pr = mapMaybe commitAuthorLogin <$> go (1 :: Int) []
   where
     go page acc
       | page > 3 = pure (concat acc)
@@ -56,6 +58,21 @@ commitAuthors gh pr = go (1 :: Int) []
               | length page1 == 100 -> go (page + 1) (page1 : acc)
               | otherwise -> pure (concat (page1 : acc))
             Left _ -> pure (concat acc)
+
+-- | The author of a commit, as GitHub lists the commits of a pull request:
+-- the login of the author's account, or nothing when the commit's e-mail
+-- address matches no account or the account is a bot.
+newtype CommitAuthor = CommitAuthor {commitAuthorLogin :: Maybe Text}
+
+instance FromJSON CommitAuthor where
+  parseJSON = withObject "commit" $ \o ->
+    CommitAuthor <$> (o .:? "author" >>= maybe (pure Nothing) person)
+    where
+      person = withObject "author" $ \a -> do
+        -- GitHub's schema also allows an empty object for an author.
+        login <- a .:? "login"
+        kind <- a .:? "type"
+        pure (if kind == Just ("Bot" :: Text) then Nothing else login)
 
 -- | The rule, without the reads: the merged proposal PR's author and the
 -- authors of its commits, the logins grantees.yml lists for the PR, the
