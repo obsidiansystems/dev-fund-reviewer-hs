@@ -80,8 +80,8 @@ spec = do
 
   describe "markedLine" $
     it "names the line with the id, whatever its kind, and for a criterion label only its verdict or heads-up line" $
-      map (fmap postedLineId . markedLine (postedLines (report <> evidence))) [Mark "112233" "", Mark "A2" "", Mark "A3" ""]
-        `shouldBe` [Just "112233", Just "def456", Nothing]
+      map (fmap postedLineId . markedLine (postedLines (report <> evidence))) [Mark "112233" "", Mark "D1" "", Mark "A2" "", Mark "A3" ""]
+        `shouldBe` [Just "112233", Just "abc123", Just "def456", Nothing]
 
   describe "summarize" $ do
     it "counts each line once for listed reviewers outside the teams and the grant" $ do
