@@ -104,10 +104,13 @@ loadImages root = do
 -- docker as an argument, so one that starts like an option is refused.
 pinProblem :: Text -> Pin -> Maybe Text
 pinProblem name pin
-  | not (imageId (pinId pin)) = Just ("sandbox/images.json: the " <> name <> " image id is not sha256:<64 hex>: " <> pinId pin)
-  | not (imageId (pinIdentity pin)) = Just ("sandbox/images.json: the " <> name <> " image identity is not sha256:<64 hex>: " <> pinIdentity pin)
-  | "-" `T.isPrefixOf` pinTag pin = Just ("sandbox/images.json: the " <> name <> " image tag starts like an option: " <> pinTag pin)
+  | not (imageId (pinId pin)) = problem "id is not sha256:<64 hex>" (pinId pin)
+  | not (imageId (pinIdentity pin)) = problem "identity is not sha256:<64 hex>" (pinIdentity pin)
+  | "-" `T.isPrefixOf` pinTag pin = problem "tag starts like an option" (pinTag pin)
   | otherwise = Nothing
+  where
+    -- what is wrong with one field of the image's pin, and the field's value
+    problem what value = Just ("sandbox/images.json: the " <> name <> " image " <> what <> ": " <> value)
 
 -- | Whether the text is @sha256:@ and 64 hexadecimal characters.
 imageId :: Text -> Bool
