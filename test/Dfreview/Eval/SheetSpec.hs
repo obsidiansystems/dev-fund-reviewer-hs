@@ -11,9 +11,11 @@ import Dfreview.Eval.Sheet
 import Dfreview.Eval.Sheet.Publication
 import Dfreview.Eval.Sheet.Reveal
 import Dfreview.GitHub (Comment (..))
-import Dfreview.Types.Artifacts (EvidenceArtifact (..), noSpend)
+import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..), noSpend)
+import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..))
+import Dfreview.Types.Gate (GateLink (..), GateResult (..), Level (..))
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
 import Test.Hspec
 
@@ -237,6 +239,18 @@ spec = describe "Dfreview.Eval.Sheet" $ do
     it "shows no evidence item where no report was found, as the comment lists none" $ do
       let noReport = shown{recordEvidence = (\e -> e{evidenceCompleteness = (evidenceCompleteness e){completenessNoReport = True}}) <$> recordEvidence shown}
       [botLineId l | l <- botLines noReport, botLineKind l == EvidenceLine] `shouldBe` []
+
+    it "shows a gate and a check in the words of the comment's line after its id, escaped as the comment shows them, and a check after the headings it stands under" $ do
+      rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+      let vote = GateResult{gateId = "open-vote", gateTitle = "Vote", gateLevel = GatePass, gateSummary = "The vote passed (60.00% in favor).", gateLinks = [GateLink{gateLinkUrl = "https://example.test/vote", gateLinkLabel = "vote result"}]}
+          check status subject = Check{checkRule = "MS-REF", checkStatus = status, checkSubject = subject, checkDetail = "tag v1 is at a_b", checkSeverity = Minor, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing}
+          gated = rec{recordChecks = (\c -> c{checksGates = [vote], checksChecks = [check Fail "acme/tool", check Unverified "acme/app", check Pass "acme/lib"]}) <$> recordChecks rec}
+      [botLineText l | l <- botLines gated, botLineKind l `elem` [GateLine, CheckLine]]
+        `shouldBe` [ "**Vote**: Pass. The vote passed \\(60.00% in favor\\). Sources: vote result `https://example.test/vote`."
+                   , "Findings from the code checks, Minor. tag v1 is at a\\_b. MS-REF, a tool rule"
+                   , "Checks that could not finish. **acme/app.** tag v1 is at a\\_b. MS-REF, a tool rule"
+                   , "Passed checks. **acme/lib.** tag v1 is at a\\_b. MS-REF, a tool rule"
+                   ]
 
   describe "orderProblem" $ do
     it "refuses a step 1 changed after the reveal" $ do

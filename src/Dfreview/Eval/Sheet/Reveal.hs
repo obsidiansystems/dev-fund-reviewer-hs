@@ -23,18 +23,20 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, defaultTimeLocale, formatTime)
 import Dfreview.Eval.Run (EvalRecord (..), evalRecordIssue)
-import Dfreview.Eval.Sheet (Step1 (..), shortText, step1Gaps, step1Hash)
+import Dfreview.Eval.Sheet (Step1 (..), step1Gaps, step1Hash)
 import Dfreview.Eval.Sheet.Publication (Publication (..))
 import Dfreview.Json (digestOfJson, enumOptions, recordOptions)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Recheck (Rechecked (..))
+import Dfreview.Post.Render.Checks (checkGroup, checkWords)
 import Dfreview.Post.Render.Criteria (verdictWords)
+import Dfreview.Post.Render.Gates (gateWords)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
-import Dfreview.Types.Check (Check (..), Status (..), findingId)
+import Dfreview.Types.Check (findingId)
 import Dfreview.Types.Claim (VerifiedClaim (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), missingItems)
-import Dfreview.Types.Gate (GateResult (..), levelWord)
+import Dfreview.Types.Gate (GateResult (..))
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), verdictLabel)
 import GHC.Generics (Generic)
@@ -191,19 +193,20 @@ revealSheet s1 publication rec now flags
 -- line, as the comment shows it.
 botLines :: EvalRecord -> [BotLine]
 botLines rec =
-  maybe [] verdictLines (recordAssessment rec)
+  verdictLines
     <> evidenceLines
     <> gateLines
     <> checkLines
   where
-    verdictLines assessment =
+    posted = postedOf (recordAssessment rec)
+    verdictLines =
       [ BotLine
           { botLineId = "verdict:" <> verdictItem v
           , botLineKind = VerdictLine
           , botLineItem = Just (verdictItem v)
-          , botLineText = verdictText assessment v
+          , botLineText = verdictLabel (verdictVerdict v) <> ". " <> verdictWords posted v
           }
-      | v <- assessmentVerdicts assessment
+      | v <- recheckedVerdicts posted
       ]
     -- the items the comment's evidence check lists, in its order: those
     -- missing that stop the review, under EC-G2 the criteria with no
@@ -240,34 +243,29 @@ botLines rec =
           { botLineId = "gate:" <> gateId g
           , botLineKind = GateLine
           , botLineItem = Just (gateId g)
-          , botLineText = gateTitle g <> ": " <> levelWord (gateLevel g) <> ". " <> shortText (gateSummary g) 300
+          , botLineText = gateWords posted g
           }
       | g <- maybe [] checksGates (recordChecks rec)
       ]
+    -- a check after its group, which the comment gives in the headings
+    -- above its line
     checkLines =
       [ BotLine
           { botLineId = "check:" <> findingId c
           , botLineKind = CheckLine
           , botLineItem = Nothing
-          , botLineText = checkRule c <> " " <> statusWord (checkStatus c) <> ": " <> shortText (checkSubject c) 300 <> ". " <> shortText (checkDetail c) 300
+          , botLineText = checkGroup c <> ". " <> checkWords c
           }
       | c <- maybe [] checksChecks (recordChecks rec)
       ]
-    statusWord = \case
-      Pass -> "pass"
-      Fail -> "fail"
-      Unverified -> "unverified"
 
--- | A verdict's line as the comment shows it after the criterion: its
--- label and the comment's own words for it, made from what the verify job
--- posted: the verdicts and the claims its second read confirmed. The
--- words do not use what that read dropped, which is not posted.
-verdictText :: Assessment -> ItemVerdict -> Text
-verdictText assessment v = verdictLabel (verdictVerdict v) <> ". " <> verdictWords posted v
-  where
-    posted =
-      Rechecked
-        { recheckedVerdicts = assessmentVerdicts assessment
-        , recheckedClaims = Map.fromList [(claimId c, c) | c <- assessmentClaims assessment]
-        , recheckedDropped = []
-        }
+-- | What the verify job posted, which the comment's lines are made from:
+-- the verdicts and the claims its second read confirmed. A line does not
+-- use what that read dropped, which is not posted.
+postedOf :: Maybe Assessment -> Rechecked
+postedOf assessment =
+  Rechecked
+    { recheckedVerdicts = maybe [] assessmentVerdicts assessment
+    , recheckedClaims = Map.fromList [(claimId c, c) | c <- maybe [] assessmentClaims assessment]
+    , recheckedDropped = []
+    }
