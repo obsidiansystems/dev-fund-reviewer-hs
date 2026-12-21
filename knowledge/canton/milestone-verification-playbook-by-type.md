@@ -108,8 +108,8 @@ Purpose: how Dev Fund reviewers checked milestone deliveries per deliverable typ
 ## 4. Scan usage notes
 
 - `external` endpoints "will remain backward-compatible"; `internal` are "not guaranteed to be stable or backward-compatible"; `pre-alpha` is "highly unstable"; `deprecated` (for example `/v1/updates`) will be removed. [https://github.com/canton-network/splice/blob/main/apps/scan/src/main/openapi/scan.yaml]
-- Base path `/api/scan`; `/api/scan/v0/scans` lists each SV Scan's `publicUrl`. SV Scans are IP-allowlisted, and the Scan web UI "is not (yet) fully public". [https://docs.sync.global/validator_operator/validator_onboarding.html] If the agent cannot reach Scan, mark "can't verify on-chain", not "fail".
-- Scan runs on SV nodes. Compare several, or use the validator's Scan Proxy API for BFT reads. [https://docs.sync.global/app_dev/scan_api/index.html]
+- Base path `/api/scan`; `/v0/scans` lists each SV Scan's `publicUrl`. SV Scans are IP-allowlisted, and the Scan web UI "is not (yet) fully public". [https://docs.sync.global/validator_operator/validator_onboarding.html] If the agent cannot reach Scan, mark "can't verify on-chain", not "fail".
+- Scan runs on SV nodes, and one Scan is one SV's view; `scan_request` reads only the Scan configured for this review. [https://docs.sync.global/app_dev/scan_api/index.html]
 - Third-party explorers (such as the lighthouse links in payment comments) are not official sources.
 
 ## 5. Verdict wording
