@@ -117,7 +117,7 @@ searchCodeTool :: Tool AgentState
 searchCodeTool =
   toolOf
     "search_code"
-    "Every line of a delivered repository that holds the words, without case, with a search id a NOT_VERIFIABLE claim can cite."
+    "At most 100 lines of a delivered repository that hold the words, without case, with a search id a NOT_VERIFIABLE claim can cite."
     ["repo", "words"]
     False
     ( \state input -> do
