@@ -90,10 +90,13 @@ ghException = GhFailed . T.pack . takeWhile (/= '\n') . show
 readWaits :: [Int]
 readWaits = [2, 4, 8, 16]
 
--- | The waits of a GraphQL text: one that starts with @query@ is a read,
--- and any other, such as a mutation, is sent once.
+-- | The waits of a GraphQL text: a query is a read, and any other text,
+-- such as a mutation, is sent once. A query starts with @query@, or in its
+-- shorthand form with @{@, after any white space.
 graphqlWaits :: Text -> [Int]
-graphqlWaits query = if "query" `T.isPrefixOf` query then readWaits else []
+graphqlWaits query = if "query" `T.isPrefixOf` start || "{" `T.isPrefixOf` start then readWaits else []
+  where
+    start = T.stripStart query
 
 -- | The statuses after which 'retrying' sends a request again: the answers
 -- of a gateway or a server that could not serve it at that moment. Any

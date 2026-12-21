@@ -48,10 +48,15 @@ spec = do
       retrying [] id send `shouldReturn` 502
       sent `shouldReturn` 1
 
-  describe "graphqlWaits" $
+  describe "graphqlWaits" $ do
     it "sends a query again after 2, 4, 8 and 16 seconds, as with the model's API, and a mutation once" $ do
       graphqlWaits "query { viewer { login } }" `shouldBe` [2, 4, 8, 16]
       graphqlWaits "mutation { updateProjectV2ItemFieldValue }" `shouldBe` []
+
+    it "sends a query in its shorthand form or after white space again, and a mutation after white space once" $ do
+      graphqlWaits "\n  query { viewer { login } }" `shouldBe` [2, 4, 8, 16]
+      graphqlWaits "{ viewer { login } }" `shouldBe` [2, 4, 8, 16]
+      graphqlWaits "\n  mutation { updateProjectV2ItemFieldValue }" `shouldBe` []
 
 -- | A request whose tries get these answers in turn, and the number of
 -- times it was sent.
