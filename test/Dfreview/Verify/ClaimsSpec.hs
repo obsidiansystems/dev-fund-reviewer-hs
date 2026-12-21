@@ -101,6 +101,9 @@ spec = do
       refused =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "v1.0.0" False)
     it "refuses an absent tag whose words tell the committee how to decide, since the comment shows them" $ do
       refused =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "ready to merge" False)
+    it "checks a present tag against GitHub alone, whatever its words" $ do
+      verifyClaim sources facts (ReleaseAtDate "acme/widget" "ready to merge" True)
+        `shouldReturn` Left ("GitHub lists no release and no tag named ready to merge of acme/widget@" <> T.take 12 sha)
 
   describe "RUN_RESULT" $ do
     it "accepts a passing run with counted tests" $ do
