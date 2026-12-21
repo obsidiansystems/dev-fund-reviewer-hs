@@ -141,10 +141,10 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     it "refuses a repository whose name is not safe on a command line" $
       planQueued versions [] target{targetRepo = "../escape"} emptyFiles (queued GoTest []) `shouldSatisfy` isLeft
 
-    it "refuses an id that the review does not give, such as a path on the test host" $
-      mapM_
-        (\ident -> planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) (queued CargoTest []){queuedId = ident} `shouldSatisfy` isLeft)
-        ["../../etc", "/etc", "a1/.."]
+    it "takes an id from a1 to a99, and refuses any other, such as a path on the test host" $ do
+      let withId ident = planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) (queued CargoTest []){queuedId = ident}
+      mapM_ (\ident -> withId ident `shouldSatisfy` isLeft) ["../../etc", "/etc", "a1/..", "", "a0", "a100"]
+      withId "a99" `shouldSatisfy` isRight
 
     it "runs a make target with the setup of the repository's own run" $
       case asked [("Cargo.toml", "[package]\n"), ("Makefile", "demo: build\n\tcargo run\n")] MakeTarget ["demo"] of
