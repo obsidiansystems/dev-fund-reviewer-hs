@@ -1,9 +1,9 @@
 -- | What a log says of each failed test, cut out of the output of the
 -- runner that ran it.
 --
--- The reports read are cargo's, go test's, vitest's and jest's, in each
--- package's lines apart where a runner of several packages puts the package
--- before each line. A go package that failed with no failed test is
+-- The reports read are cargo's, go test's, vitest's, jest's and pytest's,
+-- in each package's lines apart where a runner of several packages puts the
+-- package before each line. A go package that failed with no failed test is
 -- reported by all its lines, what its passing tests printed among them.
 module Dfreview.Sandbox.Output.Reports
   ( Report (..)
@@ -20,6 +20,7 @@ import Dfreview.Regex (Regex, captures, firstMatch, matches, regex)
 import Dfreview.Sandbox.Output.Counts (runnerPrefix)
 import Dfreview.Sandbox.Output.Counts.Cargo (startsTestOutput)
 import Dfreview.Sandbox.Output.Counts.Go (goResultLine, startedTest)
+import Dfreview.Sandbox.Output.Counts.Summary (framed)
 
 -- | What a log says of a failed test, or of several that failed with the
 -- same error.
@@ -36,7 +37,7 @@ data Report = Report
 failedReports :: [Text] -> [Report]
 failedReports = concatMap reportsIn . byPackage
   where
-    reportsIn = cargoReports <> goReports <> vitestReports <> jestReports
+    reportsIn = cargoReports <> goReports <> vitestReports <> jestReports <> pytestReports
 
 -- | The report of one failed test, from its lines.
 ofOne :: [Text] -> Report
@@ -205,3 +206,35 @@ jestPart = regex "^\\s*(?:● |PASS |FAIL |Test Suites:)"
 -- compared whole, since a test's line can start with the same words.
 jestNotices :: [Text]
 jestNotices = ["● Console", "● Validation Warning:", "● Deprecation Warning:"]
+
+-- | pytest's report of each failed test, after the line that names it
+-- between underscores in the @FAILURES@ or @ERRORS@ section, which starts
+-- with its name in a line that pytest frames with @=@: the lines of its
+-- error, which start with @E@, and what the test printed. The lines
+-- between them are the test's own source and the places of the calls.
+-- Where none starts with @E@, as for an exception group, all are read.
+pytestReports :: [Text] -> [Report]
+pytestReports ls =
+  [ ofOne (errorIn trace <> printed)
+  | (title, section) <- parts (isJust . framed) ls
+  , Just name <- [framed title]
+  , name == "FAILURES" || name == "ERRORS"
+  , (_, report) <- parts (matches pytestTest) section
+  , let (trace, printed) = break (matches pytestCaptured) report
+  ]
+  where
+    errorIn trace = case filter (T.isPrefixOf "E ") trace of
+      [] -> trace
+      marked -> marked
+
+-- | pytest's line before what a test wrote to one of its outputs, as
+-- @---- Captured stdout call ----@.
+pytestCaptured :: Regex
+pytestCaptured = regex "^-+ Captured .* -+$"
+
+-- | pytest's line that names a test in its @FAILURES@ or @ERRORS@ section,
+-- between as many underscores as the line has room for: a long name leaves
+-- one on each side. The line @_ _ _ _@ between two parts of a traceback
+-- names none.
+pytestTest :: Regex
+pytestTest = regex "^_+ [^\\s_].* _+$"

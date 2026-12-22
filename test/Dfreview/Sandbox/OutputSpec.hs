@@ -442,6 +442,14 @@ spec = describe "Dfreview.Sandbox.Output" $ do
             , "            \tTest:       \tTestSubmit/participant-unavailable"
             , "FAIL\texample.com/x/client\t0.014s"
             ]
+          pytest =
+            [ "=================================== FAILURES ==================================="
+            , "_____________________ test_submit[participant-unavailable] _____________________"
+            , "    server.refuse('connect ECONNREFUSED 127.0.0.1:3975')"
+            , ">       assert tries == 2  # the participant stays unavailable"
+            , "E       assert 3 == 2"
+            , "============================== 1 failed in 0.12s ==============================="
+            ]
           vitest =
             [ " FAIL  test/participant-unavailable.test.ts > client > gives up when the participant is unavailable"
             , "AssertionError: expected 3 to be 2 // Object.is equality"
@@ -459,7 +467,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
             , "PASS test/participant/unavailable.test.ts"
             , "Tests:       1 failed, 1 passed, 2 total"
             ]
-      map (fst . ended 1 . T.unlines) [cargo, go, vitest, jest] `shouldBe` replicate 4 Fail
+      map (fst . ended 1 . T.unlines) [cargo, go, pytest, vitest, jest] `shouldBe` replicate 5 Fail
 
     it "fails a vitest or jest test file that failed outside its tests for a reason of its own, beside a test that lacked a node, and cannot verify one that lacked a node too" $ do
       let vitest =
@@ -486,6 +494,42 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       fst (ended 1 vitest) `shouldBe` Fail
       fst (ended 1 jest) `shouldBe` Fail
       fst (ended 1 (T.replace "ReferenceError: amount is not defined" "Error: connect ECONNREFUSED 127.0.0.1:3975" vitest)) `shouldBe` Unverified
+
+    it "cannot verify pytest tests that each could not reach a LocalNet port, though a long name left its line one underscore on each side" $ do
+      let refused = "E       aiohttp.client_exceptions.ClientConnectorError: Cannot connect to host localhost:3975 ssl:default [Connect call failed ('127.0.0.1', 3975)]"
+          live =
+            T.unlines
+              [ "==================================== ERRORS ===================================="
+              , "_________________________ ERROR at setup of test_rounds _________________________"
+              , refused
+              , "tests/test_live.py:5: ClientConnectorError"
+              , "=================================== FAILURES ==================================="
+              , "_________________________________ test_submit __________________________________"
+              , ">       await ledger.submit(command)"
+              , refused
+              , "tests/test_live.py:9: ClientConnectorError"
+              , "_ TestTransfer.test_closes[alice-app_provider_localnet-localparty-1-0.0000000001] _"
+              , ">       await ledger.close()"
+              , "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _"
+              , refused
+              , "tests/test_live.py:13: ClientConnectorError"
+              , "_________________________________ test_balance _________________________________"
+              , ">       assert balance is not None"
+              , "E       assert None is not None"
+              , "tests/test_live.py:17: AssertionError"
+              , "------------------------------ Captured log call -------------------------------"
+              , "WARNING  ledger:client.py:12 Cannot connect to host localhost:3975 ssl:default"
+              , "_________________________________ test_parties _________________________________"
+              , "  + Exception Group Traceback (most recent call last):"
+              , "    | aiohttp.client_exceptions.ClientConnectorError: Cannot connect to host localhost:3975 ssl:default"
+              , "==================================== PASSES ===================================="
+              , "_________________________________ test_amount __________________________________"
+              , "----------------------------- Captured stdout call -----------------------------"
+              , "parsed 3 amounts"
+              , "==================== 4 failed, 1 passed, 1 error in 0.12s ======================"
+              ]
+      ended 1 live
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: " <> refused)
 
     let rejected = "src/client.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'."
         lackedNode = "⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  test/ledger.test.ts > ledger > submits\nError: connect ECONNREFUSED 127.0.0.1:3975\n      Tests  1 failed | 4 passed (5)"
