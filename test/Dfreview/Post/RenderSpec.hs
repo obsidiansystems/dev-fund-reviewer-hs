@@ -239,7 +239,27 @@ spec = do
 
     it "writes the evidence-incomplete section with an ask" $ do
       body `shouldSatisfy` T.isInfixOf "### Evidence check: incomplete"
-      body `shouldSatisfy` T.isInfixOf "Add a link to the delivered work."
+      body `shouldSatisfy` T.isInfixOf "` **A public link.** The report does not link it. Add a link to the delivered work."
+      body `shouldSatisfy` T.isInfixOf "The review stopped before checking the acceptance criteria.\nEdit the delivery report and the check runs again. The grantee has 3 runs a day, edits included. A listed reviewer can continue the review without these with `/verify`."
+
+    it "gives the one reason the review went on past missing evidence" $ do
+      let goneOn run = renderComment (review Open []){reviewStart = start{startRun = run, startChampions = ["Champ-One"]}, reviewEvidence = Just evidence{evidenceStop = False}} (rechecked [])
+          because reason = T.isInfixOf ("The review continued even though evidence is missing, because " <> reason <> ".")
+          byCommand = startRun start
+      goneOn byCommand{runForce = True} `shouldSatisfy` because "a listed reviewer, `alice`, started it"
+      goneOn byCommand{runTrigger = ByLabel, runForce = True} `shouldSatisfy` because "a listed reviewer, `alice`, started it"
+      goneOn byCommand{runStarter = Just "CHAMP-one", runForce = True} `shouldSatisfy` because "the milestone's champion, `CHAMP-one`, started it"
+      goneOn byCommand{runTrigger = ByManual, runForce = True} `shouldSatisfy` because "`alice` started it by hand"
+      goneOn byCommand{runTrigger = ByManual, runMode = Measure, runForce = True} `shouldSatisfy` because "it is a measurement run"
+      -- a run that names nobody who started it
+      goneOn byCommand{runStarter = Nothing, runForce = True} `shouldSatisfy` because "a listed reviewer started it"
+      goneOn byCommand{runTrigger = ByManual, runStarter = Nothing, runForce = True} `shouldSatisfy` because "it was started by hand"
+
+    it "says neither that the review stopped nor why it went on when no evidence is missing" $ do
+      let complete = withEvidence [] []
+      complete `shouldSatisfy` T.isInfixOf "### Evidence check: complete\n"
+      complete `shouldSatisfy` (not . T.isInfixOf "The review stopped")
+      complete `shouldSatisfy` (not . T.isInfixOf "The review continued")
 
     it "names under the evidence item each criterion that has no evidence, with why" $ do
       let item = CheckedItem{checkedId = "EC-G2", checkedTitle = "Evidence for each acceptance criterion", checkedState = Missing, checkedBlocks = True, checkedWhy = Just "No evidence is given for 1 of 2 criteria.", checkedAsk = "Under each criterion, give at least one thing a reviewer can open"}
@@ -251,13 +271,17 @@ spec = do
       let versions = CheckedItem{checkedId = "EC-02", checkedTitle = "Required and supported versions", checkedState = Missing, checkedBlocks = False, checkedWhy = Just "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version.", checkedAsk = "State the Daml SDK, Canton and toolchain versions"}
           comment = withEvidence [versions] []
       comment `shouldSatisfy` T.isInfixOf "Reviewers have also asked for these on this kind of milestone (1). They do not stop the review."
-      comment `shouldSatisfy` T.isInfixOf "Required and supported versions. The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
+      comment `shouldSatisfy` T.isInfixOf "**Required and supported versions.** The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
+
+    it "adds no full stop to an item's title that ends with a question mark" $ do
+      let asked = CheckedItem{checkedId = "EC-02", checkedTitle = "Which versions are supported?", checkedState = Missing, checkedBlocks = False, checkedWhy = Just "The report states none.", checkedAsk = "State the versions"}
+      withEvidence [asked] [] `shouldSatisfy` T.isInfixOf "` **Which versions are supported?** The report states none."
 
     it "lists the items asked only for criteria whose evidence went to the committee" $ do
       let nodeSteps = CheckedItem{checkedId = "EC-08", checkedTitle = "Steps that need a node, and proof they ran", checkedState = CantVerify, checkedBlocks = False, checkedWhy = Just "No network, steps, log or update IDs are given for the steps that need a node.", checkedAsk = "Say which network and how it starts"}
           held = withEvidence [nodeSteps] []
       held `shouldSatisfy` T.isInfixOf "so they are Can't verify and do not stop the review:"
-      held `shouldSatisfy` T.isInfixOf "Steps that need a node, and proof they ran. No network, steps, log or update IDs are given for the steps that need a node."
+      held `shouldSatisfy` T.isInfixOf "**Steps that need a node, and proof they ran.** No network, steps, log or update IDs are given for the steps that need a node."
 
     it "says the evidence check is partly done when the evidence map was not made" $ do
       let undecided ident = CriterionEvidence{criterionEvidenceItem = ident, criterionEvidenceState = Undecided, criterionEvidenceWhy = Just "the evidence map was not made in this run"}

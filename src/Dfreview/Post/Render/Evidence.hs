@@ -7,14 +7,17 @@ module Dfreview.Post.Render.Evidence (evidenceSection, alsoAskedTitle) where
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Champion (isChampion)
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
-import Dfreview.Text (plural)
+import Dfreview.Text (code, plural)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), missingItems)
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
+import Dfreview.Types.Run (Mode (..), RunInfo (..), Trigger (..))
+import Dfreview.Types.Writes (StartArtifact (..))
 
 -- | The section, as lines. A review with no evidence check has no section.
 evidenceSection :: Int -> ReviewData -> [Text]
@@ -32,7 +35,7 @@ evidenceSection issue review = case reviewEvidence review of
             maybe [] (\why -> [why, ""]) unmapped
               <> missingLines issue criteria completeness
               <> [""]
-              <> stopLines (reviewDailyRuns review) (evidenceStop evidence) (missingItems completeness)
+              <> stopLines review evidence
               <> [""]
               <> cantVerifyLines issue completeness
               <> alsoAsked issue completeness
@@ -83,14 +86,14 @@ criteriaLines issue criteria completeness =
 -- | A missing item's line: its id, its title, why it is missing, and the ask.
 missingLine :: Int -> CheckedItem -> Text
 missingLine issue item =
-  "- `"
-    <> lineId issue "evidence" (checkedId item)
-    <> "` **"
-    <> plain 160 (checkedTitle item)
-    <> ".** "
+  itemStart issue item
     <> sentence (plain 400 (fromMaybe "" (checkedWhy item)))
     <> " "
     <> sentence (plain 300 (checkedAsk item))
+
+-- | How an item's line starts: its id, and its title in bold.
+itemStart :: Int -> CheckedItem -> Text
+itemStart issue item = "- `" <> lineId issue "evidence" (checkedId item) <> "` **" <> sentence (plain 160 (checkedTitle item)) <> "** "
 
 -- | The items asked only for criteria whose evidence went to the
 -- committee, which are Can't verify and do not stop the review.
@@ -125,17 +128,31 @@ alsoAskedTitle = "Reviewers have also asked for these on this kind of milestone"
 -- | An item's line outside the list of what stops the review: its id, its
 -- title and why the report does not give it.
 itemLine :: Int -> CheckedItem -> Text
-itemLine issue item = "- `" <> lineId issue "evidence" (checkedId item) <> "` " <> sentence (plain 160 (checkedTitle item)) <> " " <> sentence (plain 300 (fromMaybe "" (checkedWhy item)))
+itemLine issue item = itemStart issue item <> sentence (plain 300 (fromMaybe "" (checkedWhy item)))
 
 -- | Why the review stopped or went on, and, when the evidence check
 -- stopped it, how to start it again by editing the report.
-stopLines :: Int -> Bool -> [CheckedItem] -> [Text]
-stopLines dailyRuns stopped missing
-  | null missing = []
-  | not stopped = ["The review continued even though evidence is missing, because a listed reviewer started it or because it is a measurement run."]
+stopLines :: ReviewData -> EvidenceArtifact -> [Text]
+stopLines review evidence
+  | null (missingItems (evidenceCompleteness evidence)) = []
+  | not (evidenceStop evidence) = ["The review continued even though evidence is missing, because " <> reason <> "."]
   | otherwise =
       [ "The review stopped before checking the acceptance criteria."
       , "Edit the delivery report and the check runs again. The grantee has "
-          <> plural dailyRuns "run"
+          <> plural (reviewDailyRuns review) "run"
           <> " a day, edits included. A listed reviewer can continue the review without these with `/verify`."
       ]
+  where
+    start = reviewStart review
+    run = startRun start
+    -- Only these runs go on ('Dfreview.Trigger'): a measurement, a run
+    -- dispatched by hand that nobody in the grantee set started, and the
+    -- `/verify` or start label of a listed reviewer or a champion.
+    reason
+      | runMode run == Measure = "it is a measurement run"
+      | runTrigger run == ByManual = maybe "it was started by hand" (<> " started it by hand") starter
+      | otherwise = standing <> maybe "" (\login -> ", " <> login <> ",") starter <> " started it"
+    starter = code <$> runStarter run
+    standing
+      | any (isChampion (startChampions start)) (runStarter run) = "the milestone's champion"
+      | otherwise = "a listed reviewer"
