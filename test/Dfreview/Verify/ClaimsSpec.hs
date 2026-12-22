@@ -123,6 +123,7 @@ spec = do
     it "marks a failing run Failed" $ do
       claim <- expectRight =<< verifyClaim sources facts (RunResult "a2")
       claimStanding claim `shouldBe` Failed
+      claimSummary claim `shouldBe` "run a2 (cargo test), with no network, exit 1, 1 passed, 3 failed"
     it "accepts a passing run whose record carries the label of its plan" $ do
       claim <- resultOf passingRun{recordRepo = "acme/widget at " <> sha <> " (Daml)"}
       claimStanding claim `shouldBe` Observed
@@ -143,6 +144,7 @@ spec = do
   describe "RUN_LINES" $ do
     it "reads lines of the run's log as the team's word" $ do
       claim <- expectRight =<< verifyClaim sources facts (RunLines "a1" 1 2)
+      claimSummary claim `shouldBe` "lines 1 to 2 of the log of run a1"
       claimStanding claim `shouldBe` Stated
       claimTrust claim `shouldBe` Grantee
     it "refuses lines the log does not have" $ do
@@ -159,6 +161,7 @@ spec = do
   describe "REPORT_TEXT" $ do
     it "reads lines of the delivery comment as the team's word" $ do
       claim <- expectRight =<< verifyClaim sources facts (ReportText 0 1 2)
+      claimSummary claim `shouldBe` "lines 1 to 2 of comment 0"
       claimStanding claim `shouldBe` Stated
       claimTrust claim `shouldBe` Grantee
     it "refuses a comment that is not the grantee's" $ do
