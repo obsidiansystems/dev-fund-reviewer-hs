@@ -100,8 +100,8 @@ spec = do
       failureTextDue refusal (Just (emptyState 1)) start{startState = emptyState 1} `shouldBe` True
     it "says no after an error of GitHub's own or a broken connection, when the comment may be the review" $
       map dueAfter [GhStatus 500 "", GhFailed "timeout"] `shouldBe` [False, False]
-    it "says yes when there is no bot comment to edit, or its state cannot be read" $
-      failureTextDue refusal Nothing started `shouldBe` True
+    it "says yes when there is no bot comment to edit, its state cannot be read, or it names no last run" $
+      map (\shown -> failureTextDue refusal shown started) [Nothing, Just (emptyState 1)] `shouldBe` [True, True]
     it "says no when the comment shows this run's review, which an earlier attempt of the job posted" $
       failureTextDue refusal (Just (live 7)) started `shouldBe` False
     it "says yes when the start had found this run's review there, as after all jobs ran again" $

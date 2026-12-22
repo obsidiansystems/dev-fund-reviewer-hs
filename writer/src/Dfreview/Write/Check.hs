@@ -120,8 +120,10 @@ movedOn live start = any newer liveRuns
 -- an error of GitHub's own (5xx) or a broken connection, since the comment
 -- may be the review by then.
 failureTextDue :: GhError -> Maybe BotState -> StartArtifact -> Bool
-failureTextDue err live start = refused && all ((== stateLastRun (startState start)) . stateLastRun) live
+failureTextDue err live start = refused && shown `elem` [Nothing, stateLastRun (startState start)]
   where
+    -- the run whose review the comment shows
+    shown = live >>= stateLastRun
     refused = case err of
       GhNotFound -> True
       GhStatus code _ -> code < 500
