@@ -202,8 +202,10 @@ versionsStated facts
     ownDocs = not . matches networkSitePattern
     -- a number in bold reads as one without: "Rust **1.88**" is Rust 1.88
     texts = map (T.replace "**" "") [text, readmeText facts]
-    tools = take 3 (nubOrd (concatMap toolchainVersions texts))
-    said = take 3 (nubOrd (concatMap statedVersions texts) <> [tool | not (matches damlCodePattern text), tool <- tools])
+    -- each version once, on one line where the text wraps it
+    versionsBy pattern = nubOrd [T.unwords (T.words version) | source <- texts, version <- allMatches pattern source]
+    tools = take 3 (versionsBy toolchainPattern)
+    said = take 3 (versionsBy platformVersionPattern <> [tool | not (matches damlCodePattern text), tool <- tools])
 
 -- | The address or path of a compatibility document, as
 -- @docs/compatibility.md@ or @COMPATIBILITY.md@, or of a section such as
@@ -214,10 +216,6 @@ compatibilityPattern = regexI "[\\w.:/#-]*[/#][\\w.-]*compatibility[\\w.-]*|\\b[
 -- | The words by which a report names Daml code: Daml, a DAR or dpm.
 damlCodePattern :: Regex
 damlCodePattern = regexI "\\b(?:Daml|DARs?|dpm)\\b"
-
--- | The versions the text states.
-statedVersions :: Text -> [Text]
-statedVersions text = [T.strip v | v <- allMatches platformVersionPattern text]
 
 -- | A version of the Daml SDK, dpm, Canton, Splice or Daml-LF, or the words
 -- Ledger API v2 or MSRV. A package whose name ends in one of theirs after a
@@ -232,13 +230,8 @@ platformVersionPattern =
         <> "[12]\\.\\d+)\\b|\\bLedger API v2\\b|\\bMSRV\\b"
     )
 
--- | The Node, Go and Rust versions the text states. Only the tools' own
--- names count, so "the participant node 12" and "we go 1.5 times faster"
--- state none.
-toolchainVersions :: Text -> [Text]
-toolchainVersions text = [T.unwords (T.words v) | v <- allMatches toolchainPattern text]
-
--- | A version of Node, Go or Rust, where the case of the tool's name counts.
+-- | A version of Node, Go or Rust. The case of the tool's name counts, so
+-- "the participant node 12" and "we go 1.5 times faster" state none.
 toolchainPattern :: Regex
 toolchainPattern = regex ("\\b(?:Node(?:\\.js)?" <> beforeNumber <> "\\d{2}(?:\\.\\d+){0,2}|(?:Go|Rust)" <> beforeNumber <> "1(?:\\.\\d+){1,2})\\b")
 
