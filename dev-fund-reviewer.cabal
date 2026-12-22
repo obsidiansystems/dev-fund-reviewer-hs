@@ -195,6 +195,7 @@ library
     Dfreview.Post.Render.Checks
     Dfreview.Post.Render.Criteria
     Dfreview.Post.Render.Evidence
+    Dfreview.Post.Render.Fold
     Dfreview.Post.Render.Gates
     Dfreview.Post.Render.Header
     Dfreview.Post.Render.Notices

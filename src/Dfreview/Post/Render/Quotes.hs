@@ -13,6 +13,7 @@ import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Criteria (judgedCriteria)
+import Dfreview.Post.Render.Fold (folded)
 import Dfreview.Post.Render.Sources (numberedSources, sourceWords)
 import Dfreview.Types.Claim (VerifiedClaim (..))
 import Dfreview.Types.Milestone (Criterion (..))
@@ -25,7 +26,7 @@ import Dfreview.Types.Verdict (ItemVerdict (..))
 quotesSection :: ReviewData -> Rechecked -> [Text]
 quotesSection review rechecked = case mapMaybe quoteLine (nubOrd (concatMap snd citing)) of
   [] -> []
-  quoted -> ["<details><summary>What the sources say</summary>", ""] <> quoted <> ["", "</details>", ""]
+  quoted -> folded "What the sources say" quoted
   where
     citing = [(criterionId c, verdictClaims v) | (c, Just v) <- judgedCriteria review rechecked]
     quoteLine ident = line ident <$> (claimQuote =<< Map.lookup ident (recheckedClaims rechecked))

@@ -123,13 +123,13 @@ spec = do
       claim <- expectRight =<< verifyClaim sources facts (RunResult "a2")
       claimStanding claim `shouldBe` Failed
     it "accepts a passing run whose record carries the label of its plan" $ do
-      claim <- expectRight =<< verifyClaim sources facts{factsRuns = [passingRun{recordRepo = "acme/widget at " <> sha <> " (Daml)"}]} (RunResult "a1")
+      claim <- resultOf passingRun{recordRepo = "acme/widget at " <> sha <> " (Daml)"}
       claimStanding claim `shouldBe` Observed
     it "is Stated for a passing run at a commit not shown to be there at the report" $ do
-      claim <- expectRight =<< verifyClaim sources facts{factsRuns = [passingRun{recordRepo = "acme/late at " <> T.replicate 40 "b", recordSha = T.replicate 40 "b"}]} (RunResult "a1")
+      claim <- resultOf passingRun{recordRepo = "acme/late at " <> T.replicate 40 "b", recordSha = T.replicate 40 "b"}
       claimStanding claim `shouldBe` Stated
     it "gives the network and then the counts as the run's line does, with the tests that only printed a skip on top of those that passed" $ do
-      claim <- expectRight =<< verifyClaim sources facts{factsRuns = [passingRun{recordTests = Just (TestCounts 3 0 0 1)}]} (RunResult "a1")
+      claim <- resultOf passingRun{recordTests = Just (TestCounts 3 0 0 1)}
       claimSummary claim `shouldBe` "run a1 (cargo test), with no network, exit 0, 2 passed, and 1 more passed but only printed that they skipped their work"
     it "refuses a run the review does not have" $ do
       refused =<< verifyClaim sources facts (RunResult "a9")
@@ -337,6 +337,10 @@ run ident status tests exit =
     , recordTests = tests
     , recordLog = Just (LogFile (ident <> ".log") 20 "digest")
     }
+
+-- | The claim on the result of run a1, in a review whose one run this is.
+resultOf :: RunRecord -> IO VerifiedClaim
+resultOf record = expectRight =<< verifyClaim sources facts{factsRuns = [record]} (RunResult "a1")
 
 expectRight :: Either Text a -> IO a
 expectRight = \case

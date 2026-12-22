@@ -8,6 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
+import Dfreview.Post.Render.Fold (folded)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId)
@@ -37,10 +38,7 @@ findingsSection review = heading <> [""] <> failedLines <> folds
       group' -> ["**" <> severityWord severity <> "**", ""] <> map line group'
     folds = fold unverified <> fold passed
     fold [] = []
-    fold cs@(c : _) =
-      ["<details><summary>" <> checkGroup c <> " (" <> T.pack (show (length cs)) <> ")</summary>", ""]
-        <> map line cs
-        <> ["", "</details>", ""]
+    fold cs@(c : _) = folded (checkGroup c <> " (" <> T.pack (show (length cs)) <> ")") (map line cs)
     line check = "- `" <> findingId check <> "` " <> checkWords check
 
 -- | The section's title, before its count of findings.

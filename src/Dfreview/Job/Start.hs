@@ -25,10 +25,11 @@ import Data.Time (UTCTime, addUTCTime, getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Artifact (inGitHubActions, writeOutput)
 import Dfreview.Artifact qualified as Artifact
-import Dfreview.Config (fundRepo, toolVersion)
+import Dfreview.Config (toolVersion)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..))
 import Dfreview.GitHub (Comment (..))
 import Dfreview.Job.Env (Env (..), writeResult)
+import Dfreview.Post.Render.Runs (runPage)
 import Dfreview.State (recordRun, refundRun)
 import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..), reactionWord, redecide)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, proposalAreas, readFacts)
@@ -73,7 +74,6 @@ data StartFacts = StartFacts
   , startFactsTagging :: Tagging
   , startFactsAreas :: [Text]
   , startFactsBot :: BotInfo
-  , startFactsRunUrl :: Maybe Text
   }
 
 -- | Read the world, decide the run, and write @start.json@ with its
@@ -113,10 +113,6 @@ startJob env options = do
           , startFactsTagging = tagging
           , startFactsAreas = areas
           , startFactsBot = BotInfo{botLogin = botLogin, botCommit = commit, botVersion = toolVersion}
-          , startFactsRunUrl =
-              if local
-                then Nothing
-                else Just ("https://github.com/" <> fundRepo <> "/actions/runs/" <> T.pack (show (optRunId options)))
           }
       comment = startingComment (optActor options) (factsComments facts) (optComment options)
       decided = redecide (factsWho facts) (optTrigger options) (optActor options) comment (optMode options)
@@ -195,7 +191,7 @@ started facts request =
     oldBody = maybe "" commentBody (startFactsBotComment facts)
     botCommentId = commentId <$> startFactsBotComment facts
     comment
-      | posting = Just CommentWrite{commentWriteId = botCommentId, commentWriteBody = withStatusAndState counted (statusLine run (startFactsRunUrl facts)) oldBody}
+      | posting = Just CommentWrite{commentWriteId = botCommentId, commentWriteBody = withStatusAndState counted (statusLine run (runPage run)) oldBody}
       | otherwise = Nothing
     onFailure
       | posting = Just CommentWrite{commentWriteId = botCommentId, commentWriteBody = withStatusAndState (refundRun (optRunId options) counted) failureText oldBody}

@@ -19,7 +19,7 @@ import Data.ByteString qualified as BS
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -218,7 +218,7 @@ scanAnswer http base path
 -- @dfreview-sandbox@, which keeps only the logs the sandbox job could
 -- fetch with that sha256.
 keptLogs :: FilePath -> [RunRecord] -> IO [Text]
-keptLogs runFolder runs = filterM (fmap isJust . logAnswer runFolder runs) [logName lf | record <- runs, Just lf <- [recordLog record]]
+keptLogs runFolder runs = filterM (fmap isJust . logAnswer runFolder runs) (map logName (mapMaybe recordLog runs))
 
 -- | The bytes of a run's log, when a run record names that log and the
 -- file has the sha256 the host signed for it.
@@ -242,4 +242,4 @@ logAnswer runFolder runs name = case namedLogs of
                 | sha256Hex bytes == logSha256 logFile -> Just (TE.decodeUtf8Lenient bytes)
                 | otherwise -> Nothing
   where
-    namedLogs = [lf | record <- runs, Just lf <- [recordLog record], logName lf == name]
+    namedLogs = filter ((== name) . logName) (mapMaybe recordLog runs)
