@@ -26,7 +26,7 @@ import Dfreview.Regex (captures, matches, regex)
 import Dfreview.Sandbox.Docker (Commands, InternalNetwork (..), networkCreateArgs, networkRemoveArgs, readLog, runDocker, runDockerWithEnv)
 import Dfreview.Sandbox.Localnet.Tree (imagesFile, pinsDir, treeDir, treeProblem)
 import Dfreview.Sandbox.Names (Labels (..), sliceName)
-import Dfreview.Sandbox.Output (failLine)
+import Dfreview.Sandbox.Output (dockerError)
 import Dfreview.Sandbox.Project (ProjectFiles, filesOf)
 import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.FilePath ((</>))
@@ -185,12 +185,12 @@ composeEnv config =
     labels = localnetLabels config
 
 -- | Why @docker compose up@ did not bring a LocalNet up: that the time
--- limit ended it, or else compose's own error, the line of its output
--- most worth quoting.
+-- limit ended it, or else compose's own error, and of a long one its end,
+-- which names the cause.
 composeProblem :: Bool -> Text -> Text
 composeProblem timedOut printed
   | timedOut = "docker compose did not bring it up in time"
-  | otherwise = "docker compose did not bring it up: " <> failLine printed
+  | otherwise = "docker compose did not bring it up: " <> dockerError printed
 
 -- | Run an action while the session's LocalNet is up, and take the
 -- LocalNet down afterwards, with its volumes and its network. 'Left' says
