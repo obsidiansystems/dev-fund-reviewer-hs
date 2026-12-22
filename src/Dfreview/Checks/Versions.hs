@@ -13,6 +13,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), diffDays)
 import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Repos (sameRepo)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, ownText, tables)
 import Dfreview.Regex (Regex, allCaptures, captures, matches, regex, regexI)
@@ -144,7 +145,7 @@ npmWord = regexI "\\bnpm(?:js)?\\b"
 
 -- | The tag of each release of the given repositories that a text links.
 linkedReleases :: [Text] -> Text -> [Text]
-linkedReleases repos text = [tag | (repo : tag : _) <- allCaptures releaseLink text, T.toLower repo `elem` map T.toLower repos]
+linkedReleases repos text = [tag | (repo : tag : _) <- allCaptures releaseLink text, any (sameRepo repo) repos]
 
 -- | A release on GitHub: its repository and its tag.
 releaseLink :: Regex
