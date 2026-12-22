@@ -41,16 +41,8 @@ spec = do
       resending atOnce id failing `shouldThrow` anyException
       sentFailing `shouldReturn` 5
 
-    it "does not send a read again after an answer of 404 or 403" $ do
-      (missing, sentMissing) <- scripted [pure 404, pure 200]
-      resending atOnce id missing `shouldReturn` 404
-      sentMissing `shouldReturn` 1
-      (refused, sentRefused) <- scripted [pure 403, pure 200]
-      resending atOnce id refused `shouldReturn` 403
-      sentRefused `shouldReturn` 1
-
-    it "does not send a read again after an answer of 500 or 429" $
-      forM_ [500, 429] $ \code -> do
+    it "does not send a read again after an answer of 403, 404, 429 or 500" $
+      forM_ [403, 404, 429, 500] $ \code -> do
         (send, sent) <- scripted [pure code, pure 200]
         resending atOnce id send `shouldReturn` code
         sent `shouldReturn` 1
