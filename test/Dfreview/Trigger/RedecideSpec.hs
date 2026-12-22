@@ -56,6 +56,10 @@ spec = describe "redecide" $ do
     redecide baseWho ByCommand (Just "reviewer") Nothing Review `shouldBe` refused
     redecide baseWho ByCommand (Just "reviewer") (Just (100, "A report.")) Review `shouldBe` refused
 
+  it "refuses a label, a report and a report edit of a run that names no starter" $
+    map (\trigger -> redecide baseWho trigger Nothing Nothing Review) [ByLabel, ByReport, ByReportEdit]
+      `shouldBe` replicate 3 (refuse CodeIgnored "The run names no starter." Nothing)
+
   it "links the names a command decides again" $
     redecide baseWho ByCommand (Just "reviewer") (Just (100, "/verify @other")) Review
       `shouldBe` said "`/verify` by `reviewer`. Linked to the grant: `other`." ["other"] (start ByCommand (Just "reviewer") False True (Just Eyes))

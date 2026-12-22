@@ -47,7 +47,6 @@ module Dfreview.Trigger
   , statusLineOf
   ) where
 
-import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Trigger.Commands (isMarkLine, isVerifyLine, markLine, verifyNamed)
@@ -127,30 +126,28 @@ redecide who trigger actor comment mode
         (Just by, Just (cid, body))
           | Just named <- verifyNamed body -> startRequest who ByCommand by (Just cid) named
         _ -> refuse CodeIgnored "The run names no `/verify` comment of its starter." Nothing
-      ByLabel -> startRequest who ByLabel (namedBy actor) Nothing []
+      ByLabel -> withActor actor $ \by -> startRequest who ByLabel by Nothing []
       ByReport -> reportRedecide who ByReport actor comment
       ByReportEdit -> reportRedecide who ByReportEdit actor comment
       ByDaily -> dailyDecision who (whoReportHash who)
       ByManual -> manualDispatch who actor mode (fst <$> comment)
 
--- | The actor a start names. A dispatch without one cannot have made a
--- command, so the command's rule refuses it.
-namedBy :: Maybe Text -> Text
-namedBy = fromMaybe ""
+-- | Decide a label or a report by the actor the start names, or refuse it
+-- when the start names none.
+withActor :: Maybe Text -> (Text -> Decision) -> Decision
+withActor actor decideBy = maybe (refuse CodeIgnored "The run names no starter." Nothing) decideBy actor
 
 -- | A report change the start decides again. The comment the dispatch names
 -- must read as a report when it is there; the issue body is the report when
 -- it is not. The start passes a comment only when the run's actor wrote it,
 -- so an edit of it is decided as the route decides an edit by its author.
 reportRedecide :: Who -> Trigger -> Maybe Text -> Maybe (Int, Text) -> Decision
-reportRedecide who trigger actor comment = case comment of
+reportRedecide who trigger actor comment = withActor actor $ \by -> case comment of
   Nothing -> reportChange who trigger by Nothing
   Just (cid, body)
     | not (whoCouldBeReport who body) -> notReport
     | trigger == ByReportEdit -> reportEdit who by by (Just cid)
     | otherwise -> reportChange who trigger by (Just cid)
-  where
-    by = namedBy actor
 
 -- | A measurement: forced and uncharged whoever dispatched it, and of no
 -- trigger's rule.
