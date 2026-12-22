@@ -101,7 +101,7 @@ criteriaPromiseVersion = anyCriterion $ \criterion ->
     || matches promiseVersionPattern (replaceAll platformPattern "the platform" (replaceAll licencePattern "the licence" criterion))
 
 -- | A version named beside the words for publishing or releasing it,
--- after them or before.
+-- after them or before, or before the registry it is taken from.
 promiseVersionPattern :: Regex
 promiseVersionPattern =
   regexI

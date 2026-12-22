@@ -146,7 +146,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` Yes "a paragraph on security, with a link"
 
   describe "the condition that the criteria promise a version" $ do
-    it "holds for a version named before or after the word for publishing it" $
+    it "holds for a version named before or after the word for publishing it, or before a registry" $
       filter (not . promisesVersion) ["Release v2.0.0 of the SDK on npm.", "`@acme/sdk` v1.0 published to npm", "Under the MIT licence, version 1.0 of the SDK is published on npm.", "v1.0 of the SDK is available from crates.io.", "The image, v1.2 on a public container registry."]
         `shouldBe` []
 
