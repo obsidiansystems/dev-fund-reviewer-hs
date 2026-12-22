@@ -62,6 +62,12 @@ data CitedRef = CitedRef
 citation :: Text -> Text -> CitedRef
 citation name how = CitedRef{citedRefName = name, citedRefHow = how}
 
+-- | Citations as one sentence names them, each once: a version is looked up
+-- with a leading v and without, and a commit can be cited by a short and by
+-- its full hash.
+namedOnce :: [CitedRef] -> Text
+namedOnce = sentenceList . nubOrd . map citedRefHow
+
 -- | What a report's link cites: a release's page or one of its files, by
 -- the release's tag; a commit, or a file or a folder at one, by its sha;
 -- a file or a folder at a version, by the tag's name.
@@ -471,7 +477,7 @@ unreadTarget rules repo unread =
 -- the first one could not be read.
 notLookedUp :: Text -> [(CitedRef, Text)] -> Text -> Text
 notLookedUp repo unread consequence =
-  sentenceList (nubOrd (map (citedRefHow . fst) unread))
+  namedOnce (map fst unread)
     <> ", which could not be looked up in "
     <> repo
     <> ", so "
@@ -529,8 +535,8 @@ whyGuessed repo cited resolved
   | null cited =
       "The delivery report names no tag or commit for " <> repo <> ", so the delivered version is not fixed."
   | null resolved =
-      "The delivery report names " <> sentenceList (map citedRefHow cited) <> ", which " <> repo <> " does not have."
+      "The delivery report names " <> namedOnce cited <> ", which " <> repo <> " does not have."
   | otherwise =
       "The delivery report names "
-        <> sentenceList (nubOrd (map (citedRefHow . resolvedCited) resolved))
+        <> namedOnce (map resolvedCited resolved)
         <> ", but the commit there was made after the report."
