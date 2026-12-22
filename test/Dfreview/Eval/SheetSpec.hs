@@ -270,8 +270,10 @@ spec = describe "Dfreview.Eval.Sheet" $ do
           -- the verdict, the heads-up and the first evidence item of 'shown',
           -- and the fixture's Can't verify with a gate and a code check
           written = take 3 (botLines shown) <> botLines gated
-          asWritten l = "\"text\": " <> TL.toStrict (encodeToLazyText (botLineText l))
-      [l | l <- written, not (asWritten l `T.isInfixOf` page)] `shouldBe` []
+          onPage field value = ("\"" <> field <> "\": " <> TL.toStrict (encodeToLazyText value)) `T.isInfixOf` page
+      [l | l <- written, not (onPage "text" (botLineText l))] `shouldBe` []
+      -- the page gives the heads-up without its id
+      [botLineId l | l <- written, not (onPage "id" (botLineId l))] `shouldBe` ["verdict:A2"]
 
   describe "orderProblem" $ do
     it "refuses a step 1 changed after the reveal" $ do
