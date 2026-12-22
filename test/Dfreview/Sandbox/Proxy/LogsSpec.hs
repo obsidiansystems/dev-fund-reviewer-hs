@@ -27,7 +27,7 @@ spec = describe "Dfreview.Sandbox.Proxy.Logs" $ do
         [ "1797968888.508 10.231.77.1 CONNECT Registry.Example.org:443 200 TCP_DENIED 0 131 28 - bump Registry.Example.org"
         , "1797968888.524 10.231.77.1 CONNECT registry.npmjs.org:443 200 NONE_NONE 0 127 3 - terminate Other.Example.org"
         , "1797968888.524 10.231.77.1 CONNECT registry.npmjs.org:443 200 NONE_NONE 0 127 3 - terminate -"
-        , "1797968888.576 10.231.77.1 CONNECT [2001:db8::1]:443 200 TCP_DENIED 0 105 4 - bump -"
+        , "1797968888.577 10.231.77.1 GET https://[2001:db8::1]/ 403 NONE_NONE 3347 70 0 - - -"
         ]
         `shouldBe` ["2001:db8::1", "other.example.org", "registry.example.org"]
 
