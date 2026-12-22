@@ -45,9 +45,9 @@ spec = do
     it "finds a licence spelled with a c" $
       licenseFile ["LICENCE.md"] `shouldBe` Just "LICENCE.md"
   describe "isCodePath" $
-    it "leaves out a changelog, a document, a .env sample and a dependency, where a setting is only named" $
-      map isCodePath ["src/config.rs", "CHANGELOG.md", "CONTRIBUTING.md", ".env.example", "env.sample", "node_modules/pkg/index.js"]
-        `shouldBe` [True, False, False, False, False, False]
+    it "leaves out a changelog, a README or another document, a .env file, a sample, and what lies in a folder of documentation, examples or dependencies, where a setting is only named" $
+      filter isCodePath ["src/config.rs", "CHANGELOG", "packages/cli/README", "CONTRIBUTING.md", ".env.local", "config/prod.env", "env.sample", "config.example.json", "docs/setup.sh", "Examples/live.ts", "node_modules/pkg/index.js"]
+        `shouldBe` ["src/config.rs"]
   describe "givesSettings" $
     it "takes a workflow, a compose file and a Dockerfile, bare or with a suffix, which set a setting or pass it on, and not the code that reads it, even in a file or folder named compose or docker" $
       map givesSettings [".github/workflows/e2e.yml", "docker/docker-compose.yml", "docker-compose.prod.yml", "compose.yaml", "Dockerfile", "docker/Dockerfile.dashboard", "app.Dockerfile", "packages/dashboard/src/config.ts", "scripts/start-localnet.sh", "src/compose.js", "src/docker/run.ts"]

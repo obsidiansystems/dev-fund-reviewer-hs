@@ -4,7 +4,7 @@ module Dfreview.Checks.NamesSpec (spec) where
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Names (Readme (..), assignedNames, firstReads, holdsWord, namesVerdict, settingNames, undocumented, unreadVerdict)
+import Dfreview.Checks.Names (Readme (..), assignedNames, firstReads, holdsWord, namesVerdict, reportVerdict, settingNames, undocumented, unreadVerdict)
 import Dfreview.Config.Rules (Rule (..))
 import Dfreview.Types.Check (Check (..), Severity (..))
 import Dfreview.Types.Milestone (Target (..))
@@ -37,6 +37,10 @@ spec = do
     it "names the source file that reads a name before a Dockerfile and a compose file that pass it on, and such a file before a workflow that names it in a comment where no source file holds the name" $
       firstReads (pure . (`lookup` walletFiles)) (map fst walletFiles) ["WALLET_GATEWAY_URL", "WALLET_PORT"]
         `shouldReturn` [("WALLET_GATEWAY_URL", Just "packages/dashboard/src/config.ts"), ("WALLET_PORT", Just "docker/docker-compose.yml")]
+
+    it "names a file that reads a name and its longer form, and passes over one that cannot be read" $
+      firstReads (pure . (`lookup` [("src/client.ts", "const id = process.env.CANTON_TEST_CLIENT_ID ?? process.env.CLIENT_ID;\n")])) ["src/auth.ts", "src/client.ts"] ["CLIENT_ID"]
+        `shouldReturn` [("CLIENT_ID", Just "src/client.ts")]
   describe "undocumented" $
     it "leaves out a name the docs hold, one that ends in a name they ask for, and one every program has" $
       filter (undocumented ["Run the live suite with `CANTON_TEST_ENDPOINT` set."] ["PARTY"]) ["CANTON_TEST_JSON_ENDPOINT", "CANTON_TEST_PARTY", "CANTON_TEST_ENDPOINT", "CI"]
@@ -65,9 +69,13 @@ spec = do
     it "says that the delivered code does not name a setting no source file holds" $
       map checkDetail (namesVerdict Map.empty "Delivery report" "delivery report" [("LEDGER_URL", Just "src/config.rs of acme/sdk"), ("LEDGER_TOKEN", Nothing)])
         `shouldBe` ["The delivery report tells users to set LEDGER_TOKEN, which the delivered code does not name."]
+  describe "reportVerdict" $
+    it "gives no check with no delivered repository or where the code of one was not read, and marks the check where a commit it read is a guess" $ do
+      let marks trees unresolved = map checkAtGuess (reportVerdict Map.empty trees unresolved [("LEDGER_URL", Just "src/config.rs of acme/sdk")])
+      [marks [] [], marks [(sdk, Just []), (sdk, Nothing)] [], marks [(sdk, Just [])] ["acme/cli"], marks [(sdk, Just [])] [], marks [(sdk, Just []), (sdk{targetGuessed = True}, Just [])] []]
+        `shouldBe` [[], [], [], [False], [True]]
   describe "unreadVerdict" $ do
     let rules = Map.singleton "MS-NAMES" (Rule{ruleId = "MS-NAMES", ruleSeverity = Major, ruleTitle = "Settings"})
-        sdk = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
         verdict envReads = unreadVerdict rules sdk (Readme "README.md" "# SDK\n\nLive tests read `CANTON_TEST_ENDPOINT` / `CANTON_TEST_TOKEN_URL` / `PARTY` / `LICENSING_PKG`.\n") envReads
 
     it "gives the README's line and the prefix with which the code reads each of the names it does not, or the names it reads in their place, and keeps the rule's severity" $ do
@@ -94,6 +102,15 @@ spec = do
                    , "The README's other settings are read by the code: ETHEREUM_RPC in utils/rpc.js."
                    ]
 
+    it "gives no line for a setting that no line of the README holds as a word" $
+      map (\c -> (checkDetail c, checkUrl c)) (concatMap (unreadVerdict rules sdk (Readme "README.md" "Set `BSC_RPC`.\n") []) [[("PARTY", Nothing)], [("PARTY", Nothing), ("BSC_RPC", Nothing)]])
+        `shouldBe` [ ("README.md tells users to set PARTY, which the delivered code does not name.", Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md")
+                   , ("README.md tells users to set PARTY and BSC_RPC (line 1), which the delivered code does not name.", Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md#L1")
+                   ]
+
+sdk :: Target
+sdk = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
+
 settingNamesSpec :: Spec
 settingNamesSpec = do
   it "reads exports and assignments in code blocks, and names in a variable table" $
@@ -112,8 +129,8 @@ settingNamesSpec = do
       `shouldBe` ["LEDGER_API_URL", "PORT", "RPC_URL"]
   it "reads a name from a code span outside a code block" $
     settingNames "Run `export GRANT_TOKEN=abc` first." `shouldBe` ["GRANT_TOKEN"]
-  it "reads each name of a variable table's first cell, as a cell that gives two of them, parted by a comma or a slash" $
-    settingNames "| Variable | What it gates |\n|---|---|\n| `CANTON_TEST_ADMIN_ENDPOINT` | topology reads |\n| `CANTON_TEST_ADMIN_CLIENT_ID`, `CANTON_TEST_ADMIN_CLIENT_SECRET` | party-admin RPCs |\n| `CANTON_HOST` / `CANTON_PORT` | the participant node |\n"
+  it "reads each name of a variable table's first cell, as a cell that gives two of them, parted by a comma or a slash, and none of a cell that holds other words" $
+    settingNames "| Variable | What it gates |\n|---|---|\n| `CANTON_TEST_ADMIN_ENDPOINT` | topology reads |\n| `CANTON_TEST_ADMIN_CLIENT_ID`, `CANTON_TEST_ADMIN_CLIENT_SECRET` | party-admin RPCs |\n| `CANTON_HOST` / `CANTON_PORT` | the participant node |\n| `LOG_FORMAT` (optional) | json or text |\n"
       `shouldBe` ["CANTON_TEST_ADMIN_ENDPOINT", "CANTON_TEST_ADMIN_CLIENT_ID", "CANTON_TEST_ADMIN_CLIENT_SECRET", "CANTON_HOST", "CANTON_PORT"]
   it "does not read a table about something else" $
     settingNames "| Release | Date |\n| --- | --- |\n| `VERSION_TAG` | today |\n"

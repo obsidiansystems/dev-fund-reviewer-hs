@@ -5,11 +5,11 @@ module Dfreview.Checks.TestReadsSpec (spec) where
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.TestReads (envNames, skippingTests, testsVerdict)
+import Dfreview.Checks.TestReads (envNames, skippingTests, testSkips, testsVerdict)
 import Dfreview.Config.Rules (Rule (..))
 import Dfreview.Types.Check (Check (..), Severity (..))
 import Dfreview.Types.Milestone (Target (..))
-import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
 spec = do
@@ -18,6 +18,10 @@ spec = do
       envNames "env::var(\"V_1\") env::var_os(\"V_2\") process.env.V_3 process.env?.V_4 process.env['V_5'] process.env?.[\"V_6\"] Bun.env.V_7 Bun.env[\"V_8\"] import.meta.env.V_9 os.environ[\"V_10\"] os.environ.get('V_11') os.getenv(\"V_12\") os.Getenv(\"V_13\") os.LookupEnv(\"V_14\") process.env[prefix + \"V_15\"]"
         `shouldBe` ["V_" <> T.pack (show n) | n <- [1 .. 14 :: Int]]
   describe "skippingTests" skippingSpec
+  describe "testSkips" $
+    it "gives each name with its file and test, and passes over a file of another language and one that cannot be read" $
+      testSkips (pure . (`lookup` [("scripts/live.sh", scriptSuite), ("test/ledger.test.ts", scriptSuite)])) ["scripts/live.sh", "tests/gone.rs", "test/ledger.test.ts"]
+        `shouldReturn` [("LEDGER_URL", "test/ledger.test.ts", "reads the ledger")]
   describe "testsVerdict" $ do
     it "leads with the name the tests need, gives their file at the delivered commit and keeps the rule's severity" $ do
       let found = testsVerdict rules sdk [("CANTON_TEST_JSON_ENDPOINT", "crates/canton-ledger/tests/live.rs", test) | test <- ["json_transport_version_and_ledger_end", "json_bad_token_is_an_http_error"]]
@@ -31,6 +35,11 @@ spec = do
         `shouldBe` [ "LEDGER_URL is needed by 1 test of crates/ledger/tests/submit.rs and 1 test of crates/ledger/tests/stream.rs and 1 test of crates/ledger/tests/query.rs and 1 test of crates/ledger/tests/admin.rs; LEDGER_TOKEN is needed by 1 test of crates/ledger/tests/submit.rs and 1 test of crates/ledger/tests/stream.rs and 1 test of crates/ledger/tests/query.rs and 1 test of crates/ledger/tests/admin.rs, and neither the README nor the delivery report names them. Without them they skip or stop early, so a reader who follows those docs does not run them."
                    , "LEDGER_URL and LEDGER_TOKEN are needed by 4 tests in 4 files, and neither the README nor the delivery report names them. Without them they skip or stop early, so a reader who follows those docs does not run them."
                    ]
+    it "says that one test does not run without the names it needs, and that one name is needed by the tests it counts in all" $
+      map checkDetail (testsVerdict Map.empty sdk [(name, "tests/live.rs", "reads_the_ledger") | name <- ["LEDGER_URL", "LEDGER_TOKEN"]] <> testsVerdict Map.empty sdk{targetGuessed = True} [("LEDGER_URL", "crates/ledger/tests/suite_" <> show n <> ".rs", "reads_the_ledger") | n <- [1 .. 9 :: Int]])
+        `shouldBe` [ "LEDGER_URL is needed by 1 test of tests/live.rs (reads_the_ledger); LEDGER_TOKEN is needed by 1 test of tests/live.rs (reads_the_ledger), and neither the README nor the delivery report names them. Without them the test skips or stops early, so a reader who follows those docs does not run it."
+                   , "LEDGER_URL is needed by 9 tests in 9 files, and neither the README nor the delivery report names it. Without it they skip or stop early, so a reader who follows those docs does not run them."
+                   ]
   where
     rules = Map.singleton "MS-NAMES" (Rule{ruleId = "MS-NAMES", ruleSeverity = Major, ruleTitle = "Settings"})
     sdk = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
@@ -43,6 +52,12 @@ skippingSpec = do
   it "reads a Go test that skips, a Python test marked to skip and a TypeScript test that returns early" $
     map (uncurry skippingTests) [("ledger_test.go", goSuite), ("tests/test_ledger.py", pythonSuite), ("test/ledger.test.ts", scriptSuite)]
       `shouldBe` [[("LEDGER_URL", "TestLedger")], [("LEDGER_URL", "test_ledger")], [("LEDGER_URL", "reads the ledger")]]
+  it "reads a Rust test under two attributes that returns a unit result, and neither a read in a comment nor one in a function that is no test" $
+    skippingTests "tests/live.rs" "#[tokio::test]\n#[ignore]\nasync fn reads_the_ledger() -> Result<(), Error> {\n    // env::var(\"LEDGER_TOKEN\")\n    let Ok(url) = env::var(\"LEDGER_URL\") else { return Ok(()) };\n    read(&url).await\n}\n\nfn party() -> Option<String> {\n    let Ok(party) = env::var(\"LEDGER_PARTY\") else { return None };\n    Some(party)\n}\n"
+      `shouldBe` [("LEDGER_URL", "reads_the_ledger")]
+  it "reads a Go test that looks a name up, a Python mark over several lines and a TypeScript test that runs on a condition, and neither Go's TestMain nor a Python file that is no test" $
+    map (uncurry skippingTests) [("ledger_test.go", "func TestMain(m *testing.M) {\n\tif os.Getenv(\"LEDGER_URL\") == \"\" {\n\t\treturn\n\t}\n\tos.Exit(m.Run())\n}\n\nfunc TestParty(t *testing.T) {\n\tif _, ok := os.LookupEnv(\"LEDGER_PARTY\"); !ok {\n\t\tt.SkipNow()\n\t}\n}\n"), ("test_ledger.py", "@pytest.mark.skipif(\n    os.environ.get(\"LEDGER_URL\") is None,\n    reason=\"no ledger\",\n)\ndef test_ledger():\n    assert read()\n"), ("test/ledger.test.ts", "it.runIf(process.env.LEDGER_URL)(\"reads the ledger\", async () => {\n  expect(await read()).toBe(true);\n});\n"), ("src/ledger.py", pythonSuite)]
+      `shouldBe` [[("LEDGER_PARTY", "TestParty")], [("LEDGER_URL", "test_ledger")], [("LEDGER_URL", "reads the ledger")], []]
   it "leaves out a name a CI service sets" $
     skippingTests "tests/ci.rs" "#[test]\nfn skips_on_ci() {\n    if std::env::var(\"GITHUB_ACTIONS\").is_ok() {\n        return;\n    }\n}\n"
       `shouldBe` []
