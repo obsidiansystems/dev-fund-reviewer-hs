@@ -16,7 +16,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Paths (givesSettings, isCodePath, isReadme)
+import Dfreview.Checks.Paths (givesSettings, isCodePath, isReadme, testPath)
 import Dfreview.Checks.TestReads (envNames, testSkips, testsVerdict, toolchain)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, ownText, tables)
@@ -276,7 +276,7 @@ nameChecks input = do
 -- is passed over. A file is read once for all the names.
 firstReads :: (FilePath -> IO (Maybe Text)) -> [FilePath] -> [Text] -> IO [(Text, Maybe FilePath)]
 firstReads readPath paths names = do
-  found <- foldM readOne Map.empty (sortOn (\path -> (givesSettings path, ".github/" `isPrefixOf` path, matches (regexI "\\btests?/|\\.test\\.|_test\\.|\\.spec\\.") (T.pack path))) paths)
+  found <- foldM readOne Map.empty (sortOn (\path -> (givesSettings path, ".github/" `isPrefixOf` path, matches testPath (T.pack path))) paths)
   pure [(name, Map.lookup name found) | name <- names]
   where
     readers = [(name, holdsWord name) | name <- names]

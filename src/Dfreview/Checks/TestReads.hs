@@ -167,7 +167,7 @@ comment language body
 -- | A line that goes on with the line above it: a blank line, a comment,
 -- or one that closes a bracket or opens a body.
 goesOn :: Language -> Text -> Bool
-goesOn language body = T.null body || comment language body || T.take 1 body `elem` [")", "]", "}", "{"]
+goesOn language body = T.null body || comment language body || T.any (`elem` (")]}{" :: String)) (T.take 1 body)
 
 -- | A line that marks the function below it: an attribute in Rust, a
 -- decorator in Python.

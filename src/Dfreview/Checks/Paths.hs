@@ -8,13 +8,15 @@ module Dfreview.Checks.Paths
   , isReadme
   , isCodePath
   , givesSettings
+  , testPath
   ) where
 
 import Data.List (nub)
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (matches, regexI)
+import Dfreview.Regex (Regex, matches, regexI)
+import Dfreview.Workspace (skipFolders)
 import System.FilePath (takeExtension)
 
 -- | The repository paths a piece of report text names in code spans. A span
@@ -146,15 +148,37 @@ isCodePath path =
       base = if null parts then "" else last parts
    in not (isReadme path)
         && base `notElem` readmeNames
-        && not (any (`T.isSuffixOf` base) [".md", ".markdown", ".mdx", ".rst", ".adoc"])
+        && not (any (`T.isSuffixOf` base) documentEndings)
         && not ("changelog" `T.isPrefixOf` base || ".env" `T.isPrefixOf` base || ".env" `T.isSuffixOf` base)
-        && not (any (`elem` ["example", "sample", "template", "tmpl", "tpl", "dist"]) (drop 1 (T.splitOn "." base)))
-        && all (`notElem` ["docs", "doc", "example", "examples", "node_modules", "target", "dist", "build", "vendor", ".git"]) parts
+        && not (any (`elem` sampleWords) (drop 1 (T.splitOn "." base)))
+        && all (`notElem` noCodeFolders) parts
+
+-- | How the name of a document ends.
+documentEndings :: [Text]
+documentEndings = [".md", ".markdown", ".mdx", ".rst", ".adoc"]
+
+-- | The words that mark a file as a sample where one stands after a dot of
+-- its name, as in @env.sample@ and @config.example.json@.
+sampleWords :: [Text]
+sampleWords = ["example", "sample", "template", "tmpl", "tpl", "dist"]
+
+-- | The folders that hold no code of the delivery's own: documentation,
+-- examples, and those a search of the delivered code skips.
+noCodeFolders :: [Text]
+noCodeFolders = ["docs", "doc", "example", "examples"] <> map T.pack skipFolders
 
 -- | Whether a file of a delivered repository gives the code its settings
 -- rather than reads them: a workflow or another file under @.github@, a
 -- compose file or a Dockerfile, which sets a value or passes one on.
 givesSettings :: FilePath -> Bool
-givesSettings path = ".github/" `T.isPrefixOf` file || matches (regexI "(^|/)((docker-)?compose([.-][^/]*)?\\.ya?ml|([^/]*\\.)?dockerfile(\\.[^/]*)?)$") file
+givesSettings path = ".github/" `T.isPrefixOf` file || matches containerFile file
   where
     file = T.pack path
+
+-- | The path of a compose file or a Dockerfile.
+containerFile :: Regex
+containerFile = regexI "(^|/)((docker-)?compose([.-][^/]*)?\\.ya?ml|([^/]*\\.)?dockerfile(\\.[^/]*)?)$"
+
+-- | The path of a test: a file in a tests folder, or one named as a test.
+testPath :: Regex
+testPath = regexI "\\btests?/|\\.test\\.|_test\\.|\\.spec\\."
