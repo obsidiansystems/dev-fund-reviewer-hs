@@ -33,7 +33,8 @@ spec = describe "Dfreview.Sandbox.Images" $ do
     imageIdentity (toJSON [object ["Config" .= object ["Cmd" .= ("sh" :: Text)]]]) `shouldBe` Nothing
     imageIdentity (toJSON [object ["Config" .= True]]) `shouldBe` Nothing
 
-  it "gives no identity to an answer that is not one image" $ do
+  it "gives no identity to an answer that is not a list of one image" $ do
+    imageIdentity (object []) `shouldBe` Nothing
     imageIdentity (toJSON ([] :: [Value])) `shouldBe` Nothing
     imageIdentity (toJSON [object [], object []]) `shouldBe` Nothing
 

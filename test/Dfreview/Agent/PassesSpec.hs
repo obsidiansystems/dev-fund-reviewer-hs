@@ -98,8 +98,10 @@ spec = do
       recordLine notStarted{recordDetail = "not run: " <> why} `shouldBe` line
       recordLine notStarted{recordDetail = why} `shouldBe` line
 
-    it "gives the exit and the network of a run that started" $
+    it "gives the exit and the network of a run that started, and says when it timed out" $ do
       recordLine runRecord `shouldBe` "a1: cargo build on acme/widget, exit 0, with no network"
+      recordLine runRecord{recordExit = Nothing} `shouldBe` "a1: cargo build on acme/widget, exit unknown, with no network"
+      recordLine runRecord{recordExit = Just 124, recordTimedOut = True} `shouldBe` "a1: cargo build on acme/widget, exit 124, timed out, with no network"
 
   describe "set_verdict" $ do
     it "stores a verdict as not yet checked, even one the model marked as confirmed" $ do

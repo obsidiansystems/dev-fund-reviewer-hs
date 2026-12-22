@@ -90,6 +90,8 @@ spec = describe "Dfreview.Sandbox.Docker" $ do
     argsOf Test `shouldSatisfy` hasPair "-e" "YARN_CACHE_FOLDER=/w/yarn-cache"
     argsOf Test `shouldSatisfy` hasPair "-e" "YARN_ENABLE_GLOBAL_CACHE=false"
     argsOf Test `shouldSatisfy` hasPair "-e" "YARN_IGNORE_PATH=1"
+
+  it "has Yarn send no telemetry, whose host is not an approved package source" $
     argsOf Fetch `shouldSatisfy` hasPair "-e" "YARN_ENABLE_TELEMETRY=0"
 
   it "lets corepack run the package manager the plan picked, and leave package.json as it was delivered" $ do
