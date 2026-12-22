@@ -23,7 +23,7 @@ import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
 import Dfreview.Regex (Regex, allCaptures, literal, matches, regex, regexI)
 import Dfreview.Text (linesOf, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..), foldedDetail)
-import Dfreview.Types.Milestone (Target (..))
+import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 import Dfreview.Workspace (workspaceRead)
 
 -- | The root README of a delivered repository.
@@ -242,7 +242,7 @@ nameChecks :: CheckInput -> IO [Check]
 nameChecks input = do
   perRepo <- sequence [oneTarget target files | (target, Just files) <- trees]
   let placeOf name = listToMaybe [place | (_, hits) <- perRepo, Just (Just place) <- [lookup name hits]]
-  pure (concatMap fst perRepo <> reportVerdict rules trees (inputUnresolved input) [(name, placeOf name) | name <- asked])
+  pure (concatMap fst perRepo <> reportVerdict rules trees (inputUnresolved input) (contextDelivery (inputContext input)) [(name, placeOf name) | name <- asked])
   where
     rules = inputRules input
     trees = deliveredTrees input
@@ -335,11 +335,15 @@ namesVerdict rules subject source settings
 -- | The check of the settings the delivery report gives a value, each with
 -- the place in the delivered code that holds it. It is left out with no
 -- delivered repository, and when the code of one was not read, as the
--- names may be there; it is marked when a commit it read is a guess.
-reportVerdict :: Rules -> [(Target, Maybe [FilePath])] -> [Text] -> [(Text, Maybe Text)] -> [Check]
-reportVerdict rules trees unresolved settings
+-- names may be there; it is marked when a commit it read is a guess. A
+-- failed one links the first of the report's comments that names a setting
+-- the code does not.
+reportVerdict :: Rules -> [(Target, Maybe [FilePath])] -> [Text] -> [ReportComment] -> [(Text, Maybe Text)] -> [Check]
+reportVerdict rules trees unresolved comments settings
   | null trees || not (null (unreadRepos trees unresolved)) = []
-  | otherwise = [c{checkAtGuess = any (targetGuessed . fst) trees} | c <- namesVerdict rules "Delivery report" "delivery report" settings]
+  | otherwise = [c{checkAtGuess = any (targetGuessed . fst) trees, checkUrl = address} | c <- namesVerdict rules "Delivery report" "delivery report" settings]
+  where
+    address = listToMaybe [reportUrl comment | comment <- comments, any (`holdsWord` reportBody comment) (unheld settings)]
 
 -- | The sentence that settings are read by the code, given whose they are
 -- and each with the file that holds it, no longer than a fold shows of a
@@ -376,7 +380,7 @@ readByCode whose found = fromMaybe inFiles (find ((<= foldedDetail) . T.length) 
 -- so that a reader can see a hit in a comment.
 unreadVerdict :: Rules -> Target -> Readme -> [Text] -> [(Text, Maybe FilePath)] -> [Check]
 unreadVerdict rules target (Readme path text) envReads settings =
-  finding{checkUrl = Just url}
+  finding{checkUrl = Just (fileUrl target path line)}
     : [check rules "MS-NAMES" Pass (targetRepo target <> ": README settings the code reads") (readByCode "The README's other" found) | not (null found)]
   where
     unread = unheld settings
@@ -389,7 +393,6 @@ unreadVerdict rules target (Readme path text) envReads settings =
     -- the prefix with which the code reads every unread name, from the
     -- names it reads in place of the first
     prefix = find (\candidate -> all ((`elem` envReads) . (candidate <>)) unread) [T.dropEnd (T.length name) long | name <- take 1 unread, long <- longer name]
-    url = fileUrl target path <> maybe "" (("#L" <>) . T.pack . show) line
     finding = check rules "MS-NAMES" Fail (targetRepo target) detail
     detail = T.pack path <> atLine <> " tells users to set " <> sentenceList named <> readInstead
     -- the one line that holds every unread name, or the line beside each

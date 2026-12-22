@@ -6,7 +6,7 @@
 -- indentation. Nothing is parsed.
 module Dfreview.Checks.TestReads (envNames, projectNames, skippingTests, testSkips, testsVerdict) where
 
-import Data.Containers.ListUtils (nubOrd)
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.List (find, isSuffixOf)
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
@@ -35,25 +35,24 @@ data Unit = Unit
   }
 
 -- | Each name a test of these files skips or stops early without, with the
--- file and the test.
-testSkips :: (FilePath -> IO (Maybe Text)) -> [FilePath] -> IO [(Text, FilePath, Text)]
+-- file and the line that read it and the test.
+testSkips :: (FilePath -> IO (Maybe Text)) -> [FilePath] -> IO [(Text, (FilePath, Int), Text)]
 testSkips readPath paths = concat <$> mapM inFile (filter (isJust . languageOf) paths)
   where
-    inFile path = maybe [] (\text -> [(name, path, test) | (name, test) <- skippingTests path text]) <$> readPath path
+    inFile path = maybe [] (\text -> [(name, (path, line), test) | (name, line, test) <- skippingTests path text]) <$> readPath path
 
 -- | The check of the names a delivered repository's tests skip or stop
--- early without, given those the docs do not give, each with its tests by
--- file, and the first of those files as its address. The detail names the
--- tests where it fits in what the comment shows of it (a fold, for a check
--- at a guessed commit); otherwise it counts them by file, and where that
--- does not fit either, in all.
-testsVerdict :: Rules -> Target -> [(Text, FilePath, Text)] -> [Check]
-testsVerdict _ _ [] = []
-testsVerdict rules target skips@((_, first, _) : _) =
-  [(check rules "MS-NAMES" Fail (targetRepo target <> ": environment its tests read") detail){checkUrl = Just (fileUrl target first)}]
+-- early without, given those the docs do not give, each with the file and
+-- the line that read it and the test, and the first of those lines as its
+-- address. The detail names the tests where it fits in what the comment
+-- shows of it (a fold, for a check at a guessed commit); otherwise it
+-- counts them by file, and where that does not fit either, in all.
+testsVerdict :: Rules -> Target -> [(Text, (FilePath, Int), Text)] -> [Check]
+testsVerdict rules target skips =
+  [(check rules "MS-NAMES" Fail (targetRepo target <> ": environment its tests read") detail){checkUrl = Just (fileUrl target path (Just line))} | (_, (path, line), _) <- take 1 skips]
   where
     names = nubOrd [name | (name, _, _) <- skips]
-    tests = nubOrd [(path, test) | (_, path, test) <- skips]
+    tests = nubOrd [(path, test) | (_, (path, _), test) <- skips]
     several = length names > 1
     them = if several then "them" else "it"
     shown = if targetGuessed target then foldedDetail else findingDetail
@@ -63,7 +62,7 @@ testsVerdict rules target skips@((_, first, _) : _) =
     notGiven = ", and neither the README nor the delivery report names " <> them <> ". Without " <> them <> (if length tests == 1 then " the test skips or stops early, so a reader who follows those docs does not run it." else " they skip or stop early, so a reader who follows those docs does not run them.")
     testsOf named name = name <> " is needed by " <> T.intercalate " and " [plural (length found) "test" <> " of " <> T.pack path <> (if named then " (" <> T.intercalate ", " found <> ")" else "") | path <- nubOrd (map fst needing), let found = [test | (path', test) <- needing, path' == path]]
       where
-        needing = [(path, test) | (other, path, test) <- skips, other == name]
+        needing = [(path, test) | (other, (path, _), test) <- skips, other == name]
 
 -- | The language of a file whose tests are read: Rust, JavaScript or
 -- TypeScript, a Go test file, or a Python file of tests.
@@ -79,11 +78,12 @@ languageOf path
 scriptEndings :: [FilePath]
 scriptEndings = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]
 
--- | Each name a test of a file skips or stops early without, with the
--- test's name: the test reads the name, and a line of the read's
--- statement or the next returns with nothing or skips. Names a toolchain
--- or a CI service sets or reads by itself are left out.
-skippingTests :: FilePath -> Text -> [(Text, Text)]
+-- | Each name a test of a file skips or stops early without, with the line
+-- of the first such read and the test's name: the test reads the name, and
+-- a line of the read's statement or the next returns with nothing or
+-- skips. Names a toolchain or a CI service sets or reads by itself are
+-- left out.
+skippingTests :: FilePath -> Text -> [(Text, Int, Text)]
 skippingTests path text = case languageOf path of
   Just language
     | matches envRead text -> skippingIn language (zip [0 ..] (rowsOf text))
@@ -91,8 +91,8 @@ skippingTests path text = case languageOf path of
 
 -- | 'skippingTests' for the lines of a file of a language, each with its
 -- number, counted from 0.
-skippingIn :: Language -> [(Int, (Int, Text))] -> [(Text, Text)]
-skippingIn language indexed = nubOrd [(name, unitName test) | (k, name) <- envReads, Just test <- [within k], stops test k]
+skippingIn :: Language -> [(Int, (Int, Text))] -> [(Text, Int, Text)]
+skippingIn language indexed = nubOrdOn (\(name, _, test) -> (name, test)) [(name, k + 1, unitName test) | (k, name) <- envReads, Just test <- [within k], stops test k]
   where
     found = units language (map snd indexed)
     within k = listToMaybe (reverse [unit | unit <- found, unitTest unit, unitFrom unit <= k, k < unitEnd unit])

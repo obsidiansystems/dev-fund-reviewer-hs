@@ -113,7 +113,7 @@ licenseChecks rules trees = concatMap one trees
        in case licenseFile files of
             Just file ->
               [ (check rules "MS-LICENSE" Pass repo (T.pack file <> " is in " <> repo <> " at " <> short <> "."))
-                  { checkUrl = Just (fileUrl target file)
+                  { checkUrl = Just (fileUrl target file Nothing)
                   }
               ]
             Nothing ->

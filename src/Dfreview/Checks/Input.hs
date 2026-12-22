@@ -44,6 +44,7 @@ deliveredTrees input =
 unreadRepos :: [(Target, Maybe [FilePath])] -> [Text] -> [Text]
 unreadRepos trees unresolved = [targetRepo target | (target, Nothing) <- trees] <> unresolved
 
--- | GitHub's page of a file at the delivered commit.
-fileUrl :: Target -> FilePath -> Text
-fileUrl target path = "https://github.com/" <> targetRepo target <> "/blob/" <> targetSha target <> "/" <> T.pack path
+-- | GitHub's page of a file at the delivered commit, at a line of it when
+-- one is given.
+fileUrl :: Target -> FilePath -> Maybe Int -> Text
+fileUrl target path line = "https://github.com/" <> targetRepo target <> "/blob/" <> targetSha target <> "/" <> T.pack path <> maybe "" (("#L" <>) . T.pack . show) line

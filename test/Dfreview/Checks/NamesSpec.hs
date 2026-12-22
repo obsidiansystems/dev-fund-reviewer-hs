@@ -4,10 +4,11 @@ module Dfreview.Checks.NamesSpec (spec) where
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Checks.Names (Readme (..), assignedNames, firstReads, holdsWord, namesVerdict, reportVerdict, settingNames, undocumented, unreadVerdict)
 import Dfreview.Config.Rules (Rule (..))
 import Dfreview.Types.Check (Check (..), Severity (..))
-import Dfreview.Types.Milestone (Target (..))
+import Dfreview.Types.Milestone (ReportComment (..), Target (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
@@ -70,10 +71,12 @@ spec = do
       map checkDetail (namesVerdict Map.empty "Delivery report" "delivery report" [("LEDGER_URL", Just "src/config.rs of acme/sdk"), ("LEDGER_TOKEN", Nothing)])
         `shouldBe` ["The delivery report tells users to set LEDGER_TOKEN, which the delivered code does not name."]
   describe "reportVerdict" $
-    it "gives no check with no delivered repository or where the code of one was not read, and marks the check where a commit it read is a guess" $ do
-      let marks trees unresolved = map checkAtGuess (reportVerdict Map.empty trees unresolved [("LEDGER_URL", Just "src/config.rs of acme/sdk")])
+    it "gives no check with no delivered repository or where the code of one was not read, marks the check where a commit it read is a guess, and links the comment that names a setting the code does not" $ do
+      let marks trees unresolved = map checkAtGuess (reportVerdict Map.empty trees unresolved [] [("LEDGER_URL", Just "src/config.rs of acme/sdk")])
+          comment name = ReportComment{reportId = 1, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "#" <> name, reportBody = "Set `" <> name <> "=...`."}
       [marks [] [], marks [(sdk, Just []), (sdk, Nothing)] [], marks [(sdk, Just [])] ["acme/cli"], marks [(sdk, Just [])] [], marks [(sdk, Just []), (sdk{targetGuessed = True}, Just [])] []]
         `shouldBe` [[], [], [], [False], [True]]
+      map checkUrl (reportVerdict Map.empty [(sdk, Just [])] [] (map comment ["LEDGER_URL", "LEDGER_TOKEN"]) [("LEDGER_URL", Just "src/config.rs of acme/sdk"), ("LEDGER_TOKEN", Nothing)]) `shouldBe` [Just "#LEDGER_TOKEN"]
   describe "unreadVerdict" $ do
     let rules = Map.singleton "MS-NAMES" (Rule{ruleId = "MS-NAMES", ruleSeverity = Major, ruleTitle = "Settings"})
         verdict envReads = unreadVerdict rules sdk (Readme "README.md" "# SDK\n\nLive tests read `CANTON_TEST_ENDPOINT` / `CANTON_TEST_TOKEN_URL` / `PARTY` / `LICENSING_PKG`.\n") envReads
