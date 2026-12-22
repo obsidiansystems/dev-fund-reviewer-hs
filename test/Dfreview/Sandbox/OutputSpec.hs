@@ -243,6 +243,136 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "fails code that does not compile, though its source names what the test environment does not have" $
       fst (ended 2 "src/client.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.\n12     if (err.code === 'ENOTFOUND') {") `shouldBe` Fail
 
+    it "cannot verify a workspace's vitest tests that each could not reach a LocalNet port, in vitest's colours" $ do
+      let failedTest name = "packages/ledger test: \ESC[31m\ESC[1m\ESC[7m FAIL \ESC[27m\ESC[22m\ESC[39m test/ledger.test.ts\ESC[2m > \ESC[22mledger\ESC[2m > \ESC[22m" <> name
+          workspace =
+            T.unlines
+              [ "packages/ledger test: \ESC[31m⎯⎯⎯⎯⎯⎯⎯\ESC[1m\ESC[7m Failed Tests 2 \ESC[27m\ESC[22m⎯⎯⎯⎯⎯⎯⎯\ESC[39m"
+              , failedTest "submits"
+              , "packages/codec test:  Test Files  1 passed (1)"
+              , failedTest "closes"
+              , "packages/ledger test: \ESC[31m\ESC[1mError\ESC[22m: connect ECONNREFUSED 127.0.0.1:3975\ESC[39m"
+              , "packages/codec test:       Tests  3 passed (3)"
+              , "packages/ledger test: \ESC[31m\ESC[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\ESC[22m\ESC[39m"
+              , "packages/ledger test:       Tests  2 failed | 1 passed (3)"
+              ]
+      ended 1 workspace
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: Error: connect ECONNREFUSED 127.0.0.1:3975")
+
+    it "cannot verify jest tests that each could not reach a LocalNet port, whatever jest warned of and a file's console printed" $ do
+      let jest =
+            T.unlines
+              [ "● Validation Warning:"
+              , "  Unknown option \"testTimeouts\" with value 10000 was found."
+              , "● Deprecation Warning:"
+              , "  Option \"testURL\" was replaced by passing the URL via \"testEnvironmentOptions.url\"."
+              , "FAIL test/ledger.test.ts"
+              , "  ● Console"
+              , "    console.warn"
+              , "      CANTON_TOKEN not set; the live ledger test returns early"
+              , "  ● ledger › submits"
+              , ""
+              , "    connect ECONNREFUSED 127.0.0.1:3975"
+              , ""
+              , "  ● Console › closes"
+              , ""
+              , "    connect ECONNREFUSED 127.0.0.1:3975"
+              , ""
+              , "Tests:       2 failed, 1 passed, 3 total"
+              ]
+      ended 1 jest
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: connect ECONNREFUSED 127.0.0.1:3975")
+
+    it "fails a mocha test that failed for a reason of its own beside jest tests that each lacked a node, though jest repeated their reports" $ do
+      let repeated =
+            T.unlines
+              [ "FAIL test/ledger.test.ts"
+              , "  ● ledger › submits"
+              , "    connect ECONNREFUSED 127.0.0.1:3975"
+              , "Summary of all failing tests"
+              , "FAIL test/ledger.test.ts"
+              , "  ● ledger › submits"
+              , "    connect ECONNREFUSED 127.0.0.1:3975"
+              , "Test Suites: 1 failed, 24 passed, 25 total"
+              , "Tests:       1 failed, 80 passed, 81 total"
+              , "  12 passing"
+              , "  1 failing"
+              , "  1) amount"
+              , "       rounds:"
+              , "     AssertionError: expected '1.0' to equal '1.0000000000'"
+              ]
+      fst (ended 1 repeated) `shouldBe` Fail
+
+    it "fails a test for its own check, though its name, its source or its stack trace holds the words of a need" $ do
+      let vitest =
+            [ " FAIL  test/participant-unavailable.test.ts > client > gives up when the participant is unavailable"
+            , "AssertionError: expected 3 to be 2 // Object.is equality"
+            , " ❯ test/participant-unavailable.test.ts:9:17"
+            , "      8|   server.refuse('connect ECONNREFUSED 127.0.0.1:3975')"
+            , "      9|   expect(tries).toBe(2)"
+            , "      Tests  1 failed (1)"
+            ]
+          jest =
+            [ "  ● client › gives up when the participant is unavailable"
+            , "    expect(received).toBe(expected) // Object.is equality"
+            , "       8 |   server.refuse('connect ECONNREFUSED 127.0.0.1:3975')"
+            , "    >  9 |   expect(tries).toBe(2) // the participant stays unavailable"
+            , "      at Object.<anonymous> (test/participant-unavailable.test.ts:9:17)"
+            , "PASS test/participant/unavailable.test.ts"
+            , "Tests:       1 failed, 1 passed, 2 total"
+            ]
+      map (fst . ended 1 . T.unlines) [vitest, jest] `shouldBe` replicate 2 Fail
+
+    it "fails a vitest or jest test file that failed outside its tests for a reason of its own, beside a test that lacked a node, and cannot verify one that lacked a node too" $ do
+      let vitest =
+            T.unlines
+              [ " FAIL  test/codec.test.ts [ test/codec.test.ts ]"
+              , "ReferenceError: amount is not defined"
+              , "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯"
+              , " FAIL  test/ledger.test.ts > ledger > submits"
+              , "Error: connect ECONNREFUSED 127.0.0.1:3975"
+              , "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯"
+              , " Test Files  2 failed (2)"
+              , "      Tests  1 failed | 4 passed (5)"
+              ]
+          jest =
+            T.unlines
+              [ "FAIL test/codec.test.ts"
+              , "  ● Test suite failed to run"
+              , "    Cannot find module './amount' from 'test/codec.test.ts'"
+              , "FAIL test/participant/unavailable.test.ts"
+              , "  ● participant › comes back"
+              , "    connect ECONNREFUSED 127.0.0.1:3975"
+              , "Tests:       1 failed, 4 passed, 5 total"
+              ]
+      fst (ended 1 vitest) `shouldBe` Fail
+      fst (ended 1 jest) `shouldBe` Fail
+      fst (ended 1 (T.replace "ReferenceError: amount is not defined" "Error: connect ECONNREFUSED 127.0.0.1:3975" vitest)) `shouldBe` Unverified
+
+    let rejected = "src/client.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'."
+        lackedNode = "⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  test/ledger.test.ts > ledger > submits\nError: connect ECONNREFUSED 127.0.0.1:3975\n      Tests  1 failed | 4 passed (5)"
+
+    it "fails a Node build that does not compile, though the tests after it each lacked a node" $
+      ended 1 ("[dfreview] build exited 0\n" <> rejected <> "\n[dfreview] build exited 2\n" <> lackedNode)
+        `shouldBe` (Fail, "the delivered code did not compile: " <> rejected)
+
+    it "cannot verify tests that each lacked a node after a Node build that failed without a compiler's error, or that ended well in spite of one, and says when docker killed a process of the run" $ do
+      fst (ended 1 ("Error: getaddrinfo EAI_AGAIN fonts.example.org\n[dfreview] build exited 1\nstdout | test/config.test.ts > config > rejects a broken file\nSyntaxError: Unexpected end of JSON input\n" <> lackedNode)) `shouldBe` Unverified
+      fst (ended 1 (rejected <> "\n[dfreview] build exited 0\n" <> lackedNode)) `shouldBe` Unverified
+      killed 1 (rejected <> "\n[dfreview] build exited 0\n" <> lackedNode)
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: Error: connect ECONNREFUSED 127.0.0.1:3975; docker killed a process of the run for its memory")
+      killed 1 ("Killed\n[dfreview] build exited 137\n" <> lackedNode)
+        `shouldBe` (Unverified, "the run was stopped when it used all the memory one container has")
+
+    it "fails tests that a summary counts with no report of their own, whatever the log says they needed" $
+      fst (ended 1 "Cannot connect to the Docker daemon at unix:///var/run/docker.sock\nTests:       2 failed, 2 total") `shouldBe` Fail
+
+    it "cannot verify a test that LocalNet refused for want of credentials, or one whose assertion holds the refusal it met, and fails one that names a LocalNet port for a reason of its own" $ do
+      let failing failure = " FAIL  test/ledger.test.ts > ledger > submits\n" <> failure <> "\n      Tests  1 failed (1)"
+      fst (endedOn Localnet 1 (failing "Error: 401 Unauthorized at http://localhost:3975/v2/state/ledger-end")) `shouldBe` Unverified
+      fst (ended 1 (failing "AssertionError: expected Error: connect ECONNREFUSED 127.0.0.1:3975 to be null")) `shouldBe` Unverified
+      fst (ended 1 (failing "AssertionError: expected 'http://localhost:3975' to be 'http://localhost:2975'")) `shouldBe` Fail
+
   describe "a container docker did not start" $ do
     let refusal = "Unable to find image 'sha256:0123' locally\ndocker: Error response from daemon: pull access denied for sha256, repository does not exist.\nSee 'docker run --help'.\n"
 

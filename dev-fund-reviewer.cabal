@@ -224,6 +224,7 @@ library
     Dfreview.Sandbox.Output.Counts.Skip
     Dfreview.Sandbox.Output.Counts.Summary
     Dfreview.Sandbox.Output.Needs
+    Dfreview.Sandbox.Output.Reports
     Dfreview.Sandbox.Plan
     Dfreview.Sandbox.Plan.Common
     Dfreview.Sandbox.Plan.Daml

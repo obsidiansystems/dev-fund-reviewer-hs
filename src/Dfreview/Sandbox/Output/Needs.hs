@@ -1,17 +1,27 @@
 -- | What a failed run needed that the test environment does not give, and
 -- the line of its log that shows it: a running Canton node, Docker, a
 -- browser, credentials, the network or any other service.
+--
+-- Once tests are counted as failed, a need is read in each failed test's
+-- own report ("Dfreview.Sandbox.Output.Reports"), and it stands only when
+-- every report shows one: a need that a passing test printed, or one beside
+-- a test that failed for a reason of its own, excuses nothing. A log that
+-- reports on fewer tests than failed, as one of a runner whose reports are
+-- not read, shows no need, and its failed tests stand.
 module Dfreview.Sandbox.Output.Needs
   ( Need (..)
+  , testsNeed
   , logNeed
   ) where
 
+import Control.Monad (guard)
 import Data.List (find, tails)
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Sandbox.Localnet.Attach (loopbackNames)
+import Dfreview.Sandbox.Output.Reports (Report (..), failedReports)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.Sandbox (Network (..))
 
@@ -23,6 +33,30 @@ data Need = Need
   -- ^ The line of the log that shows it.
   }
   deriving stock (Eq, Show)
+
+-- | The need that the first failed test's report shows, when the report of
+-- every failed test shows one, given the network, how many tests failed and
+-- the log without its colour codes. A report that several failed tests
+-- share is read once, so that a log takes a time that grows with its
+-- length.
+testsNeed :: Network -> Int -> Text -> Maybe Need
+testsNeed network failed logText = do
+  guard (sum (map reportTests reports) >= failed)
+  listToMaybe =<< traverse (reportNeed network) reports
+  where
+    reports = failedReports (linesOf logText)
+
+-- | The need that a failed test's report shows. The line that names the
+-- test is not in its report, and those of 'whereItFailed' are not read: a
+-- test of what a client does when no node answers can have the words of a
+-- need there, whatever made it fail.
+reportNeed :: Network -> Report -> Maybe Need
+reportNeed network = needIn network . filter (not . matches whereItFailed) . reportLines
+
+-- | A line that shows where a test failed: one of its source, after its
+-- number, as vitest and jest print them, or one of a stack trace.
+whereItFailed :: Regex
+whereItFailed = regex "^\\s*(?:(?:> *)?\\d+ ?\\||at |❯ )"
 
 -- | The need that a whole log shows, given the network and the log without
 -- its colour codes. Of several, 'needIn' says which.

@@ -1,13 +1,15 @@
--- | Which need a log shows, by the words of what lacked it on each network.
+-- | Which need a log shows, by the words of what lacked it on each network
+-- and by the reports of its failed tests.
 module Dfreview.Sandbox.Output.NeedsSpec (spec) where
 
 import Data.Foldable (forM_)
-import Dfreview.Sandbox.Output.Needs (Need (..), logNeed)
+import Data.Text qualified as T
+import Dfreview.Sandbox.Output.Needs (Need (..), logNeed, testsNeed)
 import Dfreview.Types.Sandbox (Network (..))
 import Test.Hspec
 
 spec :: Spec
-spec =
+spec = do
   describe "logNeed" $ do
     let needed need line = logNeed Offline line `shouldBe` Just Need{needWhat = need, needLine = line}
 
@@ -101,3 +103,9 @@ spec =
       shown Localnet "7575" `shouldBe` replicate 5 (Just "a running Canton node")
       shown Offline "8080" `shouldBe` replicate 5 (Just "a running service")
       shown Localnet "8080" `shouldBe` replicate 5 (Just "a running service")
+
+  describe "testsNeed" $
+    it "reads no need that was printed after the report of a failed vitest or jest test" $ do
+      let refused = "Error: connect ECONNREFUSED 127.0.0.1:3975"
+      testsNeed Offline 1 (T.unlines [" FAIL  test/codec.test.ts > codec > rounds", "AssertionError: expected '1.0' to be '1.0000000000'", "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯", "⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯", refused, "      Tests  1 failed (1)"]) `shouldBe` Nothing
+      testsNeed Offline 1 (T.unlines ["FAIL test/codec.test.ts", "  ● codec › rounds", "    expect(received).toBe(expected)", "Test Suites: 1 failed, 1 total", "Tests:       1 failed, 1 total", refused]) `shouldBe` Nothing
