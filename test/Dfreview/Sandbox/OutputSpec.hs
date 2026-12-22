@@ -643,6 +643,24 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 1 gradle
         `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: " <> nodeRefused)
 
+    it "cannot verify ScalaTest tests that each lacked a node or the network, a suite that stopped among them" $ do
+      let scala =
+            T.unlines
+              [ "[info] LedgerSpec:"
+              , "[info] - should submit through the client *** FAILED ***"
+              , "[info]   java.lang.IllegalStateException: could not submit the command"
+              , "[info]   ..."
+              , "[info]   Cause: " <> nodeRefused
+              , "[info]   ..."
+              , "[info] com.acme.RegistrySpec *** ABORTED ***"
+              , "[info]   java.net.UnknownHostException: registry.example.com: Name or service not known"
+              , "[info]   ..."
+              , "[info] Suites: completed 1, aborted 1"
+              , "[info] Tests: succeeded 1, failed 1, canceled 0, ignored 0, pending 0"
+              ]
+      ended 1 scala
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: Cause: " <> nodeRefused)
+
     let rejected = "src/client.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'."
         lackedNode = "⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  test/ledger.test.ts > ledger > submits\nError: connect ECONNREFUSED 127.0.0.1:3975\n      Tests  1 failed | 4 passed (5)"
 

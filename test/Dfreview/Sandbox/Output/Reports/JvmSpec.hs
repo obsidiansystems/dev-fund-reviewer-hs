@@ -2,7 +2,7 @@
 module Dfreview.Sandbox.Output.Reports.JvmSpec (spec) where
 
 import Dfreview.Sandbox.Output.Reports.Common (ofOne)
-import Dfreview.Sandbox.Output.Reports.Jvm (gradleReports, surefireReports)
+import Dfreview.Sandbox.Output.Reports.Jvm (gradleReports, scalaTestReports, surefireReports)
 import Test.Hspec
 
 spec :: Spec
@@ -45,4 +45,26 @@ spec = do
         ]
         `shouldBe` [ ofOne ["    io.grpc.StatusRuntimeException: UNAVAILABLE: io exception", "", "        Caused by:", "        java.net.ConnectException: finishConnect(..) failed: Connection refused", ""]
                    , ofOne ["    org.opentest4j.AssertionFailedError: expected: <3> but was: <2>", ""]
+                   ]
+
+  describe "scalaTestReports" $
+    it "reads the first line and the causes of each failed test and of a suite that stopped, and not what a test printed, the next scope's name or a canceled test's cause" $
+      scalaTestReports
+        [ "[info] - should say that the participant is unreachable *** FAILED ***"
+        , "CANTON_TOKEN is not set; the live test returns early"
+        , "[info]   org.scalatest.exceptions.TestFailedException was thrown. (LedgerSpec.scala:22)"
+        , "[info]   when the participant is unavailable"
+        , "[info]   - should answer from the cache !!! CANCELED !!!"
+        , "[info]     no node to stop (LedgerSpec.scala:30)"
+        , "[info]     Cause: java.net.ConnectException: finishConnect(..) failed: Connection refused"
+        , "[info] com.acme.WalletSpec *** ABORTED ***"
+        , "[info]   java.lang.IllegalStateException: could not open the wallet"
+        , "[info]   ..."
+        , "[info]   Cause: io.grpc.StatusRuntimeException: UNAVAILABLE: io exception"
+        , "[info]   ..."
+        , "[info]   Cause: java.net.ConnectException: finishConnect(..) failed: Connection refused"
+        , "[info] *** 1 SUITE ABORTED ***"
+        ]
+        `shouldBe` [ ofOne ["  org.scalatest.exceptions.TestFailedException was thrown. (LedgerSpec.scala:22)"]
+                   , ofOne ["  java.lang.IllegalStateException: could not open the wallet", "  Cause: io.grpc.StatusRuntimeException: UNAVAILABLE: io exception", "  Cause: java.net.ConnectException: finishConnect(..) failed: Connection refused"]
                    ]
