@@ -12,7 +12,7 @@ import Dfreview.GitHub (Issue (..))
 import Dfreview.Grantees (CommitAuthor (..), grantOrganizations, granteeSet)
 import Dfreview.Types.Milestone (SpecSource (..))
 import Dfreview.Types.Milestone qualified as M
-import Dfreview.Types.People (FundLists (..), ListsSource (..), People (..), Person (..), Role (..), noTagging)
+import Dfreview.Types.People (FundLists (..), Grant (..), ListsSource (..), People (..), Person (..), Role (..), noTagging)
 import Dfreview.Types.State (emptyState)
 import Test.Hspec
 
@@ -40,6 +40,20 @@ milestone =
     , M.specChampionLines = []
     , M.specOrganization = Just "Acme Labs"
     , M.specNotes = []
+    }
+
+-- | The proposal of a pull request that is not merged.
+openProposal :: M.Proposal
+openProposal =
+  M.Proposal
+    { M.proposalPr = 12
+    , M.proposalPath = "proposals/acme.md"
+    , M.proposalCommit = "abc123"
+    , M.proposalText = ""
+    , M.proposalAuthor = "alice-dev"
+    , M.proposalMergedAt = Nothing
+    , M.proposalSection = Nothing
+    , M.proposalParts = []
     }
 
 -- | The milestone's issue, opened by this login.
@@ -76,6 +90,12 @@ spec = do
       let grantees author = granteeSet (emptyState 7) lists (grantOrganizations milestone lists) Nothing (issueBy author) []
       grantees "acme-reviewer" `shouldBe` ["acme-reviewer"]
       grantees "other-reviewer" `shouldBe` []
+
+  describe "grantOrganizations" $
+    it "reads those grantees.yml lists for the PR of a proposal that names none, also before the PR is merged" $ do
+      let entry pr = Grant{grantPr = pr, grantLogins = [], grantOrgs = ["Acme"]}
+          organizations pr = grantOrganizations milestone{M.specProposal = Just openProposal, M.specOrganization = Nothing} lists{listsGrants = [entry pr]}
+      map organizations [12, 13] `shouldBe` [["Acme"], []]
   where
     -- A page of GitHub's list of a pull request's commits, each commit cut to
     -- its sha and the account GitHub links to its author.

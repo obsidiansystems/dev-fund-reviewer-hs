@@ -22,10 +22,14 @@ spec = do
     it "writes an empty list too, so the workflow's condition sees it" $
       outputJson [] `shouldBe` "[]"
 
-  describe "dailyRuns" $
+  describe "dailyRuns" $ do
     it "skips an issue that could not be read, with an error on one line that names it, and starts the others" $
       dailyRuns [Right (changed 7), Left (8, "user error (GitHub answered 502: Bad Gateway)\r\n::warning::a second line"), Right (changed 9)]
         `shouldBe` ([daily 7, daily 9], ["::error::Daily pass: issue 8 is skipped, as it could not be read: user error (GitHub answered 502: Bad Gateway)"])
+
+    it "starts no review of an issue without a report, and at most 50 in all" $ do
+      dailyRuns [Right (changed 7){whoReported = False}, Right (changed 9)] `shouldBe` ([daily 9], [])
+      dailyRuns (map (Right . changed) [1 .. 51]) `shouldBe` (map daily [1 .. 50], [])
 
   describe "readFailure" $
     it "lets an interrupt stop the pass, and takes any other exception for a failed read" $

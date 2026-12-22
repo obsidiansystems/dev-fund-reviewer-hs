@@ -89,10 +89,18 @@ spec = do
       commentLooksLikeReport oneLinkReport `shouldBe` True
     it "refuses a short comment, even with two links" $
       commentLooksLikeReport "Delivered: https://github.com/acme/sdk and https://acme.example/report." `shouldBe` False
+    it "takes a comment from 301 characters on" $ do
+      let ofLength n = T.take n ("Delivered: https://github.com/acme/sdk " <> T.replicate 300 "x")
+      map (commentLooksLikeReport . ofLength) [300, 301] `shouldBe` [False, True]
+    it "refuses a comment that quotes someone else, and one whose only link leads to no web page" $ do
+      commentLooksLikeReport ("Originally posted by @someone\n" <> oneLinkReport) `shouldBe` False
+      commentLooksLikeReport (T.replace "https://github.com/acme/sdk/tree/v1.2.0" "[docs/guide.md](docs/guide.md)" oneLinkReport) `shouldBe` False
     it "takes the words a comment uses for its delivery, such as milestone 2 and submission" $ do
       commentLooksLikeReport plain `shouldBe` False
       commentLooksLikeReport (plain <> "This closes milestone 2.") `shouldBe` True
       commentLooksLikeReport (plain <> "I changed the submission now.") `shouldBe` True
+      let others = ["delivery", "deliverables", "submitting", "evidences", "complete", "release", "published", "acceptance criteria", "documentation of", "available at", "available here"]
+      filter (not . commentLooksLikeReport . (plain <>)) others `shouldBe` []
     it "takes every delivery word that an issue body needs, such as merged" $ do
       commentLooksLikeReport (plain <> "The scanner is live.") `shouldBe` True
       commentLooksLikeReport (plain <> "The fix is merged.") `shouldBe` True
@@ -142,8 +150,9 @@ spec = do
     let isGrantee login = login `elem` ["acme", "alice"]
         bob = comment 11 "bob" "2026-01-05T10:00:00Z" sampleReport
 
-    it "takes an account outside the grantee set whose report the review would read once the account is in it" $
+    it "takes an account outside the grantee set whose report, a comment or the issue body, the review would read once the account is in it" $ do
       postedReport isGrantee (issue "someone" "Nothing here.") [bob] "bob" `shouldBe` True
+      postedReport isGrantee (issue "Bob" sampleReport) [] "BOB" `shouldBe` True
 
     it "refuses one whose report the review would not read, since a grantee's issue body is the report" $
       postedReport isGrantee (issue "acme" sampleReport) [bob] "bob" `shouldBe` False

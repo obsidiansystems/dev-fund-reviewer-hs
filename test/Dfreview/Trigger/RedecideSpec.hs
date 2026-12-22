@@ -73,6 +73,8 @@ spec = describe "redecide" $ do
       `shouldBe` start ByReportEdit (Just "grantee") True False Nothing
     redecide baseWho{whoCouldBeReport = const False} ByReport (Just "grantee") (Just (100, "A question.")) Review
       `shouldBe` refuse CodeNotReport "The comment is not a delivery report." Nothing
+    redecide baseWho{whoCouldBeReport = const False} ByReportEdit (Just "reviewer") (Just (100, "A question.")) Review
+      `shouldBe` refuse CodeNotReport "The comment is not a delivery report." Nothing
 
   it "decides a listed reviewer's edit of the grantee's report again as an uncharged run" $
     redecide baseWho ByReportEdit (Just "reviewer") Nothing Review
