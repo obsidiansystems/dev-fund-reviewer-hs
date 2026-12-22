@@ -49,6 +49,9 @@ spec = do
     it "accepts a Not met that also cites a claim with a location" $
       verdict NotMet [notFoundClaim, observedClaim] `shouldBe` Right ()
 
+    it "accepts a Partly met that also cites a claim with a location" $
+      verdict Partly [notFoundClaim, observedClaim] `shouldBe` Right ()
+
     it "refuses a Partly met that cites a reason the review could not run" $
       verdict Partly [runLimitClaim, observedClaim] `shouldSatisfy` refused
 
@@ -90,6 +93,9 @@ spec = do
 
     it "accepts a heads-up with a fact and what was checked" $
       headsUp [reportClaim] (Just "the report was read") `shouldBe` Right ()
+
+    it "accepts a heads-up that cites the task text beside a fact" $
+      headsUp [specClaim, reportClaim] (Just "the report was read") `shouldBe` Right ()
 
     it "refuses a reason with a link" $
       verdictWith Met [observedClaim] "the file is at https://example.org" `shouldSatisfy` refused

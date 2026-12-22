@@ -21,9 +21,9 @@ spec = describe "trustOfUrl" $ do
     trustOfUrl parties delivered "https://github.com/thirdparty/lib/raw/main/src/lib.rs"
       `shouldBe` Independent
 
-  it "is Independent for a listed owner's file, the owner written with capitals" $
-    trustOfUrl parties delivered "https://github.com/ThirdParty/lib/blob/main/src/lib.rs"
-      `shouldBe` Independent
+  it "is Independent for a listed owner's file, the owner written with capitals in the address or in the list" $ do
+    trustOfUrl parties delivered "https://github.com/ThirdParty/lib/blob/main/src/lib.rs" `shouldBe` Independent
+    trustOfUrl (ThirdParties ["ThirdParty"] []) delivered "https://github.com/thirdparty/lib/blob/main/src/lib.rs" `shouldBe` Independent
 
   it "is Independent for a listed owner's release" $
     trustOfUrl parties delivered "https://github.com/thirdparty/lib/releases/tag/v1.0.0"
@@ -37,9 +37,10 @@ spec = describe "trustOfUrl" $ do
     trustOfUrl parties delivered "https://github.com/stranger/lib/blob/main/src/lib.rs"
       `shouldBe` Web
 
-  it "is Web for a listed owner's page that is not a file or a release" $
-    trustOfUrl parties delivered "https://github.com/thirdparty/lib/tree/main"
-      `shouldBe` Web
+  it "is Web for a listed owner's page that is not a file or a release by its tag" $ do
+    trustOfUrl parties delivered "https://github.com/thirdparty/lib" `shouldBe` Web
+    trustOfUrl parties delivered "https://github.com/thirdparty/lib/tree/main" `shouldBe` Web
+    trustOfUrl parties delivered "https://github.com/thirdparty/lib/releases/latest" `shouldBe` Web
 
   it "is Web for a listed owner's file over http" $
     trustOfUrl parties delivered "http://github.com/thirdparty/lib/blob/main/src/lib.rs"

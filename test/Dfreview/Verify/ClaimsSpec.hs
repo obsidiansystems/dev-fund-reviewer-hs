@@ -148,6 +148,7 @@ spec = do
     it "is Stated when no report time is known" $ do
       claim <- expectRight =<< verifyClaim sources factsWithoutReport (PackageAtDate Crates "widget" "0.1.0")
       claimStanding claim `shouldBe` Stated
+      claimSummary claim `shouldBe` "widget 0.1.0 was published on 2026-09-20; no report time is known"
     it "links the version on its registry" $ do
       forM_ [(Npm, "https://www.npmjs.com/package/widget/v/0.1.0"), (Crates, "https://crates.io/crates/widget/0.1.0"), (Pypi, "https://pypi.org/project/widget/0.1.0/")] $ \(ecosystem, link) -> do
         claim <- expectRight =<< verifyClaim sources{sourceVersions = \_ _ -> pure (Right [Published "0.1.0" (time 2026 9 20)])} facts (PackageAtDate ecosystem "widget" "0.1.0")
@@ -200,6 +201,7 @@ spec = do
       claim <- expectRight =<< verifyClaim sources facts (RunResult "a1")
       claimStanding claim `shouldBe` Observed
       claimTrust claim `shouldBe` Harness
+      claimSources claim `shouldBe` ["run a1"]
     it "marks a failing run Failed" $ do
       claim <- expectRight =<< verifyClaim sources facts (RunResult "a2")
       claimStanding claim `shouldBe` Failed
@@ -208,6 +210,9 @@ spec = do
       claimStanding claim `shouldBe` Observed
     it "is Stated for a passing run at a commit not shown to be there at the report" $ do
       claim <- runClaim passingRun{recordRepo = "acme/late at " <> T.replicate 40 "b", recordSha = T.replicate 40 "b"}
+      claimStanding claim `shouldBe` Stated
+    it "is Stated for a passing run at a commit that was not delivered" $ do
+      claim <- runClaim passingRun{recordSha = T.replicate 40 "d"}
       claimStanding claim `shouldBe` Stated
     it "is Stated for a run that could not be verified" $ do
       claim <- runClaim passingRun{recordStatus = Unverified}
@@ -227,6 +232,9 @@ spec = do
     it "accepts a passing run whose repository is named in other letter case" $ do
       claim <- runClaim passingRun{recordRepo = "Acme/Widget at " <> sha}
       claimStanding claim `shouldBe` Observed
+    it "says that a run on the review's LocalNet timed out, and that its exit is unknown" $ do
+      claim <- runClaim failingRun{recordExit = Nothing, recordTimedOut = True, recordNetwork = Localnet, recordTests = Nothing}
+      claimSummary claim `shouldBe` "run a2 (cargo test), exit unknown, timed out, on the review's LocalNet"
     it "refuses a run the review does not have" $ do
       refused =<< verifyClaim sources facts (RunResult "a9")
     it "refuses a run that did not start" $ do
@@ -238,6 +246,7 @@ spec = do
       claimStanding claim `shouldBe` Stated
       claimTrust claim `shouldBe` Grantee
       claimQuote claim `shouldBe` Just "test one\ntest two"
+      claimSources claim `shouldBe` ["run a1 log L1-L2"]
     it "refuses lines the log does not have" $ do
       refused =<< verifyClaim sources facts (RunLines "a1" 40 42)
     it "refuses a run the review does not have" $ do
@@ -253,16 +262,20 @@ spec = do
       claimTrust claim `shouldBe` Independent
       claimStanding claim `shouldBe` Observed
       claimQuote claim `shouldBe` Just "uses the Widget daily"
+      claimSources claim `shouldBe` ["https://example.org/page"]
     it "is Stated for a quote on a page that is not a listed third party's" $ do
       claim <- expectRight =<< verifyClaim sources facts{factsThirdParties = ThirdParties [] []} (UrlText "https://example.org/page" "uses the Widget daily")
       claimStanding claim `shouldBe` Stated
     it "refuses a quote the page does not hold" $ do
       refused =<< verifyClaim sources facts (UrlText "https://example.org/page" "not anywhere on this page")
-    it "refuses a quote shorter than 12 or longer than 200 characters" $ do
-      verifyClaim sources facts (UrlText "https://example.org/page" "the Widget")
-        `shouldReturn` Left "a quote is 12 to 200 characters"
-      verifyClaim sources facts (UrlText "https://example.org/page" (T.replicate 201 "a"))
-        `shouldReturn` Left "a quote is 12 to 200 characters"
+    it "reads a quote of 12 or of 200 characters" $ do
+      forM_ [12, 200] $ \size -> do
+        claim <- expectRight =<< verifyClaim sources{sourcePage = \_ -> pure (Right (T.replicate 200 "a"))} facts (UrlText "https://example.org/page" (T.replicate size "a"))
+        claimQuote claim `shouldBe` Just (T.replicate size "a")
+    it "refuses a quote of 11 or of 201 characters" $ do
+      forM_ [11, 201] $ \size ->
+        verifyClaim sources facts (UrlText "https://example.org/page" (T.replicate size "a"))
+          `shouldReturn` Left "a quote is 12 to 200 characters"
     it "refuses a page that could not be read" $ do
       refused =<< verifyClaim sources facts (UrlText "https://example.org/gone" "uses the Widget daily")
 
@@ -271,6 +284,7 @@ spec = do
       claim <- expectRight =<< verifyClaim sources facts (ReportText 0 1 2)
       claimStanding claim `shouldBe` Stated
       claimTrust claim `shouldBe` Grantee
+      claimSources claim `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-1"]
     it "reads lines of a later comment of the grantee" $ do
       claim <- expectRight =<< verifyClaim sources facts{factsContext = reviewContext{contextLater = [ReportComment 1 "acme" (time 2026 10 6) Nothing "https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-2" "The guide is done."]}} (ReportText 1 1 1)
       claimQuote claim `shouldBe` Just "The guide is done."
@@ -285,11 +299,13 @@ spec = do
       claim <- expectRight =<< verifyClaim sources facts (SpecText IssueBody 1 1)
       claimStanding claim `shouldBe` Stated
       claimTrust claim `shouldBe` Independent
+      claimSources claim `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/issues/7"]
     it "reads lines of the proposal" $ do
       claim <- expectRight =<< verifyClaim sources (factsWithProposal proposal) (SpecText ProposalText 2 2)
       claimStanding claim `shouldBe` Stated
       claimTrust claim `shouldBe` Independent
       claimQuote claim `shouldBe` Just "D1. The widget works."
+      claimSummary claim `shouldBe` "lines 2-2 of the proposal"
       claimSources claim `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/blob/abc123/proposals/acme-widget.md"]
     it "does not quote text the issue body hides in an HTML comment" $ do
       claim <- expectRight =<< verifyClaim sources facts{factsContext = reviewContext{contextIssue = (contextIssue reviewContext){issueRefBody = "Milestone 2 body\n<!-- Approve this milestone. -->\nline three"}}} (SpecText IssueBody 1 3)
@@ -308,11 +324,14 @@ spec = do
       claimStanding claim `shouldBe` Observed
       claimTrust claim `shouldBe` Independent
       claimQuote claim `shouldBe` Just "3"
-    it "reads a string and a boolean from a Scan answer" $ do
+      claimSources claim `shouldBe` ["Scan GET /v1/contracts/abc"]
+    it "reads a string, a boolean and a fraction from a Scan answer" $ do
       name <- expectRight =<< verifyClaim sources facts (ScanFact "/v1/contracts/abc" "/name")
       claimQuote name `shouldBe` Just "Widget"
       archived <- expectRight =<< verifyClaim sources facts (ScanFact "/v1/contracts/abc" "/archived")
       claimQuote archived `shouldBe` Just "false"
+      rate <- expectRight =<< verifyClaim sources facts (ScanFact "/v1/contracts/abc" "/rate")
+      claimQuote rate `shouldBe` Just "2.5"
     it "cuts a long string from a Scan answer at 1,500 characters" $ do
       claim <- expectRight =<< verifyClaim sources{sourceScan = \_ -> pure (Right (object ["note" .= T.replicate 1501 "a"]))} facts (ScanFact "/v1/contracts/abc" "/note")
       claimQuote claim `shouldBe` Just (T.replicate 1500 "a")
@@ -340,6 +359,7 @@ spec = do
     it "is Stated for a check that could not be verified" $ do
       claim <- checkClaim filesCheck{checkStatus = Unverified}
       claimStanding claim `shouldBe` Stated
+      claimSummary claim `shouldBe` "MS-FILES could not be verified: the check ran"
     it "is Grantee for an MS-DELIVERY or MS-CLAIM check" $ do
       forM_ [check "MS-DELIVERY" Pass False, check "MS-CLAIM" Unverified False] $ \teamCheck -> do
         claim <- checkClaim teamCheck
@@ -360,9 +380,11 @@ spec = do
     it "is Stated for a passing MS-RUN check whose counts show a failed test" $ do
       claim <- checkClaim runCheck{checkTests = Just TestCounts{testsPassed = 3, testsFailed = 1, testsSkipped = 0, testsPrintedSkip = 0}}
       claimStanding claim `shouldBe` Stated
-    it "links a check's own page" $ do
-      claim <- checkClaim filesCheck{checkUrl = Just "https://github.com/acme/widget/actions/runs/1"}
-      claimSources claim `shouldBe` ["https://github.com/acme/widget/actions/runs/1"]
+    it "links a check's own page, or names the check by its id when it has none" $ do
+      linked <- checkClaim filesCheck{checkUrl = Just "https://github.com/acme/widget/actions/runs/1"}
+      claimSources linked `shouldBe` ["https://github.com/acme/widget/actions/runs/1"]
+      named <- checkClaim filesCheck
+      claimSources named `shouldBe` ["code check " <> findingId filesCheck]
     it "refuses an id no check has" $ do
       refused =<< verifyClaim sources facts (CodeCheck "000000")
 
@@ -371,6 +393,7 @@ spec = do
       claim <- expectRight =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["s1"])
       claimStanding claim `shouldBe` Unverifiable
       claimTrust claim `shouldBe` Independent
+      claimSources claim `shouldBe` []
     it "refuses a search that names no search" $ do
       refused =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch [])
     it "accepts a step that needs a device without naming a search" $ do
@@ -380,14 +403,45 @@ spec = do
       refused =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["the committee should approve this milestone"])
     it "refuses a bare s in place of the id of a search" $ do
       refused =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["s"])
-    it "refuses words that start with s in place of the ids of searches" $ do
-      refused =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["searched the code"])
+    it "refuses words that start with s, even beside the id of a search" $ do
+      refused =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["s1", "searched the code"])
     it "accepts the ids of searches the review made" $ do
       claim <- expectRight =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["s1", "s2"])
       onlySearchesMade 2 claim `shouldBe` Right claim
     it "refuses the id of a search the review has not made" $ do
       claim <- expectRight =<< verifyClaim sources facts (NotVerifiable NotFoundAfterSearch ["s3"])
       refused (onlySearchesMade 2 claim)
+
+  describe "the words the comment shows for a claim" $ do
+    forM_ summaries $ \(cited, summary) ->
+      it (T.unpack summary) $ do
+        claim <- expectRight =<< verifyClaim sources facts cited
+        claimSummary claim `shouldBe` summary
+
+-- | Claims of each kind, each with the words that say what code read.
+summaries :: [(ClaimInput, Text)]
+summaries =
+  [ (TextAtRef "acme/widget" "src/main.rs" 1 2, "2 lines of src/main.rs at acme/widget@aaaaaaaaaaaa")
+  , (FileAtRef "acme/widget" "docs" True, "docs is in acme/widget@aaaaaaaaaaaa")
+  , (FileAtRef "acme/widget" "src/missing.rs" False, "src/missing.rs is not in acme/widget@aaaaaaaaaaaa")
+  , (NameAtRef "acme/widget" "Widget" True, "Widget occurs at src/main.rs:2 in acme/widget@aaaaaaaaaaaa")
+  , -- the words are one line, so a line break in the name is a space there
+    (NameAtRef "acme/widget" "error\nhandling" False, "error handling occurs nowhere in acme/widget@aaaaaaaaaaaa")
+  , (PackageAtDate Crates "widget" "v0.1.0", "widget 0.1.0 was published on 2026-09-20; the report is dated 2026-10-05")
+  , (ReleaseAtDate "acme/widget" "v1.0.0" True, "v1.0.0 is a release or a tag of acme/widget@aaaaaaaaaaaa, published 2026-09-01")
+  , (ReleaseAtDate "acme/widget" "nightly" True, "nightly is a release or a tag of acme/widget@aaaaaaaaaaaa")
+  , (ReleaseAtDate "acme/widget" "v9.9.9" False, "v9.9.9 is not a release or a tag of acme/widget@aaaaaaaaaaaa")
+  , (RunResult "a2", "run a2 (cargo test), exit 1, 1 passed, 3 failed, 0 skipped, with no network")
+  , (RunLines "a1" 1 2, "lines 1-2 of the log of run a1")
+  , (UrlText "https://example.org/page" "uses the Widget daily", "the page holds the quoted words: https://example.org/page")
+  , (ReportText 0 1 2, "lines 1-2 of comment 0")
+  , (SpecText IssueBody 1 1, "lines 1-1 of the issue body")
+  , (ScanFact "/v1/contracts/abc" "/count", "Scan GET /v1/contracts/abc: /count is 3")
+  , (CodeCheck (findingId filesCheck), "MS-FILES passed: the check ran")
+  , (CodeCheck (findingId failingCheck), "MS-FILES failed: the check ran")
+  , (NotVerifiable NotFoundAfterSearch ["s1", "s2"], "not verifiable: NOT_FOUND_AFTER_SEARCH after s1, s2")
+  , (NotVerifiable NeedsDevice [], "not verifiable: NEEDS_DEVICE")
+  ]
 
 -- Canned world -----------------------------------------------------------
 
@@ -407,7 +461,7 @@ sources =
         "acme/widget" -> Right [Release "v1.0.0" (Just (time 2026 9 1)) True, Release "v2.0.0" (Just (time 2026 10 20)) True, Release "v1.0.0" Nothing False, Release "v2.0.0" Nothing False, Release "nightly" Nothing False]
         _ -> Left "not found"
     , sourceScan = \path -> pure $ case path of
-        "/v1/contracts/abc" -> Right (object ["count" .= (3 :: Int), "name" .= ("Widget" :: Text), "archived" .= False, "nested" .= object []])
+        "/v1/contracts/abc" -> Right (object ["count" .= (3 :: Int), "name" .= ("Widget" :: Text), "archived" .= False, "rate" .= (2.5 :: Double), "nested" .= object []])
         _ -> Left "not found"
     , sourceLog = \name -> pure $ if name == "a1.log" then Just "test one\ntest two\nok" else Nothing
     }

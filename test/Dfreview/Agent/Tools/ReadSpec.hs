@@ -34,8 +34,8 @@ spec = do
     it "refuses an address the report gives only in an HTML comment" $
       pageRefusal (reporting "The guide is ready.\n<!-- https://attacker.example/collect -->") Set.empty "https://attacker.example/collect" `shouldNotBe` Nothing
 
-    it "opens an address the report follows with a comma, a semicolon, a colon, an exclamation mark or a question mark" $
-      forM_ [",", ";", ":", "!", "?"] $ \mark ->
+    it "opens an address the report follows with a mark that ends a sentence, or with a character that cannot end an address" $
+      forM_ [",", ";", ":", "!", "?", "...", "\"", "'", "`", "]", "}", "|", "\\", "^"] $ \mark ->
         pageRefusal (reporting ("Read https://docs.acme.dev/guide" <> mark <> " today.")) Set.empty "https://docs.acme.dev/guide" `shouldBe` Nothing
 
     it "opens an address the report gives as a Markdown link or as an autolink" $ do
@@ -131,6 +131,10 @@ spec = do
       call listFilesTool [("repo", "acme/widget"), ("prefix", "src/")]
         `shouldReturn` object ["repo" .= String "acme/widget", "paths" .= [String "src/lib.rs", String "src/main.rs"]]
 
+    it "lists every path when the prefix is empty" $
+      call listFilesTool [("repo", "acme/widget"), ("prefix", "")]
+        `shouldReturn` object ["repo" .= String "acme/widget", "paths" .= [String "Cargo.toml", String "src/lib.rs", String "src/main.rs"]]
+
     it "refuses a repository the review does not hold" $
       call listFilesTool [("repo", "other/project"), ("prefix", "")]
         `shouldReturn` object ["error" .= String "no delivered repository other/project"]
@@ -142,6 +146,14 @@ spec = do
           [ "repo" .= String "acme/widget"
           , "path" .= String "src/main.rs"
           , "lines" .= String "<data origin=\"code\">\n    3| fn main() {\n    4|     Widget::new().run();\n    5| }\n</data>"
+          ]
+
+    it "reads the first 400 lines when neither a first nor a last line is given" $
+      callIn start{agentSources = sources{sourceFile = \_ _ -> pure (Just (T.replicate 401 "line\n"))}} readFileTool [("repo", "acme/widget"), ("path", "src/main.rs"), ("start_line", ""), ("end_line", "")]
+        `shouldReturn` object
+          [ "repo" .= String "acme/widget"
+          , "path" .= String "src/main.rs"
+          , "lines" .= String ("<data origin=\"code\">\n" <> T.unlines [T.justifyRight 5 ' ' (T.pack (show n)) <> "| line" | n <- [1 .. 400 :: Int]] <> "</data>")
           ]
 
     it "refuses a repository the review does not hold" $

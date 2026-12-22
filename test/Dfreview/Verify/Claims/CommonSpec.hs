@@ -30,7 +30,8 @@ spec = do
         `shouldBe` "https://github.com/acme/widget/blob/abc123/docs/C%23%20notes/what%20next%3F.txt#L3-L4"
 
   describe "lineSlice" $ do
-    it "refuses more than 60 lines, even when the text has them" $
+    it "reads 60 lines, and refuses more even when the text has them" $ do
+      lineSlice 1 60 (T.replicate 61 "line\n") `shouldBe` Right (T.intercalate "\n" (replicate 60 "line"))
       lineSlice 1 61 (T.replicate 61 "line\n") `shouldBe` Left "a claim reads at most 60 lines: cite a shorter range"
 
     it "refuses a range that starts before line 1 or ends before it starts" $ do
@@ -47,7 +48,7 @@ spec = do
       wholeWordHits "Widget.new" [Hit "src/main.rs" 4 "Widget_new()"] `shouldBe` []
 
     it "finds a name only as a whole word, in any letter case" $ do
-      wholeWordHits "Widget" [Hit "src/main.rs" 1 "Widgets are here"] `shouldBe` []
+      wholeWordHits "Widget" [Hit "src/main.rs" 1 text | text <- ["Widgets are here", "Widget_new()", "my_Widget", "Widget2"]] `shouldBe` []
       wholeWordHits "widget" [Hit "src/main.rs" 2 "let x = Widget;"] `shouldBe` [Hit "src/main.rs" 2 "let x = Widget;"]
 
   describe "buildCommand" $ do
@@ -67,8 +68,9 @@ spec = do
     it "counts a build that first exports a variable" $
       buildCommand "export CI=1 && cargo build --offline" `shouldBe` True
 
-    it "does not count cargo test as a build" $
+    it "does not count cargo test or dpm test as a build" $ do
       buildCommand "cargo test --offline --workspace -- --show-output" `shouldBe` False
+      buildCommand "dpm test" `shouldBe` False
 
   describe "quoteSpan" $ do
     it "finds a quote across a line break and keeps the page's own spacing" $
@@ -87,8 +89,10 @@ spec = do
     it "reads an item of a list by its index, counted from 0" $
       jsonPointer "/scans/1/svName" scans `shouldBe` Just (String "sv-2")
 
-    it "names nothing past the end of a list" $
+    it "names nothing past the end of a list, with a word in place of an index, or with a key that is not there" $ do
       jsonPointer "/scans/2/svName" scans `shouldBe` Nothing
+      jsonPointer "/scans/first/svName" scans `shouldBe` Nothing
+      jsonPointer "/validators" scans `shouldBe` Nothing
 
     it "names the whole answer with an empty pointer" $
       jsonPointer "" scans `shouldBe` Just scans
@@ -104,13 +108,16 @@ spec = do
       jsonPointer "/~01" (object ["~1" .= True]) `shouldBe` Just (Bool True)
 
   describe "normalizePath" $ do
-    it "reads a path as the tree lists it, without a leading ./ or a trailing slash" $
+    it "reads a path as the tree lists it, without any leading ./ or a trailing slash" $ do
       normalizePath "./docs/" `shouldBe` Just "docs"
+      normalizePath "././docs" `shouldBe` Just "docs"
 
     it "names nothing for the root, for an absolute path or for a path that steps back up" $ do
+      normalizePath "" `shouldBe` Nothing
       normalizePath "./" `shouldBe` Nothing
       normalizePath "." `shouldBe` Nothing
       normalizePath "../README.md" `shouldBe` Nothing
+      normalizePath "docs/../../README.md" `shouldBe` Nothing
       normalizePath "/README.md" `shouldBe` Nothing
 
 -- A review whose only delivered repository is acme/widget.
