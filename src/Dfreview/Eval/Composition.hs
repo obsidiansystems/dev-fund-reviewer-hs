@@ -18,7 +18,7 @@ module Dfreview.Eval.Composition
 
 import Data.Aeson (FromJSON (..), ToJSON (..), decodeStrict', genericParseJSON, genericToJSON)
 import Data.Containers.ListUtils (nubOrdOn)
-import Data.List (partition, sort, sortOn)
+import Data.List (group, partition, sort, sortOn)
 import Data.Maybe (isJust, isNothing)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -165,17 +165,14 @@ countedLines made runs = [a | (m, a) <- runs, measuredIssue m `elem` counted]
   where
     counted = compositionOwn made <> compositionOther made
 
--- | Why the runs cannot be scored together: an issue that more than one of
+-- | Why the runs cannot be scored together: each issue that more than one of
 -- them is of. The score takes one run folder for each issue, as a second
 -- would add the issue's lines again.
 sameIssueProblems :: [Measured] -> [Text]
 sameIssueProblems runs =
   [ "more than one run folder is of issue " <> T.pack (show n) <> ", and the score takes one for each issue"
-  | (n, next) <- zip issues (drop 1 issues)
-  , n == next
+  | (n : _ : _) <- group (issuesOf runs)
   ]
-  where
-    issues = issuesOf runs
 
 -- | Whether a test host's result shows a step that ran on a LocalNet: a
 -- run on that network that started and ended as a pass or a failure. A

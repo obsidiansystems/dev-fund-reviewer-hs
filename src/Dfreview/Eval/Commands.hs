@@ -203,7 +203,9 @@ runScore runsDir sheetsDir out = do
   dirs <- subdirs runsDir
   scored <- forM dirs (scoreOne frame ledger sheetsDir)
   let runs = [m | (_, _, m) <- scored]
-  forM_ (sameIssueProblems runs) (fail . T.unpack)
+  case sameIssueProblems runs of
+    [] -> pure ()
+    bad -> fail (T.unpack (T.intercalate "; " bad))
   heldOut <- heldOutNumbers
   let scores = [score | (score, _, _) <- scored]
       lineCounts = [(m, counts) | (_, Just counts, m) <- scored]

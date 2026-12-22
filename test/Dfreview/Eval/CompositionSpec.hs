@@ -127,10 +127,12 @@ spec = describe "Dfreview.Eval.Composition" $ do
   it "is not enough while there is no draw to show what is held out" $
     meetsComposition (composition (Set.fromList [900]) Set.empty Nothing (scored False 900 : others)) `shouldBe` False
 
-  it "refuses a second run of an issue, which would add its lines again" $ do
+  it "refuses a second run of an issue, which would add its lines again, and names each such issue once" $ do
     sameIssueProblems (scored False 900 : others) `shouldBe` []
-    sameIssueProblems (scored False 900 : (scored True 3){measuredTeamStaff = True} : others)
-      `shouldBe` ["more than one run folder is of issue 3, and the score takes one for each issue"]
+    sameIssueProblems (scored False 4 : byStaff 3 : scored True 3 : others)
+      `shouldBe` [ "more than one run folder is of issue 3, and the score takes one for each issue"
+                 , "more than one run folder is of issue 4, and the score takes one for each issue"
+                 ]
 
   it "totals the lines of the milestones that count, and of no other run" $ do
     let runs = scored False 900 : scored True 700 : byStaff 11 : twin False 12 : twin True 13 : others
