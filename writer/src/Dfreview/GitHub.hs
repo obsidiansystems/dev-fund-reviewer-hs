@@ -76,7 +76,8 @@ data GhError
   = -- | 404 or 410. GitHub also answers this way for a private repository.
     GhNotFound
   | -- | Any other answer that is not a success, with GitHub's words for the
-    -- error: empty when the answer has none, as the page of a gateway.
+    -- error: empty when the answer has none, as the page of a gateway, and
+    -- for a raw file, whose answer is not read.
     GhStatus Int Text
   | -- | The request could not be made or its answer not read.
     GhFailed Text
