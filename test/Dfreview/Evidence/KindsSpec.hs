@@ -1,0 +1,47 @@
+-- | The kinds of a milestone, read from the words of its criteria: a word
+-- a negation stands before types nothing, and neither does a word cut
+-- from a longer one or other teams' use in production.
+module Dfreview.Evidence.KindsSpec (spec) where
+
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Dfreview.Evidence.Checklist.Words (Kind (..))
+import Dfreview.Evidence.Kinds (milestoneKinds)
+import Test.Hspec
+
+spec :: Spec
+spec = describe "Dfreview.Evidence.Kinds" $ do
+  it "reads no audit from a criterion that says the work is not audited" $ do
+    filter (Set.member Audit . kindsOf) notAudited `shouldBe` []
+    Set.member Audit (kindsOf "An independent audit of the wallet adapter by an outside firm") `shouldBe` True
+
+  it "reads no deployment from other teams' use in production" $ do
+    filter (Set.member Deployed . kindsOf) othersProduction `shouldBe` []
+    filter (not . Set.member Deployed . kindsOf) ["The indexer runs in production on MainNet", "The indexer is used in production by our own app"] `shouldBe` []
+
+  it "reads no kind from a word cut from a longer one" $
+    kindsOf "Deliver the provider dashboard with an audit trail" `shouldBe` Set.fromList [Deployed]
+
+-- | The kinds of a milestone with this one criterion and an empty report.
+kindsOf :: Text -> Set Kind
+kindsOf criterion = milestoneKinds [criterion] "" []
+
+-- | Criteria that say the work is not audited, short and long.
+notAudited :: [Text]
+notAudited =
+  [ "The code has not yet been audited."
+  , "The code hasn't been audited."
+  , "The wallet isn't audited yet"
+  , "Reference templates, which are explicitly not production-audited integrations"
+  , "A wallet adapter with no audit"
+  , "Non-audited example apps"
+  ]
+
+-- | Criteria that say other teams use the work in production.
+othersProduction :: [Text]
+othersProduction =
+  [ "At least 3 teams use the wallet kit in production"
+  , "Three partner apps run the library in production"
+  , "The SDK is used in production by two teams"
+  ]

@@ -23,8 +23,10 @@ module Dfreview.Evidence.Signals.Facts
   , pullGroups
   , hits
   , commandOf
+  , codeCommandOf
   , readmeStepsPattern
   , readmeWordPattern
+  , docsSitePattern
   , videoPattern
   , picturePattern
   , ciRunPattern
@@ -37,13 +39,13 @@ module Dfreview.Evidence.Signals.Facts
 import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Checklist.Words (Kind)
-import Dfreview.Markdown (ownText)
+import Dfreview.Markdown (codeBlocks, codeSpans, ownText)
 import Dfreview.Regex (Regex, firstMatch, regex, regexI)
 import Dfreview.Regex qualified as R
 import Dfreview.Text (lineRange)
@@ -61,6 +63,8 @@ data Facts = Facts
   , factsReadmes :: Map Text Text
   -- ^ Each delivered repository's README, by @owner/name@; a repository
   -- with none, or one that could not be read, is absent from the map.
+  , factsUnreadReadmes :: [Text]
+  -- ^ The delivered repositories whose README could not be read.
   , factsCriteria :: [CriterionEvidence]
   , factsKinds :: Set Kind
   , factsMap :: Maybe EvidenceMap
@@ -74,6 +78,7 @@ factsOf context checks =
     { factsContext = context
     , factsChecks = checks
     , factsReadmes = Map.empty
+    , factsUnreadReadmes = []
     , factsCriteria = []
     , factsKinds = Set.empty
     , factsMap = Nothing
@@ -185,16 +190,34 @@ hits pattern text = filter (any (not . T.null)) (R.allCaptures pattern text)
 commandOf :: Text -> Maybe Text
 commandOf = firstMatch commandPattern
 
+-- | The first command of 'codeCommandPattern' in a code span or a code
+-- block of the text, where its words cannot be those of a sentence.
+codeCommandOf :: Text -> Maybe Text
+codeCommandOf text = firstMaybe (mapMaybe (firstMatch codeCommandPattern . snd) (codeSpans text <> codeBlocks text))
+
 commandPattern :: Regex
 commandPattern =
   regexI
     ( "\\b(?:dpm|daml)\\s+(?:build|test|sandbox|start)\\b"
-        <> "|\\b(?:pnpm|npm|yarn|bun)\\s+(?:build|test|t|run\\s+[\\w:.-]+)\\b"
+        <> "|\\b(?:pnpm|npm|yarn|bun)\\s+(?:-r\\s+|--filter\\s+\\S+\\s+)?(?:build|test|t|run\\s+[\\w:.-]+)\\b"
         <> "|\\bcargo\\s+(?:build|test|run|nextest)\\b"
         <> "|\\bgo\\s+(?:test|build|run)\\b"
         <> "|\\bpython3?\\s+(?:-m\\s+pytest|[\\w/.-]+\\.py)\\b|\\bpytest\\b"
         <> "|\\b(?:mvn|\\./mvnw)\\s+(?:test|verify|package)\\b"
         <> "|\\b(?:gradle|\\./gradlew)\\s+(?:test|build|check)\\b"
+    )
+
+-- | A make or sbt target, a tool that npx runs to build or test, forge
+-- test, a shell script, or docker compose starting the services. Docker
+-- compose counts only where a line of code starts with it, so that a line
+-- naming it many times is read once; "cd app && docker compose up" does
+-- not count.
+codeCommandPattern :: Regex
+codeCommandPattern =
+  regexI
+    ( "\\bmake\\s+(?:test|build|check|run|e2e)\\b|\\bsbt\\s+(?:test|run|compile|assembly)\\b"
+        <> "|\\bnpx\\s+[\\w@/.-]+\\s+(?:test|build|run|compile)\\b|\\bforge\\s+test\\b|\\./scripts?/[\\w.-]+\\.sh\\b|\\bbash\\s+[\\w/.-]+\\.sh\\b"
+        <> "|^[ \\t]*(?:\\$[ \\t]*)?docker[- ]compose\\b.*?\\bup\\b"
     )
 
 -- | A link to a README section of steps.
@@ -204,6 +227,10 @@ readmeStepsPattern = regexI "README(?:\\.md)?#[\\w-]*(?:run|quick-?start|getting
 -- | The word README in the text.
 readmeWordPattern :: Regex
 readmeWordPattern = regexI "\\bREADME\\b"
+
+-- | A docs site, whose pages may hold the steps.
+docsSitePattern :: Regex
+docsSitePattern = regexI "^https?://(?!docs\\.google\\.com)(?:docs\\.[\\w.-]+|[\\w.-]+\\.(?:github\\.io|gitbook\\.io|readthedocs\\.io|mintlify\\.\\w+))\\b"
 
 -- | A video link, or a screenshot.
 videoPattern :: Regex

@@ -3,13 +3,14 @@
 -- report; a version published later is a minor finding.
 module Dfreview.Checks.Versions (claimedPackages, versionChecks) where
 
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Config.Rules (check)
-import Dfreview.Markdown (ownText)
-import Dfreview.Regex (Regex, allCaptures, regex)
+import Dfreview.Markdown (Row (..), Table (..), ownText, tables)
+import Dfreview.Regex (Regex, allCaptures, captures, matches, regex)
 import Dfreview.Registry (Published (..), versionHistory)
 import Dfreview.Text (day)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
@@ -18,32 +19,76 @@ import Dfreview.Types.Milestone (Context (..), ReportComment (..), contextReport
 
 -- | The package versions a text claims. A pair in backticks, such as
 -- @`name\@1.2.3`@, is read as an npm package, since that is npm's own way
--- of writing one. An address on npm, crates.io or PyPI is read when it
--- carries a version.
+-- of writing one, and so is a scoped package in a table cell with a
+-- version at the start of the next cell. An address on npm, crates.io or
+-- PyPI is read when it carries a version, and an npm address also when a
+-- version comes right after it. A crate address without a version takes
+-- the one version written after the last crate address of its line, as
+-- in "all `0.1.0`".
 claimedPackages :: Text -> [(Ecosystem, Text, Text)]
 claimedPackages text =
-  nub (linked Npm backtickClaim <> linked Npm npmClaim <> linked Crates crateClaim <> linked Pypi pypiClaim)
+  nubOrd (linked Npm backtickClaim <> inTables <> linked Npm npmClaim <> concatMap lineCrates (T.lines text) <> linked Pypi pypiClaim)
   where
     linked ecosystem pattern =
       [ (ecosystem, clean name, clean version)
-      | (name : version : _) <- allCaptures pattern text
+      | (name : versions) <- allCaptures pattern text
+      , Just version <- [find (not . T.null) versions]
+      ]
+    inTables =
+      [ (Npm, clean name, clean version)
+      | table <- tables text
+      , row <- tableRows table
+      , (name, next) <- zip (rowCells row) (drop 1 (rowCells row))
+      , matches scopedPackage name
+      , Just (version : _) <- [captures cellVersion next]
+      ]
+    lineCrates line =
+      [ (Crates, clean name, clean version)
+      | (name : own : _) <- allCaptures crateClaim line
+      , let version = if T.null own then afterCrates line else own
       , not (T.null version)
       ]
     clean = T.dropWhileEnd (\c -> c `elem` (".;,:)" :: String))
+
+-- | The version written after the last crate address of a line, when it is
+-- the only one there; empty otherwise.
+afterCrates :: Text -> Text
+afterCrates line =
+  case nubOrd [version | (rest : _) <- allCaptures crateTail line, (version : _) <- allCaptures semver rest] of
+    [one] -> one
+    _ -> ""
 
 backtickClaim :: Regex
 backtickClaim =
   regex
     "`(@?[A-Za-z0-9][\\w.-]*(?:/[A-Za-z0-9][\\w.-]*)?)@v?(\\d+\\.\\d+\\.\\d+[\\w.+-]*)`"
 
+-- | A scoped npm package, as a table cell names it.
+scopedPackage :: Regex
+scopedPackage = regex "^@[A-Za-z0-9][\\w.-]*/[A-Za-z0-9][\\w.-]*$"
+
+-- | The version a table cell starts with.
+cellVersion :: Regex
+cellVersion = regex "^[vV]?(\\d+\\.\\d+\\.\\d+[\\w.+-]*)"
+
+-- | An npm address with the version in the address or right after it. A
+-- version further on in the line, past other words, is not the package's.
 npmClaim :: Regex
 npmClaim =
   regex
-    "https?://(?:www\\.)?npmjs\\.com/package/((?:@[\\w.-]+/)?[\\w.-]+)(?:/v/([\\w.-]+))?"
+    "https?://(?:www\\.)?npmjs\\.com/package/((?:@[\\w.-]+/)?[\\w.-]+)(?:/v/([\\w.-]+)|\\)?[ \\t`(]*[@v]?(\\d+\\.\\d+\\.\\d+[\\w.-]*))?"
 
 crateClaim :: Regex
 crateClaim =
   regex "https?://crates\\.io/crates/([\\w-]+)(?:/(\\d+\\.\\d+\\.\\d+[\\w.-]*))?"
+
+-- | The rest of a line after its last crate address.
+crateTail :: Regex
+crateTail = regex "https?://crates\\.io/crates/[\\w-]+(?:/\\d+\\.\\d+\\.\\d+[\\w.-]*)?(?!.*https?://crates\\.io/crates/)(.*)"
+
+-- | A version: 1.2.3, v1.2.3 or 1.2.3-rc.1.
+semver :: Regex
+semver = regex "\\bv?(\\d+\\.\\d+\\.\\d+(?:-[\\w.]+)?)\\b"
 
 pypiClaim :: Regex
 pypiClaim =

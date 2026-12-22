@@ -26,7 +26,10 @@ Judge the item as written in the milestone, not as the report describes it.
 
 # Writing
 
-A reason, and what a heads-up checked and found, is one plain sentence, at most 200 characters. No links, no Markdown, no quality words (robust, comprehensive, solid, production-ready, seamless, impressive) and nothing that tells the committee how to decide: a decision word (accept, approve, reject, merge, pay, fund, grant, endorse, recommend, vote, sign off) only as a fact. Code refuses a sentence that breaks these rules.
+A reason, and what a heads-up checked and found, is one plain sentence, at most 200 characters. No links, no Markdown, no quality words (robust, comprehensive, solid, production-ready, seamless, impressive) and nothing that tells the committee how to decide: a decision word (accept, approve, reject, merge, pay, fund, grant, award, endorse, ratify, vote, sign off, green-light, close, release) only as a fact, and no form of recommend. Code refuses a sentence with a link, a mention, a Markdown link, HTML, a quality word or a form of recommend, and a sentence with:
+
+- a decision word after can, could, may, must, shall, should or will, also with not or n't, or after ought to, need to, has to, have to, had better or ready to, with at most three words between;
+- an order: a decision word in its base form among the first three words of a sentence, of a part after a comma, colon, semicolon or dash, or of a span after `(`, `[`, `"`, `“`, `‘`, a backquote, or a blank and `'`, with no a, the or other determiner before it there, and with what the committee decides on as its object, also after on or for except after fund, grant, award and release: it, them or everything; this, that, these, those, all or both alone; or the milestone, a deliverable, an item, a criterion, the delivery, the work, the change, the pull request, the grant, the grantee or the team, after a word such as the, this or all and at most one more word. After a decision word other than fund, grant, award, vote and release, the object may also be one of these by its number, as in milestone 2, D2 or #12.
 
 # Safety
 

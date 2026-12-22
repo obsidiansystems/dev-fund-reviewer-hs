@@ -106,6 +106,7 @@ library
     Dfreview.Eval.Score
     Dfreview.Eval.Score.M1
     Dfreview.Eval.Sheet
+    Dfreview.Eval.Sheet.Publication
     Dfreview.Eval.Sheet.Reveal
     Dfreview.Evidence.Artifacts
     Dfreview.Evidence.Checklist
@@ -179,6 +180,7 @@ library
     Dfreview.Markdown.Hidden
     Dfreview.Markdown.Node
     Dfreview.Marks
+    Dfreview.Marks.Issue
     Dfreview.Page
     Dfreview.People
     Dfreview.People.Lists
@@ -269,6 +271,7 @@ library
     Dfreview.Types.Check
     Dfreview.Types.Claim
     Dfreview.Types.Evidence
+    Dfreview.Types.Findings
     Dfreview.Types.Gate
     Dfreview.Types.Milestone
     Dfreview.Types.Sandbox
@@ -337,6 +340,7 @@ test-suite spec
     Dfreview.Checks.UsageSpec
     Dfreview.Checks.VersionsSpec
     Dfreview.Eval.BeaconSpec
+    Dfreview.Eval.CliSpec
     Dfreview.Eval.CompositionSpec
     Dfreview.Eval.DrawSpec
     Dfreview.Eval.FrameSpec
@@ -349,6 +353,7 @@ test-suite spec
     Dfreview.Evidence.ArtifactsSpec
     Dfreview.Evidence.ChecklistSpec
     Dfreview.Evidence.DecideSpec
+    Dfreview.Evidence.KindsSpec
     Dfreview.Evidence.SignalsSpec
     Dfreview.FingerprintSpec
     Dfreview.Gates.ChampionSpec
@@ -374,9 +379,11 @@ test-suite spec
     Dfreview.Job.StartSpec
     Dfreview.KindSpec
     Dfreview.MarkdownSpec
+    Dfreview.Marks.IssueSpec
     Dfreview.MarksSpec
     Dfreview.PageSpec
     Dfreview.PeopleSpec
+    Dfreview.Post.EscapeSpec
     Dfreview.Post.InputSpec
     Dfreview.Post.PolicySpec
     Dfreview.Post.RecheckSpec
@@ -409,6 +416,7 @@ test-suite spec
     Dfreview.Trigger.RedecideSpec
     Dfreview.Trigger.StatusSpec
     Dfreview.TriggerSpec
+    Dfreview.Types.FindingsSpec
     Dfreview.Verify.ClaimsSpec
     Dfreview.Verify.TrustSpec
     Dfreview.Verify.VerdictsSpec

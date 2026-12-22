@@ -19,11 +19,11 @@ There are two sources of calibration data:
 
 ## Reading the marks
 
-`dfreview marks <issue>` reads an issue's comments and counts the marks on the bot's report. For each kind of line (verdict, heads-up, gate, evidence item, code check, run) it prints how many lines the report has and how many were marked wrong.
+`dfreview marks <issue>` reads an issue's comments and counts the marks on the bot's report. For each kind of line (verdict, heads-up, gate, evidence item, code check, run) it prints how many lines the report has and how many were marked wrong. Under the counts it lists every mark: its link, who made it and who they are on the issue (listed reviewer, grantee, team staff or not listed), and what it names and the line that is. It refuses a held-out issue and a twin of one, as the draw's guard list in `eval/heldout.json` gives them, before it reads anything of the issue; until the draw is made, it refuses no issue.
 
 Only marks from listed reviewers who belong to neither team and are not grantees count. These are the marks that matter for the grant's third milestone.
 
-Exporting marks to a file for later analysis is not implemented yet.
+`dfreview marks <issue> --jsonl` prints one JSON line per mark instead, in the prototype's `marks.jsonl` format. It leaves out a mark that names no line of the report, where the prototype kept one that named a criterion label or a verdict, heads-up or code check that a later run dropped. A line's `criterion` is a criterion label, never the rule of a code check. This version has no value for some fields of that format and leaves them out: a line's verdict, text and check, whether a later run dropped the line, whether a measurement reviewer made the mark, and the teams' answer.
 
 ## A calibration round
 

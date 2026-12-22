@@ -23,6 +23,8 @@ import Dfreview.Post.Render.Gates (gates)
 import Dfreview.Post.Render.Header (header)
 import Dfreview.Post.Render.Notices (notices)
 import Dfreview.Post.Render.Runs (runsSection)
+import Dfreview.State (withState)
+import Dfreview.Types.State (BotState)
 import Dfreview.Types.Verdict (Verdict (..), verdictCounts)
 import Dfreview.Types.Writes (StartArtifact (..))
 
@@ -76,16 +78,18 @@ joinBlocks = T.intercalate "\n" . trimBlank . collapse . concatMap spaced
     collapse rest = rest
     trimBlank = dropWhile T.null . reverse . dropWhile T.null . reverse
 
--- | A comment too long for a comment, cut before the counts line with a
+-- | The whole comment, the marker and the state line above the body; a
+-- comment too long for a comment is cut before the counts line with a
 -- line that says it was cut. An open code fence and an open @details@ fold
 -- are closed first, and the counts line and footer stay, so a reader still
 -- sees how the criteria were judged.
-fitComment :: Text -> Text
-fitComment body
-  | fits body = body
+fitComment :: BotState -> Text -> Text
+fitComment state body
+  | fits whole = whole
   | otherwise = T.intercalate "\n" (kept <> closed <> ["", cutNote, ""] <> suffix)
   where
-    allLines = T.splitOn "\n" body
+    whole = withState state body
+    allLines = T.splitOn "\n" whole
     (prefix, suffix) = breakAtTail allLines
     kept = takeWithin (budget suffix) prefix
     closed = closeOpen kept
@@ -94,7 +98,7 @@ fitComment body
 cutNote :: Text
 cutNote = "_Cut to fit a comment. The full report is in the run's artifacts._"
 
--- | The room the cut body may take, after the note and the tail it keeps.
+-- | The room the cut comment may take, after the note and the tail it keeps.
 budget :: [Text] -> Int
 budget suffix = max 0 (maxChars - T.length cutNote - T.length (T.intercalate "\n" suffix) - 1024)
 

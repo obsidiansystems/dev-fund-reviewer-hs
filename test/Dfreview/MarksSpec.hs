@@ -28,6 +28,16 @@ report =
     , "- `445566` `G1` **The gate**: Pass."
     ]
 
+-- | An evidence check after that report. It names A2, which has a heads-up
+-- line, and A3, which has no verdict or heads-up line.
+evidence :: Text
+evidence =
+  T.unlines
+    [ "### Evidence check: incomplete"
+    , "- `aaa111` **Evidence for each acceptance criterion.** The report gives none for A2."
+    , "- `bbb222` **Proof that the steps ran.** The report gives none for A3."
+    ]
+
 people :: People
 people =
   People
@@ -64,6 +74,15 @@ spec = do
     it "skips fenced code" $
       postedLines (report <> "\n```\n- `999999` not a line\n```") `shouldSatisfy` \found -> all ((/= "999999") . postedLineId) found
 
+  describe "markedBy" $
+    it "takes team staff before a grantee, and a grantee who is not listed, matching logins without case" $
+      map (markedBy people ["bob", "DAVE"]) ["bob", "Dave"] `shouldBe` [ByTeam, ByGrantee]
+
+  describe "markedLine" $
+    it "names the line with the id, whatever its kind, and for a criterion label only its verdict or heads-up line" $
+      map (fmap postedLineId . markedLine (postedLines (report <> evidence))) [Mark "112233" "", Mark "D1" "", Mark "A2" "", Mark "A3" ""]
+        `shouldBe` [Just "112233", Just "abc123", Just "def456", Nothing]
+
   describe "summarize" $ do
     it "counts each line once for listed reviewers outside the teams and the grant" $ do
       let posted = postedLines report
@@ -79,6 +98,10 @@ spec = do
       lookupKind VerdictLine summary `shouldBe` KindStats VerdictLine 1 1 1.0
       lookupKind HeadsUpLine summary `shouldBe` KindStats HeadsUpLine 1 1 1.0
       lookupKind CodeCheckLine summary `shouldBe` KindStats CodeCheckLine 1 0 0.0
+    it "counts a mark against the one line it names" $ do
+      let summary = summarize people [] (postedLines (report <> evidence)) [("alice", Mark "A2" ""), ("alice", Mark "A3" "")]
+      lookupKind HeadsUpLine summary `shouldBe` KindStats HeadsUpLine 1 1 1.0
+      lookupKind EvidenceLine summary `shouldBe` KindStats EvidenceLine 2 0 0.0
 
 lookupKind :: LineKind -> MarkSummary -> KindStats
 lookupKind kind summary =

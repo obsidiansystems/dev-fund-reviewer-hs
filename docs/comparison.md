@@ -63,10 +63,10 @@ The last two rows are the most important difference. The prototype is large and 
 | BLS check of the beacon | Worth having (proof of the draw) | Yes, 600 lines | No; two relays and a hash |
 | Importing runs from Actions artifacts | Worth having (provenance of measured runs) | Yes | No |
 | `/wrong` marks and acknowledgement | Required | Yes | Yes |
-| Marks export (`marks.jsonl`) and cost reports | Worth having (calibration, re-scope) | Yes | Counts only |
+| Marks export (`marks.jsonl`) and cost reports | Worth having (calibration, re-scope) | Yes | The export without some fields; no cost reports |
 | Measurement under a cutoff | Required (P: "sees the issue only up to the team's delivery comment") | Body, title, comments | Body, title, comments |
 | Model credentials by federation | Worth having (no stored key) | Yes | No; stored key |
-| Headless browser, code and security review | Milestone 2 | Step contract only (`steps/`) | No |
+| Headless browser, code and security review | Milestone 2 | Step contract only (`steps/`) | Step contract only (`docs/steps.md`) |
 | Pre-flight checks, page recorder, generated schemas, HTTP cache | Extraneous | Yes | No |
 
 ## Features
@@ -217,8 +217,8 @@ The last two rows are the most important difference. The prototype is large and 
 **Required.** P: "Anyone can mark a wrong verdict or finding with a command in the issue, and the teams answer every mark. Marks by listed reviewers count toward Milestone 3."
 
 - **Prototype** (`stats.ts` 1,604): mark parsing, Milestone 3 counting, cost tables, a calibration export, a renderer.
-- **Haskell** (`Marks` 248): mark parsing, counting with the exclusions the proposal sets, and acknowledgement by reaction. `dfreview marks` prints the counts.
-- **Worth having, missing:** the `marks.jsonl` export, which feeds calibration, and cost reports. Someone needs the cost reports to apply the re-scope rule (P: "Builds or monthly runs above the limits … trigger a re-scope").
+- **Haskell** (`Marks` 234, `Marks.Issue` 141): mark parsing, counting with the exclusions the proposal sets, and acknowledgement by reaction. `dfreview marks` prints the counts and lists each mark with who made it and the line it names; with `--jsonl` it prints the marks in the prototype's `marks.jsonl` format.
+- **Worth having, missing:** the fields of the `marks.jsonl` export that this version has no value for, and cost reports. Someone needs the cost reports to apply the re-scope rule (P: "Builds or monthly runs above the limits … trigger a re-scope").
 
 **Quality.** Small and clear. **Reviewability: Haskell better.**
 

@@ -15,12 +15,15 @@ module Dfreview.Evidence.Signals.Report
   , docsMatch
   ) where
 
+import Control.Applicative ((<|>))
 import Data.List (nub)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Delivered (linkCitations)
 import Dfreview.Evidence.Signals.Facts
+import Dfreview.Markdown (Link (..), links)
 import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
@@ -32,27 +35,55 @@ import Dfreview.Types.Milestone (Context (..), Proposal (..), Spec (..), Target 
 -- commit for it, still counts as named when a later comment gives a
 -- version for it, the report links a pull request into it, or a full
 -- commit hash stands in the same paragraph as its name.
+-- A link to it at a branch, such as @main@, is no fixed version, but it
+-- is not missing evidence either: such a repository is not listed as
+-- missing, and if no other is left the answer is 'CannotTell'.
 namedVersion :: Facts -> Answer
 namedVersion facts
   | null targets && matches packageClaimPattern text = Yes "the package versions"
-  | null targets && matches pullPattern text = Yes "the pull requests, which fix the version"
+  | null targets && matches (pullInto "[\\w.-]+/[\\w.-]+") text = Yes "the pull requests, which fix the version"
   | null targets = CannotTell
-  | null unnamed = Yes (sentenceList (map targetRepo targets) <> " at the delivered versions")
+  | null unpinned = Yes (sentenceList (map targetRepo targets) <> " at the delivered versions")
+  | null unnamed = CannotTell
   | otherwise = No (T.unwords ["No fixed version is named for " <> repo <> "." | repo <- unnamed])
   where
     targets = contextTargets (factsContext facts)
     text = allText facts
-    unnamed = [targetRepo target | target <- targets, targetGuessed target, not (namedElsewhere (targetRepo target))]
+    unpinned = [targetRepo target | target <- targets, targetGuessed target, not (namedElsewhere (targetRepo target))]
+    unnamed = [repo | repo <- unpinned, not (linkedAtBranch repo text)]
     namedElsewhere repo =
       versionInLater repo (laterText facts)
-        || matches (regexI ("github\\.com/" <> literal repo <> "/pull/\\d+")) text
+        || matches (pullInto (literal repo)) text
         || shaBeside repo text
 
--- | Whether a later comment names the repository and a version.
+-- | A pull request into a repository that the pattern matches: its
+-- address, or @owner/name#N@ on a line that speaks of a merge or a pull
+-- request, since GitHub writes an issue the same way.
+pullInto :: Text -> Regex
+pullInto repo =
+  regexI
+    ( "github\\.com/"
+        <> repo
+        <> "/pull/\\d+|^(?=[^\\n]*\\b(?:merg\\w*|pull requests?|PRs?)\\b)[^\\n]*?(?<![\\w/.@-])"
+        <> repo
+        <> "#\\d+\\b"
+    )
+
+-- | Whether the later comments give a version of the repository: a link
+-- to one of its releases, to a commit, or to a tree or file at a commit
+-- or a version; or its name and a version, read over all of them as one
+-- text.
 versionInLater :: Text -> Text -> Bool
-versionInLater repo later = matches (regexI ("\\b" <> literal repo <> "\\b")) later && matches versionPattern later
+versionInLater repo later =
+  matches pinnedPattern later
+    || (matches named later && matches versionPattern later)
   where
-    versionPattern = regexI "(?<![\\w.@/-])v\\d+\\.\\d+\\.\\d+(?:-[\\w.]+)?(?![\\w.-])"
+    -- the repository's own name, also as its clone address ends, and
+    -- not the start of a longer one, as acme/sdk in acme/sdk-cli
+    named = regexI ("(?<![\\w-])" <> literal repo <> "(?![\\w-]|\\.(?!git\\b)\\w)")
+    pinnedPattern = regexI ("github\\.com/" <> literal repo <> "/(?:releases/tag/\\S+|commit/[0-9a-f]{7,40}|(?:tree|blob)/(?:[0-9a-f]{40}|v?\\d+\\.\\d+\\.\\d+))")
+    -- a full stop may end the sentence, but not continue a file name
+    versionPattern = regexI "(?<![\\w.@/-])v\\d+\\.\\d+\\.\\d+(?:-[\\w.]+)?(?![\\w-]|\\.\\w)"
 
 -- | Whether a full commit hash, outside a link, stands in the same
 -- paragraph as the repository's name. The code checks read versions from
@@ -63,6 +94,20 @@ shaBeside repo text = any both (T.splitOn "\n\n" text)
     both paragraph = matches shaPattern paragraph && matches (regexI ("\\b" <> literal repo <> "\\b")) paragraph
     -- a full stop may end the sentence, but not continue a file name
     shaPattern = regex "(?<![\\w/.-])[0-9a-f]{40}(?![\\w/-]|\\.\\w)"
+
+-- | Whether the text links the repository at a branch: to a folder, a
+-- file, a file's raw or blame view, a commit or the commits at a ref,
+-- in a link from which the code checks would try no tag or commit
+-- ('linkCitations'). Nothing the review reads lists the repository's
+-- branches, so any such ref counts as a branch. A tag not named like a
+-- version, such as @m3@, counts as one too; it is not missing evidence
+-- either.
+linkedAtBranch :: Text -> Text -> Bool
+linkedAtBranch repo text = any (atBranch . linkUrl) (links text)
+  where
+    atBranch url = matches atRef url && null (linkCitations url)
+    -- the views of code that put a ref right after their name
+    atRef = regexI ("^(?:https?://)?(?:www\\.)?github\\.com/" <> literal repo <> "/(?:tree|blob|blame|raw|commit|commits)/\\w")
 
 -- | The evidence states of the criteria: any with none, or any the map
 -- left undecided. A criterion that says how the Fund decides is not
@@ -112,16 +157,22 @@ proposalPrText facts = case specProposal (contextSpec (factsContext facts)) of
   Nothing -> ""
 
 -- | A build or test command, in the report or the README, or a link to a
--- README section of steps.
+-- README section of steps. A command is one in the text's own words, or
+-- one that only code can hold. Code cannot tell when the steps may be in
+-- docs it did not read: a README the report names when none was read, a
+-- README that could not be read, or a docs site the report links.
 testSteps :: Facts -> Answer
 testSteps facts
-  | Just command <- commandOf (allText facts) = Yes ("a build or test command (" <> command <> ")")
-  | Just command <- commandOf (readmeText facts) = Yes ("a build or test command in the README (" <> command <> ")")
+  | Just command <- stepsIn (allText facts) = Yes ("a build or test command (" <> command <> ")")
+  | Just command <- stepsIn (readmeText facts) = Yes ("a build or test command in the README (" <> command <> ")")
   | matches readmeStepsPattern (allText facts) = Yes "a link to a README section of steps"
   | Map.null (factsReadmes facts) && hasReadmeLink facts = CannotTell
+  | not (null (factsUnreadReadmes facts)) = CannotTell
+  | any (matches docsSitePattern . linkUrl) (links (allText facts)) = CannotTell
   | otherwise = No "No build or test command is given, in the report or the README."
   where
     hasReadmeLink = matches readmeWordPattern . allText
+    stepsIn text = commandOf text <|> codeCommandOf text
 
 -- | The versions of Daml, Canton, Daml-LF and the toolchains the report
 -- and the README state.

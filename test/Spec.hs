@@ -25,6 +25,7 @@ import Dfreview.Checks.ReposSpec qualified
 import Dfreview.Checks.UsageSpec qualified
 import Dfreview.Checks.VersionsSpec qualified
 import Dfreview.Eval.BeaconSpec qualified
+import Dfreview.Eval.CliSpec qualified
 import Dfreview.Eval.CompositionSpec qualified
 import Dfreview.Eval.DrawSpec qualified
 import Dfreview.Eval.FrameSpec qualified
@@ -37,6 +38,7 @@ import Dfreview.Eval.SheetSpec qualified
 import Dfreview.Evidence.ArtifactsSpec qualified
 import Dfreview.Evidence.ChecklistSpec qualified
 import Dfreview.Evidence.DecideSpec qualified
+import Dfreview.Evidence.KindsSpec qualified
 import Dfreview.Evidence.SignalsSpec qualified
 import Dfreview.FingerprintSpec qualified
 import Dfreview.Gates.ChampionSpec qualified
@@ -61,9 +63,11 @@ import Dfreview.Job.RouteSpec qualified
 import Dfreview.Job.StartSpec qualified
 import Dfreview.KindSpec qualified
 import Dfreview.MarkdownSpec qualified
+import Dfreview.Marks.IssueSpec qualified
 import Dfreview.MarksSpec qualified
 import Dfreview.PageSpec qualified
 import Dfreview.PeopleSpec qualified
+import Dfreview.Post.EscapeSpec qualified
 import Dfreview.Post.InputSpec qualified
 import Dfreview.Post.PolicySpec qualified
 import Dfreview.Post.RecheckSpec qualified
@@ -96,6 +100,7 @@ import Dfreview.Trigger.PayloadSpec qualified
 import Dfreview.Trigger.RedecideSpec qualified
 import Dfreview.Trigger.StatusSpec qualified
 import Dfreview.TriggerSpec qualified
+import Dfreview.Types.FindingsSpec qualified
 import Dfreview.Verify.ClaimsSpec qualified
 import Dfreview.Verify.TrustSpec qualified
 import Dfreview.Verify.VerdictsSpec qualified
@@ -130,6 +135,7 @@ main = hspec $ do
   Dfreview.Checks.UsageSpec.spec
   Dfreview.Checks.VersionsSpec.spec
   Dfreview.Eval.BeaconSpec.spec
+  Dfreview.Eval.CliSpec.spec
   Dfreview.Eval.CompositionSpec.spec
   Dfreview.Eval.DrawSpec.spec
   Dfreview.Eval.FrameSpec.spec
@@ -142,6 +148,7 @@ main = hspec $ do
   Dfreview.Evidence.ArtifactsSpec.spec
   Dfreview.Evidence.ChecklistSpec.spec
   Dfreview.Evidence.DecideSpec.spec
+  Dfreview.Evidence.KindsSpec.spec
   Dfreview.Evidence.SignalsSpec.spec
   Dfreview.FingerprintSpec.spec
   Dfreview.Gates.ChampionSpec.spec
@@ -166,9 +173,11 @@ main = hspec $ do
   Dfreview.Job.StartSpec.spec
   Dfreview.KindSpec.spec
   Dfreview.MarkdownSpec.spec
+  Dfreview.Marks.IssueSpec.spec
   Dfreview.MarksSpec.spec
   Dfreview.PageSpec.spec
   Dfreview.PeopleSpec.spec
+  Dfreview.Post.EscapeSpec.spec
   Dfreview.Post.InputSpec.spec
   Dfreview.Post.PolicySpec.spec
   Dfreview.Post.RecheckSpec.spec
@@ -201,6 +210,7 @@ main = hspec $ do
   Dfreview.Trigger.RedecideSpec.spec
   Dfreview.Trigger.StatusSpec.spec
   Dfreview.TriggerSpec.spec
+  Dfreview.Types.FindingsSpec.spec
   Dfreview.Verify.ClaimsSpec.spec
   Dfreview.Verify.TrustSpec.spec
   Dfreview.Verify.VerdictsSpec.spec

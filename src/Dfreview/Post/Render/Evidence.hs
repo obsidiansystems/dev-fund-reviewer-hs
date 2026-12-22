@@ -2,7 +2,7 @@
 -- what a reviewer needs, what is missing and what the grantee is asked to
 -- add, why the review stopped or went on, and how to start it again by
 -- editing the report, within the daily run limit.
-module Dfreview.Post.Render.Evidence (evidenceSection) where
+module Dfreview.Post.Render.Evidence (evidenceSection, alsoAskedTitle) where
 
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
@@ -108,11 +108,17 @@ alsoAsked :: Int -> Completeness -> [Text]
 alsoAsked issue completeness
   | null others = []
   | otherwise =
-      ["<details><summary>Reviewers have also asked for these on this kind of milestone (" <> T.pack (show (length others)) <> "). They do not stop the review.</summary>", ""]
+      ["<details><summary>" <> alsoAskedTitle <> " (" <> T.pack (show (length others)) <> "). They do not stop the review.</summary>", ""]
         <> map (itemLine issue) others
         <> ["", "</details>", ""]
   where
     others = [item | item <- completenessItems completeness, checkedState item == Missing, not (checkedBlocks item)]
+
+-- | The title of the fold of missing items that do not stop the review,
+-- before its count. The grader's sheet shows it before such an item's
+-- line ("Dfreview.Eval.Sheet.Reveal").
+alsoAskedTitle :: Text
+alsoAskedTitle = "Reviewers have also asked for these on this kind of milestone"
 
 -- | An item's line outside the list of what stops the review: its id, its
 -- title and why the report does not give it.
