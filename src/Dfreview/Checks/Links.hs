@@ -230,8 +230,10 @@ existsCheck input link kind path = do
 opened :: CheckInput -> Link -> IO [Check] -> Either GhError Bool -> IO [Check]
 opened input link missing = \case
   Right True -> pure [finding input link Pass "link opens" Nothing]
-  Left err | not (noSuchRef err) -> pure [unread input link (describeError err)]
-  _ -> missing
+  Right False -> missing
+  Left err
+    | noSuchRef err -> missing
+    | otherwise -> pure [unread input link (describeError err)]
 
 -- | A file or folder of a repository the review does not deliver.
 otherPath :: CheckInput -> Link -> Place -> IO [Check]
