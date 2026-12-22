@@ -70,7 +70,7 @@ spec = do
       deliveredRepos upstreamOwners noProposal noIssue ["https://github.com/acme/sdk", "https://github.com/canton-network/ledger"] ["acme"] `shouldBe` ["acme/sdk"]
 
     it "keeps a repository whose owner the proposal also links or names in a code span" $ do
-      let proposal = "The SDK goes in `acme/sdk`; the tools stay at https://github.com/beta/tools."
+      let proposal = "The SDK goes in `acme/sdk`, built on the package `@other/kit`; the tools stay at https://github.com/beta/tools."
           links' = ["https://github.com/acme/docs", "https://github.com/beta/cli/tree/main", "https://github.com/other/toolkit"]
       deliveredRepos upstreamOwners proposal noIssue links' [] `shouldBe` ["acme/docs", "beta/cli"]
 

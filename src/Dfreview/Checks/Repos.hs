@@ -102,13 +102,14 @@ inProposal proposal issueBody repo =
     || any (\text -> T.toLower repo `T.isInfixOf` T.toLower text) (T.lines proposal <> T.lines issueBody)
 
 -- | The owners of the repositories a proposal links, or names in a code
--- span by the address or as @owner/repo@.
+-- span by the address or as @owner/repo@. The scope of a package, as in
+-- @@acme/sdk@, is no owner.
 proposalOwners :: Text -> [Text]
 proposalOwners proposal = map (T.takeWhile (/= '/')) (reposOf addresses <> filter isRepo spans)
   where
     addresses = T.unwords (proposal : map linkUrl (links proposal) <> spans)
     spans = map snd (codeSpans proposal)
-    isRepo named = repoOf ("github.com/" <> named) == Just named
+    isRepo named = not ("@" `T.isPrefixOf` named) && repoOf ("github.com/" <> named) == Just named
 
 -- | Whether a link fixes a version of its repository, as the links that
 -- the delivered commit is read from do ('pathCitations'): a release or one
