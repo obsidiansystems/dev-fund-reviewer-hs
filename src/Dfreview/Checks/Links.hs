@@ -70,8 +70,8 @@ linkCheck input comment (link, kind)
   | maybe False (sameRepo fundRepo) (linkRepo kind) = pure []
   | otherwise = case kind of
       LinkSkip _ -> pure []
-      LinkBlob repo ref path -> fileCheck input link False (Place repo ref path)
-      LinkTree repo ref path -> fileCheck input link True (Place repo ref path)
+      LinkBlob repo ref path -> fileCheck input link False Place{placeRepo = repo, placeRef = ref, placePath = path}
+      LinkTree repo ref path -> fileCheck input link True Place{placeRepo = repo, placeRef = ref, placePath = path}
       LinkPull repo number -> pullCheck input comment link repo number
       LinkRepo repo -> existsCheck input link kind ("repos/" <> repo)
       LinkCommit repo sha -> existsCheck input link kind ("repos/" <> repo <> "/commits/" <> sha)
