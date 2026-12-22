@@ -27,8 +27,13 @@ at = UTCTime (fromGregorian 2026 10 28) (fromRational (12 * 3600))
 oldStateLine :: Text
 oldStateLine = "<!-- dfreview:state {\"issue\":7} -->"
 
+-- | The bot comment's body with this state line and this status, above an
+-- earlier report.
+bodyWith :: Text -> Text -> Text
+bodyWith line status = commentMarker <> "\n" <> line <> "\n**Status:** " <> status <> "\nEarlier report."
+
 oldBody :: Text
-oldBody = commentMarker <> "\n" <> oldStateLine <> "\n**Status:** Old.\nEarlier report."
+oldBody = bodyWith oldStateLine "Old."
 
 botComment :: Comment
 botComment =
@@ -185,12 +190,12 @@ spec = do
         decideOn state
           | chargedToday at state >= 3 = No (Refusal CodeQuota spent Nothing)
           | otherwise = Start reportRequest
-        bodyWith line status = commentMarker <> "\n" <> line <> "\n**Status:** " <> status <> "\nEarlier report."
         -- the state line of 'botComment' cannot be read; this one can, and holds run 4
         held = (emptyState 7){stateRuns = [RunEntry 4 at (Just "grantee") ByReport True False]}
         readable = facts{startFactsState = held, startFactsBotComment = Just botComment{commentBody = bodyWith (stateLine held) "Old."}}
+        reportRun issue ident = WorkflowRun{workflowRunId = ident, workflowRunCreatedAt = at, workflowRunTitle = "dfreview #" <> issue <> " · report"}
         -- GitHub's list at run 9: that run, and earlier ones of the same second on issue 7
-        listing earlier = Right [WorkflowRun{workflowRunId = ident, workflowRunCreatedAt = at, workflowRunTitle = "dfreview #7 · report"} | ident <- 9 : earlier]
+        listing earlier = Right (map (reportRun "7") (9 : earlier))
         unread = Left "GitHub answered 403"
         uncounted = "Not run: today's reviews could not be counted (GitHub answered 403), so the bot's limit of 30 reviews a day could not be checked. The next daily pass looks at this issue again."
         runsOf artifact = map entryRun (stateRuns (startState artifact))
@@ -224,8 +229,7 @@ spec = do
 
     it "starts nothing at the limit on all issues, runs on other issues included, and still writes the rebuilt state line" $ do
       let reached = "Not run: the bot's limit of 3 reviews a day on all milestones (UTC) is reached. The next daily pass looks at this issue again."
-          elsewhere = WorkflowRun{workflowRunId = 5, workflowRunCreatedAt = at, workflowRunTitle = "dfreview #8 · report"}
-          listed = (elsewhere :) <$> listing [8, 6]
+          listed = (reportRun "8" 5 :) <$> listing [8, 6]
           artifact = withinDailyLimits 3 decideOn facts listed
       startReason (withinDailyLimits 3 decideOn readable listed) `shouldBe` reached
       (startGo artifact, runsOf artifact) `shouldBe` (False, [8, 6])
