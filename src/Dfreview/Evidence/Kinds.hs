@@ -199,7 +199,7 @@ usedByCount :: Text
 usedByCount =
   "\\b(?:used(?: in production)?|adopt(?:ed|ion)) by (?:(?:at least|more than|over) )?"
     <> numeral
-    <> "\\b(?!\\+?\\s+(?:[\\w-]+\\s+)?"
+    <> "\\b(?!\\+?\\s+(?:of (?:our|its|the|their) )?(?:[\\w-]+\\s+)?"
     <> ownSamples
     <> ")"
 
