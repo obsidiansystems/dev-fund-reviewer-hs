@@ -7,7 +7,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Agent.Pass (Tool (..))
-import Dfreview.Agent.State (emptyState)
+import Dfreview.Agent.State (AgentState, emptyState)
 import Dfreview.Agent.Tools.Read (listFilesTool, pageRefusal, searchCodeTool)
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.Types.Milestone
@@ -53,11 +53,15 @@ spec = do
 
 -- | What search_code answers to a search for "compress" in a repository.
 search :: Text -> IO Value
-search repo = snd <$> toolRun searchCodeTool (emptyState sources facts False) (object ["repo" .= repo, "words" .= ("compress" :: Text)])
+search repo = call searchCodeTool (object ["repo" .= repo, "words" .= ("compress" :: Text)])
 
 -- | What list_files answers for every path of a repository.
 listed :: Text -> IO Value
-listed repo = snd <$> toolRun listFilesTool (emptyState sources facts False) (object ["repo" .= repo, "prefix" .= ("" :: Text)])
+listed repo = call listFilesTool (object ["repo" .= repo, "prefix" .= ("" :: Text)])
+
+-- | What a tool answers to one call with this input, before any other call.
+call :: Tool AgentState -> Value -> IO Value
+call tool input = snd <$> toolRun tool (emptyState sources facts False) input
 
 -- | The review read the code of acme/widget and of no other repository.
 sources :: Sources
