@@ -46,6 +46,32 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     testCounts "Tests: 1 failed, 2 skipped, 5 passed, 8 total"
       `shouldBe` Just TestCounts{testsPassed = 5, testsFailed = 1, testsSkipped = 2, testsPrintedSkip = 0}
 
+  it "counts ScalaTest's own totals of each sbt project, a suite that stopped as a failed test" $
+    testCounts
+      ( T.unlines
+          [ "[info] Suites: completed 1, aborted 0"
+          , "[info] Tests: succeeded 3, failed 0, canceled 1, ignored 2, pending 4"
+          , "[info] All tests passed."
+          , "[info] Suites: completed 3, aborted 1"
+          , "[info] Tests: succeeded 1, failed 5, canceled 0, ignored 0, pending 0"
+          , "[info] *** 1 SUITE ABORTED ***"
+          , "[info] *** 5 TESTS FAILED ***"
+          ]
+      )
+      `shouldBe` Just TestCounts{testsPassed = 4, testsFailed = 6, testsSkipped = 7, testsPrintedSkip = 0}
+
+  it "counts sbt's own total in place of ScalaTest's totals of the same project, and beside those of another one" $ do
+    let passing = "[info] Suites: completed 1, aborted 0\n[info] Tests: succeeded 3, failed 0, canceled 0, ignored 0, pending 0\n"
+        failing = "[info] Suites: completed 3, aborted 1\n[info] Tests: succeeded 1, failed 5, canceled 0, ignored 0, pending 0\n"
+        both = "[info] ScalaTest\n" <> failing <> "[error] Error: Total 9, Failed 6, Errors 1, Passed 2\n"
+        another = "[info] Passed: Total 5, Failed 0, Errors 0, Passed 5"
+        counts passed failed = Just TestCounts{testsPassed = passed, testsFailed = failed, testsSkipped = 0, testsPrintedSkip = 0}
+    testCounts both `shouldBe` counts 2 7
+    testCounts (passing <> another) `shouldBe` counts 8 0
+    testCounts (passing <> "[info] Passed: Total 3, Failed 0, Errors 0, Passed 3") `shouldBe` counts 3 0
+    testCounts (both <> passing <> another) `shouldBe` counts 10 7
+    testCounts (failing <> "[error] Failed tests:\n[error] \tcom.acme.LedgerSpec\n[error] Error: Total 7, Failed 5, Errors 1, Passed 1") `shouldBe` counts 2 12
+
   it "counts a passing test that printed it skipped its work" $
     testCounts
       ( T.unlines

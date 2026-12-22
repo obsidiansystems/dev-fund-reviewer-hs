@@ -1,5 +1,6 @@
--- | The lines of the JVM build tools: Maven's surefire totals, sbt's project
--- totals, and Gradle's line for each test with its tasks, retries and bounds.
+-- | The lines of the JVM build tools: Maven's surefire totals, sbt's and
+-- ScalaTest's totals of a project, and Gradle's line for each test with its
+-- tasks, retries and bounds.
 --
 -- It reads these lines, among others:
 --
@@ -7,6 +8,12 @@
 --   @[INFO] @, is one surefire or failsafe module's totals.
 -- * @[info] Passed: Total 12, Failed 1, Errors 0, Passed 11, Skipped 1@ is
 --   one sbt project's totals.
+-- * @[info] Suites: completed 3, aborted 1@ and @[info] Tests: succeeded 1,
+--   failed 5, canceled 0, ignored 0, pending 0@ are ScalaTest's totals of one
+--   sbt project. sbt 1 prints its own, which hold them, only when the project
+--   has a second test framework, and then names ScalaTest above these, as
+--   @[info] ScalaTest@. sbt 2's own, as @[info] passed: total 2@, count
+--   classes and are not read.
 -- * @> Task :test@ names the Gradle task whose lines follow, and
 --   @LedgerTest > submits(int) > [1] 5 PASSED@ is one test's result there.
 -- * @12 tests completed, 1 failed, 2 skipped@ is a Gradle task's own total.
@@ -40,6 +47,12 @@ import Dfreview.Types.Check (TestCounts (..))
 data Jvm = Jvm
   { jvmSurefire :: TestCounts
   , jvmSbt :: TestCounts
+  , jvmScalaTest :: TestCounts
+  -- ^ ScalaTest's totals of the sbt project read last, while sbt's own total
+  -- of the same project can still follow them.
+  , jvmScalaTestNamed :: Bool
+  -- ^ Whether sbt named ScalaTest above those totals, so that its own total
+  -- of the same project follows.
   , jvmSeenSurefire :: Bool
   , jvmSeenSbt :: Bool
   , jvmSeenGradle :: Bool
@@ -65,7 +78,20 @@ data TestResult = ResultPassed | ResultFailed | ResultSkipped
 
 -- | No line has been read yet.
 jvmStart :: Jvm
-jvmStart = Jvm emptyCounts emptyCounts False False False Map.empty Set.empty "" 0
+jvmStart =
+  Jvm
+    { jvmSurefire = emptyCounts
+    , jvmSbt = emptyCounts
+    , jvmScalaTest = emptyCounts
+    , jvmScalaTestNamed = False
+    , jvmSeenSurefire = False
+    , jvmSeenSbt = False
+    , jvmSeenGradle = False
+    , jvmTasks = Map.empty
+    , jvmRetrying = Set.empty
+    , jvmTask = ""
+    , jvmNames = 0
+    }
 
 -- | Read one line.
 jvmLine :: Jvm -> Text -> Jvm
@@ -78,6 +104,7 @@ jvmLine j raw =
           | isRetryLine l -> seen{jvmRetrying = rememberRetry (jvmRetrying seen) l}
           | gradleTestLine l -> gradleResult seen l
           | startsWithDigit l -> gradleOwn seen l
+          | "[" `T.isPrefixOf` l -> scalaTestLine seen l
           | otherwise -> seen
 
 -- | A surefire or failsafe module's totals.
@@ -98,24 +125,57 @@ surefireLine j l
         }
   | otherwise = j
 
--- | One sbt project's totals.
+-- | One sbt project's totals. They take the place of ScalaTest's totals of the
+-- same project, which are those that sbt named ScalaTest above, or those that
+-- say the same. Any others are another project's.
 projectLine :: Jvm -> Text -> Jvm
 projectLine j l
   | "[" `T.isPrefixOf` l
   , ": Total " `T.isInfixOf` l
   , Just (failed : errors : passed : rest : _) <- captures sbtLinePattern l =
+      let scalaTest = jvmScalaTest j
+          total =
+            emptyCounts
+              { testsPassed = numberOf passed
+              , testsFailed = numberOf failed + numberOf errors
+              , testsSkipped = sum [numberOf n | n <- allMatches digitsPattern rest]
+              }
+       in j
+            { jvmSbt = addCounts (jvmSbt j) total
+            , jvmScalaTest = if jvmScalaTestNamed j || total == scalaTest then emptyCounts else scalaTest
+            , jvmScalaTestNamed = False
+            , jvmSeenSbt = True
+            }
+  | otherwise = j
+
+-- | ScalaTest's totals of one sbt project, where a suite that stopped counts
+-- as a failed test, as sbt counts it. An error line settles them, since
+-- sbt's own total of the project comes before the error lines that name its
+-- failed tests.
+scalaTestLine :: Jvm -> Text -> Jvm
+scalaTestLine j l
+  | l == "[info] ScalaTest" = j{jvmScalaTestNamed = True}
+  | Just [aborted] <- captures scalaTestSuitesPattern l =
+      (settled j){jvmScalaTest = emptyCounts{testsFailed = numberOf aborted}}
+  | Just (passed : failed : skipped) <- captures scalaTestTestsPattern l =
       j
-        { jvmSbt =
+        { jvmScalaTest =
             addCounts
-              (jvmSbt j)
+              (jvmScalaTest j)
               emptyCounts
                 { testsPassed = numberOf passed
-                , testsFailed = numberOf failed + numberOf errors
-                , testsSkipped = sum [numberOf n | n <- allMatches digitsPattern rest]
+                , testsFailed = numberOf failed
+                , testsSkipped = sum (map numberOf skipped)
                 }
         , jvmSeenSbt = True
         }
+  | "[error] " `T.isPrefixOf` l = settled j
   | otherwise = j
+
+-- | With ScalaTest's totals of the sbt project read last counted for good,
+-- as no total of sbt's own can follow them.
+settled :: Jvm -> Jvm
+settled j = j{jvmSbt = addCounts (jvmSbt j) (jvmScalaTest j), jvmScalaTest = emptyCounts}
 
 -- | One line of a Gradle test's result, @<class> > <method> > [n] <result>@.
 gradleResult :: Jvm -> Text -> Jvm
@@ -157,7 +217,7 @@ jvmCounts j
     base =
       addCounts
         (if jvmSeenSurefire j then jvmSurefire j else emptyCounts)
-        (if jvmSeenSbt j then jvmSbt j else emptyCounts)
+        (if jvmSeenSbt j then jvmSbt (settled j) else emptyCounts)
     applyTask total (name, task)
       | Set.member name (jvmRetrying j) =
           addCounts (foldl' bump total (Map.elems (taskLast task))) (taskMore task)
@@ -264,6 +324,14 @@ surefireLinePattern = regex "^(?:\\[(?:INFO|WARNING|ERROR)\\] )?Tests run: ([0-9
 -- | An sbt project's totals.
 sbtLinePattern :: Regex
 sbtLinePattern = regex "^\\[(?:info|warn|error)\\] (?:Passed|Failed|Error): Total [0-9]+, Failed ([0-9]+), Errors ([0-9]+), Passed ([0-9]+)((?:, (?:Skipped|Ignored|Canceled|Pending) [0-9]+)*)$"
+
+-- | ScalaTest's totals of an sbt project's suites.
+scalaTestSuitesPattern :: Regex
+scalaTestSuitesPattern = regex "^\\[info\\] Suites: completed [0-9]+, aborted ([0-9]+)"
+
+-- | ScalaTest's totals of an sbt project's tests.
+scalaTestTestsPattern :: Regex
+scalaTestTestsPattern = regex "^\\[info\\] Tests: succeeded ([0-9]+), failed ([0-9]+), canceled ([0-9]+), ignored ([0-9]+), pending ([0-9]+)"
 
 -- | A Gradle task's own total.
 gradleOwnPattern :: Regex
