@@ -32,7 +32,7 @@ nodeSteps facts
   | matches ciRunPattern tied = Yes "a CI run for the steps that need a node"
   | matches runOutputPattern tied = Yes "a log for the steps that need a node"
   | any (matches sharedNetworkPattern . fst) (deploymentLinks text) = Yes "the deployment on the network"
-  | namesNetwork, Just _ <- commandOf text = No noProof
+  | namesNetwork, Just _ <- stepsIn text = No noProof
   | Map.null (factsReadmes facts) && matches readmeWordPattern text = CannotTell
   | otherwise = No noProof
   where

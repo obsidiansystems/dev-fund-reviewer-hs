@@ -24,7 +24,6 @@ module Dfreview.Evidence.Signals.Facts
   , packageClaimPattern
   , pullGroups
   , hits
-  , commandOf
   , stepsIn
   , readmeStepsPattern
   , readmeWordPattern
