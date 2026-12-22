@@ -177,10 +177,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (isYes . deploymentUrl "The dApp is deployed.") ["Demo package: https://www.npmjs.com/package/@acme/sdk", "Live apps: https://canton.foundation/featured-apps", "Live: https://explorer.canton.network/tx", "Live: https://sync.global/apps", "Live demo: [steps](docs/demo.md)", "The dApp: https://app.acme.org"]
         `shouldBe` []
 
-    it "takes no address of one machine or a private network for the public URL, and a public one in any letter case" $ do
+    it "takes no address of one machine or a private network for the public URL, and a public one in any letter case or in code marks" $ do
       filter (isYes . deploymentUrl "The dApp is deployed.") ["Demo: http://127.0.0.1:3000", "Live demo at http://localhost:3000", "Live on LocalNet: http://wallet.localhost:2000", "Hosted at http://0.0.0.0:8080", "Deployed at [the node](http://[::1]:3000)", "Demo: http://demo.local", "Demo: http://10.0.0.5:3000", "Demo: http://172.16.0.4", "Demo: http://192.168.1.20"]
         `shouldBe` []
-      filter (not . isYes . deploymentUrl "The dApp is deployed.") ["Demo: http://172.32.0.4", "Demo: https://demo.local.acme.org", "[Live demo](HTTPS://app.acme.org)"]
+      filter (not . isYes . deploymentUrl "The dApp is deployed.") ["Demo: http://172.32.0.4", "Demo: https://demo.local.acme.org", "[Live demo](HTTPS://app.acme.org)", "The dApp is live at `https://app.acme.org`."]
         `shouldBe` []
 
     it "asks no URL of a milestone whose criteria put it on LocalNet alone" $

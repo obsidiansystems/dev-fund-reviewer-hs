@@ -17,7 +17,7 @@ import Dfreview.Evidence.Artifacts (bareUrlPattern, isWeb)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Signals.Conditions (condition)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Markdown (Heading (..), Link (..), Outline (..), Row (..), Table (..), links, outline, ownText)
+import Dfreview.Markdown (Heading (..), Link (..), Outline (..), Row (..), Table (..), codeSpans, links, outline, ownText)
 import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI, replaceAll)
 import Dfreview.Text (lineRange, sentenceList)
 import Dfreview.Types.Milestone (ReportComment (..))
@@ -104,11 +104,12 @@ nodeWords = "localnet|cn-quickstart|devnet|testnet|mainnet|sandbox|participants?
 runOutputPattern :: Regex
 runOutputPattern = regexI "\\btest result: ok\\b|\\b\\d+ (?:passed|passing)\\b"
 
--- | A public URL of the deployment: a link whose label or line calls it
--- live, deployed, hosted or a demo, on a host that can serve it. It is
--- missing only where the criteria say the delivery is live, deployed or
--- hosted, and a milestone whose criteria put it on LocalNet, and do not
--- say it is live, needs none, though one it links counts.
+-- | A public URL of the deployment: a link, or an address in code marks,
+-- whose line calls it live, deployed, hosted or a demo, on a host that
+-- can serve it. It is missing only where the criteria say the delivery is
+-- live, deployed or hosted, and a milestone whose criteria put it on
+-- LocalNet, and do not say it is live, needs none, though one it links
+-- counts.
 deploymentUrl :: Facts -> Answer
 deploymentUrl facts
   | ((_, url) : _) <- deploymentLinks (allText facts) = Yes ("the deployment at " <> url)
@@ -127,15 +128,15 @@ localNetPattern = regexI "\\blocal ?net\\b"
 deployedPattern :: Regex
 deployedPattern = regexI "\\b(deployed|deployment of|hosted)\\b"
 
--- | Each link of the text that its line calls live, deployed, hosted or a
--- demo, with that line. The delivery's code, a registry, a local address,
--- a video, docs and the Fund's and the network's own sites deploy
--- nothing of it, and neither does a link whose label calls it docs or a
--- guide.
+-- | Each link of the text, and each address in code marks, that its line
+-- calls live, deployed, hosted or a demo, with that line. The delivery's
+-- code, a registry, a local address, a video, docs and the Fund's and the
+-- network's own sites deploy nothing of it, and neither does a link whose
+-- label calls it docs or a guide.
 deploymentLinks :: Text -> [(Text, Text)]
 deploymentLinks text =
   [ (line, url)
-  | link <- links text
+  | link <- links text <> [coded{linkLine = at} | (at, code) <- codeSpans text, coded <- links code]
   , let url = linkUrl link
   , Just line <- [lineRange (linkLine link) (linkLine link) text]
   , matches deployedWordPattern line
