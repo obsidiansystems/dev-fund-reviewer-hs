@@ -96,7 +96,7 @@ spec = do
   describe "takePlan" $ do
     it "takes a plan of an issue with room in the day" $
       takePlan dayOfSix newPlan{planRequestIssue = 8} (later 7)
-        `shouldSatisfy` either (const False) (\r -> planRecordState r == Queued && planRecordIssue r == 8)
+        `shouldBe` Right (taken "new-body" 8 (later 7)){planRecordRun = 2}
 
     it "refuses a seventh plan of one issue on one day" $
       takePlan dayOfSix newPlan (later 7) `shouldSatisfy` isLeftWith "limit"
@@ -182,8 +182,8 @@ spec = do
       Map.lookup "old" (forget today plans) `shouldBe` Map.lookup "old" plans
 
   describe "its JSON" $
-    it "reads back a record in every state" $
-      mapM_ roundTrips [Queued, Running, Done, Failed]
+    it "reads back a record in every state, with the commit of the bot that made it and without" $
+      sequence_ [roundTrips state commit | state <- [Queued, Running, Done, Failed], commit <- [Just here, Nothing]]
 
   describe "servableLog" $ do
     it "serves a file the result names" $
@@ -199,13 +199,15 @@ doneAgo days =
     { planRecordState = Done
     }
 
--- | A record of the given state as JSON, read back as the record.
-roundTrips :: PlanState -> Expectation
-roundTrips state = do
+-- | A record of the given state and commit as JSON, read back as the
+-- record.
+roundTrips :: PlanState -> Maybe Text -> Expectation
+roundTrips state commit = do
   let record =
         (taken "1425plan" 7 (later 1))
           { planRecordState = state
           , planRecordError = reasonOf state
+          , planRecordCommit = commit
           }
   eitherDecode (encode record) `shouldBe` Right record
   where
