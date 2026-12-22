@@ -10,11 +10,14 @@
       inherit (pkgs) lib;
 
       # The writer and the modules it imports are a package of their own, in
-      # writer/. The rest of the bot depends on it.
+      # writer/. The rest of the bot depends on it. Neither package builds its
+      # HTML documentation: nothing reads it, and Haddock can hang when it runs
+      # on several threads.
       haskellPackages = pkgs.haskellPackages.extend (final: _: {
-        dev-fund-reviewer-writer = final.callCabal2nix "dev-fund-reviewer-writer"
-          (lib.fileset.toSource { root = ./writer; fileset = ./writer; })
-          { };
+        dev-fund-reviewer-writer = pkgs.haskell.lib.compose.dontHaddock
+          (final.callCabal2nix "dev-fund-reviewer-writer"
+            (lib.fileset.toSource { root = ./writer; fileset = ./writer; })
+            { });
       });
 
       # The folders the programs read at run time: the bot's instructions and
@@ -42,6 +45,7 @@
       dfreview = pkgs.haskell.lib.compose.overrideCabal (old: {
         buildTools = (old.buildTools or [ ]) ++ [ pkgs.makeWrapper ];
         testToolDepends = (old.testToolDepends or [ ]) ++ runtimePrograms;
+        doHaddock = false;
         postInstall = (old.postInstall or "") + ''
           mkdir -p $out/share/dev-fund-reviewer
           cp -r ${lib.concatStringsSep " " instructions} $out/share/dev-fund-reviewer/
