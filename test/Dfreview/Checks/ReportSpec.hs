@@ -140,11 +140,12 @@ spec = do
       let before = comment 10 "bob" "2026-01-04T10:00:00Z" "We run the SDK in our wallet."
       othersBefore (== "acme") [report] [before] `shouldBe` [OtherComment{otherAuthor = "bob", otherUrl = commentUrl before}]
 
-    it "leaves out a bot's comment, a grantee's and one after the report" $ do
+    it "leaves out a bot's comment, a grantee's and one after the first part of the report" $ do
       let bot = comment 8 "acme-ci[bot]" "2026-01-03T10:00:00Z" "The build passed."
-          own = comment 9 "acme" "2026-01-04T10:00:00Z" "Working on it."
+          own = comment 9 "Acme" "2026-01-04T10:00:00Z" "Working on it."
           after = comment 12 "bob" "2026-01-06T10:00:00Z" "We run the SDK in our wallet."
-      othersBefore (== "acme") [report] [bot, own, after] `shouldBe` []
+          secondPart = report{reportId = 13, reportCreatedAt = at "2026-01-07T10:00:00Z"}
+      othersBefore (== "acme") [report, secondPart] [bot, own, after] `shouldBe` []
 
     it "holds none when there is no report" $
       othersBefore (== "acme") [] [comment 10 "bob" "2026-01-04T10:00:00Z" "We run the SDK in our wallet."] `shouldBe` []
