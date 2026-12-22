@@ -31,6 +31,7 @@ module Dfreview.Trigger.Decision
   , nothingChanged
   ) where
 
+import Data.Containers.ListUtils (nubOrd)
 import Data.List (partition)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -173,7 +174,7 @@ startRequest who trigger by commentId named
     -- then read its report on this issue; the others are listed as not
     -- linked. A listed reviewer or a grantee is neither, since a reviewer
     -- linked to the grant would no longer count as a reviewer.
-    (linked, refused) = partition (whoPostedReport who) [T.toLower a | a <- named, role == AsReviewer, whoCapacity who a == AsOther]
+    (linked, refused) = partition (whoPostedReport who) (nubOrd [T.toLower a | a <- named, role == AsReviewer, whoCapacity who a == AsOther])
     said =
       [ if trigger == ByCommand
           then "`/verify` by `" <> by <> "`."

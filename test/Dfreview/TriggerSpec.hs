@@ -98,8 +98,8 @@ spec = do
       decide baseWho (comment "reviewer" "/verify" "reviewer")
         `shouldBe` start ByCommand (Just "reviewer") False True (Just Eyes)
 
-    it "links the report authors outside the grant that a reviewer's /verify names, and no one else" $ do
-      decide baseWho (comment "reviewer" "/verify @grantee @Other @stranger" "reviewer")
+    it "links the report authors outside the grant that a reviewer's /verify names, each once, and no one else" $ do
+      decide baseWho (comment "reviewer" "/verify @grantee @Other @stranger @other" "reviewer")
         `shouldBe` said
           "`/verify` by `reviewer`. Linked to the grant: `other`. Not linked, as the review would read no delivery report of theirs on this issue: `stranger`."
           ["other"]
