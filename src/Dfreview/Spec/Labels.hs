@@ -12,8 +12,10 @@
 -- \"Verification\") opens a list of criteria of its kind ('kindOf'). A
 -- /closing label/ says when the work is due, what it costs, what it is
 -- about or what was done before the proposal ('closes'): it yields no
--- criterion, and it closes whichever list of criteria was open. Any other
--- label with a colon is the title of a part (@**API Endpoints:**@).
+-- criterion, and it closes whichever list of criteria was open. The one
+-- exception is an item of that list on work done before the proposal: it
+-- stays an item. Any other label with a colon is the title of a part
+-- (@**API Endpoints:**@).
 module Dfreview.Spec.Labels
   ( Label (..)
   , labelOf
