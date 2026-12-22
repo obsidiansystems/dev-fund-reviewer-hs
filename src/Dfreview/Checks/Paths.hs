@@ -7,7 +7,7 @@ module Dfreview.Checks.Paths
   , licenseFile
   , isReadme
   , isCodePath
-  , givesSettings
+  , containerFile
   , testPath
   ) where
 
@@ -167,15 +167,8 @@ sampleWords = ["example", "sample", "template", "tmpl", "tpl", "dist"]
 noCodeFolders :: [Text]
 noCodeFolders = ["docs", "doc", "example", "examples"] <> map T.pack skipFolders
 
--- | Whether a file of a delivered repository gives the code its settings
--- rather than reads them: a workflow or another file under @.github@, a
--- compose file or a Dockerfile, which sets a value or passes one on.
-givesSettings :: FilePath -> Bool
-givesSettings path = ".github/" `T.isPrefixOf` file || matches containerFile file
-  where
-    file = T.pack path
-
--- | The path of a compose file or a Dockerfile.
+-- | The path of a compose file or a Dockerfile, which sets a setting or
+-- passes it on rather than reads it.
 containerFile :: Regex
 containerFile = regexI "(^|/)((docker-)?compose([.-][^/]*)?\\.ya?ml|([^/]*\\.)?dockerfile(\\.[^/]*)?)$"
 

@@ -7,7 +7,7 @@ module Dfreview.Checks.Names (Readme (..), settingNames, assignedNames, holdsWor
 
 import Control.Monad (foldM)
 import Data.Containers.ListUtils (nubOrd)
-import Data.List (find, inits, isPrefixOf, sort, sortOn)
+import Data.List (find, inits, sort, sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isNothing, listToMaybe, maybeToList)
 import Data.Ord (Down (..))
@@ -16,7 +16,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, fileUrl, reportText, unreadRepos)
-import Dfreview.Checks.Paths (givesSettings, isCodePath, isReadme, testPath)
+import Dfreview.Checks.Paths (containerFile, isCodePath, isReadme, testPath)
 import Dfreview.Checks.TestReads (envNames, projectNames, testSkips, testsVerdict)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
@@ -268,19 +268,19 @@ nameChecks input = do
 
 -- | Each name with the first of the files that holds it as a whole word,
 -- a file that is no test before a test, which may hold it only to check it,
--- with the files that give the code its settings last ('givesSettings'),
--- and of those a file under @.github@ last of all: a workflow, a compose
--- file or a Dockerfile names a setting to set it, to pass it on or in a
--- comment, not to read it, and a workflow often names it only in a
+-- with a compose file or a Dockerfile after the others and a file under
+-- @.github@ last of all: these name a setting to set it, to pass it on or
+-- in a comment, not to read it, and a workflow often names it only in a
 -- comment. A file that reads a longer name ending in an underscore and
 -- the name, as @CANTON_TEST_CLIENT_ID@ ends in @CLIENT_ID@, and not the
 -- name itself, writes the name short, as a test's skip message does, and
 -- is passed over. A file is read once for all the names.
 firstReads :: (FilePath -> IO (Maybe Text)) -> [FilePath] -> [Text] -> IO [(Text, Maybe FilePath)]
 firstReads readPath paths names = do
-  found <- foldM readOne Map.empty (sortOn (\path -> (givesSettings path, ".github/" `isPrefixOf` path, matches testPath (T.pack path))) paths)
+  found <- foldM readOne Map.empty (sortOn (rank . T.pack) paths)
   pure [(name, Map.lookup name found) | name <- names]
   where
+    rank file = (".github/" `T.isPrefixOf` file, matches containerFile file, matches testPath file)
     readers = [(name, holdsWord name) | name <- names]
     readOne found path
       | Map.size found == length names = pure found

@@ -4,7 +4,7 @@ module Dfreview.Checks.FilesSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Dfreview.Checks.Files (licenseChecks, pathChecks)
-import Dfreview.Checks.Paths (candidatePaths, givesSettings, isCodePath, licenseFile, pathInFiles, testPath)
+import Dfreview.Checks.Paths (candidatePaths, containerFile, isCodePath, licenseFile, pathInFiles, testPath)
 import Dfreview.Regex (matches)
 import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Milestone (Target (..))
@@ -48,10 +48,10 @@ spec = do
     it "leaves out a changelog, a README or another document, a .env file, a sample, and what lies in a folder of documentation, examples or dependencies, where a setting is only named" $
       filter isCodePath ["src/config.rs", "CHANGELOG", "packages/cli/README", "CONTRIBUTING.md", ".env.local", "config/prod.env", "env.sample", "config.example.json", "docs/setup.sh", "Examples/live.ts", "node_modules/pkg/index.js"]
         `shouldBe` ["src/config.rs"]
-  describe "givesSettings" $
-    it "takes a workflow, a compose file and a Dockerfile, bare or with a suffix, which set a setting or pass it on, and not the code that reads it, even in a file or folder named compose or docker" $
-      map givesSettings [".github/workflows/e2e.yml", "docker/docker-compose.yml", "docker-compose.prod.yml", "compose.yaml", "Dockerfile", "docker/Dockerfile.dashboard", "app.Dockerfile", "packages/dashboard/src/config.ts", "scripts/start-localnet.sh", "src/compose.js", "src/docker/run.ts"]
-        `shouldBe` [True, True, True, True, True, True, True, False, False, False, False]
+  describe "containerFile" $
+    it "takes a compose file and a Dockerfile, bare or with a suffix, which set a setting or pass it on, and not the code that reads it, even in a file or folder named compose or docker" $
+      map (matches containerFile) ["docker/docker-compose.yml", "docker-compose.prod.yml", "compose.yaml", "Dockerfile", "docker/Dockerfile.dashboard", "app.Dockerfile", "packages/dashboard/src/config.ts", "scripts/start-localnet.sh", "src/compose.js", "src/docker/run.ts"]
+        `shouldBe` [True, True, True, True, True, True, False, False, False, False]
   describe "testPath" $
     it "takes a file in a tests folder and one named as a test, and not one with only a part of the word in its path" $
       map (matches testPath) ["crates/ledger/tests/live.rs", "src/__tests__/setup.ts", "src/env.test.ts", "src/env.spec.ts", "ledger_test.go", "test_ledger.py", "src/attest_ledger.py", "src/latest/env.ts"]
