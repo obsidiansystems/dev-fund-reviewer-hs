@@ -233,6 +233,8 @@ spec = do
       goneOn byCommand{runForce = True} `shouldSatisfy` because "a listed reviewer, `alice`, started it"
       goneOn byCommand{runTrigger = ByManual, runForce = True} `shouldSatisfy` because "`alice` started it by hand"
       goneOn byCommand{runTrigger = ByManual, runMode = Measure, runForce = True} `shouldSatisfy` because "it is a measurement run"
+      -- a run that names nobody who started it
+      goneOn byCommand{runStarter = Nothing, runForce = True} `shouldSatisfy` because "a listed reviewer started it"
       goneOn byCommand{runTrigger = ByManual, runStarter = Nothing, runForce = True} `shouldSatisfy` because "it was started by hand"
 
     it "names under the evidence item each criterion that has no evidence, with why" $ do
