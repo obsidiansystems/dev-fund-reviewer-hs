@@ -213,7 +213,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
 
     it "does not hold for other teams' use in production" $ do
-      saysLive "At least 5 Featured Apps use the SDK in production on MainNet." `shouldBe` False
+      filter saysLive ["At least 5 Featured Apps use the SDK in production on MainNet.", "At least 3 Featured Apps in production on MainNet."] `shouldBe` []
       saysLive "The indexer runs in production on MainNet." `shouldBe` True
 
   describe "the condition that the criteria name a network, an end-to-end flow or an on-ledger step for the delivery's own steps" $ do

@@ -133,7 +133,7 @@ ownProduction :: Text -> Text
 ownProduction = replaceAll othersInProduction "${1}use"
 
 -- | "production" said of other teams' use, with the words before it as
--- the first group: their use and "in" in one clause ("at least 5
+-- the first group: the users and "in" in one clause ("at least 5
 -- Featured Apps using the SDK in production"), or "used in" with "by"
 -- after it ("used in production by three teams"), unless the grantee's
 -- own use follows ("by our own app").
@@ -141,10 +141,11 @@ othersInProduction :: Regex
 othersInProduction =
   regexI ("(\\bused in (?=production by\\b(?! (?:our|its own)\\b))|" <> othersUseIn <> ")production\\b")
 
--- | Others' use of the work with the words after it in one clause, up to
--- the "in" that stands before "production".
+-- | Others' use of the work with the words after it in one clause, or the
+-- users alone ("3 Featured Apps in production"), up to the "in" that
+-- stands before "production".
 othersUseIn :: Text
-othersUseIn = othersUse <> "(?:(?!" <> otherClause <> ")[^.;\\n]){0,60}?\\bin "
+othersUseIn = "(?:" <> othersUse <> "(?:(?!" <> otherClause <> ")[^.;\\n]){0,60}?\\b|" <> otherUsers <> ")in "
 
 -- | Users of the work other than the grantee, and their use of it.
 othersUse :: Text
@@ -223,9 +224,8 @@ adoptionClause =
   regexI
     ( "(?:"
         <> otherUsers
-        <> "(?:"
         <> theirUse
-        <> "|in production\\b)|"
+        <> "|"
         <> othersUseIn
         <> "production\\b|\\badopt(?:ed|ion) by\\b|\\bused in production by\\b|\\bused by "
         <> otherUsers
