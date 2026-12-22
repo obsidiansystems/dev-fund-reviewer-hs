@@ -331,7 +331,8 @@ spec = do
         `shouldSatisfy` T.isInfixOf "with no network: exit 124, timed out; could not be verified: the run reached its time limit before it ended. Log: "
 
     it "says why a run failed without the codes that colour a terminal's output in the log line the host quotes" $
-      withRun runRecord{recordStatus = Fail, recordExit = Just 1, recordDetail = "the project's own tests failed: \ESC[1m\ESC[31m2 failed\ESC[39m\ESC[22m"}
+      -- the host's cut fell inside the last code
+      withRun runRecord{recordStatus = Fail, recordExit = Just 1, recordDetail = "the project's own tests failed: \ESC[1m\ESC[31m2 failed\ESC[39m\ESC[2"}
         `shouldSatisfy` T.isInfixOf "; failed: the project's own tests failed: 2 failed. Log: "
 
     it "cuts the reason a run failed at 200 characters, counted without the codes that colour it" $
