@@ -12,7 +12,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
-import Dfreview.Evidence.Kinds (ledgerStep, numeral, ownProduction, usedByCount, userNouns, withoutAdoption)
+import Dfreview.Evidence.Kinds (beforeNoun, ledgerStep, numeral, ownProduction, usedByCount, userNouns, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Regex (Regex, allCaptures, matches, regexI, replaceAll)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
@@ -180,8 +180,8 @@ networkPattern =
     )
 
 -- | The delivery is live, on a host, in the criteria's words; deployed
--- to or hosted on LocalNet, a registry or a code host is not, with an
--- adjective before it or none ("on a public GitHub repository"), and
+-- to or hosted on LocalNet alone, a registry or a code host is not, with
+-- an adjective before it or none ("on a public GitHub repository"), and
 -- neither is code publicly available there or as a package ("a publicly
 -- available npm package").
 livePattern :: Regex
@@ -202,7 +202,9 @@ livePattern =
         <> ")"
     )
   where
-    noHost = article <> "(?:local ?net|local\\b|sandbox|docker|" <> codeHost <> ")"
+    noHost = article <> "(?:" <> localNetAlone <> "|local\\b|sandbox|docker|" <> codeHost <> ")"
+    -- not "LocalNet and DevNet" or "LocalNet/DevNet"
+    localNetAlone = "(?:canton )?local ?net(?![\\s,/&]+(?:(?:and|then|to|on)\\s+){0,2}(?:canton )?(?:devnet|testnet|mainnet))"
     -- a registry, a code host or a package, which may also follow
     -- "publicly available" with no word between
     package = article <> "(?:" <> codeHost <> "|(?:packages?|crates?|librar(?:y|ies)|source code)\\b)"
@@ -236,31 +238,28 @@ securityPattern :: Regex
 securityPattern = regexI "\\b(secur\\w*|threat model\\w*|vulnerab\\w*|authori[sz]ation|attacks?|exploits?)\\b"
 
 -- | A count of people or apps that use the work, with what it counts as
--- its group: a noun, or two joined by a slash ("7 external
--- projects/teams demonstrate a workflow"), or the noun after "used by"
--- and a number. The delivery's own samples and examples are no adopters.
+-- its group: the noun or nouns before a verb of using it ("7 external
+-- projects/teams demonstrate a workflow"), or after "used by" and a
+-- number ("used by three partner apps"). The delivery's own samples and
+-- examples are no adopters.
 countAdoptersPattern :: Regex
 countAdoptersPattern =
   regexI
     ( "\\b"
         <> numeral
-        <> "\\+?\\s+(?:(?!"
-        <> ownSamples
-        <> ")[\\w-]+\\s+){0,2}?("
-        <> userNouns
-        <> "(?:/"
-        <> userNouns
-        <> ")?)\\s+(?:uses?|using|adopt\\w*|integrat\\w*|run\\w*|deploy\\w*|onboard\\w*|in production"
-        <> "|confirm\\w*|have|has|demonstrat\\w*|evaluat\\w*|tr(?:y|ie[sd]|ying)|(?:giv\\w*|gave) feedback)\\b"
-        <> "|\\badopt(?:ed|ion) by\\b|"
+        <> "\\+?\\s+"
+        <> counted
+        <> "\\s+(?:uses?|using|adopt\\w*|integrat\\w*|run\\w*|deploy\\w*|onboard\\w*|in production"
+        <> "|confirm\\w*|have|has|demonstrat\\w*|evaluat\\w*|tr(?:y|ie[sd]|ying)|(?:giv\\w*|gave) feedback)\\b|"
         <> usedByCount
-        <> "(?:\\s+(?:[\\w-]+\\s+){0,2}?("
+        <> "(?:\\+?\\s+"
+        <> counted
+        <> "\\b(?!\\s+"
         <> userNouns
-        <> "))?"
+        <> "))?|\\badopt(?:ed|ion) by\\b"
     )
   where
-    -- the delivery's own, which are no adopters
-    ownSamples = "(?:examples?|samples?|reference|demo)\\b"
+    counted = beforeNoun <> "(" <> userNouns <> ")"
 
 -- | The criteria count apps or validators that use the work, each with a
 -- party ID a reviewer can look up.

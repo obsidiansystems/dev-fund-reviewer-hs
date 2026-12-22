@@ -13,6 +13,7 @@ module Dfreview.Evidence.Kinds
   , withoutAdoption
   , ledgerStep
   , numeral
+  , beforeNoun
   , userNouns
   , usedByCount
   ) where
@@ -158,15 +159,30 @@ otherUsers =
   "(?:\\b(?:"
     <> numeral
     <> "\\+?|independent|external|third[- ]party)"
-    <> "|(?:^|[.;!?:])[\\s*_-]*other)\\s+(?:[\\w-]+\\s+){0,2}?"
+    <> "|(?:^|[.;!?:])[\\s*_-]*other)\\s+"
+    <> beforeNoun
     <> userNouns
     <> "\\s+"
 
--- | The nouns for those who use the work: people, teams, apps, validators.
+-- | Up to two words before the noun for the users, as in "7 external
+-- projects"; none that calls them the delivery's own samples, as in "two
+-- demo apps".
+beforeNoun :: Text
+beforeNoun = "(?:(?!" <> ownSamples <> ")[\\w-]+\\s+){0,2}?"
+
+-- | The words for the delivery's own samples and examples, which are no
+-- users of it.
+ownSamples :: Text
+ownSamples = "(?:examples?|samples?|reference|demo)\\b"
+
+-- | The nouns for those who use the work: people, teams, apps,
+-- validators, or two of them joined by a slash ("projects/teams").
 userNouns :: Text
-userNouns =
-  "(?:adopters?|evaluators?|users?|teams?|projects?|compan(?:y|ies)|organi[sz]ations?|validators?"
-    <> "|featured apps?|apps?|dapps?|applications?|integrators?|customers?|partners?)"
+userNouns = noun <> "(?:/" <> noun <> ")?"
+  where
+    noun =
+      "(?:adopters?|evaluators?|users?|teams?|projects?|compan(?:y|ies)|organi[sz]ations?|validators?"
+        <> "|featured apps?|apps?|dapps?|applications?|integrators?|customers?|partners?)"
 
 -- | A count, in figures or in words up to ten.
 numeral :: Text
@@ -176,9 +192,16 @@ numeral = "(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)"
 theirUse :: Text
 theirUse = "(?:use|uses|used|using|adopt\\w*|run\\w*|integrat\\w*|build\\w*|built|deploy\\w*|onboard\\w*|confirm\\w*|have|has)\\b"
 
--- | Use of the work by a count of users: "used by at least 3 teams".
+-- | Use of the work by a count of users: "used by at least 3 teams",
+-- "used in production by five apps", "adopted by 3 validators"; not by
+-- the delivery's own samples.
 usedByCount :: Text
-usedByCount = "\\bused by (?:at least )?" <> numeral <> "\\b"
+usedByCount =
+  "\\b(?:used(?: in production)?|adopt(?:ed|ion)) by (?:(?:at least|more than|over) )?"
+    <> numeral
+    <> "\\b(?!\\+?\\s+(?:[\\w-]+\\s+)?"
+    <> ownSamples
+    <> ")"
 
 -- | The text without the clauses that say others use the work, each from
 -- where it starts to the end of its sentence or line, a semicolon or

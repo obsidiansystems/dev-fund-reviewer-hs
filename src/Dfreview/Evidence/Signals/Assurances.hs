@@ -118,13 +118,15 @@ adopterWords =
 
 -- | A list of adopters under a label at the head of a line, "Teams using
 -- the library: ...", or in a table's first cell, "| Teams | ... |", in
--- bold marks or none; not "Users can now ...".
+-- bold marks or none. "Users can now ..." is no label, and neither is
+-- "Users in the EU sign in at https://...", where the colon is the
+-- address's.
 adopterLabelPattern :: Regex
 adopterLabelPattern =
   regexI
     ( "^(?:[\\s>|*_+-]|\\d{1,9}[.)])*(?:users|teams|projects|validators|apps|dapps|applications|companies|organi[sz]ations"
         <> "|wallets|exchanges|integrators|customers|partners|adopters|evaluators)[*_]*"
-        <> "(?:[ \\t]+(?:using|running|on|that|who|which|with|building|built|integrating|adopting|in)\\b[^:|\\n]{0,40})?[ \\t]*[:|]"
+        <> "(?:[ \\t]+(?:using|running|on|that|who|which|with|building|built|integrating|adopting|in)\\b[^:|\\n]{0,40})?[ \\t]*[:|](?!//)"
     )
 
 -- | A linked name that uses the work, read right after the link: "[Acme
