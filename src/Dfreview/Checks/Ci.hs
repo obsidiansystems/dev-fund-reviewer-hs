@@ -17,7 +17,7 @@ import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (describeError, ghGet)
-import Dfreview.Text (plural, sentenceList)
+import Dfreview.Text (mentioned, plural, upTo)
 import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), Target (..))
 
@@ -83,7 +83,7 @@ decideCi rules target runs =
     short = T.take 12 sha
     subject = repo <> " CI at " <> short
     completed = mapMaybe withConclusion (ciRuns runs)
-    failures = [(ciRunName run, conclusion) | (run, conclusion) <- completed, conclusion `notElem` allowed]
+    failures = filter ((`notElem` allowed) . snd) completed
     allowed = ["success", "skipped", "neutral"]
     successes = [run | (run, conclusion) <- completed, conclusion == "success"]
     unread = ciTotal runs - length (ciRuns runs)
@@ -102,8 +102,7 @@ decideCi rules target runs =
             <> " not passing"
             <> notRead
             <> ": "
-            <> sentenceList (take 4 failedNames)
-            <> moreNames
+            <> failedNames
       | null completed =
           "the project's own CI at " <> short <> " has no completed check run" <> notRead
       | null successes =
@@ -123,10 +122,7 @@ decideCi rules target runs =
             <> described completed
     -- each name with its conclusion once, as one name can stand for
     -- several runs; the ones left out are counted as names
-    failedNames = [name <> " (" <> conclusion <> ")" | (name, conclusion) <- nubOrd failures]
-    moreNames
-      | length failedNames > 4 = " and " <> plural (length failedNames - 4) "more name"
-      | otherwise = ""
+    failedNames = upTo 4 (`plural` "more name") (nubOrd (map runText failures))
     notRead
       | unread > 0 = " (" <> T.pack (show unread) <> " more not read)"
       | otherwise = ""
@@ -139,13 +135,11 @@ withConclusion run = case ciRunConclusion run of
 -- | The completed runs as one sentence names them: the first eight, and
 -- how many more.
 described :: [(CheckRun, Text)] -> Text
-described completed = upTo 8 [ciRunName run <> " (" <> conclusion <> ")" | (run, conclusion) <- completed]
+described = mentioned . map runText
 
--- | Names as one sentence lists them: the first @n@, and how many more.
-upTo :: Int -> [Text] -> Text
-upTo n names
-  | length names <= n = sentenceList names
-  | otherwise = sentenceList (take n names) <> " and " <> T.pack (show (length names - n)) <> " more"
+-- | A completed run as a sentence names it, as @build (failure)@.
+runText :: (CheckRun, Text) -> Text
+runText (run, conclusion) = ciRunName run <> " (" <> conclusion <> ")"
 
 unreadCi :: Rules -> Target -> Text -> Check
 unreadCi rules target why =

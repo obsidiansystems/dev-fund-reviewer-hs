@@ -11,7 +11,7 @@ import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, unreadRepos)
 import Dfreview.Checks.Paths (candidatePaths, licenseFile, pathInFiles)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (codeSpans, ownText)
-import Dfreview.Text (plural, sentenceList)
+import Dfreview.Text (mentioned, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 
@@ -128,9 +128,3 @@ licenseChecks rules trees = concatMap one trees
                   , checkUrl = Just ("https://github.com/" <> repo <> "/tree/" <> targetSha target)
                   }
               ]
-
--- | A list of paths as one sentence names them.
-mentioned :: [Text] -> Text
-mentioned paths
-  | length paths <= 8 = sentenceList paths
-  | otherwise = sentenceList (take 8 paths) <> " and " <> T.pack (show (length paths - 8)) <> " more"

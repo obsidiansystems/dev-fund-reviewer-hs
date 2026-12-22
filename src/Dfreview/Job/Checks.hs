@@ -27,7 +27,7 @@ import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Links (linkChecks)
 import Dfreview.Checks.Names (nameChecks)
 import Dfreview.Checks.OnChain (onChainChecks)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, sameRepo)
 import Dfreview.Checks.Usage (usageChecks)
 import Dfreview.Checks.Versions (versionChecks)
 import Dfreview.Config (Root)
@@ -264,11 +264,12 @@ atGuess targets c
   | checkRule c `elem` treeRules && everyTargetGuessed = unverified c{checkAtGuess = True}
   | otherwise = c
   where
-    guessed = [T.toLower (targetRepo t) | t <- targets, targetGuessed t]
+    guessed = [targetRepo t | t <- targets, targetGuessed t]
+    isGuessed repo = any (sameRepo repo) guessed
     madeInGuessedRepo = case (checkRule c, classifyLink (checkSubject c)) of
-      ("MS-EVIDENCE", LinkBlob repo _ _) -> T.toLower repo `elem` guessed
-      ("MS-EVIDENCE", LinkTree repo _ _) -> T.toLower repo `elem` guessed
-      (rule, _) -> rule `elem` treeRules && T.toLower (T.takeWhile (`notElem` [' ', ':']) (checkSubject c)) `elem` guessed
+      ("MS-EVIDENCE", LinkBlob repo _ _) -> isGuessed repo
+      ("MS-EVIDENCE", LinkTree repo _ _) -> isGuessed repo
+      (rule, _) -> rule `elem` treeRules && isGuessed (T.takeWhile (`notElem` [' ', ':']) (checkSubject c))
     everyTargetGuessed = not (null targets) && all targetGuessed targets
     unverified found = found{checkStatus = Unverified}
 

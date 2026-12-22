@@ -11,6 +11,8 @@ module Dfreview.Text
   , day
   , minute
   , sentenceList
+  , upTo
+  , mentioned
   ) where
 
 import Data.Text (Text)
@@ -78,3 +80,16 @@ sentenceList = \case
   [] -> ""
   [x] -> x
   xs -> T.intercalate ", " (init xs) <> " and " <> last xs
+
+-- | Names as one sentence lists them: the first @n@, and the rest counted
+-- in the words given for their number.
+upTo :: Int -> (Int -> Text) -> [Text] -> Text
+upTo n counted names
+  | left > 0 = sentenceList (take n names) <> " and " <> counted left
+  | otherwise = sentenceList names
+  where
+    left = length names - n
+
+-- | Names as one sentence lists them: the first eight, and how many more.
+mentioned :: [Text] -> Text
+mentioned = upTo 8 (\left -> T.pack (show left) <> " more")

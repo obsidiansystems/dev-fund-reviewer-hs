@@ -96,13 +96,25 @@ treeTag = regex "^[^/]+/[^/]+/(?:tree|blob)/(v?[0-9]+\\.[0-9]+\\.[0-9]+[^/#?]*)"
 -- file name from counting, and one after a product's name ('productName'),
 -- as in @Canton v3.5.7@, is that product's.
 textVersions :: Text -> [Text]
-textVersions = concatMap takeFirst . allCaptures versionPattern
+textVersions = versionsOf versionPattern
   where
-    takeFirst = \case
-      [named, version] | T.null named -> [version]
-      _ -> []
     versionPattern =
       regex (productName <> "?(?<![\\w.@/-])(v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[\\w-]+)*(?:\\+[\\w-]+)*)(?![\\w-]|\\.[a-zA-Z])")
+
+-- | The versions a pattern finds in a text, but not the ones after a
+-- product's name: the pattern's groups are that name, if any, and the
+-- version.
+versionsOf :: Regex -> Text -> [Text]
+versionsOf pattern text = [version | [named, version] <- allCaptures pattern text, T.null named]
+
+-- | The versions of the report's words, each with the addresses of the
+-- links in its section, from a heading to the next.
+sectionVersions :: Text -> [(Text, [Text])]
+sectionVersions reportText =
+  [ (version, linked)
+  | (section, linked) <- cutBefore (map headingLine (headings reportText)) reportText
+  , version <- textVersions section
+  ]
 
 -- | The tags and commits a report names for a repository: the ones its
 -- links into the repository give first (a link fixes the code; a name in
@@ -116,12 +128,7 @@ citedRefs repo reportLinks reportText = foldl' keep [] (linkCitationsOf <> textC
       | any ((== citedRefName ref) . citedRefName) found = found
       | otherwise = found <> [ref]
     linkCitationsOf = concatMap linkCitations (linksInto repo reportLinks)
-    textCitationsOf =
-      [ citation v ("tag " <> v)
-      | (section, linked) <- cutBefore (map headingLine (headings reportText)) reportText
-      , not (null (linksInto repo linked))
-      , v <- textVersions section
-      ]
+    textCitationsOf = [citation v ("tag " <> v) | (v, linked) <- sectionVersions reportText, not (null (linksInto repo linked))]
 
 -- | The tags the versions that the report's words cite for a repository
 -- ('citedRefs') may also be: each without its leading v, with the
@@ -141,9 +148,8 @@ unlinkedVersions :: Text -> [CitedRef]
 unlinkedVersions reportText =
   nubOrd
     [ citation name ("tag " <> version)
-    | (section, linked) <- cutBefore (map headingLine (headings reportText)) reportText
+    | (version, linked) <- sectionVersions reportText
     , all (isNothing . repoOf) linked
-    , version <- textVersions section
     , name <- [version, T.drop 1 version]
     ]
 
@@ -161,8 +167,7 @@ publishedVersions repo reportText =
     | (paragraph, linked) <- cutBefore blankLines reportText
     , not (null (linksInto repo linked))
     , matches statedWord paragraph
-    , [named, version] <- allCaptures bareVersion paragraph
-    , T.null named
+    , version <- versionsOf bareVersion paragraph
     , name <- ["v" <> version, version]
     ]
   where
@@ -275,7 +280,7 @@ headAtReport gh repo reportAt = do
 -- pushes to it: what the last push by then left there. 'Nothing' when the
 -- record holds no push made by then.
 pushedHead :: UTCTime -> [PushAnswer] -> Maybe Text
-pushedHead reportAt pushes = pushAfter <$> listToMaybe (sortOn (Down . pushAt) [push | push <- pushes, maybe False (<= reportAt) (pushAt push)])
+pushedHead reportAt pushes = pushAfter <$> listToMaybe (sortOn (Down . pushAt) (filter (madeBy reportAt . pushAt) pushes))
 
 -- | Whether a time the team cannot set shows the commit was in the
 -- repository when the report was posted: a check suite GitHub created for
@@ -296,12 +301,17 @@ commitShownBeforeReport gh reportAt repo sha = do
 -- | Whether GitHub created one of the commit's check suites by the time
 -- of the report.
 suiteBeforeReport :: UTCTime -> SuitePage -> Bool
-suiteBeforeReport reportAt (SuitePage suites) = any (\s -> maybe False (<= reportAt) (suiteCreatedAt s)) suites
+suiteBeforeReport reportAt (SuitePage suites) = any (madeBy reportAt . suiteCreatedAt) suites
+
+-- | Whether what GitHub records was made by the time of the report: it
+-- gives a time for it, and that time is not after the report.
+madeBy :: UTCTime -> Maybe UTCTime -> Bool
+madeBy reportAt = maybe False (<= reportAt)
 
 -- | Whether GitHub's record of pushes to the default branch holds a push
 -- of the commit before the report: one that made it the head.
 pushShows :: GitHub -> Text -> Text -> UTCTime -> IO Bool
-pushShows gh repo sha reportAt = any (\p -> pushAfter p == sha && maybe False (<= reportAt) (pushAt p)) <$> branchPushes gh repo
+pushShows gh repo sha reportAt = any (\p -> pushAfter p == sha && madeBy reportAt (pushAt p)) <$> branchPushes gh repo
 
 -- | GitHub's record of the newest pushes to the default branch, at most
 -- 100; none when it could not be read.
