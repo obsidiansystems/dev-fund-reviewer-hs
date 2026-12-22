@@ -175,4 +175,6 @@ ownGrantIssues ledger =
 -- (@teamAffiliated@). Apart from this grant's own, they count toward no
 -- measurement.
 teamIssues :: Ledger -> Set Int
-teamIssues = Map.keysSet . Map.filter (any (`elem` ["team", "teamAffiliated"])) . exclusionsOf
+teamIssues = Map.keysSet . Map.filter (any ofTeams) . exclusionsOf
+  where
+    ofTeams category = category == "team" || category == "teamAffiliated"
