@@ -116,10 +116,12 @@ releasesAnswer repo history = case history of
       , "releases" .= [object ["tag" .= block "team" (releaseTag r), "published" .= releaseAt r, "release" .= releaseIsRelease r] | r <- releases]
       ]
 
--- | A page's text, cut at 20,000 characters, in a data block.
+-- | A page's text, cut at 20,000 characters, in a data block. Why a page
+-- could not be read is in one too, since it can repeat the address and the
+-- media type that the page's server gave.
 pageAnswer :: Text -> Either Text Text -> Value
 pageAnswer url page = case page of
-  Left why -> failure why
+  Left why -> failure (block "web" why)
   Right text -> object ["url" .= url, "text" .= dataBlock "web" (T.take 20000 text)]
 
 -- | A Scan answer as JSON in a data block, or why it could not be read. A

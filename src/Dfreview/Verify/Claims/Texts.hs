@@ -30,7 +30,8 @@ verifyUrlText sources facts input url quote
   | otherwise = do
       answer <- sourcePage sources url
       case answer of
-        Left why -> pure (Left ("the page could not be read: " <> why))
+        -- without the reason, which can repeat words of the page's server; read_page shows it in a data block
+        Left _ -> pure (Left "the page could not be read")
         Right page -> pure $ case quoteSpan quote page of
           Nothing -> Left ("the quote is not on the page " <> url)
           Just span' ->
