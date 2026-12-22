@@ -38,8 +38,8 @@ spec = do
       pathInFiles ["services/a/notsrc/Main.hs"] "src/Main.hs" `shouldBe` False
   describe "exactPathInFiles" $
     it "holds a file or a folder at the whole path a link names, not at its tail" $
-      map (exactPathInFiles ["services/a/src/Main.hs", "README.md"]) ["README.md", "services/a", "src/Main.hs"]
-        `shouldBe` [True, True, False]
+      map (exactPathInFiles ["services/a/src/Main.hs", "README.md"]) ["README.md", "services/a", "src/Main.hs", "service"]
+        `shouldBe` [True, True, False, False]
   describe "licenseFile" $ do
     it "finds a root license file with any extension" $
       licenseFile ["LICENSE", "src/Main.hs", "COPYING.LESSER"] `shouldBe` Just "LICENSE"

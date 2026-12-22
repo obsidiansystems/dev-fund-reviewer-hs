@@ -87,6 +87,10 @@ spec = describe "Dfreview.AsOf" $ do
       lastEditAt (Just (at 6 12)) edited `shouldBe` Just (at 5 10)
     it "takes the last edit when it was made by the cutoff" $
       lastEditAt (Just (at 8 12)) edited `shouldBe` Just (at 7 10)
+    it "takes the last edit without a cutoff, and nothing for a body that was never edited" $
+      map (lastEditAt Nothing) [edited, edits] `shouldBe` [Just (at 7 10), Nothing]
+    it "takes nothing when no revision is as old as the cutoff" $
+      lastEditAt (Just (at 3 12)) edited `shouldBe` Nothing
 
 -- | An issue that was never edited or renamed.
 edits :: IssueEdits

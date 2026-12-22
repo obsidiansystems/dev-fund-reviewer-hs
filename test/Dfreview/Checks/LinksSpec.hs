@@ -4,7 +4,7 @@ module Dfreview.Checks.LinksSpec (spec) where
 import Data.Either (isLeft)
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Links (Place (..), issueState, notCheckedDetail, placeAddress, pullVerdict)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, needsRefNames, splitRef)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, linksInto, needsRefNames, splitRef)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Types.Check (Status (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
@@ -12,12 +12,22 @@ import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 spec :: Spec
 spec = do
   describe "classifyLink" classifyLinkSpec
+  describe "linksInto" $
+    it "takes the links into a repository, its name in any letter case, and no others" $
+      linksInto "acme/tool" ["https://github.com/Acme/Tool/issues/7", "https://github.com/acme/cli", "https://acme.example/tool"]
+        `shouldBe` ["https://github.com/Acme/Tool/issues/7"]
   describe "splitRef" $ do
     it "ends a ref that holds a slash where the repository's branch ends" $
       splitRef True ["review", "issue-554-regressions"] ["review/issue-554-regressions"]
         `shouldBe` Right ("review/issue-554-regressions", "")
     it "takes a short commit hash for the ref when no branch or tag starts the path" $
       splitRef False ["0a1b2c3", "src", "Main.hs"] [] `shouldBe` Right ("0a1b2c3", "src/Main.hs")
+    it "takes HEAD for the ref without a branch of that name" $
+      splitRef False ["HEAD", "src", "Main.hs"] [] `shouldBe` Right ("HEAD", "src/Main.hs")
+    it "leaves a file link's last part to the path, though a branch ends there" $
+      splitRef False ["docs", "guide"] ["docs/guide"] `shouldBe` Right ("docs", "guide")
+    it "does not split a path that more than one branch or tag starts" $
+      splitRef False ["release", "v1", "docs", "guide.md"] ["release", "release/v1"] `shouldSatisfy` isLeft
     it "does not split a path with a \"..\" part, whatever branch starts it" $
       splitRef False ["main", "..", "src", "Main.hs"] ["main"] `shouldSatisfy` isLeft
     it "does not split a path that no branch, tag or commit hash starts" $
@@ -26,6 +36,8 @@ spec = do
     it "reads no branches or tags where the address alone ends the ref" $
       map (needsRefNames False) [["main", "README.md"], ["0123456789abcdef0123456789abcdef01234567", "src", "Main.hs"], ["HEAD", "src", "Main.hs"], ["main", "src", "Main.hs"]]
         `shouldBe` [False, False, False, True]
+    it "reads them for a folder link of two parts, which the ref may take both" $
+      map (needsRefNames True) [["feature", "cli"], ["main"]] `shouldBe` [True, False]
     it "reads none for a path with a \".\" or \"..\" part, which is not split" $
       map (needsRefNames False) [["main", ".", "src", "Main.hs"], ["main", "..", "src", "Main.hs"]] `shouldBe` [False, False]
   describe "placeAddress" $
@@ -43,6 +55,11 @@ spec = do
     it "passes one merged after the report was posted, and says when" $
       pullVerdict (onDay 10) "Fixed in [#60](https://github.com/acme/tool/pull/60)." PullMerged (Just (onDay 15))
         `shouldBe` (Pass, "the pull request is merged, on 2026-10-15, after the report was posted")
+    it "passes one merged by the time the report was posted, or at a time GitHub does not give" $
+      map (pullVerdict (onDay 10) "Fixed in [#60](https://github.com/acme/tool/pull/60)." PullMerged) [Just (onDay 10), Nothing]
+        `shouldBe` replicate 2 (Pass, "the pull request is merged")
+    it "says of an open one that it is not merged yet" $
+      pullVerdict (onDay 10) "Fixed in [#60](https://github.com/acme/tool/pull/60)." PullOpen Nothing `shouldBe` (Unverified, "not merged yet")
     it "does not fail one closed after the report was posted, which was open then" $
       fst (pullVerdict (onDay 10) "Two fixes are open: [#60](https://github.com/acme/tool/pull/60)." PullClosed (Just (onDay 15))) `shouldBe` Unverified
     it "does not fail one closed without merging when GitHub gives no time for the close" $
@@ -50,6 +67,9 @@ spec = do
     it "passes one closed without merging where its line says so" $
       fst (pullVerdict (onDay 10) "On [#60](https://github.com/acme/tool/pull/60) the maintainers asked for another source. That PR was closed unmerged." PullClosed (Just (onDay 5)))
         `shouldBe` Pass
+    it "reads each word for a close without merging in any letter case, and only as a whole word" $
+      map (\word -> fst (pullVerdict (onDay 10) ("[#60](https://github.com/acme/tool/pull/60) is " <> word <> ".") PullClosed (Just (onDay 10)))) ["Closed", "unmerged", "NOT MERGED", "superseded", "declined", "rejected", "abandoned", "disclosed"]
+        `shouldBe` replicate 7 Pass <> [Fail]
   describe "issueState" $
     it "says whether a cited issue is open, and when it was closed, after the report was posted where it was" $
       map (uncurry (issueState (onDay 10))) [(True, Nothing), (False, Just (onDay 5)), (False, Just (onDay 15)), (False, Nothing)]
@@ -72,6 +92,12 @@ classifyLinkSpec = do
   it "reads a file's path without the query, its escapes decoded" $
     classifyLink "https://github.com/acme/tool/blob/main/docs/My%20Guide.md?plain=1#L10"
       `shouldBe` LinkBlob "acme/tool" "main" "docs/My Guide.md"
+  it "decodes each escape of a file's path once, and keeps a name as written that does not decode to UTF-8" $
+    map (classifyLink . ("https://github.com/acme/tool/blob/main/docs/" <>)) ["r%C3%A9sum%C3%A9.md", "a%2520b.md", "%FF.md"]
+      `shouldBe` map (LinkBlob "acme/tool" "main" . ("docs/" <>)) ["résumé.md", "a%20b.md", "%FF.md"]
+  it "reads a file link with no path and a folder link with no ref as pages of the repository" $
+    map classifyLink ["https://github.com/acme/tool/blob/main", "https://github.com/acme/tool/tree"]
+      `shouldBe` [LinkPage "acme/tool", LinkPage "acme/tool"]
   it "reads a commit" $
     classifyLink "https://github.com/acme/tool/commit/abc1234"
       `shouldBe` LinkCommit "acme/tool" "abc1234"

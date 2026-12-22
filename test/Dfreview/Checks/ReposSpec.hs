@@ -28,16 +28,20 @@ spec = do
       isCodeLink "https://github.com/acme/sdk/tree/v1.2.0" `shouldBe` True
       isCodeLink "https://github.com/acme/sdk/commit/abc0123456789" `shouldBe` True
       isCodeLink "https://github.com/acme/sdk/releases/tag/v1.2.0" `shouldBe` True
-    it "takes a repository page with a closing slash, a query or a fragment, and any spelling of the host" $ do
+    it "takes a repository page with a closing slash, a query or a fragment, and any spelling of the scheme and the host" $ do
       isCodeLink "https://github.com/acme/sdk/" `shouldBe` True
       isCodeLink "https://github.com/acme/sdk?tab=readme-ov-file" `shouldBe` True
       isCodeLink "https://github.com/acme/sdk#readme" `shouldBe` True
       isCodeLink "https://www.github.com/acme/sdk" `shouldBe` True
       isCodeLink "https://GitHub.com/acme/sdk" `shouldBe` True
-    it "refuses an issue, a pull request and an account" $ do
+      isCodeLink "HTTP://github.com/acme/sdk" `shouldBe` True
+      isCodeLink "github.com/acme/sdk" `shouldBe` True
+    it "refuses an issue, a pull request, an account and another host" $ do
       isCodeLink "https://github.com/acme/sdk/issues/7" `shouldBe` False
       isCodeLink "https://github.com/acme/sdk/pull/9" `shouldBe` False
       isCodeLink "https://github.com/acme" `shouldBe` False
+      isCodeLink "https://github.com/acme/" `shouldBe` False
+      isCodeLink "https://gitlab.com/acme/sdk" `shouldBe` False
 
   describe "deliveredRepos" $ do
     let noProposal = ""
@@ -75,14 +79,20 @@ spec = do
           links' = ["https://github.com/acme/docs", "https://github.com/beta/cli", "https://github.com/gamma/site", "https://github.com/other/toolkit"]
       deliveredRepos upstreamOwners proposal noIssue links' [] `shouldBe` ["acme/docs", "beta/cli", "gamma/site"]
 
-    it "keeps a repository the report pins to a release, a tag or a commit" $ do
+    it "keeps a repository the report pins to a release or one of its files, a tag or a commit" $ do
       let links' =
             [ "https://github.com/acme/sdk/releases/tag/v1.0.0"
             , "https://github.com/beta/cli/tree/v2.1.0"
             , "https://github.com/gamma/lib/commit/0123456789abcdef"
             , "https://github.com/reviewer/sdk/tree/review/fixes"
+            , "https://github.com/delta/dars/releases/download/v1.0.0/delta.dar"
+            , "http://www.github.com/omega/app/blob/0123456789abcdef/src/Main.hs"
             ]
-      deliveredRepos upstreamOwners noProposal noIssue links' [] `shouldBe` ["acme/sdk", "beta/cli", "gamma/lib"]
+      deliveredRepos upstreamOwners noProposal noIssue links' [] `shouldBe` ["acme/sdk", "beta/cli", "gamma/lib", "delta/dars", "omega/app"]
+
+    it "reads a repository's name without case, and gives it as it was first linked" $
+      deliveredRepos upstreamOwners noProposal noIssue ["https://github.com/Acme/SDK", "https://github.com/acme/sdk/releases/tag/v1.0.0"] []
+        `shouldBe` ["Acme/SDK"]
 
     it "keeps a repository when the report links files of it and no other repository outside the upstream organizations" $ do
       let links' = ["https://github.com/team/contracts", "https://github.com/team/contracts/blob/dev/DESIGN.md"]

@@ -130,6 +130,7 @@ spec = do
       let c = (comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport){commentUpdatedAt = at "2026-01-05T10:00:00.500Z"}
           found = pickReport (const True) Nothing (issue "someone" "Nothing here.") [c]
       reportEditedAt <$> found `shouldBe` [Nothing]
+      reportEditedAt <$> pickReport (const True) (Just (at "2026-01-01T00:00:00.500Z")) (issue "acme" sampleReport) [] `shouldBe` [Nothing]
 
   describe "laterComments" $ do
     it "holds the report author's comments after the last comment of the report" $ do
