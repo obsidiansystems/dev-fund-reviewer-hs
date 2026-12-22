@@ -37,7 +37,7 @@ deliveryWord = matches deliveryWordPattern
 
 deliveryHintPattern :: Regex
 deliveryHintPattern =
-  regexI "\\b(deliver(y|ed|ables?)|submission|submitting|evidences?|completed?|milestone\\s*\\d|release[sd]?|published|acceptance criteria|documentation of|available (at|here))\\b"
+  regexI "\\b(delivery|deliverables?|submission|submitting|evidences|complete|milestone\\s*\\d|releases?|published|acceptance criteria|documentation of|available (at|here))\\b"
 
 -- | A word that says a comment is about the delivery. It reads every word
 -- of 'deliveryWord', which an issue body needs, and more: the body may be
