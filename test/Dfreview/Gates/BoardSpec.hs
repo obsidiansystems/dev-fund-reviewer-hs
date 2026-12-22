@@ -19,7 +19,11 @@ spec = describe "whyUnread" $ do
     reason 200 "{\"data\": {\"organization\": {\"projectV2\": null}}, \"errors\": [{\"type\": \"FORBIDDEN\", \"path\": [\"organization\", \"projectV2\"], \"message\": \"Resource not accessible by integration\"}]}"
       `shouldBe` Just "the token cannot read the board (no Projects read access)"
 
-  it "gives GitHub's words for another failure" $
+  it "gives GitHub's words for a GraphQL error of another type" $
+    reason 200 "{\"data\": {\"organization\": {\"projectV2\": null}}, \"errors\": [{\"type\": \"NOT_FOUND\", \"path\": [\"organization\", \"projectV2\"], \"message\": \"Could not resolve to a ProjectV2 with the number 5.\"}]}"
+      `shouldBe` Just "the board could not be read: the read from GitHub failed: GraphQL: NOT_FOUND: Could not resolve to a ProjectV2 with the number 5."
+
+  it "gives GitHub's words for a refused request" $
     reason 401 "{\"message\": \"Bad credentials\", \"documentation_url\": \"https://docs.github.com/rest\", \"status\": \"401\"}"
       `shouldBe` Just "the board could not be read: GitHub answered 401: Bad credentials"
 
