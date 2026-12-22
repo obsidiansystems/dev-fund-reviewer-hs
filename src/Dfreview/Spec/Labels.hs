@@ -21,6 +21,7 @@ module Dfreview.Spec.Labels
   , kindOf
   , closes
   , closing
+  , isPrior
   , columnKind
   ) where
 
@@ -107,9 +108,13 @@ closes = matches closingLabel
 -- before the proposal close one only with a colon: without it
 -- (@**Already live** on DevNet@) they are the text of an item.
 closing :: Label -> Bool
-closing label = closes name && (labelColon label || not (matches priorStart name))
+closing label = closes name && (labelColon label || not (isPrior name))
   where
     name = labelName label
+
+-- | Whether a label or a heading is one of work done before the proposal.
+isPrior :: Text -> Bool
+isPrior = matches priorStart
 
 -- | Whether a table column holds criteria, by its header: deliverables,
 -- or acceptance criteria. A column of payments, amounts or dates holds
@@ -169,7 +174,7 @@ boldLabel = regex "^\\*\\*([^*]{2,60}?)(:?)\\*\\*(:?)\\s*(.*)$"
 priorStart :: Regex
 priorStart = regexI ("^(?:" <> priorWork <> ")\\b")
 
--- | The same for bold words of any length that start with 'priorWork',
+-- | 'boldLabel' for bold words of any length that start with 'priorWork',
 -- with a colon inside the marks or after them.
 priorLabel :: Regex
 priorLabel = regexI ("^\\*\\*((?:" <> priorWork <> ")\\b[^*]*?)(:?)\\*\\*(:?)(?:(?<=:)|(?<=:\\*\\*))\\s*(.*)$")

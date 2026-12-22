@@ -144,6 +144,21 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     [(label, textsFor (doc label) "1") | label <- labels]
       `shouldBe` [(label, Just ["A wallet for every user.", "All code is published under Apache 2.0."]) | label <- labels]
 
+  it "ends a list of deliverables at an item that is a label of prior work and stands at the level of the list's own label" $ do
+    let doc deliverables = T.unlines (["## Milestone 1: Alpha"] <> deliverables <> ["- **Already shipped:** a local Canton runtime.", "  - It starts with one command."])
+    textsFor (doc ["- **Deliverables:**", "  - A client library for the explorer."]) "1"
+      `shouldBe` Just ["A client library for the explorer."]
+    textsFor (doc ["- **Deliverables:** A wallet for every user."]) "1"
+      `shouldBe` Just ["A wallet for every user."]
+
+  it "reads an item of a list of deliverables that is a label of prior work, and the items after it, wherever it stands in the list" $ do
+    let doc items = T.unlines (["## Milestone 1: Alpha", "- **Deliverables:**"] <> map ("  - " <>) items)
+        shipped = "**Already shipped:** a local Canton runtime."
+    textsFor (doc [shipped, "A wallet for every user."]) "1"
+      `shouldBe` Just ["Already shipped: a local Canton runtime.", "A wallet for every user."]
+    textsFor (doc ["A client library for the explorer.", shipped, "A wallet for every user."]) "1"
+      `shouldBe` Just ["A client library for the explorer.", "Already shipped: a local Canton runtime.", "A wallet for every user."]
+
   it "reads no criteria from a list under a heading of work done before the proposal" $ do
     let doc =
           T.unlines
