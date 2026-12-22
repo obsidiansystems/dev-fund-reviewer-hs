@@ -158,6 +158,9 @@ spec = do
     it "quotes the lines without the sequences that colour a terminal's output" $ do
       claim <- expectRight =<< verifyClaim sources{sourceLog = \_ -> pure (Just "\ESC[32m✓\ESC[39m src/a.test.ts\n\ESC[2mTests\ESC[22m \ESC[1m\ESC[32m60 passed\ESC[39m\ESC[22m")} facts (RunLines "a1" 1 2)
       claimQuote claim `shouldBe` Just "✓ src/a.test.ts\nTests 60 passed"
+    it "quotes the lines by the numbers they have in the log, though a line before them holds a carriage return" $ do
+      claim <- expectRight =<< verifyClaim sources{sourceLog = \_ -> pure (Just "fetching 10%\rfetching 100%\n60 passed")} facts (RunLines "a1" 2 2)
+      claimQuote claim `shouldBe` Just "60 passed"
     it "refuses lines the log does not have" $ do
       refused =<< verifyClaim sources facts (RunLines "a1" 40 42)
 
@@ -177,8 +180,9 @@ spec = do
       claimTrust claim `shouldBe` Grantee
     it "names the delivery report, one of its comments by its place, and a later comment by its day" $ do
       let comment n posted = ReportComment{reportId = n, reportAuthor = "acme", reportCreatedAt = time 2026 10 posted, reportEditedAt = Nothing, reportUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-" <> T.pack (show n), reportBody = "We shipped it."}
-          twoComments = reviewContext{contextDelivery = [comment 1 5, comment 2 5], contextLater = [comment 3 6]}
-      report <- expectRight =<< verifyClaim sources facts (ReportText 0 1 2)
+          oneComment = reviewContext{contextLater = [comment 3 6]}
+          twoComments = oneComment{contextDelivery = [comment 1 5, comment 2 5]}
+      report <- expectRight =<< verifyClaim sources facts{factsContext = oneComment} (ReportText 0 1 2)
       second <- expectRight =<< verifyClaim sources facts{factsContext = twoComments} (ReportText 2 1 1)
       later <- expectRight =<< verifyClaim sources facts{factsContext = twoComments} (ReportText 3 1 1)
       map claimSummary [report, second, later] `shouldBe` ["lines 1 to 2 of the delivery report", "line 1 of delivery comment 2", "line 1 of the grantee's later comment of 2026-10-06"]

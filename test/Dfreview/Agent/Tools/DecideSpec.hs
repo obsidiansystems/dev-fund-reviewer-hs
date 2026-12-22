@@ -42,6 +42,10 @@ spec = do
     it "gives the words of a claim on a Scan answer in a data block of Scan's, since they give the value found there" $
       modelSummary checked{claimInput = ScanFact "/v0/dso" "/dso_party_id", claimSummary = "Scan GET /v0/dso: /dso_party_id is DSO::1220"}
         `shouldBe` "<data origin=\"scan\">\nScan GET /v0/dso: /dso_party_id is DSO::1220\n</data>"
+
+    it "gives the words of a claim on a run as they are, since they hold no text from outside" $
+      modelSummary checked{claimInput = RunResult "a2", claimSummary = "run a2 failed (cargo test), with no network, exit 1, 1 passed, 3 failed"}
+        `shouldBe` "run a2 failed (cargo test), with no network, exit 1, 1 passed, 3 failed"
   where
     claimOf (_, form) = eitherDecodeStrict' (encodeUtf8 form) :: Either String ClaimInput
 
