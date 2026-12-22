@@ -487,8 +487,9 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` Yes "the docs entry point (https://www.github.com/acme/sdk/tree/main/docs)"
       docsEntry [] "Start at `/docs/README.md`." `shouldBe` Yes "the docs entry point (/docs/README.md)"
 
-    it "takes no owner on GitHub whose name ends in docs for a site's docs page, with www or without, or in a raw file's address" $ do
+    it "takes no owner on GitHub or GitLab whose name ends in docs for a site's docs page, with www or without, or in a raw file's address" $ do
       docsEntry [] "The code: https://github.com/acme-docs/sdk" `shouldBe` No "No docs URL or index page is given."
+      docsEntry [] "The code: https://gitlab.com/acme-docs/sdk" `shouldBe` No "No docs URL or index page is given."
       docsEntry [] "The code: https://www.github.com/acme-docs/sdk" `shouldBe` No "No docs URL or index page is given."
       docsEntry [] "Its README: https://raw.githubusercontent.com/acme-docs/sdk/main/README.md" `shouldBe` No "No docs URL or index page is given."
 

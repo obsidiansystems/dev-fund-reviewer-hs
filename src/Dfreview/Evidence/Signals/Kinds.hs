@@ -157,17 +157,17 @@ notDeployedPattern :: Regex
 notDeployedPattern =
   regexI
     ( "^https?://(?:[\\w-]+\\.)*(?:"
-        <> githubHosts
-        <> "|gitlab\\.com|npmjs\\.com|crates\\.io|pypi\\.org|docs\\.google\\.com|"
+        <> codeHosts
+        <> "|npmjs\\.com|crates\\.io|pypi\\.org|docs\\.google\\.com|"
         <> networkSiteHosts
         <> ")\\b"
         <> "|^https?://(?:(?:[\\w-]+\\.)*local(?:host)?|\\[::1\\]|(?:0|10|127)(?:\\.\\d{1,3}){3}"
         <> "|(?:192\\.168|172\\.(?:1[6-9]|2\\d|3[01]))(?:\\.\\d{1,3}){2})(?![\\w.-])"
     )
 
--- | GitHub's hosts, the one it serves raw files from among them.
-githubHosts :: Text
-githubHosts = "github\\.com|githubusercontent\\.com"
+-- | The hosts of code, the one GitHub serves raw files from among them.
+codeHosts :: Text
+codeHosts = "github\\.com|githubusercontent\\.com|gitlab\\.com"
 
 -- | The words of a link's label that call it docs or a guide.
 guidePattern :: Regex
@@ -259,10 +259,10 @@ docsHostPattern :: Regex
 docsHostPattern = regexI docsSiteAddress
 
 -- | A site's docs page by its path: the site's first path segment ends in
--- docs, as @/docs@ or @/api-docs@. On GitHub that segment is an owner's
--- name.
+-- docs, as @/docs@ or @/api-docs@. On a host of code that segment is an
+-- owner's name.
 docsPathPattern :: Regex
-docsPathPattern = regexI ("https?://(?!(?:[\\w-]+\\.)*(?:" <> githubHosts <> ")\\b)[\\w.-]+/[\\w-]*docs\\b")
+docsPathPattern = regexI ("https?://(?!(?:[\\w-]+\\.)*(?:" <> codeHosts <> ")\\b)[\\w.-]+/[\\w-]*docs\\b")
 
 -- | A repository's docs folder, a folder in it, or the index page in it,
 -- with the repository's name. One page of the folder is no entry point,
