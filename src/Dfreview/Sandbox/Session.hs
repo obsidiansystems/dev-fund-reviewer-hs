@@ -13,8 +13,8 @@ module Dfreview.Sandbox.Session
   ) where
 
 import Control.Exception (bracket)
-import Control.Monad (join)
-import Data.Maybe (listToMaybe)
+import Control.Monad (join, when)
+import Data.Maybe (isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, getCurrentTime)
@@ -28,9 +28,11 @@ import Dfreview.Sandbox.Localnet.Tree (pinsDir)
 import Dfreview.Sandbox.Names
 import Dfreview.Sandbox.Proxy (ProxyConfig (..), approvedHosts, withProxy)
 import Dfreview.Sandbox.Session.Run
+import Dfreview.Sandbox.Session.Usage (sliceCpu)
 import Dfreview.Types.Sandbox (PlannedRun (..), RunRecord (..))
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
+import System.IO (hPutStrLn, stderr)
 
 -- | Run every run of a review in one session.
 --
@@ -41,6 +43,8 @@ import System.FilePath ((</>))
 -- that is not gVisor's, and none runs anything when its proxy did not start
 -- with the check of TLS names. The session ends at 'sessionEnd': no step
 -- starts after that, and a step still running then reaches its time limit.
+-- No step starts either once the session's containers have used up
+-- 'testCpuMinutes'.
 runSession :: Commands -> SessionConfig -> [PlannedRun] -> IO [RunRecord]
 runSession commands config runs = do
   runtime <- runtimeName
@@ -54,7 +58,11 @@ runSession commands config runs = do
           Nothing -> pure (noneRun "the session's network could not be created")
           Just number -> do
             let proxy = proxyOf config runtime number (workspaceDir workspace) runs
-            proxied <- withProxy commands proxy $ \proxyUrl ->
+            proxied <- withProxy commands proxy $ \proxyUrl -> do
+              -- read once the proxy runs: its container is in the slice, so the slice is there
+              cpuBefore <- sliceCpu commands
+              when (isNothing cpuBefore) $
+                hPutStrLn stderr "dfreview: the CPU time of the slice cannot be read, so this session's CPU time has no limit"
               runWithLocalnet
                 Open
                   { openConfig = config
@@ -65,6 +73,7 @@ runSession commands config runs = do
                   , openProxyUrl = proxyUrl
                   , openProxyLog = proxyLogDir proxy
                   , openEnd = sessionEnd config opened
+                  , openCpuBefore = cpuBefore
                   }
                 runs
             pure (either noneRun id proxied)
@@ -77,8 +86,7 @@ runSession commands config runs = do
 
 -- | When a session that opened at the given time ends: when the test
 -- environment's minutes for a review are over, or at the review's deadline
--- when that comes first. Its total CPU time and download volume are not
--- limited.
+-- when that comes first. Its download volume is not limited.
 sessionEnd :: SessionConfig -> UTCTime -> UTCTime
 sessionEnd config opened = min (sessionDeadline config) (addUTCTime (fromIntegral (testMinutesPerReview (sessionLimits config) * 60)) opened)
 

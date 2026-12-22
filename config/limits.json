@@ -25,7 +25,8 @@
       "logMiB": 50
     },
     "diskGiB": 30,
-    "comment": "Limits on the builds and tests of one review. They all run in one session, with at most one LocalNet and one disk of diskGiB. No step starts after the session has ended, and a step that is still running at that point is stopped."
+    "cpuMinutes": 240,
+    "comment": "Limits on the builds and tests of one review. They all run in one session, with at most one LocalNet and one disk of diskGiB. No step starts after the session has ended, and a step that is still running at that point is stopped. cpuMinutes: the CPU time that all containers of the session may use together, the proxy's and LocalNet's included. It is what one container at its limit of cpus uses in minutesPerReview. It is read before each step, and no step starts once it is used up."
   },
   "model": {
     "name": "claude-opus-5-5",

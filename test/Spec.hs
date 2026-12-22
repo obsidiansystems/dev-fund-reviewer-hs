@@ -101,6 +101,7 @@ import Dfreview.Sandbox.OutputSpec qualified
 import Dfreview.Sandbox.PlanSpec qualified
 import Dfreview.Sandbox.Proxy.LogsSpec qualified
 import Dfreview.Sandbox.ProxySpec qualified
+import Dfreview.Sandbox.Session.UsageSpec qualified
 import Dfreview.Sandbox.SessionSpec qualified
 import Dfreview.Sandbox.SigningSpec qualified
 import Dfreview.Sandbox.TemplatesSpec qualified
@@ -236,6 +237,7 @@ main = hspec $ do
   Dfreview.Sandbox.PlanSpec.spec
   Dfreview.Sandbox.Proxy.LogsSpec.spec
   Dfreview.Sandbox.ProxySpec.spec
+  Dfreview.Sandbox.Session.UsageSpec.spec
   Dfreview.Sandbox.SessionSpec.spec
   Dfreview.Sandbox.SigningSpec.spec
   Dfreview.Sandbox.TemplatesSpec.spec

@@ -236,6 +236,7 @@ library
     Dfreview.Sandbox.Proxy.Logs
     Dfreview.Sandbox.Session
     Dfreview.Sandbox.Session.Run
+    Dfreview.Sandbox.Session.Usage
     Dfreview.Sandbox.Shell
     Dfreview.Sandbox.Signing
     Dfreview.Sandbox.Templates
@@ -428,6 +429,7 @@ test-suite spec
     Dfreview.Sandbox.PlanSpec
     Dfreview.Sandbox.Proxy.LogsSpec
     Dfreview.Sandbox.ProxySpec
+    Dfreview.Sandbox.Session.UsageSpec
     Dfreview.Sandbox.SessionSpec
     Dfreview.Sandbox.SigningSpec
     Dfreview.Sandbox.TemplatesSpec
