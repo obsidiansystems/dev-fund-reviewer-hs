@@ -25,7 +25,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Dfreview.Process (cmd)
-import Dfreview.Sandbox.Docker (Commands (..), containerRemoveArgs, runDocker)
+import Dfreview.Sandbox.Docker (Commands (..), containerRemoveArgs, readLog, runDocker)
 import Dfreview.Sandbox.Names (Labels, egressNetwork, labelArgs, resolvers, sliceName)
 import System.Directory (createDirectoryIfMissing, removeFile, removePathForcibly)
 import System.Environment (lookupEnv)
@@ -210,14 +210,11 @@ startProxy commands config = do
     runDocker commands args 30 "/dev/null"
 
 -- | The proxy's access log as it reads now, one request per line, copied
--- out through @scratch@; empty when it cannot be read.
+-- out through @scratch@; empty when the copy is not there.
 accessLogLines :: Commands -> Text -> FilePath -> IO [Text]
 accessLogLines commands container scratch = do
   _ <- runDocker commands ["exec", T.unpack container, "cat", "/var/log/squid/access.log"] 30 scratch
-  answer <- try (TIO.readFile scratch)
-  pure $ case answer of
-    Left (_ :: IOException) -> []
-    Right text -> filter (not . T.null) (T.lines text)
+  filter (not . T.null) . T.lines <$> readLog scratch
 
 -- | The hosts that lines of the access log show refused, each once: a
 -- request Squid denied, or a tunnel it closed because the client's TLS
