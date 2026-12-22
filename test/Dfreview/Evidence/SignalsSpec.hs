@@ -261,13 +261,14 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       nodeSteps "| Part | Evidence |\n| --- | --- |\n| Validator count | `localnet.yaml` |\n| Smoke test | `cargo test --test smoke`, https://github.com/acme/kit/actions/runs/7 |"
         `shouldBe` No "No log, CI run or update IDs show that steps that need a node ran."
 
-    it "says the report names the network and a command only where a command stands in a part tied to the node" $ do
-      nodeSteps "Featured Apps run the SDK on MainNet.\n\nTo upgrade the bindings, run `cargo test`."
+    it "says the report names the network and a command only where a command stands in a part tied to the node, and cannot tell where one of them may stand in an unread README" $ do
+      nodeSteps "Featured Apps run the SDK on MainNet.\n\nTo upgrade the bindings, run `cargo test`, as in the README."
         `shouldBe` No "No log, CI run or update IDs show that steps that need a node ran."
       nodeSteps "Bring up LocalNet, then run `make e2e`."
         `shouldBe` No "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
       nodeSteps "The live suite: `cargo test --test live`."
         `shouldBe` No "No network, steps, log or update IDs are given for the steps that need a node."
+      filter ((/= CannotTell) . nodeSteps) ["LocalNet is set up as in the README.", "The README runs `cargo test`."] `shouldBe` []
 
     it "takes a deployment that a DevNet line links" $
       nodeSteps "Bring up LocalNet, then run `cargo test --test live`.\n\n[streams.acme.org](https://streams.acme.org) - Live on DevNet"
