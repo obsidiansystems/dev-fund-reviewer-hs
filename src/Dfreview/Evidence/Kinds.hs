@@ -139,7 +139,13 @@ ownProduction = replaceAll othersInProduction "${1}use"
 -- own use follows ("by our own app").
 othersInProduction :: Regex
 othersInProduction =
-  regexI ("(\\bused in (?=production by\\b(?! (?:our|its own)\\b))|" <> othersUseIn <> ")production\\b")
+  regexI ("(\\bused in (?=" <> productionByOthers <> ")|" <> othersUseIn <> ")production\\b")
+
+-- | "production by" others than the grantee, as after "used in": "used in
+-- production by three teams" or "used in production on MainNet by three
+-- teams", not "by our own app".
+productionByOthers :: Text
+productionByOthers = "production (?:on (?:canton )?(?:devnet|testnet|mainnet) )?by\\b(?! (?:our|its own)\\b)"
 
 -- | Others' use of the work with the words after it in one clause, or the
 -- users alone ("3 Featured Apps in production"), up to the "in" that
@@ -198,7 +204,7 @@ theirUse = "(?:use|uses|used|using|adopt\\w*|run\\w*|integrat\\w*|build\\w*|buil
 -- the delivery's own samples.
 usedByCount :: Text
 usedByCount =
-  "\\b(?:used(?: in production)?|adopt(?:ed|ion)) by (?:(?:at least|more than|over) )?"
+  "\\b(?:used(?: in production(?: on (?:canton )?(?:devnet|testnet|mainnet))?)?|adopt(?:ed|ion)) by (?:(?:at least|more than|over) )?"
     <> numeral
     <> "\\b(?!\\+?\\s+(?:of (?:our|its|the|their) )?(?:[\\w-]+\\s+)?"
     <> ownSamples
@@ -214,11 +220,12 @@ withoutAdoption = replaceAll adoptionClause ""
 
 -- | A clause that says others use the work: other users with their use
 -- or "in production" right after them, or with their use and "in
--- production" a few words on; adoption by someone; use by such users or
--- a count; adopters confirming; or a network named as where adoption is
--- counted ("MainNet adoption", "usage on TestNet"). A network between
--- the users and their use stays the delivery's own: "2 validators on
--- TestNet running the bridge".
+-- production" a few words on; adoption by someone; use in production by
+-- others than the grantee; use by such users or a count; adopters
+-- confirming; or a network named as where adoption is counted ("MainNet
+-- adoption", "usage on TestNet"). A network between the users and their
+-- use stays the delivery's own: "2 validators on TestNet running the
+-- bridge".
 adoptionClause :: Regex
 adoptionClause =
   regexI
@@ -227,7 +234,9 @@ adoptionClause =
         <> theirUse
         <> "|"
         <> othersUseIn
-        <> "production\\b|\\badopt(?:ed|ion) by\\b|\\bused in production by\\b|\\bused by "
+        <> "production\\b|\\badopt(?:ed|ion) by\\b|\\bused in "
+        <> productionByOthers
+        <> "|\\bused by "
         <> otherUsers
         <> "|"
         <> usedByCount
