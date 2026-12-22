@@ -33,10 +33,10 @@ import Text.Read (readMaybe)
 -- version comes right after it. A crate address without a version takes
 -- the one version written after the last crate address of its line, as
 -- in "all `0.1.0`". A scoped package in backticks takes the one version
--- its paragraph writes right after the word npm, as in "Three libraries
--- are published to npm (0.4.0):", when all the scoped packages in backticks
--- there share one scope; a paragraph runs to the next blank line, so it
--- holds the list written right under such a sentence.
+-- its paragraph writes right after npm ('npmVersion'), as in "Three
+-- libraries are published to npm (0.4.0):", when all the scoped packages
+-- in backticks there share one scope; a paragraph runs to the next blank
+-- line, so it holds the list written right under such a sentence.
 claimedPackages :: Text -> [(Ecosystem, Text, Text)]
 claimedPackages text =
   nubOrd (linked Npm backtickClaim <> inTables <> listedPackages text <> linked Npm npmClaim <> concatMap lineCrates (T.lines text) <> linked Pypi pypiClaim)
@@ -62,8 +62,8 @@ claimedPackages text =
       ]
 
 -- | The scoped packages in backticks that take the one version their
--- paragraph writes right after the word npm, as 'claimedPackages' reads
--- them. A line of spaces ends a paragraph, as an empty line does.
+-- paragraph writes right after npm, as 'claimedPackages' reads them. A
+-- line of spaces ends a paragraph, as an empty line does.
 listedPackages :: Text -> [(Ecosystem, Text, Text)]
 listedPackages text =
   [ (Npm, clean name, version)
@@ -100,12 +100,13 @@ scopedPackage = regex "^@[A-Za-z0-9][\\w.-]*/[A-Za-z0-9][\\w.-]*$"
 cellVersion :: Regex
 cellVersion = regex "^[vV]?(\\d+\\.\\d+\\.\\d+[\\w.+-]*)"
 
--- | The word npm, or npmjs.com, and a version right after it in a
--- parenthesis, as in "published to npm (0.4.0)". Neither npm's own version,
--- as in "npm 10.2.4", "npm: 10.2.4" or "`npm` 10.2.4", nor a version further
+-- | A version alone in a parenthesis right after npm, or npmjs.com, when a
+-- word such as to or on stands before npm: "published to npm (0.4.0)".
+-- Neither npm's own version, as in "npm 10.2.4", "npm: 10.2.4", "`npm`
+-- 10.2.4" or "Node.js (20.11.1) and npm (10.2.4)", nor a version further
 -- on, past other words, is the one the packages share.
 npmVersion :: Regex
-npmVersion = regexI "\\b_*npm(?:js(?:\\.com)?)?[*_]*[ \\t]*\\([ \\t`]*v?(\\d+\\.\\d+\\.\\d+(?:-[\\w.]+)?)\\b"
+npmVersion = regexI "\\b(?:to|on|from|via|in|at)\\s+[*_]*(?:www\\.)?npm(?:js(?:\\.com)?)?[*_]*[ \\t]*\\([ \\t`*_]*v?(\\d+\\.\\d+\\.\\d+(?:-[\\w.-]*?\\w)?)[ \\t`*_]*\\)"
 
 -- | An npm address with the version in the address or right after it. A
 -- version further on in the line, past other words, is not the package's.

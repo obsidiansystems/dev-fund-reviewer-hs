@@ -129,17 +129,20 @@ claimedSpec = do
     claimedPackages "The CLI is published to npm as `@acme/cli`.\n\nTwo libraries are published to npm (0.4.0):\n  - `@acme/core` (in `packages/core`)\n  - `@acme/react`, added with `pnpm add @acme/react`"
       `shouldBe` [(Npm, "@acme/core", "0.4.0"), (Npm, "@acme/react", "0.4.0")]
   it "reads the version right after npm in bold and right after npmjs.com, with a v, in a code span or of a pre-release" $
-    map claimedPackages ["`@acme/sdk` is on **npm** (v0.4.0).", "`@acme/sdk` is on __NPM__ (`0.4.0`).", "`@acme/sdk` is on npmjs.com (0.4.0-rc.1)."]
-      `shouldBe` [[(Npm, "@acme/sdk", "0.4.0")], [(Npm, "@acme/sdk", "0.4.0")], [(Npm, "@acme/sdk", "0.4.0-rc.1")]]
+    map claimedPackages ["`@acme/sdk` is available via **npm** (v0.4.0).", "`@acme/sdk` is available in __NPM__ (`0.4.0`).", "`@acme/sdk` is available at npmjs.com (0.4.0-rc.1).", "`@acme/sdk` is available on www.npmjs.com (0.4.0)."]
+      `shouldBe` [[(Npm, "@acme/sdk", "0.4.0")], [(Npm, "@acme/sdk", "0.4.0")], [(Npm, "@acme/sdk", "0.4.0-rc.1")], [(Npm, "@acme/sdk", "0.4.0")]]
+  it "reads a version in bold or in italics after npm" $
+    map claimedPackages ["`@acme/sdk` is on npm (**0.4.0**).", "`@acme/sdk` is on npm (_0.4.0-rc.1_)."]
+      `shouldBe` [[(Npm, "@acme/sdk", "0.4.0")], [(Npm, "@acme/sdk", "0.4.0-rc.1")]]
   it "gives the version written right after npm to no package of a paragraph that names packages of two scopes" $
     claimedPackages "Two libraries are published to npm (0.4.0), both built on `@other/sdk`:\n  - `@acme/core`\n  - `@acme/react`"
       `shouldBe` []
   it "gives no version to the packages of a paragraph that writes two after npm, and gives one written twice once" $
-    map claimedPackages ["`@acme/core` went from npm (0.3.0) to npm (0.4.0).", "`@acme/core` is on npm (0.4.0), and the CLI too is on npm (0.4.0)."]
-      `shouldBe` [[], [(Npm, "@acme/core", "0.4.0")]]
+    map claimedPackages ["`@acme/core` went from npm (0.3.0) to npm (0.4.0).", "`@acme/core` is on npm (0.3.0 and 0.4.0).", "`@acme/core` is on npm (0.4.0), and the CLI too is on npm (0.4.0)."]
+      `shouldBe` [[], [], [(Npm, "@acme/core", "0.4.0")]]
   it "takes neither npm's own version nor one further on, past other words, for the scoped packages" $
-    map claimedPackages ["Use npm 10.2.4 to install `@acme/sdk`.", "Node 20.11.1 and `npm` 10.2.4 build `@acme/sdk`.", "Tested with node: 20.11.1 and npm: 10.2.4, as `@acme/sdk` asks.", "The SDK is on npm as `@acme/sdk` and runs on Canton 3.5.7."]
-      `shouldBe` [[], [], [], []]
+    map claimedPackages ["Use npm 10.2.4 to install `@acme/sdk`.", "Node 20.11.1 and `npm` 10.2.4 build `@acme/sdk`.", "Tested with node: 20.11.1 and npm: 10.2.4, as `@acme/sdk` asks.", "Built with Node.js (20.11.1) and npm (10.2.4), as `@acme/sdk` asks.", "The SDK is on npm as `@acme/sdk` and runs on Canton 3.5.7."]
+      `shouldBe` [[], [], [], [], []]
   it "ends the paragraph of the version written right after npm at a line of spaces, as at an empty line" $
     claimedPackages "Two libraries are published to npm (0.4.0):\n  - `@acme/core`\n  - `@acme/react`\n  \nThe CLI is published to npm as `@acme/cli`."
       `shouldBe` [(Npm, "@acme/core", "0.4.0"), (Npm, "@acme/react", "0.4.0")]
