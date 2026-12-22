@@ -300,7 +300,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       let linking criterion = adopters [criterion] "Teams using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)"
       filter ((/= noParty) . linking) ["At least 5 Featured Apps use the SDK.", "At least 5 validators use the API.", "Three applications use the API.", "At least 7 apps/teams use the SDK.", "The API is used by at least 5 validators.", "The API is used by three partner apps.", "The SDK is adopted by 5+ teams/apps."]
         `shouldBe` []
-      linking "At least 5 teams use the SDK in their apps." `shouldBe` Yes "the adopters, with links"
+      filter ((/= Yes "the adopters, with links") . linking) ["At least 5 teams use the SDK in their apps.", "At least one Featured App uses the SDK."] `shouldBe` []
       adopters ["At least 5 Featured Apps use the SDK."] "Confirmed in https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2" `shouldBe` noParty
       adopters ["At least 5 Featured Apps use the SDK."] ("Featured Apps using the SDK: [Acme Pay](https://acme.io) (" <> partyOf "acme-pay" <> "), [Beta Wallet](https://beta.example) (" <> partyOf "beta-wallet" <> ")")
         `shouldBe` Yes "party IDs"

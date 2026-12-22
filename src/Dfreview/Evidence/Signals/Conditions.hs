@@ -269,10 +269,14 @@ countAdoptersPattern =
   where
     counted = beforeNoun <> "(" <> userNouns <> ")"
 
--- | The criteria count apps or validators that use the work, each with a
--- party ID a reviewer can look up.
+-- | The criteria count two or more apps or validators that use the work,
+-- each with a party ID a reviewer can look up.
 criteriaCountApps :: Facts -> Bool
-criteriaCountApps = anyCriterion (any (any (matches appsPattern)) . allCaptures countAdoptersPattern)
+criteriaCountApps = anyCriterion (any (any (matches appsPattern)) . allCaptures countAdoptersPattern . replaceAll onePattern "")
+
+-- | A count of one.
+onePattern :: Regex
+onePattern = regexI "\\b(?:one|1)\\b"
 
 -- | Apps or validators.
 appsPattern :: Regex
