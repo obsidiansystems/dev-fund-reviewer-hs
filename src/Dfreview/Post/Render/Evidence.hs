@@ -84,11 +84,15 @@ criteriaLines issue criteria completeness =
 
 -- | A missing item's line: its id, its title, why it is missing, and the ask.
 missingLine :: Int -> CheckedItem -> Text
-missingLine issue item = itemStart issue item <> sentence (plain 400 (fromMaybe "" (checkedWhy item))) <> " " <> sentence (plain 300 (checkedAsk item))
+missingLine issue item =
+  itemStart issue item
+    <> sentence (plain 400 (fromMaybe "" (checkedWhy item)))
+    <> " "
+    <> sentence (plain 300 (checkedAsk item))
 
 -- | How an item's line starts: its id, and its title in bold.
 itemStart :: Int -> CheckedItem -> Text
-itemStart issue item = "- `" <> lineId issue "evidence" (checkedId item) <> "` **" <> plain 160 (checkedTitle item) <> ".** "
+itemStart issue item = "- `" <> lineId issue "evidence" (checkedId item) <> "` **" <> sentence (plain 160 (checkedTitle item)) <> "** "
 
 -- | The items asked only for criteria whose evidence went to the
 -- committee, which are Can't verify and do not stop the review.

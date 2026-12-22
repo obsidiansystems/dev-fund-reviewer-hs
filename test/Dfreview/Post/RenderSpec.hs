@@ -239,7 +239,7 @@ spec = do
 
     it "writes the evidence-incomplete section with an ask" $ do
       body `shouldSatisfy` T.isInfixOf "### Evidence check: incomplete"
-      body `shouldSatisfy` T.isInfixOf "Add a link to the delivered work."
+      body `shouldSatisfy` T.isInfixOf "` **A public link.** The report does not link it. Add a link to the delivered work."
 
     it "gives the one reason the review went on past missing evidence" $ do
       let goneOn run = renderComment (review Open []){reviewStart = start{startRun = run}, reviewEvidence = Just evidence{evidenceStop = False}} (rechecked [])
