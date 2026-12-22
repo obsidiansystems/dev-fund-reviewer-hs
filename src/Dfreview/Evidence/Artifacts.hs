@@ -22,6 +22,9 @@ module Dfreview.Evidence.Artifacts
   , saysPrivate
   , saysDeferred
   , saysChanged
+
+    -- * Web addresses
+  , bareUrlPattern
   ) where
 
 import Data.List (find, nub)
@@ -159,10 +162,13 @@ testLogPattern =
 -- neither names no issue of its own through a link's label or a page's
 -- address.
 withoutLinks :: Text -> Text
-withoutLinks = replaceAll bareUrl " " . replaceAll markdownLink " "
+withoutLinks = replaceAll bareUrlPattern " " . replaceAll markdownLink " "
   where
     markdownLink = regex "\\[[^\\]]*\\]\\([^)]*\\)"
-    bareUrl = regex "https?://\\S+"
+
+-- | A web address as it stands in a text, up to the next blank.
+bareUrlPattern :: Regex
+bareUrlPattern = regex "https?://\\S+"
 
 -- | The words right before a bare issue number, on its own line, cut to
 -- the length the 'notAnIssue' window reads.

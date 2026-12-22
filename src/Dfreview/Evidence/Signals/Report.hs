@@ -15,7 +15,6 @@ module Dfreview.Evidence.Signals.Report
   , docsMatch
   ) where
 
-import Control.Applicative ((<|>))
 import Data.List (nub)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
@@ -172,7 +171,6 @@ testSteps facts
   | otherwise = No "No build or test command is given, in the report or the README."
   where
     hasReadmeLink = matches readmeWordPattern . allText
-    stepsIn text = commandOf text <|> codeCommandOf text
 
 -- | The versions of Daml, Canton, Daml-LF and the toolchains the report
 -- and the README state.

@@ -11,7 +11,7 @@ import Data.Set qualified as Set
 import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
-import Dfreview.Evidence.Kinds (ledgerStep, ownProduction, withoutAdoption)
+import Dfreview.Evidence.Kinds (ledgerStep, numeral, ownProduction, usedByCount, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Regex (Regex, allCaptures, matches, regexI, replaceAll)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
@@ -228,13 +228,17 @@ securityPattern = regexI "\\b(secur\\w*|threat model\\w*|vulnerab\\w*|authori[sz
 countAdoptersPattern :: Regex
 countAdoptersPattern =
   regexI
-    ( "\\b(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\+?\\s+(?:(?!(?:examples?|samples?|reference|demo)\\b)[\\w-]+\\s+){0,2}?("
+    ( "\\b"
+        <> numeral
+        <> "\\+?\\s+(?:(?!(?:examples?|samples?|reference|demo)\\b)[\\w-]+\\s+){0,2}?("
         <> counted
         <> "(?:/"
         <> counted
         <> ")?)\\s+(?:use|using|adopt\\w*|integrat\\w*|run\\w*|deploy\\w*|onboard\\w*|in production"
         <> "|confirm\\w*|have|has|demonstrat\\w*|evaluat\\w*|tr(?:y|ie[sd]|ying)|(?:giv\\w*|gave) feedback)\\b"
-        <> "|\\badopt(?:ed|ion) by\\b|\\bused by (?:at least )?(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\b(?:\\s+(?:[\\w-]+\\s+){0,2}?("
+        <> "|\\badopt(?:ed|ion) by\\b|"
+        <> usedByCount
+        <> "(?:\\s+(?:[\\w-]+\\s+){0,2}?("
         <> counted
         <> "))?"
     )

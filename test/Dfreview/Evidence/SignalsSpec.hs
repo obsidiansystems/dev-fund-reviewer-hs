@@ -147,58 +147,51 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
   describe "the condition that the criteria promise a version" $ do
     it "holds for a version named before or after the word for publishing it" $ do
-      condition CondCriteriaPromiseVersion (factsOf (reviewOf ["Release v2.0.0 of the SDK on npm."] "" []) [])
-        `shouldBe` True
-      condition CondCriteriaPromiseVersion (factsOf (reviewOf ["`@acme/sdk` v1.0 published to npm"] "" []) [])
-        `shouldBe` True
+      promisesVersion "Release v2.0.0 of the SDK on npm." `shouldBe` True
+      promisesVersion "`@acme/sdk` v1.0 published to npm" `shouldBe` True
 
     it "does not hold for a version of the platform, and holds for the delivery's own beside it" $ do
-      condition CondCriteriaPromiseVersion (factsOf (reviewOf ["Publish the SDK to npm with support for Canton 3.4."] "" []) [])
-        `shouldBe` False
-      condition CondCriteriaPromiseVersion (factsOf (reviewOf ["Release the bindings for Daml SDK 3.4.9, Daml-LF 2.1, Splice 0.5.1 and protocol version 34."] "" []) [])
-        `shouldBe` False
-      condition CondCriteriaPromiseVersion (factsOf (reviewOf ["Publish v2.0 of the SDK for Canton 3.4."] "" []) [])
-        `shouldBe` True
+      promisesVersion "Publish the SDK to npm with support for Canton 3.4." `shouldBe` False
+      promisesVersion "Release the bindings for Daml SDK 3.4.9, Daml-LF 2.1, Splice 0.5.1 and protocol version 34." `shouldBe` False
+      promisesVersion "Publish v2.0 of the SDK for Canton 3.4." `shouldBe` True
 
     it "holds for a version of a package whose name ends in the platform's" $
-      condition CondCriteriaPromiseVersion (factsOf (reviewOf ["Release acme-daml v1.0 to npm."] "" []) [])
-        `shouldBe` True
+      promisesVersion "Release acme-daml v1.0 to npm." `shouldBe` True
 
     it "does not hold for a licence's version or for a package only the report names" $ do
-      condition CondCriteriaPromiseVersion (factsOf (reviewOf ["All code is released under the Apache 2.0 licence."] "" []) [])
-        `shouldBe` False
+      promisesVersion "All code is released under the Apache 2.0 licence." `shouldBe` False
       condition CondCriteriaPromiseVersion (factsOf (reviewOf ["Deliver the SDK with tests."] "The crate `acme-core@1.2.3` is on crates.io." []) [])
         `shouldBe` False
 
   describe "the signal that the report gives the public URL of the deployment" $ do
     it "finds a link its line calls live, whichever words of the criteria made the milestone a deployed one" $
-      signal SignalDeploymentUrl (factsOf (reviewOf ["One working example dApp."] "The dApp is live at https://demo.acme.org" []) [])
+      deploymentUrl "One working example dApp." "The dApp is live at https://demo.acme.org"
         `shouldBe` Yes "the deployment at https://demo.acme.org"
 
     it "takes no video, docs site or code host for the deployment" $
-      signal SignalDeploymentUrl (factsOf (reviewOf ["The dApp is deployed."] (T.unlines ["Demo video: https://youtu.be/abc123", "Live docs: https://acme.github.io/sdk", "Deployed code: https://github.com/acme/dapp"]) []) [])
+      deploymentUrl "The dApp is deployed." (T.unlines ["Demo video: https://youtu.be/abc123", "Live docs: https://acme.github.io/sdk", "Deployed code: https://github.com/acme/dapp"])
         `shouldBe` No "No public URL of the deployment is given."
 
     it "takes no local address for the public URL" $
-      signal SignalDeploymentUrl (factsOf (reviewOf ["The dApp is deployed."] (T.unlines ["Demo: http://127.0.0.1:3000", "Live demo at http://localhost:3000", "Live on LocalNet: http://wallet.localhost:2000", "Hosted at http://0.0.0.0:8080", "Deployed at [the node](http://[::1]:3000)"]) []) [])
+      deploymentUrl "The dApp is deployed." (T.unlines ["Demo: http://127.0.0.1:3000", "Live demo at http://localhost:3000", "Live on LocalNet: http://wallet.localhost:2000", "Hosted at http://0.0.0.0:8080", "Deployed at [the node](http://[::1]:3000)"])
         `shouldBe` No "No public URL of the deployment is given."
 
     it "asks no URL of a milestone whose criteria put it on LocalNet alone" $
-      signal SignalDeploymentUrl (factsOf (reviewOf ["The dashboard is deployed on LocalNet."] "" []) [])
+      deploymentUrl "The dashboard is deployed on LocalNet." ""
         `shouldBe` CannotTell
 
     it "finds the deployment a report links where the criteria also name LocalNet" $
-      signal SignalDeploymentUrl (factsOf (reviewOf ["Deploy the explorer to DevNet; run its tests on LocalNet."] "Live on DevNet: https://explorer.acme.io" []) [])
+      deploymentUrl "Deploy the explorer to DevNet; run its tests on LocalNet." "Live on DevNet: https://explorer.acme.io"
         `shouldBe` Yes "the deployment at https://explorer.acme.io"
 
     it "asks the URL of a milestone deployed to TestNet whose tests run on LocalNet" $
-      signal SignalDeploymentUrl (factsOf (reviewOf ["The explorer is deployed to TestNet; its tests run on LocalNet."] "" []) [])
+      deploymentUrl "The explorer is deployed to TestNet; its tests run on LocalNet." ""
         `shouldBe` No "No public URL of the deployment is given."
 
     it "asks no URL of an SDK whose criteria name a dApp only in passing, and asks it of one deployed to TestNet" $ do
-      signal SignalDeploymentUrl (factsOf (reviewOf ["A Go SDK, aligned upstream with wallet and dApp interoperability."] "" []) [])
+      deploymentUrl "A Go SDK, aligned upstream with wallet and dApp interoperability." ""
         `shouldBe` CannotTell
-      signal SignalDeploymentUrl (factsOf (reviewOf ["A Go SDK, with a demo dApp deployed to TestNet."] "" []) [])
+      deploymentUrl "A Go SDK, with a demo dApp deployed to TestNet." ""
         `shouldBe` No "No public URL of the deployment is given."
 
   describe "the condition that the criteria say the delivery is live" $ do
@@ -209,68 +202,58 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
 
     it "does not hold for other teams' use in production" $ do
-      condition CondCriteriaSayLive (factsOf (reviewOf ["At least 5 Featured Apps use the SDK in production on MainNet."] "" []) [])
-        `shouldBe` False
-      condition CondCriteriaSayLive (factsOf (reviewOf ["The indexer runs in production on MainNet."] "" []) [])
-        `shouldBe` True
+      saysLive "At least 5 Featured Apps use the SDK in production on MainNet." `shouldBe` False
+      saysLive "The indexer runs in production on MainNet." `shouldBe` True
 
   describe "the condition that the criteria name a network, an end-to-end flow or an on-ledger step for the delivery's own steps" $ do
     it "does not hold for a network named only where other teams use the work" $ do
-      condition CondCriteriaNameNetwork (factsOf (reviewOf ["At least 5 Featured Apps use the SDK in production on MainNet."] "" []) [])
-        `shouldBe` False
-      condition CondCriteriaNameNetwork (factsOf (reviewOf ["At least 5 Featured Apps use the SDK.", "The bridge settles a transfer on DevNet."] "" []) [])
-        `shouldBe` True
-      condition CondCriteriaNameNetwork (factsOf (reviewOf ["At least 3 Featured Apps in production on MainNet."] "" []) [])
-        `shouldBe` False
-      condition CondCriteriaNameNetwork (factsOf (reviewOf ["Deploy 2 validators on TestNet running the bridge."] "" []) [])
-        `shouldBe` True
+      namesNetwork ["At least 5 Featured Apps use the SDK in production on MainNet."] `shouldBe` False
+      namesNetwork ["At least 5 Featured Apps use the SDK.", "The bridge settles a transfer on DevNet."] `shouldBe` True
+      namesNetwork ["At least 3 Featured Apps in production on MainNet."] `shouldBe` False
+      namesNetwork ["Deploy 2 validators on TestNet running the bridge."] `shouldBe` True
 
     it "holds for end-to-end examples of the delivery's own, and not for those other teams run" $ do
-      condition CondCriteriaNameNetwork (factsOf (reviewOf ["Add at least 2 end-to-end reference examples using generated types."] "" []) [])
-        `shouldBe` True
-      condition CondCriteriaNameNetwork (factsOf (reviewOf ["At least 3 partner teams run the e2e examples."] "" []) [])
-        `shouldBe` False
+      namesNetwork ["Add at least 2 end-to-end reference examples using generated types."] `shouldBe` True
+      namesNetwork ["At least 3 partner teams run the e2e examples."] `shouldBe` False
 
     it "holds for a step on the ledger of the delivery's own, and not for a verb alone" $ do
-      condition CondCriteriaNameNetwork (factsOf (reviewOf ["Demonstrate codegen -> submit command -> observe transaction -> query ACS on both gRPC and JSON paths."] "" []) [])
-        `shouldBe` True
-      condition CondCriteriaNameNetwork (factsOf (reviewOf ["Initial SDK surface for create/query/withdraw/cancel."] "" []) [])
-        `shouldBe` False
+      namesNetwork ["Demonstrate codegen -> submit command -> observe transaction -> query ACS on both gRPC and JSON paths."] `shouldBe` True
+      namesNetwork ["Initial SDK surface for create/query/withdraw/cancel."] `shouldBe` False
 
   describe "the signal that the steps that need a node ran" $ do
     it "takes no CI run whose paragraph says nothing of the node" $
-      signal SignalNodeSteps (factsOf (reviewOf [] "Bring up LocalNet, then run `cargo test --test live`.\n\nThe unit tests need no node: https://github.com/acme/streams/actions/runs/90612" []) [])
+      nodeSteps "Bring up LocalNet, then run `cargo test --test live`.\n\nThe unit tests need no node: https://github.com/acme/streams/actions/runs/90612"
         `shouldBe` No "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
 
     it "takes a pasted run only where its block or the paragraph before it names the node" $ do
-      signal SignalNodeSteps (factsOf (reviewOf [] "The live suite against LocalNet:\n\n```\ntest result: ok. 12 passed; 0 failed\n```" []) [])
+      nodeSteps "The live suite against LocalNet:\n\n```\ntest result: ok. 12 passed; 0 failed\n```"
         `shouldBe` Yes "a log for the steps that need a node"
-      signal SignalNodeSteps (factsOf (reviewOf [] "The unit tests:\n\n```\ntest result: ok. 12 passed; 0 failed\n```\n\nBring up LocalNet, then run `cargo test --test live`." []) [])
+      nodeSteps "The unit tests:\n\n```\ntest result: ok. 12 passed; 0 failed\n```\n\nBring up LocalNet, then run `cargo test --test live`."
         `shouldBe` No "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
 
     it "ties a table row to the node by its own words, not by another row's" $
-      signal SignalNodeSteps (factsOf (reviewOf [] "| Part | Evidence |\n| --- | --- |\n| Validator count | `localnet.yaml` |\n| Smoke test | `cargo test --test smoke`, https://github.com/acme/kit/actions/runs/7 |" []) [])
+      nodeSteps "| Part | Evidence |\n| --- | --- |\n| Validator count | `localnet.yaml` |\n| Smoke test | `cargo test --test smoke`, https://github.com/acme/kit/actions/runs/7 |"
         `shouldBe` No "No log, CI run or update IDs show that steps that need a node ran."
 
     it "says the report names the network and a command only where a command stands in a part tied to the node" $ do
-      signal SignalNodeSteps (factsOf (reviewOf [] "Featured Apps run the SDK on MainNet.\n\nTo upgrade the bindings, run `cargo test`." []) [])
+      nodeSteps "Featured Apps run the SDK on MainNet.\n\nTo upgrade the bindings, run `cargo test`."
         `shouldBe` No "No log, CI run or update IDs show that steps that need a node ran."
-      signal SignalNodeSteps (factsOf (reviewOf [] "Bring up LocalNet, then run `make e2e`." []) [])
+      nodeSteps "Bring up LocalNet, then run `make e2e`."
         `shouldBe` No "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
 
     it "takes a deployment that a DevNet line links" $
-      signal SignalNodeSteps (factsOf (reviewOf [] "Bring up LocalNet, then run `cargo test --test live`.\n\n[streams.acme.org](https://streams.acme.org) - Live on DevNet" []) [])
+      nodeSteps "Bring up LocalNet, then run `cargo test --test live`.\n\n[streams.acme.org](https://streams.acme.org) - Live on DevNet"
         `shouldBe` Yes "the deployment on the network"
 
     it "takes no docs site for proof that the steps ran" $
-      signal SignalNodeSteps (factsOf (reviewOf [] "The steps are on the docs site: https://acme.github.io/streams" []) [])
+      nodeSteps "The steps are on the docs site: https://acme.github.io/streams"
         `shouldBe` No "No network, steps, log or update IDs are given for the steps that need a node."
 
   describe "the signal that the report names the adopters" $ do
     it "credits adopters in a labelled list, or a linked name that uses the work" $ do
-      signal SignalAdopters (factsOf (reviewOf [] "Teams using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []) [])
+      adopters [] "Teams using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)"
         `shouldBe` Yes "the adopters, with links"
-      signal SignalAdopters (factsOf (reviewOf [] "[Acme Pay](https://acme.io) uses the SDK in production." []) [])
+      adopters [] "[Acme Pay](https://acme.io) uses the SDK in production."
         `shouldBe` Yes "the adopters, with links"
 
     it "credits a comment another account posted on the issue before the report" $
@@ -278,37 +261,37 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` Yes "comments on the issue by other accounts"
 
     it "calls the adopters missing when the report links none and no other account commented before it" $
-      signal SignalAdopters (factsOf (reviewOf [] "The SDK is used by seven teams." []) [])
+      adopters [] "The SDK is used by seven teams."
         `shouldBe` No "No adopter or evaluator is named with a link, and no other account commented on the issue before the report."
 
     it "asks the party IDs of the apps or validators the criteria count, and not of the teams they count" $ do
-      signal SignalAdopters (factsOf (reviewOf ["At least 5 Featured Apps use the SDK."] "Featured Apps using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []) [])
+      adopters ["At least 5 Featured Apps use the SDK."] "Featured Apps using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)"
         `shouldBe` No "The criteria count apps or validators, and no party ID is given for them."
-      signal SignalAdopters (factsOf (reviewOf ["At least 5 Featured Apps use the SDK."] ("Featured Apps using the SDK: [Acme Pay](https://acme.io) (" <> partyOf "acme-pay" <> "), [Beta Wallet](https://beta.example) (" <> partyOf "beta-wallet" <> ")") []) [])
+      adopters ["At least 5 Featured Apps use the SDK."] ("Featured Apps using the SDK: [Acme Pay](https://acme.io) (" <> partyOf "acme-pay" <> "), [Beta Wallet](https://beta.example) (" <> partyOf "beta-wallet" <> ")")
         `shouldBe` Yes "party IDs"
-      signal SignalAdopters (factsOf (reviewOf ["At least 5 teams use the SDK."] "Teams using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []) [])
+      adopters ["At least 5 teams use the SDK."] "Teams using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)"
         `shouldBe` Yes "the adopters, with links"
-      signal SignalAdopters (factsOf (reviewOf ["At least 5 validators use the API."] "Validators using the API: [Acme Node](https://acme.io), [Beta Node](https://beta.example)" []) [])
+      adopters ["At least 5 validators use the API."] "Validators using the API: [Acme Node](https://acme.io), [Beta Node](https://beta.example)"
         `shouldBe` No "The criteria count apps or validators, and no party ID is given for them."
-      signal SignalAdopters (factsOf (reviewOf ["The API is used by at least 5 validators."] "Validators using the API: [Acme Node](https://acme.io)" []) [])
+      adopters ["The API is used by at least 5 validators."] "Validators using the API: [Acme Node](https://acme.io)"
         `shouldBe` No "The criteria count apps or validators, and no party ID is given for them."
 
     it "takes no party ID given for a payout" $
-      signal SignalAdopters (factsOf (reviewOf ["At least 5 Featured Apps use the SDK."] "Featured Apps using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []){contextLater = [commentOf 2 ("This is the party for the payout:\n\n" <> partyOf "acme"), commentOf 3 ("From now on the payouts go to " <> partyOf "acme-treasury")]} [])
+      appsAfterLater ["This is the party for the payout:\n\n" <> partyOf "acme", "From now on the payouts go to " <> partyOf "acme-treasury"]
         `shouldBe` No "The criteria count apps or validators, and no party ID is given for them."
 
     it "takes no single party ID, given once or twice, whatever words stand beside it" $ do
-      signal SignalAdopters (factsOf (reviewOf ["At least 5 Featured Apps use the SDK."] "Featured Apps using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []){contextLater = [commentOf 2 ("Here is the party we would like to use for this: `" <> partyOf "acme" <> "`")]} [])
+      appsAfterLater ["Here is the party we would like to use for this: `" <> partyOf "acme" <> "`"]
         `shouldBe` No "The criteria count apps or validators, and no party ID is given for them."
-      signal SignalAdopters (factsOf (reviewOf ["At least 5 Featured Apps use the SDK."] "Featured Apps using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []){contextLater = [commentOf 2 ("Here is the party we would like to use for this: `" <> partyOf "acme" <> "`"), commentOf 3 ("You can use the same wallet, " <> partyOf "acme")]} [])
+      appsAfterLater ["Here is the party we would like to use for this: `" <> partyOf "acme" <> "`", "You can use the same wallet, " <> partyOf "acme"]
         `shouldBe` No "The criteria count apps or validators, and no party ID is given for them."
 
     it "names no adopter by a word only listed among other things, on a line with no use verb" $ do
-      signal SignalAdopters (factsOf (reviewOf [] "The API serves the network surface (validators, Featured Apps, CC price): https://api.acme.io/openapi.json" []) [])
+      adopters [] "The API serves the network surface (validators, Featured Apps, CC price): https://api.acme.io/openapi.json"
         `shouldBe` No "No adopter or evaluator is named with a link, and no other account commented on the issue before the report."
-      signal SignalAdopters (factsOf (reviewOf [] "The API serves (Featured Apps, CC price): https://api.acme.io/openapi.json" []) [])
+      adopters [] "The API serves (Featured Apps, CC price): https://api.acme.io/openapi.json"
         `shouldBe` No "No adopter or evaluator is named with a link, and no other account commented on the issue before the report."
-      signal SignalAdopters (factsOf (reviewOf [] "[Acme Pay](https://acme.io), Featured App, runs the SDK in production." []) [])
+      adopters [] "[Acme Pay](https://acme.io), Featured App, runs the SDK in production."
         `shouldBe` Yes "the adopters, with links"
 
   describe "the condition that the criteria count adopters" $ do
@@ -324,11 +307,18 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     isYes = \case
       Yes _ -> True
       _ -> False
+    promisesVersion criterion = condition CondCriteriaPromiseVersion (factsOf (reviewOf [criterion] "" []) [])
     saysLive criterion = condition CondCriteriaSayLive (factsOf (reviewOf [criterion] "" []) [])
+    namesNetwork criteria = condition CondCriteriaNameNetwork (factsOf (reviewOf criteria "" []) [])
+    countsAdopters criterion = condition CondCriteriaCountAdopters (factsOf (reviewOf [criterion] "" []) [])
     -- the answer for a guessed acme/sdk, after a later comment that says this
     afterLater body = signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [commentOf 2 body]} [])
     steps body = signal SignalTestSteps (factsOf (reviewOf [] body []) [])
-    countsAdopters criterion = condition CondCriteriaCountAdopters (factsOf (reviewOf [criterion] "" []) [])
+    deploymentUrl criterion body = signal SignalDeploymentUrl (factsOf (reviewOf [criterion] body []) [])
+    nodeSteps body = signal SignalNodeSteps (factsOf (reviewOf [] body []) [])
+    adopters criteria body = signal SignalAdopters (factsOf (reviewOf criteria body []) [])
+    -- the adopters of a report that links two Featured Apps, after these later comments
+    appsAfterLater bodies = signal SignalAdopters (factsOf (reviewOf ["At least 5 Featured Apps use the SDK."] "Featured Apps using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []){contextLater = zipWith commentOf [2 ..] bodies} [])
 
 guessed :: Target
 guessed = Target{targetRepo = "acme/sdk", targetSha = "fedcba9876543210fedcba9876543210fedcba98", targetHow = "guessed", targetGuessed = True, targetBeforeReport = False}

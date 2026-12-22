@@ -6,7 +6,15 @@
 -- audit, adoption, a period of upkeep, a performance run — are read from
 -- the first clause of each item alone, so a remark after the semicolon
 -- types no milestone.
-module Dfreview.Evidence.Kinds (milestoneKinds, leadOf, ownProduction, withoutAdoption, ledgerStep) where
+module Dfreview.Evidence.Kinds
+  ( milestoneKinds
+  , leadOf
+  , ownProduction
+  , withoutAdoption
+  , ledgerStep
+  , numeral
+  , usedByCount
+  ) where
 
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -129,7 +137,12 @@ ownProduction = replaceAll othersInProduction "${1}use"
 -- own use follows ("by our own app").
 othersInProduction :: Regex
 othersInProduction =
-  regexI ("(\\bused in (?=production by\\b(?! (?:our|its own)\\b))|" <> othersUse <> "(?:(?!" <> otherClause <> ")[^.;\\n]){0,60}?\\bin )production\\b")
+  regexI ("(\\bused in (?=production by\\b(?! (?:our|its own)\\b))|" <> othersUseIn <> ")production\\b")
+
+-- | Others' use of the work with the words after it in one clause, up to
+-- the "in" that stands before "production".
+othersUseIn :: Text
+othersUseIn = othersUse <> "(?:(?!" <> otherClause <> ")[^.;\\n]){0,60}?\\bin "
 
 -- | Users of the work other than the grantee, and their use of it.
 othersUse :: Text
@@ -141,14 +154,24 @@ othersUse = otherUsers <> "(?:[\\w-]+\\s+){0,2}?" <> theirUse
 -- other apps run").
 otherUsers :: Text
 otherUsers =
-  "(?:\\b(?:(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\+?|independent|external|third[- ]party)"
+  "(?:\\b(?:"
+    <> numeral
+    <> "\\+?|independent|external|third[- ]party)"
     <> "|(?:^|[.;!?:])[\\s*_-]*other)\\s+(?:[\\w-]+\\s+){0,2}?"
     <> "(?:adopters?|evaluators?|users?|teams?|projects?|companies|organi[sz]ations?|validators?"
     <> "|featured apps?|apps?|dapps?|applications?|integrators?|customers?|partners?)\\s+"
 
+-- | A count, in figures or in words up to ten.
+numeral :: Text
+numeral = "(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)"
+
 -- | Their use of the work.
 theirUse :: Text
 theirUse = "(?:use|uses|used|using|adopt\\w*|run\\w*|integrat\\w*|build\\w*|built|deploy\\w*|onboard\\w*|confirm\\w*|have|has)\\b"
+
+-- | Use of the work by a count of users: "used by at least 3 teams".
+usedByCount :: Text
+usedByCount = "\\bused by (?:at least )?" <> numeral <> "\\b"
 
 -- | The text without the clauses that say others use the work, each from
 -- where it starts to the end of its sentence or line, a semicolon or
@@ -173,12 +196,9 @@ adoptionClause =
         <> "(?:"
         <> theirUse
         <> "|in production\\b)|"
-        <> othersUse
-        <> "(?:(?!"
-        <> otherClause
-        <> ")[^.;\\n]){0,60}?\\bin production\\b"
-        <> "|\\badopt(?:ed|ion) by\\b|\\bused in production by\\b"
-        <> "|\\bused by (?:at least )?(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\b"
+        <> othersUseIn
+        <> "production\\b|\\badopt(?:ed|ion) by\\b|\\bused in production by\\b|"
+        <> usedByCount
         <> "|\\b(?:adopters?|evaluators?) (?:confirm|comment|post)\\w*"
         <> "|\\b(?:mainnet|testnet|devnet)\\s+(?:adoption|adopters?|usage)\\b"
         <> "|\\b(?:adoption|adopters?|usage)\\s+(?:on|in)\\s+(?:canton\\s+)?(?:mainnet|testnet|devnet)\\b)"

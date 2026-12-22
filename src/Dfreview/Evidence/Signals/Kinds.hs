@@ -10,17 +10,17 @@ module Dfreview.Evidence.Signals.Kinds
   , upstreamPrs
   ) where
 
-import Control.Applicative ((<|>))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Evidence.Artifacts (bareUrlPattern)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Signals.Conditions (condition)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Heading (..), Link (..), Outline (..), Row (..), Table (..), links, outline, ownText)
 import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI, replaceAll)
 import Dfreview.Text (lineRange, sentenceList)
-import Dfreview.Types.Milestone (Context (..), ReportComment (..))
+import Dfreview.Types.Milestone (ReportComment (..))
 
 -- | The steps that need a node: update IDs, a CI run or log tied to the
 -- network words, or a deployment on a shared network. Without them, the
@@ -37,11 +37,10 @@ nodeSteps facts
   | otherwise = No (noProof "No network, steps, log or update IDs are given for the steps that need a node.")
   where
     text = allText facts
-    comments = contextDelivery (factsContext facts) <> contextLater (factsContext facts)
-    tied = T.unlines (concatMap (tiedParts . ownText . reportBody) comments)
+    tied = T.unlines (concatMap (tiedParts . ownText . reportBody) (allComments facts))
     namesNetwork = matches nodeWordPattern text
     noProof plain
-      | namesNetwork, Just _ <- commandOf tied <|> codeCommandOf tied = "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
+      | namesNetwork, Just _ <- stepsIn tied = "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
       | otherwise = plain
 
 -- | The parts of one comment that its words tie to the steps that need a
@@ -74,7 +73,7 @@ tiedParts comment = go "" "" (zip [1 ..] (T.lines comment))
           let (more, after) = break ends rest
               part = T.unlines (line : map snd more)
               -- a repository named for LocalNet ties nothing
-              words' = replaceAll addressPattern " " part
+              words' = replaceAll bareUrlPattern " " part
            in [part | names [heading, words']] <> go heading words' after
 
 -- | The words that tie a log or a run to the steps that need a node: the
@@ -82,14 +81,7 @@ tiedParts comment = go "" "" (zip [1 ..] (T.lines comment))
 -- as in "the tests that need no node".
 nodePlacePattern :: Regex
 nodePlacePattern =
-  regexI
-    ( "\\b(?:localnet|cn-quickstart|devnet|testnet|mainnet|sandbox|participants?|validators?"
-        <> "|live[ -](?:suite|tests?|runs?)|e2e|end[- ]to[- ]end)\\b"
-    )
-
--- | A web address, which a reader does not read as words.
-addressPattern :: Regex
-addressPattern = regex "https?://\\S+"
+  regexI ("\\b(?:" <> nodeWords <> "|live[ -](?:suite|tests?|runs?)|e2e|end[- ]to[- ]end)\\b")
 
 -- | A shared network, where a deployment of the delivery can be checked.
 sharedNetworkPattern :: Regex
@@ -101,7 +93,11 @@ updateIdPattern = regex "(?<!::)\\b1220[0-9a-f]{64}\\b"
 
 -- | A network the steps can run on.
 nodeWordPattern :: Regex
-nodeWordPattern = regexI "\\b(localnet|cn-quickstart|devnet|testnet|mainnet|sandbox|participants?|validators?)\\b"
+nodeWordPattern = regexI ("\\b(" <> nodeWords <> ")\\b")
+
+-- | The words for a network the steps can run on, or for a node of one.
+nodeWords :: Text
+nodeWords = "localnet|cn-quickstart|devnet|testnet|mainnet|sandbox|participants?|validators?"
 
 -- | A run's output, pasted in the report.
 runOutputPattern :: Regex
