@@ -194,6 +194,10 @@ planFor imageSdks target files template args = case template of
       plan : _ -> plan
       [] -> emptyPlan
 
+-- | The ids the review gives the runs the model asks for, a1 to a99.
+queuedIds :: [Text]
+queuedIds = map queuedIdOf [1 .. 99]
+
 -- | The run of one template that the model asked for. Its phase 1 is the
 -- same as that of the repository's own run in that language. Its phase 2
 -- runs the template's command in place of the project's own test. 'Left'
@@ -202,11 +206,11 @@ planFor imageSdks target files template args = case template of
 -- A run on LocalNet uses the Splice version the delivery asks for, or the
 -- one MainNet runs when the delivery names none.
 --
--- The run's id names its folder and its log on the test host, so an id
--- is taken only in the form the review gives it, a1 to a99.
+-- The run's id names its folder and its log on the test host, so no id
+-- but one of 'queuedIds' is taken.
 planQueued :: Versions -> [Text] -> Target -> ProjectFiles -> QueuedRun -> Either Text PlannedRun
 planQueued versions imageSdks target files queued
-  | queuedId queued `notElem` map queuedIdOf [1 .. 99] = Left "the run's id is not one of a1 to a99"
+  | queuedId queued `notElem` queuedIds = Left "the run's id is not one of a1 to a99"
   | not (cloneable target) = Left ("the repository or its commit is not one the test environment clones: " <> targetRepo target)
   | not (queuedLocalnet queued) && not (null (queuedEnv queued)) = Left "only a run on LocalNet sets variables"
   | otherwise = do
