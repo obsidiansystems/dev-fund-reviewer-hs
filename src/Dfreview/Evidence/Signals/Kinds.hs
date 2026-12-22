@@ -15,6 +15,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts (bareUrlPattern, isWeb)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
+import Dfreview.Evidence.Kinds (sharedNetworks)
 import Dfreview.Evidence.Signals.Conditions (condition)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Heading (..), Link (..), Outline (..), Row (..), Table (..), codeSpans, links, outline, ownText)
@@ -86,7 +87,7 @@ nodePlacePattern =
 
 -- | A shared network, where a deployment of the delivery can be checked.
 sharedNetworkPattern :: Regex
-sharedNetworkPattern = regexI "\\b(?:devnet|testnet|mainnet)\\b"
+sharedNetworkPattern = regexI ("\\b" <> sharedNetworks <> "\\b")
 
 -- | An update ID, or the fingerprint of a party ID.
 updateIdPattern :: Regex

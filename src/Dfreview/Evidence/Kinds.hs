@@ -11,6 +11,7 @@ module Dfreview.Evidence.Kinds
   , leadOf
   , ownProduction
   , withoutAdoption
+  , sharedNetworks
   , ledgerStep
   , numeral
   , beforeNoun
@@ -145,7 +146,7 @@ othersInProduction =
 -- production by three teams" or "used in production on MainNet by three
 -- teams", not "by our own app".
 productionByOthers :: Text
-productionByOthers = "production (?:on (?:canton )?(?:devnet|testnet|mainnet) )?by\\b(?! (?:our|its own)\\b)"
+productionByOthers = "production (?:on (?:canton )?" <> sharedNetworks <> " )?by\\b(?! (?:our|its own)\\b)"
 
 -- | Others' use of the work with the words after it in one clause, or the
 -- users alone ("3 Featured Apps in production"), up to the "in" that
@@ -204,7 +205,9 @@ theirUse = "(?:use|uses|used|using|adopt\\w*|run\\w*|integrat\\w*|build\\w*|buil
 -- the delivery's own samples.
 usedByCount :: Text
 usedByCount =
-  "\\b(?:used(?: in production(?: on (?:canton )?(?:devnet|testnet|mainnet))?)?|adopt(?:ed|ion)) by (?:(?:at least|more than|over) )?"
+  "\\b(?:used(?: in production(?: on (?:canton )?"
+    <> sharedNetworks
+    <> ")?)?|adopt(?:ed|ion)) by (?:(?:at least|more than|over) )?"
     <> numeral
     <> "\\b(?!\\+?\\s+(?:of (?:our|its|the|their) )?(?:[\\w-]+\\s+)?"
     <> ownSamples
@@ -241,12 +244,21 @@ adoptionClause =
         <> "|"
         <> usedByCount
         <> "|\\b(?:adopters?|evaluators?) (?:confirm|comment|post)\\w*"
-        <> "|\\b(?:mainnet|testnet|devnet)\\s+(?:adoptions?|adopters?|usage)\\b"
-        <> "|\\b(?:adoptions?|adopters?|usage)\\s+(?:on|in)\\s+(?:canton\\s+)?(?:mainnet|testnet|devnet)\\b)"
+        <> "|\\b"
+        <> sharedNetworks
+        <> "\\s+(?:adoptions?|adopters?|usage)\\b"
+        <> "|\\b(?:adoptions?|adopters?|usage)\\s+(?:on|in)\\s+(?:canton\\s+)?"
+        <> sharedNetworks
+        <> "\\b)"
         <> "(?:(?!\\.(?:\\s|$)|"
         <> otherClause
         <> ")[^;\\n])*"
     )
+
+-- | The networks that others can reach, on which a deployment or use of
+-- the work can be looked up.
+sharedNetworks :: Text
+sharedNetworks = "(?:devnet|testnet|mainnet)"
 
 -- | Another clause after other teams' use, which says something of its
 -- own: a comma, "which", or "and" or "but" with a subject and a verb

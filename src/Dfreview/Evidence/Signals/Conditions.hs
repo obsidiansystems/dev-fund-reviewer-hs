@@ -11,7 +11,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
-import Dfreview.Evidence.Kinds (beforeNoun, ledgerStep, numeral, ownProduction, usedByCount, userNouns, withoutAdoption)
+import Dfreview.Evidence.Kinds (beforeNoun, ledgerStep, numeral, ownProduction, sharedNetworks, usedByCount, userNouns, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Regex (Regex, allCaptures, matches, regexI, replaceAll)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
@@ -189,7 +189,9 @@ livePattern =
   regexI
     ( "\\b(?:is|are|be|been|goes|go|going|went|now)\\s+live\\b|\\bgo(?:es|ing)?-live\\b"
         <> "|\\blive\\s+(?:on|at)\\b|\\blive\\s+in\\s+production\\b|\\bin production\\b"
-        <> "|\\b(?:running|available|deployed) on (?:devnet|testnet|mainnet)\\b"
+        <> "|\\b(?:running|available|deployed) on "
+        <> sharedNetworks
+        <> "\\b"
         <> "|\\bpublic (?:url|endpoint|instance|deployment)\\b"
         <> "|\\b(?:deployed (?:to|on|at)|hosted (?:at|on))\\b(?! "
         <> noHost
@@ -207,7 +209,7 @@ livePattern =
   where
     noHost = article <> "(?:" <> localNetAlone <> "|local\\b(?! net\\b)|sandbox|docker|(?:[\\w-]+ )?(?:participants?|validators?)\\b|" <> codeHost <> ")"
     -- not "LocalNet and DevNet" or "LocalNet/DevNet"
-    localNetAlone = "(?:canton )?local ?net(?![\\s,/&]+(?:(?:and|then|to|on)\\s+){0,2}(?:canton )?(?:devnet|testnet|mainnet))"
+    localNetAlone = "(?:canton )?local ?net(?![\\s,/&]+(?:(?:and|then|to|on)\\s+){0,2}(?:canton )?" <> sharedNetworks <> ")"
     -- a registry, a code host or a package, which may also follow
     -- "publicly available" with no word between
     package = article <> "(?:" <> codeHost <> "|(?:packages?|crates?|librar(?:y|ies)|source code)\\b)"
