@@ -80,21 +80,20 @@ spec = do
       refusalOfSeen "http://docs.acme.dev/guide" `shouldNotBe` Nothing
 
   describe "read_milestone" $ do
+    let milestoneWith given =
+          object
+            [ "items" .= [object ["id" .= String "D1", "text" .= String "The widget works.", "line" .= Number 2]]
+            , "issue_body" .= String "<data origin=\"team\">\n    1| Milestone 1 of the widget grant.\n</data>"
+            , "proposal" .= given
+            ]
+
     it "gives the items to judge, and numbers the issue body and the proposal by line" $
       call readMilestoneTool []
-        `shouldReturn` object
-          [ "items" .= [object ["id" .= String "D1", "text" .= String "The widget works.", "line" .= Number 2]]
-          , "issue_body" .= String "<data origin=\"team\">\n    1| Milestone 1 of the widget grant.\n</data>"
-          , "proposal" .= String "<data origin=\"team\">\n    1| ## Milestone 1\n    2| D1. The widget works.\n</data>"
-          ]
+        `shouldReturn` milestoneWith (String "<data origin=\"team\">\n    1| ## Milestone 1\n    2| D1. The widget works.\n</data>")
 
     it "gives no proposal when the review has none" $
       callIn start{agentFacts = factsWithProposal Nothing} readMilestoneTool []
-        `shouldReturn` object
-          [ "items" .= [object ["id" .= String "D1", "text" .= String "The widget works.", "line" .= Number 2]]
-          , "issue_body" .= String "<data origin=\"team\">\n    1| Milestone 1 of the widget grant.\n</data>"
-          , "proposal" .= Null
-          ]
+        `shouldReturn` milestoneWith Null
 
   describe "read_report" $
     it "numbers by line the report's comments and the grantee's later comments" $
@@ -107,24 +106,16 @@ spec = do
           ]
 
   describe "get_code_checks" $ do
+    let checksWorded word =
+          object ["checks" .= [object ["id" .= findingId filesCheck, "rule" .= String "MS-FILES", "status" .= String word, "subject" .= String "docs/guide.md", "detail" .= String "The path is not in the delivered commit."]]]
+
     it "gives each check with the finding id a claim cites" $
-      call codeChecksTool []
-        `shouldReturn` object
-          [ "checks"
-              .= [ object
-                     [ "id" .= findingId filesCheck
-                     , "rule" .= String "MS-FILES"
-                     , "status" .= String "fail"
-                     , "subject" .= String "docs/guide.md"
-                     , "detail" .= String "The path is not in the delivered commit."
-                     ]
-                 ]
-          ]
+      call codeChecksTool [] `shouldReturn` checksWorded "fail"
 
     it "words a passing check pass and an unverified one unverified" $
       forM_ [(Pass, "pass"), (Unverified, "unverified")] $ \(status, word) ->
         callIn start{agentFacts = facts{factsChecks = [filesCheck{checkStatus = status}]}} codeChecksTool []
-          `shouldReturn` object ["checks" .= [object ["id" .= findingId filesCheck, "rule" .= String "MS-FILES", "status" .= String word, "subject" .= String "docs/guide.md", "detail" .= String "The path is not in the delivered commit."]]]
+          `shouldReturn` checksWorded word
 
   describe "list_files" $ do
     it "lists the paths of a delivered repository that start with the prefix" $
@@ -191,26 +182,21 @@ spec = do
         `shouldReturn` object ["search_id" .= String "s1", "hit_count" .= Number 101, "hits" .= String ("<data origin=\"code\">\n" <> T.unlines ["src/main.rs:" <> T.pack (show n) <> ": widget" | n <- [1 .. 100 :: Int]] <> "\n</data>")]
 
   describe "registry_versions" $ do
+    let versionsOfWidget ecosystem versions =
+          object ["ecosystem" .= String ecosystem, "name" .= String "widget", "versions" .= [object ["version" .= String version, "published" .= String "2026-09-20T00:00:00Z"] | version <- versions]]
+
     it "lists the published versions of a package with their times" $
       call registryVersionsTool [("ecosystem", "crates"), ("name", "widget")]
-        `shouldReturn` object
-          [ "ecosystem" .= String "crates"
-          , "name" .= String "widget"
-          , "versions" .= [object ["version" .= String "0.1.0", "published" .= String "2026-09-20T00:00:00Z"]]
-          ]
+        `shouldReturn` versionsOfWidget "crates" ["0.1.0"]
 
     it "reads crates.io as crates, in any letter case" $
       call registryVersionsTool [("ecosystem", "Crates.io"), ("name", "widget")]
-        `shouldReturn` object
-          [ "ecosystem" .= String "Crates.io"
-          , "name" .= String "widget"
-          , "versions" .= [object ["version" .= String "0.1.0", "published" .= String "2026-09-20T00:00:00Z"]]
-          ]
+        `shouldReturn` versionsOfWidget "Crates.io" ["0.1.0"]
 
     it "reads npm and pypi, in any letter case" $
       forM_ [("npm", Npm), ("PyPI", Pypi)] $ \(asked, ecosystem) ->
         callIn start{agentSources = sources{sourceVersions = \given _ -> pure (Right [Published "1.0.0" published | given == ecosystem])}} registryVersionsTool [("ecosystem", asked), ("name", "widget")]
-          `shouldReturn` object ["ecosystem" .= asked, "name" .= String "widget", "versions" .= [object ["version" .= String "1.0.0", "published" .= String "2026-09-20T00:00:00Z"]]]
+          `shouldReturn` versionsOfWidget asked ["1.0.0"]
 
     it "refuses an ecosystem other than npm, crates or pypi" $
       call registryVersionsTool [("ecosystem", "maven"), ("name", "widget")]
@@ -222,7 +208,7 @@ spec = do
 
     it "lists the first 100 versions" $
       callIn start{agentSources = sources{sourceVersions = \_ _ -> pure (Right [Published (T.pack ("0." <> show n <> ".0")) published | n <- [1 .. 101 :: Int]])}} registryVersionsTool [("ecosystem", "crates"), ("name", "widget")]
-        `shouldReturn` object ["ecosystem" .= String "crates", "name" .= String "widget", "versions" .= [object ["version" .= T.pack ("0." <> show n <> ".0"), "published" .= String "2026-09-20T00:00:00Z"] | n <- [1 .. 100 :: Int]]]
+        `shouldReturn` versionsOfWidget "crates" [T.pack ("0." <> show n <> ".0") | n <- [1 .. 100 :: Int]]
 
   describe "github_releases" $ do
     it "lists releases and tags, with no time for a tag that has no release" $
