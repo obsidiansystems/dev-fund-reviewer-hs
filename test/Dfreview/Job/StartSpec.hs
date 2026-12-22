@@ -268,7 +268,7 @@ spec = do
   describe "stateWarning" $
     it "names the bot comment whose state cannot be read, and is silent when the state can be read or there is no comment" $ do
       stateWarning facts
-        `shouldBe` Just "dfreview: the state in the bot comment https://github.com/x/7#issuecomment-55 cannot be read, so the start looks up the issue's runs of the day in GitHub's list of runs"
+        `shouldBe` Just "dfreview: the state in the bot comment https://github.com/x/7#issuecomment-55 cannot be read"
       stateWarning (factsWith (bodyWith (stateLine (emptyState 7)) "Old.")) `shouldBe` Nothing
       stateWarning factsWithoutComment `shouldBe` Nothing
 

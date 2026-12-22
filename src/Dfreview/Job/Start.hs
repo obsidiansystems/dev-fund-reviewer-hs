@@ -128,9 +128,8 @@ startJob env options = do
       comment = startingComment (optActor options) (factsComments facts) (optComment options)
       decideOn state = redecide (factsWho facts){whoState = state} (optTrigger options) (optActor options) comment (optMode options)
       cap = reviewReviewsPerDay (limitsReview (envLimits env))
-  artifact <- withinDailyLimits cap decideOn startFacts $ do
-    mapM_ (TIO.hPutStrLn stderr) (stateWarning startFacts)
-    readRunsOfDay (envGitHub env) now
+  mapM_ (TIO.hPutStrLn stderr) (stateWarning startFacts)
+  artifact <- withinDailyLimits cap decideOn startFacts (readRunsOfDay (envGitHub env) now)
   _digest <- writeResult env Artifact.Start artifact
   writeOutput "run" (if startGo artifact then "true" else "false")
   writeOutput "mode" (modeWord (runMode (startRun artifact)))
@@ -174,12 +173,11 @@ withRebuiltState facts runs = case unreadComment facts of
     state = rebuiltState (optIssue (startFactsOptions facts)) runs
     withLine comment = comment{commentBody = withStatusAndState state (statusLineOf (commentBody comment)) (commentBody comment)}
 
--- | The line for the job's log when the bot comment's state cannot be read,
--- as the start then counts the issue's runs from GitHub's list.
+-- | The line for the job's log when the bot comment's state cannot be read.
 stateWarning :: StartFacts -> Maybe Text
 stateWarning facts = warning <$> unreadComment facts
   where
-    warning comment = "dfreview: the state in the bot comment " <> commentUrl comment <> " cannot be read, so the start looks up the issue's runs of the day in GitHub's list of runs"
+    warning comment = "dfreview: the state in the bot comment " <> commentUrl comment <> " cannot be read"
 
 -- | The bot comment, when its state cannot be read.
 unreadComment :: StartFacts -> Maybe Comment
