@@ -126,8 +126,11 @@ imageId text = case T.stripPrefix "sha256:" text of
 -- before the list is hashed, as the identities in @sandbox\/images.json@
 -- were computed. 'Nothing' for an answer that is not one image.
 imageIdentity :: Value -> Maybe Text
-imageIdentity answer = do
-  image <- oneImage answer
+imageIdentity answer = identityOf =<< oneImage answer
+
+-- | The 'imageIdentity' of one image.
+identityOf :: KeyMap Value -> Maybe Text
+identityOf image = do
   config <- asObject (at "Config" image)
   fields <-
     sequence
@@ -156,7 +159,6 @@ imageIdentity answer = do
 oneImage :: Value -> Maybe (KeyMap Value)
 oneImage = \case
   Array items | [Object image] <- toList items -> Just image
-  Object image -> Just image
   _ -> Nothing
 
 -- | A text in base64. A field that is not there is an empty text.
@@ -202,7 +204,7 @@ taggedId :: Pin -> Value -> Maybe Text
 taggedId pin answer = do
   image <- oneImage answer
   String found <- KeyMap.lookup "Id" image
-  guard (imageId found && imageIdentity answer == Just (pinIdentity pin))
+  guard (imageId found && identityOf image == Just (pinIdentity pin))
   pure found
 
 -- | The id this Docker gives a pinned image, or 'Nothing' when it does not

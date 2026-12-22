@@ -5,7 +5,10 @@ module Dfreview.Sandbox.ImagesSpec (spec) where
 
 import Data.Aeson (Value (..), eitherDecodeFileStrict', object, toJSON, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Containers.ListUtils (nubOrd)
+import Data.Either (isRight)
 import Data.Text (Text)
+import Dfreview.Config (Root (..))
 import Dfreview.Sandbox.Images
 import Test.Hspec
 
@@ -29,6 +32,26 @@ spec = describe "Dfreview.Sandbox.Images" $ do
     imageIdentity (toJSON [object ["Architecture" .= (1 :: Int)]]) `shouldBe` Nothing
     imageIdentity (toJSON [object ["Config" .= object ["Cmd" .= ("sh" :: Text)]]]) `shouldBe` Nothing
     imageIdentity (toJSON [object ["Config" .= True]]) `shouldBe` Nothing
+
+  it "gives no identity to an answer that is not one image" $ do
+    imageIdentity (toJSON ([] :: [Value])) `shouldBe` Nothing
+    imageIdentity (toJSON [object [], object []]) `shouldBe` Nothing
+
+  it "gives images that differ in one field different identities" $ do
+    let withConfig fields = object ["Config" .= object fields]
+        text = String "x"
+        images =
+          [object [], object ["Architecture" .= text], object ["Os" .= text], object ["Variant" .= text], object ["RootFS" .= object ["Layers" .= [text]]]]
+            <> [withConfig [name .= text] | name <- ["User", "WorkingDir", "StopSignal"]]
+            <> [withConfig [name .= [text]] | name <- ["Entrypoint", "Cmd", "Env", "Shell"]]
+            <> [withConfig [name .= object ["x" .= object []]] | name <- ["Volumes", "ExposedPorts"]]
+            <> [withConfig ["Labels" .= object ["x" .= text]], withConfig ["Healthcheck" .= object ["Test" .= [text]]]]
+        identities = [imageIdentity (toJSON [image]) | image <- images]
+    identities `shouldSatisfy` notElem Nothing
+    nubOrd identities `shouldBe` identities
+
+  it "reads the pins of this repository's sandbox/images.json" $
+    loadImages (Root ".") >>= (`shouldSatisfy` isRight)
 
   it "refuses a pin whose id or identity is not an image id, or whose tag starts like an option" $ do
     pinProblem "run" runPin `shouldBe` Nothing
