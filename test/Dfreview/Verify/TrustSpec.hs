@@ -130,6 +130,10 @@ spec = describe "trustOfUrl" $ do
     trustOfUrl parties delivered "https://example.org/page?id=1"
       `shouldBe` Web
 
+  it "ends the host at a query or a fragment that follows it with no slash" $ do
+    trustOfUrl parties delivered "https://example.org:443?id=1" `shouldBe` Web
+    trustOfUrl parties delivered "https://example.org#top" `shouldBe` Independent
+
   it "is Web for a page on another host" $
     trustOfUrl parties delivered "https://elsewhere.example/page"
       `shouldBe` Web

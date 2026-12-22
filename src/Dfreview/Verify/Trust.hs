@@ -67,7 +67,7 @@ parseUrl url = do
     then Nothing
     else do
       let afterScheme = T.drop 3 suffix
-          (authority, pathAndQuery) = T.breakOn "/" afterScheme
+          (authority, pathAndQuery) = T.break (`elem` ("/?#" :: String)) afterScheme
           host = T.toLower (T.takeWhile (/= ':') authority)
           (path, query) = T.breakOn "?" pathAndQuery
       -- a user name before an @ can spell a listed host, so an address with one is just a page
