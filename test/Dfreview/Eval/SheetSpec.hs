@@ -14,6 +14,7 @@ import Dfreview.Eval.Sheet
 import Dfreview.Eval.Sheet.Publication
 import Dfreview.Eval.Sheet.Reveal
 import Dfreview.GitHub (Comment (..))
+import Dfreview.Post.Recheck (notRefuted)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..), noSpend)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
@@ -268,10 +269,12 @@ spec = describe "Dfreview.Eval.Sheet" $ do
           passed = Check{checkRule = "MS-LICENSE", checkStatus = Pass, checkSubject = "acme/widget", checkDetail = "LICENSE is in acme/widget at a1b2c3d4e5f6.", checkSeverity = Info, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing}
           gated = rec{recordChecks = (\c -> c{checksGates = [gate], checksChecks = [passed]}) <$> recordChecks rec}
           -- the verdict, the heads-up and the first evidence item of 'shown',
-          -- and the fixture's Can't verify with a gate and a code check
-          written = take 3 (botLines shown) <> botLines gated
+          -- a gate and a code check; of a Can't verify the page gives only a
+          -- reason
+          written = take 3 (botLines shown) <> filter ((/= VerdictLine) . botLineKind) (botLines gated)
           onPage field value = ("\"" <> field <> "\": " <> TL.toStrict (encodeToLazyText value)) `T.isInfixOf` page
       [l | l <- written, not (onPage "text" (botLineText l))] `shouldBe` []
+      (("`" <> notRefuted <> "`") `T.isInfixOf` page) `shouldBe` True
       -- the page gives the heads-up without its id
       [botLineId l | l <- written, not (onPage "id" (botLineId l))] `shouldBe` ["verdict:A2"]
 

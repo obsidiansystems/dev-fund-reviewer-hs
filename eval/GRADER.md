@@ -133,11 +133,11 @@ A line without a judgment counts in the total, and not as correct. You may write
 
 For a verdict line, judge its reason and its sources. You need not hold its verdict to your step 1: the scorer does that.
 
-One line of each kind, from the tests' data (`test/Dfreview/Eval/SheetSpec.hs` and `test/fixtures/eval-run/verdicts.json`):
+One line of each kind, from the tests' data (`test/Dfreview/Eval/SheetSpec.hs`):
 
 - A verdict: `{"id": "verdict:A1", "item": "A1", "kind": "verdict", "note": "", "text": "Met. The README shows the command. Sources: [README.md says it runs](<https://example.test/readme>)."}`. Open the source. If the README at the delivered commit shows the command, the line is `correct`.
 - A heads-up, of the kind `verdict` too: `"text": "Heads-up. Checked: README.md at the delivered commit. Found: The guide is two pages long. Sources: [README.md says it runs](<https://example.test/readme>)."`. It is `correct` if the bot checked what it says it checked and found what it says it found.
-- A "Can't verify": `"text": "Can't verify. The second pass did not check this verdict. Sources: ."`. It says nothing of the delivery, so it is `not_useful`. A "Can't verify" that names a cause in the delivery, such as a private repository, is `correct` if that cause is true. Whether "Can't verify" agrees with you is your `checkable` mark of step 1.
+- A "Can't verify" whose reason says nothing of the delivery, such as `The second pass did not check this verdict.`, is `not_useful`. A "Can't verify" that names a cause in the delivery, such as a private repository, is `correct` if that cause is true. Whether "Can't verify" agrees with you is your `checkable` mark of step 1.
 - An evidence item: `{"id": "evidence:EC-01", "item": "EC-01", "kind": "evidence", "note": "", "text": "Release link: missing. The report does not link the release. Add a link to the release."}`. It is `correct` if the report, up to the cutoff, links no release, and `wrong` if it does.
 - A gate: `{"id": "gate:G1", "item": "G1", "kind": "gate", "note": "", "text": "**Gate one**: Pass. The committee accepted the proposal."}`. It is `correct` if the committee accepted the proposal. A run with a cutoff runs no gates, so only the review of this grant's own milestone has gate lines.
 - A code check: `{"id": "check:b882bf", "kind": "check", "note": "", "text": "Passed checks. **acme/widget.** LICENSE is in acme/widget at a1b2c3d4e5f6. MS-LICENSE, a tool rule"}`. It is `correct` if the repository has that file at that commit.
