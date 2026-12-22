@@ -246,6 +246,8 @@ spec = do
           because reason = T.isInfixOf ("The review continued even though evidence is missing, because " <> reason <> ".")
           byCommand = startRun start
       goneOn byCommand{runForce = True} `shouldSatisfy` because "a listed reviewer, `alice`, started it"
+      goneOn byCommand{runTrigger = ByLabel, runForce = True} `shouldSatisfy` because "a listed reviewer, `alice`, started it"
+      goneOn byCommand{runStarter = Just "Champ-One", runForce = True} `shouldSatisfy` because "the milestone's champion, `Champ-One`, started it"
       goneOn byCommand{runTrigger = ByManual, runForce = True} `shouldSatisfy` because "`alice` started it by hand"
       goneOn byCommand{runTrigger = ByManual, runMode = Measure, runForce = True} `shouldSatisfy` because "it is a measurement run"
       -- a run that names nobody who started it

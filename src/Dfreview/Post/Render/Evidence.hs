@@ -34,7 +34,7 @@ evidenceSection issue review = case reviewEvidence review of
             maybe [] (\why -> [why, ""]) unmapped
               <> missingLines issue criteria completeness
               <> [""]
-              <> stopLines (reviewDailyRuns review) (startRun (reviewStart review)) (evidenceStop evidence) (missingItems completeness)
+              <> stopLines review evidence
               <> [""]
               <> cantVerifyLines issue completeness
               <> alsoAsked issue completeness
@@ -131,22 +131,27 @@ itemLine issue item = itemStart issue item <> sentence (plain 300 (fromMaybe "" 
 
 -- | Why the review stopped or went on, and, when the evidence check
 -- stopped it, how to start it again by editing the report.
-stopLines :: Int -> RunInfo -> Bool -> [CheckedItem] -> [Text]
-stopLines dailyRuns run stopped missing
-  | null missing = []
-  | not stopped = ["The review continued even though evidence is missing, because " <> reason <> "."]
+stopLines :: ReviewData -> EvidenceArtifact -> [Text]
+stopLines review evidence
+  | null (missingItems (evidenceCompleteness evidence)) = []
+  | not (evidenceStop evidence) = ["The review continued even though evidence is missing, because " <> reason <> "."]
   | otherwise =
       [ "The review stopped before checking the acceptance criteria."
       , "Edit the delivery report and the check runs again. The grantee has "
-          <> plural dailyRuns "run"
+          <> plural (reviewDailyRuns review) "run"
           <> " a day, edits included. A listed reviewer can continue the review without these with `/verify`."
       ]
   where
+    start = reviewStart review
+    run = startRun start
     -- Only these runs go on ('Dfreview.Trigger'): a measurement, a run
-    -- dispatched by hand that nobody in the grantee set started, and a
-    -- listed reviewer's `/verify` or start label.
+    -- dispatched by hand that nobody in the grantee set started, and the
+    -- `/verify` or start label of a listed reviewer or a champion.
     reason
       | runMode run == Measure = "it is a measurement run"
       | runTrigger run == ByManual = maybe "it was started by hand" (<> " started it by hand") starter
-      | otherwise = "a listed reviewer" <> maybe "" (\login -> ", " <> login <> ",") starter <> " started it"
+      | otherwise = standing <> maybe "" (\login -> ", " <> login <> ",") starter <> " started it"
     starter = code <$> runStarter run
+    standing
+      | any ((`elem` map T.toLower (startChampions start)) . T.toLower) (runStarter run) = "the milestone's champion"
+      | otherwise = "a listed reviewer"
