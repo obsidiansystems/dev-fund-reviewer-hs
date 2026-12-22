@@ -166,7 +166,8 @@ releaseLink = regexI "github\\.com/([\\w.-]+/[\\w.-]+)/releases/(?:tag|download)
 -- report, the release tags the report links on GitHub, and the registry's
 -- record. As the checklist reads a promise, a release of the same major
 -- version, at or after it and out by the day of the report, meets it; so
--- may a linked release on GitHub, which leaves the check unverified.
+-- may a linked release on GitHub, which leaves the check unverified,
+-- unless its tag names another scoped package.
 promisedVerdict :: Rules -> UTCTime -> [Text] -> (Text, Text) -> Either Text [Published] -> Check
 promisedVerdict rules reportAt released (name, version) = \case
   Left why -> promised Unverified (registryUnread Npm name why)
@@ -176,9 +177,10 @@ promisedVerdict rules reportAt released (name, version) = \case
     promised status detail = (check rules "MS-VERSION" status ("promised " <> named) detail){checkUrl = Just (npmPage name <> "?activeTab=versions")}
     daysLate found = diffDays (utctDay (publishedAt found)) (utctDay reportAt)
     onTime found = daysLate found <= 0
+    ofPackage tag = name `T.isPrefixOf` tag || not ("@" `T.isPrefixOf` tag)
     verdict published
       | (found : _) <- filter onTime meeting = promised Pass (publishedInTime name found <> ", as the milestone promises.")
-      | any (meets version . T.takeWhileEnd isVersionChar) released = promised Unverified ("The milestone promises " <> named <> ", which npm did not have by the day of the delivery report; the report links a release on GitHub at that version.")
+      | any (meets version . T.takeWhileEnd isVersionChar) (filter ofPackage released) = promised Unverified ("The milestone promises " <> named <> ", which npm did not have by the day of the delivery report; the report links a release on GitHub at that version.")
       | (found : _) <- meeting = (promised Fail ("The milestone promises " <> named <> "; " <> publishedVersion found <> " was published " <> plural (fromInteger (daysLate found)) "day" <> " after the delivery report, when " <> maybe noVersion ("the latest version was " <>) newestAtReport <> ".")){checkSeverity = Minor}
       | otherwise = (promised Fail ("The milestone promises " <> named <> ", but no such version has been published; on the delivery date " <> latest <> ".")){checkCode = Just Absent}
       where
