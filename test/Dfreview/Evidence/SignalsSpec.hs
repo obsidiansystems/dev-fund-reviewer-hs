@@ -249,12 +249,12 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (isYes . nodeSteps) ["## LocalNet\n\nBring it up.\n\n## Unit tests\n\nAll green: " <> run, "- LocalNet: `make e2e`\n- Unit tests: " <> run, "> The live suite: " <> run, "All green: https://github.com/acme/localnet-kit/actions/runs/7", "All green: Https://github.com/acme/localnet-kit/actions/runs/7"]
         `shouldBe` []
       followed "The SDK is delivered." ("The live suite: " <> run) `shouldBe` Yes "a CI run for the steps that need a node"
-      followed ("All green: " <> run) "It ran on LocalNet." `shouldBe` No "No network, steps, log or update IDs are given for the steps that need a node."
+      filter isYes [followed ("All green: " <> run) "It ran on LocalNet.", followed "## LocalNet" ("All green: " <> run)] `shouldBe` []
 
     it "takes a pasted run only where its block, its heading or the paragraph before it names the node" $ do
-      filter ((/= Yes "a log for the steps that need a node") . nodeSteps) ["The live suite against LocalNet:\n\n```\ntest result: ok. 12 passed; 0 failed\n```", "The output:\n\n```\n$ kit --network localnet\n12 passed\n```", "## LocalNet\n\n```\n12 passed\n```"]
+      filter ((/= Yes "a log for the steps that need a node") . nodeSteps) ["The live suite against LocalNet:\n\n```\ntest result: ok. 12 passed; 0 failed\n```", "The output:\n\n```\n$ kit --network localnet\n12 passed\n```", "## LocalNet\n\n```\n12 passed\n```", "The live suite against LocalNet:\n\n```\n$ kit start\n```\n\n```\n12 passed\n```"]
         `shouldBe` []
-      filter (isYes . nodeSteps) ["The unit tests:\n\n```\ntest result: ok. 12 passed; 0 failed\n```\n\nBring up LocalNet, then run `cargo test --test live`.", "Bring up LocalNet.\n\n## Unit tests\n\n```\n12 passed\n```"]
+      filter (isYes . nodeSteps) ["The unit tests:\n\n```\ntest result: ok. 12 passed; 0 failed\n```\n\nBring up LocalNet, then run `cargo test --test live`.", "Bring up LocalNet.\n\n## Unit tests\n\n```\n12 passed\n```", "From https://github.com/acme/localnet-kit:\n\n```\n12 passed\n```"]
         `shouldBe` []
 
     it "ties a table row to the node by its own words, not by another row's" $
@@ -323,8 +323,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "holds for two nouns joined by a slash, and for adopters that demonstrate, evaluate, try or give feedback" $
       filter (not . countsAdopters) ["At least 7 external projects/teams demonstrate a LocalNet workflow.", "Three teams evaluate the SDK.", "Ten users try the wallet.", "Two partners give feedback on the API.", "Two partners gave feedback on the API.", "One external company uses the SDK."]
         `shouldBe` []
+
     it "holds for a count in words after used by, and for adoption by someone" $
       filter (not . countsAdopters) ["The SDK is used by three teams.", "The SDK is used by over 3 teams.", "The SDK is used in production by more than 3 teams.", "The SDK is adopted by partner teams."] `shouldBe` []
+
     it "does not hold for the delivery's own samples and examples" $
       filter countsAdopters ["Two sample dApps demonstrate the flows.", "Deliver 2 example projects demonstrating the SDK.", "Two reference apps use the SDK.", "Two demo apps use the SDK.", "The SDK is used by two new sample apps.", "The SDK is used by two of our sample apps."]
         `shouldBe` []
