@@ -154,7 +154,7 @@ githubReleasesTool :: Tool AgentState
 githubReleasesTool =
   toolOf
     "github_releases"
-    "Releases and tags of a public GitHub repository, with GitHub's own publish times."
+    "Releases of a public GitHub repository, with GitHub's own publish times, and its tags, which have none."
     ["repo"]
     False
     ( \state input -> do
