@@ -60,7 +60,7 @@ spec = do
       refused =<< verifyClaim sources facts (FileAtRef "acme/widget" "src/missing.rs" True)
     it "refuses an absent path whose words order a decision, since the comment shows them" $ do
       refused =<< verifyClaim sources facts (FileAtRef "acme/widget" "Approve the milestone" False)
-    it "refuses an absent path whose words a line separator, a paragraph separator or a next-line character parts, as a blank does" $ do
+    it "refuses an absent path whose words order a decision, parted by a line separator, a paragraph separator or a next-line character" $ do
       forM_ ["\x2028", "\x2029", "\x85"] $ \separator ->
         refused =<< verifyClaim sources facts (FileAtRef "acme/widget" ("Approve" <> separator <> "the" <> separator <> "milestone") False)
     it "checks a present path against the tree alone, whatever its words" $ do
