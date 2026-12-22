@@ -162,7 +162,7 @@ deliveredRepos upstreams proposal issueBody reportLinks grantees = filter isDeli
     isFund repo = sameRepo repo fundRepo
     isDelivered repo
       | isUpstream upstreams repo =
-          inProposal proposal issueBody repo || ownerIn grantees repo || map T.toLower linked == [T.toLower repo]
+          inProposal proposal issueBody repo || ownerIn grantees repo || linked == [repo]
       | otherwise = True
 
 -- | The repositories a review reads, at most the limit; the rest are not
