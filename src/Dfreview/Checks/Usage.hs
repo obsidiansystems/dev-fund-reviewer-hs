@@ -70,6 +70,9 @@ ratePattern = regexI "\\b\\d[\\d,.]*\\s+\\w+\\s+(?:per|\\/)\\s*(?:second|minute|
 cipPattern :: Regex
 cipPattern = regexI "\\bCIP[- ]?\\d+"
 
+-- | A count of usage: a number, at most two words, and what is counted. The
+-- one exception is a count of a workspace's projects, as in "3 workspace
+-- projects", which a package manager prints.
 usageClaim :: Regex
 usageClaim =
   regexI
