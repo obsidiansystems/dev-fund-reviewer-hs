@@ -69,7 +69,7 @@ spec = do
       sent <- requests
       map (leftIn . last . messagesOf) (drop 1 sent) `shouldBe` [["[turns left 4 · tool calls left 9 · input tokens left 46]"]]
 
-    it "counts as turns left only those the cost limit still pays for" $ do
+    it "counts as turns left only those the cost limit still pays for after the next one" $ do
       -- The first turn sends 100,000 tokens and costs USD 0.40. The second
       -- reads them from the cache and costs 0.02. After either, the next
       -- turn can cost 1.14 at most, so of USD 3.15 there is first 1.61 and

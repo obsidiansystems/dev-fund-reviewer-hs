@@ -221,10 +221,14 @@ runPass model budget pass state0 = do
       where
         conversation = max 1 (runningKnown r)
 
-    -- The turns the review's cost limit pays for after the next one, with
-    -- the most that one can cost set aside. Each is taken to read the
-    -- conversation as it is now from the cache, and to cost for the rest
-    -- what a turn of this pass has cost on average.
+    -- The turns the review's cost limit pays for after the next one. The
+    -- next one is not counted, since whether the loop starts it depends on
+    -- the size of the results it sends, which are not all in yet. What it
+    -- can cost at most without them is set aside. Each of the others is
+    -- taken to read the conversation as it is now from the cache, and to
+    -- cost for the rest what a turn of this pass has cost on average.
+    -- While no turn has cost anything there is nothing to divide by, and
+    -- the other two limits decide.
     paidFor r
       | runningCost r <= 0 = maxBound
       | otherwise = floor (max 0 spare / perTurn)
