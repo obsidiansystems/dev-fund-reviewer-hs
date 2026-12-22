@@ -92,7 +92,17 @@ modelSummary claim = case claimInput claim of
   CodeCheck{} -> dataBlock "team" summary
   NameAtRef _ _ True -> dataBlock "code" summary
   ScanFact{} -> dataBlock "scan" summary
-  _ -> summary
+  NameAtRef _ _ False -> summary
+  TextAtRef{} -> summary
+  FileAtRef{} -> summary
+  PackageAtDate{} -> summary
+  ReleaseAtDate{} -> summary
+  RunResult{} -> summary
+  RunLines{} -> summary
+  UrlText{} -> summary
+  ReportText{} -> summary
+  SpecText{} -> summary
+  NotVerifiable{} -> summary
   where
     summary = claimSummary claim
 
