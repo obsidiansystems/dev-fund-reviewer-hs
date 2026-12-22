@@ -68,6 +68,9 @@ spec = describe "Dfreview.Sandbox.Localnet" $ do
     it "says only that the time ran out when the time limit ended compose" $
       composeProblem True " Container dfr-ln-s0123456789ab-canton-1  Waiting\n" `shouldBe` "docker compose did not bring it up in time"
 
+    it "says that there was no output when compose printed nothing" $
+      composeProblem False "" `shouldBe` "docker compose did not bring it up: no output"
+
 tree :: FilePath
 tree = "/srv/bundle/0.9.3/splice-node/docker-compose/localnet"
 
