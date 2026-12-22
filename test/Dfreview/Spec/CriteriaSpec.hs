@@ -123,6 +123,27 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     textsFor doc "1"
       `shouldBe` Just ["A client library for the explorer."]
 
+  -- In the proposal-wide section only a closing label ends the list. In a
+  -- milestone's own section any label with a colon on a line of its own does.
+  it "reads no criteria from a list under a short label of prior work, in each wording, with its colon inside or after the bold marks" $ do
+    let doc label =
+          T.unlines
+            [ "### Milestone 1: Alpha"
+            , "- **Deliverables:** A wallet for every user."
+            , ""
+            , "## Acceptance Criteria"
+            , ""
+            , "- All code is published under Apache 2.0."
+            , ""
+            , label
+            , ""
+            , "- A local Canton runtime that starts with one command."
+            ]
+        wordings = ["Already shipped", "Already built", "Already live", "Already delivered", "Prior work", "Previously delivered"]
+        labels = ["**" <> wording <> end | wording <- wordings, end <- [":**", "**:"]]
+    [(label, textsFor (doc label) "1") | label <- labels]
+      `shouldBe` [(label, Just ["A wallet for every user.", "All code is published under Apache 2.0."]) | label <- labels]
+
   it "reads no criteria from a list under a heading of work done before the proposal" $ do
     let doc =
           T.unlines
