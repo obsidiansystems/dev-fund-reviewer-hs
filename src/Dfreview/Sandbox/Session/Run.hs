@@ -17,7 +17,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime, getCurrentTime)
-import Dfreview.Config.Limits (ContainerLimits (..), TestLimits (..))
+import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Json (sha256Hex)
 import Dfreview.Process (cmd)
 import Dfreview.Sandbox.Docker
@@ -155,7 +155,6 @@ startPhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> Int -> IO (Either Te
 startPhase open network run phase seconds = do
   let config = openConfig open
       commands = openCommands open
-      limits = sessionLimits config
       dir = openWork open </> T.unpack (plannedId run)
       logFile = sessionLogDir config </> T.unpack (plannedId run <> "-" <> phaseName phase <> ".log")
       container =
@@ -179,21 +178,13 @@ startPhase open network run phase seconds = do
   -- the container's unprivileged user must be able to write to the folder
   createDirectoryIfMissing True dir
   setFileMode dir 0o777
-  -- Runs go one at a time, so the lines the proxy logs during a fetch are
-  -- that fetch's own: those after what its access log held before.
+  -- Runs go one at a time, so the lines the proxy logs during a phase are
+  -- that phase's own: those after what its access log held before.
   before <- accessLogSize (openProxyLog open)
-  (code, timedOut) <-
-    runOrKill
-      commands
-      (containerName container)
-      (containerLogMiB (testContainer limits) * 1024 * 1024)
-      (containerArgs (testContainer limits) container)
-      seconds
-      logFile
-      `onException` remove
+  (code, timedOut) <- runOrKill commands (testContainer (sessionLimits config)) container seconds logFile `onException` remove
   -- asked before the container is removed, and only after an exit that can mean it never started
   startedAt <- (if maybe False (`elem` startFailures) code then startTime else pure Nothing) `finally` remove
-  refused <- if phase == Fetch then refusedHosts <$> accessLogLines (openProxyLog open) before else pure []
+  refused <- refusedHosts <$> accessLogLines (openProxyLog open) before
   logged <- readLog logFile
   pure $ case notStarted code startedAt logged of
     Just why -> Left why

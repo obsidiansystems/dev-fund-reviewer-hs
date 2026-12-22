@@ -42,7 +42,7 @@ import Dfreview.Sandbox.Names (Labels, labelArgs, sliceName)
 import System.Directory (doesFileExist)
 import System.Environment (getEnvironment, lookupEnv)
 import System.Exit (ExitCode (..))
-import System.IO (Handle, IOMode (..), hClose, withFile)
+import System.IO (Handle, IOMode (..), hClose, hPutStrLn, stderr, withFile)
 import System.Posix.Signals (sigKILL, signalProcess)
 import System.Process (CreateProcess (..), StdStream (..), createPipe, getPid, proc, terminateProcess, waitForProcess, withCreateProcess)
 import System.Timeout (timeout)
@@ -330,18 +330,22 @@ runDockerCapped cap environment args seconds logFile = do
 -- 'runDockerCapped' makes sure of within 30 seconds of the limit. The
 -- result is the exit code, 124 when the time limit ended the container,
 -- and whether it did.
-runOrKill :: Commands -> Text -> Int -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
-runOrKill commands name cap args seconds logFile =
-  withAsync (commandsDocker commands cap [] args seconds logFile) $ \running -> do
+runOrKill :: Commands -> ContainerLimits -> Container -> Int -> FilePath -> IO (Maybe Int, Bool)
+runOrKill commands limits container seconds logFile =
+  withAsync (commandsDocker commands logCap [] (containerArgs limits container) seconds logFile) $ \running -> do
     finished <- timeout (seconds * 1_000_000) (wait running)
     case finished of
       Just result -> pure result
       Nothing -> killUntilEnded running >> pure (Just 124, True)
   where
+    logCap = containerLogMiB limits * 1024 * 1024
+    name = T.unpack (containerName container)
     killUntilEnded running = do
-      _ <- runDocker commands ["kill", T.unpack name] 30 "/dev/null"
+      _ <- runDocker commands ["kill", name] 30 "/dev/null"
       ended <- timeout 1_000_000 (wait running)
-      when (isNothing ended) (killUntilEnded running)
+      when (isNothing ended) $ do
+        hPutStrLn stderr ("dfreview: " <> name <> " has not ended after docker kill, which is sent again")
+        killUntilEnded running
 
 -- | Copy a pipe into a file until the pipe ends, keeping the first @cap@
 -- bytes and a line that says the rest was dropped.
