@@ -120,7 +120,8 @@ movedOn live start = any newer liveRuns
 -- due when GitHub refused the write, with an answer below 500, unless the
 -- comment shows a review the start did not know, such as one an earlier
 -- attempt of this job posted. It is not due after an error of GitHub's own
--- (5xx) or a broken connection, since the comment may be the review by then.
+-- (5xx) or when its answer could not be read, since the comment may be the
+-- review by then.
 failureTextDue :: GhError -> Maybe BotState -> StartArtifact -> Either Text ()
 failureTextDue err live start
   | not refused = Left "the review may be on the issue all the same, so nothing more was written"
