@@ -205,11 +205,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "does not hold for code on a code host or a registry, with an adjective before it or none, and holds for a deployment" $ do
       filter saysLive ["Source code hosted on a public GitHub repository.", "Source code hosted on its own GitHub repository.", "A publicly available npm package.", "The SDK is publicly available as an npm package.", "The image is hosted on an OCI registry.", "The packages are publicly available on public registries."]
         `shouldBe` []
-      filter (not . saysLive) ["The explorer is deployed to DevNet.", "The explorer is deployed to LocalNet and DevNet.", "The explorer is deployed to LocalNet/DevNet.", "The explorer is hosted at https://explorer.acme.io.", "The explorer is publicly available.", "The explorer is publicly available on MainNet."]
+      filter (not . saysLive) ["The explorer is deployed to DevNet.", "The explorer is deployed to LocalNet and DevNet.", "The explorer is deployed to Local Net and DevNet.", "The explorer is deployed to LocalNet and Canton DevNet.", "The explorer is deployed to LocalNet/DevNet.", "The explorer is hosted at https://explorer.acme.io.", "The explorer is publicly available.", "The explorer is publicly available on MainNet."]
         `shouldBe` []
 
     it "does not hold for source code made public, for code opened under a licence, or for LocalNet alone" $
-      filter saysLive ["The models are publicly available as source code.", "The SDK is publicly available under the MIT licence.", "The SDK is publicly available as open source.", "The explorer is publicly available on LocalNet.", "The explorer is deployed to a Canton LocalNet."]
+      filter saysLive ["The models are publicly available as source code.", "The SDK is publicly available under the MIT licence.", "The SDK is publicly available as open source.", "The explorer is publicly available on LocalNet.", "The explorer is deployed to a Canton Local Net."]
         `shouldBe` []
 
     it "does not hold for other teams' use in production" $ do

@@ -201,7 +201,7 @@ livePattern =
         <> ")"
     )
   where
-    noHost = article <> "(?:" <> localNetAlone <> "|local\\b|sandbox|docker|" <> codeHost <> ")"
+    noHost = article <> "(?:" <> localNetAlone <> "|local\\b(?! net\\b)|sandbox|docker|" <> codeHost <> ")"
     -- not "LocalNet and DevNet" or "LocalNet/DevNet"
     localNetAlone = "(?:canton )?local ?net(?![\\s,/&]+(?:(?:and|then|to|on)\\s+){0,2}(?:canton )?(?:devnet|testnet|mainnet))"
     -- a registry, a code host or a package, which may also follow
