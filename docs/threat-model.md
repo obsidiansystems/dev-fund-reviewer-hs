@@ -217,8 +217,8 @@ From the outside in:
 - Left: the session's total CPU time and download volume are not limited. Logs other than the proxy's are kept outside the session's disk.
 
 **T26. The orchestrator is attacked through its input.**
-- Mitigation: the orchestrator calls `docker` with argument lists and never uses a shell on the host. The plan sent to the host holds no commands: only delivered commits and runs named by template and arguments, which the host checks and quotes itself.
-- Where: `Sandbox.Plan`, `Sandbox.Templates`, `Sandbox.Shell`; `Dfreview.Process`.
+- Mitigation: the orchestrator calls `docker` with argument lists and never uses a shell on the host. The plan sent to the host holds no commands: only delivered commits and runs named by template and arguments, which the host checks and quotes itself. A log that the proxy wrote is read only when it is a plain file, without following a link, and at most 16 MiB of it at a time.
+- Where: `Sandbox.Plan`, `Sandbox.Templates`, `Sandbox.Shell`; `Sandbox.Proxy.Logs`; `Dfreview.Process`.
 - Left: the orchestrator runs as root and parses container output and proxy logs; a bug there has root's reach.
 
 **T27. Someone sends the host a plan, or the host forges a result.**
@@ -247,6 +247,7 @@ From the outside in:
 - The board writes nothing when a name does not resolve, a read fails or is incomplete, or the issue has more than one item on the board.
 - A model without a price is never called.
 - A session does not open when the runtime is not gVisor's.
+- A session runs nothing unless Squid's cache log shows that it started with the check of TLS names.
 - A claim that does not check is dropped, and a verdict without an accepted claim becomes Can't verify.
 - A gate error becomes unknown, and gates never stop a review.
 - Without model access, the report has the code checks and gates and says that the AI review did not run. A run whose AI review did not happen through no fault of the team is not charged (`Post.Input.wasRefunded`).
