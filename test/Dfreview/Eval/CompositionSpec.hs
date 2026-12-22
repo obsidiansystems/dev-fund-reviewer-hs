@@ -64,6 +64,9 @@ spec = describe "Dfreview.Eval.Composition" $ do
     compositionNotCounted result `shouldBe` [11, 12]
     length (compositionOther result) `shouldBe` 9
 
+  it "takes a run whose starter is an empty login as one that names nobody" $
+    compositionNotCounted (made (scored False 900 : (scored True 11){measuredStarter = Just ""} : others)) `shouldBe` [11]
+
   it "counts two issues of one milestone once, by the one with LocalNet steps" $ do
     let twin localnet issue = (scored localnet issue){measuredMilestone = Just "98/1"}
         result = made (scored False 900 : twin False 11 : twin True 12 : drop 3 others)

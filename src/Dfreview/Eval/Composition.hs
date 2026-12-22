@@ -138,8 +138,9 @@ composition own teams heldOut measured =
     (ownScored, notOwn) = partition (isOwn . measuredIssue) scored
     (notCounted, allowed) = partition (excluded . measuredIssue) notOwn
     -- the proposal counts no run that either team's staff started, and a
-    -- run that names nobody cannot show that no staff started it
-    byOutsider m = isJust (measuredStarter m) && not (measuredTeamStaff m)
+    -- run that names nobody, or only an empty login, cannot show that no
+    -- staff started it
+    byOutsider m = maybe False (not . T.null) (measuredStarter m) && not (measuredTeamStaff m)
     (countable, notByOutsider) = partition byOutsider allowed
     -- one issue stands for each milestone: one with LocalNet steps where
     -- there is one, so that the milestone keeps them
