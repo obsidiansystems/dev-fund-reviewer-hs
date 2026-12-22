@@ -7,6 +7,7 @@ module Dfreview.GitHubSpec (spec) where
 import Control.Exception (AsyncException (..), SomeException, throwIO, toException)
 import Control.Monad (forM_)
 import Data.Aeson (Value (..), encode, object, (.=))
+import Data.ByteString.Lazy (ByteString)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -130,14 +131,26 @@ spec = do
     it "says that the read failed when a success is not JSON" $
       wordsOf (readAnswer 200 "<html></html>") `shouldSatisfy` maybe False (T.isPrefixOf "the read from GitHub failed: ")
 
-  describe "GraphqlAnswer" $
+  describe "GraphqlAnswer" $ do
     it "names each error of a GraphQL answer by its type, if it has one, and its message" $
-      wordsOf (readAnswer 200 "{\"data\": null, \"errors\": [{\"type\": \"NOT_FOUND\", \"message\": \"Could not resolve to an Organization with the login of 'acme'.\"}, {\"message\": \"Something went wrong\"}]}" >>= graphqlAnswer)
+      wordsOf (graphqlOf "{\"data\": null, \"errors\": [{\"type\": \"NOT_FOUND\", \"message\": \"Could not resolve to an Organization with the login of 'acme'.\"}, {\"message\": \"Something went wrong\"}]}")
         `shouldBe` Just "the read from GitHub failed: GraphQL: NOT_FOUND: Could not resolve to an Organization with the login of 'acme'.; Something went wrong"
+
+    it "cuts the errors' words at 300 characters, and keeps the type, which stands first" $
+      wordsOf (graphqlOf (encode (object ["errors" .= [object ["type" .= ("NOT_FOUND" :: Text), "message" .= T.replicate 300 "a"]]])))
+        `shouldBe` Just ("the read from GitHub failed: GraphQL: NOT_FOUND: " <> T.replicate 289 "a")
+
+    it "gives the data of an answer without errors, whether their list is left out or empty" $
+      forM_ ["{\"data\": {\"organization\": null}}", "{\"data\": {\"organization\": null}, \"errors\": []}"] $ \body ->
+        graphqlOf body `shouldBe` Right (object ["organization" .= Null])
 
 -- | The words for the error an answer gives, 'Nothing' when it gives none.
 wordsOf :: Either GhError Value -> Maybe Text
 wordsOf = either (Just . describeError) (const Nothing)
+
+-- | What a GraphQL answer with this body gives: its data, or the error.
+graphqlOf :: ByteString -> Either GhError Value
+graphqlOf body = readAnswer 200 body >>= graphqlAnswer
 
 -- | A request whose tries get these answers in turn, and the number of
 -- times it was sent.
