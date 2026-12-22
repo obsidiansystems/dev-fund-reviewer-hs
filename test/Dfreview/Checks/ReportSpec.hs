@@ -162,16 +162,16 @@ spec = do
 
   describe "unlinkedAuthors" $ do
     let isGrantee login = login `elem` ["acme", "alice"]
-        outside login = login `notElem` ["acme", "alice", "reviewer"]
-        unlinked issue' comments = unlinkedAuthors outside (pickReport isGrantee issue' comments) issue' comments
+        unlinked issue' comments = unlinkedAuthors ["Reviewer", "Champion"] (pickReport isGrantee issue' comments) issue' comments
 
-    it "takes each account outside the grant that posted a report, once and oldest report first, and no listed reviewer or bot" $ do
+    it "takes each account outside the grant that posted a report, once and oldest report first, and no bot, and no listed reviewer or champion in any letter case" $ do
       let bob = comment 11 "bob" "2026-01-05T10:00:00Z" sampleReport
           carol = comment 12 "Carol" "2026-01-06T10:00:00Z" sampleReport
           bobAgain = comment 13 "bob" "2026-01-07T10:00:00Z" sampleReport
           reviewer = comment 14 "reviewer" "2026-01-04T10:00:00Z" sampleReport
           bot = comment 15 "github-actions" "2026-01-03T10:00:00Z" sampleReport
-      unlinked (issue "someone" "Nothing here.") [bobAgain, carol, reviewer, bot, bob] `shouldBe` ["bob", "carol"]
+          champion = comment 16 "champion" "2026-01-02T10:00:00Z" sampleReport
+      unlinked (issue "someone" "Nothing here.") [bobAgain, carol, reviewer, bot, champion, bob] `shouldBe` ["bob", "carol"]
       unlinked (issue "bob" sampleReport) [] `shouldBe` ["bob"]
 
     it "takes only the issue's author when the body reads as a report, as the review would then read no comment" $ do
