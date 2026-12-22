@@ -77,19 +77,19 @@ spec = do
       verdict CannotVerify [localnetClaim, statedRunClaim] `shouldBe` Right ()
 
     it "refuses a heads-up without what was checked" $
-      checkVerdict criteria claims ((item HeadsUp [claimId reportClaim]){verdictChecked = Nothing}) `shouldSatisfy` refused
+      headsUp [reportClaim] Nothing `shouldSatisfy` refused
 
     it "refuses a heads-up that only repeats the task text" $
-      checkVerdict criteria claims ((item HeadsUp [claimId specClaim]){verdictChecked = Just "the proposal was read"}) `shouldSatisfy` refused
+      headsUp [specClaim] (Just "the proposal was read") `shouldSatisfy` refused
 
     it "refuses a heads-up that cites a claim code could not verify" $
-      checkVerdict criteria claims ((item HeadsUp [claimId reportClaim, claimId notFoundClaim]){verdictChecked = Just "the report was read"}) `shouldSatisfy` refused
+      headsUp [reportClaim, notFoundClaim] (Just "the report was read") `shouldSatisfy` refused
 
     it "refuses a heads-up with a link in what was checked" $
-      checkVerdict criteria claims ((item HeadsUp [claimId reportClaim]){verdictChecked = Just "the report at https://example.org was read"}) `shouldSatisfy` refused
+      headsUp [reportClaim] (Just "the report at https://example.org was read") `shouldSatisfy` refused
 
     it "accepts a heads-up with a fact and what was checked" $
-      checkVerdict criteria claims ((item HeadsUp [claimId reportClaim]){verdictChecked = Just "the report was read"}) `shouldBe` Right ()
+      headsUp [reportClaim] (Just "the report was read") `shouldBe` Right ()
 
     it "refuses a reason with a link" $
       verdictWith Met [observedClaim] "the file is at https://example.org" `shouldSatisfy` refused
@@ -114,6 +114,10 @@ verdict kind cited = checkVerdict criteria claims (item kind (map claimId cited)
 
 verdictWith :: Verdict -> [VerifiedClaim] -> Text -> Either Text ()
 verdictWith kind cited reason = checkVerdict criteria claims ((item kind (map claimId cited)){verdictReason = reason})
+
+-- | A heads-up that cites these claims and says this of what was checked.
+headsUp :: [VerifiedClaim] -> Maybe Text -> Either Text ()
+headsUp cited checked = checkVerdict criteria claims ((item HeadsUp (map claimId cited)){verdictChecked = checked})
 
 item :: Verdict -> [Text] -> ItemVerdict
 item kind ids =
