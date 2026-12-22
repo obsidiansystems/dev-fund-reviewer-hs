@@ -238,9 +238,9 @@ withEvidence items criteria = renderComment (review Open []){reviewEvidence = Ju
 withRun :: RunRecord -> Text
 withRun run = renderComment (review Open []){reviewResult = Just result{resultRuns = [run]}} (rechecked [])
 
--- | A comment too long to post whole.
+-- | A comment just too long to post whole.
 longComment :: Text
-longComment = T.intercalate "\n" ["Intro", T.replicate 70_000 "x", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"]
+longComment = T.replicate maxChars "x"
 
 spec :: H.Spec
 spec = do
@@ -527,7 +527,7 @@ spec = do
 
   describe "fullComment" $
     it "keeps a comment whole for full.md only when fitComment cuts it" $ do
-      let short = T.intercalate "\n" ["Intro", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"]
+      let short = "The SDK is published."
       fullComment longComment `shouldBe` Just longComment
       fitComment (startRun start) short `shouldBe` short
       fullComment short `shouldBe` Nothing
