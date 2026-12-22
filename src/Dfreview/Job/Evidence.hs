@@ -16,14 +16,13 @@ import Dfreview.Artifact (Name (..), writeOutput)
 import Dfreview.Checks.Paths (isReadme)
 import Dfreview.Config (ThirdParties, loadThirdParties)
 import Dfreview.Config.Limits (Limits (..), ModelLimits (..))
-import Dfreview.Evidence.Decide (decideWith)
+import Dfreview.Evidence.Decide (decideWith, stopsReview)
 import Dfreview.Evidence.Signals (Facts (..), factsOf)
 import Dfreview.Job.Env (Env (..), readInput, writeResult)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), Spend (..), StaticAnalysisArtifact (..), noSpend)
 import Dfreview.Types.Check (Check)
-import Dfreview.Types.Evidence (EvidenceMap, missingItems)
+import Dfreview.Types.Evidence (EvidenceMap)
 import Dfreview.Types.Milestone (Context (..), Target (..))
-import Dfreview.Types.Run (Mode (..), RunInfo (..))
 import Dfreview.Types.Writes (StartArtifact (..))
 import Dfreview.Verify.Sources (Facts (..), liveSources)
 import Dfreview.Workspace (openWorkspace, workspaceFiles, workspaceRead)
@@ -39,10 +38,10 @@ evidenceJob env = do
   let checklist = checksChecklist checks
   thirdParties <- loadThirdParties (envRoot env)
   (maybeMap, aiSkipped, spend) <- theMap env start (reviewFacts thirdParties context everyCheck)
-  readmes <- readReadmes env context
-  let facts = (factsOf context everyCheck){factsReadmes = readmes, factsMap = maybeMap}
+  (readmes, unread) <- readReadmes env context
+  let facts = (factsOf context everyCheck){factsReadmes = readmes, factsUnreadReadmes = unread, factsMap = maybeMap}
       complete = decideWith checklist facts
-      stop = not (null (missingItems complete)) && ordinary (startRun start)
+      stop = stopsReview (startRun start) complete
       artifact =
         EvidenceArtifact
           { evidenceCompleteness = complete
@@ -54,10 +53,6 @@ evidenceJob env = do
   _ <- writeResult env Evidence artifact
   writeOutput "stop" (if stop then "true" else "false")
   pure artifact
-
--- | Whether the run is an ordinary review that no listed reviewer forced.
-ordinary :: RunInfo -> Bool
-ordinary run = runMode run == Review && not (runForce run)
 
 -- | The model's map of the criteria to the report lines that hold their
 -- evidence. Without a model, or without a report and criteria to map, the
@@ -91,18 +86,18 @@ reviewFacts thirdParties context everyCheck =
     }
 
 -- | Each delivered repository's README, read from the workspace the checks
--- job unpacked. A repository with no README, or one that could not be
--- read, is absent from the map, so its steps are not called missing.
-readReadmes :: Env -> Context -> IO (Map Text Text)
+-- job unpacked, and the repositories whose README could not be read: the
+-- repository was not unpacked, or its README is not a text file of at
+-- most 1 MB. A repository with no README is in neither.
+readReadmes :: Env -> Context -> IO (Map Text Text, [Text])
 readReadmes env context = do
   workspace <- openWorkspace (envHttp env) (envDir env </> "workspace") (contextTargets context)
-  entries <- mapM (readmeOf workspace) (contextTargets context)
-  pure (Map.fromList (concat entries))
+  entries <- concat <$> mapM (readmeOf workspace) (contextTargets context)
+  pure (Map.fromList [(repo, body) | (repo, Just body) <- entries], [repo | (repo, Nothing) <- entries])
   where
-    readmeOf workspace target = case workspaceFiles workspace (targetRepo target) >>= find isReadme of
-      Nothing -> pure []
-      Just path -> do
+    readmeOf workspace target = case find isReadme <$> workspaceFiles workspace (targetRepo target) of
+      Nothing -> pure [(targetRepo target, Nothing)]
+      Just Nothing -> pure []
+      Just (Just path) -> do
         text <- workspaceRead workspace (targetRepo target) path
-        pure $ case text of
-          Just body -> [(targetRepo target, body)]
-          Nothing -> []
+        pure [(targetRepo target, text)]

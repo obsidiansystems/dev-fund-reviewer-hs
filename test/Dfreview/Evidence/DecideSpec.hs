@@ -6,7 +6,7 @@ module Dfreview.Evidence.DecideSpec (spec) where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Checklist (Checklist (..), loadChecklist)
-import Dfreview.Evidence.Decide (decide)
+import Dfreview.Evidence.Decide (decide, stopsReview)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence
   ( CheckedItem (..)
@@ -28,6 +28,7 @@ import Dfreview.Types.Milestone
   , Target (..)
   )
 import Dfreview.Types.Milestone qualified as M
+import Dfreview.Types.Run (Mode (..), RunInfo (..), Trigger (..))
 import Test.Hspec hiding (context)
 
 -- | Two criteria: D1 delivers code, A1 asks for reproducible steps.
@@ -161,6 +162,27 @@ stateOfId list ident = do
     (item : _) -> pure (checkedState item)
     [] -> expectationFailure ("no item " <> T.unpack ident) >> pure NotApplicable
 
+-- | A run in a mode, forced by a listed reviewer or not.
+runOf :: Mode -> Bool -> RunInfo
+runOf mode force =
+  RunInfo
+    { runId = 1
+    , runAttempt = 1
+    , runAt = read "2026-01-11 10:00:00 UTC"
+    , runTrigger = ByDaily
+    , runMode = mode
+    , runStarter = Nothing
+    , runForce = force
+    , runCharged = False
+    , runCommentId = Nothing
+    , runLocal = False
+    }
+
+-- | Whether the evidence check stops an ordinary review, a forced one, a
+-- measurement and a forced measurement.
+stopsFor :: Completeness -> [Bool]
+stopsFor complete = [stopsReview (runOf mode force) complete | (mode, force) <- [(Review, False), (Review, True), (Measure, False), (Measure, True)]]
+
 spec :: Spec
 spec = describe "Dfreview.Evidence.Decide" $ do
   it "decides no report: EC-G2 is missing, and nothing else is asked" $ do
@@ -201,6 +223,31 @@ spec = describe "Dfreview.Evidence.Decide" $ do
     [checkedState item | item <- completenessItems complete, checkedId item == "EC-08"] `shouldBe` [CantVerify]
     missingItems complete `shouldBe` []
 
+  it "decides node steps asked for a criterion whose evidence went to the committee and for one that says how the Fund decides: EC-08 is CantVerify" $ do
+    list <- theChecklist
+    let onTestNet = Criterion{criterionId = "A1", criterionKind = Acceptance, criterionText = "The demo runs on TestNet.", criterionLine = 1}
+        accepts = Criterion{criterionId = "A2", criterionKind = Acceptance, criterionText = "The committee accepts the milestone on LocalNet.", criterionLine = 2}
+        context =
+          theContext
+            { contextSpec = theSpec{M.specCriteria = [onTestNet, accepts]}
+            , contextDelivery = [aComment{reportBody = "The TestNet run and its logs went to the committee only."}]
+            }
+        private = EvidenceMap{evidenceMapFinished = True, evidenceMapMappings = [Mapping{mappingItem = "A1", mappingStatus = MapPrivate, mappingClaims = []}], evidenceMapClaims = []}
+    [checkedState item | item <- completenessItems (decide list context [] (Just private)), checkedId item == "EC-08"] `shouldBe` [CantVerify]
+
+  it "decides a guessed target when every criterion's evidence went to the committee: EC-G1, asked of every milestone, still blocks" $ do
+    list <- theChecklist
+    let private = EvidenceMap{evidenceMapFinished = True, evidenceMapMappings = [Mapping{mappingItem = ident, mappingStatus = MapPrivate, mappingClaims = []} | ident <- ["D1", "A1"]], evidenceMapClaims = []}
+        complete = decide list theContext{contextTargets = [aGuessedTarget]} [] (Just private)
+    [(checkedState item, checkedBlocks item) | item <- completenessItems complete, checkedId item == "EC-G1"] `shouldBe` [(Missing, True)]
+
+  it "counts in EC-G2's reason no criterion that only says how the Fund decides" $ do
+    list <- theChecklist
+    let accepts = Criterion{criterionId = "A2", criterionKind = Acceptance, criterionText = "The committee accepts the milestone.", criterionLine = 3}
+        context = theContext{contextSpec = theSpec{M.specCriteria = theCriteria <> [accepts]}}
+    [checkedWhy item | item <- completenessItems (decide list context [] (Just aFinishedMap)), checkedId item == "EC-G2"]
+      `shouldBe` [Just "No evidence is given for 1 of 2 criteria."]
+
   it "decides an unfinished map: EC-G2 is NotDecided and nothing blocks" $ do
     list <- theChecklist
     let complete = decide list theContext [] (Just anUnfinishedMap)
@@ -230,3 +277,15 @@ spec = describe "Dfreview.Evidence.Decide" $ do
     case [item | item <- completenessItems complete, checkedId item == "EC-G3"] of
       (item : _) -> checkedState item `shouldBe` Present
       [] -> expectationFailure "no EC-G3"
+
+  it "stops an ordinary review that misses a blocking item, and no forced run or measurement" $ do
+    list <- theChecklist
+    stopsFor (decide list theContext{contextTargets = [aGuessedTarget]} [] Nothing) `shouldBe` [True, False, False, False]
+
+  it "stops an ordinary review of an issue with no report, and no forced run or measurement" $ do
+    list <- theChecklist
+    stopsFor (decide list theContext{contextDelivery = [], contextLater = []} [] Nothing) `shouldBe` [True, False, False, False]
+
+  it "stops no run when no blocking item is missing" $ do
+    list <- theChecklist
+    stopsFor (decide list theContext [] (Just anUnfinishedMap)) `shouldBe` [False, False, False, False]

@@ -178,9 +178,10 @@ The parsed `Checklist` is carried in `CollectedRequirements.reqsChecklist`, plac
 
 ### Milestone type detection
 
-Milestone type detection lives in `Dfreview.Evidence.Kinds.milestoneKinds`. It reads each kind's pattern against the criteria texts and the report and returns the set of applicable kinds. Three non-obvious behaviors govern this detection:
+Milestone type detection lives in `Dfreview.Evidence.Kinds.milestoneKinds`. It reads each kind's pattern against the criteria texts and the report and returns the set of applicable kinds. Four non-obvious behaviors govern this detection:
 
 - **Negation handling.** A pattern matched in a phrase a negation stands before ("has not yet been audited") contributes no kind. The negation regex looks up to three words back, plus the `non-` prefix joined directly to the matched word.
+- **Others' production use.** "production" in a clause that says other teams use the work ("at least 5 Featured Apps use the SDK in production") adds no `Deployed` kind.
 - **First-clause restriction.** For kinds that a criterion can only be by its own declaration — Audit, Usage, Maintenance, and Performance — the pattern is tested against each item's first clause only, cut by `leadOf` at the first semicolon or sentence end. A remark in a trailing clause ("… for all existing users") cannot add a kind.
 - **Report-driven types.** The report itself can add `Code` (when it names a package version in backtick notation) and `Integration` (when it links a pull request into a repository that is neither delivered nor the Fund's own), regardless of what the criteria say.
 

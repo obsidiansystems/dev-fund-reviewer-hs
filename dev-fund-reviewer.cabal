@@ -352,6 +352,7 @@ test-suite spec
     Dfreview.Evidence.ArtifactsSpec
     Dfreview.Evidence.ChecklistSpec
     Dfreview.Evidence.DecideSpec
+    Dfreview.Evidence.KindsSpec
     Dfreview.Evidence.SignalsSpec
     Dfreview.FingerprintSpec
     Dfreview.Gates.ChampionSpec
