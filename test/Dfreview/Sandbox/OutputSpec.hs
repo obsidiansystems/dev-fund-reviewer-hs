@@ -259,7 +259,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 1 "connection refused\nwhile connecting to localhost:5012"
         `shouldBe` (Unverified, "the run needs a running Canton node, which the test environment does not provide: while connecting to localhost:5012")
       let nodes = ["127.0.0.1:" <> node <> port | node <- ["2", "3", "4"], port <- ["901", "902", "903", "961", "975"]]
-      forM_ (["canton/10.233.1.11:3975", "splice:5012", "nginx:2000", "nginx:3000", "nginx:4000", "127.0.0.1:5012", "127.0.0.1:5014", "::1:3975", "[::1]:3975"] <> nodes) $ \address ->
+      forM_ (["canton/10.233.1.11:3975", "splice:5012", "nginx:2000", "nginx:3000", "nginx:4000", "127.0.0.1:5012", "127.0.0.1:5014", "::1:3975", "[::1]:3975", "localhost/[0:0:0:0:0:0:0:1]:3975", "localhost/<unresolved>:3975"] <> nodes) $ \address ->
         snd (endedOn Localnet 1 ("java.net.ConnectException: Connection refused: " <> address)) `shouldSatisfy` T.isPrefixOf "the run's command did not end cleanly, "
 
     it "names what a failed Node build needed though the tests then passed, and passes a run that ended well whatever its log says it needed" $ do

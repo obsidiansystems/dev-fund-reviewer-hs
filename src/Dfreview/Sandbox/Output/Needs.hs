@@ -16,7 +16,7 @@ module Dfreview.Sandbox.Output.Needs
 
 import Control.Monad (guard)
 import Data.List (find, tails)
-import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Maybe (isJust, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, matches, regex, regexI)
@@ -69,16 +69,23 @@ logNeed network = needIn network . linesOf
 -- | The need that some lines show, in the order of 'needs'. A port or a
 -- name of LocalNet that did not answer comes first, whatever words the
 -- client had for it. On the review's LocalNet, which serves them all, a
--- line that names one shows none of 'localnetNeeds'.
+-- line that names one shows none of 'localnetNeeds'. Beside one that did
+-- not answer, a line with no port shows none of them either, since Java,
+-- Node and a project's own exception say the same refusal once more without
+-- the address.
 needIn :: Network -> [Text] -> Maybe Need
 needIn network ls
-  | network == Offline, Just line <- unanswered ls = Just (Need cantonNode line)
+  | network == Offline, Just line <- missed = Just (Need cantonNode line)
   | otherwise = listToMaybe (mapMaybe shown needs)
   where
+    missed = unanswered ls
     shown (need, patterns) =
       Need need <$> find (\l -> any (`matches` l) patterns && not (served need l)) ls
     served need l =
-      network == Localnet && need `elem` localnetNeeds && matches localnetEndpoint l
+      network == Localnet
+        && need `elem` localnetNeeds
+        && (matches localnetEndpoint l || saidAgain l)
+    saidAgain l = isJust missed && not (matches anyPort l)
 
 -- | The need that the review's LocalNet meets at its own ports and names.
 cantonNode :: Text
@@ -187,6 +194,12 @@ nodePort = beforePort <> "(?:6865|7575|5001|5011|5003|2901|2975|3901|3975|4901|4
 beforePort :: Text
 beforePort = "(?::| port |', port=)"
 
+-- | The port of any address, as a client names it. A number of fewer than
+-- four digits is none, since it can be the line of a source file, as in
+-- ScalaTest's @(LedgerSpec.scala:22)@, or the end of Node's address @::1@.
+anyPort :: Regex
+anyPort = regexI (beforePort <> "\\d{4,}")
+
 -- | The first line that names one of LocalNet's ports or names, where it
 -- or a line beside it says that nothing answered there.
 unanswered :: [Text] -> Maybe Text
@@ -203,11 +216,12 @@ unanswered ls =
 -- service's name, nginx's ports, and the @*.localhost@ names of its apps.
 -- Plain @localhost:4000@ is any web server's, so only the names count
 -- there. Go prints the IPv6 loopback address in brackets, Node without.
--- Java puts a slash and the address after a host's name.
+-- Java puts a slash after a host's name, then its address or
+-- @<unresolved>@, as in @localhost/[0:0:0:0:0:0:0:1]:3975@.
 localnetEndpoint :: Regex
 localnetEndpoint = regexI (service <> "|\\bnginx:(?:2000|3000|4000)\\b|\\b(?:" <> T.intercalate "|" loopbackNames <> ")\\.localhost\\b")
   where
-    service = host <> "(?:/\\d+\\.\\d+\\.\\d+\\.\\d+)?" <> beforePort <> "(?:[234](?:901|902|903|961|975)|5012|5014)\\b"
+    service = host <> "(?:/[\\w.:<>\\[\\]]+)?" <> beforePort <> "(?:[234](?:901|902|903|961|975)|5012|5014)\\b"
     host = "(?:\\b(?:localhost|canton|splice)|127\\.0\\.0\\.1|\\[::1\\]|(?<![\\w:])::1)"
 
 -- | What a client says when nothing answers at an address.
