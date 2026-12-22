@@ -55,8 +55,9 @@ spec = do
       asked unreported edited `shouldBe` [unlinked "outsider" False]
       asked unreported editedBody `shouldBe` [unlinked "outsider" False]
 
-    it "asks for no line for a comment that does not read as a report" $
+    it "asks for no line for a comment that does not read as a report, nor for a label" $ do
       asked unreported{whoCouldBeReport = const False} posted `shouldBe` []
+      asked unreported (IssueLabeled 7 "outsider" "other") `shouldBe` []
 
     it "asks for no line where the grantee set has a report, as another account's text is then a reply" $
       asked (changed 7) posted `shouldBe` []

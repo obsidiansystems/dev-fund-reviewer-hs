@@ -174,6 +174,10 @@ spec = do
       unlinked (issue "someone" "Nothing here.") [bobAgain, carol, reviewer, bot, bob] `shouldBe` ["bob", "carol"]
       unlinked (issue "bob" sampleReport) [] `shouldBe` ["bob"]
 
+    it "takes only the issue's author when the body reads as a report, as the review would then read no comment" $ do
+      let bob = comment 11 "bob" "2026-01-05T10:00:00Z" sampleReport
+      unlinked (issue "carol" sampleReport) [bob] `shouldBe` ["carol"]
+
     it "takes none when the grantee set has a report" $ do
       let acme = comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport
           bob = comment 12 "bob" "2026-01-06T10:00:00Z" sampleReport
