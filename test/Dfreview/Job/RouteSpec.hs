@@ -71,9 +71,9 @@ spec = do
       passing [7] `shouldReturn` (outputs [daily 7] [] <> "skipped=false\n")
 
 -- | The job outputs the route writes for an event of this name, whose
--- payload is in this file of the recorded events, as GitHub Actions gives
--- them, with dfreview/run as the start label and GitHub answering as the
--- function says.
+-- payload is in this file of @test\/fixtures\/events@, as GitHub Actions
+-- gives them, with dfreview/run as the start label and GitHub answering as
+-- the function says.
 routed :: String -> FilePath -> (Call -> (Int, Value)) -> IO Text
 routed name file answer =
   withSystemTempDirectory "dfreview-route" $ \dir -> do
@@ -98,7 +98,8 @@ at = UTCTime (fromGregorian 2026 10 28) 0
 
 -- | The Fund's repository with a reviewers.yml that lists these logins, and
 -- issue 90001 without comments. It is titled Milestone 2 and names no
--- proposal, unlike the recorded events' issue, so that no proposal is read.
+-- proposal, unlike the issue of the event payloads, so that no proposal is
+-- read.
 listing :: [Text] -> Call -> (Int, Value)
 listing logins = withReviewers logins (issueAnswers at 90001 [])
 
