@@ -61,13 +61,11 @@ spec = do
                      ]
                    ]
 
-    it "counts as turns left only those the input tokens still pay for, the last one in part" $ do
+    it "counts as turns left only those the input tokens still pay for, the last one in part" $
       -- The conversation has 15 tokens after the first turn. Three turns
       -- that send it again leave one of the 46, so a fourth still starts.
-      (model, requests) <- scripted [answer [ask "t1" "read"], answer [ask "t2" "finish"]]
-      _ <- runPass model (budget 10) countingPass{passCaps = (caps 10 10){capInputTokens = 56}} start
-      sent <- requests
-      map (leftIn . last . messagesOf) (drop 1 sent) `shouldBe` [["[turns left 4 · tool calls left 9 · input tokens left 46]"]]
+      linesLeft (budget 10) countingPass{passCaps = (caps 10 10){capInputTokens = 56}} [answer [ask "t1" "read"], answer [ask "t2" "finish"]]
+        `shouldReturn` [["[turns left 4 · tool calls left 9 · input tokens left 46]"]]
 
     it "counts as turns left only those the cost limit still pays for after the next one" $ do
       -- The first turn sends 100,000 tokens and costs USD 0.40. The second
@@ -77,19 +75,14 @@ spec = do
       -- cache read of 0.02 and what a turn has cost on average without its
       -- cache reads, first 0.40 and then 0.20.
       let again = object ["input_tokens" .= (10 :: Int), "cache_read_input_tokens" .= (100_000 :: Int), "output_tokens" .= (5 :: Int)]
-      (model, requests) <- scripted [answerWith "end_turn" bigUsage [ask "t1" "read"], answerWith "end_turn" again [ask "t2" "read"], answer [ask "t3" "finish"]]
-      _ <- runPass model (budget 3.15) countingPass start
-      sent <- requests
-      map (leftIn . last . messagesOf) (drop 1 sent)
-        `shouldBe` [ ["[turns left 3 · tool calls left 9 · input tokens left 900000]"]
-                   , ["[turns left 7 · tool calls left 8 · input tokens left 799990]"]
-                   ]
+      linesLeft (budget 3.15) countingPass [answerWith "end_turn" bigUsage [ask "t1" "read"], answerWith "end_turn" again [ask "t2" "read"], answer [ask "t3" "finish"]]
+        `shouldReturn` [ ["[turns left 3 · tool calls left 9 · input tokens left 900000]"]
+                       , ["[turns left 7 · tool calls left 8 · input tokens left 799990]"]
+                       ]
 
-    it "counts the turns left by their cap after an answer whose tokens the API did not count" $ do
-      (model, requests) <- scripted [answerWith "end_turn" (object []) [ask "t1" "read"], answer [ask "t2" "finish"]]
-      _ <- runPass model (budget 10) countingPass start
-      sent <- requests
-      map (leftIn . last . messagesOf) (drop 1 sent) `shouldBe` [["[turns left 9 · tool calls left 9 · input tokens left 1000000]"]]
+    it "counts the turns left by their cap after an answer whose tokens the API did not count" $
+      linesLeft (budget 10) countingPass [answerWith "end_turn" (object []) [ask "t1" "read"], answer [ask "t2" "finish"]]
+        `shouldReturn` [["[turns left 9 · tool calls left 9 · input tokens left 1000000]"]]
 
     it "asks for thinking, an effort, and a cache of the conversation" $ do
       (model, requests) <- scripted [answer [ask "t1" "finish"]]
@@ -281,6 +274,13 @@ resultsIn message =
 -- | The line on what the pass has left, of each tool result of a message.
 leftIn :: Value -> [Text]
 leftIn message = [line | result <- listOf (member "content" message), String line <- drop 1 (map (member "text") (listOf (member "content" result)))]
+
+-- | The lines on what the pass has left, in each request after the first.
+linesLeft :: Budget -> Pass TestState -> [Value] -> IO [[Text]]
+linesLeft limits pass answers = do
+  (model, requests) <- scripted answers
+  _ <- runPass model limits pass start
+  map (leftIn . last . messagesOf) . drop 1 <$> requests
 
 listOf :: Value -> [Value]
 listOf = \case
