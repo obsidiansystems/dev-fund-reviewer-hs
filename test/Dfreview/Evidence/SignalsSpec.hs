@@ -459,7 +459,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
   describe "the signal that the report gives one docs entry point" $ do
     it "finds a site's docs page, a Mintlify site, a docs folder of a delivered repository or its index page" $
-      map (docsEntry []) ["API docs: https://app.acme.io/docs", "Guides: https://github.com/acme/sdk/tree/main/docs/dev", "Start at `docs/README.md`.", "Start at ./docs/README.md.", "Docs: https://acme.mintlify.app"]
+      map (docsEntry []) ["API docs: https://app.acme.io/docs", "Docs: https://acme.io/docs-v2/start", "Guides: https://github.com/acme/sdk/tree/main/docs/dev", "Start at `docs/README.md`.", "Start at ./docs/README.md.", "Docs: https://acme.mintlify.app"]
         `shouldSatisfy` all isYes
 
     it "finds a docs site by its host, and the docs folder or its index page by each of their addresses" $ do

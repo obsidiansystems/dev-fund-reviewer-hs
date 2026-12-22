@@ -258,9 +258,9 @@ repositoryWordPattern = regexI "\\b(?:readmes?|repos?|repositor(?:y|ies))\\b"
 docsHostPattern :: Regex
 docsHostPattern = regexI docsSiteAddress
 
--- | A site's docs page by its path: the site's first path segment ends in
--- docs, as @/docs@ or @/api-docs@. On a host of code that segment is an
--- owner's name.
+-- | A site's docs page by its path: the site's first path segment holds
+-- docs at the end of a word, as @/docs@, @/api-docs@ or @/docs-v2@. On a
+-- host of code that segment is an owner's name.
 docsPathPattern :: Regex
 docsPathPattern = regexI ("https?://(?!(?:[\\w-]+\\.)*(?:" <> codeHosts <> ")\\b)[\\w.-]+/[\\w-]*docs\\b")
 
