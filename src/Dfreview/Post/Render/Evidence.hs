@@ -141,5 +141,6 @@ stopLines dailyRuns run stopped missing
     -- listed reviewer's `/verify` or start label.
     reason
       | runMode run == Measure = "it is a measurement run"
-      | runTrigger run == ByManual = "it was started by hand"
-      | otherwise = "a listed reviewer" <> maybe "" (\login -> ", " <> code login <> ",") (runStarter run) <> " started it"
+      | runTrigger run == ByManual = maybe "it was started by hand" (<> " started it by hand") starter
+      | otherwise = "a listed reviewer" <> maybe "" (\login -> ", " <> login <> ",") starter <> " started it"
+    starter = code <$> runStarter run

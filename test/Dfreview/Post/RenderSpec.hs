@@ -231,8 +231,9 @@ spec = do
           because reason = T.isInfixOf ("The review continued even though evidence is missing, because " <> reason <> ".")
           byCommand = startRun start
       goneOn byCommand{runForce = True} `shouldSatisfy` because "a listed reviewer, `alice`, started it"
-      goneOn byCommand{runTrigger = ByManual, runStarter = Nothing, runForce = True} `shouldSatisfy` because "it was started by hand"
+      goneOn byCommand{runTrigger = ByManual, runForce = True} `shouldSatisfy` because "`alice` started it by hand"
       goneOn byCommand{runTrigger = ByManual, runMode = Measure, runForce = True} `shouldSatisfy` because "it is a measurement run"
+      goneOn byCommand{runTrigger = ByManual, runStarter = Nothing, runForce = True} `shouldSatisfy` because "it was started by hand"
 
     it "names under the evidence item each criterion that has no evidence, with why" $ do
       let item = CheckedItem{checkedId = "EC-G2", checkedTitle = "Evidence for each acceptance criterion", checkedState = Missing, checkedBlocks = True, checkedWhy = Just "No evidence is given for 1 of 2 criteria.", checkedAsk = "Under each criterion, give at least one thing a reviewer can open"}
