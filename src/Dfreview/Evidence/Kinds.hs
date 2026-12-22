@@ -213,8 +213,8 @@ withoutAdoption = replaceAll adoptionClause ""
 
 -- | A clause that says others use the work: other users with their use
 -- or "in production" right after them, or with their use and "in
--- production" a few words on; adoption by someone; use by a count of
--- them; adopters confirming; or a network named as where adoption is
+-- production" a few words on; adoption by someone; use by such users or
+-- a count; adopters confirming; or a network named as where adoption is
 -- counted ("MainNet adoption", "usage on TestNet"). A network between
 -- the users and their use stays the delivery's own: "2 validators on
 -- TestNet running the bridge".
@@ -227,11 +227,13 @@ adoptionClause =
         <> theirUse
         <> "|in production\\b)|"
         <> othersUseIn
-        <> "production\\b|\\badopt(?:ed|ion) by\\b|\\bused in production by\\b|"
+        <> "production\\b|\\badopt(?:ed|ion) by\\b|\\bused in production by\\b|\\bused by "
+        <> otherUsers
+        <> "|"
         <> usedByCount
         <> "|\\b(?:adopters?|evaluators?) (?:confirm|comment|post)\\w*"
-        <> "|\\b(?:mainnet|testnet|devnet)\\s+(?:adoption|adopters?|usage)\\b"
-        <> "|\\b(?:adoption|adopters?|usage)\\s+(?:on|in)\\s+(?:canton\\s+)?(?:mainnet|testnet|devnet)\\b)"
+        <> "|\\b(?:mainnet|testnet|devnet)\\s+(?:adoptions?|adopters?|usage)\\b"
+        <> "|\\b(?:adoptions?|adopters?|usage)\\s+(?:on|in)\\s+(?:canton\\s+)?(?:mainnet|testnet|devnet)\\b)"
         <> "(?:(?!\\.(?:\\s|$)|"
         <> otherClause
         <> ")[^;\\n])*"

@@ -225,7 +225,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       holds CondCriteriaNameNetwork ["At least 5 Featured Apps use the SDK.", "The bridge settles a transfer on DevNet."] `shouldBe` True
 
     it "does not hold for a network named only to say where the work is adopted" $
-      filter namesNetwork ["The SDK is adopted by partner teams on MainNet.", "The SDK is used by three teams on MainNet.", "The SDK is used in production by partners on MainNet.", "Adopters confirm the flow on TestNet.", "MainNet adoption by partners.", "Usage on Canton MainNet is reported monthly."]
+      filter namesNetwork ["The SDK is adopted by partner teams on MainNet.", "The SDK is used by three teams on MainNet.", "The SDK is used by external teams on MainNet.", "The SDK is used in production by partners on MainNet.", "Adopters confirm the flow on TestNet.", "MainNet adoption by partners.", "Two MainNet adoptions.", "Usage on Canton MainNet is reported monthly.", "At least four production adoptions on Canton MainNet."]
         `shouldBe` []
 
     it "holds for end-to-end examples of the delivery's own, and not for those other teams run" $ do
