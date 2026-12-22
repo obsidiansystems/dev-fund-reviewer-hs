@@ -150,6 +150,11 @@ checkStanding facts check = case checkStatus check of
         || (checkRule check == "MS-RUN" && countedCheck check)
     beforeReport = all targetBeforeReport (checkTargets facts check)
 
+-- | The rules whose checks read no delivered commit: a package version is
+-- on its registry, and an update ID on the Scan.
+rulesWithoutCommit :: [Text]
+rulesWithoutCommit = ["MS-VERSION", "MS-ONCHAIN"]
+
 -- | The delivered commits a check read: for a link, the one of the
 -- delivered repository it points into, if any; none for a package version
 -- or an update ID, which no delivered tree holds; for a check whose subject
@@ -159,7 +164,7 @@ checkStanding facts check = case checkStatus check of
 checkTargets :: Facts -> Check -> [Target]
 checkTargets facts check
   | checkRule check == "MS-EVIDENCE" = maybeToList (linkRepo (classifyLink (checkSubject check)) >>= targetOf facts)
-  | checkRule check `elem` ["MS-VERSION", "MS-ONCHAIN"] = []
+  | checkRule check `elem` rulesWithoutCommit = []
   | otherwise = maybe (contextTargets (factsContext facts)) (: []) (targetOf facts (checkSubject check))
 
 -- | Whether an MS-RUN check counted a test that passed and did not print
