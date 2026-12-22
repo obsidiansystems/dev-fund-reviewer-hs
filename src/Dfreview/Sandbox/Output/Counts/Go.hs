@@ -24,6 +24,8 @@ module Dfreview.Sandbox.Output.Counts.Go
   , goStart
   , goLine
   , goFinish
+  , startedTest
+  , goResultLine
   ) where
 
 import Data.Set (Set)
@@ -72,10 +74,6 @@ goLine g l =
         | otherwise = counted
    in packageLine noted l
   where
-    -- "=== (RUN|CONT|NAME|PAUSE) <name>": a test's lines, but not if it paused
-    startedTest text = case captures goStartLine text of
-      Just (kind : name : _) | kind /= "PAUSE" -> Just name
-      _ -> Nothing
     -- a result deletes a test that said it skipped, and counts its pass if
     -- the test passed
     resultCame state text = case captures goResultLine text of
@@ -84,6 +82,14 @@ goLine g l =
           then state{goSkipping = Set.delete name (goSkipping state), goSaid = goSaid state + 1}
           else state{goSkipping = Set.delete name (goSkipping state)}
       _ -> state
+
+-- | The test whose lines follow @=== RUN <name>@, @=== CONT <name>@ or
+-- @=== NAME <name>@, and 'Nothing' for any other line, also for
+-- @=== PAUSE <name>@.
+startedTest :: Text -> Maybe Text
+startedTest text = case captures goStartLine text of
+  Just (kind : name : _) | kind /= "PAUSE" -> Just name
+  _ -> Nothing
 
 -- | A package's line, @ok  example.com/pkg  0.012s@ or @FAIL ... 0.004s@.
 packageLine :: Go -> Text -> Go

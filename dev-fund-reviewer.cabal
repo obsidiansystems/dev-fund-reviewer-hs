@@ -428,6 +428,7 @@ test-suite spec
     Dfreview.Sandbox.NamesSpec
     Dfreview.Sandbox.Output.CountsSpec
     Dfreview.Sandbox.Output.NeedsSpec
+    Dfreview.Sandbox.Output.ReportsSpec
     Dfreview.Sandbox.OutputSpec
     Dfreview.Sandbox.PlanSpec
     Dfreview.Sandbox.Proxy.LogsSpec

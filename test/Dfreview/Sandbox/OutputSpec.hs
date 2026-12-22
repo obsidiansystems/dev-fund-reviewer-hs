@@ -2,6 +2,7 @@
 -- counts, printed skips, and the statuses of a run's two phases.
 module Dfreview.Sandbox.OutputSpec (spec) where
 
+import Control.Exception (evaluate)
 import Data.Foldable (forM_)
 import Data.Maybe (isJust)
 import Data.Text (Text)
@@ -10,6 +11,7 @@ import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Sandbox (Network (..))
+import System.Timeout (timeout)
 import Test.Hspec
 
 spec :: Spec
@@ -265,6 +267,102 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       fst (endedOn Localnet 101 noScan) `shouldBe` Fail
       fst (endedOn Localnet 101 "failures:\n---- holdings stdout ----\nread 2 holdings from http://scan.localhost:4000\nno participant answered at localhost:6865: connection refused\nfailures:\ntest result: FAILED. 0 passed; 1 failed; 0 ignored") `shouldBe` Unverified
 
+    it "cannot verify go packages that each stopped when they found no Docker" $ do
+      let fatal = "{\"level\":\"fatal\",\"error\":\"dial unix /var/run/docker.sock: connect: no such file or directory\",\"message\":\"Could not ping docker\"}"
+          noDocker =
+            T.unlines
+              [ "ok  \texample.com/go-daml/pkg/codec\t0.012s"
+              , fatal
+              , "FAIL\texample.com/go-daml/pkg/service/admin\t0.039s"
+              , fatal
+              , "FAIL\texample.com/go-daml/pkg/service/topology\t0.041s"
+              , "FAIL"
+              ]
+      ended 1 noDocker `shouldBe` (Unverified, "the project's own tests need Docker, which the test environment does not provide: " <> fatal)
+
+    it "fails a go test that failed for a reason of its own, though its package printed a need" $ do
+      let logged =
+            T.unlines
+              [ "2026/12/17 10:00:00 Cannot connect to the Docker daemon at unix:///var/run/docker.sock, using the in-memory ledger"
+              , "--- FAIL: TestParse (0.00s)"
+              , "    parse_test.go:12: got 1, want 2"
+              , "2026/12/17 10:00:01 Cannot connect to the Docker daemon at unix:///var/run/docker.sock, nothing to stop"
+              , "FAIL"
+              , "FAIL\texample.com/go-daml/pkg/codec\t0.031s"
+              ]
+      fst (ended 1 logged) `shouldBe` Fail
+
+    it "fails a go test that failed for a reason of its own before or after a subtest that needed a node" $ do
+      let own = ["    ledger_test.go:31: got 2 parties, want 3"]
+          subtest = ["    --- FAIL: TestLedger/submit (0.00s)", "        ledger_test.go:20: dial tcp 127.0.0.1:3975: connect: connection refused"]
+          logged ls = T.unlines (["--- FAIL: TestLedger (0.01s)"] <> ls <> ["FAIL", "FAIL\texample.com/x/ledger\t0.014s"])
+      fst (ended 1 (logged (own <> subtest))) `shouldBe` Fail
+      fst (ended 1 (logged (subtest <> own))) `shouldBe` Fail
+
+    it "cannot verify a go test that failed only through a subtest that needed a node, nor one after it that needed it too, and fails one before it that printed nothing" $ do
+      let ledger =
+            [ "--- FAIL: TestLedger (0.01s)"
+            , "    --- FAIL: TestLedger/submit (0.00s)"
+            , "        ledger_test.go:20: dial tcp 127.0.0.1:3975: connect: connection refused"
+            , "--- FAIL: TestRounds (0.00s)"
+            , "    rounds_test.go:9: "
+            , "        \tError:      \tReceived unexpected error:"
+            , "        \t            \tdial tcp 127.0.0.1:3975: connect: connection refused"
+            , "FAIL"
+            , "FAIL\texample.com/x/ledger\t0.014s"
+            ]
+      fst (ended 1 (T.unlines ledger)) `shouldBe` Unverified
+      fst (ended 1 (T.unlines ("--- FAIL: TestParse (0.00s)" : ledger))) `shouldBe` Fail
+
+    it "cannot verify go test -v's tests that each printed that a LocalNet port refused them" $ do
+      let verbose =
+            T.unlines
+              [ "=== RUN   TestSubmit"
+              , "    ledger_test.go:20: dial tcp 127.0.0.1:3975: connect: connection refused"
+              , "--- FAIL: TestSubmit (0.00s)"
+              , "=== RUN   TestParties"
+              , "=== RUN   TestParties/list"
+              , "=== RUN   TestParties/list/all"
+              , "    ledger_test.go:41: dial tcp 127.0.0.1:3975: connect: connection refused"
+              , "--- FAIL: TestParties (0.00s)"
+              , "    --- FAIL: TestParties/list (0.00s)"
+              , "        --- FAIL: TestParties/list/all (0.00s)"
+              , "=== RUN   TestRounds"
+              , "--- PASS: TestRounds (0.00s)"
+              , "FAIL"
+              , "FAIL\texample.com/sdk/ledger\t0.014s"
+              ]
+      ended 1 verbose
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: ledger_test.go:20: dial tcp 127.0.0.1:3975: connect: connection refused")
+
+    it "fails a go test -v test that failed for a reason of its own, or that printed nothing, whatever a passing subtest or another goroutine while it was paused said" $ do
+      let own =
+            T.unlines
+              [ "=== RUN   TestParties"
+              , "=== RUN   TestParties/list"
+              , "    ledger_test.go:41: dial tcp 127.0.0.1:3975: connect: connection refused"
+              , "=== NAME  TestParties"
+              , "    ledger_test.go:52: got 2 parties, want 3"
+              , "--- FAIL: TestParties (0.01s)"
+              , "    --- FAIL: TestParties/list (0.00s)"
+              , "teardown: Cannot connect to the Docker daemon at unix:///var/run/docker.sock"
+              , "FAIL\texample.com/sdk/ledger\t0.014s"
+              ]
+          silent =
+            T.unlines
+              [ "=== RUN   TestParties"
+              , "=== PAUSE TestParties"
+              , "watcher: dial tcp 127.0.0.1:3975: connect: connection refused"
+              , "=== CONT  TestParties"
+              , "=== RUN   TestParties/probe"
+              , "    ledger_test.go:41: dial tcp 127.0.0.1:3975: connect: connection refused, so the stub answers"
+              , "--- FAIL: TestParties (0.01s)"
+              , "    --- PASS: TestParties/probe (0.00s)"
+              , "FAIL\texample.com/sdk/ledger\t0.014s"
+              ]
+      fst (ended 1 own) `shouldBe` Fail
+      fst (ended 1 silent) `shouldBe` Fail
+
     it "cannot verify a workspace's vitest tests that each could not reach a LocalNet port, in vitest's colours" $ do
       let failedTest name = "packages/ledger test: \ESC[31m\ESC[1m\ESC[7m FAIL \ESC[27m\ESC[22m\ESC[39m test/ledger.test.ts\ESC[2m > \ESC[22mledger\ESC[2m > \ESC[22m" <> name
           workspace =
@@ -333,6 +431,17 @@ spec = describe "Dfreview.Sandbox.Output" $ do
             , "assertion failed: tries == 2"
             , "test result: FAILED. 4 passed; 1 failed; 0 ignored"
             ]
+          go =
+            [ "--- FAIL: TestSubmit (0.00s)"
+            , "    --- FAIL: TestSubmit/participant-unavailable (0.00s)"
+            , "        unreachable_test.go:40: "
+            , "            \tError Trace:\t/w/src/participant/unreachable_test.go:40"
+            , "            \tError:      \tNot equal: "
+            , "            \t            \texpected: 2"
+            , "            \t            \tactual  : 3"
+            , "            \tTest:       \tTestSubmit/participant-unavailable"
+            , "FAIL\texample.com/x/client\t0.014s"
+            ]
           vitest =
             [ " FAIL  test/participant-unavailable.test.ts > client > gives up when the participant is unavailable"
             , "AssertionError: expected 3 to be 2 // Object.is equality"
@@ -350,7 +459,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
             , "PASS test/participant/unavailable.test.ts"
             , "Tests:       1 failed, 1 passed, 2 total"
             ]
-      map (fst . ended 1 . T.unlines) [cargo, vitest, jest] `shouldBe` replicate 3 Fail
+      map (fst . ended 1 . T.unlines) [cargo, go, vitest, jest] `shouldBe` replicate 4 Fail
 
     it "fails a vitest or jest test file that failed outside its tests for a reason of its own, beside a test that lacked a node, and cannot verify one that lacked a node too" $ do
       let vitest =
@@ -400,6 +509,15 @@ spec = describe "Dfreview.Sandbox.Output" $ do
 
     it "fails tests that a summary counts with no report of their own, whatever the log says they needed" $
       fst (ended 1 "Cannot connect to the Docker daemon at unix:///var/run/docker.sock\nTests:       2 failed, 2 total") `shouldBe` Fail
+
+    -- Ten seconds is far above what reading these three logs takes, and far
+    -- below what reading a shared line again for each failed test takes.
+    it "reads once the lines that many failed tests share, so that a log takes a time that grows with its length" $ do
+      let shared = replicate 5000 "x" <> ["connect ECONNREFUSED 127.0.0.1:3975"]
+          vitest = T.unlines (replicate 5000 " FAIL  a.test.ts > t" <> shared <> ["      Tests  5000 failed (5000)"])
+          go = T.unlines ("=== RUN   T" : shared <> replicate 5000 "--- FAIL: T (0.00s)" <> ["FAIL\texample.com/x\t0.1s"])
+          nested = T.unlines ([T.replicate n " " <> "--- FAIL: T (0.00s)" | n <- [0 .. 3999]] <> [T.replicate 4000 " " <> "connect ECONNREFUSED 127.0.0.1:3975", "FAIL\texample.com/x\t0.1s"])
+      timeout 10_000_000 (evaluate (all ((== Unverified) . fst . ended 1) [vitest, go, nested])) `shouldReturn` Just True
 
     it "cannot verify a test that LocalNet refused for want of credentials, or one whose assertion holds the refusal it met, and fails one that names a LocalNet port for a reason of its own" $ do
       let failing failure = " FAIL  test/ledger.test.ts > ledger > submits\n" <> failure <> "\n      Tests  1 failed (1)"

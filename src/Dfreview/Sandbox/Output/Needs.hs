@@ -54,11 +54,12 @@ reportNeed :: Network -> Report -> Maybe Need
 reportNeed network = needIn network . filter (not . matches whereItFailed) . reportLines
 
 -- | A line that shows where a test failed: one of its source, after its
--- number, as vitest and jest print them, one of a stack trace, or a Rust
--- panic's place alone, which names the test again. Rust before 1.73 puts
--- the panic's message on that line, which is then read.
+-- number, as vitest and jest print them, one of a stack trace, testify's
+-- line of the place or of the test's name, or a Rust panic's place alone,
+-- which names the test again. Rust before 1.73 puts the panic's message on
+-- that line, which is then read.
 whereItFailed :: Regex
-whereItFailed = regex "^\\s*(?:(?:> *)?\\d+ ?\\||at |❯ |thread '.*panicked at \\S+:$)"
+whereItFailed = regex "^\\s*(?:(?:> *)?\\d+ ?\\||at |❯ |(?:Error Trace|Test): *\\t|thread '.*panicked at \\S+:$)"
 
 -- | The need that a whole log shows, given the network and the log without
 -- its colour codes. Of several, 'needIn' says which.
