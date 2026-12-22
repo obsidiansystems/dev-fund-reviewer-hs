@@ -44,8 +44,8 @@ spec = do
         `shouldReturn` [("CLIENT_ID", Just "src/client.ts")]
   describe "undocumented" $
     it "leaves out a name the docs hold, one that ends in a name they ask for, one every program has, and every name where one of the docs could not be read" $
-      [filter (undocumented (Just "Run the live suite with `CANTON_TEST_ENDPOINT` set." : others) ["PARTY"]) ["CANTON_TEST_JSON_ENDPOINT", "CANTON_TEST_PARTY", "CANTON_TEST_ENDPOINT", "CI"] | others <- [[], [Nothing]]]
-        `shouldBe` [["CANTON_TEST_JSON_ENDPOINT"], []]
+      [filter (undocumented (Just "Run the live suite with `CANTON_TEST_ENDPOINT` set." : others) ["PARTY"]) ["CANTON_TEST_JSON_ENDPOINT", "COUNTERPARTY", "CANTON_TEST_PARTY", "CANTON_TEST_ENDPOINT", "CI"] | others <- [[], [Nothing]]]
+        `shouldBe` [["CANTON_TEST_JSON_ENDPOINT", "COUNTERPARTY"], []]
   describe "namesVerdict" $ do
     it "passes the settings the code reads by the file that holds them" $
       map checkDetail (namesVerdict Map.empty "acme/sdk" "README" [("CANTON_TEST_ENDPOINT", Just "crates/canton-admin/tests/live.rs"), ("CANTON_TEST_PARTY", Just "crates/canton-ledger/tests/live.rs"), ("CANTON_TEST_TOKEN_URL", Just "crates/canton-admin/tests/live.rs")])
