@@ -249,7 +249,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (isYes . nodeSteps) ["## LocalNet\n\nBring it up.\n\n## Unit tests\n\nAll green: " <> run, "- LocalNet: `make e2e`\n- Unit tests: " <> run, "> The live suite: " <> run, "All green: https://github.com/acme/localnet-kit/actions/runs/7", "All green: Https://github.com/acme/localnet-kit/actions/runs/7"]
         `shouldBe` []
       followed "The SDK is delivered." ("The live suite: " <> run) `shouldBe` Yes "a CI run for the steps that need a node"
-      filter isYes [followed ("All green: " <> run) "It ran on LocalNet.", followed "## LocalNet" ("All green: " <> run)] `shouldBe` []
+      filter (/= No "No network, steps, log or update IDs are given for the steps that need a node.") [followed ("All green: " <> run) "It ran on LocalNet.", followed "## LocalNet" ("All green: " <> run)] `shouldBe` []
 
     it "takes a pasted run only where its block, its heading or the paragraph before it names the node" $ do
       filter ((/= Yes "a log for the steps that need a node") . nodeSteps) ["The live suite against LocalNet:\n\n```\ntest result: ok. 12 passed; 0 failed\n```", "The output:\n\n```\n$ kit --network localnet\n12 passed\n```", "## LocalNet\n\n```\n12 passed\n```", "The live suite against LocalNet:\n\n```\n$ kit start\n```\n\n```\n12 passed\n```"]
