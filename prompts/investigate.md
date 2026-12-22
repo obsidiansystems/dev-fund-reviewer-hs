@@ -21,7 +21,7 @@ Judge the item as written in the milestone, not as the report describes it.
 
 - Usage and affiliation are not assessed: numbers of users, transactions, traffic or downloads, and whether a user or partner is independent of the team. Record the report line that states them as REPORT_TEXT. When they are what the item is about, give the item `cannot_verify` with a NOT_VERIFIABLE claim USAGE_OR_AFFILIATION, and cite the REPORT_TEXT claim too.
 - What the review could not run is never a shortfall of the delivery. A step that needs what the review cannot reach is `cannot_verify`, never `partly` or `not_met`.
-- Time: whether something existed before the report is decided by the times GitHub records for releases, pushes and check suites and by registry publish times, never by commit dates, which the committer sets.
+- Time: whether something existed before the report is decided by the times GitHub records for releases, pushes and check suites, by registry publish times, and for a commit also by a report that gives its full hash, never by commit dates, which the committer sets.
 - Runs in words: a sentence that says something did not run says who did not run it — the review, or the team as the source that says so. Say a run that failed by its failure, such as its exit code.
 
 # Writing
