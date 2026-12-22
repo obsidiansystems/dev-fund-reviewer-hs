@@ -16,6 +16,7 @@ module Dfreview.Host.Queue
     -- * Taking a plan
   , plansPerIssuePerDay
   , dailyRefusal
+  , PlanRequest (..)
   , takePlan
 
     -- * Running plans in order
@@ -164,27 +165,38 @@ takenToday plans issue now =
     , utctDay (planRecordAcceptedAt r) == utctDay now
     ]
 
+-- | A plan the review asks the host to take.
+data PlanRequest = PlanRequest
+  { planRequestIssue :: Int
+  , planRequestRun :: Int
+  , planRequestAttempt :: Int
+  , planRequestBodySha256 :: Text
+  , planRequestCommit :: Maybe Text
+  -- ^ The commit of the bot that made the plan, when the plan names it.
+  }
+  deriving stock (Eq, Show)
+
 -- | The plan a request makes: the same run attempt with the same body
 -- again finds the plan the host took the first time; another body for that
 -- attempt is refused; a new plan is taken only within the day's limit,
 -- with the commit of the bot that made it.
-takePlan :: Map Text PlanRecord -> Int -> Int -> Int -> Text -> Maybe Text -> UTCTime -> Either Text PlanRecord
-takePlan plans issue run attempt bodySha256 commit now =
-  case [r | r <- Map.elems plans, planRecordRun r == run, planRecordAttempt r == attempt] of
+takePlan :: Map Text PlanRecord -> PlanRequest -> UTCTime -> Either Text PlanRecord
+takePlan plans asked now =
+  case [r | r <- Map.elems plans, planRecordRun r == planRequestRun asked, planRecordAttempt r == planRequestAttempt asked] of
     [taken]
-      | planRecordBodySha256 taken == bodySha256 -> Right taken
+      | planRecordBodySha256 taken == planRequestBodySha256 asked -> Right taken
       | otherwise -> Left "This run attempt has already sent another plan."
-    [] -> case dailyRefusal (takenToday plans issue now) plansPerIssuePerDay of
+    [] -> case dailyRefusal (takenToday plans (planRequestIssue asked) now) plansPerIssuePerDay of
       Just refusal -> Left refusal
       Nothing ->
         Right
           PlanRecord
-            { planRecordId = T.take 32 bodySha256
-            , planRecordIssue = issue
-            , planRecordRun = run
-            , planRecordAttempt = attempt
-            , planRecordBodySha256 = bodySha256
-            , planRecordCommit = commit
+            { planRecordId = T.take 32 (planRequestBodySha256 asked)
+            , planRecordIssue = planRequestIssue asked
+            , planRecordRun = planRequestRun asked
+            , planRecordAttempt = planRequestAttempt asked
+            , planRecordBodySha256 = planRequestBodySha256 asked
+            , planRecordCommit = planRequestCommit asked
             , planRecordAcceptedAt = now
             , planRecordState = Queued
             , planRecordError = Nothing

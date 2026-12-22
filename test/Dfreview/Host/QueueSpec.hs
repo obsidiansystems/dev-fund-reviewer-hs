@@ -42,6 +42,18 @@ taken planId issue acceptedAt =
     , planRecordError = Nothing
     }
 
+-- | A plan of issue 7 from a run the host took no plan of, made by the bot
+-- at the host's commit.
+newPlan :: PlanRequest
+newPlan =
+  PlanRequest
+    { planRequestIssue = 7
+    , planRequestRun = 2
+    , planRequestAttempt = 1
+    , planRequestBodySha256 = "new-body"
+    , planRequestCommit = Just here
+    }
+
 plansWith :: [PlanRecord] -> Map.Map Text PlanRecord
 plansWith records = Map.fromList [(planRecordId r, r) | r <- records]
 
@@ -83,25 +95,26 @@ spec :: Spec
 spec = do
   describe "takePlan" $ do
     it "takes a plan of an issue with room in the day" $
-      takePlan dayOfSix 8 2 1 "new-body" (Just here) (later 7)
+      takePlan dayOfSix newPlan{planRequestIssue = 8} (later 7)
         `shouldSatisfy` either (const False) (\r -> planRecordState r == Queued && planRecordIssue r == 8)
 
     it "refuses a seventh plan of one issue on one day" $
-      takePlan dayOfSix 7 2 1 "new-body" (Just here) (later 7) `shouldSatisfy` isLeftWith "limit"
+      takePlan dayOfSix newPlan (later 7) `shouldSatisfy` isLeftWith "limit"
 
     it "counts the day in UTC: yesterday's plans leave room today" $ do
       let yesterday = plansWith [taken (T.pack ("plan" <> show n)) 7 (addUTCTime (-86400) today) | n <- [1 .. 6 :: Int]]
-      takePlan yesterday 7 2 1 "new-body" (Just here) (later 7) `shouldSatisfy` isRight
+      takePlan yesterday newPlan (later 7) `shouldSatisfy` isRight
 
     it "gives the same body of the same run attempt the plan it took first" $ do
       let plans = plansWith [taken "plan1" 7 (later 1)]
-          first = case takePlan plans 7 1 1 "plan1" (Just here) (later 1) of
+          samePlan = newPlan{planRequestRun = 1, planRequestBodySha256 = "plan1"}
+          first = case takePlan plans samePlan (later 1) of
             Left problem -> problem
             Right record -> planRecordId record
-      takePlan plans 7 1 1 "plan1" (Just here) (later 9) `shouldSatisfy` either (const False) ((== first) . planRecordId)
+      takePlan plans samePlan (later 9) `shouldSatisfy` either (const False) ((== first) . planRecordId)
 
     it "refuses another body for a run attempt that sent one" $
-      takePlan (plansWith [taken "plan1" 7 (later 1)]) 7 1 1 "another-body" (Just here) (later 2)
+      takePlan (plansWith [taken "plan1" 7 (later 1)]) newPlan{planRequestRun = 1} (later 2)
         `shouldSatisfy` isLeftWith "already sent"
 
   describe "startNext" $ do

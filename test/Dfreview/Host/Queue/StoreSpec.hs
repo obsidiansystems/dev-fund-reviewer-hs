@@ -45,6 +45,17 @@ plan planId state acceptedAt =
         _ -> Nothing
     }
 
+-- | The plan of the same issue that an attempt of a run sends.
+planFrom :: Int -> Int -> PlanRequest
+planFrom run attempt =
+  PlanRequest
+    { planRequestIssue = 7
+    , planRequestRun = run
+    , planRequestAttempt = attempt
+    , planRequestBodySha256 = T.pack ("body" <> show run <> "-" <> show attempt)
+    , planRequestCommit = Just commit
+    }
+
 somePlans :: Map Text PlanRecord
 somePlans =
   Map.fromList
@@ -58,7 +69,7 @@ plansOfSix now = go 6 Map.empty
   where
     go 0 plans = plans
     go attempt plans =
-      case takePlan plans 7 1 attempt (T.pack ("body" <> show attempt)) (Just commit) now of
+      case takePlan plans (planFrom 1 attempt) now of
         Right record -> go (attempt - 1) (Map.insert (planRecordId record) record plans)
         Left _ -> plans
 
@@ -108,4 +119,4 @@ spec = do
         case loaded of
           Left why -> expectationFailure (T.unpack why)
           Right reloaded ->
-            takePlan reloaded 7 2 1 "another-body" (Just commit) today `shouldSatisfy` refusedForLimit
+            takePlan reloaded (planFrom 2 1) today `shouldSatisfy` refusedForLimit
