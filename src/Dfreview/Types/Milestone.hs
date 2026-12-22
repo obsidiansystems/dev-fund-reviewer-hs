@@ -93,8 +93,10 @@ data Spec = Spec
   -- ^ Criteria of the proposal that are set for another milestone or for
   -- the whole grant, and so get no verdict here.
   , specProposal :: Maybe Proposal
-  , specChampionLine :: Maybe Text
-  -- ^ The value of the proposal's Champion field, as written.
+  , specChampionLines :: [Text]
+  -- ^ Every value the proposal states for its Champion field and its
+  -- co-champion fields, as written, each kept apart: a champion is found in
+  -- one statement, and two statements joined name nobody.
   , specOrganization :: Maybe Text
   -- ^ The value of the proposal's Organization field, as written.
   , specNotes :: [Text]

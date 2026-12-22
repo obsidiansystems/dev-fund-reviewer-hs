@@ -45,25 +45,43 @@ spec = do
     it "takes the @login@s of the Champion line first" $ do
       let spec' =
             emptyMilestone
-              { M.specChampionLine = Just "@Alice-Dev and @bob-foundation"
+              { M.specChampionLines = ["@Alice-Dev and @bob-foundation"]
               }
       championOf people [] spec' `shouldBe` Just ["Alice-Dev", "bob-foundation"]
 
     it "takes the line's name when exactly one listed reviewer has it" $ do
-      let spec' = emptyMilestone{M.specChampionLine = Just "Alice Dev"}
+      let spec' = emptyMilestone{M.specChampionLines = ["Alice Dev"]}
       championOf people [] spec' `shouldBe` Just ["alice-dev"]
 
     it "takes a name of one word for nobody" $ do
-      let spec' = emptyMilestone{M.specChampionLine = Just "Alice"}
+      let spec' = emptyMilestone{M.specChampionLines = ["Alice"]}
       championOf people [] spec' `shouldBe` Nothing
 
     it "takes nobody when the name is not a listed reviewer's" $ do
-      let spec' = emptyMilestone{M.specChampionLine = Just "Carol Missing"}
+      let spec' = emptyMilestone{M.specChampionLines = ["Carol Missing"]}
       championOf people [] spec' `shouldBe` Nothing
 
     it "takes a line that names nothing for no champion, so the assignees rule reads" $ do
-      let spec' = emptyMilestone{M.specChampionLine = Just "the proposal's authors"}
+      let spec' = emptyMilestone{M.specChampionLines = ["the proposal's authors"]}
       championOf people [] spec' `shouldBe` Nothing
+
+    it "takes no champion field at all for no champion" $ do
+      championOf people [] emptyMilestone `shouldBe` Nothing
+
+    -- A proposal that states its champion in its table of fields and again in
+    -- its prose states one champion. Joined into one line the two are a name no
+    -- reviewer has, and the champion the proposal named was lost.
+    it "finds the champion a proposal states twice, in its table and in its prose" $ do
+      let spec' = emptyMilestone{M.specChampionLines = ["Alice Dev", "Alice Dev (SIG lead)"]}
+      championOf people [] spec' `shouldBe` Just ["alice-dev"]
+
+    it "finds both champions of a proposal that names its co-champion apart" $ do
+      let spec' = emptyMilestone{M.specChampionLines = ["Alice Dev", "Bob Foundation"]}
+      championOf people [] spec' `shouldBe` Just ["alice-dev", "bob-foundation"]
+
+    it "keeps the co-champion named in words when another statement names a @login@" $ do
+      let spec' = emptyMilestone{M.specChampionLines = ["@alice-dev", "Bob Foundation"]}
+      championOf people [] spec' `shouldBe` Just ["alice-dev", "bob-foundation"]
 
     it "takes the proposal PR's assignees who are committee or foundation" $ do
       assigneeChampions people ["carol-grantee"] "alice-dev" ["bob-foundation", "carol-grantee", "dave-other"]
@@ -83,7 +101,7 @@ spec = do
         , M.specCriteria = []
         , M.specNotJudged = []
         , M.specProposal = Nothing
-        , M.specChampionLine = Nothing
+        , M.specChampionLines = []
         , M.specOrganization = Nothing
         , M.specNotes = []
         }

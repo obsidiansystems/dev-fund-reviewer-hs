@@ -24,26 +24,28 @@ spec = describe "Dfreview.Spec.Proposal.File" $ do
           , "- **Co-Champions:** Tobias von Vignau, Digital Asset ([@VinyoDA](https://github.com/VinyoDA))"
           ]
       )
-      `shouldBe` Just "Akshay Sinha, Alpend (@akshaysinha100), Tobias von Vignau, Digital Asset (@VinyoDA)"
+      `shouldBe` [ "Akshay Sinha, Alpend (@akshaysinha100)"
+                 , "Tobias von Vignau, Digital Asset (@VinyoDA)"
+                 ]
 
   it "reads the plural Champions field of the pull request template, and gives one line when two fields agree" $ do
     championLines "**Champions:** Akshay Sinha ([@akshaysinha100](https://github.com/akshaysinha100)), Tobias von Vignau ([@VinyoDA](https://github.com/VinyoDA))\n\n"
-      `shouldBe` Just "Akshay Sinha (@akshaysinha100), Tobias von Vignau (@VinyoDA)"
+      `shouldBe` ["Akshay Sinha (@akshaysinha100), Tobias von Vignau (@VinyoDA)"]
     championLines "**Champion:** Shaul Kfir, Digital Asset\n\n**Champions:** Shaul Kfir, Digital Asset\n"
-      `shouldBe` Just "Shaul Kfir, Digital Asset"
+      `shouldBe` ["Shaul Kfir, Digital Asset"]
 
   it "names no champion for a proposal that names none" $ do
-    championLines "**Champion:**\n\n**Organization:** Obsidian Systems and FTP\n" `shouldBe` Nothing
+    championLines "**Champion:**\n\n**Organization:** Obsidian Systems and FTP\n" `shouldBe` []
 
   -- An amended proposal states the field twice: a table row with names and no
   -- logins, and prose lines with the logins. Every place it is stated is read,
   -- or a champion named in only one of the two is lost.
   it "keeps every champion when a proposal states the field twice" $ do
     case championLines amendedShape of
-      Nothing -> expectationFailure "the amended shape named no champion"
-      Just line -> do
-        "@akshaysinha100" `T.isInfixOf` line `shouldBe` True
-        "@VinyoDA" `T.isInfixOf` line `shouldBe` True
+      [] -> expectationFailure "the amended shape named no champion"
+      stated -> do
+        any ("@akshaysinha100" `T.isInfixOf`) stated `shouldBe` True
+        any ("@VinyoDA" `T.isInfixOf`) stated `shouldBe` True
 
   -- An amendment that renames a proposal takes the path the proposal PR named
   -- with it, so the record is read at the new path: the commit that took the

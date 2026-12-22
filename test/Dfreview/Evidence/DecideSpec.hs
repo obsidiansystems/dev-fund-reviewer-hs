@@ -46,7 +46,7 @@ theSpec =
     , specCriteria = theCriteria
     , specNotJudged = []
     , specProposal = Nothing
-    , specChampionLine = Nothing
+    , specChampionLines = []
     , specOrganization = Nothing
     , specNotes = []
     }

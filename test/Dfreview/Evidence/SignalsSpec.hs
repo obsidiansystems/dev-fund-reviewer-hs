@@ -129,7 +129,7 @@ reviewOf criteria body targets =
           , M.specCriteria = [Criterion{criterionId = "A" <> T.pack (show n), criterionKind = Acceptance, criterionText = text, criterionLine = n} | (n, text) <- zip [1 ..] criteria]
           , M.specNotJudged = []
           , M.specProposal = Nothing
-          , M.specChampionLine = Nothing
+          , M.specChampionLines = []
           , M.specOrganization = Nothing
           , M.specNotes = []
           }

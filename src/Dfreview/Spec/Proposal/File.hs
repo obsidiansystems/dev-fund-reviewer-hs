@@ -111,17 +111,20 @@ fieldValues name text =
   , not (T.null (T.strip value))
   ]
 
--- | The lines naming a milestone's champions: the @Champion@ field, and any
+-- | Every value naming a milestone's champions: the @Champion@ field, and any
 -- field that names co-champions, such as @Co-Champions@ or the plural
 -- @Champions@ of the pull request template. A co-champion who reviews a
--- delivery reviews it as a champion, so the gates are shown both lines: a
+-- delivery reviews it as a champion, so the gates are shown all of them: a
 -- proposal that names them apart names one set of champions, and a co-champion
--- must not read as nobody. The values are joined into one line because the
--- champion rules read one line, for its @\@logins@ and then its name.
-championLines :: Text -> Maybe Text
-championLines text = case nubOrd named of
-  [] -> Nothing
-  values -> Just (T.intercalate ", " values)
+-- must not read as nobody.
+--
+-- The values are kept apart because each is read on its own. The champion
+-- rules match one statement, for its @\@logins@ and then, when it has none,
+-- for the name it gives; joined into one line, two names are a name nobody on
+-- the roster has, and a proposal that states its champion twice loses the
+-- champion it had.
+championLines :: Text -> [Text]
+championLines text = nubOrd named
   where
     named = concatMap (`fieldValues` text) championFields
     championFields = ["Champion", "Champions", "Co-Champion", "Co-Champions"]
