@@ -1,12 +1,14 @@
 -- | What the model reads of a tool's answer.
 module Dfreview.Agent.WireSpec (spec) where
 
-import Data.Aeson (Key, Value, object, (.=))
+import Data.Aeson (Key, Value, object, toJSON, (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Agent.Tools.Answers (searchAnswer)
-import Dfreview.Agent.Tools.Common (teamText)
+import Dfreview.Agent.Canned (noSources)
+import Dfreview.Agent.Tools.Answers (filesAnswer, searchAnswer)
+import Dfreview.Agent.Tools.Common (block, teamText)
 import Dfreview.Agent.Wire (Call (..), isCut, jsonText, toolText)
+import Dfreview.Verify.Sources (Sources (..))
 import Dfreview.Workspace (Hit (..))
 import Test.Hspec
 
@@ -25,12 +27,20 @@ spec = describe "toolText and isCut" $ do
     toolText (call "read_milestone" []) milestone `shouldBe` jsonText milestone
 
   it "cuts a long answer at 200,000 characters and asks the model to narrow the request" $ do
-    let listed = object ["repo" .= ("acme/big" :: Text), "paths" .= ["packages/app/src/module" <> T.pack (show n) <> "/index.ts" | n <- [1 .. 30_000 :: Int]]]
-    afterCut (call "list_files" [("repo", "acme/big"), ("prefix", "")]) listed `shouldBe` Just "\n[The answer was cut here. Narrow the request.]"
+    let listed = filesAnswer noSources{sourceFiles = const (Just ["packages/app/src/module" <> show n <> "/index.ts" | n <- [1 .. 30_000 :: Int]])} "acme/big" ""
+    afterCut (call "list_files" [("repo", "acme/big"), ("prefix", "")]) listed `shouldBe` Just "\\n</data>\n[The answer was cut here. Narrow the request.]"
 
   it "closes a data block that the cut left open" $ do
     let found = searchAnswer "s1" [Hit{hitPath = "public/app.min.js", hitLine = 1, hitText = T.replicate 900_000 "x"}]
     afterCut (call "search_code" [("repo", "acme/widget"), ("words", "x")]) found `shouldBe` Just "\\n</data>\n[The answer was cut here. Narrow the request.]"
+
+  it "closes no data block when the last one ended before the cut" $ do
+    let listed = toJSON [block "team" "v1.0.0", T.replicate 300_000 "x"]
+    afterCut (call "github_releases" [("repo", "acme/widget")]) listed `shouldBe` Just "\n[The answer was cut here.]"
+
+  it "asks the model to narrow a request that gives a range of lines" $ do
+    let lines' = object ["lines" .= block "code" (T.replicate 300_000 "x")]
+    afterCut (call "read_file" [("repo", "acme/widget"), ("path", "public/app.min.js"), ("start_line", "1"), ("end_line", "")]) lines' `shouldBe` Just "\\n</data>\n[The answer was cut here. Narrow the request.]"
 
   it "says only that an answer was cut when its call takes nothing that asks for less" $ do
     let report = object ["comments" .= [object ["id" .= (1 :: Int), "body" .= teamLines 3_000]]]
