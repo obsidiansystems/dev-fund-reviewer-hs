@@ -39,7 +39,7 @@ sheetCommand :: Parser (IO ())
 sheetCommand =
   hsubparser
     ( command "blind" (info blindP (progDesc "Write step 1: the criteria and delivery links, without the bot's verdicts"))
-        <> command "reveal" (info revealP (progDesc "Write step 2: the bot's lines, from a complete step 1"))
+        <> command "reveal" (info revealP (progDesc "Write step 2: the bot's lines, from a complete step 1 whose sha256 a comment on GitHub holds; without --published, print that sha256"))
     )
   where
     blindP =
@@ -48,9 +48,13 @@ sheetCommand =
         <*> strOption (long "out" <> metavar "FILE" <> help "Where step 1 goes")
     revealP =
       runReveal
-        <$> strOption (long "run" <> metavar "DIR" <> help "The run folder of one milestone")
-        <*> strOption (long "step1" <> metavar "FILE" <> help "The completed step 1")
-        <*> strOption (long "out" <> metavar "FILE" <> help "Where step 2 goes")
+        <$> strOption (long "step1" <> metavar "FILE" <> help "The completed step 1")
+        <*> optional
+          ( (,,)
+              <$> strOption (long "published" <> metavar "URL" <> help "The comment on GitHub that holds step 1's sha256; without it, the sha256 is printed")
+              <*> strOption (long "run" <> metavar "DIR" <> help "The run folder of one milestone")
+              <*> strOption (long "out" <> metavar "FILE" <> help "Where step 2 goes")
+          )
 
 scoreCommand :: Parser (IO ())
 scoreCommand =

@@ -1,36 +1,27 @@
 -- | MS-FILES, MS-LICENSE and MS-CI: the repository paths the delivery report
 -- names, a license file and the project's own CI, at each delivered commit.
 -- The three are read from the same delivered tree and reported together.
-module Dfreview.Checks.Files (fileChecks) where
+module Dfreview.Checks.Files (fileChecks, pathChecks, licenseChecks) where
 
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Ci (ciChecks)
-import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, unreadRepos)
 import Dfreview.Checks.Paths (candidatePaths, licenseFile, pathInFiles)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (codeSpans, ownText)
 import Dfreview.Text (plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
-import Dfreview.Workspace (workspaceFiles)
 
 -- | The file, license and CI checks of the delivery.
 fileChecks :: CheckInput -> IO [Check]
 fileChecks input = do
-  let readable = readableTrees input
+  let trees = deliveredTrees input
       paths = reportPaths input
   ci <- ciChecks input
-  pure (pathChecks (inputRules input) paths readable <> licenseChecks (inputRules input) readable <> ci)
-
--- | The delivered repositories whose files could be read, each with them.
-readableTrees :: CheckInput -> [(Target, [FilePath])]
-readableTrees input =
-  [ (target, files)
-  | target <- contextTargets (inputContext input)
-  , Just files <- [workspaceFiles (inputWorkspace input) (targetRepo target)]
-  ]
+  pure (pathChecks (inputRules input) paths (inputUnresolved input) trees <> licenseChecks (inputRules input) trees <> ci)
 
 -- | The paths the report names in code spans.
 reportPaths :: CheckInput -> [Text]
@@ -43,17 +34,22 @@ reportPaths input =
 
 -- | The paths named in the report, split into those a delivered tree holds
 -- and those it does not. A path may be written with the repository name in
--- front; that prefix is not part of the path in the tree.
-pathChecks :: Rules -> [Text] -> [(Target, [FilePath])] -> [Check]
-pathChecks _ _ [] = []
-pathChecks rules named trees
+-- front; that prefix is not part of the path in the tree. While a delivered
+-- tree could not be read, or the cited version of a delivered repository
+-- could not be looked up, a path the others do not hold may be in it, so
+-- it is unverified rather than missing.
+pathChecks :: Rules -> [Text] -> [Text] -> [(Target, Maybe [FilePath])] -> [Check]
+pathChecks _ _ _ [] = []
+pathChecks rules named unresolved trees
   | null named = []
-  | otherwise = passChecks <> failChecks
+  | otherwise = passChecks <> failChecks <> unreadChecks
   where
+    readable = [(target, files) | (target, Just files) <- trees]
+    unread = unreadRepos trees unresolved
     found = [path | path <- named, holds path]
     missing = [path | path <- named, not (holds path)]
-    holds path = any (\(_, files) -> pathInFiles files (stripRepoPrefix path trees)) trees
-    at = deliveredAt trees
+    holds path = any (\(_, files) -> pathInFiles files (stripRepoPrefix path readable)) readable
+    at = deliveredAt readable
     passChecks =
       [ check rules "MS-FILES" Pass (plural (length found) "path") (mentioned found <> " found in " <> at <> ".")
       | not (null found)
@@ -67,7 +63,7 @@ pathChecks rules named trees
             ( "The delivery report names "
                 <> mentioned missing
                 <> ", which "
-                <> (if length missing == 1 then "is" else "are")
+                <> isAre
                 <> " not in "
                 <> at
                 <> "."
@@ -76,7 +72,20 @@ pathChecks rules named trees
           { checkCode = Just Absent
           }
       | not (null missing)
+      , null unread
       ]
+    unreadChecks =
+      [ check rules "MS-FILES" Unverified (plural (length missing) "path" <> " not known") $
+          "The delivery report names "
+            <> mentioned missing
+            <> (if null readable then "" else ", which " <> isAre <> " not in " <> at)
+            <> "; the delivered code of "
+            <> sentenceList unread
+            <> " could not be read."
+      | not (null missing)
+      , not (null unread)
+      ]
+    isAre = if length missing == 1 then "is" else "are"
 
 deliveredAt :: [(Target, [FilePath])] -> Text
 deliveredAt trees =
@@ -91,11 +100,14 @@ stripRepoPrefix path trees =
   where
     prefixOf prefix text = (prefix <> "/") `T.isPrefixOf` text
 
--- | The root license file of each delivered tree.
-licenseChecks :: Rules -> [(Target, [FilePath])] -> [Check]
+-- | The root license file of each delivered tree; unverified for a tree
+-- that could not be read.
+licenseChecks :: Rules -> [(Target, Maybe [FilePath])] -> [Check]
 licenseChecks rules trees = concatMap one trees
   where
-    one (target, files) =
+    one (target, Nothing) =
+      [check rules "MS-LICENSE" Unverified (targetRepo target) ("The delivered code of " <> targetRepo target <> " at " <> T.take 12 (targetSha target) <> " could not be read.")]
+    one (target, Just files) =
       let repo = targetRepo target
           short = T.take 12 (targetSha target)
        in case licenseFile files of

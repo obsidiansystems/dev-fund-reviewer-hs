@@ -2,7 +2,7 @@
 -- not pass, grouped by severity, each with its finding id; then the other
 -- checks in folds of their own, so every check has a line and the
 -- findings stay at the top.
-module Dfreview.Post.Render.Checks (findingsSection) where
+module Dfreview.Post.Render.Checks (findingsSection, checkGroup, checkWords) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -28,36 +28,48 @@ findingsSection review = heading <> [""] <> failedLines <> folds
     failed = [c | c <- checks, checkStatus c == Fail]
     unverified = [c | c <- checks, checkStatus c == Unverified]
     passed = [c | c <- checks, checkStatus c == Pass]
-    heading = ["### Findings from the code checks (" <> T.pack (show (length failed)) <> ")"]
+    heading = ["### " <> findingsTitle <> " (" <> T.pack (show (length failed)) <> ")"]
     failedLines
       | null failed = [if null unverified then "No failed checks." else "No findings.", ""]
       | otherwise = concatMap group [Blocker, Major, Minor, Info] <> [""]
     group severity = case [c | c <- failed, checkSeverity c == severity] of
       [] -> []
-      group' -> ["**" <> severityWord severity <> "**", ""] <> map findingLine group'
-    folds = fold "Checks that could not finish" unverified <> fold "Passed checks" passed
-    fold title cs
-      | null cs = []
-      | otherwise =
-          ["<details><summary>" <> title <> " (" <> T.pack (show (length cs)) <> ")</summary>", ""]
-            <> map foldLine cs
-            <> ["", "</details>", ""]
+      group' -> ["**" <> severityWord severity <> "**", ""] <> map line group'
+    folds = fold unverified <> fold passed
+    fold [] = []
+    fold cs@(c : _) =
+      ["<details><summary>" <> checkGroup c <> " (" <> T.pack (show (length cs)) <> ")</summary>", ""]
+        <> map line cs
+        <> ["", "</details>", ""]
+    line check = "- `" <> findingId check <> "` " <> checkWords check
 
--- | A finding's line: its id, its detail, and the rule it failed.
-findingLine :: Check -> Text
-findingLine check =
-  "- `" <> findingId check <> "` " <> sentence (plain 900 (checkDetail check)) <> ruleOf check
+-- | The section's title, before its count of findings.
+findingsTitle :: Text
+findingsTitle = "Findings from the code checks"
 
--- | A check in a fold: its id, its subject and its detail.
-foldLine :: Check -> Text
-foldLine check =
-  "- `"
-    <> findingId check
-    <> "` **"
-    <> plain 140 (checkSubject check)
-    <> ".** "
-    <> sentence (plain 400 (checkDetail check))
-    <> ruleOf check
+-- | The group a check's line stands in, in the words of the headings that
+-- name it, without their counts: the section's title and the severity of
+-- a finding, or the title of the fold of any other check. The grader's
+-- sheet shows them before the line ("Dfreview.Eval.Sheet.Reveal").
+checkGroup :: Check -> Text
+checkGroup check = case checkStatus check of
+  Fail -> findingsTitle <> ", " <> severityWord (checkSeverity check)
+  Unverified -> "Checks that could not finish"
+  Pass -> "Passed checks"
+
+-- | A check's words after its id, as its line shows them: a finding's
+-- detail and the rule it failed; in a fold, the check's subject, its
+-- detail and its rule. The grader's sheet shows a check in these words
+-- ("Dfreview.Eval.Sheet.Reveal").
+checkWords :: Check -> Text
+checkWords check
+  | checkStatus check == Fail = sentence (plain 900 (checkDetail check)) <> ruleOf check
+  | otherwise =
+      "**"
+        <> plain 140 (checkSubject check)
+        <> ".** "
+        <> sentence (plain 400 (checkDetail check))
+        <> ruleOf check
 
 -- | The rule a check failed, as a tool rule.
 ruleOf :: Check -> Text

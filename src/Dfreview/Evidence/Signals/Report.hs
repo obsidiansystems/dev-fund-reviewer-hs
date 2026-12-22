@@ -21,6 +21,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Delivered (linkCitations)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Link (..), links)
 import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI)
@@ -34,17 +35,22 @@ import Dfreview.Types.Milestone (Context (..), Proposal (..), Spec (..), Target 
 -- commit for it, still counts as named when a later comment gives a
 -- version for it, the report links a pull request into it, or a full
 -- commit hash stands in the same paragraph as its name.
+-- A link to it at a branch, such as @main@, is no fixed version, but it
+-- is not missing evidence either: such a repository is not listed as
+-- missing, and if no other is left the answer is 'CannotTell'.
 namedVersion :: Facts -> Answer
 namedVersion facts
   | null targets && matches packageClaimPattern text = Yes "the package versions"
   | null targets && matches (pullInto "[\\w.-]+/[\\w.-]+") text = Yes "the pull requests, which fix the version"
   | null targets = CannotTell
-  | null unnamed = Yes (sentenceList (map targetRepo targets) <> " at the delivered versions")
+  | null unpinned = Yes (sentenceList (map targetRepo targets) <> " at the delivered versions")
+  | null unnamed = CannotTell
   | otherwise = No (T.unwords ["No fixed version is named for " <> repo <> "." | repo <- unnamed])
   where
     targets = contextTargets (factsContext facts)
     text = allText facts
-    unnamed = [targetRepo target | target <- targets, targetGuessed target, not (namedElsewhere (targetRepo target))]
+    unpinned = [targetRepo target | target <- targets, targetGuessed target, not (namedElsewhere (targetRepo target))]
+    unnamed = [repo | repo <- unpinned, not (linkedAtBranch repo text)]
     namedElsewhere repo =
       versionInLater repo (laterText facts)
         || matches (pullInto (literal repo)) text
@@ -88,6 +94,20 @@ shaBeside repo text = any both (T.splitOn "\n\n" text)
     both paragraph = matches shaPattern paragraph && matches (regexI ("\\b" <> literal repo <> "\\b")) paragraph
     -- a full stop may end the sentence, but not continue a file name
     shaPattern = regex "(?<![\\w/.-])[0-9a-f]{40}(?![\\w/-]|\\.\\w)"
+
+-- | Whether the text links the repository at a branch: to a folder, a
+-- file, a file's raw or blame view, a commit or the commits at a ref,
+-- in a link from which the code checks would try no tag or commit
+-- ('linkCitations'). Nothing the review reads lists the repository's
+-- branches, so any such ref counts as a branch. A tag not named like a
+-- version, such as @m3@, counts as one too; it is not missing evidence
+-- either.
+linkedAtBranch :: Text -> Text -> Bool
+linkedAtBranch repo text = any (atBranch . linkUrl) (links text)
+  where
+    atBranch url = matches atRef url && null (linkCitations url)
+    -- the views of code that put a ref right after their name
+    atRef = regexI ("^(?:https?://)?(?:www\\.)?github\\.com/" <> literal repo <> "/(?:tree|blob|blame|raw|commit|commits)/\\w")
 
 -- | The evidence states of the criteria: any with none, or any the map
 -- left undecided. A criterion that says how the Fund decides is not
