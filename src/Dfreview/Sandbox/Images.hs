@@ -207,15 +207,16 @@ taggedId pin answer = do
 
 -- | The id this Docker gives a pinned image, or 'Nothing' when it does not
 -- have it: the classic image store knows the image by its pinned id, and
--- either store has it under its pinned tag with its pinned identity.
+-- either store has it under its pinned tag with its pinned identity. The
+-- tag is looked up only when no image has the id.
 findImage :: Pin -> IO (Maybe Text)
 findImage pin = do
   byId <- output (cmd "docker" ["image", "inspect", "--format", "{{.Id}}", T.unpack (pinId pin)])
-  byTag <- output (cmd "docker" ["image", "inspect", T.unpack (pinTag pin)])
-  pure $
-    if byId == Just (pinId pin)
-      then byId
-      else byTag >>= decodeStrict' . TE.encodeUtf8 >>= taggedId pin
+  if byId == Just (pinId pin)
+    then pure byId
+    else do
+      byTag <- output (cmd "docker" ["image", "inspect", T.unpack (pinTag pin)])
+      pure (byTag >>= decodeStrict' . TE.encodeUtf8 >>= taggedId pin)
 
 -- | The ids this Docker gives the two pinned images, or which of them it
 -- does not have.
