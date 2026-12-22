@@ -8,6 +8,13 @@ module Dfreview.Checks.Url
   , linkRepo
   , needsRefNames
   , splitRef
+  , pathParts
+
+    -- * The repository of an address
+  , afterHost
+  , repoOf
+  , sameRepo
+  , linksInto
   ) where
 
 import Data.Char (isHexDigit)
@@ -98,7 +105,7 @@ splitRef folder parts names
       [] -> Left "where the link's ref ends is not known: no branch or tag of the repository starts the link's path, and it does not start with a commit hash"
       _ -> Left "where the link's ref ends is not known: the link's path starts with more than one branch or tag of the repository"
   where
-    refAt k = (T.intercalate "/" (take k parts), T.intercalate "/" (drop k parts))
+    refAt k = (joinPath (take k parts), joinPath (drop k parts))
 
 -- | The last part of a file or folder link that its ref can take: a file
 -- link leaves its file's name to the path.
@@ -120,7 +127,7 @@ classifyLink raw
   | otherwise = case schemeOf url of
       Nothing -> LinkSkip "a link with no address"
       Just (host, path, fragment) ->
-        let segments = map decodeSegment (nonEmpty (T.splitOn "/" path))
+        let segments = map decodeSegment (pathParts path)
          in kindOf (stripWww host) segments fragment
   where
     url = T.strip raw
@@ -148,6 +155,41 @@ stripWww :: Text -> Text
 stripWww host = fromMaybe lowered (T.stripPrefix "www." lowered)
   where
     lowered = T.toLower host
+
+-- | What follows the host of a GitHub address, or 'Nothing' for any other
+-- text. The scheme may be left out and the host may start with @www.@;
+-- neither is read with case.
+afterHost :: Text -> Maybe Text
+afterHost text
+  | stripWww host == "github.com" = Just (T.drop 1 rest)
+  | otherwise = Nothing
+  where
+    (host, rest) = T.breakOn "/" (dropScheme text)
+
+-- | The @owner/repo@ of a GitHub address, or 'Nothing' for any other text.
+--
+-- A link may end the repository's name with @.git@, which is not part of
+-- the name. A full stop after the address ends the sentence and is not
+-- part of the name either, and nor are a query and a fragment.
+repoOf :: Text -> Maybe Text
+repoOf url = do
+  path <- afterHost url
+  case T.splitOn "/" (address path) of
+    (owner : repo : _)
+      | isName owner && isName repo -> Just (owner <> "/" <> stripGit repo)
+    _ -> Nothing
+  where
+    address = T.dropWhileEnd (== '.') . T.takeWhile (`notElem` ("?#" :: String)) . T.dropWhile (== '/')
+    isName part = not (T.null part) && not (T.any (\c -> c `elem` ("%\\ " :: String)) part)
+    stripGit r = if ".git" `T.isSuffixOf` r then T.dropEnd 4 r else r
+
+-- | Whether two @owner/repo@ names are the same repository, without case.
+sameRepo :: Text -> Text -> Bool
+sameRepo a b = T.toLower a == T.toLower b
+
+-- | The links into a repository, its name read without case.
+linksInto :: Text -> [Text] -> [Text]
+linksInto repo = filter (maybe False (sameRepo repo) . repoOf)
 
 kindOf :: Text -> [Text] -> Text -> LinkKind
 kindOf host segments fragment =
@@ -192,7 +234,7 @@ kindOf host segments fragment =
 
     -- the query names no file, and the file's name is written with
     -- percent escapes
-    fileParts = map percentDecoded . nonEmpty . T.splitOn "/" . T.takeWhile (/= '?') . joinPath
+    fileParts = map percentDecoded . pathParts . T.takeWhile (/= '?') . joinPath
 
     registryKind make word (word' : name : version : _)
       | word' == word
@@ -206,8 +248,9 @@ kindOf host segments fragment =
 joinPath :: [Text] -> Text
 joinPath = T.intercalate "/"
 
-nonEmpty :: [Text] -> [Text]
-nonEmpty = filter (not . T.null)
+-- | The parts of a path between its slashes, empty ones left out.
+pathParts :: Text -> [Text]
+pathParts = filter (not . T.null) . T.splitOn "/"
 
 readSome :: Text -> Maybe Int
 readSome = readMaybe . T.unpack

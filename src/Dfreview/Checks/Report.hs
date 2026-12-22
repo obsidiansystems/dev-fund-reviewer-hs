@@ -9,9 +9,9 @@ module Dfreview.Checks.Report
   , pickReport
   , laterComments
   , toReport
+  , linksOfReport
   ) where
 
-import Control.Monad (mfilter)
 import Data.List (sortOn)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -61,19 +61,14 @@ looksLikeReport body =
     body' = ownText body
     webLinks text = length [linkUrl link | link <- links text, isWeb (linkUrl link)]
 
--- | A comment as the review reads it, with the time its text last changed:
--- a timestamp GitHub writes is only an edit when it is more than a second
--- after the creation, since GitHub rounds some to the same second.
+-- | A comment as the review reads it, with the time its text last changed.
 toReport :: Comment -> ReportComment
 toReport Comment{commentId, commentAuthor, commentCreatedAt, commentUpdatedAt, commentUrl, commentBody} =
   ReportComment
     { reportId = commentId
     , reportAuthor = T.toLower commentAuthor
     , reportCreatedAt = commentCreatedAt
-    , reportEditedAt =
-        if diffUTCTime commentUpdatedAt commentCreatedAt > 1
-          then Just commentUpdatedAt
-          else Nothing
+    , reportEditedAt = editSince commentCreatedAt commentUpdatedAt
     , reportUrl = commentUrl
     , reportBody = commentBody
     }
@@ -86,10 +81,23 @@ issueToReport bodyEdited Issue{issueAuthor, issueCreatedAt, issueUrl, issueBody}
     { reportId = 0
     , reportAuthor = T.toLower issueAuthor
     , reportCreatedAt = issueCreatedAt
-    , reportEditedAt = mfilter (\edited -> diffUTCTime edited issueCreatedAt > 1) bodyEdited
+    , reportEditedAt = bodyEdited >>= editSince issueCreatedAt
     , reportUrl = issueUrl
     , reportBody = issueBody
     }
+
+-- | The time a text last changed, when that was an edit: a timestamp
+-- GitHub writes is only an edit when it is more than a second after the
+-- creation, since GitHub rounds some to the same second.
+editSince :: UTCTime -> UTCTime -> Maybe UTCTime
+editSince created changed
+  | diffUTCTime changed created > 1 = Just changed
+  | otherwise = Nothing
+
+-- | The links of one report comment, in the order its text holds them.
+-- Links inside text the comment quotes from someone else are left out.
+linksOfReport :: ReportComment -> [Text]
+linksOfReport = map linkUrl . links . ownText . reportBody
 
 -- | A comment that reads as a delivery report of the grantee: long enough
 -- to be a report, in its own words, with a delivery word and a link, and

@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.AsOf (asOfCutoff, bodyEditedAt, issueAsOf)
-import Dfreview.Checks.Report (laterComments, pickReport)
+import Dfreview.Checks.Report (laterComments, linksOfReport, pickReport)
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, upstreamOwners)
 import Dfreview.Config (fundRepo, rootFile)
 import Dfreview.Config.Limits (ReadLimits, limitsReads)
@@ -24,7 +24,6 @@ import Dfreview.Evidence.Checklist (Checklist (..), loadChecklist)
 import Dfreview.Fingerprint (reportHash)
 import Dfreview.GitHub (Comment (..), GhError, GitHub, Issue (..), describeError, getComments, getIssue)
 import Dfreview.Job.Env (Env (..))
-import Dfreview.Markdown (linkUrl, links, ownText)
 import Dfreview.Spec (loadSpec)
 import Dfreview.Types.Milestone
   ( IssueRef (..)
@@ -239,11 +238,6 @@ reportTimeOf reports _ = maximum (map reportTime reports)
 noReportNote :: [ReportComment] -> [Text]
 noReportNote [] = ["The issue holds no delivery report."]
 noReportNote _ = []
-
--- | The links of one report comment, in the order its text holds them.
--- Links inside text the comment quotes from someone else are left out.
-linksOfReport :: ReportComment -> [Text]
-linksOfReport = map linkUrl . links . ownText . reportBody
 
 -- | The proposal text the criteria were read from, if a proposal was read.
 proposalTextOf :: Spec -> Text

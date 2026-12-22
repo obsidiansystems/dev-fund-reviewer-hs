@@ -29,7 +29,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.Config (fundRepo)
-import Dfreview.GitHub (Comment (..), GitHub, Issue (..), describeError, ghGraphql)
+import Dfreview.GitHub (Comment (..), GhError, GitHub, Issue (..), describeError, ghGraphql)
 import Dfreview.Text (plural)
 
 -- | One revision of a comment, as GraphQL lists it. The first is the text
@@ -218,7 +218,7 @@ issueAsOf gh (Just cutoff) issue
   | issueCreatedAt issue > cutoff =
       fail ("issue #" <> show (issueNumber issue) <> " was opened after the cutoff")
   | otherwise = do
-      answer <- ghGraphql gh issueEditsQuery (editsVariables issue)
+      answer <- issueEdits gh issue
       pure $ case answer of
         Left err ->
           ( issue{issueBody = ""}
@@ -231,15 +231,14 @@ issueAsOf gh (Just cutoff) issue
 -- stands in, cut at the cutoff: it is never earlier than the last edit.
 bodyEditedAt :: GitHub -> Maybe UTCTime -> Issue -> IO (Maybe UTCTime)
 bodyEditedAt gh cutoff issue = do
-  answer <- ghGraphql gh issueEditsQuery (editsVariables issue)
+  answer <- issueEdits gh issue
   pure $ case answer of
     Left _ -> Just (maybe id min cutoff (issueUpdatedAt issue))
     Right edits -> lastEditAt cutoff edits
 
--- | The variables of 'issueEditsQuery' for an issue of the Fund's
--- repository.
-editsVariables :: Issue -> Value
-editsVariables issue = object ["owner" .= owner, "name" .= repo, "number" .= issueNumber issue]
+-- | What GitHub records of the edits of an issue of the Fund's repository.
+issueEdits :: GitHub -> Issue -> IO (Either GhError IssueEdits)
+issueEdits gh issue = ghGraphql gh issueEditsQuery (object ["owner" .= owner, "name" .= repo, "number" .= issueNumber issue])
   where
     (owner, repo) = splitRepo fundRepo
 

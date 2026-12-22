@@ -8,8 +8,6 @@ module Dfreview.Checks.Repos
     reposOf
   , isCodeLink
   , codeRepos
-  , repoOf
-  , sameRepo
   , githubPath
   , Upstreams
   , upstreamOwners
@@ -24,6 +22,7 @@ import Data.List (nub, nubBy)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Url (afterHost, linksInto, pathParts, repoOf, sameRepo)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..), readReposPerReport)
 import Dfreview.Markdown (codeSpans)
@@ -48,7 +47,7 @@ codeViews = ["tree", "blob", "blame", "raw", "commit", "commits", "releases", "t
 isCodeLink :: Text -> Bool
 isCodeLink url = case repoOf url of
   Nothing -> False
-  Just _ -> case filter (not . T.null) (T.splitOn "/" (githubPath url)) of
+  Just _ -> case pathParts (githubPath url) of
     [_owner, _repo] -> True
     (_owner : _repo : view : _) -> view `elem` codeViews
     _ -> False
@@ -56,46 +55,7 @@ isCodeLink url = case repoOf url of
 -- | The repositories a report links as code, in order of first appearance,
 -- never the Fund's own.
 codeRepos :: [Text] -> [Text]
-codeRepos reportLinks = filter (not . isFund) (reposOf (T.intercalate "\n" (filter isCodeLink reportLinks)))
-  where
-    isFund repo = T.toLower repo == T.toLower fundRepo
-
-dropScheme :: Text -> Text
-dropScheme text
-  | T.toLower (T.take 7 text) == "http://" = T.drop 7 text
-  | T.toLower (T.take 8 text) == "https://" = T.drop 8 text
-  | otherwise = text
-
--- | The @owner/repo@ of a GitHub address, or 'Nothing' for any other text.
---
--- A link may end the repository's name with @.git@, which is not part of
--- the name. A full stop after the address ends the sentence and is not
--- part of the name either, and nor are a query and a fragment.
-repoOf :: Text -> Maybe Text
-repoOf url = do
-  path <- afterHost url
-  case T.splitOn "/" (address path) of
-    (owner : repo : _)
-      | isName owner && isName repo -> Just (owner <> "/" <> stripGit repo)
-    _ -> Nothing
-  where
-    address = T.dropWhileEnd (== '.') . T.takeWhile (`notElem` ("?#" :: String)) . T.dropWhile (== '/')
-    isName part = not (T.null part) && not (T.any (\c -> c `elem` ("%\\ " :: String)) part)
-    stripGit r = if ".git" `T.isSuffixOf` r then T.dropEnd 4 r else r
-
--- | What follows the host of a GitHub address, or 'Nothing' for any other
--- text. The scheme may be left out and the host may start with @www.@;
--- neither is read with case.
-afterHost :: Text -> Maybe Text
-afterHost text
-  | T.toLower host `elem` ["github.com", "www.github.com"] = Just (T.drop 1 rest)
-  | otherwise = Nothing
-  where
-    (host, rest) = T.breakOn "/" (dropScheme text)
-
--- | Whether two @owner/repo@ names are the same repository, without case.
-sameRepo :: Text -> Text -> Bool
-sameRepo a b = T.toLower a == T.toLower b
+codeRepos reportLinks = filter (not . sameRepo fundRepo) (reposOf (T.intercalate "\n" (filter isCodeLink reportLinks)))
 
 -- | The path of a GitHub address, without its scheme and host, without
 -- case for lookup.
@@ -192,15 +152,15 @@ deliveredRepos
 deliveredRepos upstreams proposal issueBody reportLinks grantees = filter isDelivered linked
   where
     linked = codeRepos reportLinks
+    outsideUpstream = filter (not . isUpstream upstreams) linked
     owners = grantees <> proposalOwners proposal
-    linkedBy kind = map T.toLower (mapMaybe repoOf (filter kind reportLinks))
-    alone repo = map T.toLower linked == [T.toLower repo]
-    aloneBesideUpstream repo = [T.toLower other | other <- linked, not (isUpstream upstreams other)] == [T.toLower repo]
     isDelivered repo
       | isUpstream upstreams repo =
-          inProposal proposal issueBody repo || ownerIn grantees repo || alone repo
+          inProposal proposal issueBody repo || ownerIn grantees repo || linked == [repo]
       | otherwise =
-          ownerIn owners repo || T.toLower repo `elem` linkedBy pinsVersion || (aloneBesideUpstream repo && T.toLower repo `elem` linkedBy linksFile)
+          ownerIn owners repo || any pinsVersion intoRepo || (outsideUpstream == [repo] && any linksFile intoRepo)
+      where
+        intoRepo = linksInto repo reportLinks
 
 -- | The repositories a review reads, at most the limit; the rest are not
 -- checked. The first linked are kept, so the report's order decides.

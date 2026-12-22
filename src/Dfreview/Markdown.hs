@@ -9,6 +9,7 @@
 module Dfreview.Markdown
   ( Link (..)
   , links
+  , lineOfLink
   , Heading (..)
   , headings
   , Row (..)
@@ -65,6 +66,12 @@ links text =
   , LINK url _ <- [typeOf node]
   , let label = T.strip (inlineText (childrenOf node))
   ]
+
+-- | The line of a text on which one of its links starts.
+lineOfLink :: Text -> Link -> Text
+lineOfLink text link = case drop (linkLine link - 1) (T.splitOn "\n" text) of
+  (line : _) -> line
+  [] -> ""
 
 -- | The nodes a reader can follow: everything but the inside of an image.
 followable :: Node -> [Node]

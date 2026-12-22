@@ -9,30 +9,28 @@ module Dfreview.Checks.Links (linkChecks, notCheckedDetail, pullVerdict, issueSt
 
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.List (find)
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime)
 import Dfreview.Checks.Delivered (noSuchRef)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Paths (exactPathInFiles)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, needsRefNames, splitRef)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, needsRefNames, pathParts, splitRef)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (GhError (..), GitHub, Issue (..), Pull (..), PullState (..), describeError, getIssue, getPull, ghExists, ghGet)
-import Dfreview.Http (Response (..), httpGet)
-import Dfreview.Markdown (Link (..), links, ownText)
+import Dfreview.Http (Response (..), escapedPart, httpGet)
+import Dfreview.Markdown (Link (..), lineOfLink, links, ownText)
 import Dfreview.Regex (Regex, matches, regexI)
 import Dfreview.Registry (versionHistory)
-import Dfreview.Text (day, lineRange, plural)
+import Dfreview.Text (day, plural)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), reportTime)
 import Dfreview.Workspace (workspaceFiles)
 import GHC.Clock (getMonotonicTime)
-import Network.HTTP.Types.URI (urlEncode)
 
 -- | The longest the links of one report are opened: ten minutes, so that
 -- 80 slow links, the archives and the build end within the checks job's
@@ -93,7 +91,7 @@ linkCheck input comment (link, kind)
 -- branches and tags tell where it ends, and until they do the link is not read.
 fileCheck :: CheckInput -> Link -> Text -> Bool -> Text -> Text -> IO [Check]
 fileCheck input link repo folder first rest = do
-  let parts = first : filter (not . T.null) (T.splitOn "/" rest)
+  let parts = first : pathParts rest
   names <- if needsRefNames folder parts then refNames (inputGitHub input) repo first else pure (Right [])
   case splitRef folder parts <$> names of
     Left GhNotFound -> pure [notShown input link]
@@ -108,7 +106,7 @@ refNames :: GitHub -> Text -> Text -> IO (Either GhError [Text])
 refNames gh repo start = fmap concat . sequence <$> mapM named ["heads", "tags"]
   where
     named space =
-      fmap (mapMaybe (T.stripPrefix ("refs/" <> space <> "/") . refAnswerName)) <$> ghGet gh ("repos/" <> repo <> "/git/matching-refs/" <> space <> "/" <> escaped start)
+      fmap (mapMaybe (T.stripPrefix ("refs/" <> space <> "/") . refAnswerName)) <$> ghGet gh ("repos/" <> repo <> "/git/matching-refs/" <> space <> "/" <> escapedPart start)
 
 -- | A ref as GitHub lists it, by its whole name, such as @refs/heads/main@.
 newtype RefAnswer = RefAnswer {refAnswerName :: Text}
@@ -156,7 +154,7 @@ pullCheck input comment link repo number = do
       let (status, detail) = pullVerdict (reportTime comment) said (pullState pull) (pullClosedAt pull)
        in [finding input link status detail Nothing]
   where
-    said = fromMaybe "" (lineRange (linkLine link) (linkLine link) (ownText (reportBody comment)))
+    said = lineOfLink (ownText (reportBody comment)) link
 
 -- | What a cited pull request shows, from when the comment that cites it
 -- was posted or last changed, the line it stands on, its state and when it
@@ -210,29 +208,29 @@ existsCheck input link kind path = do
   answer <- case (kind, found) of
     (LinkRelease repo tag, Right False) -> ghExists (inputGitHub input) ("repos/" <> repo <> "/git/ref/tags/" <> tag)
     _ -> pure found
-  case answer of
-    Left err | not (noSuchRef err) -> pure [unread input link (describeError err)]
-    Right True -> pure [finding input link Pass "link opens" Nothing]
-    _ -> case kind of
+  opened input link missing answer
+  where
+    missing = case kind of
       LinkRepo _ -> pure [notShown input link]
-      _ -> maybe (pure [finding input link Fail "The delivery report cites it, but GitHub does not have it." (Just Absent)]) (gone input link) (linkRepo kind)
+      _ -> maybe (pure [absent input link]) (gone input link) (linkRepo kind)
+
+-- | The checks of a link from GitHub's answer whether it has the page: the
+-- ones given when it does not, or when the link's ref is no commit there.
+opened :: CheckInput -> Link -> IO [Check] -> Either GhError Bool -> IO [Check]
+opened input link missing = \case
+  Right True -> pure [finding input link Pass "link opens" Nothing]
+  Left err | not (noSuchRef err) -> pure [unread input link (describeError err)]
+  _ -> missing
 
 -- | A file or folder of a repository the review does not deliver.
 otherPath :: CheckInput -> Link -> Text -> Text -> Text -> IO [Check]
 otherPath input link repo ref path = do
   answer <- ghExists (inputGitHub input) address
-  case answer of
-    Right True -> pure [finding input link Pass "link opens" Nothing]
-    Left err | not (noSuchRef err) -> pure [unread input link (describeError err)]
-    _ -> gone input link repo
+  opened input link (gone input link repo) answer
   where
     address
-      | T.null path = "repos/" <> repo <> "/commits/" <> escaped ref
-      | otherwise = "repos/" <> repo <> "/contents/" <> T.intercalate "/" (map escaped (T.splitOn "/" path)) <> "?ref=" <> escaped ref
-
--- | One part of an address, with every character but @A-Za-z0-9-_.~@ escaped.
-escaped :: Text -> Text
-escaped = TE.decodeLatin1 . urlEncode True . TE.encodeUtf8
+      | T.null path = "repos/" <> repo <> "/commits/" <> escapedPart ref
+      | otherwise = "repos/" <> repo <> "/contents/" <> T.intercalate "/" (map escapedPart (T.splitOn "/" path)) <> "?ref=" <> escapedPart ref
 
 pageCheck :: CheckInput -> Link -> Text -> IO [Check]
 pageCheck input link repo = do
@@ -245,9 +243,13 @@ gone :: CheckInput -> Link -> Text -> IO [Check]
 gone input link repo = do
   shown <- ghExists (inputGitHub input) ("repos/" <> repo)
   pure $ case shown of
-    Left err -> [unread input link (describeError err)]
-    Right True -> [finding input link Fail "The delivery report cites it, but GitHub does not have it." (Just Absent)]
+    Right True -> [absent input link]
     Right False -> [notShown input link]
+    Left err -> [unread input link (describeError err)]
+
+-- | A page GitHub does not have, of a repository it shows.
+absent :: CheckInput -> Link -> Check
+absent input link = finding input link Fail "The delivery report cites it, but GitHub does not have it." (Just Absent)
 
 -- | A repository GitHub answers as one it does not have, as it answers a
 -- private one.

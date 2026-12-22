@@ -31,7 +31,7 @@ import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime)
-import Dfreview.Checks.Repos (repoOf, sameRepo)
+import Dfreview.Checks.Url (linksInto)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (GhError (..), GitHub (..), describeError, ghGet)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
@@ -99,7 +99,7 @@ citedRefs repo reportLinks reportText = foldl' keep [] (linkCitationsOf <> textC
     keep found ref
       | any ((== citedRefName ref) . citedRefName) found = found
       | otherwise = found <> [ref]
-    linkCitationsOf = concatMap linkCitations [link | link <- reportLinks, maybe False (sameRepo repo) (repoOf link)]
+    linkCitationsOf = concatMap linkCitations (linksInto repo reportLinks)
     textCitationsOf = [citation v ("tag " <> v) | v <- textVersions reportText]
 
 -- | What GitHub answered for a citation: the commit the ref points at, and

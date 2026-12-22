@@ -8,6 +8,7 @@ module Dfreview.Http
   , httpGet
   , httpGetWith
   , redirectTarget
+  , escapedPart
   , isPublicAddress
   ) where
 
@@ -24,6 +25,7 @@ import GHC.Clock (getMonotonicTime)
 import Network.HTTP.Client qualified as Client
 import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
 import Network.HTTP.Types (Header, hLocation, statusCode)
+import Network.HTTP.Types.URI (urlEncode)
 import Network.Socket (AddrInfo (..), SockAddr (..), defaultHints, getAddrInfo, hostAddress6ToTuple, hostAddressToTuple)
 import System.Timeout (timeout)
 
@@ -127,6 +129,10 @@ resolveLocation request location
       let scheme = if Client.secure request then "https://" else "http://"
           origin = scheme <> TE.decodeUtf8 (Client.host request)
        in if "/" `T.isPrefixOf` location then origin <> location else origin <> "/" <> location
+
+-- | One part of an address, with every character but @A-Za-z0-9-_.~@ escaped.
+escapedPart :: Text -> Text
+escapedPart = TE.decodeLatin1 . urlEncode True . TE.encodeUtf8
 
 -- | Whether every address a host name resolves to is a public one.
 isPublicHost :: Text -> IO Bool
