@@ -189,13 +189,17 @@ livePattern =
         <> noHost
         <> "| (?:(?:on|via|from|through|in|at|as) )?"
         <> package
-        <> "| under\\b| as open[- ]source)"
+        <> "|"
+        <> openCode
+        <> ")"
     )
   where
     noHost = article <> "(?:local ?net|local\\b|sandbox|docker|" <> codeHost <> ")"
     -- a registry, a code host or a package, which may also follow
     -- "publicly available" with no word between
     package = article <> "(?:" <> codeHost <> "|(?:packages?|crates?|librar(?:y|ies)|source code)\\b)"
+    -- the words for opening code: "under the MIT licence", "as open source"
+    openCode = " under\\b| as open[- ]source"
     -- an article or "its", adjectives, both or neither: "a public GitHub
     -- repository", "its own GitHub repository"
     article = "(?:an? |the |our |its |their )?(?:(?:public|private|open(?:[- ]source)?|official|shared|own) )*"
@@ -230,7 +234,9 @@ countAdoptersPattern =
   regexI
     ( "\\b"
         <> numeral
-        <> "\\+?\\s+(?:(?!(?:examples?|samples?|reference|demo)\\b)[\\w-]+\\s+){0,2}?("
+        <> "\\+?\\s+(?:(?!"
+        <> ownSamples
+        <> ")[\\w-]+\\s+){0,2}?("
         <> counted
         <> "(?:/"
         <> counted
@@ -243,6 +249,8 @@ countAdoptersPattern =
         <> "))?"
     )
   where
+    -- the delivery's own, which are no adopters
+    ownSamples = "(?:examples?|samples?|reference|demo)\\b"
     counted =
       "(?:adopters?|evaluators?|users?|teams?|projects?|companies|organi[sz]ations?"
         <> "|validators?|featured apps?|apps?|dapps?|integrators?|customers?|partners?)"
