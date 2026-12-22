@@ -19,7 +19,7 @@ import Data.Either (fromRight)
 import Data.List (sort, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -120,11 +120,10 @@ factsOf start checks evidence assess final publish =
 -- write, so a record that lists a write has it, also when a later write, a
 -- cc comment or a reaction, stopped with an error. A dry run lists the
 -- writes it would make and makes none, and without the writer's record
--- nothing says that it wrote.
+-- nothing says that it wrote. The record of a run that did not finish lists
+-- the failure's comment instead, and 'factsReviewed' is false for it.
 wroteReview :: Maybe PublishRecord -> Bool
-wroteReview published = case published of
-  Nothing -> False
-  Just record -> not (publishDryRun record) && (isNothing (publishError record) || not (null (publishWrites record)))
+wroteReview = maybe False (\record -> not (publishDryRun record) && not (null (publishWrites record)))
 
 -- | How a run ended, in words: the one word of the monthly counts.
 manifestOutcomeOf :: ManifestFacts -> Text

@@ -62,8 +62,9 @@ spec = do
             , publishError = Just "GitHub answered 403"
             }
 
-    it "says no when an error stopped the writer before its first write" $
+    it "says no when the writer wrote nothing, stopped by an error or with nothing to write" $ do
       wroteReview (Just refused) `shouldBe` False
+      wroteReview (Just refused{publishError = Nothing}) `shouldBe` False
 
     it "says yes when no write failed, and when only a write after the review's comment failed" $ do
       let posted = refused{publishWrites = ["the bot comment: posted comment 7"]}
