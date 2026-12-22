@@ -219,9 +219,17 @@ decodeYaml file yaml = case Yaml.decodeEither' (encodeUtf8 yaml) of
 
 -- | The environment variable that asks for the bot's own example lists in
 -- place of the Fund's. A local run and a check of the bot's own behaviour
--- both want it; a review of a real grant never does.
+-- both want it; a review of a real grant never does. Only the values
+-- 'exampleOnValues' turn it on.
 exampleListsEnv :: String
 exampleListsEnv = "DFREVIEW_EXAMPLE_LISTS"
+
+-- | The values of 'exampleListsEnv' that mean on. Anything else means off,
+-- @0@ and @false@ included: a switch that reads any non-empty value as on
+-- turns @DFREVIEW_EXAMPLE_LISTS=0@ into a real grant reviewed against the
+-- bot's own roster, which decides who counts as a reviewer and a champion.
+exampleOnValues :: [Text]
+exampleOnValues = ["1", "true", "yes", "on"]
 
 -- | The path of one list in the repository it is read from: the Fund's, under
 -- @.github/dev-fund-reviewer/@, or the bot's own examples under @fund/@.
@@ -241,7 +249,9 @@ listsFile example name
 loadFundLists :: Root -> GitHub -> IO (Either Text FundLists)
 loadFundLists root gh = do
   asked <- lookupEnv exampleListsEnv
-  let examples = maybe False (not . null) asked
+  let examples = case fmap (T.toLower . T.strip . T.pack) asked of
+        Just value -> value `elem` exampleOnValues
+        Nothing -> False
       source = if examples then ListsExamples (listsFile True "reviewers") else ListsFund
       readList name
         | not examples = ghRaw gh fundRepo "HEAD" (listsFile False name)
@@ -278,8 +288,17 @@ loadFundLists root gh = do
           answer <- readNamed path
           pure $ case answer of
             Right md -> Right (Just md)
-            Left GhNotFound -> Left ("reviewers.yml includes " <> path <> ", which is not in " <> fundRepo)
-            Left why -> Left (describeError why)
+            Left GhNotFound ->
+              Left $
+                "reviewers.yml includes "
+                  <> path
+                  <> ( if examples
+                         then
+                           ", which is neither beside the examples in fund/ nor in " <> fundRepo
+                         else
+                           ", which is not in " <> fundRepo
+                     )
+            Left why -> Left ("reviewers.yml includes " <> path <> ": " <> describeError why)
   tagging <- readList "tagging"
   grants <- readList "grantees"
   tags <- case tagging of
