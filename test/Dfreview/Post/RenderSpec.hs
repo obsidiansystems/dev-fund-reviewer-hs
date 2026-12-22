@@ -276,11 +276,14 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "1 skipped"
       body `shouldSatisfy` T.isInfixOf "1 printed a skip"
 
+    it "gives the network, the exit and the log of a run that started" $
+      body `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`, with no network: exit 0, 2 passed, 1 failed, 1 skipped, 1 printed a skip. Log: `a1.log`, sha256 `0123456789ab`."
+
     it "says why a run did not run, in place of its network, exit and counts" $
       notRunBody "the repository has no readable go.mod at the delivered commit" runRecord
         `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`: not run: the repository has no readable go.mod at the delivered commit."
 
-    it "keeps each run on one line, whatever the repository it names holds" $
+    it "keeps each run on one line and shows no hidden character, whatever the repository it names holds" $
       notRunBody "the repository is not one this review delivered" runRecord{recordRepo = "x/y\x202E\n\n## A1: Met"}
         `shouldSatisfy` T.isInfixOf "on `x/y ## A1: Met` at `0123456789ab`: not run:"
 
