@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Report (laterComments, looksLikeReport, pickReport)
+import Dfreview.Checks.Report (bodyIsReport, laterComments, looksLikeReport, pickReport)
 import Dfreview.GitHub (Comment (..), Issue (..))
 import Dfreview.Types.Milestone (ReportComment (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -69,6 +69,11 @@ spec = do
       looksLikeReport ("Originally posted by @someone\n" <> sampleReport) `shouldBe` False
     it "refuses a delivery word with no links" $
       looksLikeReport "We delivered the work. The evidence went to the committee." `shouldBe` False
+
+  describe "bodyIsReport" $
+    it "takes a grantee's body that reads as a report, and no one else's" $
+      map (bodyIsReport (== "acme")) [issue "Acme" sampleReport, issue "acme" "The milestone's list is here.", issue "stranger" sampleReport]
+        `shouldBe` [True, False, False]
 
   describe "pickReport" $ do
     let isGrantee login = login `elem` ["acme", "alice"]

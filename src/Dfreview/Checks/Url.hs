@@ -84,10 +84,11 @@ linkRepo = \case
 -- | Whether only the repository's branches and tags tell where a file or
 -- folder link's ref ends: the ref may take more than the link's first
 -- part, and that part is no full commit hash and not @HEAD@, which git
--- gives no branch as its name and GitHub reads as the default branch.
+-- gives no branch as its name and GitHub reads as the default branch. A
+-- path with a @.@ or @..@ part is left unread, whatever they are.
 needsRefNames :: Bool -> [Text] -> Bool
 needsRefNames folder parts = case parts of
-  first : _ -> lastRefEnd folder parts > 1 && not (isHash 40 first) && first /= "HEAD"
+  first : _ -> not (hasDotPart parts) && lastRefEnd folder parts > 1 && not (isHash 40 first) && first /= "HEAD"
   [] -> False
 
 -- | The ref and the path of a file or folder link, from its parts after
@@ -97,7 +98,7 @@ needsRefNames folder parts = case parts of
 -- link is not read.
 splitRef :: Bool -> [Text] -> [Text] -> Either Text (Text, Text)
 splitRef folder parts names
-  | any (`elem` [".", ".."]) parts = Left "the link's path has a \".\" or \"..\" part"
+  | hasDotPart parts = Left "the link's path has a \".\" or \"..\" part"
   | not (needsRefNames folder parts) = Right (refAt 1)
   | otherwise = case [k | k <- [1 .. lastRefEnd folder parts], fst (refAt k) `elem` names] of
       [k] -> Right (refAt k)
@@ -107,6 +108,10 @@ splitRef folder parts names
       _ -> Left "where the link's ref ends is not known: the link's path starts with more than one branch or tag of the repository"
   where
     refAt k = (joinPath (take k parts), joinPath (drop k parts))
+
+-- | Whether a path has a @.@ or @..@ part.
+hasDotPart :: [Text] -> Bool
+hasDotPart = any (\part -> part == "." || part == "..")
 
 -- | The last part of a file or folder link that its ref can take: a file
 -- link leaves its file's name to the path.

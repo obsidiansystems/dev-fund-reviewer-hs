@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.AsOf (asOfCutoff, bodyEditedAt, issueAsOf)
-import Dfreview.Checks.Report (laterComments, linksOfReport, pickReport)
+import Dfreview.Checks.Report (bodyIsReport, laterComments, linksOfReport, pickReport)
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, upstreamOwners)
 import Dfreview.Config (fundRepo, rootFile)
 import Dfreview.Config.Limits (ReadLimits, limitsReads)
@@ -73,10 +73,10 @@ data CollectedRequirements = CollectedRequirements
 -- delegating to three focused sub-steps.
 collectRequirements :: Env -> StartArtifact -> IO CollectedRequirements
 collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startIssue} = do
-  (checklist, gd@GatesData{gdIssue = issue, gdNotes, gdAllComments, gdSpec}) <-
-    concurrently (collectForEvidence env) (collectForGates env start)
   let grantees = map T.toLower startGrantees
-      ChecksData
+  (checklist, gd@GatesData{gdIssue = issue, gdNotes, gdAllComments, gdSpec}) <-
+    concurrently (collectForEvidence env) (collectForGates env grantees start)
+  let ChecksData
         { cdReports
         , cdLaterComments
         , cdRepos
@@ -136,6 +136,7 @@ data GatesData = GatesData
   -- ^ The grant milestone issue — the central object of the entire review.
   , gdBodyEditedAt :: Maybe UTCTime
   -- ^ When the issue's body was last edited, by the cutoff if there is one.
+  -- Read only when the body is the delivery report.
   , gdAllComments :: [Comment]
   -- ^ All comments before the cutoff, unfiltered.
   , gdFilteredComments :: [Comment]
@@ -148,12 +149,12 @@ data GatesData = GatesData
 
 -- | Fetch everything the gates need to reach a decision: the current issue,
 -- its comment history, and the accepted proposal.
-collectForGates :: Env -> StartArtifact -> IO GatesData
-collectForGates (Env{envGitHub}) (StartArtifact{startIssue, startAsOf}) = do
+collectForGates :: Env -> [Text] -> StartArtifact -> IO GatesData
+collectForGates (Env{envGitHub}) grantees (StartArtifact{startIssue, startAsOf}) = do
   let issueChain = do
         issueNow <- readIssueOr envGitHub startIssue
         (issue, issueNotes) <- issueAsOf envGitHub startAsOf issueNow
-        bodyEdited <- bodyEditedAt envGitHub startAsOf issueNow
+        bodyEdited <- if bodyIsReport (`elem` grantees) issue then bodyEditedAt envGitHub startAsOf issueNow else pure Nothing
         spec <- loadSpec envGitHub startAsOf issue
         pure (issue, issueNotes, bodyEdited, spec)
       commentChain = do

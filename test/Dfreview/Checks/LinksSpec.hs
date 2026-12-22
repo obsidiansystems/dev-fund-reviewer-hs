@@ -18,12 +18,16 @@ spec = do
         `shouldBe` Right ("review/issue-554-regressions", "")
     it "takes a short commit hash for the ref when no branch or tag starts the path" $
       splitRef False ["0a1b2c3", "src", "Main.hs"] [] `shouldBe` Right ("0a1b2c3", "src/Main.hs")
+    it "does not split a path with a \"..\" part, whatever branch starts it" $
+      splitRef False ["main", "..", "src", "Main.hs"] ["main"] `shouldSatisfy` isLeft
     it "does not split a path that no branch, tag or commit hash starts" $
       splitRef False ["feature", "src", "Main.hs"] ["feature-old"] `shouldSatisfy` isLeft
-  describe "needsRefNames" $
+  describe "needsRefNames" $ do
     it "reads no branches or tags where the address alone ends the ref" $
       map (needsRefNames False) [["main", "README.md"], ["0123456789abcdef0123456789abcdef01234567", "src", "Main.hs"], ["HEAD", "src", "Main.hs"], ["main", "src", "Main.hs"]]
         `shouldBe` [False, False, False, True]
+    it "reads none for a path with a \".\" or \"..\" part, which is not split" $
+      map (needsRefNames False) [["main", ".", "src", "Main.hs"], ["main", "..", "src", "Main.hs"]] `shouldBe` [False, False]
   describe "placeAddress" $
     it "asks for a path at a ref, or for the ref's commit without one, with every special character escaped" $
       map (placeAddress . Place "acme/tool" "feature/x y") ["docs/Präzision.md", ""]

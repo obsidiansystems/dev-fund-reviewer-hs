@@ -4,8 +4,9 @@
 -- revision by then, from GraphQL's @userContentEdits@, and the title is
 -- the one the issue had then. A text whose revision cannot be read is
 -- left out, never read as it is today. A text read at a revision was last
--- edited then, and the body's last edit is read from GraphQL for every
--- review, since the issue's own last change moves with every comment.
+-- edited then. The last edit of a body that is the delivery report is read
+-- from GraphQL without a cutoff too, since the issue's own last change
+-- moves with every comment.
 module Dfreview.AsOf
   ( asOfCutoff
   , issueAsOf
@@ -31,6 +32,7 @@ import Data.Time (UTCTime)
 import Dfreview.Config (fundRepo)
 import Dfreview.GitHub (Comment (..), GhError, GitHub, Issue (..), describeError, ghGraphql)
 import Dfreview.Text (plural)
+import System.IO (hPutStrLn, stderr)
 
 -- | One revision of a comment, as GraphQL lists it. The first is the text
 -- as posted. A revision deleted from the history has no text.
@@ -232,9 +234,11 @@ issueAsOf gh (Just cutoff) issue
 bodyEditedAt :: GitHub -> Maybe UTCTime -> Issue -> IO (Maybe UTCTime)
 bodyEditedAt gh cutoff issue = do
   answer <- issueEdits gh issue
-  pure $ case answer of
-    Left _ -> Just (maybe id min cutoff (issueUpdatedAt issue))
-    Right edits -> lastEditAt cutoff edits
+  case answer of
+    Right edits -> pure (lastEditAt cutoff edits)
+    Left err -> do
+      hPutStrLn stderr ("dfreview: the edits of issue #" <> show (issueNumber issue) <> " could not be read (" <> T.unpack (describeError err) <> "), so the issue's last change is taken for the last edit of its body")
+      pure (Just (maybe id min cutoff (issueUpdatedAt issue)))
 
 -- | What GitHub records of the edits of an issue of the Fund's repository.
 issueEdits :: GitHub -> Issue -> IO (Either GhError IssueEdits)

@@ -6,6 +6,7 @@ module Dfreview.Checks.Report
     looksLikeReport
 
     -- * Which comments are the report
+  , bodyIsReport
   , pickReport
   , laterComments
   , toReport
@@ -113,14 +114,19 @@ reportLikeComment isGrantee Comment{commentAuthor, commentBody} =
   where
     own = ownText commentBody
 
--- | Where the delivery report stands on an issue: the issue body when the
--- author is a grantee and the body reads as a report (comment id 0), or
--- else the grantee's report-like comments, oldest first, so that a report
--- spread over several comments is read whole. The body was last edited at
--- the time given: the issue's own last change moves with every comment.
+-- | Whether the issue's body is the delivery report: its author is a
+-- grantee and it reads as a report.
+bodyIsReport :: (Text -> Bool) -> Issue -> Bool
+bodyIsReport isGrantee Issue{issueAuthor, issueBody} = isGrantee (T.toLower issueAuthor) && looksLikeReport issueBody
+
+-- | Where the delivery report stands on an issue: the issue body when that
+-- is the report ('bodyIsReport', comment id 0), or else the grantee's
+-- report-like comments, oldest first, so that a report spread over several
+-- comments is read whole. The body was last edited at the time given: the
+-- issue's own last change moves with every comment.
 pickReport :: (Text -> Bool) -> Maybe UTCTime -> Issue -> [Comment] -> [ReportComment]
-pickReport isGrantee bodyEdited issue@Issue{issueAuthor, issueBody} comments
-  | isGrantee (T.toLower issueAuthor) && looksLikeReport issueBody = [issueToReport bodyEdited issue]
+pickReport isGrantee bodyEdited issue comments
+  | bodyIsReport isGrantee issue = [issueToReport bodyEdited issue]
   | otherwise = sortOn reportCreatedAt . map toReport $ filter (reportLikeComment isGrantee) comments
 
 -- | The grantee's comments after the report: a change of plan the team
