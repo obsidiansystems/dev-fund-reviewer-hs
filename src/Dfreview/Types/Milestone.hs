@@ -10,6 +10,7 @@ module Dfreview.Types.Milestone
     -- * The delivery
   , ReportComment (..)
   , reportTime
+  , reportAuthors
   , Target (..)
 
     -- * The issue
@@ -22,6 +23,7 @@ module Dfreview.Types.Milestone
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Time (UTCTime)
@@ -123,6 +125,11 @@ instance FromJSON ReportComment where parseJSON = genericParseJSON (recordOption
 -- | When the comment last said what it says now.
 reportTime :: ReportComment -> UTCTime
 reportTime c = fromMaybe (reportCreatedAt c) (reportEditedAt c)
+
+-- | The accounts that wrote these comments, each once, in the order of
+-- their first ones.
+reportAuthors :: [ReportComment] -> [Text]
+reportAuthors = nubOrd . map reportAuthor
 
 -- | A delivered repository at the commit the review takes as delivered.
 data Target = Target

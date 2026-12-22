@@ -39,25 +39,26 @@ spec = do
   describe "unlinkedOf" $ do
     let unreported = (changed 7){whoReported = False}
         posted = CommentCreated 7 100 "Milestone 1 is delivered." (Sender "outsider" False)
+        asked who event = unlinkedOf who event (decide who event)
 
     it "names the issue and the account of a report not linked to the grant, and whether a /verify would link it" $ do
       let readable = unreported{whoPostedReport = (== "outsider")}
-      unlinkedOf readable posted (decide readable posted) `shouldBe` [unlinked "outsider" True]
-      unlinkedOf unreported posted (decide unreported posted) `shouldBe` [unlinked "outsider" False]
+      asked readable posted `shouldBe` [unlinked "outsider" True]
+      asked unreported posted `shouldBe` [unlinked "outsider" False]
 
     it "names the author of an edited text, not its editor" $ do
       let edited = CommentEdited 7 100 "Milestone 1 is delivered." (Sender "editor" False) "outsider" True
-      unlinkedOf unreported edited (decide unreported edited) `shouldBe` [unlinked "outsider" False]
+      asked unreported edited `shouldBe` [unlinked "outsider" False]
 
     it "asks for no line where the grantee set has a report, as another account's text is then a reply" $
-      unlinkedOf (changed 7) posted (decide (changed 7) posted) `shouldBe` []
+      asked (changed 7) posted `shouldBe` []
 
     it "asks for no line for a text a bot wrote, whoever edited it, nor for a report that starts a run" $ do
       let botText = CommentEdited 7 100 "Milestone 1 is delivered." (Sender "editor" False) "dev-fund-reviewer[bot]" True
           granteeWho = (changed 7){whoCapacity = const AsGrantee}
           report = IssueOpened 7 "Milestone 1 is delivered." (Sender "acme" False)
-      unlinkedOf unreported botText (decide unreported botText) `shouldBe` []
-      unlinkedOf granteeWho report (decide granteeWho report) `shouldBe` []
+      asked unreported botText `shouldBe` []
+      asked granteeWho report `shouldBe` []
 
 run :: Value
 run =

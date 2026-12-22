@@ -27,6 +27,7 @@ import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Links (linkChecks)
 import Dfreview.Checks.Names (nameChecks)
 import Dfreview.Checks.OnChain (onChainChecks)
+import Dfreview.Checks.Report (unlinkedWords)
 import Dfreview.Checks.Usage (usageChecks)
 import Dfreview.Checks.Versions (versionChecks)
 import Dfreview.Config (Root)
@@ -34,7 +35,7 @@ import Dfreview.Config.Limits (ReadLimits)
 import Dfreview.Config.Rules (Rules, check, loadRules)
 import Dfreview.GitHub (GitHub)
 import Dfreview.Http (Http)
-import Dfreview.Text (code, day, plural, sentenceList)
+import Dfreview.Text (day, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone
   ( Context (..)
@@ -175,10 +176,7 @@ deliveryCheck unlinked [] =
   where
     noneFound
       | null unlinked = "none found"
-      | otherwise =
-          "none found from an account linked to the grant; report by "
-            <> sentenceList (map code unlinked)
-            <> ", not linked to the grant, not read"
+      | otherwise = "none found from an account linked to the grant; report by " <> unlinkedWords unlinked
 deliveryCheck _ reports@(first : _) =
   [ Check
       { checkRule = "MS-DELIVERY"

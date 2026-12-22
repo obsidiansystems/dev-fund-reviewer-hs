@@ -4,15 +4,15 @@
 -- the bot's commit.
 module Dfreview.Post.Render.Header (header) where
 
-import Data.Containers.ListUtils (nubOrd)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Report (unlinkedWords)
 import Dfreview.Config (disclaimer)
 import Dfreview.Post.Escape (codeOf, plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Text (code, sentenceList)
 import Dfreview.Types.Artifacts (AssessArtifact (..), StaticAnalysisArtifact (..))
-import Dfreview.Types.Milestone (IssueRef (..), ReportComment (..), Spec (..), Target (..), contextDelivery, contextIssue, contextSpec, contextTargets)
+import Dfreview.Types.Milestone (IssueRef (..), Spec (..), Target (..), contextDelivery, contextIssue, contextSpec, contextTargets, reportAuthors)
 import Dfreview.Types.Run (BotInfo (..), RunInfo (..), triggerWords)
 import Dfreview.Types.State (BotState (..))
 import Dfreview.Types.Verdict (Assessment (..))
@@ -50,13 +50,13 @@ header review =
 -- no such part.
 reportLine :: ReviewData -> [Text]
 reportLine review
-  | not (null unlinked) = ["Report by " <> sentenceList (map code unlinked) <> ", not linked to the grant, not read"]
+  | not (null unlinked) = ["Report by " <> unlinkedWords unlinked]
   | not (null authors) && all (`elem` linked) authors =
       ["Report by " <> sentenceList (map code authors) <> ", linked to the grant by a listed reviewer"]
   | otherwise = []
   where
     unlinked = checksUnlinked (reviewChecks review)
-    authors = nubOrd (map reportAuthor (contextDelivery (checksContext (reviewChecks review))))
+    authors = reportAuthors (contextDelivery (checksContext (reviewChecks review)))
     linked = map T.toLower (stateLinked (startState (reviewStart review)))
 
 -- | What was delivered: each delivered repository at its commit, in the

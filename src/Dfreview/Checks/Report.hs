@@ -10,11 +10,11 @@ module Dfreview.Checks.Report
   , pickReport
   , postedReport
   , unlinkedAuthors
+  , unlinkedWords
   , laterComments
   , toReport
   ) where
 
-import Data.Containers.ListUtils (nubOrd)
 import Data.List (sortOn)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -22,7 +22,8 @@ import Data.Time.Clock (diffUTCTime)
 import Dfreview.GitHub (Comment (..), Issue (..), isBotLogin)
 import Dfreview.Markdown (linkUrl, links, ownText)
 import Dfreview.Regex (Regex, matches, regexI)
-import Dfreview.Types.Milestone (ReportComment (..))
+import Dfreview.Text (code, sentenceList)
+import Dfreview.Types.Milestone (ReportComment (..), reportAuthors)
 
 -- | A bot account besides a GitHub App: the vote bot and the workflow's.
 isBotAuthor :: Text -> Bool
@@ -153,10 +154,16 @@ postedReport isGrantee issue comments login =
 -- the oldest report first, and never a bot; none when the set has a report.
 unlinkedAuthors :: (Text -> Bool) -> (Text -> Bool) -> Issue -> [Comment] -> [Text]
 unlinkedAuthors isGrantee isOutside issue comments
-  | null (pickReport isGrantee issue comments) = nubOrd (map reportAuthor (pickReport outside issue comments))
+  | null (pickReport isGrantee issue comments) = reportAuthors (pickReport outside issue comments)
   | otherwise = []
   where
     outside login = isOutside login && not (isBotAuthor login)
+
+-- | What the review's header and its delivery check both say of the
+-- accounts 'unlinkedAuthors' gives: their logins, as code, so that nobody
+-- is tagged, and that their report was not read.
+unlinkedWords :: [Text] -> Text
+unlinkedWords accounts = sentenceList (map code accounts) <> ", not linked to the grant, not read"
 
 -- | The grantee's comments after the report: a change of plan the team
 -- says when the report no longer holds.

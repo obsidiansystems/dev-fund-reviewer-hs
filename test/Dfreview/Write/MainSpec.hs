@@ -16,24 +16,24 @@ import Test.Hspec
 spec :: Spec
 spec = describe "unlinkedWrite" $ do
   it "posts the bot comment, with the issue's empty state and the line, when the issue has none" $ do
-    let posted = commentMarker <> "\n" <> stateLine (emptyState 7) <> "\n**Status:** " <> line
+    let posted = commentMarker <> "\n" <> stateLine (emptyState 7) <> "\n" <> line
     written [report] `shouldBe` Success (Just CommentWrite{commentWriteId = Nothing, commentWriteBody = posted})
     checkComment posted `shouldBe` Right ()
 
   it "sets the line in place of the status line of a bot comment that holds no review, such as a first run's that could not finish" $
     written [botComment ["**Status:** The latest run (9) could not finish. An earlier review, if any, stays below."], report]
-      `shouldBe` Success (Just CommentWrite{commentWriteId = Just 55, commentWriteBody = botBody ["**Status:** " <> line]})
+      `shouldBe` Success (Just CommentWrite{commentWriteId = Just 55, commentWriteBody = botBody [line]})
 
   it "sets the line above a posted review, and keeps the bot comment's state and the review" $
     written [botComment [review], report]
-      `shouldBe` Success (Just CommentWrite{commentWriteId = Just 55, commentWriteBody = botBody ["**Status:** " <> line, review]})
+      `shouldBe` Success (Just CommentWrite{commentWriteId = Just 55, commentWriteBody = botBody [line, review]})
 
   it "writes nothing while the bot comment shows a review running, as the review's end writes the whole comment" $
     written [botComment ["**Status:** Review started by `grantee` (delivery report) at 2026-10-28 10:01 UTC, run 9.", review], report]
       `shouldBe` Success Nothing
 
   it "writes nothing when the bot comment already shows the line, as after a second report or an edit by the account" $
-    written [botComment ["**Status:** " <> line, review], report] `shouldBe` Success Nothing
+    written [botComment [line, review], report] `shouldBe` Success Nothing
 
   it "writes nothing when the line would make a posted review longer than GitHub takes, so that the review stays whole" $ do
     -- a posted review of about 63,900 characters, which the writer takes; with the line it is over 64,000
@@ -42,7 +42,7 @@ spec = describe "unlinkedWrite" $ do
     written [botComment long, report] `shouldBe` Success Nothing
   where
     line =
-      "A delivery report by `outsider` was found. This account is not linked to the grant. \
+      "**Status:** A delivery report by `outsider` was found. This account is not linked to the grant. \
       \A listed reviewer can link it and start the review with `/verify @outsider`."
     review = "## Milestone review: Milestone 1"
     written answer = unlinkedWrite "dev-fund-reviewer[bot]" 7 "outsider" True <$> fromJSON (toJSON answer)

@@ -73,6 +73,12 @@ readByDigest digests dir name = case Map.lookup name digests of
   Just digest | matches sha256Pattern digest -> readArtifact digests dir name
   _ -> fail ("no sha256 was given for " <> fileName name <> ": pass the producing job's output")
 
+-- | The issue's comments; the writer stops when GitHub does not give them.
+readComments :: GitHub -> Int -> IO [Comment]
+readComments gh issue = do
+  answer <- comments gh issue
+  either (fail . T.unpack . describeError) pure answer
+
 -- | The bot comment to write: a given id is used only when it is the App's
 -- comment with the marker on this issue; without one, the oldest such
 -- comment; 'Nothing' when the issue has none, so a comment is posted.
@@ -84,10 +90,7 @@ resolveBotComment gh bot issue given = case given of
     unless (botOwns bot found && commentIsOn issue found) $
       fail ("comment " <> show ident <> " is not the bot comment on this issue; nothing was written")
     pure (Just found)
-  Nothing -> do
-    answer <- comments gh issue
-    found <- either (fail . T.unpack . describeError) pure answer
-    pure (findBotComment bot found)
+  Nothing -> findBotComment bot <$> readComments gh issue
 
 botOwns :: Text -> Comment -> Bool
 botOwns bot found = T.toLower (commentAuthor found) == T.toLower bot && markerFirst (commentBody found)
@@ -293,8 +296,7 @@ reactionWords reaction what = "a " <> reactionContent reaction <> " reaction on 
 -- | Whether the cc comment is already on the issue, posted by an earlier attempt.
 ccAlreadyPresent :: GitHub -> Text -> Int -> Text -> IO Bool
 ccAlreadyPresent gh bot issue cc = do
-  answer <- comments gh issue
-  found <- either (fail . T.unpack . describeError) pure answer
+  found <- readComments gh issue
   pure (any (\c -> T.toLower (commentAuthor c) == T.toLower bot && commentBody c == cc) found)
 
 checkOrFail :: Text -> Either Text () -> IO ()
@@ -328,12 +330,10 @@ verifyPattern = regex "^/verify(?:[ \\t,]+@[A-Za-z0-9][A-Za-z0-9-]{0,38})*[ \\t,
 -- issue's comments.
 writeUnlinked :: GitHub -> Int -> Text -> Bool -> IO Text
 writeUnlinked gh issue login linkable = do
-  config <- writerConfig
-  ensureRepository config
+  writerConfig >>= ensureRepository
   bot <- botFromEnvironment
   checkOrFail "the status line" (checkLogin login)
-  answer <- comments gh issue
-  found <- either (fail . T.unpack . describeError) pure answer
+  found <- readComments gh issue
   case unlinkedWrite bot issue login linkable found of
     Nothing -> pure "the bot comment already shows the status line, or a review running, or has no room for the line, so nothing was written"
     Just write -> do
