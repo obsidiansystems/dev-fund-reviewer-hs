@@ -9,6 +9,8 @@ module Dfreview.Agent.Passes
   , runsPass
   , runsFirst
   , refutePass
+  , issueLine
+  , sourceOf
   , investigateTools
   , runsTools
   , finishAssessment
@@ -138,6 +140,7 @@ investigateFirst facts =
 issueLine :: IssueRef -> Text
 issueLine issue = "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
 
+-- | Where the criteria come from, as a pass's first message names it.
 sourceOf :: Spec -> Text
 sourceOf spec = case specSource spec of
   FromProposal -> "the approved proposal"
