@@ -161,7 +161,9 @@ issuesOf = sort . map measuredIssue
 -- | Of the runs, each with its lines' counts, the counts the Milestone 1
 -- total adds up: those of the milestones the measurement counts.
 countedLines :: Composition -> [(Measured, a)] -> [a]
-countedLines made runs = [a | (m, a) <- runs, measuredIssue m `elem` compositionOwn made <> compositionOther made]
+countedLines made runs = [a | (m, a) <- runs, measuredIssue m `elem` counted]
+  where
+    counted = compositionOwn made <> compositionOther made
 
 -- | Why the runs cannot be scored together: an issue that more than one of
 -- them is of. The score takes one run folder for each issue, as a second
