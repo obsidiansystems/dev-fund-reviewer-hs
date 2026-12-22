@@ -55,7 +55,7 @@ spec = do
       claimTrust file `shouldBe` Harness
       claimSources file `shouldBe` ["https://github.com/acme/widget/blob/" <> sha <> "/docs/guide.md"]
       folder <- expectRight =<< verifyClaim sources facts (FileAtRef "acme/widget" "docs" True)
-      claimSources folder `shouldBe` ["https://github.com/acme/widget/tree/" <> sha]
+      claimSources folder `shouldBe` [tree]
     it "refuses a path whose presence is the other way" $ do
       refused =<< verifyClaim sources facts (FileAtRef "acme/widget" "src/missing.rs" True)
     it "refuses an absent path whose words order a decision, since the comment shows them" $ do
@@ -101,7 +101,7 @@ spec = do
       claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "Missing" False)
       claimStanding claim `shouldBe` Observed
       claimTrust claim `shouldBe` Harness
-      claimSources claim `shouldBe` ["https://github.com/acme/widget/tree/" <> sha]
+      claimSources claim `shouldBe` [tree]
     it "is Stated, present or absent, when the commit was not shown to be there at the report" $ do
       present <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/late" "Widget" True)
       claimStanding present `shouldBe` Stated
@@ -494,6 +494,9 @@ blob suffix = "https://github.com/acme/widget/blob/" <> sha <> "/src/main.rs" <>
 
 blobAt :: Int -> Text
 blobAt line = "https://github.com/acme/widget/blob/" <> sha <> "/src/main.rs#L" <> T.pack (show line) <> "-L" <> T.pack (show line)
+
+tree :: Text
+tree = "https://github.com/acme/widget/tree/" <> sha
 
 facts :: Facts
 facts =
