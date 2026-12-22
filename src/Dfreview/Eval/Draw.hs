@@ -18,7 +18,7 @@ import Crypto.Hash (Digest, SHA256, hash)
 import Data.Aeson (FromJSON (..), ToJSON (..), object, withObject, (.:), (.=))
 import Data.List (sort, sortOn)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, listToMaybe, maybeToList)
+import Data.Maybe (fromMaybe, maybeToList)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -47,32 +47,27 @@ withTwins :: [Int] -> Frame -> Ledger -> [Int]
 withTwins numbers frame ledger = Set.toAscList out
   where
     want = Set.fromList numbers
-    frameKeys = Set.fromList [k | i <- frameIssues frame, Set.member (frameIssueNumber i) want, Just k <- [frameIssueMilestone i]]
-    keyed = keyedEntries ledger
-    ledgerKeys = Set.fromList [k | (k, ns) <- keyed, any (`Set.member` want) ns]
-    keys = frameKeys <> ledgerKeys
+    keyed = keyedIssues frame ledger
+    keys = Set.fromList [k | (n, k) <- keyed, Set.member n want]
     out = Set.union want (Set.fromList extra)
-    extra =
-      [frameIssueNumber i | i <- frameIssues frame, Just k <- [frameIssueMilestone i], Set.member k keys]
-        <> concat [ns | (k, ns) <- keyed, Set.member k keys]
+    extra = [n | (n, k) <- keyed, Set.member k keys]
 
 -- | The milestone key of an issue, which its twins share: the frame's, or
 -- else that of a ledger entry that names the issue, as 'withTwins' reads
 -- them. 'Nothing' when neither gives one.
 milestoneKey :: Frame -> Ledger -> Int -> Maybe Text
-milestoneKey frame ledger n = listToMaybe (inFrame <> named)
-  where
-    inFrame = [k | i <- frameIssues frame, frameIssueNumber i == n, Just k <- [frameIssueMilestone i]]
-    named = [k | (k, ns) <- keyedEntries ledger, n `elem` ns]
+milestoneKey frame ledger n = lookup n (keyedIssues frame ledger)
 
--- | The milestone keys that ledger entries give, each with every issue its
--- entry names.
-keyedEntries :: Ledger -> [(Text, [Int])]
-keyedEntries ledger =
-  [ (k, maybeToList (entryIssue e) <> fromMaybe [] (entryIssues e) <> fromMaybe [] (entryVia e))
-  | e <- concatMap (fromMaybe [] . categoryEntries) (Map.elems (ledgerCategories ledger))
-  , Just k <- [entryMilestone e]
-  ]
+-- | The issues that have a milestone key, each with its key: the frame's
+-- first, then every issue that a ledger entry with a key names.
+keyedIssues :: Frame -> Ledger -> [(Int, Text)]
+keyedIssues frame ledger =
+  frameKeys frame
+    <> [ (n, k)
+       | e <- concatMap (fromMaybe [] . categoryEntries) (Map.elems (ledgerCategories ledger))
+       , Just k <- [entryMilestone e]
+       , n <- maybeToList (entryIssue e) <> fromMaybe [] (entryIssues e) <> fromMaybe [] (entryVia e)
+       ]
 
 -- | The draw, as @eval/heldout.json@ holds it.
 data HeldOut = HeldOut
