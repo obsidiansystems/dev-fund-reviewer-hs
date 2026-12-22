@@ -26,14 +26,16 @@ import Numeric (showHex)
 type Source = (Text, Maybe Text)
 
 -- | One source: a link when the address is a confirmed web address and
--- has a form to link, else the words with the address as code.
+-- has a form to link, else the words with the address as code. Those keep
+-- 240 characters, so that a run's summary, which gives its command first,
+-- still says how the run ended.
 -- Markdown reads a character reference in a link's address as the
 -- character it names, so each "&" is written "&amp;", which it reads back
 -- as "&".
 sourceWord :: Rechecked -> Source -> Text
 sourceWord rechecked (words0, Just url)
   | isConfirmed rechecked url, Just address <- linkAddress url = "[" <> plain 80 words0 <> "](<" <> T.replace "&" "&amp;" address <> ">)"
-  | otherwise = plain 120 words0 <> " " <> codeOf url
+  | otherwise = plain 240 words0 <> " " <> codeOf url
 sourceWord _ (words0, Nothing) = plain 120 words0
 
 -- | Whether an address is a web address the second read confirmed.

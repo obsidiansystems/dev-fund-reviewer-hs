@@ -499,7 +499,7 @@ spec = do
       checkComment (fitComment state (body 750)) `shouldBe` Right ()
       checkComment (fitComment state (body 800)) `shouldBe` Right ()
 
-  describe "sourceWords" $
+  describe "sourceWords" $ do
     it "links a confirmed https address but shows a run's id, a Scan path and a code check's id as code" $ do
       let cited ident input summary source = claim{claimId = ident, claimInput = input, claimSummary = summary, claimSources = [source]}
           claims =
@@ -512,6 +512,12 @@ spec = do
       sourceWords confirmed (numberedSources confirmed (map claimId claims))
         `shouldBe` "[README says it runs](<https://source.example/readme>); run a1, exit 0 `run a1`; the DSO party `Scan GET /v0/dso`; MS-NAMES passed `code check 1e4bb1`"
       confirmedUrls confirmed `shouldBe` ["https://source.example/readme"]
+
+    it "gives a run's summary whole, its counts after a long command included" $ do
+      let ran = claim{claimInput = RunResult "a1", claimSummary = "run a1 (cargo test --offline --workspace --all-features -- --show-output), on the review's LocalNet, exit 101, 12 passed, 3 failed, and 1 more passed but only printed that they skipped their work", claimSources = ["run a1"]}
+          confirmed = confirming [ran] []
+      sourceWords confirmed (numberedSources confirmed [claimId ran])
+        `shouldBe` "run a1 \\(cargo test --offline --workspace --all-features -- --show-output\\), on the review's LocalNet, exit 101, 12 passed, 3 failed, and 1 more passed but only printed that they skipped their work `run a1`"
 
   describe "numberedSources" $
     it "names once two claims of a criterion in the same words at the same address, and both of two at different addresses" $ do
