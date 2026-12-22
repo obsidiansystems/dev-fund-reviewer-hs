@@ -3,6 +3,7 @@
 module Dfreview.Checks.DeliveredSpec (spec) where
 
 import Control.Exception (evaluate)
+import Control.Monad (forM_)
 import Data.Aeson (eitherDecode)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -95,10 +96,11 @@ spec = do
       map (\line -> map citedRefName (citedRefs "acme/sdk" [] (line <> "\n\nhttps://github.com/acme/sdk"))) ["## Release v1.2.0", "  - Released v1.2.0", "1) Released v1.2.0", "- [x] Released v1.2.0", "**Release v1.2.0**"]
         `shouldBe` replicate 5 ["v1.2.0"]
 
-    -- Ten seconds is far above what one walk over the lines takes, and far
-    -- below what a walk from each of them to the last would take.
-    it "reads a version below thirty thousand blank lines in a time that grows with their number" $
-      timeout 10000000 (evaluate (length (citedRefs "acme/sdk" [] (T.replicate 30000 "\n" <> "https://github.com/acme/sdk is tagged v1.2.0.")))) `shouldReturn` Just 1
+    -- Ten seconds is far above what one walk over the text takes, and far
+    -- below what a walk from each line or each capital to the last would take.
+    it "reads a version below thirty thousand blank lines, and after a word of two hundred thousand capitals and dots, in a time that grows with the text" $
+      forM_ [T.replicate 30000 "\n", T.replicate 100000 "A." <> " "] $ \before ->
+        timeout 10000000 (evaluate (length (citedRefs "acme/sdk" [] (before <> "https://github.com/acme/sdk is tagged v1.2.0.")))) `shouldReturn` Just 1
 
   describe "versionsWithoutV" $
     it "takes a version the report's words cite for the repository without its leading v, with the citation's words, but not one a release link cites too" $

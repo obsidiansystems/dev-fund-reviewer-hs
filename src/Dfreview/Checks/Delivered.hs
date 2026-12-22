@@ -201,9 +201,10 @@ versionPattern version = productName <> "?(?<![\\w.@/-])(" <> version <> ")(?![\
 -- stop, an exclamation mark or a question mark and a blank may be any word,
 -- as @Version@ in @Version 0.4.0 is published@, so they are no name.
 productName :: Text
-productName = "(?:(?:" <> opening <> ")" <> word <> "|(\\b" <> word <> "))"
+productName = "(?:(?:" <> opening <> ")" <> word <> "|((?<![\\w.-])" <> word <> "))"
   where
-    -- the marks stay on the word's line, so a run of lines with only marks is read once
+    -- a name starts where its word does, and the marks stay on the word's
+    -- line, so a long word and a run of lines with only marks are read once
     opening = "^(?:[^\\w\\n]|\\d+[.)]|[xX]\\])*|[.!?]\\s+"
     word = "\\p{Lu}[\\w.-]*\\s+"
 
