@@ -61,7 +61,11 @@ spec = do
 
     it "acknowledges a /wrong mark with a +1 on its comment, even one by someone neither grantee nor listed reviewer, and dispatches no review for it" $
       routed "issue_comment" "issue_comment.created.wrong.json" (listing [])
-        `shouldReturn` outputs [] [object ["comment" .= (7000000006 :: Int), "content" .= ("+1" :: Text)]]
+        `shouldReturn` outputs [] [ack 7000000006 "+1"]
+
+    it "asks for a confused reaction to a /verify by the grantee set before its report, and dispatches no review for it" $
+      routed "issue_comment" "issue_comment.created.verify.json" (linking ["carol-sig"])
+        `shouldReturn` outputs [] [ack 7000000005 "confused"]
 
     it "dispatches the daily pass's review of an issue it can read, past one it cannot, and says whether it skipped one" $ do
       now <- getCurrentTime
@@ -136,6 +140,11 @@ review issue trigger actor comment =
     , "comment_id" .= comment
     , "mode" .= ("review" :: Text)
     ]
+
+-- | A comment to react to, as the job output holds it: its id, and the
+-- reaction.
+ack :: Int -> Text -> Value
+ack comment content = object ["comment" .= comment, "content" .= content]
 
 run :: Value
 run = review 554 "report" "a-grantee" (Just 5052988455)
