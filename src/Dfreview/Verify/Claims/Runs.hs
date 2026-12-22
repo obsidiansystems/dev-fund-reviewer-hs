@@ -150,8 +150,8 @@ checkStanding facts check = case checkStatus check of
         || (checkRule check == "MS-RUN" && countedCheck check)
     beforeReport = all targetBeforeReport (checkTargets facts check)
 
--- | The rules whose checks read no delivered commit: a package version is
--- on its registry, and an update ID on the Scan.
+-- | The rules of 'observingRule' whose checks read no delivered commit: a
+-- package version is on its registry, and an update ID on the Scan.
 rulesWithoutCommit :: [Text]
 rulesWithoutCommit = ["MS-VERSION", "MS-ONCHAIN"]
 
