@@ -9,7 +9,7 @@ module Dfreview.Sandbox.SessionSpec (spec) where
 
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.MVar (newEmptyMVar, readMVar, tryPutMVar)
-import Control.Monad (forM_)
+import Control.Monad (forM_, when)
 import Data.ByteString qualified as BS
 import Data.Containers.ListUtils (nubOrd)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef, writeIORef)
@@ -36,7 +36,7 @@ import System.Directory (createDirectoryIfMissing)
 import System.Environment (getEnv)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
-import System.Posix.Files (setFileMode)
+import System.Posix.Files (fileMode, getFileStatus, intersectFileModes, otherWriteMode, setFileMode)
 import System.Timeout (timeout)
 import Test.Hspec
 
@@ -72,17 +72,29 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     started calls `shouldBe` []
     leftOver calls `shouldBe` []
 
-  it "kills a container that outlives its time limit, and again each second until the kill takes" $ \dir -> do
+  it "starts no test step and no run after the review's deadline, though its minutes are not over" $ \dir -> do
+    deadline <- addUTCTime 1.5 <$> getCurrentTime
+    let ending config = config{sessionDeadline = deadline}
+        fetchPastDeadline = do
+          now <- getCurrentTime
+          if now < deadline then threadDelay 10_000 >> fetchPastDeadline else answer 0 ""
+    (records, calls) <- sessionWith ending dir [container "-a1-fetch" fetchPastDeadline] [planned "a1" Nothing, planned "a2" Nothing]
+    unstarted records `shouldBe` [("a1", "not run: its dependencies were fetched, but the review's run window ended before its command could run"), ("a2", "not run: time limit: the review's run window ended before the run could start")]
+    started calls `shouldBe` ["a1-fetch"]
+    leftOver calls `shouldBe` []
+
+  it "kills a container that still runs at the review's deadline, and again each second until the kill takes" $ \dir -> do
+    deadline <- addUTCTime 1 <$> getCurrentTime
     gone <- newEmptyMVar
     kills <- newIORef (0 :: Int)
-    let instant config = config{sessionLimits = limits{testMinutesPerStep = 0}}
+    let ending config = config{sessionDeadline = deadline}
         hang = container "-a1-fetch" (readMVar gone >> answer 137 "")
         kill = on ["docker", "kill"] $ do
           tries <- atomicModifyIORef' kills (\n -> (n + 1, n + 1))
           if tries < 2
             then answer 1 "Error response from daemon: container is not running"
             else tryPutMVar gone () >> answer 0 ""
-    (records, calls) <- inTime (sessionWith instant dir [hang, kill] [planned "a1" Nothing])
+    (records, calls) <- inTime (sessionWith ending dir [hang, kill] [planned "a1" Nothing])
     map recordDetail records `shouldBe` ["the fetch of the dependencies reached its time limit"]
     killed calls `shouldBe` ["a1-fetch", "a1-fetch"]
     leftOver calls `shouldBe` []
@@ -352,8 +364,9 @@ composeUp reply = \case
 -- | Docker and the host's other commands, played by rules: the first rule
 -- that knows a command answers it, and a command that no rule knows exits
 -- 0 and prints nothing. What an answer says the proxy wrote goes into the
--- folder that the proxy's container mounts for its logs. The second result
--- gives every command so far, oldest first.
+-- folder that the proxy's container mounts for its logs, when every user
+-- may write there, since Squid runs as @nobody@. The second result gives
+-- every command so far, oldest first.
 standIn :: [Rule] -> IO (Commands, IO [[String]])
 standIn rules = do
   calls <- newIORef []
@@ -362,7 +375,9 @@ standIn rules = do
         atomicModifyIORef' calls (\done -> (command : done, ()))
         fromMaybe (answer 0 "") (listToMaybe (mapMaybe ($ command) rules))
       docker _ _ args _ logFile = do
-        forM_ (squidLogs args) (writeIORef proxyLogs . Just)
+        forM_ (squidLogs args) $ \folder -> do
+          mode <- fileMode <$> getFileStatus folder
+          when (mode `intersectFileModes` otherWriteMode == otherWriteMode) (writeIORef proxyLogs (Just folder))
         said <- reply ("docker" : args)
         logs <- readIORef proxyLogs
         sequence_ [BS.appendFile (folder </> file) (TE.encodeUtf8 text) | Just folder <- [logs], (file, text) <- answerProxyLogs said]
