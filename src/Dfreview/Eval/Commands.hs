@@ -206,12 +206,13 @@ runScore runsDir sheetsDir out = do
   forM_ (sameIssueProblems runs) (fail . T.unpack)
   heldOut <- heldOutNumbers
   let scores = [score | (score, _, _) <- scored]
-      made = composition (ownGrantIssues ledger) (teamIssues ledger) heldOut runs
-      m1 = countedLines made [(m, counts) | (_, Just counts, m) <- scored]
+      lineCounts = [(m, counts) | (_, Just counts, m) <- scored]
       -- a run with no second sheet at all is the held-out evaluation, not the measurement
-      revealed = any (\(_, counts, _) -> isJust counts) scored
-      scoredSummary = summarizeWithM1 (if revealed then Just (m1Totals m1) else Nothing) weights scores
-      summary = scoredSummary{summaryComposition = if revealed then Just made else Nothing}
+      made
+        | null lineCounts = Nothing
+        | otherwise = Just (composition (ownGrantIssues ledger) (teamIssues ledger) heldOut runs)
+      m1 = m1Totals . (`countedLines` lineCounts) <$> made
+      summary = (summarizeWithM1 m1 weights scores){summaryComposition = made}
   writeJson out summary
   report summary
 

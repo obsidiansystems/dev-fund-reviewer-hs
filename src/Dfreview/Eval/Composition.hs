@@ -102,7 +102,7 @@ composition own teams heldOut measured =
           <> [ "Only "
                  <> plural (length other) "milestone"
                  <> " of other grants "
-                 <> wasWere (length other)
+                 <> byCount other "was" "were"
                  <> " scored; the Milestone 1 row needs at least "
                  <> T.pack (show minOtherGrants)
                  <> "."
@@ -120,9 +120,9 @@ composition own teams heldOut measured =
           <> notCounting twins "another scored issue of the same milestone counts"
           <> [ numbers unrevealed
                  <> " "
-                 <> (if length unrevealed == 1 then "has" else "have")
+                 <> byCount unrevealed "has" "have"
                  <> " no second sheet yet, so "
-                 <> (if length unrevealed == 1 then "its" else "their")
+                 <> byCount unrevealed "its" "their"
                  <> " lines are not scored."
              | not (null unrevealed)
              ]
@@ -148,9 +148,10 @@ composition own teams heldOut measured =
     twins = [m | m <- countable, measuredIssue m `notElem` other]
     other = issuesOf counted
     localnet = issuesOf [m | m <- counted, measuredLocalnet m]
-    notCounting ms why = [numbers (issuesOf ms) <> " " <> (if length ms == 1 then "does" else "do") <> " not count: " <> why <> "." | not (null ms)]
-    wasWere n = if n == 1 then "was" else "were"
-    numbers ns = (if length ns == 1 then "Issue " else "Issues ") <> T.intercalate ", " (map (\n -> "#" <> T.pack (show n)) ns)
+    notCounting ms why = [numbers (issuesOf ms) <> " " <> byCount ms "does" "do" <> " not count: " <> why <> "." | not (null ms)]
+    numbers ns = byCount ns "Issue " "Issues " <> T.intercalate ", " (map (\n -> "#" <> T.pack (show n)) ns)
+    -- the word for one, or else for any other number
+    byCount xs one several = if length xs == 1 then one else several
 
 -- | The issues of runs, the lowest number first.
 issuesOf :: [Measured] -> [Int]
