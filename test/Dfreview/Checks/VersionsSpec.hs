@@ -68,11 +68,11 @@ spec = do
                    , "@acme/sdk 1.0.0 was published 2026-07-31, by the day of the delivery report, as the milestone promises."
                    ]
     it "fails a promise when npm has only an older release and the next major version, and each linked release is at another version or of another package" $
-      checkStatus (promisedVerdict Map.empty (onDay 2026 7 31) ["v0.9.0", "v1.2.0-rc.1", "nightly", "@acme/cli@1.2.0"] ("@acme/sdk", "1.2") (Right [Published "1.1.0" (onDay 2026 7 20), Published "2.0.0" (onDay 2026 7 25)]))
+      checkStatus (promisedVerdict Map.empty (onDay 2026 7 31) ["v0.9.0", "v1.2.0-rc.1", "nightly", "@acme/cli@1.2.0", "@acme/sdk-react@1.2.0"] ("@acme/sdk", "1.2") (Right [Published "1.1.0" (onDay 2026 7 20), Published "2.0.0" (onDay 2026 7 25)]))
         `shouldBe` Fail
     it "leaves unverified a promise npm met only after the report when the report links a release at that version" $
-      checkStatus (promisedVerdict Map.empty (onDay 2026 7 31) ["@acme/sdk@1.0.0"] ("@acme/sdk", "1.0") (Right [Published "1.0.0" (onDay 2026 8 19)]))
-        `shouldBe` Unverified
+      map (\tag -> checkStatus (promisedVerdict Map.empty (onDay 2026 7 31) [tag] ("@acme/sdk", "1.0") (Right [Published "1.0.0" (onDay 2026 8 19)]))) ["@acme/sdk@1.0.0", "@acme/sdk-v1.0.0", "@acme/sdk/v1.0.0"]
+        `shouldBe` [Unverified, Unverified, Unverified]
     it "takes a linked release tagged v1.0 for a promise of 1.0.0, and no pre-release tag" $
       map (\tag -> checkStatus (promisedVerdict Map.empty (onDay 2026 7 31) [tag] ("@acme/sdk", "1.0.0") (Right []))) ["v1.0", "v1.0.0-rc.1"]
         `shouldBe` [Unverified, Fail]
