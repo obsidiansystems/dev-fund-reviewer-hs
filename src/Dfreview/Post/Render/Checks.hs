@@ -59,10 +59,7 @@ checkGroup check = case checkStatus check of
 
 -- | A check's words after its id, as its line shows them: a finding's
 -- detail and the rule it failed; in a fold, the check's subject, its
--- detail and its rule. The delivery check's detail is the bot's own words
--- and the logins GitHub gave, so an account it puts in backquotes is code,
--- as in the header; any other detail can hold a submission's words, and is
--- plain. The grader's sheet shows a check in these words
+-- detail and its rule. The grader's sheet shows a check in these words
 -- ("Dfreview.Eval.Sheet.Reveal").
 checkWords :: Check -> Text
 checkWords check
@@ -74,7 +71,14 @@ checkWords check
         <> sentence (shown 400 (checkDetail check))
         <> ruleOf check
   where
-    shown = if checkRule check == "MS-DELIVERY" then prose else plain
+    shown = if checkRule check `elem` proseRules then prose else plain
+
+-- | The rules whose detail is the bot's own words and the logins GitHub
+-- gave, so that an account it puts in backquotes is code, as in the
+-- header. Any other rule's detail can hold a submission's words, and is
+-- plain.
+proseRules :: [Text]
+proseRules = ["MS-DELIVERY"]
 
 -- | The rule a check failed, as a tool rule.
 ruleOf :: Check -> Text
