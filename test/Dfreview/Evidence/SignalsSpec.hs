@@ -261,10 +261,18 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       readme "> **Status:** the npm release\n> is not yet out." `shouldSatisfy` noWith "on line 1: \"**Status:** the npm release is not yet out.\""
       readme "- Publish to npm\n- TODO: write the guide" `shouldBe` Yes "a README with no stale status line"
 
+    it "reads no fenced code and no hidden comment, and a wrapped line that starts with an issue's number as part of its sentence" $ do
+      map readme ["Run it:\n\n```\nnpm run todo\n```", "<!-- TODO: add the npm badge -->\n# Acme SDK"] `shouldSatisfy` all isYes
+      readme "The npm release waits on\n#12 and is not yet out." `shouldSatisfy` noWith "on line 1: \"The npm release waits on #12 and is not yet out.\""
+
+    it "gives the line as the README has it, below a hidden comment or an underlined heading, in a quote too" $
+      map readme ["<!-- the\nbadges -->\nThe npm release is not yet out.", "Status\n------\nThe npm release is not yet out.", "> Status\n> ===\n> The npm release is not yet out."]
+        `shouldSatisfy` all (noWith "on line 3: \"The npm release is not yet out.\"")
+
     it "keeps apart what a list item, a table row, a heading, a code fence or a blank line divides" $ do
       [readme (mark <> "Publish to npm\n" <> mark <> "TODO: write the guide") | mark <- ["* ", "+ ", "1. ", "1) ", "| ", "## "]]
         `shouldSatisfy` all isYes
-      map readme ["Publish to npm\n## TODO", "Publish to npm\n~~~\nTODO\n~~~", "Publish to npm\n\nTODO: write the guide", "Publish to npm\r\n\r\nTODO: write the guide", "> Publish to npm\n>\n> TODO: write the guide"]
+      map readme ["Publish to npm\n## TODO", "Publish to npm\n~~~\nTODO\n~~~", "- Publish to npm\n  ```\n  TODO\n  ```", "- Publish to npm\n  - TODO: write the guide", "Publish to npm\n\nTODO: write the guide", "Publish to npm\r\n\r\nTODO: write the guide", "> Publish to npm\n>\n> TODO: write the guide"]
         `shouldSatisfy` all isYes
 
     it "marks where it cuts a long sentence it quotes" $ do

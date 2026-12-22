@@ -25,6 +25,7 @@ import Dfreview.Checks.Usage (splitSentences)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Link (..), links)
 import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI)
+import Dfreview.Spec.Page (Line (..), classify, lineAt, lineCount, pageOf)
 import Dfreview.Text (cut, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..))
@@ -333,36 +334,39 @@ docsMatch facts
       , matches releaseWordsPattern sentence
       ]
 
--- | Each sentence of a README with the line it starts on. The lines of a
--- paragraph are read as one text, without the marks of a quote, so that a
--- sentence wrapped over lines is read whole. A blank line ends a
--- paragraph, and a heading, a list item, a table row or a code fence
--- starts one. A heading or a code fence is a paragraph of its own.
+-- | Each sentence of a README with the line it starts on, its lines told
+-- apart by "Dfreview.Spec.Page". A paragraph or a list item is read with
+-- the lines it wraps onto as one text, without the marks of a quote, so
+-- that a sentence wrapped over lines is read whole. A heading and a line
+-- of a table are each read alone. Fenced code and what a reader does not
+-- see are not read.
 readmeSentences :: Text -> [(Int, Text)]
-readmeSentences readme = concatMap sentencesOf (paragraphs (zip [1 ..] (map unquote (T.lines readme))))
+readmeSentences readme = concatMap sentencesOf (blocks [1 .. lineCount page])
   where
+    page = pageOf (T.unlines (map unquote (T.lines readme)))
     unquote line = maybe line T.stripStart (T.stripPrefix ">" (T.stripStart line))
-    paragraphs numbered = case dropWhile (blank . snd) numbered of
-      [] -> []
-      first : rest
-        | matches loneLinePattern (snd first) -> [first] : paragraphs rest
-        | otherwise -> let (more, after) = break ends rest in (first : more) : paragraphs after
-    ends (_, line) = blank line || matches loneLinePattern line || matches blockStartPattern line
-    blank = T.null . T.strip
-    -- each sentence with the line its first word is on
-    sentencesOf paragraph = zip [n | n : _ <- map (`drop` wordLines) starts] sentences
+    blocks [] = []
+    blocks (n : rest) = case lineKind n of
+      Blank -> blocks rest
+      Bullet _ -> wrapped
+      Words -> wrapped
+      _ -> [n] : blocks rest
       where
-        wordLines = [n | (n, line) <- paragraph, _ <- T.words line]
-        sentences = splitSentences (T.unwords (concatMap (T.words . snd) paragraph))
+        (more, after) = span wraps rest
+        wrapped = (n : more) : blocks after
+    wraps n = case lineKind n of
+      Words -> True
+      _ -> False
+    -- a heading's underline, for which 'classify' has no kind, holds no words
+    lineKind n
+      | T.all (`elem` ("=-" :: String)) (T.strip (lineAt page n)) = Blank
+      | otherwise = classify page n
+    -- each sentence with the line its first word is on
+    sentencesOf block = zip [n | (n, _) : _ <- map (`drop` numbered) starts] sentences
+      where
+        numbered = [(n, word) | n <- block, word <- T.words (lineAt page n)]
+        sentences = splitSentences (T.unwords (map snd numbered))
         starts = scanl (+) 0 (map (length . T.words) sentences)
-
--- | A line that starts a list item or a table row.
-blockStartPattern :: Regex
-blockStartPattern = regex "^\\s*(?:\\||[-*+]\\s|\\d+[.)]\\s)"
-
--- | A line that is a block of its own: a heading or a code fence.
-loneLinePattern :: Regex
-loneLinePattern = regex "^\\s*(?:#|```|~~~)"
 
 -- | Words that say the work is still to come.
 staleStatusPattern :: Regex
