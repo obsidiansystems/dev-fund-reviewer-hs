@@ -8,6 +8,7 @@ module Dfreview.Checks.Repos
     reposOf
   , isCodeLink
   , codeRepos
+  , sameRepo
   , githubPath
   , Upstreams
   , upstreamOwners

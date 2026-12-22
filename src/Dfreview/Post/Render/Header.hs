@@ -6,8 +6,7 @@ module Dfreview.Post.Render.Header (header) where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Report (linksOfReport)
-import Dfreview.Checks.Repos (codeRepos)
-import Dfreview.Checks.Url (sameRepo)
+import Dfreview.Checks.Repos (codeRepos, sameRepo)
 import Dfreview.Config (disclaimer)
 import Dfreview.Post.Escape (codeOf, plain)
 import Dfreview.Post.Input (ReviewData (..))
