@@ -271,6 +271,7 @@ library
     Dfreview.Types.Check
     Dfreview.Types.Claim
     Dfreview.Types.Evidence
+    Dfreview.Types.Findings
     Dfreview.Types.Gate
     Dfreview.Types.Milestone
     Dfreview.Types.Sandbox
@@ -415,6 +416,7 @@ test-suite spec
     Dfreview.Trigger.RedecideSpec
     Dfreview.Trigger.StatusSpec
     Dfreview.TriggerSpec
+    Dfreview.Types.FindingsSpec
     Dfreview.Verify.ClaimsSpec
     Dfreview.Verify.TrustSpec
     Dfreview.Verify.VerdictsSpec

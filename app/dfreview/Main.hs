@@ -33,14 +33,17 @@ import Dfreview.Job.Sandbox (sandboxJob)
 import Dfreview.Job.Start (StartOptions (..), startJob)
 import Dfreview.Job.StaticAnalysis (staticAnalysisJob)
 import Dfreview.Job.Verify (verifyJob)
+import Dfreview.Json (readJsonFile)
 import Dfreview.Marks (KindStats (..), MarkSummary (..))
 import Dfreview.Marks.Issue (MarkEntry (..), describeMark, heldOutRefusal, marksOfComments)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, readFacts)
+import Dfreview.Types.Findings (Findings)
 import Dfreview.Types.People (FundLists (..))
 import Dfreview.Types.Run (Mode (..), Trigger (..))
 import GHC.IO.Encoding (setLocaleEncoding, utf8)
 import Options.Applicative
 import System.Environment (lookupEnv)
+import System.Exit (exitFailure)
 import System.IO (hSetEncoding, stderr, stdout)
 import Text.Read (readMaybe)
 
@@ -69,6 +72,7 @@ commands =
     , job "manifest" "Write the record of the run from whatever it left" (onFolder manifestJob <$> jobFolder)
     , job "review" "Run a whole review on this machine and write nothing to GitHub" (review <$> optional runFolder <*> testEnvironment <*> startOptions <* dryRun)
     , job "marks" "Count the /wrong marks on the report of an issue, and list them" (marks <$> issueArgument <*> jsonLines)
+    , job "check-findings" "Check a review step's findings file: print its first fault, or nothing" (checkFindings <$> strArgument (metavar "FILE" <> help "The file a review step wrote"))
     , job "eval" "The held-out eval: pool, draw, guard, sheets, score, gate" evalCommand
     ]
   where
@@ -163,6 +167,16 @@ marks issue asJsonLines = do
         <> " of "
         <> T.pack (show (statsPosted stats))
         <> " lines marked wrong"
+
+-- | Print the first fault of a review step's findings file, with where it
+-- is, and fail; print nothing when the file has the form of
+-- @dfreview.findings/1@.
+checkFindings :: FilePath -> IO ()
+checkFindings path = do
+  outcome <- readJsonFile path :: IO (Either Text Findings)
+  case outcome of
+    Left why -> TIO.putStrLn why >> exitFailure
+    Right _ -> pure ()
 
 -- Options ----------------------------------------------------------------
 
