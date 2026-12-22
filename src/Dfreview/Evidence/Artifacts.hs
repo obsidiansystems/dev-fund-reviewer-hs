@@ -47,7 +47,7 @@ import Dfreview.Regex qualified as R
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), claimType, isReportText)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
-import Dfreview.Types.Milestone (Context (..), IssueRef (..), ReportComment (..), contextRepos)
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), ReportComment (..), commentWithId, contextRepos)
 import Text.Read (readMaybe)
 
 -- | What a reviewer can open.
@@ -302,7 +302,7 @@ evidenceChecks = filter ((== "MS-EVIDENCE") . checkRule)
 -- grantee wrote, without hidden text or what they quote from someone else.
 citedLines :: Context -> ClaimInput -> Text
 citedLines context = \case
-  ReportText commentId from to -> case find ((== commentId) . reportId) (contextDelivery context <> contextLater context) of
+  ReportText commentId from to -> case commentWithId context commentId of
     Nothing -> ""
     Just comment -> linesWithFences from to (ownText (visible (reportBody comment)))
   _ -> ""

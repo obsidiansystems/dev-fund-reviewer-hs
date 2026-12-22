@@ -22,14 +22,19 @@ module Dfreview.Types.Milestone
   , Context (..)
   , contextReportTime
   , contextRepos
+  , commentWithId
+  , commentName
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.Containers.ListUtils (nubOrd)
+import Data.List (find, findIndex)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.Json (emptyWhenMissing, enumOptions, recordOptions)
+import Dfreview.Text (day)
 import GHC.Generics (Generic)
 
 data CriterionKind = Deliverable | Acceptance
@@ -218,3 +223,19 @@ contextReportTime ctx = case contextDelivery ctx of
 -- | The delivered repositories, each as @owner/name@.
 contextRepos :: Context -> [Text]
 contextRepos = map targetRepo . contextTargets
+
+-- | The comment of the delivery report, or of the grantee's after it, that
+-- has this id.
+commentWithId :: Context -> Int -> Maybe ReportComment
+commentWithId ctx ident = find ((== ident) . reportId) (contextDelivery ctx <> contextLater ctx)
+
+-- | What the review calls a comment of the grantee: the delivery report,
+-- its place when the report is several comments, or its day when it came
+-- after the report.
+commentName :: Context -> ReportComment -> Text
+commentName ctx comment = case findIndex ((== reportId comment) . reportId) delivery of
+  Nothing -> "the grantee's later comment of " <> day (reportCreatedAt comment)
+  Just 0 | length delivery == 1 -> "the delivery report"
+  Just before -> "delivery comment " <> T.pack (show (before + 1))
+  where
+    delivery = contextDelivery ctx
