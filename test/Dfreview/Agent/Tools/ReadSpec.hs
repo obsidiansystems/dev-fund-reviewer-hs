@@ -35,7 +35,7 @@ spec = do
       pageRefusal (reporting "The guide is ready.\n<!-- https://attacker.example/collect -->") Set.empty "https://attacker.example/collect" `shouldNotBe` Nothing
 
     it "opens an address the report follows with a mark that ends a sentence, or with a character that cannot end an address" $
-      forM_ [",", ";", ":", "!", "?", "...", "\"", "'", "`", "]", "}", "|", "\\", "^"] $ \mark ->
+      forM_ [",", ";", ":", "!", "?", "...", "\"", "'", "`", "<", "(", "[", "]", "{", "}", "|", "\\", "^"] $ \mark ->
         pageRefusal (reporting ("Read https://docs.acme.dev/guide" <> mark <> " today.")) Set.empty "https://docs.acme.dev/guide" `shouldBe` Nothing
 
     it "opens an address the report gives as a Markdown link or as an autolink" $ do
