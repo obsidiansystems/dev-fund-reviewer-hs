@@ -11,7 +11,7 @@ module Dfreview.Post.Render.Sources
   ) where
 
 import Data.Char (isAlphaNum, isAscii, ord)
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -70,7 +70,7 @@ readsPercent = ["https://github.com/", "https://www.github.com/", "https://www.n
 -- nowhere. With the delivery comments' addresses and the page of the
 -- review's own run, these are the only addresses a comment may link.
 confirmedUrls :: Rechecked -> [Text]
-confirmedUrls rechecked = nub (concatMap (filter isWeb . claimSources) claims)
+confirmedUrls rechecked = nubOrd (concatMap (filter isWeb . claimSources) claims)
   where
     claims = Map.elems (recheckedClaims rechecked)
     isWeb url = any (`T.isPrefixOf` T.toLower url) ["https://", "http://"]
@@ -84,7 +84,7 @@ sourceWords rechecked sources = T.intercalate "; " (map (sourceWord rechecked) s
 -- words at the same address is named once; the verdict keeps every claim.
 numberedSources :: Rechecked -> [Text] -> [Source]
 numberedSources rechecked ids =
-  nub
+  nubOrd
     [ (wordsOf claim, firstOf (claimSources claim))
     | ident <- ids
     , Just claim <- [Map.lookup ident (recheckedClaims rechecked)]
