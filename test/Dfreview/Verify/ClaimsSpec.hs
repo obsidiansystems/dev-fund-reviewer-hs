@@ -4,7 +4,7 @@
 module Dfreview.Verify.ClaimsSpec (spec) where
 
 import Control.Monad (forM_)
-import Data.Aeson (object, (.=))
+import Data.Aeson (Result (..), fromJSON, object, (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
@@ -274,6 +274,10 @@ spec = do
       claim <- expectRight =<< verifyClaim sources facts (UrlText "https://example.org/moved" "uses the Widget daily")
       claimTrust claim `shouldBe` Web
       claimStanding claim `shouldBe` Stated
+    it "is Stated when a redirect led the team's own address to a listed host" $ do
+      claim <- expectRight =<< verifyClaim sources facts (UrlText "https://acme.example/docs" "uses the Widget daily")
+      claimTrust claim `shouldBe` Web
+      claimStanding claim `shouldBe` Stated
     it "refuses a quote the page does not hold" $ do
       refused =<< verifyClaim sources facts (UrlText "https://example.org/page" "not anywhere on this page")
     it "reads a quote of 12 or of 200 characters" $ do
@@ -423,6 +427,13 @@ spec = do
     it "is Stated for a link that opens on a listed host that answers every path" $ do
       claim <- checkClaimIn everyPathFacts listedPageCheck
       claimStanding claim `shouldBe` Stated
+    it "is Observed for a link that opens on a listed host when another listed host answers every path" $ do
+      claim <- checkClaimIn otherEveryPathFacts listedPageCheck
+      claimStanding claim `shouldBe` Observed
+    it "is Stated when a redirect led a link on a listed host to another listed host that answers every path" $ do
+      claim <- checkClaimIn otherEveryPathFacts (linkCheck Pass "https://example.org/old"){checkUrl = Just "https://everypath.example/"}
+      claimTrust claim `shouldBe` Web
+      claimStanding claim `shouldBe` Stated
     it "is Stated when a redirect led a link on a listed host to another host, and names the address that answered" $ do
       claim <- checkClaim movedPageCheck
       claimTrust claim `shouldBe` Web
@@ -440,8 +451,15 @@ spec = do
     it "is Observed when a redirect led a link on a listed host to a listed third party's file" $ do
       claim <- checkClaimIn facts movedToListedCheck
       claimStanding claim `shouldBe` Observed
+    it "is Stated when a redirect led a link on the team's own site to a listed host" $ do
+      claim <- checkClaim (linkCheck Pass "https://acme.example/docs"){checkUrl = Just "https://example.org/page"}
+      claimTrust claim `shouldBe` Web
+      claimStanding claim `shouldBe` Stated
     it "is Observed for a merged pull request in a listed third party's repository" $ do
       claim <- checkClaimIn facts listedPullCheck
+      claimStanding claim `shouldBe` Observed
+    it "is Observed for a merged pull request in a listed third party's repository, the owner written with capitals" $ do
+      claim <- checkClaimIn facts (linkCheck Pass "https://github.com/ThirdParty/project/pull/12")
       claimStanding claim `shouldBe` Observed
     it "is Stated for a merged pull request in a listed third party's repository when that party holds delivered code" $ do
       claim <- checkClaimIn (alsoDelivering "thirdparty/sdk") listedPullCheck
@@ -449,6 +467,9 @@ spec = do
     it "is Stated for a merged pull request in a listed third party's repository when that party holds delivered code under a name in capitals" $ do
       claim <- checkClaimIn (alsoDelivering "ThirdParty/sdk") listedPullCheck
       claimStanding claim `shouldBe` Stated
+    it "is Observed for a link to a file in a listed third party's repository" $ do
+      claim <- checkClaimIn facts listedFileCheck
+      claimStanding claim `shouldBe` Observed
     it "is Stated for a link to a file in a listed third party's repository when that party holds delivered code" $ do
       claim <- checkClaimIn (alsoDelivering "thirdparty/sdk") listedFileCheck
       claimStanding claim `shouldBe` Stated
@@ -458,6 +479,10 @@ spec = do
     it "takes a pull request a listed third party has not merged as the team's word" $ do
       claim <- checkClaim openPullCheck
       claimTrust claim `shouldBe` Grantee
+    it "takes a merged pull request in the delivered repository as the team's word" $ do
+      claim <- checkClaim (linkCheck Pass "https://github.com/acme/widget/pull/7")
+      claimTrust claim `shouldBe` Grantee
+      claimStanding claim `shouldBe` Stated
     it "is Observed for a link to a file of the delivered commit" $ do
       claim <- checkClaimIn facts deliveredFileCheck
       claimStanding claim `shouldBe` Observed
@@ -516,6 +541,9 @@ spec = do
     it "names the hosts that answer every path" $ do
       parties <- loadThirdParties (Root ".")
       thirdPartyEveryPath parties `shouldMatchList` ["docs.sync.global", "docs.dev.sync.global"]
+    it "is read with every name in lower case, and keeps a host that answers every path among the listed ones" $
+      fromJSON (object ["github" .= [object ["owner" .= ("ThirdParty" :: Text)]], "hosts" .= [object ["host" .= ("Example.org" :: Text), "everyPath" .= False], object ["host" .= ("EveryPath.example" :: Text), "everyPath" .= True]]])
+        `shouldBe` Success ThirdParties{thirdPartyOwners = ["thirdparty"], thirdPartyHosts = ["example.org", "everypath.example"], thirdPartyEveryPath = ["everypath.example"]}
 
 -- | Claims of each kind, each with the words that say what code read.
 summaries :: [(ClaimInput, Text)]
@@ -553,6 +581,7 @@ sources =
     , sourcePage = \url -> pure $ case url of
         "https://example.org/page" -> Right (url, "The lab uses the Widget daily.\nNothing else.")
         "https://example.org/moved" -> Right ("https://elsewhere.example/page", "The lab uses the Widget daily.")
+        "https://acme.example/docs" -> Right ("https://example.org/page", "The lab uses the Widget daily.")
         _ -> Left "not found"
     , sourceVersions = \ecosystem name -> pure $ case (ecosystem, name) of
         (Crates, "widget") -> Right [Published "0.1.0" (time 2026 9 20), Published "0.2.0" (time 2026 10 10)]
@@ -627,6 +656,10 @@ shownFacts = facts{factsContext = reviewContext{contextTargets = filter targetBe
 -- | The facts of a review in which the listed host answers every path.
 everyPathFacts :: Facts
 everyPathFacts = facts{factsThirdParties = (factsThirdParties facts){thirdPartyEveryPath = ["example.org"]}}
+
+-- | The facts of a review in which another listed host answers every path.
+otherEveryPathFacts :: Facts
+otherEveryPathFacts = facts{factsThirdParties = (factsThirdParties facts){thirdPartyHosts = ["example.org", "everypath.example"], thirdPartyEveryPath = ["everypath.example"]}}
 
 -- | The facts of a review that delivers this repository as well.
 alsoDelivering :: Text -> Facts

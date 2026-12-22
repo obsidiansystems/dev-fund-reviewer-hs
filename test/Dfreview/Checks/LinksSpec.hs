@@ -1,6 +1,7 @@
 -- | Tests of reading the addresses a report cites.
 module Dfreview.Checks.LinksSpec (spec) where
 
+import Control.Monad (forM_)
 import Data.Map.Strict qualified as Map
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Links (webFindings)
@@ -9,7 +10,7 @@ import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.GitHub (newGitHub)
 import Dfreview.Http (Response (..), newHttp)
 import Dfreview.Markdown (Link (..))
-import Dfreview.Types.Check (Check (..))
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), SpecSource (..))
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Workspace (localWorkspace)
@@ -18,12 +19,22 @@ import Test.Hspec (Spec, describe, it, shouldBe)
 spec :: Spec
 spec = do
   describe "classifyLink" classifyLinkSpec
-  describe "webFindings" $
+  describe "webFindings" $ do
+    let link = Link "https://example.org/moved" "the page" 1
+        moved = Response{responseStatus = 200, responseBody = "", responseCut = False, responseUrl = "https://elsewhere.example/page", responseContentType = "text/html"}
     it "gives the check the address that answered after redirects, and keeps the cited one as its subject" $ do
       input <- checkInput
-      let moved = Response{responseStatus = 200, responseBody = "", responseCut = False, responseUrl = "https://elsewhere.example/page", responseContentType = "text/html"}
-      [(checkSubject c, checkUrl c) | c <- webFindings input (Link "https://example.org/moved" "the page" 1) (Right moved)]
+      [(checkSubject c, checkUrl c) | c <- webFindings input link (Right moved)]
         `shouldBe` [("https://example.org/moved", Just "https://elsewhere.example/page")]
+    it "passes a page that opens, fails one that is gone and leaves any other unverified, each at the address that answered" $ do
+      input <- checkInput
+      forM_ [(200, Pass, Nothing), (401, Unverified, Just SignIn), (403, Unverified, Just SignIn), (404, Fail, Just Absent), (410, Fail, Just Absent), (500, Unverified, Nothing)] $ \(status, verdict, code) ->
+        [(status, checkStatus c, checkCode c, checkUrl c) | c <- webFindings input link (Right moved{responseStatus = status})]
+          `shouldBe` [(status, verdict, code, Just "https://elsewhere.example/page")]
+    it "leaves a page that could not be read unverified, at the address the report cites" $ do
+      input <- checkInput
+      [(checkStatus c, checkDetail c, checkUrl c) | c <- webFindings input link (Left "the connection timed out")]
+        `shouldBe` [(Unverified, "the connection timed out", Just "https://example.org/moved")]
 
 classifyLinkSpec :: Spec
 classifyLinkSpec = do

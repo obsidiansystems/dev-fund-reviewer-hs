@@ -7,10 +7,13 @@ import Test.Hspec
 spec :: Spec
 spec = do
   describe "htmlToText" htmlToTextSpec
-  describe "answeredPage" $
+  describe "answeredPage" $ do
+    let page = Response{responseStatus = 200, responseBody = "<p>The lab uses the Widget daily.</p>", responseCut = False, responseUrl = "https://elsewhere.example/page", responseContentType = "text/html"}
     it "gives the address that answered after redirects, with the text a reader sees there" $
-      answeredPage Response{responseStatus = 200, responseBody = "<p>The lab uses the Widget daily.</p>", responseCut = False, responseUrl = "https://elsewhere.example/page", responseContentType = "text/html"}
-        `shouldBe` Right ("https://elsewhere.example/page", "The lab uses the Widget daily.")
+      answeredPage page `shouldBe` Right ("https://elsewhere.example/page", "The lab uses the Widget daily.")
+    it "says why a page that was not found or is not text has nothing to read" $ do
+      answeredPage page{responseStatus = 404} `shouldBe` Left "the page was not found (404)"
+      answeredPage page{responseContentType = "image/png"} `shouldBe` Left "the page is not text (image/png)"
 
 htmlToTextSpec :: Spec
 htmlToTextSpec = do

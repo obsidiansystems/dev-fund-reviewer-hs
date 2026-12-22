@@ -21,6 +21,10 @@ spec = describe "trustOfUrl" $ do
     trustOfUrl parties delivered "https://github.com/thirdparty/lib/raw/main/src/lib.rs"
       `shouldBe` Web
 
+  it "is Web for a listed owner's file on raw.githubusercontent.com" $
+    trustOfUrl parties delivered "https://raw.githubusercontent.com/thirdparty/lib/main/src/lib.rs"
+      `shouldBe` Web
+
   it "is Independent for a listed owner's file, the owner written with capitals in the address or in the list" $ do
     trustOfUrl parties delivered "https://github.com/ThirdParty/lib/blob/main/src/lib.rs" `shouldBe` Independent
     trustOfUrl (ThirdParties ["ThirdParty"] [] []) delivered "https://github.com/thirdparty/lib/blob/main/src/lib.rs" `shouldBe` Independent
@@ -133,3 +137,7 @@ spec = describe "trustOfUrl" $ do
   it "is Web for an address whose user name is a listed host" $
     trustOfUrl parties delivered "https://example.org:x@elsewhere.example/page"
       `shouldBe` Web
+
+  it "is Independent for a page on a listed host with an @ in its path" $
+    trustOfUrl parties delivered "https://example.org/@acme/widget"
+      `shouldBe` Independent
