@@ -279,7 +279,8 @@ noSuchRef = \case
 -- | The head of the default branch at the report, and whether it was found
 -- by GitHub's record of pushes: where the record does not reach back to the
 -- report, it is the one commit GitHub lists up to then, which goes by the
--- date its committer set.
+-- date its committer set. 'Nothing' when GitHub lists none, or when its
+-- list could not be read, and then the log says why.
 headAtReport :: GitHub -> Text -> UTCTime -> IO (Maybe (Text, Bool))
 headAtReport gh repo reportAt = do
   pushes <- branchPushes gh repo
@@ -287,9 +288,10 @@ headAtReport gh repo reportAt = do
     Just sha -> pure (Just (sha, True))
     Nothing -> do
       answer <- ghGet gh ("repos/" <> repo <> "/commits?until=" <> isoOf reportAt <> "&per_page=1")
-      pure $ case answer of
-        Right (commit : _) -> Just (commitAnswerSha commit, False)
-        _ -> Nothing
+      case answer of
+        Right (commit : _) -> pure (Just (commitAnswerSha commit, False))
+        Right [] -> pure Nothing
+        Left err -> Nothing <$ logUnread ("the commits of " <> repo <> " up to the report could not be read, so none is taken as delivered") err
 
 -- | What the default branch held at the report, by GitHub's record of
 -- pushes to it: what the last push by then left there. 'Nothing' when the
@@ -336,12 +338,13 @@ branchPushes gh repo = do
   answer <- either (pure . Left) pushesTo branch
   case answer of
     Right pushes -> pure pushes
-    Left err -> do
-      hPutStrLn stderr $
-        T.unpack ("dfreview: GitHub's record of pushes to " <> repo <> " could not be read, so the review does without it: " <> describeError err)
-      pure []
+    Left err -> [] <$ logUnread ("GitHub's record of pushes to " <> repo <> " could not be read, so the review does without it") err
   where
     pushesTo name = ghGet gh ("repos/" <> repo <> "/activity?ref=refs%2Fheads%2F" <> name <> "&per_page=100")
+
+-- | Say in the job's log what could not be read from GitHub, and why.
+logUnread :: Text -> GhError -> IO ()
+logUnread what err = hPutStrLn stderr (T.unpack ("dfreview: " <> what <> ": " <> describeError err))
 
 defaultBranch :: GitHub -> Text -> IO (Either GhError Text)
 defaultBranch gh repo = fmap repoDefaultBranch <$> ghGet gh ("repos/" <> repo)
