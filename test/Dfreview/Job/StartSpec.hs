@@ -164,6 +164,9 @@ spec = do
       let staffStarted starter = runTeamStaff (startRun (startArtifact facts (Start measurementRequest{requestStarter = starter})))
       map staffStarted [Just "grantee", Just "staff", Nothing] `shouldBe` [Just False, Just True, Just False]
 
+    it "does not record whether staff started it when the Fund's lists name no reviewer, as nothing then shows who is staff" $
+      runTeamStaff (startRun (startArtifact facts{startFactsReviewers = []} (Start measurementRequest{requestStarter = Just "staff"}))) `shouldBe` Nothing
+
   describe "startArtifact of a refusal" $ do
     let refusal = No (Refusal CodeClosed "The issue is closed. The grantee can start a review only on an open issue." Nothing)
         artifact = startArtifact facts refusal

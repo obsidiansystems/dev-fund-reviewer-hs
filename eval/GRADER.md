@@ -67,7 +67,7 @@ Start the run with your own GitHub login:
 result/bin/dfreview review 554 --dry-run --mode measure --as-of 2026-07-23T00:24:53Z --actor <your login> --dir runs/554
 ```
 
-Add `--sandbox` where the bot must run the milestone's LocalNet steps. The run posts nothing. It does not count without `--actor`, or when staff of either team started it.
+Add `--sandbox` where the bot must run the milestone's LocalNet steps. The run posts nothing. It does not count without `--actor`, when staff of either team started it, or when the Fund's list of reviewers, `.github/dev-fund-reviewer/reviewers.yml`, is not there or names nobody, as nothing then shows who is staff.
 
 The run folder `runs/554` holds the bot's verdicts, and `final.md` there is the comment it would post. Do not open these files. Steps 3 and 5 show you what you need, in the right order.
 

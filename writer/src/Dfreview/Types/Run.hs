@@ -64,7 +64,8 @@ data RunInfo = RunInfo
   , runTeamStaff :: Maybe Bool
   -- ^ The Fund's lists make the starter staff of one of the bot's two
   -- teams. Such a run counts toward no measurement, but for this grant's
-  -- own review. 'Nothing' in a start written before the start recorded it.
+  -- own review. 'Nothing' when the lists name no reviewer, and in a start
+  -- written before the start recorded it.
   , runForce :: Bool
   -- ^ The run goes on past an incomplete evidence check: a listed
   -- reviewer started it, or it is a measurement.
