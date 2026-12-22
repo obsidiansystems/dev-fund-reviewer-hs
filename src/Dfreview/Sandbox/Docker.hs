@@ -93,6 +93,24 @@ phaseCommand command phase = case phase of
   Fetch -> command
   Test -> command <> "; dfr_exit=$?; " <> tmpFree <> "; exit $dfr_exit"
 
+-- | The environment variables that are the same in both phases.
+commonEnv :: [(Text, Text)]
+commonEnv =
+  [ ("HOME", "/w/home")
+  , ("CI", "1")
+  , ("GIT_TERMINAL_PROMPT", "0")
+  , -- corepack runs the manager the plan picked, whatever packageManager names, and leaves package.json as delivered
+    ("COREPACK_ENABLE_STRICT", "0")
+  , ("COREPACK_ENABLE_AUTO_PIN", "0")
+  , -- phase 2 runs the Yarn release phase 1 ran, not the project's own one that yarnPath in .yarnrc.yml names
+    ("YARN_IGNORE_PATH", "1")
+  , -- the same Yarn cache in both phases, though only phase 2 has .yarnrc.yml, which can name another
+    ("YARN_ENABLE_GLOBAL_CACHE", "false")
+  , ("YARN_CACHE_FOLDER", "/w/yarn-cache")
+  , -- the telemetry host is not an approved package source
+    ("YARN_ENABLE_TELEMETRY", "0")
+  ]
+
 -- | The environment variables of a phase. In phase 1 they point every tool
 -- at the session's proxy; a tool that ignores them fails to connect, since
 -- the network has no other route out. In phase 2 they tell the tools that
@@ -100,21 +118,6 @@ phaseCommand command phase = case phase of
 envOf :: Text -> Phase -> [(Text, Text)]
 envOf proxyUrl phase = commonEnv <> proxyVars
   where
-    commonEnv =
-      [ ("HOME", "/w/home")
-      , ("CI", "1")
-      , ("GIT_TERMINAL_PROMPT", "0")
-      , -- corepack runs the manager the plan picked, whatever packageManager names, and leaves package.json as delivered
-        ("COREPACK_ENABLE_STRICT", "0")
-      , ("COREPACK_ENABLE_AUTO_PIN", "0")
-      , -- phase 2 runs the Yarn release phase 1 ran, not the project's own one that yarnPath in .yarnrc.yml names
-        ("YARN_IGNORE_PATH", "1")
-      , -- the same Yarn cache in both phases, though only phase 2 has .yarnrc.yml, which can name another
-        ("YARN_ENABLE_GLOBAL_CACHE", "false")
-      , ("YARN_CACHE_FOLDER", "/w/yarn-cache")
-      , -- the telemetry host is not an approved package source
-        ("YARN_ENABLE_TELEMETRY", "0")
-      ]
     proxyVars = case phase of
       Fetch ->
         [ ("HTTPS_PROXY", proxyUrl)
