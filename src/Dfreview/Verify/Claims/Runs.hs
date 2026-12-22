@@ -20,7 +20,8 @@ import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), networkWords, runTe
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
 
--- | What a run ended with: its exit, its test counts and the network it had.
+-- | What a run ended with: its exit, its test counts and the network it had,
+-- and of a run that did not pass, that it failed or could not be verified.
 verifyRunResult :: Sources -> Facts -> ClaimInput -> Text -> IO (Either Text VerifiedClaim)
 verifyRunResult _ facts input runId = pure $ case runOf facts runId of
   Nothing -> Left ("no run " <> runId <> " in this review")
