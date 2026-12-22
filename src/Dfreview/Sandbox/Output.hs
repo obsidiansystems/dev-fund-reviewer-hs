@@ -5,9 +5,9 @@
 -- The rule for the status is this. A run fails when the log shows that the
 -- delivered code itself is at fault: its tests failed, or it did not
 -- compile. A run is unverified when the test environment is at fault or
--- the cause cannot be told: a download that failed, a time limit, a tool
--- or a toolchain version the image lacks. What the review could not run is
--- never held against the delivery.
+-- the cause cannot be told: a download that failed, a time or a memory
+-- limit, a tool or a toolchain version the image lacks. What the review
+-- could not run is never held against the delivery.
 module Dfreview.Sandbox.Output
   ( PhaseOutcome (..)
   , failLine
@@ -15,8 +15,8 @@ module Dfreview.Sandbox.Output
   , compileError
   , toolchainTooOld
   , buildExit
+  , cleanExit
   , classify
-  , startFailures
   , notStarted
   ) where
 
@@ -33,6 +33,11 @@ import Dfreview.Types.Check (Status (..), TestCounts (..))
 data PhaseOutcome = PhaseOutcome
   { phaseExit :: Maybe Int
   , phaseTimedOut :: Bool
+  , phaseOomKilled :: Bool
+  -- ^ Whether a process of the container was killed when it had used all
+  -- its memory, as docker says: the log is the delivery's own and can say
+  -- anything. Docker is not asked after a phase that ended well or reached
+  -- its time limit.
   , phaseLog :: Text
   , phaseRefused :: [Text]
   -- ^ Hosts the proxy refused, which the fetch phase names.
@@ -137,6 +142,15 @@ number t = T.foldl' step 0 t
   where
     step total digit = total * 10 + digitToInt digit
 
+-- | Whether a phase ended well: its command exited 0, and so did the
+-- project's build step, when it had one.
+cleanExit :: Maybe Int -> Text -> Bool
+cleanExit exit logText = exit == Just 0 && not (buildFailed logText)
+
+-- | Whether the log says that the project's build step did not exit 0.
+buildFailed :: Text -> Bool
+buildFailed logText = maybe False (/= 0) (buildExit logText)
+
 -- | The status of one run, from its two phases, and one sentence that
 -- says why. The module's header states the rule.
 classify
@@ -155,15 +169,13 @@ classify fetch test = case test of
   Just outcome
     | phaseTimedOut outcome -> (Unverified, "the run reached its time limit before it ended")
     | phaseExit outcome == Just 127 -> (Unverified, "the test environment's image does not have a tool the run needs")
-    | oomKilled outcome -> (Unverified, "the run was stopped when it used all the memory one container has")
-    | failedTests > 0 -> (Fail, "the project's own tests failed: " <> failLine logText)
-    | Just line <- toolchainTooOld logText
-    , not cleanExit ->
+    | failedTests > 0 -> (Fail, "the project's own tests failed: " <> failLine logText <> memoryKill)
+    | cleanExit (phaseExit outcome) logText -> passed
+    | killed -> (Unverified, "the run was stopped when it used all the memory one container has")
+    | Just line <- toolchainTooOld logText ->
         (Unverified, "the project needs a newer toolchain than the test environment has: " <> T.take 200 (T.strip line))
-    | Just line <- compileError logText
-    , not cleanExit ->
+    | Just line <- compileError logText ->
         (Fail, "the delivered code did not compile: " <> T.take 200 (T.strip line))
-    | cleanExit -> passed
     | phaseExit outcome == Just 0 ->
         (Unverified, "the project's build step did not end cleanly, for a reason the log does not show: " <> failLine logText)
     | otherwise ->
@@ -172,8 +184,8 @@ classify fetch test = case test of
       logText = phaseLog outcome
       counts = testCounts logText
       failedTests = maybe 0 testsFailed counts
-      -- the command ended with 0, and so did its build step when it had one
-      cleanExit = phaseExit outcome == Just 0 && maybe True (== 0) (buildExit logText)
+      killed = phaseOomKilled outcome
+      memoryKill = if killed then "; docker killed a process of the run for its memory" else ""
       passed = case counts of
         Just c ->
           ( Pass
@@ -206,15 +218,8 @@ notStarted
   -- ^ What the docker command printed.
   -> Maybe Text
 notStarted exit startedAt logText
-  | maybe (exit == Just 125) (T.isPrefixOf "0001-01-01") startedAt = Just ("docker could not start its container: " <> dockerError logText)
+  | maybe False (`elem` startFailures) exit && maybe (exit == Just 125) (T.isPrefixOf "0001-01-01") startedAt = Just ("docker could not start its container: " <> dockerError logText)
   | otherwise = Nothing
-
--- | Whether the container was killed for its memory, which its log or its
--- exit shows.
-oomKilled :: PhaseOutcome -> Bool
-oomKilled outcome =
-  phaseExit outcome `elem` [Just 137, Just 134]
-    || matches (regex "(?i)out of memory|oom-kill|killed process") (phaseLog outcome)
 
 -- | The words of a fetch that failed: what the run could not do, never a
 -- finding against the delivery.
@@ -229,5 +234,5 @@ unverifiedOf fetch why
       )
   | phaseExit fetch == Just 127 =
       (Unverified, "the test environment's image does not have a tool the fetch needs")
-  | oomKilled fetch = (Unverified, "the fetch was stopped when it used all the memory one container has")
+  | phaseOomKilled fetch = (Unverified, "the fetch was stopped when it used all the memory one container has")
   | otherwise = (Unverified, "the fetch failed, so " <> why <> ": " <> failLine (phaseLog fetch))

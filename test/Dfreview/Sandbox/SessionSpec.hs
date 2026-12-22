@@ -68,6 +68,22 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     started ran `shouldBe` ["a1-fetch", "a1-test"]
     leftOver ran `shouldBe` []
 
+  it "asks Docker nothing about a container whose command and build step ended with 0, or that reached its time limit" $ \dir -> do
+    (_, calls) <- session dir [container "-a1-test" (answer 0 "[dfreview] build exited 0\n# pass 3\n# fail 0\n"), container "-a2-test" (answer 124 "")] [planned "a1" Nothing, planned "a2" Nothing]
+    filter (["docker", "container", "inspect"] `isPrefixOf`) calls `shouldBe` []
+
+  it "says that a run used all its memory when Docker killed a process of it for that, also when the run ended with 0" $ \dir -> do
+    let buildKilled = "[dfreview] build exited 137\n# pass 3\n# fail 0\n"
+    (records, _) <- session dir [inspected "-test" (answer 0 "2026-12-12T17:21:40.505771366Z true"), container "-a1-test" (answer 137 ""), container "-a2-test" (answer 0 buildKilled)] [planned "a1" Nothing, planned "a2" Nothing]
+    map recordDetail records `shouldBe` replicate 2 "the run was stopped when it used all the memory one container has"
+
+  it "says why Docker did not create a run's container, and goes on with the next run" $ \dir -> do
+    let refused = "docker: Error response from daemon: pull access denied for sha256, repository does not exist."
+    (records, calls) <- session dir [container "-a1-fetch" (answer 125 refused), inspected "-a1-fetch" (answer 1 "")] [planned "a1" Nothing, planned "a2" Nothing]
+    unstarted records `shouldBe` [("a1", "not run: docker could not start its container: " <> refused)]
+    started calls `shouldBe` ["a1-fetch", "a2-fetch", "a2-test"]
+    leftOver calls `shouldBe` []
+
   describe "with a LocalNet" $ do
     let runs = [planned "a1" Nothing, planned "a2" (Just "0.9.3")]
         withoutLocalnet why = [("a2", "not run: its LocalNet 0.9.3 could not be used: " <> why)]
@@ -259,6 +275,13 @@ container suffix reply = \case
   "docker" : "run" : "--name" : name : _ | suffix `isSuffixOf` name -> Just reply
   _ -> Nothing
 
+-- | Answer @docker container inspect@ of each container whose name ends
+-- with this.
+inspected :: String -> IO Answer -> Rule
+inspected suffix reply = \case
+  ["docker", "container", "inspect", "--format", _, name] | suffix `isSuffixOf` name -> Just reply
+  _ -> Nothing
+
 -- | Answer @docker compose up@.
 composeUp :: IO Answer -> Rule
 composeUp reply = \case
@@ -278,7 +301,8 @@ standIn rules = do
       docker _ _ args _ logFile = do
         said <- reply ("docker" : args)
         BS.writeFile logFile (TE.encodeUtf8 (answerOut said))
-        pure (Just (answerExit said), False)
+        -- 124 is what a docker command that its time limit ended gives
+        pure (Just (answerExit said), answerExit said == 124)
       printed (Cmd program args) = do
         said <- reply (program : args)
         pure (if answerExit said == 0 then Just (T.strip (answerOut said)) else Nothing)
@@ -289,7 +313,7 @@ standIn rules = do
 -- step passes.
 healthy :: [Rule]
 healthy =
-  [ on ["docker", "container", "inspect"] (answer 0 "2026-12-12T17:21:40.505771366Z")
+  [ on ["docker", "container", "inspect"] (answer 0 "2026-12-12T17:21:40.505771366Z false")
   , on ["docker", "network", "inspect"] (answer 0 "true true")
   , on ["docker", "ps", "-q"] (answer 0 "3f2a1b0c9d8e")
   , on ["docker", "inspect", "-f"] (answer 0 "10.232.129.6")

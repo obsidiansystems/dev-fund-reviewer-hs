@@ -158,7 +158,7 @@ onePhase open network run phase = do
       testOf = case networkLocalnetDir network of
         Just _ -> localnetPrelude <> " && " <> plannedTest run
         Nothing -> plannedTest run
-      startTime = commandsOutput commands (cmd "docker" ["container", "inspect", "--format", "{{.State.StartedAt}}", T.unpack (containerName container)])
+      state = commandsOutput commands (cmd "docker" ["container", "inspect", "--format", "{{.State.StartedAt}} {{.State.OOMKilled}}", T.unpack (containerName container)])
       remove = runDocker commands (containerRemoveArgs (containerName container)) 60 "/dev/null"
   -- the container's unprivileged user must be able to write to the folder
   createDirectoryIfMissing True dir
@@ -176,13 +176,20 @@ onePhase open network run phase = do
       (testMinutesPerStep limits * 60)
       logFile
       `onException` remove
-  -- asked before the container is removed, and only after an exit that can mean it never started
-  startedAt <- (if maybe False (`elem` startFailures) code then startTime else pure Nothing) `finally` remove
+  logged <- readLog logFile `onException` remove
+  -- asked before the container is removed, and not after a phase that ended
+  -- well or reached its time limit, where the answer is not used: whether
+  -- it started at all, and whether a process of it was killed for its
+  -- memory. An exit of 0 alone does not rule that out: a Node project's
+  -- tests run after its build, also after one that was killed.
+  inspected <- (if timedOut || cleanExit code logged then pure Nothing else state) `finally` remove
   refused <- refusedHosts . drop before <$> proxyLog
-  logged <- readLog logFile
+  let (startedAt, oomKilled) = case T.words <$> inspected of
+        Just (started : rest) -> (Just started, rest == ["true"])
+        _ -> (Nothing, False)
   pure $ case notStarted code startedAt logged of
     Just why -> Left why
-    Nothing -> Right PhaseOutcome{phaseExit = code, phaseTimedOut = timedOut, phaseLog = logged, phaseRefused = refused}
+    Nothing -> Right PhaseOutcome{phaseExit = code, phaseTimedOut = timedOut, phaseOomKilled = oomKilled, phaseLog = logged, phaseRefused = refused}
 
 combinedLog :: PhaseOutcome -> Maybe PhaseOutcome -> Text
 combinedLog fetch test = phaseLog fetch <> "\n" <> maybe "" phaseLog test

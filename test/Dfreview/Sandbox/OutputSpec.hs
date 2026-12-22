@@ -62,30 +62,31 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       `shouldSatisfy` T.isInfixOf "Test failed"
 
   it "never reads a failed fetch as a finding, and names the hosts the proxy refused" $ do
-    let refused = PhaseOutcome{phaseExit = Just 1, phaseTimedOut = False, phaseLog = "", phaseRefused = ["registry.example.com"]}
+    let refused = PhaseOutcome{phaseExit = Just 1, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "", phaseRefused = ["registry.example.com"]}
     classify refused Nothing
       `shouldBe` ( Unverified
                  , "the fetch needed registry.example.com, which is not an approved package source"
                  )
 
   it "passes a fetch that ended well although a host was refused on the way" $ do
-    let fetched = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "", phaseRefused = ["telemetry.example.com"]}
+    let fetched = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "", phaseRefused = ["telemetry.example.com"]}
     fst (classify fetched Nothing) `shouldBe` Pass
 
   it "passes a run whose tests passed" $ do
-    let fetch = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
-        test = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "test result: ok. 3 passed; 0 failed; 0 ignored", phaseRefused = []}
+    let fetch = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "ok", phaseRefused = []}
+        test = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "test result: ok. 3 passed; 0 failed; 0 ignored", phaseRefused = []}
     classify fetch (Just test)
       `shouldBe` ( Pass
                  , "the project's own tests passed: 3 passed, 0 of them printed that they skipped their work"
                  )
 
   it "fails a run whose tests failed, quoting the failure" $ do
-    let fetch = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
+    let fetch = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "ok", phaseRefused = []}
         test =
           PhaseOutcome
             { phaseExit = Just 1
             , phaseTimedOut = False
+            , phaseOomKilled = False
             , phaseLog = "test result: FAILED. 2 passed; 1 failed; 0 ignored\nerrors: the delivery is wrong"
             , phaseRefused = []
             }
@@ -93,13 +94,14 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       `shouldBe` (Fail, "the project's own tests failed: errors: the delivery is wrong")
 
   it "cannot verify a run that reached its time limit" $ do
-    let fetch = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
-        test = PhaseOutcome{phaseExit = Nothing, phaseTimedOut = True, phaseLog = "still running", phaseRefused = []}
+    let fetch = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "ok", phaseRefused = []}
+        test = PhaseOutcome{phaseExit = Nothing, phaseTimedOut = True, phaseOomKilled = False, phaseLog = "still running", phaseRefused = []}
     classify fetch (Just test) `shouldBe` (Unverified, "the run reached its time limit before it ended")
 
   describe "a run that did not end cleanly" $ do
-    let fetched = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
-        ended code logText = classify fetched (Just PhaseOutcome{phaseExit = Just code, phaseTimedOut = False, phaseLog = logText, phaseRefused = []})
+    let fetched = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "ok", phaseRefused = []}
+        ended code logText = classify fetched (Just PhaseOutcome{phaseExit = Just code, phaseTimedOut = False, phaseOomKilled = False, phaseLog = logText, phaseRefused = []})
+        killed code logText = classify fetched (Just PhaseOutcome{phaseExit = Just code, phaseTimedOut = False, phaseOomKilled = True, phaseLog = logText, phaseRefused = []})
 
     it "fails when the delivered code does not compile" $ do
       ended 101 "   Compiling demo v0.1.0\nerror[E0425]: cannot find value `x` in this scope\nerror: could not compile `demo`"
@@ -127,8 +129,26 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "does not blame the delivery when the log shows no cause" $
       fst (ended 1 "connecting to localhost:5012\nconnection refused") `shouldBe` Unverified
 
+    it "passes a run whose tests passed after a Node build that ended with 0, though it printed a compiler's error" $
+      fst (ended 0 "src/a.ts(1,1): error TS1005: ';' expected.\n[dfreview] build exited 0\n# pass 3\n# fail 0") `shouldBe` Pass
+
     it "passes a run that printed a compiler's warning-like line but ended cleanly" $
       fst (ended 0 "note: error[E0425] is explained in the docs\ntest result: ok. 2 passed; 0 failed; 0 ignored") `shouldBe` Pass
+
+    it "fails a suite whose tests failed, whatever then became of its memory" $ do
+      fst (ended 134 "Tests:       3 failed, 5 passed, 8 total\nFATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory") `shouldBe` Fail
+      killed 137 "assertion failed: tries == 2\ntest result: FAILED. 4 passed; 1 failed; 0 ignored"
+        `shouldBe` (Fail, "the project's own tests failed: assertion failed: tries == 2; docker killed a process of the run for its memory")
+
+    it "passes a run that ended well, though docker reports a memory kill in it" $
+      fst (killed 0 "test result: ok. 3 passed; 0 failed; 0 ignored") `shouldBe` Pass
+
+    it "takes a memory kill from docker's report, not from the exit code or the log" $ do
+      fst (ended 0 "allocator: out of memory, as the test expects\ntest result: ok. 3 passed; 0 failed; 0 ignored") `shouldBe` Pass
+      killed 137 "Killed" `shouldBe` (Unverified, "the run was stopped when it used all the memory one container has")
+      killed 101 "error: could not compile `demo` (lib)" `shouldBe` (Unverified, "the run was stopped when it used all the memory one container has")
+      ended 137 "Killed" `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: Killed")
+      ended 134 "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory" `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory")
 
   describe "a container docker did not start" $ do
     let refusal = "Unable to find image 'sha256:0123' locally\ndocker: Error response from daemon: pull access denied for sha256, repository does not exist.\nSee 'docker run --help'.\n"
@@ -156,6 +176,10 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "ran when it has a start time, though its own command exited 125, 126 or 127" $
       forM_ [125, 126, 127] $ \exit ->
         notStarted (Just exit) (Just "2026-12-12T17:13:15.512Z") "sh: exit" `shouldBe` Nothing
+
+    it "gives no reason when docker exited 124 at the time limit or could not be run, though its start time is the year 1" $
+      forM_ [Just 124, Nothing] $ \exit ->
+        notStarted exit (Just "0001-01-01T00:00:00Z") refusal `shouldBe` Nothing
 
     it "ran when docker exited with another code than 125 and gave no start time" $
       forM_ [1, 126, 127] $ \exit ->
