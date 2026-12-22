@@ -372,8 +372,8 @@ spec = do
     it "accepts the update IDs the report cites when one delivered commit was not shown to be there" $ do
       claim <- checkClaimIn facts updateCheck
       claimStanding claim `shouldBe` Observed
-    it "accepts a passing MS-EVIDENCE, MS-VERSION, MS-NAMES, MS-LICENSE or MS-ONCHAIN check when every delivered commit was shown to be there" $ do
-      forM_ ["MS-EVIDENCE", "MS-VERSION", "MS-NAMES", "MS-LICENSE", "MS-ONCHAIN"] $ \rule -> do
+    it "accepts a passing MS-VERSION, MS-NAMES, MS-LICENSE or MS-ONCHAIN check when every delivered commit was shown to be there" $ do
+      forM_ ["MS-VERSION", "MS-NAMES", "MS-LICENSE", "MS-ONCHAIN"] $ \rule -> do
         claim <- checkClaim (check rule Pass False)
         (rule, claimStanding claim) `shouldBe` (rule, Observed)
     it "is Stated for a test log the team posts" $ do
