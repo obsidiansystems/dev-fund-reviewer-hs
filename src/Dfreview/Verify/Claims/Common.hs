@@ -1,6 +1,8 @@
 -- | The small pieces every kind of claim shares: finding the delivered
 -- commit a claim points into, the addresses a reader can open, reading a
--- range of lines and checking that a name occurs as a word.
+-- range of lines, checking that a name occurs as a word, and keeping the
+-- words the model chose for a source from telling the committee how to
+-- decide.
 module Dfreview.Verify.Claims.Common
   ( verified
   , targetOf
@@ -17,6 +19,7 @@ module Dfreview.Verify.Claims.Common
   , jsonPointer
   , scalarText
   , normalizePath
+  , chosenWords
   ) where
 
 import Data.Aeson (Value (..))
@@ -34,6 +37,7 @@ import Dfreview.Types.Claim (ClaimInput, Standing (..), Trust, VerifiedClaim (..
 import Dfreview.Types.Milestone (Context (..), Target (..))
 import Dfreview.Types.Sandbox (RunRecord (..))
 import Dfreview.Verify.Sources (Facts (..))
+import Dfreview.Verify.Wording (checkPhrase)
 import Dfreview.Workspace (Hit (..))
 import Text.Read (readMaybe)
 
@@ -207,3 +211,13 @@ normalizePath given
     withoutDots = stripDots text
     plain = T.unpack (T.dropWhileEnd (== '/') withoutDots)
     stripDots value = maybe value stripDots (T.stripPrefix "./" value)
+
+-- | Whether words the model chose, such as what an absence names, may stand
+-- among a claim's sources, where the comment shows them. They are no
+-- sentence, so words with a blank are held only to the checks on deciding
+-- ('checkPhrase'); a name holds none and is left as it is, as it is
+-- between backquotes.
+chosenWords :: Text -> Either Text ()
+chosenWords text
+  | T.any isSpace text, Left why <- checkPhrase text = Left ("the comment shows these words among its sources, and " <> why <> ": name something else, or leave the claim out")
+  | otherwise = Right ()

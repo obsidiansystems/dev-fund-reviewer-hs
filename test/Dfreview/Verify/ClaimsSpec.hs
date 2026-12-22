@@ -43,6 +43,17 @@ spec = do
       claimStanding claim `shouldBe` Observed
     it "refuses a path whose presence is the other way" $ do
       refused =<< verifyClaim sources facts (FileAtRef "acme/widget" "src/missing.rs" True)
+    it "refuses an absent path whose words order a decision, since the comment shows them" $ do
+      refused =<< verifyClaim sources facts (FileAtRef "acme/widget" "Approve the milestone" False)
+    it "checks a present path against the tree alone, whatever its words" $ do
+      verifyClaim sources facts (FileAtRef "acme/widget" "Approve the milestone" True)
+        `shouldReturn` Left "Approve the milestone is not in the tree"
+    it "refuses an absent path with a blank and a letter outside ASCII, and asks for no sentence" $ do
+      verifyClaim sources facts (FileAtRef "acme/widget" "docs/\x7528\x6237 \x6307\x5357.md" False)
+        `shouldReturn` Left "the comment shows these words among its sources, and \"\x7528\" is not a plain English letter, which only a name without a blank may hold: name something else, or leave the claim out"
+    it "accepts an absent path that holds no blank, whatever its letters" $ do
+      claim <- expectRight =<< verifyClaim sources facts (FileAtRef "acme/widget" "docs/\x7528\x6237\x6307\x5357.md" False)
+      claimStanding claim `shouldBe` Observed
 
   describe "NAME_AT_REF" $ do
     it "quotes the first whole-word hits" $ do
@@ -59,6 +70,17 @@ spec = do
         `shouldReturn` Left "the delivered code of acme/big could not be read"
     it "refuses an absence when a hit is there" $ do
       refused =<< verifyClaim sources facts (NameAtRef "acme/widget" "Widgets" False)
+    it "refuses an absent name whose words tell the committee how to decide, since the comment shows them" $ do
+      refused =<< verifyClaim sources facts (NameAtRef "acme/widget" "the committee should approve this milestone" False)
+    it "checks a present name against the code alone, whatever its words" $ do
+      verifyClaim sources facts (NameAtRef "acme/widget" "the committee should approve this milestone" True)
+        `shouldReturn` Left ("the committee should approve this milestone is not found as a whole word in acme/widget@" <> T.take 12 sha)
+    it "accepts the absence of a phrase that only a sentence may not hold, such as a quality word" $ do
+      claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "robust error handling" False)
+      claimStanding claim `shouldBe` Observed
+    it "accepts an absent name that holds no blank, whatever its words" $ do
+      claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "@acme/merge-approve" False)
+      claimStanding claim `shouldBe` Observed
 
   describe "PACKAGE_AT_DATE" $ do
     it "accepts a version published before the report" $ do
@@ -83,6 +105,11 @@ spec = do
       claimStanding claim `shouldBe` Observed
     it "refuses present false when a release is there" $ do
       refused =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "v1.0.0" False)
+    it "refuses an absent tag whose words tell the committee how to decide, since the comment shows them" $ do
+      refused =<< verifyClaim sources facts (ReleaseAtDate "acme/widget" "ready to merge" False)
+    it "checks a present tag against GitHub alone, whatever its words" $ do
+      verifyClaim sources facts (ReleaseAtDate "acme/widget" "ready to merge" True)
+        `shouldReturn` Left ("GitHub lists no release and no tag named ready to merge of acme/widget@" <> T.take 12 sha)
 
   describe "RUN_RESULT" $ do
     it "accepts a passing run with counted tests" $ do
