@@ -580,6 +580,22 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 1 node
         `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: [cause]: Error: connect ECONNREFUSED 127.0.0.1:3975")
 
+    it "cannot verify Maven tests that each lacked a node or credentials, one of them an error and one a failure" $ do
+      let maven =
+            T.unlines
+              [ "[ERROR] com.acme.LedgerTest.submitsThroughTheClient -- Time elapsed: 0.006 s <<< ERROR!"
+              , "java.lang.IllegalStateException: could not submit the command"
+              , "\tat com.acme.LedgerTest.submitsThroughTheClient(LedgerTest.java:18)"
+              , "Caused by: " <> nodeRefused
+              , ""
+              , "[ERROR] com.acme.LedgerTest.closes -- Time elapsed: 0.004 s <<< FAILURE!"
+              , "org.opentest4j.AssertionFailedError: CANTON_TOKEN is not set ==> expected: not <null>"
+              , ""
+              , "[ERROR] Tests run: 3, Failures: 1, Errors: 1, Skipped: 0"
+              ]
+      ended 1 maven
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: Caused by: " <> nodeRefused)
+
     let rejected = "src/client.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'."
         lackedNode = "⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  test/ledger.test.ts > ledger > submits\nError: connect ECONNREFUSED 127.0.0.1:3975\n      Tests  1 failed | 4 passed (5)"
 
@@ -664,6 +680,10 @@ checkstyleFindings =
 -- | The error that Maven ends with after findings of that plugin.
 checkstyleViolation :: Text
 checkstyleViolation = "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check (validate) on project app: You have 1 Checkstyle violation."
+
+-- | What a Java client says when nothing answers at the port of a node.
+nodeRefused :: Text
+nodeRefused = "io.grpc.netty.shaded.io.netty.channel.AbstractChannel$AnnotatedConnectException: finishConnect(..) failed: Connection refused: /127.0.0.1:3975"
 
 -- | A phase that ended by itself with this exit and this log, within its
 -- time and its memory, and that asked for no host the proxy refused.

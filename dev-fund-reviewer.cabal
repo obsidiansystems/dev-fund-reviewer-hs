@@ -226,6 +226,7 @@ library
     Dfreview.Sandbox.Output.Needs
     Dfreview.Sandbox.Output.Reports
     Dfreview.Sandbox.Output.Reports.Common
+    Dfreview.Sandbox.Output.Reports.Jvm
     Dfreview.Sandbox.Output.Reports.NodeTest
     Dfreview.Sandbox.Plan
     Dfreview.Sandbox.Plan.Common
@@ -434,6 +435,7 @@ test-suite spec
     Dfreview.Sandbox.Output.CountsSpec
     Dfreview.Sandbox.Output.NeedsSpec
     Dfreview.Sandbox.Output.Reports.CommonSpec
+    Dfreview.Sandbox.Output.Reports.JvmSpec
     Dfreview.Sandbox.Output.Reports.NodeTestSpec
     Dfreview.Sandbox.Output.ReportsSpec
     Dfreview.Sandbox.OutputSpec

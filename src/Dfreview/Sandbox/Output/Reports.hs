@@ -3,10 +3,11 @@
 --
 -- This module reads the reports of cargo, go test, vitest, jest, mocha and
 -- pytest. Those of @node --test@ are read in
--- "Dfreview.Sandbox.Output.Reports.NodeTest". Each package's lines are read
--- apart where a runner of several packages puts the package before each
--- line. A go package that failed with no failed test is reported by all its
--- lines, what its passing tests printed among them.
+-- "Dfreview.Sandbox.Output.Reports.NodeTest", and those of the JVM's
+-- runners in "Dfreview.Sandbox.Output.Reports.Jvm". Each package's lines
+-- are read apart where a runner of several packages puts the package before
+-- each line. A go package that failed with no failed test is reported by
+-- all its lines, what its passing tests printed among them.
 module Dfreview.Sandbox.Output.Reports
   ( Report (..)
   , failedReports
@@ -24,6 +25,7 @@ import Dfreview.Sandbox.Output.Counts.Cargo (startsTestOutput)
 import Dfreview.Sandbox.Output.Counts.Go (goResultLine, startedTest)
 import Dfreview.Sandbox.Output.Counts.Summary (framed)
 import Dfreview.Sandbox.Output.Reports.Common (Report (..), ofOne, parts, startsWith)
+import Dfreview.Sandbox.Output.Reports.Jvm (surefireReports)
 import Dfreview.Sandbox.Output.Reports.NodeTest (nodeReports)
 
 -- | The report of each failed test in a log, given the log's lines without
@@ -39,6 +41,7 @@ failedReports = concatMap reportsIn . byPackage
         <> mochaReports
         <> pytestReports
         <> nodeReports
+        <> surefireReports
 
 -- | A log's lines, each package's apart and without the package, where a
 -- runner of several packages' scripts puts it before each line, as pnpm,
