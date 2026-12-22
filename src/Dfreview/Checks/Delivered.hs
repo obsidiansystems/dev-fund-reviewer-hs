@@ -196,10 +196,10 @@ versionPattern version = productName <> "?(?<![\\w.@/-])(" <> version <> ")(?![\
 -- | The word right before a version, with the blanks after it, in a group
 -- when it is a product's name: a word that starts with a capital inside a
 -- sentence, as @Canton@ in @run against Canton 3.5.7@. The first word of a
--- line, also after the marks of a heading, a list item, a ticked box or a
--- quote, and the one after a full stop, an exclamation mark or a question
--- mark and a blank may be any word, as @Version@ in
--- @Version 0.4.0 is published@, so they are no name.
+-- line, whatever marks stand before it (those of a heading, a list item, a
+-- ticked box, a quote, bold text or a table row), and the one after a full
+-- stop, an exclamation mark or a question mark and a blank may be any word,
+-- as @Version@ in @Version 0.4.0 is published@, so they are no name.
 productName :: Text
 productName = "(?:(?:" <> opening <> ")" <> word <> "|(\\b" <> word <> "))"
   where
