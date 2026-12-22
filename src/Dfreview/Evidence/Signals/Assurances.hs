@@ -145,7 +145,7 @@ useVerbPattern = regexI ("\\b" <> useVerbs)
 
 -- | The verbs of using the work.
 useVerbs :: Text
-useVerbs = "(?:uses|use|using|runs|run|running|integrates|integrated|integrating|adopted|adopts|deploys|deployed)\\b"
+useVerbs = "(?:uses|use|using|runs|run|running|integrates|integrate|integrated|integrating|adopted|adopts|adopt|deploys|deploy|deployed)\\b"
 
 -- | A link to one comment of an issue.
 commentLinkPattern :: Regex
