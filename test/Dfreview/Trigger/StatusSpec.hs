@@ -31,19 +31,19 @@ spec :: Spec
 spec = do
   describe "statusLine" $ do
     it "names the starter, the trigger, the time and the run" $
-      statusLine (run ByCommand (Just "reviewer")) (Just "https://github.com/x/actions/runs/9")
-        `shouldBe` "**Status:** Review started by `reviewer` (`/verify`) at 2026-10-28 10:01 UTC, run [9](https://github.com/x/actions/runs/9)."
+      statusLine (run ByCommand (Just "reviewer"))
+        `shouldBe` "**Status:** Review started by `reviewer` (`/verify`) at 2026-10-28 10:01 UTC, run [9](https://github.com/canton-foundation/canton-dev-fund/actions/runs/9)."
 
-    it "names the daily pass by itself, and a local run without a link" $
-      statusLine (run ByDaily Nothing) Nothing
-        `shouldBe` "**Status:** Review started by the daily pass at 2026-10-28 10:01 UTC, run 9."
+    it "names the daily pass by itself" $
+      statusLine (run ByDaily Nothing)
+        `shouldBe` "**Status:** Review started by the daily pass at 2026-10-28 10:01 UTC, run [9](https://github.com/canton-foundation/canton-dev-fund/actions/runs/9)."
 
     it "names a measurement as a measurement" $
-      statusLine ((run ByManual (Just "other")){runMode = Measure}) Nothing
-        `shouldBe` "**Status:** Measurement run started by `other` (manual run) at 2026-10-28 10:01 UTC, run 9."
+      statusLine ((run ByManual (Just "other")){runMode = Measure})
+        `shouldBe` "**Status:** Measurement run started by `other` (manual run) at 2026-10-28 10:01 UTC, run [9](https://github.com/canton-foundation/canton-dev-fund/actions/runs/9)."
 
     it "names a local run as one outside GitHub Actions" $
-      statusLine ((run ByReport (Just "grantee")){runLocal = True}) Nothing
+      statusLine ((run ByReport (Just "grantee")){runLocal = True})
         `shouldBe` "**Status:** Review started by `grantee` (delivery report) at 2026-10-28 10:01 UTC, run 9, a local run outside GitHub Actions."
 
   describe "withStatusLine" $ do

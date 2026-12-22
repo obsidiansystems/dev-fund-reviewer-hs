@@ -29,7 +29,6 @@ import Dfreview.Config (toolVersion)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..))
 import Dfreview.GitHub (Comment (..))
 import Dfreview.Job.Env (Env (..), writeResult)
-import Dfreview.Post.Render.Runs (runPage)
 import Dfreview.State (recordRun, refundRun)
 import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..), reactionWord, redecide)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, proposalAreas, readFacts)
@@ -191,7 +190,7 @@ started facts request =
     oldBody = maybe "" commentBody (startFactsBotComment facts)
     botCommentId = commentId <$> startFactsBotComment facts
     comment
-      | posting = Just CommentWrite{commentWriteId = botCommentId, commentWriteBody = withStatusAndState counted (statusLine run (runPage run)) oldBody}
+      | posting = Just CommentWrite{commentWriteId = botCommentId, commentWriteBody = withStatusAndState counted (statusLine run) oldBody}
       | otherwise = Nothing
     onFailure
       | posting = Just CommentWrite{commentWriteId = botCommentId, commentWriteBody = withStatusAndState (refundRun (optRunId options) counted) failureText oldBody}

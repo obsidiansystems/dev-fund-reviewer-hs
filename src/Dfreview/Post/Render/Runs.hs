@@ -1,7 +1,7 @@
 -- | The @### Runs@ section: one line per run of the test host's accepted
 -- result, with its command, its commit, the network it had, how it ended
 -- and where its log is.
-module Dfreview.Post.Render.Runs (runsSection, runPage) where
+module Dfreview.Post.Render.Runs (runsSection, runPage, runLink) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -66,11 +66,10 @@ logWords :: ReviewData -> LogFile -> Text
 logWords review logFile =
   " Log: `" <> name <> "`, sha256 `" <> T.take 12 (logSha256 logFile) <> "`" <> artifactWords <> "."
   where
-    run = startRun (reviewStart review)
     name = logName logFile
-    artifactWords = case runPage run of
+    artifactWords = case runLink (startRun (reviewStart review)) of
       Nothing -> ""
-      Just page -> ", " <> (if name `elem` reviewLogs review then "in" else "not in") <> " the artifact `dfreview-sandbox` of run [" <> T.pack (show (runId run)) <> "](" <> page <> ")"
+      Just link -> ", " <> (if name `elem` reviewLogs review then "in" else "not in") <> " the artifact `dfreview-sandbox` of " <> link
 
 -- | The page of the review's own run in GitHub Actions, whose artifacts
 -- keep the test host's logs that the sandbox job could fetch; a run
@@ -80,3 +79,8 @@ runPage :: RunInfo -> Maybe Text
 runPage run
   | runLocal run = Nothing
   | otherwise = Just ("https://github.com/" <> fundRepo <> "/actions/runs/" <> T.pack (show (runId run)))
+
+-- | The review's own run as the comment links it: its number, with its
+-- page.
+runLink :: RunInfo -> Maybe Text
+runLink run = (\page -> "run [" <> T.pack (show (runId run)) <> "](" <> page <> ")") <$> runPage run
