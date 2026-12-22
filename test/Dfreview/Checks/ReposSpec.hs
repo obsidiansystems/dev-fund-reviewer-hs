@@ -64,6 +64,11 @@ spec = do
           proposal = "Tracked in https://github.com/canton-foundation/canton-dev-fund."
       deliveredRepos upstreamOwners proposal noIssue links' [] `shouldBe` ["acme/sdk"]
 
+    it "lists a repository once, and never the Fund's own, whatever the case of their names" $ do
+      let links' = ["https://github.com/Acme/SDK", "https://github.com/acme/sdk/tree/v1.0.0", "https://github.com/Canton-Foundation/Canton-Dev-Fund"]
+          proposal = "Tracked in https://github.com/canton-foundation/canton-dev-fund."
+      deliveredRepos upstreamOwners proposal noIssue links' [] `shouldBe` ["Acme/SDK"]
+
   describe "capRepos" $
     it "keeps at most the limit, first linked first" $
       capRepos limits ["a/one", "b/two", "c/three", "d/four"] `shouldBe` ["a/one", "b/two", "c/three"]
