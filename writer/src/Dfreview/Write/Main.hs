@@ -212,9 +212,9 @@ publishFinal gh config bot start dir digests record = do
       answer <- tryComment gh (finalIssue final) (finalComment final){commentWriteId = commentId <$> target} "the bot comment"
       bodyWrite <- case answer of
         Right write -> pure write
-        Left err
-          | failureTextDue err (liveState (finalIssue final) target) start -> publishRefused err (publishFailure gh bot start record)
-          | otherwise -> fail (T.unpack (describeError err))
+        Left err -> case failureTextDue err (liveState (finalIssue final) target) start of
+          Right () -> publishRefused err (publishFailure gh bot start record)
+          Left why -> fail (T.unpack (describeError err <> "; " <> why))
       record bodyWrite
       ccWrites <- case ccToWrite of
         Nothing -> pure []

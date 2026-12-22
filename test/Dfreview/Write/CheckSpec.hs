@@ -1,5 +1,6 @@
--- | Tests of the writer's pure checks: what it accepts, what it refuses, and
--- when a later run has written over the bot comment.
+-- | Tests of the writer's pure checks: what it accepts, what it refuses, when
+-- a later run has written over the bot comment, and when the text for a run
+-- that could not finish is due in it.
 module Dfreview.Write.CheckSpec (spec) where
 
 import Data.Text (Text)
@@ -95,17 +96,19 @@ spec = do
         started = start{startState = (startState start){stateLastRun = Just 5}}
         dueAfter err = failureTextDue err (Just (live 5)) started
     it "says yes when GitHub refused the review's comment" $
-      map dueAfter [GhNotFound, GhStatus 403 "", refusal] `shouldBe` [True, True, True]
+      map dueAfter [GhNotFound, GhStatus 403 "", refusal] `shouldBe` [Right (), Right (), Right ()]
     it "says yes on an issue's first review, where the comment holds only the start's status line" $
-      failureTextDue refusal (Just (emptyState 1)) start{startState = emptyState 1} `shouldBe` True
-    it "says no after an error of GitHub's own or a broken connection, when the comment may be the review" $
-      map dueAfter [GhStatus 500 "", GhFailed "timeout"] `shouldBe` [False, False]
+      failureTextDue refusal (Just (emptyState 1)) start{startState = emptyState 1} `shouldBe` Right ()
+    it "says no, and why, after an error of GitHub's own or a broken connection, when the comment may be the review" $
+      map dueAfter [GhStatus 500 "", GhFailed "timeout"]
+        `shouldSatisfy` all (== Left "the review may be on the issue all the same, so nothing more was written")
     it "says yes when there is no bot comment to edit, its state cannot be read, or it names no last run" $
-      map (\shown -> failureTextDue refusal shown started) [Nothing, Just (emptyState 1)] `shouldBe` [True, True]
-    it "says no when the comment shows this run's review, which an earlier attempt of the job posted" $
-      failureTextDue refusal (Just (live 7)) started `shouldBe` False
+      map (\shown -> failureTextDue refusal shown started) [Nothing, Just (emptyState 1)] `shouldBe` [Right (), Right ()]
+    it "says no, and why, when the comment shows this run's review, which an earlier attempt of the job posted" $
+      failureTextDue refusal (Just (live 7)) started
+        `shouldBe` Left "the bot comment shows a review posted since this run started, so nothing was written over it"
     it "says yes when the start had found this run's review there, as after all jobs ran again" $
-      failureTextDue refusal (Just (live 7)) start `shouldBe` True
+      failureTextDue refusal (Just (live 7)) start `shouldBe` Right ()
 
 live :: Int -> BotState
 live run =

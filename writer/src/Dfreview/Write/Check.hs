@@ -1,6 +1,8 @@
 -- | The checks the writer makes on the text it is about to post, and on the
 -- bot comment it is about to write over. Nothing here writes: every refusal
--- is a 'Left' in words, and the writer stops before its first call.
+-- is a 'Left' in words, and the writer stops before its first call. After
+-- an error on the review's comment, 'failureTextDue' says whether the text
+-- for a run that could not finish is due instead, or why it is not.
 --
 -- The writer runs where the App's token is, so it keeps its own small reader
 -- for the few things it must not trust: a live mention, a command on a line
@@ -114,13 +116,16 @@ movedOn live start = any newer liveRuns
     newer run = run > thisRun && not (Set.member run known)
 
 -- | Whether the text for a run that could not finish is due in the bot
--- comment after this error on the review's comment. It is when GitHub
--- refused the write, unless the comment shows a review the start did not
--- know, such as one an earlier attempt of this job posted. It is not after
--- an error of GitHub's own (5xx) or a broken connection, since the comment
--- may be the review by then.
-failureTextDue :: GhError -> Maybe BotState -> StartArtifact -> Bool
-failureTextDue err live start = refused && shown `elem` [Nothing, stateLastRun (startState start)]
+-- comment after this error on the review's comment, or why it is not. It is
+-- due when GitHub refused the write, with an answer below 500, unless the
+-- comment shows a review the start did not know, such as one an earlier
+-- attempt of this job posted. It is not due after an error of GitHub's own
+-- (5xx) or a broken connection, since the comment may be the review by then.
+failureTextDue :: GhError -> Maybe BotState -> StartArtifact -> Either Text ()
+failureTextDue err live start
+  | not refused = Left "the review may be on the issue all the same, so nothing more was written"
+  | shown `notElem` [Nothing, stateLastRun (startState start)] = Left "the bot comment shows a review posted since this run started, so nothing was written over it"
+  | otherwise = Right ()
   where
     -- the run whose review the comment shows
     shown = live >>= stateLastRun
