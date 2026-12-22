@@ -257,7 +257,7 @@ testCountPattern = regexI "\\b\\d+\\s+(?:tests?|test cases|scenarios|specs)\\b"
 testFilePattern :: Regex
 testFilePattern = regexI ("`[^`]*(?:" <> regexSource testPath <> ")[^`]*`")
 
--- | The README agrees with the code: no failed MS-NAMES check, and no
+-- | The docs agree with the code: no failed MS-NAMES check, and no
 -- line of a README that says the work is still to come.
 docsMatch :: Facts -> Answer
 docsMatch facts
