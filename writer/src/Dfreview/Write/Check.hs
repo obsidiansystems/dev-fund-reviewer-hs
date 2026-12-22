@@ -19,7 +19,7 @@ module Dfreview.Write.Check
 
 import Data.Char (isAlphaNum)
 import Data.List (find)
-import Data.Maybe (maybeToList)
+import Data.Maybe (isJust, maybeToList)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -124,7 +124,7 @@ movedOn live start = any newer liveRuns
 failureTextDue :: GhError -> Maybe BotState -> StartArtifact -> Either Text ()
 failureTextDue err live start
   | not refused = Left "the review may be on the issue all the same, so nothing more was written"
-  | shown `notElem` [Nothing, stateLastRun (startState start)] = Left "the bot comment shows a review posted since this run started, so nothing was written over it"
+  | isJust shown && shown /= stateLastRun (startState start) = Left "the bot comment shows a review posted since this run started, so nothing was written over it"
   | otherwise = Right ()
   where
     -- the run whose review the comment shows
