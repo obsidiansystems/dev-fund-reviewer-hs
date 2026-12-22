@@ -87,18 +87,26 @@ errorLine logText = chosen
 -- | The first line where a compiler rejects the project's own source:
 -- Rust, TypeScript, Java, Kotlin, Scala, Go, Daml and Python.
 compileError :: Text -> Maybe Text
-compileError logText = firstError patterns (filter (not . noise) (linesOf logText))
+compileError logText = firstError (jvmErrors <> patterns) (filter (not . noise) (linesOf logText))
   where
     patterns =
       [ regex "\\berror\\[E\\d+\\]"
       , regex "\\berror: could not compile\\b"
       , regex "\\berror TS\\d+\\b"
-      , regex "\\.(?:java|kt|scala):\\[\\d+,\\d+\\] "
-      , regex "\\.(?:java|kt|scala):\\d+:(?: error:|\\d+:? )"
       , regex "^\\S+\\.go:\\d+:\\d+: "
       , regex "^\\s*Severity:\\s+DsError\\b"
       , regex "^\\s*(?:SyntaxError|IndentationError): "
       ]
+
+-- | The lines in which the compilers of Java, Kotlin and Scala reject a
+-- source file, as Maven, Gradle and sbt print them. Maven's checkstyle
+-- plugin names a place in both forms too, but puts the rule's group in
+-- round brackets after it, or the rule's name in square ones at the end.
+jvmErrors :: [Regex]
+jvmErrors =
+  [ regex "\\.(?:java|kt|scala):\\[\\d+,\\d+\\] (?!\\([a-z]+\\) )"
+  , regex "\\.(?:java|kt|scala):\\d+:(?: error:|\\d+:? )(?!.* \\[\\w+\\]$)"
+  ]
 
 -- | A line that says the project needs a newer compiler or runtime than
 -- the test environment's image has. The errors that follow are then the
@@ -108,7 +116,7 @@ toolchainTooOld logText = firstError patterns (linesOf logText)
   where
     patterns =
       [ regex "requires rustc \\d|rustc [\\d.]+ is not supported"
-      , regex "invalid (?:source|target) release|Unsupported class file major version|release version \\d+ not supported"
+      , regex "invalid (?:source|target) release|Unsupported class file major version|class file has wrong version \\d|release version \\d+ not supported"
       , regex "go\\.mod requires go >= |requires go1\\.\\d+"
       , regex "The engine \"node\" is incompatible|Unsupported engine"
       , regex "(?i)sdk version \\S+ is not installed"
@@ -165,17 +173,15 @@ classify fetch test = case test of
     -- way did not stop it
     | phaseExit fetch == Just 0 && not (phaseTimedOut fetch) ->
         (Pass, "the dependencies were downloaded; the project has no build or test command that the review runs")
-    | otherwise -> unverifiedOf fetch "its dependencies could not be fetched"
+    | otherwise -> fetchFailed fetch "its dependencies could not be fetched"
   Just outcome
     | phaseTimedOut outcome -> (Unverified, "the run reached its time limit before it ended")
     | phaseExit outcome == Just 127 -> (Unverified, "the test environment's image does not have a tool the run needs")
     | failedTests > 0 -> (Fail, "the project's own tests failed: " <> failLine logText <> memoryKill)
     | cleanExit (phaseExit outcome) logText -> passed
     | killed -> (Unverified, "the run was stopped when it used all the memory one container has")
-    | Just line <- toolchainTooOld logText ->
-        (Unverified, "the project needs a newer toolchain than the test environment has: " <> T.take 200 (T.strip line))
-    | Just line <- compileError logText ->
-        (Fail, "the delivered code did not compile: " <> T.take 200 (T.strip line))
+    | Just line <- toolchainTooOld logText -> (Unverified, needsNewerToolchain line)
+    | Just line <- compileError logText -> (Fail, notCompiled line)
     | phaseExit outcome == Just 0 ->
         (Unverified, "the project's build step did not end cleanly, for a reason the log does not show: " <> failLine logText)
     | otherwise ->
@@ -221,18 +227,38 @@ notStarted exit startedAt logText
   | maybe False (`elem` startFailures) exit && maybe (exit == Just 125) (T.isPrefixOf "0001-01-01") startedAt = Just ("docker could not start its container: " <> dockerError logText)
   | otherwise = Nothing
 
--- | The words of a fetch that failed: what the run could not do, never a
--- finding against the delivery.
-unverifiedOf :: PhaseOutcome -> Text -> (Status, Text)
-unverifiedOf fetch why
-  | phaseTimedOut fetch = (Unverified, "the fetch of the dependencies reached its time limit")
-  | not (null (phaseRefused fetch)) =
-      ( Unverified
-      , "the fetch needed "
-          <> T.intercalate ", " (phaseRefused fetch)
-          <> ", which is not an approved package source"
-      )
+-- | The words of a fetch that failed: what the run could not do, or that
+-- the delivered code did not compile, since Maven, Gradle and sbt compile
+-- it while they fetch, and only once they have what it needs: a host the
+-- proxy refused does not excuse a compiler's error, though the words name
+-- it too. No other plan compiles the delivered code there, so no other
+-- compiler's error is read.
+fetchFailed :: PhaseOutcome -> Text -> (Status, Text)
+fetchFailed fetch why
+  | phaseTimedOut fetch = (Unverified, "the fetch of the dependencies reached its time limit" <> refused)
   | phaseExit fetch == Just 127 =
-      (Unverified, "the test environment's image does not have a tool the fetch needs")
-  | phaseOomKilled fetch = (Unverified, "the fetch was stopped when it used all the memory one container has")
+      (Unverified, "the test environment's image does not have a tool the fetch needs" <> refused)
+  | phaseOomKilled fetch = (Unverified, "the fetch was stopped when it used all the memory one container has" <> refused)
+  | Just line <- toolchainTooOld (phaseLog fetch) = (Unverified, needsNewerToolchain line <> refused)
+  | Just line <- firstError jvmErrors (linesOf (phaseLog fetch)) = (Fail, notCompiled line <> refused)
+  | Just names <- hosts = (Unverified, "the fetch needed " <> names <> ", which is not an approved package source")
   | otherwise = (Unverified, "the fetch failed, so " <> why <> ": " <> failLine (phaseLog fetch))
+  where
+    -- the hosts the proxy refused, if it refused any
+    hosts = if null (phaseRefused fetch) then Nothing else Just (T.intercalate ", " (phaseRefused fetch))
+    refused = maybe "" ("; the proxy refused " <>) hosts
+
+-- | The words for delivered code that does not compile, from the
+-- compiler's line.
+notCompiled :: Text -> Text
+notCompiled line = "the delivered code did not compile: " <> quoted line
+
+-- | The words for a project that needs a newer toolchain, from the line
+-- that says so.
+needsNewerToolchain :: Text -> Text
+needsNewerToolchain line = "the project needs a newer toolchain than the test environment has: " <> quoted line
+
+-- | A line of a log as a run's reason quotes it: without the blanks around
+-- it, and at most its first 200 characters.
+quoted :: Text -> Text
+quoted = T.take 200 . T.strip

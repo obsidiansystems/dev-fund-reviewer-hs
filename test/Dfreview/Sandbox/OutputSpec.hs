@@ -61,12 +61,60 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     failLine (T.unlines ["[dfreview] setup done", "npm ERR! Test failed. See above.", "exit 1"])
       `shouldSatisfy` T.isInfixOf "Test failed"
 
-  it "never reads a failed fetch as a finding, and names the hosts the proxy refused" $ do
+  it "does not blame the delivery for a fetch the proxy refused, and names the hosts it refused" $ do
     let refused = PhaseOutcome{phaseExit = Just 1, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "", phaseRefused = ["registry.example.com"]}
     classify refused Nothing
       `shouldBe` ( Unverified
                  , "the fetch needed registry.example.com, which is not an approved package source"
                  )
+
+  it "fails when the delivered code does not compile while a JVM build fetches, and names the hosts the proxy refused" $ do
+    let compiled = PhaseOutcome{phaseExit = Just 1, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "[INFO] --- compiler:3.13.0:compile (default-compile) @ app ---\n[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol\n[INFO] BUILD FAILURE", phaseRefused = []}
+    classify compiled Nothing
+      `shouldBe` (Fail, "the delivered code did not compile: [ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol")
+    classify compiled{phaseRefused = ["telemetry.example.com", "stats.example.com"]} Nothing
+      `shouldBe` (Fail, "the delivered code did not compile: [ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol; the proxy refused telemetry.example.com, stats.example.com")
+    forM_ ["e: file:///w/src/src/main/kotlin/App.kt:12:5 Unresolved reference 'ledger'.", "[error] /w/src/src/main/scala/App.scala:3:8: not found: object ledger"] $ \line ->
+      classify compiled{phaseLog = line} Nothing `shouldBe` (Fail, "the delivered code did not compile: " <> line)
+
+  it "does not blame the delivery for a toolchain the image lacks while a JVM build fetches" $ do
+    let tooOld = PhaseOutcome{phaseExit = Just 1, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "[error] Unsupported class file major version 69\n[error] /w/src/src/main/scala/App.scala:3:8: not found: object ledger", phaseRefused = []}
+        (status, why) = classify tooOld Nothing
+    status `shouldBe` Unverified
+    why `shouldSatisfy` T.isInfixOf "newer toolchain"
+    classify tooOld{phaseRefused = ["repo.example.com"]} Nothing
+      `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: [error] Unsupported class file major version 69; the proxy refused repo.example.com")
+    classify tooOld{phaseLog = "[error] Unsupported class file major version 69", phaseRefused = ["repo.example.com"]} Nothing
+      `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: [error] Unsupported class file major version 69; the proxy refused repo.example.com")
+    classify tooOld{phaseLog = "[ERROR] /w/src/src/main/java/App.java:[3,16] cannot access com.acme.Ledger\n  bad class file: /w/home/.m2/repository/com/acme/ledger/1.0/ledger-1.0.jar(com/acme/Ledger.class)\n    class file has wrong version 65.0, should be 61.0"} Nothing
+      `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: class file has wrong version 65.0, should be 61.0")
+
+  it "does not blame the delivery for a fetch that reached its time limit, lacked a tool or was killed for its memory, though a compiler rejected the code before that" $ do
+    let compiled = PhaseOutcome{phaseExit = Just 1, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol", phaseRefused = ["telemetry.example.com"]}
+    classify compiled{phaseExit = Nothing, phaseTimedOut = True} Nothing
+      `shouldBe` (Unverified, "the fetch of the dependencies reached its time limit; the proxy refused telemetry.example.com")
+    classify compiled{phaseExit = Just 127} Nothing
+      `shouldBe` (Unverified, "the test environment's image does not have a tool the fetch needs; the proxy refused telemetry.example.com")
+    classify compiled{phaseExit = Just 137, phaseOomKilled = True} Nothing
+      `shouldBe` (Unverified, "the fetch was stopped when it used all the memory one container has; the proxy refused telemetry.example.com")
+
+  it "does not take a build tool's warning or a finding of Maven's checkstyle plugin for why a fetch failed" $ do
+    let fetched logText = classify PhaseOutcome{phaseExit = Just 1, phaseTimedOut = False, phaseOomKilled = False, phaseLog = logText, phaseRefused = []} Nothing
+        afterWarning warned failure = fetched (warned <> "\n" <> failure) `shouldBe` (Unverified, "the fetch failed, so its dependencies could not be fetched: " <> failure)
+    afterWarning "w: file:///w/src/src/main/kotlin/App.kt:12:5 Variable 'x' is never used" "> Could not GET 'https://repo.maven.apache.org/maven2/a/b/1.0/b-1.0.pom'. Received status code 502 from server: Bad Gateway"
+    afterWarning "[WARNING] /w/src/a/src/main/java/App.java:[12,5] unchecked cast" "[ERROR] Failed to execute goal on project b: Could not resolve dependencies for project com.acme:b:jar:1.0"
+    afterWarning "[warn] /w/src/src/main/scala/App.scala:3:8: Unused import" "[error] (update) sbt.librarymanagement.ResolveException: Error downloading com.acme:b_2.13:1.0"
+    afterWarning "npm warn EBADENGINE Unsupported engine {" "npm error 502 Bad Gateway - GET https://registry.npmjs.org/left-pad"
+    afterWarning " WARN  Unsupported engine: wanted: {\"node\":\">=22\"} (current: {\"node\":\"v20.18.1\",\"pnpm\":\"9.15.0\"})" " ERR_PNPM_FETCH_502  GET https://registry.npmjs.org/left-pad: Bad Gateway - 502"
+    afterWarning "[ERROR] src/main/java/App.java:[12,5] (javadoc) MissingJavadocMethod: Missing a Javadoc comment." "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check (validate) on project app: You have 1 Checkstyle violation."
+    afterWarning "[ERROR] /w/src/src/main/java/App.java:4:23: Name 'Twice' must match pattern '^[a-z][a-zA-Z0-9]*$'. [MethodName]" "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check (validate) on project app: You have 1 Checkstyle violation."
+    fetched "warnings/App.java:3: error: cannot find symbol"
+      `shouldBe` (Fail, "the delivered code did not compile: warnings/App.java:3: error: cannot find symbol")
+
+  it "does not take an error of npm's own work for the delivered code's while it fetches, such as a dependency from git that does not compile" $ do
+    let fetched logText = fst (classify PhaseOutcome{phaseExit = Just 1, phaseTimedOut = False, phaseOomKilled = False, phaseLog = logText, phaseRefused = []} Nothing)
+    fetched "npm error code 2\nnpm error path /w/home/.npm/_cacache/tmp/git-cloneAbCdEf\nnpm error command failed\nnpm error command sh -c tsc\nnpm error src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'." `shouldBe` Unverified
+    fetched "SyntaxError: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON\n    at JSON.parse (<anonymous>)" `shouldBe` Unverified
 
   it "passes a fetch that ended well although a host was refused on the way" $ do
     let fetched = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "", phaseRefused = ["telemetry.example.com"]}
