@@ -49,10 +49,11 @@ spec = do
       resending atOnce id refused `shouldReturn` 403
       sentRefused `shouldReturn` 1
 
-    it "does not send a read again after an answer of 500" $ do
-      (send, sent) <- scripted [pure 500, pure 200]
-      resending atOnce id send `shouldReturn` 500
-      sent `shouldReturn` 1
+    it "does not send a read again after an answer of 500 or 429" $
+      forM_ [500, 429] $ \code -> do
+        (send, sent) <- scripted [pure code, pure 200]
+        resending atOnce id send `shouldReturn` code
+        sent `shouldReturn` 1
 
     it "sends a read again after each way the HTTP client reports a connection that was not made or broke" $
       forM_ [Client.ConnectionTimeout, Client.ConnectionFailure connectionRefused, Client.InternalException connectionRefused, Client.ConnectionClosed, Client.NoResponseDataReceived, Client.IncompleteHeaders, Client.ResponseBodyTooShort 2 1, Client.InvalidChunkHeaders] $ \why -> do
