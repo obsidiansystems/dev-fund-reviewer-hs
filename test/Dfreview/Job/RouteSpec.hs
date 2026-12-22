@@ -59,8 +59,8 @@ spec = do
       labelling ["carol-sig"] `shouldReturn` outputs [review 90001 "label" "carol-sig" Nothing] []
       labelling [] `shouldReturn` outputs [] []
 
-    it "acknowledges a listed reviewer's /wrong mark with a +1 on its comment, and dispatches no review for it" $
-      routed "issue_comment" "issue_comment.created.wrong.json" (listing ["carol-sig"])
+    it "acknowledges a /wrong mark with a +1 on its comment, even one by someone neither grantee nor listed reviewer, and dispatches no review for it" $
+      routed "issue_comment" "issue_comment.created.wrong.json" (listing [])
         `shouldReturn` outputs [] [object ["comment" .= (7000000006 :: Int), "content" .= ("+1" :: Text)]]
 
     it "dispatches the daily pass's review of an issue it can read, past one it cannot, and says whether it skipped one" $ do
