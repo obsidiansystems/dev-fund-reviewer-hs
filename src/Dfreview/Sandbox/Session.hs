@@ -45,13 +45,13 @@ runSession :: Commands -> SessionConfig -> [PlannedRun] -> IO [RunRecord]
 runSession commands config runs = do
   runtime <- runtimeName
   case runtimeRefusal runtime of
-    Just why -> pure (map (`notRun` why) runs)
+    Just why -> pure (noneRun why)
     Nothing -> do
       opened <- getCurrentTime
       createDirectoryIfMissing True (sessionLogDir config)
       finished <- withWorkspace (sessionDir config) (testDiskGiB (sessionLimits config)) $ \workspace ->
         bracket (openNetwork commands config) (\_ -> removeNetwork commands (sessionNetwork (tagOf config))) $ \case
-          Nothing -> pure (map (`notRun` "the session's network could not be created") runs)
+          Nothing -> pure (noneRun "the session's network could not be created")
           Just number -> do
             let proxy = proxyOf config runtime number (workspaceDir workspace) runs
             proxied <- withProxy commands proxy $ \proxyUrl ->
@@ -67,10 +67,13 @@ runSession commands config runs = do
                   , openEnd = sessionEnd config opened
                   }
                 runs
-            pure (either (\why -> map (`notRun` why) runs) id proxied)
+            pure (either noneRun id proxied)
       pure $ case finished of
         Right records -> records
-        Left problem -> map (`notRun` ("the session's disk could not be made: " <> problem)) runs
+        Left problem -> noneRun ("the session's disk could not be made: " <> problem)
+  where
+    -- the records of a session that runs nothing, with the reason in each
+    noneRun why = map (`notRun` why) runs
 
 -- | When a session that opened at the given time ends: when the test
 -- environment's minutes for a review are over, or at the review's deadline
