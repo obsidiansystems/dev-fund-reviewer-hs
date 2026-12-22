@@ -21,6 +21,7 @@ import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (linkCitations)
+import Dfreview.Evidence.Kinds (sharedNetworks)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Link (..), Seen (..), links)
 import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI)
@@ -375,4 +376,4 @@ staleStatusPattern = regexI "\\b(remaining|todo|not yet|coming soon|wip|work in 
 -- code cannot tell such a sentence from one about the delivery, as "The
 -- withdraw flow is not yet implemented.", which is not read either.
 releaseWordsPattern :: Regex
-releaseWordsPattern = regexI "\\b(release\\w*|crates\\.io|npm|pypi|milestone|mainnet|testnet|devnet)\\b"
+releaseWordsPattern = regexI ("\\b(release\\w*|crates\\.io|npm|pypi|milestone|" <> sharedNetworks <> ")\\b")
