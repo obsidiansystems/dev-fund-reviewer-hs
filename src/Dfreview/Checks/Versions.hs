@@ -167,7 +167,7 @@ releaseLink = regexI "github\\.com/([\\w.-]+/[\\w.-]+)/releases/(?:tag|download)
 -- may a linked release on GitHub, which leaves the check unverified.
 promisedVerdict :: Rules -> UTCTime -> [Text] -> (Text, Text) -> Either Text [Published] -> Check
 promisedVerdict rules reportAt released (name, version) = \case
-  Left why -> promised Unverified ("the npm registry could not be read for " <> name <> ": " <> why)
+  Left why -> promised Unverified (registryUnread Npm name why)
   Right published -> verdict published
   where
     named = "npm " <> name <> " " <> version
@@ -175,7 +175,7 @@ promisedVerdict rules reportAt released (name, version) = \case
     daysLate found = diffDays (utctDay (publishedAt found)) (utctDay reportAt)
     onTime found = daysLate found <= 0
     verdict published
-      | (found : _) <- filter onTime meeting = promised Pass (name <> " " <> publishedVersion found <> " was published " <> day (publishedAt found) <> ", by the day of the delivery report, as the milestone promises.")
+      | (found : _) <- filter onTime meeting = promised Pass (publishedInTime name found <> ", as the milestone promises.")
       | any (meets version . T.takeWhileEnd isVersionChar) released = promised Unverified ("The milestone promises " <> named <> ", which npm did not have by the day of the delivery report; the report links a release on GitHub at that version.")
       | (found : _) <- meeting = (promised Fail ("The milestone promises " <> named <> "; " <> publishedVersion found <> " was published " <> plural (fromInteger (daysLate found)) "day" <> " after the delivery report, when " <> maybe noVersion ("the latest version was " <>) newestAtReport <> ".")){checkSeverity = Minor}
       | otherwise = (promised Fail ("The milestone promises " <> named <> ", but no such version has been published; on the delivery date " <> latest <> ".")){checkCode = Just Absent}
@@ -262,7 +262,7 @@ versionChecks input = do
                   "MS-VERSION"
                   Pass
                   (label ecosystem name version)
-                  (name <> " " <> version <> " was published " <> day (publishedAt found) <> ", by the day of the delivery report.")
+                  (publishedInTime name found <> ".")
               )
                 { checkUrl = Just (registryUrl ecosystem name version)
                 }
@@ -283,7 +283,7 @@ versionChecks input = do
           "MS-VERSION"
           Unverified
           (label ecosystem name version)
-          ("the " <> ecosystemName ecosystem <> " registry could not be read for " <> name <> ": " <> why)
+          (registryUnread ecosystem name why)
       )
         { checkUrl = Just (registryUrl ecosystem name version)
         }
@@ -301,6 +301,15 @@ lookupVersion version published =
   case [entry | entry <- published, publishedVersion entry == version] of
     (entry : _) -> Just entry
     [] -> Nothing
+
+-- | That a version of a package was out by the day of the report, as the
+-- start of a sentence.
+publishedInTime :: Text -> Published -> Text
+publishedInTime name found = name <> " " <> publishedVersion found <> " was published " <> day (publishedAt found) <> ", by the day of the delivery report"
+
+-- | Why the versions of a package are not known.
+registryUnread :: Ecosystem -> Text -> Text -> Text
+registryUnread ecosystem name why = "the " <> ecosystemName ecosystem <> " registry could not be read for " <> name <> ": " <> why
 
 label :: Ecosystem -> Text -> Text -> Text
 label ecosystem name version = ecosystemLabel ecosystem <> " " <> name <> "@" <> version
