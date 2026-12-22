@@ -79,6 +79,10 @@ facts =
     , startFactsRunUrl = Just "https://github.com/canton-foundation/canton-dev-fund/actions/runs/9"
     }
 
+-- | These facts, with this body in the bot comment.
+factsWith :: Text -> StartFacts
+factsWith body = facts{startFactsBotComment = Just botComment{commentBody = body}}
+
 reportRequest :: StartRequest
 reportRequest =
   StartRequest
@@ -192,7 +196,7 @@ spec = do
           | otherwise = Start reportRequest
         -- the state line of 'botComment' cannot be read; this one can, and holds run 4
         held = (emptyState 7){stateRuns = [RunEntry 4 at (Just "grantee") ByReport True False]}
-        readable = facts{startFactsState = held, startFactsBotComment = Just botComment{commentBody = bodyWith (stateLine held) "Old."}}
+        readable = (factsWith (bodyWith (stateLine held) "Old.")){startFactsState = held}
         reportRun issue ident = WorkflowRun{workflowRunId = ident, workflowRunCreatedAt = at, workflowRunTitle = "dfreview #" <> issue <> " · report"}
         -- GitHub's list at run 9: that run, and earlier ones of the same second on issue 7
         listing earlier = pure (Right (map (reportRun "7") (9 : earlier)))
@@ -225,7 +229,7 @@ spec = do
             , commentMarker <> "\n**Status:** Old.\nEarlier report."
             , bodyWith (stateLine (emptyState 8)) "Old."
             ]
-          writtenOver body = fmap bodyOf . startComment <$> withinDailyLimits 30 decideOn facts{startFactsBotComment = Just botComment{commentBody = body}} (listing [8, 6, 5])
+          writtenOver body = fmap bodyOf . startComment <$> withinDailyLimits 30 decideOn (factsWith body) (listing [8, 6, 5])
       mapM writtenOver bodies `shouldReturn` replicate 3 (Just (bodyWith (stateLine rebuilt) spent))
 
     it "starts nothing when neither can be read, says why, and leaves the state line as it is" $ do
@@ -239,7 +243,7 @@ spec = do
 
     it "starts a review below the limit on all issues and none at it, runs on other issues included, and still writes the rebuilt state line" $ do
       let reached = "Not run: the bot's limit of 3 reviews a day on all milestones (UTC) is reached. The next daily pass looks at this issue again."
-          listed = pure (Right (reportRun "8" 5 : map (reportRun "7") [9, 8, 6]))
+          listed = fmap (reportRun "8" 5 :) <$> listing [8, 6]
       startGo <$> withinDailyLimits 4 decideOn readable listed `shouldReturn` True
       startReason <$> withinDailyLimits 3 decideOn readable listed `shouldReturn` reached
       artifact <- withinDailyLimits 3 decideOn facts listed
@@ -261,7 +265,7 @@ spec = do
     it "names the bot comment whose state cannot be read, and is silent when the state can be read or there is no comment" $ do
       stateWarning facts
         `shouldBe` Just "dfreview: the state in the bot comment https://github.com/x/7#issuecomment-55 cannot be read, so the start looks up the issue's runs of the day in GitHub's list of runs"
-      stateWarning facts{startFactsBotComment = Just botComment{commentBody = bodyWith (stateLine (emptyState 7)) "Old."}} `shouldBe` Nothing
+      stateWarning (factsWith (bodyWith (stateLine (emptyState 7)) "Old.")) `shouldBe` Nothing
       stateWarning facts{startFactsBotComment = Nothing} `shouldBe` Nothing
 
   it "a start without a bot comment prepares a new one" $ do
