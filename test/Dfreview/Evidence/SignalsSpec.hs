@@ -257,10 +257,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       readme "> **Status: Milestone 1 code-complete.** Every deliverable is verified. The remaining step before the submission is the first crates.io release."
         `shouldBe` No "The README still says the work is to come, on line 1: \"The remaining step before the submission is the first crates.io release.\"."
 
-    it "reads a sentence wrapped over lines, also in a quote, whole and from the line it starts on, and no heading, code fence or list item into another" $ do
+    it "reads a sentence wrapped over lines, also in a quote or a list item, whole and from the line it starts on, and no heading, code fence or list item into another" $ do
       readme "The SDK is ready.\nThe crates.io release is\nnot yet out." `shouldSatisfy` noWith "on line 2: \"The crates.io release is not yet out.\""
       readme "## Status\nThe crates.io release is not yet out.\n```\nnpm test\n```\nThe npm release is not yet out." `shouldSatisfy` noWith "on line 2: \"The crates.io release is not yet out.\"; on line 6: \"The npm release is not yet out.\""
       readme "> **Status:** the npm release\n> is not yet out." `shouldSatisfy` noWith "on line 1: \"**Status:** the npm release is not yet out.\""
+      readme "- The npm release\n  is not yet out." `shouldSatisfy` noWith "on line 1: \"- The npm release is not yet out.\""
       readme "- Publish to npm\n- TODO: write the guide" `shouldBe` Yes "a README with no stale status line"
 
     it "reads no fenced code and no hidden comment, and a wrapped line that starts with an issue's number as part of its sentence" $ do
