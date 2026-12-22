@@ -132,7 +132,7 @@ claimedSpec = do
     claimedPackages "The CLI is published to npm as `@acme/cli`.\n\nTwo libraries are published to npm (0.4.0):\n  - `@acme/core` (in `packages/core`)\n  - `@acme/react`, added with `pnpm add @acme/react`"
       `shouldBe` [(Npm, "@acme/core", "0.4.0"), (Npm, "@acme/react", "0.4.0")]
   it "reads the version right after npm in bold and right after npmjs.com, with a v, in a code span or of a pre-release" $
-    map claimedPackages ["`@acme/sdk` is available via **npm** (v0.4.0).", "`@acme/sdk` is available in __NPM__ (`0.4.0`).", "`@acme/sdk` is available at npmjs.com (0.4.0-rc.1).", "`@acme/sdk` is available on www.npmjs.com (0.4.0)."]
+    map claimedPackages ["`@acme/sdk` is available via **npm** (v0.4.0).", "`@acme/sdk` is available in __NPM__ (`0.4.0`).", "`@acme/sdk` is available at npmjs.com (0.4.0-rc.1).", "`@acme/sdk` is available on https://www.npmjs.com (0.4.0)."]
       `shouldBe` [[(Npm, "@acme/sdk", "0.4.0")], [(Npm, "@acme/sdk", "0.4.0")], [(Npm, "@acme/sdk", "0.4.0-rc.1")], [(Npm, "@acme/sdk", "0.4.0")]]
   it "reads a version in bold or in italics after npm" $
     map claimedPackages ["`@acme/sdk` is on npm (**0.4.0**).", "`@acme/sdk` is on npm (_0.4.0-rc.1_)."]

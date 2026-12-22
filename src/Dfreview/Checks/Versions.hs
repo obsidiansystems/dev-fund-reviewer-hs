@@ -104,9 +104,10 @@ cellVersion = regex "^[vV]?(\\d+\\.\\d+\\.\\d+[\\w.+-]*)"
 -- word such as to or on stands before npm: "published to npm (0.4.0)".
 -- Neither npm's own version, as in "npm 10.2.4", "npm: 10.2.4", "`npm`
 -- 10.2.4" or "Node.js (20.11.1) and npm (10.2.4)", nor a version further
--- on, past other words, is the one the packages share.
+-- on, past other words, is the one the packages share. npm's own version
+-- after such a word, as in "tested on npm (10.2.4)", is still taken for it.
 npmVersion :: Regex
-npmVersion = regexI "\\b(?:to|on|from|via|in|at)\\s+[*_]*(?:www\\.)?npm(?:js(?:\\.com)?)?[*_]*[ \\t]*\\([ \\t`*_]*v?(\\d+\\.\\d+\\.\\d+(?:-[\\w.-]*?\\w)?)[ \\t`*_]*\\)"
+npmVersion = regexI "\\b(?:to|on|from|via|in|at)\\s+[*_]*(?:https?://)?(?:www\\.)?npm(?:js(?:\\.com)?)?[*_]*[ \\t]*\\([ \\t`*_]*v?(\\d+\\.\\d+\\.\\d+(?:-[\\w.-]*?\\w)?)[ \\t`*_]*\\)"
 
 -- | An npm address with the version in the address or right after it. A
 -- version further on in the line, past other words, is not the package's.
