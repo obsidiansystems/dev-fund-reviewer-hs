@@ -3,7 +3,7 @@
 -- and which pins of @sandbox\/images.json@ are refused.
 module Dfreview.Sandbox.ImagesSpec (spec) where
 
-import Data.Aeson (Value (..), eitherDecodeFileStrict')
+import Data.Aeson (Value (..), eitherDecodeFileStrict', object, toJSON, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Text (Text)
 import Dfreview.Sandbox.Images
@@ -24,6 +24,11 @@ spec = describe "Dfreview.Sandbox.Images" $ do
   it "does not take the image with the pinned identity by an id that is not an image id" $ do
     runImage <- inspected "containerd-run"
     taggedId runPin (withId "--privileged" runImage) `shouldBe` Nothing
+
+  it "gives no identity to an image whose fields are not of the types docker prints" $ do
+    imageIdentity (toJSON [object ["Architecture" .= (1 :: Int)]]) `shouldBe` Nothing
+    imageIdentity (toJSON [object ["Config" .= object ["Cmd" .= ("sh" :: Text)]]]) `shouldBe` Nothing
+    imageIdentity (toJSON [object ["Config" .= True]]) `shouldBe` Nothing
 
   it "refuses a pin whose id or identity is not an image id, or whose tag starts like an option" $ do
     pinProblem "run" runPin `shouldBe` Nothing
