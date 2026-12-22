@@ -209,8 +209,9 @@ readAnswer code bytes
   | otherwise = either (Left . GhFailed . T.pack) Right (eitherDecode' (if BL.null bytes then "null" else bytes))
 
 -- | GitHub's words for an error: its type, which only GraphQL gives, its
--- message, and the messages of the errors it holds, which say why a write
--- was refused. The type stands first, so that no cut takes it.
+-- message, and the messages of the errors it holds, when each has one,
+-- which say why a write was refused. The type stands first, so that no cut
+-- takes it.
 newtype ErrorWords = ErrorWords {errorWords :: Text}
 
 instance FromJSON ErrorWords where
