@@ -9,7 +9,7 @@ import Data.Time (UTCTime (..), addUTCTime)
 import Data.Time.Calendar (fromGregorian)
 import Dfreview.Config (commentMarker)
 import Dfreview.GitHub (Comment (..))
-import Dfreview.Job.Start (StartFacts (..), StartOptions (..), startArtifact, withinDailyLimits)
+import Dfreview.Job.Start (StartFacts (..), StartOptions (..), startArtifact, stateWarning, withinDailyLimits)
 import Dfreview.State (chargedToday, readState, stateLine)
 import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..))
 import Dfreview.Trigger qualified as Trigger
@@ -245,6 +245,13 @@ spec = do
       startReason <$> withinDailyLimits 30 closed facts unneeded `shouldReturn` "The issue is closed."
       startReason <$> withinDailyLimits 30 measured facts unneeded `shouldReturn` "Measurement run by `grantee`"
       startReason <$> withinDailyLimits 30 decideOn facts{startFactsLocal = True} unneeded `shouldReturn` "Delivery report posted by `grantee`."
+
+  describe "stateWarning" $
+    it "names the bot comment whose state cannot be read, and is silent when the state can be read or there is no comment" $ do
+      stateWarning facts
+        `shouldBe` Just "dfreview: the state in the bot comment https://github.com/x/7#issuecomment-55 cannot be read, so the start looks up the issue's runs of the day in GitHub's list of runs"
+      stateWarning facts{startFactsBotComment = Just botComment{commentBody = bodyWith (stateLine (emptyState 7)) "Old."}} `shouldBe` Nothing
+      stateWarning facts{startFactsBotComment = Nothing} `shouldBe` Nothing
 
   it "a start without a bot comment prepares a new one" $ do
     let artifact = startArtifact (facts{startFactsBotComment = Nothing}) (Start reportRequest)

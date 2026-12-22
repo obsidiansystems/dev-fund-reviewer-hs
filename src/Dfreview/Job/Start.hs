@@ -17,13 +17,16 @@ module Dfreview.Job.Start
   , StartFacts (..)
   , startArtifact
   , withinDailyLimits
+  , stateWarning
   , startJob
   ) where
 
+import Control.Monad (mfilter)
 import Data.List (find)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime, addUTCTime, getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Artifact (inGitHubActions, writeOutput)
@@ -42,6 +45,7 @@ import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger)
 import Dfreview.Types.State (BotState (..), RunEntry (..))
 import Dfreview.Types.Writes (CommentWrite (..), Reaction (..), StartArtifact (..))
 import System.Environment (lookupEnv)
+import System.IO (stderr)
 
 -- | What the workflow gives the start: the issue, what the dispatch says
 -- started the run, and the run itself.
@@ -124,7 +128,9 @@ startJob env options = do
       comment = startingComment (optActor options) (factsComments facts) (optComment options)
       decideOn state = redecide (factsWho facts){whoState = state} (optTrigger options) (optActor options) comment (optMode options)
       cap = reviewReviewsPerDay (limitsReview (envLimits env))
-  artifact <- withinDailyLimits cap decideOn startFacts (readRunsOfDay (envGitHub env) now)
+  artifact <- withinDailyLimits cap decideOn startFacts $ do
+    mapM_ (TIO.hPutStrLn stderr) (stateWarning startFacts)
+    readRunsOfDay (envGitHub env) now
   _digest <- writeResult env Artifact.Start artifact
   writeOutput "run" (if startGo artifact then "true" else "false")
   writeOutput "mode" (modeWord (runMode (startRun artifact)))
@@ -160,14 +166,25 @@ withinDailyLimits cap decideOn facts readRuns = case decideOn (startFactsState f
 -- goes on before its start's comment is there. A comment that was deleted
 -- is not told apart from one that was never posted.
 withRebuiltState :: StartFacts -> [WorkflowRun] -> StartFacts
-withRebuiltState facts runs = case startFactsBotComment facts of
-  Just comment
-    | Nothing <- readState issue (commentBody comment) -> facts{startFactsState = state, startFactsBotComment = Just (withLine comment)}
-  _ -> facts
+withRebuiltState facts runs = case unreadComment facts of
+  Just comment -> facts{startFactsState = state, startFactsBotComment = Just (withLine comment)}
+  Nothing -> facts
+  where
+    state = rebuiltState (optIssue (startFactsOptions facts)) runs
+    withLine comment = comment{commentBody = withStatusAndState state (statusLineOf (commentBody comment)) (commentBody comment)}
+
+-- | The line for the job's log when the bot comment's state cannot be read,
+-- as the start then counts the issue's runs from GitHub's list.
+stateWarning :: StartFacts -> Maybe Text
+stateWarning facts = warning <$> unreadComment facts
+  where
+    warning comment = "dfreview: the state in the bot comment " <> commentUrl comment <> " cannot be read, so the start looks up the issue's runs of the day in GitHub's list of runs"
+
+-- | The bot comment, when its state cannot be read.
+unreadComment :: StartFacts -> Maybe Comment
+unreadComment facts = mfilter (isNothing . readState issue . commentBody) (startFactsBotComment facts)
   where
     issue = optIssue (startFactsOptions facts)
-    state = rebuiltState issue runs
-    withLine comment = comment{commentBody = withStatusAndState state (statusLineOf (commentBody comment)) (commentBody comment)}
 
 -- | The comment the dispatch names, when its author is the dispatch's
 -- actor: a command of someone else is no command of this run.
