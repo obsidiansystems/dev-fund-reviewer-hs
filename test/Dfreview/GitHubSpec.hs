@@ -1,12 +1,12 @@
--- | "Dfreview.GitHub": which requests are sent again, and the words for an
--- answer that is an error. The loop that sends a request again is scripted
--- here: each try gets the next answer of the script, and is sent at once,
--- with no wait and no network.
+-- | "Dfreview.GitHub": which requests are sent again, and what an answer
+-- gives: its value, or the words for its error. The loop that sends a
+-- request again is scripted here: each try gets the next answer of the
+-- script, and is sent at once, with no wait and no network.
 module Dfreview.GitHubSpec (spec) where
 
 import Control.Exception (AsyncException (..), SomeException, throwIO, toException)
 import Control.Monad (forM_)
-import Data.Aeson (Value, encode, object, (.=))
+import Data.Aeson (Value (..), encode, object, (.=))
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -113,11 +113,22 @@ spec = do
         `shouldBe` Just "GitHub answered 422: Validation Failed"
 
     it "names an answer without a message, such as the page of a gateway, by its status alone" $
-      wordsOf (readAnswer 502 "<html><body><h1>502 Bad Gateway</h1></body></html>") `shouldBe` Just "GitHub answered 502"
+      forM_ ["<html><body><h1>502 Bad Gateway</h1></body></html>", "{}", ""] $ \body ->
+        wordsOf (readAnswer 502 body) `shouldBe` Just "GitHub answered 502"
 
     it "cuts GitHub's words at 200 characters" $
       wordsOf (readAnswer 403 (encode (object ["message" .= T.replicate 201 "a"])))
         `shouldBe` Just ("GitHub answered 403: " <> T.replicate 200 "a")
+
+    it "says of a 404 or a 410 that GitHub does not have it or does not show it, whatever its message" $
+      forM_ [404, 410] $ \code ->
+        wordsOf (readAnswer code "{\"message\": \"Not Found\"}") `shouldBe` Just "GitHub does not have it, or does not show it to the bot"
+
+    it "gives null for a success without a body" $
+      readAnswer 204 "" `shouldBe` Right Null
+
+    it "says that the read failed when a success is not JSON" $
+      wordsOf (readAnswer 200 "<html></html>") `shouldSatisfy` maybe False (T.isPrefixOf "the read from GitHub failed: ")
 
   describe "GraphqlAnswer" $
     it "names each error of a GraphQL answer by its type, if it has one, and its message" $
