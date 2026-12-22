@@ -218,15 +218,18 @@ findImage pin = do
       byTag <- output (cmd "docker" ["image", "inspect", T.unpack (pinTag pin)])
       pure (byTag >>= decodeStrict' . TE.encodeUtf8 >>= taggedId pin)
 
--- | The ids this Docker gives the two pinned images, or which of them it
--- does not have.
+-- | The ids this Docker gives the two pinned images, or the first of them
+-- it does not have. The proxy image is looked up only when the run image
+-- is there.
 findImages :: Pinned -> IO (Either Text Images)
 findImages pinned = do
   run <- findImage (pinnedRun pinned)
-  proxy <- findImage (pinnedProxy pinned)
-  pure $ case (run, proxy) of
-    (Just runFound, Just proxyFound) -> Right Images{imagesRun = runFound, imagesProxy = proxyFound}
-    (Nothing, _) -> Left (notLoaded (pinnedRun pinned))
-    (_, Nothing) -> Left (notLoaded (pinnedProxy pinned))
+  case run of
+    Nothing -> pure (Left (notLoaded (pinnedRun pinned)))
+    Just runFound -> do
+      proxy <- findImage (pinnedProxy pinned)
+      pure $ case proxy of
+        Nothing -> Left (notLoaded (pinnedProxy pinned))
+        Just proxyFound -> Right Images{imagesRun = runFound, imagesProxy = proxyFound}
   where
     notLoaded pin = "the image " <> pinId pin <> " that sandbox/images.json names is not loaded on this host"
