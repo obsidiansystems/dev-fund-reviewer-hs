@@ -156,11 +156,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       versions "Cargo.toml sets the rust-version, Rust **1.88**, and the CLI needs Go 1.22 and Node.js 22+."
         `shouldBe` Yes "versions (Rust 1.88, Go 1.22 and Node.js 22)"
 
-    it "reads the version of each toolchain in bold, after the word version, >= or a v, and down to its patch" $ do
-      versions "**Node.js** >= 22.14, Go **v1.22.3** and **Rust 1.88+**."
-        `shouldBe` Yes "versions (Node.js >= 22.14, Go v1.22.3 and Rust 1.88)"
+    it "reads the version of each toolchain in bold, after the word version, >= or a v, without a blank and down to its patch" $ do
+      versions "**Node.js** >= 22.14.0, Go **v1.22.3** and **Rust 1.88+**."
+        `shouldBe` Yes "versions (Node.js >= 22.14.0, Go v1.22.3 and Rust 1.88)"
       versions "Node version 22, Go >= 1.22 and Rust v1.88.1."
         `shouldBe` Yes "versions (Node version 22, Go >= 1.22 and Rust v1.88.1)"
+      versions "Node v22.14, Go1.22 and Rust version 1.88."
+        `shouldBe` Yes "versions (Node v22.14, Go1.22 and Rust version 1.88)"
 
     it "reads the version of Daml, Canton and Daml-LF in bold and after the word version, >= or a v, and none of a package whose name ends in daml" $ do
       versions "Built with **Daml SDK** 3.4.9 and tested against Canton **3.5.7**."
@@ -285,6 +287,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "cannot tell when no README was read, unless the setting names were checked" $ do
       docsMatch [] [] `shouldBe` CannotTell
       docsMatch [] [check mempty "MS-NAMES" Pass "acme/sdk" "The README's settings are read by the code: A_B."] `shouldBe` Yes "a README with no stale status line"
+
+    it "agrees when a README was read and its setting names passed too" $
+      docsMatch [("acme/sdk", "The SDK is ready.")] [check mempty "MS-NAMES" Pass "acme/sdk" "The README's settings are read by the code: A_B."]
+        `shouldBe` Yes "a README with no stale status line"
 
     it "cannot tell when the setting names failed only at a guessed commit, unless the README says the release is still to come" $ do
       let atGuess = check mempty "MS-NAMES" Unverified "acme/sdk" "The README tells users to set PARTY, which the delivered code does not read."
@@ -455,6 +461,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       map (docsEntry []) ["The docs are in https://github.com/acme/sdk/tree/main/docs.", "See https://github.com/acme/sdk/tree/main/docs, with the guides.", "Docs: <https://github.com/acme/sdk/tree/main/docs>"]
         `shouldSatisfy` all isYes
 
+    it "takes a folder deeper in the docs folder, and neither a name that only starts with docs nor a path from ../" $ do
+      docsEntry [] "Guides: https://github.com/acme/sdk/tree/main/docs/dev/api/" `shouldBe` Yes "the docs entry point (https://github.com/acme/sdk/tree/main/docs/dev/api/)"
+      map (docsEntry []) ["https://github.com/acme/sdk/tree/main/docs-old", "https://github.com/acme/sdk/tree/main/docs.old", "https://acme.io/docsite", "See ../docs/README.md."]
+        `shouldSatisfy` all (== No "No docs URL or index page is given.")
+
     it "finds a portal by a first path segment that ends in docs" $
       docsEntry [] "API documentation portal: [`/api-docs`](https://acme.io/api-docs)." `shouldBe` Yes "the docs entry point (https://acme.io/api-docs)"
 
@@ -505,7 +516,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "reads where the docs go from each criterion that names docs, and from no other" $ do
       map (`docsEntry` "Start at `docs/README.md`.") [["Documentation for integrators."], ["Docs for integrators."], ["A tutorial for integrators."], ["A README documents each flow.", "Guides for integrators."]]
         `shouldSatisfy` all (== No "The report links docs only in the repository (docs/README.md), not hosted docs.")
-      map (`docsEntry` "Start at `docs/README.md`.") [["Documentation in the repository."], ["Docs in each repo."], ["A README documents each flow.", "Tests pass in CI."]]
+      map (`docsEntry` "Start at `docs/README.md`.") [["Documentation in the repository."], ["Docs in both repositories."], ["Docs in each repo."], ["A README documents each flow.", "Tests pass in CI."]]
         `shouldSatisfy` all isYes
 
     it "takes no Google document for the docs entry point" $
