@@ -143,7 +143,7 @@ writeStart gh dir = do
   pure (commentWrites <> reactionWrites)
 
 -- | Write what @final.json@ holds, or @start.json@'s body for a failed run
--- when GitHub refuses the review's comment or
+-- when GitHub refuses the review's comment (and the job then fails) or
 -- when verify did not finish. Always writes @publish.json@.
 writePublish :: GitHub -> FilePath -> IO PublishRecord
 writePublish gh dir = do
