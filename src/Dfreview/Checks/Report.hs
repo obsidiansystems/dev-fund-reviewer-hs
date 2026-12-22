@@ -149,12 +149,13 @@ postedReport isGrantee issue comments login =
     account = T.toLower login
 
 -- | With no delivery report of the grantee set on the issue, the accounts
--- the second predicate takes that posted one, read as the review would read
+-- the predicate takes that posted one, read as the review would read
 -- theirs: whom a listed reviewer's @/verify \@login@ would link. Each once,
 -- the oldest report first, and never a bot; none when the set has a report.
-unlinkedAuthors :: (Text -> Bool) -> (Text -> Bool) -> Issue -> [Comment] -> [Text]
-unlinkedAuthors isGrantee isOutside issue comments
-  | null (pickReport isGrantee issue comments) = reportAuthors (pickReport outside issue comments)
+-- The given reports are the set's, as 'pickReport' finds them.
+unlinkedAuthors :: (Text -> Bool) -> [ReportComment] -> Issue -> [Comment] -> [Text]
+unlinkedAuthors isOutside reports issue comments
+  | null reports = reportAuthors (pickReport outside issue comments)
   | otherwise = []
   where
     outside login = isOutside login && not (isBotAuthor login)

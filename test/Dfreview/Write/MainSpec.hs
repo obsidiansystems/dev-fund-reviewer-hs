@@ -10,7 +10,7 @@ import Dfreview.State (stateLine)
 import Dfreview.Types.State (BotState (..), emptyState)
 import Dfreview.Types.Writes (CommentWrite (..))
 import Dfreview.Write.Check (checkComment)
-import Dfreview.Write.Main (unlinkedWrite)
+import Dfreview.Write.Main (UnlinkedReport (..), unlinkedWrite)
 import Test.Hspec
 
 spec :: Spec
@@ -45,7 +45,8 @@ spec = describe "unlinkedWrite" $ do
       "**Status:** A delivery report by `outsider` was found. This account is not linked to the grant. \
       \A listed reviewer can link it and start the review with `/verify @outsider`."
     review = "## Milestone review: Milestone 1"
-    written answer = unlinkedWrite "dev-fund-reviewer[bot]" 7 "outsider" True <$> fromJSON (toJSON answer)
+    written answer = unlinkedWrite "dev-fund-reviewer[bot]" unlinked <$> fromJSON (toJSON answer)
+    unlinked = UnlinkedReport{unlinkedIssue = 7, unlinkedLogin = "outsider", unlinkedLinkable = True}
     report = answered 60 "outsider" "Milestone 1 is delivered: https://github.com/acme/widget/releases/tag/v1.0.0"
     botComment below = answered 55 "dev-fund-reviewer[bot]" (botBody below)
     botBody below = T.intercalate "\n" (commentMarker : stateLine (emptyState 7){stateLinked = ["linked"]} : below)

@@ -7,6 +7,7 @@ module Dfreview.Write.Main
   ( writeStart
   , writePublish
   , writeAck
+  , UnlinkedReport (..)
   , writeUnlinked
   , unlinkedWrite
   ) where
@@ -322,23 +323,30 @@ writeAck gh ident = do
 verifyPattern :: Regex
 verifyPattern = regex "^/verify(?:[ \\t,]+@[A-Za-z0-9][A-Za-z0-9-]{0,38})*[ \\t,]*$"
 
+-- | A delivery report by an account not linked to the grant, as the events
+-- workflow gives it: the issue and the account of its own event, and
+-- whether a listed reviewer's @\/verify@ would link the account.
+data UnlinkedReport = UnlinkedReport
+  { unlinkedIssue :: Int
+  , unlinkedLogin :: Text
+  , unlinkedLinkable :: Bool
+  }
+
 -- | The status line for a delivery report by an account not linked to the
 -- grant, written into the bot comment on the issue, or posted with a new
--- bot comment when the issue has none. The events workflow gives the issue
--- and the account of its own event, and whether a listed reviewer's
--- @\/verify@ would link the account; of GitHub, the writer reads only the
+-- bot comment when the issue has none. Of GitHub, the writer reads only the
 -- issue's comments.
-writeUnlinked :: GitHub -> Int -> Text -> Bool -> IO Text
-writeUnlinked gh issue login linkable = do
+writeUnlinked :: GitHub -> UnlinkedReport -> IO Text
+writeUnlinked gh report = do
   writerConfig >>= ensureRepository
   bot <- botFromEnvironment
-  checkOrFail "the status line" (checkLogin login)
-  found <- readComments gh issue
-  case unlinkedWrite bot issue login linkable found of
+  checkOrFail "the status line" (checkLogin (unlinkedLogin report))
+  found <- readComments gh (unlinkedIssue report)
+  case unlinkedWrite bot report found of
     Nothing -> pure "the bot comment already shows the status line, or a review running, or has no room for the line, so nothing was written"
     Just write -> do
       checkOrFail "the status line" (checkComment (commentWriteBody write))
-      putComment gh issue (commentWriteId write) (commentWriteBody write) "the bot comment with the status line"
+      putComment gh (unlinkedIssue report) (commentWriteId write) (commentWriteBody write) "the bot comment with the status line"
 
 -- | What the status line for a report by an account not linked to the
 -- grant writes, given the issue's comments: the bot comment with the line
@@ -353,9 +361,9 @@ writeUnlinked gh issue login linkable = do
 -- to replace: a report outside the grant never cuts a review.
 -- The review says in its header whose report outside the grant it did not
 -- read, when it read none of the grantee set.
-unlinkedWrite :: Text -> Int -> Text -> Bool -> [Comment] -> Maybe CommentWrite
-unlinkedWrite bot issue login linkable found = case findBotComment bot found of
-  Nothing -> Just CommentWrite{commentWriteId = Nothing, commentWriteBody = withStatusAndState (emptyState issue) line ""}
+unlinkedWrite :: Text -> UnlinkedReport -> [Comment] -> Maybe CommentWrite
+unlinkedWrite bot report found = case findBotComment bot found of
+  Nothing -> Just CommentWrite{commentWriteId = Nothing, commentWriteBody = withStatusAndState (emptyState (unlinkedIssue report)) line ""}
   Just existing
     | statusLineOf (commentBody existing) == line -> Nothing
     | reviewRunning (commentBody existing) -> Nothing
@@ -364,4 +372,4 @@ unlinkedWrite bot issue login linkable found = case findBotComment bot found of
     where
       written = withStatusLine line (commentBody existing)
   where
-    line = unlinkedLine login linkable
+    line = unlinkedLine (unlinkedLogin report) (unlinkedLinkable report)

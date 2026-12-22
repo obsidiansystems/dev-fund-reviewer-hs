@@ -104,7 +104,7 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startR
       , reqsSpec = gdSpec
       , reqsReports = cdReports
       , reqsLaterComments = cdLaterComments
-      , reqsUnlinked = unlinkedAuthors (`elem` grantees) linkable issue gdFilteredComments
+      , reqsUnlinked = unlinkedAuthors linkable cdReports issue gdFilteredComments
       , reqsRepos = cdRepos
       , reqsReportAt = cdReportAt
       , reqsReportLinks = cdReportLinks
