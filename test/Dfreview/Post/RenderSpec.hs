@@ -288,6 +288,10 @@ spec = do
       notRunBody "the repository is not one this review delivered" runRecord{recordRepo = "other/repo", recordSha = ""}
         `shouldSatisfy` T.isInfixOf "`cargo test` on `other/repo`: not run: the repository is not one this review delivered."
 
+    it "names no command for a repository whose runs could not be planned" $
+      notRunBody "its build files could not be read" runRecord{recordId = "repo-1a2b3c4d", recordCommand = ""}
+        `shouldSatisfy` T.isInfixOf "Run repo-1a2b3c4d on `example/repo` at `0123456789ab`: not run: its build files could not be read."
+
     it "keeps the counts line, the disclaimer and the footer, and gives no overall label" $ do
       body `shouldSatisfy` T.isInfixOf "**Counts per verdict:**"
       body `shouldSatisfy` T.isInfixOf disclaimer

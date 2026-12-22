@@ -27,8 +27,7 @@ runLine issue record =
     <> lineId issue "run" (recordId record)
     <> "` Run "
     <> plain 64 (recordId record)
-    <> ", "
-    <> codeOf (recordCommand record)
+    <> (if T.null (recordCommand record) then "" else ", " <> codeOf (recordCommand record))
     <> " on "
     <> codeOf repo
     <> (if T.null (recordSha record) then "" else " at `" <> T.take 12 (recordSha record) <> "`")
@@ -39,12 +38,12 @@ runLine issue record =
     ended = case recordLog record of
       -- the host's own words, which can quote names the team chose
       Nothing -> ": " <> sentence (plain 400 (recordDetail record))
-      Just _ ->
+      Just logFile ->
         ", "
           <> networkWords (recordNetwork record)
           <> ": "
           <> sentence (runText record)
-          <> logWords record
+          <> logWords logFile
 
 -- | How a run ended, in the comment's words: its exit and its test counts.
 runText :: RunRecord -> Text
@@ -76,8 +75,6 @@ testWords tests
       | otherwise = ""
 
 -- | Where a run's log is, by name and digest.
-logWords :: RunRecord -> Text
-logWords record = case recordLog record of
-  Nothing -> ""
-  Just logFile ->
-    " Log: `" <> logName logFile <> "`, sha256 `" <> T.take 12 (logSha256 logFile) <> "`."
+logWords :: LogFile -> Text
+logWords logFile =
+  " Log: `" <> logName logFile <> "`, sha256 `" <> T.take 12 (logSha256 logFile) <> "`."
