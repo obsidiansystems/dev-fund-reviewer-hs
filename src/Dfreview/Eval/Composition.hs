@@ -131,10 +131,10 @@ composition own teams heldOut measured =
              ]
     }
   where
-    scored = [m | m <- measured, measuredRevealed m]
-    unrevealed = issuesOf [m | m <- measured, not (measuredRevealed m)]
+    (scored, notRevealed) = partition measuredRevealed measured
+    unrevealed = issuesOf notRevealed
     isOwn n = n `Set.member` own
-    excluded n = maybe False (Set.member n) heldOut || (n `Set.member` teams && not (isOwn n))
+    excluded n = maybe False (Set.member n) heldOut || n `Set.member` teams
     (ownScored, notOwn) = partition (isOwn . measuredIssue) scored
     (notCounted, allowed) = partition (excluded . measuredIssue) notOwn
     -- the proposal counts no run that either team's staff started, and a
