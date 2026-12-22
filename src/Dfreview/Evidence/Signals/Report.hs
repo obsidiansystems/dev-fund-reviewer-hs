@@ -220,16 +220,16 @@ statedVersions :: Text -> [Text]
 statedVersions text = [T.strip v | v <- allMatches platformVersionPattern text]
 
 -- | A version of the Daml SDK, dpm, Canton, Splice or Daml-LF, or the words
--- Ledger API v2 or MSRV. A package whose name ends in one of theirs, as
--- "acme-daml v1.0", states none.
+-- Ledger API v2 or MSRV. A package whose name ends in one of theirs after a
+-- hyphen, as "acme-daml v1.0", states none.
 platformVersionPattern :: Regex
 platformVersionPattern =
   regexI
-    ( "(?<![\\w.@-])(?:Daml(?:[\\s-]+SDK)?|dpm|SDK(?:-version)?|Canton|Splice)"
+    ( "(?<![\\w.@-])(?:(?:Daml(?:[\\s-]+SDK)?|dpm|SDK(?:-version)?|Canton|Splice)"
         <> beforeNumber
-        <> "\\d+\\.\\d+(?:\\.\\d+)?\\b|\\b(?:Daml-)?LF"
+        <> "\\d+\\.\\d+(?:\\.\\d+)?|(?:Daml-)?LF"
         <> beforeNumber
-        <> "[12]\\.\\d+\\b|\\bLedger API v2\\b|\\bMSRV\\b"
+        <> "[12]\\.\\d+)\\b|\\bLedger API v2\\b|\\bMSRV\\b"
     )
 
 -- | The Node, Go and Rust versions the text states. Only the tools' own

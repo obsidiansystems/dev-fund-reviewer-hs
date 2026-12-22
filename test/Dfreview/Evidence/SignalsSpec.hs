@@ -164,7 +164,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       versions "Node v22.14, Go1.22 and Rust version 1.88."
         `shouldBe` Yes "versions (Node v22.14, Go1.22 and Rust version 1.88)"
 
-    it "reads the version of Daml, Canton and Daml-LF in bold and after the word version, >= or a v, and none of a package whose name ends in daml" $ do
+    it "reads the version of Daml, Canton and Daml-LF in bold and after the word version, >= or a v, and none of a package whose name ends in daml or daml-lf" $ do
       versions "Built with **Daml SDK** 3.4.9 and tested against Canton **3.5.7**."
         `shouldBe` Yes "versions (Daml SDK 3.4.9 and Canton 3.5.7)"
       versions "The DARs need Daml SDK >= 3.4.9, Canton version 3.5.7, Daml-LF v2.1 and Node 24."
@@ -172,6 +172,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       versions "Built with Daml 3.4.9 and daml-sdk 3.4.11 on Node 24."
         `shouldBe` Yes "versions (Daml 3.4.9 and daml-sdk 3.4.11)"
       versions "Release acme-daml v1.0 to npm on Node 24."
+        `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node 24."
+      versions "Release acme-daml-lf v2.1 to npm on Node 24."
         `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node 24."
 
     it "reads a version after a colon, inside the marks of bold or after them, and the sdk-version key of a daml.yaml" $ do
