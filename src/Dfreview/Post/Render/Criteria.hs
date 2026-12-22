@@ -12,7 +12,7 @@ import Dfreview.Post.Escape (plain, prose)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Sentence (sentence)
-import Dfreview.Post.Render.Sources (numberedSources, sourceWords)
+import Dfreview.Post.Render.Sources (numberedSources, sourcesEnd)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..), notReached, verdictLabel)
@@ -54,11 +54,8 @@ criterionTextLine issue rechecked criterion verdict = case verdict of
 -- there are any. The grader's sheet shows a verdict in these words
 -- ("Dfreview.Eval.Sheet.Reveal").
 verdictWords :: Rechecked -> ItemVerdict -> Text
-verdictWords rechecked v = checked <> sentence (prose 200 (verdictReason v)) <> sources
+verdictWords rechecked v = checked <> sentence (prose 200 (verdictReason v)) <> sourcesEnd rechecked (numberedSources rechecked (verdictClaims v))
   where
     checked
       | verdictVerdict v == HeadsUp = "Checked: " <> sentence (prose 200 (fromMaybe "" (verdictChecked v))) <> " Found: "
       | otherwise = ""
-    sources = case numberedSources rechecked (verdictClaims v) of
-      [] -> ""
-      found -> " Sources: " <> sourceWords rechecked found <> "."
