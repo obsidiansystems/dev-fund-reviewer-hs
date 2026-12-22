@@ -46,6 +46,11 @@ classifyLinkSpec = do
       `shouldBe` LinkRepo "acme/tool"
     classifyLink "https://www.GitHub.com/acme/tool"
       `shouldBe` LinkRepo "acme/tool"
+  it "reads a GitHub address whose owner or name holds an escaped slash as a web page" $ do
+    classifyLink "https://github.com/acme%2Ftool/widget/pull/7"
+      `shouldBe` LinkWeb
+    classifyLink "https://github.com/acme/tool%2Fwidget/issues/comments/99"
+      `shouldBe` LinkWeb
   it "reads a file at a ref, with its path" $
     classifyLink "https://github.com/acme/tool/blob/main/src/Main.hs"
       `shouldBe` LinkBlob "acme/tool" "main" "src/Main.hs"

@@ -110,6 +110,10 @@ kindOf host segments fragment =
     "pypi.org" -> registryKind LinkPypi "project" segments
     _ -> LinkWeb
   where
+    -- neither an owner nor a repository's name holds a slash, so an address
+    -- that escapes one there names no repository
+    githubKind (owner : name : _)
+      | T.any (== '/') (owner <> name) = LinkWeb
     githubKind (owner : name : "issues" : "comments" : idText : _)
       | Just commentId <- readSome idText = LinkIssueComment (owner <> "/" <> name) commentId
     githubKind (owner : name : rest)
