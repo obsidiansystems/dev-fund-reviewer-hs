@@ -171,9 +171,11 @@ pullVerdict posted said state closedAt = case state of
   PullOpen -> (Unverified, "not merged yet")
   PullClosed
     | matches closedWords said -> (Pass, "closed without merging, as the delivery report says")
-    | Just closed <- closedAt, closed <= posted -> (Fail, "The delivery report cites a pull request that was closed without being merged on " <> day closed <> ", before the report was posted.")
-    | Just closed <- closedAt -> (Unverified, "closed without merging on " <> day closed <> ", after the report was posted")
-    | otherwise -> (Unverified, "closed without merging; GitHub gives no time for the close")
+    | otherwise -> case closedAt of
+        Nothing -> (Unverified, "closed without merging; GitHub gives no time for the close")
+        Just closed
+          | closed <= posted -> (Fail, "The delivery report cites a pull request that was closed without being merged on " <> day closed <> ", before the report was posted.")
+          | otherwise -> (Unverified, "closed without merging on " <> day closed <> ", after the report was posted")
 
 -- | The words with which a report says that a pull request it cites was
 -- not merged, as in "closed unmerged" and "superseded by".
@@ -198,9 +200,11 @@ issueCheck input comment link repo number = do
 issueState :: UTCTime -> Bool -> Maybe UTCTime -> Text
 issueState posted open closedAt
   | open = "the issue is open"
-  | Just closed <- closedAt, closed > posted = "the issue was closed on " <> day closed <> ", after the report was posted"
-  | Just closed <- closedAt = "the issue was closed on " <> day closed
-  | otherwise = "the issue is closed; GitHub gives no time for the close"
+  | otherwise = case closedAt of
+      Nothing -> "the issue is closed; GitHub gives no time for the close"
+      Just closed
+        | closed > posted -> "the issue was closed on " <> day closed <> ", after the report was posted"
+        | otherwise -> "the issue was closed on " <> day closed
 
 existsCheck :: CheckInput -> Link -> LinkKind -> Text -> IO [Check]
 existsCheck input link kind path = do

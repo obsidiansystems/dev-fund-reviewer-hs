@@ -101,8 +101,9 @@ splitRef folder parts names
   | not (needsRefNames folder parts) = Right (refAt 1)
   | otherwise = case [k | k <- [1 .. lastRefEnd folder parts], fst (refAt k) `elem` names] of
       [k] -> Right (refAt k)
-      [] | any (isHash 7) (take 1 parts) -> Right (refAt 1)
-      [] -> Left "where the link's ref ends is not known: no branch or tag of the repository starts the link's path, and it does not start with a commit hash"
+      []
+        | any (isHash 7) (take 1 parts) -> Right (refAt 1)
+        | otherwise -> Left "where the link's ref ends is not known: no branch or tag of the repository starts the link's path, and it does not start with a commit hash"
       _ -> Left "where the link's ref ends is not known: the link's path starts with more than one branch or tag of the repository"
   where
     refAt k = (joinPath (take k parts), joinPath (drop k parts))
