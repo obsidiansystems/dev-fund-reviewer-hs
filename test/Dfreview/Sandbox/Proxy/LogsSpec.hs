@@ -22,10 +22,11 @@ spec = describe "Dfreview.Sandbox.Proxy.Logs" $ do
       refusedHosts accessLog
         `shouldBe` ["1.1.1.1", "neverssl.example.org", "other.example.org", "registry.example.org"]
 
-    it "names a host in lower case, and an IPv6 address without its brackets" $
+    it "names a host in lower case, an IPv6 address without its brackets, and nothing for a tunnel with no TLS name" $
       refusedHosts
         [ "1797968888.508 10.231.77.1 CONNECT Registry.Example.org:443 200 TCP_DENIED 0 131 28 - bump Registry.Example.org"
         , "1797968888.524 10.231.77.1 CONNECT registry.npmjs.org:443 200 NONE_NONE 0 127 3 - terminate Other.Example.org"
+        , "1797968888.524 10.231.77.1 CONNECT registry.npmjs.org:443 200 NONE_NONE 0 127 3 - terminate -"
         , "1797968888.576 10.231.77.1 CONNECT [2001:db8::1]:443 200 TCP_DENIED 0 105 4 - bump -"
         ]
         `shouldBe` ["2001:db8::1", "other.example.org", "registry.example.org"]
