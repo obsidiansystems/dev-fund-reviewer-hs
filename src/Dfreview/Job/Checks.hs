@@ -45,6 +45,7 @@ import Dfreview.Types.Milestone
   , Spec (..)
   , SpecSource (..)
   , Target (..)
+  , reportAuthors
   )
 import Dfreview.Workspace (openWorkspace, workspaceProblems)
 import System.FilePath ((</>))
@@ -185,7 +186,7 @@ deliveryCheck _ reports@(first : _) =
       , checkDetail =
           plural (length reports) "delivery comment"
             <> " by "
-            <> sentenceList (map reportAuthor reports)
+            <> sentenceList (reportAuthors reports)
             <> ", first on "
             <> day (reportCreatedAt first)
       , checkSeverity = Major
