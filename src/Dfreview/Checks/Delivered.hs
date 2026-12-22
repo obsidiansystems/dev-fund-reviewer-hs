@@ -289,9 +289,9 @@ noSuchRef = \case
 
 -- | The head of the default branch at the report, and whether it was found
 -- by GitHub's record of pushes: where the record does not reach back to the
--- report, it is the one commit GitHub lists up to then, which goes by the
--- date its committer set. 'Nothing' when GitHub lists none, or when its
--- list could not be read, and then the log says why.
+-- report or could not be read, it is the one commit GitHub lists up to then,
+-- which goes by the date its committer set. 'Nothing' when GitHub lists
+-- none, or when its list could not be read, and then the log says why.
 headAtReport :: GitHub -> Text -> UTCTime -> IO (Maybe (Text, Bool))
 headAtReport gh repo reportAt = do
   pushes <- branchPushes gh repo

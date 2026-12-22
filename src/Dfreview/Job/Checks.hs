@@ -290,5 +290,5 @@ guessNotes targets = case [targetRepo t | t <- targets, targetGuessed t] of
   repos ->
     [ "The delivered version of "
         <> sentenceList repos
-        <> " is not fixed by the delivery report, so the checks read a commit the bot took as delivered: the head of the default branch at the report, or the last commit dated before it where GitHub's record of pushes does not reach back."
+        <> " is not fixed by the delivery report, so the checks read a commit the bot took as delivered: the head of the default branch at the report, or the last commit dated before it where GitHub's record of pushes does not reach back or could not be read."
     ]
