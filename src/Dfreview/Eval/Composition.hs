@@ -17,8 +17,8 @@ module Dfreview.Eval.Composition
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), decodeStrict', genericParseJSON, genericToJSON)
-import Data.Function (on)
-import Data.List (nubBy, partition, sort, sortOn)
+import Data.Containers.ListUtils (nubOrdOn)
+import Data.List (partition, sort, sortOn)
 import Data.Maybe (isJust, isNothing)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -143,7 +143,7 @@ composition own teams heldOut measured =
     (countable, notByOutsider) = partition byOutsider allowed
     -- one issue stands for each milestone: one with LocalNet steps where
     -- there is one, so that the milestone keeps them
-    counted = nubBy ((==) `on` milestoneOf) (sortOn (\m -> (not (measuredLocalnet m), measuredIssue m)) countable)
+    counted = nubOrdOn milestoneOf (sortOn (\m -> (not (measuredLocalnet m), measuredIssue m)) countable)
     milestoneOf m = maybe (Left (measuredIssue m)) Right (measuredMilestone m)
     twins = [m | m <- countable, measuredIssue m `notElem` other]
     other = issuesOf counted
