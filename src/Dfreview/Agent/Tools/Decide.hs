@@ -80,13 +80,20 @@ recordClaimTool =
               )
     )
 
--- | A claim's summary as the model reads it in the answer. A code check's
--- names what the check looked at, such as an address the report gives,
--- which the team controls, so it comes in a data block of the team's.
+-- | A claim's summary as the model reads it in the answer. A summary that
+-- holds text from outside comes in a data block, with the origin that says
+-- whose word it is. A code check's names what the check looked at, such as
+-- an address the report gives; a name's gives the path of a file that
+-- holds the name; a Scan fact's gives the value found there. The others
+-- hold only the place the model named and the bot's own words.
 modelSummary :: VerifiedClaim -> Text
 modelSummary claim = case claimInput claim of
-  CodeCheck _ -> dataBlock "team" (claimSummary claim)
-  _ -> claimSummary claim
+  CodeCheck{} -> dataBlock "team" summary
+  NameAtRef{} -> dataBlock "code" summary
+  ScanFact{} -> dataBlock "scan" summary
+  _ -> summary
+  where
+    summary = claimSummary claim
 
 trustWord :: Trust -> Text
 trustWord = \case
