@@ -21,7 +21,7 @@ import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Tools.Common (block, checksOrigin, dataBlock, teamText, textField, window)
-import Dfreview.Agent.Wire (jsonText)
+import Dfreview.Agent.Wire (failure, jsonText)
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), Status (..), findingId)
 import Dfreview.Types.Claim (Ecosystem (..))
@@ -81,7 +81,7 @@ checksAnswer facts = object ["checks" .= map checkOf (factsChecks facts)]
 -- in a data block.
 filesAnswer :: Sources -> Text -> Text -> Value
 filesAnswer sources repo prefix = case sourceFiles sources repo of
-  Nothing -> object ["error" .= ("no delivered repository " <> repo)]
+  Nothing -> failure ("no delivered repository " <> repo)
   Just paths -> object ["repo" .= repo, "paths" .= block "code" (jsonText [T.pack path | path <- paths, prefix `T.isPrefixOf` T.pack path])]
 
 -- | The first 100 hits of a search, as one data block, with the id that names it.
@@ -97,7 +97,7 @@ searchAnswer ident hits =
 -- with their publish times.
 versionsAnswer :: Text -> Text -> Either Text [Published] -> Value
 versionsAnswer eco name history = case history of
-  Left why -> object ["error" .= why]
+  Left why -> failure why
   Right published ->
     object
       [ "ecosystem" .= eco
@@ -109,7 +109,7 @@ versionsAnswer eco name history = case history of
 -- team's word.
 releasesAnswer :: Text -> Either Text [Release] -> Value
 releasesAnswer repo history = case history of
-  Left why -> object ["error" .= why]
+  Left why -> failure why
   Right releases ->
     object
       [ "repo" .= repo
@@ -119,28 +119,28 @@ releasesAnswer repo history = case history of
 -- | A page's text, cut at 20,000 characters, in a data block.
 pageAnswer :: Text -> Either Text Text -> Value
 pageAnswer url page = case page of
-  Left why -> object ["error" .= why]
+  Left why -> failure why
   Right text -> object ["url" .= url, "text" .= dataBlock "web" (T.take 20000 text)]
 
 -- | A Scan answer as JSON in a data block, or why it could not be read. A
 -- reader sees JSON as it is written, so what looks like an HTML comment stays.
 scanAnswerOf :: Text -> Either Text Value -> Value
 scanAnswerOf path answer = case answer of
-  Left why -> object ["error" .= why]
+  Left why -> failure why
   Right value -> object ["path" .= path, "answer" .= block "scan" (jsonText value)]
 
 -- | The log of a run, numbered as it is written, at most 400 lines at a time.
 runLogAnswer :: Facts -> Sources -> Value -> IO Value
 runLogAnswer facts sources input = case find ((== runId) . recordId) (factsRuns facts) of
-  Nothing -> pure (object ["error" .= ("no run " <> runId)])
+  Nothing -> pure (failure ("no run " <> runId))
   Just record -> case recordLog record of
-    Nothing -> pure (object ["error" .= ("run " <> runId <> " has no log")])
+    Nothing -> pure (failure ("run " <> runId <> " has no log"))
     Just logFile -> do
       content <- sourceLog sources (logName logFile)
       pure $ case content of
-        Nothing -> object ["error" .= ("the log of run " <> runId <> " is not there")]
+        Nothing -> failure ("the log of run " <> runId <> " is not there")
         Just text -> case window input text of
-          Left why -> object ["error" .= why]
+          Left why -> failure why
           Right shown -> object ["run" .= runId, "lines" .= block "log" shown]
   where
     runId = textField input "run_id"

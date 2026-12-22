@@ -29,6 +29,7 @@ import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..))
 import Dfreview.Agent.Tools.Answers (checksAnswer, ecosystemOf, filesAnswer, milestoneAnswer, pageAnswer, releasesAnswer, reportAnswer, runLogAnswer, scanAnswerOf, searchAnswer, versionsAnswer)
 import Dfreview.Agent.Tools.Common (block, textField, toolOf, window)
+import Dfreview.Agent.Wire (failure)
 import Dfreview.Markdown (visible)
 import Dfreview.Regex (allMatches, captures, regex, regexI)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
@@ -110,9 +111,9 @@ readFileTool =
             path = textField input "path"
         content <- sourceFile (agentSources state) repo (T.unpack path)
         pure $ (,) state $ case content of
-          Nothing -> object ["error" .= ("could not read " <> path <> " of " <> repo)]
+          Nothing -> failure ("could not read " <> path <> " of " <> repo)
           Just text -> case window input (if markdownPath path then visible text else text) of
-            Left why -> object ["error" .= why]
+            Left why -> failure why
             Right shown -> object ["repo" .= repo, "path" .= path, "lines" .= block "code" shown]
     )
 
@@ -127,7 +128,7 @@ searchCodeTool =
     ( \state input -> do
         let repo = textField input "repo"
         case sourceFiles (agentSources state) repo of
-          Nothing -> pure (state, object ["error" .= ("the review read no repository named " <> repo)])
+          Nothing -> pure (state, failure ("the review read no repository named " <> repo))
           Just _ -> do
             hits <- sourceSearch (agentSources state) repo (textField input "words")
             let searches = agentSearches state + 1
@@ -147,7 +148,7 @@ registryVersionsTool =
         let eco = textField input "ecosystem"
             name = textField input "name"
         case ecosystemOf eco of
-          Nothing -> pure (state, object ["error" .= ("the ecosystem is npm, crates or pypi, not " <> eco)])
+          Nothing -> pure (state, failure ("the ecosystem is npm, crates or pypi, not " <> eco))
           Just ecosystem -> do
             history <- sourceVersions (agentSources state) ecosystem name
             pure (state, versionsAnswer eco name history)
@@ -179,7 +180,7 @@ readPageTool =
     ( \state input -> do
         let url = textField input "url"
         case pageRefusal (agentFacts state) (agentPageLinks state) url of
-          Just why -> pure (state, object ["error" .= ("read_page did not open " <> url <> ": " <> why)])
+          Just why -> pure (state, failure ("read_page did not open " <> url <> ": " <> why))
           Nothing -> do
             page <- sourcePage (agentSources state) url
             let found = either (const Set.empty) (Set.fromList . addressesIn) page
