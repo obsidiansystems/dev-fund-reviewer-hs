@@ -25,7 +25,7 @@ Phase A is written. A1 to A5 are in the code with unit tests of their pure parts
 
 Phase C is mostly done. `docs/review-notes.md` describes each change:
 
-- **C1:** the daily limit on reviews of all issues is done (`Trigger.History`), with a simpler count than the prototype's: every dispatched run of the day counts. The rebuild of an issue's own run count from the run history is not done.
+- **C1:** done (`Trigger.History`), with simpler counts than the prototype's: every dispatched run of the day counts against the limit on all issues, and, when an issue's own run count is rebuilt, every run of the issue that the daily pass did not start.
 - **C2:** done. The plan's `start.json` already named the bot's commit, but nothing set it. The Nix build now tells each program its commit, and the host takes only plans of its own.
 - **C3:** done with the `tar` and `zlib` libraries (`Workspace.Archive`), with a limit on the number of entries as well.
 - **C6:** done, and more strictly than planned: after Unicode's compatibility decomposition, a sentence with any letter outside ASCII is refused, so no table of look-alike letters is needed.

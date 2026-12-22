@@ -4,7 +4,9 @@
 -- The start does not trust the dispatch: it reads the issue, its comments,
 -- the bot's state, the Fund's lists and the grantee set again, and decides
 -- again who the starter is to the grant and whether they may start, with
--- the same pure rule the routing used ('Dfreview.Trigger.redecide'). A run
+-- the same pure rule the routing used ('Dfreview.Trigger.redecide'). When
+-- the state cannot be read, the start rebuilds it from GitHub's list of the
+-- day's runs ('Dfreview.Trigger.History.rebuiltState'). A run
 -- that starts counts itself on the state, sets the review's deadline, and
 -- leaves the writer the bot comment's new status line, the comment to post
 -- if the run fails, and the reaction the starting comment gets. A review
@@ -14,6 +16,7 @@ module Dfreview.Job.Start
   ( StartOptions (..)
   , StartFacts (..)
   , startArtifact
+  , withinDailyLimits
   , startJob
   ) where
 
@@ -29,11 +32,11 @@ import Dfreview.Config (fundRepo, toolVersion)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..))
 import Dfreview.GitHub (Comment (..))
 import Dfreview.Job.Env (Env (..), writeResult)
-import Dfreview.State (recordRun, refundRun)
+import Dfreview.State (readState, recordRun, refundRun)
 import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..), reactionWord, redecide)
-import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, proposalAreas, readFacts)
-import Dfreview.Trigger.History (capRefusal, dispatchedBefore, readRunsOfDay)
-import Dfreview.Trigger.Status (statusLine, withStatusAndState, withStatusLine)
+import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), Who (..), botLoginFor, proposalAreas, readFacts)
+import Dfreview.Trigger.History (WorkflowRun, capRefusal, dispatchedBefore, readRunsOfDay, rebuiltState)
+import Dfreview.Trigger.Status (statusLine, statusLineOf, withStatusAndState, withStatusLine)
 import Dfreview.Types.People (FundLists (..), Tagging (..))
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger)
 import Dfreview.Types.State (BotState (..), RunEntry (..))
@@ -119,30 +122,51 @@ startJob env options = do
                 else Just ("https://github.com/" <> fundRepo <> "/actions/runs/" <> T.pack (show (optRunId options)))
           }
       comment = startingComment (optActor options) (factsComments facts) (optComment options)
-      decided = redecide (factsWho facts) (optTrigger options) (optActor options) comment (optMode options)
-  decision <- withinDailyLimit env local now options decided
-  let artifact = startArtifact startFacts decision
+      decideOn state = redecide (factsWho facts){whoState = state} (optTrigger options) (optActor options) comment (optMode options)
+      cap = reviewReviewsPerDay (limitsReview (envLimits env))
+  -- a measurement is held to no limit, and outside GitHub Actions there is
+  -- no run history to read
+  artifact <-
+    if local || optMode options == Measure
+      then pure (startArtifact startFacts (decideOn (factsState facts)))
+      else withinDailyLimits cap decideOn startFacts <$> readRunsOfDay (envGitHub env) now
   _digest <- writeResult env Artifact.Start artifact
   writeOutput "run" (if startGo artifact then "true" else "false")
   writeOutput "mode" (modeWord (runMode (startRun artifact)))
   writeOutput "deadline" (T.pack (iso8601Show (startDeadline artifact)))
   pure artifact
 
--- | A review that would start, held to the bot's daily limit on reviews of
--- all issues. A measurement is not counted against the limit, and neither
--- is a run outside GitHub Actions, which has no run history to read.
-withinDailyLimit :: Env -> Bool -> UTCTime -> StartOptions -> Decision -> IO Decision
-withinDailyLimit env local now options decision = case decision of
-  Start request
-    | not local
-    , requestMode request == Review -> do
-        listed <- readRunsOfDay (envGitHub env) now
-        let before = length . dispatchedBefore now (optRunId options) <$> listed
-            cap = reviewReviewsPerDay (limitsReview (envLimits env))
-        pure $ case capRefusal cap before of
-          Nothing -> decision
-          Just why -> No Refusal{refusalCode = CodeCapped, refusalReason = why, refusalReaction = Nothing}
-  _ -> pure decision
+-- | What the start writes for a review, held to both daily limits: the
+-- grantee's on the issue and the bot's on all issues. It takes the bot's
+-- limit, the decision as a function of the issue's state, and GitHub's list
+-- of the day's runs. When the list cannot be read, no review starts, and a
+-- state line that cannot be read stays as it is, since an empty state would
+-- count as no runs.
+withinDailyLimits :: Int -> (BotState -> Decision) -> StartFacts -> Either Text [WorkflowRun] -> StartArtifact
+withinDailyLimits cap decideOn facts listed = startArtifact known decision
+  where
+    before = dispatchedBefore (startFactsAt facts) (optRunId (startFactsOptions facts)) <$> listed
+    known = either (const facts) (withRebuiltState facts) before
+    decision = case decideOn (startFactsState known) of
+      Start _
+        | Just why <- capRefusal cap (length <$> before) -> No Refusal{refusalCode = CodeCapped, refusalReason = why, refusalReaction = Nothing}
+      decided -> decided
+
+-- | The facts with a state rebuilt from the issue's runs among these, when
+-- the bot comment's cannot be read. The comment gets the new state line, so
+-- that the next run reads a whole state again, also when this one is
+-- refused. An issue without a bot comment keeps its empty state: no review
+-- goes on before its start's comment is there. A comment that was deleted
+-- is not told apart from one that was never posted.
+withRebuiltState :: StartFacts -> [WorkflowRun] -> StartFacts
+withRebuiltState facts runs = case startFactsBotComment facts of
+  Just comment
+    | Nothing <- readState issue (commentBody comment) -> facts{startFactsState = state, startFactsBotComment = Just (withLine comment)}
+  _ -> facts
+  where
+    issue = optIssue (startFactsOptions facts)
+    state = rebuiltState issue runs
+    withLine comment = comment{commentBody = withStatusAndState state (statusLineOf (commentBody comment)) (commentBody comment)}
 
 -- | The comment the dispatch names, when its author is the dispatch's
 -- actor: a command of someone else is no command of this run.

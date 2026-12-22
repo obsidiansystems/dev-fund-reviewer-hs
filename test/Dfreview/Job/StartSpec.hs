@@ -1,5 +1,6 @@
 -- | What the start prepares from a decision: the state entry, the comment
--- bodies and the reaction, on pure inputs.
+-- bodies and the reaction, on pure inputs; and which state it decides on,
+-- and when the daily limits refuse a review.
 module Dfreview.Job.StartSpec (spec) where
 
 import Data.Text (Text)
@@ -8,9 +9,11 @@ import Data.Time (UTCTime (..), addUTCTime)
 import Data.Time.Calendar (fromGregorian)
 import Dfreview.Config (commentMarker)
 import Dfreview.GitHub (Comment (..))
-import Dfreview.Job.Start (StartFacts (..), StartOptions (..), startArtifact)
+import Dfreview.Job.Start (StartFacts (..), StartOptions (..), startArtifact, withinDailyLimits)
+import Dfreview.State (chargedToday, readState, stateLine)
 import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..))
 import Dfreview.Trigger qualified as Trigger
+import Dfreview.Trigger.History (WorkflowRun (..))
 import Dfreview.Trigger.Status (statusLineOf)
 import Dfreview.Types.People (noTagging)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), Trigger (..))
@@ -176,6 +179,62 @@ spec = do
           commentWriteId write `shouldBe` Just 55
           statusLineOf (bodyOf write) `shouldBe` startReason artifact
           T.isSuffixOf "\nEarlier report." (bodyOf write) `shouldBe` True
+
+  describe "withinDailyLimits" $ do
+    let spent = "The issue's three runs of the day are used up."
+        decideOn state
+          | chargedToday at state >= 3 = No (Refusal CodeQuota spent Nothing)
+          | otherwise = Start reportRequest
+        bodyWith line status = commentMarker <> "\n" <> line <> "\n**Status:** " <> status <> "\nEarlier report."
+        -- the state line of 'botComment' cannot be read; this one can, and holds run 4
+        held = (emptyState 7){stateRuns = [RunEntry 4 at (Just "grantee") ByReport True False]}
+        readable = facts{startFactsState = held, startFactsBotComment = Just botComment{commentBody = bodyWith (stateLine held) "Old."}}
+        -- GitHub's list at run 9: that run, and earlier ones of the same second on issue 7
+        listing earlier = Right [WorkflowRun{workflowRunId = ident, workflowRunCreatedAt = at, workflowRunTitle = "dfreview #7 · report"} | ident <- 9 : earlier]
+        unread = Left "GitHub answered 403"
+        uncounted = "Not run: today's reviews could not be counted (GitHub answered 403), so the bot's limit of 30 reviews a day could not be checked. The next daily pass looks at this issue again."
+        runsOf artifact = map entryRun (stateRuns (startState artifact))
+
+    it "goes by the state when it can be read, whatever runs the list has" $ do
+      let artifact = withinDailyLimits 30 decideOn readable (listing [8, 6, 5])
+      (startGo artifact, runsOf artifact) `shouldBe` (True, [9, 4])
+
+    it "goes by an empty state on an issue without a bot comment, whatever runs the list has" $ do
+      let artifact = withinDailyLimits 30 decideOn facts{startFactsBotComment = Nothing} (listing [8, 6, 5])
+      (startGo artifact, runsOf artifact) `shouldBe` (True, [9])
+
+    it "counts the issue's runs from the list when the state cannot be read, and the third of the day leaves a whole state" $ do
+      let artifact = withinDailyLimits 30 decideOn facts (listing [8, 6])
+      (startGo artifact, runsOf artifact) `shouldBe` (True, [9, 8, 6])
+      fmap (readState 7 . bodyOf) (startComment artifact) `shouldBe` Just (Just (startState artifact))
+
+    it "refuses the fourth run on that count, and writes the count into the comment's state line" $ do
+      let artifact = withinDailyLimits 30 decideOn facts (listing [8, 6, 5])
+      (startGo artifact, runsOf artifact) `shouldBe` (False, [8, 6, 5])
+      fmap bodyOf (startComment artifact) `shouldBe` Just (bodyWith (stateLine (startState artifact)) spent)
+
+    it "starts nothing when neither can be read, says why, and leaves the state line as it is" $ do
+      let artifact = withinDailyLimits 30 decideOn facts unread
+      (startGo artifact, startReason artifact) `shouldBe` (False, uncounted)
+      fmap bodyOf (startComment artifact) `shouldBe` Just (bodyWith oldStateLine uncounted)
+
+    it "starts nothing when only the list cannot be read, also on an issue without a bot comment" $ do
+      startReason (withinDailyLimits 30 decideOn readable unread) `shouldBe` uncounted
+      startReason (withinDailyLimits 30 decideOn facts{startFactsBotComment = Nothing} unread) `shouldBe` uncounted
+
+    it "starts nothing at the limit on all issues, runs on other issues included, and still writes the rebuilt state line" $ do
+      let reached = "Not run: the bot's limit of 3 reviews a day on all milestones (UTC) is reached. The next daily pass looks at this issue again."
+          elsewhere = WorkflowRun{workflowRunId = 5, workflowRunCreatedAt = at, workflowRunTitle = "dfreview #8 · report"}
+          listed = (elsewhere :) <$> listing [8, 6]
+          artifact = withinDailyLimits 3 decideOn facts listed
+      startReason (withinDailyLimits 3 decideOn readable listed) `shouldBe` reached
+      (startGo artifact, runsOf artifact) `shouldBe` (False, [8, 6])
+      fmap bodyOf (startComment artifact) `shouldBe` Just (bodyWith (stateLine (startState artifact)) reached)
+
+    it "gives the decision's own refusal, also when the list cannot be read or the limit on all issues is reached" $ do
+      let closed = const (No (Refusal CodeClosed "The issue is closed." Nothing))
+      startReason (withinDailyLimits 30 closed readable unread) `shouldBe` "The issue is closed."
+      startReason (withinDailyLimits 3 closed readable (listing [8, 6, 5])) `shouldBe` "The issue is closed."
 
   it "a start without a bot comment prepares a new one" $ do
     let artifact = startArtifact (facts{startFactsBotComment = Nothing}) (Start reportRequest)

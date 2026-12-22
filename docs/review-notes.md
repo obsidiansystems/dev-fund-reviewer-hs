@@ -204,11 +204,11 @@ The `dfreview` program no longer runs `tar`. The test host's `localnet pull` sti
 
 The three runs a day were counted for each milestone issue, and nothing limited the reviews of all issues together. The prototype had such a limit (`DFREVIEW_MAX_RUNS_PER_DAY`).
 
-The start of a review now reads GitHub's list of the review workflow's dispatched runs of the day (`Trigger.History`) and counts those dispatched before its own. At thirty (`reviewsPerDay` in `config/limits.json`) the review does not go on, and the bot comment's status line says so. Nothing is held back: the daily pass finds the report again. When the list cannot be read, the limit is taken as reached. A measurement and a run outside GitHub Actions are not counted. The start job needs `actions: read` for this, which the workflow template now gives it.
+The start of a review now reads GitHub's list of the review workflow's dispatched runs of the day (`Trigger.History`) and counts those dispatched before its own. At thirty (`reviewsPerDay` in `config/limits.json`) the review does not go on, and the bot comment's status line says so. Nothing is held back: the daily pass finds the report again. When the list cannot be read, the limit is taken as reached. A measurement and a run outside GitHub Actions are not held to it. The start job needs `actions: read` for this, which the workflow template now gives it.
 
 This is simpler than the prototype's count in two ways, both on purpose. The prototype counted only runs that went on past their start, which took one more read for each run of the day. Here every dispatched run counts, since the router dispatches only what its rules admit. And the prototype kept a run that was over the limit and dispatched it again later; here the daily pass does that, as it does for every report the bot missed.
 
-The start still does not rebuild an issue's own run count from the run history when the bot comment's state cannot be used (T4).
+From the same list the start rebuilds an issue's own run count when the bot comment's state cannot be used (T4). The prototype's run names gave the starter as well; here every run of the issue counts, unless the daily pass started it.
 
 ## The test host: its queue survives a restart, and it takes only plans of its own commit (T30)
 
