@@ -415,7 +415,7 @@ spec = do
       body `shouldSatisfy` (not . T.isInfixOf "LACKS")
       body `shouldSatisfy` (not . T.isInfixOf "after s2")
 
-  describe "the fold of what the sources say" $
+  describe "the fold of what the sources say" $ do
     it "quotes each cited claim once, after the runs, as text that opens no fence, link or mention" $ do
       let quoted = claim{claimQuote = Just "```\n/verify @someone [the docs](https://evil.example)"}
           verdicts = [verdict "A1" Met "The README shows the command.", verdict "A2" Met "The README says it again."]
@@ -429,11 +429,25 @@ spec = do
       checkPublish 12 [] body Nothing `shouldBe` []
       linkProblems (allowedLinks (review Open verdicts) confirmed) body `shouldBe` []
 
+    it "goes by the order in which the criteria first cite the claims, and passes over one without a quote and one the second read dropped" $ do
+      let saying ident summary quote = claim{claimId = ident, claimSummary = summary, claimQuote = Just quote}
+          verdicts =
+            [ (verdict "A1" Met "The guide shows the command."){verdictClaims = ["c2", claimId claim, "c3"]}
+            , (verdict "A2" Met "The FAQ explains the errors."){verdictClaims = ["c1", "c2"]}
+            ]
+          confirmed = confirming [saying "c1" "the FAQ" "It needs Java 17.", saying "c2" "the guide" "Run make demo.", claim] verdicts
+      filter (T.isPrefixOf "- **") (T.lines (renderComment (review Open verdicts) confirmed))
+        `shouldBe` ["- **A1**, **A2** [the guide](<https://source.example/readme>): \"Run make demo.\"", "- **A2** [the FAQ](<https://source.example/readme>): \"It needs Java 17.\""]
+
+    it "is left out when no cited claim has a quote" $ do
+      let verdicts = [verdict "A1" Met "The README shows the command."]
+      renderComment (review Open verdicts) (rechecked verdicts) `shouldSatisfy` (not . T.isInfixOf "What the sources say")
+
   describe "a run's line" $
-    it "gives the commit once, though the record names it with the repository too" $ do
-      let named = runRecord{recordRepo = "example/repo at 0123456789abcdef0123 (Daml)"}
-          body = withRun named
-      body `shouldSatisfy` T.isInfixOf " on `example/repo (Daml)` at `0123456789ab`, "
+    it "gives the commit once, though the record names it with the repository too, with or without a label" $ do
+      let runOn repo = withRun runRecord{recordRepo = repo}
+      runOn "example/repo at 0123456789abcdef0123 (Daml)" `shouldSatisfy` T.isInfixOf " on `example/repo (Daml)` at `0123456789ab`, "
+      runOn "example/repo at 0123456789abcdef0123" `shouldSatisfy` T.isInfixOf " on `example/repo` at `0123456789ab`, "
 
   describe "a run's log" $
     it "is linked to the page of the review's own run, which the posting policy allows, and in a local run to nothing; it is in that run's artifact only when the run folder holds it" $ do
@@ -446,6 +460,7 @@ spec = do
       body withLog `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`, in the artifact `dfreview-sandbox` of run [3]("
       body lacking `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`, not in the artifact `dfreview-sandbox` of run [3]("
       links (body local) `shouldBe` []
+      body local `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`.\n"
 
   describe "fitComment" $ do
     it "closes an open fold and code fence before the cut note, keeping the counts and footer" $ do

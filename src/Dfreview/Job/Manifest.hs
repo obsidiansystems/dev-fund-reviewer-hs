@@ -113,15 +113,18 @@ factsOf start checks evidence assess final publish =
     , factsUnchanged = maybe False checksUnchanged checks
     , factsEvidenceStopped = maybe False evidenceStop evidence
     , factsReviewed = maybe False finalPost final && maybe False (isJust . assessAssessment) assess
-    , factsPosted = maybe False wroteReview publish
+    , factsPosted = wroteReview publish
     }
 
 -- | Whether the writer wrote the review's comment. It is the writer's first
 -- write, so a record that lists a write has it, also when a later write, a
 -- cc comment or a reaction, stopped with an error. A dry run lists the
--- writes it would make and makes none.
-wroteReview :: PublishRecord -> Bool
-wroteReview record = not (publishDryRun record) && (isNothing (publishError record) || not (null (publishWrites record)))
+-- writes it would make and makes none, and without the writer's record
+-- nothing says that it wrote.
+wroteReview :: Maybe PublishRecord -> Bool
+wroteReview published = case published of
+  Nothing -> False
+  Just record -> not (publishDryRun record) && (isNothing (publishError record) || not (null (publishWrites record)))
 
 -- | How a run ended, in words: the one word of the monthly counts.
 manifestOutcomeOf :: ManifestFacts -> Text

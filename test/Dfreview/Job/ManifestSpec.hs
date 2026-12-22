@@ -63,10 +63,15 @@ spec = do
             }
 
     it "says no when an error stopped the writer before its first write" $
-      wroteReview refused `shouldBe` False
+      wroteReview (Just refused) `shouldBe` False
 
-    it "says yes when only a write after the review's comment failed" $
-      wroteReview (refused{publishWrites = ["the bot comment: posted comment 7"]}) `shouldBe` True
+    it "says yes when no write failed, and when only a write after the review's comment failed" $ do
+      let posted = refused{publishWrites = ["the bot comment: posted comment 7"]}
+      wroteReview (Just posted{publishError = Nothing}) `shouldBe` True
+      wroteReview (Just posted) `shouldBe` True
 
     it "says no for a dry run, which lists the writes it would make" $
-      wroteReview (refused{publishDryRun = True, publishWrites = ["post the bot comment"], publishError = Nothing}) `shouldBe` False
+      wroteReview (Just refused{publishDryRun = True, publishWrites = ["post the bot comment"], publishError = Nothing}) `shouldBe` False
+
+    it "says no when the writer left no record" $
+      wroteReview Nothing `shouldBe` False

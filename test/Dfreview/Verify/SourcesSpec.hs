@@ -38,10 +38,10 @@ run ident digest =
 
 spec :: Spec
 spec = describe "keptLogs" $
-  it "keeps a log the run folder holds with the sha256 the host signed, and not one it lacks or one with other bytes" $
+  it "keeps a log the run folder holds with the sha256 the host signed, and not one it lacks or one with other bytes; a run that did not start has no log" $
     withSystemTempDirectory "dfreview-sources" $ \dir -> do
       createDirectoryIfMissing True (dir </> "logs")
       BS.writeFile (dir </> "logs" </> "a1.log") logged
       BS.writeFile (dir </> "logs" </> "a2.log") logged
-      keptLogs dir [run "a1" (sha256Hex logged), run "a2" (sha256Hex "other bytes"), run "a3" (sha256Hex logged)]
+      keptLogs dir [run "a1" (sha256Hex logged), run "a2" (sha256Hex "other bytes"), run "a3" (sha256Hex logged), (run "a4" ""){recordLog = Nothing}]
         `shouldReturn` ["a1.log"]
