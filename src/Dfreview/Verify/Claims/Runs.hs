@@ -12,7 +12,7 @@ import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Sandbox.Output.Counts (clean)
-import Dfreview.Types.Check (Check (..), Status (..), TestCounts (..), countedTests, findingId)
+import Dfreview.Types.Check (Check (..), Status (..), TestCounts (..), countedTests, findingId, statusWords)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim)
 import Dfreview.Types.Milestone (Target (..), contextTargets)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), networkWords, runText)
@@ -72,7 +72,7 @@ verifyCodeCheck _ facts input ident = pure $ case find ((== ident) . findingId) 
           input
           (checkTrust check)
           (checkStanding check)
-          (checkRule check <> " " <> statusWord (checkStatus check) <> " (" <> checkSubject check <> "): " <> checkDetail check)
+          (checkRule check <> " " <> statusWords (checkStatus check) <> " (" <> checkSubject check <> "): " <> checkDetail check)
           Nothing
           (maybe ["code check " <> ident] (: []) (checkUrl check))
       )
@@ -114,7 +114,7 @@ runSummary :: RunRecord -> Text
 runSummary record =
   T.intercalate ", " ["run " <> recordId record <> judged <> " (" <> recordCommand record <> ")", networkWords (recordNetwork record), runText record]
   where
-    judged = if recordStatus record == Pass then "" else " " <> statusWord (recordStatus record)
+    judged = if recordStatus record == Pass then "" else " " <> statusWords (recordStatus record)
 
 -- | The rules whose pass shows the delivered work itself.
 observingRule :: Text -> Bool
@@ -144,9 +144,3 @@ checkTrust check
   | checkRule check == "MS-RUN" = Harness
   | checkRule check `elem` ["MS-DELIVERY", "MS-CLAIM", "MS-CI"] = Grantee
   | otherwise = Independent
-
-statusWord :: Status -> Text
-statusWord = \case
-  Pass -> "passed"
-  Fail -> "failed"
-  Unverified -> "could not be verified"

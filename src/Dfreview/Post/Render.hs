@@ -14,6 +14,7 @@ module Dfreview.Post.Render
   , fits
   ) where
 
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Post.Input (ReviewData (..))
@@ -25,8 +26,8 @@ import Dfreview.Post.Render.Gates (gates)
 import Dfreview.Post.Render.Header (header)
 import Dfreview.Post.Render.Notices (notices)
 import Dfreview.Post.Render.Quotes (quotesSection)
-import Dfreview.Post.Render.Runs (runPage, runsSection)
-import Dfreview.Types.Run (RunInfo (..))
+import Dfreview.Post.Render.Runs (runArtifact, runsSection)
+import Dfreview.Types.Run (RunInfo)
 import Dfreview.Types.Verdict (Verdict (..), verdictCounts)
 import Dfreview.Types.Writes (StartArtifact (..))
 
@@ -111,9 +112,7 @@ fullComment whole
 fullNote :: RunInfo -> Text
 fullNote run = "_Cut to fit a comment. The full report is `full.md` in " <> place <> "._"
   where
-    place = case runPage run of
-      Just page -> "the artifact `dfreview-final` of run [" <> T.pack (show (runId run)) <> "](" <> page <> ")"
-      Nothing -> "the run folder"
+    place = fromMaybe "the run folder" (runArtifact run "dfreview-final")
 
 -- | The room the cut comment may take, after the note and the tail it keeps.
 budget :: Text -> [Text] -> Int

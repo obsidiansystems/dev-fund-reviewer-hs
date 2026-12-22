@@ -238,6 +238,10 @@ withEvidence items criteria = renderComment (review Open []){reviewEvidence = Ju
 withRun :: RunRecord -> Text
 withRun run = renderComment (review Open []){reviewResult = Just result{resultRuns = [run]}} (rechecked [])
 
+-- | A comment too long to post whole.
+longComment :: Text
+longComment = T.intercalate "\n" ["Intro", T.replicate 70_000 "x", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"]
+
 spec :: H.Spec
 spec = do
   describe "renderComment" $ do
@@ -512,17 +516,15 @@ spec = do
       checkComment (fitComment (startRun start) (withState state (body 800))) `shouldBe` Right ()
 
     it "names the file that keeps a cut comment whole, and in GitHub Actions links the run whose artifacts hold it" $ do
-      let long = T.intercalate "\n" ["Intro", T.replicate 70_000 "x", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"]
-          outside = (startRun start){runLocal = True}
-      fitComment (startRun start) long
+      let outside = (startRun start){runLocal = True}
+      fitComment (startRun start) longComment
         `shouldSatisfy` T.isInfixOf "_Cut to fit a comment. The full report is `full.md` in the artifact `dfreview-final` of run [3](https://github.com/canton-foundation/canton-dev-fund/actions/runs/3)._"
-      fitComment outside long `shouldSatisfy` T.isInfixOf "_Cut to fit a comment. The full report is `full.md` in the run folder._"
+      fitComment outside longComment `shouldSatisfy` T.isInfixOf "_Cut to fit a comment. The full report is `full.md` in the run folder._"
 
   describe "fullComment" $
     it "keeps a comment whole for full.md only when fitComment cuts it" $ do
-      let long = T.intercalate "\n" ["Intro", T.replicate 70_000 "x", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"]
-          short = T.intercalate "\n" ["Intro", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"]
-      fullComment long `shouldBe` Just long
+      let short = T.intercalate "\n" ["Intro", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"]
+      fullComment longComment `shouldBe` Just longComment
       fitComment (startRun start) short `shouldBe` short
       fullComment short `shouldBe` Nothing
 

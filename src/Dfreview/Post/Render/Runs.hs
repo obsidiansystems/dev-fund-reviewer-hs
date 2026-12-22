@@ -1,7 +1,7 @@
 -- | The @### Runs@ section: one line per run of the test host's accepted
 -- result, with its command, its commit, the network it had, how it ended
 -- and where its log is.
-module Dfreview.Post.Render.Runs (runsSection, runPage, runLink) where
+module Dfreview.Post.Render.Runs (runsSection, runArtifact, runPage, runLink) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -11,7 +11,7 @@ import Dfreview.Post.Escape (codeOf, oneLine, plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Sandbox.Output.Counts (clean)
-import Dfreview.Types.Check (Status (..))
+import Dfreview.Types.Check (Status (..), statusWords)
 import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), SandboxResult (..), networkWords, runText)
 import Dfreview.Types.Writes (StartArtifact (..))
@@ -67,10 +67,7 @@ repoOf record
 whyText :: RunRecord -> Text
 whyText record = case recordStatus record of
   Pass -> ""
-  Fail -> "; failed: " <> why
-  Unverified -> "; could not be verified: " <> why
-  where
-    why = plain 200 (clean (recordDetail record))
+  status -> "; " <> statusWords status <> ": " <> plain 200 (clean (recordDetail record))
 
 -- | Where a run's log is: by name and digest, and whether the artifact
 -- @dfreview-sandbox@ of the review's own run, whose page is linked, keeps
@@ -83,9 +80,14 @@ logWords review logFile =
   " Log: `" <> name <> "`, sha256 `" <> T.take 12 (logSha256 logFile) <> "`" <> artifactWords <> "."
   where
     name = logName logFile
-    artifactWords = case runLink (startRun (reviewStart review)) of
+    artifactWords = case runArtifact (startRun (reviewStart review)) "dfreview-sandbox" of
       Nothing -> ""
-      Just link -> ", " <> (if name `elem` reviewLogs review then "in" else "not in") <> " the artifact `dfreview-sandbox` of " <> link
+      Just artifact -> ", " <> (if name `elem` reviewLogs review then "in " else "not in ") <> artifact
+
+-- | An artifact of the review's own run, by its name, with the page of that
+-- run linked; a run outside GitHub Actions has no artifacts.
+runArtifact :: RunInfo -> Text -> Maybe Text
+runArtifact run name = (("the artifact `" <> name <> "` of ") <>) <$> runLink run
 
 -- | The page of the review's own run in GitHub Actions, whose artifacts
 -- keep the test host's logs that the sandbox job could fetch; a run
