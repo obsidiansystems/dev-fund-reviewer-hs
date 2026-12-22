@@ -72,8 +72,12 @@ languageOf path
   | ".rs" `isSuffixOf` path = Just Rust
   | "_test.go" `isSuffixOf` path = Just Go
   | ".py" `isSuffixOf` path && matches testPath (T.pack path) = Just Python
-  | any (`isSuffixOf` path) [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"] = Just Script
+  | any (`isSuffixOf` path) scriptEndings = Just Script
   | otherwise = Nothing
+
+-- | How the name of a JavaScript or TypeScript file ends.
+scriptEndings :: [FilePath]
+scriptEndings = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]
 
 -- | Each name a test of a file skips or stops early without, with the
 -- test's name: the test reads the name, and a line of the read's
