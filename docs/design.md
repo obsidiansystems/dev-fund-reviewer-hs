@@ -81,7 +81,7 @@ The bot is split into three programs because each one is trusted with something 
 
 **JSON.** JSON instances are derived with `recordOptions` and `enumOptions` from `Dfreview.Json`.
 
-**The bot's wording.** Text that the bot posts follows the prototype's wording where the behaviour is unchanged. It uses plain sentences, does not praise, and does not advise the committee on how to decide.
+**The bot's wording.** Text that the bot posts follows the prototype's wording where the behaviour is unchanged. It uses plain sentences, does not praise, and does not advise the committee on how to decide. A quote in the fold `What the sources say` is the source's own words, which these rules do not hold.
 
 **Tests.** Tests use `hspec`. There is one spec file per tested module (`test/Dfreview/.../FooSpec.hs`), and each exports `spec :: Spec`. A test should check behaviour of a pure function that a caller would notice. Do not test wiring, text that merely repeats its input, or default values.
 

@@ -1,7 +1,8 @@
 -- | The fold "What the sources say": the words code read at each source
 -- the verdicts cite. It comes after every section, so that a comment cut
 -- to fit loses it first. A quote is text from outside, so it is escaped
--- as all such text is.
+-- as all such text is. It is the source's own words, which the wording
+-- check of the bot's sentences ("Dfreview.Verify.Wording") does not hold.
 module Dfreview.Post.Render.Quotes (quotesSection) where
 
 import Data.Containers.ListUtils (nubOrd)
