@@ -25,7 +25,7 @@ A review is a sequence of jobs. All the jobs of one review share a folder, calle
 | investigate | `investigate.json`, `queued.json` | The model gives each criterion a draft verdict. Every fact it relies on must be cited as a location. The model can also ask for builds and tests to be run. |
 | sandbox | `sandbox.json` | The test host builds and tests the delivered code and returns a signed result. |
 | assess | `assess.json` | One model pass reads the results of the builds and tests. A second pass tries to disprove each verdict. |
-| verify | `final.json`, `final.md`, `verdicts.json` | Opens every cited location again, writes the comment, and applies the posting policy. No model is involved. |
+| verify | `final.json`, `final.md`, `verdicts.json`, and `full.md` when the comment is cut | Opens every cited location again, writes the comment, and applies the posting policy. No model is involved. |
 | write publish | (GitHub comments, board Status) | The writer posts the comment and sets the Status on the project board. |
 | manifest | `manifest.json` | Records what happened in the run. |
 
