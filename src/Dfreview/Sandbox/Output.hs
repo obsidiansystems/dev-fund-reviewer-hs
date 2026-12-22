@@ -24,7 +24,7 @@ import Data.Char (digitToInt, isSpace)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (captures, matches, regex)
+import Dfreview.Regex (Regex, captures, matches, regex)
 import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
@@ -82,7 +82,7 @@ errorLine logText = chosen
 -- | The first line where a compiler rejects the project's own source:
 -- Rust, TypeScript, Java, Kotlin, Scala, Go, Daml and Python.
 compileError :: Text -> Maybe Text
-compileError logText = find (\line -> any (`matches` line) patterns) (filter (not . noise) (linesOf logText))
+compileError logText = firstError patterns (filter (not . noise) (linesOf logText))
   where
     patterns =
       [ regex "\\berror\\[E\\d+\\]"
@@ -99,7 +99,7 @@ compileError logText = find (\line -> any (`matches` line) patterns) (filter (no
 -- the test environment's image has. The errors that follow are then the
 -- image's shortfall, not the delivery's.
 toolchainTooOld :: Text -> Maybe Text
-toolchainTooOld logText = find (\line -> any (`matches` line) patterns) (linesOf logText)
+toolchainTooOld logText = firstError patterns (linesOf logText)
   where
     patterns =
       [ regex "requires rustc \\d|rustc [\\d.]+ is not supported"
@@ -108,6 +108,17 @@ toolchainTooOld logText = find (\line -> any (`matches` line) patterns) (linesOf
       , regex "The engine \"node\" is incompatible|Unsupported engine"
       , regex "(?i)sdk version \\S+ is not installed"
       ]
+
+-- | The first of some lines that one of the patterns matches and that no
+-- build tool printed as a warning.
+firstError :: [Regex] -> [Text] -> Maybe Text
+firstError patterns = find (\line -> not (warning line) && any (`matches` line) patterns)
+
+-- | A line a build tool prints as a warning: Maven's, sbt's, Kotlin's,
+-- npm's or pnpm's. It can name a line of a file as an error does, or an
+-- engine a package asks for, but the build went on after it.
+warning :: Text -> Bool
+warning = matches (regex "(?i)^\\s*(?:\\[?warn(?:ing)?[\\]: ]|npm warn |w: )")
 
 -- | The exit code of a project's build step, when the planned command
 -- printed it between the build and the tests (see

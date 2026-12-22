@@ -118,6 +118,12 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       status `shouldBe` Unverified
       why `shouldSatisfy` T.isInfixOf "newer toolchain"
 
+    it "does not take a build tool's warning for a compiler's error or for a toolchain the image lacks" $ do
+      ended 1 "w: file:///w/src/src/main/kotlin/App.kt:12:5 Variable 'x' is never used\nthe job ended with status 1"
+        `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: the job ended with status 1")
+      ended 2 "npm warn EBADENGINE Unsupported engine {\nsrc/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'."
+        `shouldBe` (Fail, "the delivered code did not compile: src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.")
+
     it "does not blame the delivery when the log shows no cause" $
       fst (ended 1 "connecting to localhost:5012\nconnection refused") `shouldBe` Unverified
 
