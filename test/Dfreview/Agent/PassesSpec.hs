@@ -6,6 +6,7 @@
 -- that cites no run, and the runs pass's list says why a run never started.
 module Dfreview.Agent.PassesSpec (spec) where
 
+import Control.Monad (forM_)
 import Data.Aeson (encode, object, (.=))
 import Data.ByteString.Lazy qualified as BL
 import Data.Map.Strict qualified as Map
@@ -79,27 +80,36 @@ spec = do
     it "starts the runs pass when a run was asked for and one has a record" $
       runsFirst facts (deliveryCheck []) [queuedRun] [runRecord] standing `shouldSatisfy` isJust
 
-    it "shows a standing verdict as the model writes it" $
-      fmap (T.isInfixOf "D1: cannot_verify") (runsFirst facts (deliveryCheck []) [] [runRecord] (Map.fromList [("D1", draft "D1" CannotVerify)]))
-        `shouldBe` Just True
+    forM_ [(Met, "met"), (Partly, "partly"), (NotMet, "not_met"), (CannotVerify, "cannot_verify"), (HeadsUp, "heads_up")] $ \(verdict, word) ->
+      it ("shows a standing " <> T.unpack word <> " as the model writes it") $
+        fmap (T.isInfixOf ("D1: " <> word <> " ")) (runsFirst facts (deliveryCheck []) [] [runRecord] (Map.fromList [("D1", draft "D1" verdict)]))
+          `shouldBe` Just True
 
     it "names a run asked for that came back with no record, and does not say that the builds ran" $ do
       let shown = runsFirst facts (deliveryCheck []) [queuedRun] [] standing
       fmap (T.isInfixOf "\n  a1: cargo build --offline on acme/widget\n") shown `shouldBe` Just True
-      fmap (T.isInfixOf "has run this review's builds") shown `shouldBe` Just False
+      fmap (T.isInfixOf "The test environment has run") shown `shouldBe` Just False
+
+    it "says why a run asked for with no record has no command, when its template refuses its arguments" $
+      fmap (T.isInfixOf "\n  a1: the flag --nightly is not one the test environment runs on acme/widget\n") (runsFirst facts (deliveryCheck []) [queuedRun{queuedArgs = ["--nightly"]}] [] standing) `shouldBe` Just True
 
     it "names no run as without a record when its record came back" $
       fmap (T.isInfixOf "no record") (runsFirst facts (deliveryCheck []) [queuedRun] [runRecord] standing) `shouldBe` Just False
 
-    it "does not say that the builds ran when no run started" $
-      fmap (T.isInfixOf "has run this review's builds") (runsFirst facts (deliveryCheck []) [] [unstartedRun] standing) `shouldBe` Just False
+    it "does not say that the builds ran, or ask for RUN_RESULT, when no run started" $ do
+      let shown = runsFirst facts (deliveryCheck []) [] [unstartedRun] standing
+      fmap (T.isInfixOf "The test environment has run") shown `shouldBe` Just False
+      fmap (T.isInfixOf "RUN_RESULT") shown `shouldBe` Just False
 
-    it "says that the builds ran when every run started" $
-      fmap (T.isInfixOf "has run this review's builds") (runsFirst facts (deliveryCheck []) [queuedRun] [runRecord] standing) `shouldBe` Just True
+    it "says that the builds ran, and names none that did not start, when every run started" $ do
+      let shown = runsFirst facts (deliveryCheck []) [queuedRun] [runRecord] standing
+      fmap (T.isInfixOf "has run this review's builds") shown `shouldBe` Just True
+      fmap (T.isInfixOf "did not start") shown `shouldBe` Just False
 
-    it "says that some of the builds ran when one did not start or came back with no record" $ do
+    it "says that some of the builds ran when one did not start, one came back with no record, or both" $ do
       fmap (T.isInfixOf "has run some of this review's builds") (runsFirst facts (deliveryCheck []) [] [runRecord, unstartedRun] standing) `shouldBe` Just True
       fmap (T.isInfixOf "has run some of this review's builds") (runsFirst facts (deliveryCheck []) [queuedRun, queuedRun{queuedId = "a2"}] [runRecord] standing) `shouldBe` Just True
+      fmap (T.isInfixOf "has run some of this review's builds") (runsFirst facts (deliveryCheck []) [queuedRun, queuedRun{queuedId = "a3"}] [runRecord, unstartedRun] standing) `shouldBe` Just True
 
     it "asks for RUN_RESULT or RUN_LINES only of a run that started, and names one that did not start apart" $ do
       let shown = runsFirst facts (deliveryCheck []) [] [runRecord, unstartedRun] standing
