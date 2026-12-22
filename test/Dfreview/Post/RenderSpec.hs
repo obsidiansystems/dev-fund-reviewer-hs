@@ -327,8 +327,8 @@ spec = do
         `shouldSatisfy` T.isInfixOf "with no network: exit 0, 5 passed, 1 skipped; failed: the delivered code did not compile: src/a.test.ts\\(34,7\\): error TS2722. Log: "
 
     it "says why a run could not be verified after its exit, in the host's words" $
-      withRun runRecord{recordStatus = Unverified, recordDetail = "the run reached its time limit before it ended", recordExit = Nothing, recordTimedOut = True, recordTests = Nothing}
-        `shouldSatisfy` T.isInfixOf "with no network: no exit code, timed out; could not be verified: the run reached its time limit before it ended. Log: "
+      withRun runRecord{recordStatus = Unverified, recordDetail = "the run reached its time limit before it ended", recordExit = Just 124, recordTimedOut = True, recordTests = Nothing}
+        `shouldSatisfy` T.isInfixOf "with no network: exit 124, timed out; could not be verified: the run reached its time limit before it ended. Log: "
 
     it "says why a run failed without the codes that colour a terminal's output in the log line the host quotes" $
       withRun runRecord{recordStatus = Fail, recordExit = Just 1, recordDetail = "the project's own tests failed: \ESC[1m\ESC[31m2 failed\ESC[39m\ESC[22m"}

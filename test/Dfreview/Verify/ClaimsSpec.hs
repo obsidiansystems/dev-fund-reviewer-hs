@@ -130,8 +130,8 @@ spec = do
       claimSummary failed `shouldBe` "run a2 failed (cargo test), with no network, exit 1, 1 passed, 3 failed"
       claimSummary passed `shouldBe` "run a1 (cargo test), with no network, exit 0, 5 passed"
     it "says that a run could not be verified right after its id" $ do
-      claim <- resultOf (run "a1" Unverified Nothing Nothing){recordTimedOut = True}
-      claimSummary claim `shouldBe` "run a1 could not be verified (cargo test), with no network, no exit code, timed out"
+      claim <- resultOf (run "a1" Unverified Nothing (Just 124)){recordTimedOut = True}
+      claimSummary claim `shouldBe` "run a1 could not be verified (cargo test), with no network, exit 124, timed out"
     it "accepts a passing run whose record carries the label of its plan" $ do
       claim <- resultOf passingRun{recordRepo = "acme/widget at " <> sha <> " (Daml)"}
       claimStanding claim `shouldBe` Observed

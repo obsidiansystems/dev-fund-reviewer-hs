@@ -113,8 +113,8 @@ spec = do
         `shouldBe` "a1: cargo build on acme/widget, exit 0, with no network, fail: <data origin=\"test-host\">\nthe delivered code did not compile: src/main.rs:3: error[E0425]\n</data>"
 
     it "says why a run could not be verified, in a block of the test host's, after its exit" $
-      recordLine runRecord{recordStatus = Unverified, recordDetail = "the run reached its time limit before it ended", recordExit = Nothing, recordTimedOut = True}
-        `shouldBe` "a1: cargo build on acme/widget, exit unknown, timed out, with no network, unverified: <data origin=\"test-host\">\nthe run reached its time limit before it ended\n</data>"
+      recordLine runRecord{recordStatus = Unverified, recordDetail = "the run reached its time limit before it ended", recordExit = Just 124, recordTimedOut = True}
+        `shouldBe` "a1: cargo build on acme/widget, exit 124, timed out, with no network, unverified: <data origin=\"test-host\">\nthe run reached its time limit before it ended\n</data>"
 
     it "gives no reason for a run that passed" $
       recordLine runRecord `shouldBe` "a1: cargo build on acme/widget, exit 0, with no network"
