@@ -100,7 +100,7 @@ spec = do
     it "names nothing with a pointer that does not start with a slash" $
       jsonPointer "xscans" scans `shouldBe` Nothing
 
-    it "names nothing below a string, a number or a boolean" $
+    it "names nothing below a string" $
       jsonPointer "/scans/0/svName/x" scans `shouldBe` Nothing
 
     it "reads ~1 in a key as a slash, then ~0 as a tilde" $ do

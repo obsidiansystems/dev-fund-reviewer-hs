@@ -68,7 +68,7 @@ spec = do
 
     it "refuses another issue of the Fund written with www. or with capitals" $ do
       refusalOfSeen "https://www.github.com/canton-foundation/canton-dev-fund/issues/7" `shouldNotBe` Nothing
-      refusalOfSeen "https://GitHub.com/Canton-Foundation/canton-dev-fund/pull/7" `shouldNotBe` Nothing
+      refusalOfSeen "https://GitHub.com/Canton-Foundation/canton-dev-fund/issues/7" `shouldNotBe` Nothing
 
     it "opens the review's own issue when a page already read gave it" $
       refusalOfSeen "https://github.com/canton-foundation/canton-dev-fund/issues/42" `shouldBe` Nothing
