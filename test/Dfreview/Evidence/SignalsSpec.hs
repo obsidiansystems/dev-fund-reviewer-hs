@@ -208,8 +208,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (not . saysLive) ["The explorer is deployed to DevNet.", "The explorer is deployed to LocalNet and DevNet.", "The explorer is deployed to Local Net and DevNet.", "The explorer is deployed to LocalNet and Canton DevNet.", "The explorer is deployed to LocalNet/DevNet.", "The explorer is hosted at https://explorer.acme.io.", "The explorer is publicly available.", "The explorer is publicly available on MainNet."]
         `shouldBe` []
 
-    it "does not hold for source code made public, for code opened under a licence, or for LocalNet alone" $
-      filter saysLive ["The models are publicly available as source code.", "The SDK is publicly available under the MIT licence.", "The SDK is publicly available as open source.", "The explorer is publicly available on LocalNet.", "The explorer is deployed to a Canton Local Net."]
+    it "does not hold for source code made public, for code opened under a licence, for LocalNet alone, or for a party hosted on a participant" $
+      filter saysLive ["The models are publicly available as source code.", "The SDK is publicly available under the MIT licence.", "The SDK is publicly available as open source.", "The explorer is publicly available on LocalNet.", "The explorer is deployed to a Canton Local Net.", "The party is hosted on two participants."]
         `shouldBe` []
 
     it "does not hold for other teams' use in production" $ do
