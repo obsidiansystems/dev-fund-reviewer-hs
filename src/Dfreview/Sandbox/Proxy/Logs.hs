@@ -1,28 +1,35 @@
 -- | What a session reads of the logs its proxy writes on the session's
--- disk: whether Squid started with the check of TLS names, and the hosts
--- it refused. A proxy that was taken over can put anything in that folder,
--- so a log is read only when it is a plain file, without following a link
--- or waiting on a pipe, and only up to 'logCapBytes'.
+-- disk: whether Squid started with the check of TLS names, the hosts it
+-- refused, and how much the runs downloaded. A proxy that was taken over
+-- can put anything in that folder, so a log is read only when it is a plain
+-- file, without following a link or waiting on a pipe, and at most
+-- 'logCapBytes' of it at a time.
 module Dfreview.Sandbox.Proxy.Logs
   ( waitForTlsCheck
   , accessLogLines
   , refusedHosts
   , accessLogSize
+  , sentBytes
+  , downloadedBytes
   ) where
 
 import Control.Concurrent (threadDelay)
 import Control.Exception (IOException, finally, try)
 import Control.Monad (unless)
 import Data.ByteString qualified as BS
+import Data.ByteString.Char8 qualified as BC
+import Data.Maybe (mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Data.Time (UTCTime, getCurrentTime)
 import Dfreview.Sandbox.Docker (logCapBytes)
 import System.FilePath ((</>))
 import System.IO (SeekMode (AbsoluteSeek), hClose, hSeek)
 import System.Posix.Files (fileSize, getFdStatus, getSymbolicLinkStatus, isRegularFile)
 import System.Posix.IO (OpenFileFlags (nofollow, nonBlock), OpenMode (ReadOnly), closeFd, defaultFileFlags, fdToHandle, openFd)
+import Text.Read (readMaybe)
 
 -- | Wait until Squid's cache log shows that Squid accepts connections with
 -- ssl-bump. Without that, a tunnel to an approved host could carry any TLS
@@ -90,3 +97,31 @@ accessLogSize :: FilePath -> IO Integer
 accessLogSize dir = either (\(_ :: IOException) -> 0) sizeOf <$> try (getSymbolicLinkStatus (accessLogFile dir))
   where
     sizeOf status = if isRegularFile status then toInteger (fileSize status) else 0
+
+-- | The bytes that the proxy sent to the runs, by these lines of its access
+-- log: the first of the two byte counts in the format that 'refusedHosts'
+-- names. A line without one adds nothing.
+sentBytes :: [Text] -> Integer
+sentBytes logged = sum (mapMaybe (sent . T.words) logged)
+  where
+    sent (_time : _client : _method : _target : _httpStatus : _squidStatus : count : _) =
+      readMaybe (T.unpack count)
+    sent _ = Nothing
+
+-- | 'sentBytes' of the proxy's whole access log as it reads now, from the
+-- folder where the proxy writes it, however long the log is, or 0 when it
+-- cannot be read: a review does not stop for a count that is not there. Each
+-- call reads it from its start, since a usual log is small and a session
+-- then keeps no count of its own. No more of it is read after the given time,
+-- since a proxy that was taken over could write one without end.
+downloadedBytes :: FilePath -> UTCTime -> IO Integer
+downloadedBytes dir end = go 0 0
+  where
+    go from !sent = do
+      now <- getCurrentTime
+      part <- if now >= end then pure BS.empty else wholeLinesFrom from
+      if BS.null part
+        then pure sent
+        else go (from + toInteger (BS.length part)) (sent + sentBytes (T.lines (TE.decodeUtf8Lenient part)))
+    -- the next part starts after the last line feed of this one
+    wholeLinesFrom from = BC.dropWhileEnd (/= '\n') <$> proxyFileFrom from (accessLogFile dir)

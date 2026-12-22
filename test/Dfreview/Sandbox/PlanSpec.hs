@@ -254,6 +254,7 @@ limits =
     , testContainer = ContainerLimits{containerCpus = 4, containerMemoryGiB = 8, containerPids = 4096, containerTmpGiB = 2, containerLogMiB = 50}
     , testDiskGiB = 30
     , testCpuMinutes = 240
+    , testDownloadGiB = 15
     }
 
 versions :: Versions

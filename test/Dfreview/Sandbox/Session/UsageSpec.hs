@@ -1,4 +1,4 @@
--- | What a session's containers have used, and the limit it reaches.
+-- | What a session has used, and the limit it reaches.
 module Dfreview.Sandbox.Session.UsageSpec (spec) where
 
 import Data.Maybe (mapMaybe)
@@ -28,9 +28,14 @@ spec = describe "Dfreview.Sandbox.Session.Usage" $ do
       sliceCpu (host []) `shouldReturn` Nothing
 
   describe "limitReached" $
-    it "names the limit on CPU time once it is used up, and none before that or when the CPU time cannot be read" $ do
+    it "names the limit that is used up, the one on CPU time before the one on downloads, and none for CPU time that cannot be read" $ do
       limits <- limitsTestEnvironment <$> loadLimits (Root ".")
-      let reached = limitReached limits{testCpuMinutes = 240}
-      reached (Just 14_399_999_999) `shouldBe` Nothing
-      reached (Just 14_400_000_000) `shouldBe` Just "the test environment's limit of 240 minutes of CPU time for one review was reached"
-      reached Nothing `shouldBe` Nothing
+      let reached = limitReached limits{testCpuMinutes = 240, testDownloadGiB = 15}
+          cpuTime = Just "the test environment's limit of 240 minutes of CPU time for one review was reached"
+          downloads = Just "the test environment's limit of 15 GiB of downloads for one review was reached"
+      reached (Just 14_399_999_999) 16_106_127_359 `shouldBe` Nothing
+      reached (Just 14_400_000_000) 0 `shouldBe` cpuTime
+      reached (Just 14_400_000_000) 16_106_127_360 `shouldBe` cpuTime
+      reached (Just 0) 16_106_127_360 `shouldBe` downloads
+      reached Nothing 16_106_127_360 `shouldBe` downloads
+      reached Nothing 0 `shouldBe` Nothing

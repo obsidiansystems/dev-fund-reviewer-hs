@@ -7,7 +7,8 @@ import Data.ByteString qualified as BS
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Dfreview.Sandbox.Proxy.Logs (accessLogLines, accessLogSize, refusedHosts, waitForTlsCheck)
+import Data.Time (addUTCTime, getCurrentTime)
+import Dfreview.Sandbox.Proxy.Logs (accessLogLines, accessLogSize, downloadedBytes, refusedHosts, sentBytes, waitForTlsCheck)
 import System.Directory (createFileLink, removeFile, renameFile)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -30,6 +31,18 @@ spec = describe "Dfreview.Sandbox.Proxy.Logs" $ do
         , "1797968888.577 10.231.77.1 GET https://[2001:db8::1]/ 403 NONE_NONE 3347 70 0 - - -"
         ]
         `shouldBe` ["2001:db8::1", "other.example.org", "registry.example.org"]
+
+  describe "sentBytes" $ do
+    it "adds up what the proxy sent to the runs: the bytes of each tunnel, and its answer to each request it refused" $
+      sentBytes accessLog `shouldBe` 5482 + 65659 + 3376 + 3347
+
+    it "adds nothing for a line that has no size" $
+      sentBytes
+        [ ""
+        , "1797968888.383 10.231.77.1 CONNECT registry.npmjs.org:443 200 TCP_TUNNEL"
+        , "1797968888.383 10.231.77.1 CONNECT registry.npmjs.org:443 200 TCP_TUNNEL - 814 238 104.16.5.34 splice registry.npmjs.org"
+        ]
+        `shouldBe` 0
 
   around (withSystemTempDirectory "proxy-log") $ do
     describe "waitForTlsCheck" $
@@ -67,6 +80,31 @@ spec = describe "Dfreview.Sandbox.Proxy.Logs" $ do
         BS.writeFile (dir </> "access.log") "1797968888.524 10.231.77.1 CONNECT registry.npmjs.org:443 200 NONE_NONE 0 127 3 - terminate \xff\n"
         accessLogLines dir 0
           `shouldReturn` ["1797968888.524 10.231.77.1 CONNECT registry.npmjs.org:443 200 NONE_NONE 0 127 3 - terminate \xfffd"]
+
+    describe "downloadedBytes" $ do
+      it "counts nothing when there is no access log or a link or a pipe stands in its place" $ \dir -> do
+        end <- addUTCTime 3600 <$> getCurrentTime
+        downloadedBytes dir end `shouldReturn` 0
+        withLinkThenPipe dir (downloadedBytes dir end `shouldReturn` 0)
+
+      it "adds up the whole access log, also past its first 16 MiB, but not a line that Squid is still writing" $ \dir -> do
+        end <- addUTCTime 3600 <$> getCurrentTime
+        TIO.writeFile (dir </> "access.log") (T.dropEnd 1 (T.replicate 20001 (T.unlines accessLog)))
+        downloadedBytes dir end `shouldReturn` 20001 * sentBytes accessLog - 3347
+
+      it "counts the download of a line that holds a byte that is not UTF-8" $ \dir -> do
+        end <- addUTCTime 3600 <$> getCurrentTime
+        BS.writeFile (dir </> "access.log") "1797968888.383 10.231.77.1 CONNECT registry.npmjs.org:443 200 TCP_TUNNEL 5482 814 238 104.16.5.34 splice \xff\n"
+        downloadedBytes dir end `shouldReturn` 5482
+
+      it "reads no more of the access log after the given time, also when that comes between two parts of a long log" $ \dir -> do
+        TIO.writeFile (dir </> "access.log") (T.replicate 20001 (T.unlines accessLog))
+        now <- getCurrentTime
+        downloadedBytes dir now `shouldReturn` 0
+        -- the first 16 MiB alone take longer than this millisecond to add up
+        soon <- addUTCTime 0.001 <$> getCurrentTime
+        counted <- downloadedBytes dir soon
+        counted `shouldSatisfy` (< 20001 * sentBytes accessLog)
 
 -- | Make the check twice: with a link to another log in the place of the
 -- access log of this folder, and with a pipe there.

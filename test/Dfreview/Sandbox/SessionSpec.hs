@@ -102,18 +102,22 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
   it "starts nothing more once its containers have used up the CPU time of one review, keeps the run that finished, and says why for each run left" $ \dir -> do
     -- the slice's count holds 500 minutes of earlier sessions
     used <- newIORef 500
-    let stat = on ["cat", "/sys/fs/cgroup/dfreview.slice/cpu.stat"] (readIORef used >>= answer 0 . cpuStat)
-        busy minutes suffix out = container suffix (modifyIORef' used (+ minutes) >> answer 0 out)
-    (records, calls) <- session dir [stat, busy 200 "-a1-test" cargoPassed, busy 40 "-a2-fetch" ""] [planned "a1" Nothing, planned "a2" Nothing, planned "a3" Nothing]
-    map recordStatus records `shouldBe` [Pass, Unverified, Unverified]
-    unstarted records `shouldBe` stoppedInA2 "the test environment's limit of 240 minutes of CPU time for one review was reached"
-    started calls `shouldBe` ["a1-fetch", "a1-test", "a2-fetch"]
-    leftOver calls `shouldBe` []
+    let busy minutes suffix out = container suffix (modifyIORef' used (+ minutes) >> answer 0 out)
+    stopsInA2 dir [cpuUsed (readIORef used), busy 200 "-a1-test" cargoPassed, busy 40 "-a2-fetch" ""] "240 minutes of CPU time"
 
-  it "runs every run on a host that does not show the CPU time of its containers" $ \dir -> do
-    let nothingLeft config = config{sessionLimits = limits{testCpuMinutes = 0}}
-    (records, _) <- sessionWith nothingLeft dir [on ["cat"] (answer 1 "")] [planned "a1" Nothing]
-    map recordStatus records `shouldBe` [Pass]
+  it "starts nothing more once its runs have downloaded what one review may, by the sizes in the proxy's access log" $ \dir -> do
+    let downloads bytes suffix = container suffix (proxyWrote "access.log" ("1797968888.465 10.231.77.1 CONNECT static.crates.io:443 200 TCP_TUNNEL " <> bytes <> " 806 48 151.101.194.137 splice static.crates.io\n") (answer 0 ""))
+    -- 8 GiB, then 7 GiB
+    stopsInA2 dir [downloads "8589934592" "-a1-fetch", downloads "7516192768" "-a2-fetch"] "15 GiB of downloads"
+
+  it "runs a run on a host that does not show the CPU time of its containers" $ \dir ->
+    passesWithReadings dir (answer 1 "") (answer 1 "")
+
+  it "runs a run whose CPU time can be read when the session opens and no longer before its steps" $ \dir ->
+    passesWithReadings dir (answer 0 "usage_usec 0\n") (answer 1 "")
+
+  it "runs a run whose CPU time can be read before its steps and could not be when the session opened" $ \dir ->
+    passesWithReadings dir (answer 1 "") (answer 0 "usage_usec 0\n")
 
   it "kills a container that still runs at the review's deadline, and again each second until the kill takes" $ \dir -> do
     deadline <- addUTCTime 1 <$> getCurrentTime
@@ -342,6 +346,7 @@ limits =
     , testContainer = ContainerLimits{containerCpus = 4, containerMemoryGiB = 8, containerPids = 4096, containerTmpGiB = 2, containerLogMiB = 50}
     , testDiskGiB = 30
     , testCpuMinutes = 240
+    , testDownloadGiB = 15
     }
 
 -- | A run of a Rust repository, on the LocalNet of the given version.
@@ -363,13 +368,32 @@ planned ident localnet =
 unstarted :: [RunRecord] -> [(Text, Text)]
 unstarted records = [(recordId record, recordDetail record) | record <- records, isNothing (recordLog record)]
 
--- | What the runs @a2@ and @a3@ say when the session reached this limit
--- while @a2@ fetched its dependencies.
-stoppedInA2 :: Text -> [(Text, Text)]
-stoppedInA2 limit =
-  [ ("a2", "not run: its dependencies were fetched, but " <> limit <> " before its command could run")
-  , ("a3", "not run: " <> limit <> " before the run could start")
-  ]
+-- | What a session of three runs does when the fetch of @a2@ reaches this
+-- limit: @a1@ keeps its result, nothing starts after that fetch, and @a2@
+-- and @a3@ say which limit it was.
+stopsInA2 :: FilePath -> [Rule] -> Text -> Expectation
+stopsInA2 dir rules limit = do
+  (records, calls) <- session dir rules [planned "a1" Nothing, planned "a2" Nothing, planned "a3" Nothing]
+  map recordStatus records `shouldBe` [Pass, Unverified, Unverified]
+  unstarted records `shouldBe` [("a2", "not run: its dependencies were fetched, but " <> reached <> " before its command could run"), ("a3", "not run: " <> reached <> " before the run could start")]
+  started calls `shouldBe` ["a1-fetch", "a1-test", "a2-fetch"]
+  leftOver calls `shouldBe` []
+  where
+    reached = "the test environment's limit of " <> limit <> " for one review was reached"
+
+-- | What a session with a limit of 0 minutes of CPU time does when the
+-- reading of the slice's @cpu.stat@ gets the first answer as the session
+-- opens and the second before each step: it runs its run, since what the
+-- session has used cannot be told.
+passesWithReadings :: FilePath -> IO Answer -> IO Answer -> Expectation
+passesWithReadings dir opening later = do
+  readings <- newIORef (0 :: Int)
+  let nothingLeft config = config{sessionLimits = limits{testCpuMinutes = 0}}
+      reading = on ["cat"] $ do
+        earlier <- atomicModifyIORef' readings (\n -> (n + 1, n))
+        if earlier == 0 then opening else later
+  (records, _) <- sessionWith nothingLeft dir [reading] [planned "a1" Nothing]
+  map recordStatus records `shouldBe` [Pass]
 
 -- | The containers the session ran with @docker run@, in order, by the
 -- part of their names after the session's own: @a1-fetch@, @ln-probe@.
@@ -453,6 +477,13 @@ composeUp reply = \case
   "docker" : "compose" : args | "up" `elem` args -> Just reply
   _ -> Nothing
 
+-- | Answer @cat@ of the slice's @cpu.stat@ as the kernel does once the
+-- slice's containers have used this many minutes of CPU time.
+cpuUsed :: IO Int -> Rule
+cpuUsed used = on ["cat", "/sys/fs/cgroup/dfreview.slice/cpu.stat"] $ do
+  minutes <- used
+  answer 0 ("usage_usec " <> T.pack (show (minutes * 60_000_000)) <> "\n")
+
 -- | Docker and the host's other commands, played by rules: the first rule
 -- that knows a command answers it, and a command that no rule knows exits
 -- 0 and prints nothing. What an answer says the proxy wrote goes into the
@@ -498,17 +529,12 @@ healthy =
   , on ["docker", "ps", "-q"] (answer 0 "3f2a1b0c9d8e")
   , on ["docker", "inspect", "-f"] (answer 0 "10.232.129.6")
   , on ["ip", "-4", "route", "get"] (answer 0 "1.1.1.1 via 192.0.2.1 dev eth0 src 192.0.2.10 uid 0\n    cache")
-  , on ["cat", "/sys/fs/cgroup/dfreview.slice/cpu.stat"] (answer 0 (cpuStat 500))
+  , cpuUsed (pure 500)
   , container "-ln-probe" (answer 0 probed)
   , container "-ln-provision" (answer 0 provisioned)
   , container "-fetch" (answer 0 "SHA=0123456789abcdef0123456789abcdef01234567\n")
   , container "-test" (answer 0 cargoPassed)
   ]
-
--- | What the kernel shows of the slice once its containers have used this
--- many minutes of CPU time.
-cpuStat :: Int -> Text
-cpuStat minutes = "usage_usec " <> T.pack (show (minutes * 60_000_000)) <> "\n"
 
 -- | What Squid writes to its cache log when it starts and checks the TLS
 -- names of its tunnels.

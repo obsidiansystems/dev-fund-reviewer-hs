@@ -43,8 +43,8 @@ import System.IO (hPutStrLn, stderr)
 -- that is not gVisor's, and none runs anything when its proxy did not start
 -- with the check of TLS names. The session ends at 'sessionEnd': no step
 -- starts after that, and a step still running then reaches its time limit.
--- No step starts either once the session's containers have used up
--- 'testCpuMinutes'.
+-- No step starts either once the session has used up 'testCpuMinutes' or
+-- 'testDownloadGiB'.
 runSession :: Commands -> SessionConfig -> [PlannedRun] -> IO [RunRecord]
 runSession commands config runs = do
   runtime <- runtimeName
@@ -86,7 +86,7 @@ runSession commands config runs = do
 
 -- | When a session that opened at the given time ends: when the test
 -- environment's minutes for a review are over, or at the review's deadline
--- when that comes first. Its download volume is not limited.
+-- when that comes first.
 sessionEnd :: SessionConfig -> UTCTime -> UTCTime
 sessionEnd config opened = min (sessionDeadline config) (addUTCTime (fromIntegral (testMinutesPerReview (sessionLimits config) * 60)) opened)
 

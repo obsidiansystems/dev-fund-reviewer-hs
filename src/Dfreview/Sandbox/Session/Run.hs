@@ -27,7 +27,7 @@ import Dfreview.Sandbox.Names
 import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Sandbox.Proxy (HostGroups)
-import Dfreview.Sandbox.Proxy.Logs (accessLogLines, accessLogSize, refusedHosts)
+import Dfreview.Sandbox.Proxy.Logs (accessLogLines, accessLogSize, downloadedBytes, refusedHosts)
 import Dfreview.Sandbox.Session.Usage (limitReached, sliceCpu)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), RunRecord (..))
@@ -83,10 +83,9 @@ labelsOf config = Labels{labelsSession = tagOf config, labelsDeadline = sessionD
 -- | One run: its two phases in two containers, its result classified, and
 -- its log kept under the run's id with its digest. A run that the plan
 -- skips is not started, and one whose container docker did not start, or
--- that the session's end or a limit of the session came before, is not run.
--- A run with no test command stops after phase 1. A run that asked for a
--- LocalNet runs its phase 2 on the LocalNet given, and any other run with no
--- network.
+-- that the session's end or limits left no room for, is not run. A run with
+-- no test command stops after phase 1. A run that asked for a LocalNet runs
+-- its phase 2 on the LocalNet given, and any other run with no network.
 oneRun :: Open -> Maybe Attached -> PlannedRun -> IO RunRecord
 oneRun open localnet run
   | Just why <- plannedSkip run = pure (notRun run why)
@@ -143,19 +142,21 @@ networkPlanOf open localnet run =
 onePhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> IO (Either Text PhaseOutcome)
 onePhase open network run phase = do
   cpu <- sliceCpu (openCommands open)
+  downloaded <- downloadedBytes (openProxyLog open) (openEnd open)
+  -- the clock is read last, since reading a long access log takes from the time left
   now <- getCurrentTime
   let timeLeft = stepSeconds (openEnd open) now (testMinutesPerStep limits * 60)
-      reached = limitReached limits ((-) <$> cpu <*> openCpuBefore open)
+      reached = limitReached limits ((-) <$> cpu <*> openCpuBefore open) downloaded
   case (timeLeft, reached) of
-    (Nothing, _) -> pure (Left (late phase))
-    (_, Just limit) -> pure (Left (limit <> tooLate phase))
+    (Nothing, _) -> pure (Left (windowEnded <> beforeStart))
+    (_, Just limit) -> pure (Left (limit <> beforeStart))
     (Just seconds, Nothing) -> startPhase open network run phase seconds
   where
     limits = sessionLimits (openConfig open)
-    late Fetch = "time limit: the review's run window ended" <> tooLate Fetch
-    late Test = "the review's run window ended" <> tooLate Test
-    tooLate Fetch = " before the run could start"
-    tooLate Test = " before its command could run"
+    windowEnded = (if phase == Fetch then "time limit: " else "") <> "the review's run window ended"
+    beforeStart = case phase of
+      Fetch -> " before the run could start"
+      Test -> " before its command could run"
 
 -- | One phase of one run, in its own container, which is killed when it
 -- outlives a time limit in seconds ('runOrKill'). The container is removed
