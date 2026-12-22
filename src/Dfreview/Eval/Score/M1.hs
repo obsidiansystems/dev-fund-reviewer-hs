@@ -27,7 +27,7 @@ import Data.Text qualified as T
 import Dfreview.Eval.Outcome (acceptable, agrees, botOutcome, verdictFor)
 import Dfreview.Eval.Run (EvalRecord (..))
 import Dfreview.Eval.Sheet (SheetCriterion (..), Step1 (..))
-import Dfreview.Eval.Sheet.Reveal (JudgedLine (..), Judgment (..), LineKind (..), Step2 (..), botLines, linesHash, orderProblem)
+import Dfreview.Eval.Sheet.Reveal (BotLine (..), JudgedLine (..), Judgment (..), LineKind (..), Step2 (..), botLines, linesHash, orderProblem, revealHash)
 import Dfreview.Json (recordOptions)
 import Dfreview.Types.Verdict (Assessment (..))
 import GHC.Generics (Generic)
@@ -67,14 +67,22 @@ instance FromJSON M1Counts where parseJSON = genericParseJSON (recordOptions "m1
 -- Every line is correct only when step 2 judges it correct or not useful;
 -- a verdict line must also agree with step 1. A criterion the bot gave no
 -- verdict is a wrong verdict line: a measurement checks every criterion.
+-- A step 2 whose lines, or what its reveal recorded, changed since the
+-- reveal is refused, so no judged line can be taken out, added or changed.
 m1Milestone :: Step1 -> Step2 -> EvalRecord -> Either Text M1Counts
 m1Milestone sheet reveal rec = case orderProblem sheet reveal of
   Just why -> Left why
   Nothing
     | step2LinesSha256 reveal /= linesHash (botLines rec) ->
-        Left ("step 2 of " <> T.pack (show (step1Issue sheet)) <> " is not the bot's revealed lines")
+        Left ("step 2 of " <> issue <> " is not the bot's revealed lines")
+    | step2LinesSha256 reveal /= linesHash (map revealed judged) ->
+        Left ("step 2 of " <> issue <> " does not hold the lines its reveal showed: a line was taken out, added or changed since")
+    | step2RevealSha256 reveal /= revealHash reveal ->
+        Left ("step 2 of " <> issue <> " is not as its reveal wrote it: what the reveal recorded changed since")
     | otherwise -> Right counts
   where
+    issue = T.pack (show (step1Issue sheet))
+    revealed l = BotLine{botLineId = judgedLineId l, botLineKind = judgedLineKind l, botLineItem = judgedLineItem l, botLineText = judgedLineText l}
     verdicts = maybe [] assessmentVerdicts (recordAssessment rec)
     goodJudgment l = judgedLineJudgment l `elem` [Just JudgmentCorrect, Just JudgmentNotUseful]
     verdictCorrect l =

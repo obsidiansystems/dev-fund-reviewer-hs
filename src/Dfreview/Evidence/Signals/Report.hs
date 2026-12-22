@@ -15,15 +15,18 @@ module Dfreview.Evidence.Signals.Report
   , docsMatch
   ) where
 
+import Data.List (nub)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Delivered (linkCitations)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Regex (Regex, firstMatch, literal, matches, regex, regexI)
+import Dfreview.Markdown (Link (..), links)
+import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
-import Dfreview.Types.Evidence (CriterionState (..))
+import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..))
 import Dfreview.Types.Milestone (Context (..), Proposal (..), Spec (..), Target (..))
 
 -- | Every delivered repository has a fixed version. A repository whose
@@ -31,17 +34,22 @@ import Dfreview.Types.Milestone (Context (..), Proposal (..), Spec (..), Target 
 -- commit for it, still counts as named when a later comment gives a
 -- version for it, the report links a pull request into it, or a full
 -- commit hash stands in the same paragraph as its name.
+-- A link to it at a branch, such as @main@, is no fixed version, but it
+-- is not missing evidence either: such a repository is not listed as
+-- missing, and if no other is left the answer is 'CannotTell'.
 namedVersion :: Facts -> Answer
 namedVersion facts
   | null targets && matches packageClaimPattern text = Yes "the package versions"
   | null targets && matches pullPattern text = Yes "the pull requests, which fix the version"
   | null targets = CannotTell
-  | null unnamed = Yes (sentenceList (map targetRepo targets) <> " at the delivered versions")
+  | null unpinned = Yes (sentenceList (map targetRepo targets) <> " at the delivered versions")
+  | null unnamed = CannotTell
   | otherwise = No (T.unwords ["No fixed version is named for " <> repo <> "." | repo <- unnamed])
   where
     targets = contextTargets (factsContext facts)
     text = allText facts
-    unnamed = [targetRepo target | target <- targets, targetGuessed target, not (namedElsewhere (targetRepo target))]
+    unpinned = [targetRepo target | target <- targets, targetGuessed target, not (namedElsewhere (targetRepo target))]
+    unnamed = [repo | repo <- unpinned, not (linkedAtBranch repo text)]
     namedElsewhere repo =
       versionInLater repo (laterText facts)
         || matches (regexI ("github\\.com/" <> literal repo <> "/pull/\\d+")) text
@@ -63,8 +71,23 @@ shaBeside repo text = any both (T.splitOn "\n\n" text)
     -- a full stop may end the sentence, but not continue a file name
     shaPattern = regex "(?<![\\w/.-])[0-9a-f]{40}(?![\\w/-]|\\.\\w)"
 
+-- | Whether the text links the repository at a branch: to a folder, a
+-- file, a file's raw or blame view, a commit or the commits at a ref,
+-- in a link from which the code checks would try no tag or commit
+-- ('linkCitations'). Nothing the review reads lists the repository's
+-- branches, so any such ref counts as a branch. A tag not named like a
+-- version, such as @m3@, counts as one too; it is not missing evidence
+-- either.
+linkedAtBranch :: Text -> Text -> Bool
+linkedAtBranch repo text = any (atBranch . linkUrl) (links text)
+  where
+    atBranch url = matches atRef url && null (linkCitations url)
+    -- the views of code that put a ref right after their name
+    atRef = regexI ("^(?:https?://)?(?:www\\.)?github\\.com/" <> literal repo <> "/(?:tree|blob|blame|raw|commit|commits)/\\w")
+
 -- | The evidence states of the criteria: any with none, or any the map
--- left undecided.
+-- left undecided. A criterion that says how the Fund decides is not
+-- counted.
 evidenceMap :: Facts -> Answer
 evidenceMap facts
   | null stated = CannotTell
@@ -72,7 +95,7 @@ evidenceMap facts
   | not (null undecided) = CannotTell
   | otherwise = Yes "an answer for each criterion"
   where
-    stated = criteriaStates facts
+    stated = [one | one <- criteriaStates facts, criterionEvidenceState one /= Process]
     missing = criteriaIn [NoEvidence] facts
     undecided = criteriaIn [Undecided] facts
     count = T.pack . show . length
@@ -132,7 +155,7 @@ versionsStated facts
 
 -- | The versions the text states, each once.
 statedVersions :: Text -> [Text]
-statedVersions text = [T.strip v | v <- hits' versionPattern text]
+statedVersions text = nub [T.strip v | v <- allMatches versionPattern text]
   where
     versionPattern =
       regexI
@@ -140,9 +163,6 @@ statedVersions text = [T.strip v | v <- hits' versionPattern text]
             <> "|\\b(?:Canton|Splice)\\s+v?\\d+\\.\\d+(?:\\.\\d+)?\\b"
             <> "|\\b(?:Daml-)?LF\\s*[12]\\.\\d+\\b|\\bLedger API v2\\b|\\bMSRV\\b"
         )
-    hits' pattern = mapMaybe headMaybe . hits pattern
-    headMaybe (x : _) = Just x
-    headMaybe [] = Nothing
 
 -- | The files the report names are in the delivered commit: an MS-FILES
 -- failure says which are not.

@@ -3,6 +3,7 @@
 -- follows the conflict rule.
 module Dfreview.PeopleSpec (spec) where
 
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -53,6 +54,10 @@ reviewersWithSig :: IO People
 reviewersWithSig = do
   yaml <- exampleFile "reviewers.example.yml"
   pure (either (error . T.unpack) id (parseReviewers yaml (Just sigDirectory)))
+
+-- | The listed reviewers of a reviewers.yml that includes no SIG directory.
+reviewersOf :: Text -> IO People
+reviewersOf yaml = either (fail . T.unpack) pure (parseReviewers yaml Nothing)
 
 spec :: Spec
 spec = do
@@ -109,6 +114,60 @@ spec = do
               ]
       sigDirectoryPath yaml `shouldBe` Nothing
       isLeft (parseReviewers yaml Nothing) `shouldBe` False
+
+    it "keeps the team of a login listed twice when the entry read last gives none" $ do
+      let yaml =
+            T.unlines
+              [ "teams:"
+              , "  ftp: [\"FTP\"]"
+              , "reviewers:"
+              , "  foundation:"
+              , "    - {login: ann-staff, org: \"FTP\"}"
+              , "  committee:"
+              , "    - {login: ann-staff, org: null}"
+              ]
+      people <- reviewersOf yaml
+      isTeamStaff people "ann-staff" `shouldBe` True
+
+    it "makes a login team staff by its team field alone" $ do
+      let yaml = T.unlines ["reviewers:", "  committee:", "    - {login: obi-staff, org: null, team: obsidian}"]
+      people <- reviewersOf yaml
+      isTeamStaff people "obi-staff" `shouldBe` True
+
+    it "refuses a login whose entries name two teams" $ do
+      let yaml =
+            T.unlines
+              [ "reviewers:"
+              , "  foundation:"
+              , "    - {login: ann-staff, team: ftp}"
+              , "  committee:"
+              , "    - {login: ann-staff, team: obsidian}"
+              ]
+      parseReviewers yaml Nothing `shouldBe` Left "reviewers.yml: ann-staff has two teams"
+
+    it "keeps the one team that a login written with capitals names twice" $ do
+      let yaml =
+            T.unlines
+              [ "reviewers:"
+              , "  foundation:"
+              , "    - {login: Ann-Staff, team: ftp}"
+              , "  committee:"
+              , "    - {login: Ann-Staff, team: ftp}"
+              ]
+      people <- reviewersOf yaml
+      isTeamStaff people "ann-staff" `shouldBe` True
+
+    it "reads the team field before the team of the login's organization" $ do
+      let yaml =
+            T.unlines
+              [ "teams:"
+              , "  ftp: [\"FTP\"]"
+              , "reviewers:"
+              , "  committee:"
+              , "    - {login: obi-staff, org: \"FTP\", team: obsidian}"
+              ]
+      people <- reviewersOf yaml
+      fmap personTeam (Map.lookup "obi-staff" (peopleByLogin people)) `shouldBe` Just (Just Obsidian)
 
     it "parses the tagging example" $ do
       yaml <- exampleFile "tagging.example.yml"
