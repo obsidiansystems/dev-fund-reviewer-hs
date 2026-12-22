@@ -357,6 +357,7 @@ test-suite spec
     Dfreview.Evidence.KindsSpec
     Dfreview.Evidence.SignalsSpec
     Dfreview.FingerprintSpec
+    Dfreview.Gates.BoardSpec
     Dfreview.Gates.ChampionSpec
     Dfreview.Gates.ConfigSpec
     Dfreview.Gates.DepsSpec

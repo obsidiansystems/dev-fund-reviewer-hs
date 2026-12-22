@@ -11,6 +11,7 @@ module Dfreview.Gates.Board
   ( BoardMove (..)
   , BoardRead (..)
   , readBoard
+  , whyUnread
   , boardProjectUrl
   ) where
 
@@ -58,7 +59,7 @@ readBoard :: GitHub -> BoardConfig -> Int -> IO BoardRead
 readBoard gh config number = do
   answer <- ghGraphql gh boardQuery (boardVariables config number)
   pure $ case answer of
-    Left err -> unread (problemOf (describeError err) err)
+    Left err -> unread (whyUnread err)
     Right board -> boardOf config number board
   where
     unread problem =
@@ -69,13 +70,15 @@ readBoard gh config number = do
         , boardStatus = Nothing
         , boardMoves = []
         }
-    -- describeError keeps the GraphQL failure text, which names the scope
-    -- problem.
-    problemOf shown err = case err of
-      GhFailed why
-        | "INSUFFICIENT_SCOPES" `T.isInfixOf` why || "FORBIDDEN" `T.isInfixOf` why ->
-            "the token cannot read the board (no Projects read access)"
-      _ -> "the board could not be read: " <> shown
+
+-- | Why the board could not be read, in words for the review. The type of
+-- a GraphQL error says whether the token lacks the right to read it.
+whyUnread :: GhError -> Text
+whyUnread err = case err of
+  GhFailed why
+    | "INSUFFICIENT_SCOPES" `T.isInfixOf` why || "FORBIDDEN" `T.isInfixOf` why ->
+        "the token cannot read the board (no Projects read access)"
+  _ -> "the board could not be read: " <> describeError err
 
 -- | The query: the project, then the issue's board item with its Status
 -- field and its Status changes.

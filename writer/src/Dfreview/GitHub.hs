@@ -19,6 +19,8 @@ module Dfreview.GitHub
   , ghExists
   , graphqlWaits
   , retrying
+  , readAnswer
+  , GraphqlAnswer (..)
 
     -- * Issues, comments and pull requests
   , Issue (..)
@@ -31,13 +33,14 @@ module Dfreview.GitHub
   , isBotLogin
   ) where
 
+import Control.Applicative (optional)
 import Control.Concurrent (threadDelay)
 import Control.Exception (IOException, SomeException, fromException, throwIO, try)
-import Data.Aeson (FromJSON (..), ToJSON, Value, eitherDecode', encode, object, withObject, (.!=), (.:), (.:?), (.=))
+import Data.Aeson (FromJSON (..), ToJSON, Value, decode', eitherDecode', encode, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
-import Data.Maybe (isJust, listToMaybe)
+import Data.Maybe (isJust, listToMaybe, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -72,7 +75,8 @@ gitHubWithToken = mkGitHub . Just
 data GhError
   = -- | 404 or 410. GitHub also answers this way for a private repository.
     GhNotFound
-  | -- | Any other answer that is not a success, with its body's first words.
+  | -- | Any other answer that is not a success, with GitHub's words for the
+    -- error: empty when the answer has none, as the page of a gateway.
     GhStatus Int Text
   | -- | The request could not be made or its answer not read.
     GhFailed Text
@@ -82,7 +86,8 @@ data GhError
 describeError :: GhError -> Text
 describeError = \case
   GhNotFound -> "GitHub does not have it, or does not show it to the bot"
-  GhStatus code body -> answered code <> ": " <> body
+  GhStatus code "" -> answered code
+  GhStatus code why -> answered code <> ": " <> why
   GhFailed why -> "the read from GitHub failed: " <> why
 
 -- | The status of an answer, in words.
@@ -193,12 +198,26 @@ requestUrl gh waits method url body = do
     httpRetrying gh waits req
   pure $ case outcome of
     Left err -> Left (ghException err)
-    Right response -> decodeAnswer (statusCode (Client.responseStatus response)) (Client.responseBody response)
-  where
-    decodeAnswer code bytes
-      | code == 404 || code == 410 = Left GhNotFound
-      | code < 200 || code >= 300 = Left (GhStatus code (T.take 200 (TE.decodeUtf8Lenient (BL.toStrict bytes))))
-      | otherwise = either (Left . GhFailed . T.pack) Right (eitherDecode' (if BL.null bytes then "null" else bytes))
+    Right response -> readAnswer (statusCode (Client.responseStatus response)) (Client.responseBody response)
+
+-- | What an answer with this status and body gives: its value, or the error.
+readAnswer :: FromJSON a => Int -> BL.ByteString -> Either GhError a
+readAnswer code bytes
+  | code == 404 || code == 410 = Left GhNotFound
+  | code < 200 || code >= 300 = Left (GhStatus code (maybe "" (T.take 200 . errorWords) (decode' bytes)))
+  | otherwise = either (Left . GhFailed . T.pack) Right (eitherDecode' (if BL.null bytes then "null" else bytes))
+
+-- | GitHub's words for an error: its type, which only GraphQL gives, its
+-- message, and the messages of the errors it holds, which say why a write
+-- was refused. The type stands first, so that no cut takes it.
+newtype ErrorWords = ErrorWords {errorWords :: Text}
+
+instance FromJSON ErrorWords where
+  parseJSON = withObject "GitHub's error" $ \o -> do
+    kind <- o .:? "type"
+    message <- o .: "message"
+    reasons <- optional (o .: "errors")
+    pure (ErrorWords (T.intercalate ": " (maybeToList kind <> [message] <> maybe [] (map errorWords) reasons)))
 
 -- | @ghGet gh "repos/owner/name/issues/7"@
 ghGet :: FromJSON a => GitHub -> Text -> IO (Either GhError a)
@@ -235,14 +254,15 @@ ghGraphql :: FromJSON a => GitHub -> Text -> Value -> IO (Either GhError a)
 ghGraphql gh query variables =
   (>>= graphqlAnswer) <$> request gh (graphqlWaits query) "POST" "graphql" (Just (encode (object ["query" .= query, "variables" .= variables])))
 
+-- | The @data@ of a GraphQL answer, or a failure when it has @errors@.
 newtype GraphqlAnswer a = GraphqlAnswer {graphqlAnswer :: Either GhError a}
 
 instance FromJSON a => FromJSON (GraphqlAnswer a) where
   parseJSON = withObject "GraphQL answer" $ \o -> do
-    errors <- o .:? "errors" :: Parser (Maybe [Value])
+    errors <- o .:? "errors" .!= []
     case errors of
-      Just (_ : _) -> pure (GraphqlAnswer (Left (GhFailed ("GraphQL: " <> T.take 300 (TE.decodeUtf8Lenient (BL.toStrict (encode errors)))))))
-      _ -> GraphqlAnswer . Right <$> o .: "data"
+      [] -> GraphqlAnswer . Right <$> o .: "data"
+      _ -> pure (GraphqlAnswer (Left (GhFailed ("GraphQL: " <> T.take 300 (T.intercalate "; " (map errorWords errors))))))
 
 -- | A file of a repository at a commit, branch or tag, as text.
 ghRaw :: GitHub -> Text -> Text -> FilePath -> IO (Either GhError Text)

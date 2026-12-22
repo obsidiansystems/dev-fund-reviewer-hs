@@ -1,12 +1,16 @@
--- | "Dfreview.GitHub": which requests are sent again. The loop that sends
--- a request again is scripted here: each try gets the next answer of the
--- script, and is sent at once, with no wait and no network.
+-- | "Dfreview.GitHub": which requests are sent again, and the words for an
+-- answer that is an error. The loop that sends a request again is scripted
+-- here: each try gets the next answer of the script, and is sent at once,
+-- with no wait and no network.
 module Dfreview.GitHubSpec (spec) where
 
 import Control.Exception (AsyncException (..), SomeException, throwIO, toException)
 import Control.Monad (forM_)
+import Data.Aeson (Value, encode, object, (.=))
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
-import Dfreview.GitHub (graphqlWaits, retrying)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.GitHub (GhError, GraphqlAnswer (..), describeError, graphqlWaits, readAnswer, retrying)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec
 
@@ -94,6 +98,35 @@ spec = do
       graphqlWaits "{ viewer { login } }" `shouldBe` [2, 4, 8, 16]
       graphqlWaits "\n  { viewer { login } }" `shouldBe` [2, 4, 8, 16]
       graphqlWaits "\n  mutation { updateProjectV2ItemFieldValue }" `shouldBe` []
+
+  describe "readAnswer" $ do
+    it "names a refused request by its status and GitHub's message" $
+      wordsOf (readAnswer 403 "{\"message\": \"Resource not accessible by integration\", \"documentation_url\": \"https://docs.github.com/rest\", \"status\": \"403\"}")
+        `shouldBe` Just "GitHub answered 403: Resource not accessible by integration"
+
+    it "adds the messages of the errors below GitHub's message, which say why a write was refused" $
+      wordsOf (readAnswer 422 "{\"message\": \"Validation Failed\", \"errors\": [{\"resource\": \"IssueComment\", \"code\": \"unprocessable\", \"field\": \"data\", \"message\": \"Body is too long (maximum is 65536 characters)\"}]}")
+        `shouldBe` Just "GitHub answered 422: Validation Failed: Body is too long (maximum is 65536 characters)"
+
+    it "gives GitHub's message alone when an error below it has none" $
+      wordsOf (readAnswer 422 "{\"message\": \"Validation Failed\", \"errors\": [{\"resource\": \"Label\", \"code\": \"already_exists\", \"field\": \"name\"}]}")
+        `shouldBe` Just "GitHub answered 422: Validation Failed"
+
+    it "names an answer without a message, such as the page of a gateway, by its status alone" $
+      wordsOf (readAnswer 502 "<html><body><h1>502 Bad Gateway</h1></body></html>") `shouldBe` Just "GitHub answered 502"
+
+    it "cuts GitHub's words at 200 characters" $
+      wordsOf (readAnswer 403 (encode (object ["message" .= T.replicate 201 "a"])))
+        `shouldBe` Just ("GitHub answered 403: " <> T.replicate 200 "a")
+
+  describe "GraphqlAnswer" $
+    it "names each error of a GraphQL answer by its type, if it has one, and its message" $
+      wordsOf (readAnswer 200 "{\"data\": null, \"errors\": [{\"type\": \"NOT_FOUND\", \"message\": \"Could not resolve to an Organization with the login of 'acme'.\"}, {\"message\": \"Something went wrong\"}]}" >>= graphqlAnswer)
+        `shouldBe` Just "the read from GitHub failed: GraphQL: NOT_FOUND: Could not resolve to an Organization with the login of 'acme'.; Something went wrong"
+
+-- | The words for the error an answer gives, 'Nothing' when it gives none.
+wordsOf :: Either GhError Value -> Maybe Text
+wordsOf = either (Just . describeError) (const Nothing)
 
 -- | A request whose tries get these answers in turn, and the number of
 -- times it was sent.
