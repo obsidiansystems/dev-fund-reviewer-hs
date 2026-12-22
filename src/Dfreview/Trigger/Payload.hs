@@ -1,8 +1,9 @@
 -- | What the routing reads of a GitHub event payload, and the event it is.
 --
 -- Only the fields named here are read: the action, the sender, the issue's
--- number and body, the comment, the label's name, and the body an edit
--- replaced. Every other field of a payload is ignored.
+-- number, body and author and whether it is a pull request, the comment,
+-- the label's name, and the body an edit replaced. Every other field of a
+-- payload is ignored.
 module Dfreview.Trigger.Payload
   ( Payload
   , eventOf

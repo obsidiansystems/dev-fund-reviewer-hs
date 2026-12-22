@@ -2,8 +2,9 @@
 -- gives them.
 --
 -- An event carries only what the payload has: the issue's number, the text,
--- who made it, and for an edit whether the review's text changed. Who is
--- who, and what the event starts, is "Dfreview.Trigger".
+-- who made it, and for an edit who wrote the text and whether the review's
+-- text changed. Who is who, and what the event starts, is
+-- "Dfreview.Trigger".
 module Dfreview.Trigger.Event
   ( Sender (..)
   , Event (..)

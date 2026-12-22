@@ -63,8 +63,9 @@ data RunInfo = RunInfo
   -- ^ The login that started it; nobody for the daily pass.
   , runForce :: Bool
   -- ^ The run goes on past an incomplete evidence check: a listed
-  -- reviewer or the milestone's champion started it, it was started by
-  -- hand and by nobody in the grantee set, or it is a measurement.
+  -- reviewer or the milestone's champion started it with @/verify@ or the
+  -- start label, it was started by hand and by nobody in the grantee set,
+  -- or it is a measurement.
   , runCharged :: Bool
   -- ^ The run counts toward the grantee's runs of the day.
   , runCommentId :: Maybe Int

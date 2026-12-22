@@ -137,10 +137,12 @@ redecide who trigger actor comment mode
 withActor :: Maybe Text -> (Text -> Decision) -> Decision
 withActor actor decideBy = maybe (refuse CodeIgnored "The run names no starter." Nothing) decideBy actor
 
--- | A report change the start decides again. The comment the dispatch names
--- must read as a report when it is there; the issue body is the report when
--- it is not. The start passes a comment only when the run's actor wrote it,
--- so an edit of it is decided as the route decides an edit by its author.
+-- | A report change the start decides again. The start passes the comment
+-- the dispatch names only when the run's actor wrote it: it must then read
+-- as a report, and an edit of it is decided as the route decides an edit by
+-- its author. With none passed, the report is the issue body or a comment
+-- that the actor edited but did not write, and the decision rests on the
+-- actor alone.
 reportRedecide :: Who -> Trigger -> Maybe Text -> Maybe (Int, Text) -> Decision
 reportRedecide who trigger actor comment = withActor actor $ \by -> case comment of
   Nothing -> reportChange who trigger by Nothing
