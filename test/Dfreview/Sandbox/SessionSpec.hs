@@ -8,8 +8,9 @@ module Dfreview.Sandbox.SessionSpec (spec) where
 
 import Control.Monad (forM_)
 import Data.ByteString qualified as BS
+import Data.Containers.ListUtils (nubOrd)
 import Data.IORef (modifyIORef', newIORef, readIORef)
-import Data.List (isPrefixOf, isSuffixOf, nub, (\\))
+import Data.List (isPrefixOf, isSuffixOf, (\\))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing, listToMaybe, mapMaybe)
 import Data.Text (Text)
@@ -204,7 +205,7 @@ started calls = [drop (length prefix) name | "docker" : "run" : "--name" : name 
 -- | What the session made, or tried to make, and did not remove: each
 -- network, container and LocalNet, by kind and name.
 leftOver :: [[String]] -> [(String, String)]
-leftOver calls = nub (mapMaybe made calls) \\ mapMaybe removed calls
+leftOver calls = nubOrd (mapMaybe made calls) \\ mapMaybe removed calls
   where
     made = \case
       "docker" : "network" : "create" : args | name : _ <- reverse args -> Just ("network", name)
