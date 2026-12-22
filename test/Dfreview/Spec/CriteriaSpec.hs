@@ -131,28 +131,47 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     [(label, textsFor (acceptanceWith label) "1") | label <- labels]
       `shouldBe` [(label, Just ["A wallet for every user.", "All code is published under Apache 2.0."]) | label <- labels]
 
-  it "ends a list of deliverables at an item that is a label of prior work and stands at the level of the list's own label" $ do
+  it "ends a list of deliverables at an item that is a label of prior work and is the first after the list's own label to stand level with it" $ do
     let doc deliverables = T.unlines (["## Milestone 1: Alpha"] <> deliverables <> ["- **Already shipped:** a local Canton runtime.", "  - It starts with one command."])
     textsFor (doc ["- **Deliverables:**", "  - A client library for the explorer."]) "1"
       `shouldBe` Just ["A client library for the explorer."]
     textsFor (doc ["- **Deliverables:** A wallet for every user."]) "1"
       `shouldBe` Just ["A wallet for every user."]
 
-  it "reads an item of a list of deliverables that is a label of prior work, and the items after it, wherever it stands in the list" $ do
-    let doc items = T.unlines (["## Milestone 1: Alpha", "- **Deliverables:**"] <> map ("  - " <>) items)
+  it "reads an item of a list of criteria that is a label of prior work, and the items after it, wherever it stands in the list" $ do
+    let doc deliverables = T.unlines ("## Milestone 1: Alpha" : deliverables)
         shipped = "**Already shipped:** a local Canton runtime."
-    textsFor (doc [shipped, "A wallet for every user."]) "1"
+    textsFor (doc ["- **Deliverables:**", "  - " <> shipped, "  - A wallet for every user."]) "1"
       `shouldBe` Just ["Already shipped: a local Canton runtime.", "A wallet for every user."]
-    textsFor (doc ["A client library for the explorer.", shipped, "A wallet for every user."]) "1"
+    textsFor (doc ["- **Deliverables:**", "  - A client library for the explorer.", "  - " <> shipped, "  - A wallet for every user."]) "1"
       `shouldBe` Just ["A client library for the explorer.", "Already shipped: a local Canton runtime.", "A wallet for every user."]
+    -- nested under an item, it is detail of that item
+    textsFor (doc ["- **Deliverables:**", "  - A client library for the explorer.", "    - " <> shipped, "  - A wallet for every user."]) "1"
+      `shouldBe` Just ["A client library for the explorer.; Already shipped: a local Canton runtime.", "A wallet for every user."]
+    -- under a label on a line of its own
+    textsFor (doc ["**Deliverables:**", "- " <> shipped, "- A wallet for every user."]) "1"
+      `shouldBe` Just ["Already shipped: a local Canton runtime.", "A wallet for every user."]
+    -- in a list that stands level with its label
+    textsFor (doc ["- **Deliverables:** A client library for the explorer.", "- A wallet for every user.", "- " <> shipped, "- An explorer for every update."]) "1"
+      `shouldBe` Just ["A client library for the explorer.", "A wallet for every user.", "Already shipped: a local Canton runtime.", "An explorer for every update."]
+    -- in the list of the proposal-wide acceptance section
+    textsFor (acceptanceWith ("- " <> shipped)) "1"
+      `shouldBe` Just ["A wallet for every user.", "All code is published under Apache 2.0.", "Already shipped: a local Canton runtime.", "A local Canton runtime that starts with one command."]
 
   it "reads no criteria from a list under a heading of work done before the proposal" $
     textsFor (acceptanceWith "### Prior work") "1"
       `shouldBe` Just ["A wallet for every user.", "All code is published under Apache 2.0."]
 
+  it "reads the list under a label that only starts with the letters of prior work, and under words of prior work without a colon" $ do
+    let criteria = Just ["A wallet for every user.", "All code is published under Apache 2.0.", "A local Canton runtime that starts with one command."]
+    textsFor (acceptanceWith "**Prior workshops:**") "1" `shouldBe` criteria
+    textsFor (acceptanceWith "**Already shipped**") "1" `shouldBe` criteria
+
   it "reads no deliverable from a plain list at an item or under a heading of work done before the proposal" $ do
     let doc prior = T.unlines (["## Milestone 1: Alpha", "- A client library for the explorer."] <> prior)
-    textsFor (doc ["- **Already shipped:** a local Canton runtime.", "  - It starts with one command."]) "1"
+    textsFor (doc ["- **Already shipped:** a local Canton runtime.", "  - It starts with one command.", "- A wallet for every user."]) "1"
+      `shouldBe` Just ["A client library for the explorer.", "A wallet for every user."]
+    textsFor (doc ["- **Already shipped as v0.1 (live at proposal submission; it will be replaced by this MVP):** a local Canton runtime."]) "1"
       `shouldBe` Just ["A client library for the explorer."]
     textsFor (doc ["", "#### Already shipped", "", "- A local Canton runtime that starts with one command."]) "1"
       `shouldBe` Just ["A client library for the explorer."]
@@ -202,6 +221,20 @@ spec = describe "Dfreview.Spec.Criteria" $ do
       `shouldBe` Just
         [ "Already live on TestNet, the indexer moves to MainNet."
         , "A client library for the explorer."
+        , "the indexer serves every MainNet update."
+        ]
+
+  it "reads a line that wraps onto an item of a plain list and starts with bold words of prior work without a colon as part of that item" $ do
+    let doc =
+          T.unlines
+            [ "## Milestone 1: Alpha"
+            , "- The indexer, which is"
+            , "**already live** on TestNet, moves to MainNet."
+            , "  - **Acceptance:** the indexer serves every MainNet update."
+            ]
+    textsFor doc "1"
+      `shouldBe` Just
+        [ "The indexer, which is already live on TestNet, moves to MainNet."
         , "the indexer serves every MainNet update."
         ]
 
