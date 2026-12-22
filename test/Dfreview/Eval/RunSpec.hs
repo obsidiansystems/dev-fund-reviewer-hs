@@ -3,6 +3,7 @@ module Dfreview.Eval.RunSpec (spec) where
 import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Dfreview.Eval.Run
+import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..))
 import Test.Hspec
 
@@ -25,6 +26,11 @@ spec = describe "Dfreview.Eval.Run" $ do
     -- the verify job posted as Can't verify a Met the refute pass never reached
     rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
     map verdictVerdict . assessmentVerdicts <$> recordAssessment rec `shouldBe` Just [CannotVerify]
+
+  it "reads the checks of a run an older build made, which list no accounts whose report was not read, as checks with none" $ do
+    -- the fixture's checks were written before the checks listed them
+    rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+    checksUnlinked <$> recordChecks rec `shouldBe` Just []
 
   describe "cutoffProblem" $ do
     let delivered = Just (read "2026-06-30 13:03:42 UTC")
