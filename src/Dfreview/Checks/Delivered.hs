@@ -32,7 +32,7 @@ module Dfreview.Checks.Delivered
 
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
 import Data.Containers.ListUtils (nubOrd)
-import Data.Either (fromRight, partitionEithers)
+import Data.Either (partitionEithers)
 import Data.List (sortOn)
 import Data.Maybe (catMaybes, isNothing, listToMaybe)
 import Data.Ord (Down (..))
@@ -47,6 +47,7 @@ import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (ReportComment (..), Target (..))
+import System.IO (hPutStrLn, stderr)
 
 -- | A tag or commit the report names, and how the report says it:
 -- @release v1.2.0@, @commit abc012345678@, @tag v1.2.0@, or @version 1.2.0@
@@ -325,20 +326,22 @@ pushShows :: GitHub -> Text -> Text -> UTCTime -> IO Bool
 pushShows gh repo sha reportAt = any (\p -> pushAfter p == sha && madeBy reportAt (pushAt p)) <$> branchPushes gh repo
 
 -- | GitHub's record of the newest pushes to the default branch, at most
--- 100; none when it could not be read.
+-- 100; none when it could not be read, and then the log says why.
 branchPushes :: GitHub -> Text -> IO [PushAnswer]
 branchPushes gh repo = do
   branch <- defaultBranch gh repo
-  case branch of
-    Nothing -> pure []
-    Just name -> fromRight [] <$> ghGet gh ("repos/" <> repo <> "/activity?ref=refs%2Fheads%2F" <> name <> "&per_page=100")
+  answer <- either (pure . Left) pushesTo branch
+  case answer of
+    Right pushes -> pure pushes
+    Left err -> do
+      hPutStrLn stderr $
+        T.unpack ("dfreview: GitHub's record of pushes to " <> repo <> " could not be read, so the review does without it: " <> describeError err)
+      pure []
+  where
+    pushesTo name = ghGet gh ("repos/" <> repo <> "/activity?ref=refs%2Fheads%2F" <> name <> "&per_page=100")
 
-defaultBranch :: GitHub -> Text -> IO (Maybe Text)
-defaultBranch gh repo = do
-  answer <- ghGet gh ("repos/" <> repo)
-  pure $ case answer of
-    Right repository -> Just (repoDefaultBranch repository)
-    Left _ -> Nothing
+defaultBranch :: GitHub -> Text -> IO (Either GhError Text)
+defaultBranch gh repo = fmap repoDefaultBranch <$> ghGet gh ("repos/" <> repo)
 
 data RepoAnswer = RepoAnswer {repoDefaultBranch :: Text}
 
