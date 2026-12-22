@@ -243,12 +243,12 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "The review stopped before checking the acceptance criteria.\nEdit the delivery report and the check runs again. The grantee has 3 runs a day, edits included. A listed reviewer can continue the review without these with `/verify`."
 
     it "gives the one reason the review went on past missing evidence" $ do
-      let goneOn run = renderComment (review Open []){reviewStart = start{startRun = run}, reviewEvidence = Just evidence{evidenceStop = False}} (rechecked [])
+      let goneOn run = renderComment (review Open []){reviewStart = start{startRun = run, startChampions = ["Champ-One"]}, reviewEvidence = Just evidence{evidenceStop = False}} (rechecked [])
           because reason = T.isInfixOf ("The review continued even though evidence is missing, because " <> reason <> ".")
           byCommand = startRun start
       goneOn byCommand{runForce = True} `shouldSatisfy` because "a listed reviewer, `alice`, started it"
       goneOn byCommand{runTrigger = ByLabel, runForce = True} `shouldSatisfy` because "a listed reviewer, `alice`, started it"
-      goneOn byCommand{runStarter = Just "Champ-One", runForce = True} `shouldSatisfy` because "the milestone's champion, `Champ-One`, started it"
+      goneOn byCommand{runStarter = Just "CHAMP-one", runForce = True} `shouldSatisfy` because "the milestone's champion, `CHAMP-one`, started it"
       goneOn byCommand{runTrigger = ByManual, runForce = True} `shouldSatisfy` because "`alice` started it by hand"
       goneOn byCommand{runTrigger = ByManual, runMode = Measure, runForce = True} `shouldSatisfy` because "it is a measurement run"
       -- a run that names nobody who started it

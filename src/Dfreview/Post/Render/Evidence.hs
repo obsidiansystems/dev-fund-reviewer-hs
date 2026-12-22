@@ -7,6 +7,7 @@ module Dfreview.Post.Render.Evidence (evidenceSection, alsoAskedTitle) where
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Champion (isChampion)
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
@@ -153,5 +154,5 @@ stopLines review evidence
       | otherwise = standing <> maybe "" (\login -> ", " <> login <> ",") starter <> " started it"
     starter = code <$> runStarter run
     standing
-      | any ((`elem` map T.toLower (startChampions start)) . T.toLower) (runStarter run) = "the milestone's champion"
+      | any (isChampion (startChampions start)) (runStarter run) = "the milestone's champion"
       | otherwise = "a listed reviewer"

@@ -26,7 +26,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock (UTCTime (..))
 import Dfreview.AsOf (issueAsOf)
-import Dfreview.Champion (findChampions)
+import Dfreview.Champion (findChampions, isChampion)
 import Dfreview.Checks.Report (looksLikeReport, pickReport)
 import Dfreview.Config (fundRepo)
 import Dfreview.Fingerprint (reportHash)
@@ -209,7 +209,7 @@ whoOf options issue comments state lists spec grantees champions =
 capacityOn :: People -> [Text] -> [Text] -> [Text] -> Text -> Capacity
 capacityOn people grantees orgs champions login = case capacity people grantees orgs login of
   AsOther
-    | T.toLower login `elem` map T.toLower champions -> AsReviewer
+    | isChampion champions login -> AsReviewer
   role -> role
 
 -- | The grant's organizations, for the conflict rule: the proposal's
