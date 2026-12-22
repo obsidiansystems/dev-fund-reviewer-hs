@@ -83,13 +83,14 @@ recordClaimTool =
 -- | A claim's summary as the model reads it in the answer. A summary that
 -- holds text from outside comes in a data block, with the origin that says
 -- whose word it is. A code check's names what the check looked at, such as
--- an address the report gives; a name's gives the path of a file that
--- holds the name; a Scan fact's gives the value found there. The others
--- hold only the place the model named and the bot's own words.
+-- an address the report gives; that of a name the code holds gives the
+-- path of a file that holds it; a Scan fact's gives the value found there.
+-- The others, and that of a name the code does not hold, have only what
+-- the model named and the bot's own words.
 modelSummary :: VerifiedClaim -> Text
 modelSummary claim = case claimInput claim of
   CodeCheck{} -> dataBlock "team" summary
-  NameAtRef{} -> dataBlock "code" summary
+  NameAtRef _ _ True -> dataBlock "code" summary
   ScanFact{} -> dataBlock "scan" summary
   _ -> summary
   where

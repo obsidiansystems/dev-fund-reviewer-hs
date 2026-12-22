@@ -35,9 +35,13 @@ spec = do
       modelSummary checked
         `shouldBe` "<data origin=\"team\">\nMS-EVIDENCE passed (https://acme.example/blog/shipped): link opens\n</data>"
 
-    it "gives the words of a claim on a name in a data block of the code's, since they give the path of a delivered file" $
+    it "gives the words of a claim that a name is present in a data block of the code's, since they give the path of a delivered file" $
       modelSummary checked{claimInput = NameAtRef "acme/widget" "Widget" True, claimSummary = "Widget occurs at src/main.rs:2 in acme/widget@0123456789ab"}
         `shouldBe` "<data origin=\"code\">\nWidget occurs at src/main.rs:2 in acme/widget@0123456789ab\n</data>"
+
+    it "gives the words of a claim that a name is absent as they are, since they are the bot's own" $
+      modelSummary checked{claimInput = NameAtRef "acme/widget" "Gadget" False, claimSummary = "the bot's search finds no Gadget in the text files at acme/widget@0123456789ab"}
+        `shouldBe` "the bot's search finds no Gadget in the text files at acme/widget@0123456789ab"
 
     it "gives the words of a claim on a Scan answer in a data block of Scan's, since they give the value found there" $
       modelSummary checked{claimInput = ScanFact "/v0/dso" "/dso_party_id", claimSummary = "Scan GET /v0/dso: /dso_party_id is DSO::1220"}
