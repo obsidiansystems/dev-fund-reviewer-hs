@@ -192,17 +192,18 @@ docsSites facts = filter (matches docsSitePattern) (map linkUrl (links (allText 
 versionsStated :: Facts -> Answer
 versionsStated facts
   | not (null said) = Yes ("versions (" <> sentenceList said <> ")")
-  | unreadReadme facts || any ownDocs (allMatches compatibilityPattern (allText facts)) = CannotTell
+  | unreadReadme facts || any ownDocs (allMatches compatibilityPattern text) = CannotTell
   | not (null tools) = No ("No Daml SDK, Canton or Daml-LF version is stated, only " <> sentenceList tools <> ".")
   | any ownDocs (docsSites facts) = CannotTell
   | Map.null (factsReadmes facts) = No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
   | otherwise = No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
   where
+    text = allText facts
     ownDocs = not . matches networkSitePattern
     -- a number in bold reads as one without: "Rust **1.88**" is Rust 1.88
-    texts = map (T.replace "**" "") [allText facts, readmeText facts]
+    texts = map (T.replace "**" "") [text, readmeText facts]
     tools = take 3 (nubOrd (concatMap toolchainVersions texts))
-    said = take 3 (nubOrd (concatMap statedVersions texts) <> [tool | not (matches damlCodePattern (allText facts)), tool <- tools])
+    said = take 3 (nubOrd (concatMap statedVersions texts) <> [tool | not (matches damlCodePattern text), tool <- tools])
 
 -- | The address or path of a compatibility document, as
 -- @docs/compatibility.md@ or @COMPATIBILITY.md@, or of a section such as
@@ -317,14 +318,15 @@ testFilePattern = regexI "`[^`]*(?:\\btests?/|\\.test\\.|_test\\.|\\.spec\\.)[^`
 docsMatch :: Facts -> Answer
 docsMatch facts
   | not (null wrong) = No (T.unwords wrong)
-  | any unverified (checksOf facts "MS-NAMES") = CannotTell
+  | any unverified names = CannotTell
   | Map.null (factsReadmes facts) && not (passedOf facts "MS-NAMES") = CannotTell
   | otherwise = Yes "a README with no stale status line"
   where
     wrong =
       ["The README still says the work is to come, on line " <> T.intercalate "; on line " stale <> "." | not (null stale)]
         <> ["The docs and the code do not agree on environment variable names; see " <> plural (length failedNames) "MS-NAMES finding" <> "." | not (null failedNames)]
-    failedNames = [check | check <- checksOf facts "MS-NAMES", checkStatus check == Fail]
+    names = checksOf facts "MS-NAMES"
+    failedNames = [check | check <- names, checkStatus check == Fail]
     stale = concatMap staleLines (Map.toList (factsReadmes facts))
     unverified check = checkStatus check == Unverified
     staleLines (_, readme) =
