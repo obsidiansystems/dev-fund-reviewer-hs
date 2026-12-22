@@ -16,7 +16,7 @@ module Dfreview.Evidence.Signals.Report
   ) where
 
 import Control.Applicative ((<|>))
-import Data.List (nub)
+import Data.List (find, nub)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
@@ -202,11 +202,12 @@ namedFiles facts
   | passedOf facts "MS-FILES" = Yes "the files the report names"
   | otherwise = CannotTell
 
--- | The versions the report names were published: an MS-VERSION failure
--- says which were not, and one pass says what was.
+-- | The versions the report names and the milestone promises were
+-- published: an MS-VERSION failure says which were not, and one pass says
+-- what was.
 packagePublished :: Facts -> Answer
 packagePublished facts
-  | failedOf facts "MS-VERSION" = No (maybe "" checkDetail (firstCheckOf (checksOf facts "MS-VERSION")))
+  | failedOf facts "MS-VERSION" = No (maybe "" checkDetail (find ((== Fail) . checkStatus) (checksOf facts "MS-VERSION")))
   | passedOf facts "MS-VERSION" = Yes "the published package versions"
   | matches registryPagePattern (allText facts) = Yes "a registry page or release"
   | not (null (checksOf facts "MS-VERSION")) = CannotTell
