@@ -8,6 +8,7 @@ module Dfreview.Evidence.Signals.Facts
   , laterText
   , allText
   , allComments
+  , criteriaTexts
   , criteriaText
   , readmeText
   , issueText
@@ -115,9 +116,13 @@ allText facts = T.intercalate "\n" [reportText facts, laterText facts]
 allComments :: Facts -> [ReportComment]
 allComments facts = contextDelivery (factsContext facts) <> contextLater (factsContext facts)
 
--- | The criteria's own words.
+-- | Each criterion's own words.
+criteriaTexts :: Facts -> [Text]
+criteriaTexts facts = map criterionText (specCriteria (contextSpec (factsContext facts)))
+
+-- | The criteria's own words, as one text.
 criteriaText :: Facts -> Text
-criteriaText facts = T.intercalate "\n" (map criterionText (specCriteria (contextSpec (factsContext facts))))
+criteriaText facts = T.intercalate "\n" (criteriaTexts facts)
 
 -- | The READMEs, as one text.
 readmeText :: Facts -> Text

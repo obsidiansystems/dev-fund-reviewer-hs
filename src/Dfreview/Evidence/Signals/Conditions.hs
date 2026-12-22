@@ -9,7 +9,6 @@ module Dfreview.Evidence.Signals.Conditions
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
 import Dfreview.Evidence.Kinds (beforeNoun, ledgerStep, numeral, ownProduction, usedByCount, userNouns, withoutAdoption)
@@ -44,7 +43,7 @@ condition = \case
 -- | Whether one of the criteria passes the test, each read by itself: the
 -- number one ends with ("Canton 3.4") counts nothing in the next.
 anyCriterion :: (Text -> Bool) -> Facts -> Bool
-anyCriterion test = any test . T.splitOn "\n" . criteriaText
+anyCriterion test = any test . criteriaTexts
 
 -- | Whether the delivery has a version to name: a repository at a commit,
 -- a kind that delivers code, or a package the report claims.
