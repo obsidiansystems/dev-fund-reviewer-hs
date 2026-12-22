@@ -204,14 +204,16 @@ versionPattern version = productName <> "?(?<![\\w.@/-])(" <> version <> ")(?![\
 -- sentence, as @Canton@ in @run against Canton 3.5.7@. The first word of a
 -- line, whatever marks stand before it (those of a heading, a list item, a
 -- ticked box, a quote, bold text or a table row), and the one after a full
--- stop, an exclamation mark or a question mark and a blank may be any word,
--- as @Version@ in @Version 0.4.0 is published@, so they are no name.
+-- stop, an exclamation mark or a question mark and a blank, whatever marks
+-- stand right before it, may be any word, as @Version@ in @Version 0.4.0 is
+-- published@, so they are no name.
 productName :: Text
-productName = "(?:(?:" <> opening <> ")" <> word <> "|((?<![\\w.-])" <> word <> "))"
+productName = "(?:(?:" <> opening <> ")" <> word <> "|((?<![\\w.-])[.-]*" <> word <> "))"
   where
-    -- a name starts where its word does, and the marks stay on the word's
-    -- line, so a long word and a run of lines with only marks are read once
-    opening = "^(?:[^\\w\\n]|\\d+[.)]|[xX]\\])*|[.!?]\\s+"
+    -- a name starts where its word does, after any hyphens and dots, and the
+    -- marks stay on the word's line, so a long word and a run of lines with
+    -- only marks are read once
+    opening = "^(?:[^\\w\\n]|\\d+[.)]|[xX]\\])*|[.!?]\\s+[^\\w\\s]*"
     word = "\\p{Lu}[\\w.-]*\\s+"
 
 -- | The parts of a text cut before each of the given lines, which come

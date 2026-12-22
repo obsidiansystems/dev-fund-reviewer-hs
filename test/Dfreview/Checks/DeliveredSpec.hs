@@ -88,13 +88,13 @@ spec = do
     it "leaves out a file name with forty hyphens after its version" $
       map citedRefName (citedRefs "acme/sdk" [] ("https://github.com/acme/sdk is tagged, see v1.2.0" <> T.replicate 40 "-a" <> ".zip.")) `shouldBe` []
 
-    it "leaves out a version right after a product's name, as Canton v3.5.7, a name with a letter outside ASCII too, but not one after the first word of a sentence" $
-      map citedRefName (citedRefs "acme/sdk" [] "The SDK at https://github.com/acme/sdk runs against Canton v3.5.7 and Élan v2.0.0. In v1.2.0 it is tagged.")
+    it "leaves out a version right after a product's name, as Canton v3.5.7, a name behind hyphens or with a letter outside ASCII too, but not one after the first word of a sentence" $
+      map citedRefName (citedRefs "acme/sdk" [] "The SDK at https://github.com/acme/sdk runs against Canton v3.5.7, --Splice v0.4.0 and Élan v2.0.0. In v1.2.0 it is tagged.")
         `shouldBe` ["v1.2.0"]
 
-    it "takes a version after the first word of a heading, a nested list item, a ticked box and a line in bold" $
-      map (\line -> map citedRefName (citedRefs "acme/sdk" [] (line <> "\n\nhttps://github.com/acme/sdk"))) ["## Release v1.2.0", "  - Released v1.2.0", "1) Released v1.2.0", "- [x] Released v1.2.0", "**Release v1.2.0**"]
-        `shouldBe` replicate 5 ["v1.2.0"]
+    it "takes a version after the first word of a heading, a nested list item, a ticked box, a line in bold and a sentence in bold" $
+      map (\line -> map citedRefName (citedRefs "acme/sdk" [] (line <> "\n\nhttps://github.com/acme/sdk"))) ["## Release v1.2.0", "  - Released v1.2.0", "1) Released v1.2.0", "- [x] Released v1.2.0", "**Release v1.2.0**", "It is out. **Release v1.2.0** is tagged."]
+        `shouldBe` replicate 6 ["v1.2.0"]
 
     -- Ten seconds is far above what one walk over the text takes, and far
     -- below what a walk from each line or each capital to the last would take.
