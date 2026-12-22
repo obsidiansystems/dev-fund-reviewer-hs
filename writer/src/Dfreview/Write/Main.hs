@@ -214,7 +214,7 @@ publishFinal gh config bot start dir digests record = do
         Right write -> pure write
         Left err -> case failureTextDue err (liveState (finalIssue final) target) start of
           Right () -> publishRefused err (publishFailure gh bot start record)
-          Left why -> fail (T.unpack (describeError err <> "; " <> why))
+          Left why -> fail (T.unpack ("the write of the review's comment failed: " <> describeError err <> "; " <> why))
       record bodyWrite
       ccWrites <- case ccToWrite of
         Nothing -> pure []
