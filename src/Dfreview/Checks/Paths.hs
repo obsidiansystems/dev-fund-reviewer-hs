@@ -57,11 +57,11 @@ trimPunctuation =
   where
     around = ",;:()[]{}<>\"'" :: String
 
--- | Whether a path is a document named in lower case with no folder, as
--- @version.txt@ is. Such a file may be one that a deployment serves or a
--- build writes rather than one the repository holds, so a tree without it
--- leaves it unverified rather than missing; a tree that holds it still
--- counts it.
+-- | Whether a path is a document with no folder whose name does not start
+-- with a capital, as @version.txt@ is. Such a file may be one that a
+-- deployment serves or a build writes rather than one the repository holds,
+-- so a tree without it leaves it unverified rather than missing; a tree
+-- that holds it still counts it.
 mayBeServed :: Text -> Bool
 mayBeServed path =
   T.all (/= '/') path

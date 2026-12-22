@@ -37,8 +37,8 @@ reportPaths input =
 -- front; that prefix is not part of the path in the tree. While a delivered
 -- tree could not be read, or the cited version of a delivered repository
 -- could not be looked up, a path the others do not hold may be in it, so
--- it is unverified rather than missing. So is a document named in lower
--- case with no folder that no tree holds ('mayBeServed').
+-- it is unverified rather than missing. So is a document that may be served
+-- ('mayBeServed') and that no tree holds.
 pathChecks :: Rules -> [Text] -> [Text] -> [(Target, Maybe [FilePath])] -> [Check]
 pathChecks _ _ _ [] = []
 pathChecks rules named unresolved trees
