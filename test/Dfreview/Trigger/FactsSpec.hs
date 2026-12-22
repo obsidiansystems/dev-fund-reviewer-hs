@@ -8,6 +8,7 @@ import Data.Map.Strict qualified as Map
 import Data.Time (UTCTime (..))
 import Data.Time.Calendar (fromGregorian)
 import Dfreview.Config (Root (..))
+import Dfreview.Environment (inActions)
 import Dfreview.GitHub (Comment (..))
 import Dfreview.StandIn (Call (..), answering, issueAnswers, issueComment, stateComment, withReviewers)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), chargedToday, readFacts, readFactsWithLists)
@@ -68,6 +69,6 @@ spec = do
   describe "readFacts" $
     it "reads the lists the Fund has, goes on without one it has not added, and stops at one GitHub does not give" $ do
       (found, _) <- answering (fund 404)
-      factsReviewers <$> readFacts (Root ".") found options `shouldReturn` ["reviewer-one"]
+      factsReviewers <$> inActions (readFacts (Root ".") found options) `shouldReturn` ["reviewer-one"]
       (failing, _) <- answering (fund 500)
-      readFacts (Root ".") failing options `shouldThrow` isUserError
+      inActions (readFacts (Root ".") failing options) `shouldThrow` isUserError

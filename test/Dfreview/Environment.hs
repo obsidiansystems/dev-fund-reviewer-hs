@@ -16,6 +16,7 @@ withVariable name value action =
     action
 
 -- | Run an action as a GitHub Actions job runs it, with @GITHUB_ACTIONS@
--- set to @true@.
+-- set to @true@, and without @DFREVIEW_EXAMPLE_LISTS@, which reads the bot's
+-- example lists in place of the Fund's.
 inActions :: IO a -> IO a
-inActions = withVariable "GITHUB_ACTIONS" "true"
+inActions = withVariable "GITHUB_ACTIONS" "true" . withVariable "DFREVIEW_EXAMPLE_LISTS" ""
