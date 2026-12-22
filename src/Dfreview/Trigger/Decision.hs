@@ -146,7 +146,7 @@ codeList = T.intercalate ", " . map code
 startRequest :: Who -> Trigger -> Text -> Maybe Int -> [Text] -> Decision
 startRequest who trigger by commentId named
   | not (whoStartable who role) = notMilestone
-  | role == AsOther = refuse CodeNotEligible (via <> " by `" <> by <> "`, who is neither the grantee nor a listed reviewer, starts nothing.") Nothing
+  | role == AsOther = notEligible via by
   | role == AsGrantee && not (whoOpen who) = closed
   | role == AsGrantee && not (whoReported who) =
       refuse
@@ -200,7 +200,7 @@ reportChange who trigger by commentId = case role of
     | edited -> admit who run
     | otherwise -> refuse CodeIgnored ("A delivery report by `" <> by <> "`, who is a listed reviewer, starts no review.") Nothing
   AsOther
-    | edited -> refuse CodeNotEligible ("An edit by `" <> by <> "`, who is neither the grantee nor a listed reviewer, starts nothing.") Nothing
+    | edited -> notEligible "An edit" by
     | otherwise -> refuse CodeUnlinked (T.unwords (["A delivery report by `" <> by <> "` was found. This account is not linked to the grant."] <> advice)) Nothing
   where
     role = whoCapacity who by
@@ -286,6 +286,12 @@ notMilestone = refuse CodeNotMilestone "Not a milestone issue." Nothing
 -- | A grantee asked for a run on a closed issue.
 closed :: Decision
 closed = refuse CodeClosed "The issue is closed. The grantee can start a review only on an open issue." Nothing
+
+-- | Someone neither grantee nor listed reviewer asked for a run, or edited
+-- the grantee set's report: what they did, and their login.
+notEligible :: Text -> Text -> Decision
+notEligible what by =
+  refuse CodeNotEligible (what <> " by `" <> by <> "`, who is neither the grantee nor a listed reviewer, starts nothing.") Nothing
 
 -- | A text that is not a delivery report.
 notReport :: Decision
