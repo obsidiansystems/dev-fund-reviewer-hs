@@ -16,7 +16,7 @@ import Data.Time (UTCTime)
 import Dfreview.Checks.Delivered (noSuchRef)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Paths (exactPathInFiles)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, needsRefNames, pathParts, splitRef)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, needsRefNames, pathParts, sameRepo, splitRef)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (check)
@@ -67,7 +67,7 @@ linkChecks input = do
 -- | The checks of one link, which the comment cites.
 linkCheck :: CheckInput -> ReportComment -> (Link, LinkKind) -> IO [Check]
 linkCheck input comment (link, kind)
-  | fmap T.toLower (linkRepo kind) == Just (T.toLower fundRepo) = pure []
+  | maybe False (sameRepo fundRepo) (linkRepo kind) = pure []
   | otherwise = case kind of
       LinkSkip _ -> pure []
       LinkBlob repo ref path -> fileCheck input link False (Place repo ref path)
@@ -336,5 +336,4 @@ notCheckedDetail overLimit late =
       | otherwise = "the read limit or the ten minutes the links are given"
 
 targetOf :: Context -> Text -> Maybe Target
-targetOf context repo =
-  find (\target -> T.toLower (targetRepo target) == T.toLower repo) (contextTargets context)
+targetOf context repo = find (sameRepo repo . targetRepo) (contextTargets context)
