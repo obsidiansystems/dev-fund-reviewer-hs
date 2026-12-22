@@ -357,11 +357,11 @@ readmeSentences readme = concatMap sentencesOf (blocks [1 .. lineCount page])
       | T.all (`elem` ("=-" :: String)) (T.strip (lineAt page n)) = Blank
       | otherwise = classify page n
     -- each sentence with the line its first word is on
-    sentencesOf block = zip [n | (n, _) : _ <- map (`drop` numbered) starts] sentences
+    sentencesOf block = [(n, sentence) | ((n, _) : _, sentence) <- zip (scanl afterWords numbered sentences) sentences]
       where
         numbered = [(n, word) | n <- block, word <- T.words (lineAt page n)]
         sentences = splitSentences (T.unwords (map snd numbered))
-        starts = scanl (+) 0 (map (length . T.words) sentences)
+        afterWords left sentence = drop (length (T.words sentence)) left
 
 -- | Words that say the work is still to come.
 staleStatusPattern :: Regex
