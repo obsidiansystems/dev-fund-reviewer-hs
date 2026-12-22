@@ -15,7 +15,7 @@ module Dfreview.Evidence.Signals.Report
   , docsMatch
   ) where
 
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
@@ -199,7 +199,7 @@ versionsStated facts
   where
     ownDocs = not . matches networkSitePattern
     texts = [allText facts, readmeText facts]
-    tools = take 3 (nub (concatMap toolchainVersions texts))
+    tools = take 3 (nubOrd (concatMap toolchainVersions texts))
     said = take 3 (concatMap statedVersions texts <> [tool | not (matches damlCodePattern (allText facts)), tool <- tools])
 
 -- | The address or path of a compatibility document, as
@@ -213,7 +213,7 @@ damlCodePattern = regexI "\\b(?:Daml|DARs?|dpm)\\b"
 
 -- | The versions the text states, each once.
 statedVersions :: Text -> [Text]
-statedVersions text = nub [T.strip v | v <- allMatches versionPattern text]
+statedVersions text = nubOrd [T.strip v | v <- allMatches versionPattern text]
   where
     versionPattern =
       regexI
@@ -222,12 +222,12 @@ statedVersions text = nub [T.strip v | v <- allMatches versionPattern text]
             <> "|\\b(?:Daml-)?LF\\s*[12]\\.\\d+\\b|\\bLedger API v2\\b|\\bMSRV\\b"
         )
 
--- | The Node, Go and Rust versions the text states, each once, named as a
--- reader names them: "Rust **1.88**" is Rust 1.88. Only the tools' own
--- names count, so "the participant node 12" and "we go 1.5 times faster"
--- state none.
+-- | The Node, Go and Rust versions the text states, named as a reader
+-- names them: "Rust **1.88**" is Rust 1.88. Only the tools' own names
+-- count, so "the participant node 12" and "we go 1.5 times faster" state
+-- none.
 toolchainVersions :: Text -> [Text]
-toolchainVersions text = nub [T.unwords (T.words (T.filter (/= '*') v)) | v <- allMatches toolchainPattern text]
+toolchainVersions text = [T.unwords (T.words (T.filter (/= '*') v)) | v <- allMatches toolchainPattern text]
   where
     toolchainPattern = regex "\\bNode(?:\\.js)?\\s*(?:>=?\\s*)?v?\\d{2}\\b|\\bGo\\s+1\\.\\d+\\b|\\bRust\\s+(?:\\*\\*)?1\\.\\d+(?:\\.\\d+)?\\b"
 
