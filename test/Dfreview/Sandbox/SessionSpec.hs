@@ -221,7 +221,7 @@ leftOver calls = nubOrd (mapMaybe made calls) \\ mapMaybe removed calls
   where
     made = \case
       "docker" : "network" : "create" : args | name : _ <- reverse args -> Just ("network", name)
-      "docker" : verb : "--name" : name : _ | verb `elem` ["run", "create"] -> Just ("container", name)
+      "docker" : verb : "--name" : name : _ | verb == "run" || verb == "create" -> Just ("container", name)
       "docker" : "compose" : "-p" : project : args | "up" `elem` args -> Just ("compose", project)
       _ -> Nothing
     removed = \case
