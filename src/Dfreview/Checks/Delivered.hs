@@ -421,8 +421,9 @@ deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
   let resolved = catMaybes found
   case chooseRef reportAt resolved of
     Just pick -> do
-      shownByGitHub <- commitShownBeforeReport gh reportAt repo (resolvedSha pick)
-      pure (citedTarget rules repo unread pick (shownByGitHub || reportNamesSha reports (resolvedSha pick)))
+      let sha = resolvedSha pick
+      shown <- if reportNamesSha reports sha then pure True else commitShownBeforeReport gh reportAt repo sha
+      pure (citedTarget rules repo unread pick shown)
     Nothing
       | null unread -> guessedTarget rules repo cited [ref | ref <- resolved, citedRefHow (resolvedCited ref) `elem` map citedRefHow cited] <$> headAtReport gh repo reportAt
       | otherwise -> pure (unreadTarget rules repo unread)
