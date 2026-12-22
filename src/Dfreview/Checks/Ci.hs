@@ -10,7 +10,7 @@ module Dfreview.Checks.Ci
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -123,7 +123,7 @@ decideCi rules target runs =
             <> described completed
     -- each name with its conclusion once, as one name can stand for
     -- several runs; the ones left out are counted as names
-    failedNames = [name <> " (" <> conclusion <> ")" | (name, conclusion) <- nub failures]
+    failedNames = [name <> " (" <> conclusion <> ")" | (name, conclusion) <- nubOrd failures]
     moreNames
       | length failedNames > 4 = " and " <> plural (length failedNames - 4) "more name"
       | otherwise = ""

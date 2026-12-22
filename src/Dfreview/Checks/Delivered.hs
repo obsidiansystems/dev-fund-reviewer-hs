@@ -31,8 +31,9 @@ module Dfreview.Checks.Delivered
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
+import Data.Containers.ListUtils (nubOrd)
 import Data.Either (fromRight, partitionEithers)
-import Data.List (nub, sortOn)
+import Data.List (sortOn)
 import Data.Maybe (catMaybes, isNothing, listToMaybe)
 import Data.Ord (Down (..))
 import Data.Text (Text)
@@ -54,7 +55,7 @@ data CitedRef = CitedRef
   { citedRefName :: Text
   , citedRefHow :: Text
   }
-  deriving stock (Eq, Show)
+  deriving stock (Eq, Ord, Show)
 
 -- | A citation: the name of a tag or commit, and how the report says it.
 citation :: Text -> Text -> CitedRef
@@ -138,7 +139,7 @@ versionsWithoutV repo reportLinks reportText =
 -- may be any repository's.
 unlinkedVersions :: Text -> [CitedRef]
 unlinkedVersions reportText =
-  nub
+  nubOrd
     [ citation name ("tag " <> version)
     | (section, linked) <- cutBefore (map headingLine (headings reportText)) reportText
     , all (isNothing . repoOf) linked
@@ -155,7 +156,7 @@ unlinkedVersions reportText =
 -- that product's.
 publishedVersions :: Text -> Text -> [CitedRef]
 publishedVersions repo reportText =
-  nub
+  nubOrd
     [ citation name ("version " <> version)
     | (paragraph, linked) <- cutBefore blankLines reportText
     , not (null (linksInto repo linked))
@@ -374,7 +375,7 @@ instance FromJSON SuitePage where
 deliveredTarget :: Rules -> GitHub -> UTCTime -> Text -> [Text] -> Text -> [ReportComment] -> IO (Target, Check)
 deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
   let cited = citedRefs repo reportLinks reportText
-      stated = nub [ref | ref <- publishedVersions repo reportText <> versionsWithoutV repo reportLinks reportText <> unlinkedVersions reportText, citedRefName ref `notElem` map citedRefName cited]
+      stated = nubOrd [ref | ref <- publishedVersions repo reportText <> versionsWithoutV repo reportLinks reportText <> unlinkedVersions reportText, citedRefName ref `notElem` map citedRefName cited]
   (unread, found) <- partitionEithers <$> mapM (lookupRef gh repo) (cited <> stated)
   let resolved = catMaybes found
   case chooseRef reportAt resolved of
@@ -439,7 +440,7 @@ unreadTarget rules repo unread =
 -- the first one could not be read.
 notLookedUp :: Text -> [(CitedRef, Text)] -> Text -> Text
 notLookedUp repo unread consequence =
-  sentenceList (nub (map (citedRefHow . fst) unread))
+  sentenceList (nubOrd (map (citedRefHow . fst) unread))
     <> ", which could not be looked up in "
     <> repo
     <> ", so "
@@ -500,5 +501,5 @@ whyGuessed repo cited resolved
       "The delivery report names " <> sentenceList (map citedRefHow cited) <> ", which " <> repo <> " does not have."
   | otherwise =
       "The delivery report names "
-        <> sentenceList (nub (map (citedRefHow . resolvedCited) resolved))
+        <> sentenceList (nubOrd (map (citedRefHow . resolvedCited) resolved))
         <> ", but the commit there was made after the report."
