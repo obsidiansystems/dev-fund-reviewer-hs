@@ -63,7 +63,9 @@ registryUrl ecosystem name version = case ecosystem of
   Pypi -> "https://pypi.org/project/" <> name <> "/" <> version <> "/"
 
 -- | A release or a tag of a delivered repository, and whether the report
--- came after it.
+-- came after it. A tag with no release is 'Stated': GitHub's list of tags
+-- gives no time, so nothing read here shows it was there when the report
+-- was posted.
 verifyRelease :: Sources -> Facts -> ClaimInput -> Text -> Text -> Bool -> IO (Either Text VerifiedClaim)
 verifyRelease sources facts input repo tag present = case targetOf facts repo of
   Nothing -> pure (Left (repo <> " is not a delivered repository in this review"))
@@ -87,6 +89,7 @@ verifyRelease sources facts input repo tag present = case targetOf facts repo of
                 let late = any (\release -> releaseIsRelease release && maybe False (\at -> maybe False (\reported -> day at > day reported) report) (releaseAt release)) matching
                     standing
                       | late = Failed
+                      | present && null published = Stated
                       | otherwise = Observed
                     published = mapMaybe (fmap day . releaseAt) (filter releaseIsRelease matching)
                     summary =
