@@ -235,8 +235,9 @@ docWords =
 
 -- | MS-NAMES of each delivered repository: the settings its root README
 -- names, and the names its tests skip or stop early without that neither
--- the README nor the delivery report gives. Then the settings the
--- report gives a value, against the code of every delivered repository.
+-- the README nor the delivery report gives; unverified where the README
+-- could not be read. Then the settings the report gives a value, against
+-- the code of every delivered repository.
 nameChecks :: CheckInput -> IO [Check]
 nameChecks input = do
   perRepo <- sequence [oneTarget target files | (target, Just files) <- trees]
@@ -251,19 +252,19 @@ nameChecks input = do
       let repo = targetRepo target
           readPath = workspaceRead (inputWorkspace input) repo
           code = filter isCodePath files
-      readme <- case find isReadme files of
-        Nothing -> pure Nothing
-        Just path -> fmap (Readme path) <$> readPath path
-      let names = maybe [] (settingNames . readmeText) readme
+      -- the root README, and its text where it could be read
+      readme <- mapM (\path -> (path,) <$> readPath path) (find isReadme files)
+      let names = maybe [] settingNames (snd =<< readme)
       settings <- firstReads readPath code names
       hits <- firstReads readPath code asked
       skips <- testSkips readPath code
       readmeChecks <- case readme of
-        Just given | any (isNothing . snd) settings -> do
+        Just (path, Nothing) -> pure [check rules "MS-NAMES" Unverified repo (T.pack path <> " could not be read, so its settings and those the tests need were not checked.")]
+        Just (path, Just text) | any (isNothing . snd) settings -> do
           envReads <- concat <$> mapM (fmap (maybe [] (projectNames . envNames)) . readPath) code
-          pure (unreadVerdict rules target given envReads settings)
+          pure (unreadVerdict rules target (Readme path text) envReads settings)
         _ -> pure (namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings])
-      let needed (name, _, _) = undocumented (report : maybeToList (readmeText <$> readme)) (names <> asked) name
+      let needed (name, _, _) = undocumented (Just report : map snd (maybeToList readme)) (names <> asked) name
       pure (readmeChecks <> testsVerdict rules target (filter needed skips), [(name, (\path -> T.pack path <> " of " <> repo) <$> found) | (name, found) <- hits])
 
 -- | Each name with the first of the files that holds it as a whole word,
@@ -303,14 +304,14 @@ extends name other = ("_" <> other) `T.isSuffixOf` name
 holdsWord :: Text -> Text -> Bool
 holdsWord name = matches (regex ("\\b" <> literal name <> "\\b"))
 
--- | Whether a name a delivered test needs is one the docs do not give: no
--- text of theirs holds it as a whole word, and it does not end in a name
--- they ask for, as @CANTON_TEST_PARTY@ ends in @PARTY@, which the check of
--- the docs' names covers.
-undocumented :: [Text] -> [Text] -> Text -> Bool
+-- | Whether a name a delivered test needs is one the docs do not give:
+-- each text of theirs could be read and does not hold it as a whole word,
+-- and it does not end in a name they ask for, as @CANTON_TEST_PARTY@ ends
+-- in @PARTY@, which the check of the docs' names covers.
+undocumented :: [Maybe Text] -> [Text] -> Text -> Bool
 undocumented texts asked name =
   accepted name
-    && not (any (holdsWord name) texts)
+    && all (maybe False (not . holdsWord name)) texts
     && not (any (extends name) asked)
 
 -- | The names of the settings that no file of the delivered code holds,
