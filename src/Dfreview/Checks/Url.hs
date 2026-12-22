@@ -221,7 +221,7 @@ kindOf host segments fragment =
         "blob" : parts | ref : path@(_ : _) <- fileParts parts -> LinkBlob repo ref (joinPath path)
         "tree" : parts | ref : path <- fileParts parts -> LinkTree repo ref (joinPath path)
         "commit" : sha : _ -> LinkCommit repo sha
-        "releases" : "tag" : tag : _ -> LinkRelease repo tag
+        "releases" : "tag" : tag@(_ : _) -> LinkRelease repo (joinPath tag)
         "pull" : number : _
           | Just commentId <- commentIdOf fragment -> LinkIssueComment repo commentId
           | Just n <- readSome number -> LinkPull repo n

@@ -106,6 +106,9 @@ classifyLinkSpec = do
   it "reads a release tag" $
     classifyLink "https://github.com/acme/tool/releases/tag/v1.2.0"
       `shouldBe` LinkRelease "acme/tool" "v1.2.0"
+  it "reads a release tag that holds a slash whole, escaped or not" $
+    map classifyLink ["https://github.com/acme/tool/releases/tag/cli/v1.2.0", "https://github.com/acme/tool/releases/tag/cli%2Fv1.2.0"]
+      `shouldBe` replicate 2 (LinkRelease "acme/tool" "cli/v1.2.0")
   it "reads a pull request" $
     classifyLink "https://github.com/acme/tool/pull/17"
       `shouldBe` LinkPull "acme/tool" 17
