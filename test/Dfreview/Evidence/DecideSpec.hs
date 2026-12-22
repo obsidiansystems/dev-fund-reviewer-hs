@@ -28,7 +28,7 @@ import Dfreview.Types.Milestone
   , Target (..)
   )
 import Dfreview.Types.Milestone qualified as M
-import Test.Hspec
+import Test.Hspec hiding (context)
 
 -- | Two criteria: D1 delivers code, A1 asks for reproducible steps.
 theCriteria :: [Criterion]
@@ -180,6 +180,26 @@ spec = describe "Dfreview.Evidence.Decide" $ do
         checkedState item `shouldBe` Missing
         checkedBlocks item `shouldBe` True
       [] -> expectationFailure "no EC-G2"
+
+  it "decides a criterion that only says how the Fund decides, which the map leaves out: nothing blocks" $ do
+    list <- theChecklist
+    let accepts = Criterion{criterionId = "A1", criterionKind = Acceptance, criterionText = "The committee accepts the milestone.", criterionLine = 2}
+        context = theContext{contextSpec = theSpec{M.specCriteria = take 1 theCriteria <> [accepts]}}
+        mapped = aFinishedMap{evidenceMapMappings = [Mapping{mappingItem = "D1", mappingStatus = MapEvidence, mappingClaims = ["d1e001"]}]}
+    missingItems (decide list context [] (Just mapped)) `shouldBe` []
+
+  it "decides node steps asked only for a criterion whose evidence went to the committee: EC-08 is CantVerify and nothing blocks" $ do
+    list <- theChecklist
+    let onTestNet = Criterion{criterionId = "A1", criterionKind = Acceptance, criterionText = "The demo runs on TestNet.", criterionLine = 1}
+        context =
+          theContext
+            { contextSpec = theSpec{M.specCriteria = [onTestNet]}
+            , contextDelivery = [aComment{reportBody = "The TestNet run and its logs went to the committee only."}]
+            }
+        private = EvidenceMap{evidenceMapFinished = True, evidenceMapMappings = [Mapping{mappingItem = "A1", mappingStatus = MapPrivate, mappingClaims = []}], evidenceMapClaims = []}
+        complete = decide list context [] (Just private)
+    [checkedState item | item <- completenessItems complete, checkedId item == "EC-08"] `shouldBe` [CantVerify]
+    missingItems complete `shouldBe` []
 
   it "decides an unfinished map: EC-G2 is NotDecided and nothing blocks" $ do
     list <- theChecklist

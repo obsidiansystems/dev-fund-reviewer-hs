@@ -82,7 +82,7 @@ A review is a sequence of jobs that share one folder, called the run folder. Eac
 | investigate | `dfreview investigate --dir D` | `investigate.json`, `queued.json` | One pass |
 | sandbox | Runs on the test host | `sandbox.json` (signed) | No |
 | assess | `dfreview assess --dir D` | `assess.json` | Two passes |
-| verify | `dfreview verify --dir D` | `final.json`, `final.md` | No |
+| verify | `dfreview verify --dir D` | `final.json`, `final.md`, `verdicts.json` | No |
 | | `dfreview-write publish --dir D` | Posts the comment and sets the board Status on GitHub | No |
 | manifest | `dfreview manifest --dir D` | `manifest.json` | No |
 

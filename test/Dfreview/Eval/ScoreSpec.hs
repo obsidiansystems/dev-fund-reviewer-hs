@@ -1,15 +1,19 @@
 module Dfreview.Eval.ScoreSpec (spec) where
 
+import Data.Either (isLeft)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Eval.Frame (Stratum (..))
 import Dfreview.Eval.Outcome (Outcome (..), acceptable, agrees)
+import Dfreview.Eval.Run (EvalRecord (..))
 import Dfreview.Eval.Score
-import Dfreview.Eval.Score.M1 (Count (..), atBar, m1Bar)
+import Dfreview.Eval.Score.M1 (Count (..), M1Counts (..), M1Totals (..), atBar, m1Bar, m1Milestone, m1Totals)
 import Dfreview.Eval.Sheet
+import Dfreview.Eval.Sheet.Publication (Publication (..))
+import Dfreview.Eval.Sheet.Reveal (JudgedLine (..), Judgment (..), Step2 (..), revealSheet)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), Spend (..))
 import Dfreview.Types.Evidence
-import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..))
+import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..))
 import Test.Hspec
 
 criterion :: Text -> Maybe GraderVerdict -> Maybe Bool -> Maybe Bool -> SheetCriterion
@@ -116,6 +120,51 @@ spec = describe "Dfreview.Eval.Score" $ do
 
     it "is 0.85" $ m1Bar `shouldBe` 0.85
 
+  describe "m1Milestone" $ do
+    it "refuses a step 2 changed after the reveal: a judged line taken out, or the time it recorded" $
+      case judgedAs step1 [("verdict:A1", JudgmentWrong), ("evidence:EC-08", JudgmentCorrect)] of
+        Left why -> expectationFailure (T.unpack why)
+        Right step2 -> do
+          m1Milestone step1 step2{step2Lines = drop 1 (step2Lines step2)} measured `shouldSatisfy` isLeft
+          m1Milestone step1 step2{step2RevealedAt = "2026-11-01T00:00:00Z"} measured `shouldSatisfy` isLeft
+
+    it "counts as correct a verdict line that agrees with step 1 and an evidence line judged not useful, and a criterion without a verdict as a wrong verdict line" $ do
+      let expected = M1Counts{m1CountAll = Count{countCorrect = 2, countTotal = 3}, m1CountVerdicts = Count{countCorrect = 1, countTotal = 2}, m1CountEvidence = Count{countCorrect = 1, countTotal = 1}, m1CountUnjudged = 0}
+      countsWith step1 [("verdict:A1", JudgmentCorrect), ("evidence:EC-08", JudgmentNotUseful)] `shouldBe` Right expected
+
+    it "counts a verdict line judged correct as wrong where step 1 does not accept the verdict" $ do
+      let notMet = step1{step1Criteria = [criterion "A1" (Just GraderNotMet) (Just True) (Just False), criterion "A2" (Just GraderNotMet) (Just True) (Just False)]}
+      m1CountVerdicts <$> countsWith notMet [("verdict:A1", JudgmentCorrect)] `shouldBe` Right Count{countCorrect = 0, countTotal = 2}
+
+    it "counts a line nobody judged in the total, and not as correct" $ do
+      let counts = countsWith step1 [("verdict:A1", JudgmentCorrect)]
+      m1CountEvidence <$> counts `shouldBe` Right Count{countCorrect = 0, countTotal = 1}
+      m1CountUnjudged <$> counts `shouldBe` Right 1
+
+    it "counts a line judged wrong as wrong, a verdict line that agrees with step 1 included" $
+      m1CountAll <$> countsWith step1 [("verdict:A1", JudgmentWrong), ("evidence:EC-08", JudgmentWrong)] `shouldBe` Right Count{countCorrect = 0, countTotal = 3}
+
+  describe "m1Totals" $
+    it "totals each reading over the milestones, and says when they disagree on the bar" $ do
+      let counts = M1Counts{m1CountAll = Count{countCorrect = 9, countTotal = 10}, m1CountVerdicts = Count{countCorrect = 3, countTotal = 4}, m1CountEvidence = Count{countCorrect = 6, countTotal = 6}, m1CountUnjudged = 1}
+          totals = m1Totals [counts, counts]
+      m1TotalsAll totals `shouldBe` Count{countCorrect = 18, countTotal = 20}
+      (m1TotalsMeetsBar totals, m1TotalsVerdictsMeetBar totals, m1TotalsEvidenceMeetsBar totals) `shouldBe` (True, False, True)
+      m1TotalsBarsDiverge totals `shouldBe` True
+      m1TotalsUnjudged totals `shouldBe` 2
+      m1TotalsBarsDiverge (m1Totals [counts{m1CountAll = Count{countCorrect = 10, countTotal = 10}, m1CountVerdicts = Count{countCorrect = 4, countTotal = 4}}]) `shouldBe` False
+
+  describe "scoreMilestone" $ do
+    it "pairs each criterion of step 1 with the bot's verdict on it, and one without a verdict never agrees" $
+      [(criterionScoreId c, criterionScoreBot c, criterionScoreAgree c) | c <- milestoneScoreCriteria (scoreMilestone step1 measured)]
+        `shouldBe` [("A1", OutcomeMet, True), ("A2", OutcomeMissing, False)]
+
+    it "asks of a sent-back milestone whether it was caught, and of an accepted one whether it was flagged" $ do
+      let sentBack = step1{step1Stratum = Just SentBack, step1Problems = Just [Problem{problemTarget = "EC-08", problemNote = "no release link"}]}
+          asked sheet = let s = scoreMilestone sheet measured in (milestoneScoreCaught s, milestoneScoreFlagged s)
+      asked sentBack `shouldBe` (Just True, Nothing)
+      asked step1 `shouldBe` (Nothing, Just True)
+
   describe "summarize" $ do
     it "reports the catch share and the weighted overall" $ do
       let ms =
@@ -127,6 +176,57 @@ spec = describe "Dfreview.Eval.Score" $ do
       summaryOverall s `shouldSatisfy` \case
         Just v -> v > 0.9
         Nothing -> False
+
+-- | A complete step 1 of an accepted milestone: the grader finds A1 met
+-- and A2 not met, and the bot could have checked both.
+step1 :: Step1
+step1 =
+  Step1
+    { step1Sheet = "blind"
+    , step1Version = 1
+    , step1Issue = 7
+    , step1Title = "Test milestone 1"
+    , step1Url = "https://example.test/issues/7"
+    , step1Cutoff = Nothing
+    , step1Stratum = Just Accepted
+    , step1CriteriaSource = "the approved proposal"
+    , step1Delivery = []
+    , step1Links = []
+    , step1Criteria = [criterion "A1" (Just GraderMet) (Just True) (Just False), criterion "A2" (Just GraderNotMet) (Just True) (Just False)]
+    , step1Problems = Nothing
+    , step1Flags = []
+    , step1Grader = ""
+    , step1RecordedAt = ""
+    , step1Salt = "00"
+    }
+
+-- | A run that gave A1 a Met and A2 no verdict, and found the release link
+-- missing.
+measured :: EvalRecord
+measured =
+  EvalRecord
+    { recordIssue = 7
+    , recordCutoff = Nothing
+    , recordChecks = Nothing
+    , recordEvidence = Just (evidenceWith [CheckedItem{checkedId = "EC-08", checkedTitle = "Release link", checkedState = Missing, checkedBlocks = True, checkedWhy = Nothing, checkedAsk = "Add a link to the release."}])
+    , recordAssessment = Just Assessment{assessmentVerdicts = [itemVerdict "A1" Met], assessmentClaims = [], assessmentModel = "", assessmentStopped = Nothing}
+    , recordError = Nothing
+    }
+
+-- | Step 2 of a step 1 and the measured run, with the grader's judgment of
+-- each line named by its id; a line not named stays unjudged.
+judgedAs :: Step1 -> [(Text, Judgment)] -> Either Text Step2
+judgedAs sheet marks = do
+  let published = Publication{publicationUrl = "https://github.com/example/repo/issues/1#issuecomment-1", publicationAt = read "2026-11-30 00:00:00 UTC"}
+  step2 <- revealSheet sheet published measured (read "2026-12-01 00:00:00 UTC") []
+  pure step2{step2Lines = [l{judgedLineJudgment = lookup (judgedLineId l) marks} | l <- step2Lines step2]}
+
+-- | The Milestone 1 counts of the measured run against a step 1, with its
+-- lines judged by id.
+countsWith :: Step1 -> [(Text, Judgment)] -> Either Text M1Counts
+countsWith sheet marks = do
+  step2 <- judgedAs sheet marks
+  m1Milestone sheet step2 measured
 
 evidenceWith :: [CheckedItem] -> EvidenceArtifact
 evidenceWith items =

@@ -4,16 +4,20 @@
 module Dfreview.Post.RenderSpec (spec) where
 
 import Data.Map.Strict qualified as Map
+import Data.Set (Set)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Config (disclaimer)
 import Dfreview.Evidence.Checklist (Checklist (..))
+import Dfreview.Markdown (Link (..), links)
 import Dfreview.Post.Input (ReviewData (..))
+import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render
 import Dfreview.Post.Render.Notices (notices)
 import Dfreview.Post.Render.Sources (confirmedUrls, numberedSources, sourceWords)
+import Dfreview.State (withState)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , EvidenceArtifact (..)
@@ -23,7 +27,7 @@ import Dfreview.Types.Artifacts
   )
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), ItemState (..))
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..))
 import Dfreview.Types.Gate (GateResult (..), Level (..))
 import Dfreview.Types.Milestone
   ( Context (..)
@@ -38,9 +42,10 @@ import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.People (noTagging)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..), SandboxResult (..))
-import Dfreview.Types.State (emptyState)
+import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
 import Dfreview.Types.Writes (BoardOutcome (..), StartArtifact (..))
+import Dfreview.Write.Check (checkComment)
 import Test.Hspec
 import Test.Hspec qualified as H
 
@@ -201,6 +206,23 @@ review state verdicts =
     , reviewDailyRuns = 3
     }
 
+-- | The whole comment of a review whose one verdict cites a claim the
+-- second read confirmed at an address, and the addresses the posting
+-- policy allows it to link.
+citing :: Text -> (Text, Set Text)
+citing address = (withState (emptyState 12) (renderComment (review Open verdicts) confirmed), allowedLinks (review Open verdicts) confirmed)
+  where
+    source = claim{claimSources = [address]}
+    verdicts = [verdict "A1" Met "The SDK is published."]
+    confirmed = (rechecked verdicts){recheckedClaims = Map.fromList [(claimId source, source)]}
+
+-- | The comment of a review whose evidence check decided these items and
+-- criteria.
+withEvidence :: [CheckedItem] -> [CriterionEvidence] -> Text
+withEvidence items criteria = renderComment (review Open []){reviewEvidence = Just decided} (rechecked [])
+  where
+    decided = evidence{evidenceCompleteness = (evidenceCompleteness evidence){completenessItems = items, completenessCriteria = criteria}}
+
 spec :: H.Spec
 spec = do
   describe "renderComment" $ do
@@ -220,6 +242,29 @@ spec = do
     it "writes the evidence-incomplete section with an ask" $ do
       body `shouldSatisfy` T.isInfixOf "### Evidence check: incomplete"
       body `shouldSatisfy` T.isInfixOf "Add a link to the delivered work."
+
+    it "names under the evidence item each criterion that has no evidence, with why" $ do
+      let item = CheckedItem{checkedId = "EC-G2", checkedTitle = "Evidence for each acceptance criterion", checkedState = Missing, checkedBlocks = True, checkedWhy = Just "No evidence is given for 1 of 2 criteria.", checkedAsk = "Under each criterion, give at least one thing a reviewer can open"}
+          statement = CriterionEvidence{criterionEvidenceItem = "A2", criterionEvidenceState = NoEvidence, criterionEvidenceWhy = Just "the report gives only a statement for it, with nothing a reviewer can open"}
+      withEvidence [item] [statement]
+        `shouldSatisfy` T.isInfixOf "A2, \"Errors are explained.\": the report gives only a statement for it, with nothing a reviewer can open."
+
+    it "lists the missing items that do not stop the review in a fold of their own" $ do
+      let versions = CheckedItem{checkedId = "EC-02", checkedTitle = "Required and supported versions", checkedState = Missing, checkedBlocks = False, checkedWhy = Just "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version.", checkedAsk = "State the Daml SDK, Canton and toolchain versions"}
+          comment = withEvidence [versions] []
+      comment `shouldSatisfy` T.isInfixOf "Reviewers have also asked for these on this kind of milestone (1). They do not stop the review."
+      comment `shouldSatisfy` T.isInfixOf "Required and supported versions. The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
+
+    it "lists the items asked only for criteria whose evidence went to the committee" $ do
+      let nodeSteps = CheckedItem{checkedId = "EC-08", checkedTitle = "Steps that need a node, and proof they ran", checkedState = CantVerify, checkedBlocks = False, checkedWhy = Just "No network, steps, log or update IDs are given for the steps that need a node.", checkedAsk = "Say which network and how it starts"}
+          held = withEvidence [nodeSteps] []
+      held `shouldSatisfy` T.isInfixOf "so they are Can't verify and do not stop the review:"
+      held `shouldSatisfy` T.isInfixOf "Steps that need a node, and proof they ran. No network, steps, log or update IDs are given for the steps that need a node."
+
+    it "says the evidence check is partly done when the evidence map was not made" $ do
+      let undecided ident = CriterionEvidence{criterionEvidenceItem = ident, criterionEvidenceState = Undecided, criterionEvidenceWhy = Just "the evidence map was not made in this run"}
+      withEvidence [] [undecided "A1", undecided "A2"]
+        `shouldSatisfy` T.isInfixOf "### Evidence check: partly checked\n\nThe evidence map was not made in this run; the evidence for each criterion is left to the review."
 
     it "writes a gate line" $ do
       body `shouldSatisfy` T.isInfixOf "**Gate one**"
@@ -278,6 +323,42 @@ spec = do
       countOccurrences "@champ-one" closedBody `shouldBe` 0
       notices (review Closed []) `shouldSatisfy` elem note
 
+  describe "a link to a confirmed source" $ do
+    it "writes the letter after an @ of an npm address in its percent form, so that the posting checks read no mention" $ do
+      let (body, allowed) = citing "https://www.npmjs.com/package/@partylayer/sdk/v/0.16.0"
+      checkPublish 12 [] body Nothing `shouldBe` []
+      linkProblems allowed body `shouldBe` []
+      map linkUrl (links body) `shouldBe` ["https://www.npmjs.com/package/@%70artylayer/sdk/v/0.16.0"]
+
+    it "writes the letter after an @ in its percent form on npmjs.com, which redirects to www.npmjs.com" $ do
+      let (body, allowed) = citing "https://npmjs.com/package/@partylayer/sdk/v/0.16.0"
+      checkPublish 12 [] body Nothing `shouldBe` []
+      linkProblems allowed body `shouldBe` []
+      map linkUrl (links body) `shouldBe` ["https://npmjs.com/package/@%70artylayer/sdk/v/0.16.0"]
+
+    it "writes the letter after an @ in its percent form on www.github.com, which redirects to github.com" $ do
+      let (body, allowed) = citing "https://www.github.com/acme/sdk/tree/main/packages/@acme/ledger"
+      checkPublish 12 [] body Nothing `shouldBe` []
+      linkProblems allowed body `shouldBe` []
+      map linkUrl (links body) `shouldBe` ["https://www.github.com/acme/sdk/tree/main/packages/@%61cme/ledger"]
+
+    it "shows an address with an @ on another host as code" $ do
+      let (body, _) = citing "https://blog.example.org/@someone/the-guide"
+      checkPublish 12 [] body Nothing `shouldBe` []
+      links body `shouldBe` []
+      body `shouldSatisfy` T.isInfixOf "`https://blog.example.org/@someone/the-guide`"
+
+    it "shows a GitHub address with a non-ASCII letter after an @ as code, so that the posting checks read no mention" $ do
+      let (body, _) = citing "https://github.com/@émile/notes"
+      checkPublish 12 [] body Nothing `shouldBe` []
+      links body `shouldBe` []
+      body `shouldSatisfy` T.isInfixOf "`https://github.com/@émile/notes`"
+
+    it "links an address that holds a character reference as it was confirmed" $ do
+      let (body, allowed) = citing "https://docs.example.org/guide?part=2&amp;lang=en"
+      linkProblems allowed body `shouldBe` []
+      map linkUrl (links body) `shouldBe` ["https://docs.example.org/guide?part=2&amp;lang=en"]
+
   describe "fitComment" $ do
     it "closes an open fold and code fence before the cut note, keeping the counts and footer" $ do
       let long = "LONG" <> T.replicate 70_000 "x"
@@ -295,12 +376,20 @@ spec = do
               , ""
               , "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"
               ]
-          fitted = fitComment body
+          fitted = fitComment (emptyState 12) body
       fitted `shouldSatisfy` T.isInfixOf "</details>\n\n_Cut to fit a comment."
       fitted `shouldSatisfy` T.isInfixOf "**Counts per verdict:**"
       fitted `shouldSatisfy` T.isInfixOf "To mark a line wrong"
       fitted `shouldSatisfy` (not . T.isInfixOf "LONG")
       T.length fitted `shouldSatisfy` (< maxChars)
+
+    it "fits the whole comment, its marker and a long state line included, so that the writer accepts it" $ do
+      let state = (emptyState 12){stateRuns = [RunEntry{entryRun = run, entryAt = at, entryBy = Just "grantee-one", entryVia = ByCommand, entryCharged = True, entryRefunded = False} | run <- [1 .. 20]]}
+          passed = "- `256042` **A package link.** The package is on crates.io. MS-EVIDENCE, a tool rule"
+          -- 750 lines fit without the marker and the state line; 800 do not
+          body n = T.intercalate "\n" (replicate n passed <> ["", "**Counts per verdict:** Met 1 · Partly met 0.", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"])
+      checkComment (fitComment state (body 750)) `shouldBe` Right ()
+      checkComment (fitComment state (body 800)) `shouldBe` Right ()
 
   describe "sourceWords" $
     it "links a confirmed https address but shows a run's id, a Scan path and a code check's id as code" $ do

@@ -28,3 +28,18 @@ spec = describe "claimedPackages" $ do
   it "does not claim the same version twice" $
     claimedPackages "`@acme/tool@1.2.3` and again `@acme/tool@1.2.3`."
       `shouldBe` [(Npm, "@acme/tool", "1.2.3")]
+  it "reads one version after a line of crate pages as the version of each" $
+    claimedPackages "**crates.io:** [`acme`](https://crates.io/crates/acme) · [`acme-auth`](https://crates.io/crates/acme-auth), all `0.1.0`"
+      `shouldBe` [(Crates, "acme", "0.1.0"), (Crates, "acme-auth", "0.1.0")]
+  it "takes no version for a line of crate pages when more than one follows the last" $
+    claimedPackages "**crates.io:** [`acme`](https://crates.io/crates/acme) · [`acme-auth`](https://crates.io/crates/acme-auth), at `0.1.0` and `0.2.0`"
+      `shouldBe` []
+  it "reads a version right after an npm page" $
+    claimedPackages "[`@acme/tool`](https://www.npmjs.com/package/@acme/tool) 1.2.3"
+      `shouldBe` [(Npm, "@acme/tool", "1.2.3")]
+  it "reads a scoped package's version from the next table cell" $
+    claimedPackages "| Package | Version | Role |\n|---|---|---|\n| `@acme/core` | 0.6.0 | Wire types |\n| `@acme/client` | 0.2.2 | Payments |"
+      `shouldBe` [(Npm, "@acme/core", "0.6.0"), (Npm, "@acme/client", "0.2.2")]
+  it "does not take a version further on in the line for an npm page" $
+    claimedPackages "[`@acme/tool`](https://www.npmjs.com/package/@acme/tool) works with the templates tagged v1.0.0."
+      `shouldBe` []

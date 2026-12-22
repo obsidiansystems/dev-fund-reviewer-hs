@@ -1,12 +1,14 @@
 -- | Text a submission or the model wrote, shown safely as Markdown: text
--- never renders as a heading, a link, a mention or HTML, and a span the
--- model put in single backquotes is shown as code.
+-- never renders as a heading, a link, a mention or HTML, it keeps no
+-- character a reader does not see, and a span the model put in single
+-- backquotes is shown as code.
 --
 -- Everything else in a comment is the bot's own words, which never need
 -- escaping. 'plain' and 'prose' cut to a length and mark what was cut.
 module Dfreview.Post.Escape
   ( plain
   , prose
+  , codeOf
   , escapedRun
   , defuseLinks
   , oneLine
@@ -15,23 +17,25 @@ module Dfreview.Post.Escape
 import Data.Char (isAlphaNum)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex qualified as R (regex, replaceAll)
-import Dfreview.Text (cut)
+import Dfreview.Markdown (isHiddenChar)
+import Dfreview.Regex qualified as R (regex, regexI, replaceAll)
+import Dfreview.Text (code, cut)
 
 -- | Text that came from a submission: shown as text, never as Markdown,
 -- links, mentions or HTML, cut to at most @max@ characters.
 plain :: Int -> Text -> Text
-plain maxLen text = safeText (cut maxLen (oneLine text))
+plain maxLen text = safeText (cut maxLen (oneLine (shownChars text)))
 
 -- | A sentence of the model. A span it put in single backquotes, holding
 -- only a name (letters, digits and @_ . / : - @#@), is shown as code, and
 -- the rest is 'plain'. A span the cut goes into is text up to the cut.
 prose :: Int -> Text -> Text
-prose maxLen text = case spans text of
+prose maxLen raw = case spans text of
   [] -> plain maxLen text
   _ -> go 0 (spans text)
   where
-    go _ [] = ""
+    text = shownChars raw
+    go at [] = safeText (T.drop at text)
     go at ((from, to) : rest) =
       safeText (T.take (from - at) (T.drop at text))
         <> codeWord (T.take (to - from - 2) (T.drop (from + 1) text))
@@ -62,7 +66,8 @@ escaped :: Text -> Text
 escaped = T.replace "\n" " " . htmlEscape . entity . slashEscape
 
 -- | The same escaping, with the things GitHub links without Markdown syntax
--- broken too: a mention, an issue number and a bare address.
+-- broken too: a mention, an issue number or reference, and a bare address
+-- or issue path.
 safeText :: Text -> Text
 safeText = defuseLinks . escaped
 
@@ -104,6 +109,18 @@ htmlEscape = T.replace "<" "&lt;" . T.replace ">" "&gt;"
 oneLine :: Text -> Text
 oneLine = T.unwords . T.words
 
+-- | A text without the characters a reader does not see, such as a
+-- zero-width space or a right-to-left override, which could hide words or
+-- show them in another order than the checks read them. They go before
+-- the escaping adds its own.
+shownChars :: Text -> Text
+shownChars = T.filter (not . isHiddenChar)
+
+-- | Text from outside shown as inline code, without the characters a
+-- reader does not see.
+codeOf :: Text -> Text
+codeOf = code . shownChars
+
 -- | The mark of an @\@mention@ broken: a zero-width joiner between the
 -- sign and the name, which GitHub does not read as a mention.
 atMark :: Text
@@ -113,25 +130,28 @@ atMark = "@\x200d"
 hashMark :: Text
 hashMark = "#\x200b"
 
--- | The mentions of a text that came from a submission are broken before
--- they are escaped, since an escaped one GitHub still links.
+-- | Every @\@@ of a text that came from a submission or the model, with a
+-- zero-width joiner after it, so that GitHub reads neither a mention nor
+-- an email address there.
 safeAt :: Text -> Text
-safeAt = R.replaceAll at atMark
-  where
-    at = R.regex "(?<![A-Za-z0-9])@"
+safeAt = T.replace "@" atMark
 
 -- | A bare address GitHub would link, written with a zero-width space
--- after its scheme.
+-- after its scheme or its "www".
 urlMark :: Text -> Text
-urlMark = T.replace "://" ":\x200b//"
+urlMark = T.replace "://" ":\x200b//" . T.replace "www." "www\x200b."
 
--- | Break the things GitHub links on its own in already rendered text: a
--- mention, an issue number and a bare address. The renderer uses this
--- before its own escaping; a text that is already Markdown uses it alone.
+-- | Break the things GitHub links on its own in already escaped text: a
+-- mention or an email address, an issue number or @GH-@ reference, a bare
+-- address, and the path of an issue, a pull request or a discussion, which
+-- needs no scheme. GitHub reads references and paths in any letter case.
+-- 'safeText' applies this after the escaping.
 defuseLinks :: Text -> Text
-defuseLinks = urlMark . safeAt . safeHash
+defuseLinks = urlMark . safeAt . safePath . safeRef . safeHash
   where
     safeHash = R.replaceAll (R.regex "#(?=\\d)") hashMark
+    safeRef = R.replaceAll (R.regexI "\\b(GH)-(?=\\d)") "$1-\x200b"
+    safePath = R.replaceAll (R.regexI "/(issues|pull|discussions)/(?=\\d)") "/$1\x200b/"
 
 -- | Everything a submission wrote, escaped, with mentions, issue numbers
 -- and bare addresses broken too. The renderer uses this through 'plain';

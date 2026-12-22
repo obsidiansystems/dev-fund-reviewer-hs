@@ -523,6 +523,7 @@ jobs:
           path: |
             run/final.json
             run/final.md
+            run/verdicts.json
           retention-days: 90
           if-no-files-found: error
 

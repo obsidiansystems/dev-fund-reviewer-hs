@@ -25,6 +25,7 @@ import Dfreview.Checks.ReposSpec qualified
 import Dfreview.Checks.UsageSpec qualified
 import Dfreview.Checks.VersionsSpec qualified
 import Dfreview.Eval.BeaconSpec qualified
+import Dfreview.Eval.CliSpec qualified
 import Dfreview.Eval.CompositionSpec qualified
 import Dfreview.Eval.DrawSpec qualified
 import Dfreview.Eval.FrameSpec qualified
@@ -43,6 +44,7 @@ import Dfreview.Gates.ChampionSpec qualified
 import Dfreview.Gates.ConfigSpec qualified
 import Dfreview.Gates.DepsSpec qualified
 import Dfreview.Gates.VoteSpec qualified
+import Dfreview.GranteesSpec qualified
 import Dfreview.Host.Admin.CheckSpec qualified
 import Dfreview.Host.Admin.EgressSpec qualified
 import Dfreview.Host.Admin.IptablesSpec qualified
@@ -56,12 +58,15 @@ import Dfreview.Host.QueueSpec qualified
 import Dfreview.Job.ChecksSpec qualified
 import Dfreview.Job.ManifestSpec qualified
 import Dfreview.Job.RequirementsCollectionSpec qualified
+import Dfreview.Job.RouteSpec qualified
 import Dfreview.Job.StartSpec qualified
 import Dfreview.KindSpec qualified
 import Dfreview.MarkdownSpec qualified
+import Dfreview.Marks.IssueSpec qualified
 import Dfreview.MarksSpec qualified
 import Dfreview.PageSpec qualified
 import Dfreview.PeopleSpec qualified
+import Dfreview.Post.EscapeSpec qualified
 import Dfreview.Post.InputSpec qualified
 import Dfreview.Post.PolicySpec qualified
 import Dfreview.Post.RecheckSpec qualified
@@ -129,6 +134,7 @@ main = hspec $ do
   Dfreview.Checks.UsageSpec.spec
   Dfreview.Checks.VersionsSpec.spec
   Dfreview.Eval.BeaconSpec.spec
+  Dfreview.Eval.CliSpec.spec
   Dfreview.Eval.CompositionSpec.spec
   Dfreview.Eval.DrawSpec.spec
   Dfreview.Eval.FrameSpec.spec
@@ -147,6 +153,7 @@ main = hspec $ do
   Dfreview.Gates.ConfigSpec.spec
   Dfreview.Gates.DepsSpec.spec
   Dfreview.Gates.VoteSpec.spec
+  Dfreview.GranteesSpec.spec
   Dfreview.Host.Admin.CheckSpec.spec
   Dfreview.Host.Admin.EgressSpec.spec
   Dfreview.Host.Admin.IptablesSpec.spec
@@ -160,12 +167,15 @@ main = hspec $ do
   Dfreview.Job.ChecksSpec.spec
   Dfreview.Job.ManifestSpec.spec
   Dfreview.Job.RequirementsCollectionSpec.spec
+  Dfreview.Job.RouteSpec.spec
   Dfreview.Job.StartSpec.spec
   Dfreview.KindSpec.spec
   Dfreview.MarkdownSpec.spec
+  Dfreview.Marks.IssueSpec.spec
   Dfreview.MarksSpec.spec
   Dfreview.PageSpec.spec
   Dfreview.PeopleSpec.spec
+  Dfreview.Post.EscapeSpec.spec
   Dfreview.Post.InputSpec.spec
   Dfreview.Post.PolicySpec.spec
   Dfreview.Post.RecheckSpec.spec

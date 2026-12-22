@@ -5,6 +5,7 @@
 -- @.github/dev-fund-reviewer/@, and change by pull request.
 module Dfreview.People
   ( parseReviewers
+  , sigDirectoryPath
   , parseTagging
   , parseGrants
   , loadFundLists
@@ -48,7 +49,8 @@ parseReviewers yaml sigDirectory = do
     (Just path, Nothing) -> Left ("reviewers.yml includes " <> path <> "; pass its text")
   entries <- traverse checkEntry (L.reviewersEntries file)
   excluded <- traverse checkLogin (L.reviewersExclude file)
-  pure (buildPeople (map (first roleOf) entries) excluded (L.reviewersTeams file) roster)
+  teamFields <- teamFieldsOf (map snd entries)
+  pure (buildPeople (map (first roleOf) entries) teamFields excluded (L.reviewersTeams file) roster)
   where
     checkEntry (role, entry) = do
       _ <- checkLogin (L.entryLogin entry)
@@ -59,6 +61,12 @@ parseReviewers yaml sigDirectory = do
     checkSigPath path
       | sigDirectoryPathOk path = Right ()
       | otherwise = Left ("reviewers.yml: " <> path <> " is not a path in the Fund repository")
+
+-- | The path, in the Fund's repository, of the SIG directory that
+-- reviewers.yml includes, when it includes one. A text that is not valid
+-- YAML includes none, and 'parseReviewers' refuses it.
+sigDirectoryPath :: Text -> Maybe Text
+sigDirectoryPath yaml = either (const Nothing) L.reviewersIncludeSig (decodeYaml "reviewers.yml" yaml)
 
 -- | Whether a relative path of the Fund repository may hold the SIG
 -- directory: a Markdown file that does not climb out of the repository.
@@ -86,14 +94,25 @@ roleOf = \case
   L.RoleDigitalAsset -> DigitalAsset
   L.RoleCommittee -> Committee
 
+-- | The team each login's entries name in their team field, by login in
+-- lower case. A login whose entries name two teams is refused.
+teamFieldsOf :: [L.Entry] -> Either Text (Map Text L.TeamFlag)
+teamFieldsOf entries = Map.traverseWithKey oneTeam named
+  where
+    named = Map.fromListWith Set.union [(T.toLower (L.entryLogin entry), Set.singleton flag) | entry <- entries, Just flag <- [L.entryTeam entry]]
+    oneTeam login flags = case Set.toList flags of
+      [flag] -> Right flag
+      _ -> Left ("reviewers.yml: " <> login <> " has two teams")
+
 -- | The listed reviewers: the entries of reviewers.yml, then the rows of
 -- the SIG directory, which all carry role sig. A login on the exclude list
--- is not listed.
-buildPeople :: [(Role, L.Entry)] -> [Text] -> Map L.TeamFlag [Text] -> [S.RosterRow] -> People
-buildPeople entries excluded teams roster =
+-- is not listed. A person's team is the one their team field names, else
+-- the team of an organization any of their entries or rows gives.
+buildPeople :: [(Role, L.Entry)] -> Map Text L.TeamFlag -> [Text] -> Map L.TeamFlag [Text] -> [S.RosterRow] -> People
+buildPeople entries teamFields excluded teams roster =
   People
     { peopleByLogin =
-        Map.filterWithKey (\login _ -> not (Set.member login excludedSet)) byLogin
+        Map.mapWithKey withTeamField (Map.filterWithKey (\login _ -> not (Set.member login excludedSet)) byLogin)
     }
   where
     excludedSet = Set.fromList (map T.toLower excluded)
@@ -113,9 +132,9 @@ buildPeople entries excluded teams roster =
       Person
         { personLogin = personLogin old
         , personName = personName new <|> personName old
-        , personRoles = personRoles old
+        , personRoles = personRoles old <> filter (`notElem` personRoles old) (personRoles new)
         , personOrgs = addOrgs (personOrgs new) (personOrgs old)
-        , personTeam = personTeam new
+        , personTeam = personTeam new <|> personTeam old
         }
     addEntry acc (role, entry) =
       Map.insertWith merge (T.toLower (L.entryLogin entry)) person acc
@@ -129,6 +148,7 @@ buildPeople entries excluded teams roster =
             , personTeam = teamOfOrgs teams (maybeToList (L.entryOrg entry))
             }
     addOrgs more onto = onto <> [o | o <- more, not (any (sameOrg o) onto)]
+    withTeamField login person = person{personTeam = (Map.lookup login teamFields >>= teamFlag) <|> personTeam person}
 
 -- | The team of a person whose organizations are one of the two teams': the
 -- teams map of reviewers.yml, read with 'sameOrg'.
@@ -192,9 +212,11 @@ decodeYaml file yaml = case Yaml.decodeEither' (encodeUtf8 yaml) of
   Right value -> Right value
 
 -- | The three lists from the default branch of the Fund's repository. A list that is not there is empty.
+-- The SIG directory that reviewers.yml includes is read too, and must be there.
 loadFundLists :: GitHub -> IO (Either Text FundLists)
 loadFundLists gh = do
   reviewers <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/reviewers.yml"
+  sigDirectory <- traverse readIncluded (either (const Nothing) sigDirectoryPath reviewers)
   tagging <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/tagging.yml"
   grants <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/grantees.yml"
   tags <- case tagging of
@@ -203,7 +225,7 @@ loadFundLists gh = do
     Left why -> pure (Left (describeError why))
   pure $ do
     people <- case reviewers of
-      Right yaml -> parseReviewers yaml Nothing
+      Right yaml -> parseReviewers yaml =<< sequence sigDirectory
       Left GhNotFound -> Right (People Map.empty)
       Left why -> Left (describeError why)
     tagList <- tags
@@ -213,6 +235,7 @@ loadFundLists gh = do
       Left why -> Left (describeError why)
     pure FundLists{listsPeople = people, listsTagging = tagList, listsGrants = grantList}
   where
+    readIncluded path = first (\why -> path <> ": " <> describeError why) <$> ghRaw gh fundRepo "HEAD" (T.unpack path)
     -- every topic's pattern must compile, or the list is refused
     checkedTopics found = do
       problems <- mapM (compileRegex . tagRuleMatch) (taggingTopics found)

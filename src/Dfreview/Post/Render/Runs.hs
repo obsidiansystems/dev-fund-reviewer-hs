@@ -6,10 +6,9 @@ module Dfreview.Post.Render.Runs (runsSection) where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Fingerprint (lineId)
-import Dfreview.Post.Escape (oneLine, plain)
+import Dfreview.Post.Escape (codeOf, oneLine, plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
-import Dfreview.Text (code)
 import Dfreview.Types.Check (TestCounts (..), countedTests)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), SandboxResult (..), networkWords)
 
@@ -29,9 +28,9 @@ runLine issue record =
     <> "` Run "
     <> plain 64 (recordId record)
     <> ", "
-    <> code (recordCommand record)
+    <> codeOf (recordCommand record)
     <> " on "
-    <> code repo
+    <> codeOf repo
     <> (if T.null (recordSha record) then "" else " at `" <> T.take 12 (recordSha record) <> "`")
     <> ended
   where

@@ -7,6 +7,7 @@ module Dfreview.Markdown.Hidden
   ( Hidden (..)
   , hidden
   , visible
+  , isHiddenChar
   ) where
 
 import CMarkGFM (NodeType (..))

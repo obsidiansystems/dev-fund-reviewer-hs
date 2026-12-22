@@ -1,6 +1,8 @@
 -- | Single signals and conditions of the evidence checklist, on small
--- facts. These cover two defects found in review: a condition whose
--- pattern could never match, and a signal with a check that read nothing.
+-- facts. These cover defects found in review: a condition whose pattern
+-- could never match, a signal with a check that read nothing, two signals
+-- that threw away every match, and a link to a branch read as missing
+-- evidence.
 module Dfreview.Evidence.SignalsSpec (spec) where
 
 import Data.Text (Text)
@@ -39,6 +41,74 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "credits a full commit hash in the same paragraph as the repository" $
       signal SignalNamedVersion (factsOf (reviewOf [] "acme/sdk is delivered at 0123456789abcdef0123456789abcdef01234567." [guessed]) [])
         `shouldSatisfy` isYes
+
+    it "neither credits nor misses a repository linked at a branch, which is no fixed version" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/blob/main/src/Lib.daml" [guessed]) [])
+        `shouldBe` CannotTell
+
+    it "credits a repository whose version is fixed, even when the report also links it at a branch" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/main" [guessed{targetGuessed = False}]) [])
+        `shouldBe` Yes "acme/sdk at the delivered versions"
+
+    it "misses a guessed repository linked at a tag or a full commit, which is no branch" $ do
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/v1.2.0" [guessed]) [])
+        `shouldBe` No "No fixed version is named for acme/sdk."
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/blob/0123456789abcdef0123456789abcdef01234567/src/Lib.daml" [guessed]) [])
+        `shouldBe` No "No fixed version is named for acme/sdk."
+
+    it "misses only the repositories that are not linked at a branch" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/main and https://github.com/acme/cli" [guessed, guessed{targetRepo = "acme/cli"}]) [])
+        `shouldBe` No "No fixed version is named for acme/cli."
+
+    it "misses a guessed repository linked at a commit hash as short as seven hex digits, but not at six" $ do
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/abc1234" [guessed]) [])
+        `shouldBe` No "No fixed version is named for acme/sdk."
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/abc123" [guessed]) [])
+        `shouldBe` CannotTell
+
+    it "neither credits nor misses a repository linked at a branch whose name has a slash, or at a tag not named like a version, such as m3" $ do
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/feature/cli" [guessed]) [])
+        `shouldBe` CannotTell
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/m3" [guessed]) [])
+        `shouldBe` CannotTell
+
+    it "neither credits nor misses a repository whose raw file, blame, commit or commits are linked at a branch" $ do
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/raw/main/acme.dar" [guessed]) [])
+        `shouldBe` CannotTell
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/blame/main/src/Lib.daml" [guessed]) [])
+        `shouldBe` CannotTell
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/commit/main" [guessed]) [])
+        `shouldBe` CannotTell
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/commits/main" [guessed]) [])
+        `shouldBe` CannotTell
+
+    it "neither credits nor misses a repository linked at a version by an http or a www address, which the code checks do not try" $ do
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in http://github.com/acme/sdk/tree/v1.2.0" [guessed]) [])
+        `shouldBe` CannotTell
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in www.github.com/acme/sdk/tree/v1.2.0" [guessed]) [])
+        `shouldBe` CannotTell
+
+    it "neither credits nor misses a repository linked at a branch, whatever the letter case of its name" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/Acme/SDK/tree/main" [guessed]) [])
+        `shouldBe` CannotTell
+
+    it "misses a guessed repository whose address at a branch stands inside a link to another site" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://example.com/?to=https://github.com/acme/sdk/tree/main" [guessed]) [])
+        `shouldBe` No "No fixed version is named for acme/sdk."
+
+    it "neither credits nor misses a repository that a later comment of the grantee links at a branch" $
+      signal SignalNamedVersion (factsOf ((reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [ReportComment{reportId = 2, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "", reportBody = "It is on https://github.com/acme/sdk/tree/dev"}]}) [])
+        `shouldBe` CannotTell
+
+  describe "the signal that the report states the Daml, Canton and toolchain versions" $ do
+    it "finds the Daml SDK and Canton versions a sentence of the report states" $
+      signal SignalVersionsStated (factsOf (reviewOf [] "Built with Daml SDK 3.4.9 and tested against Canton 3.5.7." []) [])
+        `shouldBe` Yes "versions (Daml SDK 3.4.9 and Canton 3.5.7)"
+
+  describe "the signal that a paragraph on security has something a reader can open" $ do
+    it "credits a paragraph on the security review that holds a link" $
+      signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
+        `shouldBe` Yes "a paragraph on security, with a link"
   where
     isYes = \case
       Yes _ -> True
