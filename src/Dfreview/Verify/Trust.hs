@@ -2,7 +2,7 @@
 -- write may carry a Met on its own; the team's report, their repositories
 -- and the threads they can write are their word, and any other page is
 -- just a page.
-module Dfreview.Verify.Trust (trustOfUrl) where
+module Dfreview.Verify.Trust (trustOfUrl, repoOwner) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -22,7 +22,7 @@ trustOfUrl thirdParties delivered url = case parseUrl url of
     | urlSchemed parts && not (urlQuery parts) && urlHost parts `elem` thirdPartyHosts thirdParties -> Independent
     | otherwise -> Web
   where
-    deliveredOwners = [T.toLower (T.takeWhile (/= '/') repo) | repo <- delivered]
+    deliveredOwners = map repoOwner delivered
 
     githubTrust parts =
       case pathParts parts of
@@ -45,6 +45,11 @@ trustOfUrl thirdParties delivered url = case parseUrl url of
         fileAtRef [] = False
         release (first : second : _) = T.toLower first == "releases" && T.toLower second == "tag"
         release _ = False
+
+-- | The login a repository is under, in lower case, since logins match
+-- without case.
+repoOwner :: Text -> Text
+repoOwner = T.toLower . T.takeWhile (/= '/')
 
 -- | The parts of an address that decide whose word it is.
 data UrlParts = UrlParts

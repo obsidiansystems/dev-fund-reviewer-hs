@@ -17,10 +17,9 @@ import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (visible)
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), reasonCode)
-import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), Target (..))
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
-import Dfreview.Verify.Trust (trustOfUrl)
 
 -- | A quote on a page. The quote is 12 to 200 characters and the page must
 -- hold it, read with white space collapsed and case kept.
@@ -34,9 +33,7 @@ verifyUrlText sources facts input url quote
         Right (answered, page) -> pure $ case quoteSpan quote page of
           Nothing -> Left ("the quote is not on the page " <> url)
           Just span' ->
-            let trustOf = trustOfUrl (factsThirdParties facts) (map targetRepo (contextTargets (factsContext facts)))
-                -- a redirect can lead a third party's address to a page the team writes
-                trust = if trustOf url == Independent then trustOf answered else trustOf url
+            let trust = pageTrust facts url answered
                 standing = if trust == Independent then Observed else Stated
              in Right
                   ( verified

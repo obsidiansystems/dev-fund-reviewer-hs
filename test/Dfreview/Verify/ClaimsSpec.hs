@@ -444,13 +444,13 @@ spec = do
       claim <- checkClaimIn facts listedPullCheck
       claimStanding claim `shouldBe` Observed
     it "is Stated for a merged pull request in a listed third party's repository when that party holds delivered code" $ do
-      claim <- checkClaimIn listedTargetFacts listedPullCheck
+      claim <- checkClaimIn (alsoDelivering "thirdparty/sdk") listedPullCheck
       claimStanding claim `shouldBe` Stated
     it "is Stated for a merged pull request in a listed third party's repository when that party holds delivered code under a name in capitals" $ do
-      claim <- checkClaimIn capitalTargetFacts listedPullCheck
+      claim <- checkClaimIn (alsoDelivering "ThirdParty/sdk") listedPullCheck
       claimStanding claim `shouldBe` Stated
     it "is Stated for a link to a file in a listed third party's repository when that party holds delivered code" $ do
-      claim <- checkClaimIn listedTargetFacts listedFileCheck
+      claim <- checkClaimIn (alsoDelivering "thirdparty/sdk") listedFileCheck
       claimStanding claim `shouldBe` Stated
     it "is Stated for a merged pull request in the repository of an owner who is not listed" $ do
       claim <- checkClaim strangerPullCheck
@@ -628,13 +628,9 @@ shownFacts = facts{factsContext = reviewContext{contextTargets = filter targetBe
 everyPathFacts :: Facts
 everyPathFacts = facts{factsThirdParties = (factsThirdParties facts){thirdPartyEveryPath = ["example.org"]}}
 
--- | The facts of a review in which a listed third party holds delivered code.
-listedTargetFacts :: Facts
-listedTargetFacts = facts{factsContext = reviewContext{contextTargets = Target "thirdparty/sdk" (T.replicate 40 "d") "tag v1.0.0" False True : contextTargets reviewContext}}
-
--- | The same, with the party's name written with capitals.
-capitalTargetFacts :: Facts
-capitalTargetFacts = facts{factsContext = reviewContext{contextTargets = Target "ThirdParty/sdk" (T.replicate 40 "d") "tag v1.0.0" False True : contextTargets reviewContext}}
+-- | The facts of a review that delivers this repository as well.
+alsoDelivering :: Text -> Facts
+alsoDelivering repo = facts{factsContext = reviewContext{contextTargets = Target repo (T.replicate 40 "d") "tag v1.0.0" False True : contextTargets reviewContext}}
 
 reviewContext :: Context
 reviewContext =

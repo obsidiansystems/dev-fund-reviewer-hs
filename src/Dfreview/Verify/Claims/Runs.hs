@@ -16,11 +16,11 @@ import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo)
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.Types.Check (Check (..), Status (..), TestCounts (..), countedTests, findingId)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim)
-import Dfreview.Types.Milestone (Target (..), contextTargets)
+import Dfreview.Types.Milestone (Target (..), contextRepos, contextTargets)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), networkWords)
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
-import Dfreview.Verify.Trust (trustOfUrl)
+import Dfreview.Verify.Trust (repoOwner)
 
 -- | What a run ended with: its exit, its test counts and the network it had.
 verifyRunResult :: Sources -> Facts -> ClaimInput -> Text -> IO (Either Text VerifiedClaim)
@@ -181,26 +181,24 @@ checkTrust facts check
   | checkRule check == "MS-EVIDENCE"
   , Just answered <- checkUrl check
   , not (offPage (classifyLink cited)) =
-      -- a redirect can lead a third party's address to a page the team writes
-      if trustOf cited == Independent then trustOf answered else trustOf cited
+      pageTrust linkFacts cited answered
   | otherwise = Independent
   where
     -- a link check's subject is the address the report cites
     cited = checkSubject check
-    trustOf = trustOfUrl parties{thirdPartyHosts = filter (`notElem` thirdPartyEveryPath parties) (thirdPartyHosts parties)} delivered
+    linkFacts = facts{factsThirdParties = parties{thirdPartyHosts = filter (`notElem` thirdPartyEveryPath parties) (thirdPartyHosts parties)}}
     parties = factsThirdParties facts
-    delivered = map targetRepo (contextTargets (factsContext facts))
+    isDelivered repo = isJust (targetOf facts repo)
     offPage = \case
-      LinkBlob repo _ _ -> isJust (targetOf facts repo)
+      LinkBlob repo _ _ -> isDelivered repo
       -- a tree link with no path is a link to the repository itself
-      LinkTree repo _ path -> not (T.null path) && isJust (targetOf facts repo)
+      LinkTree repo _ path -> not (T.null path) && isDelivered repo
       -- the team can write in an account that holds delivered code
       LinkPull repo _ ->
         checkStatus check == Pass
-          && owner repo `elem` thirdPartyOwners parties
-          && owner repo `notElem` map owner delivered
+          && repoOwner repo `elem` thirdPartyOwners parties
+          && repoOwner repo `notElem` map repoOwner (contextRepos (factsContext facts))
       _ -> False
-    owner = T.toLower . T.takeWhile (/= '/')
 
 statusWord :: Status -> Text
 statusWord = \case

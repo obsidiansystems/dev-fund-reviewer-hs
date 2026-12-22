@@ -1,8 +1,8 @@
 -- | The small pieces every kind of claim shares: finding the delivered
--- commit a claim points into, the addresses a reader can open, reading a
--- range of lines, checking that a name occurs as a word, and keeping the
--- words the model chose for a source from telling the committee how to
--- decide.
+-- commit a claim points into, the addresses a reader can open, whose word a
+-- cited page is, reading a range of lines, checking that a name occurs as a
+-- word, and keeping the words the model chose for a source from telling the
+-- committee how to decide.
 module Dfreview.Verify.Claims.Common
   ( verified
   , targetOf
@@ -11,6 +11,7 @@ module Dfreview.Verify.Claims.Common
   , lineSlice
   , quoteText
   , oneLine
+  , pageTrust
   , standingAt
   , runStarted
   , buildCommand
@@ -33,10 +34,11 @@ import Data.Text qualified as T
 import Data.Vector qualified as V
 import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Text (lineRange)
-import Dfreview.Types.Claim (ClaimInput, Standing (..), Trust, VerifiedClaim (..), claimIdOf)
-import Dfreview.Types.Milestone (Context (..), Target (..))
+import Dfreview.Types.Claim (ClaimInput, Standing (..), Trust (..), VerifiedClaim (..), claimIdOf)
+import Dfreview.Types.Milestone (Context (..), Target (..), contextRepos)
 import Dfreview.Types.Sandbox (RunRecord (..))
 import Dfreview.Verify.Sources (Facts (..))
+import Dfreview.Verify.Trust (trustOfUrl)
 import Dfreview.Verify.Wording (checkPhrase)
 import Dfreview.Workspace (Hit (..))
 import Text.Read (readMaybe)
@@ -96,6 +98,17 @@ quoteText text
 -- | One line, with runs of white space made single spaces.
 oneLine :: Text -> Text
 oneLine = T.unwords . T.words
+
+-- | Whose word a cited page is, by the address cited and the one that
+-- answered after redirects. It is 'Independent' only when both are a known
+-- third party's: a redirect can lead such an address to a page the team
+-- writes.
+pageTrust :: Facts -> Text -> Text -> Trust
+pageTrust facts cited answered = case trustOf cited of
+  Independent -> trustOf answered
+  trust -> trust
+  where
+    trustOf = trustOfUrl (factsThirdParties facts) (contextRepos (factsContext facts))
 
 -- | A fact at a delivered commit is observed only when a time the team
 -- cannot set shows the commit was there when the report was posted.
