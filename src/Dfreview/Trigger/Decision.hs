@@ -197,14 +197,15 @@ reportChange who trigger by commentId = case role of
     | not (whoOpen who) -> closed
     | otherwise -> admit who run
   AsReviewer
-    | trigger == ByReportEdit -> admit who run
+    | edited -> admit who run
     | otherwise -> refuse CodeIgnored ("A delivery report by `" <> by <> "`, who is a listed reviewer, starts no review.") Nothing
   AsOther
-    | trigger == ByReportEdit -> refuse CodeNotEligible ("An edit by `" <> by <> "`, who is neither the grantee nor a listed reviewer, starts nothing.") Nothing
+    | edited -> refuse CodeNotEligible ("An edit by `" <> by <> "`, who is neither the grantee nor a listed reviewer, starts nothing.") Nothing
     | otherwise -> refuse CodeUnlinked (T.unwords (["A delivery report by `" <> by <> "` was found. This account is not linked to the grant."] <> advice)) Nothing
   where
     role = whoCapacity who by
-    what = if trigger == ByReport then "posted" else "edited"
+    edited = trigger == ByReportEdit
+    what = if edited then "edited" else "posted"
     advice = ["A listed reviewer can link it and start the review with `/verify @" <> by <> "`." | whoPostedReport who by]
     run =
       StartRequest
