@@ -27,7 +27,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..))
-import Dfreview.Agent.Tools.Answers (checksAnswer, ecosystemOf, filesAnswer, milestoneAnswer, pageAnswer, releasesAnswer, reportAnswer, runLogAnswer, scanAnswerOf, searchAnswer, versionsAnswer)
+import Dfreview.Agent.Tools.Answers (checksAnswer, ecosystemOf, filesAnswer, milestoneAnswer, pageAnswer, releasesAnswer, reportAnswer, runLogAnswer, scanAnswerOf, searchAnswer, unreadRepository, versionsAnswer)
 import Dfreview.Agent.Tools.Common (dataBlock, textField, toolOf, window)
 import Dfreview.Markdown (visible)
 import Dfreview.Regex (allMatches, captures, regex, regexI)
@@ -123,7 +123,7 @@ searchCodeTool =
     ( \state input -> do
         let repo = textField input "repo"
         case sourceFiles (agentSources state) repo of
-          Nothing -> pure (state, object ["error" .= ("the review read no repository named " <> repo)])
+          Nothing -> pure (state, unreadRepository repo)
           Just _ -> do
             hits <- sourceSearch (agentSources state) repo (textField input "words")
             let searches = agentSearches state + 1

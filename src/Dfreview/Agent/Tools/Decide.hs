@@ -131,12 +131,19 @@ absentScript state repo template args = case (template, args) of
     (Nothing, _) -> Just "give the path of a shell script in the repository"
   _ -> Nothing
 
+-- | What becomes of a run the model asks for, as the description of
+-- @request_run@ and its answer say it.
+runNote :: Text
+runNote = "The run is queued: if it starts, the next pass reads its log with read_run_log and cites it with RUN_RESULT"
+
 -- | Ask the test environment to build, test or run the delivered code.
 requestRunTool :: Tool AgentState
 requestRunTool =
   toolOf
     "request_run"
-    ( "Build, test or run the delivered code in the test environment. Only the pass that gives the first verdicts asks for runs: in a later pass this tool refuses. The run is queued: if it starts, the next pass reads its log with read_run_log and cites it with RUN_RESULT. The templates:\n"
+    ( "Build, test or run the delivered code in the test environment. Only the pass that gives the first verdicts asks for runs: in a later pass this tool refuses. "
+        <> runNote
+        <> ". The templates:\n"
         <> describeTemplates
     )
     ["repo", "template", "args", "localnet", "env"]
@@ -170,7 +177,7 @@ requestRunTool =
         ( queueRun run state
         , object
             [ "run_id" .= queuedId run
-            , "note" .= ("The run is queued: if it starts, the next pass reads its log with read_run_log and cites it with RUN_RESULT; this pass cannot." :: Text)
+            , "note" .= (runNote <> "; this pass cannot.")
             ]
         )
     -- One NAME=VARIABLE pair of the env field.

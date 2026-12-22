@@ -8,6 +8,7 @@ module Dfreview.Agent.Tools.Answers
   , reportAnswer
   , checksAnswer
   , filesAnswer
+  , unreadRepository
   , searchAnswer
   , versionsAnswer
   , releasesAnswer
@@ -80,8 +81,12 @@ checksAnswer facts = object ["checks" .= map checkOf (factsChecks facts)]
 -- | The paths of a repository that start with the prefix.
 filesAnswer :: Sources -> Text -> Text -> Value
 filesAnswer sources repo prefix = case sourceFiles sources repo of
-  Nothing -> object ["error" .= ("the review read no repository named " <> repo)]
+  Nothing -> unreadRepository repo
   Just paths -> object ["repo" .= repo, "paths" .= [T.pack path | path <- paths, prefix `T.isPrefixOf` T.pack path]]
+
+-- | The answer about a repository whose files the review did not read.
+unreadRepository :: Text -> Value
+unreadRepository repo = object ["error" .= ("the review read no repository named " <> repo)]
 
 -- | The first 100 hits of a search, as one data block, with the id that names it.
 searchAnswer :: Text -> [Hit] -> Value

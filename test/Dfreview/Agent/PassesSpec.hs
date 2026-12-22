@@ -92,17 +92,17 @@ spec = do
       fmap (T.isInfixOf "no record") (runsFirst facts (deliveryCheck []) [queuedRun] [runRecord] standing) `shouldBe` Just False
 
     it "does not say that the builds ran when no run started" $
-      fmap (T.isInfixOf "has run this review's builds") (runsFirst facts (deliveryCheck []) [] [runRecord{recordLog = Nothing, recordExit = Nothing}] standing) `shouldBe` Just False
+      fmap (T.isInfixOf "has run this review's builds") (runsFirst facts (deliveryCheck []) [] [unstartedRun] standing) `shouldBe` Just False
 
     it "says that the builds ran when every run started" $
       fmap (T.isInfixOf "has run this review's builds") (runsFirst facts (deliveryCheck []) [queuedRun] [runRecord] standing) `shouldBe` Just True
 
     it "says that some of the builds ran when one did not start or came back with no record" $ do
-      fmap (T.isInfixOf "has run some of this review's builds") (runsFirst facts (deliveryCheck []) [] [runRecord, runRecord{recordId = "a2", recordLog = Nothing, recordExit = Nothing}] standing) `shouldBe` Just True
+      fmap (T.isInfixOf "has run some of this review's builds") (runsFirst facts (deliveryCheck []) [] [runRecord, unstartedRun] standing) `shouldBe` Just True
       fmap (T.isInfixOf "has run some of this review's builds") (runsFirst facts (deliveryCheck []) [queuedRun, queuedRun{queuedId = "a2"}] [runRecord] standing) `shouldBe` Just True
 
     it "asks for RUN_RESULT or RUN_LINES only of a run that started, and names one that did not start apart" $ do
-      let shown = runsFirst facts (deliveryCheck []) [] [runRecord, runRecord{recordId = "a2", recordLog = Nothing, recordExit = Nothing}] standing
+      let shown = runsFirst facts (deliveryCheck []) [] [runRecord, unstartedRun] standing
           parts = T.breakOn "The runs that did not start"
       fmap (T.isInfixOf "\n  a1: " . fst . parts) shown `shouldBe` Just True
       fmap (T.isInfixOf "\n  a2: " . fst . parts) shown `shouldBe` Just False
@@ -286,6 +286,10 @@ runRecord =
     , recordTests = Nothing
     , recordLog = Just (LogFile "a1.log" 2048 "digest")
     }
+
+-- | The record of a run that did not start: no exit and no log.
+unstartedRun :: RunRecord
+unstartedRun = notStarted{recordId = "a2"}
 
 -- | The facts of a review, of which runsFirst reads only the issue.
 facts :: Facts

@@ -124,7 +124,7 @@ refutePass root model budget caps transcript state
 investigateFirst :: Dfreview.Verify.Sources.Facts -> Text
 investigateFirst facts =
   T.unlines
-    [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
+    [ issueLine issue
     , "Items to judge: " <> T.intercalate ", " (map criterionId items) <> "."
     , "The criteria come from " <> sourceOf (contextSpec context) <> "."
     , "Start with read_milestone and get_code_checks."
@@ -133,6 +133,10 @@ investigateFirst facts =
     context = factsContext facts
     issue = contextIssue context
     items = specCriteria (contextSpec context)
+
+-- | The first line of a pass's first message: the milestone issue's number and title.
+issueLine :: IssueRef -> Text
+issueLine issue = "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
 
 sourceOf :: Spec -> Text
 sourceOf spec = case specSource spec of
@@ -155,7 +159,7 @@ runsFirst
 runsFirst _ _ [] [] _ = Nothing
 runsFirst facts checks queued runs standing =
   Just . T.unlines $
-    ( ["Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."]
+    ( [issueLine issue]
         <> ["The test environment has run " <> (if null unstarted && null unrecorded then "" else "some of ") <> "this review's builds and tests." | not (null started)]
         <> ["The code checks (get_code_checks; cite them as CODE_CHECK):"]
         <> [ "  " <> findingId check <> " " <> checkSubject check <> ": " <> statusWord (checkStatus check)
@@ -163,9 +167,9 @@ runsFirst facts checks queued runs standing =
            ]
         <> ["The runs, this review's own and the ones you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):" | not (null started)]
         <> ["  " <> recordLine run | run <- started]
-        <> ["The runs that did not start, so with no result or log (for an item that rests on one, cite a NOT_VERIFIABLE claim RUN_NOT_AVAILABLE):" | not (null unstarted)]
+        <> ["The runs that did not start" <> noResult | not (null unstarted)]
         <> ["  " <> recordLine run | run <- unstarted]
-        <> ["The runs you asked for that came back with no record, so with no result or log (for an item that rests on one, cite a NOT_VERIFIABLE claim RUN_NOT_AVAILABLE):" | not (null unrecorded)]
+        <> ["The runs you asked for that came back with no record" <> noResult | not (null unrecorded)]
         <> ["  " <> queuedLine run | run <- unrecorded]
         <> ["The verdicts the earlier pass gave, which stand unless a run changes them:"]
         <> ["  " <> standingLine v | v <- Map.elems standing]
@@ -175,6 +179,8 @@ runsFirst facts checks queued runs standing =
     issue = contextIssue context
     (started, unstarted) = partition runStarted runs
     unrecorded = [run | run <- queued, queuedId run `notElem` map recordId runs]
+    -- how the heading of runs with nothing to cite ends
+    noResult = ", so with no result or log (for an item that rests on one, cite a NOT_VERIFIABLE claim RUN_NOT_AVAILABLE):"
 
 statusWord :: Status -> Text
 statusWord = \case
@@ -216,6 +222,7 @@ recordLine run =
 queuedLine :: QueuedRun -> Text
 queuedLine run = queuedId run <> ": " <> either id id (templateCommand (queuedTemplate run) (queuedArgs run)) <> " on " <> queuedRepo run
 
+-- | A verdict in one line: its item, the verdict and its reason.
 standingLine :: ItemVerdict -> Text
 standingLine verdict =
   verdictItem verdict <> ": " <> verdictWord (verdictVerdict verdict) <> " — " <> verdictReason verdict
@@ -228,7 +235,7 @@ refuteFirst
   -> Text
 refuteFirst facts claims verdicts =
   T.unlines
-    ( [ "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
+    ( [ issueLine issue
       , "The verdicts to check, with the claims they cite. Confirm the ones that stand with confirm_verdict, and revise the rest with revise_verdict. Then call finish."
       ]
         <> [verdictLine claims v | v <- Map.elems verdicts]
@@ -239,7 +246,7 @@ refuteFirst facts claims verdicts =
 verdictLine :: Map Text VerifiedClaim -> ItemVerdict -> Text
 verdictLine claims verdict =
   T.unlines
-    [ verdictItem verdict <> ": " <> verdictWord (verdictVerdict verdict) <> " — " <> verdictReason verdict
+    [ standingLine verdict
     , "  claims: " <> T.intercalate ", " (map claimLine (verdictClaims verdict))
     ]
   where
