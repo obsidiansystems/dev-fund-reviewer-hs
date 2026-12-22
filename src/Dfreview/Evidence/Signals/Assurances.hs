@@ -71,12 +71,12 @@ auditWordsPattern = regexI "\\b(audit\\w*|auditors?)\\b"
 
 -- | The adopters' party IDs, the adopters with links, a link to a comment
 -- on an issue, or a comment another account posted on the issue before
--- the report. Where the criteria count apps or validators, only party IDs
--- do.
+-- the report. Where the criteria count two or more apps or validators,
+-- only party IDs do.
 adopters :: Facts -> Answer
 adopters facts
   | givesPartyIds text = Yes "party IDs"
-  | criteriaCountApps facts = No "The criteria count apps or validators, and no party ID is given for them."
+  | criteriaCountApps facts = No "The criteria count apps or validators, and fewer than two party IDs are given for them."
   | hasLinkedAdopters = Yes "the adopters, with links"
   | matches commentLinkPattern text = Yes "a link to a comment on an issue"
   | not (null (contextOthers (factsContext facts))) = Yes "comments on the issue by other accounts"

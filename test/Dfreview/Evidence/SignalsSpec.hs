@@ -356,7 +356,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     deploymentUrl criterion body = signal SignalDeploymentUrl (factsOf (reviewOf [criterion] body []) [])
     nodeSteps body = signal SignalNodeSteps (factsOf (reviewOf [] body []) [])
     adopters criteria body = signal SignalAdopters (factsOf (reviewOf criteria body []) [])
-    noParty = No "The criteria count apps or validators, and no party ID is given for them."
+    noParty = No "The criteria count apps or validators, and fewer than two party IDs are given for them."
     -- the adopters of a report that links two Featured Apps, after these later comments
     appsAfterLater bodies = signal SignalAdopters (factsOf (reviewOf ["At least 5 Featured Apps use the SDK."] "Featured Apps using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []){contextLater = zipWith commentOf [2 ..] bodies} [])
 
