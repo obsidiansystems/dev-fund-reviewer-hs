@@ -284,6 +284,11 @@ logCapBytes = 16 * 1024 * 1024
 runDockerWithEnv :: Commands -> [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
 runDockerWithEnv commands = commandsDocker commands logCapBytes
 
+-- | The result of a command that its time limit ended: exit code 124, as in
+-- 'Dfreview.Process.run', and that the limit ended it.
+atTimeLimit :: (Maybe Int, Bool)
+atTimeLimit = (Just 124, True)
+
 -- | 'runDockerWithEnv' with the most bytes of output its log keeps.
 --
 -- The command's output and errors share one pipe, which a second thread
@@ -324,7 +329,7 @@ runDockerCapped cap environment args seconds logFile = do
               ended <- timeout (30 * 1_000_000) (waitForProcess process)
               when (isNothing ended) (getPid process >>= mapM_ (signalProcess sigKILL))
               _ <- waitForProcess process
-              pure (Just 124, True)
+              pure atTimeLimit
         wait copier
         pure result
     exitOf = \case
@@ -344,7 +349,7 @@ runOrKill commands limits container seconds logFile =
     finished <- timeout (seconds * 1_000_000) (wait running)
     case finished of
       Just result -> pure result
-      Nothing -> killUntilEnded running >> pure (Just 124, True)
+      Nothing -> killUntilEnded running >> pure atTimeLimit
   where
     logCap = containerLogMiB limits * 1024 * 1024
     name = T.unpack (containerName container)
