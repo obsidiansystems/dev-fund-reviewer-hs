@@ -25,7 +25,7 @@ import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, captures, matches, regex)
-import Dfreview.Sandbox.Output.Counts (testCounts)
+import Dfreview.Sandbox.Output.Counts (clean, testCounts)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 
@@ -187,7 +187,10 @@ classify fetch test = case test of
     | otherwise ->
         (Unverified, "the run's command did not end cleanly, for a reason the log does not show: " <> failLine logText)
     where
-      logText = phaseLog outcome
+      -- without the codes that colour it, as its tests are counted: a code
+      -- hides a compiler's error or a tool's warning, and the cut of a quoted
+      -- line could leave one without its end before the words that follow
+      logText = clean (phaseLog outcome)
       counts = testCounts logText
       failedTests = maybe 0 testsFailed counts
       killed = phaseOomKilled outcome
@@ -239,11 +242,12 @@ fetchFailed fetch why
   | phaseExit fetch == Just 127 =
       (Unverified, "the test environment's image does not have a tool the fetch needs" <> refused)
   | phaseOomKilled fetch = (Unverified, "the fetch was stopped when it used all the memory one container has" <> refused)
-  | Just line <- toolchainTooOld (phaseLog fetch) = (Unverified, needsNewerToolchain line <> refused)
-  | Just line <- firstError jvmErrors (linesOf (phaseLog fetch)) = (Fail, notCompiled line <> refused)
+  | Just line <- toolchainTooOld logText = (Unverified, needsNewerToolchain line <> refused)
+  | Just line <- firstError jvmErrors (linesOf logText) = (Fail, notCompiled line <> refused)
   | Just names <- hosts = (Unverified, "the fetch needed " <> names <> ", which is not an approved package source")
-  | otherwise = (Unverified, "the fetch failed, so " <> why <> ": " <> failLine (phaseLog fetch))
+  | otherwise = (Unverified, "the fetch failed, so " <> why <> ": " <> failLine logText)
   where
+    logText = clean (phaseLog fetch)
     -- the hosts the proxy refused, if it refused any
     hosts = if null (phaseRefused fetch) then Nothing else Just (T.intercalate ", " (phaseRefused fetch))
     refused = maybe "" ("; the proxy refused " <>) hosts

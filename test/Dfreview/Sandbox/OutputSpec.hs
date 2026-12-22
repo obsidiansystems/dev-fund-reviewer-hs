@@ -174,6 +174,16 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 2 "npm warn EBADENGINE Unsupported engine {\nsrc/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'."
         `shouldBe` (Fail, "the delivered code did not compile: src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.")
 
+    it "reads a log without the codes that colour it, for a compiler's error, for a build tool's warning and for the line it quotes" $ do
+      let failure = "error " <> T.replicate 192 "x"
+      ended 2 "\ESC[96msrc/client.ts\ESC[0m:\ESC[93m12\ESC[0m:\ESC[93m5\ESC[0m - \ESC[91merror\ESC[0m\ESC[90m TS2322: \ESC[0mType 'string' is not assignable to type 'number'."
+        `shouldBe` (Fail, "the delivered code did not compile: src/client.ts:12:5 - error TS2322: Type 'string' is not assignable to type 'number'.")
+      classify fetched{phaseExit = Just 1, phaseLog = "[\ESC[1;33mWARNING\ESC[m] /w/src/src/main/java/App.java:[12,5] unchecked cast\n[\ESC[1;31mERROR\ESC[m] Could not resolve dependencies for project com.acme:b:jar:1.0"} Nothing
+        `shouldBe` (Unverified, "the fetch failed, so its dependencies could not be fetched: [ERROR] Could not resolve dependencies for project com.acme:b:jar:1.0")
+      -- the cut at 200 characters would fall inside the code
+      killed 1 (failure <> "\ESC[31m!\nTests:       1 failed, 1 total")
+        `shouldBe` (Fail, "the project's own tests failed: " <> failure <> "!; docker killed a process of the run for its memory")
+
     it "does not blame the delivery when the log shows no cause" $
       fst (ended 1 "connecting to localhost:5012\nconnection refused") `shouldBe` Unverified
 
