@@ -48,17 +48,13 @@ withTwins numbers frame ledger = Set.toAscList out
   where
     want = Set.fromList numbers
     frameKeys = Set.fromList [k | i <- frameIssues frame, Set.member (frameIssueNumber i) want, Just k <- [frameIssueMilestone i]]
-    keyed =
-      [ (entryMilestone e, maybeToList (entryIssue e) <> fromMaybe [] (entryIssues e) <> fromMaybe [] (entryVia e))
-      | e <- concatMap (fromMaybe [] . categoryEntries) (Map.elems (ledgerCategories ledger))
-      , Just _ <- [entryMilestone e]
-      ]
-    ledgerKeys = Set.fromList [k | (Just k, ns) <- keyed, any (`Set.member` want) ns]
+    keyed = keyedEntries ledger
+    ledgerKeys = Set.fromList [k | (k, ns) <- keyed, any (`Set.member` want) ns]
     keys = frameKeys <> ledgerKeys
     out = Set.union want (Set.fromList extra)
     extra =
       [frameIssueNumber i | i <- frameIssues frame, Just k <- [frameIssueMilestone i], Set.member k keys]
-        <> concat [ns | (Just k, ns) <- keyed, Set.member k keys]
+        <> concat [ns | (k, ns) <- keyed, Set.member k keys]
 
 -- | The milestone key of an issue, which its twins share: the frame's, or
 -- else that of a ledger entry that names the issue, as 'withTwins' reads
@@ -67,12 +63,16 @@ milestoneKey :: Frame -> Ledger -> Int -> Maybe Text
 milestoneKey frame ledger n = listToMaybe (inFrame <> named)
   where
     inFrame = [k | i <- frameIssues frame, frameIssueNumber i == n, Just k <- [frameIssueMilestone i]]
-    named =
-      [ k
-      | e <- concatMap (fromMaybe [] . categoryEntries) (Map.elems (ledgerCategories ledger))
-      , Just k <- [entryMilestone e]
-      , n `elem` maybeToList (entryIssue e) <> fromMaybe [] (entryIssues e) <> fromMaybe [] (entryVia e)
-      ]
+    named = [k | (k, ns) <- keyedEntries ledger, n `elem` ns]
+
+-- | The milestone keys that ledger entries give, each with every issue its
+-- entry names.
+keyedEntries :: Ledger -> [(Text, [Int])]
+keyedEntries ledger =
+  [ (k, maybeToList (entryIssue e) <> fromMaybe [] (entryIssues e) <> fromMaybe [] (entryVia e))
+  | e <- concatMap (fromMaybe [] . categoryEntries) (Map.elems (ledgerCategories ledger))
+  , Just k <- [entryMilestone e]
+  ]
 
 -- | The draw, as @eval/heldout.json@ holds it.
 data HeldOut = HeldOut

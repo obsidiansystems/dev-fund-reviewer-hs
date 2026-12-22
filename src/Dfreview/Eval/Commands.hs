@@ -202,10 +202,11 @@ runScore runsDir sheetsDir out = do
       weights = Weights{weightsAccepted = length (poolAccepted p), weightsSentBack = length (poolSentBack p)}
   dirs <- subdirs runsDir
   scored <- forM dirs (scoreOne frame ledger sheetsDir)
-  forM_ (sameIssueProblems [m | (_, _, m) <- scored]) (fail . T.unpack)
+  let runs = [m | (_, _, m) <- scored]
+  forM_ (sameIssueProblems runs) (fail . T.unpack)
   heldOut <- heldOutNumbers
   let scores = [score | (score, _, _) <- scored]
-      made = composition (ownGrantIssues ledger) (teamIssues ledger) heldOut [m | (_, _, m) <- scored]
+      made = composition (ownGrantIssues ledger) (teamIssues ledger) heldOut runs
       m1 = countedLines made [(m, counts) | (_, Just counts, m) <- scored]
       -- a run with no second sheet at all is the held-out evaluation, not the measurement
       revealed = any (\(_, counts, _) -> isJust counts) scored

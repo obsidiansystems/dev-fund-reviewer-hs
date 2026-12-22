@@ -18,7 +18,7 @@ module Dfreview.Eval.Composition
 
 import Data.Aeson (FromJSON (..), ToJSON (..), decodeStrict', genericParseJSON, genericToJSON)
 import Data.Function (on)
-import Data.List (nubBy, sort, sortOn)
+import Data.List (nubBy, partition, sort, sortOn)
 import Data.Maybe (isJust, isNothing)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -90,10 +90,10 @@ meetsComposition = null . compositionProblems
 composition :: Set Int -> Set Int -> Maybe (Set Int) -> [Measured] -> Composition
 composition own teams heldOut measured =
   Composition
-    { compositionOwn = ownScored
+    { compositionOwn = issuesOf ownScored
     , compositionOther = other
     , compositionLocalnet = localnet
-    , compositionNotCounted = sort (notCounted <> notByOutsider <> twins)
+    , compositionNotCounted = issuesOf (notCounted <> notByOutsider <> twins)
     , compositionUnrevealed = unrevealed
     , compositionProblems =
         [ "This milestone's own delivery is not among the scored milestones."
@@ -132,26 +132,29 @@ composition own teams heldOut measured =
     }
   where
     scored = [m | m <- measured, measuredRevealed m]
-    unrevealed = sort [measuredIssue m | m <- measured, not (measuredRevealed m)]
+    unrevealed = issuesOf [m | m <- measured, not (measuredRevealed m)]
     isOwn n = n `Set.member` own
     excluded n = maybe False (Set.member n) heldOut || (n `Set.member` teams && not (isOwn n))
-    ownScored = sort [measuredIssue m | m <- scored, isOwn (measuredIssue m)]
+    (ownScored, notOwn) = partition (isOwn . measuredIssue) scored
+    (notCounted, allowed) = partition (excluded . measuredIssue) notOwn
     -- the proposal counts no run that either team's staff started, and a
     -- run that names nobody cannot show that no staff started it
     byOutsider m = isJust (measuredStarter m) && not (measuredTeamStaff m)
-    countable = [m | m <- scored, not (isOwn (measuredIssue m)), not (excluded (measuredIssue m)), byOutsider m]
+    (countable, notByOutsider) = partition byOutsider allowed
     -- one issue stands for each milestone: one with LocalNet steps where
     -- there is one, so that the milestone keeps them
     counted = nubBy ((==) `on` milestoneOf) (sortOn (\m -> (not (measuredLocalnet m), measuredIssue m)) countable)
     milestoneOf m = maybe (Left (measuredIssue m)) Right (measuredMilestone m)
-    twins = sort [measuredIssue m | m <- countable, measuredIssue m `notElem` map measuredIssue counted]
-    other = sort (map measuredIssue counted)
-    localnet = sort [measuredIssue m | m <- counted, measuredLocalnet m]
-    notCounted = sort [measuredIssue m | m <- scored, not (isOwn (measuredIssue m)), excluded (measuredIssue m)]
-    notByOutsider = sort [measuredIssue m | m <- scored, not (isOwn (measuredIssue m)), not (excluded (measuredIssue m)), not (byOutsider m)]
-    notCounting ns why = [numbers ns <> " " <> (if length ns == 1 then "does" else "do") <> " not count: " <> why <> "." | not (null ns)]
+    twins = [m | m <- countable, measuredIssue m `notElem` other]
+    other = issuesOf counted
+    localnet = issuesOf [m | m <- counted, measuredLocalnet m]
+    notCounting ms why = [numbers (issuesOf ms) <> " " <> (if length ms == 1 then "does" else "do") <> " not count: " <> why <> "." | not (null ms)]
     wasWere n = if n == 1 then "was" else "were"
     numbers ns = (if length ns == 1 then "Issue " else "Issues ") <> T.intercalate ", " (map (\n -> "#" <> T.pack (show n)) ns)
+
+-- | The issues of runs, the lowest number first.
+issuesOf :: [Measured] -> [Int]
+issuesOf = sort . map measuredIssue
 
 -- | Of the runs, each with its lines' counts, the counts the Milestone 1
 -- total adds up: those of the milestones the measurement counts.
@@ -168,7 +171,7 @@ sameIssueProblems runs =
   , n == next
   ]
   where
-    issues = sort (map measuredIssue runs)
+    issues = issuesOf runs
 
 -- | Whether a test host's result shows a step that ran on a LocalNet: a
 -- run on that network that started and ended as a pass or a failure. A

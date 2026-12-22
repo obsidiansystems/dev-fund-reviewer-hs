@@ -6,6 +6,10 @@ import Dfreview.Eval.Run
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..))
 import Test.Hspec
 
+-- | The record of a run folder.
+recordIn :: FilePath -> IO EvalRecord
+recordIn dir = readRecord dir >>= either (fail . T.unpack) pure
+
 spec :: Spec
 spec = describe "Dfreview.Eval.Run" $ do
   it "gives the issue and the cutoff of a record" $ do
@@ -25,12 +29,12 @@ spec = describe "Dfreview.Eval.Run" $ do
 
   it "reads the verdicts the comment posts" $ do
     -- the verify job posted as Can't verify a Met the refute pass never reached
-    rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+    rec <- recordIn "test/fixtures/eval-run"
     map verdictVerdict . assessmentVerdicts <$> recordAssessment rec `shouldBe` Just [CannotVerify]
 
   it "takes a start that does not record whether staff of either team started the run as one that cannot show that none did" $ do
     -- the fixture's start was written before the start recorded it
-    rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+    rec <- recordIn "test/fixtures/eval-run"
     recordTeamStaff rec `shouldBe` True
 
   describe "cutoffProblem" $ do

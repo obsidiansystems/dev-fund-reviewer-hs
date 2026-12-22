@@ -267,7 +267,7 @@ runInfo facts request =
     { runTrigger = requestTrigger request
     , runMode = requestMode request
     , runStarter = requestStarter request
-    , runTeamStaff = Just (maybe False (startFactsTeamStaff facts) (requestStarter request))
+    , runTeamStaff = Just (startedByStaff facts (requestStarter request))
     , runForce = requestForce request
     , runCharged = requestCharged request
     , runCommentId = requestCommentId request
@@ -283,7 +283,7 @@ dispatchRunInfo facts =
     , runTrigger = optTrigger options
     , runMode = optMode options
     , runStarter = optActor options
-    , runTeamStaff = Just (maybe False (startFactsTeamStaff facts) (optActor options))
+    , runTeamStaff = Just (startedByStaff facts (optActor options))
     , runForce = False
     , runCharged = False
     , runCommentId = optComment options
@@ -291,6 +291,11 @@ dispatchRunInfo facts =
     }
   where
     options = startFactsOptions facts
+
+-- | Whether the Fund's lists make a run's starter staff of either team. A
+-- run that names nobody, such as the daily pass's, has no such starter.
+startedByStaff :: StartFacts -> Maybe Text -> Bool
+startedByStaff facts = maybe False (startFactsTeamStaff facts)
 
 -- | The state with the report authors this run links added to its links.
 linkedState :: StartFacts -> [Text] -> BotState

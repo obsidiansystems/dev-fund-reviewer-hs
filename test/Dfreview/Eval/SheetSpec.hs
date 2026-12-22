@@ -70,6 +70,10 @@ record =
     , recordError = Nothing
     }
 
+-- | The record of the run folder in the fixtures.
+fixtureRecord :: IO EvalRecord
+fixtureRecord = readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+
 -- | Where the grader published step 1's hash, the day before the reveals
 -- below.
 published :: Publication
@@ -153,7 +157,7 @@ spec = describe "Dfreview.Eval.Sheet" $ do
 
   describe "blindSheet" $
     it "lists the criteria the run read, so that each pairs with the run's verdict on it" $ do
-      rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+      rec <- fixtureRecord
       input <- either (fail . T.unpack) pure (blindInputOf rec)
       let blank = blindSheet "00" input (Just Accepted) []
       [(criterionScoreId c, criterionScoreBot c) | c <- milestoneScoreCriteria (scoreMilestone blank rec)] `shouldBe` [("A1", OutcomeCannotVerify)]
@@ -223,7 +227,7 @@ spec = describe "Dfreview.Eval.Sheet" $ do
                    ]
 
     it "shows under EC-G2 each criterion with no evidence, and an item asked only for criteria whose evidence went to the committee as Can't verify" $ do
-      rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+      rec <- fixtureRecord
       let checked ident state = CheckedItem{checkedId = ident, checkedTitle = "Evidence", checkedState = state, checkedBlocks = True, checkedWhy = Just "None is given", checkedAsk = "Give it."}
           none = CriterionEvidence{criterionEvidenceItem = "A1", criterionEvidenceState = NoEvidence, criterionEvidenceWhy = Just "the report gives only a statement for it"}
           gaps = rec{recordEvidence = (\e -> e{evidenceCompleteness = (evidenceCompleteness e){completenessItems = [checked "EC-G2" Missing, checked "EC-08" CantVerify], completenessCriteria = [none]}}) <$> recordEvidence rec}
@@ -234,7 +238,7 @@ spec = describe "Dfreview.Eval.Sheet" $ do
                    ]
 
     it "shows an item's title and words, and a criterion's words, escaped as the comment shows them" $ do
-      rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+      rec <- fixtureRecord
       let item = CheckedItem{checkedId = "EC-G2", checkedTitle = "Evidence *each*", checkedState = Missing, checkedBlocks = True, checkedWhy = Just "It names a_b <here>.", checkedAsk = "Give it."}
           none = CriterionEvidence{criterionEvidenceItem = "A1", criterionEvidenceState = NoEvidence, criterionEvidenceWhy = Just "only <b>"}
           marked = rec{recordEvidence = (\e -> e{evidenceCompleteness = (evidenceCompleteness e){completenessItems = [item], completenessCriteria = [none]}}) <$> recordEvidence rec}
@@ -246,7 +250,7 @@ spec = describe "Dfreview.Eval.Sheet" $ do
       [botLineId l | l <- botLines noReport, botLineKind l == EvidenceLine] `shouldBe` []
 
     it "shows a gate and a check in the words of the comment's line after its id, escaped as the comment shows them, and a check after the headings it stands under" $ do
-      rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+      rec <- fixtureRecord
       let vote = GateResult{gateId = "open-vote", gateTitle = "Vote", gateLevel = GatePass, gateSummary = "The vote passed (60.00% in favor).", gateLinks = [GateLink{gateLinkUrl = "https://example.test/vote", gateLinkLabel = "vote result"}]}
           check status subject = Check{checkRule = "MS-REF", checkStatus = status, checkSubject = subject, checkDetail = "tag v1 is at a_b", checkSeverity = Minor, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing}
           gated = rec{recordChecks = (\c -> c{checksGates = [vote], checksChecks = [check Fail "acme/tool", check Unverified "acme/app", check Pass "acme/lib"]}) <$> recordChecks rec}
@@ -259,7 +263,7 @@ spec = describe "Dfreview.Eval.Sheet" $ do
 
     it "writes for the tests' data the line of each kind that eval/GRADER.md shows" $ do
       page <- TIO.readFile "eval/GRADER.md"
-      rec <- readRecord "test/fixtures/eval-run" >>= either (fail . T.unpack) pure
+      rec <- fixtureRecord
       let gate = GateResult{gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}
           passed = Check{checkRule = "MS-LICENSE", checkStatus = Pass, checkSubject = "acme/widget", checkDetail = "LICENSE is in acme/widget at a1b2c3d4e5f6.", checkSeverity = Info, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing}
           gated = rec{recordChecks = (\c -> c{checksGates = [gate], checksChecks = [passed]}) <$> recordChecks rec}
