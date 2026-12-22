@@ -55,10 +55,7 @@ spec = do
     it "accepts LOCALNET_FAILED with a run that is not Observed" $
       verdict CannotVerify [localnetClaim, statedRunClaim] `shouldBe` Right ()
 
-    it "refuses a heads-up without what was checked" $
-      checkVerdict criteria claims ((item HeadsUp [claimId reportClaim]){verdictChecked = Nothing}) `shouldSatisfy` refused
-
-    it "names the field checked when a heads-up does not say what was checked" $
+    it "refuses a heads-up without what was checked, and names the field checked" $
       checkVerdict criteria claims ((item HeadsUp [claimId reportClaim]){verdictChecked = Nothing})
         `shouldBe` Left "a heads-up says what the review looked at: give checked"
 

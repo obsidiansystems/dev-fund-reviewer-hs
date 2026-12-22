@@ -119,10 +119,7 @@ spec = do
       fmap (T.isInfixOf "\n  a2: " . snd . parts) shown `shouldBe` Just True
 
   describe "runsRefusal" $ do
-    it "refuses a verdict change that cites no run" $
-      runsRefusal checks claims standing (revised [claimId observed]) `shouldSatisfy` refused
-
-    it "asks for the RUN_RESULT or RUN_LINES claim a change rests on" $
+    it "refuses a verdict change that cites no run, and asks for the RUN_RESULT or RUN_LINES claim it rests on" $
       runsRefusal checks claims standing (revised [claimId observed])
         `shouldBe` Just "this pass sets again only a verdict that the runs change, and D1 has a verdict: cite the RUN_RESULT or RUN_LINES claim the change rests on, or for cannot_verify a NOT_VERIFIABLE claim RUN_NOT_AVAILABLE, or leave it as it is"
 
@@ -163,11 +160,6 @@ spec = do
     it "refuses in the runs pass a verdict change that cites no run" $ do
       state <- callSetVerdict runsTools (stateWith standing) (revised [claimId observed])
       fmap verdictVerdict (Map.lookup "D1" (agentVerdicts state)) `shouldBe` Just Met
-
-refused :: Maybe Text -> Bool
-refused = \case
-  Just _ -> True
-  Nothing -> False
 
 criteria :: [Criterion]
 criteria =
