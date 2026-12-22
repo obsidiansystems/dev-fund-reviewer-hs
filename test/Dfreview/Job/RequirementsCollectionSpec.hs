@@ -54,7 +54,7 @@ emptySpec =
     , specCriteria = []
     , specNotJudged = []
     , specProposal = Nothing
-    , specChampionLine = Nothing
+    , specChampionLines = []
     , specOrganization = Nothing
     , specNotes = []
     }

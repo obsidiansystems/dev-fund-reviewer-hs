@@ -19,7 +19,7 @@ import Dfreview.Spec.Milestone (Reading (..), bodyReading, milestoneReading, rea
 import Dfreview.Spec.Notes (NotJudged (..), linesText)
 import Dfreview.Spec.Page (Page, pageOf)
 import Dfreview.Spec.Proposal (Loaded (..), ReadResult (..), readProposal)
-import Dfreview.Spec.Proposal.File (fieldValue)
+import Dfreview.Spec.Proposal.File (championLines, fieldValue)
 import Dfreview.Spec.Reference (proposalPrs)
 import Dfreview.Spec.Sections (Layout, Section (..), layoutOf)
 import Dfreview.Spec.Title (MilestoneRef (..), milestoneOf)
@@ -128,7 +128,7 @@ fromProposal pr tie notes number =
     , specCriteria = criteria
     , specNotJudged = map notJudgedText (readingNotJudged reading)
     , specProposal = Just proposal
-    , specChampionLine = champion
+    , specChampionLines = champion
     , specOrganization = organization
     , specNotes = sourceNote <> countNote criteria "The section and the proposal's acceptance criteria give " <> readingNotes reading <> notes
     }
@@ -145,7 +145,7 @@ fromProposal pr tie notes number =
     reading = milestoneReading (tiePage tie) (tieLayout tie) (tieFound tie)
     criteria = readingCriteria reading
     merged = isMerged proposal0
-    champion = if merged then fieldValue "Champion" text else Nothing
+    champion = if merged then championLines text else []
     organization = if merged then fieldValue "Organization" text else Nothing
 
     path = T.pack (proposalPath proposal0)
@@ -175,7 +175,7 @@ fromIssue reason number body =
     , specCriteria = criteria
     , specNotJudged = []
     , specProposal = Nothing
-    , specChampionLine = Nothing
+    , specChampionLines = []
     , specOrganization = Nothing
     , specNotes =
         ["The criteria are read from the issue body, because " <> reason <> "."]

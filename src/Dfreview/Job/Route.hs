@@ -50,15 +50,15 @@ routeJob root gh = do
   let botLogin = botLoginFor slug
       runsPerDay = reviewRunsPerDay (limitsReview limits)
   if name == "schedule"
-    then routeDaily gh now botLogin label runsPerDay
+    then routeDaily root gh now botLogin label runsPerDay
     else case eventOf name value of
       Nothing -> writeOutputs [] []
-      Just event -> routeEvent gh now botLogin label runsPerDay event
+      Just event -> routeEvent root gh now botLogin label runsPerDay event
 
 -- | Decide one event and write what it starts.
-routeEvent :: GitHub -> UTCTime -> Text -> Text -> Int -> Event -> IO ()
-routeEvent gh now botLogin label runsPerDay event = do
-  facts <- readFacts gh (factOptions (eventIssueNumber event) now botLogin label runsPerDay)
+routeEvent :: Root -> GitHub -> UTCTime -> Text -> Text -> Int -> Event -> IO ()
+routeEvent root gh now botLogin label runsPerDay event = do
+  facts <- readFacts root gh (factOptions (eventIssueNumber event) now botLogin label runsPerDay)
   let who = factsWho facts
       decision = decide who event
       runs = [runValue (whoIssue who) start | Start start <- [decision]]
@@ -67,9 +67,9 @@ routeEvent gh now botLogin label runsPerDay event = do
 -- | The daily pass: open milestone issues of the Fund's repository that
 -- changed in the last 48 hours, each decided by 'dailyDecision'. At most 50
 -- runs, as the dispatch job's checks allow.
-routeDaily :: GitHub -> UTCTime -> Text -> Text -> Int -> IO ()
-routeDaily gh now botLogin label runsPerDay = do
-  lists <- readLists gh
+routeDaily :: Root -> GitHub -> UTCTime -> Text -> Text -> Int -> IO ()
+routeDaily root gh now botLogin label runsPerDay = do
+  lists <- readLists root gh
   let since = addUTCTime (-(48 * 3600)) now
   issues <- listIssues gh since
   let candidates = [issue | issue <- issues, isMilestoneIssue issue, issueUpdatedAt issue >= since]
@@ -166,9 +166,9 @@ readPayload (Just path) = do
   bytes <- BL.readFile path
   either (fail . ("the event payload could not be read: " <>)) pure (Aeson.eitherDecode bytes)
 
-readLists :: GitHub -> IO FundLists
-readLists gh = do
-  lists <- loadFundLists gh
+readLists :: Root -> GitHub -> IO FundLists
+readLists root gh = do
+  lists <- loadFundLists root gh
   either (fail . T.unpack) pure lists
 
 -- | Open issues of the Fund's repository, newest change first.

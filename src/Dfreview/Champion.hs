@@ -8,6 +8,7 @@ module Dfreview.Champion
   , assigneeChampions
   ) where
 
+import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -34,16 +35,21 @@ findChampions gh people grantees spec =
         answer <- getPull gh fundRepo (proposalPr proposal)
         pure (assigneeChampions people grantees (proposalAuthor proposal) (either (const []) pullAssignees answer))
 
--- | The rule, without the read of the proposal PR's assignees.
+-- | The rule, without the read of the proposal PR's assignees. Each statement
+-- of the champion field is read on its own and the logins they give are
+-- combined, because both rules match one statement: rule (a) takes the
+-- @\@logins@ written in it, and rule (b) matches the name it gives when it
+-- writes none. Read together, "Alice Smith, Alice Smith (SIG lead)" is a name
+-- no reviewer has, and a proposal that states its champion twice has none.
 championOf :: People -> [Text] -> Spec -> Maybe [Text]
-championOf people _grantees spec = case specChampionLine spec of
-  Nothing -> Nothing
-  Just line ->
-    let lineMentions = [login | login <- mentions line, not (isBotLogin login)]
-     in case (lineMentions, nameLogin people line) of
-          ([], Nothing) -> Nothing
-          ([], Just login) -> Just [login]
-          (logins, _) -> Just logins
+championOf people _grantees spec = case logins of
+  [] -> Nothing
+  _ -> Just logins
+  where
+    logins = nubOrd (concatMap stated (specChampionLines spec))
+    stated line = case [login | login <- mentions line, not (isBotLogin login)] of
+      [] -> maybe [] pure (nameLogin people line)
+      mentioned -> mentioned
 
 -- | The listed reviewer whose name the Champion line gives, when exactly
 -- one has it. A name of one word, as a login alone is, names nobody.

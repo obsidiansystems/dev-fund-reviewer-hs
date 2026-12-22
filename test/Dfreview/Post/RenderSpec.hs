@@ -66,7 +66,7 @@ specification =
     , specCriteria = [criterion "A1" "The tool runs.", criterion "A2" "Errors are explained."]
     , specNotJudged = ["D9"]
     , specProposal = Nothing
-    , specChampionLine = Nothing
+    , specChampionLines = []
     , specOrganization = Nothing
     , specNotes = []
     }

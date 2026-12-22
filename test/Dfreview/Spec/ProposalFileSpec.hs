@@ -1,7 +1,9 @@
 module Dfreview.Spec.ProposalFileSpec (spec) where
 
+import Data.Aeson (eitherDecodeStrict)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding (encodeUtf8)
 import Dfreview.Spec.Proposal.File
 import Test.Hspec
 
@@ -11,6 +13,50 @@ spec = describe "Dfreview.Spec.Proposal.File" $ do
   it "reads the Champion and Organization fields of this grant's proposal" $ do
     fieldValue "Champion" text `shouldBe` Just "Shaul Kfir, Digital Asset"
     fieldValue "Organization" text `shouldBe` Just "Obsidian Systems and FTP"
+
+  -- A co-champion who reviews a delivery reviews it as a champion, so both
+  -- lines name champions: a proposal that names them apart must not read as
+  -- naming nobody but the first.
+  it "names a proposal's co-champions among its champions" $ do
+    championLines
+      ( T.unlines
+          [ "- **Champion:** Akshay Sinha, Alpend ([@akshaysinha100](https://github.com/akshaysinha100))"
+          , "- **Co-Champions:** Tobias von Vignau, Digital Asset ([@VinyoDA](https://github.com/VinyoDA))"
+          ]
+      )
+      `shouldBe` [ "Akshay Sinha, Alpend (@akshaysinha100)"
+                 , "Tobias von Vignau, Digital Asset (@VinyoDA)"
+                 ]
+
+  it "reads the plural Champions field of the pull request template, and gives one line when two fields agree" $ do
+    championLines "**Champions:** Akshay Sinha ([@akshaysinha100](https://github.com/akshaysinha100)), Tobias von Vignau ([@VinyoDA](https://github.com/VinyoDA))\n\n"
+      `shouldBe` ["Akshay Sinha (@akshaysinha100), Tobias von Vignau (@VinyoDA)"]
+    championLines "**Champion:** Shaul Kfir, Digital Asset\n\n**Champions:** Shaul Kfir, Digital Asset\n"
+      `shouldBe` ["Shaul Kfir, Digital Asset"]
+
+  it "names no champion for a proposal that names none" $ do
+    championLines "**Champion:**\n\n**Organization:** Obsidian Systems and FTP\n" `shouldBe` []
+
+  -- An amended proposal states the field twice: a table row with names and no
+  -- logins, and prose lines with the logins. Every place it is stated is read,
+  -- or a champion named in only one of the two is lost.
+  it "keeps every champion when a proposal states the field twice" $ do
+    case championLines amendedShape of
+      [] -> expectationFailure "the amended shape named no champion"
+      stated -> do
+        any ("@akshaysinha100" `T.isInfixOf`) stated `shouldBe` True
+        any ("@VinyoDA" `T.isInfixOf`) stated `shouldBe` True
+
+  -- An amendment that renames a proposal takes the path the proposal PR named
+  -- with it, so the record is read at the new path: the commit that took the
+  -- old path away is the one that says where the file went.
+  it "follows a proposal file to the path a commit renamed it to" $ do
+    case eitherDecodeStrict (encodeUtf8 commitWithRename) of
+      Left why -> expectationFailure ("the commit did not parse: " <> why)
+      Right (CommitFiles files) -> do
+        renamedTo files "proposals/decentralization-manager-phase-2.md"
+          `shouldBe` Just "proposals/2026-07-BitSafe-decentralization-manager-phase-2.md"
+        renamedTo files "proposals/untouched.md" `shouldBe` Nothing
 
   it "keeps the proposal Markdown files and leaves templates, readmes and other files out" $
     proposalFiles
@@ -32,3 +78,33 @@ spec = describe "Dfreview.Spec.Proposal.File" $ do
 
 sampleText :: IO Text
 sampleText = T.pack <$> readFile "test/fixtures/proposal-table-style.md"
+
+-- | A proposal amended in place: the field in its table of fields with names
+-- only, and in its prose with the logins, as the BitSafe amendment has it.
+amendedShape :: Text
+amendedShape =
+  T.unlines
+    [ "| Field | Details |"
+    , "| :---- | :---- |"
+    , "| **Champion** | Akshay Sinha, Alpend (co-champion: Tobias von Vignau, Digital Asset) |"
+    , ""
+    , "- **Champion:** Akshay Sinha, Alpend ([@akshaysinha100](https://github.com/akshaysinha100))"
+    , "- **Co-Champions:** Tobias von Vignau, Digital Asset ([@VinyoDA](https://github.com/VinyoDA))"
+    ]
+
+-- | The shape of GitHub's read of the commit that renamed the BitSafe phase 2
+-- proposal: the renamed file with the path it had before, and one file the
+-- commit only edited.
+commitWithRename :: Text
+commitWithRename =
+  T.unlines
+    [ "{"
+    , "  \"sha\": \"2ba40f9bf9\","
+    , "  \"files\": ["
+    , "    {\"filename\": \"proposals/2026-07-BitSafe-decentralization-manager-phase-2.md\","
+    , "     \"status\": \"renamed\","
+    , "     \"previous_filename\": \"proposals/decentralization-manager-phase-2.md\"},"
+    , "    {\"filename\": \"proposals/untouched.md\", \"status\": \"modified\"}"
+    , "  ]"
+    , "}"
+    ]

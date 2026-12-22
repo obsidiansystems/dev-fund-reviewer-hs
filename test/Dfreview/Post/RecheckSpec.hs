@@ -101,7 +101,7 @@ facts =
     { factsContext =
         Context
           { contextIssue = IssueRef{issueRefNumber = 7, issueRefTitle = "Milestone 2", issueRefUrl = "https://example.test/issues/7", issueRefState = Open, issueRefBody = ""}
-          , contextSpec = Milestone.Spec{specSource = FromProposal, specMilestone = Nothing, specCriteria = [], specNotJudged = [], specProposal = Nothing, specChampionLine = Nothing, specOrganization = Nothing, specNotes = []}
+          , contextSpec = Milestone.Spec{specSource = FromProposal, specMilestone = Nothing, specCriteria = [], specNotJudged = [], specProposal = Nothing, specChampionLines = [], specOrganization = Nothing, specNotes = []}
           , contextDelivery = []
           , contextLater = []
           , contextTargets = []

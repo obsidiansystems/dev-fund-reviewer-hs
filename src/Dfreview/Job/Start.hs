@@ -96,7 +96,7 @@ startJob env options = do
           , factMode = optMode options
           , factRunsPerDay = reviewRunsPerDay (limitsReview (envLimits env))
           }
-  facts <- readFacts (envGitHub env) factOptions
+  facts <- readFacts (envRoot env) (envGitHub env) factOptions
   let tagging = listsTagging (factsLists facts)
   areas <- proposalAreas (envGitHub env) (factsSpec facts) tagging
   let startFacts =

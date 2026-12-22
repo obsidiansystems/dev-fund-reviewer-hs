@@ -257,7 +257,7 @@ reviewContext :: Context
 reviewContext =
   Context
     { contextIssue = IssueRef 7 "Milestone 2" "https://github.com/canton-foundation/canton-dev-fund/issues/7" Open "Milestone 2 body\nline two"
-    , contextSpec = Milestone.Spec FromProposal Nothing [] [] Nothing Nothing Nothing []
+    , contextSpec = Milestone.Spec FromProposal Nothing [] [] Nothing [] Nothing []
     , contextDelivery = [ReportComment 0 "alice" reportTime Nothing "https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-1" "Delivery report\nWe shipped it."]
     , contextLater = []
     , contextTargets =

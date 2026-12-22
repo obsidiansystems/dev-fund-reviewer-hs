@@ -6,7 +6,7 @@ import Data.Text qualified as T
 import Data.Time.Clock (UTCTime)
 import Data.Time.Format (defaultTimeLocale, parseTimeOrError)
 import Dfreview.Gates.Board (BoardMove (..), BoardRead (..))
-import Dfreview.Gates.Champion (ChampionFacts (..), ChampionSettings (..), decide, entryMove)
+import Dfreview.Gates.Champion (ChampionFacts (..), ChampionSettings (..), decide, entryMove, stayMoves)
 import Dfreview.Types.Gate (GateResult (..), Level (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
@@ -44,6 +44,27 @@ spec = do
                       }
               }
        in gateLevel (decide settings facts) `shouldBe` GatePass
+
+    -- Someone else, often the grantee, moves the milestone into the endorsed
+    -- column and a champion moves it on: the later move is the champion's
+    -- sign, and the entry move alone does not show it.
+    it "passes when a champion moved it on after someone else moved it in" $ do
+      let facts =
+            factsWith
+              { champBoard =
+                  Just
+                    readableBoard
+                      { boardStatus = Just "Milestone Approved"
+                      , boardMoves =
+                          [ move "2026-11-01T10:00:00Z" "In Progress" "Ready for Vote" "grantee"
+                          , move "2026-11-04T10:00:00Z" "Ready for Vote" "Milestone Approved" "champion"
+                          ]
+                      }
+              }
+          result = decide settings facts
+       in do
+            gateLevel result `shouldBe` GatePass
+            gateSummary result `shouldBe` "champion, the champion, moved this milestone to Milestone Approved on 2026-11-04."
 
     it "passes when a champion commented after the delivery report" $ do
       let facts =
@@ -159,6 +180,19 @@ spec = do
 
     it "finds nothing when the milestone has left the columns again" $
       entryMove columns [entered, onward, back] `shouldBe` Nothing
+
+  describe "stayMoves" $ do
+    let columns = ["Ready for Vote", "Milestone Approved"]
+        before = move "2026-10-01T10:00:00Z" "Backlog" "In Progress" "grantee"
+        entered = move "2026-11-01T10:00:00Z" "In Progress" "Ready for Vote" "grantee"
+        onward = move "2026-11-09T10:00:00Z" "Ready for Vote" "Milestone Approved" "staff"
+        left = move "2026-11-10T10:00:00Z" "Milestone Approved" "In Progress" "staff"
+
+    it "gives the moves of the current stay, oldest first, in whatever order the moves come" $
+      stayMoves columns [onward, before, entered] `shouldBe` [entered, onward]
+
+    it "gives nothing when the milestone has left the columns again" $
+      stayMoves columns [entered, onward, left] `shouldBe` []
 
 -- The settings, the facts and their pieces ------------------------------
 

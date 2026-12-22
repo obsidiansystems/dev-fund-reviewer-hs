@@ -2,13 +2,16 @@
 -- holds them, and what a login is on a grant: who is a listed reviewer, who
 -- is staff of one of the bot's two teams, and who counts as the grantee
 -- under the conflict rule. The lists live in the Fund's repository, under
--- @.github/dev-fund-reviewer/@, and change by pull request.
+-- @.github/dev-fund-reviewer/@, and change by pull request. With
+-- @DFREVIEW_EXAMPLE_LISTS@ set, the examples in @fund/@ are read instead, for
+-- a run that is not a review of a real grant.
 module Dfreview.People
   ( parseReviewers
   , sigDirectoryPath
   , parseTagging
   , parseGrants
   , loadFundLists
+  , listsFile
   , isReviewer
   , isTeamStaff
   , hasRole
@@ -29,8 +32,9 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
+import Data.Text.IO qualified as TIO
 import Data.Yaml qualified as Yaml
-import Dfreview.Config (fundRepo)
+import Dfreview.Config (Root, fundRepo, rootFile)
 import Dfreview.GitHub (GhError (..), GitHub (..), describeError, ghRaw)
 import Dfreview.People.Lists qualified as L
 import Dfreview.People.Org qualified as Org
@@ -38,6 +42,8 @@ import Dfreview.People.Sig (rosterRows)
 import Dfreview.People.Sig qualified as S
 import Dfreview.Regex (compileRegex, matches, regexI)
 import Dfreview.Types.People
+import System.Directory (doesFileExist)
+import System.Environment (lookupEnv)
 
 -- | @reviewers.yml@, with the text of the SIG directory when the file includes it.
 parseReviewers :: Text -> Maybe Text -> Either Text People
@@ -211,21 +217,97 @@ decodeYaml file yaml = case Yaml.decodeEither' (encodeUtf8 yaml) of
   Left why -> Left (file <> ": not valid YAML: " <> T.pack (Yaml.prettyPrintParseException why))
   Right value -> Right value
 
--- | The three lists from the default branch of the Fund's repository. A list that is not there is empty.
--- The SIG directory that reviewers.yml includes is read too, and must be there.
-loadFundLists :: GitHub -> IO (Either Text FundLists)
-loadFundLists gh = do
-  reviewers <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/reviewers.yml"
-  sigDirectory <- traverse readIncluded (either (const Nothing) sigDirectoryPath reviewers)
-  tagging <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/tagging.yml"
-  grants <- ghRaw gh fundRepo "HEAD" ".github/dev-fund-reviewer/grantees.yml"
+-- | The environment variable that asks for the bot's own example lists in
+-- place of the Fund's. A local run and a check of the bot's own behaviour
+-- both want it; a review of a real grant never does. Only the values
+-- 'exampleOnValues' turn it on.
+exampleListsEnv :: String
+exampleListsEnv = "DFREVIEW_EXAMPLE_LISTS"
+
+-- | The values of 'exampleListsEnv' that mean on. Anything else means off,
+-- @0@ and @false@ included: a switch that reads any non-empty value as on
+-- turns @DFREVIEW_EXAMPLE_LISTS=0@ into a real grant reviewed against the
+-- bot's own roster, which decides who counts as a reviewer and a champion.
+exampleOnValues :: [Text]
+exampleOnValues = ["1", "true", "yes", "on"]
+
+-- | The path of one list in the repository it is read from: the Fund's, under
+-- @.github/dev-fund-reviewer/@, or the bot's own examples under @fund/@.
+listsFile :: Bool -> Text -> FilePath
+listsFile example name
+  | example = "fund/" <> T.unpack name <> ".example.yml"
+  | otherwise = ".github/dev-fund-reviewer/" <> T.unpack name <> ".yml"
+
+-- | The three lists, from the default branch of the Fund's repository, or
+-- from the bot's own examples under @fund/@ when @DFREVIEW_EXAMPLE_LISTS@ asks
+-- for them. A list that is not there is empty, and where they came from is
+-- kept, because the roster is what decides who exists.
+--
+-- A list that includes the SIG directory is read with it: the include names a
+-- file of the same repository, its rows are most of the roster, and a list
+-- whose include cannot be read is an error rather than a short roster.
+loadFundLists :: Root -> GitHub -> IO (Either Text FundLists)
+loadFundLists root gh = do
+  asked <- lookupEnv exampleListsEnv
+  let examples = case fmap (T.toLower . T.strip . T.pack) asked of
+        Just value -> value `elem` exampleOnValues
+        Nothing -> False
+      source = if examples then ListsExamples (listsFile True "reviewers") else ListsFund
+      readList name
+        | not examples = ghRaw gh fundRepo "HEAD" (listsFile False name)
+        | otherwise = do
+            let path = rootFile root (listsFile True name)
+            found <- doesFileExist path
+            if found
+              then Right <$> TIO.readFile path
+              else pure (Left GhNotFound)
+      -- A file a list names rather than one of the three, which is the SIG
+      -- directory. The examples name the Fund's own, since this repository
+      -- does not copy it, so an example run reads it from the Fund unless a
+      -- copy sits beside the examples.
+      readNamed path
+        | examples = do
+            let local = rootFile root ("fund/" <> T.unpack path)
+            found <- doesFileExist local
+            if found
+              then Right <$> TIO.readFile local
+              else ghRaw gh fundRepo "HEAD" (T.unpack path)
+        | otherwise = ghRaw gh fundRepo "HEAD" (T.unpack path)
+      -- The SIG directory reviewers.yml names, when it parses and names one.
+      includeOf = either (const Nothing) sigDirectoryPath
+  reviewers <- readList "reviewers"
+  -- The SIG directory reviewers.yml includes, if it includes one. A path that
+  -- is not one of the Fund's, or a named file that is not there, is refused
+  -- here rather than read as a roster of nobody.
+  sig <- case includeOf reviewers of
+    Nothing -> pure (Right Nothing)
+    Just path
+      | not (sigDirectoryPathOk path) ->
+          pure (Left ("reviewers.yml: " <> path <> " is not a path in the Fund repository"))
+      | otherwise -> do
+          answer <- readNamed path
+          pure $ case answer of
+            Right md -> Right (Just md)
+            Left GhNotFound ->
+              Left $
+                "reviewers.yml includes "
+                  <> path
+                  <> ( if examples
+                         then
+                           ", which is neither beside the examples in fund/ nor in " <> fundRepo
+                         else
+                           ", which is not in " <> fundRepo
+                     )
+            Left why -> Left ("reviewers.yml includes " <> path <> ": " <> describeError why)
+  tagging <- readList "tagging"
+  grants <- readList "grantees"
   tags <- case tagging of
     Right yaml -> either (pure . Left) checkedTopics (parseTagging yaml)
     Left GhNotFound -> pure (Right noTagging)
     Left why -> pure (Left (describeError why))
   pure $ do
     people <- case reviewers of
-      Right yaml -> parseReviewers yaml =<< sequence sigDirectory
+      Right yaml -> parseReviewers yaml =<< sig
       Left GhNotFound -> Right (People Map.empty)
       Left why -> Left (describeError why)
     tagList <- tags
@@ -233,9 +315,14 @@ loadFundLists gh = do
       Right yaml -> parseGrants yaml
       Left GhNotFound -> Right []
       Left why -> Left (describeError why)
-    pure FundLists{listsPeople = people, listsTagging = tagList, listsGrants = grantList}
+    pure
+      FundLists
+        { listsPeople = people
+        , listsTagging = tagList
+        , listsGrants = grantList
+        , listsSource = source
+        }
   where
-    readIncluded path = first (\why -> path <> ": " <> describeError why) <$> ghRaw gh fundRepo "HEAD" (T.unpack path)
     -- every topic's pattern must compile, or the list is refused
     checkedTopics found = do
       problems <- mapM (compileRegex . tagRuleMatch) (taggingTopics found)

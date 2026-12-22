@@ -264,6 +264,18 @@ spec = do
         capacity people [] [] "ann-example" `shouldBe` AsReviewer
         capacity people [] ["Example Labs"] "stranger" `shouldBe` AsOther
         capacity people [] ["Digital Asset"] "stranger" `shouldBe` AsOther
+
+  describe "where a list is read from" $ do
+    it "names the Fund's path for a review of a real grant" $
+      listsFile False "reviewers" `shouldBe` ".github/dev-fund-reviewer/reviewers.yml"
+
+    it "names the bot's own example file when the examples are asked for" $
+      listsFile True "reviewers" `shouldBe` "fund/reviewers.example.yml"
+
+    it "says whose list a verdict was worked from" $ do
+      describeListsSource ListsFund `shouldBe` "the Fund's repository"
+      describeListsSource (ListsExamples "fund/reviewers.example.yml")
+        `shouldBe` "the bot's own example list fund/reviewers.example.yml"
   where
     isLeft (Left _) = True
     isLeft _ = False

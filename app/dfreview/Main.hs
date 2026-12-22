@@ -143,6 +143,7 @@ marks issue asJsonLines = do
   botLogin <- botLoginFor <$> appSlug
   facts <-
     readFacts
+      root
       gitHub
       FactOptions
         { factIssue = issue

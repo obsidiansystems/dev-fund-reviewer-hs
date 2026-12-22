@@ -14,8 +14,7 @@ module Dfreview.Gates.Board
   , boardProjectUrl
   ) where
 
-import Data.Aeson (FromJSON (..), Object, Value, object, withObject, (.!=), (.:), (.:?), (.=))
-import Data.Aeson.Key qualified as Key
+import Data.Aeson (FromJSON (..), Value, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser)
 import Data.List (sortOn)
 import Data.Maybe (listToMaybe, mapMaybe)
@@ -120,21 +119,25 @@ data BoardAnswer = BoardAnswer
   { answerProject :: Maybe Project
   , answerIssue :: Maybe IssueRead
   }
+  deriving Show
 
 data Project = Project
   { projectId :: Text
   , projectTitle :: Text
   }
+  deriving Show
 
 data IssueRead = IssueRead
   { readItems :: [ItemNode]
   , readMoves :: [MoveNode]
   }
+  deriving Show
 
 data ItemNode = ItemNode
   { itemProject :: Maybe Text
   , itemStatus :: Maybe Text
   }
+  deriving Show
 
 data MoveNode = MoveNode
   { moveAt :: Maybe UTCTime
@@ -143,20 +146,22 @@ data MoveNode = MoveNode
   , moveTo :: Maybe Text
   , moveProject :: Maybe Text
   }
+  deriving Show
 
 instance FromJSON BoardAnswer where
   parseJSON = withObject "board" $ \o -> do
-    org <- nested "organization" o
-    repo <- nested "repository" o
+    -- An organization that cannot be resolved, or that the app may not read,
+    -- answers null rather than an object. That is the project not being found,
+    -- which is a report, and not a parse failure, which is not.
+    orgOuter <- o .:? "organization"
+    org <- case orgOuter of
+      Nothing -> pure Nothing
+      Just outer -> outer .:? "projectV2"
+    repo <- o .:? "repository"
     issue <- case repo of
-      Just value -> nested "issue" value
+      Just value -> value .:? "issue"
       Nothing -> pure Nothing
     pure BoardAnswer{answerProject = org, answerIssue = issue}
-
--- | A member that is itself an object, which may be null: GraphQL gives
--- null for an object it could not read.
-nested :: FromJSON a => Text -> Object -> Parser (Maybe a)
-nested name o = o .:? Key.fromText name >>= maybe (pure Nothing) (pure . Just)
 
 instance FromJSON Project where
   parseJSON = withObject "project" $ \o -> do
@@ -175,6 +180,7 @@ instance FromJSON IssueRead where
         }
 
 newtype ItemsNode = ItemsNode [ItemNode]
+  deriving Show
 
 itemsNodes :: ItemsNode -> [ItemNode]
 itemsNodes (ItemsNode xs) = xs
@@ -183,6 +189,7 @@ instance FromJSON ItemsNode where
   parseJSON = withObject "projectItems" $ \o -> ItemsNode <$> (o .:? "nodes" .!= [])
 
 newtype TimelineNode = TimelineNode [MoveNode]
+  deriving Show
 
 timelineNodes :: TimelineNode -> [MoveNode]
 timelineNodes (TimelineNode xs) = xs
@@ -192,18 +199,20 @@ instance FromJSON TimelineNode where
 
 instance FromJSON ItemNode where
   parseJSON = withObject "item" $ \o -> do
-    project <- o .:? "project" :: Parser (Maybe (Maybe Project))
-    field <- o .:? "fieldValueByName" :: Parser (Maybe (Maybe FieldValue))
+    project <- o .:? "project"
+    pId <- maybe (pure Nothing) (.:? "id") project
+    field <- o .:? "fieldValueByName"
     pure
       ItemNode
-        { itemProject = fmap projectId (joinMaybe project)
-        , itemStatus = fmap fieldValueName (joinMaybe field)
+        { itemProject = pId
+        , itemStatus = fmap fieldValueName field
         }
 
 instance FromJSON FieldValue where
   parseJSON = withObject "field value" $ \o -> FieldValue <$> o .: "name"
 
 newtype FieldValue = FieldValue {fieldValueName :: Text}
+  deriving Show
 
 instance FromJSON MoveNode where
   parseJSON = withObject "move" $ \o -> do
@@ -213,10 +222,6 @@ instance FromJSON MoveNode where
     to <- o .:? "status"
     project <- o .:? "project" >>= maybe (pure Nothing) (withObject "project" (.:? "id"))
     pure MoveNode{moveAt = at, moveBy = by, moveFrom = from, moveTo = to, moveProject = project}
-
-joinMaybe :: Maybe (Maybe a) -> Maybe a
-joinMaybe (Just (Just a)) = Just a
-joinMaybe _ = Nothing
 
 -- | Turn the GraphQL answer into a 'BoardRead', checking the project's
 -- title against the configuration so that a renamed project is noticed.
