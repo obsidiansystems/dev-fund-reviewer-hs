@@ -45,7 +45,7 @@ export DFREVIEW_AGENT=off      # or set ANTHROPIC_API_KEY instead, to run the mo
 cabal run dfreview -- review 554 --dry-run
 ```
 
-This runs every job on issue 554 of `canton-foundation/canton-dev-fund` and writes nothing to GitHub. The output goes to `out/review-554-<run id>/`, which contains one JSON file per job and `final.md`, the comment the bot would post.
+This runs every job on issue 554 of `canton-foundation/canton-dev-fund` and writes nothing to GitHub. The output goes to `out/review-554-<run id>/`, which contains one JSON file per job and `final.md`, the comment the bot would post. When that comment is cut to fit, the folder also contains `full.md`, the comment whole.
 
 Without a token, GitHub allows only 60 API requests per hour, and a single review uses all of them.
 
