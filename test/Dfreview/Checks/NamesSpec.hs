@@ -87,7 +87,7 @@ spec = do
         `shouldBe` [ ("README.md line 3 tells users to set PARTY and LICENSING_PKG, which the delivered code reads with the prefix CANTON_TEST_ that the README leaves out.", Major)
                    , ("README.md line 3 tells users to set PARTY and LICENSING_PKG, which the delivered code does not name; it reads CANTON_TEST_PARTY.", Major)
                    ]
-      map checkUrl (verdict [] unread) `shouldBe` [Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md#L3"]
+      map checkUrl (verdict [] unread) `shouldBe` [Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md?plain=1#L3"]
 
     it "passes the settings the code reads beside the finding, by the file that holds them" $
       map checkDetail (verdict ["CANTON_TEST_ENDPOINT", "CANTON_TEST_TOKEN_URL", "CANTON_TEST_PARTY"] [("CANTON_TEST_ENDPOINT", Just "crates/canton-admin/tests/live.rs"), ("CANTON_TEST_TOKEN_URL", Just "crates/canton-admin/tests/live.rs"), ("PARTY", Nothing)])
@@ -101,14 +101,14 @@ spec = do
 
     it "gives the line of each setting the code does not name, where they are on more than one, and links the first of these lines" $
       map (\c -> (checkDetail c, checkUrl c)) (unreadVerdict rules sdk (Readme "README.md" "# Adapters\n\n```\nETHEREUM_RPC=\"...\"\nBSC_RPC=\"...\"\nPOLYGON_RPC=\"...\"\n```\n") [] [("ETHEREUM_RPC", Just "utils/rpc.js"), ("POLYGON_RPC", Nothing), ("BSC_RPC", Nothing)])
-        `shouldBe` [ ("README.md tells users to set POLYGON_RPC (line 6) and BSC_RPC (line 5), which the delivered code does not name.", Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md#L5")
+        `shouldBe` [ ("README.md tells users to set POLYGON_RPC (line 6) and BSC_RPC (line 5), which the delivered code does not name.", Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md?plain=1#L5")
                    , ("The README's other settings are read by the code: ETHEREUM_RPC in utils/rpc.js.", Nothing)
                    ]
 
     it "gives no line for a setting that no line of the README holds as a word" $
       map (\c -> (checkDetail c, checkUrl c)) (concatMap (unreadVerdict rules sdk (Readme "README.md" "Set `BSC_RPC`.\n") []) [[("PARTY", Nothing)], [("PARTY", Nothing), ("BSC_RPC", Nothing)]])
         `shouldBe` [ ("README.md tells users to set PARTY, which the delivered code does not name.", Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md")
-                   , ("README.md tells users to set PARTY and BSC_RPC (line 1), which the delivered code does not name.", Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md#L1")
+                   , ("README.md tells users to set PARTY and BSC_RPC (line 1), which the delivered code does not name.", Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md?plain=1#L1")
                    ]
 
 sdk :: Target

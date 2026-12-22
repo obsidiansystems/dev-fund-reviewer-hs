@@ -27,7 +27,7 @@ spec = do
       let found = testsVerdict rules sdk [("CANTON_TEST_JSON_ENDPOINT", ("crates/canton-ledger/tests/live.rs", line), test) | (line, test) <- [(3, "json_transport_version_and_ledger_end"), (14, "json_bad_token_is_an_http_error")]]
       map checkDetail found
         `shouldBe` ["CANTON_TEST_JSON_ENDPOINT is needed by 2 tests of crates/canton-ledger/tests/live.rs (json_transport_version_and_ledger_end, json_bad_token_is_an_http_error), and neither the README nor the delivery report names it. Without it they skip or stop early, so a reader who follows those docs does not run them."]
-      map checkUrl found `shouldBe` [Just "https://github.com/acme/sdk/blob/0123456789abcdef/crates/canton-ledger/tests/live.rs#L3"]
+      map checkUrl found `shouldBe` [Just "https://github.com/acme/sdk/blob/0123456789abcdef/crates/canton-ledger/tests/live.rs?plain=1#L3"]
       map checkSeverity found `shouldBe` [Major]
     it "counts the tests by file where naming them would not fit in a finding's line, and in all at a guessed commit, whose check a fold shows" $ do
       let skips = [(name, ("crates/ledger/tests/" <> T.unpack file <> ".rs", 1), "a_test_that_needs_a_running_participant_node_" <> file) | name <- ["LEDGER_URL", "LEDGER_TOKEN"], file <- ["submit", "stream", "query", "admin"]]

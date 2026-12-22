@@ -44,7 +44,7 @@ deliveredTrees input =
 unreadRepos :: [(Target, Maybe [FilePath])] -> [Text] -> [Text]
 unreadRepos trees unresolved = [targetRepo target | (target, Nothing) <- trees] <> unresolved
 
--- | GitHub's page of a file at the delivered commit, at a line of it when
--- one is given.
+-- | GitHub's page of a file at the delivered commit, or of a line of it in
+-- the plain view, the only one that shows a Markdown file's lines.
 fileUrl :: Target -> FilePath -> Maybe Int -> Text
-fileUrl target path line = "https://github.com/" <> targetRepo target <> "/blob/" <> targetSha target <> "/" <> T.pack path <> maybe "" (("#L" <>) . T.pack . show) line
+fileUrl target path line = "https://github.com/" <> targetRepo target <> "/blob/" <> targetSha target <> "/" <> T.pack path <> maybe "" (("?plain=1#L" <>) . T.pack . show) line

@@ -259,7 +259,7 @@ nameChecks input = do
       hits <- firstReads readPath code asked
       skips <- testSkips readPath code
       readmeChecks <- case readme of
-        Just (path, Nothing) -> pure [check rules "MS-NAMES" Unverified repo (T.pack path <> " could not be read, so its settings and those the tests need were not checked.")]
+        Just (path, Nothing) -> pure [(check rules "MS-NAMES" Unverified repo (T.pack path <> " could not be read, so its settings and those the tests need were not checked.")){checkUrl = Just (fileUrl target path Nothing)}]
         Just (path, Just text) | any (isNothing . snd) settings -> do
           envReads <- concat <$> mapM (fmap (maybe [] (projectNames . envNames)) . readPath) code
           pure (unreadVerdict rules target (Readme path text) envReads settings)
