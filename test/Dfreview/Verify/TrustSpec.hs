@@ -29,6 +29,10 @@ spec = describe "trustOfUrl" $ do
     trustOfUrl parties delivered "https://github.com/ThirdParty/lib/blob/main/src/lib.rs" `shouldBe` Independent
     trustOfUrl (ThirdParties ["ThirdParty"] [] []) delivered "https://github.com/thirdparty/lib/blob/main/src/lib.rs" `shouldBe` Independent
 
+  it "reads www.github.com as github.com" $ do
+    trustOfUrl parties delivered "https://www.github.com/thirdparty/lib/blob/main/src/lib.rs" `shouldBe` Independent
+    trustOfUrl parties delivered "https://www.github.com/acme/widget/blob/main/src/main.rs" `shouldBe` Grantee
+
   it "is Independent for a listed owner's release" $
     trustOfUrl parties delivered "https://github.com/thirdparty/lib/releases/tag/v1.0.0"
       `shouldBe` Independent

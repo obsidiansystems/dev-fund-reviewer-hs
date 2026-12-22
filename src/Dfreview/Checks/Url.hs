@@ -6,6 +6,7 @@ module Dfreview.Checks.Url
   ( LinkKind (..)
   , classifyLink
   , linkRepo
+  , stripWww
   ) where
 
 import Data.Maybe (fromMaybe)
@@ -94,6 +95,7 @@ dropScheme url
   | "http://" `T.isPrefixOf` T.toLower url = T.drop 7 url
   | otherwise = url
 
+-- | A host without the @www.@ it may start with, in any letter case.
 stripWww :: Text -> Text
 stripWww host = fromMaybe host (T.stripPrefix "www." (T.toLower host))
 

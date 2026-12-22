@@ -6,6 +6,7 @@ module Dfreview.Verify.Trust (trustOfUrl, repoOwner) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Url (stripWww)
 import Dfreview.Config (ThirdParties (..), fundRepo)
 import Dfreview.Types.Claim (Trust (..))
 
@@ -18,7 +19,7 @@ trustOfUrl :: ThirdParties -> [Text] -> Text -> Trust
 trustOfUrl thirdParties delivered url = case parseUrl url of
   Nothing -> Web
   Just parts
-    | urlHost parts == "github.com" -> githubTrust parts
+    | stripWww (urlHost parts) == "github.com" -> githubTrust parts
     | urlSchemed parts && not (urlQuery parts) && urlHost parts `elem` thirdPartyHosts thirdParties -> Independent
     | otherwise -> Web
   where
