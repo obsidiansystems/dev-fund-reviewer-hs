@@ -142,9 +142,10 @@ startJob env options = do
 -- the bot's limit, the decision as a function of the issue's state, and the
 -- read of GitHub's list of the day's runs. The list is read only for a
 -- review that would start: a measurement is held to no limit, and a run
--- outside GitHub Actions has no run history to read. When the list cannot be
--- read, no review starts, and a state line that cannot be read stays as it
--- is, since an empty state would count as no runs.
+-- outside GitHub Actions has no run history to read. The decision is then
+-- made again, since the issue's state may be one rebuilt from the list. When
+-- the list cannot be read, no review starts, and a state line that cannot be
+-- read stays as it is, since an empty state would count as no runs.
 withinDailyLimits :: Int -> (BotState -> Decision) -> StartFacts -> IO (Either Text [WorkflowRun]) -> IO StartArtifact
 withinDailyLimits cap decideOn facts readRuns = case decideOn (startFactsState facts) of
   Start request
