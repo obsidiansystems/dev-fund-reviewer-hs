@@ -24,6 +24,7 @@ module Dfreview.Evidence.Artifacts
   , saysChanged
 
     -- * Web addresses
+  , isWeb
   , bareUrlPattern
   ) where
 
@@ -87,6 +88,7 @@ data Artifact = Artifact
 normaliseUrl :: Text -> Text
 normaliseUrl = T.dropWhileEnd (== '/')
 
+-- | Whether an address is one of the web, whatever the case of its scheme.
 isWeb :: Text -> Bool
 isWeb = matches (regexI "^https?://")
 
@@ -168,7 +170,7 @@ withoutLinks = replaceAll bareUrlPattern " " . replaceAll markdownLink " "
 
 -- | A web address as it stands in a text, up to the next blank.
 bareUrlPattern :: Regex
-bareUrlPattern = regex "https?://\\S+"
+bareUrlPattern = regexI "https?://\\S+"
 
 -- | The words right before a bare issue number, on its own line, cut to
 -- the length the 'notAnIssue' window reads.

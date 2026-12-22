@@ -13,6 +13,7 @@ module Dfreview.Evidence.Kinds
   , withoutAdoption
   , ledgerStep
   , numeral
+  , userNouns
   , usedByCount
   ) where
 
@@ -158,8 +159,14 @@ otherUsers =
     <> numeral
     <> "\\+?|independent|external|third[- ]party)"
     <> "|(?:^|[.;!?:])[\\s*_-]*other)\\s+(?:[\\w-]+\\s+){0,2}?"
-    <> "(?:adopters?|evaluators?|users?|teams?|projects?|companies|organi[sz]ations?|validators?"
-    <> "|featured apps?|apps?|dapps?|applications?|integrators?|customers?|partners?)\\s+"
+    <> userNouns
+    <> "\\s+"
+
+-- | The nouns for those who use the work: people, teams, apps, validators.
+userNouns :: Text
+userNouns =
+  "(?:adopters?|evaluators?|users?|teams?|projects?|compan(?:y|ies)|organi[sz]ations?|validators?"
+    <> "|featured apps?|apps?|dapps?|applications?|integrators?|customers?|partners?)"
 
 -- | A count, in figures or in words up to ten.
 numeral :: Text

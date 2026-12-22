@@ -146,20 +146,21 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` Yes "a paragraph on security, with a link"
 
   describe "the condition that the criteria promise a version" $ do
-    it "holds for a version named before or after the word for publishing it" $ do
-      promisesVersion "Release v2.0.0 of the SDK on npm." `shouldBe` True
-      promisesVersion "`@acme/sdk` v1.0 published to npm" `shouldBe` True
+    it "holds for a version named before or after the word for publishing it" $
+      filter (not . promisesVersion) ["Release v2.0.0 of the SDK on npm.", "`@acme/sdk` v1.0 published to npm", "Version 1.0 of the SDK is published on npm.", "The image, v1.2 on a public container registry."]
+        `shouldBe` []
 
     it "does not hold for a version of the platform, and holds for the delivery's own beside it" $ do
-      promisesVersion "Publish the SDK to npm with support for Canton 3.4." `shouldBe` False
-      promisesVersion "Release the bindings for Daml SDK 3.4.9, Daml-LF 2.1, Splice 0.5.1 and protocol version 34." `shouldBe` False
+      filter promisesVersion ["Publish the SDK to npm with support for Canton 3.4.", "Release the bindings for Daml SDK 3.4.9, Daml-LF 2.1, Splice 0.5.1 and protocol version 34.", "Publish the DARs built with dpm 3.4.9 for LF 2.1."]
+        `shouldBe` []
       promisesVersion "Publish v2.0 of the SDK for Canton 3.4." `shouldBe` True
 
     it "holds for a version of a package whose name ends in the platform's" $
       promisesVersion "Release acme-daml v1.0 to npm." `shouldBe` True
 
     it "does not hold for a licence's version or for a package only the report names" $ do
-      promisesVersion "All code is released under the Apache 2.0 licence." `shouldBe` False
+      filter promisesVersion ["All code is released under the Apache 2.0 licence.", "All code is released under the GNU General Public License v3.0.", "The docs are released under CC BY SA 4.0."]
+        `shouldBe` []
       condition CondCriteriaPromiseVersion (factsOf (reviewOf ["Deliver the SDK with tests."] "The crate `acme-core@1.2.3` is on crates.io." []) [])
         `shouldBe` False
 
@@ -168,13 +169,15 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       deploymentUrl "One working example dApp." "The dApp is live at https://demo.acme.org"
         `shouldBe` Yes "the deployment at https://demo.acme.org"
 
-    it "takes no video, docs site or code host for the deployment" $
-      deploymentUrl "The dApp is deployed." (T.unlines ["Demo video: https://youtu.be/abc123", "Live docs: https://acme.github.io/sdk", "Deployed code: https://github.com/acme/dapp"])
-        `shouldBe` No "No public URL of the deployment is given."
+    it "takes no video, docs, guide or code host for the deployment" $
+      filter (isYes . deploymentUrl "The dApp is deployed.") ["Demo video: https://youtu.be/abc123", "Live docs: https://acme.github.io/sdk", "Live docs: https://acme.mintlify.app", "Live demo: [quick start](https://acme.io/start)", "Deployed code: https://github.com/acme/dapp", "Deployed code: https://gitlab.com/acme/dapp"]
+        `shouldBe` []
 
-    it "takes no local address for the public URL" $
-      deploymentUrl "The dApp is deployed." (T.unlines ["Demo: http://127.0.0.1:3000", "Live demo at http://localhost:3000", "Live on LocalNet: http://wallet.localhost:2000", "Hosted at http://0.0.0.0:8080", "Deployed at [the node](http://[::1]:3000)"])
-        `shouldBe` No "No public URL of the deployment is given."
+    it "takes no address of one machine or a private network for the public URL, and a public one in any letter case" $ do
+      filter (isYes . deploymentUrl "The dApp is deployed.") ["Demo: http://127.0.0.1:3000", "Live demo at http://localhost:3000", "Live on LocalNet: http://wallet.localhost:2000", "Hosted at http://0.0.0.0:8080", "Deployed at [the node](http://[::1]:3000)", "Demo: http://demo.local", "Demo: http://10.0.0.5:3000", "Demo: http://172.16.0.4", "Demo: http://192.168.1.20"]
+        `shouldBe` []
+      filter (not . isYes . deploymentUrl "The dApp is deployed.") ["Demo: http://172.32.0.4", "[Live demo](HTTPS://app.acme.org)"]
+        `shouldBe` []
 
     it "asks no URL of a milestone whose criteria put it on LocalNet alone" $
       deploymentUrl "The dashboard is deployed on LocalNet." ""
@@ -196,7 +199,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
   describe "the condition that the criteria say the delivery is live" $ do
     it "does not hold for code on a code host or a registry, with an adjective before it or none, and holds for a deployment" $ do
-      filter saysLive ["Source code hosted on a public GitHub repository.", "Source code hosted on its own GitHub repository.", "A publicly available npm package.", "The SDK is publicly available as an npm package."]
+      filter saysLive ["Source code hosted on a public GitHub repository.", "Source code hosted on its own GitHub repository.", "A publicly available npm package.", "The SDK is publicly available as an npm package.", "The image is hosted on an OCI registry.", "The packages are publicly available on public registries."]
         `shouldBe` []
       filter (not . saysLive) ["The explorer is deployed to DevNet.", "The explorer is hosted at https://explorer.acme.io.", "The explorer is publicly available.", "The explorer is publicly available on MainNet."]
         `shouldBe` []
@@ -231,6 +234,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       nodeSteps "The unit tests:\n\n```\ntest result: ok. 12 passed; 0 failed\n```\n\nBring up LocalNet, then run `cargo test --test live`."
         `shouldBe` No "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
 
+    it "ties no run by the name of its repository, whatever the case of the address" $
+      filter (isYes . nodeSteps) ["All green: https://github.com/acme/localnet-kit/actions/runs/7", "All green: Https://github.com/acme/localnet-kit/actions/runs/7"]
+        `shouldBe` []
+
     it "ties a table row to the node by its own words, not by another row's" $
       nodeSteps "| Part | Evidence |\n| --- | --- |\n| Validator count | `localnet.yaml` |\n| Smoke test | `cargo test --test smoke`, https://github.com/acme/kit/actions/runs/7 |"
         `shouldBe` No "No log, CI run or update IDs show that steps that need a node ran."
@@ -256,6 +263,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       adopters [] "[Acme Pay](https://acme.io) uses the SDK in production."
         `shouldBe` Yes "the adopters, with links"
 
+    it "reads the label in bold marks, after a bullet or in a cell, and the address in brackets or with a capital letter" $
+      filter (not . isYes . adopters []) ["**Teams using the SDK:** https://acme.io", "**Teams**: https://acme.io", "* Teams: https://acme.io", "+ Teams: https://acme.io", "| **Teams** | https://acme.io |", "Applications using the SDK: https://acme.io", "Acme Pay (https://acme.io) uses the SDK.", "Https://acme.io uses the SDK."]
+        `shouldBe` []
+
     it "credits a comment another account posted on the issue before the report" $
       signal SignalAdopters (factsOf (reviewOf [] "The SDK is used by seven teams." []){contextOthers = [OtherComment{otherAuthor = "acme-pay", otherUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2"}]} [])
         `shouldBe` Yes "comments on the issue by other accounts"
@@ -274,6 +285,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       adopters ["At least 5 validators use the API."] "Validators using the API: [Acme Node](https://acme.io), [Beta Node](https://beta.example)"
         `shouldBe` No "The criteria count apps or validators, and no party ID is given for them."
       adopters ["The API is used by at least 5 validators."] "Validators using the API: [Acme Node](https://acme.io)"
+        `shouldBe` No "The criteria count apps or validators, and no party ID is given for them."
+      adopters ["Three applications use the API."] "Applications using the API: [Acme Pay](https://acme.io)"
         `shouldBe` No "The criteria count apps or validators, and no party ID is given for them."
 
     it "takes no party ID given for a payout" $
@@ -296,7 +309,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
   describe "the condition that the criteria count adopters" $ do
     it "holds for two nouns joined by a slash, and for adopters that demonstrate, evaluate, try or give feedback" $
-      filter (not . countsAdopters) ["At least 7 external projects/teams demonstrate a LocalNet workflow.", "Three teams evaluate the SDK.", "Ten users try the wallet.", "Two partners give feedback on the API."]
+      filter (not . countsAdopters) ["At least 7 external projects/teams demonstrate a LocalNet workflow.", "Three teams evaluate the SDK.", "Ten users try the wallet.", "Two partners give feedback on the API.", "One external company uses the SDK."]
         `shouldBe` []
     it "holds for a count in words after used by" $
       countsAdopters "The SDK is used by three teams." `shouldBe` True

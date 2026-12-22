@@ -18,7 +18,7 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Evidence.Artifacts (saysPrivate)
+import Dfreview.Evidence.Artifacts (bareUrlPattern, saysPrivate)
 import Dfreview.Evidence.Signals.Conditions (criteriaCountApps)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (links)
@@ -56,7 +56,7 @@ auditReport facts
       , showsWhat paragraph /= ("" :: Text)
       ]
     showsWhat paragraph
-      | matches webAddressPattern paragraph = "a paragraph on the audit, with a link"
+      | matches bareUrlPattern paragraph = "a paragraph on the audit, with a link"
       | matches (regexI "\\.pdf\\b") paragraph = "a paragraph on the audit, with a PDF"
       | matches findingIdPattern paragraph = "a paragraph on the audit, with findings by ID or severity"
       | otherwise = ""
@@ -85,7 +85,7 @@ adopters facts
     text = allText facts
     hasLinkedAdopters =
       any linked (T.lines text)
-    linked line = any (`matches` unlisted line) [adopterWordsPattern, adopterLabelPattern, usesAfterLinkPattern] && matches webAddressPattern line
+    linked line = any (`matches` unlisted line) [adopterWordsPattern, adopterLabelPattern, usesAfterLinkPattern] && matches bareUrlPattern line
     -- an adopter word that is only one item of a list of other things, on
     -- a line with no use verb, names nobody: "the network surface
     -- (validators, Featured Apps, CC price)"
@@ -117,23 +117,23 @@ adopterWords =
     <> "|\\b(?:early|beta|pilot|external|independent|outside|third[- ]party)\\s+(?:users?|teams?|testers?|projects?|developers?|validators?)\\b"
 
 -- | A list of adopters under a label at the head of a line, "Teams using
--- the library: ...", or in a table's first cell, "| Teams | ... |"; not
--- "Users can now ...".
+-- the library: ...", or in a table's first cell, "| Teams | ... |", in
+-- bold marks or none; not "Users can now ...".
 adopterLabelPattern :: Regex
 adopterLabelPattern =
   regexI
-    ( "^(?:[\\s>|-]|\\d{1,9}[.)])*(?:users|teams|projects|validators|apps|dapps|companies|organi[sz]ations"
-        <> "|wallets|exchanges|integrators|customers|partners|adopters|evaluators)"
+    ( "^(?:[\\s>|*_+-]|\\d{1,9}[.)])*(?:users|teams|projects|validators|apps|dapps|applications|companies|organi[sz]ations"
+        <> "|wallets|exchanges|integrators|customers|partners|adopters|evaluators)[*_]*"
         <> "(?:[ \\t]+(?:using|running|on|that|who|which|with|building|built|integrating|adopting|in)\\b[^:|\\n]{0,40})?[ \\t]*[:|]"
     )
 
 -- | A linked name that uses the work, read right after the link: "[Acme
--- Pay](...) uses the SDK", "https://acme.io is running it"; not "the
--- client uses [tonic](...)".
+-- Pay](...) uses the SDK", "Acme Pay (https://acme.io) is running it";
+-- not "the client uses [tonic](...)".
 usesAfterLinkPattern :: Regex
 usesAfterLinkPattern =
   regexI
-    ( "(?:\\]\\([^)\\s]*\\)|https?://[^\\s)]+)[*_]*[ \\t]+(?:(?:is|are|now|also|has|have|already)[ \\t]+){0,2}"
+    ( "(?:\\]\\([^)\\s]*\\)|https?://[^\\s)]+\\)?)[*_]*[ \\t]+(?:(?:is|are|now|also|has|have|already)[ \\t]+){0,2}"
         <> useVerbs
     )
 
@@ -144,10 +144,6 @@ useVerbPattern = regexI ("\\b" <> useVerbs)
 -- | The verbs of using the work.
 useVerbs :: Text
 useVerbs = "(?:uses|use|using|runs|run|running|integrates|integrated|integrating|adopted|adopts|deploys|deployed)\\b"
-
--- | The start of a web address.
-webAddressPattern :: Regex
-webAddressPattern = regex "https?://"
 
 -- | A link to one comment of an issue.
 commentLinkPattern :: Regex
@@ -186,7 +182,7 @@ usageSources facts
     text = allText facts
     claims = map T.strip (allMatches ccAmountPattern text)
     unsourced = [claim | claim <- claims, not (any (lineHasSource claim) (T.lines text))]
-    lineHasSource claim line = claim `T.isInfixOf` line && matches webAddressPattern line
+    lineHasSource claim line = claim `T.isInfixOf` line && matches bareUrlPattern line
 
 -- | An amount in CC, or a part of a tiered payment named.
 partClaimed :: Facts -> Answer
@@ -279,7 +275,7 @@ performanceRun facts
       ]
     showsWhat paragraph
       | Just measure <- firstMatch perfWordsPattern paragraph =
-          if matches webAddressPattern paragraph
+          if matches bareUrlPattern paragraph
             then "a measure of performance (" <> measure <> "), with a link"
             else
               if matches (regex "```") paragraph

@@ -13,7 +13,7 @@ module Dfreview.Evidence.Signals.Kinds
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Evidence.Artifacts (bareUrlPattern)
+import Dfreview.Evidence.Artifacts (bareUrlPattern, isWeb)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Signals.Conditions (condition)
 import Dfreview.Evidence.Signals.Facts
@@ -138,8 +138,8 @@ deploymentLinks text =
   , let url = linkUrl link
   , Just line <- [lineRange (linkLine link) (linkLine link) text]
   , matches deployedWordPattern line
-  , "https://" `T.isPrefixOf` url || "http://" `T.isPrefixOf` url
-  , not (any (`matches` url) [notDeployedPattern, videoPattern, docsHostPattern])
+  , isWeb url
+  , not (any (`matches` url) [notDeployedPattern, videoPattern, docsHostPattern, docsSitePattern])
   , not (matches guidePattern (linkLabel link))
   ]
 
@@ -148,14 +148,15 @@ deployedWordPattern :: Regex
 deployedWordPattern = regexI "\\b(?:live|deployed|hosted|demo)\\b"
 
 -- | An address of the delivery's code, a registry, the Fund's and the
--- network's own sites, as the Featured App board, or a local address,
--- which no reviewer can open.
+-- network's own sites, as the Featured App board, or an address of one
+-- machine or a private network, which no reviewer can open.
 notDeployedPattern :: Regex
 notDeployedPattern =
   regexI
-    ( "^https?://(?:[\\w-]+\\.)*(?:github\\.com|githubusercontent\\.com|npmjs\\.com|crates\\.io|pypi\\.org"
+    ( "^https?://(?:[\\w-]+\\.)*(?:github\\.com|githubusercontent\\.com|gitlab\\.com|npmjs\\.com|crates\\.io|pypi\\.org"
         <> "|canton\\.foundation|canton\\.network|sync\\.global)\\b"
-        <> "|^https?://(?:(?:[\\w-]+\\.)*localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0|\\[::1\\])(?![\\w.-])"
+        <> "|^https?://(?:(?:[\\w-]+\\.)*local(?:host)?|\\[::1\\]|(?:0|10|127)(?:\\.\\d{1,3}){3}"
+        <> "|(?:192\\.168|172\\.(?:1[6-9]|2\\d|3[01]))(?:\\.\\d{1,3}){2})(?![\\w.-])"
     )
 
 -- | The words of a link's label that call it docs or a guide.
@@ -163,7 +164,7 @@ guidePattern :: Regex
 guidePattern =
   regexI
     ( "\\b(?:guides?|docs?|documentation|tutorials?|instructions?|how[- ]to|setup|walkthrough|readme"
-        <> "|quick-?start|getting[- ]started)\\b"
+        <> "|quick[- ]?start|getting[- ]started)\\b"
     )
 
 -- | One paragraph that says which wallet the flow was tested with, on

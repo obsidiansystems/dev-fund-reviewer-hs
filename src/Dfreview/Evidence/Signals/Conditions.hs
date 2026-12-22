@@ -12,7 +12,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
-import Dfreview.Evidence.Kinds (ledgerStep, numeral, ownProduction, usedByCount, withoutAdoption)
+import Dfreview.Evidence.Kinds (ledgerStep, numeral, ownProduction, usedByCount, userNouns, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Regex (Regex, allCaptures, matches, regexI, replaceAll)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
@@ -85,10 +85,11 @@ publishesPackage facts =
 -- | The words that say a package is published on a registry.
 publishPattern :: Regex
 publishPattern =
-  regexI
-    ( "\\b(?:npm|crates?\\.io|pypi|maven|nuget|(?:package|oci|container|docker|helm) registr(?:y|ies))\\b"
-        <> "|\\bpublish\\w*\\s+(?:v\\d+|version\\s+\\d+)\\.\\d+"
-    )
+  regexI ("\\b(?:" <> registries <> ")\\b|\\bpublish\\w*\\s+(?:v\\d+|version\\s+\\d+)\\.\\d+")
+
+-- | The registries a package or an image is published on.
+registries :: Text
+registries = "npm|crates?\\.io|pypi|maven|nuget|(?:package|oci|container|docker|helm) registr(?:y|ies)"
 
 -- | The criteria promise a version: a package, or a version named beside
 -- the words for publishing or releasing it. A package that only the
@@ -106,25 +107,29 @@ promiseVersionPattern :: Regex
 promiseVersionPattern =
   regexI
     ( "\\b(?:publish\\w*|releas\\w*)\\b[^.\\n]{0,60}\\bv?\\d+\\.\\d+(?:\\.\\d+)?\\b"
-        <> "|\\bv\\d+\\.\\d+(?:\\.\\d+)?\\b[^.\\n]{0,40}\\b(?:publish\\w*|releas\\w*|on npm|on crates\\.io|on pypi)\\b"
+        <> "|\\b(?:v|version\\s+)\\d+\\.\\d+(?:\\.\\d+)?\\b[^.\\n]{0,40}\\b(?:publish\\w*|releas\\w*|on "
+        <> article
+        <> "(?:"
+        <> registries
+        <> "))\\b"
     )
 
 -- | A licence named with its version: "Apache 2.0", "AGPL-3.0-or-later",
--- "CC BY-SA 4.0".
+-- "CC BY-SA 4.0", "the Mozilla Public License, version 2.0".
 licencePattern :: Regex
 licencePattern =
   regexI
-    ( "\\b(?:Apache|A?GPL|LGPL|MPL|EPL|EUPL|CC[- ]?BY(?:-(?:SA|NC|ND))*)(?:[\\s,-]+(?:Licen[cs]e|Version))*"
+    ( "\\b(?:Apache|A?GPL|LGPL|MPL|EPL|EUPL|Public Licen[cs]e|CC[- ]?BY(?:[- ](?:SA|NC|ND))*)(?:[\\s,-]+(?:Licen[cs]e|Version))*"
         <> "[\\s,-]*v?\\d+(?:\\.\\d+)*(?:-(?:only|or-later))?\\b"
     )
 
 -- | The platform named with its version: "Canton 3.4", "Daml SDK 3.4.9",
--- "Daml-LF 2.1", "Splice 0.5.1", "protocol version 34"; not the end of a
--- longer name, as "acme-daml v1.0".
+-- "Daml-LF 2.1", "LF 2.1", "dpm 3.4.9", "Splice 0.5.1", "protocol version
+-- 34"; not the end of a longer name, as "acme-daml v1.0".
 platformPattern :: Regex
 platformPattern =
   regexI
-    ( "(?<![\\w.@-])(?:(?:Canton|Daml(?:[\\s-]+(?:SDK|LF))?|Splice)(?:[\\s-]+(?:protocol|version))*|protocol[\\s-]+version)"
+    ( "(?<![\\w.@-])(?:(?:Canton|Daml(?:[\\s-]+(?:SDK|LF))?|LF|dpm|Splice)(?:[\\s-]+(?:protocol|version))*|protocol[\\s-]+version)"
         <> "[\\s-]*v?\\d+(?:\\.\\d+)*\\b"
     )
 
@@ -203,10 +208,12 @@ livePattern =
     package = article <> "(?:" <> codeHost <> "|(?:packages?|crates?|librar(?:y|ies)|source code)\\b)"
     -- the words for opening code: "under the MIT licence", "as open source"
     openCode = " under\\b| as open[- ]source"
-    -- an article or "its", adjectives, both or neither: "a public GitHub
-    -- repository", "its own GitHub repository"
-    article = "(?:an? |the |our |its |their )?(?:(?:public|private|open(?:[- ]source)?|official|shared|own) )*"
-    codeHost = "npm|crates|pypi|github|gitlab|maven|nuget|(?:package )?registry|repos?\\b|repositor(?:y|ies)"
+    codeHost = registries <> "|crates|github|gitlab|registr(?:y|ies)|repos?\\b|repositor(?:y|ies)"
+
+-- | An article or "its", adjectives, both or neither: "a public GitHub
+-- repository", "its own GitHub repository".
+article :: Text
+article = "(?:an? |the |our |its |their )?(?:(?:public|private|open(?:[- ]source)?|official|shared|own) )*"
 
 -- | A wallet, or the words of a wallet flow.
 walletPattern :: Regex
@@ -240,23 +247,20 @@ countAdoptersPattern =
         <> "\\+?\\s+(?:(?!"
         <> ownSamples
         <> ")[\\w-]+\\s+){0,2}?("
-        <> counted
+        <> userNouns
         <> "(?:/"
-        <> counted
-        <> ")?)\\s+(?:use|using|adopt\\w*|integrat\\w*|run\\w*|deploy\\w*|onboard\\w*|in production"
+        <> userNouns
+        <> ")?)\\s+(?:uses?|using|adopt\\w*|integrat\\w*|run\\w*|deploy\\w*|onboard\\w*|in production"
         <> "|confirm\\w*|have|has|demonstrat\\w*|evaluat\\w*|tr(?:y|ie[sd]|ying)|(?:giv\\w*|gave) feedback)\\b"
         <> "|\\badopt(?:ed|ion) by\\b|"
         <> usedByCount
         <> "(?:\\s+(?:[\\w-]+\\s+){0,2}?("
-        <> counted
+        <> userNouns
         <> "))?"
     )
   where
     -- the delivery's own, which are no adopters
     ownSamples = "(?:examples?|samples?|reference|demo)\\b"
-    counted =
-      "(?:adopters?|evaluators?|users?|teams?|projects?|companies|organi[sz]ations?"
-        <> "|validators?|featured apps?|apps?|dapps?|integrators?|customers?|partners?)"
 
 -- | The criteria count apps or validators that use the work, each with a
 -- party ID a reviewer can look up.
@@ -265,7 +269,7 @@ criteriaCountApps = anyCriterion (any (any (matches appsPattern)) . allCaptures 
 
 -- | Apps or validators.
 appsPattern :: Regex
-appsPattern = regexI "\\b(?:d?apps?|validators?)\\b"
+appsPattern = regexI "\\b(?:d?apps?|applications?|validators?)\\b"
 
 -- | A part of a tiered payment, in the criteria, the issue or the
 -- proposal.
