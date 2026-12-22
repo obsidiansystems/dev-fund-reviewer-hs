@@ -86,8 +86,9 @@ data Check = Check
   -- ^ The line of the delivery report the check is about.
   , checkCode :: Maybe CheckCode
   , checkAtGuess :: Bool
-  -- ^ The check ran at a commit the bot took as delivered because the
-  -- report names none. A failure there says nothing sure of the delivery.
+  -- ^ The check ran at a commit the bot took as delivered because no
+  -- version the report names fixes the code. A failure there says nothing
+  -- sure of the delivery.
   , checkTests :: Maybe TestCounts
   -- ^ For MS-RUN: what the test runner counted.
   }
