@@ -67,8 +67,11 @@ refusedHosts = Set.toList . Set.fromList . concatMap refused
         | (_ : _ : _ : _ : step : name : _) <- rest, step == "terminate", name /= "-" -> [T.toLower name]
       _ -> []
     -- a CONNECT names host:port, any other request a whole URL, and an IPv6
-    -- address stands in brackets
-    hostOf target = T.toLower (hostIn (afterScheme target))
+    -- address stands in brackets; a plain request keeps its http://, since the
+    -- proxy refuses it for an approved host too
+    hostOf target = scheme <> T.toLower (hostIn (afterScheme target))
+      where
+        scheme = if "http://" `T.isPrefixOf` target then "http://" else ""
     hostIn authority = case T.stripPrefix "[" authority of
       Just address -> T.takeWhile (/= ']') address
       Nothing -> T.takeWhile (\c -> c /= ':' && c /= '/') authority

@@ -20,7 +20,7 @@ spec = describe "Dfreview.Sandbox.Proxy.Logs" $ do
   describe "refusedHosts" $ do
     it "names the hosts of denied requests and of tunnels closed for their TLS name, each once" $
       refusedHosts accessLog
-        `shouldBe` ["1.1.1.1", "neverssl.example.org", "other.example.org", "registry.example.org"]
+        `shouldBe` ["1.1.1.1", "http://neverssl.example.org", "other.example.org", "registry.example.org"]
 
     it "names a host in lower case, an IPv6 address without its brackets, and nothing for a tunnel with no TLS name" $
       refusedHosts
