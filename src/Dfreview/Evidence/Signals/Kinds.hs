@@ -173,8 +173,9 @@ githubHosts = "github\\.com|githubusercontent\\.com"
 guidePattern :: Regex
 guidePattern =
   regexI
-    ( "\\b(?:guides?|docs?|documentation|tutorials?|instructions?|how[- ]to|setup|walkthrough|readme"
-        <> "|quick[- ]?start|getting[- ]started)\\b"
+    ( "\\b(?:"
+        <> docsWords
+        <> "|doc|instructions?|how[- ]to|setup|walkthrough|quick[- ]?start|getting[- ]started)\\b"
     )
 
 -- | One paragraph that says which wallet the flow was tested with, on
@@ -271,13 +272,19 @@ repositoryDocsPattern =
   regexI
     ( "((?:https?://)?(?:www\\.)?github\\.com/([\\w.-]+/[\\w.-]+)/(?:(?:tree|blob)/[^/\\s]+/docs/?(?![\\w/-]|\\.\\w)"
         <> "|tree/[^/\\s]+/docs(?:/[\\w-]+)+/?(?![\\w/-]|\\.\\w)"
-        <> "|blob/[^/\\s]+/docs/(?:README|index|SUMMARY)\\.md\\b))"
+        <> "|blob/[^/\\s]+/"
+        <> docsIndexPage
+        <> "))"
     )
 
 -- | The index page of the docs folder by its path in the delivered
 -- repository, also from @./@ or @/@, not as a part of another address.
 indexPagePattern :: Regex
-indexPagePattern = regexI "(?<![\\w/.-])(?:\\.?/)?docs/(?:README|index|SUMMARY)\\.md\\b"
+indexPagePattern = regexI ("(?<![\\w/.-])(?:\\.?/)?" <> docsIndexPage)
+
+-- | The index page of a docs folder, by its path in the repository.
+docsIndexPage :: Text
+docsIndexPage = "docs/(?:README|index|SUMMARY)\\.md\\b"
 
 -- | A pull request, full or short.
 upstreamPrs :: Facts -> Answer
