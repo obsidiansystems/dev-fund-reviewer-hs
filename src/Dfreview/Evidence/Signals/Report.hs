@@ -200,7 +200,7 @@ versionsStated facts
     ownDocs = not . matches networkSitePattern
     texts = [allText facts, readmeText facts]
     tools = take 3 (nubOrd (concatMap toolchainVersions texts))
-    said = take 3 (concatMap statedVersions texts <> [tool | not (matches damlCodePattern (allText facts)), tool <- tools])
+    said = take 3 (nubOrd (concatMap statedVersions texts) <> [tool | not (matches damlCodePattern (allText facts)), tool <- tools])
 
 -- | The address or path of a compatibility document, as
 -- @docs/compatibility.md@ or @COMPATIBILITY.md@, or of a section such as
@@ -212,9 +212,9 @@ compatibilityPattern = regexI "[\\w.:/#-]*[/#][\\w.-]*compatibility[\\w.-]*|\\b[
 damlCodePattern :: Regex
 damlCodePattern = regexI "\\b(?:Daml|DARs?|dpm)\\b"
 
--- | The versions the text states, each once.
+-- | The versions the text states.
 statedVersions :: Text -> [Text]
-statedVersions text = nubOrd [T.strip v | v <- allMatches versionPattern text]
+statedVersions text = [T.strip v | v <- allMatches versionPattern text]
   where
     versionPattern =
       regexI

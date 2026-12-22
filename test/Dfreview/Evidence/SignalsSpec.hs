@@ -189,6 +189,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       versionsWithReadme "Requires Node 24." "The CLI is delivered." `shouldBe` Yes "versions (Node 24)"
       versions "Tested against Canton 3.5.7 with Rust 1.88." `shouldBe` Yes "versions (Canton 3.5.7 and Rust 1.88)"
 
+    it "gives a version that the report and the README both state once" $
+      versionsWithReadme "Tested against Canton 3.5.7 on Node 24." "Built for Canton 3.5.7 on Node 24."
+        `shouldBe` Yes "versions (Canton 3.5.7 and Node 24)"
+
     it "asks a report on Daml code for a Daml SDK, Canton or Daml-LF version, which a toolchain's alone does not give, even where the report links a docs site" $ do
       versionsWithReadme "Requires Node 24." "Install it as a dpm component; the reference docs are at https://docs.acme.io."
         `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node 24."
