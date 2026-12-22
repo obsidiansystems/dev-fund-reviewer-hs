@@ -75,9 +75,10 @@ blobUrl repo sha path range =
     encoded = T.intercalate "/" (map encodePart (T.splitOn "/" path))
     encodePart part = T.replace "#" "%23" (T.replace "?" "%3F" (T.replace " " "%20" part))
 
--- | The endings, in lower case, of a Markdown file's name.
+-- | The endings, in lower case, of the files GitHub renders as Markdown,
+-- as its github/markup lists them.
 markdownEndings :: [Text]
-markdownEndings = [".md", ".markdown"]
+markdownEndings = [".md", ".markdown", ".mdown", ".mdwn", ".mkd", ".mkdn", ".mdx", ".litcoffee"]
 
 -- | GitHub's page of a folder at a commit.
 treeUrl :: Text -> Text -> Text
