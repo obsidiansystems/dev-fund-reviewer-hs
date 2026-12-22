@@ -126,22 +126,9 @@ spec = describe "Dfreview.Spec.Criteria" $ do
   -- In the proposal-wide section only a closing label ends the list. In a
   -- milestone's own section any label with a colon on a line of its own does.
   it "reads no criteria from a list under a short label of prior work, in each wording, with its colon inside or after the bold marks" $ do
-    let doc label =
-          T.unlines
-            [ "### Milestone 1: Alpha"
-            , "- **Deliverables:** A wallet for every user."
-            , ""
-            , "## Acceptance Criteria"
-            , ""
-            , "- All code is published under Apache 2.0."
-            , ""
-            , label
-            , ""
-            , "- A local Canton runtime that starts with one command."
-            ]
-        wordings = ["Already shipped", "Already built", "Already live", "Already delivered", "Prior work", "Previously delivered"]
+    let wordings = ["Already shipped", "Already built", "Already live", "Already delivered", "Prior work", "Previously delivered"]
         labels = ["**" <> wording <> end | wording <- wordings, end <- [":**", "**:"]]
-    [(label, textsFor (doc label) "1") | label <- labels]
+    [(label, textsFor (acceptanceWith label) "1") | label <- labels]
       `shouldBe` [(label, Just ["A wallet for every user.", "All code is published under Apache 2.0."]) | label <- labels]
 
   it "ends a list of deliverables at an item that is a label of prior work and stands at the level of the list's own label" $ do
@@ -159,21 +146,8 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     textsFor (doc ["A client library for the explorer.", shipped, "A wallet for every user."]) "1"
       `shouldBe` Just ["A client library for the explorer.", "Already shipped: a local Canton runtime.", "A wallet for every user."]
 
-  it "reads no criteria from a list under a heading of work done before the proposal" $ do
-    let doc =
-          T.unlines
-            [ "### Milestone 1: Alpha"
-            , "- **Deliverables:** A wallet for every user."
-            , ""
-            , "## Acceptance Criteria"
-            , ""
-            , "- All code is published under Apache 2.0."
-            , ""
-            , "### Prior work"
-            , ""
-            , "- A local Canton runtime that starts with one command."
-            ]
-    textsFor doc "1"
+  it "reads no criteria from a list under a heading of work done before the proposal" $
+    textsFor (acceptanceWith "### Prior work") "1"
       `shouldBe` Just ["A wallet for every user.", "All code is published under Apache 2.0."]
 
   it "reads no deliverable from a plain list at an item or under a heading of work done before the proposal" $ do
@@ -237,6 +211,23 @@ draftsFor text number = maybe [] readingCriteria (readingFor text number)
 -- | The texts of a milestone's criteria, by its number.
 textsFor :: Text -> Text -> Maybe [Text]
 textsFor text number = map criterionText . readingCriteria <$> readingFor text number
+
+-- | A proposal whose acceptance section has one criterion, then this line,
+-- then a list of one more item.
+acceptanceWith :: Text -> Text
+acceptanceWith line =
+  T.unlines
+    [ "### Milestone 1: Alpha"
+    , "- **Deliverables:** A wallet for every user."
+    , ""
+    , "## Acceptance Criteria"
+    , ""
+    , "- All code is published under Apache 2.0."
+    , ""
+    , line
+    , ""
+    , "- A local Canton runtime that starts with one command."
+    ]
 
 readingFor :: Text -> Text -> Maybe Reading
 readingFor text number = milestoneReading page layout <$> findSection page layout (milestoneOf ("Milestone " <> number))
