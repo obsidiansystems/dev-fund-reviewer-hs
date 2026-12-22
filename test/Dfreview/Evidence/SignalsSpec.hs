@@ -305,7 +305,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "takes no party ID given for a payout, and takes two on one line about payments" $ do
       let afterApp later = appsAfterLater ["The app runs as " <> partyOf "acme-pay", later]
-      filter ((/= noParty) . afterApp) ["This is the party for the payout:\n\n" <> partyOf "acme", "From now on the payouts go to " <> partyOf "acme-treasury", "The payment goes to " <> partyOf "acme"]
+      filter ((/= noParty) . afterApp) ["This is the party for the payout:\n\n" <> partyOf "acme", "From now on the payouts go to " <> partyOf "acme-treasury", "The payment goes to " <> partyOf "acme", "Paid to " <> partyOf "acme", "Payable to " <> partyOf "acme"]
         `shouldBe` []
       appsAfterLater ["Payments arrive at " <> partyOf "acme-pay" <> " and " <> partyOf "beta-wallet"] `shouldBe` Yes "party IDs"
 

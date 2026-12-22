@@ -170,7 +170,7 @@ partyIdPattern = regex "\\b[A-Za-z0-9_.:-]{1,185}::1220[0-9a-f]{64}\\b"
 
 -- | The words of a payment or a payout.
 payoutPattern :: Regex
-payoutPattern = regexI "\\b(?:payments?|payouts?)\\b"
+payoutPattern = regexI "\\b(?:payments?|payouts?|paid|payable)\\b"
 
 -- | Every amount of Canton Coin that the report states has a link on the
 -- same line. The bot does not judge the numbers; this only asks whether a
