@@ -106,26 +106,39 @@ retryStatuses = [502, 503, 504]
 
 -- | Send a request, and send it again after each of the waits, in seconds,
 -- while it fails in a way that may pass: the status of its answer, as the
--- function reads it, is in 'retryStatuses', or the HTTP client failed before
--- an answer came, for any reason but a response timeout or an address it
--- could not read. As with the model's API, a request whose answer did not
--- come in time is not sent again. The last try's answer or failure is the
--- request's.
+-- function reads it, is in 'retryStatuses', or its connection failed
+-- ('connectionFailed'). The last try's answer or failure is the request's.
 retrying :: [Int] -> (answer -> Int) -> IO answer -> IO answer
 retrying waits status send = case waits of
   [] -> send
   seconds : later -> do
     outcome <- try send
-    if either mayPass ((`elem` retryStatuses) . status) outcome
+    if either connectionFailed ((`elem` retryStatuses) . status) outcome
       then do
         threadDelay (seconds * 1_000_000)
         retrying later status send
       else either throwIO pure outcome
-  where
-    mayPass = \case
-      Client.HttpExceptionRequest _ Client.ResponseTimeout -> False
-      Client.HttpExceptionRequest _ _ -> True
-      Client.InvalidUrlException _ _ -> False
+
+-- | Whether the HTTP client failed because the connection was not made, or
+-- broke before the whole answer came. A failure of another kind does not
+-- count, such as an address the client cannot read or no support for TLS,
+-- nor does a response timeout: as with the model's API, a request whose
+-- answer did not come in time is not sent again.
+connectionFailed :: Client.HttpException -> Bool
+connectionFailed = \case
+  Client.InvalidUrlException _ _ -> False
+  Client.HttpExceptionRequest _ why -> case why of
+    Client.ConnectionTimeout -> True
+    Client.ConnectionFailure _ -> True
+    -- the socket or TLS failed; over TLS, also a host not found or not reached
+    Client.InternalException _ -> True
+    Client.ConnectionClosed -> True
+    Client.NoResponseDataReceived -> True
+    Client.IncompleteHeaders -> True
+    Client.ResponseBodyTooShort _ _ -> True
+    -- also when the connection closes inside a chunk of the answer
+    Client.InvalidChunkHeaders -> True
+    _ -> False
 
 -- | Send a request with the client's manager, and send it again after each
 -- of the waits as 'retrying' says.

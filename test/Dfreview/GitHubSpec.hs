@@ -3,7 +3,8 @@
 -- script, and is sent at once, with no wait and no network.
 module Dfreview.GitHubSpec (spec) where
 
-import Control.Exception (throwIO, toException)
+import Control.Exception (SomeException, throwIO, toException)
+import Control.Monad (forM_)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Dfreview.GitHub (graphqlWaits, retrying)
 import Network.HTTP.Client qualified as Client
@@ -42,6 +43,18 @@ spec = do
       (send, sent) <- scripted [pure 500, pure 200]
       retrying atOnce id send `shouldReturn` 500
       sent `shouldReturn` 1
+
+    it "sends a read again after each way the HTTP client reports a connection that was not made or broke" $
+      forM_ [Client.ConnectionTimeout, Client.ConnectionFailure connectionRefused, Client.InternalException connectionRefused, Client.ConnectionClosed, Client.NoResponseDataReceived, Client.IncompleteHeaders, Client.ResponseBodyTooShort 2 1, Client.InvalidChunkHeaders] $ \why -> do
+        (send, sent) <- scripted [failed why, pure 200]
+        retrying atOnce id send `shouldReturn` 200
+        sent `shouldReturn` 2
+
+    it "does not send a read again after a failure of the HTTP client that is not one of the connection" $
+      forM_ [Client.TlsNotSupported, Client.InvalidDestinationHost "", Client.InvalidStatusLine "not HTTP", Client.TooManyRedirects []] $ \why -> do
+        (send, sent) <- scripted [failed why, pure 200]
+        retrying atOnce id send `shouldThrow` anyException
+        sent `shouldReturn` 1
 
     it "does not send a read again that timed out" $ do
       (send, sent) <- scripted [timedOut, pure 200]
@@ -87,13 +100,21 @@ scripted answers = do
 atOnce :: [Int]
 atOnce = [0, 0, 0, 0]
 
+-- | A try that failed in the HTTP client for this reason.
+failed :: Client.HttpExceptionContent -> IO answer
+failed = throwIO . Client.HttpExceptionRequest Client.defaultRequest
+
+-- | What the socket says when nothing listens at the address.
+connectionRefused :: SomeException
+connectionRefused = toException (userError "connection refused")
+
 -- | A try that got no answer because the connection failed.
 unreached :: IO answer
-unreached = throwIO (Client.HttpExceptionRequest Client.defaultRequest (Client.ConnectionFailure (toException (userError "connection refused"))))
+unreached = failed (Client.ConnectionFailure connectionRefused)
 
 -- | A try that got no answer within its time limit.
 timedOut :: IO answer
-timedOut = throwIO (Client.HttpExceptionRequest Client.defaultRequest Client.ResponseTimeout)
+timedOut = failed Client.ResponseTimeout
 
 -- | A try whose address the HTTP client could not read.
 badAddress :: IO answer
