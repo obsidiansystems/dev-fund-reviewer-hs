@@ -1,6 +1,7 @@
 -- | Tests of reading the project's own CI at a delivered commit.
 module Dfreview.Checks.CiSpec (spec) where
 
+import Data.Aeson (eitherDecode)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
 import Dfreview.Checks.Ci (CheckRun (..), CheckRuns (..), decideCi)
@@ -14,6 +15,14 @@ spec = describe "decideCi" $ do
     checkDetail (decideCi Map.empty sdk (CheckRuns [run ("job " <> T.pack (show n)) "success" | n <- [1 .. 10 :: Int]] 10))
       `shouldSatisfy` T.isSuffixOf "job 7 (success) and job 8 (success) and 2 more."
 
+  it "names all of eight completed runs and says of no more" $
+    checkDetail (decideCi Map.empty sdk (CheckRuns [run ("job " <> T.pack (show n)) "success" | n <- [1 .. 8 :: Int]] 8))
+      `shouldSatisfy` T.isSuffixOf "job 7 (success) and job 8 (success)."
+
+  it "passes a commit whose runs were all read when one succeeded and none failed" $
+    answer (decideCi Map.empty sdk (CheckRuns [run "build" "success", run "deploy" "skipped"] 2))
+      `shouldBe` (Pass, "the project's own CI at 0123456789ab has 2 completed check runs: build (success) and deploy (skipped).")
+
   it "says how many of the completed runs did not pass, naming each once" $
     checkDetail (decideCi Map.empty sdk (CheckRuns [run "build" "failure", run "build" "failure", run "lint" "success"] 3))
       `shouldBe` "The project's own CI at 0123456789ab has 2 of 3 check runs not passing: build (failure)."
@@ -26,6 +35,18 @@ spec = describe "decideCi" $ do
     let ci = decideCi Map.empty sdk (CheckRuns [run ("job " <> T.pack (show n)) "success" | n <- [1 .. 100 :: Int]] 120)
     checkStatus ci `shouldBe` Unverified
     checkDetail ci `shouldSatisfy` T.isInfixOf "has 100 completed check runs (20 more not read): job 1 (success)"
+
+  it "reads GitHub's answer, a run with no conclusion yet too, and fails a commit with a failed run also when others were not read" $
+    fmap (answer . decideCi Map.empty sdk) (eitherDecode "{\"total_count\": 120, \"check_runs\": [{\"name\": \"build\", \"conclusion\": \"failure\"}, {\"name\": \"lint\", \"conclusion\": \"success\"}, {\"name\": \"docs\", \"conclusion\": null}]}")
+      `shouldBe` Right (Fail, "The project's own CI at 0123456789ab has 1 of 2 check runs not passing (117 more not read): build (failure).")
+
+  it "leaves a commit with no run that succeeded or no completed run unverified, and says how many were not read, if any" $
+    map (answer . decideCi Map.empty sdk) [CheckRuns [run "deploy" "skipped"] 1, CheckRuns [run "deploy" "skipped"] 3, CheckRuns [CheckRun{ciRunName = "build", ciRunConclusion = Nothing}] 4]
+      `shouldBe` [ (Unverified, "The project's own CI at 0123456789ab has no check run that passed: deploy (skipped).")
+                 , (Unverified, "The project's own CI at 0123456789ab has no check run that passed (2 more not read): deploy (skipped).")
+                 , (Unverified, "the project's own CI at 0123456789ab has no completed check run (3 more not read).")
+                 ]
   where
     sdk = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
     run name conclusion = CheckRun{ciRunName = name, ciRunConclusion = Just conclusion}
+    answer ci = (checkStatus ci, checkDetail ci)

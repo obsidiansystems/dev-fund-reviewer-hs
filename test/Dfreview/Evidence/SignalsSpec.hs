@@ -52,6 +52,15 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/cli/tree/main" [guessed{targetRepo = "acme/cli"}]) [absentTag])
         `shouldBe` No "The delivery report names tag v1.0.0, which acme/cli does not have."
 
+    it "gives the words of a failed MS-REF check alone when no other repository was guessed, and never those of a check that did not fail" $ do
+      let answer status = signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]) [check mempty "MS-REF" status "acme/sdk" "The delivery report names tag v1.0.0, which acme/sdk does not have."])
+      answer Fail `shouldBe` No "The delivery report names tag v1.0.0, which acme/sdk does not have."
+      answer Unverified `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
+
+    it "leaves out the failed MS-REF check of a repository a later comment gives a version for" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk and https://github.com/acme/cli" [guessed, guessed{targetRepo = "acme/cli"}]){contextLater = [commentOf 2 "acme/sdk is delivered as v1.2.0."]} [check mempty "MS-REF" Fail "acme/sdk" "The delivery report names tag v1.0.0, which acme/sdk does not have."])
+        `shouldBe` No "The report names no tag or full commit that acme/cli had by the time of the report."
+
     it "credits a full commit hash in the same paragraph as the repository" $
       signal SignalNamedVersion (factsOf (reviewOf [] "acme/sdk is delivered at 0123456789abcdef0123456789abcdef01234567." [guessed]) [])
         `shouldSatisfy` isYes

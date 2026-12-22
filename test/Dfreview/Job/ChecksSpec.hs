@@ -93,6 +93,11 @@ spec = do
     it "softens a failed check of a file the report links in a guessed repository, as it was made at the guessed commit" $
       checkStatus (atGuess [target "acme/sdk" True, target "acme/docs" False] (failedCheck "MS-EVIDENCE" "https://github.com/acme/sdk/blob/main/docs/guide.md")) `shouldBe` Unverified
 
+    it "softens a failed check of a folder linked in a guessed repository whatever the letter case of its name, but not one of a file in a fixed repository" $ do
+      let linkedAt = checkStatus . atGuess [target "acme/sdk" True, target "acme/docs" False] . failedCheck "MS-EVIDENCE"
+      linkedAt "https://github.com/Acme/SDK/tree/main/docs" `shouldBe` Unverified
+      linkedAt "https://github.com/acme/docs/blob/main/guide.md" `shouldBe` Fail
+
     it "leaves a failed check of a pull request into a guessed repository alone, as it was not made at the guessed commit" $ do
       let check = atGuess [target "acme/sdk" True] (failedCheck "MS-EVIDENCE" "https://github.com/acme/sdk/pull/12")
       checkStatus check `shouldBe` Fail

@@ -100,9 +100,11 @@ textVersions = versionsOf versionWithV
 
 -- | A version with a leading v, and its pre-release and build, as in
 -- @v1.2.3-rc.1@. After a dot these hold only a number: a letter there is a
--- file name's, as in @v1.2.3-linux.tar.gz@.
+-- file name's, as in @v1.2.3-linux.tar.gz@. The @++@ keeps every hyphen
+-- inside a part with it: a long file name can be split at its hyphens in
+-- more ways than PCRE tries before it gives up.
 versionWithV :: Regex
-versionWithV = regex (versionPattern "v[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][\\w-]+(?:\\.[0-9]+)*)*")
+versionWithV = regex (versionPattern "v[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][\\w-]++(?:\\.[0-9]+)*)*")
 
 -- | The versions a pattern ('versionPattern') finds in a text, but not the
 -- ones after a product's name.
@@ -201,7 +203,8 @@ versionPattern version = productName <> "?(?<![\\w.@/-])(" <> version <> ")(?![\
 productName :: Text
 productName = "(?:(?:" <> opening <> ")" <> word <> "|(\\b" <> word <> "))"
   where
-    opening = "^(?:\\W|\\d+[.)]|[xX]\\])*|[.!?]\\s+"
+    -- the marks stay on the word's line, so a run of lines with only marks is read once
+    opening = "^(?:[^\\w\\n]|\\d+[.)]|[xX]\\])*|[.!?]\\s+"
     word = "\\p{Lu}[\\w.-]*\\s+"
 
 -- | The parts of a text cut before each of the given lines, which come
