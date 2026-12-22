@@ -35,12 +35,12 @@ import Control.Concurrent (threadDelay)
 import Control.Exception (SomeException, throwIO, try)
 import Data.Aeson (FromJSON (..), ToJSON, Value, eitherDecode', encode, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser)
+import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
 import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime)
 import Dfreview.Text (plural)
 import Network.HTTP.Client qualified as Client
@@ -165,7 +165,8 @@ connectionFailure = \case
 httpRetrying :: GitHub -> [Int] -> Client.Request -> IO (Client.Response BL.ByteString)
 httpRetrying gh waits req = retrying report waits (statusCode . Client.responseStatus) (Client.httpLbs req (gitHubManager gh))
   where
-    report why = TIO.hPutStrLn stderr (TE.decodeUtf8Lenient (Client.method req <> " " <> Client.host req <> Client.path req) <> ": " <> why)
+    -- one write, so that the lines of two reads that run at once do not mix
+    report why = BS.hPutStr stderr (Client.method req <> " " <> Client.host req <> Client.path req <> ": " <> TE.encodeUtf8 why <> "\n")
 
 -- | One request to @https://api.github.com/<path>@, sent again after each
 -- of the waits as 'retrying' says. A write is given none: GitHub may have
