@@ -119,25 +119,25 @@ data BoardAnswer = BoardAnswer
   { answerProject :: Maybe Project
   , answerIssue :: Maybe IssueRead
   }
-  deriving (Show)
+  deriving Show
 
 data Project = Project
   { projectId :: Text
   , projectTitle :: Text
   }
-  deriving (Show)
+  deriving Show
 
 data IssueRead = IssueRead
   { readItems :: [ItemNode]
   , readMoves :: [MoveNode]
   }
-  deriving (Show)
+  deriving Show
 
 data ItemNode = ItemNode
   { itemProject :: Maybe Text
   , itemStatus :: Maybe Text
   }
-  deriving (Show)
+  deriving Show
 
 data MoveNode = MoveNode
   { moveAt :: Maybe UTCTime
@@ -146,12 +146,17 @@ data MoveNode = MoveNode
   , moveTo :: Maybe Text
   , moveProject :: Maybe Text
   }
-  deriving (Show)
+  deriving Show
 
 instance FromJSON BoardAnswer where
   parseJSON = withObject "board" $ \o -> do
-    orgOuter <- o .: "organization"
-    org <- orgOuter .:? "projectV2"
+    -- An organization that cannot be resolved, or that the app may not read,
+    -- answers null rather than an object. That is the project not being found,
+    -- which is a report, and not a parse failure, which is not.
+    orgOuter <- o .:? "organization"
+    org <- case orgOuter of
+      Nothing -> pure Nothing
+      Just outer -> outer .:? "projectV2"
     repo <- o .:? "repository"
     issue <- case repo of
       Just value -> value .:? "issue"
@@ -175,7 +180,7 @@ instance FromJSON IssueRead where
         }
 
 newtype ItemsNode = ItemsNode [ItemNode]
-  deriving (Show)
+  deriving Show
 
 itemsNodes :: ItemsNode -> [ItemNode]
 itemsNodes (ItemsNode xs) = xs
@@ -184,7 +189,7 @@ instance FromJSON ItemsNode where
   parseJSON = withObject "projectItems" $ \o -> ItemsNode <$> (o .:? "nodes" .!= [])
 
 newtype TimelineNode = TimelineNode [MoveNode]
-  deriving (Show)
+  deriving Show
 
 timelineNodes :: TimelineNode -> [MoveNode]
 timelineNodes (TimelineNode xs) = xs
@@ -207,7 +212,7 @@ instance FromJSON FieldValue where
   parseJSON = withObject "field value" $ \o -> FieldValue <$> o .: "name"
 
 newtype FieldValue = FieldValue {fieldValueName :: Text}
-  deriving (Show)
+  deriving Show
 
 instance FromJSON MoveNode where
   parseJSON = withObject "move" $ \o -> do
