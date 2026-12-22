@@ -139,12 +139,13 @@ classifyLink raw
     url = T.strip raw
     isScheme prefix = T.toLower prefix `T.isPrefixOf` T.toLower url
 
--- | The host, the path without its first slash, and the fragment.
+-- | The host, the path without its first slash and without the query, and
+-- the fragment.
 schemeOf :: Text -> Maybe (Text, Text, Text)
 schemeOf url =
   let (before, after) = T.breakOn "#" url
       fragment = T.drop 1 after
-      rest = dropScheme before
+      rest = T.takeWhile (/= '?') (dropScheme before)
       (host, path) = T.breakOn "/" rest
    in if T.null rest || T.null host
         then Nothing
@@ -238,9 +239,8 @@ kindOf host segments fragment =
           | otherwise -> LinkWeb
         _ -> LinkPage repo
 
-    -- the query names no file, and the file's name is written with
-    -- percent escapes
-    fileParts = map percentDecoded . pathParts . T.takeWhile (/= '?') . joinPath
+    -- a file's name is written with percent escapes
+    fileParts = map percentDecoded . pathParts . joinPath
 
     registryKind make word (word' : name : version : _)
       | word' == word
