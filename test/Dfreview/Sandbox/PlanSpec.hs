@@ -113,6 +113,10 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedFetch run `shouldSatisfy` T.isInfixOf "mvn -B -ntp test dependency:resolve-plugins"
       plannedTest run `shouldSatisfy` T.isSuffixOf "export JAVA_HOME=/opt/toolchains/jdk21 PATH=/opt/toolchains/jdk21/bin:$PATH && mvn -B -ntp -o test"
 
+    it "has Gradle print a failed test's exception in full" $ do
+      [run] <- pure (planned [("build.gradle", "plugins { id 'java' }\n")])
+      plannedFetch run `shouldSatisfy` T.isInfixOf "testLogging.exceptionFormat = \"full\" } }' > /w/gradle/init.d/dfreview.gradle"
+
     it "gives a repository with two builds two runs with different ids" $ do
       let runs = planned [("Cargo.toml", "[package]\n"), ("daml.yaml", "sdk-version: 3.6.3\n")]
       map plannedCommand runs `shouldBe` ["cargo test", "dpm test"]
