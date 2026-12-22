@@ -133,7 +133,13 @@ pypiClaim =
 -- and a version right after it, in a criterion that names npm. A name with
 -- no scope is left out, as a criterion's text has lost its backticks.
 promisedPackages :: [Criterion] -> [(Text, Text)]
-promisedPackages criteria = nubOrd [(name, version) | criterion <- criteria, matches npmWord (criterionText criterion), (name : version : _) <- allCaptures promisedPackage (criterionText criterion)]
+promisedPackages criteria =
+  nubOrd
+    [ (name, version)
+    | text <- map criterionText criteria
+    , matches npmWord text
+    , (name : version : _) <- allCaptures promisedPackage text
+    ]
 
 -- | A scoped npm package and the version right after it.
 promisedPackage :: Regex
@@ -162,19 +168,22 @@ promisedVerdict rules reportAt released (name, version) = \case
   Right published -> verdict published
   where
     named = "npm " <> name <> " " <> version
-    promised status detail = (check rules "MS-VERSION" status ("promised " <> named) detail){checkUrl = Just ("https://www.npmjs.com/package/" <> name <> "?activeTab=versions")}
-    onTime found = utctDay (publishedAt found) <= utctDay reportAt
+    promised status detail = (check rules "MS-VERSION" status ("promised " <> named) detail){checkUrl = Just (npmPage name <> "?activeTab=versions")}
+    daysLate found = diffDays (utctDay (publishedAt found)) (utctDay reportAt)
+    onTime found = daysLate found <= 0
     verdict published
       | (found : _) <- filter onTime meeting = promised Pass (name <> " " <> publishedVersion found <> " was published " <> day (publishedAt found) <> ", by the day of the delivery report, as the milestone promises.")
-      | any (meets version . T.takeWhileEnd (\c -> isDigit c || c == '.')) released = promised Unverified ("The milestone promises " <> named <> ", which npm did not have by the day of the delivery report; the report links a release on GitHub at that version.")
-      | (found : _) <- meeting = (promised Fail ("The milestone promises " <> named <> "; " <> publishedVersion found <> " was published " <> plural (fromInteger (diffDays (utctDay (publishedAt found)) (utctDay reportAt))) "day" <> " after the delivery report, when " <> maybe "npm had no version of it" ("the latest version was " <>) (newest (filter onTime published)) <> ".")){checkSeverity = Minor}
+      | any (meets version . T.takeWhileEnd isVersionChar) released = promised Unverified ("The milestone promises " <> named <> ", which npm did not have by the day of the delivery report; the report links a release on GitHub at that version.")
+      | (found : _) <- meeting = (promised Fail ("The milestone promises " <> named <> "; " <> publishedVersion found <> " was published " <> plural (fromInteger (daysLate found)) "day" <> " after the delivery report, when " <> maybe noVersion ("the latest version was " <>) newestAtReport <> ".")){checkSeverity = Minor}
       | otherwise = (promised Fail ("The milestone promises " <> named <> ", but no such version has been published; on the delivery date " <> latest <> ".")){checkCode = Just Absent}
       where
         meeting = sortOn publishedAt (filter (meets version . publishedVersion) published)
-        latest = case (newest (filter onTime published), newest published) of
+        newestAtReport = newest (filter onTime published)
+        latest = case (newestAtReport, newest published) of
           (Just atReport, Just today) -> "the latest was " <> atReport <> ", and today it is " <> today
-          (Nothing, Just today) -> "npm had no version of it, and today the latest is " <> today
-          (_, Nothing) -> "npm had no version of it"
+          (Nothing, Just today) -> noVersion <> ", and today the latest is " <> today
+          (_, Nothing) -> noVersion
+        noVersion = "npm had no version of it"
     newest = fmap publishedVersion . listToMaybe . sortOn (Down . publishedAt)
 
 -- | Whether a version meets a promised one: the same major version, and
@@ -186,22 +195,29 @@ meets promise version = case (numbers promise, numbers version) of
   _ -> False
   where
     numbers :: Text -> [Int]
-    numbers = mapMaybe (readMaybe . T.unpack) . T.splitOn "." . T.takeWhile (\c -> isDigit c || c == '.')
+    numbers = mapMaybe (readMaybe . T.unpack) . T.splitOn "." . T.takeWhile isVersionChar
+
+-- | Whether a character can stand in the numbers of a version, as in 1.2.3.
+isVersionChar :: Char -> Bool
+isVersionChar c = isDigit c || c == '.'
 
 -- | One check per claimed version, at the day of the report, and one per
 -- version the milestone promises that no claimed version stands for.
 versionChecks :: CheckInput -> IO [Check]
 versionChecks input = do
   claimedChecks <- mapM one claimed
-  promisedChecks <- case contextReportTime (inputContext input) of
+  promisedChecks <- case contextReportTime context of
     Nothing -> pure []
-    Just reportAt -> mapM (promise reportAt) [(name, version) | (name, version) <- promisedPackages (specCriteria (contextSpec (inputContext input))), not (any (standsFor name version) claimed)]
+    Just reportAt -> mapM (promise reportAt) [(name, version) | (name, version) <- promisedPackages (specCriteria (contextSpec context)), not (any (standsFor name version) claimed)]
   pure (claimedChecks <> promisedChecks)
   where
-    claimed = claimedPackages (reportText (inputContext input))
+    context = inputContext input
+    report = reportText context
+    claimed = claimedPackages report
+    released = linkedReleases (map targetRepo (contextTargets context)) report
     standsFor name version (ecosystem, name', version') = ecosystem == Npm && name' == name && meets version version'
-    promise reportAt (name, version) = promisedVerdict (inputRules input) reportAt (linkedReleases (map targetRepo (contextTargets (inputContext input))) (reportText (inputContext input))) (name, version) <$> versionHistory (inputHttp input) Npm name
-    reportDay = day <$> contextReportTime (inputContext input)
+    promise reportAt (name, version) = promisedVerdict (inputRules input) reportAt released (name, version) <$> versionHistory (inputHttp input) Npm name
+    reportDay = day <$> contextReportTime context
     one (ecosystem, name, version) = do
       answer <- versionHistory (inputHttp input) ecosystem name
       pure $ case answer of
@@ -213,7 +229,7 @@ versionChecks input = do
           "MS-VERSION"
           Fail
           (label ecosystem name version)
-          (neverPublished (reportText (inputContext input)) (ecosystem, name, version))
+          (neverPublished report (ecosystem, name, version))
       )
         { checkCode = Just Absent
         , checkUrl = Just (registryUrl ecosystem name version)
@@ -286,9 +302,13 @@ ecosystemLabel = \case
   Crates -> "crate"
   Pypi -> "PyPI package"
 
+-- | The address of a package's page on npm.
+npmPage :: Text -> Text
+npmPage name = "https://www.npmjs.com/package/" <> name
+
 registryUrl :: Ecosystem -> Text -> Text -> Text
 registryUrl ecosystem name version = case ecosystem of
-  Npm -> "https://www.npmjs.com/package/" <> name <> "/v/" <> version
+  Npm -> npmPage name <> "/v/" <> version
   Crates -> "https://crates.io/crates/" <> name <> "/" <> version
   Pypi -> "https://pypi.org/project/" <> name <> "/" <> version
 
