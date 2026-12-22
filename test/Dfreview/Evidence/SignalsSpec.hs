@@ -174,6 +174,14 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       versions "Release acme-daml v1.0 to npm on Node 24."
         `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node 24."
 
+    it "reads a version after a colon, inside the marks of bold or after them, and the sdk-version key of a daml.yaml" $ do
+      versions "- **Daml SDK:** 3.4.9\n- **Canton**: 3.5.7"
+        `shouldBe` Yes "versions (Daml SDK: 3.4.9 and Canton: 3.5.7)"
+      versions "Node.js: 24, Go: 1.22 and **Rust:** 1.88."
+        `shouldBe` Yes "versions (Node.js: 24, Go: 1.22 and Rust: 1.88)"
+      versions "`daml.yaml` sets `sdk-version: 3.4.9`."
+        `shouldBe` Yes "versions (sdk-version: 3.4.9)"
+
     it "cannot tell when the versions may be in docs it did not read: a README the report names, one that could not be read, or a docs site" $ do
       versions "Install it as the README says." `shouldBe` CannotTell
       versions "Install them as the packages' READMEs say." `shouldBe` CannotTell

@@ -225,7 +225,7 @@ statedVersions text = [T.strip v | v <- allMatches platformVersionPattern text]
 platformVersionPattern :: Regex
 platformVersionPattern =
   regexI
-    ( "(?<![\\w.@-])(?:Daml(?:[\\s-]+SDK)?|dpm|SDK|Canton|Splice)"
+    ( "(?<![\\w.@-])(?:Daml(?:[\\s-]+SDK)?|dpm|SDK(?:-version)?|Canton|Splice)"
         <> beforeNumber
         <> "\\d+\\.\\d+(?:\\.\\d+)?\\b|\\b(?:Daml-)?LF"
         <> beforeNumber
@@ -243,9 +243,9 @@ toolchainPattern :: Regex
 toolchainPattern = regex ("\\b(?:Node(?:\\.js)?" <> beforeNumber <> "\\d{2}(?:\\.\\d+){0,2}|(?:Go|Rust)" <> beforeNumber <> "1(?:\\.\\d+){1,2})\\b")
 
 -- | What may stand between a name and the number of its version: the word
--- version, @>@ or @>=@, and a v.
+-- version, a colon, @>@ or @>=@, and a v.
 beforeNumber :: Text
-beforeNumber = "\\s*(?:version\\s*)?(?:>=?\\s*)?v?"
+beforeNumber = "\\s*(?:version\\s*)?(?::\\s*)?(?:>=?\\s*)?v?"
 
 -- | The files the report names are in the delivered commit: an MS-FILES
 -- failure says which are not.
