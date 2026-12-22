@@ -89,29 +89,27 @@ decide who event
       CommentCreated _ cid body author
         | Just mark <- markLine who (senderLogin author) body -> Marked mark
         | Just named <- verifyNamed body -> startRequest who ByCommand (senderLogin author) (Just cid) named
-        | not (whoMilestone who) -> notMilestone
-        | not (whoCouldBeReport who body) -> notReport
-        | otherwise -> reportChange who ByReport (senderLogin author) (Just cid)
-      CommentEdited _ cid body editor author changed
-        | not (whoMilestone who) -> notMilestone
-        | not changed -> nothingChanged
-        | not (whoCouldBeReport who body) -> notReport
-        | otherwise -> reportEdit who (senderLogin editor) author (Just cid)
-      IssueOpened _ body author
-        | not (whoMilestone who) -> notMilestone
-        | not (whoBodyCouldBeReport who body) -> notReport
-        | otherwise -> reportChange who ByReport (senderLogin author) Nothing
-      IssueEdited _ body editor author changed
-        | not (whoMilestone who) -> notMilestone
-        | not changed -> nothingChanged
-        | not (whoBodyCouldBeReport who body) -> notReport
-        | otherwise -> reportEdit who (senderLogin editor) author Nothing
+        | otherwise -> ifReport True (whoCouldBeReport who body) (reportChange who ByReport (senderLogin author) (Just cid))
+      CommentEdited _ cid body editor author changed ->
+        ifReport changed (whoCouldBeReport who body) (reportEdit who (senderLogin editor) author (Just cid))
+      IssueOpened _ body author ->
+        ifReport True (whoBodyCouldBeReport who body) (reportChange who ByReport (senderLogin author) Nothing)
+      IssueEdited _ body editor author changed ->
+        ifReport changed (whoBodyCouldBeReport who body) (reportEdit who (senderLogin editor) author Nothing)
       IssueLabeled _ by label
         | T.toLower label /= T.toLower (whoStartLabel who) ->
             refuse CodeIgnored "Only the start label starts a review." Nothing
         | otherwise -> startRequest who ByLabel by Nothing []
       Daily -> dailyDecision who (whoReportHash who)
       ManualDispatch _ actor mode commentId -> manualDispatch who actor mode commentId
+  where
+    -- A comment or an issue body is decided as a report only on a milestone
+    -- issue, when it is new or an edit changed it, and when it reads as one.
+    ifReport changed isReport decision
+      | not (whoMilestone who) = notMilestone
+      | not changed = nothingChanged
+      | not isReport = notReport
+      | otherwise = decision
 
 -- The start's own decision ------------------------------------------------
 
@@ -146,11 +144,13 @@ namedBy = fromMaybe ""
 -- so an edit of it is decided as the route decides an edit by its author.
 reportRedecide :: Who -> Trigger -> Maybe Text -> Maybe (Int, Text) -> Decision
 reportRedecide who trigger actor comment = case comment of
-  Nothing -> reportChange who trigger (namedBy actor) Nothing
+  Nothing -> reportChange who trigger by Nothing
   Just (cid, body)
     | not (whoCouldBeReport who body) -> notReport
-    | trigger == ByReportEdit -> reportEdit who (namedBy actor) (namedBy actor) (Just cid)
-    | otherwise -> reportChange who trigger (namedBy actor) (Just cid)
+    | trigger == ByReportEdit -> reportEdit who by by (Just cid)
+    | otherwise -> reportChange who trigger by (Just cid)
+  where
+    by = namedBy actor
 
 -- | A measurement: forced and uncharged whoever dispatched it, and of no
 -- trigger's rule.

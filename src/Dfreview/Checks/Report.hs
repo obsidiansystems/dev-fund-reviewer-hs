@@ -141,7 +141,9 @@ pickReport isGrantee issue@Issue{issueAuthor, issueBody} comments
 postedReport :: (Text -> Bool) -> Issue -> [Comment] -> Text -> Bool
 postedReport isGrantee issue comments login =
   not (isBotAuthor login)
-    && T.toLower login `elem` map reportAuthor (pickReport (\author -> author == T.toLower login || isGrantee author) issue comments)
+    && account `elem` map reportAuthor (pickReport (\author -> author == account || isGrantee author) issue comments)
+  where
+    account = T.toLower login
 
 -- | The grantee's comments after the report: a change of plan the team
 -- says when the report no longer holds.

@@ -32,6 +32,7 @@ import Dfreview.GitHub (GitHub, Issue (..), describeError, ghGetAll)
 import Dfreview.Json (canonicalJson)
 import Dfreview.Kind (isMilestoneIssue)
 import Dfreview.People (loadFundLists)
+import Dfreview.Text (firstLine)
 import Dfreview.Trigger
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), botLoginFor, readFacts, readFactsWithLists)
 import Dfreview.Trigger.Payload (Payload, eventOf)
@@ -107,7 +108,7 @@ dailyRuns outcomes = (take 50 runs, skipped)
       ]
     -- one line each, so that nothing a read gave can start a workflow command
     skipped =
-      [ "::error::Daily pass: issue " <> T.pack (show n) <> " is skipped, as it could not be read: " <> T.takeWhile (`notElem` ['\n', '\r']) why
+      [ "::error::Daily pass: issue " <> T.pack (show n) <> " is skipped, as it could not be read: " <> firstLine why
       | Left (n, why) <- outcomes
       ]
 

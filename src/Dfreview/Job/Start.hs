@@ -196,11 +196,11 @@ started facts request =
     posting = requestMode request == Review
     oldBody = maybe "" commentBody (startFactsBotComment facts)
     botCommentId = commentId <$> startFactsBotComment facts
-    comment
-      | posting = Just CommentWrite{commentWriteId = botCommentId, commentWriteBody = cutToFit (withStatusAndState counted (statusLine run (startFactsRunUrl facts)) oldBody)}
-      | otherwise = Nothing
-    onFailure
-      | posting = Just CommentWrite{commentWriteId = botCommentId, commentWriteBody = cutToFit (withStatusAndState (refundRun (optRunId options) counted) failureText oldBody)}
+    comment = commentWith counted (statusLine run (startFactsRunUrl facts))
+    onFailure = commentWith (refundRun (optRunId options) counted) failureText
+    -- the bot comment with this state and status line, for a run that posts
+    commentWith state status
+      | posting = Just CommentWrite{commentWriteId = botCommentId, commentWriteBody = cutToFit (withStatusAndState state status oldBody)}
       | otherwise = Nothing
     failureText =
       "The latest run ("
