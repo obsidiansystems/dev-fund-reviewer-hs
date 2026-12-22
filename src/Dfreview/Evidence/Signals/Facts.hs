@@ -246,7 +246,7 @@ namesUnreadReadme facts = Map.null (factsReadmes facts) && matches readmeWordPat
 
 -- | The word README in the text.
 readmeWordPattern :: Regex
-readmeWordPattern = regexI "\\bREADME\\b"
+readmeWordPattern = regexI "\\bREADMEs?\\b"
 
 -- | A docs site, whose pages may hold the steps.
 docsSitePattern :: Regex

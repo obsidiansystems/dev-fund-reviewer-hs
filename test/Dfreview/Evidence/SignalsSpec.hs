@@ -155,8 +155,15 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       versions "Cargo.toml sets the rust-version, Rust **1.88**, and the CLI needs Go 1.22 and Node.js 22+."
         `shouldBe` Yes "versions (Rust 1.88, Go 1.22 and Node.js 22)"
 
+    it "reads the version of each toolchain in bold, after the word version, >= or a v, and down to its patch" $ do
+      versions "**Node.js** >= 22.14, Go **v1.22.3** and **Rust 1.88+**."
+        `shouldBe` Yes "versions (Node.js >= 22.14, Go v1.22.3 and Rust 1.88)"
+      versions "Node version 22, Go >= 1.22 and Rust v1.88.1."
+        `shouldBe` Yes "versions (Node version 22, Go >= 1.22 and Rust v1.88.1)"
+
     it "cannot tell when the versions may be in docs it did not read: a README the report names, one that could not be read, or a docs site" $ do
       versions "Install it as the README says." `shouldBe` CannotTell
+      versions "Install them as the packages' READMEs say." `shouldBe` CannotTell
       signal SignalVersionsStated (factsOf (reviewOf [] "The SDK is delivered." [guessed]) []){factsUnreadReadmes = ["acme/sdk"]} `shouldBe` CannotTell
       versions "Compatibility: https://acme.github.io/sdk/compatibility" `shouldBe` CannotTell
 
@@ -182,6 +189,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "cannot tell when the report names a compatibility document, unless it is the network's own" $ do
       versions "See `docs/tokens.md#v2-release-compatibility` for what each release supports."
         `shouldBe` CannotTell
+      versions "See `COMPATIBILITY.md` for what each release supports."
+        `shouldBe` CannotTell
       versions "Canton's matrix: https://docs.digitalasset.com/overview/3.4/compatibility.html"
         `shouldBe` No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
 
@@ -194,6 +203,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "reads a sentence on work still to come as stale only when it names a release or a milestone" $ do
       readme "The V1 lane is for assets that have not yet published V2 interfaces." `shouldBe` Yes "a README with no stale status line"
       readme "The crates.io release is not yet out." `shouldBe` No "The README still says the work is to come, on line 1: \"The crates.io release is not yet out.\"."
+      readme "The wallet is not yet on DevNet." `shouldBe` No "The README still says the work is to come, on line 1: \"The wallet is not yet on DevNet.\"."
 
     it "quotes the sentence of a long line that says the release is still to come" $
       readme "> **Status: Milestone 1 code-complete.** Every deliverable is verified. The remaining step before the submission is the first crates.io release."
@@ -371,6 +381,15 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "finds a portal by a first path segment that ends in docs" $
       docsEntry [] "API documentation portal: [`/api-docs`](https://acme.io/api-docs)." `shouldBe` Yes "the docs entry point (https://acme.io/api-docs)"
 
+    it "takes the docs folder by an address with www, and its index page by a path from the root of the repository" $ do
+      docsEntry [] "Docs: https://www.github.com/acme/sdk/tree/main/docs"
+        `shouldBe` Yes "the docs entry point (https://www.github.com/acme/sdk/tree/main/docs)"
+      docsEntry [] "Start at `/docs/README.md`." `shouldBe` Yes "the docs entry point (/docs/README.md)"
+
+    it "takes no owner on GitHub whose name ends in docs for a site's docs page, with www or without" $ do
+      docsEntry [] "The code: https://github.com/acme-docs/sdk" `shouldBe` No "No docs URL or index page is given."
+      docsEntry [] "The code: https://www.github.com/acme-docs/sdk" `shouldBe` No "No docs URL or index page is given."
+
     it "takes no file of the docs folder for the entry point, by a tree link either" $
       docsEntry [] "Guide: https://github.com/acme/sdk/tree/main/docs/guide.md"
         `shouldBe` No "No docs URL or index page is given."
@@ -391,6 +410,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       docsEntry ["Documentation and guides for integrators."] "Developer docs: https://github.com/acme/sdk/tree/main/docs/dev"
         `shouldBe` No "The report links docs only in the repository (https://github.com/acme/sdk/tree/main/docs/dev), not hosted docs."
       docsEntry ["A README documents each flow."] "Developer docs: https://github.com/acme/sdk/tree/main/docs/dev"
+        `shouldBe` Yes "the docs entry point (https://github.com/acme/sdk/tree/main/docs/dev)"
+      docsEntry ["Documentation in the packages' READMEs."] "Developer docs: https://github.com/acme/sdk/tree/main/docs/dev"
         `shouldBe` Yes "the docs entry point (https://github.com/acme/sdk/tree/main/docs/dev)"
 
     it "takes no Google document for the docs entry point" $

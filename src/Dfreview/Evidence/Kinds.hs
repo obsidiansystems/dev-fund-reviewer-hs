@@ -112,7 +112,7 @@ ledgerStep =
 
 -- | The words for a delivery's docs.
 docsWords :: Text
-docsWords = "documentation|docs|guides?|tutorials?|readme"
+docsWords = "documentation|docs|guides?|tutorials?|readmes?"
 
 -- | A negation up to three words before the word, also as "hasn't" and
 -- "isn't", or "non" joined to it: a kind of work the criteria say they do

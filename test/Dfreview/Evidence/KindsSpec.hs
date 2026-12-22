@@ -24,6 +24,9 @@ spec = describe "Dfreview.Evidence.Kinds" $ do
   it "reads no kind from a word cut from a longer one" $
     kindsOf "Deliver the provider dashboard with an audit trail" `shouldBe` Set.fromList [Deployed]
 
+  it "reads docs from a criterion that asks for a README, or for several" $
+    filter (not . Set.member Docs . kindsOf) ["A README that covers each flow", "READMEs that cover each flow"] `shouldBe` []
+
   it "reads a node from a step on the ledger, and none from a verb alone" $ do
     filter (not . Set.member Node . kindsOf) ledgerSteps `shouldBe` []
     Set.member Node (kindsOf "Initial SDK surface for create/query/withdraw/cancel") `shouldBe` False

@@ -245,16 +245,17 @@ docsWordPattern = regexI ("\\b(?:" <> docsWords <> ")\\b")
 
 -- | A word of a criterion that places the docs in the repository.
 repositoryWordPattern :: Regex
-repositoryWordPattern = regexI "\\b(?:readme|repos?|repositor(?:y|ies))\\b"
+repositoryWordPattern = regexI "\\b(?:readmes?|repos?|repositor(?:y|ies))\\b"
 
 -- | A docs site, wherever its address stands in the text.
 docsHostPattern :: Regex
 docsHostPattern = regexI docsSiteAddress
 
 -- | A site's docs page by its path: the site's first path segment ends in
--- docs, as @/docs@ or @/api-docs@.
+-- docs, as @/docs@ or @/api-docs@. On GitHub that segment is an owner's
+-- name.
 docsPathPattern :: Regex
-docsPathPattern = regexI "https?://(?!github\\.com)[\\w.-]+/[\\w-]*docs\\b"
+docsPathPattern = regexI "https?://(?!(?:www\\.)?github\\.com)[\\w.-]+/[\\w-]*docs\\b"
 
 -- | A repository's docs folder, a folder in it, or the index page in it,
 -- with the repository's name. One page of the folder is no entry point,
@@ -262,15 +263,15 @@ docsPathPattern = regexI "https?://(?!github\\.com)[\\w.-]+/[\\w-]*docs\\b"
 repositoryDocsPattern :: Regex
 repositoryDocsPattern =
   regexI
-    ( "((?:https?://)?github\\.com/([\\w.-]+/[\\w.-]+)/(?:(?:tree|blob)/[^/\\s]+/docs/?(?![\\w/-]|\\.\\w)"
+    ( "((?:https?://)?(?:www\\.)?github\\.com/([\\w.-]+/[\\w.-]+)/(?:(?:tree|blob)/[^/\\s]+/docs/?(?![\\w/-]|\\.\\w)"
         <> "|tree/[^/\\s]+/docs(?:/[\\w-]+)+/?(?![\\w/-]|\\.\\w)"
         <> "|blob/[^/\\s]+/docs/(?:README|index|SUMMARY)\\.md\\b))"
     )
 
 -- | The index page of the docs folder by its path in the delivered
--- repository, also from @./@, not as a part of another address.
+-- repository, also from @./@ or @/@, not as a part of another address.
 indexPagePattern :: Regex
-indexPagePattern = regexI "(?<![\\w/.-])(?:\\./)?docs/(?:README|index|SUMMARY)\\.md\\b"
+indexPagePattern = regexI "(?<![\\w/.-])(?:\\.?/)?docs/(?:README|index|SUMMARY)\\.md\\b"
 
 -- | A pull request, full or short.
 upstreamPrs :: Facts -> Answer

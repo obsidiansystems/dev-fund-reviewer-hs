@@ -203,9 +203,10 @@ versionsStated facts
     said = take 3 (concatMap statedVersions texts <> [tool | not (matches damlCodePattern (allText facts)), tool <- tools])
 
 -- | The address or path of a compatibility document, as
--- @docs/compatibility.md@ or a section such as @#v2-release-compatibility@.
+-- @docs/compatibility.md@ or @COMPATIBILITY.md@, or of a section such as
+-- @#v2-release-compatibility@.
 compatibilityPattern :: Regex
-compatibilityPattern = regexI "[\\w.:/#-]*[/#][\\w.-]*compatibility[\\w.-]*"
+compatibilityPattern = regexI "[\\w.:/#-]*[/#][\\w.-]*compatibility[\\w.-]*|\\b[\\w-]*compatibility[\\w-]*\\.md\\b"
 
 -- | The words by which a report names Daml code: Daml, a DAR or dpm.
 damlCodePattern :: Regex
@@ -227,11 +228,14 @@ statedVersions text = nubOrd [T.strip v | v <- allMatches versionPattern text]
 -- count, so "the participant node 12" and "we go 1.5 times faster" state
 -- none.
 toolchainVersions :: Text -> [Text]
-toolchainVersions text = [T.unwords (T.words (T.filter (/= '*') v)) | v <- allMatches toolchainPattern text]
+toolchainVersions text = [T.unwords (T.words v) | v <- allMatches toolchainPattern (T.replace "**" "" text)]
 
 -- | A version of Node, Go or Rust, where the case of the tool's name counts.
 toolchainPattern :: Regex
-toolchainPattern = regex "\\bNode(?:\\.js)?\\s*(?:>=?\\s*)?v?\\d{2}\\b|\\bGo\\s+1\\.\\d+\\b|\\bRust\\s+(?:\\*\\*)?1\\.\\d+(?:\\.\\d+)?\\b"
+toolchainPattern = regex ("\\b(?:Node(?:\\.js)?" <> between <> "\\d{2}(?:\\.\\d+){0,2}|(?:Go|Rust)" <> between <> "1(?:\\.\\d+){1,2})\\b")
+  where
+    -- what may stand between the tool's name and the number
+    between = "\\s*(?:version\\s*)?(?:>=?\\s*)?v?"
 
 -- | The files the report names are in the delivered commit: an MS-FILES
 -- failure says which are not.
@@ -362,4 +366,4 @@ staleStatusPattern = regexI "\\b(remaining|todo|not yet|coming soon|wip|work in 
 -- code cannot tell such a sentence from one about the delivery, as "The
 -- withdraw flow is not yet implemented.", which is not read either.
 releaseWordsPattern :: Regex
-releaseWordsPattern = regexI "\\b(release\\w*|crates\\.io|npm|pypi|milestone|mainnet|testnet)\\b"
+releaseWordsPattern = regexI "\\b(release\\w*|crates\\.io|npm|pypi|milestone|mainnet|testnet|devnet)\\b"
