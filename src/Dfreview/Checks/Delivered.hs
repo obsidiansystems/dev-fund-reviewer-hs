@@ -16,6 +16,7 @@ module Dfreview.Checks.Delivered
   , ResolvedRef (..)
   , noSuchRef
   , chooseRef
+  , foundCited
 
     -- * The target
   , deliveredTarget
@@ -425,8 +426,14 @@ deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
       shown <- if reportNamesSha reports sha then pure True else commitShownBeforeReport gh reportAt repo sha
       pure (citedTarget rules repo unread pick shown)
     Nothing
-      | null unread -> guessedTarget rules repo cited [ref | ref <- resolved, citedRefHow (resolvedCited ref) `elem` map citedRefHow cited] <$> headAtReport gh repo reportAt
+      | null unread -> guessedTarget rules repo cited (foundCited cited resolved) <$> headAtReport gh repo reportAt
       | otherwise -> pure (unreadTarget rules repo unread)
+
+-- | The citations the repository has. A tag found without its leading v has
+-- the citation's words and stands for it, and a version the report only
+-- states ('publishedVersions') does not count.
+foundCited :: [CitedRef] -> [ResolvedRef] -> [ResolvedRef]
+foundCited cited = filter ((`elem` map citedRefHow cited) . citedRefHow . resolvedCited)
 
 -- | Whether a report comment contains the commit's full hash. Nobody can
 -- write a commit's hash before the commit exists, so a report that

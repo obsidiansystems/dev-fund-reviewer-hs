@@ -12,7 +12,7 @@ import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, guessedTarget, noSuchRef, publishedVersions, pushedHead, suiteBeforeReport, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
+import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, foundCited, guessedTarget, noSuchRef, publishedVersions, pushedHead, suiteBeforeReport, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
 import Dfreview.GitHub (GhError (..))
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (Target (..))
@@ -174,6 +174,12 @@ spec = do
 
     it "takes any other answer for a lookup that failed" $
       map noSuchRef [GhStatus 502 "Bad Gateway", GhFailed "ResponseTimeout"] `shouldBe` [False, False]
+
+  describe "foundCited" $
+    it "keeps a cited tag that the repository has without its leading v, and not a version the report only states" $ do
+      let stated = ResolvedRef (CitedRef "0.4.0" "version 0.4.0") "ddd" (at "2026-01-03T00:00:00Z")
+          bare = ResolvedRef (CitedRef "1.1.0" "tag v1.1.0") "ccc" (at "2026-01-03T00:00:00Z")
+      foundCited [CitedRef "v1.1.0" "tag v1.1.0"] [stated, bare] `shouldBe` [bare]
 
   describe "whyGuessed" $ do
     let cited = [CitedRef "v1.4.0" "tag v1.4.0"]
