@@ -32,7 +32,7 @@ module Dfreview.GitHub
   ) where
 
 import Control.Concurrent (threadDelay)
-import Control.Exception (SomeException, throwIO, try)
+import Control.Exception (IOException, SomeException, fromException, throwIO, try)
 import Data.Aeson (FromJSON (..), ToJSON, Value, eitherDecode', encode, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser)
 import Data.ByteString qualified as BS
@@ -136,20 +136,24 @@ retrying report waits status send = case waits of
       | code `elem` retryStatuses = Just (answered code)
       | otherwise = Nothing
 
--- | The HTTP client's words for a connection that was not made, or broke
--- before the whole answer came. A failure of another kind gives none, such
--- as an address the client cannot read or no support for TLS, nor does a
--- response timeout: as with the model's API, a request whose answer did not
--- come in time is not sent again.
-connectionFailure :: Client.HttpException -> Maybe Text
-connectionFailure = \case
-  Client.HttpExceptionRequest _ why | broken why -> Just (firstLine why)
-  _ -> Nothing
+-- | The words for a connection that was not made, or broke before the
+-- whole answer came: the HTTP client's, or the socket's own when it failed
+-- while the answer's body was read, which the client passes on as it is.
+-- TLS that fails at that point gives none, since telling it apart needs the
+-- @tls@ package. Nor does a failure of another kind, such as an address the
+-- client cannot read or no support for TLS, or a response timeout: as with
+-- the model's API, a request whose answer did not come in time is not sent
+-- again.
+connectionFailure :: SomeException -> Maybe Text
+connectionFailure failure
+  | Just (Client.HttpExceptionRequest _ why) <- fromException failure, broken why = Just (firstLine why)
+  | Just why <- fromException failure = Just (firstLine (why :: IOException))
+  | otherwise = Nothing
   where
     broken = \case
       Client.ConnectionTimeout -> True
       Client.ConnectionFailure _ -> True
-      -- the socket or TLS failed; over TLS, also a host not found or not reached
+      -- the socket or TLS failed; over TLS, also a host that was not reached
       Client.InternalException _ -> True
       Client.ConnectionClosed -> True
       Client.NoResponseDataReceived -> True

@@ -3,7 +3,7 @@
 -- script, and is sent at once, with no wait and no network.
 module Dfreview.GitHubSpec (spec) where
 
-import Control.Exception (SomeException, throwIO, toException)
+import Control.Exception (AsyncException (..), SomeException, throwIO, toException)
 import Control.Monad (forM_)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Dfreview.GitHub (graphqlWaits, retrying)
@@ -25,9 +25,13 @@ spec = do
 
     it "reports each time why it sends a read again, and after how many seconds" $ do
       reports <- newIORef []
-      (send, _) <- scripted [pure 502, unreached, pure 200]
+      (send, _) <- scripted [pure 502, unreached, cutOff, pure 200]
       retrying (\line -> modifyIORef' reports (<> [line])) atOnce id send `shouldReturn` 200
-      readIORef reports `shouldReturn` ["GitHub answered 502; sent again in 0 seconds", "ConnectionFailure user error (connection refused); sent again in 0 seconds"]
+      readIORef reports
+        `shouldReturn` [ "GitHub answered 502; sent again in 0 seconds"
+                       , "ConnectionFailure user error (connection refused); sent again in 0 seconds"
+                       , "user error (connection reset by peer); sent again in 0 seconds"
+                       ]
 
     it "gives the fifth try's answer or failure, as one try would, when every try answers 502 or cannot connect" $ do
       (badGateway, sentBadGateway) <- scripted (repeat (pure 502))
@@ -56,11 +60,21 @@ spec = do
         resending atOnce id send `shouldReturn` 200
         sent `shouldReturn` 2
 
+    it "sends a read again after the socket failed while the answer's body was read" $ do
+      (send, sent) <- scripted [cutOff, pure 200]
+      resending atOnce id send `shouldReturn` 200
+      sent `shouldReturn` 2
+
     it "does not send a read again after a failure of the HTTP client that is not one of the connection" $
       forM_ [Client.TlsNotSupported, Client.InvalidDestinationHost "", Client.InvalidStatusLine "not HTTP", Client.TooManyRedirects []] $ \why -> do
         (send, sent) <- scripted [failed why, pure 200]
         resending atOnce id send `shouldThrow` anyException
         sent `shouldReturn` 1
+
+    it "does not send a read again whose thread was stopped" $ do
+      (send, sent) <- scripted [throwIO ThreadKilled, pure 200]
+      resending atOnce id send `shouldThrow` (== ThreadKilled)
+      sent `shouldReturn` 1
 
     it "does not send a read again that timed out" $ do
       (send, sent) <- scripted [timedOut, pure 200]
@@ -121,6 +135,10 @@ connectionRefused = toException (userError "connection refused")
 -- | A try that got no answer because the connection failed.
 unreached :: IO answer
 unreached = failed (Client.ConnectionFailure connectionRefused)
+
+-- | A try whose socket failed while the answer's body was read.
+cutOff :: IO answer
+cutOff = throwIO (userError "connection reset by peer")
 
 -- | A try that got no answer within its time limit.
 timedOut :: IO answer
