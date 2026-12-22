@@ -3,15 +3,13 @@
 -- the Fund's lists.
 module Dfreview.Trigger.FactsSpec (spec) where
 
-import Data.Aeson (Value (..), object, toJSON, (.=))
+import Data.Aeson (Value (..), toJSON)
 import Data.Map.Strict qualified as Map
-import Data.Text (Text)
 import Data.Time (UTCTime (..))
 import Data.Time.Calendar (fromGregorian)
 import Dfreview.Config (Root (..))
 import Dfreview.GitHub (Comment (..))
-import Dfreview.StandIn (Call (..), answering, issueComment, milestoneIssue)
-import Dfreview.State (withState)
+import Dfreview.StandIn (Call (..), answering, issueAnswers, issueComment, stateComment, withReviewers)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), chargedToday, readFacts, readFactsWithLists)
 import Dfreview.Types.People (FundLists (..), ListsSource (..), People (..), noTagging)
 import Dfreview.Types.Run (Mode (..), Trigger (..))
@@ -40,10 +38,8 @@ options =
 -- the bot's comment, whose state holds three charged runs of the day.
 longIssue :: Call -> (Int, Value)
 longIssue call = case callPath call of
-  "/repos/canton-foundation/canton-dev-fund/issues/7" -> (200, milestoneIssue noon 7 "grantee-one" "")
-  "/repos/canton-foundation/canton-dev-fund/issues/7/comments?per_page=100&page=1" -> (200, toJSON [issueComment noon 7 n "reviewer-one" "A question." | n <- [1 .. 100]])
-  "/repos/canton-foundation/canton-dev-fund/issues/7/comments?per_page=100&page=2" -> (200, toJSON [issueComment noon 7 101 "dev-fund-reviewer[bot]" (withState state "**Status:** Review posted.")])
-  _ -> (404, Null)
+  "/repos/canton-foundation/canton-dev-fund/issues/7/comments?per_page=100&page=2" -> (200, toJSON [stateComment noon 101 state])
+  _ -> issueAnswers noon 7 [issueComment noon 7 n "reviewer-one" "A question." | n <- [1 .. 100]] call
   where
     state = (emptyState 7){stateRuns = map charged [1, 2, 3]}
     charged run = RunEntry{entryRun = run, entryAt = noon, entryBy = Just "grantee-one", entryVia = ByCommand, entryCharged = True, entryRefunded = False}
@@ -53,12 +49,8 @@ longIssue call = case callPath call of
 -- without comments.
 fund :: Int -> Call -> (Int, Value)
 fund grantees call = case callPath call of
-  -- a list is YAML, and JSON is YAML too
-  "/canton-foundation/canton-dev-fund/HEAD/.github/dev-fund-reviewer/reviewers.yml" -> (200, object ["reviewers" .= object ["sig" .= [object ["login" .= ("reviewer-one" :: Text)]]]])
   "/canton-foundation/canton-dev-fund/HEAD/.github/dev-fund-reviewer/grantees.yml" -> (grantees, Null)
-  "/repos/canton-foundation/canton-dev-fund/issues/7" -> (200, milestoneIssue noon 7 "grantee-one" "")
-  "/repos/canton-foundation/canton-dev-fund/issues/7/comments?per_page=100&page=1" -> (200, toJSON ([] :: [Value]))
-  _ -> (404, Null)
+  _ -> withReviewers ["reviewer-one"] (issueAnswers noon 7 []) call
 
 spec :: Spec
 spec = do

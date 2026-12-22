@@ -3,19 +3,19 @@
 -- bot's daily limit on reviews.
 module Dfreview.Job.StartSpec (spec) where
 
-import Data.Aeson (Value (Null), object, toJSON, (.=))
+import Data.Aeson (Value, object, (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), addUTCTime)
 import Data.Time.Calendar (fromGregorian)
 import Dfreview.Config (Root (..), commentMarker)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..), loadLimits)
-import Dfreview.Environment (withVariable)
+import Dfreview.Environment (inActions)
 import Dfreview.GitHub (Comment (..))
 import Dfreview.Http (newHttp)
 import Dfreview.Job.Env (Env (..))
 import Dfreview.Job.Start (StartFacts (..), StartOptions (..), startArtifact, startJob)
-import Dfreview.StandIn (Call (..), answering, milestoneIssue)
+import Dfreview.StandIn (Call (..), answering, issueAnswers)
 import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..))
 import Dfreview.Trigger qualified as Trigger
 import Dfreview.Trigger.Status (statusLineOf)
@@ -117,10 +117,8 @@ bodyOf write = commentWriteBody write
 -- start asks about.
 lastReview :: Call -> (Int, Value)
 lastReview call
-  | path == "/repos/canton-foundation/canton-dev-fund/issues/7" = (200, milestoneIssue at 7 "grantee-one" "")
-  | path == "/repos/canton-foundation/canton-dev-fund/issues/7/comments?per_page=100&page=1" = (200, toJSON ([] :: [Value]))
   | "/repos/canton-foundation/canton-dev-fund/actions/workflows/dfreview-review.yml/runs?" `T.isPrefixOf` path = (200, object ["workflow_runs" .= [dispatched 30 "00:00:00", dispatched 40 "00:00:01", dispatched 41 "00:00:01"]])
-  | otherwise = (404, Null)
+  | otherwise = issueAnswers at 7 [] call
   where
     path = callPath call
     day = T.takeWhile (/= '&') (snd (T.breakOnEnd "created=%3E%3D" path))
@@ -239,7 +237,7 @@ spec = do
                 , envDigests = mempty
                 }
             start n = startJob env options{optTrigger = ByManual, optActor = Just "reviewer-one", optComment = Nothing, optRunId = n}
-        (earlier, later) <- withVariable "GITHUB_ACTIONS" "true" ((,) <$> start 40 <*> start 41)
+        (earlier, later) <- inActions ((,) <$> start 40 <*> start 41)
         startGo earlier `shouldBe` True
         (startGo later, startReason later)
           `shouldBe` (False, "Not run: the bot's limit of 2 reviews a day on all milestones (UTC) is reached. The next daily pass looks at this issue again.")

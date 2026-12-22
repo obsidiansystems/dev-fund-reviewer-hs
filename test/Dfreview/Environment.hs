@@ -1,7 +1,7 @@
 -- | Environment variables for the specs of code that reads them, set only
 -- for the length of an action, so that the examples after it see the
 -- environment as it was.
-module Dfreview.Environment (withVariable) where
+module Dfreview.Environment (withVariable, inActions) where
 
 import Control.Exception (bracket)
 import System.Environment (lookupEnv, setEnv, unsetEnv)
@@ -14,3 +14,8 @@ withVariable name value action =
   bracket (lookupEnv name) (maybe (unsetEnv name) (setEnv name)) $ \_ -> do
     Blank.setEnv name value True
     action
+
+-- | Run an action as a GitHub Actions job runs it, with @GITHUB_ACTIONS@
+-- set to @true@.
+inActions :: IO a -> IO a
+inActions = withVariable "GITHUB_ACTIONS" "true"

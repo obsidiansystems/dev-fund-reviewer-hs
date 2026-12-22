@@ -1,9 +1,17 @@
 -- | A GitHub in memory. Its client sends every request to a function of the
 -- test in place of the network, so a function that reads or writes GitHub
 -- runs in a test as it does against the real one.
-module Dfreview.StandIn (Call (..), answering, milestoneIssue, issueComment) where
+module Dfreview.StandIn
+  ( Call (..)
+  , answering
+  , issueAnswers
+  , withReviewers
+  , milestoneIssue
+  , issueComment
+  , stateComment
+  ) where
 
-import Data.Aeson (Value (..), decodeStrict', encode, object, (.=))
+import Data.Aeson (Value (..), decodeStrict', encode, object, toJSON, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
@@ -15,6 +23,8 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime)
 import Dfreview.GitHub (GitHub (..))
+import Dfreview.State (withState)
+import Dfreview.Types.State (BotState (..))
 import Network.HTTP.Client (Manager, defaultManagerSettings, managerSetProxy, newManager, noProxy)
 import Network.HTTP.Client.Internal (Connection, ManagerSettings (..), makeConnection)
 
@@ -68,19 +78,38 @@ reply (status, value) =
   where
     body = BL.toStrict (encode value)
 
--- | An open issue of the Fund's repository, titled Milestone 2, as GitHub's
--- REST API gives it, cut to some of the fields the bot reads.
-milestoneIssue :: UTCTime -> Int -> Text -> Text -> Value
-milestoneIssue time number author body =
+-- | What GitHub answers about an open milestone issue with an empty body:
+-- the issue, these comments on the first page of their list, and a 404 to
+-- every other request.
+issueAnswers :: UTCTime -> Int -> [Value] -> Call -> (Int, Value)
+issueAnswers time number comments call = case T.stripPrefix ("/repos/canton-foundation/canton-dev-fund/issues/" <> T.pack (show number)) (callPath call) of
+  Just "" -> (200, milestoneIssue time number "")
+  Just "/comments?per_page=100&page=1" -> (200, toJSON comments)
+  _ -> (404, Null)
+
+-- | What GitHub answers when the Fund's repository has a reviewers.yml that
+-- lists these logins: that file, and the given answer to every other
+-- request.
+withReviewers :: [Text] -> (Call -> (Int, Value)) -> Call -> (Int, Value)
+withReviewers logins others call = case callPath call of
+  -- a list is YAML, and JSON is YAML too
+  "/canton-foundation/canton-dev-fund/HEAD/.github/dev-fund-reviewer/reviewers.yml" -> (200, object ["reviewers" .= object ["sig" .= [object ["login" .= login] | login <- logins]]])
+  _ -> others call
+
+-- | An open issue of the Fund's repository by grantee-one, titled
+-- Milestone 2, as GitHub's REST API gives it, cut to some of the fields the
+-- bot reads.
+milestoneIssue :: UTCTime -> Int -> Text -> Value
+milestoneIssue time number body =
   object
     [ "number" .= number
     , "title" .= ("Milestone 2" :: Text)
     , "body" .= body
     , "state" .= ("open" :: Text)
-    , "user" .= object ["login" .= author]
+    , "user" .= object ["login" .= ("grantee-one" :: Text)]
     , "created_at" .= time
     , "updated_at" .= time
-    , "html_url" .= ("https://github.com/canton-foundation/canton-dev-fund/issues/" <> T.pack (show number))
+    , "html_url" .= issueAddress number
     ]
 
 -- | A comment on an issue of the Fund's repository, as GitHub's REST API
@@ -93,5 +122,15 @@ issueComment time issue ident author body =
     , "body" .= body
     , "created_at" .= time
     , "updated_at" .= time
-    , "html_url" .= ("https://github.com/canton-foundation/canton-dev-fund/issues/" <> T.pack (show issue) <> "#issuecomment-" <> T.pack (show ident))
+    , "html_url" .= (issueAddress issue <> "#issuecomment-" <> T.pack (show ident))
     ]
+
+-- | The bot's own comment with this id, whose second line holds this state,
+-- on the issue the state is of.
+stateComment :: UTCTime -> Int -> BotState -> Value
+stateComment time ident state =
+  issueComment time (stateIssue state) ident "dev-fund-reviewer[bot]" (withState state "**Status:** Review posted.")
+
+-- | The address of an issue of the Fund's repository.
+issueAddress :: Int -> Text
+issueAddress number = "https://github.com/canton-foundation/canton-dev-fund/issues/" <> T.pack (show number)

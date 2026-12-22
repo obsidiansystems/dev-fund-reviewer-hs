@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Dfreview.Artifact (Name (..), digestsFromEnv, fileName, outputLine, readArtifact, readOptional, writeArtifact)
-import Dfreview.Environment (withVariable)
+import Dfreview.Environment (inActions, withVariable)
 import System.FilePath ((</>))
 import System.IO.Error (isDoesNotExistError, isUserError)
 import System.IO.Temp (withSystemTempDirectory)
@@ -51,8 +51,3 @@ spec = do
   describe "digestsFromEnv" $
     it "takes no digest from a variable that is set to the empty string" $
       withVariable "DFREVIEW_DIGEST_SANDBOX" "" (Map.member Sandbox <$> digestsFromEnv) `shouldReturn` False
-
--- | Run an action as a GitHub Actions job runs it, with @GITHUB_ACTIONS@
--- set to @true@.
-inActions :: IO a -> IO a
-inActions = withVariable "GITHUB_ACTIONS" "true"

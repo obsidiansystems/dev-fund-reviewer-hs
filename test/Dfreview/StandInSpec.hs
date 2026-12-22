@@ -20,8 +20,9 @@ spec = describe "a GitHub in memory" $ do
 
   it "keeps the body of a request that writes" $ do
     (gh, calls) <- answering (const (201, object ["id" .= (5 :: Int)]))
-    _ <- ghPost gh "repos/acme/sdk/issues/7/comments" (object ["body" .= ("hello" :: Text)]) :: IO (Either GhError Value)
-    calls `shouldReturn` [Call{callMethod = "POST", callPath = "/repos/acme/sdk/issues/7/comments", callBody = object ["body" .= ("hello" :: Text)]}]
+    let body = object ["body" .= ("hello" :: Text)]
+    _ <- ghPost gh "repos/acme/sdk/issues/7/comments" body :: IO (Either GhError Value)
+    calls `shouldReturn` [Call{callMethod = "POST", callPath = "/repos/acme/sdk/issues/7/comments", callBody = body}]
 
   it "answers a request without TLS too, in place of the network" $ do
     (gh, calls) <- answering (const (200, Null))
