@@ -1,13 +1,29 @@
--- | The pure part of the second read: which verdicts stand on the claims
--- that survived it, and what a verdict that lost one says instead.
+-- | The second read: which cited claims it drops, which verdicts stand on
+-- the claims that survived it, and what a verdict that lost one says
+-- instead.
 module Dfreview.Post.RecheckSpec (spec) where
 
+import Data.Aeson (object, (.=))
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as BS
 import Data.Map.Strict qualified as Map
+import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Config (ThirdParties (..))
+import Dfreview.GitHub (newGitHub)
+import Dfreview.Http (newHttp)
+import Dfreview.Json (sha256Hex)
 import Dfreview.Post.Recheck
-import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
-import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
+import Dfreview.Types.Check (Status (..))
+import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..), claimIdOf)
+import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), IssueState (..), SpecSource (..))
+import Dfreview.Types.Milestone qualified as Milestone
+import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..))
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
+import Dfreview.Verify.Sources (Facts (..), Sources (..), liveSources)
+import System.Directory (createDirectoryIfMissing)
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
 
 criterion :: Criterion
@@ -44,6 +60,102 @@ recheckWith passed dropped =
   recheckedVerdicts $
     applyRecheck [criterion] (assessment{assessmentVerdicts = [verdict (Just Confirmed)]}) (Map.fromList [(claimId c, c) | c <- passed]) dropped
 
+-- | The Scan fact the model pass recorded, with the count it read then.
+scanClaim :: Text -> VerifiedClaim
+scanClaim count =
+  VerifiedClaim
+    { claimId = claimIdOf input
+    , claimInput = input
+    , claimTrust = Independent
+    , claimStanding = Observed
+    , claimSummary = "Scan GET /v1/contracts/abc: /count is " <> count
+    , claimQuote = Just count
+    , claimSources = ["Scan GET /v1/contracts/abc"]
+    }
+  where
+    input = ScanFact "/v1/contracts/abc" "/count"
+
+-- | An assessment whose one confirmed Met cites this claim.
+citing :: VerifiedClaim -> Assessment
+citing cited = assessment{assessmentVerdicts = [(verdict (Just Confirmed)){verdictClaims = [claimId cited]}], assessmentClaims = [cited]}
+
+-- | Sources that read nothing but Scan, whose answer to every path holds
+-- this count.
+scanSources :: Int -> Sources
+scanSources count =
+  Sources
+    { sourceFiles = const Nothing
+    , sourceFile = \_ _ -> pure Nothing
+    , sourceSearch = \_ _ -> pure []
+    , sourcePage = \_ -> pure (Left "not read")
+    , sourceVersions = \_ _ -> pure (Right [])
+    , sourceReleases = \_ -> pure (Right [])
+    , sourceScan = \_ -> pure (Right (object ["count" .= count]))
+    , sourceLog = \_ -> pure Nothing
+    }
+
+-- | What the review knew. A Scan fact reads none of it.
+facts :: Facts
+facts =
+  Facts
+    { factsContext =
+        Context
+          { contextIssue = IssueRef{issueRefNumber = 7, issueRefTitle = "Milestone 2", issueRefUrl = "https://example.test/issues/7", issueRefState = Open, issueRefBody = ""}
+          , contextSpec = Milestone.Spec{specSource = FromProposal, specMilestone = Nothing, specCriteria = [], specNotJudged = [], specProposal = Nothing, specChampionLine = Nothing, specOrganization = Nothing, specNotes = []}
+          , contextDelivery = []
+          , contextLater = []
+          , contextTargets = []
+          }
+    , factsChecks = []
+    , factsRuns = []
+    , factsThirdParties = ThirdParties{thirdPartyOwners = [], thirdPartyHosts = []}
+    }
+
+-- | The ids of the claims the second read drops, on these sources.
+droppedIds :: Sources -> Assessment -> IO [Text]
+droppedIds sources cited = map droppedId . recheckedDropped <$> recheck sources facts [criterion] cited
+
+-- | Lines 1-2 of run a1's log, as the model pass recorded them.
+logLines :: VerifiedClaim
+logLines =
+  VerifiedClaim
+    { claimId = claimIdOf input
+    , claimInput = input
+    , claimTrust = Grantee
+    , claimStanding = Stated
+    , claimSummary = "lines 1-2 of the log of run a1"
+    , claimQuote = Just "test one\ntest two"
+    , claimSources = ["run a1 log L1-L2"]
+    }
+  where
+    input = RunLines "a1" 1 2
+
+-- | The bytes run a1 wrote to its log.
+logged :: ByteString
+logged = "test one\ntest two\n"
+
+-- | What the review knew, with run a1, whose log the test host signed
+-- with this digest.
+withRun :: Text -> Facts
+withRun digest =
+  facts
+    { factsRuns =
+        [ RunRecord
+            { recordId = "a1"
+            , recordRepo = "acme/widget"
+            , recordSha = "a1b2c3"
+            , recordCommand = "cargo test"
+            , recordStatus = Pass
+            , recordDetail = "the project's own command exited 0"
+            , recordExit = Just 0
+            , recordTimedOut = False
+            , recordNetwork = Offline
+            , recordTests = Nothing
+            , recordLog = Just LogFile{logName = "a1.log", logBytes = BS.length logged, logSha256 = digest}
+            }
+        ]
+    }
+
 spec :: Spec
 spec = do
   describe "applyRecheck" $ do
@@ -65,3 +177,34 @@ spec = do
           verdictVerdict demoted `shouldBe` CannotVerify
           verdictReason demoted `shouldBe` notRefuted
         other -> expectationFailure ("expected one verdict, got " <> show (length other))
+
+  describe "recheck" $ do
+    it "drops a claim that is not among the claims of the assessment" $
+      droppedIds (scanSources 3) ((citing (scanClaim "3")){assessmentClaims = []}) `shouldReturn` [claimId (scanClaim "3")]
+
+    it "drops a claim whose id is not the hash of its location" $
+      droppedIds (scanSources 3) (citing ((scanClaim "3"){claimId = "abc123"})) `shouldReturn` ["abc123"]
+
+    it "drops a claim whose source could not be read again" $
+      droppedIds ((scanSources 3){sourceScan = \_ -> pure (Left "Scan answered 503 for /v1/contracts/abc")}) (citing (scanClaim "3")) `shouldReturn` [claimId (scanClaim "3")]
+
+    it "drops a claim whose standing changed" $
+      droppedIds (scanSources 3) (citing ((scanClaim "3"){claimStanding = Stated})) `shouldReturn` [claimId (scanClaim "3")]
+
+    it "drops a Scan fact whose value changed after the model pass" $
+      droppedIds (scanSources 4) (citing (scanClaim "3")) `shouldReturn` [claimId (scanClaim "3")]
+
+    it "keeps a Scan fact whose value is the same" $
+      droppedIds (scanSources 3) (citing (scanClaim "3")) `shouldReturn` []
+
+    it "drops lines of a log whose bytes do not have the digest the test host signed" $
+      withSystemTempDirectory "dfreview-recheck" $ \dir -> do
+        createDirectoryIfMissing True (dir </> "logs")
+        BS.writeFile (dir </> "logs" </> "a1.log") logged
+        http <- newHttp 1000
+        gitHub <- newGitHub
+        let reread digest = do
+              sources <- liveSources gitHub http dir (withRun digest)
+              map droppedId . recheckedDropped <$> recheck sources (withRun digest) [criterion] (citing logLines)
+        reread (sha256Hex logged) `shouldReturn` []
+        reread (sha256Hex "other bytes") `shouldReturn` [claimId logLines]

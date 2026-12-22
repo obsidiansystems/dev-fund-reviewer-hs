@@ -1,0 +1,15 @@
+{
+  "checklist": {"items": [], "note": "", "version": "1"},
+  "checks": [],
+  "context": {
+    "delivery": [],
+    "issue": {"body": "", "number": 7, "state": "closed", "title": "Test milestone 1", "url": "https://example.test/issues/7"},
+    "later": [],
+    "spec": {"criteria": [{"id": "A1", "kind": "acceptance", "line": 1, "text": "The tool runs."}], "notJudged": [], "notes": [], "source": {"tag": "FromProposal"}},
+    "targets": []
+  },
+  "gates": [],
+  "notes": [],
+  "reportHash": "",
+  "unchanged": false
+}

@@ -99,6 +99,9 @@ data CriterionState
   | PrivateEvidence
   | -- | The model's map is missing or unfinished.
     Undecided
+  | -- | The criterion only says how the Fund decides, so nothing is
+    -- delivered for it.
+    Process
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
 instance ToJSON CriterionState where toJSON = genericToJSON (enumOptions "" '_')

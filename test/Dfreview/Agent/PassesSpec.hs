@@ -1,6 +1,7 @@
 -- | What a consumer notices of the passes: the pure end of the assessment
 -- makes Can't verify of every verdict the refute pass never checked and of
--- every criterion it never reached, and keeps only the claims cited; a
+-- every criterion it never reached, and keeps only the claims cited; the
+-- runs pass starts only when a run was asked for or has a record; a
 -- verdict is set as not yet checked, and only the runs pass refuses a
 -- change that cites no run.
 module Dfreview.Agent.PassesSpec (spec) where
@@ -8,17 +9,20 @@ module Dfreview.Agent.PassesSpec (spec) where
 import Data.Aeson (encode, object, (.=))
 import Data.ByteString.Lazy qualified as BL
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text.Encoding qualified as TE
 import Dfreview.Agent.Pass (Tool (..))
-import Dfreview.Agent.Passes (finishAssessment, investigateTools, notReached, notRefuted, runsTools)
+import Dfreview.Agent.Passes (finishAssessment, investigateTools, notReached, notRefuted, runsFirst, runsTools)
 import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Agent.Tools.Verdicts (runsRefusal)
 import Dfreview.Config (ThirdParties (..))
+import Dfreview.Job.Checks (deliveryCheck)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), IssueState (..), SpecSource (..))
 import Dfreview.Types.Milestone qualified as Milestone
+import Dfreview.Types.Sandbox (LogFile (..), Network (..), QueuedRun (..), RunRecord (..), RunTemplate (..))
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
 import Test.Hspec
@@ -60,6 +64,19 @@ spec = do
       let confirmed = (draft "D1" Met){verdictRefutation = Just Confirmed}
           assessment = finishAssessment criteria claims (Map.fromList [("D1", confirmed)]) "model" (Just "cost limit")
       assessmentStopped assessment `shouldBe` Just "cost limit"
+
+  describe "runsFirst" $ do
+    it "starts no runs pass when no run was asked for and none has a record, even with the delivery check" $
+      runsFirst facts (deliveryCheck []) [] [] standing `shouldBe` Nothing
+
+    it "starts the runs pass when a run was asked for and none came back" $
+      runsFirst facts (deliveryCheck []) [queuedRun] [] standing `shouldSatisfy` isJust
+
+    it "starts the runs pass when a run has a record" $
+      runsFirst facts (deliveryCheck []) [] [runRecord] standing `shouldSatisfy` isJust
+
+    it "starts the runs pass when a run was asked for and one has a record" $
+      runsFirst facts (deliveryCheck []) [queuedRun] [runRecord] standing `shouldSatisfy` isJust
 
   describe "runsRefusal" $ do
     it "refuses a verdict change that cites no run" $
@@ -177,6 +194,34 @@ sources =
     , sourceLog = \_ -> pure Nothing
     }
 
+queuedRun :: QueuedRun
+queuedRun =
+  QueuedRun
+    { queuedId = "a1"
+    , queuedRepo = "acme/widget"
+    , queuedTemplate = CargoBuild
+    , queuedArgs = []
+    , queuedLocalnet = False
+    , queuedEnv = []
+    }
+
+runRecord :: RunRecord
+runRecord =
+  RunRecord
+    { recordId = "a1"
+    , recordRepo = "acme/widget"
+    , recordSha = "a1b2c3"
+    , recordCommand = "cargo build"
+    , recordStatus = Pass
+    , recordDetail = "the project's own command exited 0"
+    , recordExit = Just 0
+    , recordTimedOut = False
+    , recordNetwork = Offline
+    , recordTests = Nothing
+    , recordLog = Just (LogFile "a1.log" 2048 "digest")
+    }
+
+-- | The facts of a review, of which runsFirst reads only the issue.
 facts :: Facts
 facts =
   Facts

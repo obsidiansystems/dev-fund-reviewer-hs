@@ -53,7 +53,8 @@ checkMet cited
 -- needs the report line that states it, and a LocalNet failure needs the
 -- run that failed. A step the review could not run is never a reason for
 -- Partly met or Not met, since that is the review's limit, not the
--- delivery's.
+-- delivery's. Neither may rest on NOT_VERIFIABLE claims alone, which
+-- have no location.
 checkReasons :: ItemVerdict -> [VerifiedClaim] -> Either Text ()
 checkReasons verdict cited
   | any ((== Just UsageOrAffiliation) . reasonOf) cited && not (any isReportText cited) =
@@ -62,6 +63,8 @@ checkReasons verdict cited
       Left "LOCALNET_FAILED needs the RUN_RESULT claim of the run that tried the step on LocalNet and did not pass"
   | verdictVerdict verdict `elem` [Partly, NotMet] && isJust limit =
       Left "what the review could not run is the review's own limit, not a shortfall of the delivery: give the item Can't verify with that reason"
+  | verdictVerdict verdict `elem` [Partly, NotMet] && all unverifiable cited =
+      Left "Partly met and Not met need a claim with a location, and a NOT_VERIFIABLE claim has none. Cite where the shortfall can be read, or give the item Can't verify"
   | otherwise = Right ()
   where
     limit = find (\claim -> maybe False isRunLimit (reasonOf claim)) cited

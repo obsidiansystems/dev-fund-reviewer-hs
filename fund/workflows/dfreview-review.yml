@@ -14,6 +14,8 @@
 # job output. A later job receives that digest in DFREVIEW_DIGEST_<NAME> and
 # reads the file only if the file matches it. This matters because any job
 # can overwrite another job's artifact, but a job can set only its own outputs.
+# The jobs from checks to verify give the digest only if the file was
+# uploaded, so a job that runs after one of them failed can go on without it.
 #
 # No job has both access to the model and a credential that can write:
 #
@@ -186,7 +188,7 @@ jobs:
     env:
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}
     outputs:
-      checks_sha256: ${{ steps.checks.outputs.checks_sha256 }}
+      checks_sha256: ${{ steps.upload.outcome == 'success' && steps.checks.outputs.checks_sha256 || '' }}
       no_report: ${{ steps.checks.outputs.no_report }}
       unchanged: ${{ steps.checks.outputs.unchanged }}
     steps:
@@ -199,7 +201,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           DFREVIEW_SCAN_URL: ${{ vars.DFREVIEW_SCAN_URL }}
         run: dfreview collect --dir run
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - id: upload
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: dfreview-checks
           path: run/checks.json
@@ -228,7 +231,7 @@ jobs:
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}
       DFREVIEW_DIGEST_CHECKS: ${{ needs.checks.outputs.checks_sha256 }}
     outputs:
-      evidence_sha256: ${{ steps.evidence.outputs.evidence_sha256 }}
+      evidence_sha256: ${{ steps.upload.outcome == 'success' && steps.evidence.outputs.evidence_sha256 || '' }}
       stop: ${{ steps.evidence.outputs.stop }}
     steps:
       - *nix
@@ -242,7 +245,8 @@ jobs:
       - name: The evidence check
         id: evidence
         run: dfreview evidence --dir run
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - id: upload
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: dfreview-evidence
           path: run/evidence.json
@@ -276,8 +280,8 @@ jobs:
       DFREVIEW_DIGEST_CHECKS: ${{ needs.checks.outputs.checks_sha256 }}
       DFREVIEW_DIGEST_EVIDENCE: ${{ needs.evidence.outputs.evidence_sha256 }}
     outputs:
-      investigate_sha256: ${{ steps.investigate.outputs.investigate_sha256 }}
-      queued_sha256: ${{ steps.investigate.outputs.queued_sha256 }}
+      investigate_sha256: ${{ steps.upload.outcome == 'success' && steps.investigate.outputs.investigate_sha256 || '' }}
+      queued_sha256: ${{ steps.upload.outcome == 'success' && steps.investigate.outputs.queued_sha256 || '' }}
     steps:
       - *nix
       - *build
@@ -291,7 +295,8 @@ jobs:
       - name: The investigate pass
         id: investigate
         run: dfreview investigate --dir run
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - id: upload
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: dfreview-investigate
           path: |
@@ -327,7 +332,7 @@ jobs:
       DFREVIEW_DIGEST_CHECKS: ${{ needs.checks.outputs.checks_sha256 }}
       DFREVIEW_DIGEST_QUEUED: ${{ needs.investigate.outputs.queued_sha256 }}
     outputs:
-      sandbox_sha256: ${{ steps.host.outputs.sandbox_sha256 }}
+      sandbox_sha256: ${{ steps.upload.outcome == 'success' && steps.host.outputs.sandbox_sha256 || '' }}
     steps:
       - *get-start
       - *get-checks
@@ -411,7 +416,8 @@ jobs:
               echo "::warning::A log of the test session could not be fetched."
             fi
           done
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - id: upload
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: dfreview-sandbox
           path: |
@@ -442,7 +448,7 @@ jobs:
       DFREVIEW_DIGEST_QUEUED: ${{ needs.investigate.outputs.queued_sha256 }}
       DFREVIEW_DIGEST_SANDBOX: ${{ needs.sandbox.outputs.sandbox_sha256 }}
     outputs:
-      assess_sha256: ${{ steps.assess.outputs.assess_sha256 }}
+      assess_sha256: ${{ steps.upload.outcome == 'success' && steps.assess.outputs.assess_sha256 || '' }}
     steps:
       - *nix
       - *build
@@ -459,7 +465,8 @@ jobs:
       - name: The pass that reads the runs, and the pass that tries to disprove each verdict
         id: assess
         run: dfreview assess --dir run
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - id: upload
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: dfreview-assess
           path: run/assess.json
@@ -495,7 +502,7 @@ jobs:
       DFREVIEW_DIGEST_SANDBOX: ${{ needs.sandbox.outputs.sandbox_sha256 }}
       DFREVIEW_DIGEST_ASSESS: ${{ needs.assess.outputs.assess_sha256 }}
     outputs:
-      final_sha256: ${{ steps.verify.outputs.final_sha256 }}
+      final_sha256: ${{ steps.upload.outcome == 'success' && steps.verify.outputs.final_sha256 || '' }}
       post: ${{ steps.verify.outputs.post }}
     steps:
       - *nix
@@ -509,19 +516,21 @@ jobs:
       - name: Verify
         id: verify
         run: dfreview verify --dir run
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - id: upload
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: dfreview-final
           path: |
             run/final.json
             run/final.md
+            run/verdicts.json
           retention-days: 90
           if-no-files-found: error
 
   publish:
-    # This job also runs when an earlier job has failed. In that case the
-    # writer posts the text that the start job prepared for a failure, which
-    # says that the run could not finish.
+    # This job also runs when an earlier job has failed. If verify did not
+    # succeed, the writer posts the text that the start job prepared for a
+    # failure, which says that the run could not finish.
     needs: [start, checks, verify]
     if: ${{ always() && needs.start.outputs.run == 'true' && needs.start.outputs.mode != 'measure' && needs.checks.outputs.unchanged != 'true' }}
     runs-on: ubuntu-latest

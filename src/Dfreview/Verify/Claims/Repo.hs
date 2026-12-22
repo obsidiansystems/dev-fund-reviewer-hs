@@ -44,6 +44,8 @@ verifyFile sources facts input repo given present = case targetOf facts repo of
   Nothing -> pure (Left (repo <> " is not a delivered repository in this review"))
   Just target -> case normalizePath given of
     Nothing -> pure (Left "a path names a file or a folder from the repository root")
+    Just path
+      | not present, Left why <- chosenWords (T.pack path) -> pure (Left why)
     Just path -> case sourceFiles sources (targetRepo target) of
       Nothing -> pure (Left ("the delivered code of " <> targetRepo target <> " could not be read"))
       Just files ->
@@ -75,8 +77,12 @@ verifyFile sources facts input repo given present = case targetOf facts repo of
 verifyName :: Sources -> Facts -> ClaimInput -> Text -> Text -> Bool -> IO (Either Text VerifiedClaim)
 verifyName sources facts input repo name present
   | T.null (T.strip name) = pure (Left "a name to search for is needed")
+  | not present, Left why <- chosenWords name = pure (Left why)
   | otherwise = case targetOf facts repo of
       Nothing -> pure (Left (repo <> " is not a delivered repository in this review"))
+      -- a search in code that was not read finds nothing, which shows no absence
+      Just target
+        | Nothing <- sourceFiles sources (targetRepo target) -> pure (Left ("the delivered code of " <> targetRepo target <> " could not be read"))
       Just target -> do
         hits <- sourceSearch sources (targetRepo target) name
         let good = wholeWordHits name hits

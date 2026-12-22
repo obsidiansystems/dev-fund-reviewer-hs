@@ -25,7 +25,7 @@ A review is a sequence of jobs. All the jobs of one review share a folder, calle
 | investigate | `investigate.json`, `queued.json` | The model gives each criterion a draft verdict. Every fact it relies on must be cited as a location. The model can also ask for builds and tests to be run. |
 | sandbox | `sandbox.json` | The test host builds and tests the delivered code and returns a signed result. |
 | assess | `assess.json` | One model pass reads the results of the builds and tests. A second pass tries to disprove each verdict. |
-| verify | `final.json`, `final.md` | Opens every cited location again, writes the comment, and applies the posting policy. No model is involved. |
+| verify | `final.json`, `final.md`, `verdicts.json` | Opens every cited location again, writes the comment, and applies the posting policy. No model is involved. |
 | write publish | (GitHub comments, board Status) | The writer posts the comment and sets the Status on the project board. |
 | manifest | `manifest.json` | Records what happened in the run. |
 
@@ -143,7 +143,7 @@ All modules are under `src/Dfreview/`.
 - `Stated`: somebody's word, such as a sentence in the delivery report.
 - `Unverifiable`: the model's explanation of why something could not be checked.
 
-The verdict rules look only at standing. A "Met" verdict needs at least one `Observed` claim and no `Failed` or `Unverifiable` claims. A "Can't verify" verdict needs an `Unverifiable` claim. "Partly met" and "Not met" cannot rest on something that the review itself was unable to run.
+The verdict rules look only at standing. A "Met" verdict needs at least one `Observed` claim and no `Failed` or `Unverifiable` claims. A "Can't verify" verdict needs an `Unverifiable` claim. "Partly met" and "Not met" cannot rest on something that the review itself was unable to run, or on `Unverifiable` claims alone.
 
 **A delivered commit must be shown to predate the report.** Commit dates are set by the committer and prove nothing. For each delivered commit, the bot looks for a time recorded by GitHub (a push, a check suite or a merge) that shows the commit existed when the report was posted. The result is stored in `Target.targetBeforeReport`. If no such time is found, claims about that commit are `Stated` rather than `Observed`, so they cannot support a "Met" verdict.
 

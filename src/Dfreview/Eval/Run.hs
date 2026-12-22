@@ -1,19 +1,22 @@
 -- | What one milestone's measurement run left, read from a run folder
 -- written by @dfreview review \<n\> --dry-run --mode measure --as-of
 -- \<cutoff\>@. The eval reads only the files of the jobs that decide: the
--- checks, the evidence check, and the model passes' verdicts.
+-- checks, the evidence check, and the verdicts as the verify job posts
+-- them after its second read.
 module Dfreview.Eval.Run
   ( EvalRecord (..)
   , readRecord
   , evalRecordIssue
   , evalRecordCutoff
+  , cutoffProblem
   ) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Json (readJsonFile)
-import Dfreview.Types.Artifacts (AssessArtifact (..), EvidenceArtifact (..), StaticAnalysisArtifact (..))
+import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Verdict (Assessment)
 import Dfreview.Types.Writes (StartArtifact (..))
 import System.FilePath ((</>))
@@ -42,6 +45,22 @@ evalRecordIssue = recordIssue
 evalRecordCutoff :: EvalRecord -> Maybe Text
 evalRecordCutoff = recordCutoff
 
+-- | Why a run did not see the milestone as its sheet did; 'Nothing' when
+-- it did. Its cutoff must be the one step 1 was made at and, where the
+-- frame has it, the time of the first delivery comment (eval/METHOD.md
+-- section 6): a run past it read the reviewers' later comments.
+cutoffProblem :: Maybe UTCTime -> Maybe Text -> EvalRecord -> Maybe Text
+cutoffProblem delivered sheetCutoff rec
+  | recordCutoff rec /= sheetCutoff =
+      Just ("the run of " <> issue <> " saw the issue " <> upTo (recordCutoff rec) <> ", and step 1 " <> upTo sheetCutoff)
+  | Just at <- delivered
+  , recordCutoff rec /= Just (T.pack (iso8601Show at)) =
+      Just ("the run of " <> issue <> " saw the issue " <> upTo (recordCutoff rec) <> ", not up to its first delivery comment at " <> T.pack (iso8601Show at))
+  | otherwise = Nothing
+  where
+    issue = T.pack (show (recordIssue rec))
+    upTo = maybe "as it is now" ("up to " <>)
+
 -- | Read one milestone's record from a run folder. A file a job did not
 -- write stays 'Nothing'.
 readRecord :: FilePath -> IO (Either Text EvalRecord)
@@ -49,19 +68,19 @@ readRecord dir = do
   start <- readJsonFile (dir </> "start.json")
   checks <- readJsonFile (dir </> "checks.json")
   evidence <- readJsonFile (dir </> "evidence.json")
-  assess <- readJsonFile (dir </> "assess.json")
-  pure $ case (start, checks, evidence, assess) of
+  posted <- readJsonFile (dir </> "verdicts.json")
+  pure $ case (start, checks, evidence, posted) of
     (Left err, _, _, _) -> Left err
     (_, Left err, _, _) -> Left err
     (_, _, Left err, _) -> Left err
     (_, _, _, Left err) -> Left err
-    (Right s, Right c, Right e, Right a) ->
+    (Right s, Right c, Right e, Right v) ->
       Right
         EvalRecord
           { recordIssue = startIssue s
           , recordCutoff = fmap (T.pack . iso8601Show) (startAsOf s)
           , recordChecks = Just c
           , recordEvidence = Just e
-          , recordAssessment = assessAssessment a
+          , recordAssessment = Just v
           , recordError = Nothing
           }

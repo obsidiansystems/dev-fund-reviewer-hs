@@ -83,7 +83,7 @@ collectChecks :: ChecksInput -> IO ChecksOutput
 collectChecks input = do
   rules <- loadRules (ciRoot input)
   delivered <- forM (ciRepos input) (deliveredOf rules input)
-  let targets = [t | (Just t, _) <- delivered]
+  let targets = [t | (t, _) <- delivered, not (T.null (targetSha t))]
       msRefChecks = map snd delivered
   workspace <- openWorkspace (ciHttp input) (ciDir input </> "workspace") targets
   let context =
@@ -103,6 +103,7 @@ collectChecks input = do
           , inputContext = context
           , inputWorkspace = workspace
           , inputGrantees = ciGrantees input
+          , inputUnresolved = [targetRepo t | (t, _) <- delivered, T.null (targetSha t), not (targetGuessed t)]
           }
   ioChecks <- readChecks checkInput
   let allChecks =
@@ -122,15 +123,10 @@ collectChecks input = do
 
 -- | A delivered repository with the commit the review takes as delivered,
 -- and its MS-REF check. A repository whose commit could not be resolved
--- has no target: its check says so and no later check reads it.
-deliveredOf :: Rules -> ChecksInput -> Text -> IO (Maybe Target, Check)
-deliveredOf rules input repo = do
-  (target, msRef) <-
-    deliveredTarget rules (ciGitHub input) (ciReportAt input) repo (ciReportLinks input) (ciReportText input) (ciReports input)
-  pure
-    ( if T.null (targetSha target) then Nothing else Just target
-    , msRef
-    )
+-- has an empty sha: its check says so and no later check reads it.
+deliveredOf :: Rules -> ChecksInput -> Text -> IO (Target, Check)
+deliveredOf rules input repo =
+  deliveredTarget rules (ciGitHub input) (ciReportAt input) repo (ciReportLinks input) (ciReportText input) (ciReports input)
 
 -- | The code checks that read the web and the delivered code. If a group
 -- of checks stops with an error, the review goes on, and one unverified

@@ -2,17 +2,19 @@
 -- what a reviewer needs, what is missing and what the grantee is asked to
 -- add, why the review stopped or went on, and how to start it again by
 -- editing the report, within the daily run limit.
-module Dfreview.Post.Render.Evidence (evidenceSection) where
+module Dfreview.Post.Render.Evidence (evidenceSection, alsoAskedTitle) where
 
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (plural)
-import Dfreview.Types.Artifacts (EvidenceArtifact (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), missingItems)
+import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), missingItems)
+import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 
 -- | The section, as lines. A review with no evidence check has no section.
 evidenceSection :: Int -> ReviewData -> [Text]
@@ -21,29 +23,62 @@ evidenceSection issue review = case reviewEvidence review of
   Just evidence -> heading <> [""] <> body
     where
       completeness = evidenceCompleteness evidence
-      heading = ["### Evidence check: " <> stateWord (completenessNoReport completeness) (missingItems completeness)]
+      criteria = specCriteria (contextSpec (checksContext (reviewChecks review)))
+      unmapped = leftToReview evidence
+      heading = ["### Evidence check: " <> stateWord (completenessNoReport completeness) (missingItems completeness) (isJust unmapped)]
       body
         | completenessNoReport completeness = [noReportLine, ""]
         | otherwise =
-            missingLines issue completeness
+            maybe [] (\why -> [why, ""]) unmapped
+              <> missingLines issue criteria completeness
               <> [""]
               <> stopLines (reviewDailyRuns review) (evidenceStop evidence) (missingItems completeness)
               <> [""]
+              <> cantVerifyLines issue completeness
+              <> alsoAsked issue completeness
 
--- | The heading's word: what the evidence check found.
-stateWord :: Bool -> [CheckedItem] -> Text
-stateWord noReport missing
+-- | The heading's word: what the evidence check found. With nothing
+-- missing, criteria left undecided make it partly checked.
+stateWord :: Bool -> [CheckedItem] -> Bool -> Text
+stateWord noReport missing undecided
   | noReport = "no delivery report"
+  | null missing && undecided = "partly checked"
   | null missing = "complete"
   | otherwise = "incomplete"
+
+-- | Why the evidence of some criteria is left to the review: the evidence
+-- map was not made in this run, or did not finish.
+leftToReview :: EvidenceArtifact -> Maybe Text
+leftToReview evidence
+  | all decided (completenessCriteria (evidenceCompleteness evidence)) = Nothing
+  | isNothing (evidenceMap evidence) = Just "The evidence map was not made in this run; the evidence for each criterion is left to the review."
+  | otherwise = Just "The evidence map did not finish; criteria without a decision are left to the review."
+  where
+    decided criterion = criterionEvidenceState criterion /= Undecided
 
 -- | The line of a review that found no report.
 noReportLine :: Text
 noReportLine = "No delivery report was found on this issue, so there is no evidence to check yet."
 
--- | One line per missing item, with what the grantee is asked to add.
-missingLines :: Int -> Completeness -> [Text]
-missingLines issue completeness = map (missingLine issue) (missingItems completeness)
+-- | One line per missing item, with what the grantee is asked to add, and
+-- under EC-G2 the criteria that have no evidence.
+missingLines :: Int -> [Criterion] -> Completeness -> [Text]
+missingLines issue criteria completeness = concatMap linesOf (missingItems completeness)
+  where
+    linesOf item
+      | checkedId item == "EC-G2" = missingLine issue item : criteriaLines issue criteria completeness
+      | otherwise = [missingLine issue item]
+
+-- | Under EC-G2, one line per criterion with no evidence: its id, its
+-- words and why it has none.
+criteriaLines :: Int -> [Criterion] -> Completeness -> [Text]
+criteriaLines issue criteria completeness =
+  [ "  - `" <> lineId issue "evidence" ("EC-G2|" <> criterionId criterion) <> "` " <> criterionId criterion <> ", \"" <> plain 120 (criterionText criterion) <> "\": " <> sentence (plain 200 (fromMaybe "" (criterionEvidenceWhy evidence)))
+  | criterion <- criteria
+  , evidence <- completenessCriteria completeness
+  , criterionEvidenceItem evidence == criterionId criterion
+  , criterionEvidenceState evidence == NoEvidence
+  ]
 
 -- | A missing item's line: its id, its title, why it is missing, and the ask.
 missingLine :: Int -> CheckedItem -> Text
@@ -56,6 +91,41 @@ missingLine issue item =
     <> sentence (plain 400 (fromMaybe "" (checkedWhy item)))
     <> " "
     <> sentence (plain 300 (checkedAsk item))
+
+-- | The items asked only for criteria whose evidence went to the
+-- committee, which are Can't verify and do not stop the review.
+cantVerifyLines :: Int -> Completeness -> [Text]
+cantVerifyLines issue completeness
+  | null held = []
+  | otherwise =
+      ["These are asked for only for criteria whose evidence went to the committee, so they are Can't verify and do not stop the review:", ""]
+        <> map (itemLine issue) held
+        <> [""]
+  where
+    held = [item | item <- completenessItems completeness, checkedState item == CantVerify]
+
+-- | The missing items that do not stop the review, in a fold: each with
+-- its title and why it is missing.
+alsoAsked :: Int -> Completeness -> [Text]
+alsoAsked issue completeness
+  | null others = []
+  | otherwise =
+      ["<details><summary>" <> alsoAskedTitle <> " (" <> T.pack (show (length others)) <> "). They do not stop the review.</summary>", ""]
+        <> map (itemLine issue) others
+        <> ["", "</details>", ""]
+  where
+    others = [item | item <- completenessItems completeness, checkedState item == Missing, not (checkedBlocks item)]
+
+-- | The title of the fold of missing items that do not stop the review,
+-- before its count. The grader's sheet shows it before such an item's
+-- line ("Dfreview.Eval.Sheet.Reveal").
+alsoAskedTitle :: Text
+alsoAskedTitle = "Reviewers have also asked for these on this kind of milestone"
+
+-- | An item's line outside the list of what stops the review: its id, its
+-- title and why the report does not give it.
+itemLine :: Int -> CheckedItem -> Text
+itemLine issue item = "- `" <> lineId issue "evidence" (checkedId item) <> "` " <> sentence (plain 160 (checkedTitle item)) <> " " <> sentence (plain 300 (fromMaybe "" (checkedWhy item)))
 
 -- | Why the review stopped or went on, and, when the evidence check
 -- stopped it, how to start it again by editing the report.

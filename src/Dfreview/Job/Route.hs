@@ -8,9 +8,10 @@
 -- comments to react to. It writes to GitHub itself never.
 module Dfreview.Job.Route
   ( routeJob
+  , outputJson
   ) where
 
-import Data.Aeson (Value, object, (.=))
+import Data.Aeson (Value, object, toJSON, (.=))
 import Data.Aeson qualified as Aeson
 import Data.ByteString.Lazy qualified as BL
 import Data.Maybe (fromMaybe)
@@ -23,7 +24,7 @@ import Dfreview.Artifact (writeOutput)
 import Dfreview.Config (Root, fundRepo)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..), loadLimits)
 import Dfreview.GitHub (GitHub, Issue (..), describeError, ghGetAll)
-import Dfreview.Json (encodePretty)
+import Dfreview.Json (canonicalJson)
 import Dfreview.Kind (isMilestoneIssue)
 import Dfreview.People (loadFundLists)
 import Dfreview.Trigger
@@ -143,10 +144,13 @@ ackValue cid content =
 -- workflow's @if@ sees it.
 writeOutputs :: [Value] -> [Value] -> IO ()
 writeOutputs runs acks = do
-  writeOutput "runs" (outputText (encodePretty runs))
-  writeOutput "acks" (outputText (encodePretty acks))
-  where
-    outputText = T.strip . decodeUtf8
+  writeOutput "runs" (outputJson runs)
+  writeOutput "acks" (outputJson acks)
+
+-- | A list as the text of a job output: JSON on one line, because a job
+-- output ends at its first line break.
+outputJson :: [Value] -> Text
+outputJson = decodeUtf8 . canonicalJson . toJSON
 
 -- | @review@ or @measure@, as the workflow's input names it.
 modeWord :: Mode -> Text

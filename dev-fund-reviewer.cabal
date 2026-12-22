@@ -107,6 +107,7 @@ library
     Dfreview.Eval.Score
     Dfreview.Eval.Score.M1
     Dfreview.Eval.Sheet
+    Dfreview.Eval.Sheet.Publication
     Dfreview.Eval.Sheet.Reveal
     Dfreview.Evidence.Artifacts
     Dfreview.Evidence.Checklist
@@ -180,6 +181,7 @@ library
     Dfreview.Markdown.Hidden
     Dfreview.Markdown.Node
     Dfreview.Marks
+    Dfreview.Marks.Issue
     Dfreview.Page
     Dfreview.People
     Dfreview.People.Lists
@@ -321,7 +323,9 @@ test-suite spec
     Dfreview.Agent.Tools.DecideSpec
     Dfreview.Agent.Tools.ReadSpec
     Dfreview.Agent.Tools.VerdictsSpec
+    Dfreview.ArtifactSpec
     Dfreview.AsOfSpec
+    Dfreview.Board.GitHub.AnswersSpec
     Dfreview.BoardSpec
     Dfreview.ChampionSpec
     Dfreview.Checks.AttestationsSpec
@@ -336,6 +340,7 @@ test-suite spec
     Dfreview.Checks.UsageSpec
     Dfreview.Checks.VersionsSpec
     Dfreview.Eval.BeaconSpec
+    Dfreview.Eval.CliSpec
     Dfreview.Eval.CompositionSpec
     Dfreview.Eval.DrawSpec
     Dfreview.Eval.FrameSpec
@@ -354,6 +359,7 @@ test-suite spec
     Dfreview.Gates.ConfigSpec
     Dfreview.Gates.DepsSpec
     Dfreview.Gates.VoteSpec
+    Dfreview.GranteesSpec
     Dfreview.Host.Admin.CheckSpec
     Dfreview.Host.Admin.EgressSpec
     Dfreview.Host.Admin.IptablesSpec
@@ -368,12 +374,15 @@ test-suite spec
     Dfreview.Job.ChecksSpec
     Dfreview.Job.ManifestSpec
     Dfreview.Job.RequirementsCollectionSpec
+    Dfreview.Job.RouteSpec
     Dfreview.Job.StartSpec
     Dfreview.KindSpec
     Dfreview.MarkdownSpec
+    Dfreview.Marks.IssueSpec
     Dfreview.MarksSpec
     Dfreview.PageSpec
     Dfreview.PeopleSpec
+    Dfreview.Post.EscapeSpec
     Dfreview.Post.InputSpec
     Dfreview.Post.PolicySpec
     Dfreview.Post.RecheckSpec

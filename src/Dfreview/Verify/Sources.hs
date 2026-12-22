@@ -22,7 +22,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime)
 import Dfreview.Config (ThirdParties)
-import Dfreview.GitHub (GitHub, describeError, ghGet)
+import Dfreview.GitHub (GitHub, describeError, ghGetAll)
 import Dfreview.Http (Http, Response (..), httpGet)
 import Dfreview.Json (sha256Hex)
 import Dfreview.Page (pageText)
@@ -168,12 +168,13 @@ newtype TagEntry = TagEntry {tagEntryName :: Text}
 instance FromJSON TagEntry where
   parseJSON = withObject "tag" $ \o -> TagEntry <$> o .: "name"
 
--- | The first page of a repository's releases and of its tags. A draft is
--- not published, so it is left out of the releases.
+-- | Every page of a repository's releases and of its tags, at most ten pages
+-- of each: a longer list is an error, never a part of it. A draft is not
+-- published, so it is left out of the releases.
 releaseList :: GitHub -> Text -> IO (Either Text [Release])
 releaseList gh repo = do
-  releases <- ghGet gh ("repos/" <> repo <> "/releases?per_page=100&page=1")
-  tags <- ghGet gh ("repos/" <> repo <> "/tags?per_page=100&page=1")
+  releases <- ghGetAll gh 10 ("repos/" <> repo <> "/releases")
+  tags <- ghGetAll gh 10 ("repos/" <> repo <> "/tags")
   pure $ case (releases, tags) of
     (Left err, _) -> Left (describeError err)
     (_, Left err) -> Left (describeError err)

@@ -14,6 +14,7 @@ module Dfreview.Artifact
   , readArtifact
   , readOptional
   , writeOutput
+  , outputLine
   , inGitHubActions
   ) where
 
@@ -32,7 +33,7 @@ import System.Environment (lookupEnv)
 import System.FilePath ((</>))
 
 -- | The artifacts of a review, in the order the jobs write them.
-data Name = Start | Checks | Evidence | Investigate | Queued | Sandbox | Assess | Final | Publish | Manifest
+data Name = Start | Checks | Evidence | Investigate | Queued | Sandbox | Assess | Final | Verdicts | Publish | Manifest
   deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 -- | @start.json@, @checks.json@, ...
@@ -49,6 +50,7 @@ baseName = \case
   Sandbox -> "sandbox"
   Assess -> "assess"
   Final -> "final"
+  Verdicts -> "verdicts"
   Publish -> "publish"
   Manifest -> "manifest"
 
@@ -109,10 +111,18 @@ readOptional digests dir name = do
     then Just <$> readArtifact digests dir name
     else pure Nothing
 
--- | Set a job output, when GitHub Actions gives a file for them.
+-- | Set a job output, when GitHub Actions gives a file for them. A value
+-- with a line break stops the job.
 writeOutput :: Text -> Text -> IO ()
 writeOutput key value = do
   target <- lookupEnv "GITHUB_OUTPUT"
   case target of
-    Just path | not (T.any (`elem` ['\r', '\n']) value) -> TIO.appendFile path (key <> "=" <> value <> "\n")
-    _ -> pure ()
+    Nothing -> pure ()
+    Just path -> either (fail . T.unpack) (TIO.appendFile path) (outputLine key value)
+
+-- | The line that sets one job output, or why the value cannot be one:
+-- GitHub reads a value written this way only to the end of its line.
+outputLine :: Text -> Text -> Either Text Text
+outputLine key value
+  | T.any (\c -> c == '\r' || c == '\n') value = Left ("the job output " <> key <> " holds a line break")
+  | otherwise = Right (key <> "=" <> value <> "\n")

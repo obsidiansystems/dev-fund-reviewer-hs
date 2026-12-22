@@ -9,7 +9,7 @@ import Data.Text qualified as T
 import Dfreview.Config (commentMarker)
 import Dfreview.Post.Policy
 import Dfreview.State (withState)
-import Dfreview.Types.People (Tagging (..))
+import Dfreview.Types.People (TagRule (..), Tagging (..))
 import Dfreview.Types.State (emptyState)
 import Test.Hspec
 
@@ -61,9 +61,48 @@ spec = do
               []
               []
               []
-              []
+              [("A1", "The tool handles errors.")]
       length (tagPlanTags plan) `shouldBe` 3
       tagPlanTags plan `shouldBe` ["champ-one", "champ-two", "champ-three"]
+
+    it "tags at most as many people as the tagging list's max_tags" $ do
+      let plan =
+            chooseTags
+              tagging{taggingMaxTags = 2}
+              ["champ-one", "champ-two", "champ-three"]
+              []
+              []
+              []
+              [("A1", "The tool handles errors.")]
+      tagPlanTags plan `shouldBe` ["champ-one", "champ-two"]
+
+    it "never tags a champion the tagging list never tags" $ do
+      let plan =
+            chooseTags
+              tagging
+              ["never-one", "champ-one"]
+              []
+              []
+              []
+              [("A1", "The tool handles errors.")]
+      tagPlanTags plan `shouldBe` ["champ-one"]
+
+    it "tags nobody and posts no cc when no criterion has a heads-up" $ do
+      let plan =
+            chooseTags
+              tagging
+              ["champ-one"]
+              ["grantee-one"]
+              []
+              ["sig"]
+              []
+      tagPlanTags plan `shouldBe` []
+      ccComment plan `shouldBe` Nothing
+
+  describe "allowedTags" $ do
+    it "allows the champions and everyone on the tagging list, never a grantee or a login the list never tags" $ do
+      let listed = tagging{taggingTopics = [TagRule{tagRuleMatch = "audit", tagRuleLogins = ["topic-one"]}]}
+      allowedTags listed ["champ-one", "never-one"] ["grantee-one"] `shouldBe` ["champ-one", "listed-one", "topic-one"]
 
   describe "checkPublish" $ do
     it "accepts a comment that starts with the marker, names the issue and mentions nobody" $

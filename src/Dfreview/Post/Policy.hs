@@ -15,12 +15,15 @@ module Dfreview.Post.Policy
   , ccComment
 
     -- * What forbids posting
+  , allowedTags
   , allowedLinks
   , linkProblems
   , checkPublish
   ) where
 
-import Data.Maybe (isNothing)
+import Data.Containers.ListUtils (nubOrd)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (isNothing, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -29,12 +32,12 @@ import Dfreview.Markdown (Link (..), links)
 import Dfreview.People (tagsFor)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Recheck (Rechecked (..))
-import Dfreview.Post.Render.Sources (confirmedUrls)
+import Dfreview.Post.Render.Sources (confirmedUrls, linkAddress)
 import Dfreview.State (readState)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Milestone (ReportComment (..), contextDelivery, contextLater)
-import Dfreview.Types.People (Tagging (..))
+import Dfreview.Types.People (TagRule (..), Tagging (..))
 import Dfreview.Write.Check (checkCc, checkComment)
 
 -- | The most people one run tags.
@@ -51,9 +54,10 @@ data TagPlan = TagPlan
   deriving stock (Eq, Show)
 
 -- | Who to tag for the heads-ups: the champions first, then the tagging
--- list for the heads-up criteria's areas and texts, never the grantee,
--- at most three. Someone the bot tagged before is asked again by name in
--- the comment, but not with a new mention in a cc comment.
+-- list for the heads-up criteria's areas and texts, never the grantee or
+-- a login the list never tags, at most the list's @max_tags@ and never
+-- more than three, and nobody when no criterion has a heads-up. Someone
+-- the bot tagged on the issue before gets no new mention in a cc comment.
 chooseTags
   :: Tagging
   -- ^ The tagging list.
@@ -75,8 +79,8 @@ chooseTags tagging champions grantees before areas headsUps =
     , tagPlanItems = map fst headsUps
     }
   where
-    tags = take maxTags (championsFirst <> listedOnly)
-    championsFirst = [c | c <- champions, T.toLower c `notElem` map T.toLower grantees]
+    tags = if null headsUps then [] else take (min maxTags (taggingMaxTags tagging)) (championsFirst <> listedOnly)
+    championsFirst = [c | c <- champions, isTaggable c]
     listedOnly = [l | l <- tagsFor tagging areas texts, isTaggable l, T.toLower l `notElem` map T.toLower champions]
     texts = map snd headsUps
     isTaggable login =
@@ -98,10 +102,20 @@ ccComment plan =
         ]
     )
 
--- | The addresses a comment may link: the sources of the claims the
--- second read confirmed, and the comments of the delivery report itself.
+-- | The logins a cc comment may tag, in lower case: the champions and the
+-- people on the tagging list, never a grantee or a login the list never
+-- tags.
+allowedTags :: Tagging -> [Text] -> [Text] -> [Text]
+allowedTags tagging champions grantees = nubOrd [login | login <- map T.toLower (champions <> listed), login `notElem` refused]
+  where
+    listed = concat (Map.elems (taggingAreas tagging)) <> concatMap tagRuleLogins (taggingTopics tagging)
+    refused = map T.toLower (taggingNever tagging <> grantees)
+
+-- | The addresses a comment may link, as Markdown reads them back from
+-- its links: the web addresses among the sources of the claims the second
+-- read confirmed, and the comments of the delivery report itself.
 allowedLinks :: ReviewData -> Rechecked -> Set Text
-allowedLinks review rechecked = Set.fromList (confirmedUrls rechecked <> map reportUrl reportComments)
+allowedLinks review rechecked = Set.fromList (mapMaybe linkAddress (confirmedUrls rechecked <> map reportUrl reportComments))
   where
     context = checksContext (reviewChecks review)
     reportComments = contextDelivery context <> contextLater context

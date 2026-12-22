@@ -1,0 +1,5 @@
+{
+  "claims": [],
+  "model": "test-model",
+  "verdicts": [{"claims": [], "item": "A1", "reason": "The second pass did not check this verdict.", "verdict": "cannot_verify"}]
+}
