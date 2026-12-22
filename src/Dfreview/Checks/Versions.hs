@@ -221,17 +221,18 @@ unclaimedPromises claimed promises = [(name, version) | (name, version) <- promi
 versionChecks :: CheckInput -> IO [Check]
 versionChecks input = do
   claimedChecks <- mapM one claimed
-  promisedChecks <- case contextReportTime context of
+  promisedChecks <- case reportedAt of
     Nothing -> pure []
     Just reportAt -> mapM (promise reportAt) (unclaimedPromises claimed (promisedPackages (specCriteria (contextSpec context))))
   pure (claimedChecks <> promisedChecks)
   where
     context = inputContext input
+    reportedAt = contextReportTime context
     report = reportText context
     claimed = claimedPackages report
     released = linkedReleases (map targetRepo (contextTargets context)) report
     promise reportAt (name, version) = promisedVerdict (inputRules input) reportAt released (name, version) <$> versionHistory (inputHttp input) Npm name
-    reportDay = day <$> contextReportTime context
+    reportDay = day <$> reportedAt
     one (ecosystem, name, version) = do
       answer <- versionHistory (inputHttp input) ecosystem name
       pure $ case answer of
