@@ -162,6 +162,16 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       versions "Node version 22, Go >= 1.22 and Rust v1.88.1."
         `shouldBe` Yes "versions (Node version 22, Go >= 1.22 and Rust v1.88.1)"
 
+    it "reads the version of Daml, Canton and Daml-LF in bold and after the word version, >= or a v, and none of a package whose name ends in daml" $ do
+      versions "Built with **Daml SDK** 3.4.9 and tested against Canton **3.5.7**."
+        `shouldBe` Yes "versions (Daml SDK 3.4.9 and Canton 3.5.7)"
+      versions "The DARs need Daml SDK >= 3.4.9, Canton version 3.5.7, Daml-LF v2.1 and Node 24."
+        `shouldBe` Yes "versions (Daml SDK >= 3.4.9, Canton version 3.5.7 and Daml-LF v2.1)"
+      versions "Built with Daml 3.4.9 and daml-sdk 3.4.11 on Node 24."
+        `shouldBe` Yes "versions (Daml 3.4.9 and daml-sdk 3.4.11)"
+      versions "Release acme-daml v1.0 to npm on Node 24."
+        `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node 24."
+
     it "cannot tell when the versions may be in docs it did not read: a README the report names, one that could not be read, or a docs site" $ do
       versions "Install it as the README says." `shouldBe` CannotTell
       versions "Install them as the packages' READMEs say." `shouldBe` CannotTell

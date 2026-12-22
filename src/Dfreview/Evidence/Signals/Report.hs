@@ -198,7 +198,8 @@ versionsStated facts
   | otherwise = No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
   where
     ownDocs = not . matches networkSitePattern
-    texts = [allText facts, readmeText facts]
+    -- a number in bold reads as one without: "Rust **1.88**" is Rust 1.88
+    texts = map (T.replace "**" "") [allText facts, readmeText facts]
     tools = take 3 (nubOrd (concatMap toolchainVersions texts))
     said = take 3 (nubOrd (concatMap statedVersions texts) <> [tool | not (matches damlCodePattern (allText facts)), tool <- tools])
 
@@ -214,28 +215,35 @@ damlCodePattern = regexI "\\b(?:Daml|DARs?|dpm)\\b"
 
 -- | The versions the text states.
 statedVersions :: Text -> [Text]
-statedVersions text = [T.strip v | v <- allMatches versionPattern text]
-  where
-    versionPattern =
-      regexI
-        ( "\\b(?:Daml\\s+SDK|dpm|SDK)\\s*(?:version\\s*)?v?\\d+\\.\\d+(?:\\.\\d+)?\\b"
-            <> "|\\b(?:Canton|Splice)\\s+v?\\d+\\.\\d+(?:\\.\\d+)?\\b"
-            <> "|\\b(?:Daml-)?LF\\s*[12]\\.\\d+\\b|\\bLedger API v2\\b|\\bMSRV\\b"
-        )
+statedVersions text = [T.strip v | v <- allMatches platformVersionPattern text]
 
--- | The Node, Go and Rust versions the text states, named as a reader
--- names them: "Rust **1.88**" is Rust 1.88. Only the tools' own names
--- count, so "the participant node 12" and "we go 1.5 times faster" state
--- none.
+-- | A version of the Daml SDK, dpm, Canton, Splice or Daml-LF, or the words
+-- Ledger API v2 or MSRV. A package whose name ends in one of theirs, as
+-- "acme-daml v1.0", states none.
+platformVersionPattern :: Regex
+platformVersionPattern =
+  regexI
+    ( "(?<![\\w.@-])(?:Daml(?:[\\s-]+SDK)?|dpm|SDK|Canton|Splice)"
+        <> beforeNumber
+        <> "\\d+\\.\\d+(?:\\.\\d+)?\\b|\\b(?:Daml-)?LF"
+        <> beforeNumber
+        <> "[12]\\.\\d+\\b|\\bLedger API v2\\b|\\bMSRV\\b"
+    )
+
+-- | The Node, Go and Rust versions the text states. Only the tools' own
+-- names count, so "the participant node 12" and "we go 1.5 times faster"
+-- state none.
 toolchainVersions :: Text -> [Text]
-toolchainVersions text = [T.unwords (T.words v) | v <- allMatches toolchainPattern (T.replace "**" "" text)]
+toolchainVersions text = [T.unwords (T.words v) | v <- allMatches toolchainPattern text]
 
 -- | A version of Node, Go or Rust, where the case of the tool's name counts.
 toolchainPattern :: Regex
-toolchainPattern = regex ("\\b(?:Node(?:\\.js)?" <> between <> "\\d{2}(?:\\.\\d+){0,2}|(?:Go|Rust)" <> between <> "1(?:\\.\\d+){1,2})\\b")
-  where
-    -- what may stand between the tool's name and the number
-    between = "\\s*(?:version\\s*)?(?:>=?\\s*)?v?"
+toolchainPattern = regex ("\\b(?:Node(?:\\.js)?" <> beforeNumber <> "\\d{2}(?:\\.\\d+){0,2}|(?:Go|Rust)" <> beforeNumber <> "1(?:\\.\\d+){1,2})\\b")
+
+-- | What may stand between a name and the number of its version: the word
+-- version, @>@ or @>=@, and a v.
+beforeNumber :: Text
+beforeNumber = "\\s*(?:version\\s*)?(?:>=?\\s*)?v?"
 
 -- | The files the report names are in the delivered commit: an MS-FILES
 -- failure says which are not.
