@@ -9,6 +9,7 @@ import Data.Text qualified as T
 import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
+import Dfreview.Types.Sandbox (Network (..))
 import Test.Hspec
 
 spec :: Spec
@@ -64,43 +65,43 @@ spec = describe "Dfreview.Sandbox.Output" $ do
 
   it "does not blame the delivery for a fetch the proxy refused, and names the hosts it refused" $ do
     let refused = (phase 1 ""){phaseRefused = ["registry.example.com"]}
-    classify refused Nothing
+    classify Offline refused Nothing
       `shouldBe` ( Unverified
                  , "the fetch needed registry.example.com, which is not an approved package source"
                  )
 
   it "fails when the delivered code does not compile while a JVM build fetches, and names the hosts the proxy refused" $ do
     let compiled = phase 1 "[INFO] --- compiler:3.13.0:compile (default-compile) @ app ---\n[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol\n[INFO] BUILD FAILURE"
-    classify compiled Nothing
+    classify Offline compiled Nothing
       `shouldBe` (Fail, "the delivered code did not compile: [ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol")
-    classify compiled{phaseRefused = ["telemetry.example.com", "stats.example.com"]} Nothing
+    classify Offline compiled{phaseRefused = ["telemetry.example.com", "stats.example.com"]} Nothing
       `shouldBe` (Fail, "the delivered code did not compile: [ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol; the proxy refused telemetry.example.com, stats.example.com")
     forM_ ["e: file:///w/src/src/main/kotlin/App.kt:12:5 Unresolved reference 'ledger'.", "[error] /w/src/src/main/scala/App.scala:3:8: not found: object ledger"] $ \line ->
-      classify compiled{phaseLog = line} Nothing `shouldBe` (Fail, "the delivered code did not compile: " <> line)
+      classify Offline compiled{phaseLog = line} Nothing `shouldBe` (Fail, "the delivered code did not compile: " <> line)
 
   it "does not blame the delivery for a toolchain the image lacks while a JVM build fetches" $ do
     let tooOld = phase 1 "[error] Unsupported class file major version 69\n[error] /w/src/src/main/scala/App.scala:3:8: not found: object ledger"
-        (status, why) = classify tooOld Nothing
+        (status, why) = classify Offline tooOld Nothing
     status `shouldBe` Unverified
     why `shouldSatisfy` T.isInfixOf "newer toolchain"
-    classify tooOld{phaseRefused = ["repo.example.com"]} Nothing
+    classify Offline tooOld{phaseRefused = ["repo.example.com"]} Nothing
       `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: [error] Unsupported class file major version 69; the proxy refused repo.example.com")
-    classify tooOld{phaseLog = "[error] Unsupported class file major version 69", phaseRefused = ["repo.example.com"]} Nothing
+    classify Offline tooOld{phaseLog = "[error] Unsupported class file major version 69", phaseRefused = ["repo.example.com"]} Nothing
       `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: [error] Unsupported class file major version 69; the proxy refused repo.example.com")
-    classify tooOld{phaseLog = "[ERROR] /w/src/src/main/java/App.java:[3,16] cannot access com.acme.Ledger\n  bad class file: /w/home/.m2/repository/com/acme/ledger/1.0/ledger-1.0.jar(com/acme/Ledger.class)\n    class file has wrong version 65.0, should be 61.0"} Nothing
+    classify Offline tooOld{phaseLog = "[ERROR] /w/src/src/main/java/App.java:[3,16] cannot access com.acme.Ledger\n  bad class file: /w/home/.m2/repository/com/acme/ledger/1.0/ledger-1.0.jar(com/acme/Ledger.class)\n    class file has wrong version 65.0, should be 61.0"} Nothing
       `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: class file has wrong version 65.0, should be 61.0")
 
   it "does not blame the delivery for a fetch that reached its time limit, lacked a tool or was killed for its memory, though a compiler rejected the code before that" $ do
     let compiled = (phase 1 "[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol"){phaseRefused = ["telemetry.example.com"]}
-    classify compiled{phaseExit = Nothing, phaseTimedOut = True} Nothing
+    classify Offline compiled{phaseExit = Nothing, phaseTimedOut = True} Nothing
       `shouldBe` (Unverified, "the fetch reached its time limit before it ended; the proxy refused telemetry.example.com")
-    classify compiled{phaseExit = Just 127} Nothing
+    classify Offline compiled{phaseExit = Just 127} Nothing
       `shouldBe` (Unverified, "the test environment's image does not have a tool the fetch needs; the proxy refused telemetry.example.com")
-    classify compiled{phaseExit = Just 137, phaseOomKilled = True} Nothing
+    classify Offline compiled{phaseExit = Just 137, phaseOomKilled = True} Nothing
       `shouldBe` (Unverified, "the fetch was stopped when it used all the memory one container has; the proxy refused telemetry.example.com")
 
   it "does not take a build tool's warning or a finding of Maven's checkstyle plugin for why a fetch failed" $ do
-    let fetched logText = classify (phase 1 logText) Nothing
+    let fetched logText = classify Offline (phase 1 logText) Nothing
         afterWarning warned failure = fetched (warned <> "\n" <> failure) `shouldBe` (Unverified, "the fetch failed, so its dependencies could not be fetched: " <> T.strip failure)
     afterWarning "w: file:///w/src/src/main/kotlin/App.kt:12:5 Variable 'x' is never used" "> Could not GET 'https://repo.maven.apache.org/maven2/a/b/1.0/b-1.0.pom'. Received status code 502 from server: Bad Gateway"
     afterWarning "[WARNING] /w/src/a/src/main/java/App.java:[12,5] unchecked cast" "[ERROR] Failed to execute goal on project b: Could not resolve dependencies for project com.acme:b:jar:1.0"
@@ -112,18 +113,18 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       `shouldBe` (Fail, "the delivered code did not compile: warnings/App.java:3: error: cannot find symbol")
 
   it "does not take an error of npm's own work for the delivered code's while it fetches, such as a dependency from git that does not compile" $ do
-    let fetched logText = fst (classify (phase 1 logText) Nothing)
+    let fetched logText = fst (classify Offline (phase 1 logText) Nothing)
     fetched "npm error code 2\nnpm error path /w/home/.npm/_cacache/tmp/git-cloneAbCdEf\nnpm error command failed\nnpm error command sh -c tsc\nnpm error src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'." `shouldBe` Unverified
     fetched "SyntaxError: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON\n    at JSON.parse (<anonymous>)" `shouldBe` Unverified
 
   it "passes a fetch that ended well although a host was refused on the way" $ do
     let fetched = (phase 0 ""){phaseRefused = ["telemetry.example.com"]}
-    fst (classify fetched Nothing) `shouldBe` Pass
+    fst (classify Offline fetched Nothing) `shouldBe` Pass
 
   it "passes a run whose tests passed" $ do
     let fetch = phase 0 "ok"
         test = phase 0 "test result: ok. 3 passed; 0 failed; 0 ignored"
-    classify fetch (Just test)
+    classify Offline fetch (Just test)
       `shouldBe` ( Pass
                  , "the project's own tests passed: 3 passed, 0 of them printed that they skipped their work"
                  )
@@ -131,18 +132,19 @@ spec = describe "Dfreview.Sandbox.Output" $ do
   it "fails a run whose tests failed, quoting the failure" $ do
     let fetch = phase 0 "ok"
         test = phase 1 "test result: FAILED. 2 passed; 1 failed; 0 ignored\nerrors: the delivery is wrong"
-    classify fetch (Just test)
+    classify Offline fetch (Just test)
       `shouldBe` (Fail, "the project's own tests failed: errors: the delivery is wrong")
 
   it "cannot verify a run that reached its time limit" $ do
     let fetch = phase 0 "ok"
         test = (phase 0 "still running"){phaseExit = Nothing, phaseTimedOut = True}
-    classify fetch (Just test) `shouldBe` (Unverified, "the run reached its time limit before it ended")
+    classify Offline fetch (Just test) `shouldBe` (Unverified, "the run reached its time limit before it ended")
 
   describe "a run that did not end cleanly" $ do
     let fetched = phase 0 "ok"
-        ended code logText = classify fetched (Just (phase code logText))
-        killed code logText = classify fetched (Just (phase code logText){phaseOomKilled = True})
+        endedOn network code logText = classify network fetched (Just (phase code logText))
+        ended = endedOn Offline
+        killed code logText = classify Offline fetched (Just (phase code logText){phaseOomKilled = True})
 
     it "fails when the delivered code does not compile" $ do
       ended 101 "   Compiling demo v0.1.0\nerror[E0425]: cannot find value `x` in this scope\nerror: could not compile `demo`"
@@ -182,14 +184,14 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       let failure = "error " <> T.replicate 192 "x"
       ended 2 "\ESC[96msrc/client.ts\ESC[0m:\ESC[93m12\ESC[0m:\ESC[93m5\ESC[0m - \ESC[91merror\ESC[0m\ESC[90m TS2322: \ESC[0mType 'string' is not assignable to type 'number'."
         `shouldBe` (Fail, "the delivered code did not compile: src/client.ts:12:5 - error TS2322: Type 'string' is not assignable to type 'number'.")
-      classify fetched{phaseExit = Just 1, phaseLog = "[\ESC[1;33mWARNING\ESC[m] /w/src/src/main/java/App.java:[12,5] unchecked cast\n[\ESC[1;31mERROR\ESC[m] Could not resolve dependencies for project com.acme:b:jar:1.0"} Nothing
+      classify Offline fetched{phaseExit = Just 1, phaseLog = "[\ESC[1;33mWARNING\ESC[m] /w/src/src/main/java/App.java:[12,5] unchecked cast\n[\ESC[1;31mERROR\ESC[m] Could not resolve dependencies for project com.acme:b:jar:1.0"} Nothing
         `shouldBe` (Unverified, "the fetch failed, so its dependencies could not be fetched: [ERROR] Could not resolve dependencies for project com.acme:b:jar:1.0")
       -- the cut at 200 characters would fall inside the code
       killed 1 (failure <> "\ESC[31m!\nTests:       1 failed, 1 total")
         `shouldBe` (Fail, "the project's own tests failed: " <> failure <> "!; docker killed a process of the run for its memory")
 
     it "does not blame the delivery when the log shows no cause" $
-      fst (ended 1 "connecting to localhost:5012\nconnection refused") `shouldBe` Unverified
+      fst (ended 1 "the job ended with status 1") `shouldBe` Unverified
 
     it "says that the build step failed when a Node build shows no cause, though the tests then passed" $
       ended 0 "Build failed: no space left on device\n[dfreview] build exited 1\n# pass 3\n# fail 0"
@@ -208,7 +210,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
 
     it "does not blame the delivery for a run that reached its time limit or lacked a tool, though a test had failed before that" $ do
       let counted = "test result: FAILED. 4 passed; 1 failed; 0 ignored"
-      classify fetched (Just fetched{phaseExit = Just 124, phaseTimedOut = True, phaseLog = counted})
+      classify Offline fetched (Just fetched{phaseExit = Just 124, phaseTimedOut = True, phaseLog = counted})
         `shouldBe` (Unverified, "the run reached its time limit before it ended")
       ended 127 counted
         `shouldBe` (Unverified, "the test environment's image does not have a tool the run needs")
@@ -222,6 +224,24 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       killed 101 "error: could not compile `demo` (lib)" `shouldBe` (Unverified, "the run was stopped when it used all the memory one container has")
       ended 137 "Killed" `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: Killed")
       ended 134 "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory" `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory")
+
+    it "names what a failed run needed when no failed test is counted, though no node where LocalNet serves it" $ do
+      ended 1 "connecting to localhost:5012\nconnection refused"
+        `shouldBe` (Unverified, "the run needs a running Canton node, which the test environment does not provide: connecting to localhost:5012")
+      ended 1 "connection refused\nwhile connecting to localhost:5012"
+        `shouldBe` (Unverified, "the run needs a running Canton node, which the test environment does not provide: while connecting to localhost:5012")
+      let nodes = ["127.0.0.1:" <> node <> port | node <- ["2", "3", "4"], port <- ["901", "902", "903", "961", "975"]]
+      forM_ (["canton/10.233.1.11:3975", "splice:5012", "nginx:2000", "nginx:3000", "nginx:4000", "127.0.0.1:5012", "127.0.0.1:5014", "::1:3975", "[::1]:3975"] <> nodes) $ \address ->
+        snd (endedOn Localnet 1 ("java.net.ConnectException: Connection refused: " <> address)) `shouldSatisfy` T.isPrefixOf "the run's command did not end cleanly, "
+
+    it "names what a failed Node build needed though the tests then passed, and passes a run that ended well whatever its log says it needed" $ do
+      let noFonts = "Error: getaddrinfo EAI_AGAIN fonts.example.org"
+          built exit = ended 0 (noFonts <> "\n[dfreview] build exited " <> exit <> "\n# pass 3\n# fail 0")
+      built "1" `shouldBe` (Unverified, "the run needs the network, which the test environment does not provide: " <> noFonts)
+      fst (built "0") `shouldBe` Pass
+
+    it "fails code that does not compile, though its source names what the test environment does not have" $
+      fst (ended 2 "src/client.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.\n12     if (err.code === 'ENOTFOUND') {") `shouldBe` Fail
 
   describe "a container docker did not start" $ do
     let refusal = "Unable to find image 'sha256:0123' locally\ndocker: Error response from daemon: pull access denied for sha256, repository does not exist.\nSee 'docker run --help'.\n"

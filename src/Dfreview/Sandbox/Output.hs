@@ -25,8 +25,10 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, captures, matches, regex, regexI)
 import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, testCounts)
+import Dfreview.Sandbox.Output.Needs (Need (..), logNeed)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
+import Dfreview.Types.Sandbox (Network)
 import Text.Read (readMaybe)
 
 -- | What one phase's container ended with.
@@ -156,12 +158,14 @@ buildFailed logText = maybe False (/= 0) (buildExit logText)
 -- | The status of one run, from its two phases, and one sentence that
 -- says why. The module's header states the rule.
 classify
-  :: PhaseOutcome
+  :: Network
+  -- ^ What the test phase could reach.
+  -> PhaseOutcome
   -- ^ The fetch phase.
   -> Maybe PhaseOutcome
   -- ^ The test phase, when the fetch got as far as one.
   -> (Status, Text)
-classify fetch test = case test of
+classify network fetch test = case test of
   Nothing
     -- phase 1 worked and the plan has no phase 2; a host refused along the
     -- way did not stop it
@@ -173,6 +177,8 @@ classify fetch test = case test of
     | failedTests > 0 -> (Fail, "the project's own tests failed: " <> failLine logText <> memoryKill)
     | cleanExit (phaseExit outcome) (phaseLog outcome) -> passed
     | Just result <- memoryOrCompiler "the run" compileError outcome -> result
+    | Just need <- logNeed network logText ->
+        (Unverified, "the run needs " <> notProvided need)
     | phaseExit outcome == Just 0 ->
         (Unverified, "the project's build step did not end cleanly, for a reason the log does not show: " <> failLine logText)
     | otherwise ->
@@ -272,6 +278,11 @@ memoryOrCompiler phase compilerError outcome
 -- follow.
 shownLog :: PhaseOutcome -> Text
 shownLog = clean . phaseLog
+
+-- | The words for a need that the test environment does not meet, and the
+-- line that shows it.
+notProvided :: Need -> Text
+notProvided need = needWhat need <> ", which the test environment does not provide: " <> quoted (needLine need)
 
 -- | A line of a log as a run's reason quotes it: without the blanks around
 -- it, and at most its first 200 characters.

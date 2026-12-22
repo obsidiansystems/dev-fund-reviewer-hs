@@ -223,6 +223,7 @@ library
     Dfreview.Sandbox.Output.Counts.Jvm
     Dfreview.Sandbox.Output.Counts.Skip
     Dfreview.Sandbox.Output.Counts.Summary
+    Dfreview.Sandbox.Output.Needs
     Dfreview.Sandbox.Plan
     Dfreview.Sandbox.Plan.Common
     Dfreview.Sandbox.Plan.Daml
@@ -425,6 +426,7 @@ test-suite spec
     Dfreview.Sandbox.Localnet.TreeSpec
     Dfreview.Sandbox.NamesSpec
     Dfreview.Sandbox.Output.CountsSpec
+    Dfreview.Sandbox.Output.NeedsSpec
     Dfreview.Sandbox.OutputSpec
     Dfreview.Sandbox.PlanSpec
     Dfreview.Sandbox.Proxy.LogsSpec
