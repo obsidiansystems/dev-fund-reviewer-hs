@@ -147,7 +147,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
   describe "the condition that the criteria promise a version" $ do
     it "holds for a version named before or after the word for publishing it" $
-      filter (not . promisesVersion) ["Release v2.0.0 of the SDK on npm.", "`@acme/sdk` v1.0 published to npm", "Version 1.0 of the SDK is published on npm.", "v1.0 of the SDK is available from crates.io.", "The image, v1.2 on a public container registry."]
+      filter (not . promisesVersion) ["Release v2.0.0 of the SDK on npm.", "`@acme/sdk` v1.0 published to npm", "Under the MIT licence, version 1.0 of the SDK is published on npm.", "v1.0 of the SDK is available from crates.io.", "The image, v1.2 on a public container registry."]
         `shouldBe` []
 
     it "does not hold for a version of the platform, and holds for the delivery's own beside it" $ do
@@ -159,7 +159,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (not . promisesVersion) ["Release acme-daml v1.0 to npm.", "Deliver `acme-core@1.2.3` with tests."] `shouldBe` []
 
     it "does not hold for a licence's version or for a package only the report names" $ do
-      filter promisesVersion ["All code is released under the Apache 2.0 licence.", "It is released under the Apache License, Version 2.0.", "It is released under AGPL-3.0-or-later.", "It is released under the GNU General Public License v3.0.", "The docs are released under CC BY-SA 4.0.", "The docs are released under CC BY SA 4.0."]
+      filter promisesVersion ["All code is released under the Apache 2.0 licence.", "It is released under the Apache License, Version 2.0.", "It is released under the Apache Software License 2.0.", "It is released under the Business Source License 1.1.", "It is released under AGPL-3.0-or-later.", "It is released under the GNU General Public License v3.0.", "It is released under the Eclipse Public License - v 2.0.", "The docs are released under CC BY-SA 4.0.", "The docs are released under CC BY SA 4.0."]
         `shouldBe` []
       condition CondCriteriaPromiseVersion (factsOf (reviewOf ["Deliver the SDK with tests."] "The crate `acme-core@1.2.3` is on crates.io." []) [])
         `shouldBe` False

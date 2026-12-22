@@ -119,8 +119,8 @@ promiseVersionPattern =
 licencePattern :: Regex
 licencePattern =
   regexI
-    ( "\\b(?:Apache|A?GPL|LGPL|MPL|EPL|EUPL|Public Licen[cs]e|CC[- ]?BY(?:[- ](?:SA|NC|ND))*)(?:[\\s,-]+(?:Licen[cs]e|Version))*"
-        <> "[\\s,-]*v?\\d+(?:\\.\\d+)*(?:-(?:only|or-later))?\\b"
+    ( "\\b(?:Apache(?: Software)?|A?GPL|LGPL|MPL|EPL|EUPL|(?:Public|Business Source) Licen[cs]e|CC[- ]?BY(?:[- ](?:SA|NC|ND))*)(?:[\\s,-]+(?:Licen[cs]e|Version))*"
+        <> "[\\s,v-]*\\d+(?:\\.\\d+)*(?:-(?:only|or-later))?\\b"
     )
 
 -- | The platform named with its version: "Canton 3.4", "Daml SDK 3.4.9",
