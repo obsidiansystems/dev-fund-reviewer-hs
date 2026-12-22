@@ -40,11 +40,13 @@ import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime)
 import Network.HTTP.Client qualified as Client
 import Network.HTTP.Client.TLS (newTlsManager)
 import Network.HTTP.Types (Method, statusCode)
 import System.Environment (lookupEnv)
+import System.IO (stderr)
 
 data GitHub = GitHub
   { gitHubManager :: Client.Manager
@@ -107,43 +109,54 @@ retryStatuses = [502, 503, 504]
 -- | Send a request, and send it again after each of the waits, in seconds,
 -- while it fails in a way that may pass: the status of its answer, as the
 -- function reads it, is in 'retryStatuses', or its connection failed
--- ('connectionFailed'). The last try's answer or failure is the request's.
-retrying :: [Int] -> (answer -> Int) -> IO answer -> IO answer
-retrying waits status send = case waits of
+-- ('connectionFailure'). Each time it reports why, before it waits. The
+-- last try's answer or failure is the request's.
+retrying :: (Text -> IO ()) -> [Int] -> (answer -> Int) -> IO answer -> IO answer
+retrying report waits status send = case waits of
   [] -> send
   seconds : later -> do
     outcome <- try send
-    if either connectionFailed ((`elem` retryStatuses) . status) outcome
-      then do
+    case either connectionFailure (badGateway . status) outcome of
+      Nothing -> either throwIO pure outcome
+      Just why -> do
+        report (why <> "; sent again in " <> T.pack (show seconds) <> " seconds")
         threadDelay (seconds * 1_000_000)
-        retrying later status send
-      else either throwIO pure outcome
+        retrying report later status send
+  where
+    badGateway code
+      | code `elem` retryStatuses = Just ("GitHub answered " <> T.pack (show code))
+      | otherwise = Nothing
 
--- | Whether the HTTP client failed because the connection was not made, or
--- broke before the whole answer came. A failure of another kind does not
--- count, such as an address the client cannot read or no support for TLS,
--- nor does a response timeout: as with the model's API, a request whose
--- answer did not come in time is not sent again.
-connectionFailed :: Client.HttpException -> Bool
-connectionFailed = \case
-  Client.InvalidUrlException _ _ -> False
-  Client.HttpExceptionRequest _ why -> case why of
-    Client.ConnectionTimeout -> True
-    Client.ConnectionFailure _ -> True
-    -- the socket or TLS failed; over TLS, also a host not found or not reached
-    Client.InternalException _ -> True
-    Client.ConnectionClosed -> True
-    Client.NoResponseDataReceived -> True
-    Client.IncompleteHeaders -> True
-    Client.ResponseBodyTooShort _ _ -> True
-    -- also when the connection closes inside a chunk of the answer
-    Client.InvalidChunkHeaders -> True
-    _ -> False
+-- | The HTTP client's words for a connection that was not made, or broke
+-- before the whole answer came. A failure of another kind gives none, such
+-- as an address the client cannot read or no support for TLS, nor does a
+-- response timeout: as with the model's API, a request whose answer did not
+-- come in time is not sent again.
+connectionFailure :: Client.HttpException -> Maybe Text
+connectionFailure = \case
+  Client.HttpExceptionRequest _ why | broken why -> Just (T.pack (takeWhile (/= '\n') (show why)))
+  _ -> Nothing
+  where
+    broken = \case
+      Client.ConnectionTimeout -> True
+      Client.ConnectionFailure _ -> True
+      -- the socket or TLS failed; over TLS, also a host not found or not reached
+      Client.InternalException _ -> True
+      Client.ConnectionClosed -> True
+      Client.NoResponseDataReceived -> True
+      Client.IncompleteHeaders -> True
+      Client.ResponseBodyTooShort _ _ -> True
+      -- also when the connection closes inside a chunk of the answer
+      Client.InvalidChunkHeaders -> True
+      _ -> False
 
 -- | Send a request with the client's manager, and send it again after each
--- of the waits as 'retrying' says.
+-- of the waits as 'retrying' says, with a line in the job's log each time:
+-- the request's method, host and path, and why.
 httpRetrying :: GitHub -> [Int] -> Client.Request -> IO (Client.Response BL.ByteString)
-httpRetrying gh waits req = retrying waits (statusCode . Client.responseStatus) (Client.httpLbs req (gitHubManager gh))
+httpRetrying gh waits req = retrying report waits (statusCode . Client.responseStatus) (Client.httpLbs req (gitHubManager gh))
+  where
+    report why = TIO.hPutStrLn stderr (TE.decodeUtf8Lenient (Client.method req <> " " <> Client.host req <> Client.path req) <> ": " <> why)
 
 -- | One request to @https://api.github.com/<path>@, sent again after each
 -- of the waits as 'retrying' says. A write is given none: GitHub may have
