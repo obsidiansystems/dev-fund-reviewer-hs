@@ -15,6 +15,8 @@ module Dfreview.Sandbox.Output
   , toolchainTooOld
   , buildExit
   , classify
+  , startFailures
+  , notStarted
   ) where
 
 import Data.Char (digitToInt, isSpace)
@@ -36,19 +38,25 @@ data PhaseOutcome = PhaseOutcome
   }
   deriving stock (Eq, Show)
 
--- | The lines a run's harness printed, which never count as a failure.
+-- | The lines a run's harness printed, and docker's hint to its help, which
+-- never count as a failure.
 noise :: Text -> Bool
 noise line =
   T.isPrefixOf "[dfreview]" line
     || T.isPrefixOf "SHA=" line
+    || T.isInfixOf "'docker run --help'" line
     || T.all isSpace line
 
--- | The one line of a failed log most worth quoting: the last error line of
--- the main command's own output, at most 200 characters. A runner's own
--- summary says only that something failed, so the line naming the failed
--- test or the compile error is preferred over it.
+-- | A failed log's 'errorLine', at most its first 200 characters.
 failLine :: Text -> Text
-failLine logText = T.take 200 chosen
+failLine = T.take 200 . errorLine
+
+-- | The one line of a failed log most worth quoting: the last error line of
+-- the main command's own output. A runner's own summary says only that
+-- something failed, so the line naming the failed test or the compile error
+-- is preferred over it.
+errorLine :: Text -> Text
+errorLine logText = chosen
   where
     lines_ = filter (not . noise) (linesOf logText)
     errorish l = matches (regex "(?i)\\b(?:error|failed|exception|fatal)\\b") l
@@ -159,6 +167,31 @@ classify fetch test = case test of
               <> " of them printed that they skipped their work"
           )
         Nothing -> (Pass, "the project's own command exited 0")
+
+-- | The exits of @docker run@ that can mean the container never started:
+-- 125 when docker could not create or start it, and 126 or 127 when the
+-- error says that a file could not be run or is not there. A command that
+-- ran in the container can end with each of them too.
+startFailures :: [Int]
+startFailures = [125, 126, 127]
+
+-- | Why docker did not start a phase's container, if it did not. After one
+-- of 'startFailures' such a container shows the year 1 as its start time,
+-- or is not there after an exit of 125. One whose command ran shows a real
+-- start time, whatever its exit. The reason quotes docker's error, and of
+-- a long one its end, which names the cause.
+notStarted
+  :: Maybe Int
+  -- ^ How the docker command ended.
+  -> Maybe Text
+  -- ^ The container's start time as @docker inspect@ gives it, or
+  -- 'Nothing' when there is no container or docker was not asked.
+  -> Text
+  -- ^ What the docker command printed.
+  -> Maybe Text
+notStarted exit startedAt logText
+  | maybe (exit == Just 125) (T.isPrefixOf "0001-01-01") startedAt = Just ("docker could not start its container: " <> T.takeEnd 300 (errorLine logText))
+  | otherwise = Nothing
 
 -- | Whether the container was killed for its memory, which its log or its
 -- exit shows.

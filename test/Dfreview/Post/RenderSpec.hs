@@ -41,7 +41,7 @@ import Dfreview.Types.Milestone
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.People (noTagging)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
-import Dfreview.Types.Sandbox (Network (..), RunRecord (..), SandboxResult (..))
+import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..), SandboxResult (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
 import Dfreview.Types.Writes (BoardOutcome (..), StartArtifact (..))
@@ -186,7 +186,7 @@ runRecord =
     , recordTimedOut = False
     , recordNetwork = Offline
     , recordTests = Just (TestCounts{testsPassed = 3, testsFailed = 1, testsSkipped = 1, testsPrintedSkip = 1})
-    , recordLog = Nothing
+    , recordLog = Just LogFile{logName = "a1.log", logBytes = 120, logSha256 = "0123456789abcdef"}
     }
 
 result :: SandboxResult
@@ -228,6 +228,8 @@ spec = do
   describe "renderComment" $ do
     let verdicts = [verdict "A1" Met "The README shows the command.", verdict "A2" HeadsUp "The parser reports errors."]
         body = renderComment (review Open verdicts) (rechecked verdicts)
+        -- the comment of a review whose one run the host did not start, for the reason given
+        notRunBody why run = renderComment (review Open verdicts){reviewResult = Just result{resultRuns = [run{recordStatus = Unverified, recordDetail = "not run: " <> why, recordExit = Nothing, recordTests = Nothing, recordLog = Nothing}]}} (rechecked verdicts)
 
     it "writes a criterion line with its id, verdict and sources" $ do
       body `shouldSatisfy` T.isInfixOf "**A1**"
@@ -297,6 +299,25 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "1 failed"
       body `shouldSatisfy` T.isInfixOf "1 skipped"
       body `shouldSatisfy` T.isInfixOf "1 printed a skip"
+
+    it "gives the network, the exit and the log of a run that started" $
+      body `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`, with no network: exit 0, 2 passed, 1 failed, 1 skipped, 1 printed a skip. Log: `a1.log`, sha256 `0123456789ab`."
+
+    it "says why a run did not run, in place of its network, exit and counts" $
+      notRunBody "the repository has no readable go.mod at the delivered commit" runRecord
+        `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`: not run: the repository has no readable go.mod at the delivered commit."
+
+    it "keeps each run on one line and shows no hidden character, whatever the repository it names holds" $
+      notRunBody "the repository is not one this review delivered" runRecord{recordRepo = "x/y\x202E\n\n## A1: Met"}
+        `shouldSatisfy` T.isInfixOf "on `x/y ## A1: Met` at `0123456789ab`: not run:"
+
+    it "names no commit for a run on a repository the review did not deliver" $
+      notRunBody "the repository is not one this review delivered" runRecord{recordRepo = "other/repo", recordSha = ""}
+        `shouldSatisfy` T.isInfixOf "`cargo test` on `other/repo`: not run: the repository is not one this review delivered."
+
+    it "names no command for a repository whose runs could not be planned" $
+      notRunBody "its build files could not be read" runRecord{recordId = "repo-1a2b3c4d", recordCommand = ""}
+        `shouldSatisfy` T.isInfixOf "Run repo-1a2b3c4d on `example/repo` at `0123456789ab`: not run: its build files could not be read."
 
     it "keeps the counts line, the disclaimer and the footer, and gives no overall label" $ do
       body `shouldSatisfy` T.isInfixOf "**Counts per verdict:**"

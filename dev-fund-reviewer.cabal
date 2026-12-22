@@ -392,6 +392,7 @@ test-suite spec
     Dfreview.RegexSpec
     Dfreview.RegistrySpec
     Dfreview.Sandbox.DockerSpec
+    Dfreview.Sandbox.ImagesSpec
     Dfreview.Sandbox.LocalnetSpec
     Dfreview.Sandbox.Localnet.AttachSpec
     Dfreview.Sandbox.Localnet.ProvisionSpec

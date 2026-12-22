@@ -2,6 +2,8 @@
 -- counts, printed skips, and the statuses of a run's two phases.
 module Dfreview.Sandbox.OutputSpec (spec) where
 
+import Data.Foldable (forM_)
+import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
@@ -121,3 +123,34 @@ spec = describe "Dfreview.Sandbox.Output" $ do
 
     it "passes a run that printed a compiler's warning-like line but ended cleanly" $
       fst (ended 0 "note: error[E0425] is explained in the docs\ntest result: ok. 2 passed; 0 failed; 0 ignored") `shouldBe` Pass
+
+  describe "a container docker did not start" $ do
+    let refusal = "Unable to find image 'sha256:0123' locally\ndocker: Error response from daemon: pull access denied for sha256, repository does not exist.\nSee 'docker run --help'.\n"
+
+    it "is not run, and quotes docker's error, when docker exited 125 and it has no start time" $ do
+      notStarted (Just 125) Nothing refusal
+        `shouldBe` Just "docker could not start its container: docker: Error response from daemon: pull access denied for sha256, repository does not exist."
+
+    it "quotes docker's error, not the hint to its help that follows, when the error holds no word such as error or failed" $
+      forM_ ["See 'docker run --help'.", "Run 'docker run --help' for more information"] $ \hint ->
+        notStarted (Just 125) Nothing ("docker: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n\n" <> hint <> "\n")
+          `shouldBe` Just "docker could not start its container: docker: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
+
+    it "quotes a long error of docker's to its end, which names the cause" $ do
+      let failed = "docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: \"sh\": executable file not found in $PATH: unknown"
+      notStarted (Just 127) (Just "0001-01-01T00:00:00Z") (failed <> "\n\nRun 'docker run --help' for more information\n")
+        `shouldBe` Just ("docker could not start its container: " <> failed)
+      notStarted (Just 127) (Just "0001-01-01T00:00:00Z") ("error: " <> T.replicate 300 "x" <> ": the cause")
+        `shouldBe` Just ("docker could not start its container: " <> T.replicate 289 "x" <> ": the cause")
+
+    it "is not run when docker exited 125, 126 or 127 and its start time is the year 1" $
+      forM_ [125, 126, 127] $ \exit ->
+        notStarted (Just exit) (Just "0001-01-01T00:00:00Z") refusal `shouldSatisfy` isJust
+
+    it "ran when it has a start time, though its own command exited 125, 126 or 127" $
+      forM_ [125, 126, 127] $ \exit ->
+        notStarted (Just exit) (Just "2026-12-12T17:13:15.512Z") "sh: exit" `shouldBe` Nothing
+
+    it "ran when docker exited with another code than 125 and gave no start time" $
+      forM_ [1, 126, 127] $ \exit ->
+        notStarted (Just exit) Nothing "sh: exit" `shouldBe` Nothing

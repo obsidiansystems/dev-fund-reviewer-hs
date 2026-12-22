@@ -10,7 +10,7 @@ module Dfreview.Sandbox.Session.Run
   , notRun
   ) where
 
-import Control.Exception (finally)
+import Control.Exception (finally, onException)
 import Data.ByteString qualified as BS
 import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
@@ -20,6 +20,7 @@ import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime, getCurrentTime)
 import Dfreview.Config.Limits (ContainerLimits (..), TestLimits (..))
 import Dfreview.Json (sha256Hex)
+import Dfreview.Process (cmd, output)
 import Dfreview.Sandbox.Docker
 import Dfreview.Sandbox.Images (Images (..))
 import Dfreview.Sandbox.Localnet.Attach (Attached (..), localnetPrelude)
@@ -73,9 +74,10 @@ labelsOf config = Labels{labelsSession = tagOf config, labelsDeadline = sessionD
 
 -- | One run: its two phases in two containers, its result classified, and
 -- its log kept under the run's id with its digest. A run that the plan
--- skips is not started. A run with no test command stops after phase 1.
--- A run that asked for a LocalNet runs its phase 2 on the LocalNet given,
--- and any other run with no network.
+-- skips is not started, and one whose container docker did not start is
+-- not run. A run with no test command stops after phase 1. A run that
+-- asked for a LocalNet runs its phase 2 on the LocalNet given, and any
+-- other run with no network.
 oneRun :: Open -> Maybe Attached -> PlannedRun -> IO RunRecord
 oneRun open localnet run = do
   now <- getCurrentTime
@@ -85,27 +87,33 @@ oneRun open localnet run = do
     Nothing -> do
       let network = networkPlanOf open localnet run
           hasTest = not (T.null (plannedTest run))
-      fetch <- onePhase open network run Fetch
-      test <- if phaseExit fetch == Just 0 && hasTest then Just <$> onePhase open network run Test else pure Nothing
-      let (status, detail) = classify fetch test
-          name = plannedId run <> ".log"
-          bytes = combinedLog fetch test
-          final = fromMaybe fetch test
-      TIO.writeFile (sessionLogDir config </> T.unpack name) bytes
-      pure
-        RunRecord
-          { recordId = plannedId run
-          , recordRepo = plannedRepo run
-          , recordSha = plannedSha run
-          , recordCommand = plannedCommand run
-          , recordStatus = status
-          , recordDetail = detail
-          , recordExit = phaseExit final
-          , recordTimedOut = phaseTimedOut final
-          , recordNetwork = if T.null (networkTest network) then Offline else Localnet
-          , recordTests = testCounts (phaseLog final)
-          , recordLog = Just LogFile{logName = name, logBytes = T.length bytes, logSha256 = sha256Hex (TE.encodeUtf8 bytes)}
-          }
+      fetched <- onePhase open network run Fetch
+      case fetched of
+        Left why -> pure (notRun run why)
+        Right fetch -> do
+          tested <- if phaseExit fetch == Just 0 && hasTest then Just <$> onePhase open network run Test else pure Nothing
+          case sequence tested of
+            Left why -> pure (notRun run ("its dependencies were fetched, but " <> why))
+            Right test -> do
+              let (status, detail) = classify fetch test
+                  name = plannedId run <> ".log"
+                  bytes = combinedLog fetch test
+                  final = fromMaybe fetch test
+              TIO.writeFile (sessionLogDir config </> T.unpack name) bytes
+              pure
+                RunRecord
+                  { recordId = plannedId run
+                  , recordRepo = plannedRepo run
+                  , recordSha = plannedSha run
+                  , recordCommand = plannedCommand run
+                  , recordStatus = status
+                  , recordDetail = detail
+                  , recordExit = phaseExit final
+                  , recordTimedOut = phaseTimedOut final
+                  , recordNetwork = if T.null (networkTest network) then Offline else Localnet
+                  , recordTests = testCounts (phaseLog final)
+                  , recordLog = Just LogFile{logName = name, logBytes = T.length bytes, logSha256 = sha256Hex (TE.encodeUtf8 bytes)}
+                  }
   where
     config = openConfig open
 
@@ -125,8 +133,9 @@ networkPlanOf open localnet run =
 
 -- | One phase of one run, in its own container, within the time limit of
 -- a step. The container is removed afterwards whatever became of it, which
--- also ends one that outlived its time limit.
-onePhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> IO PhaseOutcome
+-- also ends one that outlived its time limit. 'Left' says why docker did
+-- not start the container.
+onePhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> IO (Either Text PhaseOutcome)
 onePhase open network run phase = do
   let config = openConfig open
       limits = sessionLimits config
@@ -148,6 +157,8 @@ onePhase open network run phase = do
       testOf = case networkLocalnetDir network of
         Just _ -> localnetPrelude <> " && " <> plannedTest run
         Nothing -> plannedTest run
+      startTime = output (cmd "docker" ["container", "inspect", "--format", "{{.State.StartedAt}}", T.unpack (containerName container)])
+      remove = runDocker (containerRemoveArgs (containerName container)) 60 "/dev/null"
   -- the container's unprivileged user must be able to write to the folder
   createDirectoryIfMissing True dir
   setFileMode dir 0o777
@@ -162,10 +173,14 @@ onePhase open network run phase = do
       (containerArgs (testContainer limits) container)
       (testMinutesPerStep limits * 60)
       logFile
-      `finally` runDocker (containerRemoveArgs (containerName container)) 60 "/dev/null"
+      `onException` remove
+  -- asked before the container is removed, and only after an exit that can mean it never started
+  startedAt <- (if maybe False (`elem` startFailures) code then startTime else pure Nothing) `finally` remove
   refused <- refusedHosts . drop before <$> proxyLog
   logged <- readLog logFile
-  pure PhaseOutcome{phaseExit = code, phaseTimedOut = timedOut, phaseLog = logged, phaseRefused = refused}
+  pure $ case notStarted code startedAt logged of
+    Just why -> Left why
+    Nothing -> Right PhaseOutcome{phaseExit = code, phaseTimedOut = timedOut, phaseLog = logged, phaseRefused = refused}
 
 -- | A phase's log, read back from its file, which was cut at the
 -- container's log limit while it was written. Bytes that are not UTF-8

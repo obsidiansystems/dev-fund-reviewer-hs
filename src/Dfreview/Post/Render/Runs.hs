@@ -6,7 +6,7 @@ module Dfreview.Post.Render.Runs (runsSection) where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Fingerprint (lineId)
-import Dfreview.Post.Escape (codeOf, plain)
+import Dfreview.Post.Escape (codeOf, oneLine, plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Types.Check (TestCounts (..), countedTests)
@@ -18,25 +18,33 @@ runsSection issue review = case maybe [] resultRuns (reviewResult review) of
   [] -> []
   runs -> ["### Runs", ""] <> map (runLine issue) runs <> [""]
 
--- | One run's line: its id, its command and commit, the network it had,
--- how it ended, its counts, and the log by its name and digest.
+-- | One run's line: its id, its command and its commit when it has them,
+-- the network it had, how it ended, its counts, and the log by its name
+-- and digest. A run that never started says why in place of the network
+-- and the rest.
 runLine :: Int -> RunRecord -> Text
 runLine issue record =
   "- `"
     <> lineId issue "run" (recordId record)
     <> "` Run "
     <> plain 64 (recordId record)
-    <> ", "
-    <> codeOf (recordCommand record)
+    <> (if T.null (recordCommand record) then "" else ", " <> codeOf (recordCommand record))
     <> " on "
-    <> codeOf (recordRepo record)
-    <> " at `"
-    <> T.take 12 (recordSha record)
-    <> "`, "
-    <> networkWords (recordNetwork record)
-    <> ": "
-    <> sentence (runText record)
-    <> logWords record
+    <> codeOf repo
+    <> (if T.null (recordSha record) then "" else " at `" <> T.take 12 (recordSha record) <> "`")
+    <> ended
+  where
+    -- a run the host refused names its repository as the model wrote it, line breaks included
+    repo = oneLine (recordRepo record)
+    ended = case recordLog record of
+      -- the host's own words, which can quote names the team chose
+      Nothing -> ": " <> sentence (plain 400 (recordDetail record))
+      Just logFile ->
+        ", "
+          <> networkWords (recordNetwork record)
+          <> ": "
+          <> sentence (runText record)
+          <> logWords logFile
 
 -- | How a run ended, in the comment's words: its exit and its test counts.
 runText :: RunRecord -> Text
@@ -68,8 +76,6 @@ testWords tests
       | otherwise = ""
 
 -- | Where a run's log is, by name and digest.
-logWords :: RunRecord -> Text
-logWords record = case recordLog record of
-  Nothing -> ""
-  Just logFile ->
-    " Log: `" <> logName logFile <> "`, sha256 `" <> T.take 12 (logSha256 logFile) <> "`."
+logWords :: LogFile -> Text
+logWords logFile =
+  " Log: `" <> logName logFile <> "`, sha256 `" <> T.take 12 (logSha256 logFile) <> "`."

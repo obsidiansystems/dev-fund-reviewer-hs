@@ -17,10 +17,9 @@ import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Data.Text qualified as T
 import Dfreview.Types.Claim (VerifiedClaim)
 import Dfreview.Types.Evidence (Mapping (..))
-import Dfreview.Types.Sandbox (QueuedRun (..))
+import Dfreview.Types.Sandbox (QueuedRun (..), queuedIdOf)
 import Dfreview.Types.Verdict (ItemVerdict (..), Refutation (..))
 import Dfreview.Verify.Sources (Facts, Sources)
 
@@ -91,4 +90,4 @@ queueRun run state = state{agentQueued = agentQueued state <> [run]}
 
 -- | The id of the next run the model may ask for: @a1@, @a2@, ...
 nextRunId :: [QueuedRun] -> Text
-nextRunId queued = T.pack ("a" <> show (length queued + 1))
+nextRunId queued = queuedIdOf (length queued + 1)

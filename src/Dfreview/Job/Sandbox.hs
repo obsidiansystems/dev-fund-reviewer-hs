@@ -20,7 +20,7 @@ import Dfreview.Config.Limits (Limits (..))
 import Dfreview.GitHub (GhError (..), describeError, ghRaw)
 import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
 import Dfreview.Json (sha1Hex)
-import Dfreview.Sandbox.Images (Images (..), loadImages)
+import Dfreview.Sandbox.Images (Pinned (..), findImages, loadImages)
 import Dfreview.Sandbox.Localnet (loadVersions)
 import Dfreview.Sandbox.Names (sandboxRoot, sessionDirName, sessionTag)
 import Dfreview.Sandbox.Plan (planAll)
@@ -34,6 +34,7 @@ import Dfreview.Types.Milestone (Context (..), Target (..))
 import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.Sandbox (Network (..), Plan (..), PlannedRun (..), QueuedRun (..), RunRecord (..), SandboxResult (..), Signed)
 import Dfreview.Types.Writes (StartArtifact (..))
+import System.Directory (makeAbsolute)
 import System.FilePath ((</>))
 
 -- | What a review asks the test host to run: the plan's own fields, the
@@ -85,18 +86,20 @@ sandboxJob env secretKey = do
       filesOf' target = case Map.lookup (targetRepo target, targetSha target) found of
         Just (Right files) -> Just files
         _ -> Nothing
-      imageSdks = either (const []) imagesDamlSdks images
+      imageSdks = either (const []) pinnedDamlSdks images
       planned = planAll limits versions imageSdks filesOf' targets (planQueued plan)
       unread = [(target, problem) | (target, Left problem) <- zip targets readFiles]
       failedTargets = [unreadRecord target problem | (target, problem) <- unread]
   -- The test host keeps every session under one folder, where its reaper
   -- looks for what a crashed session left. A developer's unsigned run keeps
-  -- its session in the run folder.
+  -- its session in the run folder. Docker reads a relative path as the
+  -- name of a volume, so this path is made absolute.
   sessionRoot <- case secretKey of
     Just _ -> sandboxRoot
-    Nothing -> pure (envDir env </> "sandbox")
+    Nothing -> makeAbsolute (envDir env </> "sandbox")
   let session = T.intercalate "-" (map (T.pack . show) [planIssue plan, planRun plan, planAttempt plan])
-  records <- case images of
+  ids <- either (pure . Left) findImages images
+  records <- case ids of
     Right loaded -> do
       let config =
             SessionConfig

@@ -80,6 +80,24 @@ spec = describe "Dfreview.Sandbox.Docker" $ do
     argsOf Fetch `shouldSatisfy` hasPair "-e" ("https_proxy=" <> T.unpack proxyUrl)
     argsOf Test `shouldSatisfy` (not . any (T.isInfixOf "PROXY=http" . T.pack))
 
+  it "tells Node's own fetch to use the proxy in phase 1, so that corepack can download pnpm" $ do
+    argsOf Fetch `shouldSatisfy` hasPair "-e" "NODE_USE_ENV_PROXY=1"
+    argsOf Test `shouldSatisfy` notElem "NODE_USE_ENV_PROXY=1"
+
+  it "lets Yarn 2 and later fetch through the proxy, and keeps one Yarn cache in the run's folder for both phases" $ do
+    argsOf Fetch `shouldSatisfy` hasPair "-e" ("YARN_HTTPS_PROXY=" <> T.unpack proxyUrl)
+    argsOf Fetch `shouldSatisfy` hasPair "-e" "YARN_CACHE_FOLDER=/w/yarn-cache"
+    argsOf Test `shouldSatisfy` hasPair "-e" "YARN_CACHE_FOLDER=/w/yarn-cache"
+    argsOf Test `shouldSatisfy` hasPair "-e" "YARN_ENABLE_GLOBAL_CACHE=false"
+    argsOf Test `shouldSatisfy` hasPair "-e" "YARN_IGNORE_PATH=1"
+
+  it "has Yarn send no telemetry, whose host is not an approved package source" $
+    argsOf Fetch `shouldSatisfy` hasPair "-e" "YARN_ENABLE_TELEMETRY=0"
+
+  it "lets corepack run the package manager the plan picked, and leave package.json as it was delivered" $ do
+    argsOf Fetch `shouldSatisfy` hasPair "-e" "COREPACK_ENABLE_STRICT=0"
+    argsOf Fetch `shouldSatisfy` hasPair "-e" "COREPACK_ENABLE_AUTO_PIN=0"
+
   it "makes a session's network internal, with no host address on its bridge" $ do
     let args =
           networkCreateArgs

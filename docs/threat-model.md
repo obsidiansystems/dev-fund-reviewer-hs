@@ -234,7 +234,7 @@ From the outside in:
 - Left: the build fetches from `cache.nixos.org` and runs in every job. A pinned package that is already malicious therefore runs in every job that builds it: in the model jobs, where the model key is present, and, if it is one of the writer's 15 packages, in the writing jobs before the App token is minted.
 
 **T29. A compromised image or toolchain in the test environment.**
-- Mitigation: the run and proxy images are built with Nix from pinned inputs; containers start from the image ids in `sandbox/images.json`; LocalNet's images are pinned by digest.
+- Mitigation: the run and proxy images are built with Nix from pinned inputs; containers start from the images that `sandbox/images.json` pins, found by id or by tag and identity (`Sandbox.Images`); LocalNet's images are pinned by digest.
 - Where: `sandbox/nix/`, `sandbox/images.json`; `Host.Admin.Images`; `sandbox/localnet/`.
 - Left: a pinned input that is already malicious changes run results, and runs under gVisor like a team's code.
 
@@ -303,6 +303,6 @@ The test host:
 | Haskell packages and tools | `flake.lock` at that commit | nixpkgs `e713fda5`, GHC 9.12 |
 | Actions | full SHAs in the workflow files | `install-nix-action` v32.1.0, `upload-artifact` v7.0.1, `download-artifact` v8.0.1, `create-github-app-token` v3.3.0 |
 | The model | `config/limits.json` and `config/prices.json` | `claude-opus-5-5` |
-| Run and proxy images | image ids in `sandbox/images.json` | built with Nix by `dfreview-host setup images` |
+| Run and proxy images | image ids and identities in `sandbox/images.json` | built with Nix by `dfreview-host setup images` |
 | LocalNet | `sandbox/localnet/` | pinned Splice versions with their bundles and image digests |
 | The host, the App, the environments | settings outside the repositories | not set up |

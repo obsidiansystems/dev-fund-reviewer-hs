@@ -50,7 +50,7 @@ Run these steps as root.
 3. Install gVisor: `dfreview-host setup runsc`. On bare metal with `/dev/kvm`, also run `dfreview-host setup kvm`.
 4. Create the slice: `dfreview-host setup slice`. The limits it writes suit a machine with 16 CPUs and 64 GiB of memory. On a smaller machine, write `/etc/systemd/system/dfreview.slice` yourself with lower limits; the setup keeps a slice that exists.
 5. Create the egress network: `dfreview-host setup network --input-drop 1`. The option records this host's choice about one extra firewall rule, which drops what the egress network sends to the host itself. Choose `0` only if the host's owner allows no rule outside Docker's `DOCKER-USER` chain.
-6. Build the two container images: `dfreview-host setup images`. It prints the image ids, which must be the ones in `sandbox/images.json` of the installed commit; `dfreview-host check` compares them.
+6. Build the two container images: `dfreview-host setup images`. It prints the image ids. `dfreview-host check` then looks for the images `sandbox/images.json` of the installed commit pins: by their ids, or under their tags with their identities, as on Docker's containerd image store.
 7. Install the maintenance units: `dfreview-host setup units`.
 8. If reviews will use LocalNet, run `dfreview-host setup localnet`.
 9. Run `dfreview-host setup service`. This creates `/etc/dfreview/host.env` from the example file, generates the signing key at `/etc/dfreview/host-key`, installs the systemd unit, and prints the key's public entry. It does not start the service.
@@ -62,7 +62,7 @@ Run these steps as root.
 
 ## Changing the images
 
-The images are defined by the flake in `nix/`. After changing it, a maintainer runs `dfreview-host setup images --record sandbox/images.json` from a checkout, on a machine with Docker and Nix, and commits the new ids. Each host then installs that commit and runs `dfreview-host setup images`.
+The images are defined by the flake in `nix/`. After changing it, a maintainer runs `dfreview-host setup images --record sandbox/images.json` from a checkout, on a machine with Nix and Docker's classic image store, whose ids are the SHA-256 of each image's configuration, and commits the new ids and identities. Each host then installs that commit and runs `dfreview-host setup images`.
 
 ## Replacing the signing key
 
@@ -76,7 +76,7 @@ The key is generated once and is never repaired in place. The service refuses to
 | `egress/` | The proxy's configuration template and the list of package sources that downloads are allowed to reach. |
 | `localnet/` | The pinned versions of the Splice LocalNet: for each, its images by digest and the checksums of its compose files. Also the bot's compose override, and three shell scripts that run inside containers (see below). |
 | `nix/` | The Nix flake that builds the two container images. |
-| `images.json` | The ids of the two images. Test runs start containers by these ids. |
+| `images.json` | The tag, id and identity of each of the two images. Test runs start containers from the image Docker has under that id, or under that tag with that identity. |
 
 ### The remaining shell scripts
 

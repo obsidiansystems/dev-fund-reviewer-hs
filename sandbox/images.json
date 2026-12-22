@@ -1,8 +1,9 @@
 {
-  "note": "The images of the test environment, built from sandbox/nix/flake.nix and its flake.lock. Containers are started by id, which is the SHA-256 of the image's configuration. `dfreview-host setup images --record sandbox/images.json` rewrites id, tag and bytes.",
+  "note": "The images of the test environment, built from sandbox/nix/flake.nix and its flake.lock. The id is the SHA-256 of the image's configuration, which Docker's classic image store names the image by. The identity is the same on either of Docker's image stores, and the image under the tag must have it where Docker does not know the id. `dfreview-host setup images --record sandbox/images.json` rewrites id, tag, identity and bytes.",
   "run": {
     "tag": "dfreview-run:jnq4gfv5x494g2h8mf4j2k256jm6s4gs",
     "id": "sha256:5f109d54f35d479b12ee1910a8e02acbdeca24762678712ca1d3887f4f31a049",
+    "identity": "sha256:54f6fcecdbb346c1890c87bc2d0be6a2dfd0c70361c8c039acda96db6e5a9e9a",
     "bytes": 8979939935,
     "daml": [
       "3.6.3"
@@ -11,6 +12,7 @@
   "proxy": {
     "tag": "dfreview-proxy:j9lz6w8zacq70b2niv321x4k42f9dnda",
     "id": "sha256:837662a28fa46bf05b0bc748f7290713f930642f8388a777f11e62f10a5149d1",
+    "identity": "sha256:e974b344af7c2ca171196c6bdc0d8ac2b88ebd01607700b795b9c007afe83bd9",
     "bytes": 278980842
   },
   "builtWith": {

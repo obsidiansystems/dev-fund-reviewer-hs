@@ -75,6 +75,7 @@ import Dfreview.Post.RenderSpec qualified
 import Dfreview.RegexSpec qualified
 import Dfreview.RegistrySpec qualified
 import Dfreview.Sandbox.DockerSpec qualified
+import Dfreview.Sandbox.ImagesSpec qualified
 import Dfreview.Sandbox.Localnet.AttachSpec qualified
 import Dfreview.Sandbox.Localnet.ProvisionSpec qualified
 import Dfreview.Sandbox.Localnet.TreeSpec qualified
@@ -185,6 +186,7 @@ main = hspec $ do
   Dfreview.RegexSpec.spec
   Dfreview.RegistrySpec.spec
   Dfreview.Sandbox.DockerSpec.spec
+  Dfreview.Sandbox.ImagesSpec.spec
   Dfreview.Sandbox.LocalnetSpec.spec
   Dfreview.Sandbox.Localnet.AttachSpec.spec
   Dfreview.Sandbox.Localnet.ProvisionSpec.spec
