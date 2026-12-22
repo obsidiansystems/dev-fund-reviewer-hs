@@ -162,7 +162,7 @@ The verdict rules look only at standing. A "Met" verdict needs at least one `Obs
 
 The design is meant to guarantee the following.
 
-- **No job holds both model access and a write credential.** The writer is a separate program. It posts what `start.json` and `final.json` contain, after checking them again.
+- **No job holds both model access and a write credential.** The writer is a separate program. It posts what `start.json` and `final.json` contain, after checking them again, and in the `ack` job a reaction or the status line for a delivery report by an account not linked to the grant.
 - **A job cannot silently alter another job's output.** A job reads another job's file only if the file matches the digest that the other job published as its output.
 - **The model cannot assert a fact.** It can only name a location. Code opens the location to confirm the fact, and the verify job opens it a second time before anything is posted.
 - **Text from a submission or from the model cannot inject content into the comment.** All such text is escaped. The comment begins with an HTML comment marker, so it cannot trigger a command in another bot. The main comment mentions nobody. Only the short "cc" comment tags people, and only the champion or people on the tagging list.
