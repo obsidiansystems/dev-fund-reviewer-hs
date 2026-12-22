@@ -218,6 +218,16 @@ spec = do
       (startGo artifact, runsOf artifact) `shouldBe` (False, [8, 6, 5])
       fmap bodyOf (startComment artifact) `shouldBe` Just (bodyWith (stateLine (startState artifact)) spent)
 
+    it "rebuilds the state also when the comment has no status line, no state line, or the state of another issue" $ do
+      let rebuilt = (emptyState 7){stateRuns = [RunEntry ident at Nothing ByReport True False | ident <- [8, 6, 5]]}
+          bodies =
+            [ commentMarker <> "\n" <> oldStateLine <> "\nEarlier report."
+            , commentMarker <> "\n**Status:** Old.\nEarlier report."
+            , bodyWith (stateLine (emptyState 8)) "Old."
+            ]
+          writtenOver body = fmap bodyOf . startComment <$> withinDailyLimits 30 decideOn facts{startFactsBotComment = Just botComment{commentBody = body}} (listing [8, 6, 5])
+      mapM writtenOver bodies `shouldReturn` replicate 3 (Just (bodyWith (stateLine rebuilt) spent))
+
     it "starts nothing when neither can be read, says why, and leaves the state line as it is" $ do
       artifact <- withinDailyLimits 30 decideOn facts unread
       (startGo artifact, startReason artifact) `shouldBe` (False, uncounted)
@@ -227,9 +237,10 @@ spec = do
       startReason <$> withinDailyLimits 30 decideOn readable unread `shouldReturn` uncounted
       startReason <$> withinDailyLimits 30 decideOn facts{startFactsBotComment = Nothing} unread `shouldReturn` uncounted
 
-    it "starts nothing at the limit on all issues, runs on other issues included, and still writes the rebuilt state line" $ do
+    it "starts a review below the limit on all issues and none at it, runs on other issues included, and still writes the rebuilt state line" $ do
       let reached = "Not run: the bot's limit of 3 reviews a day on all milestones (UTC) is reached. The next daily pass looks at this issue again."
           listed = pure (Right (reportRun "8" 5 : map (reportRun "7") [9, 8, 6]))
+      startGo <$> withinDailyLimits 4 decideOn readable listed `shouldReturn` True
       startReason <$> withinDailyLimits 3 decideOn readable listed `shouldReturn` reached
       artifact <- withinDailyLimits 3 decideOn facts listed
       (startGo artifact, runsOf artifact) `shouldBe` (False, [8, 6])
