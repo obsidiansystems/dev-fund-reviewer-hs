@@ -464,6 +464,7 @@ spec = do
       body withLog `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`, in the artifact `dfreview-sandbox` of run [3]("
       body lacking `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`, not in the artifact `dfreview-sandbox` of run [3]("
       links (body local) `shouldBe` []
+      linkProblems (allowedLinks local (rechecked [])) (body withLog) `shouldSatisfy` (not . null)
       body local `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`.\n"
 
   describe "fitComment" $ do

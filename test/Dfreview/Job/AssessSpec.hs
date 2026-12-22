@@ -20,10 +20,10 @@ spec = describe "stoppedEarly" $ do
     stoppedEarly (Spend [passNamed "investigate" (Just "cost limit")]) [Just "time limit", Nothing]
       `shouldBe` Just "cost limit"
 
-  it "names a later pass's stop, the earliest one, when the first pass ended by itself" $ do
+  it "names a later pass's stop, the earliest one, when the first pass ended by itself or did not run" $ do
     stoppedEarly (Spend [passNamed "investigate" Nothing]) [Just "time limit", Just "cost limit"]
       `shouldBe` Just "time limit"
-    stoppedEarly (Spend [passNamed "investigate" Nothing]) [Nothing, Just "cost limit"]
+    stoppedEarly (Spend []) [Nothing, Just "cost limit"]
       `shouldBe` Just "cost limit"
 
   it "names no stop when only the evidence pass stopped, which judges no criterion" $
