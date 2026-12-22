@@ -3,7 +3,7 @@
 -- The three are read from the same delivered tree and reported together.
 module Dfreview.Checks.Files (fileChecks, pathChecks, licenseChecks) where
 
-import Data.List (find)
+import Data.List (find, partition)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Ci (ciChecks)
@@ -47,10 +47,10 @@ pathChecks rules named unresolved trees
   where
     readable = [(target, files) | (target, Just files) <- trees]
     unread = unreadRepos trees unresolved
-    found = [path | path <- named, holds path]
-    missing = [path | path <- named, not (holds path), path `notElem` served]
+    allRead = null unread
+    (found, notFound) = partition holds named
     -- with every tree read, a document that may be served is still not known
-    served = [path | null unread, path <- named, not (holds path), mayBeServed path]
+    (served, missing) = partition (\path -> allRead && mayBeServed path) notFound
     holds path = any (\(_, files) -> inTree files path) readable
     inTree files path = pathInFiles files (stripRepoPrefix path readable)
     at = deliveredAt readable
@@ -78,7 +78,7 @@ pathChecks rules named unresolved trees
           { checkCode = Just Absent
           }
       | not (null missing)
-      , null unread
+      , allRead
       ]
     unreadChecks =
       [ check rules "MS-FILES" Unverified (plural (length missing) "path" <> " not known") $
@@ -89,7 +89,7 @@ pathChecks rules named unresolved trees
             <> sentenceList unread
             <> " could not be read."
       | not (null missing)
-      , not (null unread)
+      , not allRead
       ]
     servedChecks =
       [ check rules "MS-FILES" Unverified (plural (length served) "document" <> " not known") $
