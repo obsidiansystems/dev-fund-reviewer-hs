@@ -75,9 +75,17 @@ spec = do
     it "leaves out a link into another repository" $
       map citedRefName (citedRefs "acme/sdk" ["https://github.com/acme/cli/releases/tag/v2.0.0"] "") `shouldBe` []
 
-    it "leaves out a version right after a product's name, as Canton v3.5.7, but not one after the first word of a sentence" $
-      map citedRefName (citedRefs "acme/sdk" [] "The SDK at https://github.com/acme/sdk runs against Canton v3.5.7. In v1.2.0 it is tagged.")
+    it "takes a pre-release and a build whole, as v1.2.0-rc.1, and leaves out a file name with one and a longer number" $ do
+      map citedRefName (citedRefs "acme/sdk" [] "https://github.com/acme/sdk is tagged v1.2.0-rc.1 and v1.2.0+build.5.") `shouldBe` ["v1.2.0-rc.1", "v1.2.0+build.5"]
+      map citedRefName (citedRefs "acme/sdk" [] "https://github.com/acme/sdk is tagged, see v1.2.0-rc.1.tar.gz and v1.2.0.1.") `shouldBe` []
+
+    it "leaves out a version right after a product's name, as Canton v3.5.7, a name with a letter outside ASCII too, but not one after the first word of a sentence" $
+      map citedRefName (citedRefs "acme/sdk" [] "The SDK at https://github.com/acme/sdk runs against Canton v3.5.7 and Élan v2.0.0. In v1.2.0 it is tagged.")
         `shouldBe` ["v1.2.0"]
+
+    it "takes a version after the first word of a heading, a nested list item, a ticked box and a line in bold" $
+      map (\line -> map citedRefName (citedRefs "acme/sdk" [] (line <> "\n\nhttps://github.com/acme/sdk"))) ["## Release v1.2.0", "  - Released v1.2.0", "1) Released v1.2.0", "- [x] Released v1.2.0", "**Release v1.2.0**"]
+        `shouldBe` replicate 5 ["v1.2.0"]
 
   describe "versionsWithoutV" $
     it "takes a version the report's words cite for the repository without its leading v, with the citation's words, but not one a release link cites too" $
@@ -110,10 +118,11 @@ spec = do
               ]
       publishedVersions "acme/node" report `shouldBe` []
 
-    it "takes a version after the first word of a line, a list item or a sentence, which may be any word, as Version in Version 0.4.0" $ do
+    it "takes a version after the first word of a line, a heading, a list item or a sentence, which may be any word, as Version in Version 0.4.0" $ do
       let found = [CitedRef "v0.4.0" "version 0.4.0", CitedRef "0.4.0" "version 0.4.0"]
       publishedVersions "acme/kit" "The kit is at https://github.com/acme/kit. Version 0.4.0 of it is published." `shouldBe` found
       publishedVersions "acme/kit" "The kit is at https://github.com/acme/kit.\n- Released 0.4.0 to npm." `shouldBe` found
+      publishedVersions "acme/kit" "## Version 0.4.0\nThe kit at https://github.com/acme/kit is published." `shouldBe` found
 
     it "leaves out a version of a paragraph that says nothing is published, released or tagged, and one that is part of an address, a package, a file name, a pre-release or a longer number" $ do
       publishedVersions "acme/kit" "**Repo:** https://github.com/acme/kit\n**Release:** every library is at `0.4.0`." `shouldBe` []

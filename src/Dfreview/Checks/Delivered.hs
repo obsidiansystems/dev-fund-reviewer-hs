@@ -91,19 +91,20 @@ treeSha = regex "^[^/]+/[^/]+/(?:tree|blob)/([0-9a-f]{7,40})(?:[/#?]|$)"
 treeTag :: Regex
 treeTag = regex "^[^/]+/[^/]+/(?:tree|blob)/(v?[0-9]+\\.[0-9]+\\.[0-9]+[^/#?]*)"
 
--- | A version written in the report's own words: @v1.2.3@, at a sentence's
--- end too. What stands around it keeps an address, a package version or a
--- file name from counting, and one after a product's name ('productName'),
--- as in @Canton v3.5.7@, is that product's.
+-- | The versions written in the report's own words, as @v1.2.3@, at a
+-- sentence's end too. One after a product's name ('productName'), as in
+-- @Canton v3.5.7@, is that product's.
 textVersions :: Text -> [Text]
-textVersions = versionsOf versionPattern
-  where
-    versionPattern =
-      regex (productName <> "?(?<![\\w.@/-])(v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[\\w-]+)*(?:\\+[\\w-]+)*)(?![\\w-]|\\.[a-zA-Z])")
+textVersions = versionsOf versionWithV
 
--- | The versions a pattern finds in a text, but not the ones after a
--- product's name: the pattern's groups are that name, if any, and the
--- version.
+-- | A version with a leading v, and its pre-release and build, as in
+-- @v1.2.3-rc.1@. After a dot these hold only a number: a letter there is a
+-- file name's, as in @v1.2.3-linux.tar.gz@.
+versionWithV :: Regex
+versionWithV = regex (versionPattern "v[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][\\w-]+(?:\\.[0-9]+)*)*")
+
+-- | The versions a pattern ('versionPattern') finds in a text, but not the
+-- ones after a product's name.
 versionsOf :: Regex -> Text -> [Text]
 versionsOf pattern text = [version | [named, version] <- allCaptures pattern text, T.null named]
 
@@ -177,20 +178,30 @@ publishedVersions repo reportText =
 statedWord :: Regex
 statedWord = regexI "\\b(?:published|released|tagged)\\b"
 
--- | A version with no leading v, and the product's name it follows, if
--- any. What stands around the version keeps an address, a package
--- version, a file name, a pre-release or a longer number from counting.
+-- | A version with no leading v. A pre-release, as in @0.4.0-beta.1@, does
+-- not count.
 bareVersion :: Regex
-bareVersion = regex (productName <> "?(?<![\\w.@/-])([0-9]+\\.[0-9]+\\.[0-9]+)(?![\\w-]|\\.[0-9a-zA-Z])")
+bareVersion = regex (versionPattern "[0-9]+\\.[0-9]+\\.[0-9]+")
 
--- | The name of a product right before its version, with the blanks after
--- it, as a pattern's group: a word that starts with a capital inside a
+-- | The pattern of a version in the report's words. Its groups are the
+-- product's name the version follows, if any ('productName'), and the
+-- version. What stands around the version keeps an address, a package
+-- version, a file name or a longer number from counting.
+versionPattern :: Text -> Text
+versionPattern version = productName <> "?(?<![\\w.@/-])(" <> version <> ")(?![\\w-]|\\.[0-9a-zA-Z])"
+
+-- | The word right before a version, with the blanks after it, in a group
+-- when it is a product's name: a word that starts with a capital inside a
 -- sentence, as @Canton@ in @run against Canton 3.5.7@. The first word of a
--- line, also after a list's or a quote's mark, and the one after a full
--- stop, an exclamation mark or a question mark and a blank may be any
--- word, as @Version@ in @Version 0.4.0 is published@, so they are no name.
+-- line, also after the marks of a heading, a list item, a ticked box or a
+-- quote, and the one after a full stop, an exclamation mark or a question
+-- mark and a blank may be any word, as @Version@ in
+-- @Version 0.4.0 is published@, so they are no name.
 productName :: Text
-productName = "((?<!^|^[-*+>]\\s|[.!?]\\s)\\b[A-Z][\\w.-]*\\s+)"
+productName = "(?:(?:" <> opening <> ")" <> word <> "|(\\b" <> word <> "))"
+  where
+    opening = "^(?:\\W|\\d+[.)]|[xX]\\])*|[.!?]\\s+"
+    word = "\\p{Lu}[\\w.-]*\\s+"
 
 -- | The parts of a text cut before each of the given lines, which come
 -- in order, each with the addresses of the links that start in it.
