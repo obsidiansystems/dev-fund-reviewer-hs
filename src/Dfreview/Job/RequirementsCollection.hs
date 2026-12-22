@@ -24,6 +24,7 @@ import Dfreview.Evidence.Checklist (Checklist (..), loadChecklist)
 import Dfreview.Fingerprint (reportHash)
 import Dfreview.GitHub (Comment (..), GhError, GitHub, Issue (..), describeError, getComments, getIssue)
 import Dfreview.Job.Env (Env (..))
+import Dfreview.Markdown (ownText)
 import Dfreview.Spec (loadSpec)
 import Dfreview.Types.Milestone
   ( IssueRef (..)
@@ -201,7 +202,7 @@ data ChecksData = ChecksData
   , cdReportLinks :: [Text]
   -- ^ The evidence links the grantee provided in the report.
   , cdReportText :: Text
-  -- ^ The grantee's delivery statement, joined in one place for steps that need to read it whole.
+  -- ^ The grantee's delivery statement in its own words, joined in one place for steps that need to read it whole.
   , cdNotes :: [Text]
   -- ^ A warning surfaced to reviewers when the grantee has not submitted a report.
   }
@@ -213,7 +214,7 @@ collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments
   let isGrantee = (`elem` grantees)
       reports = pickReport isGrantee gdBodyEditedAt (gdIssue gd) gdFilteredComments
       reportLinks = concatMap linksOfReport reports
-      reportText = T.intercalate "\n\n" (map reportBody reports)
+      reportText = T.intercalate "\n\n" (map (ownText . reportBody) reports)
       reportAt = reportTimeOf reports (gdIssue gd)
       repos =
         capRepos
