@@ -41,6 +41,11 @@ classifyLinkSpec = do
   it "reads a repository page" $
     classifyLink "https://github.com/acme/tool"
       `shouldBe` LinkRepo "acme/tool"
+  it "reads a GitHub address whose host is written with capitals, with www. or without" $ do
+    classifyLink "https://GitHub.com/acme/tool"
+      `shouldBe` LinkRepo "acme/tool"
+    classifyLink "https://www.GitHub.com/acme/tool"
+      `shouldBe` LinkRepo "acme/tool"
   it "reads a file at a ref, with its path" $
     classifyLink "https://github.com/acme/tool/blob/main/src/Main.hs"
       `shouldBe` LinkBlob "acme/tool" "main" "src/Main.hs"
