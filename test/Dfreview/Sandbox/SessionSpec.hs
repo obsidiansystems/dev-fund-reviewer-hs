@@ -107,6 +107,14 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     started calls `shouldBe` []
     leftOver calls `shouldBe` []
 
+  it "runs nothing when docker does not start the proxy's container, and quotes docker's error for each run" $ \dir -> do
+    let refused = "Error response from daemon: network dfr-sbx-egress not found"
+        why = "not run: docker could not start the proxy: " <> refused
+    (records, calls) <- session dir [on ["docker", "start"] (answer 1 refused)] [planned "a1" Nothing, planned "a2" Nothing]
+    unstarted records `shouldBe` [("a1", why), ("a2", why)]
+    started calls `shouldBe` []
+    leftOver calls `shouldBe` []
+
   it "names in each failed fetch only the hosts the proxy refused during it" $ \dir -> do
     let denied host = "1797968888.508 10.231.77.1 CONNECT " <> host <> ":443 200 TCP_DENIED 0 131 28 - bump " <> host <> "\n"
         failing suffix host = container suffix (proxyWrote "access.log" (denied host) (answer 1 cargoFetchFailed))

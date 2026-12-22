@@ -114,18 +114,21 @@ data ProxyConfig = ProxyConfig
 -- The action runs only once Squid has started with the check of TLS names.
 -- When the container ends first, or 30 seconds pass, 'Left' says so and
 -- quotes the error in the container's output, since a Squid whose
--- certificate does not load stops at once and writes no cache log.
+-- certificate does not load stops at once and writes no cache log. It
+-- quotes docker's own error when docker does not start the container.
 withProxy :: Commands -> ProxyConfig -> (Text -> IO a) -> IO (Either Text a)
-withProxy commands config action = bracket start stop $ \proxyUrl -> do
-  started <- race (waitForTlsCheck (proxyLogDir config)) (runDocker commands ["wait", name] 30 "/dev/null")
-  case started of
-    Left () -> Right <$> action proxyUrl
-    Right _ -> do
-      _ <- runDocker commands ["logs", name] 30 output
-      Left . ("the proxy did not start with the check of TLS names: " <>) . dockerError <$> readLog output
+withProxy commands config action = bracket start stop $ \case
+  Just refusal -> pure (Left ("docker could not start the proxy: " <> refusal))
+  Nothing -> do
+    started <- race (waitForTlsCheck (proxyLogDir config)) (runDocker commands ["wait", name] 30 "/dev/null")
+    case started of
+      Left () -> Right <$> action ("http://" <> proxyAddress config <> ":3128")
+      Right _ -> do
+        _ <- runDocker commands ["logs", name] 30 output
+        Left . ("the proxy did not start with the check of TLS names: " <>) . dockerError <$> readLog output
   where
     name = T.unpack (proxyName config)
-    output = proxyDir config </> "proxy-output.log"
+    output = proxyOutput config
     start = do
       createDirectoryIfMissing True confDir
       createWritableFolder (proxyLogDir config)
@@ -133,7 +136,6 @@ withProxy commands config action = bracket start stop $ \proxyUrl -> do
       TIO.writeFile (confDir </> "approved-hosts.txt") (T.unlines (filter validHost (proxyHosts config)))
       makeCertificate commands confDir
       startProxy commands config
-      pure ("http://" <> proxyAddress config <> ":3128")
     stop _ = do
       _ <- runDocker commands (containerRemoveArgs (proxyName config)) 30 "/dev/null"
       removePathForcibly confDir
@@ -216,10 +218,18 @@ proxyCreateArgs config =
 -- | Create the proxy on the egress network, connect it to the session's
 -- network at its fixed address, and start it. Squid listens on that
 -- address only, so the container must be on both networks before it
--- starts.
-startProxy :: Commands -> ProxyConfig -> IO ()
-startProxy commands config = do
-  let name = T.unpack (proxyName config)
-      connect = ["network", "connect", "--ip", T.unpack (proxyAddress config), T.unpack (proxyNetwork config), name]
-  forM_ [proxyCreateArgs config, connect, ["start", name]] $ \args ->
-    runDocker commands args 30 "/dev/null"
+-- starts. The first of these commands that fails ends the start, and the
+-- result is then docker's error.
+startProxy :: Commands -> ProxyConfig -> IO (Maybe Text)
+startProxy commands config = go [proxyCreateArgs config, connect, ["start", name]]
+  where
+    name = T.unpack (proxyName config)
+    connect = ["network", "connect", "--ip", T.unpack (proxyAddress config), T.unpack (proxyNetwork config), name]
+    go [] = pure Nothing
+    go (args : rest) = do
+      (code, _) <- runDocker commands args 30 (proxyOutput config)
+      if code == Just 0 then go rest else Just . dockerError <$> readLog (proxyOutput config)
+
+-- | The file that holds what docker last printed about the proxy.
+proxyOutput :: ProxyConfig -> FilePath
+proxyOutput config = proxyDir config </> "proxy-output.log"
