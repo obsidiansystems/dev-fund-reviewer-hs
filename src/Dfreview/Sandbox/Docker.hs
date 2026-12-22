@@ -327,7 +327,9 @@ runDockerCapped cap environment args seconds logFile = do
             Nothing -> do
               terminateProcess process
               ended <- timeout (30 * 1_000_000) (waitForProcess process)
-              when (isNothing ended) (getPid process >>= mapM_ (signalProcess sigKILL))
+              when (isNothing ended) $ do
+                hPutStrLn stderr ("dfreview: docker " <> unwords (take 1 args) <> " has not ended 30 seconds after its time limit and is killed")
+                getPid process >>= mapM_ (signalProcess sigKILL)
               _ <- waitForProcess process
               pure atTimeLimit
         wait copier
