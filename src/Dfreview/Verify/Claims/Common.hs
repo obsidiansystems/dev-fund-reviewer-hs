@@ -71,9 +71,13 @@ blobUrl repo sha path range =
     <> encoded
     <> maybe "" (\(from, to) -> plainView <> "#L" <> T.pack (show from) <> "-L" <> T.pack (show to)) range
   where
-    plainView = if any (`T.isSuffixOf` T.toLower path) [".md", ".markdown"] then "?plain=1" else ""
+    plainView = if any (`T.isSuffixOf` T.toLower path) markdownEndings then "?plain=1" else ""
     encoded = T.intercalate "/" (map encodePart (T.splitOn "/" path))
     encodePart part = T.replace "#" "%23" (T.replace "?" "%3F" (T.replace " " "%20" part))
+
+-- | The endings, in lower case, of a Markdown file's name.
+markdownEndings :: [Text]
+markdownEndings = [".md", ".markdown"]
 
 -- | GitHub's page of a folder at a commit.
 treeUrl :: Text -> Text -> Text
