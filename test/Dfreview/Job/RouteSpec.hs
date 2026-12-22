@@ -116,11 +116,10 @@ linking logins = issueAnswers at 90001 [stateComment at 1 linked]
 dailyPass :: UTCTime -> [Int] -> Call -> (Int, Value)
 dailyPass now open call = case T.stripPrefix "/repos/canton-foundation/canton-dev-fund/issues" (callPath call) of
   Just "/7" -> (200, issue 7)
-  Just "/7/comments?per_page=100&page=1" -> (200, toJSON [stateComment now 1 reviewed])
   Just "/8" -> (500, Null)
   Just query
     | "?state=open" `T.isPrefixOf` query -> (200, toJSON (map issue open))
-  _ -> (404, Null)
+  _ -> issueAnswers now 7 [stateComment now 1 reviewed] call
   where
     issue n = milestoneIssue now n "Delivered: https://github.com/acme/widget/releases/tag/v2.0.0 and https://github.com/acme/widget/pull/12."
     reviewed = (emptyState 7){stateReportHash = Just "hash-of-the-posted-review", stateLinked = ["grantee-one"]}
