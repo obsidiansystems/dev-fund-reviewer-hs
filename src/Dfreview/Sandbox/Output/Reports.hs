@@ -25,7 +25,7 @@ import Dfreview.Sandbox.Output.Counts.Cargo (startsTestOutput)
 import Dfreview.Sandbox.Output.Counts.Go (goResultLine, startedTest)
 import Dfreview.Sandbox.Output.Counts.Summary (framed)
 import Dfreview.Sandbox.Output.Reports.Common (Report (..), ofOne, parts, startsWith)
-import Dfreview.Sandbox.Output.Reports.Jvm (surefireReports)
+import Dfreview.Sandbox.Output.Reports.Jvm (gradleReports, surefireReports)
 import Dfreview.Sandbox.Output.Reports.NodeTest (nodeReports)
 
 -- | The report of each failed test in a log, given the log's lines without
@@ -42,6 +42,7 @@ failedReports = concatMap reportsIn . byPackage
         <> pytestReports
         <> nodeReports
         <> surefireReports
+        <> gradleReports
 
 -- | A log's lines, each package's apart and without the package, where a
 -- runner of several packages' scripts puts it before each line, as pnpm,

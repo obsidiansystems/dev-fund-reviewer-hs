@@ -596,6 +596,27 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 1 maven
         `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: Caused by: " <> nodeRefused)
 
+    it "cannot verify Gradle tests that each lacked a node, a class that failed before its tests among them" $ do
+      let gradle =
+            T.unlines
+              [ "LedgerTest > submitsThroughTheClient() FAILED"
+              , "    java.lang.IllegalStateException: could not submit the command"
+              , "        at com.acme.LedgerTest.submitsThroughTheClient(LedgerTest.java:18)"
+              , ""
+              , "        Caused by:"
+              , "        " <> nodeRefused
+              , ""
+              , "WalletTest > initializationError FAILED"
+              , "    io.grpc.StatusRuntimeException: UNAVAILABLE: io exception"
+              , ""
+              , "        Caused by:"
+              , "        " <> nodeRefused
+              , ""
+              , "2 tests completed, 2 failed"
+              ]
+      ended 1 gradle
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: " <> nodeRefused)
+
     let rejected = "src/client.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'."
         lackedNode = "⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  test/ledger.test.ts > ledger > submits\nError: connect ECONNREFUSED 127.0.0.1:3975\n      Tests  1 failed | 4 passed (5)"
 

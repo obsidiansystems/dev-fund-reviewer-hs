@@ -21,6 +21,7 @@ module Dfreview.Sandbox.Output.Counts.Jvm
   , jvmStart
   , jvmLine
   , jvmCounts
+  , failedGradleTest
   ) where
 
 import Data.Char (isSpace)
@@ -75,7 +76,7 @@ jvmLine j raw =
         _
           | "> Task " `T.isPrefixOf` l -> seen{jvmTask = taskName l}
           | isRetryLine l -> seen{jvmRetrying = rememberRetry (jvmRetrying seen) l}
-          | not (indentedOrTask l) && " > " `T.isInfixOf` l -> gradleResult seen l
+          | gradleTestLine l -> gradleResult seen l
           | startsWithDigit l -> gradleOwn seen l
           | otherwise -> seen
 
@@ -192,6 +193,18 @@ taskName :: Text -> Text
 taskName l = case drop 2 (T.splitOn " " l) of
   (name : _) -> name
   [] -> ""
+
+-- | Whether the line says that a Gradle test failed, as
+-- @LedgerTest > submits() FAILED@ does.
+failedGradleTest :: Text -> Bool
+failedGradleTest l = case resultSuffix l of
+  Just (ResultFailed, _) -> gradleTestLine l
+  _ -> False
+
+-- | Whether the line names a Gradle test, with its result or with an output
+-- of its own after it.
+gradleTestLine :: Text -> Bool
+gradleTestLine l = not (indentedOrTask l) && " > " `T.isInfixOf` l
 
 -- | Whether the line begins with a blank or with @>@, which a test's own
 -- output and a task's header do; neither is a test's result line.
