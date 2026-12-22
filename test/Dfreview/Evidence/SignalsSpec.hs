@@ -148,9 +148,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       versions "Built with Daml SDK 3.4.9 and tested against Canton 3.5.7."
         `shouldBe` Yes "versions (Daml SDK 3.4.9 and Canton 3.5.7)"
 
-    it "takes a toolchain only by its own name, not a participant node or a speed" $
+    it "takes a toolchain only by its own name, not a participant node or a speed" $ do
       versions "The participant node 12 restarted, and we go 1.5 times faster on Canton 3.5.7."
         `shouldBe` Yes "versions (Canton 3.5.7)"
+      versions "Node 1 and Node 2 restarted."
+        `shouldBe` No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
 
     it "finds the Rust, Go and Node versions it states, a Rust version in bold too, and takes no rust-version key for one" $
       versions "Cargo.toml sets the rust-version, Rust **1.88**, and the CLI needs Go 1.22 and Node.js 22+."
@@ -184,6 +186,12 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       versions "`daml.yaml` sets `sdk-version: 3.4.9`."
         `shouldBe` Yes "versions (sdk-version: 3.4.9)"
 
+    it "reads the version of Splice, dpm and the SDK too, in two parts or three, and the words Ledger API v2 and MSRV" $ do
+      versions "Needs Splice v0.5.1, dpm version 1.0.2 and SDK > 3.4."
+        `shouldBe` Yes "versions (Splice v0.5.1, dpm version 1.0.2 and SDK > 3.4)"
+      versions "Speaks the Ledger API v2 and LF 2.1, with an MSRV of 1.88."
+        `shouldBe` Yes "versions (Ledger API v2, LF 2.1 and MSRV)"
+
     it "cannot tell when the versions may be in docs it did not read: a README the report names, one that could not be read, or a docs site" $ do
       versions "Install it as the README says." `shouldBe` CannotTell
       versions "Install them as the packages' READMEs say." `shouldBe` CannotTell
@@ -209,6 +217,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "counts a toolchain's version, in the README too, where the report names no Daml code" $ do
       versionsWithReadme "Requires Node 24." "The CLI is delivered." `shouldBe` Yes "versions (Node 24)"
+      versionsWithReadme "The Daml models build on Node 24." "The CLI is delivered." `shouldBe` Yes "versions (Node 24)"
       versions "Tested against Canton 3.5.7 with Rust 1.88." `shouldBe` Yes "versions (Canton 3.5.7 and Rust 1.88)"
 
     it "gives a version that the report and the README both state once, also when one of them wraps it over lines" $ do
@@ -222,7 +231,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node 24."
       versionsWithReadme "Requires Node.js 22+." "Install it as a dpm component on Node.js 22+."
         `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node.js 22."
-      map versions ["The Daml models build on Node 24.", "The DARs build on Node 24."]
+      map versions ["The Daml models build on Node 24.", "The DAR builds on Node 24.", "The DARs build on Node 24."]
         `shouldSatisfy` all (== No "No Daml SDK, Canton or Daml-LF version is stated, only Node 24.")
       versions "The script builds the DAR with Daml SDK 3.4.11 and needs Node.js 22+."
         `shouldBe` Yes "versions (Daml SDK 3.4.11)"
@@ -240,6 +249,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       versions "See `docs/tokens.md#v2-release-compatibility` for what each release supports."
         `shouldBe` CannotTell
       versions "See `COMPATIBILITY.md` for what each release supports."
+        `shouldBe` CannotTell
+      versions "See `compatibility-matrix.md` for what each release supports."
         `shouldBe` CannotTell
       versions "See https://acme.io/compatibility for what each release supports."
         `shouldBe` CannotTell
@@ -287,7 +298,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "keeps apart what a list item, a table row, a heading, a code fence or a blank line divides" $ do
       [readme (mark <> "Publish to npm\n" <> mark <> "TODO: write the guide") | mark <- ["* ", "+ ", "1. ", "1) ", "| ", "## "]]
         `shouldSatisfy` all isYes
-      map readme ["Publish to npm\n## TODO", "Publish to npm\n~~~\nTODO\n~~~", "- Publish to npm\n  ```\n  TODO\n  ```", "- Publish to npm\n  - TODO: write the guide", "Publish to npm\n\nTODO: write the guide", "Publish to npm\r\n\r\nTODO: write the guide", "> Publish to npm\n>\n> TODO: write the guide"]
+      map readme ["Publish to npm\n## TODO", "Package | State\n--- | ---\nnpm client | released\nGuide | TODO", "Publish to npm\n~~~\nTODO\n~~~", "- Publish to npm\n  ```\n  TODO\n  ```", "- Publish to npm\n  - TODO: write the guide", "Publish to npm\n\nTODO: write the guide", "Publish to npm\r\n\r\nTODO: write the guide", "> Publish to npm\n>\n> TODO: write the guide"]
         `shouldSatisfy` all isYes
 
     it "marks where it cuts a long sentence it quotes" $ do
@@ -474,9 +485,9 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       map (docsEntry []) ["The docs are in https://github.com/acme/sdk/tree/main/docs.", "See https://github.com/acme/sdk/tree/main/docs, with the guides.", "Docs: <https://github.com/acme/sdk/tree/main/docs>"]
         `shouldSatisfy` all isYes
 
-    it "takes a folder deeper in the docs folder, and neither a name that only starts with docs nor a path from ../" $ do
+    it "takes a folder deeper in the docs folder, and neither docs-old, old-docs or docsite nor a path from ../" $ do
       docsEntry [] "Guides: https://github.com/acme/sdk/tree/main/docs/dev/api/" `shouldBe` Yes "the docs entry point (https://github.com/acme/sdk/tree/main/docs/dev/api/)"
-      map (docsEntry []) ["https://github.com/acme/sdk/tree/main/docs-old", "https://github.com/acme/sdk/tree/main/docs.old", "https://acme.io/docsite", "See ../docs/README.md."]
+      map (docsEntry []) ["https://github.com/acme/sdk/tree/main/docs-old", "https://github.com/acme/sdk/tree/main/docs.old", "See old-docs/README.md.", "https://acme.io/docsite", "See ../docs/README.md."]
         `shouldSatisfy` all (== No "No docs URL or index page is given.")
 
     it "finds a portal by a first path segment that ends in docs" $
@@ -530,7 +541,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "reads where the docs go from each criterion that names docs, and from no other" $ do
       map (`docsEntry` "Start at `docs/README.md`.") [["Documentation for integrators."], ["Docs for integrators."], ["A tutorial for integrators."], ["A README documents each flow.", "Guides for integrators."]]
         `shouldSatisfy` all (== No "The report links docs only in the repository (docs/README.md), not hosted docs.")
-      map (`docsEntry` "Start at `docs/README.md`.") [["Documentation in the repository."], ["Docs in both repositories."], ["Docs in each repo."], ["A README documents each flow.", "Tests pass in CI."]]
+      map (`docsEntry` "Start at `docs/README.md`.") [["Documentation in the repository."], ["Docs in both repositories."], ["Docs in both repos."], ["Docs in each repo."], ["A README documents each flow.", "Tests pass in CI."]]
         `shouldSatisfy` all isYes
 
     it "takes no Google document for the docs entry point" $
