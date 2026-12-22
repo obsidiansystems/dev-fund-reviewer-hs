@@ -93,20 +93,22 @@ spec = do
 
   describe "failureTextDue" $ do
     let refusal = GhStatus 422 "Validation Failed"
-        started = start{startState = (startState start){stateLastRun = Just 5}}
-        dueAfter err = failureTextDue err (Just (live 5)) started
+        firstReview = start{startState = emptyState 1}
+        secondReview = start{startState = (startState start){stateLastRun = Just 5}}
     it "says yes when GitHub refused the review's comment" $
-      map dueAfter [GhNotFound, GhStatus 403 "", refusal] `shouldBe` [Right (), Right (), Right ()]
+      [failureTextDue err (Just (live 5)) secondReview | err <- [GhNotFound, GhStatus 403 "", GhStatus 429 "", refusal]]
+        `shouldSatisfy` all (== Right ())
     it "says yes on an issue's first review, where the comment holds only the start's status line" $
-      failureTextDue refusal (Just (emptyState 1)) start{startState = emptyState 1} `shouldBe` Right ()
-    it "says no, and why, after an error of GitHub's own or a broken connection, when the comment may be the review" $
-      map dueAfter [GhStatus 500 "", GhFailed "timeout"]
+      failureTextDue refusal (Just (emptyState 1)) firstReview `shouldBe` Right ()
+    it "says no, and why, after an error of GitHub's own or a broken connection, whatever the comment shows" $
+      [failureTextDue err shown secondReview | err <- [GhStatus 500 "", GhStatus 502 "", GhFailed "timeout"], shown <- [Nothing, Just (live 5), Just (live 7)]]
         `shouldSatisfy` all (== Left "the review may be on the issue all the same, so nothing more was written")
     it "says yes when there is no bot comment to edit, its state cannot be read, or it names no last run" $
-      map (\shown -> failureTextDue refusal shown started) [Nothing, Just (emptyState 1)] `shouldBe` [Right (), Right ()]
+      [failureTextDue refusal shown secondReview | shown <- [Nothing, Just (emptyState 1)]]
+        `shouldSatisfy` all (== Right ())
     it "says no, and why, when the comment shows this run's review, which an earlier attempt of the job posted" $
-      failureTextDue refusal (Just (live 7)) started
-        `shouldBe` Left "the bot comment shows a review posted since this run started, so nothing was written over it"
+      map (failureTextDue refusal (Just (live 7))) [firstReview, secondReview]
+        `shouldSatisfy` all (== Left "the bot comment shows a review posted since this run started, so nothing was written over it")
     it "says yes when the start had found this run's review there, as after all jobs ran again" $
       failureTextDue refusal (Just (live 7)) start `shouldBe` Right ()
 
