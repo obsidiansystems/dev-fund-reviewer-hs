@@ -1,9 +1,11 @@
 -- | What a consumer notices of the passes: the pure end of the assessment
 -- makes Can't verify of every verdict the refute pass never checked and of
 -- every criterion it never reached, and keeps only the claims cited; the
--- runs pass starts only when a run was asked for or has a record; a
--- verdict is set as not yet checked, only the runs pass refuses a change
--- that cites no run, and the runs pass's list says why a run never started.
+-- runs pass starts only when a run was asked for or has a record, and its
+-- first message shows the verdicts as the model writes them and says which
+-- runs started, which did not start and why, and which have no record; a
+-- verdict is set as not yet checked, and only the runs pass refuses a
+-- change that cites no run.
 module Dfreview.Agent.PassesSpec (spec) where
 
 import Control.Monad (forM_)
@@ -107,9 +109,10 @@ spec = do
       fmap (T.isInfixOf "did not start") shown `shouldBe` Just False
 
     it "says that some of the builds ran when one did not start, one came back with no record, or both" $ do
-      fmap (T.isInfixOf "has run some of this review's builds") (runsFirst facts (deliveryCheck []) [] [runRecord, unstartedRun] standing) `shouldBe` Just True
-      fmap (T.isInfixOf "has run some of this review's builds") (runsFirst facts (deliveryCheck []) [queuedRun, queuedRun{queuedId = "a2"}] [runRecord] standing) `shouldBe` Just True
-      fmap (T.isInfixOf "has run some of this review's builds") (runsFirst facts (deliveryCheck []) [queuedRun, queuedRun{queuedId = "a3"}] [runRecord, unstartedRun] standing) `shouldBe` Just True
+      let saysSome queued runs = fmap (T.isInfixOf "has run some of this review's builds") (runsFirst facts (deliveryCheck []) queued runs standing)
+      saysSome [] [runRecord, unstartedRun] `shouldBe` Just True
+      saysSome [queuedRun, queuedRun{queuedId = "a2"}] [runRecord] `shouldBe` Just True
+      saysSome [queuedRun, queuedRun{queuedId = "a3"}] [runRecord, unstartedRun] `shouldBe` Just True
 
     it "asks for RUN_RESULT or RUN_LINES only of a run that started, and names one that did not start apart" $ do
       let shown = runsFirst facts (deliveryCheck []) [] [runRecord, unstartedRun] standing

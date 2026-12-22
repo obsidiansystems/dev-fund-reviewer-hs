@@ -223,7 +223,8 @@ recordLine run =
           <> ", "
           <> networkWords (recordNetwork run)
 
--- | A run the earlier pass asked for: its id, its command and the repository.
+-- | A run the earlier pass asked for: its id, its command, or why its
+-- template refuses its arguments, and the repository.
 queuedLine :: QueuedRun -> Text
 queuedLine run = queuedId run <> ": " <> either id id (templateCommand (queuedTemplate run) (queuedArgs run)) <> " on " <> queuedRepo run
 
