@@ -6,7 +6,8 @@
 module Dfreview.Checks.Names (settingNames, assignedNames, holdsWord, firstReads, undocumented, namesVerdict, unreadVerdict, nameChecks) where
 
 import Control.Monad (foldM)
-import Data.List (find, inits, isPrefixOf, nub, partition, sortOn)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (find, inits, isPrefixOf, partition, sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, listToMaybe, maybeToList)
 import Data.Ord (Down (..))
@@ -30,14 +31,14 @@ import Dfreview.Workspace (workspaceFiles, workspaceRead)
 -- span elsewhere. Names every program or its toolchain sets or reads by
 -- itself, and words that only look like names, are left out.
 settingNames :: Text -> [Text]
-settingNames text = orderedUnique (assignedNames text <> filter accepted (spanNames text))
+settingNames text = nubOrd (assignedNames text <> filter accepted (spanNames text))
 
 -- | The environment variable names a text gives a value or exports, in
 -- code blocks and spans, and the first column of a table about variables.
 -- A delivery report is read for these alone, since its code spans also
 -- name constants and error codes.
 assignedNames :: Text -> [Text]
-assignedNames text = orderedUnique (filter accepted (assignments lines' <> tableNames lines'))
+assignedNames text = nubOrd (filter accepted (assignments lines' <> tableNames lines'))
   where
     lines' = foldr glue [] (T.splitOn "\n" text)
     -- a line that ends in a backslash goes on with the next, as in a shell,
@@ -222,14 +223,6 @@ docWords =
     , "PM"
     ]
 
-orderedUnique :: [Text] -> [Text]
-orderedUnique = go Set.empty
-  where
-    go _ [] = []
-    go seen (x : xs)
-      | Set.member x seen = go seen xs
-      | otherwise = x : go (Set.insert x seen) xs
-
 -- | MS-NAMES of each delivered repository: the settings its root README
 -- names, and the names its tests skip or stop early without that neither
 -- the README nor the delivery report gives. Then the settings the
@@ -338,7 +331,7 @@ namesVerdict rules subject source settings
 readByCode :: Text -> [(Text, Text)] -> Text
 readByCode whose found = fromMaybe inFiles (find ((<= foldedDetail) . T.length) (map counting (inits most)))
   where
-    files = nub (map snd found)
+    files = nubOrd (map snd found)
     namesIn file = [name | (name, place) <- found, place == file]
     most = sortOn (Down . length . namesIn) files
     lead = whose <> " settings are read by the code"
@@ -372,7 +365,7 @@ unreadVerdict rules target path text envReads settings =
     -- the README's first line that holds each unread name
     lineOf = [listToMaybe [n | (n, row) <- zip [1 :: Int ..] (T.lines text), has row] | has <- holds]
     longer name = filter (("_" <> name) `T.isSuffixOf`) envReads
-    instead = nub (concatMap longer unread)
+    instead = nubOrd (concatMap longer unread)
     -- the prefix with which the code reads every unread name, from the
     -- names it reads in place of the first
     prefix = find (\candidate -> all ((`elem` envReads) . (candidate <>)) unread) [T.dropEnd (T.length name) long | name <- take 1 unread, long <- longer name]
@@ -380,7 +373,7 @@ unreadVerdict rules target path text envReads settings =
     finding = check rules "MS-NAMES" Fail (targetRepo target) detail
     detail = T.pack path <> told <> readInstead
     -- the one line that holds every unread name, or the line of each
-    told = case nub lineOf of
+    told = case nubOrd lineOf of
       [one] -> maybe "" ((" line " <>) . T.pack . show) one <> " tells users to set " <> sentenceList unread
       _ -> " tells users to set " <> sentenceList [name <> maybe "" (\n -> " (line " <> T.pack (show n) <> ")") at | (name, at) <- zip unread lineOf]
     readInstead = case prefix of

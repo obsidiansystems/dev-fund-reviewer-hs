@@ -6,7 +6,8 @@
 -- indentation. Nothing is parsed.
 module Dfreview.Checks.TestReads (envNames, skippingTests, testSkips, testsVerdict, toolchain) where
 
-import Data.List (find, isPrefixOf, isSuffixOf, nub)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (find, isPrefixOf, isSuffixOf)
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -53,15 +54,15 @@ testsVerdict rules target skips@((_, first, _) : _) =
   [(check rules "MS-NAMES" Fail (repo <> ": environment its tests read") detail){checkUrl = Just ("https://github.com/" <> repo <> "/blob/" <> targetSha target <> "/" <> T.pack first)}]
   where
     repo = targetRepo target
-    names = nub [name | (name, _, _) <- skips]
-    tests = nub [(path, test) | (_, path, test) <- skips]
+    names = nubOrd [name | (name, _, _) <- skips]
+    tests = nubOrd [(path, test) | (_, path, test) <- skips]
     them = if length names > 1 then "them" else "it"
     shown = if targetGuessed target then foldedDetail else findingDetail
     detail = fromMaybe inAll (find ((<= shown) . T.length) [byFile True, byFile False])
     byFile named = T.intercalate "; " (map (testsOf named) names) <> notGiven
-    inAll = sentenceList names <> (if length names > 1 then " are" else " is") <> " needed by " <> plural (length tests) "test" <> " in " <> plural (length (nub (map fst tests))) "file" <> notGiven
+    inAll = sentenceList names <> (if length names > 1 then " are" else " is") <> " needed by " <> plural (length tests) "test" <> " in " <> plural (length (nubOrd (map fst tests))) "file" <> notGiven
     notGiven = ", and neither the README nor the delivery report names " <> them <> ". Without " <> them <> (if length tests == 1 then " the test skips or stops early, so a reader who follows those docs does not run it." else " they skip or stop early, so a reader who follows those docs does not run them.")
-    testsOf named name = name <> " is needed by " <> T.intercalate " and " [plural (length found) "test" <> " of " <> T.pack path <> (if named then " (" <> T.intercalate ", " found <> ")" else "") | path <- nub [path | (other, path, _) <- skips, other == name], let found = [test | (other, path', test) <- skips, other == name, path' == path]]
+    testsOf named name = name <> " is needed by " <> T.intercalate " and " [plural (length found) "test" <> " of " <> T.pack path <> (if named then " (" <> T.intercalate ", " found <> ")" else "") | path <- nubOrd [path | (other, path, _) <- skips, other == name], let found = [test | (other, path', test) <- skips, other == name, path' == path]]
 
 -- | The language of a file whose tests are read: Rust, JavaScript or
 -- TypeScript, a Go test file, or a Python file of tests.
@@ -89,7 +90,7 @@ skippingTests path text = case languageOf path of
 -- | 'skippingTests' for the lines of a file of a language, each with its
 -- number, counted from 0.
 skippingIn :: Language -> [(Int, (Int, Text))] -> [(Text, Text)]
-skippingIn language indexed = nub [(name, unitName test) | (k, name) <- envReads, Just test <- [within k], stops test k]
+skippingIn language indexed = nubOrd [(name, unitName test) | (k, name) <- envReads, Just test <- [within k], stops test k]
   where
     found = units language (map snd indexed)
     within k = listToMaybe (reverse [unit | unit <- found, unitTest unit, unitFrom unit <= k, k < unitEnd unit])
