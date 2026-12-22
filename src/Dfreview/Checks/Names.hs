@@ -9,7 +9,7 @@ import Control.Monad (foldM)
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (find, inits, sort, sortOn)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, fromMaybe, isNothing, listToMaybe, maybeToList)
+import Data.Maybe (catMaybes, isNothing, listToMaybe, maybeToList)
 import Data.Ord (Down (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -21,7 +21,7 @@ import Dfreview.Checks.TestReads (envNames, projectNames, testSkips, testsVerdic
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
 import Dfreview.Regex (Regex, allCaptures, literal, matches, regex, regexI)
-import Dfreview.Text (linesOf, plural, sentenceList)
+import Dfreview.Text (firstWithin, linesOf, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..), foldedDetail)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 import Dfreview.Workspace (workspaceRead)
@@ -354,7 +354,7 @@ reportVerdict rules trees unresolved comments settings
 -- the counts in more of the files that hold most; and where even the
 -- counts in all the files are, the count of files.
 readByCode :: Text -> [(Text, Text)] -> Text
-readByCode whose found = fromMaybe inFiles (find ((<= foldedDetail) . T.length) (map counting (inits most)))
+readByCode whose found = firstWithin foldedDetail (map counting (inits most)) inFiles
   where
     files = nubOrd (map snd found)
     namesIn file = [name | (name, place) <- found, place == file]

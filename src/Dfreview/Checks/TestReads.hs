@@ -7,7 +7,7 @@
 module Dfreview.Checks.TestReads (envNames, projectNames, skippingTests, testSkips, testsVerdict) where
 
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
-import Data.List (find, isSuffixOf)
+import Data.List (isSuffixOf)
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -15,7 +15,7 @@ import Dfreview.Checks.Input (fileUrl)
 import Dfreview.Checks.Paths (testPath)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Regex (Regex, captures, filledGroups, matches, regex, regexI)
-import Dfreview.Text (cut, plural, sentenceList)
+import Dfreview.Text (cut, firstWithin, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..), findingDetail, foldedDetail)
 import Dfreview.Types.Milestone (Target (..))
 
@@ -56,7 +56,7 @@ testsVerdict rules target skips =
     several = length names > 1
     them = if several then "them" else "it"
     shown = if targetGuessed target then foldedDetail else findingDetail
-    detail = fromMaybe inAll (find ((<= shown) . T.length) [byFile True, byFile False])
+    detail = firstWithin shown [byFile True, byFile False] inAll
     byFile named = T.intercalate "; " (map (testsOf named) names) <> notGiven
     inAll = sentenceList names <> (if several then " are" else " is") <> " needed by " <> plural (length tests) "test" <> " in " <> plural (length (nubOrd (map fst tests))) "file" <> notGiven
     notGiven = ", and neither the README nor the delivery report names " <> them <> ". Without " <> them <> (if length tests == 1 then " the test skips or stops early, so a reader who follows those docs does not run it." else " they skip or stop early, so a reader who follows those docs does not run them.")
