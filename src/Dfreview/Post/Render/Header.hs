@@ -1,7 +1,7 @@
 -- | The header of the bot's comment: what the review is of, whose report
--- it read or left unread when that is not the grantee set's own, what was
--- delivered, who started it, and the fixed disclaimer with the model and
--- the bot's commit.
+-- it read when a @/verify@ linked its author to the grant, or left unread
+-- when its author is not linked to it, what was delivered, who started it,
+-- and the fixed disclaimer with the model and the bot's commit.
 module Dfreview.Post.Render.Header (header) where
 
 import Data.Text (Text)
@@ -44,15 +44,15 @@ header review =
       short -> " Bot commit: `" <> short <> "`."
 
 -- | Whose report the review read, when every comment of it is by an
--- account a listed reviewer linked to the grant, so that the grantee set
--- alone would not have given it; or whose report it did not read, when
--- only accounts not linked to the grant posted one. Any other review has
--- no such part.
+-- account that a listed reviewer or the milestone's champion linked to the
+-- grant with @/verify \@login@; or whose report it did not read, when only
+-- accounts not linked to the grant posted one. Any other review has no
+-- such part.
 reportLine :: ReviewData -> [Text]
 reportLine review
   | not (null unlinked) = ["Report by " <> unlinkedWords unlinked]
   | not (null authors) && all (`elem` linked) authors =
-      ["Report by " <> sentenceList (map code authors) <> ", linked to the grant by a listed reviewer"]
+      ["Report by " <> sentenceList (map code authors) <> ", linked to the grant with `/verify`"]
   | otherwise = []
   where
     unlinked = checksUnlinked (reviewChecks review)

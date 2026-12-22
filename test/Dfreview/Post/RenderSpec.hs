@@ -353,11 +353,11 @@ spec = do
       hostileBody `shouldSatisfy` (not . T.isInfixOf "](https://evil.example)")
       hostileBody `shouldSatisfy` T.isInfixOf "`foo`"
 
-    it "names the authors of a report that a listed reviewer linked to the grant, in any letter case, when the review reads only theirs" $ do
+    it "names the authors of a report that a /verify linked to the grant, in any letter case, when the review reads only theirs" $ do
       let byOutsider = ReportComment{reportId = 5, reportAuthor = "outsider", reportCreatedAt = at, reportEditedAt = Nothing, reportUrl = "https://example.test/issues/12#issuecomment-5", reportBody = "Delivered."}
           linked = start{startState = (emptyState 12){stateLinked = ["Outsider"]}}
           reading delivery = renderComment (review Open verdicts){reviewStart = linked, reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = delivery}}} (rechecked verdicts)
-      reading [byOutsider] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Report by `outsider`, linked to the grant by a listed reviewer · Delivered: "
+      reading [byOutsider] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Report by `outsider`, linked to the grant with `/verify` · Delivered: "
       reading [byOutsider{reportAuthor = "grantee-one"}, byOutsider] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Delivered: "
       reading [] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Delivered: "
 
