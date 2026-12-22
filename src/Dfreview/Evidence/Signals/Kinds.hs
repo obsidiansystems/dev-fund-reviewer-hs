@@ -32,16 +32,17 @@ nodeSteps facts
   | matches ciRunPattern tied = Yes "a CI run for the steps that need a node"
   | matches runOutputPattern tied = Yes "a log for the steps that need a node"
   | any (matches sharedNetworkPattern . fst) (deploymentLinks text) = Yes "the deployment on the network"
-  | namesNetwork, Just _ <- commandOf text = No (noProof "No log, CI run or update IDs show that steps that need a node ran.")
+  | namesNetwork, Just _ <- commandOf text = No noProof
   | Map.null (factsReadmes facts) && matches readmeWordPattern text = CannotTell
-  | otherwise = No (noProof "No network, steps, log or update IDs are given for the steps that need a node.")
+  | otherwise = No noProof
   where
     text = allText facts
     tied = T.unlines (concatMap (tiedParts . ownText . reportBody) (allComments facts))
     namesNetwork = matches nodeWordPattern text
-    noProof plain
-      | namesNetwork, Just _ <- stepsIn tied = "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
-      | otherwise = plain
+    noProof
+      | not namesNetwork = "No network, steps, log or update IDs are given for the steps that need a node."
+      | Just _ <- stepsIn tied = "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
+      | otherwise = "No log, CI run or update IDs show that steps that need a node ran."
 
 -- | The parts of one comment that its words tie to the steps that need a
 -- node: a paragraph, list item or table row that names the network, a
