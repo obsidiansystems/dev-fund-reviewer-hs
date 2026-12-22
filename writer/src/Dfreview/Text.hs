@@ -78,8 +78,8 @@ sentenceList = \case
   xs -> T.intercalate ", " (init xs) <> " and " <> last xs
 
 -- | The first line of what a failure shows. The HTTP client shows the
--- request before the reason, over many lines, so of its failures this is
--- the reason alone, such as @ResponseTimeout@.
+-- request before the reason, over many lines, so of a request that failed
+-- this is the reason alone, such as @ResponseTimeout@.
 failureLine :: SomeException -> Text
 failureLine failure = T.pack . takeWhile (/= '\n') $ case fromException failure of
   Just (Client.HttpExceptionRequest _ why) -> show why
