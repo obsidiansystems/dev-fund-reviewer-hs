@@ -106,7 +106,8 @@ promiseVersionPattern :: Regex
 promiseVersionPattern =
   regexI
     ( "\\b(?:publish\\w*|releas\\w*)\\b[^.\\n]{0,60}\\bv?\\d+\\.\\d+(?:\\.\\d+)?\\b"
-        <> "|\\b(?:v|version\\s+)\\d+\\.\\d+(?:\\.\\d+)?\\b[^.\\n]{0,40}\\b(?:publish\\w*|releas\\w*|on "
+        <> "|\\b(?:v|version\\s+)\\d+\\.\\d+(?:\\.\\d+)?\\b[^.\\n]{0,40}\\b(?:publish\\w*|releas\\w*|"
+        <> takenFrom
         <> article
         <> "(?:"
         <> registries
@@ -192,9 +193,12 @@ livePattern =
         <> "|\\bpublic (?:url|endpoint|instance|deployment)\\b"
         <> "|\\b(?:deployed (?:to|on|at)|hosted (?:at|on))\\b(?! "
         <> noHost
-        <> ")|\\bpublic(?:ly)? (?:available|accessible)\\b(?! (?:on|via|from|through|in|at) "
+        <> ")|\\bpublic(?:ly)? (?:available|accessible)\\b(?! "
+        <> takenFrom
         <> noHost
-        <> "| (?:(?:on|via|from|through|in|at|as) )?"
+        <> "| (?:"
+        <> takenFrom
+        <> "|as )?"
         <> package
         <> "|"
         <> openCode
@@ -210,6 +214,11 @@ livePattern =
     -- the words for opening code: "under the MIT licence", "as open source"
     openCode = " under\\b| as open[- ]source"
     codeHost = registries <> "|crates|github|gitlab|registr(?:y|ies)|repos?\\b|repositor(?:y|ies)"
+
+-- | The words before the place a package or code is taken from: "on npm",
+-- "from crates.io".
+takenFrom :: Text
+takenFrom = "(?:on|via|from|through|in|at) "
 
 -- | An article or "its", adjectives, both or neither: "a public GitHub
 -- repository", "its own GitHub repository".
