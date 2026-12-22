@@ -549,6 +549,37 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 1 mocha
         `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: Caused by: Error: connect ECONNREFUSED 127.0.0.1:3975")
 
+    it "cannot verify node --test tests that each lacked a node, one of them cancelled when its suite's hook failed" $ do
+      let node =
+            T.unlines
+              [ "✖ submits through the client (6.982147ms)"
+              , "▶ wallet"
+              , "  ✖ opens"
+              , "✖ wallet (13.349628ms)"
+              , "ℹ pass 0"
+              , "ℹ fail 1"
+              , "ℹ cancelled 1"
+              , ""
+              , "✖ failing tests:"
+              , ""
+              , "test at test/ledger.test.js:8:1"
+              , "✖ submits through the client (6.982147ms)"
+              , "  Error: could not submit the command"
+              , "      at TestContext.submit (file:///w/repo/test/ledger.test.js:4:77) {"
+              , "    [cause]: Error: connect ECONNREFUSED 127.0.0.1:3975"
+              , "  }"
+              , ""
+              , "test at test/ledger.test.js:13:3"
+              , "✖ opens"
+              , "  'test did not finish before its parent and was cancelled'"
+              , ""
+              , "test at test/ledger.test.js:11:1"
+              , "✖ wallet (13.349628ms)"
+              , "  Error: connect ECONNREFUSED 127.0.0.1:3975"
+              ]
+      ended 1 node
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: [cause]: Error: connect ECONNREFUSED 127.0.0.1:3975")
+
     let rejected = "src/client.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'."
         lackedNode = "⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  test/ledger.test.ts > ledger > submits\nError: connect ECONNREFUSED 127.0.0.1:3975\n      Tests  1 failed | 4 passed (5)"
 

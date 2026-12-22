@@ -2,10 +2,11 @@
 -- runner that ran it.
 --
 -- This module reads the reports of cargo, go test, vitest, jest, mocha and
--- pytest. Each package's lines are read apart where a runner of several
--- packages puts the package before each line. A go package that failed with
--- no failed test is reported by all its lines, what its passing tests
--- printed among them.
+-- pytest. Those of @node --test@ are read in
+-- "Dfreview.Sandbox.Output.Reports.NodeTest". Each package's lines are read
+-- apart where a runner of several packages puts the package before each
+-- line. A go package that failed with no failed test is reported by all its
+-- lines, what its passing tests printed among them.
 module Dfreview.Sandbox.Output.Reports
   ( Report (..)
   , failedReports
@@ -22,16 +23,8 @@ import Dfreview.Sandbox.Output.Counts (runnerPrefix)
 import Dfreview.Sandbox.Output.Counts.Cargo (startsTestOutput)
 import Dfreview.Sandbox.Output.Counts.Go (goResultLine, startedTest)
 import Dfreview.Sandbox.Output.Counts.Summary (framed)
-
--- | What a log says of a failed test, or of several that failed with the
--- same error.
-data Report = Report
-  { reportTests :: Int
-  -- ^ How many failed tests it reports.
-  , reportLines :: [Text]
-  -- ^ Its lines, without the one that names the test.
-  }
-  deriving stock (Eq, Show)
+import Dfreview.Sandbox.Output.Reports.Common (Report (..), ofOne, parts, startsWith)
+import Dfreview.Sandbox.Output.Reports.NodeTest (nodeReports)
 
 -- | The report of each failed test in a log, given the log's lines without
 -- their colour codes.
@@ -45,10 +38,7 @@ failedReports = concatMap reportsIn . byPackage
         <> jestReports
         <> mochaReports
         <> pytestReports
-
--- | The report of one failed test, from its lines.
-ofOne :: [Text] -> Report
-ofOne ls = Report{reportTests = 1, reportLines = ls}
+        <> nodeReports
 
 -- | A log's lines, each package's apart and without the package, where a
 -- runner of several packages' scripts puts it before each line, as pnpm,
@@ -59,19 +49,6 @@ byPackage ls = map reverse (Map.elems (Map.fromListWith (<>) (map split ls)))
     split l = case firstMatch runnerPrefix l of
       Just prefix -> (prefix, [T.drop (T.length prefix) l])
       Nothing -> ("", [l])
-
--- | Each line that starts a part of a runner's output, with the lines
--- after it up to the next that starts one.
-parts :: (Text -> Bool) -> [Text] -> [(Text, [Text])]
-parts starts ls = case dropWhile (not . starts) ls of
-  [] -> []
-  line : rest ->
-    let (body, more) = break starts rest
-     in (line, body) : parts starts more
-
--- | Whether a line starts with some words, however far it is indented.
-startsWith :: Text -> Text -> Bool
-startsWith key line = key `T.isPrefixOf` T.stripStart line
 
 -- | What cargo printed for each failed test: the lines after its
 -- @---- <test> stdout ----@ in the part that @failures:@ starts. A line

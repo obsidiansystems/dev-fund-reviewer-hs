@@ -1,13 +1,9 @@
 -- | Which of a log's lines are read for each failed test.
 module Dfreview.Sandbox.Output.ReportsSpec (spec) where
 
-import Data.Text (Text)
-import Dfreview.Sandbox.Output.Reports (Report (..), failedReports)
+import Dfreview.Sandbox.Output.Reports (failedReports)
+import Dfreview.Sandbox.Output.Reports.Common (ofOne)
 import Test.Hspec
-
--- | The report of one failed test.
-reportOf :: [Text] -> Report
-reportOf ls = Report{reportTests = 1, reportLines = ls}
 
 spec :: Spec
 spec =
@@ -17,12 +13,12 @@ spec =
           stopped = "panic: open testdata/ledger.json: no such file or directory"
           rejected = "codec/codec_test.go:9:2: undefined: missing"
           ledgerAfter package = failedReports [noDocker, package, stopped, "FAIL\texample.com/x/ledger\t0.039s"]
-      ledgerAfter "ok  \texample.com/x/codec\t(cached)" `shouldBe` [reportOf [stopped]]
-      ledgerAfter "?   \texample.com/x/codec\t[no test files]" `shouldBe` [reportOf [stopped]]
-      ledgerAfter "FAIL\texample.com/x/codec\t0.012s" `shouldBe` [reportOf [noDocker], reportOf [stopped]]
-      failedReports [stopped, "FAIL\texample.com/x/participant/unavailable\t0.039s"] `shouldBe` [reportOf [stopped]]
+      ledgerAfter "ok  \texample.com/x/codec\t(cached)" `shouldBe` [ofOne [stopped]]
+      ledgerAfter "?   \texample.com/x/codec\t[no test files]" `shouldBe` [ofOne [stopped]]
+      ledgerAfter "FAIL\texample.com/x/codec\t0.012s" `shouldBe` [ofOne [noDocker], ofOne [stopped]]
+      failedReports [stopped, "FAIL\texample.com/x/participant/unavailable\t0.039s"] `shouldBe` [ofOne [stopped]]
       failedReports [rejected, "FAIL\texample.com/x/codec [build failed]", noDocker, "FAIL\texample.com/x/ledger\t0.039s"]
-        `shouldBe` [reportOf [rejected], reportOf [noDocker]]
+        `shouldBe` [ofOne [rejected], ofOne [noDocker]]
 
     it "reads the lines of go test -v's parallel tests where each goes on, and none of a test that never started in the log" $ do
       let again = "    ledger_test.go:18: dial tcp 127.0.0.1:3975: connect: connection refused, trying again"
@@ -44,8 +40,8 @@ spec =
               , "--- FAIL: TestSubmit (0.00s)"
               , "FAIL\texample.com/sdk/ledger\t0.014s"
               ]
-      interleaved "PASS" `shouldBe` [reportOf [again, refused]]
-      interleaved "FAIL" `shouldBe` [reportOf [], reportOf [again, refused]]
+      interleaved "PASS" `shouldBe` [ofOne [again, refused]]
+      interleaved "FAIL" `shouldBe` [ofOne [], ofOne [again, refused]]
 
     it "reads each entry of mocha's list of the failures without its titles, and not the tree before the list or what is printed after it" $
       failedReports
@@ -67,6 +63,6 @@ spec =
         , ""
         , "CANTON_TOKEN is not set; the live test returns early"
         ]
-        `shouldBe` [ reportOf ["     Error: connect ECONNREFUSED 127.0.0.1:3975", ""]
-                   , reportOf ["", "      AssertionError [ERR_ASSERTION]: 2 == 3"]
+        `shouldBe` [ ofOne ["     Error: connect ECONNREFUSED 127.0.0.1:3975", ""]
+                   , ofOne ["", "      AssertionError [ERR_ASSERTION]: 2 == 3"]
                    ]
