@@ -14,7 +14,7 @@ import Control.Monad (unless, when)
 import Data.Aeson (FromJSON)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
@@ -291,13 +291,11 @@ putComment gh issue given body what = do
 
 -- | As 'putComment', but GitHub's error is the answer and does not stop the job.
 tryComment :: GitHub -> Int -> CommentWrite -> Text -> IO (Either GhError Text)
-tryComment gh issue write what = do
-  answer <- case commentWriteId write of
-    Just ident -> editComment gh ident (commentWriteBody write)
-    Nothing -> createComment gh issue (commentWriteBody write)
-  pure (line <$> answer)
+tryComment gh issue write what = case commentWriteId write of
+  Just ident -> fmap (line "edited") <$> editComment gh ident (commentWriteBody write)
+  Nothing -> fmap (line "posted") <$> createComment gh issue (commentWriteBody write)
   where
-    line found = what <> ": " <> (if isNothing (commentWriteId write) then "posted" else "edited") <> " comment " <> T.pack (show (commentId found))
+    line done found = what <> ": " <> done <> " comment " <> T.pack (show (commentId found))
 
 -- | Add a reaction, or say in the record why it was not added. A reaction
 -- that fails stops nothing.
