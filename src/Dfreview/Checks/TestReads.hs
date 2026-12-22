@@ -54,13 +54,16 @@ testsVerdict rules target skips@((_, first, _) : _) =
   where
     names = nubOrd [name | (name, _, _) <- skips]
     tests = nubOrd [(path, test) | (_, path, test) <- skips]
-    them = if length names > 1 then "them" else "it"
+    several = length names > 1
+    them = if several then "them" else "it"
     shown = if targetGuessed target then foldedDetail else findingDetail
     detail = fromMaybe inAll (find ((<= shown) . T.length) [byFile True, byFile False])
     byFile named = T.intercalate "; " (map (testsOf named) names) <> notGiven
-    inAll = sentenceList names <> (if length names > 1 then " are" else " is") <> " needed by " <> plural (length tests) "test" <> " in " <> plural (length (nubOrd (map fst tests))) "file" <> notGiven
+    inAll = sentenceList names <> (if several then " are" else " is") <> " needed by " <> plural (length tests) "test" <> " in " <> plural (length (nubOrd (map fst tests))) "file" <> notGiven
     notGiven = ", and neither the README nor the delivery report names " <> them <> ". Without " <> them <> (if length tests == 1 then " the test skips or stops early, so a reader who follows those docs does not run it." else " they skip or stop early, so a reader who follows those docs does not run them.")
-    testsOf named name = name <> " is needed by " <> T.intercalate " and " [plural (length found) "test" <> " of " <> T.pack path <> (if named then " (" <> T.intercalate ", " found <> ")" else "") | path <- nubOrd [path | (other, path, _) <- skips, other == name], let found = [test | (other, path', test) <- skips, other == name, path' == path]]
+    testsOf named name = name <> " is needed by " <> T.intercalate " and " [plural (length found) "test" <> " of " <> T.pack path <> (if named then " (" <> T.intercalate ", " found <> ")" else "") | path <- nubOrd (map fst needing), let found = [test | (path', test) <- needing, path' == path]]
+      where
+        needing = [(path, test) | (other, path, test) <- skips, other == name]
 
 -- | The language of a file whose tests are read: Rust, JavaScript or
 -- TypeScript, a Go test file, or a Python file of tests.
@@ -73,7 +76,7 @@ languageOf path
   | otherwise = Nothing
   where
     name = takeFileName path
-    pythonTests = "test_" `isPrefixOf` name || "_test.py" `isSuffixOf` name || any (`elem` ["test", "tests"]) (splitDirectories path)
+    pythonTests = "test_" `isPrefixOf` name || "_test.py" `isSuffixOf` name || any (\folder -> folder == "test" || folder == "tests") (splitDirectories path)
 
 -- | Each name a test of a file skips or stops early without, with the
 -- test's name: the test reads the name, and a line of the read's
@@ -151,7 +154,7 @@ statements language indexed unit = parted (drop 1 bounds) (codeLines language in
 -- | Whether the statement of line k, or the next, holds a line that stops
 -- the function, given its statements.
 holds :: [[(Int, Text)]] -> (Text -> Bool) -> Int -> Bool
-holds parts stopping k = any (any (stopping . snd)) (take 2 (drop (length (takeWhile (notElem k . map fst) parts)) parts))
+holds parts stopping k = any (any (stopping . snd)) (take 2 (dropWhile (notElem k . map fst) parts))
 
 -- | The lines but for the comments, each with its number.
 codeLines :: Language -> [(Int, (Int, Text))] -> [(Int, Text)]

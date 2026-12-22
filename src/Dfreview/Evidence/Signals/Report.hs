@@ -261,7 +261,7 @@ testFilePattern = regexI ("`[^`]*(?:" <> regexSource testPath <> ")[^`]*`")
 -- line of a README that says the work is still to come.
 docsMatch :: Facts -> Answer
 docsMatch facts
-  | failedOf facts "MS-NAMES" = No (maybe "" checkDetail (firstCheckOf (filter ((== Fail) . checkStatus) (checksOf facts "MS-NAMES"))))
+  | (failed : _) <- filter ((== Fail) . checkStatus) (checksOf facts "MS-NAMES") = No (checkDetail failed)
   | not (null stale) = No ("The README says, on line " <> T.intercalate "; on line " stale <> ", that the work is still to come.")
   | any unverified (checksOf facts "MS-NAMES") = CannotTell
   | otherwise = Yes "a README with no stale status line"

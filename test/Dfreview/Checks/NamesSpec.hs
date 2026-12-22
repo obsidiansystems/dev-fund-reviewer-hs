@@ -4,7 +4,7 @@ module Dfreview.Checks.NamesSpec (spec) where
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Names (assignedNames, firstReads, holdsWord, namesVerdict, settingNames, undocumented, unreadVerdict)
+import Dfreview.Checks.Names (Readme (..), assignedNames, firstReads, holdsWord, namesVerdict, settingNames, undocumented, unreadVerdict)
 import Dfreview.Config.Rules (Rule (..))
 import Dfreview.Types.Check (Check (..), Severity (..))
 import Dfreview.Types.Milestone (Target (..))
@@ -68,7 +68,7 @@ spec = do
   describe "unreadVerdict" $ do
     let rules = Map.singleton "MS-NAMES" (Rule{ruleId = "MS-NAMES", ruleSeverity = Major, ruleTitle = "Settings"})
         sdk = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
-        verdict envReads = unreadVerdict rules sdk "README.md" "# SDK\n\nLive tests read `CANTON_TEST_ENDPOINT` / `CANTON_TEST_TOKEN_URL` / `PARTY` / `LICENSING_PKG`.\n" envReads
+        verdict envReads = unreadVerdict rules sdk (Readme "README.md" "# SDK\n\nLive tests read `CANTON_TEST_ENDPOINT` / `CANTON_TEST_TOKEN_URL` / `PARTY` / `LICENSING_PKG`.\n") envReads
 
     it "gives the README's line and the prefix with which the code reads each of the names it does not, or the names it reads in their place, and keeps the rule's severity" $ do
       let unread = [("PARTY", Nothing), ("LICENSING_PKG", Nothing)]
@@ -85,11 +85,11 @@ spec = do
                    ]
 
     it "ends the names the code reads in place of the others with how many more there are, where no one prefix gives them all" $
-      map checkDetail (unreadVerdict rules sdk "README.md" "# SDK\n\nSet `CLIENT_ID` / `CLIENT_SECRET` / `PARTY` / `LICENSING_PKG`.\n" ["CANTON_TEST_CLIENT_ID", "CANTON_TEST_ADMIN_CLIENT_ID", "CANTON_TEST_CLIENT_SECRET", "CANTON_TEST_ADMIN_CLIENT_SECRET", "CANTON_TEST_PARTY"] [("CLIENT_ID", Nothing), ("CLIENT_SECRET", Nothing), ("PARTY", Nothing), ("LICENSING_PKG", Nothing)])
+      map checkDetail (unreadVerdict rules sdk (Readme "README.md" "# SDK\n\nSet `CLIENT_ID` / `CLIENT_SECRET` / `PARTY` / `LICENSING_PKG`.\n") ["CANTON_TEST_CLIENT_ID", "CANTON_TEST_ADMIN_CLIENT_ID", "CANTON_TEST_CLIENT_SECRET", "CANTON_TEST_ADMIN_CLIENT_SECRET", "CANTON_TEST_PARTY"] [("CLIENT_ID", Nothing), ("CLIENT_SECRET", Nothing), ("PARTY", Nothing), ("LICENSING_PKG", Nothing)])
         `shouldBe` ["README.md line 3 tells users to set CLIENT_ID, CLIENT_SECRET, PARTY and LICENSING_PKG, which the delivered code does not name; it reads CANTON_TEST_CLIENT_ID, CANTON_TEST_ADMIN_CLIENT_ID, CANTON_TEST_CLIENT_SECRET and 2 more."]
 
     it "gives the line of each setting the code does not name, where they are on more than one" $
-      map checkDetail (unreadVerdict rules sdk "README.md" "# Adapters\n\n```\nETHEREUM_RPC=\"...\"\nBSC_RPC=\"...\"\nPOLYGON_RPC=\"...\"\n```\n" [] [("ETHEREUM_RPC", Just "utils/rpc.js"), ("BSC_RPC", Nothing), ("POLYGON_RPC", Nothing)])
+      map checkDetail (unreadVerdict rules sdk (Readme "README.md" "# Adapters\n\n```\nETHEREUM_RPC=\"...\"\nBSC_RPC=\"...\"\nPOLYGON_RPC=\"...\"\n```\n") [] [("ETHEREUM_RPC", Just "utils/rpc.js"), ("BSC_RPC", Nothing), ("POLYGON_RPC", Nothing)])
         `shouldBe` [ "README.md tells users to set BSC_RPC (line 5) and POLYGON_RPC (line 6), which the delivered code does not name."
                    , "The README's other settings are read by the code: ETHEREUM_RPC in utils/rpc.js."
                    ]

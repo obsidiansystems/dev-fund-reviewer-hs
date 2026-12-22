@@ -3,13 +3,13 @@
 -- commit, and the names the delivered tests need, against the report and
 -- the README. The extraction is pure; the check reads the README and
 -- searches the delivered files.
-module Dfreview.Checks.Names (settingNames, assignedNames, holdsWord, firstReads, undocumented, namesVerdict, reportVerdict, unreadVerdict, nameChecks) where
+module Dfreview.Checks.Names (Readme (..), settingNames, assignedNames, holdsWord, firstReads, undocumented, namesVerdict, reportVerdict, unreadVerdict, nameChecks) where
 
 import Control.Monad (foldM)
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (find, inits, isPrefixOf, sort, sortOn)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, fromMaybe, listToMaybe, maybeToList)
+import Data.Maybe (catMaybes, fromMaybe, isNothing, listToMaybe, maybeToList)
 import Data.Ord (Down (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -25,6 +25,12 @@ import Dfreview.Text (plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..), foldedDetail)
 import Dfreview.Types.Milestone (Target (..))
 import Dfreview.Workspace (workspaceRead)
+
+-- | The root README of a delivered repository.
+data Readme = Readme
+  { readmePath :: FilePath
+  , readmeText :: Text
+  }
 
 -- | The environment variable names a README tells users to set: those it
 -- gives a value or exports ('assignedNames'), and a name alone in a code
@@ -247,19 +253,18 @@ nameChecks input = do
           code = filter isCodePath files
       readme <- case find isReadme files of
         Nothing -> pure Nothing
-        Just path -> fmap (path,) <$> readPath path
-      let names = maybe [] (settingNames . snd) readme
+        Just path -> fmap (Readme path) <$> readPath path
+      let names = maybe [] (settingNames . readmeText) readme
       settings <- firstReads readPath code names
       hits <- firstReads readPath code asked
       skips <- testSkips readPath code
-      let unread = [name | (name, Nothing) <- settings]
-      envReads <- if null unread then pure [] else concat <$> mapM (fmap (maybe [] (filter (not . matches toolchain) . envNames)) . readPath) code
-      let needed (name, _, _) = undocumented (report : maybeToList (snd <$> readme)) (names <> asked) name
-          readmeChecks = case readme of
-            Just (path, text) | not (null unread) -> unreadVerdict rules target path text envReads settings
-            _ -> namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings]
-          checks = readmeChecks <> testsVerdict rules target (filter needed skips)
-      pure (checks, [(name, (\path -> T.pack path <> " of " <> repo) <$> found) | (name, found) <- hits])
+      readmeChecks <- case readme of
+        Just given | any (isNothing . snd) settings -> do
+          envReads <- concat <$> mapM (fmap (maybe [] (filter (not . matches toolchain) . envNames)) . readPath) code
+          pure (unreadVerdict rules target given envReads settings)
+        _ -> pure (namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings])
+      let needed (name, _, _) = undocumented (report : maybeToList (readmeText <$> readme)) (names <> asked) name
+      pure (readmeChecks <> testsVerdict rules target (filter needed skips), [(name, (\path -> T.pack path <> " of " <> repo) <$> found) | (name, found) <- hits])
 
 -- | Each name with the first of the files that holds it as a whole word,
 -- a file that is no test before a test, which may hold it only to check it,
@@ -354,17 +359,17 @@ readByCode whose found = fromMaybe inFiles (find ((<= foldedDetail) . T.length) 
     inFiles = lead <> ", in " <> plural (length files) "file" <> "."
 
 -- | The checks of the settings a README tells users to set when the
--- delivered code does not name some of them, given the README's path and
--- text, the names the code reads from the environment, and each setting
--- with the first file of the code that holds it. The finding names the
--- README's first line that holds each unread one. Where the code reads each
--- of them with one prefix, as @CANTON_TEST_PARTY@ for @PARTY@, it names
--- that prefix; otherwise it names up to three names the code reads that
--- end in an underscore and one of them, and how many more there are. The
--- other settings pass beside it with the files that hold them
--- ('readByCode'), so that a reader can see a hit in a comment.
-unreadVerdict :: Rules -> Target -> FilePath -> Text -> [Text] -> [(Text, Maybe FilePath)] -> [Check]
-unreadVerdict rules target path text envReads settings =
+-- delivered code does not name some of them, given the README, the names
+-- the code reads from the environment, and each setting with the first
+-- file of the code that holds it. The finding names the README's first
+-- line that holds each unread one. Where the code reads each of them with
+-- one prefix, as @CANTON_TEST_PARTY@ for @PARTY@, it names that prefix;
+-- otherwise it names up to three names the code reads that end in an
+-- underscore and one of them, and how many more there are. The other
+-- settings pass beside it with the files that hold them ('readByCode'),
+-- so that a reader can see a hit in a comment.
+unreadVerdict :: Rules -> Target -> Readme -> [Text] -> [(Text, Maybe FilePath)] -> [Check]
+unreadVerdict rules target (Readme path text) envReads settings =
   finding{checkUrl = Just url}
     : [check rules "MS-NAMES" Pass (targetRepo target <> ": README settings the code reads") (readByCode "The README's other" found) | not (null found)]
   where
