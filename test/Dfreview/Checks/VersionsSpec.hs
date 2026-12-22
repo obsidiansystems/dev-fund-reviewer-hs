@@ -73,6 +73,9 @@ spec = do
     it "leaves unverified a promise npm met only after the report when the report links a release at that version" $
       checkStatus (promisedVerdict Map.empty (onDay 2026 7 31) ["@acme/sdk@1.0.0"] ("@acme/sdk", "1.0") (Right [Published "1.0.0" (onDay 2026 8 19)]))
         `shouldBe` Unverified
+    it "takes a linked release tagged v1.0 for a promise of 1.0.0, and no pre-release tag" $
+      map (\tag -> checkStatus (promisedVerdict Map.empty (onDay 2026 7 31) [tag] ("@acme/sdk", "1.0.0") (Right []))) ["v1.0", "v1.0.0-rc.1"]
+        `shouldBe` [Unverified, Fail]
     it "makes a late release a minor finding, and a version never published one of the rule's own severity, marked absent" $ do
       let found = map (promisedVerdict (Map.singleton "MS-VERSION" versionRule) (onDay 2026 7 31) [] ("@acme/sdk", "1.0") . Right) [[Published "1.0.0" (onDay 2026 8 19)], []]
       map checkSeverity found `shouldBe` [Minor, Major]

@@ -193,10 +193,11 @@ promisedVerdict rules reportAt released (name, version) = \case
 
 -- | Whether a version meets a promised one: the same major version, and
 -- the promised release or a later one in it, so that 2.0.3 and 2.1.0 meet
--- a promise of 2.0. A pre-release such as 2.0.0-rc.1 meets none.
+-- a promise of 2.0, and 2.0 one of 2.0.0. Neither a pre-release such as
+-- 2.0.0-rc.1 nor a major version alone meets any.
 meets :: Text -> Text -> Bool
 meets promise version = case (numbers promise, numbers version) of
-  (major : rest, major' : rest') -> major == major' && rest' >= rest && not ("-" `T.isInfixOf` version)
+  (major : rest, major' : rest'@(_ : _)) -> major == major' && rest' <> repeat 0 >= rest && not ("-" `T.isInfixOf` version)
   _ -> False
   where
     numbers :: Text -> [Int]
