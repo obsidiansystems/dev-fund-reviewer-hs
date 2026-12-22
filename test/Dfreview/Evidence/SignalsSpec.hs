@@ -184,8 +184,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
 
     it "asks no URL of a milestone whose criteria put it on LocalNet alone" $
-      deploymentUrl "The dashboard is deployed on LocalNet." ""
-        `shouldBe` CannotTell
+      filter ((/= CannotTell) . (`deploymentUrl` "")) ["The dashboard is deployed on LocalNet.", "The dashboard is deployed on a Canton Local Net."]
+        `shouldBe` []
 
     it "finds the deployment a report links where the criteria also name LocalNet" $
       deploymentUrl "Deploy the explorer to DevNet; run its tests on LocalNet." "Live on DevNet: https://explorer.acme.io"

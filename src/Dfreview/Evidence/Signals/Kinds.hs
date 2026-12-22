@@ -121,7 +121,7 @@ deploymentUrl facts
 
 -- | The criteria name LocalNet.
 localNetPattern :: Regex
-localNetPattern = regexI "\\blocalnet\\b"
+localNetPattern = regexI "\\blocal ?net\\b"
 
 -- | The criteria say a deployment.
 deployedPattern :: Regex
