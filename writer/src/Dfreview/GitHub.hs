@@ -147,10 +147,11 @@ retrying report waits status send = case waits of
 -- again.
 connectionFailure :: SomeException -> Maybe Text
 connectionFailure failure
-  | Just (Client.HttpExceptionRequest _ why) <- fromException failure, broken why = Just (failureLine failure)
-  | Just (_ :: IOException) <- fromException failure = Just (failureLine failure)
+  | Just (Client.HttpExceptionRequest _ why) <- fromException failure, broken why = reason
+  | Just (_ :: IOException) <- fromException failure = reason
   | otherwise = Nothing
   where
+    reason = Just (failureLine failure)
     broken = \case
       Client.ConnectionTimeout -> True
       Client.ConnectionFailure _ -> True
