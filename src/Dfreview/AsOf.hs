@@ -31,7 +31,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.Config (fundRepo)
 import Dfreview.GitHub (Comment (..), GhError, GitHub, Issue (..), describeError, ghGraphql)
-import Dfreview.Text (plural)
+import Dfreview.Text (plural, wasWere)
 import System.IO (hPutStrLn, stderr)
 
 -- | One revision of a comment, as GraphQL lists it. The first is the text
@@ -78,7 +78,7 @@ asOfCutoff gh (Just cutoff) comments = do
     missingNote n =
       plural n "comment"
         <> " edited after the cutoff "
-        <> (if n == 1 then "was" else "were")
+        <> wasWere n
         <> " left out, because "
         <> (if n == 1 then "its" else "their")
         <> " text at the cutoff could not be read."

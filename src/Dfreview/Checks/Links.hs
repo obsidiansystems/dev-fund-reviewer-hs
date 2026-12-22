@@ -25,7 +25,7 @@ import Dfreview.Http (Response (..), escapedPart, httpGet)
 import Dfreview.Markdown (Link (..), lineOfLink, links, ownText)
 import Dfreview.Regex (Regex, matches, regexI)
 import Dfreview.Registry (versionHistory)
-import Dfreview.Text (day, plural)
+import Dfreview.Text (day, plural, wasWere)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), reportTime)
@@ -327,7 +327,7 @@ notChecked input overLimit late =
 -- read limit, the time for links or both left them out.
 notCheckedDetail :: Int -> Int -> Text
 notCheckedDetail overLimit late =
-  plural leftOut "link" <> " of the delivery report " <> (if leftOut == 1 then "was" else "were") <> " not checked, past " <> why <> "."
+  plural leftOut "link" <> " of the delivery report " <> wasWere leftOut <> " not checked, past " <> why <> "."
   where
     leftOut = overLimit + late
     why
