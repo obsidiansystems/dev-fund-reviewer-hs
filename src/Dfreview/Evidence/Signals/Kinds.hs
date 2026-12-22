@@ -142,7 +142,7 @@ deploymentLinks text =
   , Just line <- [lineRange (linkLine link) (linkLine link) text]
   , matches deployedWordPattern line
   , isWeb url
-  , not (any (`matches` url) [notDeployedPattern, videoPattern, docsHostPattern, docsSitePattern])
+  , not (any (`matches` url) [notDeployedPattern, videoPattern, docsHostPattern, docsPathPattern])
   , not (matches guidePattern (linkLabel link))
   ]
 

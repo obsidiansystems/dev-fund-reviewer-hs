@@ -349,7 +349,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` Yes "the deployment at https://demo.acme.org"
 
     it "takes no video, docs, guide or code host for the deployment" $
-      filter (isYes . deploymentUrl "The dApp is deployed.") ["Demo video: https://youtu.be/abc123", "Live docs: https://acme.github.io/sdk", "Live docs: https://acme.mintlify.app", "[Demo notes](https://docs.google.com/document/d/1)", "Live demo: [quick start](https://acme.io/start)", "Live: [the packages' READMEs](https://acme.io/packages)", "Deployed code: https://github.com/acme/dapp", "Deployed code: https://gitlab.com/acme/dapp"]
+      filter (isYes . deploymentUrl "The dApp is deployed.") ["Demo video: https://youtu.be/abc123", "Live docs: https://acme.github.io/sdk", "Live docs: https://acme.mintlify.app", "[Demo notes](https://docs.google.com/document/d/1)", "Live demo: [quick start](https://acme.io/start)", "Live: [the packages' READMEs](https://acme.io/packages)", "Live: [the portal](https://acme.io/docs)", "Deployed code: https://github.com/acme/dapp", "Deployed code: https://gitlab.com/acme/dapp"]
         `shouldBe` []
 
     it "takes no registry, no site of the Fund or the network, no relative link and no link its line does not call live" $
