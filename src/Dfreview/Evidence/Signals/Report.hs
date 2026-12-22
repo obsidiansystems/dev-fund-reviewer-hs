@@ -21,11 +21,11 @@ import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (linkCitations)
-import Dfreview.Checks.Usage (splitSentences)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Markdown (Link (..), links)
+import Dfreview.Markdown (Link (..), Seen (..), links)
 import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI)
 import Dfreview.Spec.Page (Line (..), classify, lineAt, lineCount, pageOf)
+import Dfreview.Spec.Sentences (sentences)
 import Dfreview.Text (cut, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..))
@@ -330,11 +330,12 @@ docsMatch facts
       ]
 
 -- | Each sentence of a README with the line it starts on, its lines told
--- apart by "Dfreview.Spec.Page". A paragraph or a list item is read with
--- the lines it wraps onto as one text, without the marks of a quote, so
--- that a sentence wrapped over lines is read whole. A heading and a line
--- of a table are each read alone. Fenced code and what a reader does not
--- see are not read.
+-- apart by "Dfreview.Spec.Page" and its sentences by
+-- "Dfreview.Spec.Sentences". A paragraph or a list item is read with the
+-- lines it wraps onto as one text, without the marks of a quote, so that
+-- a sentence wrapped over lines is read whole. A heading and a line of a
+-- table are each read alone. Fenced code and what a reader does not see
+-- are not read.
 readmeSentences :: Text -> [(Int, Text)]
 readmeSentences readme = concatMap sentencesOf (blocks [1 .. lineCount page])
   where
@@ -357,10 +358,11 @@ readmeSentences readme = concatMap sentencesOf (blocks [1 .. lineCount page])
       | T.all (`elem` ("=-" :: String)) (T.strip (lineAt page n)) = Blank
       | otherwise = classify page n
     -- each sentence with the line its first word is on
-    sentencesOf block = [(n, sentence) | ((n, _) : _, sentence) <- zip (scanl afterWords numbered sentences) sentences]
+    sentencesOf block = [(n, sentence) | ((n, _) : _, sentence) <- zip (scanl afterWords numbered found) found]
       where
         numbered = [(n, word) | n <- block, word <- T.words (lineAt page n)]
-        sentences = splitSentences (T.unwords (map snd numbered))
+        text = T.unwords (map snd numbered)
+        found = sentences Seen{seenText = text, seenMasked = text}
         afterWords left sentence = drop (length (T.words sentence)) left
 
 -- | Words that say the work is still to come.

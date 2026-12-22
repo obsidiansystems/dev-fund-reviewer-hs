@@ -276,9 +276,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       map readme ["The npm package is coming soon.", "TODO: publish on PyPI.", "The crate is not yet on crates.io.", "The SDK is not yet released.", "Milestone 2 is work in progress.", "The wallet is not yet on MainNet.", "The faucet is not yet on TestNet."]
         `shouldSatisfy` all (noWith "The README still says the work is to come, on line 1")
 
-    it "quotes the sentence of a long line that says the release is still to come" $
+    it "quotes the sentence of a long line that says the release is still to come" $ do
       readme "> **Status: Milestone 1 code-complete.** Every deliverable is verified. The remaining step before the submission is the first crates.io release."
         `shouldBe` No "The README still says the work is to come, on line 1: \"The remaining step before the submission is the first crates.io release.\"."
+      readme "The npm package, e.g. for Node 22, is not yet out." `shouldSatisfy` noWith "on line 1: \"The npm package, e.g. for Node 22, is not yet out.\""
+      readme "**Remaining work.** The guides cover the whole milestone." `shouldBe` Yes "a README with no stale status line"
 
     it "reads a sentence wrapped over lines, also in a quote or a list item, whole and from the line it starts on, and no heading, code fence or list item into another" $ do
       readme "The SDK is ready.\nThe crates.io release is\nnot yet out." `shouldSatisfy` noWith "on line 2: \"The crates.io release is not yet out.\""
