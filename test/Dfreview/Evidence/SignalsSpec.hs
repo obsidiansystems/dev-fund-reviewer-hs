@@ -151,6 +151,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "gives the failed MS-NAMES check as the reason, not a passing one before it" $
       signal SignalDocsMatch (factsOf (reviewOf [] "" []) [check Map.empty "MS-NAMES" Pass "acme/sdk" "The README's settings are read by the code: LEDGER_URL in src/config.rs.", check Map.empty "MS-NAMES" Fail "acme/cli" "The README tells users to set LEDGER_TOKEN, which the delivered code does not read."])
         `shouldBe` No "The README tells users to set LEDGER_TOKEN, which the delivered code does not read."
+
+  describe "the signal that the report says where the tests run or what they cover" $
+    it "finds a test file the report names by its path, also one under __tests__ or named test_*.py, and not a file with only a part of the word in its path" $
+      [signal SignalTestsExplained (factsOf (reviewOf [] ("See `" <> path <> "`.") []) []) | path <- ["src/__tests__/env.ts", "src/test_ledger.py", "src/latest/env.ts"]]
+        `shouldBe` [Yes "test files by name", Yes "test files by name", No "The report does not say what the tests cover or where they run."]
   where
     isYes = \case
       Yes _ -> True

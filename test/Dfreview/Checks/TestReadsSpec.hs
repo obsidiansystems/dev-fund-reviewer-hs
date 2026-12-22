@@ -21,7 +21,7 @@ spec = do
   describe "testSkips" $
     it "gives each name with its file, line and test, and passes over a file of another language and one that cannot be read" $
       testSkips (pure . (`lookup` [("scripts/live.sh", scriptSuite), ("test/ledger.test.ts", scriptSuite)])) ["scripts/live.sh", "tests/gone.rs", "test/ledger.test.ts"]
-        `shouldReturn` [("LEDGER_URL", ("test/ledger.test.ts", 2), "reads the ledger")]
+        `shouldReturn` [("LEDGER_URL", ("test/ledger.test.ts", 3), "reads the ledger")]
   describe "testsVerdict" $ do
     it "leads with the name the tests need, links the line of its first read at the delivered commit and keeps the rule's severity" $ do
       let found = testsVerdict rules sdk [("CANTON_TEST_JSON_ENDPOINT", ("crates/canton-ledger/tests/live.rs", line), test) | (line, test) <- [(3, "json_transport_version_and_ledger_end"), (14, "json_bad_token_is_an_http_error")]]
@@ -49,9 +49,9 @@ skippingSpec = do
   it "finds a Rust test that returns early without a name, by the line that reads it, and not one that reads a name it can do without" $
     skippingTests "crates/canton-ledger/tests/live.rs" liveSuite
       `shouldBe` [("CANTON_TEST_JSON_ENDPOINT", 3, "json_transport_version_and_ledger_end")]
-  it "reads a Go test that skips, a Python test marked to skip and a TypeScript test that returns early" $
+  it "reads a method of a Go suite that returns, an async Python test that skips with a reason and a TypeScript test that returns null, each name once and none in a comment" $
     map (uncurry skippingTests) [("ledger_test.go", goSuite), ("tests/test_ledger.py", pythonSuite), ("test/ledger.test.ts", scriptSuite)]
-      `shouldBe` [[("LEDGER_URL", 2, "TestLedger")], [("LEDGER_URL", 6, "test_ledger")], [("LEDGER_URL", 2, "reads the ledger")]]
+      `shouldBe` [[("LEDGER_URL", 2, "TestLedger")], [("LEDGER_URL", 8, "test_ledger")], [("LEDGER_URL", 3, "reads the ledger")]]
   it "reads a Rust test under two attributes that returns a unit result, and neither a read in a comment nor one in a function that is no test" $
     skippingTests "tests/live.rs" "#[tokio::test]\n#[ignore]\nasync fn reads_the_ledger() -> Result<(), Error> {\n    // env::var(\"LEDGER_TOKEN\")\n    let Ok(url) = env::var(\"LEDGER_URL\") else { return Ok(()) };\n    read(&url).await\n}\n\nfn party() -> Option<String> {\n    let Ok(party) = env::var(\"LEDGER_PARTY\") else { return None };\n    Some(party)\n}\n"
       `shouldBe` [("LEDGER_URL", 5, "reads_the_ledger")]
@@ -90,10 +90,10 @@ liveSuite =
 
 goSuite :: Text
 goSuite =
-  "func TestLedger(t *testing.T) {\n\
+  "func (s *LedgerSuite) TestLedger() {\n\
   \\turl := os.Getenv(\"LEDGER_URL\")\n\
   \\tif url == \"\" {\n\
-  \\t\tt.Skip(\"set LEDGER_URL\")\n\
+  \\t\treturn\n\
   \\t}\n\
   \}\n"
 
@@ -104,14 +104,17 @@ pythonSuite =
   \import pytest\n\
   \\n\
   \\n\
-  \@pytest.mark.skipif(not os.getenv(\"LEDGER_URL\"), reason=\"no ledger\")\n\
-  \def test_ledger():\n\
+  \async def test_ledger():\n\
+  \    # os.environ[\"LEDGER_TOKEN\"]\n\
+  \    if not os.getenv(\"LEDGER_URL\"):\n\
+  \        pytest.skip(reason=\"no ledger\")\n\
   \    assert read(os.environ[\"LEDGER_URL\"])\n"
 
 scriptSuite :: Text
 scriptSuite =
-  "it(\"reads the ledger\", async () => {\n\
-  \  const url = process.env.LEDGER_URL;\n\
-  \  if (!url) return;\n\
-  \  expect(await read(url)).toBe(true);\n\
+  "test(\"reads the ledger\", async () => {\n\
+  \  /* process.env.LEDGER_TOKEN */\n\
+  \  if (!process.env.LEDGER_URL) return null;\n\
+  \  if (!(await isUp(process.env.LEDGER_URL))) return null;\n\
+  \  expect(await read(process.env.LEDGER_URL)).toBe(true);\n\
   \});\n"

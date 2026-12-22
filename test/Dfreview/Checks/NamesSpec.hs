@@ -99,10 +99,10 @@ spec = do
       map checkDetail (unreadVerdict rules sdk (Readme "README.md" "# SDK\n\nSet `CLIENT_ID` / `CLIENT_SECRET` / `PARTY` / `LICENSING_PKG`.\n") ["CANTON_TEST_CLIENT_ID", "CANTON_TEST_ADMIN_CLIENT_ID", "CANTON_TEST_CLIENT_SECRET", "CANTON_TEST_ADMIN_CLIENT_SECRET", "CANTON_TEST_PARTY"] [("CLIENT_ID", Nothing), ("CLIENT_SECRET", Nothing), ("PARTY", Nothing), ("LICENSING_PKG", Nothing)])
         `shouldBe` ["README.md line 3 tells users to set CLIENT_ID, CLIENT_SECRET, PARTY and LICENSING_PKG, which the delivered code does not name; it reads CANTON_TEST_CLIENT_ID, CANTON_TEST_ADMIN_CLIENT_ID, CANTON_TEST_CLIENT_SECRET and 2 more."]
 
-    it "gives the line of each setting the code does not name, where they are on more than one" $
-      map checkDetail (unreadVerdict rules sdk (Readme "README.md" "# Adapters\n\n```\nETHEREUM_RPC=\"...\"\nBSC_RPC=\"...\"\nPOLYGON_RPC=\"...\"\n```\n") [] [("ETHEREUM_RPC", Just "utils/rpc.js"), ("BSC_RPC", Nothing), ("POLYGON_RPC", Nothing)])
-        `shouldBe` [ "README.md tells users to set BSC_RPC (line 5) and POLYGON_RPC (line 6), which the delivered code does not name."
-                   , "The README's other settings are read by the code: ETHEREUM_RPC in utils/rpc.js."
+    it "gives the line of each setting the code does not name, where they are on more than one, and links the first of these lines" $
+      map (\c -> (checkDetail c, checkUrl c)) (unreadVerdict rules sdk (Readme "README.md" "# Adapters\n\n```\nETHEREUM_RPC=\"...\"\nBSC_RPC=\"...\"\nPOLYGON_RPC=\"...\"\n```\n") [] [("ETHEREUM_RPC", Just "utils/rpc.js"), ("POLYGON_RPC", Nothing), ("BSC_RPC", Nothing)])
+        `shouldBe` [ ("README.md tells users to set POLYGON_RPC (line 6) and BSC_RPC (line 5), which the delivered code does not name.", Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md#L5")
+                   , ("The README's other settings are read by the code: ETHEREUM_RPC in utils/rpc.js.", Nothing)
                    ]
 
     it "gives no line for a setting that no line of the README holds as a word" $
