@@ -92,12 +92,12 @@ spec = do
       map citedRefName (citedRefs "acme/sdk" [] "The SDK at https://github.com/acme/sdk runs against Canton v3.5.7, --Splice v0.4.0 and Élan v2.0.0. In v1.2.0 it is tagged.")
         `shouldBe` ["v1.2.0"]
 
-    it "takes a version after the first word of a heading, a nested list item, a ticked box, a line in bold and a sentence in bold" $
-      map (\line -> map citedRefName (citedRefs "acme/sdk" [] (line <> "\n\nhttps://github.com/acme/sdk"))) ["## Release v1.2.0", "  - Released v1.2.0", "1) Released v1.2.0", "- [x] Released v1.2.0", "**Release v1.2.0**", "It is out. **Release v1.2.0** is tagged."]
-        `shouldBe` replicate 6 ["v1.2.0"]
+    it "takes a version after the first word of a heading, a nested list item, a ticked box, a table row, a line in bold, a sentence in bold and a sentence after a question mark" $
+      map (\line -> map citedRefName (citedRefs "acme/sdk" [] (line <> "\n\nhttps://github.com/acme/sdk"))) ["## Release v1.2.0", "  - Released v1.2.0", "1) Released v1.2.0", "- [x] Released v1.2.0", "| Release v1.2.0 | out |", "**Release v1.2.0**", "It is out. **Release v1.2.0** is tagged.", "Is it out? Release v1.2.0 is."]
+        `shouldBe` replicate 8 ["v1.2.0"]
 
-    -- Ten seconds is far above what one walk over the text takes, and far
-    -- below what a walk from each line or each capital to the last would take.
+    -- Ten seconds is far above what one walk over the text takes, and below
+    -- what a walk from each line or each capital to the last would take.
     it "reads a version below thirty thousand blank lines, and after a word of two hundred thousand capitals and dots, in a time that grows with the text" $
       forM_ [T.replicate 30000 "\n", T.replicate 100000 "A." <> " "] $ \before ->
         timeout 10000000 (evaluate (length (citedRefs "acme/sdk" [] (before <> "https://github.com/acme/sdk is tagged v1.2.0.")))) `shouldReturn` Just 1
@@ -142,7 +142,7 @@ spec = do
     it "takes a version after the first word of a line, a heading, a list item or a sentence, which may be any word, as Version in Version 0.4.0" $ do
       let found = [CitedRef "v0.4.0" "version 0.4.0", CitedRef "0.4.0" "version 0.4.0"]
       publishedVersions "acme/kit" "The kit is at https://github.com/acme/kit. Version 0.4.0 of it is published." `shouldBe` found
-      publishedVersions "acme/kit" "The kit at https://github.com/acme/kit is out! Version 0.4.0 is published." `shouldBe` found
+      publishedVersions "acme/kit" "The kit at https://github.com/acme/kit is out! Version 0.4.0 is tagged." `shouldBe` found
       publishedVersions "acme/kit" "The kit is at https://github.com/acme/kit.\n- Released 0.4.0 to npm." `shouldBe` found
       publishedVersions "acme/kit" "## Version 0.4.0\nThe kit at https://github.com/acme/kit is published." `shouldBe` found
 
