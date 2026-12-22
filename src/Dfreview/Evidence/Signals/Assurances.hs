@@ -14,7 +14,8 @@ module Dfreview.Evidence.Signals.Assurances
   , performanceRun
   ) where
 
-import Data.List (find, nub)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts (saysPrivate)
@@ -55,7 +56,7 @@ auditReport facts
       , showsWhat paragraph /= ("" :: Text)
       ]
     showsWhat paragraph
-      | matches (regex "https?://") paragraph = "a paragraph on the audit, with a link"
+      | matches webAddressPattern paragraph = "a paragraph on the audit, with a link"
       | matches (regexI "\\.pdf\\b") paragraph = "a paragraph on the audit, with a PDF"
       | matches findingIdPattern paragraph = "a paragraph on the audit, with findings by ID or severity"
       | otherwise = ""
@@ -84,7 +85,7 @@ adopters facts
     text = allText facts
     hasLinkedAdopters =
       any linked (T.lines text)
-    linked line = any (`matches` unlisted line) [adopterWordsPattern, adopterLabelPattern, usesAfterLinkPattern] && matches (regex "https?://") line
+    linked line = any (`matches` unlisted line) [adopterWordsPattern, adopterLabelPattern, usesAfterLinkPattern] && matches webAddressPattern line
     -- an adopter word that is only one item of a list of other things, on
     -- a line with no use verb, names nobody: "the network surface
     -- (validators, Featured Apps, CC price)"
@@ -144,6 +145,10 @@ useVerbPattern = regexI ("\\b" <> useVerbs)
 useVerbs :: Text
 useVerbs = "(?:uses|use|using|runs|run|running|integrates|integrated|integrating|adopted|adopts|deploys|deployed)\\b"
 
+-- | The start of a web address.
+webAddressPattern :: Regex
+webAddressPattern = regex "https?://"
+
 -- | A link to one comment of an issue.
 commentLinkPattern :: Regex
 commentLinkPattern = regexI "/issues/\\d+#issuecomment-\\d+"
@@ -153,7 +158,7 @@ commentLinkPattern = regexI "/issues/\\d+#issuecomment-\\d+"
 -- or a payout, or on the line right under one. A party ID given alone is
 -- the grantee's own, whatever words stand beside it.
 givesPartyIds :: Text -> Bool
-givesPartyIds text = length (nub (concatMap others (zip ("" : filled) filled))) > 1
+givesPartyIds text = length (nubOrd (concatMap others (zip ("" : filled) filled))) > 1
   where
     -- the lines that are not blank
     filled = filter (not . T.null . T.strip) (T.lines text)
@@ -181,7 +186,7 @@ usageSources facts
     text = allText facts
     claims = map T.strip (allMatches ccAmountPattern text)
     unsourced = [claim | claim <- claims, not (any (lineHasSource claim) (T.lines text))]
-    lineHasSource claim line = claim `T.isInfixOf` line && matches (regex "https?://") line
+    lineHasSource claim line = claim `T.isInfixOf` line && matches webAddressPattern line
 
 -- | An amount in CC, or a part of a tiered payment named.
 partClaimed :: Facts -> Answer
@@ -274,7 +279,7 @@ performanceRun facts
       ]
     showsWhat paragraph
       | Just measure <- firstMatch perfWordsPattern paragraph =
-          if matches (regex "https?://") paragraph
+          if matches webAddressPattern paragraph
             then "a measure of performance (" <> measure <> "), with a link"
             else
               if matches (regex "```") paragraph
