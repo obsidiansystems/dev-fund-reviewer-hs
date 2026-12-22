@@ -50,25 +50,27 @@ spec = do
       notCheckedDetail 0 1 `shouldBe` "1 link of the delivery report was not checked, past the ten minutes the links are given."
       notCheckedDetail 3 2 `shouldBe` "5 links of the delivery report were not checked, past the read limit or the ten minutes the links are given."
   describe "pullVerdict" $ do
+    let verdictOn = pullVerdict (onDay 10)
+        fixedIn = verdictOn "Fixed in [#60](https://github.com/acme/tool/pull/60)."
     it "fails a pull request closed without merging before the report was posted, though its line calls it merged" $
-      fst (pullVerdict (onDay 10) "Merged in [#60](https://github.com/acme/tool/pull/60)." PullClosed (Just (onDay 5))) `shouldBe` Fail
+      fst (verdictOn "Merged in [#60](https://github.com/acme/tool/pull/60)." PullClosed (Just (onDay 5))) `shouldBe` Fail
     it "passes one merged after the report was posted, and says when" $
-      pullVerdict (onDay 10) "Fixed in [#60](https://github.com/acme/tool/pull/60)." PullMerged (Just (onDay 15))
+      fixedIn PullMerged (Just (onDay 15))
         `shouldBe` (Pass, "the pull request is merged, on 2026-10-15, after the report was posted")
     it "passes one merged by the time the report was posted, or at a time GitHub does not give" $
-      map (pullVerdict (onDay 10) "Fixed in [#60](https://github.com/acme/tool/pull/60)." PullMerged) [Just (onDay 10), Nothing]
+      map (fixedIn PullMerged) [Just (onDay 10), Nothing]
         `shouldBe` replicate 2 (Pass, "the pull request is merged")
     it "says of an open one that it is not merged yet" $
-      pullVerdict (onDay 10) "Fixed in [#60](https://github.com/acme/tool/pull/60)." PullOpen Nothing `shouldBe` (Unverified, "not merged yet")
+      fixedIn PullOpen Nothing `shouldBe` (Unverified, "not merged yet")
     it "does not fail one closed after the report was posted, which was open then" $
-      fst (pullVerdict (onDay 10) "Two fixes are open: [#60](https://github.com/acme/tool/pull/60)." PullClosed (Just (onDay 15))) `shouldBe` Unverified
+      fst (verdictOn "Two fixes are open: [#60](https://github.com/acme/tool/pull/60)." PullClosed (Just (onDay 15))) `shouldBe` Unverified
     it "does not fail one closed without merging when GitHub gives no time for the close" $
-      fst (pullVerdict (onDay 10) "Fixed in [#60](https://github.com/acme/tool/pull/60)." PullClosed Nothing) `shouldBe` Unverified
+      fst (fixedIn PullClosed Nothing) `shouldBe` Unverified
     it "passes one closed without merging where its line says so" $
-      fst (pullVerdict (onDay 10) "On [#60](https://github.com/acme/tool/pull/60) the maintainers asked for another source. That PR was closed unmerged." PullClosed (Just (onDay 5)))
+      fst (verdictOn "On [#60](https://github.com/acme/tool/pull/60) the maintainers asked for another source. That PR was closed unmerged." PullClosed (Just (onDay 5)))
         `shouldBe` Pass
     it "reads each word for a close without merging in any letter case, and only as a whole word" $
-      map (\word -> fst (pullVerdict (onDay 10) ("[#60](https://github.com/acme/tool/pull/60) is " <> word <> ".") PullClosed (Just (onDay 10)))) ["Closed", "unmerged", "NOT MERGED", "superseded", "declined", "rejected", "abandoned", "disclosed"]
+      map (\word -> fst (verdictOn ("[#60](https://github.com/acme/tool/pull/60) is " <> word <> ".") PullClosed (Just (onDay 10)))) ["Closed", "unmerged", "NOT MERGED", "superseded", "declined", "rejected", "abandoned", "disclosed"]
         `shouldBe` replicate 7 Pass <> [Fail]
   describe "issueState" $
     it "says whether a cited issue is open, and when it was closed, after the report was posted where it was" $
