@@ -4,7 +4,7 @@
 -- the bot's commit.
 module Dfreview.Post.Render.Header (header) where
 
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (disclaimer)
@@ -56,7 +56,7 @@ reportLine review
   | otherwise = []
   where
     unlinked = checksUnlinked (reviewChecks review)
-    authors = nub (map reportAuthor (contextDelivery (checksContext (reviewChecks review))))
+    authors = nubOrd (map reportAuthor (contextDelivery (checksContext (reviewChecks review))))
     linked = map T.toLower (stateLinked (startState (reviewStart review)))
 
 -- | What was delivered: each delivered repository at its commit, in the

@@ -14,7 +14,8 @@ module Dfreview.Checks.Report
   , toReport
   ) where
 
-import Data.List (nub, sortOn)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (sortOn)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock (diffUTCTime)
@@ -152,7 +153,7 @@ postedReport isGrantee issue comments login =
 -- the oldest report first, and never a bot; none when the set has a report.
 unlinkedAuthors :: (Text -> Bool) -> (Text -> Bool) -> Issue -> [Comment] -> [Text]
 unlinkedAuthors isGrantee isOutside issue comments
-  | null (pickReport isGrantee issue comments) = nub (map reportAuthor (pickReport outside issue comments))
+  | null (pickReport isGrantee issue comments) = nubOrd (map reportAuthor (pickReport outside issue comments))
   | otherwise = []
   where
     outside login = isOutside login && not (isBotAuthor login)
