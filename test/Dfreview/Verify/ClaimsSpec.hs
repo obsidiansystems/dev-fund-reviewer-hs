@@ -479,6 +479,10 @@ spec = do
     it "takes a pull request a listed third party has not merged as the team's word" $ do
       claim <- checkClaim openPullCheck
       claimTrust claim `shouldBe` Grantee
+    it "takes a link to a comment under a listed third party's merged pull request as the team's word" $ do
+      let commentCheck = linkCheck Pass "https://github.com/thirdparty/project/pull/12#issuecomment-5"
+      claim <- expectRight =<< verifyClaim sources facts{factsChecks = [commentCheck]} (CodeCheck (findingId commentCheck))
+      claimTrust claim `shouldBe` Grantee
     it "takes a merged pull request in the delivered repository as the team's word" $ do
       claim <- checkClaim (linkCheck Pass "https://github.com/acme/widget/pull/7")
       claimTrust claim `shouldBe` Grantee
