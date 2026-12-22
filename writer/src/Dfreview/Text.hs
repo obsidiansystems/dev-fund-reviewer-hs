@@ -79,8 +79,14 @@ sentenceList = \case
 
 -- | The first line of what a failure shows. The HTTP client shows the
 -- request before the reason, over many lines, so of a request that failed
--- this is the reason alone, such as @ResponseTimeout@.
+-- this is the reason alone, such as @ResponseTimeout@. A reason that holds
+-- what the server sent is given by its name alone, since this line reaches
+-- the model outside a @<data>@ block.
 failureLine :: SomeException -> Text
 failureLine failure = T.pack . takeWhile (/= '\n') $ case fromException failure of
-  Just (Client.HttpExceptionRequest _ why) -> show why
+  Just (Client.HttpExceptionRequest _ why) -> case why of
+    Client.InvalidStatusLine _ -> "InvalidStatusLine"
+    Client.InvalidHeader _ -> "InvalidHeader"
+    Client.TooManyRedirects _ -> "TooManyRedirects"
+    _ -> show why
   _ -> show failure
