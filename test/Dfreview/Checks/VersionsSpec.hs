@@ -25,10 +25,13 @@ spec = do
     it "reads a version after a capital V or Version, and a criterion that names npm only as npmjs.com" $
       promisedPackages [criterion "D1" "@acme/sdk V1.0 published to npm", criterion "D2" "@acme/cli Version 2.1, listed on npmjs.com"]
         `shouldBe` [("@acme/sdk", "1.0"), ("@acme/cli", "2.1")]
-  describe "linkedReleases" $
+  describe "linkedReleases" $ do
     it "takes the release tags of the delivered repositories, and none of a library they use" $
       linkedReleases ["acme/sdk"] "The release https://github.com/Acme/sdk/releases/tag/v1.0.0 is built on https://github.com/other/dep/releases/tag/v1.2.0 of a library."
         `shouldBe` ["v1.0.0"]
+    it "reads a tag with a scope as GitHub's address writes it, one before a comma or in a code span, and one from the address of a release's file" $
+      linkedReleases ["acme/sdk"] "The releases https://github.com/acme/sdk/releases/tag/%40acme%2Fsdk%401.0.0, `http://www.GitHub.com/acme/sdk/releases/tag/v1.1.0` and https://github.com/acme/sdk/releases/download/v1.2.0/sdk.tgz."
+        `shouldBe` ["@acme/sdk@1.0.0", "v1.1.0", "v1.2.0"]
   describe "promisedVerdict" $ do
     it "says how late the promised version came and what the registry had on the day of the report" $
       checkDetail (promisedVerdict Map.empty (onDay 2026 7 31) [] ("@acme/react-native", "1.0") (Right [Published "0.2.2" (onDay 2026 7 20), Published "1.0.0" (onDay 2026 8 19)]))
@@ -90,6 +93,9 @@ claimedSpec = do
   it "gives the version written right after npm to each scoped package of its paragraph, and to no path, command or package of another paragraph" $
     claimedPackages "The CLI is published to npm as `@acme/cli`.\n\nTwo libraries are published to npm (0.4.0):\n  - `@acme/core` (in `packages/core`)\n  - `@acme/react`, added with `pnpm add @acme/react`"
       `shouldBe` [(Npm, "@acme/core", "0.4.0"), (Npm, "@acme/react", "0.4.0")]
+  it "reads the version right after npm in bold and right after npmjs.com, with a v, in a code span or of a pre-release" $
+    map claimedPackages ["`@acme/sdk` is on **npm** (v0.4.0).", "`@acme/sdk` is on __NPM__ (`0.4.0`).", "`@acme/sdk` is on npmjs.com (0.4.0-rc.1)."]
+      `shouldBe` [[(Npm, "@acme/sdk", "0.4.0")], [(Npm, "@acme/sdk", "0.4.0")], [(Npm, "@acme/sdk", "0.4.0-rc.1")]]
   it "gives the version written right after npm to no package of a paragraph that names packages of two scopes" $
     claimedPackages "Two libraries are published to npm (0.4.0), both built on `@other/sdk`:\n  - `@acme/core`\n  - `@acme/react`"
       `shouldBe` []

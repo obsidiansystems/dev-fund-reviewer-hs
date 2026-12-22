@@ -5,6 +5,7 @@
 module Dfreview.Checks.Url
   ( LinkKind (..)
   , classifyLink
+  , decodeSegment
   , linkRepo
   ) where
 

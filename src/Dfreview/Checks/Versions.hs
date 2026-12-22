@@ -14,6 +14,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), diffDays)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Repos (sameRepo)
+import Dfreview.Checks.Url (decodeSegment)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, ownText, tables)
 import Dfreview.Regex (Regex, allCaptures, captures, matches, regex, regexI)
@@ -99,12 +100,12 @@ scopedPackage = regex "^@[A-Za-z0-9][\\w.-]*/[A-Za-z0-9][\\w.-]*$"
 cellVersion :: Regex
 cellVersion = regex "^[vV]?(\\d+\\.\\d+\\.\\d+[\\w.+-]*)"
 
--- | The word npm and a version right after it in a parenthesis, as in
--- "published to npm (0.4.0)". Neither npm's own version, as in
--- "npm 10.2.4", "npm: 10.2.4" or "`npm` 10.2.4", nor a version further on,
--- past other words, is the one the packages share.
+-- | The word npm, or npmjs.com, and a version right after it in a
+-- parenthesis, as in "published to npm (0.4.0)". Neither npm's own version,
+-- as in "npm 10.2.4", "npm: 10.2.4" or "`npm` 10.2.4", nor a version further
+-- on, past other words, is the one the packages share.
 npmVersion :: Regex
-npmVersion = regexI "\\bnpm\\b[*_]*[ \\t]*\\([ \\t`]*v?(\\d+\\.\\d+\\.\\d+(?:-[\\w.]+)?)\\b"
+npmVersion = regexI "\\b_*npm(?:js(?:\\.com)?)?[*_]*[ \\t]*\\([ \\t`]*v?(\\d+\\.\\d+\\.\\d+(?:-[\\w.]+)?)\\b"
 
 -- | An npm address with the version in the address or right after it. A
 -- version further on in the line, past other words, is not the package's.
@@ -149,13 +150,15 @@ promisedPackage = regexI "(@[a-z0-9][\\w.-]*/[a-z0-9][\\w.-]*)(?:@|\\s+(?:versio
 npmWord :: Regex
 npmWord = regexI "\\bnpm(?:js)?\\b"
 
--- | The tag of each release of the given repositories that a text links.
+-- | The tag of each release of the given repositories that a text links, by
+-- the release's page or one of its files.
 linkedReleases :: [Text] -> Text -> [Text]
-linkedReleases repos text = [tag | (repo : tag : _) <- allCaptures releaseLink text, any (sameRepo repo) repos]
+linkedReleases repos text = [decodeSegment (clean tag) | (repo : tag : _) <- allCaptures releaseLink text, any (sameRepo repo) repos]
 
--- | A release on GitHub: its repository and its tag.
+-- | A release on GitHub: its repository and its tag, in which the address
+-- may write a slash and an at sign as percent escapes.
 releaseLink :: Regex
-releaseLink = regex "github\\.com/([\\w.-]+/[\\w.-]+)/releases/tag/([^\\s/?#)\\]>]+)"
+releaseLink = regexI "github\\.com/([\\w.-]+/[\\w.-]+)/releases/(?:tag|download)/([\\w.@%+-]+)"
 
 -- | The check of a version the milestone promises, given the time of the
 -- report, the release tags the report links on GitHub, and the registry's
