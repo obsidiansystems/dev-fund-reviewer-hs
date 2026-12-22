@@ -15,6 +15,7 @@ module Dfreview.Sandbox.Output
   , toolchainTooOld
   , buildExit
   , classify
+  , startFailures
   , notStarted
   ) where
 
@@ -161,10 +162,17 @@ classify fetch test = case test of
           )
         Nothing -> (Pass, "the project's own command exited 0")
 
--- | Why docker did not start a phase's container, if it did not. Docker
--- exits 125 when it cannot create or start a container, which then is not
--- there or shows the year 1 as its start time; a command that ran in it
--- and exited 125 itself shows a real one. The reason quotes docker's error.
+-- | The exits of @docker run@ that can mean the container never started:
+-- 125 when docker could not create or start it, and 126 or 127 when the
+-- error says that a file could not be run or is not there. A command that
+-- ran in the container can end with each of them too.
+startFailures :: [Int]
+startFailures = [125, 126, 127]
+
+-- | Why docker did not start a phase's container, if it did not. The
+-- container then shows the year 1 as its start time, or is not there after
+-- an exit of 125. One whose command ran shows a real start time, whatever
+-- its exit. The reason quotes docker's error.
 notStarted
   :: Maybe Int
   -- ^ How the docker command ended.
@@ -175,8 +183,10 @@ notStarted
   -- ^ What the docker command printed.
   -> Maybe Text
 notStarted exit startedAt logText
-  | exit == Just 125 && maybe True (T.isPrefixOf "0001-01-01") startedAt = Just ("docker could not start its container: " <> failLine logText)
+  | maybe False (`elem` startFailures) exit && neverStarted = Just ("docker could not start its container: " <> failLine logText)
   | otherwise = Nothing
+  where
+    neverStarted = maybe (exit == Just 125) (T.isPrefixOf "0001-01-01") startedAt
 
 -- | Whether the container was killed for its memory, which its log or its
 -- exit shows.

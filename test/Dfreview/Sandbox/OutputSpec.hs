@@ -2,6 +2,8 @@
 -- counts, printed skips, and the statuses of a run's two phases.
 module Dfreview.Sandbox.OutputSpec (spec) where
 
+import Data.Foldable (forM_)
+import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
@@ -128,10 +130,15 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "is not run, and quotes docker's error, when it has no start time" $ do
       notStarted (Just 125) Nothing refusal
         `shouldBe` Just "docker could not start its container: docker: Error response from daemon: pull access denied for sha256, repository does not exist."
-      notStarted (Just 125) (Just "0001-01-01T00:00:00Z") refusal `shouldNotBe` Nothing
 
-    it "ran when it has a start time, though its own command exited 125" $
-      notStarted (Just 125) (Just "2026-12-12T17:13:15.512Z") "exit 125" `shouldBe` Nothing
+    it "is not run when docker exited 125, 126 or 127 and its start time is the year 1" $
+      forM_ [125, 126, 127] $ \exit ->
+        notStarted (Just exit) (Just "0001-01-01T00:00:00Z") refusal `shouldSatisfy` isJust
 
-    it "ran when docker exited with another code than 125, though it has no start time" $
-      notStarted (Just 1) Nothing "exit 1" `shouldBe` Nothing
+    it "ran when it has a start time, though its own command exited 125, 126 or 127" $
+      forM_ [125, 126, 127] $ \exit ->
+        notStarted (Just exit) (Just "2026-12-12T17:13:15.512Z") "sh: exit" `shouldBe` Nothing
+
+    it "ran when docker exited with another code than 125 and gave no start time" $
+      forM_ [1, 126, 127] $ \exit ->
+        notStarted (Just exit) Nothing "sh: exit" `shouldBe` Nothing

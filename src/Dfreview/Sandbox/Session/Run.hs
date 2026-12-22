@@ -157,6 +157,7 @@ onePhase open network run phase = do
       testOf = case networkLocalnetDir network of
         Just _ -> localnetPrelude <> " && " <> plannedTest run
         Nothing -> plannedTest run
+      startTime = output (cmd "docker" ["container", "inspect", "--format", "{{.State.StartedAt}}", T.unpack (containerName container)])
       remove = runDocker (containerRemoveArgs (containerName container)) 60 "/dev/null"
   -- the container's unprivileged user must be able to write to the folder
   createDirectoryIfMissing True dir
@@ -173,8 +174,8 @@ onePhase open network run phase = do
       (testMinutesPerStep limits * 60)
       logFile
       `onException` remove
-  -- read before the container is removed: whether it started at all
-  startedAt <- output (cmd "docker" ["container", "inspect", "--format", "{{.State.StartedAt}}", T.unpack (containerName container)]) `finally` remove
+  -- asked before the container is removed, and only after an exit that can mean it never started
+  startedAt <- (if maybe False (`elem` startFailures) code then startTime else pure Nothing) `finally` remove
   refused <- refusedHosts . drop before <$> proxyLog
   logged <- readLog logFile
   pure $ case notStarted code startedAt logged of
