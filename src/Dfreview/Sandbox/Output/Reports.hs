@@ -1,10 +1,11 @@
 -- | What a log says of each failed test, cut out of the output of the
 -- runner that ran it.
 --
--- The reports read are cargo's, go test's, vitest's, jest's and pytest's,
--- in each package's lines apart where a runner of several packages puts the
--- package before each line. A go package that failed with no failed test is
--- reported by all its lines, what its passing tests printed among them.
+-- This module reads the reports of cargo, go test, vitest, jest, mocha and
+-- pytest. Each package's lines are read apart where a runner of several
+-- packages puts the package before each line. A go package that failed with
+-- no failed test is reported by all its lines, what its passing tests
+-- printed among them.
 module Dfreview.Sandbox.Output.Reports
   ( Report (..)
   , failedReports
@@ -37,7 +38,13 @@ data Report = Report
 failedReports :: [Text] -> [Report]
 failedReports = concatMap reportsIn . byPackage
   where
-    reportsIn = cargoReports <> goReports <> vitestReports <> jestReports <> pytestReports
+    reportsIn =
+      cargoReports
+        <> goReports
+        <> vitestReports
+        <> jestReports
+        <> mochaReports
+        <> pytestReports
 
 -- | The report of one failed test, from its lines.
 ofOne :: [Text] -> Report
@@ -206,6 +213,28 @@ jestPart = regex "^\\s*(?:● |PASS |FAIL |Test Suites:)"
 -- compared whole, since a test's line can start with the same words.
 jestNotices :: [Text]
 jestNotices = ["● Console", "● Validation Warning:", "● Deprecation Warning:"]
+
+-- | mocha's report of each failed test, and of each failed hook, which it
+-- counts and lists among them: the entries of the numbered list after its
+-- count of the failures, up to two blank lines in a row, each without the
+-- titles that stand over its error.
+mochaReports :: [Text] -> [Report]
+mochaReports ls =
+  [ ofOne (dropWhile ("       " `T.isPrefixOf`) report)
+  | (_, list) <- parts (matches mochaFailing) ls
+  , (_, report) <- parts (matches mochaEntry) (upToTwoBlanks list)
+  ]
+  where
+    upToTwoBlanks = T.lines . fst . T.breakOn "\n\n\n" . T.unlines
+
+-- | mocha's count of the failures.
+mochaFailing :: Regex
+mochaFailing = regex "^  [0-9]+ failing$"
+
+-- | The first line of an entry in mocha's list of the failures: its number,
+-- and the first of its titles.
+mochaEntry :: Regex
+mochaEntry = regex "^  [0-9]+\\) "
 
 -- | pytest's report of each failed test, after the line that names it
 -- between underscores in the @FAILURES@ or @ERRORS@ section, which starts

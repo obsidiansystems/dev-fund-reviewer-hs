@@ -403,7 +403,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 1 jest
         `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: connect ECONNREFUSED 127.0.0.1:3975")
 
-    it "fails a mocha test that failed for a reason of its own beside jest tests that each lacked a node, though jest repeated their reports" $ do
+    it "fails a Daml script that failed for a reason of its own beside jest tests that each lacked a node, though jest repeated their reports" $ do
       let repeated =
             T.unlines
               [ "FAIL test/ledger.test.ts"
@@ -415,11 +415,10 @@ spec = describe "Dfreview.Sandbox.Output" $ do
               , "    connect ECONNREFUSED 127.0.0.1:3975"
               , "Test Suites: 1 failed, 24 passed, 25 total"
               , "Tests:       1 failed, 80 passed, 81 total"
-              , "  12 passing"
-              , "  1 failing"
-              , "  1) amount"
-              , "       rounds:"
-              , "     AssertionError: expected '1.0' to equal '1.0000000000'"
+              , "daml/Main.daml:setup: ok, 2 active contracts, 3 transactions."
+              , "daml/Main.daml:transfer: failed"
+              , "  Script execution failed on commit at Main:42:5:"
+              , "    Aborted:  expected 3 holdings, got 2"
               ]
       fst (ended 1 repeated) `shouldBe` Fail
 
@@ -530,6 +529,25 @@ spec = describe "Dfreview.Sandbox.Output" $ do
               ]
       ended 1 live
         `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: " <> refused)
+
+    it "cannot verify mocha tests that each lacked a node, a failed hook among them" $ do
+      let mocha =
+            T.unlines
+              [ "  1 passing (25ms)"
+              , "  2 failing"
+              , ""
+              , "  1) ledger"
+              , "       submits through the client:"
+              , "     Error: could not submit the command"
+              , "      at Context.submit (test/ledger.spec.js:4:77)"
+              , "     Caused by: Error: connect ECONNREFUSED 127.0.0.1:3975"
+              , ""
+              , "  2) wallet"
+              , "       \"before all\" hook for \"opens\":"
+              , "     Error: connect ECONNREFUSED 127.0.0.1:3975"
+              ]
+      ended 1 mocha
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: Caused by: Error: connect ECONNREFUSED 127.0.0.1:3975")
 
     let rejected = "src/client.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'."
         lackedNode = "⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  test/ledger.test.ts > ledger > submits\nError: connect ECONNREFUSED 127.0.0.1:3975\n      Tests  1 failed | 4 passed (5)"

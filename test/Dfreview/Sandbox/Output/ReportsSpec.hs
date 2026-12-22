@@ -46,3 +46,27 @@ spec =
               ]
       interleaved "PASS" `shouldBe` [reportOf [again, refused]]
       interleaved "FAIL" `shouldBe` [reportOf [], reportOf [again, refused]]
+
+    it "reads each entry of mocha's list of the failures without its titles, and not the tree before the list or what is printed after it" $
+      failedReports
+        [ "  1) opens the wallet"
+        , ""
+        , ""
+        , "  0 passing (20ms)"
+        , "  2 failing"
+        , ""
+        , "  1) opens the wallet:"
+        , "     Error: connect ECONNREFUSED 127.0.0.1:3975"
+        , ""
+        , "  2) ledger"
+        , "       says that the participant is unreachable:"
+        , ""
+        , "      AssertionError [ERR_ASSERTION]: 2 == 3"
+        , ""
+        , ""
+        , ""
+        , "CANTON_TOKEN is not set; the live test returns early"
+        ]
+        `shouldBe` [ reportOf ["     Error: connect ECONNREFUSED 127.0.0.1:3975", ""]
+                   , reportOf ["", "      AssertionError [ERR_ASSERTION]: 2 == 3"]
+                   ]
