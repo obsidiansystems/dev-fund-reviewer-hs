@@ -16,8 +16,10 @@
 -- (@**Payment:**@) or a rule ends the part and opens none. Any other label
 -- on a line of its own ends the part too, except right under a criteria
 -- label, where it only introduces the list (@We ship these:@). A list item
--- that is a label of work done before the proposal ends the part only when
--- it stands further out than the open list.
+-- that is a label of work done before the proposal is an item of the open
+-- part. It ends the part only when it stands further out than the part's
+-- list or, right after a criteria label that is a list item, than the
+-- column where that item's text starts.
 module Dfreview.Spec.Walk
   ( walk
   , Source

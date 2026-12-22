@@ -11,11 +11,11 @@
 -- A /criteria label/ (\"Deliverables\", \"Acceptance criteria\",
 -- \"Verification\") opens a list of criteria of its kind ('kindOf'). A
 -- /closing label/ says when the work is due, what it costs, what it is
--- about or what was done before the proposal ('closes'): it yields no
--- criterion, and it closes whichever list of criteria was open. The one
--- exception is an item of that list on work done before the proposal: it
--- stays an item. Any other label with a colon is the title of a part
--- (@**API Endpoints:**@).
+-- about or, with a colon, what was done before the proposal ('closing'):
+-- it yields no criterion, and it closes whichever list of criteria was
+-- open. The one exception is work done before the proposal as an item of a
+-- list that a criteria label or heading opened: it stays an item. Any
+-- other label with a colon is the title of a part (@**API Endpoints:**@).
 module Dfreview.Spec.Labels
   ( Label (..)
   , labelOf
@@ -107,8 +107,10 @@ closes :: Text -> Bool
 closes = matches closingLabel
 
 -- | Whether a label closes a list of criteria. Bold words of work done
--- before the proposal close one only with a colon: without it
--- (@**Already live** on DevNet@) they are the text of an item.
+-- before the proposal close one only with a colon. Without one they are
+-- text, before other words (@**Already live** on DevNet@) and also alone on
+-- their line: the title of the new work after them would have no colon
+-- either, and such a title (@**To be delivered**@) opens no list.
 closing :: Label -> Bool
 closing label = closes name && (labelColon label || not (isPrior name))
   where
