@@ -1,5 +1,6 @@
--- | "Dfreview.Gates.Board": why the board could not be read, from the
--- answers GitHub gives.
+-- | "Dfreview.Gates.Board": why the board could not be read, from answers in
+-- the form GitHub gives them. The first is GitHub's own, to a token without
+-- the scope.
 module Dfreview.Gates.BoardSpec (spec) where
 
 import Data.Aeson (Value)
@@ -21,11 +22,11 @@ spec = describe "whyUnread" $ do
 
   it "gives GitHub's words for a GraphQL error of another type" $
     reason 200 "{\"data\": {\"organization\": {\"projectV2\": null}}, \"errors\": [{\"type\": \"NOT_FOUND\", \"path\": [\"organization\", \"projectV2\"], \"message\": \"Could not resolve to a ProjectV2 with the number 5.\"}]}"
-      `shouldBe` Just "the board could not be read: the read from GitHub failed: GraphQL: NOT_FOUND: Could not resolve to a ProjectV2 with the number 5"
+      `shouldBe` Just "the read from GitHub failed: GraphQL: NOT_FOUND: Could not resolve to a ProjectV2 with the number 5"
 
   it "gives GitHub's words for a refused request" $
     reason 401 "{\"message\": \"Bad credentials\", \"documentation_url\": \"https://docs.github.com/rest\", \"status\": \"401\"}"
-      `shouldBe` Just "the board could not be read: GitHub answered 401: Bad credentials"
+      `shouldBe` Just "GitHub answered 401: Bad credentials"
 
 -- | Why the board could not be read, from the status and body of the answer
 -- to its query; 'Nothing' for an answer without an error.

@@ -78,7 +78,7 @@ whyUnread err = case err of
   GhFailed why
     | "INSUFFICIENT_SCOPES" `T.isInfixOf` why || "FORBIDDEN" `T.isInfixOf` why ->
         "the token cannot read the board (no Projects read access)"
-  _ -> "the board could not be read: " <> describeError err
+  _ -> describeError err
 
 -- | The query: the project, then the issue's board item with its Status
 -- field and its Status changes.
