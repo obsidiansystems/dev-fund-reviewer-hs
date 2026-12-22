@@ -137,7 +137,7 @@ withinDailyLimit env local now options decision = case decision of
     | not local
     , requestMode request == Review -> do
         listed <- readRunsOfDay (envGitHub env) now
-        let before = dispatchedBefore now (optRunId options) <$> listed
+        let before = length . dispatchedBefore now (optRunId options) <$> listed
             cap = reviewReviewsPerDay (limitsReview (envLimits env))
         pure $ case capRefusal cap before of
           Nothing -> decision
