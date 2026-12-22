@@ -330,12 +330,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
 
   describe "the conditions on more than one criterion" $
-    it "take no number or name that one criterion ends with for a part of the next" $ do
+    it "take no word or number that one criterion ends with for a part of the next" $ do
       let bridge = ["Support Canton 3.4", "Validators run the bridge on TestNet"]
       holds CondCriteriaCountAdopters bridge `shouldBe` False
       holds CondCriteriaNameNetwork bridge `shouldBe` True
       holds CondCriteriaSayLive ["Support Canton 3.4", "Apps run in production on MainNet"] `shouldBe` True
       holds CondCriteriaPromiseVersion ["All code is released under the Apache License", "v1.0 of the SDK is published on npm"] `shouldBe` True
+      holds CondPublishesPackage ["The API docs are published", "v1.0 of the SDK has tests"] `shouldBe` False
   where
     isYes = \case
       Yes _ -> True

@@ -77,7 +77,7 @@ onlyEvidence facts = any deadPathsOnly (criteriaIn [NoEvidence] facts)
 -- the checks looked one up.
 publishesPackage :: Facts -> Bool
 publishesPackage facts =
-  matches publishPattern (criteriaText facts)
+  anyCriterion (matches publishPattern) facts
     || matches packageClaimPattern (allText facts)
     || not (null (checksOf facts "MS-VERSION"))
 
