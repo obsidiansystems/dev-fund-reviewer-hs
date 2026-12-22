@@ -61,18 +61,21 @@ spec = do
             , publishBoard = ""
             , publishError = Just "GitHub answered 403"
             }
+        posted = refused{publishWrites = ["the bot comment: posted comment 7"]}
 
     it "says no when the writer wrote nothing, stopped by an error or with nothing to write" $ do
       wroteReview (Just refused) `shouldBe` False
       wroteReview (Just refused{publishError = Nothing}) `shouldBe` False
 
     it "says yes when no write failed, and when only a write after the review's comment failed" $ do
-      let posted = refused{publishWrites = ["the bot comment: posted comment 7"]}
       wroteReview (Just posted{publishError = Nothing}) `shouldBe` True
       wroteReview (Just posted) `shouldBe` True
 
+    it "says no when the comment written says that the run could not finish" $
+      wroteReview (Just refused{publishWrites = ["the bot comment, saying the run could not finish: edited comment 7"]}) `shouldBe` False
+
     it "says no for a dry run, which lists the writes it would make" $
-      wroteReview (Just refused{publishDryRun = True, publishWrites = ["post the bot comment"], publishError = Nothing}) `shouldBe` False
+      wroteReview (Just posted{publishDryRun = True, publishError = Nothing}) `shouldBe` False
 
     it "says no when the writer left no record" $
       wroteReview Nothing `shouldBe` False

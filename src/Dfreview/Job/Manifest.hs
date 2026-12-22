@@ -40,7 +40,7 @@ import Dfreview.Types.Artifacts
 import Dfreview.Types.Run (Mode (..), RunInfo (..))
 import Dfreview.Types.Sandbox (SandboxResult (..), Signed (..))
 import Dfreview.Types.Verdict (Assessment (..))
-import Dfreview.Types.Writes (FinalArtifact (..), PublishRecord (..), StartArtifact (..))
+import Dfreview.Types.Writes (FinalArtifact (..), PublishRecord (..), StartArtifact (..), reviewWrite)
 import System.Directory (doesDirectoryExist, listDirectory)
 import System.FilePath ((</>))
 
@@ -94,7 +94,7 @@ data ManifestFacts = ManifestFacts
   , factsReviewed :: Bool
   -- ^ An assessment was made, and @final.json@ asks to post its comment.
   , factsPosted :: Bool
-  -- ^ The writer's @publish.json@ says that the comment was written.
+  -- ^ The writer's @publish.json@ says that the review's comment was written.
   }
 
 -- | What the run's artifacts show.
@@ -116,14 +116,14 @@ factsOf start checks evidence assess final publish =
     , factsPosted = wroteReview publish
     }
 
--- | Whether the writer wrote the review's comment. It is the writer's first
--- write, so a record that lists a write has it, also when a later write, a
--- cc comment or a reaction, stopped with an error. A dry run lists the
--- writes it would make and makes none, and without the writer's record
--- nothing says that it wrote. The record of a run that did not finish lists
--- the failure's comment instead, and 'factsReviewed' is false for it.
+-- | Whether the writer wrote the review's comment: its record lists a write
+-- whose line starts with 'reviewWrite' and a colon. The line is there also
+-- when a later write, a cc comment or a reaction, stopped with an error. The
+-- text for a run that could not finish has a line of its own, which starts
+-- with @the bot comment, saying@. A dry run lists the writes it would make
+-- and makes none, and without the writer's record nothing says that it wrote.
 wroteReview :: Maybe PublishRecord -> Bool
-wroteReview = maybe False (\record -> not (publishDryRun record) && not (null (publishWrites record)))
+wroteReview = maybe False (\record -> not (publishDryRun record) && any ((reviewWrite <> ": ") `T.isPrefixOf`) (publishWrites record))
 
 -- | How a run ended, in words: the one word of the monthly counts.
 manifestOutcomeOf :: ManifestFacts -> Text

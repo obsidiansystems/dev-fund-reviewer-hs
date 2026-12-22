@@ -28,7 +28,7 @@ import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.State (findBotComment, readState)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..))
 import Dfreview.Types.State (BotState)
-import Dfreview.Types.Writes (BoardOutcome, CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..))
+import Dfreview.Types.Writes (BoardOutcome, CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..), reviewWrite)
 import Dfreview.Write.Check (checkCc, checkComment, firstLine, markerFirst, movedOn)
 import Dfreview.Write.GitHub (comment, comments, createComment, editComment, react)
 import System.Environment (lookupEnv)
@@ -204,7 +204,7 @@ publishFinal gh config bot start dir digests record = do
             fail "the run asks for a Status, and DFREVIEW_BOARD_TOKEN was not given; nothing was written"
       target <- resolveBotComment gh bot (finalIssue final) (commentWriteId (finalComment final))
       stillOurs (finalIssue final) start target
-      bodyWrite <- putComment gh (finalIssue final) (commentId <$> target) (commentWriteBody (finalComment final)) "the bot comment"
+      bodyWrite <- putComment gh (finalIssue final) (commentId <$> target) (commentWriteBody (finalComment final)) reviewWrite
       record bodyWrite
       ccWrites <- case ccToWrite of
         Nothing -> pure []
