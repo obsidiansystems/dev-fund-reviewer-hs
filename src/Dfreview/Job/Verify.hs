@@ -60,7 +60,7 @@ verifyJob env allowUnsigned = do
         Just (Right ok) -> (Just ok, Nothing)
         Just (Left why) -> (Nothing, Just why)
         Nothing -> (Nothing, Nothing)
-  kept <- keptLogs (envDir env) (maybe [] resultRuns result)
+  kept <- maybe (pure []) (keptLogs (envDir env) . resultRuns) result
   let review = buildReviewData (reviewRunsPerDay (limitsReview (envLimits env))) start checks evidence investigate assess result note kept
   rechecked <- recheckedOf env review
   let plan = if retrospective review then TagPlan{tagPlanTags = [], tagPlanFresh = [], tagPlanItems = []} else tagsOf review rechecked
