@@ -22,9 +22,10 @@ import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (linkCitations)
+import Dfreview.Checks.Paths (testPath)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Link (..), links)
-import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI)
+import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI, regexSource)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..))
@@ -254,7 +255,7 @@ testCountPattern = regexI "\\b\\d+\\s+(?:tests?|test cases|scenarios|specs)\\b"
 
 -- | A path of a test file, in backticks.
 testFilePattern :: Regex
-testFilePattern = regexI "`[^`]*(?:\\btests?/|\\.test\\.|_test\\.|\\.spec\\.)[^`]*`"
+testFilePattern = regexI ("`[^`]*(?:" <> regexSource testPath <> ")[^`]*`")
 
 -- | The README agrees with the code: no failed MS-NAMES check, and no
 -- line of a README that says the work is still to come.

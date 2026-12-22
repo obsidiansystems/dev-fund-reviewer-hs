@@ -1,12 +1,14 @@
--- | What every code check is given.
-module Dfreview.Checks.Input (CheckInput (..), deliveredTrees, unreadRepos) where
+-- | What every code check is given, and what several of them read from it.
+module Dfreview.Checks.Input (CheckInput (..), reportText, deliveredTrees, unreadRepos, fileUrl) where
 
 import Data.Text (Text)
+import Data.Text qualified as T
 import Dfreview.Config.Limits (ReadLimits)
 import Dfreview.Config.Rules (Rules)
 import Dfreview.GitHub (GitHub)
 import Dfreview.Http (Http)
-import Dfreview.Types.Milestone (Context (..), Target (..))
+import Dfreview.Markdown (ownText)
+import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 import Dfreview.Workspace (Workspace, workspaceFiles)
 
 data CheckInput = CheckInput
@@ -25,6 +27,10 @@ data CheckInput = CheckInput
   -- the report could be read. None of their code was read.
   }
 
+-- | The delivery report as the checks read it: the comments' own text.
+reportText :: Context -> Text
+reportText context = T.intercalate "\n\n" [ownText (reportBody comment) | comment <- contextDelivery context]
+
 -- | The delivered repositories, each with its files, or 'Nothing' when
 -- its code could not be read.
 deliveredTrees :: CheckInput -> [(Target, Maybe [FilePath])]
@@ -37,3 +43,7 @@ deliveredTrees input =
 -- could not be read, then the unresolved ones.
 unreadRepos :: [(Target, Maybe [FilePath])] -> [Text] -> [Text]
 unreadRepos trees unresolved = [targetRepo target | (target, Nothing) <- trees] <> unresolved
+
+-- | GitHub's page of a file at the delivered commit.
+fileUrl :: Target -> FilePath -> Text
+fileUrl target path = "https://github.com/" <> targetRepo target <> "/blob/" <> targetSha target <> "/" <> T.pack path

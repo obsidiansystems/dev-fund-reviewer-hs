@@ -11,13 +11,12 @@ import Data.List (find, isPrefixOf, isSuffixOf)
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Paths (isCodePath)
+import Dfreview.Checks.Input (fileUrl)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.Regex (Regex, allCaptures, captures, matches, regex, regexI)
+import Dfreview.Regex (Regex, captures, filledGroups, matches, regex, regexI)
 import Dfreview.Text (cut, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..), findingDetail, foldedDetail)
 import Dfreview.Types.Milestone (Target (..))
-import Dfreview.Workspace (Workspace, workspaceFiles, workspaceRead)
 import System.FilePath (splitDirectories, takeFileName)
 
 -- | The languages whose tests are read.
@@ -35,12 +34,12 @@ data Unit = Unit
   , unitEnd :: Int
   }
 
--- | Each name a test of a delivered repository skips or stops early
--- without, with the file and the test.
-testSkips :: Workspace -> Text -> IO [(Text, FilePath, Text)]
-testSkips workspace repo = concat <$> mapM inFile (filter (\path -> isCodePath path && isJust (languageOf path)) (fromMaybe [] (workspaceFiles workspace repo)))
+-- | Each name a test of these files skips or stops early without, with the
+-- file and the test.
+testSkips :: (FilePath -> IO (Maybe Text)) -> [FilePath] -> IO [(Text, FilePath, Text)]
+testSkips readPath paths = concat <$> mapM inFile (filter (isJust . languageOf) paths)
   where
-    inFile path = maybe [] (\text -> [(name, path, test) | (name, test) <- skippingTests path text]) <$> workspaceRead workspace repo path
+    inFile path = maybe [] (\text -> [(name, path, test) | (name, test) <- skippingTests path text]) <$> readPath path
 
 -- | The check of the names a delivered repository's tests skip or stop
 -- early without, given those the docs do not give, each with its tests by
@@ -51,9 +50,8 @@ testSkips workspace repo = concat <$> mapM inFile (filter (\path -> isCodePath p
 testsVerdict :: Rules -> Target -> [(Text, FilePath, Text)] -> [Check]
 testsVerdict _ _ [] = []
 testsVerdict rules target skips@((_, first, _) : _) =
-  [(check rules "MS-NAMES" Fail (repo <> ": environment its tests read") detail){checkUrl = Just ("https://github.com/" <> repo <> "/blob/" <> targetSha target <> "/" <> T.pack first)}]
+  [(check rules "MS-NAMES" Fail (targetRepo target <> ": environment its tests read") detail){checkUrl = Just (fileUrl target first)}]
   where
-    repo = targetRepo target
     names = nubOrd [name | (name, _, _) <- skips]
     tests = nubOrd [(path, test) | (_, path, test) <- skips]
     them = if length names > 1 then "them" else "it"
@@ -96,7 +94,7 @@ skippingIn language indexed = nubOrd [(name, unitName test) | (k, name) <- envRe
     within k = listToMaybe (reverse [unit | unit <- found, unitTest unit, unitFrom unit <= k, k < unitEnd unit])
     stops test = holds (statements language indexed test) stopping
     stopping body = matches bareReturn body || matches skipCall body
-    envReads = [(k, name) | (k, (_, body)) <- indexed, not (comment language body), name <- envNames body, not (matches toolchain name)]
+    envReads = [(k, name) | (k, body) <- codeLines language indexed, name <- envNames body, not (matches toolchain name)]
 
 -- | Each line's indentation, and its text without the blanks around it.
 rowsOf :: Text -> [(Int, Text)]
@@ -121,26 +119,23 @@ units language rows = go Nothing (zip [0 ..] rows)
     testMark body = language == Rust && matches testAttribute body
 
 -- | The function a line starts, given whether the marks above it hold a
--- Rust test attribute: its name, and whether it is a test.
+-- Rust test attribute: its name, and whether it is a test. Of a script
+-- only the tests are read, each by its title.
 headOf :: Language -> Bool -> Text -> Maybe (Text, Bool)
 headOf language marked body = case language of
-  Rust -> named rustFn (const marked)
-  Go -> named goFunc (\name -> "Test" `T.isPrefixOf` name && name /= "TestMain")
-  Python -> named pythonDef ("test" `T.isPrefixOf`)
-  Script -> case captures scriptTest body of
-    Just (title : _) -> Just (cut 80 title, True)
-    _ -> named scriptFunction (const False)
+  Rust -> (,marked) <$> named rustFn
+  Go -> (\name -> (name, "Test" `T.isPrefixOf` name && name /= "TestMain")) <$> named goFunc
+  Python -> (\name -> (name, "test" `T.isPrefixOf` name)) <$> named pythonDef
+  Script -> (\title -> (cut 80 title, True)) <$> named scriptTest
   where
-    named pattern isTest = case maybe [] (filter (not . T.null)) (captures pattern body) of
-      (name : _) -> Just (name, isTest name)
-      [] -> Nothing
+    named pattern = listToMaybe =<< captures pattern body
 
 -- | The code lines of a function, its head and marks first, then each
 -- statement of its body: a statement starts at a line no deeper than the
 -- body's first, and goes on over deeper lines and those that close a
 -- bracket.
 statements :: Language -> [(Int, (Int, Text))] -> Unit -> [[(Int, Text)]]
-statements language indexed unit = parted (drop 1 bounds) [(k, body) | (k, (_, body)) <- inUnit, not (comment language body)]
+statements language indexed unit = parted (drop 1 bounds) (codeLines language inUnit)
   where
     inUnit = take (unitEnd unit - unitFrom unit) (drop (unitFrom unit) indexed)
     bodyRows = [(k, indent) | (k, (indent, body)) <- inUnit, k > unitHead unit, not (goesOn language body)]
@@ -157,6 +152,10 @@ statements language indexed unit = parted (drop 1 bounds) [(k, body) | (k, (_, b
 -- the function, given its statements.
 holds :: [[(Int, Text)]] -> (Text -> Bool) -> Int -> Bool
 holds parts stopping k = any (any (stopping . snd)) (take 2 (drop (length (takeWhile (notElem k . map fst) parts)) parts))
+
+-- | The lines but for the comments, each with its number.
+codeLines :: Language -> [(Int, (Int, Text))] -> [(Int, Text)]
+codeLines language rows = [(k, body) | (k, (_, body)) <- rows, not (comment language body)]
 
 -- | A comment line.
 comment :: Language -> Text -> Bool
@@ -193,14 +192,9 @@ pythonDef = regex "^(?:async\\s+)?def\\s+([A-Za-z_]\\w*)\\s*\\("
 scriptTest :: Regex
 scriptTest = regex "^(?:it|test)(?:\\s*\\.\\s*(?:only|skip|todo|each|concurrent|sequential|skipIf|runIf|fails|failing|fixme|serial|retry)\\b(?:\\s*\\([^()]*\\))?)*\\s*\\(\\s*[\"'`]([^\"'`]*)"
 
--- | A JavaScript function with a name: a function declaration, or a
--- constant that holds a function.
-scriptFunction :: Regex
-scriptFunction = regex "^(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?function\\b\\s*\\*?\\s*([A-Za-z_$][\\w$]*)|^(?:export\\s+)?(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*(?::[^=]*)?=\\s*(?:async\\b\\s*)?(?:function\\b|\\([^()]*\\)\\s*(?::[^=]*)?=>|[A-Za-z_$][\\w$]*\\s*=>)"
-
 -- | The names a text reads from the environment, as 'envRead' finds them.
 envNames :: Text -> [Text]
-envNames text = [name | groups <- allCaptures envRead text, name <- take 1 (filter (not . T.null) groups)]
+envNames = filledGroups envRead
 
 -- | A read of the environment that names the variable, as Rust, Node,
 -- Python and Go read one.

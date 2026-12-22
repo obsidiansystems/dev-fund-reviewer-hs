@@ -7,7 +7,7 @@ import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Ci (ciChecks)
-import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, unreadRepos)
+import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, fileUrl, unreadRepos)
 import Dfreview.Checks.Paths (candidatePaths, licenseFile, pathInFiles)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (codeSpans, ownText)
@@ -113,7 +113,7 @@ licenseChecks rules trees = concatMap one trees
        in case licenseFile files of
             Just file ->
               [ (check rules "MS-LICENSE" Pass repo (T.pack file <> " is in " <> repo <> " at " <> short <> "."))
-                  { checkUrl = Just ("https://github.com/" <> repo <> "/blob/" <> targetSha target <> "/" <> T.pack file)
+                  { checkUrl = Just (fileUrl target file)
                   }
               ]
             Nothing ->

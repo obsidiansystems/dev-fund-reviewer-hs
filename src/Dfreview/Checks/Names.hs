@@ -3,28 +3,28 @@
 -- commit, and the names the delivered tests need, against the report and
 -- the README. The extraction is pure; the check reads the README and
 -- searches the delivered files.
-module Dfreview.Checks.Names (settingNames, assignedNames, holdsWord, firstReads, undocumented, namesVerdict, unreadVerdict, nameChecks) where
+module Dfreview.Checks.Names (settingNames, assignedNames, holdsWord, firstReads, undocumented, namesVerdict, reportVerdict, unreadVerdict, nameChecks) where
 
 import Control.Monad (foldM)
 import Data.Containers.ListUtils (nubOrd)
-import Data.List (find, inits, isPrefixOf, partition, sortOn)
+import Data.List (find, inits, isPrefixOf, sort, sortOn)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust, listToMaybe, maybeToList)
+import Data.Maybe (catMaybes, fromMaybe, listToMaybe, maybeToList)
 import Data.Ord (Down (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, fileUrl, reportText, unreadRepos)
 import Dfreview.Checks.Paths (givesSettings, isCodePath, isReadme, testPath)
 import Dfreview.Checks.TestReads (envNames, testSkips, testsVerdict, toolchain)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.Markdown (Row (..), Table (..), codeSpans, ownText, tables)
+import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
 import Dfreview.Regex (Regex, allCaptures, literal, matches, regex, regexI)
 import Dfreview.Text (plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..), foldedDetail)
-import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
-import Dfreview.Workspace (workspaceFiles, workspaceRead)
+import Dfreview.Types.Milestone (Target (..))
+import Dfreview.Workspace (workspaceRead)
 
 -- | The environment variable names a README tells users to set: those it
 -- gives a value or exports ('assignedNames'), and a name alone in a code
@@ -84,14 +84,18 @@ spanNames text = [name | (line, name) <- codeSpans text, line `notElem` rowLines
     rowLines = concat [tableLine table : map rowLine (tableRows table) | table <- tables text]
     listed = concat (allCaptures listedWord text)
 
+-- | A name shaped as a setting is, as a pattern.
+settingPattern :: Text
+settingPattern = "[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+"
+
 settingShape :: Regex
-settingShape = regex "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$"
+settingShape = regex ("^" <> settingPattern <> "$")
 
 -- | A single word in capitals in a code span, with a name shaped as a
 -- setting in the code spans right before and after it, the three parted
 -- by a slash or a comma.
 listedWord :: Regex
-listedWord = regex "`[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+`\\s*[/,]\\s*`([A-Z][A-Z0-9]*)`(?=\\s*[/,]\\s*`[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+`)"
+listedWord = regex ("`" <> settingPattern <> "`\\s*[/,]\\s*`([A-Z][A-Z0-9]*)`(?=\\s*[/,]\\s*`" <> settingPattern <> "`)")
 
 spanRe :: Regex
 spanRe = regex "`([^`\\n]+)`"
@@ -227,42 +231,35 @@ docWords =
 -- names, and the names its tests skip or stop early without that neither
 -- the README nor the delivery report gives. Then the settings the
 -- report gives a value, against the code of every delivered repository.
--- The report's check is left out when the code of a delivered repository
--- was not read, as the names may be there, and it is marked when a commit
--- it read is a guess.
 nameChecks :: CheckInput -> IO [Check]
 nameChecks input = do
-  perRepo <- mapM oneTarget readTargets
-  pure (concatMap fst perRepo <> reportCheck (map snd perRepo))
+  perRepo <- sequence [oneTarget target files | (target, Just files) <- trees]
+  let placeOf name = listToMaybe [place | (_, hits) <- perRepo, Just (Just place) <- [lookup name hits]]
+  pure (concatMap fst perRepo <> reportVerdict rules trees (inputUnresolved input) [(name, placeOf name) | name <- asked])
   where
     rules = inputRules input
-    context = inputContext input
-    workspace = inputWorkspace input
-    report = T.intercalate "\n\n" [ownText (reportBody comment) | comment <- contextDelivery context]
+    trees = deliveredTrees input
+    report = reportText (inputContext input)
     asked = filter (not . matches toolchain) (assignedNames report)
-    (readTargets, unreadTargets) = partition (isJust . workspaceFiles workspace . targetRepo) (contextTargets context)
-    oneTarget target = do
+    oneTarget target files = do
       let repo = targetRepo target
-          code = filter isCodePath (fromMaybe [] (workspaceFiles workspace repo))
-      readme <- readmeOf repo
+          readPath = workspaceRead (inputWorkspace input) repo
+          code = filter isCodePath files
+      readme <- case find isReadme files of
+        Nothing -> pure Nothing
+        Just path -> fmap (path,) <$> readPath path
       let names = maybe [] (settingNames . snd) readme
-      settings <- firstReads (workspaceRead workspace repo) code names
-      hits <- firstReads (workspaceRead workspace repo) code asked
-      skips <- testSkips workspace repo
+      settings <- firstReads readPath code names
+      hits <- firstReads readPath code asked
+      skips <- testSkips readPath code
       let unread = [name | (name, Nothing) <- settings]
-      envReads <- if null unread then pure [] else concat <$> mapM (fmap (maybe [] (filter (not . matches toolchain) . envNames)) . workspaceRead workspace repo) code
+      envReads <- if null unread then pure [] else concat <$> mapM (fmap (maybe [] (filter (not . matches toolchain) . envNames)) . readPath) code
       let needed (name, _, _) = undocumented (report : maybeToList (snd <$> readme)) (names <> asked) name
           readmeChecks = case readme of
             Just (path, text) | not (null unread) -> unreadVerdict rules target path text envReads settings
             _ -> namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings]
           checks = readmeChecks <> testsVerdict rules target (filter needed skips)
       pure (checks, [(name, (\path -> T.pack path <> " of " <> repo) <$> found) | (name, found) <- hits])
-    reportCheck hits
-      | null readTargets || not (null unreadTargets) || not (null (inputUnresolved input)) = []
-      | otherwise = [c{checkAtGuess = any targetGuessed readTargets} | c <- namesVerdict rules "Delivery report" "delivery report" [(name, listToMaybe [place | found <- hits, Just (Just place) <- [lookup name found]]) | name <- asked]]
-    readmeOf repo = case workspaceFiles workspace repo >>= find isReadme of
-      Nothing -> pure Nothing
-      Just path -> fmap (path,) <$> workspaceRead workspace repo path
 
 -- | Each name with the first of the files that holds it as a whole word,
 -- a file that is no test before a test, which may hold it only to check it,
@@ -290,7 +287,11 @@ firstReads readPath paths names = do
 -- name short: it reads a longer one that ends in an underscore and the
 -- name, and not the name itself.
 writesShort :: [Text] -> Text -> Bool
-writesShort fileReads name = name `notElem` fileReads && any (("_" <> name) `T.isSuffixOf`) fileReads
+writesShort fileReads name = name `notElem` fileReads && any (`extends` name) fileReads
+
+-- | Whether a name ends in an underscore and the other name.
+extends :: Text -> Text -> Bool
+extends name other = ("_" <> other) `T.isSuffixOf` name
 
 -- | Whether a text holds a name as a whole word, case and all: @BSC_RPC@
 -- is not in @SOON_BSC_RPC@.
@@ -305,7 +306,7 @@ undocumented :: [Text] -> [Text] -> Text -> Bool
 undocumented texts asked name =
   accepted name
     && not (any (holdsWord name) texts)
-    && not (any (\given -> ("_" <> given) `T.isSuffixOf` name) asked)
+    && not (any (extends name) asked)
 
 -- | The check of the settings a text tells users to set, given each with
 -- the file of the delivered code that holds it, under a subject and the
@@ -319,6 +320,15 @@ namesVerdict rules subject source settings
       [check rules "MS-NAMES" Fail subject ("The " <> source <> " tells users to set " <> sentenceList notRead <> ", which the delivered code does not name.")]
   where
     notRead = [name | (name, Nothing) <- settings]
+
+-- | The check of the settings the delivery report gives a value, each with
+-- the place in the delivered code that holds it. It is left out with no
+-- delivered repository, and when the code of one was not read, as the
+-- names may be there; it is marked when a commit it read is a guess.
+reportVerdict :: Rules -> [(Target, Maybe [FilePath])] -> [Text] -> [(Text, Maybe Text)] -> [Check]
+reportVerdict rules trees unresolved settings
+  | null trees || not (null (unreadRepos trees unresolved)) = []
+  | otherwise = [c{checkAtGuess = any (targetGuessed . fst) trees} | c <- namesVerdict rules "Delivery report" "delivery report" settings]
 
 -- | The sentence that settings are read by the code, given whose they are
 -- and each with the file that holds it, no longer than a fold shows of a
@@ -360,22 +370,21 @@ unreadVerdict rules target path text envReads settings =
   where
     unread = [name | (name, Nothing) <- settings]
     found = [(name, T.pack place) | (name, Just place) <- settings]
-    holds = map holdsWord unread
-    line = listToMaybe [n | (n, row) <- zip [1 :: Int ..] (T.lines text), any ($ row) holds]
-    -- the README's first line that holds each unread name
-    lineOf = [listToMaybe [n | (n, row) <- zip [1 :: Int ..] (T.lines text), has row] | has <- holds]
-    longer name = filter (("_" <> name) `T.isSuffixOf`) envReads
+    -- the first line that holds each unread name, and the first of these
+    lineOf = [listToMaybe [n | (n, row) <- zip [1 :: Int ..] (T.lines text), has row] | has <- map holdsWord unread]
+    line = listToMaybe (sort (catMaybes lineOf))
+    longer name = filter (`extends` name) envReads
     instead = nubOrd (concatMap longer unread)
     -- the prefix with which the code reads every unread name, from the
     -- names it reads in place of the first
     prefix = find (\candidate -> all ((`elem` envReads) . (candidate <>)) unread) [T.dropEnd (T.length name) long | name <- take 1 unread, long <- longer name]
-    url = "https://github.com/" <> targetRepo target <> "/blob/" <> targetSha target <> "/" <> T.pack path <> maybe "" (("#L" <>) . T.pack . show) line
+    url = fileUrl target path <> maybe "" (("#L" <>) . T.pack . show) line
     finding = check rules "MS-NAMES" Fail (targetRepo target) detail
-    detail = T.pack path <> told <> readInstead
-    -- the one line that holds every unread name, or the line of each
-    told = case nubOrd lineOf of
-      [one] -> maybe "" ((" line " <>) . T.pack . show) one <> " tells users to set " <> sentenceList unread
-      _ -> " tells users to set " <> sentenceList [name <> maybe "" (\n -> " (line " <> T.pack (show n) <> ")") at | (name, at) <- zip unread lineOf]
+    detail = T.pack path <> atLine <> " tells users to set " <> sentenceList named <> readInstead
+    -- the one line that holds every unread name, or the line beside each
+    (atLine, named) = case nubOrd lineOf of
+      [one] -> (maybe "" ((" line " <>) . T.pack . show) one, unread)
+      _ -> ("", [name <> maybe "" (\n -> " (line " <> T.pack (show n) <> ")") at | (name, at) <- zip unread lineOf])
     readInstead = case prefix of
       Just shared -> ", which the delivered code reads with the prefix " <> shared <> " that the README leaves out."
       Nothing -> ", which the delivered code does not name" <> (if null instead then "." else "; it reads " <> sentenceList (take 3 instead <> [T.pack (show (length instead - 3)) <> " more" | length instead > 3]) <> ".")

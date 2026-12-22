@@ -18,6 +18,7 @@ module Dfreview.Regex
   , captures
   , firstGroups
   , allCaptures
+  , filledGroups
   , located
   , namedCaptures
   , replaceAll
@@ -107,6 +108,11 @@ firstGroups r = fmap (\found -> (NonEmpty.head found, NonEmpty.tail found)) . li
 -- | The groups of every match.
 allCaptures :: Regex -> Text -> [[Text]]
 allCaptures r = map NonEmpty.tail . regexCaptures r
+
+-- | Of every match, the first group that is not empty: for a pattern whose
+-- alternatives have a group each.
+filledGroups :: Regex -> Text -> [Text]
+filledGroups r = concatMap (take 1 . filter (not . T.null)) . allCaptures r
 
 -- | Every match with the place it starts at, counted in characters from
 -- the start of the text: the place, the whole match, and its groups.
