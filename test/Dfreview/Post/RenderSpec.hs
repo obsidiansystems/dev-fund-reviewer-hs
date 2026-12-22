@@ -256,7 +256,7 @@ spec = do
       goneOn byCommand{runTrigger = ByManual, runStarter = Nothing, runForce = True} `shouldSatisfy` because "it was started by hand"
 
     it "says neither that the review stopped nor why it went on when no evidence is missing" $ do
-      let complete = renderComment (review Open []){reviewEvidence = Just evidence{evidenceStop = False, evidenceCompleteness = (evidenceCompleteness evidence){completenessItems = []}}} (rechecked [])
+      let complete = withEvidence [] []
       complete `shouldSatisfy` T.isInfixOf "### Evidence check: complete\n"
       complete `shouldSatisfy` (not . T.isInfixOf "The review stopped")
       complete `shouldSatisfy` (not . T.isInfixOf "The review continued")
