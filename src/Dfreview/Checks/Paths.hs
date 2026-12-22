@@ -31,7 +31,7 @@ cleanPath token
   | T.null word = Nothing
   | "://" `T.isInfixOf` word = Nothing
   | "…" `T.isInfixOf` word = Nothing
-  | T.any (`elem` ("*?" :: String)) word = Nothing
+  | T.any (\c -> c == '*' || c == '?') word = Nothing
   | "/" `T.isPrefixOf` word = Nothing
   | any dottedSegment segments = Nothing
   | isFundDocument word = Nothing
