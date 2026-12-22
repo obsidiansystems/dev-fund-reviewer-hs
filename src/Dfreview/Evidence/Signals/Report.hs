@@ -312,7 +312,7 @@ docsMatch :: Facts -> Answer
 docsMatch facts
   | not (null wrong) = No (T.unwords wrong)
   | any unverified names = CannotTell
-  | Map.null (factsReadmes facts) && not (passedOf facts "MS-NAMES") = CannotTell
+  | Map.null (factsReadmes facts) && null names = CannotTell
   | otherwise = Yes "a README with no stale status line"
   where
     wrong =
