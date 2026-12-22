@@ -264,7 +264,7 @@ nameChecks input = do
           envReads <- concat <$> mapM (fmap (maybe [] (projectNames . envNames)) . readPath) code
           pure (unreadVerdict rules target (Readme path text) envReads settings)
         _ -> pure (namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings])
-      let needed (name, _, _) = undocumented (Just report : map snd (maybeToList readme)) (names <> asked) name
+      let needed (name, _, _) = undocumented (Just report : map snd (maybeToList readme)) (unheld settings <> unheld hits) name
       pure (readmeChecks <> testsVerdict rules target (filter needed skips), [(name, (\path -> T.pack path <> " of " <> repo) <$> found) | (name, found) <- hits])
 
 -- | Each name with the first of the files that holds it as a whole word,
@@ -306,8 +306,8 @@ holdsWord name = matches (regex ("\\b" <> literal name <> "\\b"))
 
 -- | Whether a name a delivered test needs is one the docs do not give:
 -- each text of theirs could be read and does not hold it as a whole word,
--- and it does not end in a name they ask for, as @CANTON_TEST_PARTY@ ends
--- in @PARTY@, which the check of the docs' names covers.
+-- and it does not end in a name they ask for and the code lacks, as
+-- @CANTON_TEST_PARTY@ ends in @PARTY@, which the check of those covers.
 undocumented :: [Maybe Text] -> [Text] -> Text -> Bool
 undocumented texts asked name =
   accepted name
