@@ -222,7 +222,7 @@ spec = do
         `shouldBe` Just "Review started by `grantee` (delivery report) at 2026-10-28 12:00 UTC, run [9](https://github.com/canton-foundation/canton-dev-fund/actions/runs/9)."
 
   describe "startJob" $
-    it "writes in start.json why a review does not go when the day's reviews are used up, and lets go the one dispatched just before it" $
+    it "says why a review does not go when the day's reviews are used up, and lets go the one dispatched just before it" $
       withSystemTempDirectory "dfreview-start" $ \dir -> do
         (gh, _) <- answering lastReview
         limits <- loadLimits (Root ".")
