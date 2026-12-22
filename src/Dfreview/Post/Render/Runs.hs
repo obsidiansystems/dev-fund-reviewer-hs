@@ -31,8 +31,7 @@ runLine issue review record =
     <> plain 64 (recordId record)
     <> (if T.null (recordCommand record) then "" else ", " <> codeOf (recordCommand record))
     <> " on "
-    <> codeOf (repoOf record)
-    <> (if T.null (recordSha record) then "" else " at `" <> T.take 12 (recordSha record) <> "`")
+    <> repoOf record
     <> ended
   where
     ended = case recordLog record of
@@ -45,16 +44,18 @@ runLine issue review record =
           <> sentence (runText record)
           <> logWords review logFile
 
--- | The repository of a run, for its line. A record names it as the plan
--- does, @owner\/name at sha@, with a label such as @(Daml)@ after some;
--- the line gives the commit itself, cut short. A run the host refused
--- names it as the model wrote it, line breaks included.
+-- | The repository of a run and its commit, cut short, for the run's line.
+-- A record names the repository as the plan does, @owner\/name at sha@,
+-- with a label such as @(Daml)@ after some, so the commit is left out of
+-- that name. A run the host refused has no commit, and its name is the one
+-- the model wrote, line breaks included.
 repoOf :: RunRecord -> Text
 repoOf record
-  | T.null (recordSha record) = named
-  | otherwise = T.replace (" at " <> recordSha record) "" named
+  | T.null sha = codeOf named
+  | otherwise = codeOf (T.replace (" at " <> sha) "" named) <> " at `" <> T.take 12 sha <> "`"
   where
     named = oneLine (recordRepo record)
+    sha = recordSha record
 
 -- | Where a run's log is: by name and digest, and whether the artifact
 -- @dfreview-sandbox@ of the review's own run, whose page is linked, keeps
