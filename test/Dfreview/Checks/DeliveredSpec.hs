@@ -103,9 +103,10 @@ spec = do
         timeout 10000000 (evaluate (length (citedRefs "acme/sdk" [] (before <> "https://github.com/acme/sdk is tagged v1.2.0.")))) `shouldReturn` Just 1
 
   describe "versionsWithoutV" $
-    it "takes a version the report's words cite for the repository without its leading v, with the citation's words, but not one a release link cites too" $
-      versionsWithoutV "acme/sdk" ["https://github.com/acme/sdk/releases/tag/v1.2.0"] "The SDK at https://github.com/acme/sdk is tagged v1.1.0 and released as v1.2.0."
-        `shouldBe` [CitedRef "1.1.0" "tag v1.1.0"]
+    it "takes a version the report's words cite for the repository without its leading v, with the citation's words, but not one a release link cites too" $ do
+      let report = "The SDK at https://github.com/acme/sdk is tagged v1.1.0 and released as v1.2.0."
+          cited = citedRefs "acme/sdk" ["https://github.com/acme/sdk/releases/tag/v1.2.0"] report
+      versionsWithoutV "acme/sdk" report cited `shouldBe` [CitedRef "1.1.0" "tag v1.1.0"]
 
   describe "unlinkedVersions" $ do
     it "takes a version of a section that links no repository, with the v and without, and none of a section that links one" $ do

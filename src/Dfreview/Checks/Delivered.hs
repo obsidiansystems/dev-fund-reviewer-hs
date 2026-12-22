@@ -117,6 +117,10 @@ versionWithV = regex (versionPattern "v[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][\\w-]++(?
 versionsOf :: Regex -> Text -> [Text]
 versionsOf pattern text = [version | [named, version] <- allCaptures pattern text, T.null named]
 
+-- | Whether one of a part's links goes into the repository.
+linksRepo :: Text -> [Text] -> Bool
+linksRepo repo = not . null . linksInto repo
+
 -- | The versions of the report's words, each with the addresses of the
 -- links in its section, from a heading to the next.
 sectionVersions :: Text -> [(Text, [Text])]
@@ -138,17 +142,15 @@ citedRefs repo reportLinks reportText = foldl' keep [] (linkCitationsOf <> textC
       | any ((== citedRefName ref) . citedRefName) found = found
       | otherwise = found <> [ref]
     linkCitationsOf = concatMap linkCitations (linksInto repo reportLinks)
-    textCitationsOf = [citation v ("tag " <> v) | (v, linked) <- sectionVersions reportText, not (null (linksInto repo linked))]
+    textCitationsOf = [citation v ("tag " <> v) | (v, linked) <- sectionVersions reportText, linksRepo repo linked]
 
 -- | The tags the versions that the report's words cite for a repository
--- ('citedRefs') may also be: each without its leading v, with the
--- citation's words. A version a release link cites too is the tag the link
--- names, so it is left out.
-versionsWithoutV :: Text -> [Text] -> Text -> [CitedRef]
-versionsWithoutV repo reportLinks reportText =
+-- may also be, given what the report cites for it ('citedRefs'): each
+-- without its leading v, with the citation's words. A version a release
+-- link cites too is the tag the link names, so it is left out.
+versionsWithoutV :: Text -> Text -> [CitedRef] -> [CitedRef]
+versionsWithoutV repo reportText cited =
   [citation (T.drop 1 (citedRefName ref)) (citedRefHow ref) | ref <- citedRefs repo [] reportText, ref `elem` cited]
-  where
-    cited = citedRefs repo reportLinks reportText
 
 -- | The tags a version of the report's words may be, with the v and
 -- without, in each section that links no repository, from a heading to
@@ -175,7 +177,7 @@ publishedVersions repo reportText =
   nubOrd
     [ citation name ("version " <> version)
     | (paragraph, linked) <- cutBefore blankLines reportText
-    , not (null (linksInto repo linked))
+    , linksRepo repo linked
     , matches statedWord paragraph
     , version <- versionsOf bareVersion paragraph
     , name <- ["v" <> version, version]
@@ -414,7 +416,7 @@ instance FromJSON SuitePage where
 deliveredTarget :: Rules -> GitHub -> UTCTime -> Text -> [Text] -> Text -> [ReportComment] -> IO (Target, Check)
 deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
   let cited = citedRefs repo reportLinks reportText
-      stated = nubOrd [ref | ref <- publishedVersions repo reportText <> versionsWithoutV repo reportLinks reportText <> unlinkedVersions reportText, citedRefName ref `notElem` map citedRefName cited]
+      stated = nubOrd [ref | ref <- publishedVersions repo reportText <> versionsWithoutV repo reportText cited <> unlinkedVersions reportText, citedRefName ref `notElem` map citedRefName cited]
   (unread, found) <- partitionEithers <$> mapM (lookupRef gh repo) (cited <> stated)
   let resolved = catMaybes found
   case chooseRef reportAt resolved of
