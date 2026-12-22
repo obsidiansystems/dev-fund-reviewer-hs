@@ -443,11 +443,15 @@ spec = do
       let verdicts = [verdict "A1" Met "The README shows the command."]
       renderComment (review Open verdicts) (rechecked verdicts) `shouldSatisfy` (not . T.isInfixOf "What the sources say")
 
-  describe "a run's line" $
+  describe "a run's line" $ do
     it "gives the commit once, though the record names it with the repository too, with or without a label" $ do
       let runOn repo = withRun runRecord{recordRepo = repo}
       runOn "example/repo at 0123456789abcdef0123 (Daml)" `shouldSatisfy` T.isInfixOf " on `example/repo (Daml)` at `0123456789ab`, "
       runOn "example/repo at 0123456789abcdef0123" `shouldSatisfy` T.isInfixOf " on `example/repo` at `0123456789ab`, "
+
+    it "says after the exit that the run timed out" $
+      withRun runRecord{recordExit = Just 124, recordTimedOut = True}
+        `shouldSatisfy` T.isInfixOf ": exit 124, timed out, 2 passed, "
 
   describe "a run's log" $
     it "is linked to the page of the review's own run, which the posting policy allows, and in a local run to nothing; it is in that run's artifact only when the run folder holds it" $ do

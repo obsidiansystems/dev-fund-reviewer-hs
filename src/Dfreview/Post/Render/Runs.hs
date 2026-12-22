@@ -57,9 +57,10 @@ repoOf record
   where
     named = oneLine (recordRepo record)
 
--- | How a run ended, in the comment's words: its exit and its test counts.
+-- | How a run ended, in the comment's words: its exit, whether its time
+-- limit ended it, and its test counts.
 runText :: RunRecord -> Text
-runText record = end <> counts
+runText record = end <> (if recordTimedOut record then ", timed out" else "") <> counts
   where
     end = case recordExit record of
       Just n -> "exit " <> T.pack (show n)
