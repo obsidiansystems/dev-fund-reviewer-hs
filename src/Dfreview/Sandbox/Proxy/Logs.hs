@@ -71,7 +71,7 @@ refusedHosts = Set.toList . Set.fromList . concatMap refused
     hostOf target = T.toLower (hostIn (afterScheme target))
     hostIn authority = case T.stripPrefix "[" authority of
       Just address -> T.takeWhile (/= ']') address
-      Nothing -> T.takeWhile (`notElem` [':', '/']) authority
+      Nothing -> T.takeWhile (\c -> c /= ':' && c /= '/') authority
     afterScheme target = case T.breakOn "://" target of
       (_, rest) | not (T.null rest) -> T.drop 3 rest
       _ -> target

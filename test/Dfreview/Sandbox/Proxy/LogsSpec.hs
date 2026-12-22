@@ -2,22 +2,37 @@
 module Dfreview.Sandbox.Proxy.LogsSpec (spec) where
 
 import Control.Concurrent.Async (wait, withAsync)
+import Control.Monad (forM_)
 import Data.ByteString qualified as BS
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Dfreview.Sandbox.Proxy.Logs (accessLogLines, refusedHosts, waitForTlsCheck)
+import Dfreview.Sandbox.Proxy.Logs (accessLogLines, accessLogSize, refusedHosts, waitForTlsCheck)
 import System.Directory (createFileLink, removeFile, renameFile)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
+import System.Posix.Files (createNamedPipe)
 import System.Timeout (timeout)
 import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Sandbox.Proxy.Logs" $ do
-  describe "waitForTlsCheck" $
-    it "waits until Squid accepts connections with ssl-bump, and not only until it accepts connections" $
-      withSystemTempDirectory "proxy-log" $ \dir -> do
+  describe "refusedHosts" $ do
+    it "names the hosts of denied requests and of tunnels closed for their TLS name, each once" $
+      refusedHosts accessLog
+        `shouldBe` ["1.1.1.1", "neverssl.example.org", "other.example.org", "registry.example.org"]
+
+    it "names a host in lower case, and an IPv6 address without its brackets" $
+      refusedHosts
+        [ "1797968888.508 10.231.77.1 CONNECT Registry.Example.org:443 200 TCP_DENIED 0 131 28 - bump Registry.Example.org"
+        , "1797968888.524 10.231.77.1 CONNECT registry.npmjs.org:443 200 NONE_NONE 0 127 3 - terminate Other.Example.org"
+        , "1797968888.576 10.231.77.1 CONNECT [2001:db8::1]:443 200 TCP_DENIED 0 105 4 - bump -"
+        ]
+        `shouldBe` ["2001:db8::1", "other.example.org", "registry.example.org"]
+
+  around (withSystemTempDirectory "proxy-log") $ do
+    describe "waitForTlsCheck" $
+      it "waits until Squid accepts connections with ssl-bump, and not only until it accepts connections" $ \dir -> do
         let bumped = "2026/12/22 19:48:08| Accepting SSL bumped HTTP Socket connections at conn3 local=10.231.77.2:3128 remote=[::] FD 13 flags=9\n"
         TIO.writeFile (dir </> "cache.log") (T.replace "SSL bumped " "" bumped)
         TIO.writeFile (dir </> "next.log") bumped
@@ -26,41 +41,43 @@ spec = describe "Dfreview.Sandbox.Proxy.Logs" $ do
           renameFile (dir </> "next.log") (dir </> "cache.log")
           timeout 10_000_000 (wait waiting) `shouldReturn` Just ()
 
-  describe "refusedHosts" $
-    it "names the hosts of denied requests and of tunnels closed for their TLS name, each once" $
-      refusedHosts
-        [ "1767268800.000 10.200.1.5 CONNECT registry.npmjs.org:443 200 TCP_TUNNEL 5120 900 120 104.16.0.35 splice registry.npmjs.org"
-        , "1767268801.000 10.200.1.5 CONNECT evil.example.com:443 403 TCP_DENIED 3900 200 1 - - -"
-        , "1767268802.000 10.200.1.5 CONNECT evil.example.com:443 403 TCP_DENIED 3900 200 1 - - -"
-        , "1767268803.000 10.200.1.5 CONNECT registry.npmjs.org:443 200 TCP_TUNNEL 0 300 4 104.16.0.35 terminate other.example.net"
-        , "1767268804.000 10.200.1.5 GET http://plain.example.org/simple/ 403 TCP_DENIED 3900 200 1 - - -"
-        , "1767268805.000 10.200.1.5 CONNECT [2001:db8::1]:443 403 TCP_DENIED 3900 200 1 - - -"
-        ]
-        `shouldBe` ["2001:db8::1", "evil.example.com", "other.example.net", "plain.example.org"]
+    describe "accessLogLines" $ do
+      it "reads the proxy's access log, and neither what a link in its place points to nor a pipe" $ \dir -> do
+        let logFile = dir </> "access.log"
+        TIO.writeFile (dir </> "elsewhere") (T.unlines accessLog)
+        forM_ [createFileLink (dir </> "elsewhere") logFile, createNamedPipe logFile 0o600] $ \putInPlace -> do
+          putInPlace
+          accessLogSize dir `shouldReturn` 0
+          accessLogLines dir 0 `shouldReturn` []
+          removeFile logFile
+        renameFile (dir </> "elsewhere") logFile
+        accessLogLines dir 0 `shouldReturn` accessLog
 
-  describe "accessLogLines" $ do
-    it "reads the proxy's access log, and no file that a link in its place points to" $
-      withSystemTempDirectory "proxy-log" $ \dir -> do
-        TIO.writeFile (dir </> "elsewhere") denied
-        createFileLink (dir </> "elsewhere") (dir </> "access.log")
-        accessLogLines dir 0 `shouldReturn` []
-        removeFile (dir </> "access.log")
-        TIO.writeFile (dir </> "access.log") denied
-        accessLogLines dir 0 `shouldReturn` T.lines denied
-
-    it "reads the log from the given byte on, also past its first 16 MiB" $
-      withSystemTempDirectory "proxy-log" $ \dir -> do
-        let earlier = T.replicate 200000 denied
-            later = "1767268802.000 10.200.1.5 CONNECT other.example.net:443 403 TCP_DENIED 3900 200 1 - - -\n"
+      it "reads at most 16 MiB of the log, from the given byte on" $ \dir -> do
+        let earlier = T.replicate 20000 (T.unlines accessLog)
+            later = "1797968888.508 10.231.77.1 CONNECT later.example.org:443 200 TCP_DENIED 0 131 28 - bump later.example.org"
         TIO.writeFile (dir </> "access.log") (earlier <> later)
-        accessLogLines dir (toInteger (T.length earlier)) `shouldReturn` T.lines later
+        refusedHosts <$> accessLogLines dir 0 `shouldReturn` refusedHosts accessLog
+        accessLogLines dir (toInteger (T.length earlier)) `shouldReturn` [later]
 
-    it "reads the log with U+FFFD in place of a byte that is not UTF-8" $
-      withSystemTempDirectory "proxy-log" $ \dir -> do
-        BS.writeFile (dir </> "access.log") "1767268801.000 10.200.1.5 CONNECT evil.example.com:443 403 TCP_DENIED 3900 200 1 - - \xff\n"
+      it "reads the log with U+FFFD in place of a byte that is not UTF-8" $ \dir -> do
+        BS.writeFile (dir </> "access.log") "1797968888.524 10.231.77.1 CONNECT registry.npmjs.org:443 200 NONE_NONE 0 127 3 - terminate \xff\n"
         accessLogLines dir 0
-          `shouldReturn` ["1767268801.000 10.200.1.5 CONNECT evil.example.com:443 403 TCP_DENIED 3900 200 1 - - \xfffd"]
+          `shouldReturn` ["1797968888.524 10.231.77.1 CONNECT registry.npmjs.org:443 200 NONE_NONE 0 127 3 - terminate \xfffd"]
 
--- | A line of the access log for a request the proxy denied.
-denied :: Text
-denied = "1767268801.000 10.200.1.5 CONNECT evil.example.com:443 403 TCP_DENIED 3900 200 1 - - -\n"
+-- | What the Squid of the proxy's image wrote to its access log for two
+-- fetches that it let through, a CONNECT to a host that is not approved, one
+-- whose TLS name was another host, a plain request, and a CONNECT to a bare
+-- address.
+accessLog :: [Text]
+accessLog =
+  [ "1797968888.144 10.231.77.1 CONNECT registry.npmjs.org:443 200 NONE_NONE 0 127 26 - splice registry.npmjs.org"
+  , "1797968888.383 10.231.77.1 CONNECT registry.npmjs.org:443 200 TCP_TUNNEL 5482 814 238 104.16.5.34 splice registry.npmjs.org"
+  , "1797968888.416 10.231.77.1 CONNECT static.crates.io:443 200 NONE_NONE 0 123 25 - splice static.crates.io"
+  , "1797968888.465 10.231.77.1 CONNECT static.crates.io:443 200 TCP_TUNNEL 65659 806 48 151.101.194.137 splice static.crates.io"
+  , "1797968888.508 10.231.77.1 CONNECT registry.example.org:443 200 TCP_DENIED 0 131 28 - bump registry.example.org"
+  , "1797968888.524 10.231.77.1 CONNECT registry.npmjs.org:443 200 NONE_NONE 0 127 3 - terminate other.example.org"
+  , "1797968888.561 10.231.77.1 GET http://neverssl.example.org/a 403 TCP_DENIED 3376 141 0 - - -"
+  , "1797968888.576 10.231.77.1 CONNECT 1.1.1.1:443 200 TCP_DENIED 0 105 4 - bump -"
+  , "1797968888.577 10.231.77.1 GET https://1.1.1.1/ 403 NONE_NONE 3347 70 0 - - -"
+  ]

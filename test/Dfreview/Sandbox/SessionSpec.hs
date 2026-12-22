@@ -95,16 +95,12 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     started calls `shouldBe` []
     leftOver calls `shouldBe` []
 
-  it "names the host the proxy refused when the fetch fails, from the proxy's log on the session's disk" $ \dir -> do
-    let denied = "1765555300.123 10.231.129.3 CONNECT registry.example.org:443 403 TCP_DENIED 3876 191 0 - - -\n"
-    (records, _) <- session dir [container "-a1-fetch" (proxyWrote "access.log" denied (answer 1 cargoFetchFailed))] [planned "a1" Nothing]
-    map recordDetail records `shouldBe` ["the fetch needed registry.example.org, which is not an approved package source"]
-
-  it "names in each fetch only the hosts the proxy refused during it, also after 16 MiB of its access log" $ \dir -> do
-    let denied host = "1765555300.123 10.231.129.3 CONNECT " <> host <> ":443 403 TCP_DENIED 3876 191 0 - - -\n"
-        failing suffix logged = container suffix (proxyWrote "access.log" logged (answer 1 cargoFetchFailed))
-    (records, _) <- session dir [failing "-a1-fetch" (T.replicate 200000 (denied "other.example.net")), failing "-a2-fetch" (denied "registry.example.org")] [planned "a1" Nothing, planned "a2" Nothing]
-    map recordDetail records `shouldBe` ["the fetch needed other.example.net, which is not an approved package source", "the fetch needed registry.example.org, which is not an approved package source"]
+  it "names in each failed fetch only the hosts the proxy refused during it" $ \dir -> do
+    let denied host = "1797968888.508 10.231.77.1 CONNECT " <> host <> ":443 200 TCP_DENIED 0 131 28 - bump " <> host <> "\n"
+        failing suffix host = container suffix (proxyWrote "access.log" (denied host) (answer 1 cargoFetchFailed))
+        needed host = "the fetch needed " <> host <> ", which is not an approved package source"
+    (records, _) <- session dir [failing "-a1-fetch" "other.example.org", failing "-a2-fetch" "registry.example.org"] [planned "a1" Nothing, planned "a2" Nothing]
+    map recordDetail records `shouldBe` [needed "other.example.org", needed "registry.example.org"]
 
   it "removes the run's container, the proxy and the network when a run throws" $ \dir -> do
     (commands, calls) <- standIn (container "-a1-test" (ioError (userError "the host's disk is full")) : healthy)
