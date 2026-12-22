@@ -11,6 +11,7 @@ module Dfreview.Sandbox.Proxy
   , withProxy
   ) where
 
+import Control.Concurrent.Async (race)
 import Control.Exception (IOException, bracket, try)
 import Control.Monad (forM_)
 import Data.Aeson (FromJSON (..), eitherDecodeStrict', withObject, (.:))
@@ -23,9 +24,10 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Dfreview.Process (cmd)
-import Dfreview.Sandbox.Docker (Commands (..), containerRemoveArgs, runDocker)
+import Dfreview.Sandbox.Docker (Commands (..), containerRemoveArgs, readLog, runDocker)
 import Dfreview.Sandbox.Names (Labels, egressNetwork, labelArgs, resolvers, sliceName)
-import Dfreview.Sandbox.Proxy.Logs (cacheLogAtStart, tlsRefusal)
+import Dfreview.Sandbox.Output (dockerError)
+import Dfreview.Sandbox.Proxy.Logs (waitForTlsCheck)
 import System.Directory (createDirectoryIfMissing, removeFile, removePathForcibly)
 import System.Environment (lookupEnv)
 import System.FilePath ((</>))
@@ -109,12 +111,21 @@ data ProxyConfig = ProxyConfig
 -- before the action and removed after it, whether or not the action
 -- fails. The action is given the proxy's URL.
 --
--- 'Left' says why the proxy may not be used, and the action is then not
--- run: Squid did not start, or did not start with the check of TLS names,
--- which it skips when its certificate does not load.
+-- The action runs only once Squid has started with the check of TLS names.
+-- When the container ends first, or 30 seconds pass, 'Left' says so and
+-- quotes the error in the container's output, since a Squid whose
+-- certificate does not load stops at once and writes no cache log.
 withProxy :: Commands -> ProxyConfig -> (Text -> IO a) -> IO (Either Text a)
-withProxy commands config action = bracket start stop (traverse action)
+withProxy commands config action = bracket start stop $ \proxyUrl -> do
+  started <- race (waitForTlsCheck (proxyLogDir config)) (runDocker commands ["wait", name] 30 "/dev/null")
+  case started of
+    Left () -> Right <$> action proxyUrl
+    Right _ -> do
+      _ <- runDocker commands ["logs", name] 30 output
+      Left . ("the proxy did not start with the check of TLS names: " <>) . dockerError <$> readLog output
   where
+    name = T.unpack (proxyName config)
+    output = proxyDir config </> "proxy-output.log"
     start = do
       createDirectoryIfMissing True confDir
       -- the proxy's unprivileged user must be able to write its logs there
@@ -124,10 +135,7 @@ withProxy commands config action = bracket start stop (traverse action)
       TIO.writeFile (confDir </> "approved-hosts.txt") (T.unlines (filter validHost (proxyHosts config)))
       makeCertificate commands confDir
       startProxy commands config
-      refusal <- tlsRefusal <$> cacheLogAtStart (proxyLogDir config)
-      pure $ case refusal of
-        Just why -> Left why
-        Nothing -> Right ("http://" <> proxyAddress config <> ":3128")
+      pure ("http://" <> proxyAddress config <> ":3128")
     stop _ = do
       _ <- runDocker commands (containerRemoveArgs (proxyName config)) 30 "/dev/null"
       removePathForcibly confDir

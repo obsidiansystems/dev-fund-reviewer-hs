@@ -7,6 +7,7 @@
 -- says otherwise.
 module Dfreview.Sandbox.SessionSpec (spec) where
 
+import Control.Concurrent (threadDelay)
 import Control.Concurrent.MVar (newEmptyMVar, readMVar, tryPutMVar)
 import Control.Monad (forM_)
 import Data.ByteString qualified as BS
@@ -86,9 +87,10 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     killed calls `shouldBe` ["a1-fetch", "a1-fetch"]
     leftOver calls `shouldBe` []
 
-  it "runs nothing when the proxy cannot check TLS names, and says why for each run" $ \dir -> do
-    let why = "not run: the proxy cannot check TLS names: Will not bump SSL at http_port 10.231.129.2:3128 due to TLS initialization failure."
-    (records, calls) <- session dir [on ["docker", "create"] (proxyWrote "cache.log" squidWithoutBump (answer 0 ""))] [planned "a1" Nothing, planned "a2" Nothing]
+  it "runs nothing when Squid stops instead of starting, and quotes its error for each run" $ \dir -> do
+    let stopped = [on ["docker", "start"] (answer 0 ""), on ["docker", "wait"] (answer 0 "1"), on ["docker", "logs"] (answer 0 squidStopped)]
+        why = "not run: the proxy did not start with the check of TLS names: 2026/12/22 19:47:41| FATAL: HTTP_port 10.231.78.2:3128 initialization error"
+    (records, calls) <- inTime (session dir stopped [planned "a1" Nothing, planned "a2" Nothing])
     unstarted records `shouldBe` [("a1", why), ("a2", why)]
     started calls `shouldBe` []
     leftOver calls `shouldBe` []
@@ -381,11 +383,12 @@ squidLogs :: [String] -> Maybe FilePath
 squidLogs args = listToMaybe [T.unpack folder | arg <- args, Just folder <- [T.stripSuffix ":/var/log/squid" (T.pack arg)]]
 
 -- | A host where everything works: Docker answers in its own form, Squid
--- starts with the check of TLS names, and LocalNet's probe and
+-- starts with the check of TLS names and runs on, and LocalNet's probe and
 -- provisioning print what they print when every step passes.
 healthy :: [Rule]
 healthy =
-  [ on ["docker", "create"] (proxyWrote "cache.log" squidStarted (answer 0 ""))
+  [ on ["docker", "start"] (proxyWrote "cache.log" squidStarted (answer 0 ""))
+  , on ["docker", "wait"] (threadDelay 60_000_000 >> answer 0 "0")
   , on ["docker", "container", "inspect"] (answer 0 "2026-12-12T17:21:40.505771366Z")
   , on ["docker", "network", "inspect"] (answer 0 "true true")
   , on ["docker", "ps", "-q"] (answer 0 "3f2a1b0c9d8e")
@@ -402,17 +405,16 @@ healthy =
 squidStarted :: Text
 squidStarted =
   T.unlines
-    [ "2026/12/12 17:21:39| Starting Squid Cache version 6.12 for x86_64-pc-linux-gnu..."
-    , "2026/12/12 17:21:39| Accepting SSL bumped HTTP Socket connections at conn3 local=10.231.129.2:3128 remote=[::] FD 10 flags=9"
+    [ "2026/12/22 19:48:08| Accepting SSL bumped HTTP Socket connections at conn3 local=10.231.77.2:3128 remote=[::] FD 13 flags=9"
+    , "    listening port: 10.231.77.2:3128"
     ]
 
--- | What Squid writes to its cache log when its certificate did not load.
-squidWithoutBump :: Text
-squidWithoutBump =
+-- | What Squid prints when its certificate does not load.
+squidStopped :: Text
+squidStopped =
   T.unlines
-    [ "2026/12/12 17:21:39| Starting Squid Cache version 6.12 for x86_64-pc-linux-gnu..."
-    , "2026/12/12 17:21:39| Will not bump SSL at http_port 10.231.129.2:3128 due to TLS initialization failure."
-    , "2026/12/12 17:21:39| Accepting HTTP Socket connections at conn3 local=10.231.129.2:3128 remote=[::] FD 10 flags=9"
+    [ "2026/12/22 19:47:41| FATAL: HTTP_port 10.231.78.2:3128 initialization error"
+    , "2026/12/22 19:47:41| Squid Cache (Version 7.6): Terminated abnormally."
     ]
 
 -- | Lines of what LocalNet's probe prints when every check passes.

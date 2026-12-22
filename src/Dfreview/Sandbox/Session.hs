@@ -38,9 +38,9 @@ import System.FilePath ((</>))
 -- proxy, and then builds and tests with no network, or on the session's one
 -- LocalNet when the run asked for it. A run that cannot start gets a record
 -- that says why, and the other runs go on. No session opens on a runtime
--- that is not gVisor's, and none runs anything when its proxy cannot check
--- TLS names. The session ends at 'sessionEnd': no step starts after that,
--- and a step still running then reaches its time limit.
+-- that is not gVisor's, and none runs anything when its proxy did not start
+-- with the check of TLS names. The session ends at 'sessionEnd': no step
+-- starts after that, and a step still running then reaches its time limit.
 runSession :: Commands -> SessionConfig -> [PlannedRun] -> IO [RunRecord]
 runSession commands config runs = do
   runtime <- runtimeName
