@@ -115,7 +115,7 @@ readFileAt :: GitHub -> Maybe UTCTime -> Pull -> Bool -> Text -> IO (Maybe Loade
 readFileAt gh cutoff pull merged path
   | merged = do
       (found, notes) <- readMerged gh cutoff pull path
-      let load (txt, commit) = makeProposal pull path commit txt
+      let load (txt, commit, readAt) = makeProposal pull readAt commit txt
       pure (load <$> found, notes)
   | otherwise = do
       let headSha = pullHeadSha pull
@@ -134,12 +134,13 @@ readFileAt gh cutoff pull merged path
             Left err -> failRead path err
         Left err -> failRead path err
 
--- | The proposal file's newest text at or before the cutoff, and the commit it
--- was read at. A file renamed since it was approved is followed to its new path:
+-- | The proposal file's newest text at or before the cutoff, the commit it was
+-- read at, and the path it was read at, which is not the path asked for once a
+-- rename has been followed. A file renamed since it was approved is followed to its new path:
 -- the amendment that renamed it is part of the record, and the commit that took
 -- the old path away names the new one. A file that cannot be found is read at the
 -- merge commit, which is the approved text.
-readMerged :: GitHub -> Maybe UTCTime -> Pull -> Text -> IO (Maybe (Text, Text), [Text])
+readMerged :: GitHub -> Maybe UTCTime -> Pull -> Text -> IO (Maybe (Text, Text, Text), [Text])
 readMerged gh cutoff pull path = atPath path [] (0 :: Int)
   where
     atPath here notes hops = do
@@ -154,7 +155,7 @@ readMerged gh cutoff pull path = atPath path [] (0 :: Int)
     readHere here ref notes hops = do
       answer <- ghRaw gh fundRepository ref (T.unpack here)
       case answer of
-        Right txt -> pure (Just (txt, ref), notes)
+        Right txt -> pure (Just (txt, ref, here), notes)
         Left GhNotFound -> hop here ref notes hops
         Left err -> failRead here err
 
@@ -164,16 +165,37 @@ readMerged gh cutoff pull path = atPath path [] (0 :: Int)
     hop here ref notes hops
       | hops >= maxRenames = fallback notes
       | otherwise = do
-          answer <- ghGet gh ("repos/" <> fundRepository <> "/commits/" <> ref)
-          case answer of
+          renamed <- renameInCommit here ref 1
+          case renamed of
             Left err -> fallback (notes <> [describeError err])
+            Right Nothing -> fallback notes
+            Right (Just new) ->
+              atPath
+                new
+                (notes <> [here <> " was renamed to " <> new <> ", so the text at its new path is read"])
+                (hops + 1)
+
+    -- A commit names its files in pages, so the rename that took the path away
+    -- may be on a later page than the first. Pages are read until one comes back
+    -- with no files in it, or until the last page worth asking for.
+    renameInCommit here ref page
+      | page > maxFilePages = pure (Right Nothing)
+      | otherwise = do
+          answer <- ghGet gh (commitPath ref page)
+          case answer of
+            Left err -> pure (Left err)
+            Right (CommitFiles []) -> pure (Right Nothing)
             Right (CommitFiles files) -> case renamedTo files here of
-              Nothing -> fallback notes
-              Just new ->
-                atPath
-                  new
-                  (notes <> [here <> " was renamed to " <> new <> ", so the text at its new path is read"])
-                  (hops + 1)
+              Just new -> pure (Right (Just new))
+              Nothing -> renameInCommit here ref (page + 1)
+
+    commitPath ref page =
+      "repos/"
+        <> fundRepository
+        <> "/commits/"
+        <> ref
+        <> "?per_page=100&page="
+        <> T.pack (show page)
 
     -- The approved text, at the path the proposal PR wrote it to.
     fallback notes = case pullMergeCommit pull of
@@ -183,7 +205,7 @@ readMerged gh cutoff pull path = atPath path [] (0 :: Int)
         case answer of
           Right txt ->
             pure
-              ( Just (txt, sha)
+              ( Just (txt, sha, path)
               , notes <> ["the file is not on the default branch, so the merge commit is read"]
               )
           Left GhNotFound -> pure (Nothing, notes)
@@ -194,6 +216,12 @@ readMerged gh cutoff pull path = atPath path [] (0 :: Int)
 -- once, so this is a guard against a history that goes round about.
 maxRenames :: Int
 maxRenames = 5
+
+-- | How many pages of a commit's file list are read looking for a rename. A
+-- commit that renamed a proposal renames it on one page of its list; this is a
+-- guard against a read that never ends, not a claim about where the rename is.
+maxFilePages :: Int
+maxFilePages = 30
 
 makeProposal :: Pull -> Text -> Text -> Text -> Loaded
 makeProposal pull path commit txt =
