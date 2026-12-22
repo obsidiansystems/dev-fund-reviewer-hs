@@ -9,6 +9,7 @@ module Dfreview.Write.Check
   ( checkComment
   , checkCc
   , movedOn
+  , failureTextDue
   , firstLine
   , markerFirst
   , liveMentions
@@ -22,6 +23,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (commentMarker)
+import Dfreview.GitHub (GhError (..))
 import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..))
 import Dfreview.Types.Writes (StartArtifact (..))
@@ -110,6 +112,20 @@ movedOn live start = any newer liveRuns
     known = Set.fromList (thisRun : map entryRun (stateRuns (startState start)))
     liveRuns = maybeToList (stateLastRun live) <> map entryRun (stateRuns live)
     newer run = run > thisRun && not (Set.member run known)
+
+-- | Whether the text for a run that could not finish is due in the bot
+-- comment after this error on the review's comment. It is when GitHub
+-- refused the write, unless the comment shows a review the start did not
+-- know, such as one an earlier attempt of this job posted. It is not after
+-- an error of GitHub's own (5xx) or a broken connection, since the comment
+-- may be the review by then.
+failureTextDue :: GhError -> Maybe BotState -> StartArtifact -> Bool
+failureTextDue err live start = refused && all ((== stateLastRun (startState start)) . stateLastRun) live
+  where
+    refused = case err of
+      GhNotFound -> True
+      GhStatus code _ -> code < 500
+      GhFailed _ -> False
 
 -- | The logins mentioned by @\@login@ outside inline and fenced code.
 liveMentions :: Text -> [Text]

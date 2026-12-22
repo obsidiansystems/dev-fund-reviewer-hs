@@ -6,6 +6,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Config (commentMarker)
+import Dfreview.GitHub (GhError (..))
 import Dfreview.Types.People (noTagging)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
@@ -88,6 +89,23 @@ spec = do
     it "does not see a run the start already knew" $
       let known = start{startState = (startState start){stateRuns = RunEntry 8 time Nothing ByDaily False False : stateRuns (startState start)}}
        in movedOn (live 8) known `shouldBe` False
+
+  describe "failureTextDue" $ do
+    let refusal = GhStatus 422 "Validation Failed"
+        started = start{startState = (startState start){stateLastRun = Just 5}}
+        dueAfter err = failureTextDue err (Just (live 5)) started
+    it "says yes when GitHub refused the review's comment" $
+      map dueAfter [GhNotFound, GhStatus 403 "", refusal] `shouldBe` [True, True, True]
+    it "says yes on an issue's first review, where the comment holds only the start's status line" $
+      failureTextDue refusal (Just (emptyState 1)) start{startState = emptyState 1} `shouldBe` True
+    it "says no after an error of GitHub's own or a broken connection, when the comment may be the review" $
+      map dueAfter [GhStatus 500 "", GhFailed "timeout"] `shouldBe` [False, False]
+    it "says yes when there is no bot comment to edit, or its state cannot be read" $
+      failureTextDue refusal Nothing started `shouldBe` True
+    it "says no when the comment shows this run's review, which an earlier attempt of the job posted" $
+      failureTextDue refusal (Just (live 7)) started `shouldBe` False
+    it "says yes when the start had found this run's review there, as after all jobs ran again" $
+      failureTextDue refusal (Just (live 7)) start `shouldBe` True
 
 live :: Int -> BotState
 live run =
