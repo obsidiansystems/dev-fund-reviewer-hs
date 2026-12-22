@@ -228,8 +228,10 @@ statedVersions text = nubOrd [T.strip v | v <- allMatches versionPattern text]
 -- none.
 toolchainVersions :: Text -> [Text]
 toolchainVersions text = [T.unwords (T.words (T.filter (/= '*') v)) | v <- allMatches toolchainPattern text]
-  where
-    toolchainPattern = regex "\\bNode(?:\\.js)?\\s*(?:>=?\\s*)?v?\\d{2}\\b|\\bGo\\s+1\\.\\d+\\b|\\bRust\\s+(?:\\*\\*)?1\\.\\d+(?:\\.\\d+)?\\b"
+
+-- | A version of Node, Go or Rust, where the case of the tool's name counts.
+toolchainPattern :: Regex
+toolchainPattern = regex "\\bNode(?:\\.js)?\\s*(?:>=?\\s*)?v?\\d{2}\\b|\\bGo\\s+1\\.\\d+\\b|\\bRust\\s+(?:\\*\\*)?1\\.\\d+(?:\\.\\d+)?\\b"
 
 -- | The files the report names are in the delivered commit: an MS-FILES
 -- failure says which are not.
