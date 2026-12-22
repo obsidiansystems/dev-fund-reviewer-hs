@@ -42,6 +42,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime)
+import Dfreview.Text (plural)
 import Network.HTTP.Client qualified as Client
 import Network.HTTP.Client.TLS (newTlsManager)
 import Network.HTTP.Types (Method, statusCode)
@@ -81,11 +82,19 @@ data GhError
 describeError :: GhError -> Text
 describeError = \case
   GhNotFound -> "GitHub does not have it, or does not show it to the bot"
-  GhStatus code body -> "GitHub answered " <> T.pack (show code) <> ": " <> body
+  GhStatus code body -> answered code <> ": " <> body
   GhFailed why -> "the read from GitHub failed: " <> why
 
+-- | The status of an answer, in words.
+answered :: Int -> Text
+answered code = "GitHub answered " <> T.pack (show code)
+
 ghException :: SomeException -> GhError
-ghException = GhFailed . T.pack . takeWhile (/= '\n') . show
+ghException = GhFailed . firstLine
+
+-- | The first line of what a failure shows.
+firstLine :: Show failure => failure -> Text
+firstLine = T.pack . takeWhile (/= '\n') . show
 
 -- | The seconds to wait before each of the four new tries of a read, as
 -- for the model's API ("Dfreview.Agent.Model").
@@ -116,15 +125,15 @@ retrying report waits status send = case waits of
   [] -> send
   seconds : later -> do
     outcome <- try send
-    case either connectionFailure (badGateway . status) outcome of
+    case either connectionFailure (statusFailure . status) outcome of
       Nothing -> either throwIO pure outcome
       Just why -> do
-        report (why <> "; sent again in " <> T.pack (show seconds) <> " seconds")
+        report (why <> "; sent again in " <> plural seconds "second")
         threadDelay (seconds * 1_000_000)
         retrying report later status send
   where
-    badGateway code
-      | code `elem` retryStatuses = Just ("GitHub answered " <> T.pack (show code))
+    statusFailure code
+      | code `elem` retryStatuses = Just (answered code)
       | otherwise = Nothing
 
 -- | The HTTP client's words for a connection that was not made, or broke
@@ -134,7 +143,7 @@ retrying report waits status send = case waits of
 -- come in time is not sent again.
 connectionFailure :: Client.HttpException -> Maybe Text
 connectionFailure = \case
-  Client.HttpExceptionRequest _ why | broken why -> Just (T.pack (takeWhile (/= '\n') (show why)))
+  Client.HttpExceptionRequest _ why | broken why -> Just (firstLine why)
   _ -> Nothing
   where
     broken = \case
