@@ -131,6 +131,10 @@ spec = do
       map checkUrl checks
         `shouldBe` [Just "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-11"]
 
+    it "names no account outside the grant beside a report of the grantee set" $
+      map checkDetail (deliveryCheck ["outsider"] [report "We delivered." (at 5 10)])
+        `shouldBe` ["1 delivery comment by acme, first on 2026-01-05"]
+
   describe "specChecks" $ do
     it "says where the lists were read from and how many of each" $ do
       let filled =

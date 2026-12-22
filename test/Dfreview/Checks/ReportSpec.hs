@@ -179,6 +179,10 @@ spec = do
           bob = comment 12 "bob" "2026-01-06T10:00:00Z" sampleReport
       unlinked (issue "someone" "Nothing here.") [acme, bob] `shouldBe` []
 
+    it "takes no bot whose issue body reads as a report, and nobody when no account posted one" $ do
+      unlinked (issue "milestone-tracker[bot]" sampleReport) [] `shouldBe` []
+      unlinked (issue "someone" "Nothing here.") [] `shouldBe` []
+
   describe "reportEditedAt" $ do
     it "is set when the comment was edited more than a second after it was created" $ do
       let c = (comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport){commentUpdatedAt = at "2026-01-05T11:00:00Z"}

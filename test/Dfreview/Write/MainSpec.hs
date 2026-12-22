@@ -17,9 +17,12 @@ import Test.Hspec
 spec :: Spec
 spec = describe "unlinkedWrite" $ do
   it "posts the bot comment, with the issue's empty state and the line, when the issue has none" $ do
-    let posted = commentMarker <> "\n" <> stateLine (emptyState 7) <> "\n" <> line
-    written [report] `shouldBe` Success (Right CommentWrite{commentWriteId = Nothing, commentWriteBody = posted})
-    checkComment posted `shouldBe` Right ()
+    written [report] `shouldBe` Success (Right CommentWrite{commentWriteId = Nothing, commentWriteBody = firstBody line})
+    checkComment (firstBody line) `shouldBe` Right ()
+
+  it "names no /verify in the line when one would not link the account" $
+    unlinkedWrite bot unlinked{unlinkedLinkable = False} []
+      `shouldBe` Right CommentWrite{commentWriteId = Nothing, commentWriteBody = firstBody "**Status:** A delivery report by `outsider` was found. This account is not linked to the grant."}
 
   it "sets the line in place of the status line of a bot comment that holds no review, such as a first run's that could not finish" $
     written [botComment ["**Status:** The latest run (9) could not finish. An earlier review, if any, stays below."], report]
@@ -46,10 +49,12 @@ spec = describe "unlinkedWrite" $ do
       "**Status:** A delivery report by `outsider` was found. This account is not linked to the grant. \
       \A listed reviewer can link it and start the review with `/verify @outsider`."
     review = "## Milestone review: Milestone 1"
-    written answer = unlinkedWrite "dev-fund-reviewer[bot]" unlinked <$> fromJSON (toJSON answer)
+    written answer = unlinkedWrite bot unlinked <$> fromJSON (toJSON answer)
+    bot = "dev-fund-reviewer[bot]"
     unlinked = UnlinkedReport{unlinkedIssue = 7, unlinkedLogin = "outsider", unlinkedLinkable = True}
     report = answered 60 "outsider" "Milestone 1 is delivered: https://github.com/acme/widget/releases/tag/v1.0.0"
-    botComment below = answered 55 "dev-fund-reviewer[bot]" (botBody below)
+    firstBody status = T.intercalate "\n" [commentMarker, stateLine (emptyState 7), status]
+    botComment below = answered 55 bot (botBody below)
     botBody below = T.intercalate "\n" (commentMarker : stateLine (emptyState 7){stateLinked = ["linked"]} : below)
 
 -- | A comment of issue 7 as GitHub's list of an issue's comments gives it.

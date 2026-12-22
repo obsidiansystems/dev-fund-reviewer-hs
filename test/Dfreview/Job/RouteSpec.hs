@@ -46,9 +46,17 @@ spec = do
       asked readable posted `shouldBe` [unlinked "outsider" True]
       asked unreported posted `shouldBe` [unlinked "outsider" False]
 
+    it "names the author of an issue opened with a report in its body" $
+      asked unreported (IssueOpened 7 "Milestone 1 is delivered." (Sender "outsider" False)) `shouldBe` [unlinked "outsider" False]
+
     it "names the author of an edited text, not its editor" $ do
       let edited = CommentEdited 7 100 "Milestone 1 is delivered." (Sender "editor" False) "outsider" True
+          editedBody = IssueEdited 7 "Milestone 1 is delivered." (Sender "editor" False) "outsider" True
       asked unreported edited `shouldBe` [unlinked "outsider" False]
+      asked unreported editedBody `shouldBe` [unlinked "outsider" False]
+
+    it "asks for no line for a comment that does not read as a report" $
+      asked unreported{whoCouldBeReport = const False} posted `shouldBe` []
 
     it "asks for no line where the grantee set has a report, as another account's text is then a reply" $
       asked (changed 7) posted `shouldBe` []

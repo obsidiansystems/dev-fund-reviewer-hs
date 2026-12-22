@@ -84,7 +84,7 @@ spec = do
     it "accepts a GitHub login of one to 39 characters, hyphens counted" $
       map checkLogin ["a", "alice", "a-b1", T.replicate 39 "a", "a" <> T.replicate 19 "-a"] `shouldBe` replicate 5 (Right ())
     it "refuses anything else, so that a status line holds the login and nothing more" $
-      filter (not . isLeft . checkLogin) ["", "-alice", "alice-", "a--b", "x[bot]", "alice\n/verify", "@alice", T.replicate 40 "a", "aa" <> T.replicate 19 "-a"] `shouldBe` []
+      filter (not . isLeft . checkLogin) ["", "-alice", "alice-", "a--b", "x[bot]", "alicé", "alice\n", "alice\n/verify", "@alice", T.replicate 40 "a", "aa" <> T.replicate 19 "-a"] `shouldBe` []
 
   describe "movedOn" $ do
     it "sees a run newer than this one that the start did not know" $
