@@ -194,7 +194,7 @@ planFor imageSdks target files template args = case template of
       plan : _ -> plan
       [] -> emptyPlan
 
--- | The ids the review gives the runs the model asks for, a1 to a99.
+-- | The ids a run the model asks for may have, a1 to a99.
 queuedIds :: [Text]
 queuedIds = map queuedIdOf [1 .. 99]
 
@@ -238,20 +238,21 @@ planAll limits versions imageSdks filesAt targets queued =
   take (testPlannedRuns limits) (concat [planRepo imageSdks target files | target <- targets, files <- maybeToList (filesAt target)])
     <> zipWith queuedPlan [1 ..] queued
   where
-    targetOf run = find ((== queuedRepo run) . targetRepo) targets
-    queuedPlan number run = either (notPlanned run) id $ do
-      target <- maybe (Left "the repository is not one this review delivered") Right (targetOf run)
+    queuedPlan number run = either notPlanned id $ do
+      target <- maybe (Left "the repository is not one this review delivered") Right delivered
       files <- maybe (Left "the build files of the repository could not be read") Right (filesAt target)
       if number > testAgentRuns limits then Left ("at most " <> T.pack (show (testAgentRuns limits)) <> " runs per review") else planQueued versions imageSdks target files run
-    notPlanned run why =
-      PlannedRun
-        { plannedId = queuedId run
-        , plannedRepo = queuedRepo run
-        , plannedSha = maybe "" targetSha (targetOf run)
-        , plannedCommand = fromRight "" (templateCommand (queuedTemplate run) (queuedArgs run))
-        , plannedFetch = ""
-        , plannedTest = ""
-        , plannedSources = []
-        , plannedLocalnet = Nothing
-        , plannedSkip = Just why
-        }
+      where
+        delivered = find ((== queuedRepo run) . targetRepo) targets
+        notPlanned why =
+          PlannedRun
+            { plannedId = queuedId run
+            , plannedRepo = queuedRepo run
+            , plannedSha = maybe "" targetSha delivered
+            , plannedCommand = fromRight "" (templateCommand (queuedTemplate run) (queuedArgs run))
+            , plannedFetch = ""
+            , plannedTest = ""
+            , plannedSources = []
+            , plannedLocalnet = Nothing
+            , plannedSkip = Just why
+            }
