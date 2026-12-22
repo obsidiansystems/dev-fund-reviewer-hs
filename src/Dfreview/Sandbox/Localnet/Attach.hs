@@ -32,18 +32,16 @@ module Dfreview.Sandbox.Localnet.Attach
 
 import Control.Exception (finally)
 import Control.Monad (forM_)
-import Data.ByteString qualified as BS
 import Data.Char (isDigit)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
 import Dfreview.Process (cmd)
-import Dfreview.Sandbox.Docker (Commands (..), InternalNetwork (..), containerRemoveArgs, runDocker)
+import Dfreview.Sandbox.Docker (Commands (..), InternalNetwork (..), containerRemoveArgs, readLog, runDocker)
 import Dfreview.Sandbox.Localnet.Provision (Provisioned, localnetEnv, parseProvision, provisionEnv)
 import Dfreview.Sandbox.Names (Labels, labelArgs, sliceName)
-import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist)
+import System.Directory (copyFile, createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.Posix.Files (setFileMode)
 
@@ -265,8 +263,7 @@ attachLocalnet commands config = case runHosts (internalSubnet network) of
       (code, _) <-
         runDocker commands (helperArgs config hosts role command) seconds logFile
           `finally` runDocker commands (containerRemoveArgs (helperName config role)) 60 "/dev/null"
-      present <- doesFileExist logFile
-      out <- if present then TE.decodeUtf8Lenient <$> BS.readFile logFile else pure ""
+      out <- readLog logFile
       pure (code, out)
 
     writeRunDir :: Provisioned -> IO ()

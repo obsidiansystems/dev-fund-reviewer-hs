@@ -11,7 +11,6 @@ module Dfreview.Sandbox.Session.Run
   ) where
 
 import Control.Exception (finally, onException)
-import Data.ByteString qualified as BS
 import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -30,7 +29,7 @@ import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Sandbox.Proxy (HostGroups, accessLogLines, refusedHosts)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), RunRecord (..))
-import System.Directory (createDirectoryIfMissing, doesFileExist)
+import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.Posix.Files (setFileMode)
 
@@ -184,15 +183,6 @@ onePhase open network run phase = do
   pure $ case notStarted code startedAt logged of
     Just why -> Left why
     Nothing -> Right PhaseOutcome{phaseExit = code, phaseTimedOut = timedOut, phaseLog = logged, phaseRefused = refused}
-
--- | A phase's log, read back from its file, which was cut at the
--- container's log limit while it was written. Bytes that are not UTF-8
--- become U+FFFD, since a cut or a binary can leave them. Empty when the
--- file is not there.
-readLog :: FilePath -> IO Text
-readLog path = do
-  present <- doesFileExist path
-  if present then TE.decodeUtf8Lenient <$> BS.readFile path else pure ""
 
 combinedLog :: PhaseOutcome -> Maybe PhaseOutcome -> Text
 combinedLog fetch test = phaseLog fetch <> "\n" <> maybe "" phaseLog test

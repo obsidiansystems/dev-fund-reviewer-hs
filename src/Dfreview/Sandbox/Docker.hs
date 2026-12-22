@@ -21,6 +21,7 @@ module Dfreview.Sandbox.Docker
   , logCapBytes
   , runDockerCapped
   , copyCapped
+  , readLog
   ) where
 
 import Control.Concurrent.Async (wait, withAsync)
@@ -30,9 +31,11 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Dfreview.Config.Limits (ContainerLimits (..))
 import Dfreview.Process (Cmd)
 import Dfreview.Sandbox.Names (Labels, labelArgs, sliceName)
+import System.Directory (doesFileExist)
 import System.Environment (getEnvironment, lookupEnv)
 import System.Exit (ExitCode (..))
 import System.IO (Handle, IOMode (..), hClose, withFile)
@@ -317,3 +320,12 @@ copyCapped cap from to = go 0 >> hClose from
           BS.hPut to (BS.take room chunk)
           when (written < cap && BS.length chunk > room) $ BS.hPut to (BC.pack ("\n[dfreview] the log was cut at " <> show cap <> " bytes\n"))
           go (written + BS.length chunk)
+
+-- | What a docker command printed, read back from its log file, which was
+-- cut at its cap while it was written. Bytes that are not UTF-8 become
+-- U+FFFD, since a cut or a binary can leave them. Empty when the file is
+-- not there.
+readLog :: FilePath -> IO Text
+readLog path = do
+  present <- doesFileExist path
+  if present then TE.decodeUtf8Lenient <$> BS.readFile path else pure ""

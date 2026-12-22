@@ -6,7 +6,6 @@
 -- otherwise.
 module Dfreview.Sandbox.SessionSpec (spec) where
 
-import Control.Exception (bracket)
 import Control.Monad (forM_)
 import Data.ByteString qualified as BS
 import Data.IORef (modifyIORef', newIORef, readIORef)
@@ -19,6 +18,7 @@ import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
 import Data.Time (addUTCTime, getCurrentTime)
 import Dfreview.Config.Limits (ContainerLimits (..), TestLimits (..))
+import Dfreview.Environment (withVariable)
 import Dfreview.Process (Cmd (..))
 import Dfreview.Sandbox.Docker (Commands (..))
 import Dfreview.Sandbox.Images (Images (..))
@@ -29,7 +29,7 @@ import Dfreview.Sandbox.Session (SessionConfig (..), runSession)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Sandbox (Network (..), PlannedRun (..), RunRecord (..))
 import System.Directory (createDirectoryIfMissing)
-import System.Environment (getEnv, lookupEnv, setEnv, unsetEnv)
+import System.Environment (getEnv)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Posix.Files (setFileMode)
@@ -130,14 +130,6 @@ inFolder body =
     path <- getEnv "PATH"
     withVariable "PATH" (bin <> ":" <> path) $
       withVariable "DFREVIEW_RUNTIME" "runsc" (withVariable "DFREVIEW_LOCALNET_DIR" (dir </> "bundle") (body dir))
-
--- | Run an action with an environment variable set to a value, and set the
--- variable back as it was afterwards.
-withVariable :: String -> String -> IO a -> IO a
-withVariable name value action =
-  bracket (lookupEnv name) (maybe (unsetEnv name) (setEnv name)) $ \_ -> do
-    setEnv name value
-    action
 
 -- | Run a session of these runs on the stand-in, with the example's rules
 -- before those of a healthy host: the runs' records, and every command

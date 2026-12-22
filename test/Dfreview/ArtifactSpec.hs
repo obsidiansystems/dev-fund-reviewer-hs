@@ -3,14 +3,12 @@
 -- their job gave.
 module Dfreview.ArtifactSpec (spec) where
 
-import Control.Exception (bracket)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Dfreview.Artifact (Name (..), digestsFromEnv, fileName, outputLine, readArtifact, readOptional, writeArtifact)
-import System.Environment (lookupEnv, setEnv, unsetEnv)
-import System.Environment.Blank qualified as Blank
+import Dfreview.Environment (withVariable)
 import System.FilePath ((</>))
 import System.IO.Error (isDoesNotExistError, isUserError)
 import System.IO.Temp (withSystemTempDirectory)
@@ -53,14 +51,6 @@ spec = do
   describe "digestsFromEnv" $
     it "takes no digest from a variable that is set to the empty string" $
       withVariable "DFREVIEW_DIGEST_SANDBOX" "" (Map.member Sandbox <$> digestsFromEnv) `shouldReturn` False
-
--- | Run an action with an environment variable set to a value, which may be
--- empty, and set the variable back as it was afterwards.
-withVariable :: String -> String -> IO a -> IO a
-withVariable name value action =
-  bracket (lookupEnv name) (maybe (unsetEnv name) (setEnv name)) $ \_ -> do
-    Blank.setEnv name value True
-    action
 
 -- | Run an action as a GitHub Actions job runs it, with @GITHUB_ACTIONS@
 -- set to @true@.

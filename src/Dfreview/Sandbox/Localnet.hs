@@ -15,17 +15,15 @@ module Dfreview.Sandbox.Localnet
 
 import Control.Exception (finally)
 import Data.Aeson (FromJSON (..), withObject, (.:))
-import Data.ByteString qualified as BS
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Dfreview.Json (readJsonFile)
 import Dfreview.Regex (captures, matches, regex)
-import Dfreview.Sandbox.Docker (Commands, InternalNetwork (..), networkCreateArgs, networkRemoveArgs, runDocker, runDockerWithEnv)
+import Dfreview.Sandbox.Docker (Commands, InternalNetwork (..), networkCreateArgs, networkRemoveArgs, readLog, runDocker, runDockerWithEnv)
 import Dfreview.Sandbox.Localnet.Tree (imagesFile, pinsDir, treeDir, treeProblem)
 import Dfreview.Sandbox.Names (Labels (..), sliceName)
 import Dfreview.Sandbox.Output (failLine)
@@ -217,8 +215,7 @@ withLocalnet commands config action = do
           if started /= Just 0
             then do
               close commands config
-              present <- doesFileExist (localnetLog config)
-              printed <- if present then TE.decodeUtf8Lenient <$> BS.readFile (localnetLog config) else pure ""
+              printed <- readLog (localnetLog config)
               pure (Left (composeProblem timedOut printed))
             else Right <$> (action `finally` close commands config)
 
