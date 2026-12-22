@@ -57,8 +57,8 @@ unlinkedLine login linkable = T.unwords (found : advice)
     found = "A delivery report by " <> code login <> " was found. This account is not linked to the grant."
     advice = ["A listed reviewer can link it and start the review with " <> code ("/verify @" <> login) <> "." | linkable]
 
--- | The status line the bot comment shows while a review runs, or empty
--- when the body has none where one stands.
+-- | The status line the bot comment shows, or empty when the body has none
+-- where one stands.
 statusLineOf :: Text -> Text
 statusLineOf body = case drop 2 (T.lines body) of
   (line : _) | statusPrefix `T.isPrefixOf` line -> T.drop (T.length statusPrefix) line
