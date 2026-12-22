@@ -24,8 +24,8 @@ spec = describe "usageSentences" $ do
     usageSentences "The node allows 600 requests per minute." `shouldBe` []
   it "does not read a CIP's number as a count" $
     usageSentences "**CIP-0103 dApp Standard.** Go dApps work with any wallet that implements it." `shouldBe` []
-  it "does not read a CIP's number after a space as a count" $
-    usageSentences "The team tested CIP 56 wallets on the network." `shouldBe` []
+  it "does not read a CIP's number after a space, nor after cip in small letters, as a count" $
+    usageSentences "The team tested cip 56 wallets on the network." `shouldBe` []
   it "reads a count of teams, partners or integrations" $
     map snd (usageSentences "Nearly 20 applicant teams planned to build in Go. The SDK has 3 launch partners. It ships with 5 exchange integrations.")
       `shouldBe` ["Nearly 20 applicant teams planned to build in Go.", "The SDK has 3 launch partners.", "It ships with 5 exchange integrations."]

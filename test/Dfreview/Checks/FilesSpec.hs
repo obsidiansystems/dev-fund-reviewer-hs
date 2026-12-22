@@ -62,8 +62,8 @@ spec = do
     it "fails a path that no tree holds when every delivered tree was read" $
       map checkStatus (pathChecks Map.empty ["src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"])])
         `shouldBe` [Fail]
-    it "counts a document named in lower case with no folder that a tree holds, and leaves one it lacks unverified rather than missing" $
-      map checkStatus (pathChecks Map.empty ["scheme.md", "version.txt"] [] [(delivered "acme/sdk", Just ["docs/scheme.md"])])
+    it "counts a document named in lower case with no folder that a tree holds, and leaves those it lacks unverified rather than missing, also one ending in .markdown or .TXT" $
+      map checkStatus (pathChecks Map.empty ["scheme.md", "version.txt", "guide.markdown", "notes.TXT"] [] [(delivered "acme/sdk", Just ["docs/scheme.md"])])
         `shouldBe` [Pass, Unverified]
     it "still takes for missing a document that starts with a capital or lies in a folder, and a file that is no document" $
       map checkDetail (pathChecks Map.empty ["README.md", "CHANGELOG.md", "Änderungen.md", "docs/guide.md", "main.rs", "version.txt"] [] [(delivered "acme/sdk", Just ["README.md"])])
