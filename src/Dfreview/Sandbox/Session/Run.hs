@@ -30,9 +30,7 @@ import Dfreview.Sandbox.Proxy (HostGroups)
 import Dfreview.Sandbox.Proxy.Logs (accessLogLines, accessLogSize, refusedHosts)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), RunRecord (..))
-import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
-import System.Posix.Files (setFileMode)
 
 -- | What a session is given: its identity, its folder, its limits, the
 -- images it runs, and the hosts its proxy may reach.
@@ -175,9 +173,7 @@ startPhase open network run phase seconds = do
         Nothing -> plannedTest run
       startTime = commandsOutput commands (cmd "docker" ["container", "inspect", "--format", "{{.State.StartedAt}}", T.unpack (containerName container)])
       remove = runDocker commands (containerRemoveArgs (containerName container)) 60 "/dev/null"
-  -- the container's unprivileged user must be able to write to the folder
-  createDirectoryIfMissing True dir
-  setFileMode dir 0o777
+  createWritableFolder dir
   -- Runs go one at a time, so the lines the proxy logs during a phase are
   -- that phase's own: those after what its access log held before.
   before <- accessLogSize (openProxyLog open)

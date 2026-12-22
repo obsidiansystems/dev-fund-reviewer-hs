@@ -24,7 +24,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Dfreview.Process (cmd)
-import Dfreview.Sandbox.Docker (Commands (..), containerRemoveArgs, readLog, runDocker)
+import Dfreview.Sandbox.Docker (Commands (..), containerRemoveArgs, createWritableFolder, readLog, runDocker)
 import Dfreview.Sandbox.Names (Labels, egressNetwork, labelArgs, resolvers, sliceName)
 import Dfreview.Sandbox.Output (dockerError)
 import Dfreview.Sandbox.Proxy.Logs (waitForTlsCheck)
@@ -128,9 +128,7 @@ withProxy commands config action = bracket start stop $ \proxyUrl -> do
     output = proxyDir config </> "proxy-output.log"
     start = do
       createDirectoryIfMissing True confDir
-      -- the proxy's unprivileged user must be able to write its logs there
-      createDirectoryIfMissing True (proxyLogDir config)
-      setFileMode (proxyLogDir config) 0o777
+      createWritableFolder (proxyLogDir config)
       writeSquidConf config
       TIO.writeFile (confDir </> "approved-hosts.txt") (T.unlines (filter validHost (proxyHosts config)))
       makeCertificate commands confDir

@@ -13,6 +13,7 @@ module Dfreview.Sandbox.Docker
   , networkCreateArgs
   , networkRemoveArgs
   , containerRemoveArgs
+  , createWritableFolder
   , runtimeName
   , runtimeRefusal
   , Commands (..)
@@ -39,10 +40,11 @@ import Data.Time (UTCTime, diffUTCTime)
 import Dfreview.Config.Limits (ContainerLimits (..))
 import Dfreview.Process (Cmd)
 import Dfreview.Sandbox.Names (Labels, labelArgs, sliceName)
-import System.Directory (doesFileExist)
+import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.Environment (getEnvironment, lookupEnv)
 import System.Exit (ExitCode (..))
 import System.IO (Handle, IOMode (..), hClose, hPutStrLn, stderr, withFile)
+import System.Posix.Files (setFileMode)
 import System.Posix.Signals (sigKILL, signalProcess)
 import System.Process (CreateProcess (..), StdStream (..), createPipe, getPid, proc, terminateProcess, waitForProcess, withCreateProcess)
 import System.Timeout (timeout)
@@ -240,6 +242,12 @@ networkRemoveArgs name = ["network", "rm", "-f", T.unpack name]
 -- state, with the volumes it made.
 containerRemoveArgs :: Text -> [String]
 containerRemoveArgs name = ["rm", "--force", "--volumes", T.unpack name]
+
+-- | Make a folder that a container's unprivileged user can write to.
+createWritableFolder :: FilePath -> IO ()
+createWritableFolder path = do
+  createDirectoryIfMissing True path
+  setFileMode path 0o777
 
 -- | The commands a session runs on its host, apart from those of its disk,
 -- which "Dfreview.Sandbox.Disk" runs itself. Tests give a stand-in for them.
