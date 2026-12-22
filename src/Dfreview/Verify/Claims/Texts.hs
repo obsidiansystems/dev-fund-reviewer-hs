@@ -68,31 +68,23 @@ verifyReportText _ facts input commentId from to =
 -- | Lines of the issue body or of the approved proposal.
 verifySpecText :: Sources -> Facts -> ClaimInput -> SpecDoc -> Int -> Int -> IO (Either Text VerifiedClaim)
 verifySpecText _ facts input doc from to = case doc of
-  IssueBody -> do
-    let issue = contextIssue (factsContext facts)
-    pure $ do
-      sliced <- lineSlice from to (visible (issueRefBody issue))
-      pure
-        ( verified
-            input
-            Independent
-            Stated
-            (linesWords from to <> " of the issue body")
-            (quoteText sliced)
-            [issueRefUrl issue]
-        )
+  IssueBody -> claimOn "the issue body" (issueRefBody issue) (issueRefUrl issue)
   ProposalText -> case specProposal (contextSpec (factsContext facts)) of
     Nothing -> pure (Left "the proposal text is not available in this review")
-    Just proposal -> pure $ do
-      sliced <- lineSlice from to (visible (proposalText proposal))
+    Just proposal ->
+      claimOn "the proposal" (proposalText proposal) (blobUrl fundRepo (proposalCommit proposal) (T.pack (proposalPath proposal)) (Just (from, to)))
+  where
+    issue = contextIssue (factsContext facts)
+    claimOn name text address = pure $ do
+      sliced <- lineSlice from to (visible text)
       pure
         ( verified
             input
             Independent
             Stated
-            (linesWords from to <> " of the proposal")
+            (linesWords from to <> " of " <> name)
             (quoteText sliced)
-            [blobUrl fundRepo (proposalCommit proposal) (T.pack (proposalPath proposal)) (Just (from, to))]
+            [address]
         )
 
 -- | The claim that something cannot be verified, with the reason and the

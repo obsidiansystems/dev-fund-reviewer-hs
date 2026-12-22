@@ -173,6 +173,7 @@ spec = do
     it "reads lines of the proposal" $ do
       claim <- expectRight =<< verifyClaim sources facts{factsContext = reviewContext{contextSpec = (contextSpec reviewContext){Milestone.specProposal = Just proposal}}} (SpecText ProposalText 2 2)
       claimSources claim `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/blob/abc123/proposals/acme-widget.md?plain=1#L2-L2"]
+      claimSummary claim `shouldBe` "line 2 of the proposal"
     it "refuses lines the issue body does not have" $ do
       refused =<< verifyClaim sources facts (SpecText IssueBody 90 91)
 
