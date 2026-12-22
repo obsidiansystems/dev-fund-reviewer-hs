@@ -66,7 +66,15 @@ mayBeServed :: Text -> Bool
 mayBeServed path =
   T.all (/= '/') path
     && not (T.any isUpper (T.take 1 path))
-    && T.toLower (T.pack (takeExtension (T.unpack path))) `elem` [".md", ".markdown", ".txt"]
+    && extensionOf path `elem` documentExtensions
+
+-- | The endings of a document: a page of Markdown or plain text.
+documentExtensions :: [Text]
+documentExtensions = ["md", "markdown", "txt"]
+
+-- | A path's ending in lower case, without the dot before it.
+extensionOf :: Text -> Text
+extensionOf = T.drop 1 . T.toLower . T.pack . takeExtension . T.unpack
 
 dropDotSlash :: Text -> Text
 dropDotSlash text =
@@ -74,7 +82,7 @@ dropDotSlash text =
 
 isKnownFile :: Text -> Bool
 isKnownFile path =
-  let ext = T.drop 1 (T.toLower (T.pack (takeExtension (T.unpack path))))
+  let ext = extensionOf path
       name = T.takeWhileEnd (/= '/') path
    in ext `elem` knownExtensions && T.length name > T.length ext + 1
 
