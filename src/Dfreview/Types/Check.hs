@@ -87,10 +87,8 @@ testWords tests
         , count (testsFailed tests) "failed"
         , count (testsSkipped tests) "skipped"
         ]
-    printed
-      | null counted = count (testsPrintedSkip tests) "passed" <> onlyPrinted
-      | otherwise = "and " <> count (testsPrintedSkip tests) "more passed" <> onlyPrinted
-    onlyPrinted = " but only printed that they skipped their work"
+    printed = (if null counted then shown <> " passed" else "and " <> shown <> " more passed") <> " but only printed that they skipped their work"
+    shown = T.pack (show (testsPrintedSkip tests))
     count n word
       | n > 0 = T.pack (show n) <> " " <> word
       | otherwise = ""
