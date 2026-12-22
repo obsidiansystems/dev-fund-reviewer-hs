@@ -142,9 +142,10 @@ promisedPackages criteria =
     , (name : version : _) <- allCaptures promisedPackage text
     ]
 
--- | A scoped npm package and the version right after it.
+-- | A scoped npm package and the version right after it. A pre-release such
+-- as 1.0.0-rc.1 is not read, since it is no promise of 1.0.0.
 promisedPackage :: Regex
-promisedPackage = regexI "(@[a-z0-9][\\w.-]*/[a-z0-9][\\w.-]*)(?:@|\\s+(?:version\\s+)?)v?(\\d+\\.\\d+(?:\\.\\d+)?)\\b"
+promisedPackage = regexI "(@[a-z0-9][\\w.-]*/[a-z0-9][\\w.-]*)(?:@|\\s+(?:version\\s+)?)v?(\\d+\\.\\d+(?:\\.\\d+)?)\\b(?![\\w.]*-\\w)"
 
 -- | The word npm, or npmjs as in npmjs.com.
 npmWord :: Regex

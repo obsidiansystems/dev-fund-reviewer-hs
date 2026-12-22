@@ -29,8 +29,8 @@ spec = do
     it "reads each package a criterion names at a version, and once a promise that two criteria make" $
       promisedPackages [criterion "D1" "@acme/sdk@1.2.3 and @acme/cli 2.0 published to npm", criterion "A1" "@acme/sdk@1.2.3 is on npm"]
         `shouldBe` [("@acme/sdk", "1.2.3"), ("@acme/cli", "2.0")]
-    it "reads neither a major version alone nor a package with no scope" $
-      promisedPackages [criterion "D1" "@acme/sdk v1 and acme-cli v1.0 published to npm"]
+    it "reads neither a major version alone, nor a pre-release, nor a package with no scope" $
+      promisedPackages [criterion "D1" "@acme/sdk v1, @acme/react v1.0.0-rc.1 and acme-cli v1.0 published to npm"]
         `shouldBe` []
   describe "unclaimedPromises" $
     it "leaves out a promise that a claimed npm version of the package meets, and keeps one that an older version or another registry's does not" $
