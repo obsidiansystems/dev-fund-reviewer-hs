@@ -319,9 +319,9 @@ commitShownBeforeReport gh reportAt repo sha = do
   suites <-
     ghGet gh ("repos/" <> repo <> "/commits/" <> sha <> "/check-suites?per_page=100")
       :: IO (Either GhError SuitePage)
-  let suitesShown = case suites of
-        Right page -> suiteBeforeReport reportAt page
-        Left _ -> False
+  suitesShown <- case suites of
+    Right page -> pure (suiteBeforeReport reportAt page)
+    Left err -> False <$ logUnread ("the check suites of commit " <> T.take 12 sha <> " of " <> repo <> " could not be read, so the review does without them") err
   if suitesShown
     then pure True
     else pushShows gh repo sha reportAt
