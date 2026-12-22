@@ -83,7 +83,7 @@ spec = describe "Dfreview.Spec.Criteria" $ do
             ]
     -- Milestone 2 is the last: its own entry, and the criterion of the whole grant
     fmap readingParts (readingFor doc "2") `shouldBe` Just [(9, 9), (10, 10)]
-    fmap (map criterionText . readingCriteria) (readingFor doc "2")
+    textsFor doc "2"
       `shouldBe` Just ["A beta for every user.", "the fix example/repo#12 is released.", "All code is published under Apache 2.0."]
     fmap readingParts (readingFor doc "1") `shouldBe` Just []
 
@@ -106,7 +106,7 @@ spec = describe "Dfreview.Spec.Criteria" $ do
             , ""
             , "- A local Canton runtime that starts with one command."
             ]
-    fmap (map criterionText . readingCriteria) (readingFor doc "2")
+    textsFor doc "2"
       `shouldBe` Just ["A beta for every user.", "All code is published under Apache 2.0."]
 
   it "reads no criteria from a list under a long label of prior work with its colon after the bold marks" $ do
@@ -120,7 +120,7 @@ spec = describe "Dfreview.Spec.Criteria" $ do
             , ""
             , "- A local Canton runtime that starts with one command."
             ]
-    fmap (map criterionText . readingCriteria) (readingFor doc "1")
+    textsFor doc "1"
       `shouldBe` Just ["A client library for the explorer."]
 
   it "reads no criteria from a list under a heading of work done before the proposal" $ do
@@ -137,7 +137,7 @@ spec = describe "Dfreview.Spec.Criteria" $ do
             , ""
             , "- A local Canton runtime that starts with one command."
             ]
-    fmap (map criterionText . readingCriteria) (readingFor doc "1")
+    textsFor doc "1"
       `shouldBe` Just ["A wallet for every user.", "All code is published under Apache 2.0."]
 
   it "reads a bold item that starts with words of prior work but has no colon as an item, long or short" $ do
@@ -149,7 +149,7 @@ spec = describe "Dfreview.Spec.Criteria" $ do
             , "  - **Already live** on TestNet, the indexer moves to MainNet."
             , "  - A client library for the explorer."
             ]
-    fmap (map criterionText . readingCriteria) (readingFor doc "1")
+    textsFor doc "1"
       `shouldBe` Just
         [ "Already live on DevNet, the explorer moves to MainNet with full indexing of every update."
         , "Already live on TestNet, the indexer moves to MainNet."
@@ -166,7 +166,7 @@ spec = describe "Dfreview.Spec.Criteria" $ do
             , "  - **Acceptance:** the indexer serves every MainNet update."
             , "- A client library for the explorer."
             ]
-    fmap (map criterionText . readingCriteria) (readingFor doc "1")
+    textsFor doc "1"
       `shouldBe` Just
         [ "Already live on TestNet, the indexer moves to MainNet."
         , "A client library for the explorer."
@@ -175,6 +175,10 @@ spec = describe "Dfreview.Spec.Criteria" $ do
 
 draftsFor :: Text -> Text -> [Criterion]
 draftsFor text number = maybe [] readingCriteria (readingFor text number)
+
+-- | The texts of a milestone's criteria, by its number.
+textsFor :: Text -> Text -> Maybe [Text]
+textsFor text number = map criterionText . readingCriteria <$> readingFor text number
 
 readingFor :: Text -> Text -> Maybe Reading
 readingFor text number = milestoneReading page layout <$> findSection page layout (milestoneOf ("Milestone " <> number))
