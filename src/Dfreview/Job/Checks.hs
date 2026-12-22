@@ -258,18 +258,18 @@ isDeliverable _ = False
 atGuess :: [Target] -> Check -> Check
 atGuess targets c
   | checkStatus c /= Fail = c
-  | checkRule c == "MS-REF" = c
   | checkAtGuess c = unverified c
   | madeInGuessedRepo = unverified c{checkAtGuess = True}
-  | checkRule c `elem` treeRules && everyTargetGuessed = unverified c{checkAtGuess = True}
+  | readsTree && everyTargetGuessed = unverified c{checkAtGuess = True}
   | otherwise = c
   where
+    readsTree = checkRule c `elem` treeRules
     guessed = [targetRepo t | t <- targets, targetGuessed t]
     isGuessed repo = any (sameRepo repo) guessed
     madeInGuessedRepo = case (checkRule c, classifyLink (checkSubject c)) of
       ("MS-EVIDENCE", LinkBlob repo _ _) -> isGuessed repo
       ("MS-EVIDENCE", LinkTree repo _ _) -> isGuessed repo
-      (rule, _) -> rule `elem` treeRules && isGuessed (T.takeWhile (`notElem` [' ', ':']) (checkSubject c))
+      _ -> readsTree && isGuessed (T.takeWhile (\char -> char /= ' ' && char /= ':') (checkSubject c))
     everyTargetGuessed = not (null targets) && all targetGuessed targets
     unverified found = found{checkStatus = Unverified}
 
