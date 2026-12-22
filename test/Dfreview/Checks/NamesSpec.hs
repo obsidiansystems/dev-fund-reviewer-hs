@@ -107,11 +107,14 @@ settingNamesSpec = do
   it "does not join a line that ends in a backslash to the fence that closes its code block" $
     settingNames "```bash\ncargo build --release \\\n```\n\n```bash\nexport LEDGER_URL=http://localhost:5011\n```\n"
       `shouldBe` ["LEDGER_URL"]
+  it "joins the lines and reads the table of a README whose lines end as on Windows" $
+    settingNames "```bash\r\nexport LEDGER_API_URL \\\r\n  PORT\r\n```\r\n\r\n| Variable | Meaning |\r\n| --- | --- |\r\n| `RPC_URL` | the node to use |\r\n"
+      `shouldBe` ["LEDGER_API_URL", "PORT", "RPC_URL"]
   it "reads a name from a code span outside a code block" $
     settingNames "Run `export GRANT_TOKEN=abc` first." `shouldBe` ["GRANT_TOKEN"]
-  it "reads each name of a variable table's first cell, as a cell that gives two of them" $
-    settingNames "| Variable | What it gates |\n|---|---|\n| `CANTON_TEST_ADMIN_ENDPOINT` | topology reads |\n| `CANTON_TEST_ADMIN_CLIENT_ID`, `CANTON_TEST_ADMIN_CLIENT_SECRET` | party-admin RPCs |\n"
-      `shouldBe` ["CANTON_TEST_ADMIN_ENDPOINT", "CANTON_TEST_ADMIN_CLIENT_ID", "CANTON_TEST_ADMIN_CLIENT_SECRET"]
+  it "reads each name of a variable table's first cell, as a cell that gives two of them, parted by a comma or a slash" $
+    settingNames "| Variable | What it gates |\n|---|---|\n| `CANTON_TEST_ADMIN_ENDPOINT` | topology reads |\n| `CANTON_TEST_ADMIN_CLIENT_ID`, `CANTON_TEST_ADMIN_CLIENT_SECRET` | party-admin RPCs |\n| `CANTON_HOST` / `CANTON_PORT` | the participant node |\n"
+      `shouldBe` ["CANTON_TEST_ADMIN_ENDPOINT", "CANTON_TEST_ADMIN_CLIENT_ID", "CANTON_TEST_ADMIN_CLIENT_SECRET", "CANTON_HOST", "CANTON_PORT"]
   it "does not read a table about something else" $
     settingNames "| Release | Date |\n| --- | --- |\n| `VERSION_TAG` | today |\n"
       `shouldBe` []

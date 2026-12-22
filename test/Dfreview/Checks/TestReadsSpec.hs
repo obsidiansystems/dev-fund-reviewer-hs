@@ -5,7 +5,7 @@ module Dfreview.Checks.TestReadsSpec (spec) where
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.TestReads (skippingTests, testsVerdict)
+import Dfreview.Checks.TestReads (envNames, skippingTests, testsVerdict)
 import Dfreview.Config.Rules (Rule (..))
 import Dfreview.Types.Check (Check (..), Severity (..))
 import Dfreview.Types.Milestone (Target (..))
@@ -13,6 +13,10 @@ import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
 spec = do
+  describe "envNames" $
+    it "gives the name of each form in which Rust, Node, Bun, Vite, Python and Go read a variable, and none for a name put together at run time" $
+      envNames "env::var(\"V_1\") env::var_os(\"V_2\") process.env.V_3 process.env?.V_4 process.env['V_5'] process.env?.[\"V_6\"] Bun.env.V_7 Bun.env[\"V_8\"] import.meta.env.V_9 os.environ[\"V_10\"] os.environ.get('V_11') os.getenv(\"V_12\") os.Getenv(\"V_13\") os.LookupEnv(\"V_14\") process.env[prefix + \"V_15\"]"
+        `shouldBe` ["V_" <> T.pack (show n) | n <- [1 .. 14 :: Int]]
   describe "skippingTests" skippingSpec
   describe "testsVerdict" $ do
     it "leads with the name the tests need, gives their file at the delivered commit and keeps the rule's severity" $ do

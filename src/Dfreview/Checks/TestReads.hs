@@ -7,17 +7,17 @@
 module Dfreview.Checks.TestReads (envNames, skippingTests, testSkips, testsVerdict, toolchain) where
 
 import Data.Containers.ListUtils (nubOrd)
-import Data.List (find, isPrefixOf, isSuffixOf)
+import Data.List (find, isSuffixOf)
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (fileUrl)
+import Dfreview.Checks.Paths (testPath)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Regex (Regex, captures, filledGroups, matches, regex, regexI)
 import Dfreview.Text (cut, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..), findingDetail, foldedDetail)
 import Dfreview.Types.Milestone (Target (..))
-import System.FilePath (splitDirectories, takeFileName)
 
 -- | The languages whose tests are read.
 data Language = Rust | Go | Python | Script
@@ -71,12 +71,9 @@ languageOf :: FilePath -> Maybe Language
 languageOf path
   | ".rs" `isSuffixOf` path = Just Rust
   | "_test.go" `isSuffixOf` path = Just Go
-  | ".py" `isSuffixOf` path && pythonTests = Just Python
+  | ".py" `isSuffixOf` path && matches testPath (T.pack path) = Just Python
   | any (`isSuffixOf` path) [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"] = Just Script
   | otherwise = Nothing
-  where
-    name = takeFileName path
-    pythonTests = "test_" `isPrefixOf` name || "_test.py" `isSuffixOf` name || any (\folder -> folder == "test" || folder == "tests") (splitDirectories path)
 
 -- | Each name a test of a file skips or stops early without, with the
 -- test's name: the test reads the name, and a line of the read's
@@ -202,7 +199,7 @@ envNames = filledGroups envRead
 -- | A read of the environment that names the variable, as Rust, Node,
 -- Python and Go read one.
 envRead :: Regex
-envRead = regex "\\benv::var(?:_os)?\\(\\s*\"([A-Z][A-Z0-9_]*)\"|\\b(?:process|Bun)\\.env\\??\\.([A-Z][A-Z0-9_]*)|\\bprocess\\.env\\[\\s*['\"`]([A-Z][A-Z0-9_]*)['\"`]\\s*\\]|\\bimport\\.meta\\.env\\.([A-Z][A-Z0-9_]*)|\\bos\\.(?:environ(?:\\.get)?|getenv)\\s*[\\[(]\\s*['\"]([A-Z][A-Z0-9_]*)['\"]|\\bos\\.(?:Getenv|LookupEnv)\\(\\s*\"([A-Z][A-Z0-9_]*)\""
+envRead = regex "\\benv::var(?:_os)?\\(\\s*\"([A-Z][A-Z0-9_]*)\"|\\b(?:process|Bun)\\.env\\??\\.([A-Z][A-Z0-9_]*)|\\b(?:process|Bun)\\.env(?:\\?\\.)?\\[\\s*['\"`]([A-Z][A-Z0-9_]*)['\"`]\\s*\\]|\\bimport\\.meta\\.env\\.([A-Z][A-Z0-9_]*)|\\bos\\.(?:environ(?:\\.get)?|getenv)\\s*[\\[(]\\s*['\"]([A-Z][A-Z0-9_]*)['\"]|\\bos\\.(?:Getenv|LookupEnv)\\(\\s*\"([A-Z][A-Z0-9_]*)\""
 
 -- | A return with no value, or with one that says there is none.
 bareReturn :: Regex

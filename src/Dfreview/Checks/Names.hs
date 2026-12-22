@@ -21,7 +21,7 @@ import Dfreview.Checks.TestReads (envNames, testSkips, testsVerdict, toolchain)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
 import Dfreview.Regex (Regex, allCaptures, literal, matches, regex, regexI)
-import Dfreview.Text (plural, sentenceList)
+import Dfreview.Text (linesOf, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..), foldedDetail)
 import Dfreview.Types.Milestone (Target (..))
 import Dfreview.Workspace (workspaceRead)
@@ -46,7 +46,7 @@ settingNames text = nubOrd (assignedNames text <> filter accepted (spanNames tex
 assignedNames :: Text -> [Text]
 assignedNames text = nubOrd (filter accepted (assignments lines' <> tableNames lines'))
   where
-    lines' = foldr glue [] (T.splitOn "\n" text)
+    lines' = foldr glue [] (linesOf text)
     -- a line that ends in a backslash goes on with the next, as in a shell,
     -- unless the next one opens or closes a code block
     glue line (next : rest)
@@ -130,13 +130,13 @@ headerWanted :: Text -> Bool
 headerWanted header = any (matches (regexI "\\b(variable|env)")) (cells header)
 
 -- | The names in the first cell of a row: one, or several parted by commas
--- or each in a code span of its own. A cell that holds other words gives
--- none.
+-- or slashes or each in a code span of its own. A cell that holds other
+-- words gives none.
 firstCellNames :: Text -> [Text]
 firstCellNames row =
   case cells row of
     (cell : _) ->
-      let names = filter (not . T.null) (map (T.dropAround (\c -> c `elem` ("* \t" :: String))) (T.split (\c -> c `elem` (",`" :: String)) cell))
+      let names = filter (not . T.null) (map (T.dropAround (\c -> c `elem` ("* \t" :: String))) (T.split (\c -> c `elem` (",/`" :: String)) cell))
        in if all validName names then names else []
     [] -> []
 
