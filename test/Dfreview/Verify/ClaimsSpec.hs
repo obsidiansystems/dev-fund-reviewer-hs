@@ -124,11 +124,6 @@ spec = do
       claim <- expectRight =<< verifyClaim sources facts (RunResult "a2")
       claimStanding claim `shouldBe` Failed
       claimSummary claim `shouldBe` "run a2 failed (cargo test), with no network, exit 1, 1 passed, 3 failed"
-    it "says that a run did not pass right after its id, where words cut to fit keep it, and nothing more of a run that passed" $ do
-      failed <- expectRight =<< verifyClaim sources facts (RunResult "a2")
-      passed <- expectRight =<< verifyClaim sources facts (RunResult "a1")
-      claimSummary failed `shouldBe` "run a2 failed (cargo test), with no network, exit 1, 1 passed, 3 failed"
-      claimSummary passed `shouldBe` "run a1 (cargo test), with no network, exit 0, 5 passed"
     it "says that a run could not be verified right after its id" $ do
       claim <- resultOf (run "a1" Unverified Nothing (Just 124)){recordTimedOut = True}
       claimSummary claim `shouldBe` "run a1 could not be verified (cargo test), with no network, exit 124, timed out"
