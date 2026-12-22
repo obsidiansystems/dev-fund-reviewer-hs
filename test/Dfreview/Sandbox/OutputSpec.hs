@@ -131,6 +131,13 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       notStarted (Just 125) Nothing refusal
         `shouldBe` Just "docker could not start its container: docker: Error response from daemon: pull access denied for sha256, repository does not exist."
 
+    it "quotes a long error of docker's to its end, which names the cause" $ do
+      let failed = "docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: \"sh\": executable file not found in $PATH: unknown"
+      notStarted (Just 127) (Just "0001-01-01T00:00:00Z") (failed <> "\n\nRun 'docker run --help' for more information\n")
+        `shouldBe` Just ("docker could not start its container: " <> failed)
+      notStarted (Just 127) (Just "0001-01-01T00:00:00Z") ("error: " <> T.replicate 300 "x" <> ": the cause")
+        `shouldBe` Just ("docker could not start its container: " <> T.replicate 289 "x" <> ": the cause")
+
     it "is not run when docker exited 125, 126 or 127 and its start time is the year 1" $
       forM_ [125, 126, 127] $ \exit ->
         notStarted (Just exit) (Just "0001-01-01T00:00:00Z") refusal `shouldSatisfy` isJust
