@@ -8,6 +8,7 @@ module Dfreview.Evidence.Signals.Conditions
 
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
+import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
@@ -30,15 +31,20 @@ condition = \case
   CondPublishesPackage -> publishesPackage
   CondCriteriaPromiseVersion -> criteriaPromiseVersion
   CondCriteriaNameOutputs -> \facts -> matches outputsPattern (criteriaText facts)
-  CondCriteriaNameNetwork -> \facts -> matches networkPattern (withoutAdoption (criteriaText facts))
-  CondCriteriaSayLive -> \facts -> matches livePattern (ownProduction (criteriaText facts))
+  CondCriteriaNameNetwork -> anyCriterion (matches networkPattern . withoutAdoption)
+  CondCriteriaSayLive -> anyCriterion (matches livePattern . ownProduction)
   CondCriteriaNameWallet -> \facts -> matches walletPattern (criteriaText facts)
   CondCriteriaNamePrs -> \facts -> matches prsPattern (criteriaText facts)
   CondSecurityClaims -> \facts -> matches securityPattern (criteriaText facts)
   CondAuditMilestone -> auditMilestone
-  CondCriteriaCountAdopters -> \facts -> matches countAdoptersPattern (criteriaText facts)
+  CondCriteriaCountAdopters -> anyCriterion (matches countAdoptersPattern)
   CondTieredPayment -> \facts -> matches tieredPattern (criteriaText facts <> "\n" <> issueText facts)
   CondChangeWords -> \facts -> matches changeWordsPattern (allText facts)
+
+-- | Whether one of the criteria passes the test, each read by itself: the
+-- number one ends with ("Canton 3.4") counts nothing in the next.
+anyCriterion :: (Text -> Bool) -> Facts -> Bool
+anyCriterion test = any test . T.splitOn "\n" . criteriaText
 
 -- | Whether the delivery has a version to name: a repository at a commit,
 -- a kind that delivers code, or a package the report claims.
@@ -90,11 +96,9 @@ publishPattern =
 -- under Apache 2.0") nor the platform's ("published with support for
 -- Canton 3.4") is the delivery's.
 criteriaPromiseVersion :: Facts -> Bool
-criteriaPromiseVersion facts =
-  matches packageClaimPattern criteria
-    || matches promiseVersionPattern (replaceAll platformPattern "the platform" (replaceAll licencePattern "the licence" criteria))
-  where
-    criteria = criteriaText facts
+criteriaPromiseVersion = anyCriterion $ \criterion ->
+  matches packageClaimPattern criterion
+    || matches promiseVersionPattern (replaceAll platformPattern "the platform" (replaceAll licencePattern "the licence" criterion))
 
 -- | A version named beside the words for publishing or releasing it,
 -- after them or before.
@@ -127,9 +131,8 @@ platformPattern =
 -- | A sentence names an audit as the delivery, with no word that says the
 -- audit is only being prepared for.
 auditMilestone :: Facts -> Bool
-auditMilestone facts = any good sentences
+auditMilestone = anyCriterion good
   where
-    sentences = T.splitOn "\n" (criteriaText facts)
     good sentence = matches auditMilestonePattern sentence && not (matches auditPrepPattern sentence)
 
 -- | The words that say an audit is the delivery.
@@ -258,7 +261,7 @@ countAdoptersPattern =
 -- | The criteria count apps or validators that use the work, each with a
 -- party ID a reviewer can look up.
 criteriaCountApps :: Facts -> Bool
-criteriaCountApps facts = any (any (matches appsPattern)) (allCaptures countAdoptersPattern (criteriaText facts))
+criteriaCountApps = anyCriterion (any (any (matches appsPattern)) . allCaptures countAdoptersPattern)
 
 -- | Apps or validators.
 appsPattern :: Regex

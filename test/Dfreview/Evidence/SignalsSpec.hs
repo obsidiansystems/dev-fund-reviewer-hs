@@ -303,14 +303,23 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "does not hold for the delivery's own samples and examples" $
       filter countsAdopters ["Two sample dApps demonstrate the flows.", "Deliver 2 example projects demonstrating the SDK."]
         `shouldBe` []
+
+  describe "the conditions on more than one criterion" $
+    it "take no number or name that one criterion ends with for a part of the next" $ do
+      let bridge = ["Support Canton 3.4", "Validators run the bridge on TestNet"]
+      holds CondCriteriaCountAdopters bridge `shouldBe` False
+      holds CondCriteriaNameNetwork bridge `shouldBe` True
+      holds CondCriteriaSayLive ["Support Canton 3.4", "Apps run in production on MainNet"] `shouldBe` True
+      holds CondCriteriaPromiseVersion ["All code is released under the Apache License", "v1.0 of the SDK is published on npm"] `shouldBe` True
   where
     isYes = \case
       Yes _ -> True
       _ -> False
-    promisesVersion criterion = condition CondCriteriaPromiseVersion (factsOf (reviewOf [criterion] "" []) [])
-    saysLive criterion = condition CondCriteriaSayLive (factsOf (reviewOf [criterion] "" []) [])
-    namesNetwork criteria = condition CondCriteriaNameNetwork (factsOf (reviewOf criteria "" []) [])
-    countsAdopters criterion = condition CondCriteriaCountAdopters (factsOf (reviewOf [criterion] "" []) [])
+    holds asked criteria = condition asked (factsOf (reviewOf criteria "" []) [])
+    promisesVersion criterion = holds CondCriteriaPromiseVersion [criterion]
+    saysLive criterion = holds CondCriteriaSayLive [criterion]
+    namesNetwork = holds CondCriteriaNameNetwork
+    countsAdopters criterion = holds CondCriteriaCountAdopters [criterion]
     -- the answer for a guessed acme/sdk, after a later comment that says this
     afterLater body = signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [commentOf 2 body]} [])
     steps body = signal SignalTestSteps (factsOf (reviewOf [] body []) [])
