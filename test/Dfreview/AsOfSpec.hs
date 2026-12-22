@@ -91,6 +91,8 @@ spec = describe "Dfreview.AsOf" $ do
       map (lastEditAt Nothing) [edited, edits] `shouldBe` [Just (at 7 10), Nothing]
     it "takes nothing when no revision is as old as the cutoff" $
       lastEditAt (Just (at 3 12)) edited `shouldBe` Nothing
+    it "takes nothing when the revisions were not all read" $
+      lastEditAt (Just (at 6 12)) edited{editsMoreRevisions = True} `shouldBe` Nothing
 
 -- | An issue that was never edited or renamed.
 edits :: IssueEdits

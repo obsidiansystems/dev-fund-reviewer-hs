@@ -167,14 +167,20 @@ titleAt cutoff today edits = case sortOn renameAt afterCutoff of
   where
     afterCutoff = filter (\r -> renameAt r > cutoff) (editsRenames edits)
 
+-- | The body's last revision by the cutoff, for a body edited since: when it
+-- was made, and its text. 'Nothing' when it cannot be read.
+bodyRevisionAt :: UTCTime -> IssueEdits -> Maybe (UTCTime, Text)
+bodyRevisionAt cutoff edits
+  | editsMoreRevisions edits = Nothing
+  | otherwise = revisionAt cutoff (editsRevisions edits)
+
 -- | The body an issue had at the cutoff: today's when it was not edited
 -- since, otherwise its last revision by then. 'Nothing' when that
 -- revision cannot be read.
 bodyAt :: UTCTime -> Text -> IssueEdits -> Maybe Text
 bodyAt cutoff today edits = case editsLastEditedAt edits of
   Just edited
-    | edited > cutoff ->
-        if editsMoreRevisions edits then Nothing else snd <$> revisionAt cutoff (editsRevisions edits)
+    | edited > cutoff -> snd <$> bodyRevisionAt cutoff edits
   _ -> Just today
 
 -- | When the body was last edited, by the cutoff when there is one: the
@@ -185,7 +191,7 @@ bodyAt cutoff today edits = case editsLastEditedAt edits of
 lastEditAt :: Maybe UTCTime -> IssueEdits -> Maybe UTCTime
 lastEditAt cutoff edits = case (cutoff, editsLastEditedAt edits) of
   (Just at, Just edited)
-    | edited > at -> fst <$> revisionAt at (editsRevisions edits)
+    | edited > at -> fst <$> bodyRevisionAt at edits
   (_, edited) -> edited
 
 splitRepo :: Text -> (Text, Text)
