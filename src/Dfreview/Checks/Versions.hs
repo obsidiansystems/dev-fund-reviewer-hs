@@ -144,7 +144,7 @@ promisedPackages criteria =
 
 -- | A scoped npm package and the version right after it.
 promisedPackage :: Regex
-promisedPackage = regexI "(@[a-z0-9][\\w.-]*/[a-z0-9][\\w.-]*)(?:@|\\s+(?:version\\s+)?v?)(\\d+\\.\\d+(?:\\.\\d+)?)\\b"
+promisedPackage = regexI "(@[a-z0-9][\\w.-]*/[a-z0-9][\\w.-]*)(?:@|\\s+(?:version\\s+)?)v?(\\d+\\.\\d+(?:\\.\\d+)?)\\b"
 
 -- | The word npm, or npmjs as in npmjs.com.
 npmWord :: Regex

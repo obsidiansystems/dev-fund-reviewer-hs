@@ -23,9 +23,9 @@ spec = do
     it "reads a scoped package and its version from a criterion that names npm" $
       promisedPackages [criterion "D7" "@acme/react-native v1.0; Mobile wallet connectivity for React Native applications", criterion "D2" "@acme/vue v1.0; Vue bindings over the shared core", criterion "A8" "@acme/react-native v1.0 published to npm with mobile wallet connectivity demonstrated"]
         `shouldBe` [("@acme/react-native", "1.0")]
-    it "reads a version after a capital V or Version, and a criterion that names npm only as npmjs.com" $
-      promisedPackages [criterion "D1" "@acme/sdk V1.0 published to npm", criterion "D2" "@acme/cli Version 2.1, listed on npmjs.com"]
-        `shouldBe` [("@acme/sdk", "1.0"), ("@acme/cli", "2.1")]
+    it "reads a version after a capital V, Version or @v, and a criterion that names npm only as npmjs.com" $
+      promisedPackages [criterion "D1" "@acme/sdk V1.0 published to npm", criterion "D2" "@acme/cli Version 2.1, listed on npmjs.com", criterion "D3" "@acme/react@v0.3 published to npm"]
+        `shouldBe` [("@acme/sdk", "1.0"), ("@acme/cli", "2.1"), ("@acme/react", "0.3")]
     it "reads each package a criterion names at a version, and once a promise that two criteria make" $
       promisedPackages [criterion "D1" "@acme/sdk@1.2.3 and @acme/cli 2.0 published to npm", criterion "A1" "@acme/sdk@1.2.3 is on npm"]
         `shouldBe` [("@acme/sdk", "1.2.3"), ("@acme/cli", "2.0")]
