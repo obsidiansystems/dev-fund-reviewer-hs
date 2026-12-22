@@ -49,19 +49,26 @@ spec = do
       verifying ["carol-sig"] `shouldReturn` outputs [review 90001 "command" "carol-sig" (Just 7000000005)] []
       verifying [] `shouldReturn` outputs [] []
 
-    it "dispatches the review a delivery report by the grantee set starts" $
-      routed "issue_comment" "issue_comment.created.report.json" linking
-        `shouldReturn` outputs [review 90001 "report" "bob-dev" (Just 7000000003)] []
+    it "dispatches the review a delivery report by the grantee set starts, and none for a report by an account not linked to the grant" $ do
+      let reporting linked = routed "issue_comment" "issue_comment.created.report.json" (linking linked)
+      reporting ["bob-dev"] `shouldReturn` outputs [review 90001 "report" "bob-dev" (Just 7000000003)] []
+      reporting [] `shouldReturn` outputs [] []
 
     it "dispatches the review a listed reviewer's start label asks for, and none for one added by someone neither grantee nor listed reviewer" $ do
       let labelling listed = routed "issues" "issues.labeled.json" (listing listed)
       labelling ["carol-sig"] `shouldReturn` outputs [review 90001 "label" "carol-sig" Nothing] []
       labelling [] `shouldReturn` outputs [] []
 
-    it "dispatches the daily pass's review of an issue it can read, past one it cannot, and says that it skipped one" $ do
+    it "acknowledges a listed reviewer's /wrong mark with a +1 on its comment, and dispatches no review for it" $
+      routed "issue_comment" "issue_comment.created.wrong.json" (listing ["carol-sig"])
+        `shouldReturn` outputs [] [object ["comment" .= (7000000006 :: Int), "content" .= ("+1" :: Text)]]
+
+    it "dispatches the daily pass's review of an issue it can read, past one it cannot, and says whether it skipped one" $ do
       now <- getCurrentTime
-      routed "schedule" "schedule.json" (dailyPass now)
-        `shouldReturn` (outputs [daily 7] [] <> "skipped=true\n")
+      let passing open = routed "schedule" "schedule.json" (dailyPass now open)
+      passing [8, 7] `shouldReturn` (outputs [daily 7] [] <> "skipped=true\n")
+      passing [8] `shouldReturn` (outputs [] [] <> "skipped=true\n")
+      passing [7] `shouldReturn` (outputs [daily 7] [] <> "skipped=false\n")
 
 -- | The job outputs the route writes for an event of this name, whose
 -- payload is in this file of the recorded events, as GitHub Actions gives
@@ -96,23 +103,23 @@ listing :: [Text] -> Call -> (Int, Value)
 listing logins = withReviewers logins (issueAnswers at 90001 [])
 
 -- | The Fund's repository with no lists, and issue 90001, titled Milestone 2,
--- whose bot comment holds a state that links bob-dev to the grant.
-linking :: Call -> (Int, Value)
-linking = issueAnswers at 90001 [stateComment at 1 linked]
+-- whose bot comment holds a state that links these logins to the grant.
+linking :: [Text] -> Call -> (Int, Value)
+linking logins = issueAnswers at 90001 [stateComment at 1 linked]
   where
-    linked = (emptyState 90001){stateLinked = ["bob-dev"]}
+    linked = (emptyState 90001){stateLinked = logins}
 
--- | The Fund's repository on the daily pass: no lists, and two open
--- milestone issues that changed now. Issue 8 cannot be read. Issue 7 holds
--- a report by an account a listed reviewer linked to the grant, which
+-- | The Fund's repository on the daily pass: no lists, and these open
+-- milestone issues, which changed now. Issue 8 cannot be read. Issue 7
+-- holds a report by an account a listed reviewer linked to the grant, which
 -- changed since the review its bot comment shows.
-dailyPass :: UTCTime -> Call -> (Int, Value)
-dailyPass now call = case T.stripPrefix "/repos/canton-foundation/canton-dev-fund/issues" (callPath call) of
+dailyPass :: UTCTime -> [Int] -> Call -> (Int, Value)
+dailyPass now open call = case T.stripPrefix "/repos/canton-foundation/canton-dev-fund/issues" (callPath call) of
   Just "/7" -> (200, issue 7)
   Just "/7/comments?per_page=100&page=1" -> (200, toJSON [stateComment now 1 reviewed])
   Just "/8" -> (500, Null)
   Just query
-    | "?state=open" `T.isPrefixOf` query -> (200, toJSON [issue 8, issue 7])
+    | "?state=open" `T.isPrefixOf` query -> (200, toJSON (map issue open))
   _ -> (404, Null)
   where
     issue n = milestoneIssue now n "Delivered: https://github.com/acme/widget/releases/tag/v2.0.0 and https://github.com/acme/widget/pull/12."

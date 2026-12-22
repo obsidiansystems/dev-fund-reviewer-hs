@@ -24,8 +24,8 @@ spec = describe "a GitHub in memory" $ do
     _ <- ghPost gh "repos/acme/sdk/issues/7/comments" body :: IO (Either GhError Value)
     calls `shouldReturn` [Call{callMethod = "POST", callPath = "/repos/acme/sdk/issues/7/comments", callBody = body}]
 
-  it "answers a request without TLS too, in place of the network" $ do
+  it "answers a request without TLS too, in place of the network, and keeps no body where the request has none" $ do
     (gh, calls) <- answering (const (200, Null))
     request <- parseRequest "http://localhost/repos/acme/sdk"
     _ <- httpLbs request (gitHubManager gh)
-    map callPath <$> calls `shouldReturn` ["/repos/acme/sdk"]
+    calls `shouldReturn` [Call{callMethod = "GET", callPath = "/repos/acme/sdk", callBody = Null}]
