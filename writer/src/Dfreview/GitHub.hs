@@ -42,7 +42,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime)
-import Dfreview.Text (plural)
+import Dfreview.Text (failureLine, plural)
 import Network.HTTP.Client qualified as Client
 import Network.HTTP.Client.TLS (newTlsManager)
 import Network.HTTP.Types (Method, statusCode)
@@ -90,11 +90,7 @@ answered :: Int -> Text
 answered code = "GitHub answered " <> T.pack (show code)
 
 ghException :: SomeException -> GhError
-ghException = GhFailed . firstLine
-
--- | The first line of what a failure shows.
-firstLine :: Show failure => failure -> Text
-firstLine = T.pack . takeWhile (/= '\n') . show
+ghException = GhFailed . failureLine
 
 -- | The seconds to wait before each of the four new tries of a read, as
 -- for the model's API ("Dfreview.Agent.Model").
@@ -146,8 +142,8 @@ retrying report waits status send = case waits of
 -- again.
 connectionFailure :: SomeException -> Maybe Text
 connectionFailure failure
-  | Just (Client.HttpExceptionRequest _ why) <- fromException failure, broken why = Just (firstLine why)
-  | Just why <- fromException failure = Just (firstLine (why :: IOException))
+  | Just (Client.HttpExceptionRequest _ why) <- fromException failure, broken why = Just (failureLine failure)
+  | Just (_ :: IOException) <- fromException failure = Just (failureLine failure)
   | otherwise = Nothing
   where
     broken = \case

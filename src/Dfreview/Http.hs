@@ -19,6 +19,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Word (Word16, Word32, Word8)
+import Dfreview.Text (failureLine)
 import Network.HTTP.Client qualified as Client
 import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
 import Network.HTTP.Types (Header, hLocation, statusCode)
@@ -69,7 +70,7 @@ httpGetWith http headers = go (5 :: Int)
                     }
             outcome <- try (Client.withResponse request' (httpManager http) (readCapped (httpMaxBytes http)))
             case outcome of
-              Left (err :: SomeException) -> pure (Left ("could not read " <> url <> ": " <> T.pack (takeWhile (/= '\n') (show err))))
+              Left (err :: SomeException) -> pure (Left ("could not read " <> url <> ": " <> failureLine err))
               Right (status, responseHeaders, body, cut)
                 | status `elem` [301, 302, 303, 307, 308]
                 , Just location <- lookup hLocation responseHeaders ->

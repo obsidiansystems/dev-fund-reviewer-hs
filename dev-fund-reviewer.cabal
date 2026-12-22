@@ -413,6 +413,7 @@ test-suite spec
     Dfreview.Spec.SectionsSpec
     Dfreview.Spec.SentencesSpec
     Dfreview.StateSpec
+    Dfreview.TextSpec
     Dfreview.Trigger.CommandsSpec
     Dfreview.Trigger.HistorySpec
     Dfreview.Trigger.PayloadSpec

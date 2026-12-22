@@ -96,6 +96,7 @@ import Dfreview.Spec.ScopeSpec qualified
 import Dfreview.Spec.SectionsSpec qualified
 import Dfreview.Spec.SentencesSpec qualified
 import Dfreview.StateSpec qualified
+import Dfreview.TextSpec qualified
 import Dfreview.Trigger.CommandsSpec qualified
 import Dfreview.Trigger.HistorySpec qualified
 import Dfreview.Trigger.PayloadSpec qualified
@@ -208,6 +209,7 @@ main = hspec $ do
   Dfreview.Spec.SectionsSpec.spec
   Dfreview.Spec.SentencesSpec.spec
   Dfreview.StateSpec.spec
+  Dfreview.TextSpec.spec
   Dfreview.Trigger.CommandsSpec.spec
   Dfreview.Trigger.HistorySpec.spec
   Dfreview.Trigger.PayloadSpec.spec
