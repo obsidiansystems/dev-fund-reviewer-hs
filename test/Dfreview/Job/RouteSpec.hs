@@ -49,10 +49,11 @@ spec = do
       verifying ["carol-sig"] `shouldReturn` outputs [review 90001 "command" "carol-sig" (Just 7000000005)] []
       verifying [] `shouldReturn` outputs [] []
 
-    it "dispatches the review a delivery report by the grantee set starts, and none for a report by an account not linked to the grant" $ do
-      let reporting linked = routed "issue_comment" "issue_comment.created.report.json" (linking linked)
-      reporting ["bob-dev"] `shouldReturn` outputs [review 90001 "report" "bob-dev" (Just 7000000003)] []
-      reporting [] `shouldReturn` outputs [] []
+    it "dispatches the review a delivery report by the grantee set starts, posted or edited, and none for a report by an account not linked to the grant" $ do
+      let reporting file linked = routed "issue_comment" file (linking linked)
+      reporting "issue_comment.created.report.json" ["bob-dev"] `shouldReturn` outputs [review 90001 "report" "bob-dev" (Just 7000000003)] []
+      reporting "issue_comment.edited.report.json" ["bob-dev"] `shouldReturn` outputs [review 90001 "report-edit" "bob-dev" (Just 7000000003)] []
+      reporting "issue_comment.created.report.json" [] `shouldReturn` outputs [] []
 
     it "dispatches the review a listed reviewer's start label asks for, and none for one added by someone neither grantee nor listed reviewer" $ do
       let labelling listed = routed "issues" "issues.labeled.json" (listing listed)
