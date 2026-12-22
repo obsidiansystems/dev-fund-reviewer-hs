@@ -4,7 +4,7 @@
 -- Rust, Go, Python and JavaScript or TypeScript, the lines of each by
 -- indentation, and its statements by the lines at its body's first
 -- indentation. Nothing is parsed.
-module Dfreview.Checks.TestReads (envNames, skippingTests, testSkips, testsVerdict, toolchain) where
+module Dfreview.Checks.TestReads (envNames, projectNames, skippingTests, testSkips, testsVerdict) where
 
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (find, isSuffixOf)
@@ -94,7 +94,7 @@ skippingIn language indexed = nubOrd [(name, unitName test) | (k, name) <- envRe
     within k = listToMaybe (reverse [unit | unit <- found, unitTest unit, unitFrom unit <= k, k < unitEnd unit])
     stops test = holds (statements language indexed test) stopping
     stopping body = matches bareReturn body || matches skipCall body
-    envReads = [(k, name) | (k, body) <- codeLines language indexed, name <- envNames body, not (matches toolchain name)]
+    envReads = [(k, name) | (k, body) <- codeLines language indexed, name <- projectNames (envNames body)]
 
 -- | Each line's indentation, and its text without the blanks around it.
 rowsOf :: Text -> [(Int, Text)]
@@ -209,6 +209,11 @@ bareReturn = regex "\\breturn(?:\\s*(?:[;,})\\]]|$)|\\s+(?:None|null|undefined|n
 -- on a condition.
 skipCall :: Regex
 skipCall = regexI "\\bskip\\w*\\s*\\(\\s*(?:\\)|[rbfu]?[\"'`]|\\w+\\s*=)|\\bskip(?:if|unless)\\b|\\brunif\\b"
+
+-- | The names but for those a toolchain or a CI service sets or reads by
+-- itself.
+projectNames :: [Text] -> [Text]
+projectNames = filter (not . matches toolchain)
 
 -- | Names a toolchain or a CI service sets or reads by itself: a test
 -- reads one to learn where it runs, and a command gives one to a tool

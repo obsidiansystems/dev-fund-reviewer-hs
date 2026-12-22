@@ -17,7 +17,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, fileUrl, reportText, unreadRepos)
 import Dfreview.Checks.Paths (givesSettings, isCodePath, isReadme, testPath)
-import Dfreview.Checks.TestReads (envNames, testSkips, testsVerdict, toolchain)
+import Dfreview.Checks.TestReads (envNames, projectNames, testSkips, testsVerdict)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
 import Dfreview.Regex (Regex, allCaptures, literal, matches, regex, regexI)
@@ -246,7 +246,7 @@ nameChecks input = do
     rules = inputRules input
     trees = deliveredTrees input
     report = reportText (inputContext input)
-    asked = filter (not . matches toolchain) (assignedNames report)
+    asked = projectNames (assignedNames report)
     oneTarget target files = do
       let repo = targetRepo target
           readPath = workspaceRead (inputWorkspace input) repo
@@ -260,7 +260,7 @@ nameChecks input = do
       skips <- testSkips readPath code
       readmeChecks <- case readme of
         Just given | any (isNothing . snd) settings -> do
-          envReads <- concat <$> mapM (fmap (maybe [] (filter (not . matches toolchain) . envNames)) . readPath) code
+          envReads <- concat <$> mapM (fmap (maybe [] (projectNames . envNames)) . readPath) code
           pure (unreadVerdict rules target given envReads settings)
         _ -> pure (namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings])
       let needed (name, _, _) = undocumented (report : maybeToList (readmeText <$> readme)) (names <> asked) name
@@ -313,6 +313,11 @@ undocumented texts asked name =
     && not (any (holdsWord name) texts)
     && not (any (extends name) asked)
 
+-- | The names of the settings that no file of the delivered code holds,
+-- given each with the place that does.
+unheld :: [(Text, Maybe place)] -> [Text]
+unheld settings = [name | (name, Nothing) <- settings]
+
 -- | The check of the settings a text tells users to set, given each with
 -- the file of the delivered code that holds it, under a subject and the
 -- text's name. A text that names no settings gives no check.
@@ -324,7 +329,7 @@ namesVerdict rules subject source settings
   | otherwise =
       [check rules "MS-NAMES" Fail subject ("The " <> source <> " tells users to set " <> sentenceList notRead <> ", which the delivered code does not name.")]
   where
-    notRead = [name | (name, Nothing) <- settings]
+    notRead = unheld settings
 
 -- | The check of the settings the delivery report gives a value, each with
 -- the place in the delivered code that holds it. It is left out with no
@@ -373,7 +378,7 @@ unreadVerdict rules target (Readme path text) envReads settings =
   finding{checkUrl = Just url}
     : [check rules "MS-NAMES" Pass (targetRepo target <> ": README settings the code reads") (readByCode "The README's other" found) | not (null found)]
   where
-    unread = [name | (name, Nothing) <- settings]
+    unread = unheld settings
     found = [(name, T.pack place) | (name, Just place) <- settings]
     -- the first line that holds each unread name, and the first of these
     lineOf = [listToMaybe [n | (n, row) <- zip [1 :: Int ..] (T.lines text), has row] | has <- map holdsWord unread]
