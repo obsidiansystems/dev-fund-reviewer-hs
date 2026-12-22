@@ -127,7 +127,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
   describe "a container docker did not start" $ do
     let refusal = "Unable to find image 'sha256:0123' locally\ndocker: Error response from daemon: pull access denied for sha256, repository does not exist.\nSee 'docker run --help'.\n"
 
-    it "is not run, and quotes docker's error, when it has no start time" $ do
+    it "is not run, and quotes docker's error, when docker exited 125 and it has no start time" $ do
       notStarted (Just 125) Nothing refusal
         `shouldBe` Just "docker could not start its container: docker: Error response from daemon: pull access denied for sha256, repository does not exist."
 

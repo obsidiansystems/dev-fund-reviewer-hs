@@ -169,24 +169,22 @@ classify fetch test = case test of
 startFailures :: [Int]
 startFailures = [125, 126, 127]
 
--- | Why docker did not start a phase's container, if it did not. The
--- container then shows the year 1 as its start time, or is not there after
--- an exit of 125. One whose command ran shows a real start time, whatever
--- its exit. The reason quotes docker's error.
+-- | Why docker did not start a phase's container, if it did not. After one
+-- of 'startFailures' such a container shows the year 1 as its start time,
+-- or is not there after an exit of 125. One whose command ran shows a real
+-- start time, whatever its exit. The reason quotes docker's error.
 notStarted
   :: Maybe Int
   -- ^ How the docker command ended.
   -> Maybe Text
   -- ^ The container's start time as @docker inspect@ gives it, or
-  -- 'Nothing' when there is no container.
+  -- 'Nothing' when there is no container or docker was not asked.
   -> Text
   -- ^ What the docker command printed.
   -> Maybe Text
 notStarted exit startedAt logText
-  | maybe False (`elem` startFailures) exit && neverStarted = Just ("docker could not start its container: " <> failLine logText)
+  | maybe (exit == Just 125) (T.isPrefixOf "0001-01-01") startedAt = Just ("docker could not start its container: " <> failLine logText)
   | otherwise = Nothing
-  where
-    neverStarted = maybe (exit == Just 125) (T.isPrefixOf "0001-01-01") startedAt
 
 -- | Whether the container was killed for its memory, which its log or its
 -- exit shows.
