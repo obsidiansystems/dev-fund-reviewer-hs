@@ -26,17 +26,22 @@ import System.Posix.IO (OpenFileFlags (nofollow, nonBlock), OpenMode (ReadOnly),
 
 -- | Wait until Squid's cache log shows that Squid accepts connections with
 -- ssl-bump. Without that, a tunnel to an approved host could carry any TLS
--- name.
+-- name. The wait has no end of its own: 'Dfreview.Sandbox.Proxy.withProxy'
+-- stops it when the proxy's container ends, or after 30 seconds.
 waitForTlsCheck :: FilePath -> IO ()
 waitForTlsCheck dir = do
   started <- BS.isInfixOf "Accepting SSL bumped " <$> proxyFileFrom 0 (dir </> "cache.log")
   unless started (threadDelay 200_000 >> waitForTlsCheck dir)
 
+-- | Squid's access log, in the folder where the proxy writes its logs.
+accessLogFile :: FilePath -> FilePath
+accessLogFile dir = dir </> "access.log"
+
 -- | The proxy's access log as it reads now, one request per line, from the
 -- folder where the proxy writes it: at most 'logCapBytes' of it, from the
 -- given byte on. Empty when it cannot be read.
 accessLogLines :: FilePath -> Integer -> IO [Text]
-accessLogLines dir from = filter (not . T.null) . T.lines . TE.decodeUtf8Lenient <$> proxyFileFrom from (dir </> "access.log")
+accessLogLines dir from = filter (not . T.null) . T.lines . TE.decodeUtf8Lenient <$> proxyFileFrom from (accessLogFile dir)
 
 -- | At most 'logCapBytes' of a file the proxy wrote, from the given byte
 -- on, or nothing when it is not a plain file.
@@ -82,6 +87,6 @@ refusedHosts = Set.toList . Set.fromList . concatMap refused
 -- | How many bytes the proxy's access log holds now, in the folder where
 -- the proxy writes it, or 0 when there is no plain file of that name.
 accessLogSize :: FilePath -> IO Integer
-accessLogSize dir = either (\(_ :: IOException) -> 0) sizeOf <$> try (getSymbolicLinkStatus (dir </> "access.log"))
+accessLogSize dir = either (\(_ :: IOException) -> 0) sizeOf <$> try (getSymbolicLinkStatus (accessLogFile dir))
   where
     sizeOf status = if isRegularFile status then toInteger (fileSize status) else 0
