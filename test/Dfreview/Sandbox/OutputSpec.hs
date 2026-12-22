@@ -131,6 +131,11 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       notStarted (Just 125) Nothing refusal
         `shouldBe` Just "docker could not start its container: docker: Error response from daemon: pull access denied for sha256, repository does not exist."
 
+    it "quotes docker's error, not the hint to its help that follows, when the error holds no word such as error or failed" $
+      forM_ ["See 'docker run --help'.", "Run 'docker run --help' for more information"] $ \hint ->
+        notStarted (Just 125) Nothing ("docker: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n\n" <> hint <> "\n")
+          `shouldBe` Just "docker could not start its container: docker: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"
+
     it "quotes a long error of docker's to its end, which names the cause" $ do
       let failed = "docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: \"sh\": executable file not found in $PATH: unknown"
       notStarted (Just 127) (Just "0001-01-01T00:00:00Z") (failed <> "\n\nRun 'docker run --help' for more information\n")

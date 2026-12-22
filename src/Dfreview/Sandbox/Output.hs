@@ -38,11 +38,13 @@ data PhaseOutcome = PhaseOutcome
   }
   deriving stock (Eq, Show)
 
--- | The lines a run's harness printed, which never count as a failure.
+-- | The lines a run's harness printed, and docker's hint to its help, which
+-- never count as a failure.
 noise :: Text -> Bool
 noise line =
   T.isPrefixOf "[dfreview]" line
     || T.isPrefixOf "SHA=" line
+    || T.isInfixOf "'docker run --help'" line
     || T.all isSpace line
 
 -- | A failed log's 'errorLine', at most its first 200 characters.
