@@ -34,12 +34,16 @@ options =
     , factRunsPerDay = 3
     }
 
+-- | A hundred comments on issue 7, which fill the first page of their list.
+questions :: [Value]
+questions = [issueComment noon 7 n "reviewer-one" "A question." | n <- [1 .. 100]]
+
 -- | Issue 7 with a hundred comments by reviewer-one and, on the second page,
 -- the bot's comment, whose state holds three charged runs of the day.
 longIssue :: Call -> (Int, Value)
 longIssue call = case callPath call of
   "/repos/canton-foundation/canton-dev-fund/issues/7/comments?per_page=100&page=2" -> (200, toJSON [stateComment noon 101 state])
-  _ -> issueAnswers noon 7 [issueComment noon 7 n "reviewer-one" "A question." | n <- [1 .. 100]] call
+  _ -> issueAnswers noon 7 questions call
   where
     state = (emptyState 7){stateRuns = map charged [1, 2, 3]}
     charged run = RunEntry{entryRun = run, entryAt = noon, entryBy = Just "grantee-one", entryVia = ByCommand, entryCharged = True, entryRefunded = False}
