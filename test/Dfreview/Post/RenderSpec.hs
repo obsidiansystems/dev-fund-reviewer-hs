@@ -240,6 +240,7 @@ spec = do
     it "writes the evidence-incomplete section with an ask" $ do
       body `shouldSatisfy` T.isInfixOf "### Evidence check: incomplete"
       body `shouldSatisfy` T.isInfixOf "` **A public link.** The report does not link it. Add a link to the delivered work."
+      body `shouldSatisfy` T.isInfixOf "The review stopped before checking the acceptance criteria.\nEdit the delivery report and the check runs again. The grantee has 3 runs a day, edits included. A listed reviewer can continue the review without these with `/verify`."
 
     it "gives the one reason the review went on past missing evidence" $ do
       let goneOn run = renderComment (review Open []){reviewStart = start{startRun = run}, reviewEvidence = Just evidence{evidenceStop = False}} (rechecked [])
@@ -254,6 +255,12 @@ spec = do
       goneOn byCommand{runStarter = Nothing, runForce = True} `shouldSatisfy` because "a listed reviewer started it"
       goneOn byCommand{runTrigger = ByManual, runStarter = Nothing, runForce = True} `shouldSatisfy` because "it was started by hand"
 
+    it "says neither that the review stopped nor why it went on when no evidence is missing" $ do
+      let complete = renderComment (review Open []){reviewEvidence = Just evidence{evidenceStop = False, evidenceCompleteness = (evidenceCompleteness evidence){completenessItems = []}}} (rechecked [])
+      complete `shouldSatisfy` T.isInfixOf "### Evidence check: complete\n"
+      complete `shouldSatisfy` (not . T.isInfixOf "The review stopped")
+      complete `shouldSatisfy` (not . T.isInfixOf "The review continued")
+
     it "names under the evidence item each criterion that has no evidence, with why" $ do
       let item = CheckedItem{checkedId = "EC-G2", checkedTitle = "Evidence for each acceptance criterion", checkedState = Missing, checkedBlocks = True, checkedWhy = Just "No evidence is given for 1 of 2 criteria.", checkedAsk = "Under each criterion, give at least one thing a reviewer can open"}
           statement = CriterionEvidence{criterionEvidenceItem = "A2", criterionEvidenceState = NoEvidence, criterionEvidenceWhy = Just "the report gives only a statement for it, with nothing a reviewer can open"}
@@ -265,6 +272,10 @@ spec = do
           comment = withEvidence [versions] []
       comment `shouldSatisfy` T.isInfixOf "Reviewers have also asked for these on this kind of milestone (1). They do not stop the review."
       comment `shouldSatisfy` T.isInfixOf "**Required and supported versions.** The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
+
+    it "adds no full stop to an item's title that ends with a question mark" $ do
+      let asked = CheckedItem{checkedId = "EC-02", checkedTitle = "Which versions are supported?", checkedState = Missing, checkedBlocks = False, checkedWhy = Just "The report states none.", checkedAsk = "State the versions"}
+      withEvidence [asked] [] `shouldSatisfy` T.isInfixOf "` **Which versions are supported?** The report states none."
 
     it "lists the items asked only for criteria whose evidence went to the committee" $ do
       let nodeSteps = CheckedItem{checkedId = "EC-08", checkedTitle = "Steps that need a node, and proof they ran", checkedState = CantVerify, checkedBlocks = False, checkedWhy = Just "No network, steps, log or update IDs are given for the steps that need a node.", checkedAsk = "Say which network and how it starts"}
