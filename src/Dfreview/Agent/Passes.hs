@@ -165,12 +165,9 @@ runsFirst facts checks queued runs standing =
         <> [ "  " <> findingId check <> " " <> checkSubject check <> ": " <> statusWord (checkStatus check)
            | check <- checks
            ]
-        <> ["The runs, this review's own and the ones you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):" | not (null started)]
-        <> ["  " <> recordLine run | run <- started]
-        <> ["The runs that did not start" <> noResult | not (null unstarted)]
-        <> ["  " <> recordLine run | run <- unstarted]
-        <> ["The runs you asked for that came back with no record" <> noResult | not (null unrecorded)]
-        <> ["  " <> queuedLine run | run <- unrecorded]
+        <> section "The runs, this review's own and the ones you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):" (map recordLine started)
+        <> section ("The runs that did not start" <> noResult) (map recordLine unstarted)
+        <> section ("The runs you asked for that came back with no record" <> noResult) (map queuedLine unrecorded)
         <> ["The verdicts the earlier pass gave, which stand unless a run changes them:"]
         <> ["  " <> standingLine v | v <- Map.elems standing]
     )
@@ -181,6 +178,11 @@ runsFirst facts checks queued runs standing =
     unrecorded = [run | run <- queued, queuedId run `notElem` map recordId runs]
     -- how the heading of runs with nothing to cite ends
     noResult = ", so with no result or log (for an item that rests on one, cite a NOT_VERIFIABLE claim RUN_NOT_AVAILABLE):"
+
+-- | A heading with its rows indented under it, or nothing when there are no rows.
+section :: Text -> [Text] -> [Text]
+section _ [] = []
+section heading rows = heading : map ("  " <>) rows
 
 statusWord :: Status -> Text
 statusWord = \case
