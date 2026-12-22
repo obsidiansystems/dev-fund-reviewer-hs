@@ -32,15 +32,16 @@ nodeSteps facts
   | matches ciRunPattern tied = Yes "a CI run for the steps that need a node"
   | matches runOutputPattern tied = Yes "a log for the steps that need a node"
   | any (matches sharedNetworkPattern . fst) (deploymentLinks text) = Yes "the deployment on the network"
-  | matches nodeWordPattern text, Just _ <- commandOf text = No (noProof "No log, CI run or update IDs show that steps that need a node ran.")
+  | namesNetwork, Just _ <- commandOf text = No (noProof "No log, CI run or update IDs show that steps that need a node ran.")
   | Map.null (factsReadmes facts) && matches readmeWordPattern text = CannotTell
   | otherwise = No (noProof "No network, steps, log or update IDs are given for the steps that need a node.")
   where
     text = allText facts
     comments = contextDelivery (factsContext facts) <> contextLater (factsContext facts)
     tied = T.unlines (concatMap (tiedParts . ownText . reportBody) comments)
+    namesNetwork = matches nodeWordPattern text
     noProof plain
-      | matches nodeWordPattern text, Just _ <- commandOf tied <|> codeCommandOf tied = "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
+      | namesNetwork, Just _ <- commandOf tied <|> codeCommandOf tied = "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
       | otherwise = plain
 
 -- | The parts of one comment that its words tie to the steps that need a
@@ -114,12 +115,16 @@ runOutputPattern = regexI "\\btest result: ok\\b|\\b\\d+ (?:passed|passing)\\b"
 deploymentUrl :: Facts -> Answer
 deploymentUrl facts
   | ((_, url) : _) <- deploymentLinks (allText facts) = Yes ("the deployment at " <> url)
-  | matches (regexI "\\blocalnet\\b") criteria && not live = CannotTell
+  | matches localNetPattern criteria && not live = CannotTell
   | live || matches deployedPattern criteria = No "No public URL of the deployment is given."
   | otherwise = CannotTell
   where
     criteria = criteriaText facts
     live = condition CondCriteriaSayLive facts
+
+-- | The criteria name LocalNet.
+localNetPattern :: Regex
+localNetPattern = regexI "\\blocalnet\\b"
 
 -- | The criteria say a deployment.
 deployedPattern :: Regex
