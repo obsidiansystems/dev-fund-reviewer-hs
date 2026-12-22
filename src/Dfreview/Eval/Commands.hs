@@ -13,11 +13,11 @@ module Dfreview.Eval.Commands
   , heldOutNumbers
   ) where
 
-import Control.Monad (filterM, forM)
+import Control.Monad (filterM, forM, forM_)
 import Data.Aeson (FromJSON, ToJSON)
 import Data.ByteString qualified as BS
 import Data.List (sort)
-import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -34,11 +34,13 @@ import Dfreview.Eval.Frame
 import Dfreview.Eval.Gate
 import Dfreview.Eval.Guard (Hit (..), guardRoot)
 import Dfreview.Eval.Ledger (Ledger, ownGrantIssues, readLedger, teamIssues)
-import Dfreview.Eval.Run (EvalRecord, evalRecordIssue, readRecord)
+import Dfreview.Eval.Run (EvalRecord, cutoffProblem, evalRecordIssue, readRecord)
 import Dfreview.Eval.Score
 import Dfreview.Eval.Score.M1 (Count (..), M1Counts, M1Totals (..), m1Bar, m1Milestone, m1Totals)
 import Dfreview.Eval.Sheet
+import Dfreview.Eval.Sheet.Publication (commentPath, publicationOf)
 import Dfreview.Eval.Sheet.Reveal
+import Dfreview.GitHub (Comment, GitHub (..), describeError, ghGet, newGitHub)
 import Dfreview.Http (newHttp)
 import Dfreview.Json (encodePretty, readJsonFile)
 import Dfreview.Types.Artifacts (AssessArtifact (..))
@@ -154,14 +156,31 @@ runBlind dir out = do
   salt <- newSalt
   writeJson out (blindSheet salt input (stratumOfFrame frame (evalRecordIssue rec)) [])
 
--- | Write step 2 from a complete step 1 and the run's own lines.
-runReveal :: FilePath -> FilePath -> FilePath -> IO ()
-runReveal dir step1Path out = do
+-- | Print the sha256 of a complete step 1 to publish. Given the comment
+-- that published it, the run folder and where step 2 goes, write step 2
+-- from step 1 and the run's own lines instead.
+runReveal :: FilePath -> Maybe (Text, FilePath, FilePath) -> IO ()
+runReveal step1Path published = do
   step1 <- readJson step1Path
-  rec <- readRun dir
-  now <- getCurrentTime
-  step2 <- either (fail . T.unpack) pure (revealSheet step1 rec now [])
-  writeJson out step2
+  case published of
+    Nothing -> case step1Gaps step1 of
+      [] -> TIO.putStrLn ("Post the sha256 of step 1, " <> step1Hash step1 <> ", in a comment on GitHub, then reveal with --published and the comment's address, and with --run and --out.")
+      gaps -> fail (T.unpack ("step 1 is not complete:\n  " <> T.intercalate "\n  " gaps))
+    Just (url, dir, out) -> do
+      rec <- readRun dir
+      comment <- readComment url
+      now <- getCurrentTime
+      publication <- either (fail . T.unpack) pure (publicationOf step1 url comment)
+      step2 <- either (fail . T.unpack) pure (revealSheet step1 publication rec now [])
+      writeJson out step2
+
+-- | A comment on GitHub, read from its address without a token, as anyone
+-- reads it: a comment that only a token can read shows nobody the hash.
+readComment :: Text -> IO Comment
+readComment url = do
+  path <- maybe (fail ("not the address of a comment on GitHub: " <> T.unpack url)) pure (commentPath url)
+  gh <- newGitHub
+  ghGet gh{gitHubToken = Nothing} path >>= either (fail . T.unpack . describeError) pure
 
 stratumOfFrame :: Frame -> Int -> Maybe Stratum
 stratumOfFrame frame n = case [i | i <- frameIssues frame, frameIssueNumber i == n] of
@@ -182,7 +201,7 @@ runScore runsDir sheetsDir out = do
   let p = pool defaultPlan frame ledger
       weights = Weights{weightsAccepted = length (poolAccepted p), weightsSentBack = length (poolSentBack p)}
   dirs <- subdirs runsDir
-  scored <- forM dirs (scoreOne sheetsDir)
+  scored <- forM dirs (scoreOne frame sheetsDir)
   heldOut <- heldOutNumbers
   let scores = [score | (score, _, _) <- scored]
       m1 = [counts | (_, Just counts, _) <- scored]
@@ -223,11 +242,13 @@ localnetRanIn dir = do
         (Right accepted, Right result) -> isNothing (assessSandboxRefused accepted) && ranOnLocalnet result
         _ -> False
 
-scoreOne :: FilePath -> FilePath -> IO (MilestoneScore, Maybe M1Counts, Bool)
-scoreOne sheetsDir dir = do
+scoreOne :: Frame -> FilePath -> FilePath -> IO (MilestoneScore, Maybe M1Counts, Bool)
+scoreOne frame sheetsDir dir = do
   rec <- readRun dir
   let issue = evalRecordIssue rec
+      delivered = listToMaybe [deliveryAt d | i <- frameIssues frame, frameIssueNumber i == issue, Just d <- [frameIssueDelivery i]]
   step1 <- readSheet sheetsDir issue "step1" >>= maybe (fail ("no step1 sheet for issue " <> show issue)) pure
+  forM_ (cutoffProblem delivered (step1Cutoff step1) rec) (fail . T.unpack)
   step2 <- readSheet sheetsDir issue "step2"
   counts <- case step2 of
     Nothing -> pure Nothing

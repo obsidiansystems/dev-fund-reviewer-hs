@@ -25,6 +25,7 @@ import Dfreview.Checks.ReposSpec qualified
 import Dfreview.Checks.UsageSpec qualified
 import Dfreview.Checks.VersionsSpec qualified
 import Dfreview.Eval.BeaconSpec qualified
+import Dfreview.Eval.CliSpec qualified
 import Dfreview.Eval.CompositionSpec qualified
 import Dfreview.Eval.DrawSpec qualified
 import Dfreview.Eval.FrameSpec qualified
@@ -132,6 +133,7 @@ main = hspec $ do
   Dfreview.Checks.UsageSpec.spec
   Dfreview.Checks.VersionsSpec.spec
   Dfreview.Eval.BeaconSpec.spec
+  Dfreview.Eval.CliSpec.spec
   Dfreview.Eval.CompositionSpec.spec
   Dfreview.Eval.DrawSpec.spec
   Dfreview.Eval.FrameSpec.spec

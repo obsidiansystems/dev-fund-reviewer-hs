@@ -1,11 +1,13 @@
 -- | The verify job: open every cited source again, drop what the second
 -- read does not confirm, render the one comment, apply the posting
--- policy, and write what the publish job and the writer post. The job
--- holds no model and no write credential.
+-- policy, and write what the publish job and the writer post, with the
+-- verdicts as posted for the eval. The job holds no model and no write
+-- credential.
 module Dfreview.Job.Verify (verifyJob) where
 
 import Control.Monad (unless)
 import Data.List (find, nub)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -41,8 +43,9 @@ import Dfreview.Verify.Sources (Facts (..), liveSources)
 import System.FilePath ((</>))
 
 -- | The comment of one review, checked once more and written as
--- @final.json@ and @final.md@. A comment that breaks the posting policy
--- fails the job, so nothing of this run is written past its inputs.
+-- @final.json@ and @final.md@, and its verdicts as @verdicts.json@. A
+-- comment that breaks the posting policy fails the job, so nothing of
+-- this run is written past its inputs.
 verifyJob :: Env -> Bool -> IO FinalArtifact
 verifyJob env allowUnsigned = do
   start <- readInput env Start
@@ -88,6 +91,7 @@ verifyJob env allowUnsigned = do
           , finalReportChangedAt = contextReportTime (checksContext checks)
           }
   _ <- writeResult env Final final
+  _ <- writeResult env Verdicts (postedAssessment review rechecked)
   TIO.writeFile (envDir env </> "final.md") (body <> "\n")
   writeOutput "post" (if post then "true" else "false")
   pure final
@@ -109,6 +113,15 @@ recheckedOf env review = do
   let facts = factsOf review thirdParties
   sources <- liveSources (envGitHub env) (envHttp env) (envDir env) facts
   recheck sources facts (criteriaOf review) (fromMaybe emptyAssessment (assessmentOf review))
+
+-- | The verdicts as the comment posts them, with the claims they cite that
+-- the second read confirmed: what the eval scores and shows the grader.
+postedAssessment :: ReviewData -> Rechecked -> Assessment
+postedAssessment review rechecked =
+  (fromMaybe emptyAssessment (assessmentOf review))
+    { assessmentVerdicts = recheckedVerdicts rechecked
+    , assessmentClaims = Map.elems (recheckedClaims rechecked)
+    }
 
 -- | An assessment the passes did not make: no verdicts, no claims.
 emptyAssessment :: Assessment
