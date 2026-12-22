@@ -200,10 +200,10 @@ scriptTest = regex "^(?:it|test)(?:\\s*\\.\\s*(?:only|skip|todo|each|concurrent|
 envNames :: Text -> [Text]
 envNames = filledGroups envRead
 
--- | A read of the environment that names the variable, as Rust, Node,
--- Python and Go read one.
+-- | A read of the environment that names the variable, as Rust, Node, Bun,
+-- Vite, Python and Go read one.
 envRead :: Regex
-envRead = regex "\\benv::var(?:_os)?\\(\\s*\"([A-Z][A-Z0-9_]*)\"|\\b(?:process|Bun)\\.env\\??\\.([A-Z][A-Z0-9_]*)|\\b(?:process|Bun)\\.env(?:\\?\\.)?\\[\\s*['\"`]([A-Z][A-Z0-9_]*)['\"`]\\s*\\]|\\bimport\\.meta\\.env\\.([A-Z][A-Z0-9_]*)|\\bos\\.(?:environ(?:\\.get)?|getenv)\\s*[\\[(]\\s*['\"]([A-Z][A-Z0-9_]*)['\"]|\\bos\\.(?:Getenv|LookupEnv)\\(\\s*\"([A-Z][A-Z0-9_]*)\""
+envRead = regex "\\benv::var(?:_os)?\\(\\s*\"([A-Z][A-Z0-9_]*)\"|\\b(?:process|Bun)\\.env\\??\\.([A-Z][A-Z0-9_]*)|\\b(?:process|Bun)\\.env(?:\\?\\.)?\\[\\s*['\"`]([A-Z][A-Z0-9_]*)['\"`]\\s*\\]|\\bimport\\.meta\\.env\\.([A-Z][A-Z0-9_]*)|\\bos\\.(?:environ(?:\\.get)?|getenv)\\s*[\\[(]\\s*['\"]([A-Z][A-Z0-9_]*)['\"]|\\bos\\.(?:Getenv|LookupEnv)\\(\\s*\"([A-Z][A-Z0-9_]*)\"|['\"]([A-Z][A-Z0-9_]*)['\"]\\s+(?:not\\s+)?in\\s+os\\.environ\\b"
 
 -- | A return with no value, or with one that says there is none.
 bareReturn :: Regex

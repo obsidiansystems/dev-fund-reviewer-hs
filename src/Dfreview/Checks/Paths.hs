@@ -174,4 +174,4 @@ containerFile = regexI "(^|/)((docker-)?compose([.-][^/]*)?\\.ya?ml|([^/]*\\.)?d
 
 -- | The path of a test: a file in a tests folder, or one named as a test.
 testPath :: Regex
-testPath = regexI "\\btests?/|__tests__/|\\.test\\.|_test\\.|\\.spec\\.|\\btest_[\\w.-]*\\.py"
+testPath = regexI "(?:\\b|_)tests?/|__tests__/|\\.test\\.|_test\\.|\\.spec\\.|\\btest_[\\w.-]*\\.py"

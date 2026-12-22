@@ -54,8 +54,8 @@ spec = do
         `shouldBe` [True, True, True, True, True, True, False, False, False, False]
   describe "testPath" $
     it "takes a file in a tests folder and one named as a test, and not one with only a part of the word in its path" $
-      map (matches testPath) ["crates/ledger/tests/live.rs", "src/__tests__/setup.ts", "src/env.test.ts", "src/env.spec.ts", "ledger_test.go", "test_ledger.py", "src/attest_ledger.py", "src/latest/env.ts"]
-        `shouldBe` [True, True, True, True, True, True, False, False]
+      map (matches testPath) ["crates/ledger/tests/live.rs", "integration_tests/live.rs", "src/__tests__/setup.ts", "src/env.test.ts", "src/env.spec.ts", "ledger_test.go", "test_ledger.py", "src/attest_ledger.py", "src/latest/env.ts"]
+        `shouldBe` [True, True, True, True, True, True, True, False, False]
   describe "pathChecks" $ do
     it "leaves a path unverified, not missing, while a delivered tree could not be read" $
       map checkStatus (pathChecks Map.empty ["src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"]), (delivered "acme/cli", Nothing)])

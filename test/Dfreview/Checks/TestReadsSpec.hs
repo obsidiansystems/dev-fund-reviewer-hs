@@ -15,8 +15,8 @@ spec :: Spec
 spec = do
   describe "envNames" $
     it "gives the name of each form in which Rust, Node, Bun, Vite, Python and Go read a variable, and none for a name put together at run time" $
-      envNames "env::var(\"V_1\") env::var_os(\"V_2\") process.env.V_3 process.env?.V_4 process.env['V_5'] process.env?.[\"V_6\"] Bun.env.V_7 Bun.env[\"V_8\"] import.meta.env.V_9 os.environ[\"V_10\"] os.environ.get('V_11') os.getenv(\"V_12\") os.Getenv(\"V_13\") os.LookupEnv(\"V_14\") process.env[prefix + \"V_15\"]"
-        `shouldBe` ["V_" <> T.pack (show n) | n <- [1 .. 14 :: Int]]
+      envNames "env::var(\"V_1\") env::var_os(\"V_2\") process.env.V_3 process.env?.V_4 process.env['V_5'] process.env?.[\"V_6\"] Bun.env.V_7 Bun.env[\"V_8\"] import.meta.env.V_9 os.environ[\"V_10\"] os.environ.get('V_11') os.getenv(\"V_12\") os.Getenv(\"V_13\") os.LookupEnv(\"V_14\") \"V_15\" not in os.environ process.env[prefix + \"V_16\"]"
+        `shouldBe` ["V_" <> T.pack (show n) | n <- [1 .. 15 :: Int]]
   describe "skippingTests" skippingSpec
   describe "testSkips" $
     it "gives each name with its file, line and test, and passes over a file of another language and one that cannot be read" $
