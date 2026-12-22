@@ -220,11 +220,15 @@ spec = do
       claimStanding claim `shouldBe` Failed
     it "names what a check is about before what it found, so that two checks of one rule read apart where words are cut" $ do
       let page address = (check "MS-EVIDENCE" Pass False){checkSubject = address}
-          team = page "https://acme.example/blog/shipped"
-          listed = page "https://example.org/page"
-      teamClaim <- expectRight =<< verifyClaim sources facts{factsChecks = [team, listed]} (CodeCheck (findingId team))
-      listedClaim <- expectRight =<< verifyClaim sources facts{factsChecks = [team, listed]} (CodeCheck (findingId listed))
-      map claimSummary [teamClaim, listedClaim] `shouldBe` ["MS-EVIDENCE passed (https://acme.example/blog/shipped): the check ran", "MS-EVIDENCE passed (https://example.org/page): the check ran"]
+          file path = page (blobUrl "acme/widget" sha path Nothing)
+          pages = [page "https://acme.example/blog/shipped", page "https://example.org/page", file "docs/guide.md", file "docs/setup.md"]
+      claims <- mapM (\cited -> expectRight =<< verifyClaim sources facts{factsChecks = pages} (CodeCheck (findingId cited))) pages
+      map claimSummary claims
+        `shouldBe` [ "MS-EVIDENCE passed (https://acme.example/blog/shipped): the check ran"
+                   , "MS-EVIDENCE passed (https://example.org/page): the check ran"
+                   , "MS-EVIDENCE passed (https://github.com/…aaaaaaaaaa/docs/guide.md): the check ran"
+                   , "MS-EVIDENCE passed (https://github.com/…aaaaaaaaaa/docs/setup.md): the check ran"
+                   ]
     it "refuses an id no check has" $ do
       refused =<< verifyClaim sources facts (CodeCheck "000000")
 

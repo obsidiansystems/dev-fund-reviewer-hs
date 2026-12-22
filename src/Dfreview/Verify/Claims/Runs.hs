@@ -12,6 +12,7 @@ import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Sandbox.Output.Counts (clean)
+import Dfreview.Text (cut)
 import Dfreview.Types.Check (Check (..), Status (..), TestCounts (..), countedTests, findingId, statusWords)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim)
 import Dfreview.Types.Milestone (Target (..), contextTargets)
@@ -72,10 +73,19 @@ verifyCodeCheck _ facts input ident = pure $ case find ((== ident) . findingId) 
           input
           (checkTrust check)
           (checkStanding check)
-          (checkRule check <> " " <> statusWords (checkStatus check) <> " (" <> checkSubject check <> "): " <> checkDetail check)
+          (checkRule check <> " " <> statusWords (checkStatus check) <> " (" <> shortSubject (checkSubject check) <> "): " <> checkDetail check)
           Nothing
           (maybe ["code check " <> ident] (: []) (checkUrl check))
       )
+
+-- | A check's subject in at most 44 characters, which is what the 80 of a
+-- link's words leave after the longest rule and status. The addresses of
+-- two files of one repository begin alike and end apart, so a longer
+-- subject loses its middle.
+shortSubject :: Text -> Text
+shortSubject subject
+  | T.length subject <= 44 = subject
+  | otherwise = cut 20 subject <> T.takeEnd 24 subject
 
 runOf :: Facts -> Text -> Maybe RunRecord
 runOf facts runId = find ((== runId) . recordId) (factsRuns facts)
