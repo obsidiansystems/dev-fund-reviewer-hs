@@ -327,8 +327,9 @@ notChecked input overLimit late =
 -- read limit, the time for links or both left them out.
 notCheckedDetail :: Int -> Int -> Text
 notCheckedDetail overLimit late =
-  plural (overLimit + late) "link" <> " of the delivery report were not checked, past " <> why <> "."
+  plural leftOut "link" <> " of the delivery report " <> (if leftOut == 1 then "was" else "were") <> " not checked, past " <> why <> "."
   where
+    leftOut = overLimit + late
     why
       | late == 0 = "the read limit"
       | overLimit == 0 = "the ten minutes the links are given"

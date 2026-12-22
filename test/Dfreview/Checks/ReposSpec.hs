@@ -70,6 +70,11 @@ spec = do
           links' = ["https://github.com/acme/docs", "https://github.com/beta/cli/tree/main", "https://github.com/other/toolkit"]
       deliveredRepos upstreamOwners proposal noIssue links' [] `shouldBe` ["acme/docs", "beta/cli"]
 
+    it "reads the proposal's addresses in angle brackets, in bold and in code spans too" $ do
+      let proposal = "The SDK is <https://github.com/acme/sdk>, the tools **https://github.com/beta/tools**, the library `https://github.com/gamma/lib`."
+          links' = ["https://github.com/acme/docs", "https://github.com/beta/cli", "https://github.com/gamma/site", "https://github.com/other/toolkit"]
+      deliveredRepos upstreamOwners proposal noIssue links' [] `shouldBe` ["acme/docs", "beta/cli", "gamma/site"]
+
     it "keeps a repository the report pins to a release, a tag or a commit" $ do
       let links' =
             [ "https://github.com/acme/sdk/releases/tag/v1.0.0"
@@ -84,6 +89,10 @@ spec = do
       deliveredRepos upstreamOwners noProposal noIssue links' ["acme"] `shouldBe` ["team/contracts"]
       deliveredRepos upstreamOwners noProposal noIssue (links' <> ["https://github.com/aggregator/adapters"]) ["acme"] `shouldBe` []
       deliveredRepos upstreamOwners noProposal noIssue (links' <> ["https://github.com/canton-network/ledger"]) ["acme"] `shouldBe` ["team/contracts"]
+
+    it "counts a folder and a file's raw and blame views among a repository's files" $
+      map (\view -> deliveredRepos upstreamOwners noProposal noIssue ["https://github.com/team/contracts/" <> view <> "/dev/src"] []) ["tree", "raw", "blame"]
+        `shouldBe` replicate 3 ["team/contracts"]
 
     it "leaves out a repository nothing ties to the grant, when the report links only its page" $
       deliveredRepos upstreamOwners noProposal noIssue ["https://github.com/aggregator/adapters"] ["acme"] `shouldBe` []

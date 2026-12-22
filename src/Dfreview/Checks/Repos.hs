@@ -22,10 +22,11 @@ import Data.List (nub, nubBy)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Delivered (pathCitations)
 import Dfreview.Checks.Url (afterHost, linksInto, pathParts, repoOf, sameRepo)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..), readReposPerReport)
-import Dfreview.Markdown (codeSpans)
+import Dfreview.Markdown (codeSpans, linkUrl, links)
 import Dfreview.Regex (Regex, matches, regex)
 
 -- | The organizations the ecosystem itself delivers through. A repository
@@ -99,27 +100,29 @@ inProposal proposal issueBody repo =
   repo `elem` mapMaybe repoOf (T.words (unmarked proposal <> " " <> unmarked issueBody))
     || any (\text -> T.toLower repo `T.isInfixOf` T.toLower text) (T.lines proposal <> T.lines issueBody)
 
--- | The owners of the repositories a proposal links, or names as
--- @owner/repo@ in a code span.
+-- | The owners of the repositories a proposal links, or names in a code
+-- span by the address or as @owner/repo@.
 proposalOwners :: Text -> [Text]
-proposalOwners proposal = map (T.takeWhile (/= '/')) (reposOf proposal <> filter isRepo (map snd (codeSpans proposal)))
+proposalOwners proposal = map (T.takeWhile (/= '/')) (reposOf addresses <> filter isRepo spans)
   where
+    addresses = T.unwords (proposal : map linkUrl (links proposal) <> spans)
+    spans = map snd (codeSpans proposal)
     isRepo named = repoOf ("github.com/" <> named) == Just named
 
 -- | Whether a link fixes a version of its repository, as the links that
--- the delivered commit is read from do: a release or one of its files, a
--- commit, or a file or folder at a commit or a version. A branch, such as
--- @tree/main@, fixes none.
+-- the delivered commit is read from do ('pathCitations'): a release or one
+-- of its files, a commit, or a file or folder at a commit or a version. A
+-- branch, such as @tree/main@, fixes none.
 pinsVersion :: Text -> Bool
-pinsVersion = matches pinPattern . githubPath
+pinsVersion = not . null . pathCitations . githubPath
 
-pinPattern :: Regex
-pinPattern =
-  regex "^[^/]+/[^/]+/(?:releases/(?:tag|download)/[^/]+|commit/[0-9a-f]{7,40}|(?:tree|blob)/(?:[0-9a-f]{7,40}(?:/|$)|v?[0-9]+\\.[0-9]+\\.[0-9]+))"
-
--- | Whether a link points at a file or a folder of its repository.
+-- | Whether a link points at a file or a folder of its repository, a
+-- file's raw and blame views included.
 linksFile :: Text -> Bool
-linksFile = matches (regex "^[^/]+/[^/]+/(?:blob|tree)/") . githubPath
+linksFile = matches fileView . githubPath
+
+fileView :: Regex
+fileView = regex "^[^/]+/[^/]+/(?:blob|tree|raw|blame)/"
 
 -- | The delivered repositories of a report, in order of first appearance.
 --
@@ -131,11 +134,11 @@ linksFile = matches (regex "^[^/]+/[^/]+/(?:blob|tree)/") . githubPath
 --    the proposal or the issue body also names it, its owner is a grantee,
 --    or it is the only repository the report links.
 --  * Any other repository is the delivery only when its owner is a grantee
---    or owns a repository the proposal links or names as @owner/repo@ in a
---    code span, when the report pins it to a version ('pinsVersion'), or
---    when the report links files of it and no other repository outside
---    the upstream organizations. A link to its page alone is not enough:
---    a report also links other parties' code as its evidence.
+--    or owns a repository the proposal links or names in a code span,
+--    when the report pins it to a version ('pinsVersion'), or when the
+--    report links files of it and no other repository outside the upstream
+--    organizations. A link to its page alone is not enough: a report also
+--    links other parties' code as its evidence.
 --
 -- The caller caps the list with 'capRepos'; this returns all of them.
 deliveredRepos

@@ -35,7 +35,7 @@ spec = do
   describe "notCheckedDetail" $
     it "says whether the read limit, the time for links or both left links out" $ do
       notCheckedDetail 3 0 `shouldBe` "3 links of the delivery report were not checked, past the read limit."
-      notCheckedDetail 0 2 `shouldBe` "2 links of the delivery report were not checked, past the ten minutes the links are given."
+      notCheckedDetail 0 1 `shouldBe` "1 link of the delivery report was not checked, past the ten minutes the links are given."
       notCheckedDetail 3 2 `shouldBe` "5 links of the delivery report were not checked, past the read limit or the ten minutes the links are given."
   describe "pullVerdict" $ do
     it "fails a pull request closed without merging before the report was posted, though its line calls it merged" $
