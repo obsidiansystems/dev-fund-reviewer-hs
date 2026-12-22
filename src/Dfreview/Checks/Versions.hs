@@ -2,7 +2,7 @@
 -- scoped npm versions the milestone promises. A version has to exist on its
 -- registry and to have been published by the day of the report; a version
 -- published later is a minor finding.
-module Dfreview.Checks.Versions (claimedPackages, linkedReleases, neverPublished, promisedPackages, promisedVerdict, versionChecks) where
+module Dfreview.Checks.Versions (claimedPackages, linkedReleases, neverPublished, promisedPackages, promisedVerdict, unclaimedPromises, versionChecks) where
 
 import Data.Char (isDigit)
 import Data.Containers.ListUtils (nubOrd)
@@ -204,6 +204,13 @@ meets promise version = case (numbers promise, numbers version) of
 isVersionChar :: Char -> Bool
 isVersionChar c = isDigit c || c == '.'
 
+-- | The promised versions that no version the report claims stands for. An
+-- npm version of the same package that meets a promise stands for it.
+unclaimedPromises :: [(Ecosystem, Text, Text)] -> [(Text, Text)] -> [(Text, Text)]
+unclaimedPromises claimed promises = [(name, version) | (name, version) <- promises, not (any (standsFor name version) claimed)]
+  where
+    standsFor name version (ecosystem, name', version') = ecosystem == Npm && name' == name && meets version version'
+
 -- | One check per claimed version, at the day of the report, and one per
 -- version the milestone promises that no claimed version stands for.
 versionChecks :: CheckInput -> IO [Check]
@@ -211,14 +218,13 @@ versionChecks input = do
   claimedChecks <- mapM one claimed
   promisedChecks <- case contextReportTime context of
     Nothing -> pure []
-    Just reportAt -> mapM (promise reportAt) [(name, version) | (name, version) <- promisedPackages (specCriteria (contextSpec context)), not (any (standsFor name version) claimed)]
+    Just reportAt -> mapM (promise reportAt) (unclaimedPromises claimed (promisedPackages (specCriteria (contextSpec context))))
   pure (claimedChecks <> promisedChecks)
   where
     context = inputContext input
     report = reportText context
     claimed = claimedPackages report
     released = linkedReleases (map targetRepo (contextTargets context)) report
-    standsFor name version (ecosystem, name', version') = ecosystem == Npm && name' == name && meets version version'
     promise reportAt (name, version) = promisedVerdict (inputRules input) reportAt released (name, version) <$> versionHistory (inputHttp input) Npm name
     reportDay = day <$> contextReportTime context
     one (ecosystem, name, version) = do
