@@ -83,6 +83,10 @@ facts =
 factsWith :: Text -> StartFacts
 factsWith body = facts{startFactsBotComment = Just botComment{commentBody = body}}
 
+-- | These facts, on an issue without a bot comment.
+factsWithoutComment :: StartFacts
+factsWithoutComment = facts{startFactsBotComment = Nothing}
+
 reportRequest :: StartRequest
 reportRequest =
   StartRequest
@@ -209,7 +213,7 @@ spec = do
       (startGo artifact, runsOf artifact) `shouldBe` (True, [9, 4])
 
     it "goes by an empty state on an issue without a bot comment, whatever runs the list has" $ do
-      artifact <- withinDailyLimits 30 decideOn facts{startFactsBotComment = Nothing} (listing [8, 6, 5])
+      artifact <- withinDailyLimits 30 decideOn factsWithoutComment (listing [8, 6, 5])
       (startGo artifact, runsOf artifact) `shouldBe` (True, [9])
 
     it "counts the issue's runs from the list when the state cannot be read, and the third of the day leaves a whole state" $ do
@@ -239,7 +243,7 @@ spec = do
 
     it "starts nothing when only the list cannot be read, also on an issue without a bot comment" $ do
       startReason <$> withinDailyLimits 30 decideOn readable unread `shouldReturn` uncounted
-      startReason <$> withinDailyLimits 30 decideOn facts{startFactsBotComment = Nothing} unread `shouldReturn` uncounted
+      startReason <$> withinDailyLimits 30 decideOn factsWithoutComment unread `shouldReturn` uncounted
 
     it "starts a review below the limit on all issues and none at it, runs on other issues included, and still writes the rebuilt state line" $ do
       let reached = "Not run: the bot's limit of 3 reviews a day on all milestones (UTC) is reached. The next daily pass looks at this issue again."
@@ -266,10 +270,10 @@ spec = do
       stateWarning facts
         `shouldBe` Just "dfreview: the state in the bot comment https://github.com/x/7#issuecomment-55 cannot be read, so the start looks up the issue's runs of the day in GitHub's list of runs"
       stateWarning (factsWith (bodyWith (stateLine (emptyState 7)) "Old.")) `shouldBe` Nothing
-      stateWarning facts{startFactsBotComment = Nothing} `shouldBe` Nothing
+      stateWarning factsWithoutComment `shouldBe` Nothing
 
   it "a start without a bot comment prepares a new one" $ do
-    let artifact = startArtifact (facts{startFactsBotComment = Nothing}) (Start reportRequest)
+    let artifact = startArtifact factsWithoutComment (Start reportRequest)
     case startComment artifact of
       Nothing -> expectationFailure "no comment was prepared"
       Just write -> commentWriteId write `shouldBe` Nothing
