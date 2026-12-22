@@ -10,9 +10,8 @@ import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (codeOf, oneLine, plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
-import Dfreview.Types.Check (testWords)
 import Dfreview.Types.Run (RunInfo (..))
-import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), SandboxResult (..), networkWords)
+import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), SandboxResult (..), networkWords, runText)
 import Dfreview.Types.Writes (StartArtifact (..))
 
 -- | The section, as lines. A review with no runs has no section.
@@ -56,18 +55,6 @@ repoOf record
   | otherwise = T.replace (" at " <> recordSha record) "" named
   where
     named = oneLine (recordRepo record)
-
--- | How a run ended, in the comment's words: its exit, whether its time
--- limit ended it, and its test counts.
-runText :: RunRecord -> Text
-runText record = end <> (if recordTimedOut record then ", timed out" else "") <> counts
-  where
-    end = case recordExit record of
-      Just n -> "exit " <> T.pack (show n)
-      Nothing -> "no exit code"
-    counts = case recordTests record of
-      Nothing -> ""
-      Just tests -> ", " <> testWords tests
 
 -- | Where a run's log is: by name and digest, and whether the artifact
 -- @dfreview-sandbox@ of the review's own run, whose page is linked, keeps

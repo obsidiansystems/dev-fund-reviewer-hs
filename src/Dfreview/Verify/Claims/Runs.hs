@@ -11,10 +11,10 @@ module Dfreview.Verify.Claims.Runs
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Types.Check (Check (..), Status (..), TestCounts (..), countedTests, findingId, testWords)
+import Dfreview.Types.Check (Check (..), Status (..), TestCounts (..), countedTests, findingId)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim)
 import Dfreview.Types.Milestone (Target (..), contextTargets)
-import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), networkWords)
+import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), networkWords, runText)
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
 
@@ -101,17 +101,11 @@ runTarget facts record =
     (\target -> T.toLower (targetRepo target) == T.toLower (T.takeWhile (/= ' ') (recordRepo record)) && targetSha target == recordSha record)
     (contextTargets (factsContext facts))
 
--- | One line: the command, its network, its exit and its counts, in the
--- order of the run's line.
+-- | One line: the command, its network and how it ended, as the run's line
+-- has them.
 runSummary :: RunRecord -> Text
 runSummary record =
-  T.intercalate ", " . filter (not . T.null) $
-    [ "run " <> recordId record <> " (" <> recordCommand record <> ")"
-    , networkWords (recordNetwork record)
-    , "exit " <> maybe "unknown" (T.pack . show) (recordExit record)
-    , if recordTimedOut record then "timed out" else ""
-    , maybe "" testWords (recordTests record)
-    ]
+  T.intercalate ", " ["run " <> recordId record <> " (" <> recordCommand record <> ")", networkWords (recordNetwork record), runText record]
 
 -- | The rules whose pass shows the delivered work itself.
 observingRule :: Text -> Bool
