@@ -16,6 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.AsOf (asOfCutoff, issueAsOf)
+import Dfreview.Champion (isChampion)
 import Dfreview.Checks.Report (laterComments, pickReport, unlinkedAuthors)
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, upstreamOwners)
 import Dfreview.Config (fundRepo, rootFile)
@@ -81,7 +82,7 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startR
     concurrently (collectForEvidence env) (collectForGates env start)
   let grantees = map T.toLower startGrantees
       -- a listed reviewer's /verify links no grantee, listed reviewer or champion
-      linkable = (`notElem` (grantees <> map T.toLower (startReviewers <> startChampions)))
+      linkable login = login `notElem` (grantees <> map T.toLower startReviewers) && not (isChampion startChampions login)
       ChecksData
         { cdReports
         , cdLaterComments
