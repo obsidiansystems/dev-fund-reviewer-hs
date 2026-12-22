@@ -238,7 +238,7 @@ spec = do
     it "refuses a run the review does not have" $ do
       refused =<< verifyClaim sources facts (RunResult "a9")
     it "refuses a run that did not start" $ do
-      refused =<< verifyClaim sources facts{factsRuns = [passingRun{recordLog = Nothing}]} (RunResult "a1")
+      refused =<< verifyClaim sources factsWithUnstartedRun (RunResult "a1")
 
   describe "RUN_LINES" $ do
     it "reads lines of the run's log as the team's word" $ do
@@ -252,7 +252,7 @@ spec = do
     it "refuses a run the review does not have" $ do
       refused =<< verifyClaim sources facts (RunLines "a9" 1 2)
     it "refuses a run that did not start" $ do
-      refused =<< verifyClaim sources facts{factsRuns = [passingRun{recordLog = Nothing}]} (RunLines "a1" 1 2)
+      refused =<< verifyClaim sources factsWithUnstartedRun (RunLines "a1" 1 2)
     it "refuses lines of a log that is not there" $ do
       refused =<< verifyClaim sources facts (RunLines "a2" 1 2)
 
@@ -511,6 +511,10 @@ factsWithoutReport = facts{factsContext = reviewContext{contextDelivery = []}}
 -- | The facts of a review whose milestone this proposal sets out.
 factsWithProposal :: Proposal -> Facts
 factsWithProposal given = facts{factsContext = reviewContext{contextSpec = (contextSpec reviewContext){Milestone.specProposal = Just given}}}
+
+-- | The facts of a review whose only run did not start, so it has no log.
+factsWithUnstartedRun :: Facts
+factsWithUnstartedRun = facts{factsRuns = [passingRun{recordLog = Nothing}]}
 
 reviewContext :: Context
 reviewContext =

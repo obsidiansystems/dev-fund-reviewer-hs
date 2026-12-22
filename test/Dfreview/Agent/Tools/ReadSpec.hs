@@ -44,7 +44,7 @@ spec = do
 
     it "opens an address the issue, the proposal or a later comment gives" $ do
       pageRefusal facts{factsContext = milestone{contextIssue = (contextIssue milestone){issueRefBody = "See https://docs.acme.dev/issue"}}} Set.empty "https://docs.acme.dev/issue" `shouldBe` Nothing
-      pageRefusal facts{factsContext = milestone{contextSpec = (contextSpec milestone){specProposal = Just proposal{proposalText = "See https://docs.acme.dev/proposal"}}}} Set.empty "https://docs.acme.dev/proposal" `shouldBe` Nothing
+      pageRefusal (factsWithProposal (Just proposal{proposalText = "See https://docs.acme.dev/proposal"})) Set.empty "https://docs.acme.dev/proposal" `shouldBe` Nothing
       pageRefusal facts{factsContext = milestone{contextLater = [report "See https://docs.acme.dev/later"]}} Set.empty "https://docs.acme.dev/later" `shouldBe` Nothing
 
     it "refuses a longer address that only starts with one the report gives" $
@@ -89,7 +89,7 @@ spec = do
           ]
 
     it "gives no proposal when the review has none" $
-      callIn start{agentFacts = facts{factsContext = milestone{contextSpec = (contextSpec milestone){specProposal = Nothing}}}} readMilestoneTool []
+      callIn start{agentFacts = factsWithProposal Nothing} readMilestoneTool []
         `shouldReturn` object
           [ "items" .= [object ["id" .= String "D1", "text" .= String "The widget works.", "line" .= Number 2]]
           , "issue_body" .= String "<data origin=\"team\">\n    1| Milestone 1 of the widget grant.\n</data>"
@@ -366,6 +366,10 @@ facts =
 -- | The facts of a review whose delivery report says this.
 reporting :: Text -> Facts
 reporting body = facts{factsContext = milestone{contextDelivery = [report body]}}
+
+-- | The facts of a review with this proposal, or with none.
+factsWithProposal :: Maybe Proposal -> Facts
+factsWithProposal given = facts{factsContext = milestone{contextSpec = (contextSpec milestone){specProposal = given}}}
 
 milestone :: Context
 milestone =
