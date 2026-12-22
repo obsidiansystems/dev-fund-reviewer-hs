@@ -110,6 +110,11 @@ spec =
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [c])
       cdReportAt cd `shouldBe` at "2026-01-10T00:00:00Z"
 
+    it "holds a report in the issue's body to the body's last edit, not to the issue's last change" $ do
+      let reportAt edited = cdReportAt (collectForChecks limits ["grantee-one"] (gatesData (issue sampleReport) []){gdBodyEditedAt = edited})
+      reportAt (Just (at "2026-01-03T00:00:00Z")) `shouldBe` at "2026-01-03T00:00:00Z"
+      reportAt Nothing `shouldBe` at "2026-01-01T00:00:00Z"
+
     it "does not pick a report from a non-grantee commenter" $ do
       let c = comment 10 "reviewer-one" "2026-01-10T00:00:00Z" sampleReport
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [c])
