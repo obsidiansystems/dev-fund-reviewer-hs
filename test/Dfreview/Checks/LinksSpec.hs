@@ -36,7 +36,7 @@ spec = do
     it "reads no branches or tags where the address alone ends the ref" $
       map (needsRefNames False) [["main", "README.md"], ["0123456789abcdef0123456789abcdef01234567", "src", "Main.hs"], ["HEAD", "src", "Main.hs"], ["main", "src", "Main.hs"]]
         `shouldBe` [False, False, False, True]
-    it "reads them for a folder link of two parts, which the ref may take both" $
+    it "reads them for a folder link of two parts, since the ref may take both" $
       map (needsRefNames True) [["feature", "cli"], ["main"]] `shouldBe` [True, False]
     it "reads none for a path with a \".\" or \"..\" part, which is not split" $
       map (needsRefNames False) [["main", ".", "src", "Main.hs"], ["main", "..", "src", "Main.hs"]] `shouldBe` [False, False]
