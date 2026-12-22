@@ -6,12 +6,11 @@ module Dfreview.Post.Render.Evidence (evidenceSection, alsoAskedTitle) where
 
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
-import Data.Text qualified as T
 import Dfreview.Champion (isChampion)
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
-import Dfreview.Post.Render.Fold (folded)
+import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (code, plural)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
@@ -113,7 +112,7 @@ cantVerifyLines issue completeness
 alsoAsked :: Int -> Completeness -> [Text]
 alsoAsked issue completeness
   | null others = []
-  | otherwise = folded (alsoAskedTitle <> " (" <> T.pack (show (length others)) <> "). They do not stop the review.") (map (itemLine issue) others)
+  | otherwise = folded (counted alsoAskedTitle others <> ". They do not stop the review.") (map (itemLine issue) others)
   where
     others = [item | item <- completenessItems completeness, checkedState item == Missing, not (checkedBlocks item)]
 
