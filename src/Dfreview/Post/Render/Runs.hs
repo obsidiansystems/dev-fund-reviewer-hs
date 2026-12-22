@@ -19,13 +19,13 @@ import Dfreview.Types.Writes (StartArtifact (..))
 runsSection :: Int -> ReviewData -> [Text]
 runsSection issue review = case maybe [] resultRuns (reviewResult review) of
   [] -> []
-  runs -> ["### Runs", ""] <> map (runLine issue (startRun (reviewStart review)) (reviewLogs review)) runs <> [""]
+  runs -> ["### Runs", ""] <> map (runLine issue review) runs <> [""]
 
 -- | One run's line: its id, its command and its commit when it has them,
 -- the network it had, how it ended, its counts, and where its log is. A
 -- run that never started says why in place of the network and the rest.
-runLine :: Int -> RunInfo -> [Text] -> RunRecord -> Text
-runLine issue run kept record =
+runLine :: Int -> ReviewData -> RunRecord -> Text
+runLine issue review record =
   "- `"
     <> lineId issue "run" (recordId record)
     <> "` Run "
@@ -44,7 +44,7 @@ runLine issue run kept record =
           <> networkWords (recordNetwork record)
           <> ": "
           <> sentence (runText record)
-          <> logWords run kept logFile
+          <> logWords review logFile
 
 -- | The repository of a run, for its line. A record names it as the plan
 -- does, @owner\/name at sha@, with a label such as @(Daml)@ after some;
@@ -70,18 +70,19 @@ runText record = end <> counts
 
 -- | Where a run's log is: by name and digest, and whether the artifact
 -- @dfreview-sandbox@ of the review's own run, whose page is linked, keeps
--- it. @kept@ names the logs the run folder holds, which it has from that
--- artifact; the sandbox job leaves out a log it could not fetch with the
--- sha256 the host signed. A review run outside GitHub Actions has no such
--- page, so only the log is named.
-logWords :: RunInfo -> [Text] -> LogFile -> Text
-logWords run kept logFile =
+-- it. 'reviewLogs' names the logs the run folder holds, which it has from
+-- that artifact; the sandbox job leaves out a log it could not fetch with
+-- the sha256 the host signed. A review run outside GitHub Actions has no
+-- such page, so only the log is named.
+logWords :: ReviewData -> LogFile -> Text
+logWords review logFile =
   " Log: `" <> name <> "`, sha256 `" <> T.take 12 (logSha256 logFile) <> "`" <> artifactWords <> "."
   where
+    run = startRun (reviewStart review)
     name = logName logFile
     artifactWords = case runPage run of
       Nothing -> ""
-      Just page -> ", " <> (if name `elem` kept then "in" else "not in") <> " the artifact `dfreview-sandbox` of run [" <> T.pack (show (runId run)) <> "](" <> page <> ")"
+      Just page -> ", " <> (if name `elem` reviewLogs review then "in" else "not in") <> " the artifact `dfreview-sandbox` of run [" <> T.pack (show (runId run)) <> "](" <> page <> ")"
 
 -- | The page of the review's own run in GitHub Actions, whose artifacts
 -- keep the test host's logs that the sandbox job could fetch; a run
