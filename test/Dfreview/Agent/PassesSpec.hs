@@ -3,7 +3,8 @@
 -- every criterion it never reached, and keeps only the claims cited; the
 -- runs pass starts only when a run was asked for or has a record; a
 -- verdict is set as not yet checked, only the runs pass refuses a change
--- that cites no run, and the runs pass's list says why a run never started.
+-- that cites no run, and the runs pass's list says why a run never started
+-- or did not pass.
 module Dfreview.Agent.PassesSpec (spec) where
 
 import Data.Aeson (encode, object, (.=))
