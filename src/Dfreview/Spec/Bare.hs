@@ -85,10 +85,10 @@ wordsLine n raw b
 bulletLine :: Int -> Item -> Bare -> Bare
 bulletLine n item b
   | Just rest <- acceptanceText content = acceptanceLine rest
+  | itemIndent item > 0 = nestedLine
   -- "* **Payment:** ..." is no deliverable, and what is nested under it is no part of the one before
-  | itemIndent item == 0, maybe False closing (labelOf True content) = ended b
-  | itemIndent item == 0 = deliverableLine
-  | otherwise = nestedLine
+  | maybe False closing (labelOf True content) = ended b
+  | otherwise = deliverableLine
   where
     content = itemContent item
     acceptanceLine rest =
