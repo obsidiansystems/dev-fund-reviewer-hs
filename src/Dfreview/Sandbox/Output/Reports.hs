@@ -1,8 +1,9 @@
 -- | What a log says of each failed test, cut out of the output of the
 -- runner that ran it.
 --
--- The reports read are vitest's and jest's, in each package's lines apart
--- where a runner of several packages puts the package before each line.
+-- The reports read are cargo's, vitest's and jest's, in each package's
+-- lines apart where a runner of several packages puts the package before
+-- each line.
 module Dfreview.Sandbox.Output.Reports
   ( Report (..)
   , failedReports
@@ -13,6 +14,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, firstMatch, matches, regex)
 import Dfreview.Sandbox.Output.Counts (runnerPrefix)
+import Dfreview.Sandbox.Output.Counts.Cargo (startsTestOutput)
 
 -- | What a log says of a failed test, or of several that failed with the
 -- same error.
@@ -29,7 +31,7 @@ data Report = Report
 failedReports :: [Text] -> [Report]
 failedReports = concatMap reportsIn . byPackage
   where
-    reportsIn = vitestReports <> jestReports
+    reportsIn = cargoReports <> vitestReports <> jestReports
 
 -- | The report of one failed test, from its lines.
 ofOne :: [Text] -> Report
@@ -57,6 +59,18 @@ parts starts ls = case dropWhile (not . starts) ls of
 -- | Whether a line starts with some words, however far it is indented.
 startsWith :: Text -> Text -> Bool
 startsWith key line = key `T.isPrefixOf` T.stripStart line
+
+-- | What cargo printed for each failed test: the lines after its
+-- @---- <test> stdout ----@ in the part that @failures:@ starts. A line
+-- @---- <test> stderr ----@ among them starts what the same test wrote to
+-- stderr. The tests in the part that @successes:@ starts, which
+-- @--show-output@ prints, passed.
+cargoReports :: [Text] -> [Report]
+cargoReports ls =
+  [ ofOne report
+  | ("failures:", failures) <- parts (\l -> l == "successes:" || l == "failures:") ls
+  , (_, report) <- parts startsTestOutput failures
+  ]
 
 -- | vitest's report of each failed test, and of each test file that failed
 -- outside its tests: the error under its @FAIL file > test@ or

@@ -19,6 +19,7 @@ module Dfreview.Sandbox.Output.Counts.Cargo
   ( Cargo (cargoTally, cargoSaidTotal, cargoSeen)
   , cargoStart
   , cargoLine
+  , startsTestOutput
   ) where
 
 import Data.Text (Text)
@@ -70,13 +71,18 @@ cargoLine c l
         , cargoShown = Nothing
         , cargoBinarySaid = if l == "failures:" then cargoBinarySaid results else 0
         }
-  | cargoSuccesses results && "---- " `T.isPrefixOf` l && " stdout ----" `T.isSuffixOf` l =
+  | cargoSuccesses results && startsTestOutput l =
       results{cargoShown = Just False}
   | cargoShown results == Just False && saysSkipped l =
       results{cargoShown = Just True, cargoBinarySaid = cargoBinarySaid results + 1}
   | otherwise = results
   where
     results = foldl' cargoResult c (allCaptures cargoResultLine l)
+
+-- | Whether a line starts one test's output, as @---- <test> stdout ----@
+-- does.
+startsTestOutput :: Text -> Bool
+startsTestOutput l = "---- " `T.isPrefixOf` l && " stdout ----" `T.isSuffixOf` l
 
 -- | One @test result@ line of cargo added to its count.
 cargoResult :: Cargo -> [Text] -> Cargo

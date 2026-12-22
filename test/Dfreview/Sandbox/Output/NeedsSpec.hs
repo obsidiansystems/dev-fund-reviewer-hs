@@ -104,7 +104,21 @@ spec = do
       shown Offline "8080" `shouldBe` replicate 5 (Just "a running service")
       shown Localnet "8080" `shouldBe` replicate 5 (Just "a running service")
 
-  describe "testsNeed" $
+  describe "testsNeed" $ do
+    it "reads what a failed cargo test wrote to stderr as a part of its one report" $ do
+      let refused = "thread 'main' panicked at 'error sending request for url (http://scan.localhost:4000/registry/holdings/v1/list)', tests/live.rs:70:9"
+          separate =
+            T.unlines
+              [ "failures:"
+              , "---- holdings stdout ----"
+              , "reading the holdings of alice"
+              , "---- holdings stderr ----"
+              , refused
+              , "failures:"
+              , "test result: FAILED. 0 passed; 1 failed; 0 ignored"
+              ]
+      testsNeed Offline 1 separate `shouldBe` Just Need{needWhat = "a running Canton node", needLine = refused}
+
     it "reads no need that was printed after the report of a failed vitest or jest test" $ do
       let refused = "Error: connect ECONNREFUSED 127.0.0.1:3975"
       testsNeed Offline 1 (T.unlines [" FAIL  test/codec.test.ts > codec > rounds", "AssertionError: expected '1.0' to be '1.0000000000'", "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯", "⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯", refused, "      Tests  1 failed (1)"]) `shouldBe` Nothing

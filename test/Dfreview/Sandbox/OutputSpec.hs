@@ -243,6 +243,28 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "fails code that does not compile, though its source names what the test environment does not have" $
       fst (ended 2 "src/client.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.\n12     if (err.code === 'ENOTFOUND') {") `shouldBe` Fail
 
+    it "cannot verify cargo tests that each failed where a node did not answer, unless they ran on a LocalNet that serves it" $ do
+      let noScan =
+            T.unlines
+              [ "failures:"
+              , "---- registry_info stdout ----"
+              , "thread 'registry_info' panicked at tests/live.rs:51:9:"
+              , "error sending request for url (http://scan.localhost:4000/registry/metadata/v1/info)"
+              , "---- holdings stdout ----"
+              , "thread 'holdings' panicked at tests/live.rs:70:9:"
+              , "error sending request for url (http://scan.localhost:4000/registry/holdings/v1/list)"
+              , "failures:"
+              , "test result: FAILED. 1 passed; 2 failed; 0 ignored"
+              , "successes:"
+              , "---- rounds_amounts stdout ----"
+              , "rounded 3 amounts"
+              , "test result: ok. 1 passed; 0 failed; 0 ignored"
+              ]
+      ended 101 noScan
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: error sending request for url (http://scan.localhost:4000/registry/metadata/v1/info)")
+      fst (endedOn Localnet 101 noScan) `shouldBe` Fail
+      fst (endedOn Localnet 101 "failures:\n---- holdings stdout ----\nread 2 holdings from http://scan.localhost:4000\nno participant answered at localhost:6865: connection refused\nfailures:\ntest result: FAILED. 0 passed; 1 failed; 0 ignored") `shouldBe` Unverified
+
     it "cannot verify a workspace's vitest tests that each could not reach a LocalNet port, in vitest's colours" $ do
       let failedTest name = "packages/ledger test: \ESC[31m\ESC[1m\ESC[7m FAIL \ESC[27m\ESC[22m\ESC[39m test/ledger.test.ts\ESC[2m > \ESC[22mledger\ESC[2m > \ESC[22m" <> name
           workspace =
@@ -304,7 +326,14 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       fst (ended 1 repeated) `shouldBe` Fail
 
     it "fails a test for its own check, though its name, its source or its stack trace holds the words of a need" $ do
-      let vitest =
+      let cargo =
+            [ "failures:"
+            , "---- canton::participant_unavailable stdout ----"
+            , "thread 'canton::participant_unavailable' (8123) panicked at src/canton.rs:40:9:"
+            , "assertion failed: tries == 2"
+            , "test result: FAILED. 4 passed; 1 failed; 0 ignored"
+            ]
+          vitest =
             [ " FAIL  test/participant-unavailable.test.ts > client > gives up when the participant is unavailable"
             , "AssertionError: expected 3 to be 2 // Object.is equality"
             , " ❯ test/participant-unavailable.test.ts:9:17"
@@ -321,7 +350,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
             , "PASS test/participant/unavailable.test.ts"
             , "Tests:       1 failed, 1 passed, 2 total"
             ]
-      map (fst . ended 1 . T.unlines) [vitest, jest] `shouldBe` replicate 2 Fail
+      map (fst . ended 1 . T.unlines) [cargo, vitest, jest] `shouldBe` replicate 3 Fail
 
     it "fails a vitest or jest test file that failed outside its tests for a reason of its own, beside a test that lacked a node, and cannot verify one that lacked a node too" $ do
       let vitest =
@@ -363,6 +392,11 @@ spec = describe "Dfreview.Sandbox.Output" $ do
         `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: Error: connect ECONNREFUSED 127.0.0.1:3975; docker killed a process of the run for its memory")
       killed 1 ("Killed\n[dfreview] build exited 137\n" <> lackedNode)
         `shouldBe` (Unverified, "the run was stopped when it used all the memory one container has")
+
+    it "cannot verify the failed tests of two runners in one log when each lacked a node" $ do
+      let cargo = "failures:\n---- holdings stdout ----\nerror sending request for url (http://scan.localhost:4000/registry/holdings/v1/list)\nfailures:\ntest result: FAILED. 0 passed; 1 failed; 0 ignored\n"
+          jest = "FAIL test/ledger.test.ts\n  ● ledger › submits\n    connect ECONNREFUSED 127.0.0.1:3975\nTests:       1 failed, 1 total\n"
+      fst (ended 1 (cargo <> jest)) `shouldBe` Unverified
 
     it "fails tests that a summary counts with no report of their own, whatever the log says they needed" $
       fst (ended 1 "Cannot connect to the Docker daemon at unix:///var/run/docker.sock\nTests:       2 failed, 2 total") `shouldBe` Fail
