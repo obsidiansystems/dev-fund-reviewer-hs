@@ -5,8 +5,8 @@
 -- the bot's state, the Fund's lists and the grantee set again, and decides
 -- again who the starter is to the grant and whether they may start, with
 -- the same pure rule the routing used ('Dfreview.Trigger.redecide'). When
--- the state cannot be read, the start rebuilds it from GitHub's list of the
--- day's runs ('Dfreview.Trigger.History.rebuiltState'). A run
+-- the state cannot be read, it is rebuilt for a review that would start,
+-- from GitHub's list of the day's runs ('Dfreview.Trigger.History'). A run
 -- that starts counts itself on the state, sets the review's deadline, and
 -- leaves the writer the bot comment's new status line, the comment to post
 -- if the run fails, and the reaction the starting comment gets. A review
@@ -124,33 +124,34 @@ startJob env options = do
       comment = startingComment (optActor options) (factsComments facts) (optComment options)
       decideOn state = redecide (factsWho facts){whoState = state} (optTrigger options) (optActor options) comment (optMode options)
       cap = reviewReviewsPerDay (limitsReview (envLimits env))
-  -- a measurement is held to no limit, and outside GitHub Actions there is
-  -- no run history to read
-  artifact <-
-    if local || optMode options == Measure
-      then pure (startArtifact startFacts (decideOn (factsState facts)))
-      else withinDailyLimits cap decideOn startFacts <$> readRunsOfDay (envGitHub env) now
+  artifact <- withinDailyLimits cap decideOn startFacts (readRunsOfDay (envGitHub env) now)
   _digest <- writeResult env Artifact.Start artifact
   writeOutput "run" (if startGo artifact then "true" else "false")
   writeOutput "mode" (modeWord (runMode (startRun artifact)))
   writeOutput "deadline" (T.pack (iso8601Show (startDeadline artifact)))
   pure artifact
 
--- | What the start writes for a review, held to both daily limits: the
--- grantee's on the issue and the bot's on all issues. It takes the bot's
--- limit, the decision as a function of the issue's state, and GitHub's list
--- of the day's runs. When the list cannot be read, no review starts, and a
--- state line that cannot be read stays as it is, since an empty state would
--- count as no runs.
-withinDailyLimits :: Int -> (BotState -> Decision) -> StartFacts -> Either Text [WorkflowRun] -> StartArtifact
-withinDailyLimits cap decideOn facts listed = startArtifact known decision
-  where
-    before = dispatchedBefore (startFactsAt facts) (optRunId (startFactsOptions facts)) <$> listed
-    known = either (const facts) (withRebuiltState facts) before
-    decision = case decideOn (startFactsState known) of
-      Start _
-        | Just why <- capRefusal cap (length <$> before) -> No Refusal{refusalCode = CodeCapped, refusalReason = why, refusalReaction = Nothing}
-      decided -> decided
+-- | What the start writes, with a review that would start held to both daily
+-- limits: the grantee's on the issue and the bot's on all issues. It takes
+-- the bot's limit, the decision as a function of the issue's state, and the
+-- read of GitHub's list of the day's runs. The list is read only for a
+-- review that would start: a measurement is held to no limit, and a run
+-- outside GitHub Actions has no run history to read. When the list cannot be
+-- read, no review starts, and a state line that cannot be read stays as it
+-- is, since an empty state would count as no runs.
+withinDailyLimits :: Int -> (BotState -> Decision) -> StartFacts -> IO (Either Text [WorkflowRun]) -> IO StartArtifact
+withinDailyLimits cap decideOn facts readRuns = case decideOn (startFactsState facts) of
+  Start request
+    | not (startFactsLocal facts)
+    , requestMode request == Review -> do
+        listed <- readRuns
+        let before = dispatchedBefore (startFactsAt facts) (optRunId (startFactsOptions facts)) <$> listed
+            known = either (const facts) (withRebuiltState facts) before
+        pure . startArtifact known $ case decideOn (startFactsState known) of
+          Start _
+            | Just why <- capRefusal cap (length <$> before) -> No Refusal{refusalCode = CodeCapped, refusalReason = why, refusalReaction = Nothing}
+          decided -> decided
+  decided -> pure (startArtifact facts decided)
 
 -- | The facts with a state rebuilt from the issue's runs among these, when
 -- the bot comment's cannot be read. The comment gets the new state line, so

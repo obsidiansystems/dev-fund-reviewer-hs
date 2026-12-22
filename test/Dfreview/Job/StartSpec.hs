@@ -195,50 +195,56 @@ spec = do
         readable = facts{startFactsState = held, startFactsBotComment = Just botComment{commentBody = bodyWith (stateLine held) "Old."}}
         reportRun issue ident = WorkflowRun{workflowRunId = ident, workflowRunCreatedAt = at, workflowRunTitle = "dfreview #" <> issue <> " · report"}
         -- GitHub's list at run 9: that run, and earlier ones of the same second on issue 7
-        listing earlier = Right (map (reportRun "7") (9 : earlier))
-        unread = Left "GitHub answered 403"
+        listing earlier = pure (Right (map (reportRun "7") (9 : earlier)))
+        unread = pure (Left "GitHub answered 403")
         uncounted = "Not run: today's reviews could not be counted (GitHub answered 403), so the bot's limit of 30 reviews a day could not be checked. The next daily pass looks at this issue again."
         runsOf artifact = map entryRun (stateRuns (startState artifact))
 
     it "goes by the state when it can be read, whatever runs the list has" $ do
-      let artifact = withinDailyLimits 30 decideOn readable (listing [8, 6, 5])
+      artifact <- withinDailyLimits 30 decideOn readable (listing [8, 6, 5])
       (startGo artifact, runsOf artifact) `shouldBe` (True, [9, 4])
 
     it "goes by an empty state on an issue without a bot comment, whatever runs the list has" $ do
-      let artifact = withinDailyLimits 30 decideOn facts{startFactsBotComment = Nothing} (listing [8, 6, 5])
+      artifact <- withinDailyLimits 30 decideOn facts{startFactsBotComment = Nothing} (listing [8, 6, 5])
       (startGo artifact, runsOf artifact) `shouldBe` (True, [9])
 
     it "counts the issue's runs from the list when the state cannot be read, and the third of the day leaves a whole state" $ do
-      let artifact = withinDailyLimits 30 decideOn facts (listing [8, 6])
+      artifact <- withinDailyLimits 30 decideOn facts (listing [8, 6])
       (startGo artifact, runsOf artifact) `shouldBe` (True, [9, 8, 6])
       fmap (readState 7 . bodyOf) (startComment artifact) `shouldBe` Just (Just (startState artifact))
 
     it "refuses the fourth run on that count, and writes the count into the comment's state line" $ do
-      let artifact = withinDailyLimits 30 decideOn facts (listing [8, 6, 5])
+      artifact <- withinDailyLimits 30 decideOn facts (listing [8, 6, 5])
       (startGo artifact, runsOf artifact) `shouldBe` (False, [8, 6, 5])
       fmap bodyOf (startComment artifact) `shouldBe` Just (bodyWith (stateLine (startState artifact)) spent)
 
     it "starts nothing when neither can be read, says why, and leaves the state line as it is" $ do
-      let artifact = withinDailyLimits 30 decideOn facts unread
+      artifact <- withinDailyLimits 30 decideOn facts unread
       (startGo artifact, startReason artifact) `shouldBe` (False, uncounted)
       fmap bodyOf (startComment artifact) `shouldBe` Just (bodyWith oldStateLine uncounted)
 
     it "starts nothing when only the list cannot be read, also on an issue without a bot comment" $ do
-      startReason (withinDailyLimits 30 decideOn readable unread) `shouldBe` uncounted
-      startReason (withinDailyLimits 30 decideOn facts{startFactsBotComment = Nothing} unread) `shouldBe` uncounted
+      startReason <$> withinDailyLimits 30 decideOn readable unread `shouldReturn` uncounted
+      startReason <$> withinDailyLimits 30 decideOn facts{startFactsBotComment = Nothing} unread `shouldReturn` uncounted
 
     it "starts nothing at the limit on all issues, runs on other issues included, and still writes the rebuilt state line" $ do
       let reached = "Not run: the bot's limit of 3 reviews a day on all milestones (UTC) is reached. The next daily pass looks at this issue again."
-          listed = (reportRun "8" 5 :) <$> listing [8, 6]
-          artifact = withinDailyLimits 3 decideOn facts listed
-      startReason (withinDailyLimits 3 decideOn readable listed) `shouldBe` reached
+          listed = pure (Right (reportRun "8" 5 : map (reportRun "7") [9, 8, 6]))
+      startReason <$> withinDailyLimits 3 decideOn readable listed `shouldReturn` reached
+      artifact <- withinDailyLimits 3 decideOn facts listed
       (startGo artifact, runsOf artifact) `shouldBe` (False, [8, 6])
       fmap bodyOf (startComment artifact) `shouldBe` Just (bodyWith (stateLine (startState artifact)) reached)
 
-    it "gives the decision's own refusal, also when the list cannot be read or the limit on all issues is reached" $ do
+    it "names the issue's own limit when the one on all issues is reached too" $
+      startReason <$> withinDailyLimits 3 decideOn facts (listing [8, 6, 5]) `shouldReturn` spent
+
+    it "reads the list only for a review that would start, not for a refused run, a measurement or a run outside GitHub Actions" $ do
       let closed = const (No (Refusal CodeClosed "The issue is closed." Nothing))
-      startReason (withinDailyLimits 30 closed readable unread) `shouldBe` "The issue is closed."
-      startReason (withinDailyLimits 3 closed readable (listing [8, 6, 5])) `shouldBe` "The issue is closed."
+          measured = const (Start measurementRequest)
+          unneeded = fail "the list was read"
+      startReason <$> withinDailyLimits 30 closed facts unneeded `shouldReturn` "The issue is closed."
+      startReason <$> withinDailyLimits 30 measured facts unneeded `shouldReturn` "Measurement run by `grantee`"
+      startReason <$> withinDailyLimits 30 decideOn facts{startFactsLocal = True} unneeded `shouldReturn` "Delivery report posted by `grantee`."
 
   it "a start without a bot comment prepares a new one" $ do
     let artifact = startArtifact (facts{startFactsBotComment = Nothing}) (Start reportRequest)
