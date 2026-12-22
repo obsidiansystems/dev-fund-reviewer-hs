@@ -179,6 +179,7 @@ library
     Dfreview.Markdown.Hidden
     Dfreview.Markdown.Node
     Dfreview.Marks
+    Dfreview.Marks.Issue
     Dfreview.Page
     Dfreview.People
     Dfreview.People.Lists
@@ -374,6 +375,7 @@ test-suite spec
     Dfreview.Job.StartSpec
     Dfreview.KindSpec
     Dfreview.MarkdownSpec
+    Dfreview.Marks.IssueSpec
     Dfreview.MarksSpec
     Dfreview.PageSpec
     Dfreview.PeopleSpec
