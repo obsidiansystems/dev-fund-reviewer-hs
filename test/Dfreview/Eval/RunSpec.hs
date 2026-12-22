@@ -1,9 +1,14 @@
 module Dfreview.Eval.RunSpec (spec) where
 
+import Control.Monad (forM_)
 import Data.Maybe (isJust)
 import Data.Text qualified as T
+import Data.Text.IO qualified as TIO
 import Dfreview.Eval.Run
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..))
+import System.Directory (copyFile)
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
 
 -- | The record of a run folder.
@@ -36,6 +41,18 @@ spec = describe "Dfreview.Eval.Run" $ do
     -- the fixture's start was written before the start recorded it
     rec <- recordIn "test/fixtures/eval-run"
     recordTeamStaff rec `shouldBe` True
+
+  it "reads who started the run, and whether its start found them to be staff of either team" $
+    withSystemTempDirectory "dfreview-eval-run" $ \dir -> do
+      let fixture = "test/fixtures/eval-run"
+      forM_ ["checks.json", "evidence.json", "verdicts.json"] $ \name -> copyFile (fixture </> name) (dir </> name)
+      start <- TIO.readFile (fixture </> "start.json")
+      let readWith fields = do
+            TIO.writeFile (dir </> "start.json") (T.replace "\"run\": {" ("\"run\": {" <> fields) start)
+            rec <- recordIn dir
+            pure (recordStarter rec, recordTeamStaff rec)
+      readWith "\"starter\": \"grader\", \"teamStaff\": false, " `shouldReturn` (Just "grader", False)
+      readWith "\"starter\": \"staff\", \"teamStaff\": true, " `shouldReturn` (Just "staff", True)
 
   describe "cutoffProblem" $ do
     let delivered = Just (read "2026-06-30 13:03:42 UTC")

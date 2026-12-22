@@ -18,10 +18,11 @@ spec = describe "Dfreview.Eval.Ledger" $ do
         Map.member "team" (ledgerCategories l) `shouldBe` True
         Map.member "outOfScope" (ledgerCategories l) `shouldBe` True
 
-  it "counts as the teams' own a milestone a team member is named on" $ do
+  it "counts as the teams' own a milestone of their grants, and one a team member is named on" $ do
     ledger <- readLedger "eval/exclusions.json"
-    -- 874 is in teamAffiliated and in no grant of the teams; 554 was used, but is no team's
-    fmap (\l -> (Set.member 874 (teamIssues l), Set.member 554 (teamIssues l))) ledger `shouldBe` Right (True, False)
+    -- 468 is in a grant of the teams and not in teamAffiliated, 874 the
+    -- other way round; 554 was used, but is no team's
+    fmap (\l -> map (`Set.member` teamIssues l) [468, 874, 554]) ledger `shouldBe` Right [True, True, False]
 
   it "takes this grant's own milestones from the entry of pull request 912" $ do
     ledger <- readLedger "eval/exclusions.json"

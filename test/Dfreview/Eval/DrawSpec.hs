@@ -125,13 +125,22 @@ spec = describe "Dfreview.Eval.Draw" $ do
               guard = Set.fromList (heldOutGuard d)
           mapM_ (\n -> mapM_ (\twin -> Set.member twin guard `shouldBe` True) (twinsOf n)) drawn
 
-  describe "milestoneKey" $
+  describe "withTwins" $
+    it "adds the frame's issues of the same milestone, and every issue that a ledger entry of it names" $
+      map (\n -> withTwins [n] twinFrame twinLedger) [2, 7, 3, 9, 5] `shouldBe` [[1, 2, 7, 8], [1, 2, 7, 8], [3, 4, 9], [3, 4, 9], [5, 6]]
+
+  describe "milestoneKey" $ do
     it "takes an issue's key from the frame, or else from a ledger entry that names the issue" $ do
       f <- frame
       l <- ledger
       -- 421 has its key in the frame; 649 and 883 are the issues of ledger
       -- entries, 882 is in the via of 883's, and 874 has no key
       map (milestoneKey f l) [421, 649, 882, 883, 874] `shouldBe` [Just "187/1", Just "187/1", Just "298/3", Just "298/3", Nothing]
+
+    it "takes the frame's key where the ledger gives another, and the ledger's where the frame gives none" $ do
+      l <- ledger
+      let f = twinFrame{frameIssues = [issue 883 (Just "12/1") LabelAccepted, issue 882 Nothing LabelAccepted]}
+      map (milestoneKey f l) [883, 882] `shouldBe` [Just "12/1", Just "298/3"]
 
 via :: a -> a
 via = id
@@ -162,6 +171,27 @@ twinFrame =
         , issue 6 (Just "14/1") LabelSentBack
         ]
     }
+
+-- Two entries that tie issues 7, 8 and 9, which 'twinFrame' does not hold,
+-- to two of its milestones. The second names its issue in the list alone,
+-- and has no via.
+twinLedger :: Ledger
+twinLedger = emptyLedger{ledgerCategories = Map.fromList [("sameMilestone", Category "r" Nothing Nothing (Just [entry, listed]) Nothing Nothing)]}
+  where
+    listed = entry{entryIssue = Nothing, entryIssues = Just [9], entryMilestone = Just "13/1", entryVia = Nothing}
+    entry =
+      LedgerEntry
+        { entryIssue = Just 7
+        , entryIssues = Just [8]
+        , entryDate = Nothing
+        , entryBy = Nothing
+        , entryWhat = Nothing
+        , entryTeam = Nothing
+        , entryWhy = Nothing
+        , entrySource = Nothing
+        , entryMilestone = Just "12/1"
+        , entryVia = Just [1]
+        }
 
 emptyLedger :: Ledger
 emptyLedger =

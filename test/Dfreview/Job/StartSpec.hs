@@ -160,9 +160,9 @@ spec = do
       startState artifact
         `shouldBe` (emptyState 7){stateRuns = [RunEntry 9 at (Just "grantee") ByManual False False]}
 
-    it "records whether staff of either team started it" $ do
-      runTeamStaff (startRun artifact) `shouldBe` Just False
-      runTeamStaff (startRun (startArtifact facts (Start measurementRequest{requestStarter = Just "staff"}))) `shouldBe` Just True
+    it "records whether staff of either team started it, and that none did when it names nobody" $ do
+      let staffStarted starter = runTeamStaff (startRun (startArtifact facts (Start measurementRequest{requestStarter = starter})))
+      map staffStarted [Just "grantee", Just "staff", Nothing] `shouldBe` [Just False, Just True, Just False]
 
   describe "startArtifact of a refusal" $ do
     let refusal = No (Refusal CodeClosed "The issue is closed. The grantee can start a review only on an open issue." Nothing)
@@ -173,6 +173,10 @@ spec = do
       startReason artifact `shouldBe` "The issue is closed. The grantee can start a review only on an open issue."
       startState artifact `shouldBe` emptyState 7
       startOnFailure artifact `shouldBe` Nothing
+
+    it "records whether staff of either team asked for it" $ do
+      runTeamStaff (startRun artifact) `shouldBe` Just False
+      runTeamStaff (startRun (startArtifact facts{startFactsOptions = options{optActor = Just "staff"}} refusal)) `shouldBe` Just True
 
     it "changes only the status line of an existing bot comment" $
       case startComment artifact of
