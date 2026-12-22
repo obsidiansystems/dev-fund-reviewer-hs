@@ -184,6 +184,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       map plannedSkip runs
         `shouldBe` [Nothing, Just "the repository has no readable go.mod at the delivered commit", Just "the repository is not one this review delivered"]
       map plannedSha runs `shouldBe` [targetSha target, targetSha target, ""]
+      map plannedCommand runs `shouldBe` ["cargo test", "go test -v ./...", "cargo test --offline -- --show-output"]
 
     it "is not started, and says why, when the build files of its repository could not be read" $
       map plannedSkip (planAll limits versions [] (const Nothing) [target] [queued CargoTest []])
@@ -192,6 +193,10 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     it "is not started, and says why, past the limit of runs" $ do
       let runs = planAll limits versions [] (const (Just (filesWith [("Cargo.toml", "[package]\n")]))) [target] (replicate 5 (queued CargoTest []))
       map plannedSkip (drop 1 runs) `shouldBe` replicate 4 Nothing <> [Just "at most 4 runs per review"]
+
+    it "says first that a run's repository was not delivered, even past the limit of runs" $ do
+      let runs = planAll limits versions [] (const (Just (filesWith [("Cargo.toml", "[package]\n")]))) [target] (replicate 4 (queued CargoTest []) <> [(queued CargoTest []){queuedRepo = "other/repo"}])
+      map plannedSkip (drop 1 runs) `shouldBe` replicate 4 Nothing <> [Just "the repository is not one this review delivered"]
 
   it "reads the sbt build file, so that an sbt project gets a run of its own" $
     wantedFiles `shouldSatisfy` elem "build.sbt"
