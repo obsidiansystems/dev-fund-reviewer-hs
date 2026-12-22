@@ -3,7 +3,7 @@ module Dfreview.Checks.LinksSpec (spec) where
 
 import Data.Either (isLeft)
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Checks.Links (issueState, notCheckedDetail, pullVerdict)
+import Dfreview.Checks.Links (Place (..), issueState, notCheckedDetail, placeAddress, pullVerdict)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, needsRefNames, splitRef)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Types.Check (Status (..))
@@ -24,6 +24,10 @@ spec = do
     it "reads no branches or tags where the address alone ends the ref" $
       map (needsRefNames False) [["main", "README.md"], ["0123456789abcdef0123456789abcdef01234567", "src", "Main.hs"], ["HEAD", "src", "Main.hs"], ["main", "src", "Main.hs"]]
         `shouldBe` [False, False, False, True]
+  describe "placeAddress" $
+    it "asks for a path at a ref, or for the ref's commit without one, with every special character escaped" $
+      map (placeAddress . Place "acme/tool" "feature/x y") ["docs/Präzision.md", ""]
+        `shouldBe` ["repos/acme/tool/contents/docs/Pr%C3%A4zision.md?ref=feature%2Fx%20y", "repos/acme/tool/commits/feature%2Fx%20y"]
   describe "notCheckedDetail" $
     it "says whether the read limit, the time for links or both left links out" $ do
       notCheckedDetail 3 0 `shouldBe` "3 links of the delivery report were not checked, past the read limit."

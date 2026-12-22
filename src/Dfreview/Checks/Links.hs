@@ -5,7 +5,7 @@
 -- for links has passed, become one check that says how many were not read
 -- and why. Links into the Fund's own repository are not checked: they
 -- point at the issue and the proposal, not at evidence.
-module Dfreview.Checks.Links (linkChecks, notCheckedDetail, pullVerdict, issueState) where
+module Dfreview.Checks.Links (linkChecks, notCheckedDetail, Place (..), placeAddress, pullVerdict, issueState) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.List (find)
@@ -70,8 +70,8 @@ linkCheck input comment (link, kind)
   | fmap T.toLower (linkRepo kind) == Just (T.toLower fundRepo) = pure []
   | otherwise = case kind of
       LinkSkip _ -> pure []
-      LinkBlob repo ref path -> fileCheck input link repo False ref path
-      LinkTree repo ref path -> fileCheck input link repo True ref path
+      LinkBlob repo ref path -> fileCheck input link False (Place repo ref path)
+      LinkTree repo ref path -> fileCheck input link True (Place repo ref path)
       LinkPull repo number -> pullCheck input comment link repo number
       LinkRepo repo -> existsCheck input link kind ("repos/" <> repo)
       LinkCommit repo sha -> existsCheck input link kind ("repos/" <> repo <> "/commits/" <> sha)
@@ -87,19 +87,26 @@ linkCheck input comment (link, kind)
       LinkPypi name -> registryCheck input link "PyPI" Pypi name
       LinkWeb -> webCheck input link
 
--- | A link to a file or folder. A ref may hold slashes, so the repository's
--- branches and tags tell where it ends, and until they do the link is not read.
-fileCheck :: CheckInput -> Link -> Text -> Bool -> Text -> Text -> IO [Check]
-fileCheck input link repo folder first rest = do
-  let parts = first : pathParts rest
-  names <- if needsRefNames folder parts then refNames (inputGitHub input) repo first else pure (Right [])
+-- | Where a file or folder is: its repository, the branch, tag or commit,
+-- and its path there, which is empty for the whole repository.
+data Place = Place {placeRepo :: Text, placeRef :: Text, placePath :: Text}
+
+-- | A link to a file or folder, its place as the address alone splits it. A
+-- ref may hold slashes, so the repository's branches and tags tell where it
+-- ends, and until they do the link is not read.
+fileCheck :: CheckInput -> Link -> Bool -> Place -> IO [Check]
+fileCheck input link folder place = do
+  names <- if needsRefNames folder parts then refNames (inputGitHub input) repo (placeRef place) else pure (Right [])
   case splitRef folder parts <$> names of
     Left GhNotFound -> pure [notShown input link]
     Left err -> pure [unread input link ("the branches and tags of " <> repo <> " could not be read: " <> describeError err)]
     Right (Left why) -> pure [unread input link why]
     Right (Right (ref, path)) -> case targetOf (inputContext input) repo of
       Just target -> deliveredPath input link target path (workspaceFiles (inputWorkspace input) (targetRepo target))
-      Nothing -> otherPath input link repo ref path
+      Nothing -> otherPath input link place{placeRef = ref, placePath = path}
+  where
+    repo = placeRepo place
+    parts = placeRef place : pathParts (placePath place)
 
 -- | The names of a repository's branches and tags that start with a text.
 refNames :: GitHub -> Text -> Text -> IO (Either GhError [Text])
@@ -227,14 +234,18 @@ opened input link missing = \case
   _ -> missing
 
 -- | A file or folder of a repository the review does not deliver.
-otherPath :: CheckInput -> Link -> Text -> Text -> Text -> IO [Check]
-otherPath input link repo ref path = do
-  answer <- ghExists (inputGitHub input) address
-  opened input link (gone input link repo) answer
+otherPath :: CheckInput -> Link -> Place -> IO [Check]
+otherPath input link place = do
+  answer <- ghExists (inputGitHub input) (placeAddress place)
+  opened input link (gone input link (placeRepo place)) answer
+
+-- | The path of GitHub's API that answers whether a place exists.
+placeAddress :: Place -> Text
+placeAddress place
+  | T.null (placePath place) = "repos/" <> placeRepo place <> "/commits/" <> ref
+  | otherwise = "repos/" <> placeRepo place <> "/contents/" <> T.intercalate "/" (map escapedPart (T.splitOn "/" (placePath place))) <> "?ref=" <> ref
   where
-    address
-      | T.null path = "repos/" <> repo <> "/commits/" <> escapedPart ref
-      | otherwise = "repos/" <> repo <> "/contents/" <> T.intercalate "/" (map escapedPart (T.splitOn "/" path)) <> "?ref=" <> escapedPart ref
+    ref = escapedPart (placeRef place)
 
 pageCheck :: CheckInput -> Link -> Text -> IO [Check]
 pageCheck input link repo = do
