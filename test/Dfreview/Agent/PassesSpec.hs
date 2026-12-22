@@ -92,9 +92,11 @@ spec = do
       runsRefusal checks claims standing ((revised [claimId observed]){verdictItem = "A1"}) `shouldBe` Nothing
 
   describe "recordLine" $ do
-    it "says why a run never started, in a block of the test host's, in place of its exit" $
-      recordLine notStarted
-        `shouldBe` "a1: go test -v ./... on acme/widget, not run: <data origin=\"test-host\">\nthe repository has no readable go.mod at the delivered commit\n</data>"
+    it "says why a run never started, in a block of the test host's, in place of its exit" $ do
+      let why = "the repository has no readable go.mod at the delivered commit"
+          line = "a1: go test -v ./... on acme/widget, not run: <data origin=\"test-host\">\n" <> why <> "\n</data>"
+      recordLine notStarted{recordDetail = "not run: " <> why} `shouldBe` line
+      recordLine notStarted{recordDetail = why} `shouldBe` line
 
     it "gives the exit and the network of a run that started" $
       recordLine runRecord `shouldBe` "a1: cargo build on acme/widget, exit 0, with no network"

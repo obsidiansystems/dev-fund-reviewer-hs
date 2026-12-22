@@ -3,7 +3,6 @@
 module Dfreview.Host.Admin.ReapSpec (spec) where
 
 import Data.Aeson (Value, object, (.=))
-import Data.Either (isLeft)
 import Data.Text (Text)
 import Dfreview.Host.Admin.Daemon (withRuntime, withoutRuntime)
 import Dfreview.Host.Admin.Images
@@ -32,7 +31,7 @@ spec = do
 
     it "reads a listing that Docker could not make as a failure, not as no resources" $
       readListing Container Finished{finishedExit = 1, finishedOut = "", finishedErr = "Cannot connect to the Docker daemon"}
-        `shouldSatisfy` isLeft
+        `shouldBe` Left "docker could not list the containers: Cannot connect to the Docker daemon"
 
     it "reads the resources of a listing that Docker made, and none of an empty one" $ do
       readListing Container Finished{finishedExit = 0, finishedOut = listing, finishedErr = ""} `shouldBe` Right resources
