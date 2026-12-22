@@ -343,32 +343,33 @@ writeUnlinked gh report = do
   checkOrFail "the status line" (checkLogin (unlinkedLogin report))
   found <- readComments gh (unlinkedIssue report)
   case unlinkedWrite bot report found of
-    Nothing -> pure "the bot comment already shows the status line, or a review running, or has no room for the line, so nothing was written"
-    Just write -> do
+    Left why -> pure (why <> ", so nothing was written")
+    Right write -> do
       checkOrFail "the status line" (checkComment (commentWriteBody write))
       putComment gh (unlinkedIssue report) (commentWriteId write) (commentWriteBody write) "the bot comment with the status line"
 
 -- | What the status line for a report by an account not linked to the
 -- grant writes, given the issue's comments: the bot comment with the line
 -- in place of its status line, or a new bot comment with the issue's empty
--- state and the line. Nothing, when the bot comment's status line is this
--- line already, so that a second report or an edit by the account writes
--- nothing new; and nothing while the bot comment shows a review running:
--- that review writes the whole comment when it ends, and this write, which
--- waits for no review, could put the comment back over it as it was read.
--- Nothing, too, when the line would make the comment longer than GitHub
--- takes, as it can over a posted review, which has no status line for it
--- to replace: a report outside the grant never cuts a review.
+-- state and the line; or why it writes nothing, for the job log. It writes
+-- nothing when the bot comment's status line is this line already, so that
+-- a second report or an edit by the account writes nothing new; and nothing
+-- while the bot comment shows a review running: that review writes the
+-- whole comment when it ends, and this write, which waits for no review,
+-- could put the comment back over it as it was read. Nothing, too, when
+-- the line would make the comment longer than GitHub takes, as it can over
+-- a posted review, which has no status line for it to replace: a report
+-- outside the grant never cuts a review.
 -- The review says in its header whose report outside the grant it did not
 -- read, when it read none of the grantee set.
-unlinkedWrite :: Text -> UnlinkedReport -> [Comment] -> Maybe CommentWrite
+unlinkedWrite :: Text -> UnlinkedReport -> [Comment] -> Either Text CommentWrite
 unlinkedWrite bot report found = case findBotComment bot found of
-  Nothing -> Just CommentWrite{commentWriteId = Nothing, commentWriteBody = withStatusAndState (emptyState (unlinkedIssue report)) line ""}
+  Nothing -> Right CommentWrite{commentWriteId = Nothing, commentWriteBody = withStatusAndState (emptyState (unlinkedIssue report)) line ""}
   Just existing
-    | statusLineOf (commentBody existing) == line -> Nothing
-    | reviewRunning (commentBody existing) -> Nothing
-    | T.length written > maxChars -> Nothing
-    | otherwise -> Just CommentWrite{commentWriteId = Just (commentId existing), commentWriteBody = written}
+    | statusLineOf (commentBody existing) == line -> Left "the bot comment already shows the status line"
+    | reviewRunning (commentBody existing) -> Left "the bot comment shows a review running"
+    | T.length written > maxChars -> Left "the bot comment has no room for the status line"
+    | otherwise -> Right CommentWrite{commentWriteId = Just (commentId existing), commentWriteBody = written}
     where
       written = withStatusLine line (commentBody existing)
   where
