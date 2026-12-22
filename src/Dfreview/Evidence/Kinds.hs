@@ -13,6 +13,7 @@ module Dfreview.Evidence.Kinds
   , withoutAdoption
   , sharedNetworks
   , ledgerStep
+  , docsWords
   , numeral
   , beforeNoun
   , userNouns
@@ -47,7 +48,9 @@ kindPattern = \case
       )
   Docs ->
     regexI
-      ( "\\b(documentation|docs|guides?|tutorials?|readme|courses?|training|workshops?|research"
+      ( "\\b("
+          <> docsWords
+          <> "|courses?|training|workshops?|research"
           <> "|whitepaper|design (?:doc\\w*|note)|specification|articles?|blog posts?)\\b"
       )
   Integration ->
@@ -106,6 +109,10 @@ ledgerStep =
   "submit\\w*\\s+(?:a\\s+|the\\s+)?commands?|(?:observ\\w*|read\\w*\\s+back)\\s+(?:a\\s+|the\\s+)?transactions?"
     <> "|quer\\w*\\s+(?:the\\s+)?(?:acs|active\\s+contract\\s+set)|allocat\\w*\\s+(?:a\\s+|the\\s+)?part(?:y|ies)"
     <> "|upload\\w*\\s+(?:a\\s+|the\\s+)?dars?|exercis\\w*\\s+(?:a\\s+|the\\s+)?choices?"
+
+-- | The words for a delivery's docs.
+docsWords :: Text
+docsWords = "documentation|docs|guides?|tutorials?|readme"
 
 -- | A negation up to three words before the word, also as "hasn't" and
 -- "isn't", or "non" joined to it: a kind of work the criteria say they do

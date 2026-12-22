@@ -10,13 +10,12 @@ module Dfreview.Evidence.Signals.Kinds
   , upstreamPrs
   ) where
 
-import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Repos (sameRepo)
 import Dfreview.Evidence.Artifacts (bareUrlPattern, isWeb)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
-import Dfreview.Evidence.Kinds (sharedNetworks)
+import Dfreview.Evidence.Kinds (docsWords, sharedNetworks)
 import Dfreview.Evidence.Signals.Conditions (condition)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Heading (..), Link (..), Outline (..), Row (..), Table (..), codeSpans, links, outline, ownText)
@@ -35,7 +34,7 @@ nodeSteps facts
   | matches runOutputPattern tied = Yes "a log for the steps that need a node"
   | any (matches sharedNetworkPattern . fst) (deploymentLinks text) = Yes "the deployment on the network"
   | namesNetwork, Just _ <- stepsIn text = No noProof
-  | Map.null (factsReadmes facts) && matches readmeWordPattern text = CannotTell
+  | namesUnreadReadme facts = CannotTell
   | otherwise = No noProof
   where
     text = allText facts
@@ -157,8 +156,9 @@ deployedWordPattern = regexI "\\b(?:live|deployed|hosted|demo)\\b"
 notDeployedPattern :: Regex
 notDeployedPattern =
   regexI
-    ( "^https?://(?:[\\w-]+\\.)*(?:github\\.com|githubusercontent\\.com|gitlab\\.com|npmjs\\.com|crates\\.io|pypi\\.org|docs\\.google\\.com"
-        <> "|canton\\.foundation|canton\\.network|sync\\.global)\\b"
+    ( "^https?://(?:[\\w-]+\\.)*(?:github\\.com|githubusercontent\\.com|gitlab\\.com|npmjs\\.com|crates\\.io|pypi\\.org|docs\\.google\\.com|"
+        <> networkSiteHosts
+        <> ")\\b"
         <> "|^https?://(?:(?:[\\w-]+\\.)*local(?:host)?|\\[::1\\]|(?:0|10|127)(?:\\.\\d{1,3}){3}"
         <> "|(?:192\\.168|172\\.(?:1[6-9]|2\\d|3[01]))(?:\\.\\d{1,3}){2})(?![\\w.-])"
     )
@@ -241,16 +241,15 @@ docsInRepository facts = all (matches repositoryWordPattern) (filter (matches do
 
 -- | A word of a criterion for docs.
 docsWordPattern :: Regex
-docsWordPattern = regexI "\\b(?:documentation|docs|guides?|tutorials?|readme)\\b"
+docsWordPattern = regexI ("\\b(?:" <> docsWords <> ")\\b")
 
 -- | A word of a criterion that places the docs in the repository.
 repositoryWordPattern :: Regex
 repositoryWordPattern = regexI "\\b(?:readme|repos?|repositor(?:y|ies))\\b"
 
--- | A host that serves a docs site, which a Google document is not.
+-- | A docs site, wherever its address stands in the text.
 docsHostPattern :: Regex
-docsHostPattern =
-  regexI "https?://(?!docs\\.google\\.com)(?:docs\\.[\\w.-]+|[\\w.-]+\\.github\\.io|[\\w.-]+\\.mintlify\\.\\w+|[\\w.-]+\\.gitbook\\.io|[\\w.-]+\\.readthedocs\\.io|docs\\.rs)\\b"
+docsHostPattern = regexI docsSiteAddress
 
 -- | A site's docs page by its path: the site's first path segment ends in
 -- docs, as @/docs@ or @/api-docs@.

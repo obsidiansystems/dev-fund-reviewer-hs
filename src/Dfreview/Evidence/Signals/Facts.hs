@@ -26,9 +26,11 @@ module Dfreview.Evidence.Signals.Facts
   , hits
   , stepsIn
   , readmeStepsPattern
-  , readmeWordPattern
+  , namesUnreadReadme
   , docsSitePattern
+  , docsSiteAddress
   , networkSitePattern
+  , networkSiteHosts
   , videoPattern
   , picturePattern
   , ciRunPattern
@@ -49,7 +51,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Checklist.Words (Kind)
 import Dfreview.Markdown (codeBlocks, codeSpans, ownText)
-import Dfreview.Regex (Regex, firstMatch, regex, regexI)
+import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI)
 import Dfreview.Regex qualified as R
 import Dfreview.Text (lineRange)
 import Dfreview.Types.Check (Check (..), Status (..))
@@ -238,18 +240,31 @@ codeCommandPattern =
 readmeStepsPattern :: Regex
 readmeStepsPattern = regexI "README(?:\\.md)?#[\\w-]*(?:run|quick-?start|getting-started|test|verif|usage|install|build)"
 
+-- | Whether the report names a README where the review read none.
+namesUnreadReadme :: Facts -> Bool
+namesUnreadReadme facts = Map.null (factsReadmes facts) && matches readmeWordPattern (allText facts)
+
 -- | The word README in the text.
 readmeWordPattern :: Regex
 readmeWordPattern = regexI "\\bREADME\\b"
 
 -- | A docs site, whose pages may hold the steps.
 docsSitePattern :: Regex
-docsSitePattern = regexI "^https?://(?!docs\\.google\\.com)(?:docs\\.[\\w.-]+|[\\w.-]+\\.(?:github\\.io|gitbook\\.io|readthedocs\\.io|mintlify\\.\\w+))\\b"
+docsSitePattern = regexI ("^" <> docsSiteAddress)
+
+-- | A docs site's address, up to its path. A Google document is no docs
+-- site.
+docsSiteAddress :: Text
+docsSiteAddress = "https?://(?!docs\\.google\\.com)(?:docs\\.[\\w.-]+|[\\w.-]+\\.(?:github\\.io|gitbook\\.io|readthedocs\\.io|mintlify\\.\\w+))\\b"
 
 -- | An address on a site of the Fund's or the network's own, Digital
 -- Asset's and Daml's among them, whose docs are never a delivery's.
 networkSitePattern :: Regex
-networkSitePattern = regexI "^https?://(?:[\\w-]+\\.)*(?:canton\\.foundation|canton\\.network|sync\\.global|digitalasset\\.com|daml\\.com)\\b"
+networkSitePattern = regexI ("^https?://(?:[\\w-]+\\.)*(?:" <> networkSiteHosts <> "|digitalasset\\.com|daml\\.com)\\b")
+
+-- | The hosts of the Fund's and the network's own sites.
+networkSiteHosts :: Text
+networkSiteHosts = "canton\\.foundation|canton\\.network|sync\\.global"
 
 -- | A video link, or a screenshot.
 videoPattern :: Regex

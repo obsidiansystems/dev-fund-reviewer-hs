@@ -175,7 +175,7 @@ testSteps facts
 -- not be read, or a docs site the report links that can hold it.
 unreadDocs :: (Text -> Bool) -> Facts -> Bool
 unreadDocs canHold facts =
-  (Map.null (factsReadmes facts) && matches readmeWordPattern (allText facts))
+  namesUnreadReadme facts
     || not (null (factsUnreadReadmes facts))
     || any (matches docsSitePattern) (filter canHold (map linkUrl (links (allText facts))))
 
@@ -332,7 +332,7 @@ readmeSentences readme = concatMap sentencesOf (paragraphs (zip [1 ..] (map unqu
       first : rest
         | matches loneLinePattern (snd first) -> [first] : paragraphs rest
         | otherwise -> let (more, after) = break ends rest in (first : more) : paragraphs after
-    ends (_, line) = blank line || matches blockStartPattern line
+    ends (_, line) = blank line || matches loneLinePattern line || matches blockStartPattern line
     blank = T.null . T.strip
     -- each sentence with the line its first word is on
     sentencesOf paragraph = zip [n | n : _ <- map (`drop` wordLines) starts] sentences
@@ -341,10 +341,9 @@ readmeSentences readme = concatMap sentencesOf (paragraphs (zip [1 ..] (map unqu
         sentences = splitSentences (T.unwords (concatMap (T.words . snd) paragraph))
         starts = scanl (+) 0 (map (length . T.words) sentences)
 
--- | A line that starts a block of its own: a heading, a list item, a table
--- row or a code fence.
+-- | A line that starts a list item or a table row.
 blockStartPattern :: Regex
-blockStartPattern = regex "^\\s*(?:#|\\||[-*+]\\s|\\d+[.)]\\s|```|~~~)"
+blockStartPattern = regex "^\\s*(?:\\||[-*+]\\s|\\d+[.)]\\s)"
 
 -- | A line that is a block of its own: a heading or a code fence.
 loneLinePattern :: Regex

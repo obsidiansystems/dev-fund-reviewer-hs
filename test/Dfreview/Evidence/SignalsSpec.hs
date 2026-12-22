@@ -144,51 +144,51 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
   describe "the signal that the report states the Daml, Canton and toolchain versions" $ do
     it "finds the Daml SDK and Canton versions a sentence of the report states" $
-      signal SignalVersionsStated (factsOf (reviewOf [] "Built with Daml SDK 3.4.9 and tested against Canton 3.5.7." []) [])
+      versions "Built with Daml SDK 3.4.9 and tested against Canton 3.5.7."
         `shouldBe` Yes "versions (Daml SDK 3.4.9 and Canton 3.5.7)"
 
     it "takes a toolchain only by its own name, not a participant node or a speed" $
-      signal SignalVersionsStated (factsOf (reviewOf [] "The participant node 12 restarted, and we go 1.5 times faster on Canton 3.5.7." []) [])
+      versions "The participant node 12 restarted, and we go 1.5 times faster on Canton 3.5.7."
         `shouldBe` Yes "versions (Canton 3.5.7)"
 
     it "finds the Rust, Go and Node versions it states, a Rust version in bold too, and takes no rust-version key for one" $
-      signal SignalVersionsStated (factsOf (reviewOf [] "Cargo.toml sets the rust-version, Rust **1.88**, and the CLI needs Go 1.22 and Node.js 22+." []) [])
+      versions "Cargo.toml sets the rust-version, Rust **1.88**, and the CLI needs Go 1.22 and Node.js 22+."
         `shouldBe` Yes "versions (Rust 1.88, Go 1.22 and Node.js 22)"
 
     it "cannot tell when the versions may be in docs it did not read: a README the report names, one that could not be read, or a docs site" $ do
-      signal SignalVersionsStated (factsOf (reviewOf [] "Install it as the README says." []) []) `shouldBe` CannotTell
+      versions "Install it as the README says." `shouldBe` CannotTell
       signal SignalVersionsStated (factsOf (reviewOf [] "The SDK is delivered." [guessed]) []){factsUnreadReadmes = ["acme/sdk"]} `shouldBe` CannotTell
-      signal SignalVersionsStated (factsOf (reviewOf [] "Compatibility: https://acme.github.io/sdk/compatibility" []) []) `shouldBe` CannotTell
+      versions "Compatibility: https://acme.github.io/sdk/compatibility" `shouldBe` CannotTell
 
     it "names the README in its reason only when a README was read" $ do
-      signal SignalVersionsStated (factsOf (reviewOf [] "The SDK is delivered." []) [])
+      versions "The SDK is delivered."
         `shouldBe` No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
-      signal SignalVersionsStated (factsOf (reviewOf [] "The SDK is delivered." []) []){factsReadmes = Map.fromList [("acme/sdk", "A Rust SDK for the ledger.")]}
+      versionsWithReadme "A Rust SDK for the ledger." "The SDK is delivered."
         `shouldBe` No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
 
     it "asks a report on Daml code for a Daml SDK, Canton or Daml-LF version, which a toolchain's alone does not give, even where the report links a docs site" $ do
-      signal SignalVersionsStated (factsOf (reviewOf [] "Install it as a dpm component; the reference docs are at https://docs.acme.io." []) []){factsReadmes = Map.fromList [("acme/sdk", "Requires Node 24.")]}
+      versionsWithReadme "Requires Node 24." "Install it as a dpm component; the reference docs are at https://docs.acme.io."
         `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node 24."
-      signal SignalVersionsStated (factsOf (reviewOf [] "Install it as a dpm component on Node.js 22+." []) []){factsReadmes = Map.fromList [("acme/sdk", "Requires Node.js 22+.")]}
+      versionsWithReadme "Requires Node.js 22+." "Install it as a dpm component on Node.js 22+."
         `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node.js 22."
-      signal SignalVersionsStated (factsOf (reviewOf [] "The script builds the DAR with Daml SDK 3.4.11 and needs Node.js 22+." []) [])
+      versions "The script builds the DAR with Daml SDK 3.4.11 and needs Node.js 22+."
         `shouldBe` Yes "versions (Daml SDK 3.4.11)"
 
     it "takes a site of the network's own for no docs that can hold the versions, though it may hold the steps" $ do
-      signal SignalVersionsStated (factsOf (reviewOf [] "Built on https://docs.digitalasset.com/build/3.4/index.html." []) [])
+      versions "Built on https://docs.digitalasset.com/build/3.4/index.html."
         `shouldBe` No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
       steps "Built on https://docs.digitalasset.com/build/3.4/index.html." `shouldBe` CannotTell
 
     it "cannot tell when the report names a compatibility document, unless it is the network's own" $ do
-      signal SignalVersionsStated (factsOf (reviewOf [] "See `docs/tokens.md#v2-release-compatibility` for what each release supports." []) [])
+      versions "See `docs/tokens.md#v2-release-compatibility` for what each release supports."
         `shouldBe` CannotTell
-      signal SignalVersionsStated (factsOf (reviewOf [] "Canton's matrix: https://docs.digitalasset.com/overview/3.4/compatibility.html" []) [])
+      versions "Canton's matrix: https://docs.digitalasset.com/overview/3.4/compatibility.html"
         `shouldBe` No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
 
     it "cannot tell on Daml code that states only a toolchain version when a compatibility document or a README it did not read may hold the rest" $ do
-      signal SignalVersionsStated (factsOf (reviewOf [] "Install it as a dpm component; `docs/compatibility.md` lists what it supports." []) []){factsReadmes = Map.fromList [("acme/sdk", "Requires Node 24.")]}
+      versionsWithReadme "Requires Node 24." "Install it as a dpm component; `docs/compatibility.md` lists what it supports."
         `shouldBe` CannotTell
-      signal SignalVersionsStated (factsOf (reviewOf [] "Install it as a dpm component on Node 24, as the README says." []) []) `shouldBe` CannotTell
+      versions "Install it as a dpm component on Node 24, as the README says." `shouldBe` CannotTell
 
   describe "the signal that the README agrees with the delivery" $ do
     it "reads a sentence on work still to come as stale only when it names a release or a milestone" $ do
@@ -361,43 +361,43 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
   describe "the signal that the report gives one docs entry point" $ do
     it "finds a site's docs page, a Mintlify site, a docs folder of a delivered repository or its index page" $
-      [signal SignalDocsEntry (factsOf (reviewOf [] body [guessed]) []) | body <- ["API docs: https://app.acme.io/docs", "Guides: https://github.com/acme/sdk/tree/main/docs/dev", "Start at `docs/README.md`.", "Start at ./docs/README.md.", "Docs: https://acme.mintlify.app"]]
+      map (docsEntry []) ["API docs: https://app.acme.io/docs", "Guides: https://github.com/acme/sdk/tree/main/docs/dev", "Start at `docs/README.md`.", "Start at ./docs/README.md.", "Docs: https://acme.mintlify.app"]
         `shouldSatisfy` all isYes
 
     it "takes a docs folder whose address a full stop, a comma or a bracket ends" $
-      [signal SignalDocsEntry (factsOf (reviewOf [] body [guessed]) []) | body <- ["The docs are in https://github.com/acme/sdk/tree/main/docs.", "See https://github.com/acme/sdk/tree/main/docs, with the guides.", "Docs: <https://github.com/acme/sdk/tree/main/docs>"]]
+      map (docsEntry []) ["The docs are in https://github.com/acme/sdk/tree/main/docs.", "See https://github.com/acme/sdk/tree/main/docs, with the guides.", "Docs: <https://github.com/acme/sdk/tree/main/docs>"]
         `shouldSatisfy` all isYes
 
     it "finds a portal by a first path segment that ends in docs" $
-      docs "API documentation portal: [`/api-docs`](https://acme.io/api-docs)." `shouldBe` Yes "the docs entry point (https://acme.io/api-docs)"
+      docsEntry [] "API documentation portal: [`/api-docs`](https://acme.io/api-docs)." `shouldBe` Yes "the docs entry point (https://acme.io/api-docs)"
 
     it "takes no file of the docs folder for the entry point, by a tree link either" $
-      signal SignalDocsEntry (factsOf (reviewOf [] "Guide: https://github.com/acme/sdk/tree/main/docs/guide.md" [guessed]) [])
+      docsEntry [] "Guide: https://github.com/acme/sdk/tree/main/docs/guide.md"
         `shouldBe` No "No docs URL or index page is given."
 
     it "takes the docs of no other project's repository, and no docs page of the network's own sites" $ do
-      signal SignalDocsEntry (factsOf (reviewOf [] "The design follows https://github.com/other/spec/tree/main/docs" [guessed]) [])
+      docsEntry [] "The design follows https://github.com/other/spec/tree/main/docs"
         `shouldBe` No "No docs URL or index page is given."
-      signal SignalDocsEntry (factsOf (reviewOf [] "Its index is https://github.com/other/spec/blob/main/docs/README.md" [guessed]) [])
+      docsEntry [] "Its index is https://github.com/other/spec/blob/main/docs/README.md"
         `shouldBe` No "No docs URL or index page is given."
-      signal SignalDocsEntry (factsOf (reviewOf [] "See https://canton.network/docs/intro and https://docs.digitalasset.com/build/3.4/index.html" [guessed]) [])
+      docsEntry [] "See https://canton.network/docs/intro and https://docs.digitalasset.com/build/3.4/index.html"
         `shouldBe` No "No docs URL or index page is given."
 
     it "takes a delivered repository's docs folder whatever the case of its name" $
-      signal SignalDocsEntry (factsOf (reviewOf [] "Guides: https://github.com/Acme/SDK/tree/main/docs/dev" [guessed]) [])
+      docsEntry [] "Guides: https://github.com/Acme/SDK/tree/main/docs/dev"
         `shouldBe` Yes "the docs entry point (https://github.com/Acme/SDK/tree/main/docs/dev)"
 
     it "takes a delivered repository's docs folder only where the criteria place the docs in the repository or a README" $ do
-      signal SignalDocsEntry (factsOf (reviewOf ["Documentation and guides for integrators."] "Developer docs: https://github.com/acme/sdk/tree/main/docs/dev" [guessed]) [])
+      docsEntry ["Documentation and guides for integrators."] "Developer docs: https://github.com/acme/sdk/tree/main/docs/dev"
         `shouldBe` No "The report links docs only in the repository (https://github.com/acme/sdk/tree/main/docs/dev), not hosted docs."
-      signal SignalDocsEntry (factsOf (reviewOf ["A README documents each flow."] "Developer docs: https://github.com/acme/sdk/tree/main/docs/dev" [guessed]) [])
+      docsEntry ["A README documents each flow."] "Developer docs: https://github.com/acme/sdk/tree/main/docs/dev"
         `shouldBe` Yes "the docs entry point (https://github.com/acme/sdk/tree/main/docs/dev)"
 
     it "takes no Google document for the docs entry point" $
-      docs "Design notes: https://docs.google.com/document/d/abc123" `shouldBe` No "No docs URL or index page is given."
+      docsEntry [] "Design notes: https://docs.google.com/document/d/abc123" `shouldBe` No "No docs URL or index page is given."
 
     it "takes no single page of another project's docs folder for the entry point" $
-      signal SignalDocsEntry (factsOf (reviewOf [] "The design follows https://github.com/other/spec/blob/main/docs/guide.md." [guessed]) [])
+      docsEntry [] "The design follows https://github.com/other/spec/blob/main/docs/guide.md."
         `shouldBe` No "No docs URL or index page is given."
 
   describe "the signal that the report names the adopters" $ do
@@ -475,9 +475,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     -- the answer for a guessed acme/sdk, after a later comment that says this
     afterLater body = signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [commentOf 2 body]} [])
     steps body = signal SignalTestSteps (factsOf (reviewOf [] body []) [])
+    versions body = signal SignalVersionsStated (factsOf (reviewOf [] body []) [])
+    versionsWithReadme text body = signal SignalVersionsStated (factsOf (reviewOf [] body []) []){factsReadmes = Map.fromList [("acme/sdk", text)]}
     deploymentUrl criterion body = signal SignalDeploymentUrl (factsOf (reviewOf [criterion] body []) [])
     nodeSteps body = signal SignalNodeSteps (factsOf (reviewOf [] body []) [])
-    docs body = signal SignalDocsEntry (factsOf (reviewOf [] body []) [])
+    docsEntry criteria body = signal SignalDocsEntry (factsOf (reviewOf criteria body [guessed]) [])
     readme body = signal SignalDocsMatch (factsOf (reviewOf [] "" []) []){factsReadmes = Map.fromList [("acme/sdk", body)]}
     -- whether the answer is No, with these words in its reason
     noWith quote = \case
