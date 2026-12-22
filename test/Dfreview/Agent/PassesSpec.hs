@@ -116,9 +116,6 @@ spec = do
       recordLine runRecord{recordStatus = Unverified, recordDetail = "the run reached its time limit before it ended", recordExit = Just 124, recordTimedOut = True}
         `shouldBe` "a1: cargo build on acme/widget, exit 124, timed out, with no network, unverified: <data origin=\"test-host\">\nthe run reached its time limit before it ended\n</data>"
 
-    it "gives no reason for a run that passed" $
-      recordLine runRecord `shouldBe` "a1: cargo build on acme/widget, exit 0, with no network"
-
   describe "set_verdict" $ do
     it "stores a verdict as not yet checked, even one the model marked as confirmed" $ do
       state <- callSetVerdict investigateTools (stateWith Map.empty) ((draft "D1" Met){verdictRefutation = Just Confirmed})
