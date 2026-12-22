@@ -125,7 +125,8 @@ spec = describe "Dfreview.Eval.Composition" $ do
                  ]
 
   it "is not enough while there is no draw to show what is held out" $
-    meetsComposition (composition (Set.fromList [900]) Set.empty Nothing (scored False 900 : others)) `shouldBe` False
+    compositionProblems (composition (Set.fromList [900]) Set.empty Nothing (scored False 900 : others))
+      `shouldBe` ["There is no draw yet, so nothing shows that the scored milestones are outside the held-out 20."]
 
   it "refuses a second run of an issue, which would add its lines again, and names each such issue once" $ do
     sameIssueProblems (scored False 900 : others) `shouldBe` []
