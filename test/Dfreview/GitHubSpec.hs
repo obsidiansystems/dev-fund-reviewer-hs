@@ -105,6 +105,10 @@ spec = do
       wordsOf (readAnswer 403 "{\"message\": \"Resource not accessible by integration\", \"documentation_url\": \"https://docs.github.com/rest\", \"status\": \"403\"}")
         `shouldBe` Just "GitHub answered 403: Resource not accessible by integration"
 
+    it "gives GitHub's message without the full stop at its end, since the sentence that quotes it has its own" $
+      wordsOf (readAnswer 403 "{\"message\": \"You have exceeded a secondary rate limit. Please wait a few minutes before you try again.\"}")
+        `shouldBe` Just "GitHub answered 403: You have exceeded a secondary rate limit. Please wait a few minutes before you try again"
+
     it "adds the messages of the errors below GitHub's message, which say why a write was refused" $
       wordsOf (readAnswer 422 "{\"message\": \"Validation Failed\", \"errors\": [{\"resource\": \"IssueComment\", \"code\": \"unprocessable\", \"field\": \"data\", \"message\": \"Body is too long (maximum is 65536 characters)\"}]}")
         `shouldBe` Just "GitHub answered 422: Validation Failed: Body is too long (maximum is 65536 characters)"
@@ -134,7 +138,7 @@ spec = do
   describe "GraphqlAnswer" $ do
     it "names each error of a GraphQL answer by its type, if it has one, and its message" $
       wordsOf (graphqlOf "{\"data\": null, \"errors\": [{\"type\": \"NOT_FOUND\", \"message\": \"Could not resolve to an Organization with the login of 'acme'.\"}, {\"message\": \"Something went wrong\"}]}")
-        `shouldBe` Just "the read from GitHub failed: GraphQL: NOT_FOUND: Could not resolve to an Organization with the login of 'acme'.; Something went wrong"
+        `shouldBe` Just "the read from GitHub failed: GraphQL: NOT_FOUND: Could not resolve to an Organization with the login of 'acme'; Something went wrong"
 
     it "cuts the errors' words at 300 characters, and keeps the type, which stands first" $
       wordsOf (graphqlOf (encode (object ["errors" .= [object ["type" .= ("NOT_FOUND" :: Text), "message" .= T.replicate 300 "a"]]])))

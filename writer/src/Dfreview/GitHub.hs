@@ -210,14 +210,15 @@ readAnswer code bytes
 
 -- | GitHub's words for an error: its type, which only GraphQL gives, its
 -- message, and the messages of the errors it holds, when each has one,
--- which say why a write was refused. The type stands first, so that no cut
--- takes it.
+-- which say why a write was refused. A message is given without the full
+-- stop at its end, since the sentence that quotes it has its own. The type
+-- stands first, so that no cut takes it.
 newtype ErrorWords = ErrorWords {errorWords :: Text}
 
 instance FromJSON ErrorWords where
   parseJSON = withObject "GitHub's error" $ \o -> do
     kind <- o .:? "type"
-    message <- o .: "message"
+    message <- T.dropWhileEnd (== '.') <$> o .: "message"
     reasons <- optional (o .: "errors")
     pure (ErrorWords (T.intercalate ": " (maybeToList kind <> [message] <> maybe [] (map errorWords) reasons)))
 
