@@ -176,6 +176,28 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     textsFor doc "1"
       `shouldBe` Just ["A wallet for every user.", "All code is published under Apache 2.0."]
 
+  it "reads no deliverable from a plain list at an item or under a heading of work done before the proposal" $ do
+    let doc prior = T.unlines (["## Milestone 1: Alpha", "- A client library for the explorer."] <> prior)
+    textsFor (doc ["- **Already shipped:** a local Canton runtime.", "  - It starts with one command."]) "1"
+      `shouldBe` Just ["A client library for the explorer."]
+    textsFor (doc ["", "#### Already shipped", "", "- A local Canton runtime that starts with one command."]) "1"
+      `shouldBe` Just ["A client library for the explorer."]
+
+  -- With a label in it, the section would count as a list, and its prose
+  -- would give no criteria.
+  it "reads a paragraph that starts with long bold words of prior work but has no colon as a criterion" $ do
+    let doc =
+          T.unlines
+            [ "### Milestone 1: Alpha"
+            , "- **Deliverables:** A wallet for every user."
+            , ""
+            , "## Acceptance Criteria"
+            , ""
+            , "**Already live on DevNet, the explorer moves to MainNet with full indexing** of every update."
+            ]
+    textsFor doc "1"
+      `shouldBe` Just ["A wallet for every user.", "Already live on DevNet, the explorer moves to MainNet with full indexing of every update."]
+
   it "reads a bold item that starts with words of prior work but has no colon as an item, long or short" $ do
     let doc =
           T.unlines
