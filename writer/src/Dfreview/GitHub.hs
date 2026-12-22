@@ -37,10 +37,10 @@ import Control.Applicative (optional)
 import Control.Concurrent (threadDelay)
 import Control.Exception (IOException, SomeException, fromException, throwIO, try)
 import Data.Aeson (FromJSON (..), ToJSON, Value, decode', eitherDecode', encode, object, withObject, (.!=), (.:), (.:?), (.=))
-import Data.Aeson.Types (Parser)
+import Data.Aeson.Types (Parser, parseMaybe)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
-import Data.Maybe (isJust, listToMaybe, maybeToList)
+import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -209,18 +209,19 @@ readAnswer code bytes
   | otherwise = either (Left . GhFailed . T.pack) Right (eitherDecode' (if BL.null bytes then "null" else bytes))
 
 -- | GitHub's words for an error: its type, which only GraphQL gives, its
--- message, and the messages of the errors it holds, when each has one,
--- which say why a write was refused. A message is given without the full
--- stop at its end, since the sentence that quotes it has its own. The type
--- stands first, so that no cut takes it.
+-- message, and the messages of the errors it holds, which say why a write
+-- was refused. An error it holds without a message is left out. A message
+-- is given without the full stop at its end, since the sentence that
+-- quotes it has its own. The type stands first, so that no cut takes it.
 newtype ErrorWords = ErrorWords {errorWords :: Text}
 
 instance FromJSON ErrorWords where
   parseJSON = withObject "GitHub's error" $ \o -> do
     kind <- o .:? "type"
     message <- T.dropWhileEnd (== '.') <$> o .: "message"
-    reasons <- optional (o .: "errors")
-    pure (ErrorWords (T.intercalate ": " (maybeToList kind <> [message] <> maybe [] (map errorWords) reasons)))
+    below <- optional (o .: "errors")
+    let reasons = mapMaybe (parseMaybe parseJSON) (fromMaybe [] below)
+    pure (ErrorWords (T.intercalate ": " (maybeToList kind <> [message] <> map errorWords reasons)))
 
 -- | @ghGet gh "repos/owner/name/issues/7"@
 ghGet :: FromJSON a => GitHub -> Text -> IO (Either GhError a)

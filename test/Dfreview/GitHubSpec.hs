@@ -113,9 +113,13 @@ spec = do
       wordsOf (readAnswer 422 "{\"message\": \"Validation Failed\", \"errors\": [{\"resource\": \"IssueComment\", \"code\": \"unprocessable\", \"field\": \"data\", \"message\": \"Body is too long (maximum is 65536 characters)\"}]}")
         `shouldBe` Just "GitHub answered 422: Validation Failed: Body is too long (maximum is 65536 characters)"
 
-    it "gives GitHub's message alone when an error below it has none" $
+    it "gives GitHub's message alone when the error below it has none" $
       wordsOf (readAnswer 422 "{\"message\": \"Validation Failed\", \"errors\": [{\"resource\": \"Label\", \"code\": \"already_exists\", \"field\": \"name\"}]}")
         `shouldBe` Just "GitHub answered 422: Validation Failed"
+
+    it "keeps the message of one error below GitHub's message when another has none" $
+      wordsOf (readAnswer 422 "{\"message\": \"Validation Failed\", \"errors\": [{\"resource\": \"IssueComment\", \"code\": \"missing_field\", \"field\": \"body\"}, {\"resource\": \"IssueComment\", \"code\": \"unprocessable\", \"field\": \"data\", \"message\": \"Body is too long (maximum is 65536 characters)\"}]}")
+        `shouldBe` Just "GitHub answered 422: Validation Failed: Body is too long (maximum is 65536 characters)"
 
     it "names an answer without a message, such as the page of a gateway, by its status alone" $
       forM_ ["<html><body><h1>502 Bad Gateway</h1></body></html>", "{}", ""] $ \body ->
