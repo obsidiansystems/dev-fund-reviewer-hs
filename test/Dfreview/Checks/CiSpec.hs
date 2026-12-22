@@ -41,10 +41,11 @@ spec = describe "decideCi" $ do
       `shouldBe` Right (Fail, "The project's own CI at 0123456789ab has 1 of 2 check runs not passing (117 more not read): build (failure).")
 
   it "leaves a commit with no run that succeeded or no completed run unverified, and says how many were not read, if any" $
-    map (answer . decideCi Map.empty sdk) [CheckRuns [run "deploy" "skipped"] 1, CheckRuns [run "deploy" "skipped"] 3, CheckRuns [CheckRun{ciRunName = "build", ciRunConclusion = Nothing}] 4]
+    map (answer . decideCi Map.empty sdk) [CheckRuns [run "deploy" "skipped"] 1, CheckRuns [run "deploy" "skipped"] 3, CheckRuns [CheckRun{ciRunName = "build", ciRunConclusion = Nothing}] 4, CheckRuns [] 0]
       `shouldBe` [ (Unverified, "The project's own CI at 0123456789ab has no check run that passed: deploy (skipped).")
                  , (Unverified, "The project's own CI at 0123456789ab has no check run that passed (2 more not read): deploy (skipped).")
                  , (Unverified, "the project's own CI at 0123456789ab has no completed check run (3 more not read).")
+                 , (Unverified, "the project's own CI at 0123456789ab has no completed check run.")
                  ]
   where
     sdk = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
