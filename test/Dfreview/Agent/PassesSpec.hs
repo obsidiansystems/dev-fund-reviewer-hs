@@ -103,6 +103,10 @@ spec = do
       recordLine runRecord{recordExit = Nothing} `shouldBe` "a1: cargo build on acme/widget, exit unknown, with no network"
       recordLine runRecord{recordExit = Just 124, recordTimedOut = True} `shouldBe` "a1: cargo build on acme/widget, exit 124, timed out, with no network"
 
+    it "names no command for a run that has none" $
+      recordLine notStarted{recordCommand = "", recordDetail = "not run: its build files could not be read"}
+        `shouldBe` "a1: on acme/widget, not run: <data origin=\"test-host\">\nits build files could not be read\n</data>"
+
   describe "set_verdict" $ do
     it "stores a verdict as not yet checked, even one the model marked as confirmed" $ do
       state <- callSetVerdict investigateTools (stateWith Map.empty) ((draft "D1" Met){verdictRefutation = Just Confirmed})

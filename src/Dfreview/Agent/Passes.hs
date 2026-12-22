@@ -177,8 +177,8 @@ statusWord = \case
 recordLine :: RunRecord -> Text
 recordLine run =
   recordId run
-    <> ": "
-    <> recordCommand run
+    <> ":"
+    <> (if T.null (recordCommand run) then "" else " " <> recordCommand run)
     <> " on "
     <> recordRepo run
     <> ended

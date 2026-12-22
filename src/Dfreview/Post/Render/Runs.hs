@@ -18,9 +18,10 @@ runsSection issue review = case maybe [] resultRuns (reviewResult review) of
   [] -> []
   runs -> ["### Runs", ""] <> map (runLine issue) runs <> [""]
 
--- | One run's line: its id, its command and commit, the network it had,
--- how it ended, its counts, and the log by its name and digest. A run
--- that never started says why in place of the network and the rest.
+-- | One run's line: its id, its command and its commit when it has them,
+-- the network it had, how it ended, its counts, and the log by its name
+-- and digest. A run that never started says why in place of the network
+-- and the rest.
 runLine :: Int -> RunRecord -> Text
 runLine issue record =
   "- `"
