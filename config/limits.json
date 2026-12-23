@@ -4,7 +4,7 @@
     "minutes": 120,
     "runsPerDay": 3,
     "reviewsPerDay": 30,
-    "comment": "minutes: the longest a review may take, measured from its start. runsPerDay: how many charged runs are allowed per milestone issue per UTC day. A run is charged when someone in the grantee set started it; this includes runs started by editing the report. reviewsPerDay: how many reviews may start per UTC day on all milestone issues together, whoever started them; a review past this number is not run, and the daily pass looks at its issue again."
+    "comment": "minutes: the longest a review may take, measured from its start. runsPerDay: how many charged runs are allowed per milestone issue per UTC day. A run is charged when someone in the grantee set started it; this includes runs started by editing the report. When the bot comment's state cannot be read, every run of the issue that day is charged, unless the daily pass started it. reviewsPerDay: how many reviews may start per UTC day on all milestone issues together, whoever started them; a review past this number is not run, and the daily pass looks at its issue again."
   },
   "reads": {
     "linksPerReport": 80,
@@ -40,10 +40,10 @@
         "outputTokens": 20000
       },
       "investigate": {
-        "turns": 60,
-        "toolCalls": 180,
-        "inputTokens": 10000000,
-        "outputTokens": 120000
+        "turns": 120,
+        "toolCalls": 360,
+        "inputTokens": 30000000,
+        "outputTokens": 200000
       },
       "runs": {
         "turns": 60,
@@ -52,10 +52,10 @@
         "outputTokens": 60000
       },
       "refute": {
-        "turns": 60,
-        "toolCalls": 180,
-        "inputTokens": 12000000,
-        "outputTokens": 60000
+        "turns": 100,
+        "toolCalls": 240,
+        "inputTokens": 20000000,
+        "outputTokens": 100000
       }
     },
     "comment": "usdPerReview is one budget shared by all the model passes of a review: each pass may spend only what the earlier passes left. A pass also stops as soon as it reaches any one of its own caps. The price of the model is in config/prices.json. A model that has no price there is never called."

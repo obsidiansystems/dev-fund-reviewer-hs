@@ -23,11 +23,12 @@ import Dfreview.Checks.Trace (ciRunOf, logCommits, logTests, looksLikeTestLog, t
 import Dfreview.Checks.Url (LinkKind (..), classifyLink)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (Comment (..), GhError (..), Issue (..), Pull (..), describeError, getIssue, getPull, ghGet)
-import Dfreview.Markdown (Link (..), codeBlocks, links, ownText)
+import Dfreview.Markdown (Link (..), codeBlocks, lineOfLink, links, ownText)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
-import Dfreview.Text (sentenceList)
+import Dfreview.Text (isAre, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
+import Dfreview.Types.Run (runUrl)
 import Dfreview.Workspace (workspaceSearch)
 
 -- | A link the report presents as an attestation, with the account it names.
@@ -55,7 +56,7 @@ findAttestations text = nub . concatMap attestationOf . filter linkedItem
           | matches attestationWords (contextOf link) ->
               [Attestation{attestationUrl = linkUrl link, attestationLogin = login, attestationLine = linkLine link}]
         _ -> []
-    contextOf link = linkLabel link <> " " <> lineAt text (linkLine link)
+    contextOf link = linkLabel link <> " " <> lineOfLink text link
 
 isItemLink :: LinkKind -> Bool
 isItemLink kind = case kind of
@@ -77,12 +78,6 @@ namedLogin context =
 
 loginRe :: Regex
 loginRe = regex "(?<![\\w./@])@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)"
-
-lineAt :: Text -> Int -> Text
-lineAt text number =
-  case drop (max 0 (number - 1)) (T.splitOn "\n" text) of
-    (line : _) -> line
-    [] -> ""
 
 -- | The attestation and test-log checks of the delivery.
 attestationChecks :: CheckInput -> IO [Check]
@@ -188,13 +183,12 @@ isDelivered :: [Target] -> Text -> Bool
 isDelivered targets sha = any (\target -> T.toLower sha `T.isPrefixOf` T.toLower (targetSha target)) targets
 
 -- | Whether a linked Actions run ran at a delivered commit and succeeded. A
--- run of one of the unresolved repositories may have run at the commit that
--- could not be looked up, so it does not fail.
+-- run of a repository whose delivered commit is not known may have run at
+-- that commit, so it does not fail.
 runVerdict :: Rules -> [Target] -> [Text] -> (Text, Int) -> Int -> Either GhError CiRun -> Check
 runVerdict rules targets unresolved (repo, ident) line answer =
-  (check rules "AT-TRACE" status "CI run" detail){checkLine = Just line, checkUrl = Just url}
+  (check rules "AT-TRACE" status "CI run" detail){checkLine = Just line, checkUrl = Just (runUrl repo ident)}
   where
-    url = "https://github.com/" <> repo <> "/actions/runs/" <> T.pack (show ident)
     (status, detail) = case answer of
       Left GhNotFound -> (Unverified, "The linked CI run could not be read: GitHub does not have it.")
       Left err -> (Unverified, "The linked CI run could not be read: " <> describeError err)
@@ -247,7 +241,7 @@ commitVerdict rules line targets unresolved named runCommits =
         , subject
             <> sentenceList (map (T.take 12) commits)
             <> ", which "
-            <> (if length commits == 1 then "is" else "are")
+            <> isAre (length commits)
             <> " not a delivered commit."
         )
 

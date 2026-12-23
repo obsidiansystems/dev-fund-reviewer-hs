@@ -9,6 +9,7 @@ module Dfreview.Markdown.Blocks
   , seenLines
   , Row (..)
   , Table (..)
+  , tableRowLines
   , tablesIn
   , itemLinesIn
   , ruleLinesIn
@@ -125,6 +126,10 @@ data Row = Row
 -- its header is on.
 data Table = Table {tableHeader :: [Text], tableRows :: [Row], tableLine :: Int}
   deriving stock (Eq, Show)
+
+-- | The lines on which a table's rows stand, its header's first.
+tableRowLines :: Table -> [Int]
+tableRowLines table = tableLine table : map rowLine (tableRows table)
 
 -- | Every table, in document order. The first row is the header.
 tablesIn :: Node -> [Table]

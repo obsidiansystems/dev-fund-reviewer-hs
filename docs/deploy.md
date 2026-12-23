@@ -15,13 +15,13 @@ Both workflows build the bot with Nix at a pinned commit (`REVIEWER_SHA`) and th
 
 ## Steps
 
-1. Publish the bot's repository and protect its `main` branch: every change must go through a reviewed pull request and must pass the `build` job of the CI workflow.
+1. Publish the bot's repository and protect its `main` branch: every change must go through a reviewed pull request and must pass the `build` job of the CI workflow. Switch on private vulnerability reporting in the repository's security settings, since `SECURITY.md` sends reporters there.
 2. In the Fund's repository, create the three environments described below. Restrict each one to the `main` branch.
 3. Create the GitHub App from `fund/app-manifest.json`. Store its private key and client ID in the `dfreview-write` environment. Install the App on `canton-dev-fund` only.
 4. Set the repository variables described below. Set `DFREVIEW_AGENT` and `DFREVIEW_SANDBOX` to `off` until the model key and the test host are ready.
 5. Add the lists of people under `.github/dev-fund-reviewer/`.
 6. Add both workflow files in a single pull request, with `REVIEWER_SHA` set to a commit of the bot's repository.
-7. When the model key and the test host are ready, delete `DFREVIEW_AGENT` and `DFREVIEW_SANDBOX`.
+7. When the model key and the test host are ready, delete `DFREVIEW_AGENT` and `DFREVIEW_SANDBOX`. The daily pass does not repeat a review posted before that while its report is unchanged, so have a listed reviewer start it again with `/verify`.
 8. Before the first review that counts, start `dfreview-review.yml` by hand in `measure` mode on a past milestone. This runs every job but posts nothing.
 
 ## Files the Fund adds to its repository
@@ -81,7 +81,7 @@ The host runs `dfreview-host`. This service holds an Ed25519 signing key. It hol
 
 ## Updating the bot
 
-To update the bot, the Fund changes `REVIEWER_SHA` in both workflow files by pull request, after reading the diff between the old commit and the new one.
+To update the bot, the Fund changes `REVIEWER_SHA` in both workflow files by pull request, after reading the diff between the old commit and the new one. The new commit must be on the bot's protected `main` branch, and the same pull request copies both workflow files from it again. The test host is then installed at the new commit (`sandbox/README.md`, step 2) and its service restarted. Until then it refuses every plan, and reviews use no build or test results.
 
 A change to the bot's instructions (`prompts/`, `knowledge/`, `criteria/`) or to its model can be merged into the bot's `main` branch only if it comes with a score from the held-out evaluation that is within the allowed tolerance. The CI workflow of the bot's repository enforces this. See `eval/METHOD.md`.
 

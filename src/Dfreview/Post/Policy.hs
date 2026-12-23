@@ -6,7 +6,8 @@
 --
 -- The bot posts one comment, edited on reruns, and a short cc comment
 -- when a run tags someone for the first time. It tags at most three
--- people, and the comment links only what the second read confirmed.
+-- people, and the comment links only what the second read confirmed and
+-- the page of the review's own run.
 module Dfreview.Post.Policy
   ( -- * Tags
     maxTags
@@ -23,7 +24,7 @@ module Dfreview.Post.Policy
 
 import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isNothing, mapMaybe)
+import Data.Maybe (isNothing, mapMaybe, maybeToList)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -38,6 +39,8 @@ import Dfreview.Text (sentenceList)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Milestone (ReportComment (..), contextDelivery, contextLater)
 import Dfreview.Types.People (TagRule (..), Tagging (..))
+import Dfreview.Types.Run (runPage)
+import Dfreview.Types.Writes (StartArtifact (..))
 import Dfreview.Write.Check (checkCc, checkComment)
 
 -- | The most people one run tags.
@@ -113,20 +116,24 @@ allowedTags tagging champions grantees = nubOrd [login | login <- map T.toLower 
 
 -- | The addresses a comment may link, as Markdown reads them back from
 -- its links: the web addresses among the sources of the claims the second
--- read confirmed, and the comments of the delivery report itself.
+-- read confirmed, the comments of the delivery report itself, and the page
+-- of the review's own run, whose artifacts keep the logs of the test
+-- host's runs that the sandbox job could fetch.
 allowedLinks :: ReviewData -> Rechecked -> Set Text
-allowedLinks review rechecked = Set.fromList (mapMaybe linkAddress (confirmedUrls rechecked <> map reportUrl reportComments))
+allowedLinks review rechecked = Set.fromList (mapMaybe linkAddress (confirmedUrls rechecked <> map reportUrl reportComments) <> ownRun)
   where
     context = checksContext (reviewChecks review)
     reportComments = contextDelivery context <> contextLater context
+    ownRun = maybeToList (runPage (startRun (reviewStart review)))
 
 -- | One problem for each address the comment would link, as GitHub reads
 -- it (Markdown links, autolinks and bare addresses), that is not allowed.
 --
--- The renderer writes a link only for a confirmed source and shows every
--- other address as code, so this finds nothing unless the renderer, or an
--- escape in it, is wrong. It is the check that holds the renderer to the
--- rule; it rewrites nothing.
+-- The renderer writes a link only for a confirmed source or the review's
+-- own run and shows every other address as code or as text that GitHub
+-- does not link, so this finds nothing unless the renderer, or an escape
+-- in it, is wrong. It is the check that holds the renderer to the rule; it
+-- rewrites nothing.
 linkProblems :: Set Text -> Text -> [Text]
 linkProblems allowed body =
   [ "line " <> T.pack (show (linkLine link)) <> " links " <> linkUrl link <> ", which is not a source the final check confirmed"

@@ -1,73 +1,125 @@
 -- | MS-EVIDENCE: every link the delivery report cites is opened. A link
 -- into the delivered code is looked up in the delivered commit rather than
 -- on the branch, whatever branch or tag the link itself names. There is one
--- check per link. Links past the read limit become one check that says how
--- many were not read. Links into the Fund's own repository are not
--- checked: they point at the issue and the proposal, not at evidence.
-module Dfreview.Checks.Links (linkChecks) where
+-- check per link. Links past the read limit, and links left when the time
+-- for links has passed, become one check that says how many were not read
+-- and why. Links into the Fund's own repository are not checked: they
+-- point at the issue and the proposal, not at evidence.
+module Dfreview.Checks.Links (linkChecks, webFindings, notCheckedDetail, Place (..), placeAddress, pullVerdict, issueState) where
 
+import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.List (find)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time (UTCTime)
+import Dfreview.Checks.Delivered (noSuchRef)
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Paths (pathInFiles)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo)
+import Dfreview.Checks.Paths (exactPathInFiles)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, needsRefNames, pathParts, sameRepo, splitRef)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (check)
-import Dfreview.GitHub (Pull (..), PullState (..), describeError, getPull, ghExists)
-import Dfreview.Http (Response (..), httpGet)
-import Dfreview.Markdown (Link (..), links, ownText)
+import Dfreview.GitHub (GhError (..), GitHub, Issue (..), Pull (..), PullState (..), describeError, getIssue, getPull, ghExists, ghGet)
+import Dfreview.Http (Response (..), escapedPart, httpGet)
+import Dfreview.Markdown (Link (..), lineOfLink, links, ownText)
+import Dfreview.Regex (Regex, matches, regexI)
 import Dfreview.Registry (versionHistory)
-import Dfreview.Text (plural)
+import Dfreview.Text (day, plural, wasWere)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Claim (Ecosystem (..))
-import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
+import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), reportTime)
 import Dfreview.Workspace (workspaceFiles)
+import GHC.Clock (getMonotonicTime)
 
--- | The link checks of the delivery report: each link up to the read limit,
--- then a note for the links the limit left out.
+-- | The longest the links of one report are opened: ten minutes, so that
+-- 80 slow links, the archives and the build end within the checks job's
+-- 30 minutes. The links left when it has passed are not opened.
+linkSeconds :: Double
+linkSeconds = 600
+
+-- | The link checks of the delivery report: each link up to the read limit
+-- while 'linkSeconds' last, then a note for the links left out.
 linkChecks :: CheckInput -> IO [Check]
 linkChecks input = do
   let context = inputContext input
       cited =
-        [ (link, classifyLink (linkUrl link))
+        [ (comment, link)
         | comment <- contextDelivery context
         , link <- links (ownText (reportBody comment))
         ]
       limit = readLinksPerReport (inputLimits input)
       (readNow, leftOut) = splitAt limit cited
-  checks <- fmap concat (mapM (linkCheck input) readNow)
-  pure (checks <> notChecked input (length leftOut))
+  started <- getMonotonicTime
+  (checks, late) <- openUntil (started + linkSeconds) readNow
+  pure (checks <> notChecked input (length leftOut) late)
+  where
+    openUntil _ [] = pure ([], 0)
+    openUntil deadline (next@(comment, link) : rest) = do
+      now <- getMonotonicTime
+      if now >= deadline
+        then pure ([], length (next : rest))
+        else do
+          found <- linkCheck input comment (link, classifyLink (linkUrl link))
+          (more, late) <- openUntil deadline rest
+          pure (found <> more, late)
 
-linkCheck :: CheckInput -> (Link, LinkKind) -> IO [Check]
-linkCheck input (link, kind)
-  | fmap T.toLower (linkRepo kind) == Just (T.toLower fundRepo) = pure []
+-- | The checks of one link, which the comment cites.
+linkCheck :: CheckInput -> ReportComment -> (Link, LinkKind) -> IO [Check]
+linkCheck input comment (link, kind)
+  | maybe False (sameRepo fundRepo) (linkRepo kind) = pure []
   | otherwise = case kind of
       LinkSkip _ -> pure []
-      LinkBlob repo _ path -> deliveredOr input link repo (\target -> deliveredPath input link target path)
-      LinkTree repo _ path -> deliveredOr input link repo (\target -> deliveredPath input link target path)
-      LinkPull repo number -> pullCheck input link repo number
+      LinkBlob repo ref path -> fileCheck input link False Place{placeRepo = repo, placeRef = ref, placePath = path}
+      LinkTree repo ref path -> fileCheck input link True Place{placeRepo = repo, placeRef = ref, placePath = path}
+      LinkPull repo number -> pullCheck input comment link repo number
       LinkRepo repo -> existsCheck input link kind ("repos/" <> repo)
       LinkCommit repo sha -> existsCheck input link kind ("repos/" <> repo <> "/commits/" <> sha)
       LinkRelease repo tag -> existsCheck input link kind ("repos/" <> repo <> "/releases/tags/" <> tag)
-      LinkIssue repo number -> existsCheck input link kind ("repos/" <> repo <> "/issues/" <> T.pack (show number))
+      LinkIssue repo number -> issueCheck input comment link repo number
       LinkIssueComment repo ident ->
         existsCheck input link kind ("repos/" <> repo <> "/issues/comments/" <> T.pack (show ident))
       LinkActionRun repo ident ->
         existsCheck input link kind ("repos/" <> repo <> "/actions/runs/" <> T.pack (show ident))
+      LinkPage repo -> pageCheck input link repo
       LinkNpm name -> registryCheck input link "npm" Npm name
       LinkCrates name -> registryCheck input link "crates.io" Crates name
       LinkPypi name -> registryCheck input link "PyPI" Pypi name
       LinkWeb -> webCheck input link
 
--- | A link into a repository the review delivered is checked against the
--- files on disk; any other repository is checked through the API.
-deliveredOr :: CheckInput -> Link -> Text -> (Target -> Maybe [FilePath] -> IO [Check]) -> IO [Check]
-deliveredOr input link repo whenDelivered =
-  case targetOf (inputContext input) repo of
-    Just target -> whenDelivered target (workspaceFiles (inputWorkspace input) (targetRepo target))
-    Nothing -> existsCheck input link (LinkRepo repo) ("repos/" <> repo)
+-- | Where a file or folder is: its repository, the branch, tag or commit,
+-- and its path there, which is empty for the whole repository.
+data Place = Place {placeRepo :: Text, placeRef :: Text, placePath :: Text}
+
+-- | A link to a file or folder, its place as the address alone splits it. A
+-- ref may hold slashes, so the repository's branches and tags tell where it
+-- ends, and until they do the link is not read.
+fileCheck :: CheckInput -> Link -> Bool -> Place -> IO [Check]
+fileCheck input link folder place = do
+  names <- if needsRefNames folder parts then refNames (inputGitHub input) repo (placeRef place) else pure (Right [])
+  case splitRef folder parts <$> names of
+    Left GhNotFound -> pure [notShown input link]
+    Left err -> pure [unread input link ("the branches and tags of " <> repo <> " could not be read: " <> describeError err)]
+    Right (Left why) -> pure [unread input link why]
+    Right (Right (ref, path)) -> case targetOf (inputContext input) repo of
+      Just target -> deliveredPath input link target path (workspaceFiles (inputWorkspace input) (targetRepo target))
+      Nothing -> otherPath input link place{placeRef = ref, placePath = path}
+  where
+    repo = placeRepo place
+    parts = placeRef place : pathParts (placePath place)
+
+-- | The names of a repository's branches and tags that start with a text.
+refNames :: GitHub -> Text -> Text -> IO (Either GhError [Text])
+refNames gh repo start = fmap concat . sequence <$> mapM named ["heads", "tags"]
+  where
+    named space =
+      fmap (mapMaybe (T.stripPrefix ("refs/" <> space <> "/") . refAnswerName)) <$> ghGet gh ("repos/" <> repo <> "/git/matching-refs/" <> space <> "/" <> escapedPart start)
+
+-- | A ref as GitHub lists it, by its whole name, such as @refs/heads/main@.
+newtype RefAnswer = RefAnswer {refAnswerName :: Text}
+
+instance FromJSON RefAnswer where
+  parseJSON = withObject "ref" $ \o -> RefAnswer <$> o .: "ref"
 
 -- | A link to a file or folder of a delivered repository. A link with no
 -- path is a link to the repository itself.
@@ -83,7 +135,7 @@ deliveredPath input link target path files
 
 pathCheck :: CheckInput -> Link -> Target -> Text -> [FilePath] -> IO [Check]
 pathCheck input link target path files
-  | pathInFiles files path = pure [finding input link Pass ("the path is in " <> commitOf target) Nothing]
+  | exactPathInFiles files path = pure [finding input link Pass ("the path is in " <> commitOf target) Nothing]
   | otherwise =
       pure
         [ finding
@@ -97,39 +149,129 @@ pathCheck input link target path files
 commitOf :: Target -> Text
 commitOf target = targetRepo target <> " at " <> T.take 12 (targetSha target)
 
-pullCheck :: CheckInput -> Link -> Text -> Int -> IO [Check]
-pullCheck input link repo number = do
+-- | A pull request a comment of the report cites, judged by the line it
+-- stands on and by whether it was closed before the comment was posted or
+-- last changed.
+pullCheck :: CheckInput -> ReportComment -> Link -> Text -> Int -> IO [Check]
+pullCheck input comment link repo number = do
   answer <- getPull (inputGitHub input) repo number
   pure $ case answer of
     Left err -> [unread input link (describeError err)]
-    Right pull -> case pullState pull of
-      PullMerged -> [finding input link Pass "the pull request is merged" Nothing]
-      PullOpen -> [finding input link Unverified "not merged yet" Nothing]
-      PullClosed ->
-        [ finding
-            input
-            link
-            Fail
-            "The delivery report cites a pull request that was closed without being merged."
-            Nothing
-        ]
+    Right pull ->
+      let (status, detail) = pullVerdict (reportTime comment) said (pullState pull) (pullClosedAt pull)
+       in [finding input link status detail Nothing]
+  where
+    said = lineOfLink (ownText (reportBody comment)) link
+
+-- | What a cited pull request shows, from when the comment that cites it
+-- was posted or last changed, the line it stands on, its state and when it
+-- was closed, which for a merged one is when it was merged. Merged passes,
+-- and says so when the merge came after that time; open is not merged yet.
+-- Closed without merging passes where the line says so, as a report may
+-- cite one on purpose, and is a finding only when it was closed before
+-- that time: one closed later may have been open then.
+pullVerdict :: UTCTime -> Text -> PullState -> Maybe UTCTime -> (Status, Text)
+pullVerdict posted said state closedAt = case state of
+  PullMerged
+    | Just merged <- closedAt, merged > posted -> (Pass, "the pull request is merged, on " <> day merged <> ", after the report was posted")
+    | otherwise -> (Pass, "the pull request is merged")
+  PullOpen -> (Unverified, "not merged yet")
+  PullClosed
+    | matches closedWords said -> (Pass, "closed without merging, as the delivery report says")
+    | otherwise -> case closedAt of
+        Nothing -> (Unverified, "closed without merging; GitHub gives no time for the close")
+        Just closed
+          | closed <= posted -> (Fail, "The delivery report cites a pull request that was closed without being merged on " <> day closed <> ", before the report was posted.")
+          | otherwise -> (Unverified, "closed without merging on " <> day closed <> ", after the report was posted")
+
+-- | The words with which a report says that a pull request it cites was
+-- not merged, as in "closed unmerged" and "superseded by".
+closedWords :: Regex
+closedWords = regexI "\\b(closed|unmerged|not merged|superseded|declined|rejected|abandoned)\\b"
+
+-- | An issue a comment of the report cites, read as its pull request when
+-- it is one.
+issueCheck :: CheckInput -> ReportComment -> Link -> Text -> Int -> IO [Check]
+issueCheck input comment link repo number = do
+  answer <- getIssue (inputGitHub input) repo number
+  case answer of
+    Right issue
+      | issueIsPull issue -> pullCheck input comment link repo number
+      | otherwise -> pure [finding input link Pass (issueState (reportTime comment) (issueOpen issue) (issueClosedAt issue)) Nothing]
+    Left GhNotFound -> gone input link repo
+    Left err -> pure [unread input link (describeError err)]
+
+-- | What a cited issue shows, from when the comment that cites it was
+-- posted or last changed: whether it is open, and when it was closed. An
+-- open one is no finding, as a report may cite one as a known limitation.
+issueState :: UTCTime -> Bool -> Maybe UTCTime -> Text
+issueState posted open closedAt
+  | open = "the issue is open"
+  | otherwise = case closedAt of
+      Nothing -> "the issue is closed; GitHub gives no time for the close"
+      Just closed
+        | closed > posted -> "the issue was closed on " <> day closed <> ", after the report was posted"
+        | otherwise -> "the issue was closed on " <> day closed
 
 existsCheck :: CheckInput -> Link -> LinkKind -> Text -> IO [Check]
 existsCheck input link kind path = do
-  answer <- ghExists (inputGitHub input) path
-  pure $ case answer of
+  found <- ghExists (inputGitHub input) path
+  answer <- case (kind, found) of
+    (LinkRelease repo tag, Right False) -> ghExists (inputGitHub input) ("repos/" <> repo <> "/git/ref/tags/" <> tag)
+    _ -> pure found
+  opened input link missing answer
+  where
+    missing = case kind of
+      LinkRepo _ -> pure [notShown input link]
+      _ -> maybe (pure [absent input link]) (gone input link) (linkRepo kind)
+
+-- | The checks of a link from GitHub's answer whether it has the page: the
+-- ones given when it does not, or when the link's ref is no commit there.
+opened :: CheckInput -> Link -> IO [Check] -> Either GhError Bool -> IO [Check]
+opened input link missing = \case
+  Right True -> pure [finding input link Pass "link opens" Nothing]
+  Right False -> missing
+  Left err
+    | noSuchRef err -> missing
+    | otherwise -> pure [unread input link (describeError err)]
+
+-- | A file or folder of a repository the review does not deliver.
+otherPath :: CheckInput -> Link -> Place -> IO [Check]
+otherPath input link place = do
+  answer <- ghExists (inputGitHub input) (placeAddress place)
+  opened input link (gone input link (placeRepo place)) answer
+
+-- | The path of GitHub's API that answers whether a place exists.
+placeAddress :: Place -> Text
+placeAddress place
+  | T.null (placePath place) = "repos/" <> placeRepo place <> "/commits/" <> ref
+  | otherwise = "repos/" <> placeRepo place <> "/contents/" <> T.intercalate "/" (map escapedPart (T.splitOn "/" (placePath place))) <> "?ref=" <> ref
+  where
+    ref = escapedPart (placeRef place)
+
+pageCheck :: CheckInput -> Link -> Text -> IO [Check]
+pageCheck input link repo = do
+  checks <- webCheck input link
+  if map checkCode checks == [Just Absent] then gone input link repo else pure checks
+
+-- | A page GitHub answers as missing, as it answers every page of a
+-- repository it does not show: gone only when the repository shows.
+gone :: CheckInput -> Link -> Text -> IO [Check]
+gone input link repo = do
+  shown <- ghExists (inputGitHub input) ("repos/" <> repo)
+  pure $ case shown of
+    Right True -> [absent input link]
+    Right False -> [notShown input link]
     Left err -> [unread input link (describeError err)]
-    Right True -> [finding input link Pass "link opens" Nothing]
-    Right False -> case kind of
-      LinkRepo _ ->
-        [ finding
-            input
-            link
-            Unverified
-            "GitHub does not show this repository; it may be private."
-            (Just MaybePrivate)
-        ]
-      _ -> [finding input link Fail "The delivery report cites it, but GitHub does not have it." (Just Absent)]
+
+-- | A page GitHub does not have, of a repository it shows.
+absent :: CheckInput -> Link -> Check
+absent input link = finding input link Fail "The delivery report cites it, but GitHub does not have it." (Just Absent)
+
+-- | A repository GitHub answers as one it does not have, as it answers a
+-- private one.
+notShown :: CheckInput -> Link -> Check
+notShown input link = finding input link Unverified "GitHub does not show this repository; it may be private." (Just MaybePrivate)
 
 registryCheck :: CheckInput -> Link -> Text -> Ecosystem -> Text -> IO [Check]
 registryCheck input link registry ecosystem name = do
@@ -147,11 +289,15 @@ registryCheck input link registry ecosystem name = do
     Right _ -> [finding input link Pass ("the package is on " <> registry) Nothing]
 
 webCheck :: CheckInput -> Link -> IO [Check]
-webCheck input link = do
-  answer <- httpGet (inputHttp input) (linkUrl link)
-  pure $ case answer of
+webCheck input link = webFindings input link <$> httpGet (inputHttp input) (linkUrl link)
+
+-- | The check of a link to a page on the web, from what reading the page
+-- gave: why it could not be read, or its answer.
+webFindings :: CheckInput -> Link -> Either Text Response -> [Check]
+webFindings input link answer =
+  case answer of
     Left why -> [unread input link why]
-    Right response -> case responseStatus response of
+    Right response -> map (answeredAt (responseUrl response)) $ case responseStatus response of
       status
         | status >= 200 && status < 300 -> [finding input link Pass "link opens" Nothing]
         | status == 401 || status == 403 ->
@@ -160,6 +306,9 @@ webCheck input link = do
             [finding input link Fail "The delivery report cites it, but the page is gone." (Just Absent)]
         | otherwise ->
             [finding input link Unverified ("the page answered " <> T.pack (show status)) Nothing]
+  where
+    -- a reader sees the page at the address that answered, after redirects
+    answeredAt answered c = c{checkUrl = Just answered}
 
 -- | A check about one link, at the link's line and address.
 finding :: CheckInput -> Link -> Status -> Text -> Maybe CheckCode -> Check
@@ -173,20 +322,27 @@ finding input link status detail code =
 unread :: CheckInput -> Link -> Text -> Check
 unread input link detail = finding input link Unverified detail Nothing
 
-notChecked :: CheckInput -> Int -> [Check]
-notChecked _ 0 = []
-notChecked input count =
-  [ ( check
-        (inputRules input)
-        "MS-EVIDENCE"
-        Unverified
-        "Links not checked"
-        (plural count "link" <> " of the delivery report were not checked, past the read limit.")
-    )
+-- | The note for the links that were not opened: those past the read
+-- limit, and those left when the time for links had passed.
+notChecked :: CheckInput -> Int -> Int -> [Check]
+notChecked _ 0 0 = []
+notChecked input overLimit late =
+  [ (check (inputRules input) "MS-EVIDENCE" Unverified "Links not checked" (notCheckedDetail overLimit late))
       { checkCode = Just NotChecked
       }
   ]
 
+-- | What that note says: how many links were not checked, and whether the
+-- read limit, the time for links or both left them out.
+notCheckedDetail :: Int -> Int -> Text
+notCheckedDetail overLimit late =
+  plural leftOut "link" <> " of the delivery report " <> wasWere leftOut <> " not checked, past " <> why <> "."
+  where
+    leftOut = overLimit + late
+    why
+      | late == 0 = "the read limit"
+      | overLimit == 0 = "the ten minutes the links are given"
+      | otherwise = "the read limit or the ten minutes the links are given"
+
 targetOf :: Context -> Text -> Maybe Target
-targetOf context repo =
-  find (\target -> T.toLower (targetRepo target) == T.toLower repo) (contextTargets context)
+targetOf context repo = find (sameRepo repo . targetRepo) (contextTargets context)

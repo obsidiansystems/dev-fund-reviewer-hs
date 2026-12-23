@@ -2,44 +2,9 @@
 -- requests, as the routing reads them before it reads an issue.
 module Dfreview.Trigger.CommandsSpec (spec) where
 
-import Data.Maybe (fromMaybe)
-import Data.Text (Text)
-import Data.Text qualified as T
-import Data.Time.Calendar (fromGregorian)
-import Data.Time.Clock (UTCTime (..))
-import Dfreview.Trigger (Mark (..), Who (..), isMarkLine, isVerifyLine, markLine, verifyNamed)
-import Dfreview.Types.People (Capacity (..))
-import Dfreview.Types.State (emptyState)
+import Dfreview.Trigger (Mark (..), isMarkLine, isVerifyLine, markLine, verifyNamed)
+import Dfreview.Trigger.TestWho (baseWho)
 import Test.Hspec
-
-now :: UTCTime
-now = UTCTime (fromGregorian 2026 10 28) (fromRational (12 * 3600))
-
-logins :: [(Text, Capacity)]
-logins = [("grantee", AsGrantee), ("reviewer", AsReviewer), ("staff", AsReviewer)]
-
-baseWho :: Who
-baseWho =
-  Who
-    { whoIssue = 7
-    , whoMilestone = True
-    , whoExcluded = False
-    , whoOpen = True
-    , whoCapacity = \login -> fromMaybe AsOther (lookup (lowerText login) logins)
-    , whoTeamStaff = (== "staff")
-    , whoReported = True
-    , whoPostedReport = const False
-    , whoCouldBeReport = const False
-    , whoBodyCouldBeReport = const False
-    , whoReportHash = ""
-    , whoState = emptyState 7
-    , whoNow = now
-    , whoRunsPerDay = 3
-    , whoBotLogin = "dev-fund-reviewer[bot]"
-    , whoStartLabel = "review"
-    }
-  where
-    lowerText = T.toLower
 
 spec :: Spec
 spec = do

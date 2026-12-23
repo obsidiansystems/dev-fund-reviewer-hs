@@ -8,6 +8,7 @@ module Dfreview.Agent.Tools.Decide
   , claimForms
   , requestRunTool
   , setEvidenceTool
+  , finishMapTool
   , finishTool
   ) where
 
@@ -20,11 +21,16 @@ import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..), nextRunId, queueRun, setEvidence)
 import Dfreview.Agent.Tools.Common (accepted, jsonField, textField, toolOf)
+import Dfreview.Agent.Tools.Read (pageRefusal)
+import Dfreview.Agent.Tools.Verdicts (criteriaOf)
 import Dfreview.Agent.Wire (failure, refusal)
 import Dfreview.Evidence.Artifacts (judgeMapping)
 import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
-import Dfreview.Types.Claim (Standing (..), Trust (..), VerifiedClaim (..), claimType)
+import Dfreview.Spec.Process (isProcess)
+import Dfreview.Text (sentenceList)
+import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..), claimType)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
+import Dfreview.Types.Milestone (Criterion (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
@@ -40,7 +46,7 @@ claimForms =
   , ("A path that is, or is not, in the delivered commit", "{\"type\":\"FILE_AT_REF\",\"repo\":\"owner/name\",\"path\":\"LICENSE\",\"present\":true}")
   , ("A name that occurs, or occurs nowhere, in the delivered code", "{\"type\":\"NAME_AT_REF\",\"repo\":\"owner/name\",\"name\":\"submit_and_wait\",\"present\":true}")
   , ("A version on a registry (npm, crates or pypi)", "{\"type\":\"PACKAGE_AT_DATE\",\"ecosystem\":\"crates\",\"name\":\"serde\",\"version\":\"1.0.0\"}")
-  , ("A release or tag that a repository has, or has not", "{\"type\":\"RELEASE_AT_DATE\",\"repo\":\"owner/name\",\"tag\":\"v0.1.0\",\"present\":true}")
+  , ("A release or tag that a delivered repository has, or has not", "{\"type\":\"RELEASE_AT_DATE\",\"repo\":\"owner/name\",\"tag\":\"v0.1.0\",\"present\":true}")
   , ("The outcome of a run in the test environment, by its id", "{\"type\":\"RUN_RESULT\",\"run_id\":\"a1\"}")
   , ("Lines of a run's log", "{\"type\":\"RUN_LINES\",\"run_id\":\"a1\",\"start_line\":120,\"end_line\":140}")
   , ("A quote on a web page you read", "{\"type\":\"URL_TEXT\",\"url\":\"https://example.org/docs\",\"quote\":\"the words as the page shows them\"}")
@@ -64,7 +70,9 @@ recordClaimTool =
     ( \state input -> case jsonField input "claim" of
         Left why -> pure (state, failure ("not a claim: " <> why))
         Right claim -> do
-          outcome <- verifyClaim (agentSources state) (agentFacts state) claim
+          outcome <- case unopenedPage state claim of
+            Just why -> pure (Left why)
+            Nothing -> verifyClaim (agentSources state) (agentFacts state) claim
           pure $ case outcome >>= onlySearchesMade (agentSearches state) of
             Left why -> (state, refusal why)
             Right verified ->
@@ -78,6 +86,14 @@ recordClaimTool =
                   ]
               )
     )
+
+-- | Why the page a claim quotes is not one that @read_page@ opens, or 'Nothing'.
+unopenedPage :: AgentState -> ClaimInput -> Maybe Text
+unopenedPage state = \case
+  UrlText url _ -> do
+    why <- pageRefusal (agentFacts state) (agentPageLinks state) url
+    pure ("a URL_TEXT claim quotes a page that read_page opens, and it does not open " <> url <> ": " <> why)
+  _ -> Nothing
 
 trustWord :: Trust -> Text
 trustWord = \case
@@ -131,12 +147,19 @@ absentScript state repo template args = case (template, args) of
     (Nothing, _) -> Just "give the path of a shell script in the repository"
   _ -> Nothing
 
+-- | What becomes of a run the model asks for, as the description of
+-- @request_run@ and its answer say it.
+runNote :: Text
+runNote = "The run is queued: if it starts, the next pass reads its log with read_run_log and cites it with RUN_RESULT"
+
 -- | Ask the test environment to build, test or run the delivered code.
 requestRunTool :: Tool AgentState
 requestRunTool =
   toolOf
     "request_run"
-    ( "Build, test or run the delivered code in the test environment. The run is queued: the next pass reads its log with read_run_log and cites it with RUN_RESULT. The templates:\n"
+    ( "Build, test or run the delivered code in the test environment. Only the pass that gives the first verdicts asks for runs: in a later pass this tool refuses. "
+        <> runNote
+        <> ". The templates:\n"
         <> describeTemplates
     )
     ["repo", "template", "args", "localnet", "env"]
@@ -170,7 +193,7 @@ requestRunTool =
         ( queueRun run state
         , object
             [ "run_id" .= queuedId run
-            , "note" .= ("The run is queued: the next pass reads its log with read_run_log and cites it with RUN_RESULT; this pass cannot." :: Text)
+            , "note" .= (runNote <> "; this pass cannot.")
             ]
         )
     -- One NAME=VARIABLE pair of the env field.
@@ -203,9 +226,11 @@ setEvidenceTool =
         let item = textField input "item"
             claims = T.words (textField input "claims")
             facts = agentFacts state
+            items = map criterionId (criteriaOf state)
          in pure $ case mapStatusOf (textField input "status") of
               Nothing -> (state, failure "unknown status")
               Just status
+                | item `notElem` items -> (state, refusal ("no criterion " <> item <> " among the items to map (" <> sentenceList items <> ")"))
                 | status == MapNone && not (null claims) -> (state, refusal "none cites no claims")
                 | otherwise ->
                     let mapping = Mapping{mappingItem = item, mappingStatus = status, mappingClaims = claims}
@@ -213,6 +238,21 @@ setEvidenceTool =
                           Left why -> (state, refusal why)
                           Right () -> (setEvidence item mapping state, accepted)
     )
+
+-- | End the evidence pass, refused while a criterion that needs evidence
+-- has no status: it would read as one that the report gives none for.
+finishMapTool :: Tool AgentState
+finishMapTool = finishTool{toolRun = finish}
+  where
+    finish state input = case unmapped (criteriaOf state) (agentMappings state) of
+      [] -> toolRun finishTool state input
+      items -> pure (state, refusal ("no status yet for " <> sentenceList items <> ": call set_evidence for each, with status none where the report gives nothing"))
+
+-- | The ids of the criteria that a map gives no status yet. One that only
+-- says how the Fund decides needs none.
+unmapped :: [Criterion] -> [Mapping] -> [Text]
+unmapped criteria mappings =
+  [criterionId c | c <- criteria, criterionId c `notElem` map mappingItem mappings, not (isProcess (criterionText c))]
 
 -- | End the pass.
 finishTool :: Tool AgentState

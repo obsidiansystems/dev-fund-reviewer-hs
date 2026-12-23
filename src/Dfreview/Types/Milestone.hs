@@ -16,13 +16,15 @@ module Dfreview.Types.Milestone
     -- * The issue
   , IssueState (..)
   , IssueRef (..)
+  , OtherComment (..)
 
     -- * Everything the code checks read
   , Context (..)
   , contextReportTime
+  , contextRepos
   ) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
+import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, withObject, (.!=), (.:), (.:?))
 import Data.Containers.ListUtils (nubOrd)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -168,6 +170,17 @@ data IssueRef = IssueRef
 instance ToJSON IssueRef where toJSON = genericToJSON (recordOptions "issueRef")
 instance FromJSON IssueRef where parseJSON = genericParseJSON (recordOptions "issueRef")
 
+-- | A comment another account posted on the issue: who posted it, and
+-- where. Its text is not kept.
+data OtherComment = OtherComment
+  { otherAuthor :: Text
+  , otherUrl :: Text
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON OtherComment where toJSON = genericToJSON (recordOptions "other")
+instance FromJSON OtherComment where parseJSON = genericParseJSON (recordOptions "other")
+
 -- | What the checks job read. The model passes and the verify job work from
 -- this record, so every job judges the same inputs.
 data Context = Context
@@ -177,12 +190,27 @@ data Context = Context
   -- ^ The delivery report: one comment or several by the same author, oldest first.
   , contextLater :: [ReportComment]
   -- ^ The grantee's comments after the report.
+  , contextOthers :: [OtherComment]
+  -- ^ The comments posted on the issue before the report by accounts other
+  -- than a bot, a grantee, the champion or a listed reviewer, where an
+  -- adopter may have confirmed.
   , contextTargets :: [Target]
   }
   deriving stock (Eq, Show, Generic)
 
 instance ToJSON Context where toJSON = genericToJSON (recordOptions "context")
-instance FromJSON Context where parseJSON = genericParseJSON (recordOptions "context")
+
+-- | A context written by an older build, which the eval may read from a
+-- past run folder, has no @others@; it reads as one with none.
+instance FromJSON Context where
+  parseJSON = withObject "context" $ \o ->
+    Context
+      <$> o .: "issue"
+      <*> o .: "spec"
+      <*> o .: "delivery"
+      <*> o .: "later"
+      <*> o .:? "others" .!= []
+      <*> o .: "targets"
 
 -- | When the report was posted or last edited: the time delivered work is
 -- held to. 'Nothing' when there is no report.
@@ -190,3 +218,7 @@ contextReportTime :: Context -> Maybe UTCTime
 contextReportTime ctx = case contextDelivery ctx of
   [] -> Nothing
   comments -> Just (maximum (map reportTime comments))
+
+-- | The delivered repositories, each as @owner/name@.
+contextRepos :: Context -> [Text]
+contextRepos = map targetRepo . contextTargets

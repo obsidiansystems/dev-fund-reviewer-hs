@@ -21,3 +21,6 @@ spec = describe "Dfreview.Regex" $ do
 
   it "gives the groups of every match" $
     allCaptures (regex "(\\w+)/(\\w+)#(\\d+)") "see a/b#1 and c/d#22" `shouldBe` [["a", "b", "1"], ["c", "d", "22"]]
+
+  it "gives the group of the alternative that matched, and nothing for a match with none" $
+    filledGroups (regex "#(\\d+)|@(\\w+)|!") "#12 @b !" `shouldBe` ["12", "b"]

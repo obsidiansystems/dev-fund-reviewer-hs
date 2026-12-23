@@ -71,6 +71,7 @@ theContext =
     , contextSpec = theSpec
     , contextDelivery = [aComment]
     , contextLater = []
+    , contextOthers = []
     , contextTargets = [aTarget]
     }
 
@@ -172,6 +173,7 @@ runOf mode force =
     , runTrigger = ByDaily
     , runMode = mode
     , runStarter = Nothing
+    , runTeamStaff = Just False
     , runForce = force
     , runCharged = False
     , runCommentId = Nothing

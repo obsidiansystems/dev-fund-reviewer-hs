@@ -23,7 +23,7 @@ Sources: [https://docs.canton.network/global-synchronizer/deployment/onboarding-
 ## 2. Network fingerprints: which network does the evidence come from?
 
 ### Strongest fingerprint: the DSO party ID
-"The DSO party ID is unique to every Splice network". It is a signatory or observer of most core Splice templates [https://github.com/canton-network/splice/blob/main/docs/src/app_dev/scan_api/scan_cc_reference_data_api.rst]. Get it from Scan `GET /api/scan/v0/dso-party-id` or from a validator's `GET /api/validator/v0/scan-proxy/dso-party-id`. Its format is `DSO::1220…`. The docs show synchronizer IDs as `global-domain::1220…` [https://github.com/canton-network/splice/blob/main/docs/src/faq.rst]. Compare the `dso` field on the grantee's contracts with the DSO party ID of the network they claim. No official page lists the per-network values, so get the expected value yourself or from an operator you trust.
+"The DSO party ID is unique to every Splice network". It is a signatory or observer of most core Splice templates [https://github.com/canton-network/splice/blob/main/docs/src/app_dev/scan_api/scan_cc_reference_data_api.rst]. Get it from Scan `GET /v0/dso-party-id`. Its format is `DSO::1220…`. The docs show synchronizer IDs as `global-domain::1220…` [https://github.com/canton-network/splice/blob/main/docs/src/faq.rst]. Compare the `dso` field on the grantee's contracts with the DSO party ID of the network they claim. No official page lists the per-network values, so get the expected value yourself or from an operator you trust.
 
 ### Hostname patterns (weaker)
 - MainNet Scan: `https://scan.sv-1.global.canton.network.sync.global`
@@ -123,8 +123,7 @@ What is public and what is not:
 | Claim | Endpoint (tag) | What to compare |
 |---|---|---|
 | Which network | `GET /v0/dso-party-id` (external), `GET /v0/dso` (external) | `dso_party_id`; `amulet_rules.contract.payload.isDevNet` |
-| Validator onboarded | `GET /v0/admin/validator/licenses?after=&limit=` (external; paged newest-first, no party filter) | `validator_licenses[].payload.validator`, `.metadata.version`, `.lastActiveAt` |
-| Validator alive | `GET /v0/validators/validator-faucets?validator_ids=<party>` (external) | `validatorsReceivedFaucets[]`: `numRoundsCollected`, `numRoundsMissed`, `firstCollectedInRound`, `lastCollectedInRound` |
+| Validator onboarded | `GET /v0/admin/validator/licenses` (external; paged newest-first, no party filter) | `validator_licenses[].payload.validator`, `.metadata.version`, `.lastActiveAt` |
 | Synchronizer ID | `GET /v0/dso-sequencers` (external) | `domainSequencers[].domainId` |
 | Party hosting | `GET /v1/domains/{domain_id}/parties/{party_id}/participant-id` (external) | `participant_ids[]` (`PAR::...`) |
 | CC-related transaction | `GET /v2/updates/{update_id}` (external) | found only if the DSO saw it |

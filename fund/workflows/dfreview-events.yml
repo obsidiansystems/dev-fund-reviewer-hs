@@ -47,7 +47,7 @@ jobs:
       && !github.event.issue.pull_request
       && (github.event.action != 'labeled' || github.event.label.name == vars.DFREVIEW_LABEL)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read # the Fund-side lists and the proposal
       issues: read # the issue, its comments and the bot's state

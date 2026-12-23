@@ -10,7 +10,7 @@ import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.GitHub (Comment (..), Issue (..))
 import Dfreview.Job.RequirementsCollection (ChecksData (..), GatesData (..), collectForChecks)
-import Dfreview.Types.Milestone (ReportComment (..), Spec (..), SpecSource (..))
+import Dfreview.Types.Milestone (OtherComment (..), ReportComment (..), Spec (..), SpecSource (..))
 import Test.Hspec (describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec qualified as Hspec
 
@@ -63,8 +63,10 @@ gatesData :: Issue -> [Comment] -> GatesData
 gatesData iss comments =
   GatesData
     { gdIssue = iss
+    , gdBodyEditedAt = Nothing
     , gdAllComments = comments
     , gdFilteredComments = comments
+    , gdReviewers = []
     , gdSpec = emptySpec
     , gdNotes = []
     }
@@ -109,6 +111,11 @@ spec =
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [c])
       cdReportAt cd `shouldBe` at "2026-01-10T00:00:00Z"
 
+    it "holds a report in the issue's body to the body's last edit, not to the issue's last change" $ do
+      let reportAt edited = cdReportAt (collectForChecks limits ["grantee-one"] (gatesData (issue sampleReport) []){gdBodyEditedAt = edited})
+      reportAt (Just (at "2026-01-03T00:00:00Z")) `shouldBe` at "2026-01-03T00:00:00Z"
+      reportAt Nothing `shouldBe` at "2026-01-01T00:00:00Z"
+
     it "does not pick a report from a non-grantee commenter" $ do
       let c = comment 10 "reviewer-one" "2026-01-10T00:00:00Z" sampleReport
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [c])
@@ -119,6 +126,19 @@ spec =
           followUp = comment 11 "grantee-one" "2026-01-11T00:00:00Z" "Here is an update."
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [report', followUp])
       map reportId (cdLaterComments cd) `shouldBe` [11]
+
+    it "keeps the comments other accounts posted before the report, of those the cutoff kept" $ do
+      let confirmation = comment 8 "acme-pay" "2026-01-08T00:00:00Z" "We run the SDK in our wallet."
+          dropped = comment 9 "beta-wallet" "2026-01-09T00:00:00Z" "We use the SDK in production."
+          report' = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
+          cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [confirmation, report']){gdAllComments = [confirmation, dropped, report']}
+      map otherUrl (cdOthers cd) `shouldBe` [commentUrl confirmation]
+
+    it "keeps no comment of the champion or a listed reviewer, who confirm no adoption" $ do
+      let question = comment 8 "Reviewer-One" "2026-01-08T00:00:00Z" "Which teams use the SDK?"
+          report' = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
+          cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [question, report']){gdReviewers = ["reviewer-one"]}
+      cdOthers cd `shouldBe` []
 
     it "includes the report body in the concatenated report text" $ do
       let c = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport

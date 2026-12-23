@@ -1,16 +1,19 @@
 -- | The conditions of the evidence checklist: whether an item applies to
--- this milestone at all. Most read the words of the criteria.
+-- this milestone at all. Most read the words of the criteria, as does
+-- whether they count apps or validators, which the adopters signal asks.
 module Dfreview.Evidence.Signals.Conditions
   ( condition
+  , criteriaCountApps
   ) where
 
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
-import Data.Text qualified as T
+import Data.Text (Text)
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
+import Dfreview.Evidence.Kinds (beforeNoun, ledgerStep, numeral, ownProduction, sharedNetworks, usedByCount, userNouns, verbsOfUse, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Regex (Regex, matches, regexI)
+import Dfreview.Regex (Regex, allCaptures, matches, regexI, replaceAll)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..))
@@ -22,20 +25,25 @@ condition = \case
   CondNever -> const False
   CondCantVerify -> const False
   CondVersionedDelivery -> versionedDelivery
-  CondCriteriaSayReproducible -> \facts -> matches reproduciblePattern (criteriaText facts)
+  CondCriteriaSayReproducible -> anyCriterion (matches reproduciblePattern)
   CondOnlyEvidence -> onlyEvidence
   CondPublishesPackage -> publishesPackage
   CondCriteriaPromiseVersion -> criteriaPromiseVersion
-  CondCriteriaNameOutputs -> \facts -> matches outputsPattern (criteriaText facts)
-  CondCriteriaNameNetwork -> \facts -> matches networkPattern (criteriaText facts)
-  CondCriteriaSayLive -> \facts -> matches livePattern (criteriaText facts)
-  CondCriteriaNameWallet -> \facts -> matches walletPattern (criteriaText facts)
-  CondCriteriaNamePrs -> \facts -> matches prsPattern (criteriaText facts)
-  CondSecurityClaims -> \facts -> matches securityPattern (criteriaText facts)
+  CondCriteriaNameOutputs -> anyCriterion (matches outputsPattern)
+  CondCriteriaNameNetwork -> anyCriterion (matches networkPattern . withoutAdoption)
+  CondCriteriaSayLive -> anyCriterion (matches livePattern . ownProduction)
+  CondCriteriaNameWallet -> anyCriterion (matches walletPattern)
+  CondCriteriaNamePrs -> anyCriterion (matches prsPattern)
+  CondSecurityClaims -> anyCriterion (matches securityPattern)
   CondAuditMilestone -> auditMilestone
-  CondCriteriaCountAdopters -> \facts -> matches countAdoptersPattern (criteriaText facts)
+  CondCriteriaCountAdopters -> anyCriterion (matches countAdoptersPattern)
   CondTieredPayment -> \facts -> matches tieredPattern (criteriaText facts <> "\n" <> issueText facts)
   CondChangeWords -> \facts -> matches changeWordsPattern (allText facts)
+
+-- | Whether one of the criteria passes the test, each read by itself: the
+-- number one ends with ("Canton 3.4") counts nothing in the next.
+anyCriterion :: (Text -> Bool) -> Facts -> Bool
+anyCriterion test = any test . criteriaTexts
 
 -- | Whether the delivery has a version to name: a repository at a commit,
 -- a kind that delivers code, or a package the report claims.
@@ -69,36 +77,68 @@ onlyEvidence facts = any deadPathsOnly (criteriaIn [NoEvidence] facts)
 -- the checks looked one up.
 publishesPackage :: Facts -> Bool
 publishesPackage facts =
-  matches publishPattern (criteriaText facts)
+  anyCriterion (matches publishPattern) facts
     || matches packageClaimPattern (allText facts)
     || not (null (checksOf facts "MS-VERSION"))
 
 -- | The words that say a package is published on a registry.
 publishPattern :: Regex
 publishPattern =
-  regexI
-    ( "\\b(?:npm|crates?\\.io|pypi|maven|nuget|(?:package|oci|container|docker|helm) registr(?:y|ies))\\b"
-        <> "|\\bpublish\\w*\\s+(?:v\\d+|version\\s+\\d+)\\.\\d+"
-    )
+  regexI ("\\b(?:" <> registries <> ")\\b|\\bpublish\\w*\\s+(?:v\\d+|version\\s+\\d+)\\.\\d+")
+
+-- | The registries a package or an image is published on.
+registries :: Text
+registries = "npm|crates?\\.io|pypi|maven|nuget|(?:package|oci|container|docker|helm) registr(?:y|ies)"
 
 -- | The criteria promise a version: a package, or a version named beside
--- the words for publishing or releasing it.
+-- the words for publishing or releasing it. A package that only the
+-- report names is no promise, and neither a licence's version ("released
+-- under Apache 2.0") nor the platform's ("published with support for
+-- Canton 3.4") is the delivery's.
 criteriaPromiseVersion :: Facts -> Bool
-criteriaPromiseVersion facts =
-  matches packageClaimPattern (allText facts)
-    || matches promiseVersionPattern (criteriaText facts)
+criteriaPromiseVersion = anyCriterion $ \criterion ->
+  matches packageClaimPattern criterion
+    || matches promiseVersionPattern (replaceAll platformPattern "the platform" (replaceAll licencePattern "the licence" criterion))
 
--- | A version named beside the words for publishing or releasing it.
+-- | A version named beside the words for publishing or releasing it,
+-- after them or before, or before the registry it is taken from.
 promiseVersionPattern :: Regex
 promiseVersionPattern =
-  regexI "\\b(?:publish\\w*|releas\\w*)\\b[^.\\n]{0,60}\\bv?\\d+\\.\\d+(?:\\.\\d+)?\\b"
+  regexI
+    ( "\\b(?:publish\\w*|releas\\w*)\\b[^.\\n]{0,60}\\bv?\\d+\\.\\d+(?:\\.\\d+)?\\b"
+        <> "|\\b(?:v|version\\s+)\\d+\\.\\d+(?:\\.\\d+)?\\b[^.\\n]{0,40}\\b(?:publish\\w*|releas\\w*|"
+        <> takenFrom
+        <> article
+        <> "(?:"
+        <> registries
+        <> "))\\b"
+    )
+
+-- | A licence named with its version: "Apache 2.0", "AGPL-3.0-or-later",
+-- "CC BY-SA 4.0", "the Mozilla Public License, version 2.0".
+licencePattern :: Regex
+licencePattern =
+  regexI
+    ( "\\b(?:Apache(?: Software)?|A?GPL|LGPL|MPL|EPL|EUPL|(?:Public|Business Source) Licen[cs]e|CC[- ]?BY(?:[- ](?:SA|NC|ND))*)"
+        <> "(?:[\\s,-]+(?:Licen[cs]e|Version))*"
+        <> "[\\s,v-]*\\d+(?:\\.\\d+)*(?:-(?:only|or-later))?\\b"
+    )
+
+-- | The platform named with its version: "Canton 3.4", "Daml SDK 3.4.9",
+-- "Daml-LF 2.1", "LF 2.1", "dpm 3.4.9", "Splice 0.5.1", "protocol version
+-- 34"; not the end of a longer name, as "acme-daml v1.0".
+platformPattern :: Regex
+platformPattern =
+  regexI
+    ( "(?<![\\w.@-])(?:(?:Canton|Daml(?:[\\s-]+(?:SDK|LF))?|LF|dpm|Splice)(?:[\\s-]+(?:protocol|version))*|protocol[\\s-]+version)"
+        <> "[\\s-]*v?\\d+(?:\\.\\d+)*\\b"
+    )
 
 -- | A sentence names an audit as the delivery, with no word that says the
 -- audit is only being prepared for.
 auditMilestone :: Facts -> Bool
-auditMilestone facts = any good sentences
+auditMilestone = anyCriterion good
   where
-    sentences = T.splitOn "\n" (criteriaText facts)
     good sentence = matches auditMilestonePattern sentence && not (matches auditPrepPattern sentence)
 
 -- | The words that say an audit is the delivery.
@@ -129,23 +169,71 @@ reproduciblePattern =
         <> "|\\b(?:new )?(?:evaluator|developer|reviewer|user) can (?:clone|run|build|follow|reproduce)\\b"
     )
 
--- | A network a criterion names for the delivery's own steps.
+-- | A network, an end-to-end flow or an on-ledger step that a criterion
+-- names for the delivery's own steps.
 networkPattern :: Regex
 networkPattern =
   regexI
-    ( "\\b(localnet|devnet|testnet|mainnet|cn-quickstart|(?:canton|daml|dpm) sandbox|on-?ledger"
-        <> "|ledger api|between parties|(?:across|multiple|two|several) participants)\\b"
+    ( "\\b(local ?net|devnet|testnet|mainnet|cn-quickstart|(?:canton|daml|dpm) sandbox|on-?ledger"
+        <> "|ledger api|between parties|(?:across|multiple|two|several) participants|end[- ]to[- ]end|e2e|"
+        <> ledgerStep
+        <> ")\\b"
     )
 
--- | The delivery is live, on a host, in the criteria's words.
+-- | The delivery is live, on a host, in the criteria's words; deployed
+-- to or hosted on LocalNet alone, a local cluster, a sandbox, Docker, a
+-- participant or validator, a registry or a code host is not, with an
+-- adjective before it or none ("on a public GitHub repository"), and
+-- neither is code publicly available there or as a package ("a publicly
+-- available npm package").
 livePattern :: Regex
 livePattern =
   regexI
     ( "\\b(?:is|are|be|been|goes|go|going|went|now)\\s+live\\b|\\bgo(?:es|ing)?-live\\b"
         <> "|\\blive\\s+(?:on|at)\\b|\\blive\\s+in\\s+production\\b|\\bin production\\b"
-        <> "|\\b(?:running|available|deployed) on (?:devnet|testnet|mainnet)\\b"
+        <> "|\\b(?:running|available|deployed) on "
+        <> sharedNetworks
+        <> "\\b"
         <> "|\\bpublic (?:url|endpoint|instance|deployment)\\b"
+        <> "|\\b(?:deployed (?:to|on|at)|hosted (?:at|on))\\b(?! "
+        <> noHost
+        <> ")|\\bpublic(?:ly)? (?:available|accessible)\\b(?! "
+        <> takenFrom
+        <> noHost
+        <> "| (?:"
+        <> takenFrom
+        <> "|as )?"
+        <> package
+        <> "|"
+        <> openCode
+        <> ")"
     )
+  where
+    noHost =
+      article
+        <> "(?:"
+        <> localNetAlone
+        <> "|local\\b(?! net\\b)|(?:(?:canton|daml|dpm) )?sandbox|docker|(?:[\\w-]+ )?(?:participants?|validators?)\\b|"
+        <> codeHost
+        <> ")"
+    -- not "LocalNet and DevNet" or "LocalNet/DevNet"
+    localNetAlone = "(?:canton )?local ?net(?![\\s,/&]+(?:(?:and|then|to|on)\\s+){0,2}(?:canton )?" <> sharedNetworks <> ")"
+    -- a registry, a code host or a package, which may also follow
+    -- "publicly available" with no word between
+    package = article <> "(?:" <> codeHost <> "|(?:packages?|crates?|librar(?:y|ies)|source code)\\b)"
+    -- the words for opening code: "under the MIT licence", "as open source"
+    openCode = " under\\b| as open[- ]source"
+    codeHost = registries <> "|crates|github|gitlab|registr(?:y|ies)|repos?\\b|repositor(?:y|ies)"
+
+-- | The words before the place a package or code is taken from: "on npm",
+-- "from crates.io".
+takenFrom :: Text
+takenFrom = "(?:on|via|from|through|in|at) "
+
+-- | An article or "its", adjectives, both or neither: "a public GitHub
+-- repository", "its own GitHub repository".
+article :: Text
+article = "(?:an? |the |our |its |their )?(?:(?:public|private|open(?:[- ]source)?|official|shared|own) )*"
 
 -- | A wallet, or the words of a wallet flow.
 walletPattern :: Regex
@@ -167,16 +255,46 @@ prsPattern =
 securityPattern :: Regex
 securityPattern = regexI "\\b(secur\\w*|threat model\\w*|vulnerab\\w*|authori[sz]ation|attacks?|exploits?)\\b"
 
--- | A count of people or apps that use the work.
+-- | A count of people or apps that use the work, with what it counts as
+-- its group: the noun or nouns before a verb of using it ("7 external
+-- projects/teams demonstrate a workflow"), or after "used by" and a
+-- number ("used by three partner apps"). The delivery's own samples and
+-- examples are no adopters.
 countAdoptersPattern :: Regex
 countAdoptersPattern =
   regexI
-    ( "\\b(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\+?\\s+(?:[\\w-]+\\s+){0,2}?"
-        <> "(?:adopters?|evaluators?|users?|teams?|projects?|companies|organi[sz]ations?"
-        <> "|validators?|featured apps?|apps?|dapps?|integrators?|customers?|partners?)"
-        <> "\\s+(?:use|using|adopt\\w*|integrat\\w*|run\\w*|deploy\\w*|onboard\\w*|in production"
-        <> "|confirm\\w*|have|has)\\b|\\badopt(?:ed|ion) by\\b|\\bused by (?:at least )?\\d+\\b"
+    ( "\\b"
+        <> numeral
+        <> "\\+?\\s+"
+        <> counted
+        <> "\\s+(?:"
+        <> verbsOfUse
+        <> "|in production|demonstrat\\w*|evaluat\\w*|tr(?:y|ie[sd]|ying)|(?:giv\\w*|gave) feedback)\\b|"
+        <> usedByCount
+        <> "(?:\\+?\\s+"
+        <> counted
+        <> "\\b(?!\\s+"
+        <> userNouns
+        <> "))?|\\badopt(?:ed|ion) by\\b"
     )
+  where
+    counted = beforeNoun <> "(" <> userNouns <> ")"
+
+-- | The criteria count two or more apps or validators that use the work,
+-- each with a party ID a reviewer can look up.
+criteriaCountApps :: Facts -> Bool
+criteriaCountApps = anyCriterion (any (matches appsPattern) . usersCounted)
+  where
+    -- the users the criterion counts, leaving out a count of one
+    usersCounted = concat . allCaptures countAdoptersPattern . replaceAll onePattern ""
+
+-- | A count of one.
+onePattern :: Regex
+onePattern = regexI "\\b(?:one|1)\\b"
+
+-- | Apps or validators.
+appsPattern :: Regex
+appsPattern = regexI "\\b(?:d?apps?|applications?|validators?)\\b"
 
 -- | A part of a tiered payment, in the criteria, the issue or the
 -- proposal.

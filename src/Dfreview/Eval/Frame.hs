@@ -12,6 +12,7 @@ module Dfreview.Eval.Frame
   , FrameIssue (..)
   , Frame (..)
   , readFrame
+  , frameKeys
 
     -- * Reading times
   , parseInstant
@@ -155,6 +156,10 @@ checkFrame :: Frame -> [Text]
 checkFrame frame =
   [T.pack (show n) <> ": no issue number" | n <- map frameIssueNumber (frameIssues frame), n <= 0]
     <> [T.pack (show n) <> ": listed twice" | (n : more) <- tails (map frameIssueNumber (frameIssues frame)), n `elem` more]
+
+-- | The issues of the frame that have a milestone key, each with its key.
+frameKeys :: Frame -> [(Int, Text)]
+frameKeys frame = [(frameIssueNumber i, k) | i <- frameIssues frame, Just k <- [frameIssueMilestone i]]
 
 -- | An ISO 8601 time with an offset, @Z@ or @±hh:mm@, as GitHub writes one.
 -- A time without an offset would be read in the machine's zone, so it is

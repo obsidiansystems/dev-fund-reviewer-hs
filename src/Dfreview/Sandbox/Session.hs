@@ -38,21 +38,22 @@ import System.FilePath ((</>))
 -- LocalNet when the run asked for it. A run that cannot start gets a record
 -- that says why, and the other runs go on. No session opens on a runtime
 -- that is not gVisor's.
-runSession :: SessionConfig -> [PlannedRun] -> IO [RunRecord]
-runSession config runs = do
+runSession :: Commands -> SessionConfig -> [PlannedRun] -> IO [RunRecord]
+runSession commands config runs = do
   runtime <- runtimeName
   case runtimeRefusal runtime of
     Just why -> pure (map (`notRun` why) runs)
     Nothing -> do
       createDirectoryIfMissing True (sessionLogDir config)
       finished <- withWorkspace (sessionDir config) (testDiskGiB (sessionLimits config)) $ \workspace ->
-        bracket (openNetwork config) (\_ -> removeNetwork (sessionNetwork (tagOf config))) $ \case
+        bracket (openNetwork commands config) (\_ -> removeNetwork commands (sessionNetwork (tagOf config))) $ \case
           Nothing -> pure (map (`notRun` "the session's network could not be created") runs)
           Just number ->
-            withProxy (proxyOf config runtime number runs) $ \proxyUrl ->
+            withProxy commands (proxyOf config runtime number runs) $ \proxyUrl ->
               runWithLocalnet
                 Open
                   { openConfig = config
+                  , openCommands = commands
                   , openRuntime = runtime
                   , openWork = workspaceDir workspace
                   , openNumber = number
@@ -99,17 +100,18 @@ runWithLocalnet open runs =
           runNetwork = runNetworkOf open
           onLocalnet attached = mapM (oneRun open (Just attached)) runs
       started <-
-        bracket (createNetwork config runNetwork) (\_ -> removeNetwork (internalName runNetwork)) $ \made ->
+        bracket (createNetwork commands config runNetwork) (\_ -> removeNetwork commands (internalName runNetwork)) $ \made ->
           if made
             then
               join
-                <$> withLocalnet localnet (attachLocalnet (attachOf open localnet runNetwork) >>= traverse onLocalnet)
+                <$> withLocalnet commands localnet (attachLocalnet commands (attachOf open localnet runNetwork) >>= traverse onLocalnet)
             else pure (Left "its run network could not be created")
       case started of
         Right records -> pure records
         Left why -> mapM (withoutLocalnet version why) runs
   where
     config = openConfig open
+    commands = openCommands open
     withoutLocalnet version why run = case plannedLocalnet run of
       Just _ -> pure (notRun run ("its LocalNet " <> version <> " could not be used: " <> why))
       Nothing -> oneRun open Nothing run
@@ -179,8 +181,8 @@ firstNumber = (+ 1) . (`mod` 200) . T.foldl' step 0
 -- | Create the session's network. Docker refuses a subnet that another
 -- network on the host already uses, so up to five subnets are tried. The
 -- result is the number of the subnet that worked.
-openNetwork :: SessionConfig -> IO (Maybe Int)
-openNetwork config = go (take 5 candidates)
+openNetwork :: Commands -> SessionConfig -> IO (Maybe Int)
+openNetwork commands config = go (take 5 candidates)
   where
     start = firstNumber (sessionId config)
     candidates = [1 + (number - 1) `mod` 200 | number <- [start ..]]
@@ -195,17 +197,17 @@ openNetwork config = go (take 5 candidates)
                 , internalIpRange = Nothing
                 , internalRole = "session"
                 }
-        made <- createNetwork config network
+        made <- createNetwork commands config network
         if made then pure (Just number) else go rest
 
 -- | Create one of the session's networks, and say whether that worked.
-createNetwork :: SessionConfig -> InternalNetwork -> IO Bool
-createNetwork config network = do
-  (code, _) <- runDocker (networkCreateArgs (labelsOf config) network) 60 "/dev/null"
+createNetwork :: Commands -> SessionConfig -> InternalNetwork -> IO Bool
+createNetwork commands config network = do
+  (code, _) <- runDocker commands (networkCreateArgs (labelsOf config) network) 60 "/dev/null"
   pure (code == Just 0)
 
 -- | Remove one of the session's networks.
-removeNetwork :: Text -> IO ()
-removeNetwork name = do
-  _ <- runDocker (networkRemoveArgs name) 30 "/dev/null"
+removeNetwork :: Commands -> Text -> IO ()
+removeNetwork commands name = do
+  _ <- runDocker commands (networkRemoveArgs name) 30 "/dev/null"
   pure ()

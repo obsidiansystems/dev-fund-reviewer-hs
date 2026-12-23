@@ -21,6 +21,7 @@ import Control.Exception (SomeAsyncException, SomeException, displayException, f
 import Data.Aeson (Value, object, toJSON, (.=))
 import Data.Aeson qualified as Aeson
 import Data.ByteString.Lazy qualified as BL
+import Data.Either (partitionEithers)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -104,15 +105,16 @@ routeDaily root gh now botLogin label runsPerDay = do
 dailyRuns :: [Either (Int, Text) Who] -> ([Value], [Text])
 dailyRuns outcomes = (take 50 runs, skipped)
   where
+    (unread, known) = partitionEithers outcomes
     runs =
       [ runValue (whoIssue who) start
-      | Right who <- outcomes
+      | who <- known
       , Start start <- [dailyDecision who (whoReportHash who)]
       ]
     -- one line each, so that nothing a read gave can start a workflow command
     skipped =
       [ "::error::Daily pass: issue " <> T.pack (show n) <> " is skipped, as it could not be read: " <> firstLine why
-      | Left (n, why) <- outcomes
+      | (n, why) <- unread
       ]
 
 -- | A failed read of an issue, which the daily pass skips: any exception
@@ -142,7 +144,7 @@ factOptions n now botLogin label runsPerDay =
 eventCommentId :: Event -> Maybe Int
 eventCommentId = \case
   CommentCreated _ cid _ _ -> Just cid
-  CommentEdited _ cid _ _ _ _ -> Just cid
+  CommentEdited _ cid _ -> Just cid
   _ -> Nothing
 
 -- | Who wrote the text of an event, the comment or the issue body,
@@ -150,18 +152,18 @@ eventCommentId = \case
 eventAuthor :: Event -> Maybe Text
 eventAuthor = \case
   CommentCreated _ _ _ author -> Just (senderLogin author)
-  CommentEdited _ _ _ _ author _ -> Just author
+  CommentEdited _ _ edit -> Just (editAuthor edit)
   IssueOpened _ _ author -> Just (senderLogin author)
-  IssueEdited _ _ _ author _ -> Just author
+  IssueEdited _ edit -> Just (editAuthor edit)
   _ -> Nothing
 
 -- | The issue an event is on.
 eventIssueNumber :: Event -> Int
 eventIssueNumber = \case
   CommentCreated n _ _ _ -> n
-  CommentEdited n _ _ _ _ _ -> n
+  CommentEdited n _ _ -> n
   IssueOpened n _ _ -> n
-  IssueEdited n _ _ _ _ -> n
+  IssueEdited n _ -> n
   IssueLabeled n _ _ -> n
   Daily -> 0
   ManualDispatch n _ _ _ -> n

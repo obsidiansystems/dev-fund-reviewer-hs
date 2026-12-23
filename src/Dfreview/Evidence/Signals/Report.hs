@@ -15,16 +15,16 @@ module Dfreview.Evidence.Signals.Report
   , docsMatch
   ) where
 
-import Control.Applicative ((<|>))
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (linkCitations)
+import Dfreview.Checks.Paths (testPath)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Link (..), links)
-import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI)
+import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI, regexSource)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..))
@@ -172,7 +172,6 @@ testSteps facts
   | otherwise = No "No build or test command is given, in the report or the README."
   where
     hasReadmeLink = matches readmeWordPattern . allText
-    stepsIn text = commandOf text <|> codeCommandOf text
 
 -- | The versions of Daml, Canton, Daml-LF and the toolchains the report
 -- and the README state.
@@ -185,7 +184,7 @@ versionsStated facts
 
 -- | The versions the text states, each once.
 statedVersions :: Text -> [Text]
-statedVersions text = nub [T.strip v | v <- allMatches versionPattern text]
+statedVersions text = nubOrd [T.strip v | v <- allMatches versionPattern text]
   where
     versionPattern =
       regexI
@@ -198,15 +197,16 @@ statedVersions text = nub [T.strip v | v <- allMatches versionPattern text]
 -- failure says which are not.
 namedFiles :: Facts -> Answer
 namedFiles facts
-  | failedOf facts "MS-FILES" = No (maybe "" checkDetail (firstCheckOf (checksOf facts "MS-FILES")))
+  | Just why <- failureOf facts "MS-FILES" = No why
   | passedOf facts "MS-FILES" = Yes "the files the report names"
   | otherwise = CannotTell
 
--- | The versions the report names were published: an MS-VERSION failure
--- says which were not, and one pass says what was.
+-- | The versions the report names and the milestone promises were
+-- published: an MS-VERSION failure says which were not, and one pass says
+-- what was.
 packagePublished :: Facts -> Answer
 packagePublished facts
-  | failedOf facts "MS-VERSION" = No (maybe "" checkDetail (firstCheckOf (checksOf facts "MS-VERSION")))
+  | Just why <- failureOf facts "MS-VERSION" = No why
   | passedOf facts "MS-VERSION" = Yes "the published package versions"
   | matches registryPagePattern (allText facts) = Yes "a registry page or release"
   | not (null (checksOf facts "MS-VERSION")) = CannotTell
@@ -254,13 +254,13 @@ testCountPattern = regexI "\\b\\d+\\s+(?:tests?|test cases|scenarios|specs)\\b"
 
 -- | A path of a test file, in backticks.
 testFilePattern :: Regex
-testFilePattern = regexI "`[^`]*(?:\\btests?/|\\.test\\.|_test\\.|\\.spec\\.)[^`]*`"
+testFilePattern = regexI ("`[^`]*(?:" <> regexSource testPath <> ")[^`]*`")
 
--- | The README agrees with the code: no failed MS-NAMES check, and no
+-- | The docs agree with the code: no failed MS-NAMES check, and no
 -- line of a README that says the work is still to come.
 docsMatch :: Facts -> Answer
 docsMatch facts
-  | failedOf facts "MS-NAMES" = No (maybe "" checkDetail (firstCheckOf (checksOf facts "MS-NAMES")))
+  | Just why <- failureOf facts "MS-NAMES" = No why
   | not (null stale) = No ("The README says, on line " <> T.intercalate "; on line " stale <> ", that the work is still to come.")
   | any unverified (checksOf facts "MS-NAMES") = CannotTell
   | otherwise = Yes "a README with no stale status line"

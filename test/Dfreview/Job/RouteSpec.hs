@@ -9,7 +9,7 @@ import Data.Time (UTCTime (..))
 import Data.Time.Calendar (fromGregorian)
 import Dfreview.Artifact (outputLine)
 import Dfreview.Job.Route (dailyRuns, outputJson, readFailure, unlinkedOf)
-import Dfreview.Trigger (Event (..), Sender (..), Who (..), decide)
+import Dfreview.Trigger (Edit (..), Event (..), Sender (..), Who (..), decide)
 import Dfreview.Types.People (Capacity (..))
 import Dfreview.Types.State (emptyState)
 import Test.Hspec
@@ -50,10 +50,8 @@ spec = do
       asked unreported (IssueOpened 7 "Milestone 1 is delivered." (Sender "outsider" False)) `shouldBe` [unlinked "outsider" False]
 
     it "names the author of an edited text, not its editor" $ do
-      let edited = CommentEdited 7 100 "Milestone 1 is delivered." (Sender "editor" False) "outsider" True
-          editedBody = IssueEdited 7 "Milestone 1 is delivered." (Sender "editor" False) "outsider" True
-      asked unreported edited `shouldBe` [unlinked "outsider" False]
-      asked unreported editedBody `shouldBe` [unlinked "outsider" False]
+      asked unreported (CommentEdited 7 100 (editOf "outsider")) `shouldBe` [unlinked "outsider" False]
+      asked unreported (IssueEdited 7 (editOf "outsider")) `shouldBe` [unlinked "outsider" False]
 
     it "asks for no line for a comment that does not read as a report, nor for a label" $ do
       asked unreported{whoCouldBeReport = const False} posted `shouldBe` []
@@ -63,10 +61,9 @@ spec = do
       asked (changed 7) posted `shouldBe` []
 
     it "asks for no line for a text a bot wrote, whoever edited it, nor for a report that starts a run" $ do
-      let botText = CommentEdited 7 100 "Milestone 1 is delivered." (Sender "editor" False) "dev-fund-reviewer[bot]" True
-          granteeWho = (changed 7){whoCapacity = const AsGrantee}
+      let granteeWho = (changed 7){whoCapacity = const AsGrantee}
           report = IssueOpened 7 "Milestone 1 is delivered." (Sender "acme" False)
-      asked unreported botText `shouldBe` []
+      asked unreported (CommentEdited 7 100 (editOf "dev-fund-reviewer[bot]")) `shouldBe` []
       asked granteeWho report `shouldBe` []
 
 run :: Value
@@ -78,6 +75,10 @@ run =
     , "comment_id" .= (5052988455 :: Int)
     , "mode" .= ("review" :: Text)
     ]
+
+-- | An edit by another account of a report that this account wrote.
+editOf :: Text -> Edit
+editOf author = Edit{editBody = "Milestone 1 is delivered.", editBy = Sender "editor" False, editAuthor = author, editChanged = True}
 
 -- | The status line the ack job writes for issue 7.
 unlinked :: Text -> Bool -> Value
