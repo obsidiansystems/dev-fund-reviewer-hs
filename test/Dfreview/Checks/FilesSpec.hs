@@ -78,6 +78,9 @@ spec = do
     it "lists a document named in lower case with no folder among the paths not known while a delivered tree could not be read" $
       map checkDetail (pathChecks Map.empty ["version.txt"] [] [(delivered "acme/sdk", Just ["README.md"]), (delivered "acme/cli", Nothing)])
         `shouldBe` ["The delivery report names version.txt, which is not in acme/sdk at 0123456789ab; the delivered code of acme/cli could not be read."]
+    it "counts a path that a tree holds also while another delivered tree could not be read" $
+      map checkStatus (pathChecks Map.empty ["README.md", "src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"]), (delivered "acme/cli", Nothing)])
+        `shouldBe` [Pass, Unverified]
     it "names with a found path only the trees that hold one" $
       map checkDetail (pathChecks Map.empty ["proto/version.go"] [] [(delivered "acme/sdk", Just ["proto/version.go"]), (delivered "acme/cli", Just ["README.md"])])
         `shouldBe` ["proto/version.go found in acme/sdk at 0123456789ab."]
