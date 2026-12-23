@@ -85,8 +85,8 @@ spec = do
   describe "commentLooksLikeReport" $ do
     -- oneLinkReport without a word that says it is about the delivery
     let plain = T.replace "We delivered milestone 2 of the grant." "We worked on the grant." (T.replace "the acceptance criteria" "the points we set" oneLinkReport)
-    it "takes a comment long enough to be a report, with a delivery word and one link" $
-      commentLooksLikeReport oneLinkReport `shouldBe` True
+    it "takes a comment long enough to be a report, with a delivery word and one link, also beside one that leads to no web page" $
+      map commentLooksLikeReport [oneLinkReport, oneLinkReport <> "See [docs/guide.md](docs/guide.md)."] `shouldBe` [True, True]
     it "refuses a short comment, even with two links" $
       commentLooksLikeReport "Delivered: https://github.com/acme/sdk and https://acme.example/report." `shouldBe` False
     it "takes a comment from 301 characters on" $ do
