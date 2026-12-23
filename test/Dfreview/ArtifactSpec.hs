@@ -1,6 +1,6 @@
 -- | "Dfreview.Artifact": the job outputs a job sets for the workflow, and
 -- the files of a run folder, read only when their bytes have the digest
--- their job gave.
+-- their job gave. Also when a job takes an unsigned test result.
 module Dfreview.ArtifactSpec (spec) where
 
 import Control.Exception (bracket)
@@ -9,6 +9,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Dfreview.Artifact (Name (..), digestsFromEnv, fileName, outputLine, readArtifact, readOptional, writeArtifact)
+import Dfreview.Job.Env (unsignedAllowed)
 import System.Environment (lookupEnv, setEnv, unsetEnv)
 import System.Environment.Blank qualified as Blank
 import System.FilePath ((</>))
@@ -49,6 +50,11 @@ spec = do
       withSystemTempDirectory "dfreview-artifact" $ \dir -> do
         _ <- writeArtifact dir Sandbox ["yes" :: Text]
         inActions (readOptional Map.empty dir Sandbox :: IO (Maybe [Text])) `shouldThrow` isUserError
+
+  describe "unsignedAllowed" $
+    it "is true only outside GitHub Actions, and only when the run allows it" $ do
+      inActions (unsignedAllowed True) `shouldReturn` False
+      withVariable "GITHUB_ACTIONS" "" (mapM unsignedAllowed [True, False]) `shouldReturn` [True, False]
 
   describe "digestsFromEnv" $
     it "takes no digest from a variable that is set to the empty string" $
