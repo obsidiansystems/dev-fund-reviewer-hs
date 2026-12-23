@@ -184,7 +184,7 @@ spec = do
           checks = specChecks filled
       map checkStatus checks `shouldBe` [Pass]
       map checkDetail checks
-        `shouldBe` ["2 deliverables and 1 acceptance criterion of its own, read from the proposal"]
+        `shouldBe` ["2 deliverables and 1 acceptance criterion, read from the proposal"]
 
     it "names the issue body when the criteria were read from it" $ do
       let fromIssue =
@@ -194,12 +194,12 @@ spec = do
               }
           checks = specChecks fromIssue
       map checkDetail checks
-        `shouldBe` ["0 deliverables and 1 acceptance criterion of its own, read from the issue body, because the proposal has no section for this milestone"]
+        `shouldBe` ["0 deliverables and 1 acceptance criterion, read from the issue body, because the proposal has no section for this milestone"]
 
     it "counts a lowercase-d criterion as a deliverable" $ do
       let filled = emptySpec{specCriteria = [criterion "d1" "The SDK."]}
       map checkDetail (specChecks filled)
-        `shouldBe` ["1 deliverable and 0 acceptance criteria of its own, read from the proposal"]
+        `shouldBe` ["1 deliverable and 0 acceptance criteria, read from the proposal"]
 
     it "is unverified when no list was found" $ do
       map checkStatus (specChecks emptySpec) `shouldBe` [Unverified]

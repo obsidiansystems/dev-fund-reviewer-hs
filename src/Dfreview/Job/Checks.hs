@@ -228,7 +228,7 @@ specChecks spec
                 <> T.pack (show nAcceptance)
                 <> " acceptance "
                 <> (if nAcceptance == 1 then "criterion" else "criteria")
-                <> " of its own, read from "
+                <> ", read from "
                 <> source
           , checkSeverity = Minor
           , checkUrl = Nothing

@@ -420,6 +420,15 @@ spec = do
     it "lists the criteria not judged at this milestone" $
       body `shouldSatisfy` T.isInfixOf "so they are not judged here:\n\n- D9"
 
+    it "shows a criterion of 200 characters whole and cuts a longer one at 300, whether it is judged here or not" $ do
+      let whole = T.replicate 200 "a"
+          longer = T.replicate 301 "b"
+          longSpec = specification{specCriteria = [criterion "A1" whole, criterion "A2" longer], specNotJudged = [longer]}
+          longBody = renderComment (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = longSpec}}} (rechecked [])
+      longBody `shouldSatisfy` T.isInfixOf ("**A1** " <> whole <> ": **No verdict**")
+      longBody `shouldSatisfy` T.isInfixOf ("**A2** " <> T.replicate 299 "b" <> "…: **No verdict**")
+      longBody `shouldSatisfy` T.isInfixOf ("\n- " <> T.replicate 299 "b" <> "…")
+
     it "names the repositories the report links as code that the review did not read, at most five" $ do
       let report said =
             ReportComment
