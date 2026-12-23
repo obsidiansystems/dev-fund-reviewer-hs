@@ -15,6 +15,7 @@ module Dfreview.Write.Main
 import Control.Exception (SomeException, displayException, throwIO, try)
 import Control.Monad (mfilter, unless, when)
 import Data.Aeson (FromJSON)
+import Data.Either (isLeft)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
@@ -150,7 +151,9 @@ writeStart gh dir = do
 
 -- | Write what @final.json@ holds, or @start.json@'s body for a failed run
 -- when GitHub refuses the review's comment (and the job then fails) or
--- when verify did not finish. Always writes @publish.json@.
+-- when verify did not finish. After an error of the cc comment the job goes
+-- on to the reaction and the Status, and then fails. Always writes
+-- @publish.json@.
 writePublish :: GitHub -> FilePath -> IO PublishRecord
 writePublish gh dir = do
   config <- writerConfig
@@ -216,11 +219,9 @@ publishFinal gh config bot start dir digests record = do
           Right () -> publishRefused err (publishFailure gh bot start record)
           Left why -> fail (T.unpack ("the write of the review's comment failed: " <> describeError err <> "; " <> why))
       record bodyWrite
-      ccWrites <- case ccToWrite of
-        Nothing -> pure []
-        Just cc -> do
-          present <- ccAlreadyPresent gh bot (finalIssue final) cc
-          if present then pure [] else (: []) <$> putComment gh (finalIssue final) Nothing cc "the cc comment"
+      ccAnswer <- maybe (pure (Right [])) (writeCc gh bot (finalIssue final)) ccToWrite
+      -- an error is listed with the writes too, so that a later one does not hide it
+      let ccWrites = either (\err -> ["the write of the cc comment failed: " <> describeError err]) id ccAnswer
       mapM_ record ccWrites
       reactionWrites <- case finalReaction final of
         Nothing -> pure []
@@ -229,6 +230,7 @@ publishFinal gh config bot start dir digests record = do
           addReaction gh (finalIssue final) reaction "the comment that started the run"
       mapM_ record reactionWrites
       boardText <- writeBoard gh config final
+      when (isLeft ccAnswer) $ fail (T.unpack (T.intercalate "; " (ccWrites <> [boardText])))
       pure (bodyWrite : ccWrites <> reactionWrites, boardText)
 
 publishFailure :: GitHub -> Text -> StartArtifact -> (Text -> IO ()) -> IO ([Text], Text)
@@ -320,11 +322,17 @@ addReaction gh issue reaction what = do
 reactionWords :: Reaction -> Text -> Text
 reactionWords reaction what = "a " <> reactionContent reaction <> " reaction on " <> what
 
--- | Whether the cc comment is already on the issue, posted by an earlier attempt.
-ccAlreadyPresent :: GitHub -> Text -> Int -> Text -> IO Bool
-ccAlreadyPresent gh bot issue cc = do
-  found <- readComments gh issue
-  pure (any (\c -> T.toLower (commentAuthor c) == T.toLower bot && commentBody c == cc) found)
+-- | Post the cc comment, unless it is already on the issue, posted by an
+-- earlier attempt. The answer is the line for the record when it was posted
+-- now, or GitHub's error, which does not stop the job.
+writeCc :: GitHub -> Text -> Int -> Text -> IO (Either GhError [Text])
+writeCc gh bot issue cc = do
+  answer <- comments gh issue
+  case answer of
+    Left err -> pure (Left err)
+    Right found
+      | any (\c -> T.toLower (commentAuthor c) == T.toLower bot && commentBody c == cc) found -> pure (Right [])
+      | otherwise -> fmap (: []) <$> tryComment gh issue CommentWrite{commentWriteId = Nothing, commentWriteBody = cc} "the cc comment"
 
 checkOrFail :: Text -> Either Text () -> IO ()
 checkOrFail label result = either (fail . T.unpack . ((label <> ": ") <>)) pure result

@@ -128,11 +128,11 @@ spec = do
       _ <- published gh start (Just final)
       requests (writing calls) `shouldReturn` ["PATCH comments/102", "POST 7/comments", "POST comments/55/reactions"]
 
-    it "keeps the review it wrote in publish.json when GitHub then refuses the cc comment" $ do
-      (gh, _) <- answering (refusing "POST 7/comments" afterRun6)
+    it "posts no cc comment when GitHub does not give the issue's comments, and goes on to the reaction before it stops with that error" $ do
+      (gh, calls) <- answering (refusing "GET 7/comments?per_page=100&page=1" afterRun6)
       record <- published gh start (Just final)
-      publishWrites record `shouldBe` [reviewEdited]
-      record `shouldSatisfy` stoppedWith "GitHub answered 403"
+      record `shouldSatisfy` stoppedWith ccFailed
+      requests (writing calls) `shouldReturn` ["PATCH comments/102", "POST comments/55/reactions"]
 
     it "goes on past a reaction GitHub refuses, and says in publish.json that it was not added" $ do
       (gh, _) <- answering (refusing "POST comments/55/reactions" afterRun6)
@@ -175,6 +175,13 @@ spec = do
       publishedStatus "board-token" gh{gitHubToken = Just "app-token"} reviewAlone `shouldReturn` wrote [reviewEdited] statusSet
       map (\call -> (worded call, callToken call)) <$> calls
         `shouldReturn` [("GET comments/102", Just "app-token"), ("PATCH comments/102", Just "app-token")] <> replicate 4 ("POST /graphql", Just "board-token")
+
+    it "goes on to the reaction and the Status when GitHub refuses the cc comment, and names that error in publish.json whether or not the Status fails too" $ do
+      (gh, _) <- answeringAfter (refusing "POST 7/comments" . onFundBoard [])
+      forM_ [("board-token", ccFailed <> "; " <> statusSet), ("", "DFREVIEW_BOARD_TOKEN was not given")] $ \(boardToken, why) -> do
+        record <- publishedStatus boardToken gh final
+        publishWrites record `shouldBe` [reviewEdited, ccFailed, rocket]
+        record `shouldSatisfy` stoppedWith why
 
     it "says in publish.json that the Status was not confirmed when it does not read back as set" $ do
       (gh, _) <- answering (withBoard (boardWith [onBoard "In Progress"] []))
@@ -379,12 +386,13 @@ cc :: Text
 cc = "cc @reviewer-one\nA heads-up on A1."
 
 -- | The lines of publish.json for run 7's writes: the review or the text for
--- a run that could not finish over the bot comment, the cc comment, and the
--- reaction.
-reviewEdited, failureEdited, ccPosted, rocket :: Text
+-- a run that could not finish over the bot comment, the cc comment or its
+-- error, and the reaction.
+reviewEdited, failureEdited, ccPosted, ccFailed, rocket :: Text
 reviewEdited = "the bot comment: edited comment 102"
 failureEdited = "the bot comment, saying the run could not finish: edited comment 102"
 ccPosted = "the cc comment: posted comment 900"
+ccFailed = "the write of the cc comment failed: GitHub answered 403"
 rocket = "a rocket reaction on the comment that started the run"
 
 -- | What publish.json says of the Status once it is set.
