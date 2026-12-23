@@ -46,6 +46,29 @@ spec = describe "Dfreview.Spec.Criteria" $ do
     map criterionId criteria `shouldBe` ["D1", "D2"]
     map criterionKind criteria `shouldBe` [Deliverable, Deliverable]
 
+  it "joins the description, the scope or the details of a table's row to its deliverable, also two of them, and makes no criterion of one in a table of payments" $ do
+    let release header = "| Milestone; Deadline | Deliverable | Requested Funding (CC) | " <> header <> " |\n|---|---|---|---|\n| 1.1; Approval + 3 months | Localnet initial release | 1,000,000 | Command line utility and API |"
+        payments = "## Milestone 1: Alpha\n- **Deliverables:** A wallet for every user.\n\n## Funding\n\n| Milestone | Description | Amount |\n|---|---|---|\n| Milestone 1 | The wallet on MainNet | 100,000 CC |"
+    [textsFor (release header) "1.1" | header <- ["Description", "Scope of work", "Details"]]
+      `shouldBe` replicate 3 (Just ["Localnet initial release; Command line utility and API"])
+    [textsFor (release header) "1.1" | header <- ["Scope and budget", "Notes"]]
+      `shouldBe` replicate 2 (Just ["Localnet initial release"])
+    textsFor "| Milestone | Deliverable | Description | Details |\n|---|---|---|---|\n| 1 | A client library | Typed calls. | On npm. |" "1"
+      `shouldBe` Just ["A client library; Typed calls; On npm"]
+    -- a second column of deliverables, whose own words are not joined to it
+    textsFor (release "Description of the deliverable") "1.1"
+      `shouldBe` Just ["Localnet initial release", "Command line utility and API"]
+    textsFor payments "1" `shouldBe` Just ["A wallet for every user."]
+
+  it "joins the parts of a row's description to the last deliverable of its cell, each without its full stop, but no empty one and no dash, and none to its acceptance criterion" $ do
+    let row deliverables description =
+          T.unlines ["| Milestone | Deliverables | Acceptance | Description |", "|---|---|---|---|", "| 1 | " <> deliverables <> " | Every call has a test. | " <> description <> " |"]
+    textsFor (row "A client library. A local server." "- Typed calls.<br>- Both on npm.") "1"
+      `shouldBe` Just ["A client library.", "A local server; Typed calls; Both on npm", "Every call has a test."]
+    [textsFor (row "A client library." description) "1" | description <- ["", "-"]]
+      `shouldBe` replicate 2 (Just ["A client library.", "Every call has a test."])
+    textsFor (row "" "A client library on npm.") "1" `shouldBe` Just ["Every call has a test."]
+
   -- Each of these took minutes when the reader looked lines up in a list,
   -- parsed the text again for every paragraph, and searched a sentence
   -- from its start for every character. Ten seconds is far above what

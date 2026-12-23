@@ -144,7 +144,7 @@ Criteria are extracted from a section by one of three strategies in `sectionDraf
 
 - **`Dfreview.Spec.Walk`** — the primary path, for label-structured criteria (a "Deliverables" subheading followed by a list).
 - **`Dfreview.Spec.Bare`** — the plain-list fallback, used when `Walk` finds nothing.
-- **`Dfreview.Spec.Tables`** — for sections that are rows in a Markdown table.
+- **`Dfreview.Spec.Tables`** — for sections that are rows in a Markdown table. The row's description, scope or details join its deliverable.
 
 One important boundary: sentences that describe how the Fund decides ("The committee accepts…", "Payment is released when…") are identified by `isProcess` and separated as process criteria. They are not checked — they describe a governance process, not a deliverable fact that can be verified.
 
