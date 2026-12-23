@@ -17,10 +17,9 @@ import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (visible)
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), notVerifiable, reasonCode)
-import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), Target (..))
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
-import Dfreview.Verify.Trust (trustOfUrl)
 
 -- | A quote on a page. The quote is 12 to 200 characters and the page must
 -- hold it, read with white space collapsed and case kept.
@@ -31,10 +30,10 @@ verifyUrlText sources facts input url quote
       answer <- sourcePage sources url
       case answer of
         Left why -> pure (Left ("the page could not be read: " <> why))
-        Right page -> pure $ case quoteSpan quote page of
+        Right (answered, page) -> pure $ case quoteSpan quote page of
           Nothing -> Left ("the quote is not on the page " <> url)
           Just span' ->
-            let trust = trustOfUrl (factsThirdParties facts) (map targetRepo (contextTargets (factsContext facts))) url
+            let trust = pageTrust facts url answered
                 standing = if trust == Independent then Observed else Stated
              in Right
                   ( verified

@@ -3,6 +3,7 @@
 -- submission or the model wrote shown safely.
 module Dfreview.Post.RenderSpec (spec) where
 
+import Control.Monad (forM_)
 import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Text (Text)
@@ -445,6 +446,13 @@ spec = do
       let (body, allowed) = citing "https://docs.example.org/guide?part=2&amp;lang=en"
       linkProblems allowed body `shouldBe` []
       map linkUrl (links body) `shouldBe` ["https://docs.example.org/guide?part=2&amp;lang=en"]
+
+    it "shows an address with <, > or a backslash as code, since Markdown would read another address back" $ do
+      forM_ ["https://docs.example.org/a<b", "https://docs.example.org/a>b", "https://docs.example.org/a\\_b"] $ \address -> do
+        let (body, _) = citing address
+        checkPublish 12 [] body Nothing `shouldBe` []
+        links body `shouldBe` []
+        body `shouldSatisfy` T.isInfixOf ("`" <> address <> "`")
 
   describe "a claim that the review could not verify" $
     it "names its reason in words, without the reason's code or the searches" $ do

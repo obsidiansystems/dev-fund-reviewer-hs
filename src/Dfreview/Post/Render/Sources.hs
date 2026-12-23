@@ -1,8 +1,9 @@
 -- | The sources of one line, as the comment names them. A web address the
 -- second read confirmed is a link, when it can be written so that the
--- checks before posting read no mention in it; every other address is
--- code, so no source is linked that the verify job did not open. The
--- addresses are also what the posting policy allows the comment to link.
+-- checks before posting read that address and no mention in it; every
+-- other address is code, so no source is linked that the verify job did
+-- not open. The addresses are also what the posting policy allows the
+-- comment to link.
 module Dfreview.Post.Render.Sources
   ( sourceWords
   , sourcesEnd
@@ -52,6 +53,8 @@ isConfirmed rechecked url = url `elem` confirmedUrls rechecked
 -- address that holds an @\@@ is shown as code.
 linkAddress :: Text -> Maybe Text
 linkAddress url
+  -- with one of these in it, Markdown can read another address back
+  | T.any (`elem` ("<>\\" :: String)) url = Nothing
   | not ("@" `T.isInfixOf` url) = Just url
   | any (`T.isPrefixOf` url) readsPercent, null (liveMentions written) = Just written
   | otherwise = Nothing

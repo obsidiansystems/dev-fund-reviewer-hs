@@ -111,14 +111,16 @@ loadBoardConfig root = loadJson root "config/board.json"
 data ThirdParties = ThirdParties
   { thirdPartyOwners :: [Text]
   , thirdPartyHosts :: [Text]
+  , thirdPartyEveryPath :: [Text]
+  -- ^ The hosts among them that answer every path with their home page.
   }
   deriving stock (Eq, Show)
 
 instance FromJSON ThirdParties where
   parseJSON = withObject "third parties" $ \o -> do
     owners <- o .: "github" >>= mapM (fmap T.toLower . (.: "owner"))
-    hosts <- o .: "hosts" >>= mapM (fmap T.toLower . (.: "host"))
-    pure ThirdParties{thirdPartyOwners = owners, thirdPartyHosts = hosts}
+    hosts <- o .: "hosts" >>= mapM (\e -> (,) . T.toLower <$> e .: "host" <*> e .:? "everyPath" .!= False)
+    pure ThirdParties{thirdPartyOwners = owners, thirdPartyHosts = map fst hosts, thirdPartyEveryPath = [host | (host, True) <- hosts]}
 
 -- | @config/third-parties.json@.
 loadThirdParties :: Root -> IO ThirdParties

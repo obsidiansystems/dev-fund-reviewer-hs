@@ -1,18 +1,22 @@
 -- | Tests of reading the addresses a report cites.
 module Dfreview.Checks.LinksSpec (spec) where
 
+import Control.Monad (forM_)
 import Data.Either (isLeft)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Links (Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullVerdict)
+import Dfreview.Checks.Links (Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullVerdict, webFindings)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, linksInto, needsRefNames, splitRef)
 import Dfreview.Config.Limits (ReadLimits (..))
-import Dfreview.GitHub (PullState (..))
-import Dfreview.Types.Check (Check (..), Status (..))
-import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
+import Dfreview.GitHub (PullState (..), newGitHub)
+import Dfreview.Http (Response (..), newHttp)
+import Dfreview.Markdown (Link (..))
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), ReportComment (..), SpecSource (..), Target (..))
+import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Workspace (localWorkspace)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
@@ -103,12 +107,38 @@ spec = do
     it "says whether a cited issue is open, and when it was closed, after the report was posted where it was" $
       map (uncurry (issueState (onDay 10))) [(True, Nothing), (False, Just (onDay 5)), (False, Just (onDay 10)), (False, Just (onDay 15)), (False, Nothing)]
         `shouldBe` ["the issue is open", "the issue was closed on 2026-10-05", "the issue was closed on 2026-10-10", "the issue was closed on 2026-10-15, after the report was posted", "the issue is closed; GitHub gives no time for the close"]
+  describe "webFindings" $ do
+    let link = Link "https://example.org/moved" "the page" 1
+        moved = Response{responseStatus = 200, responseBody = "", responseCut = False, responseUrl = "https://elsewhere.example/page", responseContentType = "text/html"}
+    it "gives the check the address that answered after redirects, and keeps the cited one as its subject" $ do
+      input <- checkInput
+      [(checkSubject c, checkUrl c) | c <- webFindings input link (Right moved)]
+        `shouldBe` [("https://example.org/moved", Just "https://elsewhere.example/page")]
+    it "passes a page that opens, fails one that is gone and leaves any other unverified, each at the address that answered" $ do
+      input <- checkInput
+      forM_ [(200, Pass, Nothing), (401, Unverified, Just SignIn), (403, Unverified, Just SignIn), (404, Fail, Just Absent), (410, Fail, Just Absent), (500, Unverified, Nothing)] $ \(status, verdict, code) ->
+        [(status, checkStatus c, checkCode c, checkUrl c) | c <- webFindings input link (Right moved{responseStatus = status})]
+          `shouldBe` [(status, verdict, code, Just "https://elsewhere.example/page")]
+    it "leaves a page that could not be read unverified, at the address the report cites" $ do
+      input <- checkInput
+      [(checkStatus c, checkDetail c, checkUrl c) | c <- webFindings input link (Left "the connection timed out")]
+        `shouldBe` [(Unverified, "the connection timed out", Just "https://example.org/moved")]
 
 classifyLinkSpec :: Spec
 classifyLinkSpec = do
   it "reads a repository page" $
     classifyLink "https://github.com/acme/tool"
       `shouldBe` LinkRepo "acme/tool"
+  it "reads a GitHub address whose host is written with capitals, with www. or without" $ do
+    classifyLink "https://GitHub.com/acme/tool"
+      `shouldBe` LinkRepo "acme/tool"
+    classifyLink "https://www.GitHub.com/acme/tool"
+      `shouldBe` LinkRepo "acme/tool"
+  it "reads a GitHub address whose owner or name holds an escaped slash as a web page" $ do
+    classifyLink "https://github.com/acme%2Ftool/widget/pull/7"
+      `shouldBe` LinkWeb
+    classifyLink "https://github.com/acme/tool%2Fwidget/issues/comments/99"
+      `shouldBe` LinkWeb
   it "reads a clone address, which ends in .git, as the repository's page" $
     classifyLink "https://github.com/acme/tool.git"
       `shouldBe` LinkRepo "acme/tool"
@@ -184,6 +214,25 @@ classifyLinkSpec = do
   it "reads a comment on the Fund's own issue, where attestations are often posted" $
     classifyLink "https://github.com/canton-foundation/canton-dev-fund/issues/12#issuecomment-345"
       `shouldBe` LinkIssueComment "canton-foundation/canton-dev-fund" 345
+
+-- | What the checks are given: no rules, limits of zero, no report and no
+-- delivered code.
+checkInput :: IO CheckInput
+checkInput = do
+  gitHub <- newGitHub
+  http <- newHttp 1000
+  workspace <- localWorkspace "." []
+  pure
+    CheckInput
+      { inputRules = Map.empty
+      , inputLimits = ReadLimits 0 0 0
+      , inputGitHub = gitHub
+      , inputHttp = http
+      , inputContext = Context (IssueRef 7 "Milestone 2" "https://github.com/canton-foundation/canton-dev-fund/issues/7" Open "") (Milestone.Spec FromProposal Nothing [] [] Nothing [] Nothing []) [] [] []
+      , inputWorkspace = workspace
+      , inputGrantees = []
+      , inputUnresolved = []
+      }
 
 -- | What the checks are given when acme/tool is delivered, its files in a
 -- folder, and the delivery report links these addresses. A read of GitHub

@@ -62,8 +62,8 @@ data Sources = Sources
   -- ^ A text file of a delivered repository.
   , sourceSearch :: Text -> Text -> IO [Hit]
   -- ^ The lines of a delivered repository that hold the words.
-  , sourcePage :: Text -> IO (Either Text Text)
-  -- ^ The text a reader sees on a web page.
+  , sourcePage :: Text -> IO (Either Text (Text, Text))
+  -- ^ The address that answered, after redirects, and the text a reader sees on a web page.
   , sourceVersions :: Ecosystem -> Text -> IO (Either Text [Published])
   -- ^ Every version of a package on its registry.
   , sourceReleases :: Text -> IO (Either Text [Release])
@@ -127,7 +127,7 @@ fundThread = regexI "^https://(?:www\\.)?github\\.com/canton-foundation/canton-d
 data Memo = Memo
   { memoFilesOf :: IORef (Map (Text, FilePath) (Maybe Text))
   , memoSearches :: IORef (Map (Text, Text) [Hit])
-  , memoPages :: IORef (Map Text (Either Text Text))
+  , memoPages :: IORef (Map Text (Either Text (Text, Text)))
   , memoVersions :: IORef (Map (Ecosystem, Text) (Either Text [Published]))
   , memoReleases :: IORef (Map Text (Either Text [Release]))
   , memoScans :: IORef (Map Text (Either Text Value))

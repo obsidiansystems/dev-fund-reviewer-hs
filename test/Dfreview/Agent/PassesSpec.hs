@@ -359,7 +359,7 @@ facts =
     { factsContext = Context (IssueRef 7 "Milestone 2" "https://example.org" Open "") milestone [] [] []
     , factsChecks = checks
     , factsRuns = []
-    , factsThirdParties = ThirdParties [] []
+    , factsThirdParties = ThirdParties [] [] []
     }
 
 milestone :: Milestone.Spec

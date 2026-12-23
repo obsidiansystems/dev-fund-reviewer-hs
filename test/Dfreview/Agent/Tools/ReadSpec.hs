@@ -342,7 +342,7 @@ callIn state tool fields = snd <$> toolRun tool state (input fields)
 
 -- | What read_page answers for the guide when reading the page gives this.
 readGuide :: Either Text Text -> IO Value
-readGuide page = callIn start{agentSources = sources{sourcePage = \_ -> pure page}} readPageTool [("url", "https://docs.acme.dev/guide")]
+readGuide page = callIn start{agentSources = sources{sourcePage = \url -> pure ((,) url <$> page)}} readPageTool [("url", "https://docs.acme.dev/guide")]
 
 -- | Why the model may not open an address that a page already read gave.
 refusalOfSeen :: Text -> Maybe Text
@@ -368,8 +368,8 @@ sources =
     , sourceFile = \repo path -> pure (if (repo, path) == ("acme/widget", "src/main.rs") then Just "use widget::Widget;\n\nfn main() {\n    Widget::new().run();\n}\n" else Nothing)
     , sourceSearch = \repo words' -> pure [Hit{hitPath = "src/main.rs", hitLine = 4, hitText = "    Widget::new().run();"} | (repo, words') == ("acme/widget", "Widget::new")]
     , sourcePage = \url -> pure $ case url of
-        "https://docs.acme.dev/guide" -> Right "Install the widget with cargo.\nThen read https://docs.acme.dev/next."
-        "https://docs.acme.dev/next" -> Right "Run the widget."
+        "https://docs.acme.dev/guide" -> Right (url, "Install the widget with cargo.\nThen read https://docs.acme.dev/next.")
+        "https://docs.acme.dev/next" -> Right (url, "Run the widget.")
         _ -> Left "not found"
     , sourceVersions = \ecosystem name -> pure (Right [Published "0.1.0" published | (ecosystem, name) == (Crates, "widget")])
     , sourceReleases = \repo -> pure (if repo == "acme/widget" then Right [Release{releaseTag = "v0.1.0", releaseAt = Just published, releaseIsRelease = True}, Release{releaseTag = "nightly", releaseAt = Nothing, releaseIsRelease = False}] else Left "not found")
@@ -387,7 +387,7 @@ facts =
     { factsContext = milestone
     , factsChecks = [filesCheck]
     , factsRuns = [testRun]
-    , factsThirdParties = ThirdParties{thirdPartyOwners = [], thirdPartyHosts = []}
+    , factsThirdParties = ThirdParties{thirdPartyOwners = [], thirdPartyHosts = [], thirdPartyEveryPath = []}
     }
 
 -- | The facts of a review whose delivery report says this.

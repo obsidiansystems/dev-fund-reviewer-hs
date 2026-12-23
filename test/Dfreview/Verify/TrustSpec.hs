@@ -10,20 +10,28 @@ import Test.Hspec
 
 spec :: Spec
 spec = describe "trustOfUrl" $ do
-  let parties = ThirdParties ["thirdparty"] ["example.org"]
+  let parties = ThirdParties ["thirdparty"] ["example.org"] []
       delivered = ["acme/widget", "other/delivered"]
 
   it "is Independent for a listed owner's file at a branch" $
     trustOfUrl parties delivered "https://github.com/thirdparty/lib/blob/main/src/lib.rs"
       `shouldBe` Independent
 
-  it "is Independent for a listed owner's raw file" $
+  it "is Web for a listed owner's raw file on github.com, which GitHub serves from raw.githubusercontent.com" $
     trustOfUrl parties delivered "https://github.com/thirdparty/lib/raw/main/src/lib.rs"
-      `shouldBe` Independent
+      `shouldBe` Web
+
+  it "is Web for a listed owner's file on raw.githubusercontent.com" $
+    trustOfUrl parties delivered "https://raw.githubusercontent.com/thirdparty/lib/main/src/lib.rs"
+      `shouldBe` Web
 
   it "is Independent for a listed owner's file, the owner written with capitals in the address or in the list" $ do
     trustOfUrl parties delivered "https://github.com/ThirdParty/lib/blob/main/src/lib.rs" `shouldBe` Independent
-    trustOfUrl (ThirdParties ["ThirdParty"] []) delivered "https://github.com/thirdparty/lib/blob/main/src/lib.rs" `shouldBe` Independent
+    trustOfUrl (ThirdParties ["ThirdParty"] [] []) delivered "https://github.com/thirdparty/lib/blob/main/src/lib.rs" `shouldBe` Independent
+
+  it "reads www.github.com as github.com" $ do
+    trustOfUrl parties delivered "https://www.github.com/thirdparty/lib/blob/main/src/lib.rs" `shouldBe` Independent
+    trustOfUrl parties delivered "https://www.github.com/acme/widget/blob/main/src/main.rs" `shouldBe` Grantee
 
   it "is Independent for a listed owner's release" $
     trustOfUrl parties delivered "https://github.com/thirdparty/lib/releases/tag/v1.0.0"
@@ -55,7 +63,7 @@ spec = describe "trustOfUrl" $ do
       `shouldBe` Grantee
 
   it "is Grantee for the Fund's own repository written with capitals, though its owner is listed" $
-    trustOfUrl (ThirdParties ["canton-foundation"] []) delivered "https://github.com/Canton-Foundation/Canton-Dev-Fund/blob/main/README.md"
+    trustOfUrl (ThirdParties ["canton-foundation"] [] []) delivered "https://github.com/Canton-Foundation/Canton-Dev-Fund/blob/main/README.md"
       `shouldBe` Grantee
 
   it "is Grantee for a delivered repository's own pages" $
@@ -122,6 +130,10 @@ spec = describe "trustOfUrl" $ do
     trustOfUrl parties delivered "https://example.org/page?id=1"
       `shouldBe` Web
 
+  it "ends the host at a query or a fragment that follows it with no slash" $ do
+    trustOfUrl parties delivered "https://example.org:443?id=1" `shouldBe` Web
+    trustOfUrl parties delivered "https://example.org#top" `shouldBe` Independent
+
   it "is Web for a page on another host" $
     trustOfUrl parties delivered "https://elsewhere.example/page"
       `shouldBe` Web
@@ -129,3 +141,11 @@ spec = describe "trustOfUrl" $ do
   it "is Web for an address that does not parse" $
     trustOfUrl parties delivered "example.org/page"
       `shouldBe` Web
+
+  it "is Web for an address whose user name is a listed host" $
+    trustOfUrl parties delivered "https://example.org:x@elsewhere.example/page"
+      `shouldBe` Web
+
+  it "is Independent for a page on a listed host with an @ in its path" $
+    trustOfUrl parties delivered "https://example.org/@acme/widget"
+      `shouldBe` Independent

@@ -143,7 +143,7 @@ facts =
           }
     , factsChecks = []
     , factsRuns = []
-    , factsThirdParties = ThirdParties{thirdPartyOwners = [], thirdPartyHosts = []}
+    , factsThirdParties = ThirdParties{thirdPartyOwners = [], thirdPartyHosts = [], thirdPartyEveryPath = []}
     }
 
 -- A plain-text page whose lines are wrapped by hand.
