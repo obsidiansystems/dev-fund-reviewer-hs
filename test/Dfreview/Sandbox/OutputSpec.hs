@@ -4,6 +4,7 @@ module Dfreview.Sandbox.OutputSpec (spec) where
 
 import Data.Foldable (forM_)
 import Data.Maybe (isJust)
+import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
@@ -62,14 +63,14 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       `shouldSatisfy` T.isInfixOf "Test failed"
 
   it "does not blame the delivery for a fetch the proxy refused, and names the hosts it refused" $ do
-    let refused = PhaseOutcome{phaseExit = Just 1, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "", phaseRefused = ["registry.example.com"]}
+    let refused = (phase 1 ""){phaseRefused = ["registry.example.com"]}
     classify refused Nothing
       `shouldBe` ( Unverified
                  , "the fetch needed registry.example.com, which is not an approved package source"
                  )
 
   it "fails when the delivered code does not compile while a JVM build fetches, and names the hosts the proxy refused" $ do
-    let compiled = PhaseOutcome{phaseExit = Just 1, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "[INFO] --- compiler:3.13.0:compile (default-compile) @ app ---\n[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol\n[INFO] BUILD FAILURE", phaseRefused = []}
+    let compiled = phase 1 "[INFO] --- compiler:3.13.0:compile (default-compile) @ app ---\n[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol\n[INFO] BUILD FAILURE"
     classify compiled Nothing
       `shouldBe` (Fail, "the delivered code did not compile: [ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol")
     classify compiled{phaseRefused = ["telemetry.example.com", "stats.example.com"]} Nothing
@@ -78,7 +79,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       classify compiled{phaseLog = line} Nothing `shouldBe` (Fail, "the delivered code did not compile: " <> line)
 
   it "does not blame the delivery for a toolchain the image lacks while a JVM build fetches" $ do
-    let tooOld = PhaseOutcome{phaseExit = Just 1, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "[error] Unsupported class file major version 69\n[error] /w/src/src/main/scala/App.scala:3:8: not found: object ledger", phaseRefused = []}
+    let tooOld = phase 1 "[error] Unsupported class file major version 69\n[error] /w/src/src/main/scala/App.scala:3:8: not found: object ledger"
         (status, why) = classify tooOld Nothing
     status `shouldBe` Unverified
     why `shouldSatisfy` T.isInfixOf "newer toolchain"
@@ -90,7 +91,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: class file has wrong version 65.0, should be 61.0")
 
   it "does not blame the delivery for a fetch that reached its time limit, lacked a tool or was killed for its memory, though a compiler rejected the code before that" $ do
-    let compiled = PhaseOutcome{phaseExit = Just 1, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol", phaseRefused = ["telemetry.example.com"]}
+    let compiled = (phase 1 "[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol"){phaseRefused = ["telemetry.example.com"]}
     classify compiled{phaseExit = Nothing, phaseTimedOut = True} Nothing
       `shouldBe` (Unverified, "the fetch of the dependencies reached its time limit; the proxy refused telemetry.example.com")
     classify compiled{phaseExit = Just 127} Nothing
@@ -99,57 +100,49 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       `shouldBe` (Unverified, "the fetch was stopped when it used all the memory one container has; the proxy refused telemetry.example.com")
 
   it "does not take a build tool's warning or a finding of Maven's checkstyle plugin for why a fetch failed" $ do
-    let fetched logText = classify PhaseOutcome{phaseExit = Just 1, phaseTimedOut = False, phaseOomKilled = False, phaseLog = logText, phaseRefused = []} Nothing
+    let fetched logText = classify (phase 1 logText) Nothing
         afterWarning warned failure = fetched (warned <> "\n" <> failure) `shouldBe` (Unverified, "the fetch failed, so its dependencies could not be fetched: " <> T.strip failure)
     afterWarning "w: file:///w/src/src/main/kotlin/App.kt:12:5 Variable 'x' is never used" "> Could not GET 'https://repo.maven.apache.org/maven2/a/b/1.0/b-1.0.pom'. Received status code 502 from server: Bad Gateway"
     afterWarning "[WARNING] /w/src/a/src/main/java/App.java:[12,5] unchecked cast" "[ERROR] Failed to execute goal on project b: Could not resolve dependencies for project com.acme:b:jar:1.0"
     afterWarning "[warn] /w/src/src/main/scala/App.scala:3:8: Unused import" "[error] (update) sbt.librarymanagement.ResolveException: Error downloading com.acme:b_2.13:1.0"
     afterWarning "npm warn EBADENGINE Unsupported engine {" "npm error 502 Bad Gateway - GET https://registry.npmjs.org/left-pad"
     afterWarning " WARN  Unsupported engine: wanted: {\"node\":\">=22\"} (current: {\"node\":\"v20.18.1\",\"pnpm\":\"9.15.0\"})" " ERR_PNPM_FETCH_502  GET https://registry.npmjs.org/left-pad: Bad Gateway - 502"
-    afterWarning "[ERROR] src/main/java/App.java:[12,5] (javadoc) MissingJavadocMethod: Missing a Javadoc comment." "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check (validate) on project app: You have 1 Checkstyle violation."
-    afterWarning "[ERROR] /w/src/src/main/java/App.java:4:23: Name 'Twice' must match pattern '^[a-z][a-zA-Z0-9]*$'. [MethodName]" "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check (validate) on project app: You have 1 Checkstyle violation."
+    forM_ checkstyleFindings $ \finding -> afterWarning finding checkstyleViolation
     fetched "warnings/App.java:3: error: cannot find symbol"
       `shouldBe` (Fail, "the delivered code did not compile: warnings/App.java:3: error: cannot find symbol")
 
   it "does not take an error of npm's own work for the delivered code's while it fetches, such as a dependency from git that does not compile" $ do
-    let fetched logText = fst (classify PhaseOutcome{phaseExit = Just 1, phaseTimedOut = False, phaseOomKilled = False, phaseLog = logText, phaseRefused = []} Nothing)
+    let fetched logText = fst (classify (phase 1 logText) Nothing)
     fetched "npm error code 2\nnpm error path /w/home/.npm/_cacache/tmp/git-cloneAbCdEf\nnpm error command failed\nnpm error command sh -c tsc\nnpm error src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'." `shouldBe` Unverified
     fetched "SyntaxError: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON\n    at JSON.parse (<anonymous>)" `shouldBe` Unverified
 
   it "passes a fetch that ended well although a host was refused on the way" $ do
-    let fetched = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "", phaseRefused = ["telemetry.example.com"]}
+    let fetched = (phase 0 ""){phaseRefused = ["telemetry.example.com"]}
     fst (classify fetched Nothing) `shouldBe` Pass
 
   it "passes a run whose tests passed" $ do
-    let fetch = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "ok", phaseRefused = []}
-        test = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "test result: ok. 3 passed; 0 failed; 0 ignored", phaseRefused = []}
+    let fetch = phase 0 "ok"
+        test = phase 0 "test result: ok. 3 passed; 0 failed; 0 ignored"
     classify fetch (Just test)
       `shouldBe` ( Pass
                  , "the project's own tests passed: 3 passed, 0 of them printed that they skipped their work"
                  )
 
   it "fails a run whose tests failed, quoting the failure" $ do
-    let fetch = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "ok", phaseRefused = []}
-        test =
-          PhaseOutcome
-            { phaseExit = Just 1
-            , phaseTimedOut = False
-            , phaseOomKilled = False
-            , phaseLog = "test result: FAILED. 2 passed; 1 failed; 0 ignored\nerrors: the delivery is wrong"
-            , phaseRefused = []
-            }
+    let fetch = phase 0 "ok"
+        test = phase 1 "test result: FAILED. 2 passed; 1 failed; 0 ignored\nerrors: the delivery is wrong"
     classify fetch (Just test)
       `shouldBe` (Fail, "the project's own tests failed: errors: the delivery is wrong")
 
   it "cannot verify a run that reached its time limit" $ do
-    let fetch = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "ok", phaseRefused = []}
-        test = PhaseOutcome{phaseExit = Nothing, phaseTimedOut = True, phaseOomKilled = False, phaseLog = "still running", phaseRefused = []}
+    let fetch = phase 0 "ok"
+        test = (phase 0 "still running"){phaseExit = Nothing, phaseTimedOut = True}
     classify fetch (Just test) `shouldBe` (Unverified, "the run reached its time limit before it ended")
 
   describe "a run that did not end cleanly" $ do
-    let fetched = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseOomKilled = False, phaseLog = "ok", phaseRefused = []}
-        ended code logText = classify fetched (Just PhaseOutcome{phaseExit = Just code, phaseTimedOut = False, phaseOomKilled = False, phaseLog = logText, phaseRefused = []})
-        killed code logText = classify fetched (Just PhaseOutcome{phaseExit = Just code, phaseTimedOut = False, phaseOomKilled = True, phaseLog = logText, phaseRefused = []})
+    let fetched = phase 0 "ok"
+        ended code logText = classify fetched (Just (phase code logText))
+        killed code logText = classify fetched (Just (phase code logText){phaseOomKilled = True})
 
     it "fails when the delivered code does not compile" $ do
       ended 101 "   Compiling demo v0.1.0\nerror[E0425]: cannot find value `x` in this scope\nerror: could not compile `demo`"
@@ -174,14 +167,10 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 2 "npm warn EBADENGINE Unsupported engine {\nsrc/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'."
         `shouldBe` (Fail, "the delivered code did not compile: src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.")
 
-    it "does not take a finding of Maven's checkstyle plugin for a compiler's error" $ do
-      let violation = "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check (validate) on project app: You have 1 Checkstyle violation."
-          findings =
-            [ "[ERROR] src/main/java/App.java:[12,5] (javadoc) MissingJavadocMethod: Missing a Javadoc comment."
-            , "[ERROR] /w/src/src/main/java/App.java:4:23: Name 'Twice' must match pattern '^[a-z][a-zA-Z0-9]*$'. [MethodName]"
-            ]
-      map (\finding -> ended 1 (finding <> "\n" <> violation)) findings
-        `shouldBe` replicate 2 (Unverified, "the run's command did not end cleanly, for a reason the log does not show: " <> violation)
+    it "does not take a finding of Maven's checkstyle plugin for a compiler's error" $
+      forM_ checkstyleFindings $ \finding ->
+        ended 1 (finding <> "\n" <> checkstyleViolation)
+          `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: " <> checkstyleViolation)
 
     it "reads a log without the codes that colour it, for a compiler's error, for a build tool's warning and for the line it quotes" $ do
       let failure = "error " <> T.replicate 192 "x"
@@ -262,3 +251,20 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "ran when docker exited with another code than 125 and gave no start time" $
       forM_ [1, 126, 127] $ \exit ->
         notStarted (Just exit) Nothing "sh: exit" `shouldBe` Nothing
+
+-- | Two findings of Maven's checkstyle plugin, which name a place in the
+-- two forms that a Java compiler does too.
+checkstyleFindings :: [Text]
+checkstyleFindings =
+  [ "[ERROR] src/main/java/App.java:[12,5] (javadoc) MissingJavadocMethod: Missing a Javadoc comment."
+  , "[ERROR] /w/src/src/main/java/App.java:4:23: Name 'Twice' must match pattern '^[a-z][a-zA-Z0-9]*$'. [MethodName]"
+  ]
+
+-- | The error that Maven ends with after findings of that plugin.
+checkstyleViolation :: Text
+checkstyleViolation = "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check (validate) on project app: You have 1 Checkstyle violation."
+
+-- | A phase that ended by itself with this exit and this log, within its
+-- time and its memory, and that asked for no host the proxy refused.
+phase :: Int -> Text -> PhaseOutcome
+phase code logText = PhaseOutcome{phaseExit = Just code, phaseTimedOut = False, phaseOomKilled = False, phaseLog = logText, phaseRefused = []}
