@@ -341,6 +341,7 @@ test-suite spec
     Dfreview.Checks.ReposSpec
     Dfreview.Checks.UsageSpec
     Dfreview.Checks.VersionsSpec
+    Dfreview.Environment
     Dfreview.Eval.BeaconSpec
     Dfreview.Eval.CliSpec
     Dfreview.Eval.CompositionSpec
@@ -406,6 +407,7 @@ test-suite spec
     Dfreview.Sandbox.OutputSpec
     Dfreview.Sandbox.PlanSpec
     Dfreview.Sandbox.ProxySpec
+    Dfreview.Sandbox.SessionSpec
     Dfreview.Sandbox.SigningSpec
     Dfreview.Sandbox.TemplatesSpec
     Dfreview.Spec.CriteriaSpec
@@ -423,6 +425,7 @@ test-suite spec
     Dfreview.Trigger.StatusSpec
     Dfreview.TriggerSpec
     Dfreview.Types.FindingsSpec
+    Dfreview.Verify.Claims.CommonSpec
     Dfreview.Verify.ClaimsSpec
     Dfreview.Verify.TrustSpec
     Dfreview.Verify.VerdictsSpec

@@ -1,9 +1,14 @@
--- | The proxy's list of allowed hosts and its rendered configuration.
+-- | The proxy's list of allowed hosts, its rendered configuration, and the
+-- reading of its access log.
 module Dfreview.Sandbox.ProxySpec (spec) where
 
+import Data.ByteString qualified as BS
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Dfreview.Sandbox.Proxy (HostGroups (..), approvedHosts, refusedHosts, squidConf)
+import Dfreview.Sandbox.Docker (Commands (..))
+import Dfreview.Sandbox.Proxy (HostGroups (..), accessLogLines, approvedHosts, refusedHosts, squidConf)
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
 
 spec :: Spec
@@ -17,6 +22,14 @@ spec = describe "Dfreview.Sandbox.Proxy" $ do
         , "1767268803.000 10.200.1.5 CONNECT registry.npmjs.org:443 200 TCP_TUNNEL 0 300 4 104.16.0.35 terminate other.example.net"
         ]
         `shouldBe` ["evil.example.com", "other.example.net"]
+
+  it "reads the access log with U+FFFD in place of a byte that is not UTF-8" $
+    withSystemTempDirectory "dfreview-proxy" $ \dir -> do
+      let docker _ _ _ _ copy = do
+            BS.writeFile copy "1767268801.000 10.200.1.5 CONNECT evil.example.com:443 403 TCP_DENIED 3900 200 1 - - \xff\n"
+            pure (Just 0, False)
+      accessLogLines Commands{commandsDocker = docker, commandsOutput = \_ -> pure Nothing} "dfr-sbx-s0123456789ab-proxy" (dir </> "proxy-access.log")
+        `shouldReturn` ["1767268801.000 10.200.1.5 CONNECT evil.example.com:443 403 TCP_DENIED 3900 200 1 - - \xfffd"]
 
   it "allows exactly the hosts of the groups the runs need" $ do
     approvedHosts hostGroups ["npm"]

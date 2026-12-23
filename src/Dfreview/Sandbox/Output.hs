@@ -11,6 +11,7 @@
 module Dfreview.Sandbox.Output
   ( PhaseOutcome (..)
   , failLine
+  , dockerError
   , compileError
   , toolchainTooOld
   , buildExit
@@ -50,6 +51,11 @@ noise line =
 -- | A failed log's 'errorLine', at most its first 200 characters.
 failLine :: Text -> Text
 failLine = T.take 200 . errorLine
+
+-- | Docker's error in what one of its commands printed, and of a long one
+-- its end, which names the cause.
+dockerError :: Text -> Text
+dockerError = T.takeEnd 300 . errorLine
 
 -- | The one line of a failed log most worth quoting: the last error line of
 -- the main command's own output. A runner's own summary says only that
@@ -181,8 +187,7 @@ startFailures = [125, 126, 127]
 -- | Why docker did not start a phase's container, if it did not. After one
 -- of 'startFailures' such a container shows the year 1 as its start time,
 -- or is not there after an exit of 125. One whose command ran shows a real
--- start time, whatever its exit. The reason quotes docker's error, and of
--- a long one its end, which names the cause.
+-- start time, whatever its exit. The reason quotes docker's error.
 notStarted
   :: Maybe Int
   -- ^ How the docker command ended.
@@ -193,7 +198,7 @@ notStarted
   -- ^ What the docker command printed.
   -> Maybe Text
 notStarted exit startedAt logText
-  | maybe (exit == Just 125) (T.isPrefixOf "0001-01-01") startedAt = Just ("docker could not start its container: " <> T.takeEnd 300 (errorLine logText))
+  | maybe (exit == Just 125) (T.isPrefixOf "0001-01-01") startedAt = Just ("docker could not start its container: " <> dockerError logText)
   | otherwise = Nothing
 
 -- | Whether the container was killed for its memory, which its log or its
