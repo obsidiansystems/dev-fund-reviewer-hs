@@ -84,14 +84,15 @@ claimedPackages text =
 -- paragraph writes right after npm, as 'claimedPackages' reads them. A
 -- line of spaces ends a paragraph, as an empty line does.
 listedPackages :: Text -> [PackageVersion]
-listedPackages text =
-  [ written Npm name version
-  | paragraph <- T.splitOn "\n\n" (T.unlines (map T.stripEnd (T.lines text)))
-  , [version] <- [nubOrd [found | (found : _) <- allCaptures npmVersion paragraph]]
-  , let names = [name | (_, name) <- codeSpans paragraph, matches scopedPackage name]
-  , [_] <- [nubOrd (map (T.takeWhile (/= '/')) names)]
-  , name <- names
-  ]
+listedPackages text = concatMap inParagraph (T.splitOn "\n\n" (T.unlines (map T.stripEnd (T.lines text))))
+  where
+    inParagraph paragraph = case (nubOrd versions, nubOrd scopes) of
+      ([version], [_]) -> [written Npm name version | name <- names]
+      _ -> []
+      where
+        versions = [found | (found : _) <- allCaptures npmVersion paragraph]
+        names = filter (matches scopedPackage) (map snd (codeSpans paragraph))
+        scopes = map (T.takeWhile (/= '/')) names
 
 -- | A version of a package, from its name and version as a text writes them.
 written :: Ecosystem -> Text -> Text -> PackageVersion
