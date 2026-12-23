@@ -153,7 +153,7 @@ The verdict rules look only at standing and, for the outcome of a run, at whethe
 
 **Web pages are read through a single function.** The model's `read_page` tool and the claim checker both use `Sources.sourcePage`. The verify job reads each cited page again.
 
-**There are two run modes.** `review` is a normal review. `measure` checks every criterion but posts nothing; it is used for the evaluation. A run counts against the daily limit when someone in the grantee set started it. The limit is three such runs per issue per UTC day.
+**There are two run modes.** `review` is a normal review. `measure` checks every criterion but posts nothing; it is used for the evaluation. A run counts against the daily limit when someone in the grantee set started it. The limit is three such runs per issue per UTC day. When the bot comment's state cannot be used, every run of the issue that day counts, unless the daily pass started it.
 
 **The test host's key is stored as raw bytes.** Each entry in `config/test-host.json` contains the 32 bytes of an Ed25519 public key, encoded in base64.
 

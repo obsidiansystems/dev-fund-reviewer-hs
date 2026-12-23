@@ -27,7 +27,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..))
-import Dfreview.Agent.Tools.Answers (checksAnswer, ecosystemOf, filesAnswer, milestoneAnswer, pageAnswer, releasesAnswer, reportAnswer, runLogAnswer, scanAnswerOf, searchAnswer, versionsAnswer)
+import Dfreview.Agent.Tools.Answers (checksAnswer, ecosystemOf, filesAnswer, milestoneAnswer, pageAnswer, releasesAnswer, reportAnswer, runLogAnswer, scanAnswerOf, searchAnswer, unreadRepository, versionsAnswer)
 import Dfreview.Agent.Tools.Common (dataBlock, textField, toolOf, window)
 import Dfreview.Markdown (visible)
 import Dfreview.Regex (allMatches, captures, regex)
@@ -117,13 +117,13 @@ searchCodeTool :: Tool AgentState
 searchCodeTool =
   toolOf
     "search_code"
-    "Every line of a delivered repository that holds the words, without case, with a search id a NOT_VERIFIABLE claim can cite."
+    "At most 100 lines of a delivered repository that hold the words, without case, with a search id a NOT_VERIFIABLE claim can cite."
     ["repo", "words"]
     False
     ( \state input -> do
         let repo = textField input "repo"
         case sourceFiles (agentSources state) repo of
-          Nothing -> pure (state, object ["error" .= ("the review read no repository named " <> repo)])
+          Nothing -> pure (state, unreadRepository repo)
           Just _ -> do
             hits <- sourceSearch (agentSources state) repo (textField input "words")
             let searches = agentSearches state + 1
@@ -136,7 +136,7 @@ registryVersionsTool :: Tool AgentState
 registryVersionsTool =
   toolOf
     "registry_versions"
-    "Published versions of a package with their publish times, from the registry's own record. The ecosystem is npm, crates or pypi."
+    "At most 100 published versions of a package with their publish times, from the registry's own record. The ecosystem is npm, crates or pypi."
     ["ecosystem", "name"]
     False
     ( \state input -> do
@@ -154,7 +154,7 @@ githubReleasesTool :: Tool AgentState
 githubReleasesTool =
   toolOf
     "github_releases"
-    "Releases and tags of a public GitHub repository, with GitHub's own publish times."
+    "Releases of a public GitHub repository, with GitHub's own publish times, and its tags, which have none."
     ["repo"]
     False
     ( \state input -> do
@@ -169,7 +169,7 @@ readPageTool :: Tool AgentState
 readPageTool =
   toolOf
     "read_page"
-    "Read a web page whose https address appears whole in the issue, the proposal, the delivery report or a page already read."
+    "Read a web page whose https address appears whole in the issue, the proposal, the delivery report or a page already read, and is not another issue, pull request or discussion of the Fund or a GitHub API address of its repository."
     ["url"]
     False
     ( \state input -> do
@@ -192,7 +192,7 @@ readPageTool =
 pageRefusal :: Facts -> Set Text -> Text -> Maybe Text
 pageRefusal facts seen url
   | not ("https://" `T.isPrefixOf` url) = Just "it opens https addresses only"
-  | otherFundThread = Just "it is another issue, pull request or discussion of the Fund, which this review does not read"
+  | otherFundThread = Just "it is another issue, pull request or discussion of the Fund, which this review does not read, or a GitHub API address of the Fund's repository"
   | not (Set.member url seen || url `elem` concatMap addressesIn milestoneTexts) =
       Just "the address does not appear whole in the issue, the proposal, the delivery report or a page already read"
   | otherwise = Nothing

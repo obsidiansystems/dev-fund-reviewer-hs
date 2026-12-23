@@ -172,6 +172,7 @@ runOf mode force =
     , runTrigger = ByDaily
     , runMode = mode
     , runStarter = Nothing
+    , runTeamStaff = Just False
     , runForce = force
     , runCharged = False
     , runCommentId = Nothing

@@ -79,6 +79,10 @@ spec = do
     it "opens the review's own issue when a page already read gave it" $
       refusalOfSeen "https://github.com/canton-foundation/canton-dev-fund/issues/42" `shouldBe` Nothing
 
+    it "refuses the milestone's own issue on GitHub's API with words that name a GitHub API address of the Fund's repository" $
+      pageRefusal facts Set.empty "https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/42"
+        `shouldBe` Just "it is another issue, pull request or discussion of the Fund, which this review does not read, or a GitHub API address of the Fund's repository"
+
     it "refuses plain http" $
       pageRefusal facts Set.empty "http://docs.acme.dev/guide" `shouldNotBe` Nothing
 
@@ -134,7 +138,11 @@ spec = do
 
     it "refuses a repository the review does not hold" $
       call listFilesTool [("repo", "other/project"), ("prefix", "")]
-        `shouldReturn` object ["error" .= String "no delivered repository other/project"]
+        `shouldReturn` object ["error" .= String "the review read no repository named other/project"]
+
+    it "answers for a repository the review could not read that it read none of that name, not that none was delivered" $
+      call listFilesTool [("repo", "acme/big"), ("prefix", "")]
+        `shouldReturn` object ["error" .= String "the review read no repository named acme/big"]
 
   describe "read_file" $ do
     it "numbers the lines asked for as in the whole file" $
