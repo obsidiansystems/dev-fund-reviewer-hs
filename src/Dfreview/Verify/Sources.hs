@@ -37,7 +37,6 @@ import Dfreview.Types.Claim (Ecosystem)
 import Dfreview.Types.Milestone (Context, contextTargets)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..))
 import Dfreview.Workspace (Hit, openWorkspace, workspaceFiles, workspaceRead, workspaceSearch)
-import System.Directory (doesFileExist)
 import System.Environment (lookupEnv)
 import System.FilePath (takeFileName, (</>))
 
@@ -231,18 +230,14 @@ logAnswer runFolder runs name =
 -- host signed for it.
 signedLog :: FilePath -> LogFile -> IO (Maybe Text)
 signedLog runFolder logFile
-  | takeFileName fileName /= fileName || fileName `elem` [".", ".."] = pure Nothing
+  | takeFileName fileName /= fileName || fileName == "." || fileName == ".." = pure Nothing
   | otherwise = do
-      present <- doesFileExist path
-      if not present
-        then pure Nothing
-        else do
-          outcome <- try (BS.readFile path) :: IO (Either IOException BS.ByteString)
-          pure $ case outcome of
-            Left (_ :: IOException) -> Nothing
-            Right bytes
-              | sha256Hex bytes == logSha256 logFile -> Just (TE.decodeUtf8Lenient bytes)
-              | otherwise -> Nothing
+      outcome <- try (BS.readFile path)
+      pure $ case outcome of
+        Left (_ :: IOException) -> Nothing
+        Right bytes
+          | sha256Hex bytes == logSha256 logFile -> Just (TE.decodeUtf8Lenient bytes)
+          | otherwise -> Nothing
   where
     fileName = T.unpack (logName logFile)
     path = runFolder </> "logs" </> fileName
