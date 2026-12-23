@@ -230,7 +230,7 @@ damlCodePattern = regexI "\\b(?:Daml|DARs?|dpm)\\b"
 -- | A version of the Daml SDK, dpm, Canton, Splice or Daml-LF, or the words
 -- Ledger API v2. A package whose name ends in one of theirs after a
 -- hyphen, as "acme-daml v1.0", or in SDK after its scope, as
--- @@acme/sdk 0.4.0@, states none.
+-- @\@acme\/sdk 0.4.0@, states none.
 platformVersionPattern :: Regex
 platformVersionPattern =
   regexI
