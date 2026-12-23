@@ -58,6 +58,9 @@ skippingSpec = do
   it "reads a Go test that looks a name up, a Python mark over several lines and a TypeScript test that runs on a condition, and neither Go's TestMain nor a Python or a Go file that is no test" $
     map (uncurry skippingTests) [("ledger_test.go", "func TestMain(m *testing.M) {\n\tif os.Getenv(\"LEDGER_URL\") == \"\" {\n\t\treturn\n\t}\n\tos.Exit(m.Run())\n}\n\nfunc TestParty(t *testing.T) {\n\tif _, ok := os.LookupEnv(\"LEDGER_PARTY\"); !ok {\n\t\tt.SkipNow()\n\t}\n}\n"), ("test_ledger.py", "@pytest.mark.skipif(\n    os.environ.get(\"LEDGER_URL\") is None,\n    reason=\"no ledger\",\n)\ndef test_ledger():\n    assert read()\n"), ("test/ledger.test.ts", "it.runIf(process.env.LEDGER_URL)(\"reads the ledger\", async () => {\n  expect(await read()).toBe(true);\n});\n"), ("src/ledger.py", pythonSuite), ("ledger.go", goSuite)]
       `shouldBe` [[("LEDGER_PARTY", 9, "TestParty")], [("LEDGER_URL", 2, "test_ledger")], [("LEDGER_URL", 1, "reads the ledger")], [], []]
+  it "reads a test on one line and one with a blank line before it returns, and no function whose only attribute marks no test" $
+    map (uncurry skippingTests) [("tests/live.rs", "#[test]\nfn pays() { if env::var(\"LEDGER_URL\").is_err() { return; } }\n\n#[allow(dead_code)]\nfn token() {\n    if env::var(\"LEDGER_TOKEN\").is_err() {\n        return;\n    }\n}\n"), ("ledger_test.go", "func TestLedger(t *testing.T) {\n\turl := os.Getenv(\"LEDGER_URL\")\n\n\tif url == \"\" {\n\t\treturn\n\t}\n}\n")]
+      `shouldBe` [[("LEDGER_URL", 2, "pays")], [("LEDGER_URL", 2, "TestLedger")]]
   it "leaves out a name a CI service sets" $
     skippingTests "tests/ci.rs" "#[test]\nfn skips_on_ci() {\n    if std::env::var(\"GITHUB_ACTIONS\").is_ok() {\n        return;\n    }\n}\n"
       `shouldBe` []

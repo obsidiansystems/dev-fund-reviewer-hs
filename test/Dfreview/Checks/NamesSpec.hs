@@ -1,18 +1,50 @@
--- | Tests of reading the settings a README tells users to set.
+-- | Tests of reading the settings a README and a delivery report tell users
+-- to set, and of checking them and the names the delivered tests need.
 module Dfreview.Checks.NamesSpec (spec) where
 
+import Control.Monad (forM_)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.IO qualified as TIO
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Dfreview.Checks.Names (Readme (..), assignedNames, firstReads, holdsWord, namesVerdict, reportVerdict, settingNames, undocumented, unreadVerdict)
+import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Names (Readme (..), assignedNames, firstReads, holdsWord, nameChecks, namesVerdict, reportVerdict, settingNames, undocumented, unreadVerdict)
+import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (Rule (..))
-import Dfreview.Types.Check (Check (..), Severity (..))
-import Dfreview.Types.Milestone (ReportComment (..), Target (..))
+import Dfreview.GitHub (newGitHub)
+import Dfreview.Http (newHttp)
+import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), ReportComment (..), SpecSource (..), Target (..))
+import Dfreview.Types.Milestone qualified as M
+import Dfreview.Workspace (localWorkspace)
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
 spec = do
+  describe "nameChecks" $
+    it "checks the README's settings, the report's and those a test skips without, and only the report's where the README could not be read" $ do
+      let readBy = "The delivery report's settings are read by the code: LEDGER_URL in config.ts of acme/sdk."
+      checksWith "Set `LEDGER_URL`.\n" "LEDGER_URL"
+        `shouldReturn` [ (Pass, "The README's settings are read by the code: LEDGER_URL in config.ts.")
+                       , (Fail, "CANTON_TEST_PARTY is needed by 1 test of pay.test.ts (pays), and neither the README nor the delivery report names it. Without it the test skips or stops early, so a reader who follows those docs does not run it.")
+                       , (Pass, readBy)
+                       ]
+      checksWith "Set `LEDGER_URL` and `TEST_PARTY`.\n" "LEDGER_URL"
+        `shouldReturn` [ (Fail, "README.md line 1 tells users to set TEST_PARTY, which the delivered code reads with the prefix CANTON_ that the README leaves out.")
+                       , (Pass, "The README's other settings are read by the code: LEDGER_URL in config.ts.")
+                       , (Pass, readBy)
+                       ]
+      checksWith "\0" "LEDGER_URL"
+        `shouldReturn` [ (Unverified, "README.md could not be read, so its settings and those the tests need were not checked.")
+                       , (Pass, readBy)
+                       ]
+      checksWith "Set `LEDGER_URL`.\n" "TEST_PARTY"
+        `shouldReturn` [ (Pass, "The README's settings are read by the code: LEDGER_URL in config.ts.")
+                       , (Fail, "The delivery report tells users to set TEST_PARTY, which the delivered code does not name.")
+                       ]
   describe "settingNames" settingNamesSpec
   describe "assignedNames" $
     it "reads from a delivery report only the names it gives a value, not a constant it names in a code span" $
@@ -44,7 +76,7 @@ spec = do
         `shouldReturn` [("CLIENT_ID", Just "src/client.ts")]
   describe "undocumented" $
     it "leaves out a name the docs hold, one that ends in a name they ask for, one every program has, and every name where one of the docs could not be read" $
-      [filter (undocumented (Just "Run the live suite with `CANTON_TEST_ENDPOINT` set." : others) ["PARTY"]) ["CANTON_TEST_JSON_ENDPOINT", "COUNTERPARTY", "CANTON_TEST_PARTY", "CANTON_TEST_ENDPOINT", "CI"] | others <- [[], [Nothing]]]
+      [filter (undocumented (Just "Run the live suite with `CANTON_TEST_ENDPOINT` set." : others) ["PARTY", "TOKEN_URL"]) ["CANTON_TEST_JSON_ENDPOINT", "COUNTERPARTY", "CANTON_TEST_PARTY", "CANTON_TEST_ENDPOINT", "CI"] | others <- [[], [Nothing]]]
         `shouldBe` [["CANTON_TEST_JSON_ENDPOINT", "COUNTERPARTY"], []]
   describe "namesVerdict" $ do
     it "passes the settings the code reads by the file that holds them" $
@@ -73,10 +105,9 @@ spec = do
   describe "reportVerdict" $
     it "gives no check with no delivered repository or where the code of one was not read, marks the check where a commit it read is a guess, and links the comment that names a setting the code does not" $ do
       let marks trees unresolved = map checkAtGuess (reportVerdict Map.empty trees unresolved [] [("LEDGER_URL", Just "src/config.rs of acme/sdk")])
-          comment name = ReportComment{reportId = 1, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "#" <> name, reportBody = "Set `" <> name <> "=...`."}
       [marks [] [], marks [(sdk, Just []), (sdk, Nothing)] [], marks [(sdk, Just [])] ["acme/cli"], marks [(sdk, Just [])] [], marks [(sdk, Just []), (sdk{targetGuessed = True}, Just [])] []]
         `shouldBe` [[], [], [], [False], [True]]
-      map checkUrl (reportVerdict Map.empty [(sdk, Just [])] [] (map comment ["LEDGER_URL", "LEDGER_TOKEN"]) [("LEDGER_URL", Just "src/config.rs of acme/sdk"), ("LEDGER_TOKEN", Nothing)]) `shouldBe` [Just "#LEDGER_TOKEN"]
+      map checkUrl (reportVerdict Map.empty [(sdk, Just [])] [] (map comment ["LEDGER_URL", "LEDGER_TOKEN"]) [("LEDGER_URL", Just "src/config.rs of acme/sdk"), ("LEDGER_PARTY", Nothing), ("LEDGER_TOKEN", Nothing)]) `shouldBe` [Just "#LEDGER_TOKEN"]
   describe "unreadVerdict" $ do
     let rules = Map.singleton "MS-NAMES" (Rule{ruleId = "MS-NAMES", ruleSeverity = Major, ruleTitle = "Settings"})
         verdict envReads = unreadVerdict rules sdk (Readme "README.md" "# SDK\n\nLive tests read `CANTON_TEST_ENDPOINT` / `CANTON_TEST_TOKEN_URL` / `PARTY` / `LICENSING_PKG`.\n") envReads
@@ -95,9 +126,13 @@ spec = do
                    , "The README's other settings are read by the code: CANTON_TEST_ENDPOINT and CANTON_TEST_TOKEN_URL in crates/canton-admin/tests/live.rs."
                    ]
 
-    it "ends the names the code reads in place of the others with how many more there are, where no one prefix gives them all" $
-      map checkDetail (unreadVerdict rules sdk (Readme "README.md" "# SDK\n\nSet `CLIENT_ID` / `CLIENT_SECRET` / `PARTY` / `LICENSING_PKG`.\n") ["CANTON_TEST_CLIENT_ID", "CANTON_TEST_ADMIN_CLIENT_ID", "CANTON_TEST_CLIENT_SECRET", "CANTON_TEST_ADMIN_CLIENT_SECRET", "CANTON_TEST_PARTY"] [("CLIENT_ID", Nothing), ("CLIENT_SECRET", Nothing), ("PARTY", Nothing), ("LICENSING_PKG", Nothing)])
+    it "ends the names the code reads in place of the others with how many more than three there are, where no one prefix gives them all" $ do
+      let clientNames = ["CANTON_TEST_CLIENT_ID", "CANTON_TEST_ADMIN_CLIENT_ID", "CANTON_TEST_CLIENT_SECRET"]
+          detail envReads = map checkDetail (unreadVerdict rules sdk (Readme "README.md" "# SDK\n\nSet `CLIENT_ID` / `CLIENT_SECRET` / `PARTY` / `LICENSING_PKG`.\n") envReads [("CLIENT_ID", Nothing), ("CLIENT_SECRET", Nothing), ("PARTY", Nothing), ("LICENSING_PKG", Nothing)])
+      detail (clientNames <> ["CANTON_TEST_ADMIN_CLIENT_SECRET", "CANTON_TEST_PARTY"])
         `shouldBe` ["README.md line 3 tells users to set CLIENT_ID, CLIENT_SECRET, PARTY and LICENSING_PKG, which the delivered code does not name; it reads CANTON_TEST_CLIENT_ID, CANTON_TEST_ADMIN_CLIENT_ID, CANTON_TEST_CLIENT_SECRET and 2 more."]
+      detail clientNames
+        `shouldBe` ["README.md line 3 tells users to set CLIENT_ID, CLIENT_SECRET, PARTY and LICENSING_PKG, which the delivered code does not name; it reads CANTON_TEST_CLIENT_ID, CANTON_TEST_ADMIN_CLIENT_ID and CANTON_TEST_CLIENT_SECRET."]
 
     it "gives the line of each setting the code does not name, where they are on more than one, and links the first of these lines" $
       map (\c -> (checkDetail c, checkUrl c)) (unreadVerdict rules sdk (Readme "README.md" "# Adapters\n\n```\nETHEREUM_RPC=\"...\"\nBSC_RPC=\"...\"\nPOLYGON_RPC=\"...\"\n```\n") [] [("ETHEREUM_RPC", Just "utils/rpc.js"), ("POLYGON_RPC", Nothing), ("BSC_RPC", Nothing)])
@@ -110,6 +145,42 @@ spec = do
         `shouldBe` [ ("README.md tells users to set PARTY, which the delivered code does not name.", Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md")
                    , ("README.md tells users to set PARTY and BSC_RPC (line 1), which the delivered code does not name.", Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md?plain=1#L1")
                    ]
+
+-- | What 'nameChecks' says of a delivery with this README, a file that
+-- reads a setting, a test that skips without another and a file that is no
+-- text, whose report gives this setting a value.
+checksWith :: Text -> Text -> IO [(Status, Text)]
+checksWith readmeWords asked = withSystemTempDirectory "dfreview-names" $ \dir -> do
+  forM_ files $ \(path, text) -> TIO.writeFile (dir </> path) text
+  workspace <- localWorkspace dir [(targetRepo sdk, dir)]
+  gitHub <- newGitHub
+  http <- newHttp 0
+  checks <-
+    nameChecks
+      CheckInput
+        { inputRules = Map.empty
+        , inputLimits = ReadLimits{readLinksPerReport = 0, readReposPerReport = 0, readBodyBytes = 0}
+        , inputGitHub = gitHub
+        , inputHttp = http
+        , inputContext = Context{contextIssue = issue, contextSpec = milestone, contextDelivery = [comment asked], contextLater = [], contextTargets = [sdk]}
+        , inputWorkspace = workspace
+        , inputGrantees = []
+        , inputUnresolved = []
+        }
+  pure [(checkStatus c, checkDetail c) | c <- checks]
+  where
+    files =
+      [ ("README.md", readmeWords)
+      , ("config.ts", "export const url = process.env.LEDGER_URL;\n")
+      , ("logo.ts", "\0")
+      , ("pay.test.ts", "test('pays', () => {\n  if (!process.env.CANTON_TEST_PARTY) return;\n});\n")
+      ]
+    issue = IssueRef{issueRefNumber = 7, issueRefTitle = "Milestone 1", issueRefUrl = "", issueRefState = Open, issueRefBody = ""}
+    milestone = M.Spec{M.specSource = FromProposal, M.specMilestone = Nothing, M.specCriteria = [], M.specNotJudged = [], M.specProposal = Nothing, M.specChampionLines = [], M.specOrganization = Nothing, M.specNotes = []}
+
+-- | A comment of the delivery report that gives this setting a value.
+comment :: Text -> ReportComment
+comment name = ReportComment{reportId = 1, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "#" <> name, reportBody = "Set `" <> name <> "=...`."}
 
 sdk :: Target
 sdk = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
@@ -132,8 +203,8 @@ settingNamesSpec = do
       `shouldBe` ["LEDGER_API_URL", "PORT", "RPC_URL"]
   it "reads a name from a code span outside a code block" $
     settingNames "Run `export GRANT_TOKEN=abc` first." `shouldBe` ["GRANT_TOKEN"]
-  it "reads each name of a variable table's first cell, as a cell that gives two of them, parted by a comma or a slash, and none of a cell that holds other words" $
-    settingNames "| Variable | What it gates |\n|---|---|\n| `CANTON_TEST_ADMIN_ENDPOINT` | topology reads |\n| `CANTON_TEST_ADMIN_CLIENT_ID`, `CANTON_TEST_ADMIN_CLIENT_SECRET` | party-admin RPCs |\n| `CANTON_HOST` / `CANTON_PORT` | the participant node |\n| `LOG_FORMAT` (optional) | json or text |\n"
+  it "reads each name of a variable table's first cell, as a cell that gives two of them, parted by a comma or a slash, and none of a cell that holds other words or of an empty row" $
+    settingNames "| Variable | What it gates |\n|---|---|\n| `CANTON_TEST_ADMIN_ENDPOINT` | topology reads |\n| | |\n| `CANTON_TEST_ADMIN_CLIENT_ID`, `CANTON_TEST_ADMIN_CLIENT_SECRET` | party-admin RPCs |\n| `CANTON_HOST` / `CANTON_PORT` | the participant node |\n| `LOG_FORMAT` (optional) | json or text |\n"
       `shouldBe` ["CANTON_TEST_ADMIN_ENDPOINT", "CANTON_TEST_ADMIN_CLIENT_ID", "CANTON_TEST_ADMIN_CLIENT_SECRET", "CANTON_HOST", "CANTON_PORT"]
   it "does not read a table about something else" $
     settingNames "| Release | Date |\n| --- | --- |\n| `VERSION_TAG` | today |\n"
