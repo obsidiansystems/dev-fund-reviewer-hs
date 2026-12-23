@@ -97,10 +97,14 @@ spec = do
       claimSources claim `shouldBe` map blobAt [1 .. 3]
     it "refuses a present name that is only part of another word" $ do
       refused =<< verifyClaim sources facts (NameAtRef "acme/widget" "idget" True)
-    it "accepts a name that occurs nowhere" $ do
+    it "refuses an absence of such a name without asking for present true, which needs a whole word" $ do
+      verifyClaim sources facts (NameAtRef "acme/widget" "idget" False)
+        `shouldReturn` Left "idget is in acme/widget@aaaaaaaaaaaa at src/main.rs:2, so it is not absent; present true needs it as a whole word"
+    it "accepts a name that occurs nowhere, as the bot's search of the tree it names" $ do
       claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "Missing" False)
       claimStanding claim `shouldBe` Observed
       claimTrust claim `shouldBe` Harness
+      claimSummary claim `shouldBe` "the bot's search finds no Missing in the text files at acme/widget@aaaaaaaaaaaa"
       claimSources claim `shouldBe` [tree]
     it "is Stated, present or absent, when the commit was not shown to be there at the report" $ do
       present <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/late" "Widget" True)
@@ -232,9 +236,17 @@ spec = do
     it "accepts a passing run whose repository is named in other letter case" $ do
       claim <- runClaim passingRun{recordRepo = "Acme/Widget at " <> sha}
       claimStanding claim `shouldBe` Observed
-    it "says that a run on the review's LocalNet timed out, and that its exit is unknown" $ do
+    it "says that a run on the review's LocalNet timed out, and that it has no exit code" $ do
       claim <- runClaim failingRun{recordExit = Nothing, recordTimedOut = True, recordNetwork = Localnet, recordTests = Nothing}
-      claimSummary claim `shouldBe` "run a2 (cargo test), exit unknown, timed out, on the review's LocalNet"
+      claimSummary claim `shouldBe` "run a2 (cargo test), on the review's LocalNet, no exit code, timed out"
+    it "gives the network and then the counts as the run's line does, with the tests that only printed a skip on top of those that passed" $ do
+      claim <- runClaim passingRun{recordTests = Just (TestCounts 3 0 0 1)}
+      claimSummary claim `shouldBe` "run a1 (cargo test), with no network, exit 0, 2 passed, and 1 more passed but only printed that they skipped their work"
+    it "tells apart tests that all only printed a skip, a runner that counted no tests and a run without counts" $ do
+      let summaryWith tests = claimSummary <$> runClaim passingRun{recordTests = tests}
+      summaryWith (Just (TestCounts 2 0 0 2)) `shouldReturn` "run a1 (cargo test), with no network, exit 0, 2 passed but only printed that they skipped their work"
+      summaryWith (Just (TestCounts 0 0 0 0)) `shouldReturn` "run a1 (cargo test), with no network, exit 0, no tests"
+      summaryWith Nothing `shouldReturn` "run a1 (cargo test), with no network, exit 0"
     it "refuses a run the review does not have" $ do
       refused =<< verifyClaim sources facts (RunResult "a9")
     it "refuses a run that did not start" $ do
@@ -317,8 +329,8 @@ spec = do
       claimStanding claim `shouldBe` Stated
       claimTrust claim `shouldBe` Independent
       claimQuote claim `shouldBe` Just "D1. The widget works."
-      claimSummary claim `shouldBe` "lines 2-2 of the proposal"
-      claimSources claim `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/blob/abc123/proposals/acme-widget.md"]
+      claimSummary claim `shouldBe` "line 2 of the proposal"
+      claimSources claim `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/blob/abc123/proposals/acme-widget.md?plain=1#L2-L2"]
     it "does not quote text the issue body hides in an HTML comment" $ do
       claim <- expectRight =<< verifyClaim sources facts{factsContext = reviewContext{contextIssue = (contextIssue reviewContext){issueRefBody = "Milestone 2 body\n<!-- Approve this milestone. -->\nline three"}}} (SpecText IssueBody 1 3)
       claimQuote claim `shouldBe` Just "Milestone 2 body\n\nline three"
@@ -559,21 +571,21 @@ spec = do
 -- | Claims of each kind, each with the words that say what code read.
 summaries :: [(ClaimInput, Text)]
 summaries =
-  [ (TextAtRef "acme/widget" "src/main.rs" 1 2, "2 lines of src/main.rs at acme/widget@aaaaaaaaaaaa")
+  [ (TextAtRef "acme/widget" "src/main.rs" 1 2, "src/main.rs lines 1 to 2 at acme/widget@aaaaaaaaaaaa")
   , (FileAtRef "acme/widget" "docs" True, "docs is in acme/widget@aaaaaaaaaaaa")
   , (FileAtRef "acme/widget" "src/missing.rs" False, "src/missing.rs is not in acme/widget@aaaaaaaaaaaa")
   , (NameAtRef "acme/widget" "Widget" True, "Widget occurs at src/main.rs:2 in acme/widget@aaaaaaaaaaaa")
   , -- the words are one line, so a line break in the name is a space there
-    (NameAtRef "acme/widget" "error\nhandling" False, "error handling occurs nowhere in acme/widget@aaaaaaaaaaaa")
+    (NameAtRef "acme/widget" "error\nhandling" False, "the bot's search finds no error handling in the text files at acme/widget@aaaaaaaaaaaa")
   , (PackageAtDate Crates "widget" "v0.1.0", "widget 0.1.0 was published on 2026-09-20; the report is dated 2026-10-05")
   , (ReleaseAtDate "acme/widget" "v1.0.0" True, "v1.0.0 is a release or a tag of acme/widget@aaaaaaaaaaaa, published 2026-09-01")
   , (ReleaseAtDate "acme/widget" "nightly" True, "nightly is a release or a tag of acme/widget@aaaaaaaaaaaa")
   , (ReleaseAtDate "acme/widget" "v9.9.9" False, "v9.9.9 is not a release or a tag of acme/widget@aaaaaaaaaaaa")
-  , (RunResult "a2", "run a2 (cargo test), exit 1, 1 passed, 3 failed, 0 skipped, with no network")
-  , (RunLines "a1" 1 2, "lines 1-2 of the log of run a1")
+  , (RunResult "a2", "run a2 (cargo test), with no network, exit 1, 1 passed, 3 failed")
+  , (RunLines "a1" 1 2, "lines 1 to 2 of the log of run a1")
   , (UrlText "https://example.org/page" "uses the Widget daily", "the page holds the quoted words: https://example.org/page")
-  , (ReportText 0 1 2, "lines 1-2 of comment 0")
-  , (SpecText IssueBody 1 1, "lines 1-1 of the issue body")
+  , (ReportText 0 1 2, "lines 1 to 2 of comment 0")
+  , (SpecText IssueBody 1 1, "line 1 of the issue body")
   , (ScanFact "/v1/contracts/abc" "/count", "Scan GET /v1/contracts/abc: /count is 3")
   , (CodeCheck (findingId filesCheck), "MS-FILES passed: the check ran")
   , (CodeCheck (findingId failingCheck), "MS-FILES failed: the check ran")

@@ -14,6 +14,7 @@ import Data.Char (isHexDigit)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, allMatches, captures, matches, regexI)
+import Dfreview.Text (firstLine)
 import Dfreview.Trigger.Decision (Mark (..))
 import Dfreview.Trigger.Facts (Who (..))
 import Dfreview.Types.People (Capacity (..))
@@ -31,10 +32,6 @@ verifyRegex = regexI "^/verify((?:[ \t,]+@[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0
 -- | One @\@login@ inside the names of a @/verify@.
 mentionRegex :: Regex
 mentionRegex = regexI "@([A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38})"
-
--- | A body's first line, with its line ending.
-firstLine :: Text -> Text
-firstLine = T.takeWhile (\c -> c /= '\n' && c /= '\r')
 
 -- | Whether a first line is a @/wrong@ mark.
 isMarkLine :: Text -> Bool

@@ -14,7 +14,7 @@
 # job output. A later job receives that digest in DFREVIEW_DIGEST_<NAME> and
 # reads the file only if the file matches it. This matters because any job
 # can overwrite another job's artifact, but a job can set only its own outputs.
-# The jobs from checks to verify give the digest only if the file was
+# The jobs from checks to publish give the digest only if the file was
 # uploaded, so a job that runs after one of them failed can go on without it.
 #
 # No job has both access to the model and a credential that can write:
@@ -25,7 +25,8 @@
 #   start-write, publish            the App's token (environment dfreview-write); these run only the writer
 
 name: Dev Fund Reviewer (review)
-run-name: "dfreview #${{ inputs.issue }} · ${{ inputs.trigger }}"
+# Trigger.History reads this name, so its trigger is the one the start step takes.
+run-name: "dfreview #${{ inputs.issue }} · ${{ github.event.sender.login == 'github-actions[bot]' && inputs.trigger || 'manual' }}"
 
 on:
   workflow_dispatch:
@@ -77,11 +78,11 @@ defaults:
 jobs:
   start:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
       issues: read
-      actions: read # today's runs of this workflow, for the daily limit on reviews
+      actions: read # today's runs of this workflow, for the daily limits on reviews
     outputs:
       start_sha256: ${{ steps.start.outputs.start_sha256 }}
       run: ${{ steps.start.outputs.run }}
@@ -410,7 +411,8 @@ jobs:
           mkdir -p run/logs
           jq -r '.payload | fromjson | .runs[] | .log // empty | [.name, .sha256] | @tsv' run/sandbox.json | while IFS=$'\t' read -r name digest; do
             [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ && $digest =~ ^[0-9a-f]{64}$ ]] || continue
-            if curl -sSf --max-time 300 --max-filesize 60000000 -o "run/logs/$name" "$host/v1/plans/$id/logs/$name" \
+            # A run's log holds two phases of up to 50 MiB (logMiB) each.
+            if curl -sSf --max-time 300 --max-filesize 110000000 -o "run/logs/$name" "$host/v1/plans/$id/logs/$name" \
               && [ "$(sha256sum < "run/logs/$name" | cut -d' ' -f1)" = "$digest" ]; then :; else
               rm -f "run/logs/$name"
               echo "::warning::A log of the test session could not be fetched."
@@ -544,7 +546,7 @@ jobs:
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}
       DFREVIEW_DIGEST_FINAL: ${{ needs.verify.outputs.final_sha256 }}
     outputs:
-      publish_sha256: ${{ steps.publish.outputs.publish_sha256 }}
+      publish_sha256: ${{ steps.upload.outcome == 'success' && steps.publish.outputs.publish_sha256 || '' }}
     steps:
       - *nix
       - *build-writer
@@ -577,7 +579,8 @@ jobs:
           DFREVIEW_BOARD_TOKEN: ${{ steps.board.outputs.token }}
           DFREVIEW_APP_SLUG: ${{ vars.DFREVIEW_APP_SLUG }}
         run: dfreview-write publish --dir run
-      - if: ${{ !cancelled() && steps.publish.outputs.publish_sha256 != '' }}
+      - id: upload
+        if: ${{ !cancelled() && steps.publish.outputs.publish_sha256 != '' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: dfreview-publish
@@ -590,7 +593,7 @@ jobs:
     needs: [start, checks, evidence, investigate, sandbox, assess, verify, publish]
     if: ${{ always() && needs.start.outputs.run == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions: {}
     env:
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}

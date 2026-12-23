@@ -9,14 +9,18 @@ module Dfreview.Verify.Sources
   , Release (..)
   , Facts (..)
   , liveSources
+  , keptLogs
   ) where
 
 import Control.Exception (IOException, try)
+import Control.Monad (filterM)
 import Data.Aeson (FromJSON (..), Value, eitherDecodeStrict', withObject, (.!=), (.:), (.:?))
 import Data.ByteString qualified as BS
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -33,7 +37,6 @@ import Dfreview.Types.Claim (Ecosystem)
 import Dfreview.Types.Milestone (Context, contextTargets)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..))
 import Dfreview.Workspace (Hit, openWorkspace, workspaceFiles, workspaceRead, workspaceSearch)
-import System.Directory (doesFileExist)
 import System.Environment (lookupEnv)
 import System.FilePath (takeFileName, (</>))
 
@@ -99,7 +102,7 @@ liveSources gh http runFolder facts = do
       , sourceVersions = \eco name -> remember (memoVersions memo) (eco, name) (versionHistory http eco name)
       , sourceReleases = \repo -> remember (memoReleases memo) repo (releaseList gh repo)
       , sourceScan = \path -> remember (memoScans memo) path (scanAnswer http scanUrl path)
-      , sourceLog = \name -> remember (memoLogs memo) name (logAnswer runFolder facts name)
+      , sourceLog = \name -> remember (memoLogs memo) name (logAnswer runFolder (factsRuns facts) name)
       }
 
 -- | One 'IORef' per kind of answer, so that a record's fields keep their
@@ -210,26 +213,31 @@ scanAnswer http base path
 
 -- Logs -------------------------------------------------------------------
 
+-- | The names of the runs' logs that the run folder holds with the sha256
+-- the host signed. In GitHub Actions the folder has them from the artifact
+-- @dfreview-sandbox@, which keeps only the logs the sandbox job could
+-- fetch with that sha256.
+keptLogs :: FilePath -> [RunRecord] -> IO [Text]
+keptLogs runFolder runs = map logName <$> filterM (fmap isJust . signedLog runFolder) (mapMaybe recordLog runs)
+
 -- | The bytes of a run's log, when a run record names that log and the
 -- file has the sha256 the host signed for it.
-logAnswer :: FilePath -> Facts -> Text -> IO (Maybe Text)
-logAnswer runFolder facts name = case namedLogs of
-  [] -> pure Nothing
-  logFile : _ -> do
-    let fileName = T.unpack name
-        path = runFolder </> "logs" </> fileName
-    if takeFileName fileName /= fileName || fileName `elem` [".", ".."]
-      then pure Nothing
-      else do
-        present <- doesFileExist path
-        if not present
-          then pure Nothing
-          else do
-            outcome <- try (BS.readFile path) :: IO (Either IOException BS.ByteString)
-            pure $ case outcome of
-              Left (_ :: IOException) -> Nothing
-              Right bytes
-                | sha256Hex bytes == logSha256 logFile -> Just (TE.decodeUtf8Lenient bytes)
-                | otherwise -> Nothing
+logAnswer :: FilePath -> [RunRecord] -> Text -> IO (Maybe Text)
+logAnswer runFolder runs name =
+  maybe (pure Nothing) (signedLog runFolder) (find ((== name) . logName) (mapMaybe recordLog runs))
+
+-- | The bytes of a log in the run folder, when the file has the sha256 the
+-- host signed for it.
+signedLog :: FilePath -> LogFile -> IO (Maybe Text)
+signedLog runFolder logFile
+  | takeFileName fileName /= fileName || fileName == "." || fileName == ".." = pure Nothing
+  | otherwise = do
+      outcome <- try (BS.readFile path)
+      pure $ case outcome of
+        Left (_ :: IOException) -> Nothing
+        Right bytes
+          | sha256Hex bytes == logSha256 logFile -> Just (TE.decodeUtf8Lenient bytes)
+          | otherwise -> Nothing
   where
-    namedLogs = [lf | record <- factsRuns facts, Just lf <- [recordLog record], logName lf == name]
+    fileName = T.unpack (logName logFile)
+    path = runFolder </> "logs" </> fileName

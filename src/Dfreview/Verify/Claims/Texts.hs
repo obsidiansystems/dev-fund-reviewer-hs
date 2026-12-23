@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (visible)
-import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), reasonCode)
+import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), notVerifiable, reasonCode)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
@@ -51,48 +51,24 @@ verifyReportText _ facts input commentId from to =
   pure $ case find ((== commentId) . reportId) (delivery <> later) of
     Nothing -> Left ("comment " <> T.pack (show commentId) <> " is not one of the grantee's delivery or later comments")
     Just comment -> do
-      sliced <- lineSlice from to (visible (reportBody comment))
-      pure
-        ( verified
-            input
-            Grantee
-            Stated
-            ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " of comment " <> T.pack (show commentId))
-            (quoteText sliced)
-            [reportUrl comment]
-        )
+      (summary, quote) <- quotedLines from to ("comment " <> T.pack (show commentId)) (visible (reportBody comment))
+      pure (verified input Grantee Stated summary quote [reportUrl comment])
   where
     Context{contextDelivery = delivery, contextLater = later} = factsContext facts
 
 -- | Lines of the issue body or of the approved proposal.
 verifySpecText :: Sources -> Facts -> ClaimInput -> SpecDoc -> Int -> Int -> IO (Either Text VerifiedClaim)
 verifySpecText _ facts input doc from to = case doc of
-  IssueBody -> do
-    let issue = contextIssue (factsContext facts)
-    pure $ do
-      sliced <- lineSlice from to (visible (issueRefBody issue))
-      pure
-        ( verified
-            input
-            Independent
-            Stated
-            ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " of the issue body")
-            (quoteText sliced)
-            [issueRefUrl issue]
-        )
+  IssueBody -> claimOn "the issue body" (issueRefBody issue) (issueRefUrl issue)
   ProposalText -> case specProposal (contextSpec (factsContext facts)) of
     Nothing -> pure (Left "the proposal text is not available in this review")
-    Just proposal -> pure $ do
-      sliced <- lineSlice from to (visible (proposalText proposal))
-      pure
-        ( verified
-            input
-            Independent
-            Stated
-            ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " of the proposal")
-            (quoteText sliced)
-            [blobUrl fundRepo (proposalCommit proposal) (T.pack (proposalPath proposal)) Nothing]
-        )
+    Just proposal ->
+      claimOn "the proposal" (proposalText proposal) (blobUrl fundRepo (proposalCommit proposal) (T.pack (proposalPath proposal)) (Just (from, to)))
+  where
+    issue = contextIssue (factsContext facts)
+    claimOn name text address = pure $ do
+      (summary, quote) <- quotedLines from to name (visible text)
+      pure (verified input Independent Stated summary quote [address])
 
 -- | The claim that something cannot be verified, with the reason and the
 -- searches made. A search that found nothing names at least one search.
@@ -109,7 +85,7 @@ verifyNotVerifiable _ _ input reason searched
                 input
                 Independent
                 Unverifiable
-                (reasonWords reason <> searchedWords)
+                (notVerifiable (reasonCode reason <> searchedWords))
                 Nothing
                 []
             )
@@ -135,6 +111,3 @@ isSearchId ident = case T.stripPrefix "s" ident of
 
 searchIdsOnly :: Text
 searchIdsOnly = "searched holds only the search_id values that search_code returned"
-
-reasonWords :: Reason -> Text
-reasonWords reason = "not verifiable: " <> reasonCode reason

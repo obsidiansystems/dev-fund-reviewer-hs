@@ -15,8 +15,8 @@ import Control.Concurrent.Async (concurrently)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
-import Dfreview.AsOf (asOfCutoff, issueAsOf)
-import Dfreview.Checks.Report (laterComments, pickReport)
+import Dfreview.AsOf (asOfCutoff, bodyEditedAt, issueAsOf)
+import Dfreview.Checks.Report (bodyIsReport, laterComments, linksOfReport, pickReport)
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, upstreamOwners)
 import Dfreview.Config (fundRepo, rootFile)
 import Dfreview.Config.Limits (ReadLimits, limitsReads)
@@ -24,7 +24,6 @@ import Dfreview.Evidence.Checklist (Checklist (..), loadChecklist)
 import Dfreview.Fingerprint (reportHash)
 import Dfreview.GitHub (Comment (..), GhError, GitHub, Issue (..), describeError, getComments, getIssue)
 import Dfreview.Job.Env (Env (..))
-import Dfreview.Markdown (linkUrl, links, ownText)
 import Dfreview.Spec (loadSpec)
 import Dfreview.Types.Milestone
   ( IssueRef (..)
@@ -74,10 +73,10 @@ data CollectedRequirements = CollectedRequirements
 -- delegating to three focused sub-steps.
 collectRequirements :: Env -> StartArtifact -> IO CollectedRequirements
 collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startIssue} = do
-  (checklist, gd@GatesData{gdIssue = issue, gdNotes, gdAllComments, gdSpec}) <-
-    concurrently (collectForEvidence env) (collectForGates env start)
   let grantees = map T.toLower startGrantees
-      ChecksData
+  (checklist, gd@GatesData{gdIssue = issue, gdNotes, gdAllComments, gdSpec}) <-
+    concurrently (collectForEvidence env) (collectForGates env grantees start)
+  let ChecksData
         { cdReports
         , cdLaterComments
         , cdRepos
@@ -135,6 +134,9 @@ collectForEvidence (Env{envRoot}) = do
 data GatesData = GatesData
   { gdIssue :: Issue
   -- ^ The grant milestone issue — the central object of the entire review.
+  , gdBodyEditedAt :: Maybe UTCTime
+  -- ^ When the issue's body was last edited, by the cutoff if there is one.
+  -- Read only when the body is the delivery report.
   , gdAllComments :: [Comment]
   -- ^ All comments before the cutoff, unfiltered.
   , gdFilteredComments :: [Comment]
@@ -147,22 +149,24 @@ data GatesData = GatesData
 
 -- | Fetch everything the gates need to reach a decision: the current issue,
 -- its comment history, and the accepted proposal.
-collectForGates :: Env -> StartArtifact -> IO GatesData
-collectForGates (Env{envGitHub}) (StartArtifact{startIssue, startAsOf}) = do
+collectForGates :: Env -> [Text] -> StartArtifact -> IO GatesData
+collectForGates (Env{envGitHub}) grantees (StartArtifact{startIssue, startAsOf}) = do
   let issueChain = do
         issueNow <- readIssueOr envGitHub startIssue
         (issue, issueNotes) <- issueAsOf envGitHub startAsOf issueNow
+        bodyEdited <- if bodyIsReport (`elem` grantees) issue then bodyEditedAt envGitHub startAsOf issueNow else pure Nothing
         spec <- loadSpec envGitHub startAsOf issue
-        pure (issue, issueNotes, spec)
+        pure (issue, issueNotes, bodyEdited, spec)
       commentChain = do
         allComments <- readCommentsOr envGitHub startIssue
         (comments, commentNotes) <- asOfCutoff envGitHub startAsOf allComments
         pure (allComments, comments, commentNotes)
-  ((issue, issueNotes, spec), (allComments, comments, commentNotes)) <-
+  ((issue, issueNotes, bodyEdited, spec), (allComments, comments, commentNotes)) <-
     concurrently issueChain commentChain
   pure
     GatesData
       { gdIssue = issue
+      , gdBodyEditedAt = bodyEdited
       , gdAllComments = allComments
       , gdFilteredComments = comments
       , gdSpec = spec
@@ -205,9 +209,9 @@ data ChecksData = ChecksData
 -- | Derive delivery data from the gates data. Pure: everything is already
 -- in hand from the GitHub reads.
 collectForChecks :: ReadLimits -> [Text] -> GatesData -> ChecksData
-collectForChecks limits grantees gd@GatesData{gdFilteredComments} =
+collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments} =
   let isGrantee = (`elem` grantees)
-      reports = pickReport isGrantee (gdIssue gd) gdFilteredComments
+      reports = pickReport isGrantee gdBodyEditedAt (gdIssue gd) gdFilteredComments
       reportLinks = concatMap linksOfReport reports
       reportText = T.intercalate "\n\n" (map reportBody reports)
       reportAt = reportTimeOf reports (gdIssue gd)
@@ -235,11 +239,6 @@ reportTimeOf reports _ = maximum (map reportTime reports)
 noReportNote :: [ReportComment] -> [Text]
 noReportNote [] = ["The issue holds no delivery report."]
 noReportNote _ = []
-
--- | The links of one report comment, in the order its text holds them.
--- Links inside text the comment quotes from someone else are left out.
-linksOfReport :: ReportComment -> [Text]
-linksOfReport = map linkUrl . links . ownText . reportBody
 
 -- | The proposal text the criteria were read from, if a proposal was read.
 proposalTextOf :: Spec -> Text

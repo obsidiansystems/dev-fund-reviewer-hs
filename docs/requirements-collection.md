@@ -114,7 +114,7 @@ Gates run in step 1, before any model call. They never stop the review — each 
 
 Measurements with a cutoff skip the gates entirely. The gates read the issue in its live state, so they have no meaningful answer for a past-dated review. `collectGates` in `Dfreview.Job.Gates` returns an empty list with an explanatory note when `startAsOf` is set.
 
-The gate results feed the pipeline's change-detection cycle. `checksReportHash` captures a hash of the issue state; `checksUnchanged` signals when a daily run finds no change. When only the procedural state has shifted, the pipeline can run a gates-only refresh without a model call.
+The gate results play no part in how a daily run finds a change. `checksReportHash` is a hash of the issue's body and its delivery comments, and `checksUnchanged` says that a daily run found it as the posted review left it. When only the gates have changed, the daily pass starts no review.
 
 The raw data gates consume — the issue, all pre-cutoff comments, and the loaded spec — is gathered by `collectForGates` inside `RequirementsCollection`. `StaticAnalysis` extracts those fields from `CollectedRequirements` and passes them to `collectGates`.
 
@@ -162,7 +162,7 @@ Any criterion exceeding `maxCriterion` (8,000 characters) causes the entire mile
 
 The proposal criteria say *what* was promised. The evidence checklist asks a prior question: is there enough in the report to even begin verifying it?
 
-The checklist has ~20 items, each covering a structural property of the delivery report — not "is the milestone met" but "is there something here to look at": a link to the delivered code, a package version, a test command, an update ID. Items are tagged by milestone type (`appliesTo`) and filtered to the applicable ones by detecting the milestone's type from keywords in the criteria text and the report.
+The checklist has 25 items, each covering a structural property of the delivery report — not "is the milestone met" but "is there something here to look at": a link to the delivered code, a package version, a test command, an update ID. Items are tagged by milestone type (`appliesTo`) and filtered to the applicable ones by detecting the milestone's type from keywords in the criteria text and the report.
 
 ### Loading (step 1 — requirements collection)
 

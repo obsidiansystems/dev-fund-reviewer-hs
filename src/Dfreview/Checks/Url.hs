@@ -6,12 +6,25 @@ module Dfreview.Checks.Url
   ( LinkKind (..)
   , classifyLink
   , linkRepo
+  , needsRefNames
+  , splitRef
+  , pathParts
+
+    -- * The repository of an address
   , stripWww
+  , afterHost
+  , repoOf
+  , sameRepo
+  , linksInto
   ) where
 
+import Data.Char (isHexDigit)
+import Data.Either (fromRight)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Network.HTTP.Types.URI (urlDecode)
 import Text.Read (readMaybe)
 
 -- | The kinds of address a delivery report cites, with the parts a check
@@ -19,13 +32,17 @@ import Text.Read (readMaybe)
 data LinkKind
   = -- | A repository's own page, @owner\/name@.
     LinkRepo Text
-  | -- | A file at a ref: repository, ref, path.
+  | -- | A file at a ref: repository, ref, path. The ref is the first part
+    -- after @blob@; a branch or tag whose name holds a slash takes more
+    -- of the path, which only the repository's refs tell ('splitRef').
     LinkBlob Text Text Text
-  | -- | A folder (or a repository) at a ref: repository, ref, path (empty for the root).
+  | -- | A folder (or a repository) at a ref: repository, ref, path (empty
+    -- for the root). The ref is read as a file's is.
     LinkTree Text Text Text
   | -- | A commit: repository, hash as written.
     LinkCommit Text Text
-  | -- | A release tag: repository, tag.
+  | -- | A release tag: repository, tag. A tag of which no release was
+    -- made has the same page, which shows the tag alone.
     LinkRelease Text Text
   | -- | A pull request: repository, number.
     LinkPull Text Int
@@ -35,6 +52,9 @@ data LinkKind
     LinkIssueComment Text Int
   | -- | A GitHub Actions run: repository, run id.
     LinkActionRun Text Int
+  | -- | Another page of a repository on GitHub, such as its wiki, a
+    -- discussion or a comparison: repository.
+    LinkPage Text
   | -- | A package page on npm.
     LinkNpm Text
   | -- | A crate page on crates.io.
@@ -59,7 +79,49 @@ linkRepo = \case
   LinkIssue repo _ -> Just repo
   LinkIssueComment repo _ -> Just repo
   LinkActionRun repo _ -> Just repo
+  LinkPage repo -> Just repo
   _ -> Nothing
+
+-- | Whether only the repository's branches and tags tell where a file or
+-- folder link's ref ends: the ref may take more than the link's first
+-- part, and that part is no full commit hash and not @HEAD@, which git
+-- gives no branch as its name and GitHub reads as the default branch. A
+-- path with a @.@ or @..@ part is left unread, whatever they are.
+needsRefNames :: Bool -> [Text] -> Bool
+needsRefNames folder parts = case parts of
+  first : _ -> not (hasDotPart parts) && lastRefEnd folder parts > 1 && not (isHash 40 first) && first /= "HEAD"
+  [] -> False
+
+-- | The ref and the path of a file or folder link, from its parts after
+-- @blob@ or @tree@ and the names of the repository's branches and tags
+-- that start with its first part. The ref ends where the one branch or tag
+-- the parts name ends, else after a short commit hash; 'Left' says why the
+-- link is not read.
+splitRef :: Bool -> [Text] -> [Text] -> Either Text (Text, Text)
+splitRef folder parts names
+  | hasDotPart parts = Left "the link's path has a \".\" or \"..\" part"
+  | not (needsRefNames folder parts) = Right (refAt 1)
+  | otherwise = case [k | k <- [1 .. lastRefEnd folder parts], fst (refAt k) `elem` names] of
+      [k] -> Right (refAt k)
+      []
+        | any (isHash 7) (take 1 parts) -> Right (refAt 1)
+        | otherwise -> Left "where the link's ref ends is not known: no branch or tag of the repository starts the link's path, and it does not start with a commit hash"
+      _ -> Left "where the link's ref ends is not known: the link's path starts with more than one branch or tag of the repository"
+  where
+    refAt k = (joinPath (take k parts), joinPath (drop k parts))
+
+-- | Whether a path has a @.@ or @..@ part.
+hasDotPart :: [Text] -> Bool
+hasDotPart = any (\part -> part == "." || part == "..")
+
+-- | The last part of a file or folder link that its ref can take: a file
+-- link leaves its file's name to the path.
+lastRefEnd :: Bool -> [Text] -> Int
+lastRefEnd folder parts = if folder then length parts else max 1 (length parts - 1)
+
+-- | Whether a text is a commit hash of at least so many hexadecimal digits.
+isHash :: Int -> Text -> Bool
+isHash least text = T.length text >= least && T.length text <= 40 && T.all isHexDigit text
 
 -- | Read an address as one of the kinds above. Only the address is read,
 -- never the network.
@@ -72,18 +134,19 @@ classifyLink raw
   | otherwise = case schemeOf url of
       Nothing -> LinkSkip "a link with no address"
       Just (host, path, fragment) ->
-        let segments = map decodeSegment (nonEmpty (T.splitOn "/" path))
+        let segments = map decodeSegment (pathParts path)
          in kindOf (stripWww host) segments fragment
   where
     url = T.strip raw
     isScheme prefix = T.toLower prefix `T.isPrefixOf` T.toLower url
 
--- | The host, the path without its first slash, and the fragment.
+-- | The host, the path without its first slash and without the query, and
+-- the fragment.
 schemeOf :: Text -> Maybe (Text, Text, Text)
 schemeOf url =
   let (before, after) = T.breakOn "#" url
       fragment = T.drop 1 after
-      rest = dropScheme before
+      rest = T.takeWhile (/= '?') (dropScheme before)
       (host, path) = T.breakOn "/" rest
    in if T.null rest || T.null host
         then Nothing
@@ -101,6 +164,44 @@ stripWww host = fromMaybe lowered (T.stripPrefix "www." lowered)
   where
     lowered = T.toLower host
 
+-- | What follows the host of a GitHub address, or 'Nothing' for any other
+-- text. The scheme may be left out and the host may start with @www.@;
+-- neither is read with case.
+afterHost :: Text -> Maybe Text
+afterHost text
+  | stripWww host == "github.com" = Just (T.drop 1 rest)
+  | otherwise = Nothing
+  where
+    (host, rest) = T.breakOn "/" (dropScheme text)
+
+-- | The @owner/repo@ of a GitHub address, or 'Nothing' for any other text.
+--
+-- A link may end the repository's name with @.git@, which is not part of
+-- the name. A full stop after the address ends the sentence and is not
+-- part of the name either, and nor are a query and a fragment.
+repoOf :: Text -> Maybe Text
+repoOf url = do
+  path <- afterHost url
+  case T.splitOn "/" (address path) of
+    (owner : repo : _)
+      | isName owner && isName repo -> Just (owner <> "/" <> stripGit repo)
+    _ -> Nothing
+  where
+    address = T.dropWhileEnd (== '.') . T.takeWhile (`notElem` ("?#" :: String)) . T.dropWhile (== '/')
+    isName part = not (T.null part) && not (T.any (\c -> c `elem` ("%\\ " :: String)) part)
+
+-- | A repository's name without the @.git@ that ends it in a clone address.
+stripGit :: Text -> Text
+stripGit name = fromMaybe name (T.stripSuffix ".git" name)
+
+-- | Whether two @owner/repo@ names are the same repository, without case.
+sameRepo :: Text -> Text -> Bool
+sameRepo a b = T.toLower a == T.toLower b
+
+-- | The links into a repository, its name read without case.
+linksInto :: Text -> [Text] -> [Text]
+linksInto repo = filter (maybe False (sameRepo repo) . repoOf)
+
 kindOf :: Text -> [Text] -> Text -> LinkKind
 kindOf host segments fragment =
   case host of
@@ -110,6 +211,8 @@ kindOf host segments fragment =
     "pypi.org" -> registryKind LinkPypi "project" segments
     _ -> LinkWeb
   where
+    -- the path GitHub keeps for files attached to comments names no repository
+    githubKind ("user-attachments" : _) = LinkSkip "a file attached to a GitHub comment"
     -- neither an owner nor a repository's name holds a slash, so an address
     -- that escapes one there names no repository
     githubKind (owner : name : _)
@@ -118,16 +221,16 @@ kindOf host segments fragment =
       | Just commentId <- readSome idText = LinkIssueComment (owner <> "/" <> name) commentId
     githubKind (owner : name : rest)
       | T.null owner || T.null name = LinkSkip "a GitHub address with no repository"
-      | otherwise = githubPage (owner <> "/" <> name) rest
+      | otherwise = githubPage (owner <> "/" <> stripGit name) rest
     githubKind _ = LinkSkip "a GitHub address with no repository"
 
     githubPage repo rest =
       case rest of
         [] -> LinkRepo repo
-        "blob" : ref : path | not (null path) -> LinkBlob repo ref (joinPath path)
-        "tree" : ref : path -> LinkTree repo ref (joinPath path)
+        "blob" : parts | ref : path@(_ : _) <- fileParts parts -> LinkBlob repo ref (joinPath path)
+        "tree" : parts | ref : path <- fileParts parts -> LinkTree repo ref (joinPath path)
         "commit" : sha : _ -> LinkCommit repo sha
-        "releases" : "tag" : tag : _ -> LinkRelease repo tag
+        "releases" : "tag" : tag@(_ : _) -> LinkRelease repo (joinPath tag)
         "pull" : number : _
           | Just commentId <- commentIdOf fragment -> LinkIssueComment repo commentId
           | Just n <- readSome number -> LinkPull repo n
@@ -142,7 +245,10 @@ kindOf host segments fragment =
         "actions" : "runs" : number : _
           | Just n <- readSome number -> LinkActionRun repo n
           | otherwise -> LinkWeb
-        _ -> LinkRepo repo
+        _ -> LinkPage repo
+
+    -- a file's name is written with percent escapes
+    fileParts = map percentDecoded . pathParts . joinPath
 
     registryKind make word (word' : name : version : _)
       | word' == word
@@ -156,8 +262,9 @@ kindOf host segments fragment =
 joinPath :: [Text] -> Text
 joinPath = T.intercalate "/"
 
-nonEmpty :: [Text] -> [Text]
-nonEmpty = filter (not . T.null)
+-- | The parts of a path between its slashes, empty ones left out.
+pathParts :: Text -> [Text]
+pathParts = filter (not . T.null) . T.splitOn "/"
 
 readSome :: Text -> Maybe Int
 readSome = readMaybe . T.unpack
@@ -178,3 +285,8 @@ decodeSegment =
   T.replace "%40" "@"
     . T.replace "%2F" "/"
     . T.replace "%2f" "/"
+
+-- | A part of a file's path with the rest of its percent escapes decoded,
+-- each once; a part that does not decode to UTF-8 is kept as written.
+percentDecoded :: Text -> Text
+percentDecoded part = fromRight part (TE.decodeUtf8' (urlDecode False (TE.encodeUtf8 part)))
