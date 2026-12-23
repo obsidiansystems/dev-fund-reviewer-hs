@@ -270,14 +270,14 @@ repositoryWordPattern = regexI "\\b(?:readmes?|repos?|repositor(?:y|ies))\\b"
 -- with the repository's name. One page of the folder is no entry point,
 -- and a full stop, a comma or a bracket may end the folder's address.
 repositoryDocsPattern :: Regex
-repositoryDocsPattern =
-  regexI
-    ( "((?:https?://)?(?:www\\.)?github\\.com/([\\w.-]+/[\\w.-]+)/(?:(?:tree|blob)/[^/\\s]+/docs/?(?![\\w/-]|\\.\\w)"
-        <> "|tree/[^/\\s]+/docs(?:/[\\w-]+)+/?(?![\\w/-]|\\.\\w)"
-        <> "|blob/[^/\\s]+/"
-        <> docsIndexPage
-        <> "))"
-    )
+repositoryDocsPattern = regexI ("(" <> repository <> "(?:" <> T.intercalate "|" [folder, folderInIt, indexPage] <> "))")
+  where
+    repository = "(?:https?://)?(?:www\\.)?github\\.com/([\\w.-]+/[\\w.-]+)/"
+    folder = "(?:tree|blob)/[^/\\s]+/docs" <> end
+    folderInIt = "tree/[^/\\s]+/docs(?:/[\\w-]+)+" <> end
+    indexPage = "blob/[^/\\s]+/" <> docsIndexPage
+    -- the address ends here, with no more of a name after it
+    end = "/?(?![\\w/-]|\\.\\w)"
 
 -- | The index page of the docs folder by its path in the delivered
 -- repository, also from @./@ or @/@, not as a part of another address.
