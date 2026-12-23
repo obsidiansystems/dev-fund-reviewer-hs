@@ -30,9 +30,9 @@ import Dfreview.Agent.State (AgentState (..))
 import Dfreview.Agent.Tools.Answers (checksAnswer, ecosystemOf, filesAnswer, milestoneAnswer, pageAnswer, releasesAnswer, reportAnswer, runLogAnswer, scanAnswerOf, searchAnswer, versionsAnswer)
 import Dfreview.Agent.Tools.Common (dataBlock, textField, toolOf, window)
 import Dfreview.Markdown (visible)
-import Dfreview.Regex (allMatches, captures, regex, regexI)
+import Dfreview.Regex (allMatches, captures, regex)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
-import Dfreview.Verify.Sources (Facts (..), sourceFile, sourceFiles, sourcePage, sourceReleases, sourceScan, sourceSearch, sourceVersions)
+import Dfreview.Verify.Sources (Facts (..), fundThread, sourceFile, sourceFiles, sourcePage, sourceReleases, sourceScan, sourceSearch, sourceVersions)
 import Text.Read (readMaybe)
 
 -- | The read tools, in the order the prompts name them.
@@ -206,7 +206,6 @@ pageRefusal facts seen url
     otherFundThread = case captures fundThread url of
       Just [number] -> readMaybe (T.unpack number) /= Just own
       _ -> "api.github.com/repos/canton-foundation/canton-dev-fund/" `T.isInfixOf` T.toLower url
-    fundThread = regexI "^https://(?:www\\.)?github\\.com/canton-foundation/canton-dev-fund/(?:issues|pull|discussions)/(\\d+)"
 
 -- | The https addresses a text holds, each whole: up to white space or a
 -- character that cannot end an address, without a closing full stop or

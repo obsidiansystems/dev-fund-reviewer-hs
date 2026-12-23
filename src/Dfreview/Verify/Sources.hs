@@ -9,6 +9,8 @@ module Dfreview.Verify.Sources
   , Release (..)
   , Facts (..)
   , liveSources
+  , sourcesAsOf
+  , fundThread
   ) where
 
 import Control.Exception (IOException, try)
@@ -17,6 +19,7 @@ import Data.ByteString qualified as BS
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -26,7 +29,7 @@ import Dfreview.GitHub (GitHub, describeError, ghGetAll)
 import Dfreview.Http (Http, Response (..), httpGet)
 import Dfreview.Json (sha256Hex)
 import Dfreview.Page (pageText)
-import Dfreview.Regex (Regex, matches, regex)
+import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Registry (Published, versionHistory)
 import Dfreview.Types.Check (Check)
 import Dfreview.Types.Claim (Ecosystem)
@@ -101,6 +104,20 @@ liveSources gh http runFolder facts = do
       , sourceScan = \path -> remember (memoScans memo) path (scanAnswer http scanUrl path)
       , sourceLog = \name -> remember (memoLogs memo) name (logAnswer runFolder facts name)
       }
+
+-- | The sources of a review with this cutoff, if it has one. Under a
+-- cutoff no thread of the Fund's is read: its page shows what came later.
+sourcesAsOf :: Maybe UTCTime -> Sources -> Sources
+sourcesAsOf cutoff sources = sources{sourcePage = page}
+  where
+    page url
+      | isJust cutoff && matches fundThread url = pure (Left "it is a page of the Fund's repository, which shows what was written after the cutoff")
+      | otherwise = sourcePage sources url
+
+-- | The page of an issue, a pull request or a discussion of the Fund's
+-- repository, with its number.
+fundThread :: Regex
+fundThread = regexI "^https://(?:www\\.)?github\\.com/canton-foundation/canton-dev-fund/(?:issues|pull|discussions)/(\\d+)"
 
 -- | One 'IORef' per kind of answer, so that a record's fields keep their
 -- own types. A key is what the answer depends on.
