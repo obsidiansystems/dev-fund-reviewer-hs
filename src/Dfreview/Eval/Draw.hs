@@ -136,7 +136,7 @@ drawWithPlan plan seed frame ledger
   | not (validSeed seed) = Left "no seed: the draw needs the published beacon value (eval/METHOD.md section 6)"
   | otherwise = do
       let p = pool plan frame ledger
-      z <- sizes plan Sizes{sizesAccepted = length (poolAccepted p), sizesSentBack = length (poolSentBack p)}
+      z <- drawSizes plan (eligibleCounts p)
       let ordA = order seed (map frameIssueNumber (poolAccepted p))
           ordS = order seed (map frameIssueNumber (poolSentBack p))
           heldA = sort (take (sizesAccepted z) ordA)

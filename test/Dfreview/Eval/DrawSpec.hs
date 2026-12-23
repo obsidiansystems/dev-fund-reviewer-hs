@@ -36,7 +36,7 @@ spec :: Spec
 spec = describe "Dfreview.Eval.Draw" $ do
   describe "stratumOf" $
     it "admits a high-confidence label when the plan lowers sent-back to medium" $ do
-      let plan = defaultPlan{planMinSentBack = Medium}
+      let plan = defaultPlan{planMinConfidence = (planMinConfidence defaultPlan){forSentBack = Medium}}
           sentBack = issue 1 Nothing LabelSentBack
       stratumOf plan sentBack `shouldBe` Just SentBack
       stratumOf plan sentBack{frameIssueConfidence = Just Medium} `shouldBe` Just SentBack
@@ -51,7 +51,7 @@ spec = describe "Dfreview.Eval.Draw" $ do
       map frameIssueNumber (poolSentBack p) `shouldBe` eligibleSentBack
 
     it "refuses the default sizes: 1 + 19 needs more accepted issues than the pool has" $ do
-      let outcome = sizes defaultPlan (Sizes (length eligibleAccepted) (length eligibleSentBack))
+      let outcome = drawSizes defaultPlan (Sizes (length eligibleAccepted) (length eligibleSentBack))
       either (\m -> T.isInfixOf "20 are needed" m `shouldBe` True) (\_ -> expectationFailure "expected Left") outcome
 
     it "refuses to draw on the real pool for the same reason" $ do
@@ -59,16 +59,16 @@ spec = describe "Dfreview.Eval.Draw" $ do
       l <- ledger
       either (\m -> T.isInfixOf "20 are needed" m `shouldBe` True) (\_ -> expectationFailure "expected Left") (draw seedHex f l)
 
-  describe "sizes" $ do
+  describe "drawSizes" $ do
     it "caps the sent-back stratum at 10 and fills accepted to 20" $
-      sizes defaultPlan (Sizes 30 14) `shouldBe` Right (Sizes 10 10)
+      drawSizes defaultPlan (Sizes 30 14) `shouldBe` Right (Sizes 10 10)
 
     it "errors when the pool holds no sent-back issue" $ do
-      let outcome = sizes defaultPlan (Sizes 30 0)
+      let outcome = drawSizes defaultPlan (Sizes 30 0)
       either (\m -> T.isInfixOf "no catch share" m `shouldBe` True) (\_ -> expectationFailure "expected Left") outcome
 
     it "errors when the pool cannot fill 20" $ do
-      let outcome = sizes defaultPlan (Sizes 5 3)
+      let outcome = drawSizes defaultPlan (Sizes 5 3)
       either (\m -> T.isInfixOf "20 are needed" m `shouldBe` True) (\_ -> expectationFailure "expected Left") outcome
 
   describe "rank and order" $ do
@@ -102,7 +102,7 @@ spec = describe "Dfreview.Eval.Draw" $ do
               heldOutAccepted d1 `shouldBe` heldOutAccepted d2
               heldOutSentBack d1 `shouldBe` heldOutSentBack d2
               heldOutAccepted d1 `shouldNotBe` heldOutAccepted d3
-              Set.disjoint (Set.fromList chosen) (excluded l) `shouldBe` True
+              Set.disjoint (Set.fromList chosen) (excludedIssues l) `shouldBe` True
               sizesAccepted (heldOutSizes d1) + sizesSentBack (heldOutSizes d1) `shouldBe` 4
         _ -> expectationFailure "expected a draw"
 

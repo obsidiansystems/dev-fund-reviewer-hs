@@ -6,29 +6,34 @@ module Dfreview.Eval.Frame
   ( -- * The frame and its issues
     Stratum (..)
   , Kind (..)
+  , kindName
   , FrameLabel (..)
+  , labelName
+  , labelStratum
   , Confidence (..)
+  , confidenceName
   , Delivery (..)
   , FrameIssue (..)
   , Frame (..)
   , readFrame
+  , decodeFrame
+  , frameIssue
 
     -- * Reading times
   , parseInstant
   , formatInstant
-  , parseDay
   ) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), eitherDecodeStrict', genericParseJSON, genericToJSON, withText)
+import Control.Applicative ((<|>))
+import Data.Aeson (FromJSON (..), ToJSON (..), eitherDecodeStrict', genericParseJSON, genericToJSON)
 import Data.ByteString qualified as BS
-import Data.Char (isDigit)
-import Data.List (sortOn, tails)
+import Data.List (find, sortOn)
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time (UTCTime, parseTimeM)
-import Data.Time.Format (defaultTimeLocale)
-import Data.Time.Format.ISO8601 (iso8601Show)
-import Dfreview.Json (enumOptions, recordOptions)
+import Data.Time (UTCTime, zonedTimeToUTC)
+import Data.Time.Format.ISO8601 (iso8601ParseM, iso8601Show)
+import Dfreview.Json (enumOptions, enumParseJSON, enumToJSON, recordOptions)
 import GHC.Generics (Generic)
 
 -- | The two strata the draw is taken from. An issue that is neither (a
@@ -44,45 +49,52 @@ instance FromJSON Stratum where parseJSON = genericParseJSON (enumOptions "" '-'
 data Kind = Project | Da187Monthly | DaMaintenance | NotAMilestone
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
-instance ToJSON Kind where
-  toJSON = \case
-    Project -> "project"
-    Da187Monthly -> "da-187-monthly"
-    DaMaintenance -> "da-maintenance"
-    NotAMilestone -> "not-a-milestone"
+-- | The kind's name, as @eval/labels.json@ writes it.
+kindName :: Kind -> Text
+kindName = \case
+  Project -> "project"
+  Da187Monthly -> "da-187-monthly"
+  DaMaintenance -> "da-maintenance"
+  NotAMilestone -> "not-a-milestone"
 
-instance FromJSON Kind where
-  parseJSON = withText "Kind" $ \case
-    "project" -> pure Project
-    "da-187-monthly" -> pure Da187Monthly
-    "da-maintenance" -> pure DaMaintenance
-    "not-a-milestone" -> pure NotAMilestone
-    other -> fail ("unknown kind " <> T.unpack other)
+instance ToJSON Kind where toJSON = enumToJSON kindName
+instance FromJSON Kind where parseJSON = enumParseJSON "kind" kindName
 
 -- | The board research's label. 'LabelClosedNotAccepted' is in no stratum.
 data FrameLabel = LabelAccepted | LabelSentBack | LabelClosedNotAccepted
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
-instance ToJSON FrameLabel where
-  toJSON = \case
-    LabelAccepted -> "accepted"
-    LabelSentBack -> "sent-back"
-    LabelClosedNotAccepted -> "closed-not-accepted"
+-- | The label's name, as @eval/labels.json@ writes it.
+labelName :: FrameLabel -> Text
+labelName = \case
+  LabelAccepted -> "accepted"
+  LabelSentBack -> "sent-back"
+  LabelClosedNotAccepted -> "closed-not-accepted"
 
-instance FromJSON FrameLabel where
-  parseJSON = withText "FrameLabel" $ \case
-    "accepted" -> pure LabelAccepted
-    "sent-back" -> pure LabelSentBack
-    "closed-not-accepted" -> pure LabelClosedNotAccepted
-    other -> fail ("unknown label " <> T.unpack other)
+instance ToJSON FrameLabel where toJSON = enumToJSON labelName
+instance FromJSON FrameLabel where parseJSON = enumParseJSON "label" labelName
 
--- | How sure the board research is of the label. Only high-confidence
--- labels are drawn (eval/METHOD.md section 2).
-data Confidence = High | Medium
+-- | The stratum a label puts an issue in, whatever its confidence.
+labelStratum :: FrameLabel -> Maybe Stratum
+labelStratum = \case
+  LabelAccepted -> Just Accepted
+  LabelSentBack -> Just SentBack
+  LabelClosedNotAccepted -> Nothing
+
+-- | How sure the board research is of the label, least sure first, so that
+-- @c >= lowest@ reads "at least as sure as @lowest@". Only high-confidence
+-- labels are drawn (eval/METHOD.md section 3).
+data Confidence = Medium | High
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
-instance ToJSON Confidence where toJSON = genericToJSON (enumOptions "" '-')
-instance FromJSON Confidence where parseJSON = genericParseJSON (enumOptions "" '-')
+-- | The confidence's name, as @eval/labels.json@ writes it.
+confidenceName :: Confidence -> Text
+confidenceName = \case
+  Medium -> "medium"
+  High -> "high"
+
+instance ToJSON Confidence where toJSON = enumToJSON confidenceName
+instance FromJSON Confidence where parseJSON = enumParseJSON "confidence" confidenceName
 
 -- | The first delivery comment: what the bot sees the issue up to, and
 -- what tells the draw that there is a report at all.
@@ -127,7 +139,8 @@ data FrameIssue = FrameIssue
 instance ToJSON FrameIssue where toJSON = genericToJSON (recordOptions "frameIssue")
 instance FromJSON FrameIssue where parseJSON = genericParseJSON (recordOptions "frameIssue")
 
--- | @eval/labels.json@.
+-- | @eval/labels.json@. A frame read by 'readFrame' holds its issues in
+-- issue-number order, each number once.
 data Frame = Frame
   { frameVersion :: Int
   , frameSnapshot :: Text
@@ -140,53 +153,43 @@ data Frame = Frame
 instance ToJSON Frame where toJSON = genericToJSON (recordOptions "frame")
 instance FromJSON Frame where parseJSON = genericParseJSON (recordOptions "frame")
 
--- | Read a frame file, refusing one whose issue numbers are not whole.
+-- | Read a frame file, refusing one whose issue numbers are not positive or
+-- not unique. The issues come back in issue-number order.
 readFrame :: FilePath -> IO (Either Text Frame)
-readFrame path = do
-  bytes <- BS.readFile path
-  pure $ case eitherDecodeStrict' bytes of
-    Left err -> Left (T.pack path <> ": " <> T.pack err)
-    Right frame -> case checkFrame frame of
-      [] -> Right frame{frameIssues = sortOn frameIssueNumber (frameIssues frame)}
-      bad -> Left (T.pack path <> ": " <> T.intercalate "; " bad)
+readFrame path = decodeFrame path <$> BS.readFile path
 
--- | Every issue number is a positive integer and listed once.
+-- | 'readFrame' without the read: the bytes of a frame file, and the path
+-- its errors name.
+decodeFrame :: FilePath -> BS.ByteString -> Either Text Frame
+decodeFrame path bytes = case eitherDecodeStrict' bytes of
+  Left err -> Left (T.pack path <> ": " <> T.pack err)
+  Right frame -> case checkFrame frame of
+    [] -> Right frame{frameIssues = sortOn frameIssueNumber (frameIssues frame)}
+    bad -> Left (T.pack path <> ": " <> T.intercalate "; " bad)
+
+-- | What is wrong with a frame's issue numbers: each one that is not
+-- positive, and each one listed more than once (named once).
 checkFrame :: Frame -> [Text]
 checkFrame frame =
-  [T.pack (show n) <> ": no issue number" | n <- map frameIssueNumber (frameIssues frame), n <= 0]
-    <> [T.pack (show n) <> ": listed twice" | (n : more) <- tails (map frameIssueNumber (frameIssues frame)), n `elem` more]
+  [showNumber n <> ": not a positive issue number" | n <- numbers, n <= 0]
+    <> [showNumber n <> ": listed " <> showNumber k <> " times" | (n, k) <- Map.toAscList counts, k > 1]
+  where
+    numbers = map frameIssueNumber (frameIssues frame)
+    counts = Map.fromListWith (+) [(n, 1 :: Int) | n <- numbers]
+    showNumber = T.pack . show
+
+-- | The frame's issue with this number, if it has one.
+frameIssue :: Frame -> Int -> Maybe FrameIssue
+frameIssue frame n = find ((== n) . frameIssueNumber) (frameIssues frame)
 
 -- | An ISO 8601 time with an offset, @Z@ or @±hh:mm@, as GitHub writes one.
 -- A time without an offset would be read in the machine's zone, so it is
 -- refused.
 parseInstant :: Text -> Maybe UTCTime
-parseInstant text
-  | not (validShape text) = Nothing
-  | otherwise = case T.breakOnEnd "T" text of
-      (_, rest)
-        | 'Z' `T.elem` rest ->
-            -- cut the trailing Z: %EZ reads a named zone, and a bare Z is
-            -- UTC with an empty name only for %Z, which also reads offsets
-            parseTimeM True defaultTimeLocale "%Y-%m-%dT%H:%M:%S%Q" (T.unpack (T.dropEnd 1 text))
-        | otherwise -> parseTimeM True defaultTimeLocale "%Y-%m-%dT%H:%M:%S%Q%Ez" (T.unpack text)
-
--- | The shape of an ISO 8601 time: digits and the separators of one. This
--- keeps @parseInstant@ from reading a word as a time.
-validShape :: Text -> Bool
-validShape text =
-  T.length text >= 16
-    && T.all (\c -> isDigit c || c `T.elem` "T:.+-Z") text
-    && T.count "T" text == 1
-    && case T.uncons text of
-      Just (c, _) -> isDigit c
-      Nothing -> False
+parseInstant text = iso8601ParseM s <|> (zonedTimeToUTC <$> iso8601ParseM s)
+  where
+    s = T.unpack text
 
 -- | The same time as an ISO string with Z, for files and for output.
 formatInstant :: UTCTime -> Text
 formatInstant = T.pack . iso8601Show
-
--- | A day as the frame's close dates hold one: @YYYY-MM-DD@, UTC midnight.
-parseDay :: Text -> Maybe UTCTime
-parseDay text
-  | validShape text = Nothing
-  | otherwise = parseTimeM True defaultTimeLocale "%F" (T.unpack text)

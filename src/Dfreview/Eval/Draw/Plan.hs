@@ -4,12 +4,40 @@
 -- draws, and the kinds in scope. 'defaultPlan' is the plan of
 -- @eval/METHOD.md@: 20 issues, up to 10 sent back, at least 1.
 module Dfreview.Eval.Draw.Plan
-  ( Plan (..)
+  ( -- * One value per stratum
+    PerStratum (..)
+  , forStratum
+
+    -- * The plan
+  , Plan (..)
   , defaultPlan
+  , planProblems
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), object, withObject, (.:), (.=))
-import Dfreview.Eval.Frame (Confidence (..), Kind (..))
+import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.Eval.Frame (Confidence (..), Kind (..), Stratum (..))
+
+-- | One value for each stratum, as the JSON writes it:
+-- @{"accepted": …, "sent-back": …}@.
+data PerStratum a = PerStratum
+  { forAccepted :: a
+  , forSentBack :: a
+  }
+  deriving stock (Eq, Show, Functor)
+
+-- | The value of one stratum.
+forStratum :: Stratum -> PerStratum a -> a
+forStratum = \case
+  Accepted -> forAccepted
+  SentBack -> forSentBack
+
+instance ToJSON a => ToJSON (PerStratum a) where
+  toJSON p = object ["accepted" .= forAccepted p, "sent-back" .= forSentBack p]
+
+instance FromJSON a => FromJSON (PerStratum a) where
+  parseJSON = withObject "PerStratum" $ \o -> PerStratum <$> o .: "accepted" <*> o .: "sent-back"
 
 -- | What the draw holds, as @eval/METHOD.md@ fixes it.
 data Plan = Plan
@@ -20,25 +48,39 @@ data Plan = Plan
   , planSentBackMin :: Int
   -- ^ The draw stops below this many eligible sent-back issues: without
   -- them the eval has no catch share.
-  , planMinAccepted :: Confidence
-  , planMinSentBack :: Confidence
-  -- ^ The lowest confidence each stratum draws. Section 5, step 5, may
-  -- lower the sent-back one; the accepted stratum stays high-only.
+  , planMinConfidence :: PerStratum Confidence
+  -- ^ The lowest confidence each stratum draws.
   , planInScope :: [Kind]
   }
   deriving stock (Eq, Show)
 
--- | The plan of eval/METHOD.md: 20 issues, up to 10 sent back, at least 1.
+-- | The plan of eval/METHOD.md: 20 issues, up to 10 sent back, at least 1,
+-- high-confidence labels only.
 defaultPlan :: Plan
 defaultPlan =
   Plan
     { planTotal = 20
     , planSentBackCap = 10
     , planSentBackMin = 1
-    , planMinAccepted = High
-    , planMinSentBack = High
+    , planMinConfidence = PerStratum{forAccepted = High, forSentBack = High}
     , planInScope = [Project, Da187Monthly]
     }
+
+-- | What makes a plan impossible to draw; empty for a plan that can be.
+-- The sent-back floor must not exceed its cap, nor the cap the total.
+planProblems :: Plan -> [Text]
+planProblems plan =
+  ["the total, " <> count (planTotal plan) <> ", is not positive" | planTotal plan <= 0]
+    <> ["the sent-back floor, " <> count (planSentBackMin plan) <> ", is negative" | planSentBackMin plan < 0]
+    <> [ "the sent-back floor, " <> count (planSentBackMin plan) <> ", is above its cap, " <> count (planSentBackCap plan)
+       | planSentBackMin plan > planSentBackCap plan
+       ]
+    <> [ "the sent-back cap, " <> count (planSentBackCap plan) <> ", is above the total, " <> count (planTotal plan)
+       | planSentBackCap plan > planTotal plan
+       ]
+    <> ["no kind is in scope" | null (planInScope plan)]
+  where
+    count = T.pack . show
 
 instance ToJSON Plan where
   toJSON plan =
@@ -46,25 +88,14 @@ instance ToJSON Plan where
       [ "total" .= planTotal plan
       , "sentBackCap" .= planSentBackCap plan
       , "sentBackMin" .= planSentBackMin plan
-      , "minConfidence" .= object ["accepted" .= planMinAccepted plan, "sent-back" .= planMinSentBack plan]
+      , "minConfidence" .= planMinConfidence plan
       , "inScope" .= planInScope plan
       ]
 
+-- | A plan as @eval/heldout.json@ holds it; an impossible one is refused.
 instance FromJSON Plan where
   parseJSON = withObject "Plan" $ \o -> do
-    conf <- o .: "minConfidence"
-    total <- o .: "total"
-    cap <- o .: "sentBackCap"
-    minimum' <- o .: "sentBackMin"
-    minAccepted <- conf .: "accepted"
-    minSentBack <- conf .: "sent-back"
-    inScope <- o .: "inScope"
-    pure
-      Plan
-        { planTotal = total
-        , planSentBackCap = cap
-        , planSentBackMin = minimum'
-        , planMinAccepted = minAccepted
-        , planMinSentBack = minSentBack
-        , planInScope = inScope
-        }
+    plan <- Plan <$> o .: "total" <*> o .: "sentBackCap" <*> o .: "sentBackMin" <*> o .: "minConfidence" <*> o .: "inScope"
+    case planProblems plan of
+      [] -> pure plan
+      problems -> fail ("an impossible plan: " <> T.unpack (T.intercalate "; " problems))

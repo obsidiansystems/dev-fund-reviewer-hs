@@ -11,20 +11,20 @@ module Dfreview.Eval.Draw.Pool
   , Pool (..)
   , pool
   , Sizes (..)
-  , sizes
+  , eligibleCounts
+  , drawSizes
   ) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), Value (String), genericParseJSON, genericToJSON, withText)
-import Data.List (sortOn)
+import Control.Monad (guard)
+import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Eval.Draw.Plan
 import Dfreview.Eval.Frame
 import Dfreview.Eval.Ledger
-import Dfreview.Json (recordOptions)
+import Dfreview.Json (enumParseJSON, enumToJSON, recordOptions)
 import GHC.Generics (Generic)
 
 -- | Why an issue is not in the pool, in the order the pool refuses.
@@ -53,11 +53,8 @@ refusalName = \case
   RefLowConfidence -> "low-confidence"
   RefNoDelivery -> "no-delivery"
 
-instance ToJSON RefusalReason where toJSON = String . refusalName
-
-instance FromJSON RefusalReason where
-  parseJSON = withText "RefusalReason" $ \name ->
-    maybe (fail ("unknown refusal reason " <> T.unpack name)) pure (lookup name [(refusalName r, r) | r <- [minBound .. maxBound]])
+instance ToJSON RefusalReason where toJSON = enumToJSON refusalName
+instance FromJSON RefusalReason where parseJSON = enumParseJSON "refusal reason" refusalName
 
 -- | An issue the pool refuses, with its first reason and any detail.
 data Refused = Refused
@@ -73,15 +70,10 @@ instance FromJSON Refused where parseJSON = genericParseJSON (recordOptions "ref
 -- | Which stratum the plan draws an issue from: the label of one, at the
 -- plan's lowest confidence for that stratum or above, and nothing else.
 stratumOf :: Plan -> FrameIssue -> Maybe Stratum
-stratumOf plan issue = case frameIssueLabel issue of
-  Just LabelAccepted
-    | admitted (planMinAccepted plan) -> Just Accepted
-  Just LabelSentBack
-    | admitted (planMinSentBack plan) -> Just SentBack
-  _ -> Nothing
-  where
-    -- High is the first constructor, so "at least as confident" is @<=@.
-    admitted lowest = maybe False (<= lowest) (frameIssueConfidence issue)
+stratumOf plan issue = do
+  stratum <- labelStratum =<< frameIssueLabel issue
+  confidence <- frameIssueConfidence issue
+  stratum <$ guard (confidence >= forStratum stratum (planMinConfidence plan))
 
 -- | The eligible issues of each stratum, in frame order, and every other
 -- issue with the first reason it is refused.
@@ -92,50 +84,62 @@ data Pool = Pool
   }
   deriving stock (Eq, Show)
 
--- | The pool of a frame and a ledger under a plan. Issues are read in
--- number order, and each is refused with its first reason.
+-- | The pool of a frame and a ledger under a plan. Each issue is judged
+-- on its own ('judge'); the eligible ones keep the frame's order, which is
+-- issue-number order for a frame from 'readFrame'.
 pool :: Plan -> Frame -> Ledger -> Pool
 pool plan frame ledger =
-  foldl step Pool{poolAccepted = [], poolSentBack = [], poolRefused = []} (sortOn frameIssueNumber (frameIssues frame))
+  Pool
+    { poolAccepted = [i | (i, Right Accepted) <- judged]
+    , poolSentBack = [i | (i, Right SentBack) <- judged]
+    , poolRefused = [r | (_, Left r) <- judged]
+    }
   where
-    excl = exclusionsOf ledger
-    usedSet = used ledger
-    twins =
-      Map.fromListWith
-        (<>)
-        [(k, [frameIssueNumber i]) | i <- frameIssues frame, Just k <- [frameIssueMilestone i]]
-    step p issue
-      | Just cats <- Map.lookup n excl = refuse RefExcluded (Just cats)
-      | not (null via) = refuse RefSameMilestone (Just (map (T.pack . show) via))
-      | frameIssueKind issue `notElem` planInScope plan = refuse RefOutOfScope (Just [kindName])
-      | frameIssueLabel issue `notElem` [Just LabelAccepted, Just LabelSentBack] = refuse RefNoStratum (Just [labelName])
-      | otherwise = case stratumOf plan issue of
-          Nothing -> refuse RefLowConfidence (Just [confName])
-          Just _ | not delivered -> refuse RefNoDelivery Nothing
-          Just Accepted -> p{poolAccepted = poolAccepted p <> [issue]}
-          Just SentBack -> p{poolSentBack = poolSentBack p <> [issue]}
-      where
-        refuse reason detail =
-          p{poolRefused = poolRefused p <> [Refused{refusedNumber = n, refusedReason = reason, refusedDetail = detail}]}
-        n = frameIssueNumber issue
-        via = [t | Just k <- [frameIssueMilestone issue], t <- fromMaybe [] (Map.lookup k twins), t /= n, Set.member t usedSet]
-        kindName = case frameIssueKind issue of
-          Project -> "project"
-          Da187Monthly -> "da-187-monthly"
-          DaMaintenance -> "da-maintenance"
-          NotAMilestone -> "not-a-milestone"
-        labelName = case frameIssueLabel issue of
-          Just LabelAccepted -> "accepted"
-          Just LabelSentBack -> "sent-back"
-          Just LabelClosedNotAccepted -> "closed-not-accepted"
-          Nothing -> "none"
-        confName = case frameIssueConfidence issue of
-          Just High -> "high"
-          Just Medium -> "medium"
-          Nothing -> "none"
-        delivered = case frameIssueDelivery issue of
-          Just d -> deliveryId d > 0
-          Nothing -> False
+    lookups = lookupsOf frame ledger
+    judged = [(i, judge plan lookups i) | i <- frameIssues frame]
+
+-- | What 'judge' looks up about other issues: the ledger's reasons, the
+-- issues the teams used, and each milestone key's issues in the frame.
+data Lookups = Lookups
+  { reasonsByIssue :: Map.Map Int [Text]
+  , used :: Set.Set Int
+  , issuesByMilestone :: Map.Map Text [Int]
+  }
+
+lookupsOf :: Frame -> Ledger -> Lookups
+lookupsOf frame ledger =
+  Lookups
+    { reasonsByIssue = exclusionReasons ledger
+    , used = usedIssues ledger
+    , issuesByMilestone =
+        Map.fromListWith (<>) [(k, [frameIssueNumber i]) | i <- frameIssues frame, Just k <- [frameIssueMilestone i]]
+    }
+
+-- | One issue's place in the pool: the stratum it is eligible for, or its
+-- first reason to be refused, tried in 'RefusalReason' order.
+judge :: Plan -> Lookups -> FrameIssue -> Either Refused Stratum
+judge plan lookups issue
+  | Just categories <- Map.lookup n (reasonsByIssue lookups) = refuse RefExcluded (Just categories)
+  | not (null usedTwins) = refuse RefSameMilestone (Just (map (T.pack . show) usedTwins))
+  | frameIssueKind issue `notElem` planInScope plan = refuse RefOutOfScope (Just [kindName (frameIssueKind issue)])
+  | otherwise = case labelStratum =<< frameIssueLabel issue of
+      Nothing -> refuse RefNoStratum (Just [maybe "none" labelName (frameIssueLabel issue)])
+      Just stratum
+        | not (confident stratum) -> refuse RefLowConfidence (Just [maybe "none" confidenceName (frameIssueConfidence issue)])
+        | not delivered -> refuse RefNoDelivery Nothing
+        | otherwise -> Right stratum
+  where
+    n = frameIssueNumber issue
+    refuse reason detail = Left Refused{refusedNumber = n, refusedReason = reason, refusedDetail = detail}
+    usedTwins =
+      [ t
+      | Just k <- [frameIssueMilestone issue]
+      , t <- Map.findWithDefault [] k (issuesByMilestone lookups)
+      , t /= n
+      , Set.member t (used lookups)
+      ]
+    confident stratum = any (>= forStratum stratum (planMinConfidence plan)) (frameIssueConfidence issue)
+    delivered = any ((> 0) . deliveryId) (frameIssueDelivery issue)
 
 -- | How many of each stratum the draw takes.
 data Sizes = Sizes
@@ -147,13 +151,18 @@ data Sizes = Sizes
 instance ToJSON Sizes where toJSON = genericToJSON (recordOptions "sizes")
 instance FromJSON Sizes where parseJSON = genericParseJSON (recordOptions "sizes")
 
--- | The stratum sizes for the eligible counts (METHOD section 4). Left
--- when the pool cannot fill the plan, or holds too few sent-back issues.
-sizes :: Plan -> Sizes -> Either Text Sizes
-sizes plan eligible
+-- | How many issues of each stratum the pool holds.
+eligibleCounts :: Pool -> Sizes
+eligibleCounts p = Sizes{sizesAccepted = length (poolAccepted p), sizesSentBack = length (poolSentBack p)}
+
+-- | How many of each stratum the draw takes, from the eligible counts
+-- (METHOD section 4). Left when the pool cannot fill the plan, or holds too
+-- few sent-back issues.
+drawSizes :: Plan -> Sizes -> Either Text Sizes
+drawSizes plan eligible
   | sentBack < planSentBackMin plan =
       Left
-        ( "the frame has "
+        ( "the pool has "
             <> count (sizesSentBack eligible)
             <> " eligible sent-back issues; the draw needs at least "
             <> count (planSentBackMin plan)
@@ -161,7 +170,7 @@ sizes plan eligible
         )
   | accepted > sizesAccepted eligible =
       Left
-        ( "the frame has "
+        ( "the pool has "
             <> count (sizesSentBack eligible)
             <> " eligible sent-back and "
             <> count (sizesAccepted eligible)

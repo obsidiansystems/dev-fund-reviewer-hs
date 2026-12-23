@@ -10,18 +10,26 @@ module Dfreview.Eval.Ledger
   , Category (..)
   , Ledger (..)
   , readLedger
+  , decodeLedger
+
+    -- * The numbers an entry or a category names
+  , entryIssueNumbers
+  , categoryIssueNumbers
 
     -- * What a category excludes
-  , exclusionsOf
-  , excluded
-  , usedOf
-  , used
+  , outOfScopeCategory
+  , teamCategory
+  , thisGrantPr
+  , exclusionReasons
+  , excludedIssues
+  , usedIssues
   , ownGrantIssues
   , teamIssues
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), eitherDecodeStrict', genericParseJSON, genericToJSON)
 import Data.ByteString qualified as BS
+import Data.Foldable (fold)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, maybeToList)
 import Data.Set (Set)
@@ -98,79 +106,87 @@ data Ledger = Ledger
 instance ToJSON Ledger where toJSON = genericToJSON (recordOptions "ledger")
 instance FromJSON Ledger where parseJSON = genericParseJSON (recordOptions "ledger")
 
--- | Read a ledger file.
+-- | Read a ledger file, refusing one that names a negative issue number.
 readLedger :: FilePath -> IO (Either Text Ledger)
-readLedger path = do
-  bytes <- BS.readFile path
-  pure $ case eitherDecodeStrict' bytes of
-    Left err -> Left (T.pack path <> ": " <> T.pack err)
-    Right ledger
-      | any badNumber (allNumbers ledger) -> Left (T.pack path <> ": a negative issue number")
-      | otherwise -> Right ledger
-  where
-    badNumber n = n < 0
+readLedger path = decodeLedger path <$> BS.readFile path
 
--- | Every number a ledger entry names, positive and negative included.
+-- | 'readLedger' without the read: the bytes of a ledger file, and the path
+-- its errors name. A @0@ is accepted: @repoCited@ lists one.
+decodeLedger :: FilePath -> BS.ByteString -> Either Text Ledger
+decodeLedger path bytes = case eitherDecodeStrict' bytes of
+  Left err -> Left (T.pack path <> ": " <> T.pack err)
+  Right ledger -> case filter (< 0) (allNumbers ledger) of
+    [] -> Right ledger
+    negatives -> Left (T.pack path <> ": " <> T.intercalate "; " [T.pack (show n) <> ": not an issue number" | n <- negatives])
+
+-- | The issues an entry excludes: its @issue@ and its @issues@. Its @via@
+-- only points at twins, and excludes nothing.
+entryIssueNumbers :: LedgerEntry -> [Int]
+entryIssueNumbers e = maybeToList (entryIssue e) <> fold (entryIssues e)
+
+-- | The issues a category excludes: its own list, its entries' and its
+-- grants'. The files of @repoCited@ are provenance and exclude nothing.
+categoryIssueNumbers :: Category -> [Int]
+categoryIssueNumbers c =
+  fold (categoryIssues c)
+    <> foldMap (concatMap entryIssueNumbers) (categoryEntries c)
+    <> foldMap (concatMap grantIssues) (categoryGrants c)
+
+-- | Every number a ledger names, the excluding ones and every @via@: what
+-- 'decodeLedger' checks.
 allNumbers :: Ledger -> [Int]
 allNumbers ledger =
-  concatMap
-    ( \c ->
-        fromMaybeList (categoryIssues c)
-          <> concatMap
-            ( \e ->
-                maybeToListOf (entryIssue e)
-                  <> fromMaybeList (entryIssues e)
-                  <> fromMaybeList (entryVia e)
-            )
-            (fromMaybeList (categoryEntries c))
-          <> concatMap (fromMaybeList . Just . grantIssues) (fromMaybeList (categoryGrants c))
-    )
-    (Map.elems (ledgerCategories ledger))
-  where
-    fromMaybeList = fromMaybe []
-    maybeToListOf = maybeToList
+  concat
+    [ categoryIssueNumbers c <> foldMap (concatMap (fold . entryVia)) (categoryEntries c)
+    | c <- Map.elems (ledgerCategories ledger)
+    ]
 
--- | The category names each number is excluded by, in the ledger's order.
-exclusionsOf :: Ledger -> Map.Map Int [Text]
-exclusionsOf ledger =
+-- | The category that says only what an issue is (a kind outside the pool),
+-- not that anyone used it.
+outOfScopeCategory :: Text
+outOfScopeCategory = "outOfScope"
+
+-- | The category of the two teams' own grants.
+teamCategory :: Text
+teamCategory = "team"
+
+-- | This grant's own proposal pull request.
+thisGrantPr :: Int
+thisGrantPr = 912
+
+-- | The category names each number is excluded by, in the categories'
+-- alphabetical order (the ledger's map order).
+exclusionReasons :: Ledger -> Map.Map Int [Text]
+exclusionReasons ledger =
   Map.fromListWith
-    (\a b -> a <> b)
+    (flip (<>))
     [ (n, [name])
     | (name, category) <- Map.toAscList (ledgerCategories ledger)
-    , n <- numbersOf category
+    , n <- categoryIssueNumbers category
     ]
-  where
-    numbersOf c =
-      fromMaybe [] (categoryIssues c)
-        <> maybe [] (concatMap (\e -> maybeToList (entryIssue e) <> fromMaybe [] (entryIssues e))) (categoryEntries c)
-        <> maybe [] (concatMap grantIssues) (categoryGrants c)
 
 -- | Every excluded issue number, whatever the category.
-excluded :: Ledger -> Set Int
-excluded = Map.keysSet . exclusionsOf
+excludedIssues :: Ledger -> Set Int
+excludedIssues = Map.keysSet . exclusionReasons
 
--- | The category names each number is excluded by, without what a number
--- merely is: @outOfScope@ says a kind outside the pool, not that anyone
--- used the milestone, so it does not spread to the milestone's twins.
-usedOf :: Ledger -> Map.Map Int [Text]
-usedOf ledger = Map.filter (not . null) (fmap (filter (/= "outOfScope")) (exclusionsOf ledger))
+-- | Every number a category other than 'outOfScopeCategory' excludes: what
+-- the teams used. A kind outside the pool says what an issue is, not that
+-- anyone used the milestone, so it does not spread to the milestone's twins.
+usedIssues :: Ledger -> Set Int
+usedIssues = Map.keysSet . Map.filter (any (/= outOfScopeCategory)) . exclusionReasons
 
--- | Every number a category other than @outOfScope@ excludes.
-used :: Ledger -> Set Int
-used = Map.keysSet . usedOf
-
--- | The milestones of this grant's own proposal, PR #912: their runs are
--- the delivery the Milestone 1 measurement measures, not a rehearsal.
+-- | The milestones of this grant's own proposal ('thisGrantPr'): their runs
+-- are the delivery the Milestone 1 measurement measures, not a rehearsal.
 ownGrantIssues :: Ledger -> Set Int
 ownGrantIssues ledger =
   Set.fromList
     [ n
     | g <- concatMap (fromMaybe [] . categoryGrants) (Map.elems (ledgerCategories ledger))
-    , grantPr g == Just 912
+    , grantPr g == Just thisGrantPr
     , n <- grantIssues g
     ]
 
--- | The milestones of FTP's and Obsidian's grants. Apart from this grant's
--- own, they count toward no measurement.
+-- | The milestones of FTP's and Obsidian's grants ('teamCategory'). Apart
+-- from this grant's own, they count toward no measurement.
 teamIssues :: Ledger -> Set Int
-teamIssues = Map.keysSet . Map.filter (elem "team") . exclusionsOf
+teamIssues = Map.keysSet . Map.filter (elem teamCategory) . exclusionReasons

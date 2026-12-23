@@ -348,6 +348,8 @@ test-suite spec
     Dfreview.Eval.GateSpec
     Dfreview.Eval.GuardSpec
     Dfreview.Eval.LedgerSpec
+    Dfreview.Eval.PlanSpec
+    Dfreview.Eval.PoolSpec
     Dfreview.Eval.RunSpec
     Dfreview.Eval.ScoreSpec
     Dfreview.Eval.SheetSpec

@@ -82,7 +82,7 @@ runPool = do
   let p = pool defaultPlan frame ledger
   TIO.putStrLn ("accepted: " <> numbers (map frameIssueNumber (poolAccepted p)))
   TIO.putStrLn ("sent-back: " <> numbers (map frameIssueNumber (poolSentBack p)))
-  case sizes defaultPlan Sizes{sizesAccepted = length (poolAccepted p), sizesSentBack = length (poolSentBack p)} of
+  case drawSizes defaultPlan (eligibleCounts p) of
     Right z -> TIO.putStrLn ("sizes: " <> T.pack (show (sizesAccepted z)) <> " accepted, " <> T.pack (show (sizesSentBack z)) <> " sent back")
     Left why -> TIO.putStrLn ("sizes: the draw stops: " <> why)
   mapM_ (TIO.putStrLn . refusedLine) (poolRefused p)

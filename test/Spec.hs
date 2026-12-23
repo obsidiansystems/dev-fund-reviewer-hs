@@ -32,6 +32,8 @@ import Dfreview.Eval.FrameSpec qualified
 import Dfreview.Eval.GateSpec qualified
 import Dfreview.Eval.GuardSpec qualified
 import Dfreview.Eval.LedgerSpec qualified
+import Dfreview.Eval.PlanSpec qualified
+import Dfreview.Eval.PoolSpec qualified
 import Dfreview.Eval.RunSpec qualified
 import Dfreview.Eval.ScoreSpec qualified
 import Dfreview.Eval.SheetSpec qualified
@@ -144,6 +146,8 @@ main = hspec $ do
   Dfreview.Eval.GateSpec.spec
   Dfreview.Eval.GuardSpec.spec
   Dfreview.Eval.LedgerSpec.spec
+  Dfreview.Eval.PlanSpec.spec
+  Dfreview.Eval.PoolSpec.spec
   Dfreview.Eval.RunSpec.spec
   Dfreview.Eval.ScoreSpec.spec
   Dfreview.Eval.SheetSpec.spec
