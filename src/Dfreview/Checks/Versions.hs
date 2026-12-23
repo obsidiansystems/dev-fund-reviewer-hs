@@ -58,7 +58,13 @@ data PackageVersion = PackageVersion
 -- line, so it holds the list written right under such a sentence.
 claimedPackages :: Text -> [PackageVersion]
 claimedPackages text =
-  nubOrd (linked Npm backtickClaim <> inTables <> listedPackages text <> linked Npm npmClaim <> concatMap lineCrates (T.lines text) <> linked Pypi pypiClaim)
+  nubOrd $
+    linked Npm backtickClaim
+      <> inTables
+      <> listedPackages text
+      <> linked Npm npmClaim
+      <> concatMap lineCrates (T.lines text)
+      <> linked Pypi pypiClaim
   where
     linked ecosystem pattern =
       [ written ecosystem name version
@@ -68,8 +74,8 @@ claimedPackages text =
     inTables =
       [ written Npm name version
       | table <- tables text
-      , row <- tableRows table
-      , (name, next) <- zip (rowCells row) (drop 1 (rowCells row))
+      , cells <- map rowCells (tableRows table)
+      , (name, next) <- zip cells (drop 1 cells)
       , matches scopedPackage name
       , Just (version : _) <- [captures cellVersion next]
       ]
@@ -207,7 +213,8 @@ promisedVerdict rules reportAt released package = \case
     name = packageName package
     version = packageVersion package
     named = "npm " <> name <> " " <> version
-    promised status detail = (check rules "MS-VERSION" status ("promised " <> named) detail){checkUrl = Just (npmPage name <> "?activeTab=versions")}
+    promised status detail =
+      (check rules "MS-VERSION" status ("promised " <> named) detail){checkUrl = Just (npmPage name <> "?activeTab=versions")}
     unmet status rest = promised status ("The milestone promises " <> named <> rest)
     daysLate found = diffDays (utctDay (publishedAt found)) (utctDay reportAt)
     onTime found = daysLate found <= 0
@@ -245,7 +252,8 @@ promisedVerdict rules reportAt released package = \case
 -- 2.0.0-rc.1 nor a major version alone meets any.
 meets :: Text -> Text -> Bool
 meets promise version = case (numbers promise, numbers version) of
-  (major : rest, major' : rest'@(_ : _)) -> major == major' && rest' <> repeat 0 >= rest && not ("-" `T.isInfixOf` version)
+  (major : rest, major' : rest'@(_ : _)) ->
+    major == major' && rest' <> repeat 0 >= rest && not ("-" `T.isInfixOf` version)
   _ -> False
   where
     numbers :: Text -> [Int]
@@ -292,7 +300,8 @@ versionChecks input = do
     decision claim Nothing = (finding claim Fail (neverPublished listed claim)){checkCode = Just Absent}
     decision claim (Just found) =
       case reportDay of
-        Nothing -> finding claim Unverified "the day of the delivery report is not known, so whether the version was out by then is not known"
+        Nothing ->
+          finding claim Unverified "the day of the delivery report is not known, so whether the version was out by then is not known"
         Just dayOfReport
           | publishedOn <= dayOfReport ->
               finding claim Pass (publishedInTime (packageName claim) found <> ".")
