@@ -9,7 +9,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy qualified as BL
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Trigger.Event (Event (..), Sender (..))
+import Dfreview.Trigger.Event (Edit (..), Event (..), Sender (..))
 import Dfreview.Trigger.Payload (readEvent)
 import System.FilePath ((</>))
 import Test.Hspec
@@ -115,41 +115,41 @@ spec = describe "the payloads of the events workflow" $ do
     -- A third evidence point (v1.2.1 fixes the reconnect bug) was appended.
     result <- readFixture "issue_comment.edited.report.json" "issue_comment"
     case result of
-      Right (Just (CommentEdited n cid body sender author changed)) -> do
+      Right (Just (CommentEdited n cid edit)) -> do
         n `shouldBe` 90001
         cid `shouldBe` 7000000003
-        sender `shouldBe` Sender "bob-dev" False
-        author `shouldBe` "bob-dev"
-        changed `shouldBe` True
-        longEditedText body
+        editBy edit `shouldBe` Sender "bob-dev" False
+        editAuthor edit `shouldBe` "bob-dev"
+        editChanged edit `shouldBe` True
+        longEditedText (editBody edit)
       other -> expectationFailure ("unexpected event: " <> show other)
 
   it "takes an edited comment's author from the comment, whoever edited it" $ do
     result <- readFixtureAs (sentBy "carol-staff") "issue_comment.edited.report.json" "issue_comment"
     case result of
-      Right (Just (CommentEdited _ _ _ sender author _)) -> do
-        sender `shouldBe` Sender "carol-staff" False
-        author `shouldBe` "bob-dev"
+      Right (Just (CommentEdited _ _ edit)) -> do
+        editBy edit `shouldBe` Sender "carol-staff" False
+        editAuthor edit `shouldBe` "bob-dev"
       other -> expectationFailure ("unexpected event: " <> show other)
 
   it "reads an edited issue whose text changed" $ do
     -- A demo video link was appended to the evidence list.
     result <- readFixture "issues.edited.body-report.json" "issues"
     case result of
-      Right (Just (IssueEdited n body sender author changed)) -> do
+      Right (Just (IssueEdited n edit)) -> do
         n `shouldBe` 90002
-        sender `shouldBe` Sender "alice-dev" False
-        author `shouldBe` "alice-dev"
-        changed `shouldBe` True
-        longIssueText body
+        editBy edit `shouldBe` Sender "alice-dev" False
+        editAuthor edit `shouldBe` "alice-dev"
+        editChanged edit `shouldBe` True
+        longIssueText (editBody edit)
       other -> expectationFailure ("unexpected event: " <> show other)
 
   it "takes an edited issue's author from the issue, whoever edited it" $ do
     result <- readFixtureAs (sentBy "carol-staff") "issues.edited.body-report.json" "issues"
     case result of
-      Right (Just (IssueEdited _ _ sender author _)) -> do
-        sender `shouldBe` Sender "carol-staff" False
-        author `shouldBe` "alice-dev"
+      Right (Just (IssueEdited _ edit)) -> do
+        editBy edit `shouldBe` Sender "carol-staff" False
+        editAuthor edit `shouldBe` "alice-dev"
       other -> expectationFailure ("unexpected event: " <> show other)
 
   it "reads a labeled issue" $ do

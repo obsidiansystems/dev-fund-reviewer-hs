@@ -3,22 +3,21 @@
 -- the pass, and what the model is told when a call is not run.
 module Dfreview.Agent.LoopSpec (spec) where
 
-import Data.Aeson (Key, Value (..), encode, object, (.=))
+import Control.Exception (throwIO)
+import Data.Aeson (Key, Value (..), object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.ByteString.Lazy qualified as BL
 import Data.Foldable (toList)
-import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
-import Data.Time (Day (..), UTCTime (..), addUTCTime)
 import Dfreview.Agent.Loop (runPass)
 import Dfreview.Agent.Model (Model (..))
 import Dfreview.Agent.Pass
+import Dfreview.Agent.TestModel (answer, answerWith, ask, budget, caps, said, scripted, usage)
 import Dfreview.Agent.Wire (failure)
 import Dfreview.Config.Limits (PassCaps (..))
 import Dfreview.Config.Prices (Price (..))
+import Network.HTTP.Client qualified as Client
 import Test.Hspec
 
 spec :: Spec
@@ -61,6 +60,29 @@ spec = do
                      ]
                    ]
 
+    it "counts as turns left only those the input tokens still pay for, the last one in part" $
+      -- The conversation has 15 tokens after the first turn. Three turns
+      -- that send it again leave one of the 46, so a fourth still starts.
+      linesLeft (budget 10) countingPass{passCaps = (caps 10 10){capInputTokens = 56}} [answer [ask "t1" "read"], answer [ask "t2" "finish"]]
+        `shouldReturn` [["[turns left 4 · tool calls left 9 · input tokens left 46]"]]
+
+    it "counts as turns left only those the cost limit still pays for after the next one" $ do
+      -- The first turn sends 100,000 tokens and costs USD 0.40. The second
+      -- reads them from the cache and costs 0.02. After either, the next
+      -- turn can cost 1.14 at most, so of USD 3.15 there is first 1.61 and
+      -- then 1.59 for the turns after it. Each of those is counted as a
+      -- cache read of 0.02 and what a turn has cost on average without its
+      -- cache reads, first 0.40 and then 0.20.
+      let again = object ["input_tokens" .= (10 :: Int), "cache_read_input_tokens" .= (100_000 :: Int), "output_tokens" .= (5 :: Int)]
+      linesLeft (budget 3.15) countingPass [answerWith "end_turn" bigUsage [ask "t1" "read"], answerWith "end_turn" again [ask "t2" "read"], answer [ask "t3" "finish"]]
+        `shouldReturn` [ ["[turns left 3 · tool calls left 9 · input tokens left 900000]"]
+                       , ["[turns left 7 · tool calls left 8 · input tokens left 799990]"]
+                       ]
+
+    it "counts the turns left by their cap after an answer whose tokens the API did not count" $
+      linesLeft (budget 10) countingPass [answerWith "end_turn" (object []) [ask "t1" "read"], answer [ask "t2" "finish"]]
+        `shouldReturn` [["[turns left 9 · tool calls left 9 · input tokens left 1000000]"]]
+
     it "asks for thinking, an effort, and a cache of the conversation" $ do
       (model, requests) <- scripted [answer [ask "t1" "finish"]]
       _ <- runPass model (budget 10) countingPass start
@@ -86,8 +108,7 @@ spec = do
       -- tokens. The first turn may cost USD 2.64 at most. The second may
       -- cost 1.14 by the API's count, and would cost 2.64 again by bytes.
       let pass = countingPass{passSystem = [T.replicate 400_000 "x"]}
-          big = object ["input_tokens" .= (100_000 :: Int), "output_tokens" .= (5 :: Int)]
-      (model, _) <- scripted [answerWith "end_turn" big [ask "t1" "read"], answerWith "end_turn" big [ask "t2" "finish"]]
+      (model, _) <- scripted [answerWith "end_turn" bigUsage [ask "t1" "read"], answerWith "end_turn" bigUsage [ask "t2" "finish"]]
       result <- runPass model (budget 3) pass start
       resultStopped result `shouldBe` Nothing
       resultTurns result `shouldBe` 2
@@ -149,6 +170,14 @@ spec = do
       sent <- requests
       map (resultsIn . last . messagesOf) (drop 1 sent) `shouldBe` [[("t1", said (failure "no tool delete_everything in this pass"), True)]]
 
+    it "tells the model why a tool failed, of a failed request the reason alone" $ do
+      (model, requests) <- scripted [answer [ask "t1" "read"], answer [ask "t2" "finish"]]
+      let unanswered = Client.HttpExceptionRequest Client.defaultRequest Client.ResponseTimeout
+          failing tool = if toolName tool == "read" then tool{toolRun = \_ _ -> throwIO unanswered} else tool
+      _ <- runPass model (budget 10) countingPass{passTools = map failing (passTools countingPass)} start
+      sent <- requests
+      map (resultsIn . last . messagesOf) (drop 1 sent) `shouldBe` [[("t1", said (failure "tool failed: ResponseTimeout"), True)]]
+
     it "stops when the API declines, with the category it names" $ do
       let declined = object ["content" .= ([] :: [Value]), "stop_reason" .= ("refusal" :: Text), "stop_details" .= object ["category" .= ("cyber" :: Text)], "usage" .= usage]
       (model, _) <- scripted [declined]
@@ -181,44 +210,9 @@ spec = do
       overBudget 1.0 1.0 `shouldBe` False
       overBudget 1.01 1.0 `shouldBe` True
 
--- A scripted model -------------------------------------------------------
-
--- | A model that replays answers in order, one per turn, and the requests
--- it was sent so far, oldest first.
-scripted :: [Value] -> IO (Model, IO [Value])
-scripted answers = do
-  queue <- newIORef answers
-  seen <- newIORef []
-  let turn request = do
-        modifyIORef' seen (request :)
-        left <- readIORef queue
-        case left of
-          [] -> pure (Left "the scripted model has no more answers")
-          next : rest -> writeIORef queue rest >> pure (Right next)
-  pure
-    ( Model
-        { modelId = "claude-opus-5-5"
-        , modelPrice = Price 4 5 0.2 20
-        , modelMaxOutput = 32_000
-        , modelWindow = 1_000_000
-        , modelTurn = turn
-        }
-    , reverse <$> readIORef seen
-    )
-
--- | An answer that ended by itself, with these content blocks.
-answer :: [Value] -> Value
-answer = answerWith "end_turn" usage
-
-answerWith :: Text -> Value -> [Value] -> Value
-answerWith stop tokens content = object ["content" .= content, "stop_reason" .= stop, "usage" .= tokens]
-
-usage :: Value
-usage = object ["input_tokens" .= (10 :: Int), "output_tokens" .= (5 :: Int)]
-
--- | A tool call, as an answer holds it.
-ask :: Text -> Text -> Value
-ask ident name = object ["type" .= ("tool_use" :: Text), "id" .= ident, "name" .= name, "input" .= object []]
+-- | The tokens of an answer to a request of 100,000 tokens.
+bigUsage :: Value
+bigUsage = object ["input_tokens" .= (100_000 :: Int), "output_tokens" .= (5 :: Int)]
 
 -- What the model was sent ------------------------------------------------
 
@@ -249,14 +243,17 @@ resultsIn message =
 leftIn :: Value -> [Text]
 leftIn message = [line | result <- listOf (member "content" message), String line <- drop 1 (map (member "text") (listOf (member "content" result)))]
 
+-- | The lines on what the pass has left, in each request after the first.
+linesLeft :: Budget -> Pass TestState -> [Value] -> IO [[Text]]
+linesLeft limits pass answers = do
+  (model, requests) <- scripted answers
+  _ <- runPass model limits pass start
+  map (leftIn . last . messagesOf) . drop 1 <$> requests
+
 listOf :: Value -> [Value]
 listOf = \case
   Array values -> toList values
   _ -> []
-
--- | A tool's answer as it goes back: the text of its JSON.
-said :: Value -> Text
-said = TE.decodeUtf8Lenient . BL.toStrict . encode
 
 -- State and pass ---------------------------------------------------------
 
@@ -264,12 +261,6 @@ data TestState = TestState {testCount :: Int, testDone :: Bool}
 
 start :: TestState
 start = TestState{testCount = 0, testDone = False}
-
-budget :: Double -> Budget
-budget usd = Budget{budgetUsd = usd, budgetDeadline = addUTCTime 3600 (UTCTime (ModifiedJulianDay 66000) 0)}
-
-caps :: Int -> Int -> PassCaps
-caps turns toolCalls = PassCaps{capTurns = turns, capToolCalls = toolCalls, capInputTokens = 1_000_000, capOutputTokens = 100_000}
 
 -- | A pass with a read that counts its calls, a decision that is always
 -- refused, and a finish.

@@ -7,9 +7,12 @@ module Dfreview.Types.Check
   , CheckCode (..)
   , TestCounts (..)
   , countedTests
+  , testWords
   , Check (..)
   , RuleId
   , findingId
+  , foldedDetail
+  , findingDetail
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -69,6 +72,24 @@ instance FromJSON TestCounts where parseJSON = genericParseJSON (recordOptions "
 countedTests :: TestCounts -> Int
 countedTests counts = testsPassed counts - testsPrintedSkip counts
 
+-- | What a test runner counted, in the comment's words: each count that is
+-- not zero. Tests that only printed that they skipped their work passed
+-- too; they come last, on top of those counted as passed. A run's line and
+-- the summary of its @RUN_RESULT@ claim both use these words.
+testWords :: TestCounts -> Text
+testWords tests
+  | null parts = "no tests"
+  | otherwise = T.intercalate ", " parts
+  where
+    parts = counted <> [printed | testsPrintedSkip tests > 0]
+    counted =
+      [ T.pack (show n) <> " " <> word
+      | (n, word) <- [(countedTests tests, "passed"), (testsFailed tests, "failed"), (testsSkipped tests, "skipped")]
+      , n > 0
+      ]
+    printed = (if null counted then shown <> " passed" else "and " <> shown <> " more passed") <> " but only printed that they skipped their work"
+    shown = T.pack (show (testsPrintedSkip tests))
+
 -- | The id of a rule in @criteria/dev-fund.json@, such as @MS-FILES@.
 type RuleId = Text
 
@@ -103,3 +124,13 @@ findingId :: Check -> Text
 findingId c =
   T.take 6 . sha1Hex . TE.encodeUtf8 $
     T.intercalate "|" [checkRule c, checkSubject c, maybe "" (T.pack . show) (checkLine c)]
+
+-- | The most characters of a check's detail that a fold of the posted
+-- comment shows: it cuts a longer detail there.
+foldedDetail :: Int
+foldedDetail = 400
+
+-- | The most characters of a check's detail that a finding's line of the
+-- posted comment shows: it cuts a longer detail there.
+findingDetail :: Int
+findingDetail = 900

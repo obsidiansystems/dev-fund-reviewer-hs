@@ -8,6 +8,7 @@ module Dfreview.Eval.Draw
     rank
   , order
   , withTwins
+  , milestoneKey
   , HeldOut (..)
   , draw
   , drawWithPlan
@@ -46,18 +47,27 @@ withTwins :: [Int] -> Frame -> Ledger -> [Int]
 withTwins numbers frame ledger = Set.toAscList out
   where
     want = Set.fromList numbers
-    frameKeys = Set.fromList [k | i <- frameIssues frame, Set.member (frameIssueNumber i) want, Just k <- [frameIssueMilestone i]]
-    keyed =
-      [ (entryMilestone e, maybeToList (entryIssue e) <> fromMaybe [] (entryIssues e) <> fromMaybe [] (entryVia e))
-      | e <- concatMap (fromMaybe [] . categoryEntries) (Map.elems (ledgerCategories ledger))
-      , Just _ <- [entryMilestone e]
-      ]
-    ledgerKeys = Set.fromList [k | (Just k, ns) <- keyed, any (`Set.member` want) ns]
-    keys = frameKeys <> ledgerKeys
+    keyed = keyedIssues frame ledger
+    keys = Set.fromList [k | (n, k) <- keyed, Set.member n want]
     out = Set.union want (Set.fromList extra)
-    extra =
-      [frameIssueNumber i | i <- frameIssues frame, Just k <- [frameIssueMilestone i], Set.member k keys]
-        <> concat [ns | (Just k, ns) <- keyed, Set.member k keys]
+    extra = [n | (n, k) <- keyed, Set.member k keys]
+
+-- | The milestone key of an issue, which its twins share: the frame's, or
+-- else that of a ledger entry that names the issue, as 'withTwins' reads
+-- them. 'Nothing' when neither gives one.
+milestoneKey :: Frame -> Ledger -> Int -> Maybe Text
+milestoneKey frame ledger n = lookup n (keyedIssues frame ledger)
+
+-- | The issues that have a milestone key, each with its key: the frame's
+-- first, then every issue that a ledger entry with a key names.
+keyedIssues :: Frame -> Ledger -> [(Int, Text)]
+keyedIssues frame ledger =
+  frameKeys frame
+    <> [ (n, k)
+       | e <- concatMap (fromMaybe [] . categoryEntries) (Map.elems (ledgerCategories ledger))
+       , Just k <- [entryMilestone e]
+       , n <- maybeToList (entryIssue e) <> fromMaybe [] (entryIssues e) <> fromMaybe [] (entryVia e)
+       ]
 
 -- | The draw, as @eval/heldout.json@ holds it.
 data HeldOut = HeldOut

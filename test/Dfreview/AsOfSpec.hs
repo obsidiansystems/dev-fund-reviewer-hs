@@ -3,8 +3,8 @@ module Dfreview.AsOfSpec (spec) where
 import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.AsOf (IssueEdits (..), Rename (..), Revision (..), bodyAt, revisionAt, splitAtCutoff, titleAt)
-import Dfreview.GitHub (Comment (..))
+import Dfreview.AsOf (IssueEdits (..), Rename (..), Revision (..), bodyAt, bodyEditedAt, lastEditAt, revisionAt, splitAtCutoff, titleAt)
+import Dfreview.GitHub (Comment (..), Issue (..))
 import Test.Hspec
 
 -- | A test time on a fixed day.
@@ -44,8 +44,8 @@ spec = describe "Dfreview.AsOf" $ do
           , revision (at 5 10) Nothing "edited before the cutoff"
           , revision (at 7 10) Nothing "edited after the cutoff"
           ]
-    it "reads the last revision made by the cutoff" $
-      revisionAt (at 5 12) revisions `shouldBe` Just "edited before the cutoff"
+    it "reads the last revision made by the cutoff, and when it was made" $
+      revisionAt (at 5 12) revisions `shouldBe` Just (at 5 10, "edited before the cutoff")
 
     it "reads nothing when that revision was deleted from the history" $
       revisionAt (at 5 12) (take 1 revisions <> [revision (at 5 10) (Just (at 8 10)) "hidden"]) `shouldBe` Nothing
@@ -77,6 +77,29 @@ spec = describe "Dfreview.AsOf" $ do
     it "reads nothing when the revisions were not all read" $
       bodyAt (at 5 12) "today" edited{editsMoreRevisions = True} `shouldBe` Nothing
 
+  describe "lastEditAt" $ do
+    let edited =
+          edits
+            { editsLastEditedAt = Just (at 7 10)
+            , editsRevisions = [revision (at 4 10) Nothing "as opened", revision (at 5 10) Nothing "with the report", revision (at 7 10) Nothing "with the verdict"]
+            }
+    it "takes the time of the revision read at the cutoff, not that of a later edit" $
+      lastEditAt (Just (at 6 12)) edited `shouldBe` Just (at 5 10)
+    it "takes the last edit when it was made by the cutoff" $
+      lastEditAt (Just (at 8 12)) edited `shouldBe` Just (at 7 10)
+    it "takes the last edit without a cutoff, and nothing for a body that was never edited" $
+      map (lastEditAt Nothing) [edited, edits] `shouldBe` [Just (at 7 10), Nothing]
+    it "takes nothing when no revision is as old as the cutoff" $
+      lastEditAt (Just (at 3 12)) edited `shouldBe` Nothing
+    it "takes nothing when the revisions were not all read" $
+      lastEditAt (Just (at 6 12)) edited{editsMoreRevisions = True} `shouldBe` Nothing
+
+  describe "bodyEditedAt" $
+    it "takes the issue's last change, cut at the cutoff, when GitHub's record of the edits cannot be read" $ do
+      let unreadable = error "no GitHub in this example"
+      bodyEditedAt unreadable Nothing issue `shouldReturn` Just (at 9 10)
+      bodyEditedAt unreadable (Just (at 5 12)) issue `shouldReturn` Just (at 5 12)
+
 -- | An issue that was never edited or renamed.
 edits :: IssueEdits
 edits =
@@ -86,4 +109,22 @@ edits =
     , editsMoreRevisions = False
     , editsRenames = []
     , editsMoreRenames = False
+    }
+
+-- | An issue opened on the fourth and last changed on the ninth.
+issue :: Issue
+issue =
+  Issue
+    { issueNumber = 1
+    , issueTitle = "Milestone 2"
+    , issueBody = "The report."
+    , issueOpen = True
+    , issueAuthor = "acme"
+    , issueLabels = []
+    , issueAssignees = []
+    , issueIsPull = False
+    , issueCreatedAt = at 4 10
+    , issueUpdatedAt = at 9 10
+    , issueClosedAt = Nothing
+    , issueUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1"
     }

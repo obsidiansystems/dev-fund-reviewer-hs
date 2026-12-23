@@ -103,7 +103,7 @@ pool plan frame ledger =
     twins =
       Map.fromListWith
         (<>)
-        [(k, [frameIssueNumber i]) | i <- frameIssues frame, Just k <- [frameIssueMilestone i]]
+        [(k, [n]) | (n, k) <- frameKeys frame]
     step p issue
       | Just cats <- Map.lookup n excl = refuse RefExcluded (Just cats)
       | not (null via) = refuse RefSameMilestone (Just (map (T.pack . show) via))

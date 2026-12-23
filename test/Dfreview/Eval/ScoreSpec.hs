@@ -144,7 +144,12 @@ spec = describe "Dfreview.Eval.Score" $ do
     it "counts a line judged wrong as wrong, a verdict line that agrees with step 1 included" $
       m1CountAll <$> countsWith step1 [("verdict:A1", JudgmentWrong), ("evidence:EC-08", JudgmentWrong)] `shouldBe` Right Count{countCorrect = 0, countTotal = 3}
 
-  describe "m1Totals" $
+  describe "m1Totals" $ do
+    it "totals no milestone at all as no line, which meets no bar" $ do
+      let totals = m1Totals []
+      m1TotalsAll totals `shouldBe` Count{countCorrect = 0, countTotal = 0}
+      (m1TotalsMeetsBar totals, m1TotalsVerdictsMeetBar totals, m1TotalsEvidenceMeetsBar totals) `shouldBe` (False, False, False)
+
     it "totals each reading over the milestones, and says when they disagree on the bar" $ do
       let counts = M1Counts{m1CountAll = Count{countCorrect = 9, countTotal = 10}, m1CountVerdicts = Count{countCorrect = 3, countTotal = 4}, m1CountEvidence = Count{countCorrect = 6, countTotal = 6}, m1CountUnjudged = 1}
           totals = m1Totals [counts, counts]
@@ -207,6 +212,8 @@ measured =
   EvalRecord
     { recordIssue = 7
     , recordCutoff = Nothing
+    , recordStarter = Nothing
+    , recordTeamStaff = False
     , recordChecks = Nothing
     , recordEvidence = Just (evidenceWith [CheckedItem{checkedId = "EC-08", checkedTitle = "Release link", checkedState = Missing, checkedBlocks = True, checkedWhy = Nothing, checkedAsk = "Add a link to the release."}])
     , recordAssessment = Just Assessment{assessmentVerdicts = [itemVerdict "A1" Met], assessmentClaims = [], assessmentModel = "", assessmentStopped = Nothing}

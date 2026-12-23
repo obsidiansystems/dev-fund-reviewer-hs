@@ -10,10 +10,10 @@ module Dfreview.Checks.Trace
   , ciRunOf
   ) where
 
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (Regex, allCaptures, matches, regex)
+import Dfreview.Regex (Regex, allCaptures, filledGroups, matches, regex)
 import Text.Read (readMaybe)
 
 -- | The repository (@owner/name@) and run number of a link to a GitHub
@@ -29,12 +29,7 @@ ciRunUrl = regex "^https://github\\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/action
 -- | The commit hashes a log names after @commit@, @HEAD is now at@ or
 -- @checkout@.
 logCommits :: Text -> [Text]
-logCommits text =
-  nub
-    [ T.toLower sha
-    | groups <- allCaptures commitLine text
-    , sha <- take 1 (filter (not . T.null) groups)
-    ]
+logCommits text = nubOrd (map T.toLower (filledGroups commitLine text))
 
 commitLine :: Regex
 commitLine =
@@ -44,12 +39,7 @@ commitLine =
 -- | The names of the tests a log says passed, in the forms cargo, Go and
 -- pytest print them. Other runners' check-mark lines are not read.
 logTests :: Text -> [Text]
-logTests text =
-  nub
-    [ name
-    | groups <- allCaptures testLine text
-    , name <- take 1 (filter (not . T.null) groups)
-    ]
+logTests text = nubOrd (filledGroups testLine text)
 
 testLine :: Regex
 testLine =

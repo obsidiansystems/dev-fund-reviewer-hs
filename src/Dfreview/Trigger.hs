@@ -14,6 +14,7 @@
 module Dfreview.Trigger
   ( -- * The event
     Sender (..)
+  , Edit (..)
   , Event (..)
   , senderOf
 
@@ -89,12 +90,10 @@ decide who event
         | Just mark <- markLine who (senderLogin author) body -> Marked mark
         | Just named <- verifyNamed body -> startRequest who ByCommand (senderLogin author) (Just cid) named
         | otherwise -> ifReport True (whoCouldBeReport who body) (reportChange who ByReport (senderLogin author) (Just cid))
-      CommentEdited _ cid body editor author changed ->
-        ifReport changed (whoCouldBeReport who body) (reportEdit who (senderLogin editor) author (Just cid))
+      CommentEdited _ cid edit -> ifReportEdit (whoCouldBeReport who) edit (Just cid)
       IssueOpened _ body author ->
         ifReport True (whoBodyCouldBeReport who body) (reportChange who ByReport (senderLogin author) Nothing)
-      IssueEdited _ body editor author changed ->
-        ifReport changed (whoBodyCouldBeReport who body) (reportEdit who (senderLogin editor) author Nothing)
+      IssueEdited _ edit -> ifReportEdit (whoBodyCouldBeReport who) edit Nothing
       IssueLabeled _ by label
         | T.toLower label /= T.toLower (whoStartLabel who) ->
             refuse CodeIgnored "Only the start label starts a review." Nothing
@@ -109,6 +108,9 @@ decide who event
       | not changed = nothingChanged
       | not isReport = notReport
       | otherwise = decision
+    -- An edit is decided by who made it and who wrote the text.
+    ifReportEdit couldBeReport edit commentId =
+      ifReport (editChanged edit) (couldBeReport (editBody edit)) (reportEdit who (senderLogin (editBy edit)) (editAuthor edit) commentId)
 
 -- The start's own decision ------------------------------------------------
 

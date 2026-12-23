@@ -18,17 +18,18 @@ import Dfreview.Types.People (FundLists (..), Grant (..), ListsSource (..), Peop
 import Dfreview.Types.State (emptyState)
 import Test.Hspec
 
--- | Two listed reviewers: one from Acme, one from another organization.
+-- | Two listed reviewers: one from Acme and Beta Labs, one from another
+-- organization.
 lists :: FundLists
 lists =
   FundLists
-    { listsPeople = People (Map.fromList [reviewer "acme-reviewer" "Acme", reviewer "other-reviewer" "Other Labs"])
+    { listsPeople = People (Map.fromList [reviewer "acme-reviewer" ["Beta Labs", "Acme"], reviewer "other-reviewer" ["Other Labs"]])
     , listsTagging = noTagging
     , listsGrants = []
     , listsSource = ListsFund
     }
   where
-    reviewer login org = (login, Person{personLogin = login, personName = Nothing, personRoles = [Sig], personOrgs = [org], personTeam = Nothing})
+    reviewer login orgs = (login, Person{personLogin = login, personName = Nothing, personRoles = [Sig], personOrgs = orgs, personTeam = Nothing})
 
 -- | A milestone of a proposal whose Organization field names Acme Labs.
 milestone :: M.Spec
@@ -98,7 +99,7 @@ spec = do
       fmap (mapMaybe commitAuthorLogin) (eitherDecode webEdit) `shouldBe` Right ["alice-dev"]
 
   describe "granteeSet" $
-    it "makes a listed reviewer from the organization the proposal names a grantee, and no other reviewer" $ do
+    it "makes a listed reviewer a grantee when the proposal names one of their organizations, and no other reviewer" $ do
       let grantees author = granteeSet (emptyState 7) lists (grantOrganizations milestone lists) Nothing (issueBy author) []
       grantees "acme-reviewer" `shouldBe` ["acme-reviewer"]
       grantees "other-reviewer" `shouldBe` []

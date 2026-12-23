@@ -25,7 +25,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 11. **Listed reviewers.** The proposal names SIG members and Foundation and Digital Asset staff, listed in the Fund's `reviewers.yml`. Committee members who are not in a SIG are not on the list. Should they be added?
 12. **Tagging list.** Default (`Post.Policy.chooseTags`): the bot tags the milestone's champion, plus people from `tagging.yml` for the criterion's area or topic, at most `max_tags` (three) in all, and only when a criterion needs their attention. Who should be on the list for each area?
-13. **Grantee.** Default (`Grantees`): the grantee set is the merged proposal PR's author and commit authors, the people `grantees.yml` lists for the grant, and any account with a report on the issue that a listed reviewer links with `/verify @login`. A listed reviewer from the grant's own organization counts as a grantee, not as a reviewer. Unlike in the prototype, a report author who committed to a linked repository is not a grantee unless a reviewer links them. Is anyone else a grantee for the purpose of the run limit?
+13. **Grantee.** Default (`Grantees`): the grantee set is the merged proposal PR's author and commit authors, the people `grantees.yml` lists for the grant, and any account that a listed reviewer links with `/verify @login` and whose report on the issue the review would then read. A listed reviewer from the grant's own organization counts as a grantee, not as a reviewer. Unlike in the prototype, a report author who committed to a linked repository is not a grantee unless a reviewer links them. Is anyone else a grantee for the purpose of the run limit?
 
 ## Verdicts and the report
 
@@ -54,7 +54,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## Monthly limits
 
-24. **Monthly limits.** The prototype's design proposed provisional monthly limits (35 runs, 420 builds and USD 525 of model spend) that would trigger a re-scope with the committee. This version tracks each review's spend (`Agent.Budget`) and each review's time, but keeps no monthly total. Should it, and should measurement runs and eval reruns count?
+24. **Monthly limits.** Default (`docs/design.md`, section 7): a month above 35 reviews, 420 builds or USD 525 of model spend triggers a re-scope with the committee. Are these numbers right? This version tracks each review's spend (`Agent.Budget`) and each review's time, but keeps no monthly total. Should it, and should measurement runs and eval reruns count?
 
 ## Milestone issues opened by hand
 
