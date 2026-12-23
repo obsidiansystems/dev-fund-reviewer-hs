@@ -73,8 +73,12 @@ spec = do
     it "needs the failed run for LOCALNET_FAILED" $
       verdict CannotVerify [localnetClaim] `shouldSatisfy` refused
 
-    it "accepts LOCALNET_FAILED with a run that is not Observed" $
-      verdict CannotVerify [localnetClaim, statedRunClaim] `shouldBe` Right ()
+    it "accepts LOCALNET_FAILED with a run on LocalNet that failed, and with one that could show nothing" $
+      [verdict CannotVerify [localnetClaim, ran] | ran <- [failedRunClaim, statedRunClaim]] `shouldBe` [Right (), Right ()]
+
+    it "refuses LOCALNET_FAILED with a run on LocalNet that passed, and with a run that failed with no network" $
+      [verdict CannotVerify [localnetClaim, ran] | ran <- [passedRunClaim, offlineRunClaim]]
+        `shouldBe` replicate 2 (Left "LOCALNET_FAILED needs the RUN_RESULT claim of the run that tried the step on LocalNet and did not pass")
 
     it "refuses a heads-up without what was checked" $
       checkVerdict criteria runs claims ((item HeadsUp [claimId reportClaim]){verdictChecked = Nothing}) `shouldSatisfy` refused
@@ -135,14 +139,15 @@ claims =
         , statedRunClaim
         , passedRunClaim
         , failedRunClaim
+        , offlineRunClaim
         , specClaim
         ]
     ]
 
--- | The runs of the review: one it had to stop, one that passed and one
--- that failed.
+-- | The runs of the review: one it had to stop, one that passed, one that
+-- failed, and one that failed with no network.
 runs :: [RunRecord]
-runs = [run "a1" Unverified Localnet, run "a2" Pass Localnet, run "a3" Fail Localnet]
+runs = [run "a1" Unverified Localnet, run "a2" Pass Localnet, run "a3" Fail Localnet, run "a4" Fail Offline]
 
 -- | A run that ended with this status on this network.
 run :: Text -> Status -> Network -> RunRecord
@@ -160,7 +165,7 @@ claim ident input trust standing =
     , claimSources = []
     }
 
-observedClaim, reportClaim, failedClaim, notFoundClaim, runLimitClaim, usageClaim, localnetClaim, statedRunClaim, passedRunClaim, failedRunClaim, specClaim :: VerifiedClaim
+observedClaim, reportClaim, failedClaim, notFoundClaim, runLimitClaim, usageClaim, localnetClaim, statedRunClaim, passedRunClaim, failedRunClaim, offlineRunClaim, specClaim :: VerifiedClaim
 observedClaim = claim "c1" (TextAtRef "acme/widget" "src/main.rs" 1 2) Harness Observed
 reportClaim = claim "c2" (ReportText 0 1 1) Grantee Stated
 failedClaim = claim "c3" (CodeCheck "f1") Independent Failed
@@ -171,4 +176,5 @@ localnetClaim = claim "c7" (NotVerifiable LocalnetFailed []) Independent Unverif
 statedRunClaim = claim "c8" (RunResult "a1") Harness Stated
 passedRunClaim = claim "r2" (RunResult "a2") Harness Stated
 failedRunClaim = claim "r3" (RunResult "a3") Harness Failed
+offlineRunClaim = claim "r4" (RunResult "a4") Harness Failed
 specClaim = claim "c9" (SpecText IssueBody 1 1) Independent Stated

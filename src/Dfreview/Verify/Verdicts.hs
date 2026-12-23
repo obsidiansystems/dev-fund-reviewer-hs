@@ -13,7 +13,7 @@ import Data.Text qualified as T
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), Standing (..), VerifiedClaim (..), isRunLimit)
 import Dfreview.Types.Milestone (Criterion (..))
-import Dfreview.Types.Sandbox (RunRecord (..))
+import Dfreview.Types.Sandbox (Network (..), RunRecord (..))
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..))
 import Dfreview.Verify.Wording (checkSentence)
 
@@ -25,11 +25,11 @@ checkVerdict criteria runs accepted verdict
   | null (verdictClaims verdict) = Left "a verdict needs at least one claim: cite the claims that show what you say"
   | not (null missing) = Left ("not claims code accepted: " <> T.intercalate ", " missing)
   | otherwise = case verdictVerdict verdict of
-      Met -> checkMet cited >> checkRest verdict cited
+      Met -> checkMet cited >> checkRest runs verdict cited
       CannotVerify
         | not (any (isJust . reasonOf) cited) -> Left "Can't verify needs a NOT_VERIFIABLE claim saying why"
-        | otherwise -> checkRest verdict cited
-      _ -> checkRest verdict cited
+        | otherwise -> checkRest runs verdict cited
+      _ -> checkRest runs verdict cited
   where
     cited = [asCited runs claim | ident <- verdictClaims verdict, Just claim <- [Map.lookup ident accepted]]
     missing = [ident | ident <- verdictClaims verdict, Map.notMember ident accepted]
@@ -47,9 +47,9 @@ citedRun runs claim = find ((== claimInput claim) . RunResult . recordId) runs
 
 -- | The rules every verdict passes, whatever it is: the reasons, the
 -- heads-up rules, and the wording.
-checkRest :: ItemVerdict -> [VerifiedClaim] -> Either Text ()
-checkRest verdict cited =
-  checkReasons verdict cited
+checkRest :: [RunRecord] -> ItemVerdict -> [VerifiedClaim] -> Either Text ()
+checkRest runs verdict cited =
+  checkReasons runs verdict cited
     >> checkHeadsUp verdict cited
     >> checkSentence (verdictReason verdict)
 
@@ -65,15 +65,15 @@ checkMet cited
 
 -- | Two reasons need a second claim that backs them up: a usage claim
 -- needs the report line that states it, and a LocalNet failure needs the
--- run that failed. A step the review could not run, or a run that could
--- show nothing, is never a reason for Partly met or Not met, since that
--- is the review's limit, not the delivery's. Neither may rest on
--- NOT_VERIFIABLE claims alone, which have no location.
-checkReasons :: ItemVerdict -> [VerifiedClaim] -> Either Text ()
-checkReasons verdict cited
+-- run on LocalNet that did not pass. A step the review could not run, or
+-- a run that could show nothing, is never a reason for Partly met or Not
+-- met, since that is the review's limit, not the delivery's. Neither may
+-- rest on NOT_VERIFIABLE claims alone, which have no location.
+checkReasons :: [RunRecord] -> ItemVerdict -> [VerifiedClaim] -> Either Text ()
+checkReasons runs verdict cited
   | any ((== Just UsageOrAffiliation) . reasonOf) cited && not (any isReportText cited) =
       Left "USAGE_OR_AFFILIATION needs a REPORT_TEXT claim quoting the report line that states the usage or affiliation"
-  | any ((== Just LocalnetFailed) . reasonOf) cited && not (any localnetFailed cited) =
+  | any ((== Just LocalnetFailed) . reasonOf) cited && not (any (localnetFailed runs) cited) =
       Left "LOCALNET_FAILED needs the RUN_RESULT claim of the run that tried the step on LocalNet and did not pass"
   | verdictVerdict verdict `elem` [Partly, NotMet] && isJust limit =
       Left "what the review could not run is the review's own limit, not a shortfall of the delivery: give the item Can't verify with that reason"
@@ -115,7 +115,9 @@ isSpecText claim = case claimInput claim of
 unverifiable :: VerifiedClaim -> Bool
 unverifiable claim = claimStanding claim == Unverifiable || isJust (reasonOf claim)
 
-localnetFailed :: VerifiedClaim -> Bool
-localnetFailed claim = case claimInput claim of
-  RunResult{} -> claimStanding claim /= Observed
-  _ -> False
+-- | Whether a claim cites the outcome of a run that had LocalNet and did
+-- not pass.
+localnetFailed :: [RunRecord] -> VerifiedClaim -> Bool
+localnetFailed runs claim = case citedRun runs claim of
+  Just run -> recordNetwork run == Localnet && recordStatus run /= Pass
+  Nothing -> False
