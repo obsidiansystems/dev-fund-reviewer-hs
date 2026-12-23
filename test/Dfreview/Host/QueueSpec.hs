@@ -1,7 +1,7 @@
 -- | The pure rules of "Dfreview.Host.Queue": the daily limit, one plan per
 -- run attempt, the worker's order, and the names a signed result lets the
 -- log route serve.
-module Dfreview.Host.QueueSpec (spec) where
+module Dfreview.Host.QueueSpec (spec, logFile, run, result) where
 
 import Data.Aeson (eitherDecode, encode)
 import Data.Map.Strict qualified as Map

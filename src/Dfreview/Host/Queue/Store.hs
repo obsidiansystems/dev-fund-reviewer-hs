@@ -10,6 +10,7 @@ module Dfreview.Host.Queue.Store
 
     -- * The journal
   , say
+  , orSay
   ) where
 
 import Control.Concurrent (threadDelay)
@@ -27,6 +28,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Dfreview.Host.Queue (PlanRecord (planRecordId))
 import Dfreview.Text (plural)
+import GHC.IO.Exception (ioe_description)
 import System.Directory (doesFileExist, renameFile)
 import System.IO (stderr)
 
@@ -86,3 +88,8 @@ untilSaved seconds save = try save >>= either again pure
 -- of two threads do not mix. One that cannot be written ends no thread.
 say :: Text -> IO ()
 say line = void (try (BS.hPutStr stderr (TE.encodeUtf8 ("dfreview-host: " <> line <> "\n"))) :: IO (Either IOException ()))
+
+-- | Run an action, and say what was not done if it throws an 'IOException'.
+-- The line leaves out the failure's path, which can hold a plan's id.
+orSay :: Text -> IO () -> IO ()
+orSay what action = try action >>= either (\problem -> say (what <> ": " <> T.pack (ioe_description problem))) pure
