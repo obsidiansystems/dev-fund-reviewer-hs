@@ -52,16 +52,8 @@ verifyReportText _ facts input commentId from to =
   pure $ case find ((== commentId) . reportId) (delivery <> later) of
     Nothing -> Left ("comment " <> T.pack (show commentId) <> " is not one of the grantee's delivery or later comments")
     Just comment -> do
-      sliced <- lineSlice from to (visible (reportBody comment))
-      pure
-        ( verified
-            input
-            Grantee
-            Stated
-            (linesWords from to <> " of comment " <> T.pack (show commentId))
-            (quoteText sliced)
-            [reportUrl comment]
-        )
+      (summary, quote) <- quotedLines from to ("comment " <> T.pack (show commentId)) (visible (reportBody comment))
+      pure (verified input Grantee Stated summary quote [reportUrl comment])
   where
     Context{contextDelivery = delivery, contextLater = later} = factsContext facts
 
@@ -76,16 +68,8 @@ verifySpecText _ facts input doc from to = case doc of
   where
     issue = contextIssue (factsContext facts)
     claimOn name text address = pure $ do
-      sliced <- lineSlice from to (visible text)
-      pure
-        ( verified
-            input
-            Independent
-            Stated
-            (linesWords from to <> " of " <> name)
-            (quoteText sliced)
-            [address]
-        )
+      (summary, quote) <- quotedLines from to name (visible text)
+      pure (verified input Independent Stated summary quote [address])
 
 -- | The claim that something cannot be verified, with the reason and the
 -- searches made. A search that found nothing names at least one search.

@@ -10,6 +10,7 @@ module Dfreview.Verify.Claims.Common
   , treeUrl
   , lineSlice
   , linesWords
+  , quotedLines
   , quoteText
   , oneLine
   , standingAt
@@ -108,6 +109,14 @@ quoteText :: Text -> Maybe Text
 quoteText text
   | T.null (T.strip text) = Nothing
   | otherwise = Just (T.take 1500 text)
+
+-- | The words and the quote of a claim on lines @from@ to @to@ of a text,
+-- which has the name a reader knows it by. A range is refused as
+-- 'lineSlice' refuses it.
+quotedLines :: Int -> Int -> Text -> Text -> Either Text (Text, Maybe Text)
+quotedLines from to name text = do
+  sliced <- lineSlice from to text
+  pure (linesWords from to <> " of " <> name, quoteText sliced)
 
 -- | One line, with runs of white space made single spaces.
 oneLine :: Text -> Text
