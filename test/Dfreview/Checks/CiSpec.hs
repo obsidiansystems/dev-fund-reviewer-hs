@@ -37,30 +37,42 @@ decideCiSpec = do
 
   it "passes a commit whose runs were all read when one succeeded and none failed" $
     outcome (decideCi Map.empty sdk (CheckRuns [run "build" "success", run "deploy" "skipped"] 2))
-      `shouldBe` (Pass, "the project's own CI at 0123456789ab has 2 completed check runs: build (success) and deploy (skipped).")
+      `shouldBe` (Pass, "the project's own CI at 0123456789ab has 2 completed checks: build (success) and deploy (skipped).")
 
-  it "says how many of the completed runs did not pass, naming each once" $
-    checkDetail (decideCi Map.empty sdk (CheckRuns [run "build" "failure", run "build" "failure", run "lint" "success"] 3))
-      `shouldBe` "The project's own CI at 0123456789ab has 2 of 3 completed check runs not passing: build (failure)."
+  it "counts and names a job once that passed in eight nightly runs" $
+    outcome (decideCi Map.empty sdk (CheckRuns (run "lint" "success" : replicate 8 (run "build" "success")) 9))
+      `shouldBe` (Pass, "the project's own CI at 0123456789ab has 2 completed checks: lint (success) and build (success).")
 
-  it "names four of the runs that did not pass and counts the names it leaves out, as one name can stand for several runs" $
+  it "counts eight nightly runs of one failing job as one check that did not pass, beside one that passed" $
+    checkDetail (decideCi Map.empty sdk (CheckRuns (run "lint" "success" : replicate 8 (run "build" "failure")) 9))
+      `shouldBe` "The project's own CI at 0123456789ab has 1 of 2 completed checks not passing: build (failure)."
+
+  it "counts a check as not passing when one of its runs did not pass, though another did" $
+    checkDetail (decideCi Map.empty sdk (CheckRuns [run "build" "success", run "build" "failure", run "lint" "success"] 3))
+      `shouldBe` "The project's own CI at 0123456789ab has 1 of 2 completed checks not passing: build (failure)."
+
+  it "names a check once with each way its own runs did not pass" $
+    checkDetail (decideCi Map.empty sdk (CheckRuns [run "build" "failure", run "build" "cancelled", run "lint" "timed_out", run "docs" "success"] 4))
+      `shouldBe` "The project's own CI at 0123456789ab has 2 of 3 completed checks not passing: build (failure, cancelled) and lint (timed_out)."
+
+  it "names four of the checks that did not pass and counts the ones it leaves out" $
     checkDetail (decideCi Map.empty sdk (CheckRuns [run "build" "failure", run "build" "failure", run "lint" "failure", run "test" "failure", run "docs" "failure", run "deploy" "failure"] 6))
-      `shouldBe` "The project's own CI at 0123456789ab has 6 of 6 completed check runs not passing: build (failure), lint (failure), test (failure), docs (failure) and 1 more name."
+      `shouldBe` "The project's own CI at 0123456789ab has 5 of 5 completed checks not passing: build (failure), lint (failure), test (failure), docs (failure) and 1 more."
 
   it "does not pass a commit with more runs than GitHub's answer holds, and says how many were not read" $ do
     let ci = decideCi Map.empty sdk (CheckRuns (passed 100) 120)
     checkStatus ci `shouldBe` Unverified
-    checkDetail ci `shouldSatisfy` T.isInfixOf "has 100 completed check runs (20 more not read): job 1 (success)"
+    checkDetail ci `shouldSatisfy` T.isInfixOf "has 100 completed checks (20 more runs not read): job 1 (success)"
 
   it "reads GitHub's answer, a run with no conclusion yet too, and fails a commit with a failed run also when others were not read" $
     fmap (outcome . decideCi Map.empty sdk) (eitherDecode "{\"total_count\": 120, \"check_runs\": [{\"name\": \"build\", \"conclusion\": \"failure\"}, {\"name\": \"lint\", \"conclusion\": \"success\"}, {\"name\": \"docs\", \"conclusion\": null}]}")
-      `shouldBe` Right (Fail, "The project's own CI at 0123456789ab has 1 of 2 completed check runs not passing (117 more not read): build (failure).")
+      `shouldBe` Right (Fail, "The project's own CI at 0123456789ab has 1 of 2 completed checks not passing (117 more runs not read): build (failure).")
 
   it "leaves a commit with no run that succeeded or no completed run unverified, and says how many were not read, if any" $
     map (outcome . decideCi Map.empty sdk) [CheckRuns [run "deploy" "skipped"] 1, CheckRuns [run "deploy" "skipped"] 3, CheckRuns [CheckRun{ciRunName = "build", ciRunConclusion = Nothing}] 4, CheckRuns [] 0]
       `shouldBe` [ (Unverified, "The project's own CI at 0123456789ab has no check run that passed: deploy (skipped).")
-                 , (Unverified, "The project's own CI at 0123456789ab has no check run that passed (2 more not read): deploy (skipped).")
-                 , (Unverified, "the project's own CI at 0123456789ab has no completed check run (3 more not read).")
+                 , (Unverified, "The project's own CI at 0123456789ab has no check run that passed (2 more runs not read): deploy (skipped).")
+                 , (Unverified, "the project's own CI at 0123456789ab has no completed check run (3 more runs not read).")
                  , (Unverified, "the project's own CI at 0123456789ab has no completed check run.")
                  ]
   where
