@@ -1,8 +1,8 @@
 -- | The header of the bot's comment: what the review is of, whose report
 -- it read when a @/verify@ linked its author to the grant, or left unread
--- when its author is not linked to it, what was delivered and which linked
--- code was not read, who started it, and the fixed disclaimer with the
--- model and the bot's commit.
+-- when its author is not linked to it, what was delivered and which other
+-- linked repositories were not read, who started it, and the fixed
+-- disclaimer with the model and the bot's commit.
 module Dfreview.Post.Render.Header (header) where
 
 import Data.Text (Text)
@@ -12,7 +12,7 @@ import Dfreview.Checks.Repos (codeRepos, sameRepo)
 import Dfreview.Config (disclaimer)
 import Dfreview.Post.Escape (codeOf, plain)
 import Dfreview.Post.Input (ReviewData (..))
-import Dfreview.Text (code, cut, sentenceList)
+import Dfreview.Text (code, cut, more, sentenceList, upTo)
 import Dfreview.Types.Artifacts (AssessArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Milestone (IssueRef (..), Spec (..), Target (..), contextDelivery, contextIssue, contextSpec, contextTargets, reportAuthors)
 import Dfreview.Types.Run (BotInfo (..), RunInfo (..), triggerWords)
@@ -90,7 +90,7 @@ deliveredLine review = "Delivered: " <> listed
 notReadLine :: ReviewData -> [Text]
 notReadLine review = case [repo | repo <- codeRepos reportLinks, not (any (sameRepo repo . targetRepo) targets)] of
   [] -> []
-  repos -> ["Linked as code but not read: " <> sentenceList (map (codeOf . cut 140) (take 5 repos) <> [T.pack (show (length repos - 5)) <> " more" | length repos > 5])]
+  repos -> ["Also linked, not read: " <> upTo 5 more (map (codeOf . cut 140) repos)]
   where
     context = checksContext (reviewChecks review)
     targets = contextTargets context

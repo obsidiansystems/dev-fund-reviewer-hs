@@ -444,12 +444,12 @@ spec = do
           linkedBody said = renderComment ((review Open verdicts){reviewChecks = linked said}) (rechecked verdicts)
           others = ["https://github.com/other/" <> name | name <- ["a", "b", "c", "d", "e", "f"]]
       linkedBody "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0, used by https://github.com/other/toolkit/tree/main."
-        `shouldSatisfy` T.isInfixOf " · Linked as code but not read: `other/toolkit` · Started by"
-      linkedBody "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0." `shouldSatisfy` (not . T.isInfixOf "Linked as code")
+        `shouldSatisfy` T.isInfixOf " · Also linked, not read: `other/toolkit` · Started by"
+      linkedBody "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0." `shouldSatisfy` (not . T.isInfixOf "Also linked")
       linkedBody (T.unwords (take 5 others))
-        `shouldSatisfy` T.isInfixOf " · Linked as code but not read: `other/a`, `other/b`, `other/c`, `other/d` and `other/e` · Started by"
+        `shouldSatisfy` T.isInfixOf " · Also linked, not read: `other/a`, `other/b`, `other/c`, `other/d` and `other/e` · Started by"
       linkedBody (T.unwords others)
-        `shouldSatisfy` T.isInfixOf " · Linked as code but not read: `other/a`, `other/b`, `other/c`, `other/d`, `other/e` and 1 more · Started by"
+        `shouldSatisfy` T.isInfixOf " · Also linked, not read: `other/a`, `other/b`, `other/c`, `other/d`, `other/e` and 1 more · Started by"
 
     it "lists a check that did not pass at the commit the bot took as delivered in a fold of its own, before the checks that neither passed nor failed" $ do
       let ci = (check Map.empty "MS-CI" Unverified "acme/sdk CI at 0123456789ab" "The project's own CI at 0123456789ab has 1 of 2 check runs not passing: build"){checkAtGuess = True}
