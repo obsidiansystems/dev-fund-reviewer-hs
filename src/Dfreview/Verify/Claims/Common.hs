@@ -77,7 +77,7 @@ blobUrl repo sha path range =
     <> encoded
     <> maybe "" (\(from, to) -> plainView <> "#" <> linesAnchor from to) range
   where
-    plainView = if any (`T.isSuffixOf` T.toLower path) renderedEndings then "?plain=1" else ""
+    plainView = if endsIn renderedEndings path then "?plain=1" else ""
     encoded = T.intercalate "/" (map encodePart (T.splitOn "/" path))
     encodePart part = T.replace "#" "%23" (T.replace "?" "%3F" (T.replace " " "%20" part))
 
@@ -85,8 +85,21 @@ blobUrl repo sha path range =
 -- its github/markup lists them: Markdown first, then the other formats.
 renderedEndings :: [Text]
 renderedEndings =
-  [".md", ".markdown", ".mdown", ".mdwn", ".mkd", ".mkdn", ".mdx", ".litcoffee"]
+  markdownEndings
     <> [".rst", ".adoc", ".asciidoc", ".asc", ".org", ".textile", ".rdoc", ".creole", ".mediawiki", ".wiki", ".pod"]
+
+-- | The endings of the files GitHub renders as Markdown.
+markdownEndings :: [Text]
+markdownEndings = [".md", ".markdown", ".mdown", ".mdwn", ".mkd", ".mkdn", ".mdx", ".litcoffee"]
+
+-- | Whether a path names a file that GitHub renders as Markdown, which it
+-- shows without its HTML comments.
+markdownPath :: Text -> Bool
+markdownPath = endsIn markdownEndings
+
+-- | Whether a path ends in one of these, in any letter case.
+endsIn :: [Text] -> Text -> Bool
+endsIn endings path = any (`T.isSuffixOf` T.toLower path) endings
 
 -- | GitHub's page of a folder at a commit.
 treeUrl :: Text -> Text -> Text
@@ -170,16 +183,6 @@ buildCommand command = any (`T.isPrefixOf` plain) ["cargo build --offline", "npm
       (before, rest)
         | not (T.null rest), "cd '" `T.isPrefixOf` before -> T.drop 4 rest
         | otherwise -> afterExport
-
--- | Whether a path names a file that GitHub renders as Markdown, which it
--- shows without its HTML comments.
-markdownPath :: Text -> Bool
-markdownPath path = any (`T.isSuffixOf` T.toLower path) markdownExtensions
-
--- | The extensions of the files GitHub renders as Markdown, as its
--- github/markup lists them.
-markdownExtensions :: [Text]
-markdownExtensions = [".md", ".markdown", ".mdown", ".mdwn", ".mkd", ".mkdn", ".mdx", ".litcoffee"]
 
 -- | The hits that hold the name as a whole word: not joined to another
 -- letter, digit or underscore.
