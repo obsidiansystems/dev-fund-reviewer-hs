@@ -13,7 +13,7 @@ import Data.Text qualified as T
 import Dfreview.Checks.Usage (splitSentences)
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
-import Dfreview.Evidence.Kinds (beforeNoun, docsWords, ledgerStep, numeral, ownProduction, sharedNetworks, usedByCount, userNouns, withoutAdoption)
+import Dfreview.Evidence.Kinds (beforeNoun, docsWords, ledgerStep, numeral, ownProduction, ownValidators, sharedNetworks, usedByCount, userNouns, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Regex (Regex, allCaptures, matches, regexI, replaceAll)
 import Dfreview.Spec.Reference (milestoneWord, numKey, numberPattern, shortWord)
@@ -39,7 +39,7 @@ condition = \case
   CondCriteriaNamePrs -> \facts -> matches prsPattern (criteriaText facts)
   CondSecurityClaims -> \facts -> matches securityPattern (criteriaText facts)
   CondAuditMilestone -> auditMilestone
-  CondCriteriaCountAdopters -> anyCriterion (matches countAdoptersPattern)
+  CondCriteriaCountAdopters -> anyCriterion (not . null . adopterCounts)
   CondTieredPayment -> \facts -> matches tieredPattern (criteriaText facts <> "\n" <> issueText facts)
   CondChangeWords -> \facts -> matches changeWordsPattern (allText facts)
 
@@ -368,13 +368,17 @@ securityPattern = regexI "\\b(secur\\w*|threat model\\w*|vulnerab\\w*|authori[sz
 -- its group: the noun or nouns before a verb of using it ("7 external
 -- projects/teams demonstrate a workflow"), or after "used by" and a
 -- number ("used by three partner apps"). The delivery's own samples and
--- examples are no adopters.
+-- examples are no adopters, and neither are its own validators that run
+-- the work on a network for tests ("2 validators run the bridge on
+-- TestNet").
 countAdoptersPattern :: Regex
 countAdoptersPattern =
   regexI
     ( "\\b"
         <> numeral
-        <> "\\+?\\s+"
+        <> "\\+?\\s+(?!"
+        <> ownValidators
+        <> ")"
         <> counted
         <> "\\s+(?:uses?|using|adopt\\w*|integrat\\w*|run\\w*|deploy\\w*|onboard\\w*|in production"
         <> "|confirm\\w*|have|has|demonstrat\\w*|evaluat\\w*|tr(?:y|ie[sd]|ying)|(?:giv\\w*|gave) feedback)\\b|"
@@ -388,10 +392,19 @@ countAdoptersPattern =
   where
     counted = beforeNoun <> "(" <> userNouns <> ")"
 
+-- | What each count of adopters in a criterion counts, as the groups of
+-- 'countAdoptersPattern'. The users of a load test are no adopters.
+adopterCounts :: Text -> [[Text]]
+adopterCounts = concatMap (allCaptures countAdoptersPattern) . filter (not . matches loadTestPattern) . clausesOf
+
+-- | The words of a load test and its simulated users.
+loadTestPattern :: Regex
+loadTestPattern = regexI "\\b(?:load|stress|soak|performance|scale)[- ]test\\w*|\\b(?:concurrent|simulated|synthetic|virtual) (?:users?|clients?|validators?)\\b"
+
 -- | The criteria count two or more apps or validators that use the work,
 -- each with a party ID a reviewer can look up.
 criteriaCountApps :: Facts -> Bool
-criteriaCountApps = anyCriterion (any (any (matches appsPattern)) . allCaptures countAdoptersPattern . replaceAll onePattern "")
+criteriaCountApps = anyCriterion (any (any (matches appsPattern)) . adopterCounts . replaceAll onePattern "")
 
 -- | A count of one.
 onePattern :: Regex

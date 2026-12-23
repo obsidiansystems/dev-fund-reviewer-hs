@@ -259,7 +259,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
 
     it "holds for work on a network or in a sandbox, and not for one that is only named, nor for the Ledger API" $ do
-      filter (not . namesNetwork) ["Integration tests pass on LocalNet", "TestNet deployment", "The bridge settles on Canton DevNet", "The rewards are live on the Global Synchronizer MainNet", "Integration tests against a local cn-quickstart deployment", "Tests in a sandbox", "Daml script and sandbox integration tests for both slices", "Integration testing on staging environments (DevNet, TestNet)", "Regression tests and MainNet validation", "Upgrade MainNet to a new version of Canton", "Tests pass on a fresh Splice LocalNet", "It runs the code, including LocalNet and browser steps"]
+      filter (not . namesNetwork) ["Integration tests pass on LocalNet", "TestNet deployment", "The bridge settles on Canton DevNet", "The rewards are live on the Global Synchronizer MainNet", "Integration tests against a local cn-quickstart deployment", "Tests in a sandbox", "Daml script and sandbox integration tests for both slices", "Integration testing on staging environments (DevNet, TestNet)", "Regression tests and MainNet validation", "Upgrade MainNet to a new version of Canton", "Tests pass on a fresh Splice LocalNet", "It runs the code, including LocalNet and browser steps", "2 validators run the bridge on TestNet"]
         `shouldBe` []
       filter namesNetwork ["Localnet initial release", "Security audit completed before MainNet launch", "Load tested on three machines before MainNet launch", "Agents run in a sandboxed browser", "Active set fetcher design against JSON Ledger API", "The Ledger API was independently reviewed in 2025"]
         `shouldBe` []
@@ -341,7 +341,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       let linking criterion = adopters [criterion] "Teams using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)"
       filter ((/= noParty) . linking) ["At least 5 Featured Apps use the SDK.", "At least 5 validators use the API.", "Three applications use the API.", "At least 7 apps/teams use the SDK.", "The API is used by at least 5 validators.", "The API is used by three partner apps.", "The SDK is adopted by 5+ teams/apps."]
         `shouldBe` []
-      filter ((/= Yes "the adopters, with links") . linking) ["At least 5 teams use the SDK in their apps.", "At least one Featured App uses the SDK."] `shouldBe` []
+      filter ((/= Yes "the adopters, with links") . linking) ["At least 5 teams use the SDK in their apps.", "At least one Featured App uses the SDK.", "2 validators run the bridge on TestNet.", "Load test with 50 validators using the API."] `shouldBe` []
       adopters ["At least 5 Featured Apps use the SDK."] ("Featured Apps using the SDK: [Acme Pay](https://acme.io) (" <> partyOf "acme-pay" <> "), [Beta Wallet](https://beta.example) (" <> partyOf "beta-wallet" <> "), confirmed in https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2")
         `shouldBe` Yes "party IDs"
 
@@ -385,6 +385,12 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "does not hold for the delivery's own samples and examples" $
       filter countsAdopters ["Two sample dApps demonstrate the flows.", "Deliver 2 example projects demonstrating the SDK.", "Two reference apps use the SDK.", "Two demo apps use the SDK.", "The SDK is used by two new sample apps.", "The SDK is used by two of our sample apps."]
+        `shouldBe` []
+
+    it "holds for validators that use the work, and not for the delivery's own on a network for tests or for the users of a load test" $ do
+      filter (not . countsAdopters) ["At least 5 Featured Apps use the SDK.", "3 validators deploy the package on MainNet", "3 external validators run the bridge on TestNet", "At least 5 validators use the API on TestNet", "The API is used by 5 validators on TestNet", "Validator free tier active with at least 5 validators using the API", "Load tests pass; at least 5 Featured Apps use the SDK"]
+        `shouldBe` []
+      filter countsAdopters ["2 validators run the bridge on TestNet", "3 validators have deployed the package on DevNet", "Two validators deploy the package on DevNet", "2 validators run v1.2 of the bridge on a LocalNet", "Load test with 500 users running transfers for one hour", "Stress-tested with 500 users running transfers", "500 concurrent users run transfers for one hour"]
         `shouldBe` []
 
   describe "the conditions on more than one criterion" $

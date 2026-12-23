@@ -16,6 +16,7 @@ module Dfreview.Evidence.Kinds
   , docsWords
   , numeral
   , beforeNoun
+  , ownValidators
   , userNouns
   , usedByCount
   ) where
@@ -185,6 +186,12 @@ otherUsers =
 beforeNoun :: Text
 beforeNoun = "(?:(?!" <> ownSamples <> ")[\\w-]+\\s+){0,2}?"
 
+-- | The delivery's own validators, after their number: those that run or
+-- deploy the work on a network for tests ("2 validators run the bridge on
+-- TestNet"), not those called external or a partner's.
+ownValidators :: Text
+ownValidators = "validators?\\s+(?:run|deploy|have\\b|has\\b).{0,60}\\bon (?:a |the )?(?:canton )?(?:local ?net|devnet|testnet)\\b"
+
 -- | The words for the delivery's own samples and examples, which are no
 -- users of it.
 ownSamples :: Text
@@ -235,11 +242,15 @@ withoutAdoption = replaceAll adoptionClause ""
 -- confirming; or a network named as where adoption is counted ("MainNet
 -- adoption", "usage on TestNet"). A network between the users and their
 -- use stays the delivery's own: "2 validators on TestNet running the
--- bridge".
+-- bridge". The delivery's own validators are no other users.
 adoptionClause :: Regex
 adoptionClause =
   regexI
-    ( "(?:"
+    ( "(?!\\b"
+        <> numeral
+        <> "\\+?\\s+"
+        <> ownValidators
+        <> ")(?:"
         <> otherUsers
         <> theirUse
         <> "|"
