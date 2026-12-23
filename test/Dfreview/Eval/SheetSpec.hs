@@ -227,6 +227,11 @@ spec = describe "Dfreview.Eval.Sheet" $ do
                    , ("evidence:EC-04", "Reviewers have also asked for these on this kind of milestone. Release link: missing; it does not stop the review. The report does not link the release.")
                    ]
 
+    it "cuts why an evidence item is missing where the comment cuts it, in the fold too, and leaves it out where there is none" $ do
+      let because why = [botLineText l | l <- botLines shown{recordEvidence = (\e -> e{evidenceCompleteness = (evidenceCompleteness e){completenessItems = [item{checkedWhy = why} | item <- completenessItems (evidenceCompleteness e)]}}) <$> recordEvidence shown}, botLineKind l == EvidenceLine]
+      map (T.isInfixOf (T.replicate 399 "a" <> "….")) (because (Just (T.replicate 401 "a"))) `shouldBe` [True, True]
+      because Nothing `shouldBe` ["Release link: missing. Add a link to the release.", "Reviewers have also asked for these on this kind of milestone. Release link: missing; it does not stop the review."]
+
     it "shows under EC-G2 each criterion with no evidence, and an item asked only for criteria whose evidence went to the committee as Can't verify" $ do
       rec <- fixtureRecord
       let checked ident state = CheckedItem{checkedId = ident, checkedTitle = "Evidence", checkedState = state, checkedBlocks = True, checkedWhy = Just "None is given", checkedAsk = "Give it."}

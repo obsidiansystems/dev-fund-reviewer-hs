@@ -330,6 +330,10 @@ spec = do
       comment `shouldSatisfy` T.isInfixOf "Reviewers have also asked for these on this kind of milestone (1). They do not stop the review."
       comment `shouldSatisfy` T.isInfixOf "**Required and supported versions.** The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
 
+    it "cuts why an item is missing at 400 characters, in the fold too" $ do
+      let long blocks = CheckedItem{checkedId = "EC-07", checkedTitle = "Docs agree with the delivery", checkedState = Missing, checkedBlocks = blocks, checkedWhy = Just (T.replicate 401 "a"), checkedAsk = "Make the names match"}
+      [withEvidence [long blocks] [] | blocks <- [True, False]] `shouldSatisfy` all (T.isInfixOf ("** " <> T.replicate 399 "a" <> "…."))
+
     it "adds no full stop to an item's title that ends with a question mark" $ do
       let asked = CheckedItem{checkedId = "EC-02", checkedTitle = "Which versions are supported?", checkedState = Missing, checkedBlocks = False, checkedWhy = Just "The report states none.", checkedAsk = "State the versions"}
       withEvidence [asked] [] `shouldSatisfy` T.isInfixOf "` **Which versions are supported?** The report states none."
