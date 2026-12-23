@@ -321,6 +321,7 @@ test-suite spec
     Dfreview.Agent.LoopSpec
     Dfreview.Agent.PassesSpec
     Dfreview.Agent.StateSpec
+    Dfreview.Agent.TestModel
     Dfreview.Agent.Tools.DecideSpec
     Dfreview.Agent.Tools.ReadSpec
     Dfreview.Agent.Tools.VerdictsSpec
@@ -380,6 +381,7 @@ test-suite spec
     Dfreview.Job.RequirementsCollectionSpec
     Dfreview.Job.RouteSpec
     Dfreview.Job.StartSpec
+    Dfreview.JsonSpec
     Dfreview.KindSpec
     Dfreview.MarkdownSpec
     Dfreview.Marks.IssueSpec
