@@ -162,6 +162,12 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
       promisesVersion "Publish v2.0 of the SDK for Canton 3.4." `shouldBe` True
 
+    it "does not hold for the version of a tool or a standard or for a line of versions, and holds for the delivery's own" $ do
+      filter promisesVersion ["Publish the SDK to npm, tested on Node 22.14", "Publish the SDK to npm for Node >= 22.14", "Publish the DARs built with dpm ≥ 3.4.9", "Publish the OpenAPI 3.1 specification", "passes against every Canton release live at M3 acceptance - 3.4.x today"]
+        `shouldBe` []
+      filter (not . promisesVersion) ["Release tagged v0.2.0 with a CHANGELOG entry", "Release 1.0 of the CLI", "The .NET SDK is published to NuGet, version 1.0.0", "Publish the SDK to npm v1.0.0"]
+        `shouldBe` []
+
     it "holds for a package whose name ends in the platform's, and for one named with its version" $
       filter (not . promisesVersion) ["Release acme-daml v1.0 to npm.", "Deliver `acme-core@1.2.3` with tests."] `shouldBe` []
 

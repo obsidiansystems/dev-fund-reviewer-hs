@@ -113,19 +113,20 @@ registries = "npm|crates?\\.io|pypi|maven|nuget|(?:package|oci|container|docker|
 -- | The criteria promise a version: a package, or a version named beside
 -- the words for publishing or releasing it. A package that only the
 -- report names is no promise, and neither a licence's version ("released
--- under Apache 2.0") nor the platform's ("published with support for
--- Canton 3.4") is the delivery's.
+-- under Apache 2.0") nor that of the platform or a tool ("published with
+-- support for Canton 3.4") is the delivery's.
 criteriaPromiseVersion :: Facts -> Bool
 criteriaPromiseVersion = anyCriterion $ \criterion ->
   matches packageClaimPattern criterion
     || matches promiseVersionPattern (replaceAll platformPattern "the platform" (replaceAll licencePattern "the licence" criterion))
 
 -- | A version named beside the words for publishing or releasing it,
--- after them or before, or before the registry it is taken from.
+-- after them or before, or before the registry it is taken from. A line
+-- of versions ("3.4.x") promises no one version.
 promiseVersionPattern :: Regex
 promiseVersionPattern =
   regexI
-    ( "\\b(?:publish\\w*|releas\\w*)\\b[^.\\n]{0,60}\\bv?\\d+\\.\\d+(?:\\.\\d+)?\\b"
+    ( "\\b(?:publish\\w*|releas\\w*)\\b[^.\\n]{0,60}\\bv?\\d+\\.\\d+(?:\\.\\d+)?\\b(?!\\.x)"
         <> "|\\b(?:v|version\\s+)\\d+\\.\\d+(?:\\.\\d+)?\\b[^.\\n]{0,40}\\b(?:publish\\w*|releas\\w*|"
         <> takenFrom
         <> article
@@ -145,13 +146,22 @@ licencePattern =
 
 -- | The platform named with its version: "Canton 3.4", "Daml SDK 3.4.9",
 -- "Daml-LF 2.1", "LF 2.1", "dpm 3.4.9", "Splice 0.5.1", "protocol version
--- 34"; not the end of a longer name, as "acme-daml v1.0".
+-- 34"; or a tool, a language or a standard with its own: "Node >= 22.14",
+-- "OpenAPI 3.1". Not the end of a longer name, as "acme-daml v1.0", and
+-- not npm, as "npm v1.0.0" is the version of a package there.
 platformPattern :: Regex
 platformPattern =
   regexI
-    ( "(?<![\\w.@-])(?:(?:Canton|Daml(?:[\\s-]+(?:SDK|LF))?|LF|dpm|Splice)(?:[\\s-]+(?:protocol|version))*|protocol[\\s-]+version)"
-        <> "[\\s-]*v?\\d+(?:\\.\\d+)*\\b"
+    ( "(?<![\\w.@-])(?:(?:Canton|Daml(?:[\\s-]+(?:SDK|LF))?|LF|dpm|Splice|"
+        <> toolNames
+        <> ")(?:[\\s-]+(?:protocol|version))*|protocol[\\s-]+version)"
+        <> "[\\s>=≥-]*v?\\d+(?:\\.\\d+)*\\b"
     )
+
+-- | The tools, languages and standards a delivery is built with or
+-- follows. Their versions are not its own.
+toolNames :: Text
+toolNames = "Node(?:\\.?js)?|Java|JDK|Kotlin|Scala|Go|Rust|Python|TypeScript|\\.NET|Docker|OpenAPI|JSON-RPC|OAuth|TLS"
 
 -- | A sentence names an audit as the delivery, with no word that says the
 -- audit is only being prepared for.
