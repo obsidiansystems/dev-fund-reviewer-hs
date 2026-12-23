@@ -28,8 +28,7 @@ module Dfreview.Evidence.Signals.Facts
   , readmeStepsPattern
   , namesUnreadReadme
   , docsSitePattern
-  , docsSiteAddress
-  , networkSitePattern
+  , ownDocs
   , networkSiteHosts
   , videoPattern
   , picturePattern
@@ -250,14 +249,19 @@ namesUnreadReadme facts = Map.null (factsReadmes facts) && matches readmeWordPat
 readmeWordPattern :: Regex
 readmeWordPattern = regexI "\\bREADMEs?\\b"
 
--- | A docs site, whose pages may hold the steps.
+-- | A docs site's address, up to its path, wherever it stands in a text. A
+-- Google document is no docs site.
 docsSitePattern :: Regex
-docsSitePattern = regexI ("^" <> docsSiteAddress)
+docsSitePattern =
+  regexI
+    ( "https?://(?!docs\\.google\\.com)(?:docs\\.[\\w.-]+"
+        <> "|[\\w.-]+\\.(?:github\\.io|gitbook\\.io|readthedocs\\.io|mintlify\\.\\w+))\\b"
+    )
 
--- | A docs site's address, up to its path. A Google document is no docs
--- site.
-docsSiteAddress :: Text
-docsSiteAddress = "https?://(?!docs\\.google\\.com)(?:docs\\.[\\w.-]+|[\\w.-]+\\.(?:github\\.io|gitbook\\.io|readthedocs\\.io|mintlify\\.\\w+))\\b"
+-- | Whether an address of docs may be the delivery's: it is on none of the
+-- network's own sites.
+ownDocs :: Text -> Bool
+ownDocs = not . matches networkSitePattern
 
 -- | An address on a site of the Fund's or the network's own, Digital
 -- Asset's and Daml's among them, whose docs are never a delivery's.

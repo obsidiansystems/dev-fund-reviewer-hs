@@ -150,7 +150,7 @@ deploymentLinks text =
   , Just line <- [lineRange number number text]
   , matches deployedWordPattern line
   , isWeb url
-  , not (any (`matches` url) [notDeployedPattern, privateAddressPattern, videoPattern, docsHostPattern, docsPathPattern])
+  , not (any (`matches` url) [notDeployedPattern, privateAddressPattern, videoPattern, docsSitePattern, docsPathPattern])
   , not (matches guidePattern (linkLabel link))
   ]
 
@@ -251,7 +251,7 @@ docsEntry facts
   | otherwise = No "No docs URL or index page is given."
   where
     text = allText facts
-    hosted = filter (not . matches networkSitePattern) (allMatches docsHostPattern text <> allMatches docsPathPattern text)
+    hosted = filter ownDocs (allMatches docsSitePattern text <> allMatches docsPathPattern text)
     inRepository = [url | [url, repo] <- hits repositoryDocsPattern text, delivered repo] <> allMatches indexPagePattern text
     delivered repo = any (sameRepo repo . targetRepo) (contextTargets (factsContext facts))
 
@@ -267,10 +267,6 @@ docsWordPattern = regexI ("\\b(?:" <> docsWords <> ")\\b")
 -- | A word of a criterion that places the docs in the repository.
 repositoryWordPattern :: Regex
 repositoryWordPattern = regexI "\\b(?:readmes?|repos?|repositor(?:y|ies))\\b"
-
--- | A docs site, wherever its address stands in the text.
-docsHostPattern :: Regex
-docsHostPattern = regexI docsSiteAddress
 
 -- | A site's docs page by its path: the site's first path segment holds
 -- docs at the end of a word, as @/docs@, @/api-docs@ or @/docs-v2@. On a

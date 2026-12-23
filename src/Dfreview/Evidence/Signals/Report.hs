@@ -201,7 +201,6 @@ versionsStated facts
   | otherwise = No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
   where
     text = allText facts
-    ownDocs = not . matches networkSitePattern
     -- a number in bold reads as one without: "Rust **1.88**" is Rust 1.88
     texts = map (T.replace "**" "") [text, readmeText facts]
     -- each version once, on one line where the text wraps it
