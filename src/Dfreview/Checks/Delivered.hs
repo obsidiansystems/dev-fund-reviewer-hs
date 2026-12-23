@@ -277,8 +277,13 @@ data ResolvedRef = ResolvedRef
 -- made after the report cannot be what the report delivered, for example
 -- a tag that was moved later. 'Nothing' when no citation is left.
 chooseRef :: UTCTime -> [ResolvedRef] -> Maybe ResolvedRef
-chooseRef reportAt =
-  listToMaybe . sortOn (Down . resolvedCommitterAt) . filter ((<= reportAt) . resolvedCommitterAt)
+chooseRef reportAt = newestBy reportAt (Just . resolvedCommitterAt)
+
+-- | The newest of the things that were made by the time of the report
+-- ('madeBy'), given how to read when each was made.
+newestBy :: UTCTime -> (a -> Maybe UTCTime) -> [a] -> Maybe a
+newestBy reportAt madeAt =
+  listToMaybe . sortOn (Down . madeAt) . filter (madeBy reportAt . madeAt)
 
 -- | A commit of the API, with the date its committer set.
 data CommitAnswer = CommitAnswer
@@ -347,7 +352,7 @@ headAtReport gh repo reportAt = do
 -- pushes to it: what the last push by then left there. 'Nothing' when the
 -- record holds no push made by then.
 pushedHead :: UTCTime -> [PushAnswer] -> Maybe Text
-pushedHead reportAt pushes = pushAfter <$> listToMaybe (sortOn (Down . pushAt) (filter (madeBy reportAt . pushAt) pushes))
+pushedHead reportAt = fmap pushAfter . newestBy reportAt pushAt
 
 -- | Whether a time the team cannot set shows the commit was in the
 -- repository when the report was posted: a check suite GitHub created for
@@ -370,8 +375,8 @@ commitShownBeforeReport gh reportAt repo sha = do
 suiteBeforeReport :: UTCTime -> SuitePage -> Bool
 suiteBeforeReport reportAt (SuitePage suites) = any (madeBy reportAt . suiteCreatedAt) suites
 
--- | Whether what GitHub records was made by the time of the report: it
--- gives a time for it, and that time is not after the report.
+-- | Whether something was made by the time of the report: there is a time
+-- for it, and that time is not after the report.
 madeBy :: UTCTime -> Maybe UTCTime -> Bool
 madeBy reportAt = maybe False (<= reportAt)
 

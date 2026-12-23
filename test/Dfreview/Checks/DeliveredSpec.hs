@@ -241,6 +241,10 @@ spec = do
     it "takes the commit the last push before the report left on the branch, whatever a later push did" $
       fmap (pushedHead (at "2026-01-05T00:00:00Z")) (eitherDecode pushes) `shouldBe` Right (Just "bbb0123456789abcdef0123456789abcdef01234")
 
+    it "takes the last push before the report also when the record gives the oldest first" $
+      fmap (pushedHead (at "2026-01-05T00:00:00Z")) (eitherDecode "[{\"after\": \"aaa0123456789abcdef0123456789abcdef01234\", \"timestamp\": \"2026-01-02T00:00:00Z\"}, {\"after\": \"bbb0123456789abcdef0123456789abcdef01234\", \"timestamp\": \"2026-01-03T00:00:00Z\"}]")
+        `shouldBe` Right (Just "bbb0123456789abcdef0123456789abcdef01234")
+
     it "takes none when GitHub's record of pushes does not reach back to the report" $
       fmap (pushedHead (at "2026-01-01T00:00:00Z")) (eitherDecode pushes) `shouldBe` Right Nothing
 
