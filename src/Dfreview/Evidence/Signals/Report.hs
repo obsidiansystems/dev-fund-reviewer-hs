@@ -225,7 +225,7 @@ damlCodePattern :: Regex
 damlCodePattern = regexI "\\b(?:Daml|DARs?|dpm)\\b"
 
 -- | A version of the Daml SDK, dpm, Canton, Splice or Daml-LF, or the words
--- Ledger API v2 or MSRV. A package whose name ends in one of theirs after a
+-- Ledger API v2. A package whose name ends in one of theirs after a
 -- hyphen, as "acme-daml v1.0", or in SDK after its scope, as
 -- @@acme/sdk 0.4.0@, states none.
 platformVersionPattern :: Regex
@@ -235,13 +235,22 @@ platformVersionPattern =
         <> beforeNumber
         <> "\\d+\\.\\d+(?:\\.\\d+)?|(?:Daml-)?LF"
         <> beforeNumber
-        <> "[12]\\.\\d+)\\b|\\bLedger API v2\\b|\\bMSRV\\b"
+        <> "[12]\\.\\d+)\\b|\\bLedger API v2\\b"
     )
 
--- | A version of Node, Go or Rust. The case of the tool's name counts, so
+-- | A version of Node, Java, Python, Go or Rust, or the word MSRV, which is
+-- the least Rust version. The case of the tool's name counts, so
 -- "the participant node 12" and "we go 1.5 times faster" state none.
 toolchainPattern :: Regex
-toolchainPattern = regex ("\\b(?:Node(?:\\.js)?" <> beforeNumber <> "\\d{2}(?:\\.\\d+){0,2}|(?:Go|Rust)" <> beforeNumber <> "1(?:\\.\\d+){1,2})\\b")
+toolchainPattern = regex ("\\b(?:" <> T.intercalate "|" ("MSRV" : versioned) <> ")\\b")
+  where
+    versioned = [name <> beforeNumber <> number | (name, number) <- tools]
+    tools =
+      [ ("Node(?:\\.js|JS)?", "\\d{2}(?:\\.\\d+){0,2}")
+      , ("(?:Java|(?:Open)?JDK)", "[12]\\d(?:\\.\\d+){0,2}")
+      , ("Python", "3(?:\\.\\d+){1,2}")
+      , ("(?:Go|Rust)", "1(?:\\.\\d+){1,2}")
+      ]
 
 -- | What may stand between a name and the number of its version: the word
 -- version, a colon, @>@ or @>=@, and a v.

@@ -164,6 +164,12 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       versions "Cargo.toml sets the rust-version, Rust **1.88**, and the CLI needs Go 1.22 and Node.js 22+."
         `shouldBe` Yes "versions (Rust 1.88, Go 1.22 and Node.js 22)"
 
+    it "finds the Java and Python versions it states, a JDK's and NodeJS in one word too" $ do
+      versions "The bindings need JDK 17 and Python >= 3.11, the codegen Java 21.0.2."
+        `shouldBe` Yes "versions (JDK 17, Python >= 3.11 and Java 21.0.2)"
+      versions "The CLI needs OpenJDK 21 and NodeJS v24."
+        `shouldBe` Yes "versions (OpenJDK 21 and NodeJS v24)"
+
     it "reads the version of each toolchain in bold, after the word version, >= or a v, without a blank and down to its patch" $ do
       versions "**Node.js** >= 22.14.0, Go **v1.22.3** and **Rust 1.88+**."
         `shouldBe` Yes "versions (Node.js >= 22.14.0, Go v1.22.3 and Rust 1.88)"
@@ -249,6 +255,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node.js 22."
       map versions ["The Daml models build on Node 24.", "The DAR builds on Node 24.", "The DARs build on Node 24."]
         `shouldSatisfy` all (== No "No Daml SDK, Canton or Daml-LF version is stated, only Node 24.")
+      versions "The DAR builds with an MSRV of 1.88."
+        `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only MSRV."
       versions "The script builds the DAR with Daml SDK 3.4.11 and needs Node.js 22+."
         `shouldBe` Yes "versions (Daml SDK 3.4.11)"
 
