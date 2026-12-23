@@ -15,6 +15,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Agent.Canned (noSources)
 import Dfreview.Agent.EvidencePass (firstMessage)
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.Passes (finishAssessment, investigateFirst, investigateTools, notReached, notRefuted, recordLine, refuteFirst, refutePass, runsFirst, runsTools)
@@ -29,7 +30,7 @@ import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), QueuedRun (..), RunRecord (..), RunTemplate (..))
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
-import Dfreview.Verify.Sources (Facts (..), Sources (..))
+import Dfreview.Verify.Sources (Facts (..))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
@@ -285,20 +286,7 @@ callSetVerdict tools state verdict = case filter ((== "set_verdict") . toolName)
 
 -- | A pass's state: the criteria and claims above, and these verdicts.
 stateWith :: Map.Map Text ItemVerdict -> AgentState
-stateWith verdicts = (emptyState sources facts False){agentClaims = claims, agentVerdicts = verdicts}
-
-sources :: Sources
-sources =
-  Sources
-    { sourceFiles = const Nothing
-    , sourceFile = \_ _ -> pure Nothing
-    , sourceSearch = \_ _ -> pure []
-    , sourcePage = \_ -> pure (Left "not read")
-    , sourceVersions = \_ _ -> pure (Right [])
-    , sourceReleases = \_ -> pure (Right [])
-    , sourceScan = \_ -> pure (Left "not read")
-    , sourceLog = \_ -> pure Nothing
-    }
+stateWith verdicts = (emptyState noSources facts False){agentClaims = claims, agentVerdicts = verdicts}
 
 queuedRun :: QueuedRun
 queuedRun =
