@@ -10,7 +10,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Config (Root (..), ThirdParties (..), loadThirdParties)
 import Dfreview.Registry (Published (..))
-import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..), findingId)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), TestCounts (..), findingId)
 import Dfreview.Types.Claim
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), Proposal (..), ReportComment (..), SpecSource (..), Target (..))
 import Dfreview.Types.Milestone qualified as Milestone
@@ -515,6 +515,10 @@ spec = do
     it "takes a pull request a listed third party has not merged as the team's word" $ do
       claim <- checkClaim openPullCheck
       claimTrust claim `shouldBe` Grantee
+    it "takes a listed third party's pull request that was closed unmerged, or merged only after the day of the report, as the team's word" $ do
+      forM_ [ClosedUnmerged, MergedAfterReport] $ \code -> do
+        claim <- checkClaim listedPullCheck{checkCode = Just code}
+        (code, claimTrust claim, claimStanding claim) `shouldBe` (code, Grantee, Stated)
     it "takes a link to a comment under a listed third party's merged pull request as the team's word" $ do
       claim <- checkClaim (linkCheck Pass "https://github.com/thirdparty/project/pull/12#issuecomment-5")
       claimTrust claim `shouldBe` Grantee

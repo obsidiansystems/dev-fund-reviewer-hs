@@ -14,7 +14,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo)
 import Dfreview.Config (ThirdParties (..))
-import Dfreview.Types.Check (Check (..), Status (..), TestCounts (..), countedTests, findingId)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), TestCounts (..), countedTests, findingId)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim)
 import Dfreview.Types.Milestone (Target (..), contextRepos, contextTargets)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), networkWords, runText)
@@ -117,7 +117,7 @@ observingRule rule =
 -- a CI.
 -- A link check observes the work only in the delivered code, on a page
 -- that only a known third party can write, or in a pull request that such
--- a party merged.
+-- a party merged by the day of the report.
 checkStanding :: Facts -> Trust -> Check -> Standing
 checkStanding facts trust check = case checkStatus check of
   Fail -> Failed
@@ -162,8 +162,9 @@ checkTrust sources facts check
   | otherwise = pure Independent
 
 -- | Who controls what a link check rests on: the delivered commit for a link
--- into the delivered code, that party's merge for a merged pull request in a
--- known third party's repository, and for any other link the page at its
+-- into the delivered code, that party's merge for a pull request merged by the
+-- day of the report in a known third party's repository, and for any other
+-- link the page at its
 -- address and, when it opened as a page on the web, at the one that answered
 -- after redirects. A link that opens on a host that answers every path with
 -- its home page shows only that the host is up, so that host is no third
@@ -177,7 +178,10 @@ linkTrust sources facts check = case classifyLink cited of
     | otherwise -> pageIn repo
   -- a tree link with no path is a link to the repository itself
   LinkTree repo _ path | not (T.null path) && isDelivered repo -> pure Independent
-  LinkPull repo _ | checkStatus check == Pass && known repo -> knownNow repo
+  -- the check of one closed unmerged passes where the report says so, and
+  -- that of one merged after the day of the report passes too
+  LinkPull repo _
+    | checkStatus check == Pass && checkCode check `notElem` [Just ClosedUnmerged, Just MergedAfterReport] && known repo -> knownNow repo
   LinkRelease repo _ -> pageIn repo
   _ -> page
   where

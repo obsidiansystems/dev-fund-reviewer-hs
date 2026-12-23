@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Links (Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullVerdict, webFindings)
+import Dfreview.Checks.Links (Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullCode, pullVerdict, webFindings)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, linksInto, needsRefNames, splitRef)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.GitHub (PullState (..), newGitHub)
@@ -103,6 +103,10 @@ spec = do
     it "reads each word for a close without merging in any letter case, and only as a whole word" $
       map (\word -> fst (verdictOn ("[#60](https://github.com/acme/tool/pull/60) is " <> word <> ".") PullClosed (Just (onDay 10)))) ["Closed", "unmerged", "NOT MERGED", "superseded", "declined", "rejected", "abandoned", "disclosed"]
         `shouldBe` replicate 7 Pass <> [Fail]
+  describe "pullCode" $
+    it "tells one closed without merging and one merged after the day of the report, and says nothing of one merged later on that day or of any other" $
+      map (uncurry (pullCode (onDay 10))) [(PullClosed, Just (onDay 5)), (PullMerged, Just (onDay 11)), (PullMerged, Just (onDay 10){utctDayTime = 72000}), (PullMerged, Nothing), (PullOpen, Nothing)]
+        `shouldBe` [Just ClosedUnmerged, Just MergedAfterReport, Nothing, Nothing, Nothing]
   describe "issueState" $
     it "says whether a cited issue is open, and when it was closed, after the report was posted where it was" $
       map (uncurry (issueState (onDay 10))) [(True, Nothing), (False, Just (onDay 5)), (False, Just (onDay 10)), (False, Just (onDay 15)), (False, Nothing)]

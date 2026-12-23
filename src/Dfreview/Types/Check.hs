@@ -36,8 +36,8 @@ data Severity = Blocker | Major | Minor | Info
 instance ToJSON Severity where toJSON = genericToJSON (enumOptions "" '-')
 instance FromJSON Severity where parseJSON = genericParseJSON (enumOptions "" '-')
 
--- | Why a check has its status, for code to read. Nothing parses
--- 'checkDetail'.
+-- | What code reads of a check beside its status, such as why it has that
+-- status. Nothing parses 'checkDetail'.
 data CheckCode
   = -- | The cited thing does not exist: a dead link, a missing file, version or tag.
     Absent
@@ -49,6 +49,10 @@ data CheckCode
     NotChecked
   | -- | The only time known for it is one the committer set.
     NoServerTime
+  | -- | The cited pull request was closed without being merged.
+    ClosedUnmerged
+  | -- | The cited pull request was merged only after the day of the report.
+    MergedAfterReport
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
 instance ToJSON CheckCode where toJSON = genericToJSON (enumOptions "" '-')
