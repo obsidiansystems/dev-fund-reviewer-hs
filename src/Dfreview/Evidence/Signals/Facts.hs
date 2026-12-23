@@ -32,6 +32,7 @@ module Dfreview.Evidence.Signals.Facts
   , ownDocs
   , networkSiteHosts
   , codeHosts
+  , addressOn
   , docsPathPattern
   , videoPattern
   , picturePattern
@@ -273,7 +274,7 @@ ownDocs = not . matches networkSitePattern
 -- | An address on a site of the Fund's or the network's own, Digital
 -- Asset's and Daml's among them, whose docs are never a delivery's.
 networkSitePattern :: Regex
-networkSitePattern = regexI ("^https?://(?:[\\w-]+\\.)*(?:" <> networkSiteHosts <> "|digitalasset\\.com|daml\\.com)\\b")
+networkSitePattern = addressOn (networkSiteHosts <> "|digitalasset\\.com|daml\\.com")
 
 -- | The hosts of the Fund's and the network's own sites.
 networkSiteHosts :: Text
@@ -282,6 +283,10 @@ networkSiteHosts = "canton\\.foundation|canton\\.network|sync\\.global"
 -- | The hosts of code, the one GitHub serves raw files from among them.
 codeHosts :: Text
 codeHosts = "github\\.com|githubusercontent\\.com|gitlab\\.com"
+
+-- | A web address on one of these hosts, or on a host below one of them.
+addressOn :: Text -> Regex
+addressOn hosts = regexI ("^https?://(?:[\\w-]+\\.)*(?:" <> hosts <> ")\\b")
 
 -- | A site's docs page by its path: the site's first path segment holds
 -- docs or documentation at the end of a word, as @/docs@, @/api-docs@ or

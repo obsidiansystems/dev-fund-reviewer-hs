@@ -161,14 +161,7 @@ deployedWordPattern = regexI "\\b(?:live|deployed|hosted|demo)\\b"
 -- | An address of the delivery's code, a registry, a Google document, or the
 -- Fund's and the network's own sites, as the Featured App board.
 notDeployedPattern :: Regex
-notDeployedPattern =
-  regexI
-    ( "^https?://(?:[\\w-]+\\.)*(?:"
-        <> codeHosts
-        <> "|npmjs\\.com|crates\\.io|pypi\\.org|docs\\.google\\.com|"
-        <> networkSiteHosts
-        <> ")\\b"
-    )
+notDeployedPattern = addressOn (codeHosts <> "|npmjs\\.com|crates\\.io|pypi\\.org|docs\\.google\\.com|" <> networkSiteHosts)
 
 -- | An address of one machine or a private network, which no reviewer can
 -- open.
