@@ -9,7 +9,7 @@ module Dfreview.Verify.Claims.Runs
   ) where
 
 import Data.List (find)
-import Data.Maybe (isJust, maybeToList)
+import Data.Maybe (fromMaybe, isJust, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo)
@@ -177,16 +177,15 @@ countedCheck check = maybe False (\tests -> countedTests tests > 0 && testsFaile
 -- commit, and a merged pull request in a known third party's repository
 -- on that party's merge. A link that opens on a host that answers every
 -- path with its home page shows only that the host is up, so that host is
--- no third party's for a link check. A link that a redirect led to another
--- address rests as well on the page at the address that answered.
+-- no third party's for a link check. A link that opened as a page on the web
+-- rests as well on the page at the address that answered after redirects.
 checkTrust :: Facts -> Check -> Trust
 checkTrust facts check
   | checkRule check == "MS-RUN" = Harness
   | checkRule check `elem` ["MS-DELIVERY", "MS-CLAIM", "MS-CI"] = Grantee
   | checkRule check == "MS-EVIDENCE"
-  , Just answered <- checkUrl check
   , not (offPage (classifyLink cited)) =
-      pageTrust linkFacts cited answered
+      pageTrust linkFacts cited (fromMaybe cited (checkUrl check))
   | otherwise = Independent
   where
     -- a link check's subject is the address the report cites

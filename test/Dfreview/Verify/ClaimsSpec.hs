@@ -421,6 +421,10 @@ spec = do
     it "is Stated for a link that opens on the team's own site" $ do
       claim <- checkClaim teamPageCheck
       claimStanding claim `shouldBe` Stated
+    it "is Stated for a link on the team's own site whose check keeps no address of the page" $ do
+      claim <- checkClaim teamPageCheck{checkUrl = Nothing}
+      claimTrust claim `shouldBe` Web
+      claimStanding claim `shouldBe` Stated
     it "is Stated for a link to a package's page on npm, crates.io or PyPI, which shows only that the package exists" $ do
       forM_ ["https://www.npmjs.com/package/widget", "https://crates.io/crates/widget", "https://pypi.org/project/widget"] $ \url -> do
         claim <- checkClaim (linkCheck Pass url)
