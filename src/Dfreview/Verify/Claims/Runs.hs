@@ -153,37 +153,39 @@ checkTargets facts check
 countedCheck :: Check -> Bool
 countedCheck check = maybe False (\tests -> countedTests tests > 0 && testsFailed tests == 0) (checkTests check)
 
--- | Who controls what a code check rests on. A link check rests on the
--- page at its address, a link into the delivered code on the delivered
--- commit, and a merged pull request in a known third party's repository
--- on that party's merge. A link that opens on a host that answers every
--- path with its home page shows only that the host is up, so that host is
--- no third party's for a link check. A link that opened as a page on the web
--- rests as well on the page at the address that answered after redirects.
--- GitHub's API answers a repository that moved at its old name, so a file, a
--- release or a merged pull request that the API answered for rests as well on
--- the account the repository is in now.
+-- | Who controls what a code check rests on.
 checkTrust :: Sources -> Facts -> Check -> IO Trust
 checkTrust sources facts check
   | checkRule check == "MS-RUN" = pure Harness
   | checkRule check `elem` ["MS-DELIVERY", "MS-CLAIM", "MS-CI"] = pure Grantee
-  | checkRule check == "MS-EVIDENCE" = linkTrust (classifyLink cited)
+  | checkRule check == "MS-EVIDENCE" = linkTrust sources facts check
   | otherwise = pure Independent
+
+-- | Who controls what a link check rests on: the delivered commit for a link
+-- into the delivered code, that party's merge for a merged pull request in a
+-- known third party's repository, and for any other link the page at its
+-- address and, when it opened as a page on the web, at the one that answered
+-- after redirects. A link that opens on a host that answers every path with
+-- its home page shows only that the host is up, so that host is no third
+-- party's here. GitHub's API answers a repository that moved at its old name,
+-- so a file, a release or a merged pull request that the API answered for
+-- rests as well on the account the repository is in now.
+linkTrust :: Sources -> Facts -> Check -> IO Trust
+linkTrust sources facts check = case classifyLink cited of
+  LinkBlob repo _ _
+    | isDelivered repo -> pure Independent
+    | otherwise -> pageIn repo
+  -- a tree link with no path is a link to the repository itself
+  LinkTree repo _ path | not (T.null path) && isDelivered repo -> pure Independent
+  LinkPull repo _ | checkStatus check == Pass && known repo -> knownNow repo
+  LinkRelease repo _ -> pageIn repo
+  _ -> page
   where
     -- a link check's subject is the address the report cites
     cited = checkSubject check
     linkFacts = facts{factsThirdParties = parties{thirdPartyHosts = filter (`notElem` thirdPartyEveryPath parties) (thirdPartyHosts parties)}}
     parties = factsThirdParties facts
     isDelivered repo = isJust (targetOf facts repo)
-    linkTrust = \case
-      LinkBlob repo _ _
-        | isDelivered repo -> pure Independent
-        | otherwise -> pageIn repo
-      -- a tree link with no path is a link to the repository itself
-      LinkTree repo _ path | not (T.null path) && isDelivered repo -> pure Independent
-      LinkPull repo _ | checkStatus check == Pass && known repo -> knownNow repo
-      LinkRelease repo _ -> pageIn repo
-      _ -> page
     page = pageTrust sources linkFacts cited (fromMaybe cited (checkUrl check))
     pageIn repo = do
       trust <- page
