@@ -21,7 +21,7 @@ import Data.Char (digitToInt, isSpace)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (Regex, captures, matches, regex)
+import Dfreview.Regex (Regex, captures, matches, regex, regexI)
 import Dfreview.Sandbox.Output.Counts (clean, testCounts)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
@@ -128,7 +128,7 @@ firstError patterns = find (\line -> not (warning line) && any (`matches` line) 
 -- npm's or pnpm's. It can name a line of a file as an error does, or an
 -- engine a package asks for, but the build went on after it.
 warning :: Text -> Bool
-warning = matches (regex "(?i)^\\s*(?:\\[?warn(?:ing)?[\\]: ]|npm warn |w: )")
+warning = matches (regexI "^\\s*(?:\\[?warn(?:ing)?[\\]: ]|npm warn |w: )")
 
 -- | The exit code of a project's build step, when the planned command
 -- printed it between the build and the tests (see
