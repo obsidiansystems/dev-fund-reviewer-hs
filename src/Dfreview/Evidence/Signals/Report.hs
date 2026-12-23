@@ -166,12 +166,14 @@ proposalPrText facts = case specProposal (contextSpec (factsContext facts)) of
 -- report links. The reason names the README only when one was read.
 testSteps :: Facts -> Answer
 testSteps facts
-  | Just command <- stepsIn (allText facts) = Yes ("a build or test command (" <> command <> ")")
+  | Just command <- stepsIn text = Yes ("a build or test command (" <> command <> ")")
   | Just command <- stepsIn (readmeText facts) = Yes ("a build or test command in the README (" <> command <> ")")
-  | matches readmeStepsPattern (allText facts) = Yes "a link to a README section of steps"
+  | matches readmeStepsPattern text = Yes "a link to a README section of steps"
   | unreadReadme facts || not (null (docsSites facts)) = CannotTell
-  | Map.null (factsReadmes facts) = No "No build or test command is given in the report."
+  | noReadmeRead facts = No "No build or test command is given in the report."
   | otherwise = No "No build or test command is given, in the report or the README."
+  where
+    text = allText facts
 
 -- | Whether what a signal looks for may be in a README the review did not
 -- read: one the report names when none was read, or one that could not be
@@ -200,7 +202,7 @@ versionsStated facts
   | unreadReadme facts || any ownDocs (allMatches compatibilityPattern text) = CannotTell
   | not (null tools) = No ("No Daml SDK, Canton or Daml-LF version is stated, only " <> sentenceList tools <> ".")
   | any ownDocs (docsSites facts) = CannotTell
-  | Map.null (factsReadmes facts) = No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
+  | noReadmeRead facts = No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
   | otherwise = No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
   where
     text = allText facts
@@ -317,7 +319,7 @@ docsMatch :: Facts -> Answer
 docsMatch facts
   | not (null wrong) = No (T.unwords wrong)
   | any unverified names = CannotTell
-  | Map.null (factsReadmes facts) && null names = CannotTell
+  | noReadmeRead facts && null names = CannotTell
   | otherwise = Yes "a README with no stale status line"
   where
     wrong = [staleSaid | not (null stale)] <> [namesSaid | not (null failedNames)]

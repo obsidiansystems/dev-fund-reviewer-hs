@@ -26,6 +26,7 @@ module Dfreview.Evidence.Signals.Facts
   , hits
   , stepsIn
   , readmeStepsPattern
+  , noReadmeRead
   , namesUnreadReadme
   , docsSitePattern
   , ownDocs
@@ -243,9 +244,13 @@ codeCommandPattern =
 readmeStepsPattern :: Regex
 readmeStepsPattern = regexI "README(?:\\.md)?#[\\w-]*(?:run|quick-?start|getting-started|test|verif|usage|install|build)"
 
+-- | Whether the review read no README.
+noReadmeRead :: Facts -> Bool
+noReadmeRead = Map.null . factsReadmes
+
 -- | Whether the report names a README where the review read none.
 namesUnreadReadme :: Facts -> Bool
-namesUnreadReadme facts = Map.null (factsReadmes facts) && matches readmeWordPattern (allText facts)
+namesUnreadReadme facts = noReadmeRead facts && matches readmeWordPattern (allText facts)
 
 -- | The word README in the text.
 readmeWordPattern :: Regex
