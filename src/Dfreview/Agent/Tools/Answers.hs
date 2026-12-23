@@ -21,8 +21,9 @@ import Data.Aeson (Value (..), object, (.=))
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Agent.Tools.Common (block, checksOrigin, dataBlock, teamText, textField, window)
+import Dfreview.Agent.Tools.Common (block, checksOrigin, teamText, textField, window)
 import Dfreview.Agent.Wire (failure, jsonText)
+import Dfreview.Markdown (visible)
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Claim (Ecosystem (..))
@@ -91,7 +92,7 @@ searchAnswer ident hits =
   object
     [ "search_id" .= ident
     , "hit_count" .= length hits
-    , "hits" .= dataBlock "code" (T.unlines [T.pack (hitPath hit) <> ":" <> T.pack (show (hitLine hit)) <> ": " <> hitText hit | hit <- take 100 hits])
+    , "hits" .= block "code" (visible (T.unlines [T.pack (hitPath hit) <> ":" <> T.pack (show (hitLine hit)) <> ": " <> hitText hit | hit <- take 100 hits]))
     ]
 
 -- | The versions a registry has, each in a data block as the team's word,
@@ -123,7 +124,7 @@ releasesAnswer repo history = case history of
 pageAnswer :: Text -> Either Text Text -> Value
 pageAnswer url page = case page of
   Left why -> failure (block "web" why)
-  Right text -> object ["url" .= url, "text" .= dataBlock "web" (T.take 20000 text)]
+  Right text -> object ["url" .= url, "text" .= block "web" (visible (T.take 20000 text))]
 
 -- | A Scan answer as JSON in a data block, or why it could not be read. A
 -- reader sees JSON as it is written, so what looks like an HTML comment stays.

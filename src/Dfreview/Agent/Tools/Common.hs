@@ -10,7 +10,6 @@ module Dfreview.Agent.Tools.Common
   , intField
   , jsonField
   , accepted
-  , dataBlock
   , block
   , checksOrigin
   , teamText
@@ -75,13 +74,9 @@ accepted = object ["ok" .= True]
 -- | Text the team, the code or the web wrote, as one @<data>@ block, with
 -- the origin that says whose word it is. A @<data@ or @</data@ inside the
 -- text is shown as @&lt;data@, so that the text can neither close the
--- block early nor open one of its own.
-dataBlock :: Text -> Text -> Text
-dataBlock origin body = block origin (visible body)
-
--- | 'dataBlock' of a text that GitHub shows as it is written, such as code,
--- a log or a name: an HTML comment shows there, so only the characters a
--- reader does not see are taken out.
+-- block early nor open one of its own. The characters a reader does not see
+-- are taken out. An HTML comment stays, since GitHub shows it in code, a log
+-- or a name: a Markdown text goes through 'visible' first.
 block :: Text -> Text -> Text
 block origin body =
   "<data origin=\"" <> origin <> "\">\n" <> neutralise (shownChars body) <> "\n</data>"
