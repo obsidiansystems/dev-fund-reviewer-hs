@@ -3,15 +3,15 @@
 -- The three are read from the same delivered tree and reported together.
 module Dfreview.Checks.Files (fileChecks, pathChecks, licenseChecks) where
 
-import Data.List (find)
+import Data.List (find, partition)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Ci (ciChecks)
 import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, fileUrl, unreadRepos)
-import Dfreview.Checks.Paths (candidatePaths, licenseFile, pathInFiles)
+import Dfreview.Checks.Paths (candidatePaths, licenseFile, mayBeServed, pathInFiles)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (codeSpans, ownText)
-import Dfreview.Text (plural, sentenceList)
+import Dfreview.Text (isAre, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 import Dfreview.Verify.Claims.Common (treeUrl)
@@ -38,21 +38,27 @@ reportPaths input =
 -- front; that prefix is not part of the path in the tree. While a delivered
 -- tree could not be read, or the delivered commit of a repository is not
 -- known, a path the others do not hold may be in it, so it is unverified
--- rather than missing.
+-- rather than missing. So is a document that may be served ('mayBeServed')
+-- and that no tree holds.
 pathChecks :: Rules -> [Text] -> [Text] -> [(Target, Maybe [FilePath])] -> [Check]
 pathChecks _ _ _ [] = []
 pathChecks rules named unresolved trees
   | null named = []
-  | otherwise = passChecks <> failChecks <> unreadChecks
+  | null unread = passChecks <> failChecks <> servedChecks
+  | otherwise = passChecks <> unreadChecks
   where
     readable = [(target, files) | (target, Just files) <- trees]
     unread = unreadRepos trees unresolved
-    found = [path | path <- named, holds path]
-    missing = [path | path <- named, not (holds path)]
-    holds path = any (\(_, files) -> pathInFiles files (stripRepoPrefix path readable)) readable
+    (found, notFound) = partition holds named
+    -- with every tree read, a document that may be served is still not known
+    (served, missing) = partition mayBeServed notFound
+    holds path = any (\(_, files) -> inTree files path) readable
+    inTree files path = pathInFiles files (stripRepoPrefix path readable)
     at = deliveredAt readable
+    -- the pass names the trees that hold a found path, not every tree
+    holding = [tree | tree@(_, files) <- readable, any (inTree files) found]
     passChecks =
-      [ check rules "MS-FILES" Pass (plural (length found) "path") (mentioned found <> " found in " <> at <> ".")
+      [ check rules "MS-FILES" Pass (plural (length found) "path") (mentioned found <> " found in " <> deliveredAt holding <> ".")
       | not (null found)
       ]
     failChecks =
@@ -61,32 +67,28 @@ pathChecks rules named unresolved trees
             "MS-FILES"
             Fail
             (plural (length missing) "path")
-            ( "The delivery report names "
-                <> mentioned missing
-                <> ", which "
-                <> isAre
-                <> " not in "
-                <> at
-                <> "."
-            )
+            (theReportNames missing <> ", which " <> isAre (length missing) <> " not in " <> at <> ".")
         )
           { checkCode = Just Absent
           }
       | not (null missing)
-      , null unread
       ]
     unreadChecks =
-      [ check rules "MS-FILES" Unverified (plural (length missing) "path" <> " not known") $
-          "The delivery report names "
-            <> mentioned missing
-            <> (if null readable then "" else ", which " <> isAre <> " not in " <> at)
+      [ check rules "MS-FILES" Unverified (plural (length notFound) "path" <> " not known") $
+          theReportNames notFound
+            <> (if null readable then "" else ", which " <> isAre (length notFound) <> " not in " <> at)
             <> "; the delivered code of "
             <> sentenceList unread
             <> " could not be read."
-      | not (null missing)
-      , not (null unread)
+      | not (null notFound)
       ]
-    isAre = if length missing == 1 then "is" else "are"
+    servedChecks =
+      [ check rules "MS-FILES" Unverified (plural (length served) "document" <> " not known") $
+          theReportNames served
+            <> ", which no delivered tree holds; such a document may be one a deployment serves or a build writes."
+      | not (null served)
+      ]
+    theReportNames paths = "The delivery report names " <> mentioned paths
 
 deliveredAt :: [(Target, [FilePath])] -> Text
 deliveredAt trees =

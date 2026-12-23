@@ -9,6 +9,7 @@ module Dfreview.Text
   , firstWithin
   , plural
   , wasWere
+  , isAre
   , code
   , day
   , minute
@@ -74,6 +75,10 @@ plural n word = T.pack (show n) <> " " <> word <> (if n == 1 then "" else "s")
 -- | @wasWere 1 == "was"@, @wasWere 3 == "were"@
 wasWere :: Int -> Text
 wasWere n = if n == 1 then "was" else "were"
+
+-- | @isAre 1 == "is"@, @isAre 3 == "are"@
+isAre :: Int -> Text
+isAre n = if n == 1 then "is" else "are"
 
 -- | Inline code in Markdown. What a submission or the model wrote is shown
 -- this way, so that nothing in it is read as Markdown.

@@ -16,7 +16,7 @@ module Dfreview.Evidence.Signals.Report
   ) where
 
 import Control.Applicative ((<|>))
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
@@ -186,7 +186,7 @@ versionsStated facts
 
 -- | The versions the text states, each once.
 statedVersions :: Text -> [Text]
-statedVersions text = nub [T.strip v | v <- allMatches versionPattern text]
+statedVersions text = nubOrd [T.strip v | v <- allMatches versionPattern text]
   where
     versionPattern =
       regexI
@@ -203,8 +203,9 @@ namedFiles facts
   | passedOf facts "MS-FILES" = Yes "the files the report names"
   | otherwise = CannotTell
 
--- | The versions the report names were published: an MS-VERSION failure
--- says which were not, and one pass says what was.
+-- | The versions the report names and the milestone promises were
+-- published: an MS-VERSION failure says which were not, and one pass says
+-- what was.
 packagePublished :: Facts -> Answer
 packagePublished facts
   | Just why <- failureOf facts "MS-VERSION" = No why
