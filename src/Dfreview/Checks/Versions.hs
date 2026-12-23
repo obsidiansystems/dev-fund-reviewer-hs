@@ -22,17 +22,17 @@ import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), diffDays)
-import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Input (CheckInput (..), reportText)
 import Dfreview.Checks.Repos (sameRepo)
 import Dfreview.Checks.Url (decodeSegment)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.Markdown (Row (..), Table (..), codeSpans, ownText, tables)
+import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
 import Dfreview.Regex (Regex, allCaptures, captures, matches, regex, regexI)
 import Dfreview.Registry (Published (..), npmPage, versionHistory, versionPage)
 import Dfreview.Text (day, plural)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
 import Dfreview.Types.Claim (Ecosystem (..), ecosystemName)
-import Dfreview.Types.Milestone (Context (..), Criterion (..), ReportComment (..), Spec (..), Target (..), contextReportTime)
+import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), Target (..), contextReportTime)
 import Text.Read (readMaybe)
 
 -- | One version of a package on its registry, as the report claims it or
@@ -342,7 +342,3 @@ ecosystemLabel = \case
   Npm -> "npm"
   Crates -> "crate"
   Pypi -> "PyPI package"
-
--- | The delivery report as the checks read it: the comments' own text.
-reportText :: Context -> Text
-reportText context = T.intercalate "\n\n" [ownText (reportBody comment) | comment <- contextDelivery context]

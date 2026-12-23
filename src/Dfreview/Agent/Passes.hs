@@ -43,17 +43,9 @@ import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Claim (VerifiedClaim (..), claimInput, claimType)
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Spec (..), SpecSource (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunRecord (..), networkWords)
-import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..))
+import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..), notReached, notRefuted)
 import Dfreview.Verify.Claims.Common (runStarted)
 import Dfreview.Verify.Sources (Facts (..))
-
--- | The name of the not-refuted reason: a verdict the refute pass did not check.
-notRefuted :: Text
-notRefuted = "The second pass did not check this verdict."
-
--- | The name of the not-reached reason: a criterion no pass gave a verdict.
-notReached :: Text
-notReached = "The review did not reach this criterion."
 
 -- | The tools of the first pass: the reads, the claims, request_run, set_verdict and finish.
 investigateTools :: [Tool AgentState]

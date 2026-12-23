@@ -8,6 +8,7 @@ module Dfreview.Workspace
   , workspaceFiles
   , workspaceRead
   , workspaceSearch
+  , skipFolders
   , workspaceProblems
   , Hit (..)
   ) where

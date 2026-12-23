@@ -63,8 +63,8 @@ isHex64 :: Text -> Bool
 isHex64 text =
   T.length text == 64 && T.all (`elem` ("0123456789abcdef" :: String)) text
 
--- | The body of a plan, as the sandbox job sends it. The host reads the
--- three artifacts only from a caller whose token passed, and each text
+-- | The body of a plan, as the sandbox job sends it. The host stores and
+-- runs the three artifacts only once the token has passed, and each text
 -- carries the digest the job that wrote it published.
 data PlanBody = PlanBody
   { bodyIssue :: Int

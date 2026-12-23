@@ -8,6 +8,8 @@ module Dfreview.Checks.Paths
   , licenseFile
   , isReadme
   , isCodePath
+  , containerFile
+  , testPath
   , mayBeServed
   ) where
 
@@ -16,7 +18,8 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (matches, regexI)
+import Dfreview.Regex (Regex, matches, regexI)
+import Dfreview.Workspace (skipFolders)
 import System.FilePath (takeExtension)
 
 -- | The repository paths a piece of report text names in code spans. A span
@@ -172,13 +175,42 @@ isReadme path = notElem '/' path && T.toLower (T.pack path) `elem` readmeNames
 readmeNames :: [Text]
 readmeNames = ["readme", "readme.md", "readme.markdown", "readme.txt", "readme.rst"]
 
--- | A file of a delivered repository that may read a setting. READMEs,
--- documentation and example files only tell a reader about the setting,
--- so a name found there alone is not read by the code.
+-- | A file of a delivered repository that may read a setting. READMEs and
+-- other documents, changelogs, @.env@ files, and examples, samples and
+-- templates such as @env.sample@ only tell a reader about the setting or
+-- give it a value, and the folders of dependencies and build output hold
+-- no code of the delivery's own, so a name found there alone is not read
+-- by the code.
 isCodePath :: FilePath -> Bool
 isCodePath path =
   let parts = map T.toLower (T.splitOn "/" (T.pack path))
       base = if null parts then "" else last parts
    in not (isReadme path)
         && base `notElem` readmeNames
-        && all (`notElem` ["docs", "doc", "example", "examples"]) parts
+        && not (any (`T.isSuffixOf` base) documentEndings)
+        && not ("changelog" `T.isPrefixOf` base || ".env" `T.isPrefixOf` base || ".env" `T.isSuffixOf` base)
+        && not (any (`elem` sampleWords) (drop 1 (T.splitOn "." base)))
+        && all (`notElem` noCodeFolders) parts
+
+-- | How the name of a document ends.
+documentEndings :: [Text]
+documentEndings = [".md", ".markdown", ".mdx", ".rst", ".adoc"]
+
+-- | The words that mark a file as a sample where one stands after a dot of
+-- its name, as in @env.sample@ and @config.example.json@.
+sampleWords :: [Text]
+sampleWords = ["example", "sample", "template", "tmpl", "tpl", "dist"]
+
+-- | The folders that hold no code of the delivery's own: documentation,
+-- examples, and those a search of the delivered code skips.
+noCodeFolders :: [Text]
+noCodeFolders = ["docs", "doc", "example", "examples"] <> map T.pack skipFolders
+
+-- | The path of a compose file or a Dockerfile, which sets a setting or
+-- passes it on rather than reads it.
+containerFile :: Regex
+containerFile = regexI "(^|/)((docker-)?compose([.-][^/]*)?\\.ya?ml|([^/]*\\.)?dockerfile(\\.[^/]*)?)$"
+
+-- | The path of a test: a file in a tests folder, or one named as a test.
+testPath :: Regex
+testPath = regexI "(?:\\b|_)tests?/|__tests__/|\\.test\\.|_test\\.|\\.spec\\.|\\btest_[\\w.-]*\\.py"

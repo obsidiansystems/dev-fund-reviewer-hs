@@ -22,6 +22,10 @@ at hour minute' = UTCTime (day 2026 10 28) (fromRational (fromIntegral (hour * 6
 comment :: Text -> Text -> Text -> Event
 comment _author body login = CommentCreated 7 100 body (Sender login False)
 
+-- | An edit that changed a text: who edited it, and who wrote it.
+editOf :: Text -> Text -> Edit
+editOf editor author = Edit{editBody = "Delivered: repo at v1.", editBy = Sender editor False, editAuthor = author, editChanged = True}
+
 -- The matrix ---------------------------------------------------------------
 
 spec :: Spec
@@ -60,20 +64,26 @@ spec = do
       decide baseWho (comment "reviewer" "/verify" "reviewer")
         `shouldBe` start ByCommand (Just "reviewer") False True (Just Eyes)
 
-    it "links the report authors a reviewer's /verify names, and no one else" $ do
-      decide baseWho (comment "reviewer" "/verify @grantee @other" "reviewer")
+    it "links the report authors outside the grant that a reviewer's /verify names, each once, and no one else" $ do
+      decide baseWho (comment "reviewer" "/verify @grantee @Other @stranger @other" "reviewer")
         `shouldBe` said
-          "`/verify` by `reviewer`. Linked to the grant: `grantee`. Not linked, as no delivery report of theirs is on this issue: `other`."
-          ["grantee"]
+          "`/verify` by `reviewer`. Linked to the grant: `other`. Not linked, as the review would read no delivery report of theirs on this issue: `stranger`."
+          ["other"]
           (start ByCommand (Just "reviewer") False True (Just Eyes))
-      decide baseWho (comment "reviewer" "/verify @other" "reviewer")
+      decide baseWho (comment "reviewer" "/verify @stranger" "reviewer")
         `shouldBe` said
-          "`/verify` by `reviewer`. Not linked, as no delivery report of theirs is on this issue: `other`."
+          "`/verify` by `reviewer`. Not linked, as the review would read no delivery report of theirs on this issue: `stranger`."
           []
           (start ByCommand (Just "reviewer") False True (Just Eyes))
 
-    it "starts a grantee's /verify charged, unforced" $
+    it "links no listed reviewer and no grantee, whatever they posted" $
+      decide baseWho{whoPostedReport = const True} (comment "reviewer" "/verify @staff @grantee" "reviewer")
+        `shouldBe` start ByCommand (Just "reviewer") False True (Just Eyes)
+
+    it "starts a grantee's /verify charged, unforced, and links nobody it names" $ do
       decide baseWho (comment "grantee" "/verify" "grantee")
+        `shouldBe` start ByCommand (Just "grantee") True False (Just Eyes)
+      decide baseWho (comment "grantee" "/verify @other" "grantee")
         `shouldBe` start ByCommand (Just "grantee") True False (Just Eyes)
 
     it "refuses the third charged run of the day with the quota sentence, and a refunded run does not count" $ do
@@ -104,13 +114,47 @@ spec = do
       decide baseWho (comment "other" "Delivered: repo at v1." "other")
         `shouldBe` refuse CodeUnlinked unlinked Nothing
 
-    it "skips an edit that changed nothing the review reads" $
-      decide baseWho (CommentEdited 7 100 "The same text." (Sender "grantee" False) False)
+    it "names no /verify for a report that the review would not read once its account is linked" $
+      decide baseWho{whoPostedReport = const False} (comment "other" "Delivered: repo at v1." "other")
+        `shouldBe` refuse CodeUnlinked "A delivery report by `other` was found. This account is not linked to the grant." Nothing
+
+    it "skips an edit that changed nothing the review reads" $ do
+      decide baseWho (CommentEdited 7 100 (editOf "grantee" "grantee"){editChanged = False})
+        `shouldBe` refuse CodeNoChange "The edit changed nothing the review reads." Nothing
+      decide baseWho (IssueEdited 7 (editOf "grantee" "grantee"){editChanged = False})
         `shouldBe` refuse CodeNoChange "The edit changed nothing the review reads." Nothing
 
-    it "starts a charged run for a report the grantee edited, when the text changed" $
-      decide baseWho (CommentEdited 7 100 "The new text." (Sender "grantee" False) True)
+    it "starts a charged run for a report the grantee edited, when the text changed, and refuses one on a closed issue" $ do
+      decide baseWho (CommentEdited 7 100 (editOf "grantee" "grantee"))
         `shouldBe` said "Delivery report edited by `grantee`." [] (start ByReportEdit (Just "grantee") True False Nothing)
+      decide baseWho{whoOpen = False} (CommentEdited 7 100 (editOf "grantee" "grantee"))
+        `shouldBe` refuse CodeClosed "The issue is closed. The grantee can start a review only on an open issue." Nothing
+
+    it "starts an uncharged run for a report a listed reviewer edited, on a closed issue too" $ do
+      decide baseWho (CommentEdited 7 100 (editOf "reviewer" "grantee"))
+        `shouldBe` said "Delivery report edited by `reviewer`." [] (start ByReportEdit (Just "reviewer") False False Nothing)
+      decide baseWho{whoOpen = False} (IssueEdited 7 (editOf "reviewer" "grantee"))
+        `shouldBe` withoutComment (said "Delivery report edited by `reviewer`." [] (start ByReportEdit (Just "reviewer") False False Nothing))
+
+    it "starts nothing for a reviewer's edit of their own comment, for a reviewer answers a report" $
+      decide baseWho (CommentEdited 7 100 (editOf "reviewer" "reviewer"))
+        `shouldBe` refuse CodeIgnored "An edit by `reviewer`, who is a listed reviewer, of a comment outside the grantee set starts no review." Nothing
+
+    it "starts nothing for a reviewer's edit of an issue body that someone outside the grantee set wrote" $
+      decide baseWho (IssueEdited 7 (editOf "reviewer" "other"))
+        `shouldBe` refuse CodeIgnored "An edit by `reviewer`, who is a listed reviewer, of an issue body outside the grantee set starts no review." Nothing
+
+    it "starts nothing for an edit of the grantee's report by an account outside the grant, and names who made it" $
+      decide baseWho (CommentEdited 7 100 (editOf "other" "grantee"))
+        `shouldBe` refuse CodeNotEligible "An edit by `other`, who is neither the grantee nor a listed reviewer, starts nothing." Nothing
+
+    it "refuses any other edit of a text outside the grantee set as that text, naming who wrote it" $ do
+      decide baseWho (CommentEdited 7 100 (editOf "grantee" "other"))
+        `shouldBe` refuse CodeUnlinked unlinked Nothing
+      decide baseWho (CommentEdited 7 100 (editOf "stranger" "other"))
+        `shouldBe` refuse CodeUnlinked unlinked Nothing
+      decide baseWho (IssueEdited 7 (editOf "grantee" "reviewer"))
+        `shouldBe` refuse CodeIgnored "A delivery report by `reviewer`, who is a listed reviewer, starts no review." Nothing
 
     it "takes a report the issue body carries when the issue is opened" $
       decide baseWho (IssueOpened 7 "Delivered: repo at v1." (Sender "grantee" False))
@@ -124,6 +168,26 @@ spec = do
       let who = baseWho{whoCouldBeReport = const False}
       decide who (comment "grantee" "Just a question." "grantee")
         `shouldBe` refuse CodeNotReport "The comment is not a delivery report." Nothing
+
+    it "reads an issue body by the body's report test, and a comment by the comment's" $ do
+      decide baseWho{whoCouldBeReport = const False} (IssueOpened 7 "Delivered: repo at v1." (Sender "grantee" False))
+        `shouldBe` withoutComment (said "Delivery report posted by `grantee`." [] (start ByReport (Just "grantee") True False Nothing))
+      decide baseWho{whoBodyCouldBeReport = const False} (comment "grantee" "Delivered: repo at v1." "grantee")
+        `shouldBe` said "Delivery report posted by `grantee`." [] (start ByReport (Just "grantee") True False Nothing)
+      decide baseWho{whoBodyCouldBeReport = const False} (IssueEdited 7 (editOf "grantee" "grantee"))
+        `shouldBe` refuse CodeNotReport "The comment is not a delivery report." Nothing
+      decide baseWho{whoCouldBeReport = const False} (CommentEdited 7 100 (editOf "grantee" "grantee"))
+        `shouldBe` refuse CodeNotReport "The comment is not a delivery report." Nothing
+
+    it "reads no report on an issue that is no milestone issue" $ do
+      let grantee = Sender "grantee" False
+          events =
+            [ comment "grantee" "The text." "grantee"
+            , CommentEdited 7 100 (editOf "grantee" "grantee"){editChanged = False}
+            , IssueOpened 7 "The text." grantee
+            , IssueEdited 7 (editOf "grantee" "grantee"){editChanged = False}
+            ]
+      map (decide baseWho{whoMilestone = False}) events `shouldBe` replicate 4 (refuse CodeNotMilestone "Not a milestone issue." Nothing)
 
     it "refuses the start label of another name" $
       decide baseWho (IssueLabeled 7 "reviewer" "other-label")

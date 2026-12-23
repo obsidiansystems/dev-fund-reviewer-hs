@@ -23,8 +23,9 @@ baseWho =
     , whoCapacity = \login -> fromMaybe AsOther (lookup (T.toLower login) logins)
     , whoTeamStaff = (== "staff")
     , whoReported = True
-    , whoPostedReport = (`elem` ["grantee"])
+    , whoPostedReport = (`elem` ["grantee", "other"])
     , whoCouldBeReport = const True
+    , whoBodyCouldBeReport = const True
     , whoReportHash = "hash-of-now"
     , whoState = emptyState 7
     , whoNow = UTCTime (fromGregorian 2026 10 28) (fromRational (12 * 3600))
