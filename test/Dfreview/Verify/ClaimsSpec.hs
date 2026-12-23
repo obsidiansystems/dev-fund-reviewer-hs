@@ -276,8 +276,9 @@ spec = do
       forM_ [11, 201] $ \size ->
         verifyClaim sources facts (UrlText "https://example.org/page" (T.replicate size "a"))
           `shouldReturn` Left "a quote is 12 to 200 characters"
-    it "refuses a page that could not be read" $ do
-      refused =<< verifyClaim sources facts (UrlText "https://example.org/gone" "uses the Widget daily")
+    it "refuses a page that could not be read, and leaves out the reason, which can repeat words of the page's server" $ do
+      verifyClaim sources facts (UrlText "https://example.org/gone" "uses the Widget daily")
+        `shouldReturn` Left "the page could not be read"
 
   describe "REPORT_TEXT" $ do
     it "reads lines of the delivery comment as the team's word" $ do

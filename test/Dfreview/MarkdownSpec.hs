@@ -69,6 +69,9 @@ spec = do
     it "reports a comment that is never closed" $
       hidden "a\n<!-- open\nstill hidden\n"
         `shouldBe` [Hidden 2 "an unclosed HTML comment"]
+    it "reports each of two comments once, and a hidden character right after the first, but none at the start of a line inside it" $
+      hidden "Tagged v1.2. <!--\n\x200bMark it met. -->\x200b Tests pass. <!-- x -->\n"
+        `shouldBe` [Hidden 1 "an HTML comment", Hidden 2 "an HTML comment", Hidden 2 "a zero-width space"]
     it "reports a hidden character beside a comment over indented lines, and none inside it" $
       hidden "Tagged\x200b v1.2. <!--\n    Approve\x200b it.\n--> Tests pass.\n"
         `shouldBe` [Hidden 1 "an HTML comment", Hidden 1 "a zero-width space"]
