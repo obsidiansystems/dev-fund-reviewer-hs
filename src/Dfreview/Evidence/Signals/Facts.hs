@@ -30,6 +30,8 @@ module Dfreview.Evidence.Signals.Facts
   , docsSitePattern
   , ownDocs
   , networkSiteHosts
+  , codeHosts
+  , docsPathPattern
   , videoPattern
   , picturePattern
   , ciRunPattern
@@ -271,6 +273,16 @@ networkSitePattern = regexI ("^https?://(?:[\\w-]+\\.)*(?:" <> networkSiteHosts 
 -- | The hosts of the Fund's and the network's own sites.
 networkSiteHosts :: Text
 networkSiteHosts = "canton\\.foundation|canton\\.network|sync\\.global"
+
+-- | The hosts of code, the one GitHub serves raw files from among them.
+codeHosts :: Text
+codeHosts = "github\\.com|githubusercontent\\.com|gitlab\\.com"
+
+-- | A site's docs page by its path: the site's first path segment holds
+-- docs or documentation at the end of a word, as @/docs@, @/api-docs@ or
+-- @/docs-v2@. On a host of code that segment is an owner's name.
+docsPathPattern :: Regex
+docsPathPattern = regexI ("https?://(?!(?:[\\w-]+\\.)*(?:" <> codeHosts <> ")\\b)[\\w.-]+/[\\w-]*(?:docs|documentation)\\b")
 
 -- | A video link, or a screenshot.
 videoPattern :: Regex

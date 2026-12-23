@@ -146,6 +146,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "cannot tell when the report links a docs site" $ do
       steps "Guide: https://docs.acme.io/quickstart" `shouldBe` CannotTell
       steps "The docs are published at https://acme.github.io/sdk/" `shouldBe` CannotTell
+      steps "The docs are at https://acme.io/docs." `shouldBe` CannotTell
 
   describe "the signal that the report states the Daml, Canton and toolchain versions" $ do
     it "finds the Daml SDK and Canton versions a sentence of the report states" $
@@ -201,6 +202,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       versions "Install them as the packages' READMEs say." `shouldBe` CannotTell
       signal SignalVersionsStated (factsOf (reviewOf [] "The SDK is delivered." [guessed]) []){factsUnreadReadmes = ["acme/sdk"]} `shouldBe` CannotTell
       versions "The docs are at https://acme.github.io/sdk/." `shouldBe` CannotTell
+      versions "The docs are at https://acme.io/docs." `shouldBe` CannotTell
       versions "Compatibility: https://acme.github.io/sdk/compatibility" `shouldBe` CannotTell
 
     it "cannot tell when one README was read and another could not be read" $
@@ -492,7 +494,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldSatisfy` all isYes
 
     it "finds a docs site by its host, and the docs folder or its index page by each of their addresses" $ do
-      map (docsEntry []) ["https://docs.acme.io/start", "https://acme.github.io/sdk", "https://acme.gitbook.io/sdk", "http://acme.readthedocs.io", "http://acme.io/docs"]
+      map (docsEntry []) ["https://docs.acme.io/start", "https://acme.github.io/sdk", "https://acme.gitbook.io/sdk", "http://acme.readthedocs.io", "http://acme.io/docs", "https://acme.io/documentation"]
         `shouldSatisfy` all isYes
       map (docsEntry []) ["https://github.com/acme/sdk/tree/main/docs/", "https://github.com/acme/sdk/blob/main/docs", "github.com/acme/sdk/tree/main/docs"]
         `shouldSatisfy` all isYes

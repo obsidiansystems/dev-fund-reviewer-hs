@@ -179,10 +179,6 @@ privateAddressPattern =
         <> "|(?:192\\.168|169\\.254|172\\.(?:1[6-9]|2\\d|3[01])|100\\.(?:6[4-9]|[7-9]\\d|1[01]\\d|12[0-7]))(?:\\.\\d{1,3}){2})(?![\\w.-])"
     )
 
--- | The hosts of code, the one GitHub serves raw files from among them.
-codeHosts :: Text
-codeHosts = "github\\.com|githubusercontent\\.com|gitlab\\.com"
-
 -- | The words of a link's label that call it docs or a guide.
 guidePattern :: Regex
 guidePattern =
@@ -269,12 +265,6 @@ docsWordPattern = regexI ("\\b(?:" <> docsWords <> ")\\b")
 -- | A word of a criterion that places the docs in the repository.
 repositoryWordPattern :: Regex
 repositoryWordPattern = regexI "\\b(?:readmes?|repos?|repositor(?:y|ies))\\b"
-
--- | A site's docs page by its path: the site's first path segment holds
--- docs at the end of a word, as @/docs@, @/api-docs@ or @/docs-v2@. On a
--- host of code that segment is an owner's name.
-docsPathPattern :: Regex
-docsPathPattern = regexI ("https?://(?!(?:[\\w-]+\\.)*(?:" <> codeHosts <> ")\\b)[\\w.-]+/[\\w-]*docs\\b")
 
 -- | A repository's docs folder, a folder in it, or the index page in it,
 -- with the repository's name. One page of the folder is no entry point,

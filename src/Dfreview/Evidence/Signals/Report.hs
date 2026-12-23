@@ -179,9 +179,12 @@ testSteps facts
 unreadReadme :: Facts -> Bool
 unreadReadme facts = namesUnreadReadme facts || not (null (factsUnreadReadmes facts))
 
--- | The docs sites the report links, by their addresses.
+-- | The docs sites and the docs pages of other sites that the report
+-- links, by their addresses.
 docsSites :: Facts -> [Text]
-docsSites facts = filter (matches docsSitePattern) (map linkUrl (links (allText facts)))
+docsSites facts = filter isDocs (map linkUrl (links (allText facts)))
+  where
+    isDocs url = any (`matches` url) [docsSitePattern, docsPathPattern]
 
 -- | The versions of Daml, Canton, Daml-LF and the toolchains the report
 -- and the README state. Daml code, which a report names by Daml, a DAR or
