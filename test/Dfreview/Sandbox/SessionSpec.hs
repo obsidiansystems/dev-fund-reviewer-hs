@@ -77,6 +77,10 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     (records, _) <- session dir [inspected "-test" (answer 0 "2026-12-12T17:21:40.505771366Z true"), container "-a1-test" (answer 137 ""), container "-a2-test" (answer 0 buildKilled)] [planned "a1" Nothing, planned "a2" Nothing]
     map recordDetail records `shouldBe` replicate 2 "the run was stopped when it used all the memory one container has"
 
+  it "does not blame the memory for a run that failed when Docker does not answer about its container" $ \dir -> do
+    (records, _) <- session dir [container "-a1-test" (answer 1 "error: boom"), inspected "-a1-test" (answer 1 "")] [planned "a1" Nothing]
+    map recordDetail records `shouldBe` ["the run's command did not end cleanly, for a reason the log does not show: error: boom"]
+
   it "says why Docker did not create a run's container, and goes on with the next run" $ \dir -> do
     let refused = "docker: Error response from daemon: pull access denied for sha256, repository does not exist."
     (records, calls) <- session dir [container "-a1-fetch" (answer 125 refused), inspected "-a1-fetch" (answer 1 "")] [planned "a1" Nothing, planned "a2" Nothing]

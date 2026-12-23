@@ -174,6 +174,15 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 2 "npm warn EBADENGINE Unsupported engine {\nsrc/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'."
         `shouldBe` (Fail, "the delivered code did not compile: src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.")
 
+    it "does not take a finding of Maven's checkstyle plugin for a compiler's error" $ do
+      let violation = "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check (validate) on project app: You have 1 Checkstyle violation."
+          findings =
+            [ "[ERROR] src/main/java/App.java:[12,5] (javadoc) MissingJavadocMethod: Missing a Javadoc comment."
+            , "[ERROR] /w/src/src/main/java/App.java:4:23: Name 'Twice' must match pattern '^[a-z][a-zA-Z0-9]*$'. [MethodName]"
+            ]
+      map (\finding -> ended 1 (finding <> "\n" <> violation)) findings
+        `shouldBe` replicate 2 (Unverified, "the run's command did not end cleanly, for a reason the log does not show: " <> violation)
+
     it "reads a log without the codes that colour it, for a compiler's error, for a build tool's warning and for the line it quotes" $ do
       let failure = "error " <> T.replicate 192 "x"
       ended 2 "\ESC[96msrc/client.ts\ESC[0m:\ESC[93m12\ESC[0m:\ESC[93m5\ESC[0m - \ESC[91merror\ESC[0m\ESC[90m TS2322: \ESC[0mType 'string' is not assignable to type 'number'."
