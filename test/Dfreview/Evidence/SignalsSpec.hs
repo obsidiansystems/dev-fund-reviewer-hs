@@ -149,6 +149,16 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
         `shouldBe` Yes "a paragraph on security, with a link"
 
+  describe "the signals that ask for a link beside an audit, a performance run and an amount of CC" $
+    it "count a link, in any letter case, in the paragraph of the first two and on the line of an amount, and none further on" $ do
+      let asked signalled bodies = [signal signalled (factsOf (reviewOf [] body []) []) | body <- bodies]
+      asked SignalAuditReport ["Audited by Acme Security.\nHTTPS://acme.io/summary", "Audited by Acme Security.\n\nhttps://acme.io/summary"]
+        `shouldBe` [Yes "a paragraph on the audit, with a link", No "No auditor, scope, audited commit or audit report is given."]
+      asked SignalPerformanceRun ["Throughput of 40 a second.\nHTTPS://acme.io/run", "Throughput of 40 a second.\n\nhttps://acme.io/run"]
+        `shouldBe` [Yes "a measure of performance (Throughput), with a link", No "No metric, duration, environment or log is given for the performance run."]
+      asked SignalUsageSources ["Fees of 1,200 CC: HTTPS://acme.io/fees", "Fees of 1,200 CC.\nhttps://acme.io/fees"]
+        `shouldBe` [Yes "a link next to each usage number found", No "1 usage numbers have no source, for example: 1,200 CC"]
+
   describe "the condition that the criteria promise a version" $ do
     it "holds for a version named before or after the word for publishing it, or before a registry" $
       filter (not . promisesVersion) ["Release v2.0.0 of the SDK on npm.", "`@acme/sdk` v1.0 published to npm", "Under the MIT licence, version 1.0 of the SDK is published on npm.", "v1.0 of the SDK is available from crates.io.", "The image, v1.2 on a public container registry."]
