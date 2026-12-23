@@ -6,6 +6,7 @@
 -- branch read as missing evidence.
 module Dfreview.Evidence.SignalsSpec (spec) where
 
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
@@ -194,7 +195,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "takes no address of one machine or a private network for the public URL, and a public one in any letter case or in code marks" $ do
       filter (isYes . deploymentUrl "The dApp is deployed.") ["Demo: http://127.0.0.1:3000", "Live demo at http://localhost:3000", "Live on LocalNet: http://wallet.localhost:2000", "Hosted at http://0.0.0.0:8080", "Deployed at [the node](http://[::1]:3000)", "Demo: http://demo.local", "Demo: http://10.0.0.5:3000", "Demo: http://172.16.0.4", "Demo: http://192.168.1.20", "Demo: http://169.254.10.1", "Demo: http://100.64.0.7:3000"]
         `shouldBe` []
-      filter (not . isYes . deploymentUrl "The dApp is deployed.") ["Demo: http://172.32.0.4", "Demo: https://demo.local.acme.org", "[Live demo](HTTPS://app.acme.org)", "The dApp is live at `https://app.acme.org`."]
+      filter (not . isYes . deploymentUrl "The dApp is deployed.") ["Demo: http://172.32.0.4", "Demo: https://demo.local.acme.org", "[Live demo](HTTPS://app.acme.org)", "The dApp is live at `https://app.acme.org`.", "The dApp is delivered.\n\nIt is live at `https://app.acme.org`."]
         `shouldBe` []
 
     it "asks no URL of a milestone whose criteria put it on LocalNet alone" $
@@ -283,6 +284,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       nodeSteps "The live suite: `cargo test --test live`."
         `shouldBe` No "No network, steps, log or update IDs are given for the steps that need a node."
       filter ((/= CannotTell) . nodeSteps) ["LocalNet is set up as in the README.", "The README runs `cargo test`."] `shouldBe` []
+      signal SignalNodeSteps (factsOf (reviewOf [] "LocalNet is set up as in the README." []) []){factsReadmes = Map.singleton "acme/sdk" "Run `make e2e`."}
+        `shouldBe` No "No log, CI run or update IDs show that steps that need a node ran."
 
     it "takes a deployment that a DevNet line links" $
       nodeSteps "Bring up LocalNet, then run `cargo test --test live`.\n\n[streams.acme.org](https://streams.acme.org) - Live on DevNet"
@@ -319,6 +322,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter ((/= noParty) . linking) ["At least 5 Featured Apps use the SDK.", "At least 5 validators use the API.", "Three applications use the API.", "At least 7 apps/teams use the SDK.", "The API is used by at least 5 validators.", "The API is used by three partner apps.", "The SDK is adopted by 5+ teams/apps."]
         `shouldBe` []
       filter ((/= Yes "the adopters, with links") . linking) ["At least 5 teams use the SDK in their apps.", "At least one Featured App uses the SDK."] `shouldBe` []
+      adopters ["At least 5 teams use the SDK."] ("It runs as " <> partyOf "acme-pay" <> " and " <> partyOf "beta-wallet") `shouldBe` Yes "party IDs"
       adopters ["At least 5 Featured Apps use the SDK."] ("Featured Apps using the SDK: [Acme Pay](https://acme.io) (" <> partyOf "acme-pay" <> "), [Beta Wallet](https://beta.example) (" <> partyOf "beta-wallet" <> "), confirmed in https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2")
         `shouldBe` Yes "party IDs"
 
@@ -350,7 +354,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter countsAdopters ["Two sample dApps demonstrate the flows.", "Deliver 2 example projects demonstrating the SDK.", "Two reference apps use the SDK.", "Two demo apps use the SDK.", "The SDK is used by two new sample apps.", "The SDK is used by two of our sample apps.", "Deliver three apps built with the SDK."]
         `shouldBe` []
 
-  describe "the conditions on more than one criterion" $
+  describe "the conditions on more than one criterion" $ do
     it "take no word or number that one criterion ends with for a part of the next" $ do
       let bridge = ["Support Canton 3.4", "Validators run the bridge on TestNet"]
       holds CondCriteriaCountAdopters bridge `shouldBe` False
@@ -358,6 +362,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       holds CondCriteriaSayLive ["Support Canton 3.4", "Apps run in production on MainNet"] `shouldBe` True
       holds CondCriteriaPromiseVersion ["All code is released under the Apache License", "v1.0 of the SDK is published on npm"] `shouldBe` True
       holds CondPublishesPackage ["The API docs are published", "v1.0 of the SDK has tests"] `shouldBe` False
+
+    it "take an audit for the delivery unless its own criterion says the work is only prepared for one" $ do
+      holds CondAuditMilestone ["Prepare the contracts for the audit", "Publish the audit report"] `shouldBe` True
+      holds CondAuditMilestone ["Prepare the audit report"] `shouldBe` False
   where
     isYes = \case
       Yes _ -> True
