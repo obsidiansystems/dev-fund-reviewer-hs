@@ -35,8 +35,10 @@ import Dfreview.Types.Milestone
   , CriterionKind (..)
   , IssueRef (..)
   , IssueState (..)
+  , ReportComment (..)
   , Spec (..)
   , SpecSource (..)
+  , Target (..)
   )
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.People (noTagging)
@@ -83,6 +85,7 @@ start =
           , runTrigger = ByCommand
           , runMode = Review
           , runStarter = Just "alice"
+          , runTeamStaff = Just False
           , runForce = False
           , runCharged = True
           , runCommentId = Nothing
@@ -334,6 +337,28 @@ spec = do
 
     it "lists the criteria not judged at this milestone" $
       body `shouldSatisfy` T.isInfixOf "so they are not judged here:\n\n- D9"
+
+    it "names the repositories the report links as code that the review did not read, at most five" $ do
+      let report said =
+            ReportComment
+              { reportId = 0
+              , reportAuthor = "grantee-one"
+              , reportCreatedAt = at
+              , reportEditedAt = Nothing
+              , reportUrl = "https://example.test/issues/12"
+              , reportBody = said
+              }
+          target = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
+          linked said = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = [report said], contextTargets = [target, target{targetRepo = "acme/docs"}]}}
+          linkedBody said = renderComment ((review Open verdicts){reviewChecks = linked said}) (rechecked verdicts)
+          others = ["https://github.com/other/" <> name | name <- ["a", "b", "c", "d", "e", "f"]]
+      linkedBody "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0, used by https://github.com/other/toolkit/tree/main."
+        `shouldSatisfy` T.isInfixOf " · Linked as code but not read: `other/toolkit` · Started by"
+      linkedBody "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0." `shouldSatisfy` (not . T.isInfixOf "Linked as code")
+      linkedBody (T.unwords (take 5 others))
+        `shouldSatisfy` T.isInfixOf " · Linked as code but not read: `other/a`, `other/b`, `other/c`, `other/d` and `other/e` · Started by"
+      linkedBody (T.unwords others)
+        `shouldSatisfy` T.isInfixOf " · Linked as code but not read: `other/a`, `other/b`, `other/c`, `other/d`, `other/e` and 1 more · Started by"
 
     it "escapes hostile text but keeps a backquoted span as code" $ do
       let hostile = "@someone #12 <img> [link](https://evil.example)"

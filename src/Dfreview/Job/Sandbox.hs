@@ -20,6 +20,8 @@ import Dfreview.Config.Limits (Limits (..))
 import Dfreview.GitHub (GhError (..), describeError, ghRaw)
 import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
 import Dfreview.Json (sha1Hex)
+import Dfreview.Process (output)
+import Dfreview.Sandbox.Docker (Commands (..), runDockerCapped)
 import Dfreview.Sandbox.Images (Pinned (..), findImages, loadImages)
 import Dfreview.Sandbox.Localnet (loadVersions)
 import Dfreview.Sandbox.Names (sandboxRoot, sessionDirName, sessionTag)
@@ -112,7 +114,7 @@ sandboxJob env secretKey = do
               , sessionHostGroups = groups
               , sessionRepository = rootDir
               }
-      sessionRecords <- runSession config planned
+      sessionRecords <- runSession Commands{commandsDocker = runDockerCapped, commandsOutput = output} config planned
       pure (sessionRecords <> failedTargets)
     Left problem ->
       pure (map (notStart ("the test environment's images are not there: " <> problem)) planned <> failedTargets)
