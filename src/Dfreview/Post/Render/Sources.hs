@@ -18,7 +18,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Post.Escape (codeOf, plain)
 import Dfreview.Post.Recheck (Rechecked (..))
-import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), reasonWords)
+import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), notVerifiable, reasonWords)
 import Dfreview.Write.Check (liveMentions)
 import Numeric (showHex)
 
@@ -96,5 +96,5 @@ numberedSources rechecked ids =
     -- the summary of a claim that could not be verified gives the model the
     -- reason's code and the searches it made; a reader gets the reason in words
     wordsOf claim = case claimInput claim of
-      NotVerifiable reason _ -> "not verifiable: " <> reasonWords reason
+      NotVerifiable reason _ -> notVerifiable (reasonWords reason)
       _ -> claimSummary claim

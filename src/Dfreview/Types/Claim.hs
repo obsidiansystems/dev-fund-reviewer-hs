@@ -8,6 +8,7 @@ module Dfreview.Types.Claim
   , Reason (..)
   , reasonCode
   , reasonWords
+  , notVerifiable
   , isRunLimit
   , ClaimInput (..)
   , claimType
@@ -102,6 +103,11 @@ reasonWords = \case
   UsageOrAffiliation -> "usage and affiliation are not assessed"
   NotFoundAfterSearch -> "not found after a search"
   RunNotAvailable -> "the review could not run what it needs"
+
+-- | What a claim that could not be verified says, with the reason as its
+-- code for the model or in words for a reader.
+notVerifiable :: Text -> Text
+notVerifiable reason = "not verifiable: " <> reason
 
 instance ToJSON Reason where toJSON = toJSON . reasonCode
 

@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (visible)
-import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), reasonCode)
+import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), notVerifiable, reasonCode)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), Target (..))
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
@@ -86,7 +86,7 @@ verifyNotVerifiable _ _ input reason searched
                 input
                 Independent
                 Unverifiable
-                ("not verifiable: " <> reasonCode reason <> searchedWords)
+                (notVerifiable (reasonCode reason <> searchedWords))
                 Nothing
                 []
             )
