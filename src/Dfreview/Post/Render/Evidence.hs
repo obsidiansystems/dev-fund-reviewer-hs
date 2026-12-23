@@ -110,9 +110,7 @@ cantVerifyLines issue completeness
 -- | The missing items that do not stop the review, in a fold: each with
 -- its title and why it is missing.
 alsoAsked :: Int -> Completeness -> [Text]
-alsoAsked issue completeness
-  | null others = []
-  | otherwise = folded (counted alsoAskedTitle others <> ". They do not stop the review.") (map (itemLine issue) others)
+alsoAsked issue completeness = folded (counted alsoAskedTitle others <> ". They do not stop the review.") (map (itemLine issue) others)
   where
     others = [item | item <- completenessItems completeness, checkedState item == Missing, not (checkedBlocks item)]
 

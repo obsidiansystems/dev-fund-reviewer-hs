@@ -25,9 +25,7 @@ import Dfreview.Types.Verdict (ItemVerdict (..))
 -- the criteria that cite it and its source. A review without such a claim
 -- has no fold.
 quotesSection :: ReviewData -> Rechecked -> [Text]
-quotesSection review rechecked = case mapMaybe quoteLine (nubOrd (concatMap snd citing)) of
-  [] -> []
-  quoted -> folded "What the sources say" quoted
+quotesSection review rechecked = folded "What the sources say" (mapMaybe quoteLine (nubOrd (concatMap snd citing)))
   where
     citing = [(criterionId c, verdictClaims v) | (c, Just v) <- judgedCriteria review rechecked]
     quoteLine ident = line ident <$> (claimQuote =<< Map.lookup ident (recheckedClaims rechecked))
