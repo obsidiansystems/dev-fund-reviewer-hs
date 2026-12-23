@@ -26,9 +26,9 @@ data RosterRow = RosterRow
   }
   deriving stock (Eq, Show)
 
--- | The rows of every SIG table, in document order. The same login in
--- several rows gives one row that keeps the organization of the last of
--- them that names one.
+-- | The rows of every SIG table, in the order of their logins. The same
+-- login in several rows gives one row that keeps the organization of the
+-- last of them that names one.
 rosterRows :: Text -> [RosterRow]
 rosterRows md = Map.elems (foldl' addRow Map.empty rows)
   where
