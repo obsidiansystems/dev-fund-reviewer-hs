@@ -7,7 +7,7 @@ module Dfreview.Checks.Names (Readme (..), settingNames, assignedNames, holdsWor
 
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (find, inits, sort, sortOn)
-import Data.Maybe (catMaybes, isNothing, listToMaybe, maybeToList)
+import Data.Maybe (catMaybes, listToMaybe, maybeToList)
 import Data.Ord (Down (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -238,9 +238,9 @@ docWords =
 -- the code of every delivered repository. Each file is read once.
 nameChecks :: CheckInput -> IO [Check]
 nameChecks input = do
-  perRepo <- sequence [oneTarget target files | (target, Just files) <- trees]
-  let placeOf name = listToMaybe [place | (_, hits) <- perRepo, Just (Just place) <- [lookup name hits]]
-  pure (concatMap fst perRepo <> reportVerdict rules trees (inputUnresolved input) (contextDelivery (inputContext input)) [(name, placeOf name) | name <- asked])
+  (checks, hits) <- unzip <$> sequence [oneTarget target files | (target, Just files) <- trees]
+  let placeOf name = listToMaybe [place | (held, Just place) <- concat hits, held == name]
+  pure (concat checks <> reportVerdict rules trees (inputUnresolved input) (contextDelivery (inputContext input)) [(name, placeOf name) | name <- asked])
   where
     rules = inputRules input
     trees = deliveredTrees input
@@ -257,7 +257,7 @@ nameChecks input = do
           hits = firstReads code asked
           readmeChecks = case readme of
             Just (path, Nothing) -> [(check rules "MS-NAMES" Unverified repo (T.pack path <> " could not be read, so its settings and those the tests need were not checked.")){checkUrl = Just (fileUrl target path Nothing)}]
-            Just (path, Just text) | any (isNothing . snd) settings -> unreadVerdict rules target (Readme path text) (concatMap (projectNames . envNames . snd) code) settings
+            Just (path, Just text) | not (null (unheld settings)) -> unreadVerdict rules target (Readme path text) (concatMap (projectNames . envNames . snd) code) settings
             _ -> namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings]
           needed = undocumented (Just report : map snd (maybeToList readme)) (unheld settings <> unheld hits) . skipName
           skips = concatMap (filter needed . uncurry skippingTests) code
@@ -377,11 +377,13 @@ unreadVerdict rules target (Readme path text) envReads settings =
   where
     unread = unheld settings
     found = [(name, T.pack place) | (name, Just place) <- settings]
+    numbered = zip [1 :: Int ..] (T.lines text)
     -- the first line that holds each unread name, and the first of these
-    lineOf = [listToMaybe [n | (n, row) <- zip [1 :: Int ..] (T.lines text), has row] | has <- map holdsWord unread]
+    lineOf = [listToMaybe [n | (n, row) <- numbered, has row] | has <- map holdsWord unread]
     line = listToMaybe (sort (catMaybes lineOf))
     longer name = filter (`extends` name) envReads
-    instead = nubOrd (concatMap longer unread)
+    -- the names the code reads in their place: three to name, the others to count
+    (instead, more) = splitAt 3 (nubOrd (concatMap longer unread))
     -- the prefix with which the code reads every unread name, from the
     -- names it reads in place of the first
     prefix = find (\candidate -> all ((`elem` envReads) . (candidate <>)) unread) [T.dropEnd (T.length name) long | name <- take 1 unread, long <- longer name]
@@ -393,4 +395,4 @@ unreadVerdict rules target (Readme path text) envReads settings =
       _ -> ("", [name <> maybe "" (\n -> " (line " <> T.pack (show n) <> ")") at | (name, at) <- zip unread lineOf])
     readInstead = case prefix of
       Just shared -> ", which the delivered code reads with the prefix " <> shared <> " that the README leaves out."
-      Nothing -> ", which the delivered code does not name" <> (if null instead then "." else "; it reads " <> sentenceList (take 3 instead <> [T.pack (show (length instead - 3)) <> " more" | length instead > 3]) <> ".")
+      Nothing -> ", which the delivered code does not name" <> (if null instead then "." else "; it reads " <> sentenceList (instead <> [T.pack (show (length more)) <> " more" | not (null more)]) <> ".")
