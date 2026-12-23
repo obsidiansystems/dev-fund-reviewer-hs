@@ -192,7 +192,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
 
     it "takes no address of one machine or a private network for the public URL, and a public one in any letter case or in code marks" $ do
-      filter (isYes . deploymentUrl "The dApp is deployed.") ["Demo: http://127.0.0.1:3000", "Live demo at http://localhost:3000", "Live on LocalNet: http://wallet.localhost:2000", "Hosted at http://0.0.0.0:8080", "Deployed at [the node](http://[::1]:3000)", "Demo: http://demo.local", "Demo: http://10.0.0.5:3000", "Demo: http://172.16.0.4", "Demo: http://192.168.1.20"]
+      filter (isYes . deploymentUrl "The dApp is deployed.") ["Demo: http://127.0.0.1:3000", "Live demo at http://localhost:3000", "Live on LocalNet: http://wallet.localhost:2000", "Hosted at http://0.0.0.0:8080", "Deployed at [the node](http://[::1]:3000)", "Demo: http://demo.local", "Demo: http://10.0.0.5:3000", "Demo: http://172.16.0.4", "Demo: http://192.168.1.20", "Demo: http://169.254.10.1", "Demo: http://100.64.0.7:3000"]
         `shouldBe` []
       filter (not . isYes . deploymentUrl "The dApp is deployed.") ["Demo: http://172.32.0.4", "Demo: https://demo.local.acme.org", "[Live demo](HTTPS://app.acme.org)", "The dApp is live at `https://app.acme.org`."]
         `shouldBe` []

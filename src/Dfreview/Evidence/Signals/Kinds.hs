@@ -142,7 +142,7 @@ deploymentLinks text =
   , Just line <- [lineRange (linkLine link) (linkLine link) text]
   , matches deployedWordPattern line
   , isWeb url
-  , not (any (`matches` url) [notDeployedPattern, videoPattern, docsHostPattern, docsSitePattern])
+  , not (any (`matches` url) [notDeployedPattern, privateAddressPattern, videoPattern, docsHostPattern, docsSitePattern])
   , not (matches guidePattern (linkLabel link))
   ]
 
@@ -150,16 +150,22 @@ deploymentLinks text =
 deployedWordPattern :: Regex
 deployedWordPattern = regexI "\\b(?:live|deployed|hosted|demo)\\b"
 
--- | An address of the delivery's code, a registry, the Fund's and the
--- network's own sites, as the Featured App board, or an address of one
--- machine or a private network, which no reviewer can open.
+-- | An address of the delivery's code, a registry, or the Fund's and the
+-- network's own sites, as the Featured App board.
 notDeployedPattern :: Regex
 notDeployedPattern =
   regexI
     ( "^https?://(?:[\\w-]+\\.)*(?:github\\.com|githubusercontent\\.com|gitlab\\.com|npmjs\\.com|crates\\.io|pypi\\.org"
         <> "|canton\\.foundation|canton\\.network|sync\\.global)\\b"
-        <> "|^https?://(?:(?:[\\w-]+\\.)*local(?:host)?|\\[::1\\]|(?:0|10|127)(?:\\.\\d{1,3}){3}"
-        <> "|(?:192\\.168|172\\.(?:1[6-9]|2\\d|3[01]))(?:\\.\\d{1,3}){2})(?![\\w.-])"
+    )
+
+-- | An address of one machine or a private network, which no reviewer can
+-- open.
+privateAddressPattern :: Regex
+privateAddressPattern =
+  regexI
+    ( "^https?://(?:(?:[\\w-]+\\.)*local(?:host)?|\\[::1\\]|(?:0|10|127)(?:\\.\\d{1,3}){3}"
+        <> "|(?:192\\.168|169\\.254|172\\.(?:1[6-9]|2\\d|3[01])|100\\.(?:6[4-9]|[7-9]\\d|1[01]\\d|12[0-7]))(?:\\.\\d{1,3}){2})(?![\\w.-])"
     )
 
 -- | The words of a link's label that call it docs or a guide.
