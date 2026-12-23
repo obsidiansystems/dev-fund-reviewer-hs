@@ -192,6 +192,14 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       versions "`daml.yaml` sets `sdk-version: 3.4.9`."
         `shouldBe` Yes "versions (sdk-version: 3.4.9)"
 
+    it "reads a version in backticks and in the row of a table, and takes the version of a scoped package for none" $ do
+      versions "Built with `Daml SDK` 3.4.9 and Canton `3.5.7`."
+        `shouldBe` Yes "versions (Daml SDK 3.4.9 and Canton 3.5.7)"
+      versionsWithReadme "| Tool | Version |\n| --- | --- |\n| Daml SDK | 3.4.9 |\n| Node.js | `22` |" "The CLI is delivered."
+        `shouldBe` Yes "versions (Daml SDK 3.4.9 and Node.js 22)"
+      map versions ["Published as @acme/sdk 0.4.0.", "| `@acme/sdk` | 0.4.0 |"]
+        `shouldSatisfy` all (== No "The report states no Daml SDK, Canton, Daml-LF or toolchain version.")
+
     it "reads the version of Splice, dpm and the SDK too, in two parts or three, and the words Ledger API v2 and MSRV" $ do
       versions "Needs Splice v0.5.1, dpm version 1.0.2 and SDK > 3.4."
         `shouldBe` Yes "versions (Splice v0.5.1, dpm version 1.0.2 and SDK > 3.4)"

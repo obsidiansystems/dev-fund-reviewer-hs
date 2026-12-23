@@ -206,8 +206,9 @@ versionsStated facts
   | otherwise = No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
   where
     text = allText facts
-    -- a number in bold reads as one without: "Rust **1.88**" is Rust 1.88
-    texts = map (T.replace "**" "") [text, readmeText facts]
+    -- a version in bold, in backticks or in the cells of a table reads as
+    -- one without the marks: "Rust **1.88**" and "| Rust | 1.88 |" are Rust 1.88
+    texts = map (T.replace "|" " " . T.filter (`notElem` ("*`" :: String))) [text, readmeText facts]
     -- each version once, on one line where the text wraps it
     versionsBy pattern = nubOrd [T.unwords (T.words version) | source <- texts, version <- allMatches pattern source]
     tools = take 3 (versionsBy toolchainPattern)
@@ -225,11 +226,12 @@ damlCodePattern = regexI "\\b(?:Daml|DARs?|dpm)\\b"
 
 -- | A version of the Daml SDK, dpm, Canton, Splice or Daml-LF, or the words
 -- Ledger API v2 or MSRV. A package whose name ends in one of theirs after a
--- hyphen, as "acme-daml v1.0", states none.
+-- hyphen, as "acme-daml v1.0", or in SDK after its scope, as
+-- @@acme/sdk 0.4.0@, states none.
 platformVersionPattern :: Regex
 platformVersionPattern =
   regexI
-    ( "(?<![\\w.@-])(?:(?:Daml(?:[\\s-]+SDK)?|dpm|SDK(?:-version)?|Canton|Splice)"
+    ( "(?<![\\w.@-])(?:(?:Daml(?:[\\s-]+SDK)?|dpm|(?<!/)SDK(?:-version)?|Canton|Splice)"
         <> beforeNumber
         <> "\\d+\\.\\d+(?:\\.\\d+)?|(?:Daml-)?LF"
         <> beforeNumber
