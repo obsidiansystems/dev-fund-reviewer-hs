@@ -60,6 +60,21 @@ spec = describe "Dfreview.Sandbox.Localnet" $ do
     lookup "DOCKER_NETWORK" env `shouldBe` Just "dfr-ln-s0123456789ab"
     lookup "IMAGE_TAG" env `shouldBe` Just "0.9.3"
 
+  describe "composeProblem" $ do
+    it "quotes compose's own error" $
+      composeProblem False " Container dfr-ln-s0123456789ab-postgres-1  Healthy\ndependency failed to start: container dfr-ln-s0123456789ab-canton-1 is unhealthy\n"
+        `shouldBe` "docker compose did not bring it up: dependency failed to start: container dfr-ln-s0123456789ab-canton-1 is unhealthy"
+
+    it "quotes a long error to its end, which names the cause" $ do
+      let failed = "Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: \"sh\": executable file not found in $PATH: unknown"
+      composeProblem False (failed <> "\n") `shouldBe` "docker compose did not bring it up: " <> failed
+
+    it "says only that the time ran out when the time limit ended compose" $
+      composeProblem True " Container dfr-ln-s0123456789ab-canton-1  Waiting\n" `shouldBe` "docker compose did not bring it up in time"
+
+    it "says that there was no output when compose printed nothing" $
+      composeProblem False "" `shouldBe` "docker compose did not bring it up: no output"
+
 tree :: FilePath
 tree = "/srv/bundle/0.9.3/splice-node/docker-compose/localnet"
 

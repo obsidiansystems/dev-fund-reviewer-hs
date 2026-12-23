@@ -17,6 +17,7 @@ module Dfreview.Evidence.Kinds
   , numeral
   , beforeNoun
   , userNouns
+  , verbsOfUse
   , usedByCount
   ) where
 
@@ -73,7 +74,7 @@ kindPattern = \case
       )
   Node ->
     regexI
-      ( "\\b(localnet|sandbox|devnet|testnet|mainnet|validators?|participants?|ledger api"
+      ( "\\b(local ?net|sandbox|devnet|testnet|mainnet|validators?|participants?|ledger api"
           <> "|on-?ledger|on-?chain|end[- ]to[- ]end|e2e|canton coin|parties|"
           <> ledgerStep
           <> ")\\b"
@@ -205,7 +206,13 @@ numeral = "(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)"
 
 -- | Their use of the work.
 theirUse :: Text
-theirUse = "(?:use|uses|used|using|adopt\\w*|run\\w*|integrat\\w*|build\\w*|built|deploy\\w*|onboard\\w*|confirm\\w*|have|has)\\b"
+theirUse = "(?:" <> verbsOfUse <> "|used|build\\w*|built)\\b"
+
+-- | The verbs of using the work, which a count of its users reads too;
+-- without "built", since "three apps built with the SDK" may be the
+-- delivery's own.
+verbsOfUse :: Text
+verbsOfUse = "uses?|using|adopt\\w*|run\\w*|integrat\\w*|deploy\\w*|onboard\\w*|confirm\\w*|have|has"
 
 -- | Use of the work by a count of users: "used by at least 3 teams",
 -- "used in production by five apps", "adopted by 3 validators"; not by
@@ -238,29 +245,19 @@ withoutAdoption = replaceAll adoptionClause ""
 -- bridge".
 adoptionClause :: Regex
 adoptionClause =
-  regexI
-    ( "(?:"
-        <> otherUsers
-        <> theirUse
-        <> "|"
-        <> othersUseIn
-        <> "production\\b|\\badopt(?:ed|ion) by\\b|\\bused in "
-        <> productionByOthers
-        <> "|\\bused by "
-        <> otherUsers
-        <> "|"
-        <> usedByCount
-        <> "|\\b(?:adopters?|evaluators?) (?:confirm|comment|post)\\w*"
-        <> "|\\b"
-        <> sharedNetworks
-        <> "\\s+(?:adoptions?|adopters?|usage)\\b"
-        <> "|\\b(?:adoptions?|adopters?|usage)\\s+(?:on|in)\\s+(?:canton\\s+)?"
-        <> sharedNetworks
-        <> "\\b)"
-        <> "(?:(?!\\.(?:\\s|$)|"
-        <> otherClause
-        <> ")[^;\\n])*"
-    )
+  regexI ("(?:" <> T.intercalate "|" starts <> ")(?:(?!\\.(?:\\s|$)|" <> otherClause <> ")[^;\\n])*")
+  where
+    starts =
+      [ otherUsers <> theirUse
+      , othersUseIn <> "production\\b"
+      , "\\badopt(?:ed|ion) by\\b"
+      , "\\bused in " <> productionByOthers
+      , "\\bused by " <> otherUsers
+      , usedByCount
+      , "\\b(?:adopters?|evaluators?) (?:confirm|comment|post)\\w*"
+      , "\\b" <> sharedNetworks <> "\\s+(?:adoptions?|adopters?|usage)\\b"
+      , "\\b(?:adoptions?|adopters?|usage)\\s+(?:on|in)\\s+(?:canton\\s+)?" <> sharedNetworks <> "\\b"
+      ]
 
 -- | The networks that others can reach, on which a deployment or use of
 -- the work can be looked up.

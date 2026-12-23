@@ -18,7 +18,8 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Evidence.Artifacts (bareUrlPattern, saysPrivate)
+import Dfreview.Checks.Url (bareUrlPattern)
+import Dfreview.Evidence.Artifacts (saysPrivate)
 import Dfreview.Evidence.Signals.Conditions (criteriaCountApps)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (links)
@@ -72,17 +73,24 @@ auditWordsPattern = regexI "\\b(audit\\w*|auditors?)\\b"
 -- | The adopters' party IDs, the adopters with links, a link to a comment
 -- on an issue, or a comment another account posted on the issue before
 -- the report. Where the criteria count two or more apps or validators,
--- only party IDs do.
+-- only party IDs do, and with either comment, code cannot tell: it may be
+-- an adopter's, and the checklist does not count EC-16 as missing then.
 adopters :: Facts -> Answer
 adopters facts
   | givesPartyIds text = Yes "party IDs"
-  | criteriaCountApps facts = No "The criteria count apps or validators, and fewer than two party IDs are given for them."
+  | criteriaCountApps facts =
+      if linksComment || othersCommented
+        then CannotTell
+        else No "The criteria count apps or validators, and fewer than two party IDs are given for them."
   | hasLinkedAdopters = Yes "the adopters, with links"
-  | matches commentLinkPattern text = Yes "a link to a comment on an issue"
-  | not (null (contextOthers (factsContext facts))) = Yes "comments on the issue by other accounts"
-  | otherwise = No "No adopter or evaluator is named with a link, and no other account commented on the issue before the report."
+  | linksComment = Yes "a link to a comment on an issue"
+  | othersCommented = Yes "comments on the issue by other accounts"
+  | otherwise =
+      No "No adopter or evaluator is named with a link, and nobody but the grantee and the reviewers commented on the issue before the report."
   where
     text = allText facts
+    linksComment = matches commentLinkPattern text
+    othersCommented = not (null (contextOthers (factsContext facts)))
     hasLinkedAdopters =
       any linked (T.lines text)
     linked line = any (`matches` unlisted line) [adopterWordsPattern, adopterLabelPattern, usesAfterLinkPattern] && matches bareUrlPattern line
@@ -143,7 +151,9 @@ usesAfterLinkPattern =
 useVerbPattern :: Regex
 useVerbPattern = regexI ("\\b" <> useVerbs)
 
--- | The verbs of using the work.
+-- | The verbs of using the work, each form written out. The stems that
+-- "Dfreview.Evidence.Kinds" reads in the criteria would also take a noun
+-- in the report's line, such as "adopters" or "integration".
 useVerbs :: Text
 useVerbs = "(?:uses|use|using|runs|run|running|integrates|integrate|integrated|integrating|adopted|adopts|adopt|deploys|deploy|deployed)\\b"
 
@@ -156,11 +166,11 @@ commentLinkPattern = regexI "/issues/\\d+#issuecomment-\\d+"
 -- or a payout, or on the line right under one. A party ID given alone is
 -- the grantee's own, whatever words stand beside it.
 givesPartyIds :: Text -> Bool
-givesPartyIds text = length (nubOrd (concatMap others (zip ("" : filled) filled))) > 1
+givesPartyIds text = length (nubOrd (concat (zipWith others ("" : filled) filled))) > 1
   where
     -- the lines that are not blank
     filled = filter (not . T.null . T.strip) (T.lines text)
-    others (before, line) = case allMatches partyIdPattern line of
+    others before line = case allMatches partyIdPattern line of
       [_] | any (matches payoutPattern) [before, line] -> []
       found -> found
 

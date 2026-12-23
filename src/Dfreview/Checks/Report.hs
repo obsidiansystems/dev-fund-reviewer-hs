@@ -5,18 +5,22 @@
 module Dfreview.Checks.Report
   ( -- * Is this a report?
     looksLikeReport
+  , commentLooksLikeReport
 
     -- * Which comments are the report
+  , bodyIsReport
   , pickReport
+  , postedReport
   , laterComments
   , othersBefore
   , toReport
+  , linksOfReport
   ) where
 
 import Data.List (sortOn)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time.Clock (diffUTCTime)
+import Data.Time.Clock (UTCTime, diffUTCTime)
 import Dfreview.GitHub (Comment (..), Issue (..), isBotLogin)
 import Dfreview.Markdown (linkUrl, links, ownText)
 import Dfreview.Regex (Regex, matches, regexI)
@@ -34,6 +38,16 @@ deliveryWordPattern =
 
 deliveryWord :: Text -> Bool
 deliveryWord = matches deliveryWordPattern
+
+deliveryHintPattern :: Regex
+deliveryHintPattern =
+  regexI "\\b(delivery|deliverables?|submission|submitting|evidences|complete|milestone\\s*\\d|releases?|published|acceptance criteria|documentation of|available (at|here))\\b"
+
+-- | A word that says a comment is about the delivery. It reads every word
+-- of 'deliveryWord', which an issue body needs, and more: the body may be
+-- the spec, which also speaks of deliverables, and a comment is not.
+deliveryHint :: Text -> Bool
+deliveryHint text = deliveryWord text || matches deliveryHintPattern text
 
 -- | A text a reader copies from the proposal or from someone else's
 -- comment, which says whose words it holds. Such a text is a reply, not a
@@ -62,61 +76,89 @@ looksLikeReport body =
     body' = ownText body
     webLinks text = length [linkUrl link | link <- links text, isWeb (linkUrl link)]
 
--- | A comment as the review reads it, with the time its text last changed:
--- a timestamp GitHub writes is only an edit when it is more than a second
--- after the creation, since GitHub rounds some to the same second.
+-- | A comment as the review reads it, with the time its text last changed.
 toReport :: Comment -> ReportComment
 toReport Comment{commentId, commentAuthor, commentCreatedAt, commentUpdatedAt, commentUrl, commentBody} =
   ReportComment
     { reportId = commentId
     , reportAuthor = T.toLower commentAuthor
     , reportCreatedAt = commentCreatedAt
-    , reportEditedAt =
-        if diffUTCTime commentUpdatedAt commentCreatedAt > 1
-          then Just commentUpdatedAt
-          else Nothing
+    , reportEditedAt = editSince commentCreatedAt commentUpdatedAt
     , reportUrl = commentUrl
     , reportBody = commentBody
     }
 
 -- | The issue body treated as a delivery report, using id 0 as a sentinel
 -- to distinguish it from any comment.
-issueToReport :: Issue -> ReportComment
-issueToReport Issue{issueAuthor, issueCreatedAt, issueUpdatedAt, issueUrl, issueBody} =
+issueToReport :: Maybe UTCTime -> Issue -> ReportComment
+issueToReport bodyEdited Issue{issueAuthor, issueCreatedAt, issueUrl, issueBody} =
   ReportComment
     { reportId = 0
     , reportAuthor = T.toLower issueAuthor
     , reportCreatedAt = issueCreatedAt
-    , reportEditedAt =
-        if diffUTCTime issueUpdatedAt issueCreatedAt > 1
-          then Just issueUpdatedAt
-          else Nothing
+    , reportEditedAt = bodyEdited >>= editSince issueCreatedAt
     , reportUrl = issueUrl
     , reportBody = issueBody
     }
 
--- | A comment that reads as a delivery report of the grantee: long enough
--- to be a report, in its own words, with a delivery word and a link, and
--- not a bot's.
+-- | The time a text last changed, when that was an edit: a timestamp
+-- GitHub writes is only an edit when it is more than a second after the
+-- creation, since GitHub rounds some to the same second.
+editSince :: UTCTime -> UTCTime -> Maybe UTCTime
+editSince created changed
+  | diffUTCTime changed created > 1 = Just changed
+  | otherwise = Nothing
+
+-- | The links of one report comment, in the order its text holds them.
+-- Links inside text the comment quotes from someone else are left out.
+linksOfReport :: ReportComment -> [Text]
+linksOfReport = map linkUrl . links . ownText . reportBody
+
+-- | Whether a comment reads as a delivery report, whoever wrote it: long
+-- enough to be a report, in its own words, about the delivery and with a
+-- link.
+commentLooksLikeReport :: Text -> Bool
+commentLooksLikeReport body =
+  not (quotesOther body)
+    && T.length own > 300
+    && deliveryHint own
+    && any (isWeb . linkUrl) (links own)
+  where
+    own = ownText body
+
+-- | A comment that reads as a delivery report of the grantee, and not a
+-- bot's.
 reportLikeComment :: (Text -> Bool) -> Comment -> Bool
 reportLikeComment isGrantee Comment{commentAuthor, commentBody} =
   not (isBotAuthor commentAuthor)
     && isGrantee (T.toLower commentAuthor)
-    && not (quotesOther commentBody)
-    && T.length own > 300
-    && deliveryWord own
-    && any (isWeb . linkUrl) (links own)
-  where
-    own = ownText commentBody
+    && commentLooksLikeReport commentBody
 
--- | Where the delivery report stands on an issue: the issue body when the
--- author is a grantee and the body reads as a report (comment id 0), or
--- else the grantee's report-like comments, oldest first, so that a report
--- spread over several comments is read whole.
-pickReport :: (Text -> Bool) -> Issue -> [Comment] -> [ReportComment]
-pickReport isGrantee issue@Issue{issueAuthor, issueBody} comments
-  | isGrantee (T.toLower issueAuthor) && looksLikeReport issueBody = [issueToReport issue]
+-- | Whether the issue's body is the delivery report: its author is a
+-- grantee and it reads as a report.
+bodyIsReport :: (Text -> Bool) -> Issue -> Bool
+bodyIsReport isGrantee Issue{issueAuthor, issueBody} = isGrantee (T.toLower issueAuthor) && looksLikeReport issueBody
+
+-- | Where the delivery report stands on an issue: the issue body when that
+-- is the report ('bodyIsReport', comment id 0), or else the grantee's
+-- report-like comments, oldest first, so that a report spread over several
+-- comments is read whole. The body was last edited at the time given: the
+-- issue's own last change moves with every comment.
+pickReport :: (Text -> Bool) -> Maybe UTCTime -> Issue -> [Comment] -> [ReportComment]
+pickReport isGrantee bodyEdited issue comments
+  | bodyIsReport isGrantee issue = [issueToReport bodyEdited issue]
   | otherwise = sortOn reportCreatedAt . map toReport $ filter (reportLikeComment isGrantee) comments
+
+-- | Whether this login wrote a delivery report on the issue that the review
+-- would read if the login were in the grantee set: what a listed reviewer's
+-- @/verify \@login@ needs to link it to the grant. No bot did, since the
+-- grantee set never holds one.
+postedReport :: (Text -> Bool) -> Issue -> [Comment] -> Text -> Bool
+postedReport isGrantee issue comments login =
+  not (isBotAuthor login)
+    && account `elem` map reportAuthor (pickReport (\author -> author == account || isGrantee author) Nothing issue comments)
+  where
+    account = T.toLower login
 
 -- | The grantee's comments after the report: a change of plan the team
 -- says when the report no longer holds.
@@ -131,16 +173,16 @@ laterComments reports comments = case reverse reports of
         && commentId > afterId
         && not (isBotAuthor commentAuthor)
 
--- | The comments that accounts other than a bot or a grantee posted before
--- the report, each by its author and address: an adopter may have
--- confirmed there.
+-- | The comments posted before the report by accounts other than a bot or
+-- one that takes part in the delivery or its review, each by its author and
+-- address: an adopter may have confirmed there.
 othersBefore :: (Text -> Bool) -> [ReportComment] -> [Comment] -> [OtherComment]
-othersBefore isGrantee reports comments = case reports of
+othersBefore takesPart reports comments = case reports of
   [] -> []
   (ReportComment{reportCreatedAt} : _) ->
     [ OtherComment{otherAuthor = commentAuthor, otherUrl = commentUrl}
     | Comment{commentAuthor, commentCreatedAt, commentUrl} <- comments
     , commentCreatedAt < reportCreatedAt
     , not (isBotAuthor commentAuthor)
-    , not (isGrantee (T.toLower commentAuthor))
+    , not (takesPart (T.toLower commentAuthor))
     ]

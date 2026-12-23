@@ -25,7 +25,7 @@ Phase A is written. A1 to A5 are in the code with unit tests of their pure parts
 
 Phase C is mostly done. `docs/review-notes.md` describes each change:
 
-- **C1:** the daily limit on reviews of all issues is done (`Trigger.History`), with a simpler count than the prototype's: every dispatched run of the day counts. The rebuild of an issue's own run count from the run history is not done.
+- **C1:** done (`Trigger.History`), with simpler counts than the prototype's: every dispatched run of the day counts against the limit on all issues, and, when an issue's own run count is rebuilt, every run of the issue that the daily pass did not start.
 - **C2:** done. The plan's `start.json` already named the bot's commit, but nothing set it. The Nix build now tells each program its commit, and the host takes only plans of its own.
 - **C3:** done with the `tar` and `zlib` libraries (`Workspace.Archive`), with a limit on the number of entries as well.
 - **C6:** done, and more strictly than planned: after Unicode's compatibility decomposition, a sentence with any letter outside ASCII is refused, so no table of look-alike letters is needed.
@@ -33,7 +33,7 @@ Phase C is mostly done. `docs/review-notes.md` describes each change:
 - **C4:** done. The writer is the package in `writer/`: 19 modules and 15 packages, built alone by the writing jobs (`nix build .#writer`). To get there, the types the writer reads were moved out of `Types.Artifacts` into `Types.Writes`, and the `/wrong` command out of `Marks` into `Marks.Command`.
 - **Open:** C5 (model access without a stored key), C7 (session-wide limits) and C8 (the check that Squid inspects TLS names).
 
-Of Phase B, what can be checked without keys was checked: the GraphQL texts against GitHub's schema, the workflows with `actionlint`, the model loop against the prototype's loop and the SDK's types, and the reading of event payloads on the prototype's ten payload fixtures.
+Of Phase B, what can be checked without keys was checked: the GraphQL texts against GitHub's schema, the workflows with `actionlint`, the model loop against the prototype's loop and the SDK's types, and the reading of event payloads on the prototype's ten payload fixtures. Of B4, the review workflow has run in a test repository, in the mode `measure` and with the model switched off. A test host on a test machine took its plan with GitHub's own token and built and tested a delivery of two repositories, one in Python and one in Go, two of the languages of B3.
 
 Phase E is done for four parts, each by recording what the prototype does on the inputs its own tests use: the reader of proposals (553 cases, 541 agree and 12 are listed), the model loop (read side by side), the reader of test counts (330 logs, all agree after a rewrite that started from 173) and the event payloads (10). Still to compare, in the order in which a difference would matter most: the code checks (AT-ATTEST and AT-TRACE first), the evidence signals, the planners of the test environment, what a failed log means (`Sandbox.Output.classify`), the gates, the tools the model calls, and the hidden-text check.
 

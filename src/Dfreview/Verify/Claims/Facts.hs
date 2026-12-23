@@ -10,9 +10,9 @@ import Data.List (find)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Registry (Published (..))
+import Dfreview.Registry (Published (..), versionPage)
 import Dfreview.Text (day)
-import Dfreview.Types.Claim (ClaimInput (..), Ecosystem (..), Standing (..), Trust (..), VerifiedClaim)
+import Dfreview.Types.Claim (ClaimInput (..), Ecosystem, Standing (..), Trust (..), VerifiedClaim, ecosystemName)
 import Dfreview.Types.Milestone (Target (..), contextReportTime)
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Release (..), Sources (..))
@@ -23,9 +23,9 @@ verifyPackage :: Sources -> Facts -> ClaimInput -> Ecosystem -> Text -> Text -> 
 verifyPackage sources facts input ecosystem name version = do
   history <- sourceVersions sources ecosystem name
   pure $ case history of
-    Left why -> Left ("the " <> ecosystemWord ecosystem <> " registry could not be read: " <> why)
+    Left why -> Left ("the " <> ecosystemName ecosystem <> " registry could not be read: " <> why)
     Right versions -> case find (matchesVersion version) versions of
-      Nothing -> Left (name <> " " <> version <> " is not on the " <> ecosystemWord ecosystem <> " registry")
+      Nothing -> Left (name <> " " <> version <> " is not on the " <> ecosystemName ecosystem <> " registry")
       Just published ->
         let report = contextReportTime (factsContext facts)
             publishedDay = day (publishedAt published)
@@ -42,25 +42,13 @@ verifyPackage sources facts input ecosystem name version = do
                   standing
                   (name <> " " <> publishedVersion published <> " was published on " <> publishedDay <> "; " <> reportWords)
                   (Just publishedDay)
-                  [registryUrl ecosystem name (publishedVersion published)]
+                  [versionPage ecosystem name (publishedVersion published)]
               )
 
 matchesVersion :: Text -> Published -> Bool
 matchesVersion wanted published = publishedVersion published == wanted || publishedVersion published == stripV wanted
   where
     stripV value = fromMaybe value (T.stripPrefix "v" value)
-
-ecosystemWord :: Ecosystem -> Text
-ecosystemWord = \case
-  Npm -> "npm"
-  Crates -> "crates.io"
-  Pypi -> "PyPI"
-
-registryUrl :: Ecosystem -> Text -> Text -> Text
-registryUrl ecosystem name version = case ecosystem of
-  Npm -> "https://www.npmjs.com/package/" <> name <> "/v/" <> version
-  Crates -> "https://crates.io/crates/" <> name <> "/" <> version
-  Pypi -> "https://pypi.org/project/" <> name <> "/" <> version <> "/"
 
 -- | A release or a tag of a delivered repository, and whether the report
 -- came after it. A tag with no release is 'Stated': GitHub's list of tags

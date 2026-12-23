@@ -31,6 +31,9 @@ spec = describe "Dfreview.Evidence.Kinds" $ do
     filter (not . Set.member Node . kindsOf) ledgerSteps `shouldBe` []
     Set.member Node (kindsOf "Initial SDK surface for create/query/withdraw/cancel") `shouldBe` False
 
+  it "reads a node from LocalNet written in two words" $
+    Set.member Node (kindsOf "The flow runs on a Canton Local Net") `shouldBe` True
+
 -- | The kinds of a milestone with this one criterion and an empty report.
 kindsOf :: Text -> Set Kind
 kindsOf criterion = milestoneKinds [criterion] "" []

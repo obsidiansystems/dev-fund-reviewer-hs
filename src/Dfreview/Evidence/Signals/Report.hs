@@ -21,10 +21,11 @@ import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (linkCitations)
+import Dfreview.Checks.Paths (testPath)
 import Dfreview.Evidence.Kinds (sharedNetworks)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Link (..), Seen (..), links)
-import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI)
+import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI, regexSource)
 import Dfreview.Spec.Page (Line (..), classify, lineAt, lineCount, pageOf)
 import Dfreview.Spec.Sentences (sentences)
 import Dfreview.Text (cut, plural, sentenceList)
@@ -245,15 +246,16 @@ beforeNumber = "\\s*(?:version\\s*)?(?::\\s*)?(?:>=?\\s*)?v?"
 -- failure says which are not.
 namedFiles :: Facts -> Answer
 namedFiles facts
-  | failedOf facts "MS-FILES" = No (maybe "" checkDetail (firstCheckOf (checksOf facts "MS-FILES")))
+  | Just why <- failureOf facts "MS-FILES" = No why
   | passedOf facts "MS-FILES" = Yes "the files the report names"
   | otherwise = CannotTell
 
--- | The versions the report names were published: an MS-VERSION failure
--- says which were not, and one pass says what was.
+-- | The versions the report names and the milestone promises were
+-- published: an MS-VERSION failure says which were not, and one pass says
+-- what was.
 packagePublished :: Facts -> Answer
 packagePublished facts
-  | failedOf facts "MS-VERSION" = No (maybe "" checkDetail (firstCheckOf (checksOf facts "MS-VERSION")))
+  | Just why <- failureOf facts "MS-VERSION" = No why
   | passedOf facts "MS-VERSION" = Yes "the published package versions"
   | matches registryPagePattern (allText facts) = Yes "a registry page or release"
   | not (null (checksOf facts "MS-VERSION")) = CannotTell
@@ -301,7 +303,7 @@ testCountPattern = regexI "\\b\\d+\\s+(?:tests?|test cases|scenarios|specs)\\b"
 
 -- | A path of a test file, in backticks.
 testFilePattern :: Regex
-testFilePattern = regexI "`[^`]*(?:\\btests?/|\\.test\\.|_test\\.|\\.spec\\.)[^`]*`"
+testFilePattern = regexI ("`[^`]*(?:" <> regexSource testPath <> ")[^`]*`")
 
 -- | The README agrees with the code: no sentence of a README that says a
 -- release or a milestone is still to come, and no failed MS-NAMES

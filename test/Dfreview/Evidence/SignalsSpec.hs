@@ -97,6 +97,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/Acme/SDK/tree/main" [guessed]) [])
         `shouldBe` CannotTell
 
+    it "neither credits nor misses a repository linked at a version and also at a branch" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/v1.2.0 and https://github.com/acme/sdk/tree/main" [guessed]) [])
+        `shouldBe` CannotTell
+
     it "misses a guessed repository whose address at a branch stands inside a link to another site" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://example.com/?to=https://github.com/acme/sdk/tree/main" [guessed]) [])
         `shouldBe` No "No fixed version is named for acme/sdk."
@@ -337,6 +341,16 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
         `shouldBe` Yes "a paragraph on security, with a link"
 
+  describe "the signals that ask for a link beside an audit, a performance run and an amount of CC" $
+    it "count a link, in any letter case, in the paragraph of the first two and on the line of an amount, and none further on" $ do
+      let asked signalled bodies = [signal signalled (factsOf (reviewOf [] body []) []) | body <- bodies]
+      asked SignalAuditReport ["Audited by Acme Security.\nHTTPS://acme.io/summary", "Audited by Acme Security.\n\nhttps://acme.io/summary"]
+        `shouldBe` [Yes "a paragraph on the audit, with a link", No "No auditor, scope, audited commit or audit report is given."]
+      asked SignalPerformanceRun ["Throughput of 40 a second.\nHTTPS://acme.io/run", "Throughput of 40 a second.\n\nhttps://acme.io/run"]
+        `shouldBe` [Yes "a measure of performance (Throughput), with a link", No "No metric, duration, environment or log is given for the performance run."]
+      asked SignalUsageSources ["Fees of 1,200 CC: HTTPS://acme.io/fees", "Fees of 1,200 CC.\nhttps://acme.io/fees"]
+        `shouldBe` [Yes "a link next to each usage number found", No "1 usage numbers have no source, for example: 1,200 CC"]
+
   describe "the condition that the criteria promise a version" $ do
     it "holds for a version named before or after the word for publishing it, or before a registry" $
       filter (not . promisesVersion) ["Release v2.0.0 of the SDK on npm.", "`@acme/sdk` v1.0 published to npm", "Under the MIT licence, version 1.0 of the SDK is published on npm.", "v1.0 of the SDK is available from crates.io.", "The image, v1.2 on a public container registry."]
@@ -370,9 +384,9 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
 
     it "takes no address of one machine or a private network for the public URL, and a public one in any letter case or in code marks" $ do
-      filter (isYes . deploymentUrl "The dApp is deployed.") ["Demo: http://127.0.0.1:3000", "Live demo at http://localhost:3000", "Live on LocalNet: http://wallet.localhost:2000", "Hosted at http://0.0.0.0:8080", "Deployed at [the node](http://[::1]:3000)", "Demo: http://demo.local", "Demo: http://10.0.0.5:3000", "Demo: http://172.16.0.4", "Demo: http://192.168.1.20"]
+      filter (isYes . deploymentUrl "The dApp is deployed.") ["Demo: http://127.0.0.1:3000", "Live demo at http://localhost:3000", "Live on LocalNet: http://wallet.localhost:2000", "Hosted at http://0.0.0.0:8080", "Deployed at [the node](http://[::1]:3000)", "Demo: http://demo.local", "Demo: http://10.0.0.5:3000", "Demo: http://172.16.0.4", "Demo: http://192.168.1.20", "Demo: http://169.254.10.1", "Demo: http://100.64.0.7:3000"]
         `shouldBe` []
-      filter (not . isYes . deploymentUrl "The dApp is deployed.") ["Demo: http://172.32.0.4", "Demo: https://demo.local.acme.org", "[Live demo](HTTPS://app.acme.org)", "The dApp is live at `https://app.acme.org`."]
+      filter (not . isYes . deploymentUrl "The dApp is deployed.") ["Demo: http://172.32.0.4", "Demo: https://demo.local.acme.org", "[Live demo](HTTPS://app.acme.org)", "The dApp is live at `https://app.acme.org`.", "The dApp is delivered.\n\nIt is live at `https://app.acme.org`."]
         `shouldBe` []
 
     it "asks no URL of a milestone whose criteria put it on LocalNet alone" $
@@ -400,8 +414,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (not . saysLive) ["The explorer is deployed to DevNet.", "The explorer is deployed to LocalNet and DevNet.", "The explorer is deployed to Local Net and DevNet.", "The explorer is deployed to LocalNet and Canton DevNet.", "The explorer is deployed to LocalNet/DevNet.", "The explorer is hosted at https://explorer.acme.io.", "The explorer is publicly available.", "The explorer is publicly available on MainNet."]
         `shouldBe` []
 
-    it "does not hold for source code made public, for code opened under a licence, for LocalNet alone, or for a party hosted on a participant" $
-      filter saysLive ["The models are publicly available as source code.", "The SDK is publicly available under the MIT licence.", "The SDK is publicly available as open source.", "The explorer is publicly available on LocalNet.", "The explorer is deployed to a Canton Local Net.", "The party is hosted on two participants."]
+    it "does not hold for source code or a library made public, for code opened under a licence, for LocalNet, a local cluster, a sandbox or Docker alone, or for a party hosted on a participant" $
+      filter saysLive ["The models are publicly available as source code.", "A publicly available library.", "The SDK is publicly available under the MIT licence.", "The SDK is publicly available as open source.", "The explorer is publicly available on LocalNet.", "The explorer is deployed to a Canton Local Net.", "The explorer is deployed to a local cluster.", "The explorer is deployed on a sandbox.", "The explorer is deployed to a Canton sandbox.", "The service is hosted on Docker.", "The party is hosted on two participants."]
         `shouldBe` []
 
     it "does not hold for other teams' use in production" $ do
@@ -412,7 +426,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "does not hold for a network named only where other teams use the work" $ do
       filter namesNetwork ["At least 5 Featured Apps use the SDK in production on MainNet.", "At least 3 Featured Apps in production on MainNet.", "Three teams already use the SDK in production on MainNet.", "Three apps/teams run the SDK on MainNet.", "Other teams run the SDK on MainNet."]
         `shouldBe` []
-      filter (not . namesNetwork) ["Deploy 2 validators on TestNet running the bridge.", "Two sample dApps run on DevNet.", "The dashboard and other apps run on MainNet.", "Three teams use the SDK, and the bridge settles transfers on DevNet.", "Three teams use the SDK and the bridge is live on DevNet.", "Three teams use the SDK on MainNet. The bridge runs on DevNet.", "The indexer is used in production by our own dashboard on MainNet."]
+      filter (not . namesNetwork) ["The flow runs on a Canton Local Net.", "Deploy 2 validators on TestNet running the bridge.", "Two sample dApps run on DevNet.", "The dashboard and other apps run on MainNet.", "Three teams use the SDK, and the bridge settles transfers on DevNet.", "Three teams use the SDK and the bridge is live on DevNet.", "Three teams use the SDK on MainNet. The bridge runs on DevNet.", "The indexer is used in production by our own dashboard on MainNet."]
         `shouldBe` []
       holds CondCriteriaNameNetwork ["At least 5 Featured Apps use the SDK.", "The bridge settles a transfer on DevNet."] `shouldBe` True
 
@@ -436,7 +450,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "takes a CI run that its own words, its heading or a later comment's own words tie to the node, and no other" $ do
       let run = "https://github.com/acme/kit/actions/runs/7"
           followed report later = signal SignalNodeSteps (factsOf (reviewOf [] report []){contextLater = [commentOf 2 later]} [])
-      filter ((/= Yes "a CI run for the steps that need a node") . nodeSteps) ["The live suite: " <> run, "The e2e tests: " <> run, "## LocalNet\n\nAll green: " <> run]
+      filter ((/= Yes "a CI run for the steps that need a node") . nodeSteps) ["The live suite: " <> run, "The e2e tests: " <> run, "## LocalNet\n\nAll green: " <> run, "## Local Net\n\nAll green: " <> run]
         `shouldBe` []
       filter (isYes . nodeSteps) ["## LocalNet\n\nBring it up.\n\n## Unit tests\n\nAll green: " <> run, "- LocalNet: `make e2e`\n- Unit tests: " <> run, "> The live suite: " <> run, "All green: https://github.com/acme/localnet-kit/actions/runs/7", "All green: Https://github.com/acme/localnet-kit/actions/runs/7", "Bring up LocalNet.\n## Unit tests\nAll green: " <> run, "Bring up LocalNet:\n```\nmake up\n```\nUnit tests: " <> run]
         `shouldBe` []
@@ -461,6 +475,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       nodeSteps "The live suite: `cargo test --test live`."
         `shouldBe` No "No network, steps, log or update IDs are given for the steps that need a node."
       filter ((/= CannotTell) . nodeSteps) ["LocalNet is set up as in the README.", "The README runs `cargo test`."] `shouldBe` []
+      signal SignalNodeSteps (factsOf (reviewOf [] "LocalNet is set up as in the README." []) []){factsReadmes = Map.singleton "acme/sdk" "Run `make e2e`."}
+        `shouldBe` No "No log, CI run or update IDs show that steps that need a node ran."
 
     it "takes a deployment that a DevNet line links" $
       nodeSteps "Bring up LocalNet, then run `cargo test --test live`.\n\n[streams.acme.org](https://streams.acme.org) - Live on DevNet"
@@ -562,22 +578,26 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (not . isYes . adopters []) ["**Teams using the SDK:** https://acme.io", "**Teams**: https://acme.io", "* Teams: https://acme.io", "+ Teams: https://acme.io", "1. Teams: https://acme.io", "| **Teams** | https://acme.io |", "Applications using the SDK: https://acme.io", "Acme Pay (https://acme.io) uses the SDK.", "Https://acme.io uses the SDK."]
         `shouldBe` []
 
-    it "credits a comment another account posted on the issue before the report, except where the criteria count apps" $ do
-      let commented criteria = signal SignalAdopters (factsOf (reviewOf criteria "The SDK is used by seven teams." []){contextOthers = [OtherComment{otherAuthor = "acme-pay", otherUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2"}]} [])
+    it "credits a comment another account posted on the issue before the report, or one the report links, and cannot tell where the criteria count apps" $ do
+      let comment = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2"
+          commented criteria = signal SignalAdopters (factsOf (reviewOf criteria "The SDK is used by seven teams." []){contextOthers = [OtherComment{otherAuthor = "acme-pay", otherUrl = comment}]} [])
+          confirmed criteria = adopters criteria ("Confirmed in " <> comment)
       commented [] `shouldBe` Yes "comments on the issue by other accounts"
-      commented ["At least 5 Featured Apps use the SDK."] `shouldBe` noParty
+      confirmed [] `shouldBe` Yes "a link to a comment on an issue"
+      commented ["At least 5 Featured Apps use the SDK."] `shouldBe` CannotTell
+      confirmed ["At least 5 Featured Apps use the SDK."] `shouldBe` CannotTell
 
     it "calls the adopters missing when the report links none and no other account commented before it" $
       adopters [] "The SDK is used by seven teams."
-        `shouldBe` No "No adopter or evaluator is named with a link, and no other account commented on the issue before the report."
+        `shouldBe` No "No adopter or evaluator is named with a link, and nobody but the grantee and the reviewers commented on the issue before the report."
 
     it "asks the party IDs of the apps or validators the criteria count, and not of the teams they count" $ do
       let linking criterion = adopters [criterion] "Teams using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)"
       filter ((/= noParty) . linking) ["At least 5 Featured Apps use the SDK.", "At least 5 validators use the API.", "Three applications use the API.", "At least 7 apps/teams use the SDK.", "The API is used by at least 5 validators.", "The API is used by three partner apps.", "The SDK is adopted by 5+ teams/apps."]
         `shouldBe` []
       filter ((/= Yes "the adopters, with links") . linking) ["At least 5 teams use the SDK in their apps.", "At least one Featured App uses the SDK."] `shouldBe` []
-      adopters ["At least 5 Featured Apps use the SDK."] "Confirmed in https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2" `shouldBe` noParty
-      adopters ["At least 5 Featured Apps use the SDK."] ("Featured Apps using the SDK: [Acme Pay](https://acme.io) (" <> partyOf "acme-pay" <> "), [Beta Wallet](https://beta.example) (" <> partyOf "beta-wallet" <> ")")
+      adopters ["At least 5 teams use the SDK."] ("It runs as " <> partyOf "acme-pay" <> " and " <> partyOf "beta-wallet") `shouldBe` Yes "party IDs"
+      adopters ["At least 5 Featured Apps use the SDK."] ("Featured Apps using the SDK: [Acme Pay](https://acme.io) (" <> partyOf "acme-pay" <> "), [Beta Wallet](https://beta.example) (" <> partyOf "beta-wallet" <> "), confirmed in https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2")
         `shouldBe` Yes "party IDs"
 
     it "takes no party ID given for a payout, and takes two on one line about payments" $ do
@@ -593,7 +613,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` noParty
 
     it "names no adopter by a word only listed among other things, by what users can do or by what the delivery uses" $
-      filter (isYes . adopters []) ["The API serves the network surface (validators, Featured Apps, CC price): https://api.acme.io/openapi.json", "The API serves (Featured Apps, CC price): https://api.acme.io/openapi.json", "Users can now sign in at https://acme.io", "Users in the EU sign in at https://acme.io", "The client uses [tonic](https://docs.rs/tonic).", "The API serves (CC price, Featured Apps): https://api.acme.io/openapi.json"]
+      filter (isYes . adopters []) ["The API serves the network surface (validators, Featured Apps, CC price): https://api.acme.io/openapi.json", "The API serves (Featured Apps, CC price): https://api.acme.io/openapi.json", "Users can now sign in at https://acme.io", "Users in the EU sign in at https://acme.io", "The client uses [tonic](https://docs.rs/tonic).", "The API serves (CC price, Featured Apps): https://api.acme.io/openapi.json", "The API serves the network surface (deployments, adopters, CC price): https://api.acme.io/openapi.json"]
         `shouldBe` []
 
   describe "the condition that the criteria count adopters" $ do
@@ -605,10 +625,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (not . countsAdopters) ["The SDK is used by three teams.", "The SDK is used by over 3 teams.", "The SDK is used in production by more than 3 teams.", "The SDK is adopted by partner teams."] `shouldBe` []
 
     it "does not hold for the delivery's own samples and examples" $
-      filter countsAdopters ["Two sample dApps demonstrate the flows.", "Deliver 2 example projects demonstrating the SDK.", "Two reference apps use the SDK.", "Two demo apps use the SDK.", "The SDK is used by two new sample apps.", "The SDK is used by two of our sample apps."]
+      filter countsAdopters ["Two sample dApps demonstrate the flows.", "Deliver 2 example projects demonstrating the SDK.", "Two reference apps use the SDK.", "Two demo apps use the SDK.", "The SDK is used by two new sample apps.", "The SDK is used by two of our sample apps.", "Deliver three apps built with the SDK."]
         `shouldBe` []
 
-  describe "the conditions on more than one criterion" $
+  describe "the conditions on more than one criterion" $ do
     it "take no word or number that one criterion ends with for a part of the next" $ do
       let bridge = ["Support Canton 3.4", "Validators run the bridge on TestNet"]
       holds CondCriteriaCountAdopters bridge `shouldBe` False
@@ -616,6 +636,25 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       holds CondCriteriaSayLive ["Support Canton 3.4", "Apps run in production on MainNet"] `shouldBe` True
       holds CondCriteriaPromiseVersion ["All code is released under the Apache License", "v1.0 of the SDK is published on npm"] `shouldBe` True
       holds CondPublishesPackage ["The API docs are published", "v1.0 of the SDK has tests"] `shouldBe` False
+
+    it "take an audit for the delivery unless its own criterion says the work is only prepared for one" $ do
+      holds CondAuditMilestone ["Prepare the contracts for the audit", "Publish the audit report"] `shouldBe` True
+      holds CondAuditMilestone ["Prepare the audit report"] `shouldBe` False
+
+  describe "the signal that the promised package versions were published by the day of the report" $
+    it "names the promised version that was not published, beside a claimed one that was" $
+      signal SignalPackagePublished (factsOf (reviewOf [] "" []) [check mempty "MS-VERSION" Pass "npm @acme/sdk@0.9.0" "@acme/sdk 0.9.0 was published 2026-07-20, by the day of the delivery report.", check mempty "MS-VERSION" Fail "promised npm @acme/sdk 1.0" "The milestone promises npm @acme/sdk 1.0, but no such version has been published."])
+        `shouldBe` No "The milestone promises npm @acme/sdk 1.0, but no such version has been published."
+
+  describe "the signals that the files the report names are delivered and the versions it names are published" $
+    it "give the failed check as the reason, not a passing one before it" $
+      [signal which (factsOf (reviewOf [] "" []) [check Map.empty rule Pass "acme/sdk" "It is there.", check Map.empty rule Fail "acme/cli" "It is not there."]) | (which, rule) <- [(SignalNamedFiles, "MS-FILES"), (SignalPackagePublished, "MS-VERSION")]]
+        `shouldBe` [No "It is not there.", No "It is not there."]
+
+  describe "the signal that the report says where the tests run or what they cover" $
+    it "finds a test file the report names by its path, also one under __tests__ or named test_*.py, and not a file with only a part of the word in its path" $
+      [signal SignalTestsExplained (factsOf (reviewOf [] ("See `" <> path <> "`.") []) []) | path <- ["src/__tests__/env.ts", "src/test_ledger.py", "src/latest/env.ts"]]
+        `shouldBe` [Yes "test files by name", Yes "test files by name", No "The report does not say what the tests cover or where they run."]
   where
     isYes = \case
       Yes _ -> True

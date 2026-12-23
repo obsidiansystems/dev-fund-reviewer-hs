@@ -1,12 +1,13 @@
--- | Which repositories a delivery report delivers. They are the ones the
--- report links as code, except the Fund's own repository and, in most
--- cases, repositories of the ecosystem's own organizations. Everything
--- here is pure: the caller passes the texts and the links.
+-- | Which repositories a delivery report delivers: of those it links as
+-- code, the ones that something ties to the grant ('deliveredRepos'),
+-- except the Fund's own repository and, in most cases, repositories of the
+-- ecosystem's own organizations. Everything here is pure: the caller passes
+-- the texts and the links.
 module Dfreview.Checks.Repos
   ( -- * Repositories a text links
     reposOf
   , isCodeLink
-  , repoOf
+  , codeRepos
   , sameRepo
   , githubPath
   , Upstreams
@@ -19,11 +20,15 @@ module Dfreview.Checks.Repos
 
 import Data.Char (isPunctuation, isSpace)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Delivered (pathCitations)
+import Dfreview.Checks.Url (afterHost, linksInto, pathParts, repoOf, sameRepo)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..), readReposPerReport)
+import Dfreview.Markdown (codeSpans, linkUrl, links)
+import Dfreview.Regex (Regex, matches, regex)
 
 -- | The organizations the ecosystem itself delivers through. A repository
 -- of one is upstream code, not the grantee's delivery.
@@ -44,57 +49,20 @@ codeViews = ["tree", "blob", "blame", "raw", "commit", "commits", "releases", "t
 isCodeLink :: Text -> Bool
 isCodeLink url = case repoOf url of
   Nothing -> False
-  Just _ -> case T.splitOn "/" (githubPath url) of
+  Just _ -> case pathParts (githubPath url) of
     [_owner, _repo] -> True
     (_owner : _repo : view : _) -> view `elem` codeViews
     _ -> False
 
-dropScheme :: Text -> Text
-dropScheme text
-  | "http://" `T.isPrefixOf` text = T.drop 7 text
-  | "https://" `T.isPrefixOf` text = T.drop 8 text
-  | otherwise = text
-
-dropHost :: Text -> Text
-dropHost text
-  | "www.github.com/" `T.isPrefixOf` text = T.drop 15 text
-  | "github.com/" `T.isPrefixOf` text = T.drop 11 text
-  | otherwise = text
-
--- | The @owner/repo@ of a GitHub address, or 'Nothing' for any other text.
---
--- A link may end the repository's name with @.git@, which is not part of
--- the name. A full stop after the address ends the sentence and is not
--- part of the name either.
-repoOf :: Text -> Maybe Text
-repoOf url
-  | not (isGithub url) = Nothing
-  | otherwise =
-      case T.splitOn "/" (hostless (T.dropWhileEnd (== '.') url)) of
-        (owner : repo : _)
-          | isName owner && isName repo -> Just (owner <> "/" <> stripGit repo)
-        _ -> Nothing
-  where
-    hostless text = T.dropWhile (== '/') (dropHost (dropScheme text))
-    isName part = not (T.null part) && not (T.any (\c -> c `elem` ("?#%\\ " :: String)) part)
-    stripGit r = if ".git" `T.isSuffixOf` r then T.dropEnd 4 r else r
-
--- | Whether a text is a GitHub address, with or without a scheme.
-isGithub :: Text -> Bool
-isGithub text =
-  "github.com/" `T.isPrefixOf` text
-    || "www.github.com/" `T.isPrefixOf` text
-    || "https://github.com/" `T.isPrefixOf` text
-    || "http://github.com/" `T.isPrefixOf` text
-
--- | Whether two @owner/repo@ names are the same repository, without case.
-sameRepo :: Text -> Text -> Bool
-sameRepo a b = T.toLower a == T.toLower b
+-- | The repositories a report links as code, in order of first appearance,
+-- never the Fund's own.
+codeRepos :: [Text] -> [Text]
+codeRepos reportLinks = filter (not . sameRepo fundRepo) (reposOf (T.intercalate "\n" (filter isCodeLink reportLinks)))
 
 -- | The path of a GitHub address, without its scheme and host, without
 -- case for lookup.
 githubPath :: Text -> Text
-githubPath = T.toLower . T.takeWhile (`notElem` ("?#:" :: String)) . dropHost . dropScheme
+githubPath = T.toLower . T.takeWhile (`notElem` ("?#:" :: String)) . fromMaybe "" . afterHost
 
 -- | Replace parentheses with spaces so that Markdown link syntax
 -- (@[label](url)@) does not attach the closing @)@ to the URL when the
@@ -133,6 +101,31 @@ inProposal proposal issueBody repo =
   repo `elem` mapMaybe repoOf (T.words (unmarked proposal <> " " <> unmarked issueBody))
     || any (\text -> T.toLower repo `T.isInfixOf` T.toLower text) (T.lines proposal <> T.lines issueBody)
 
+-- | The owners of the repositories a proposal links, or names in a code
+-- span by the address or as @owner/repo@. The scope of a package, as in
+-- @@acme/sdk@, is no owner.
+proposalOwners :: Text -> [Text]
+proposalOwners proposal = map (T.takeWhile (/= '/')) (reposOf addresses <> filter isRepo spans)
+  where
+    addresses = T.unwords (proposal : map linkUrl (links proposal) <> spans)
+    spans = map snd (codeSpans proposal)
+    isRepo named = not ("@" `T.isPrefixOf` named) && repoOf ("github.com/" <> named) == Just named
+
+-- | Whether a link fixes a version of its repository, as the links that
+-- the delivered commit is read from do ('pathCitations'): a release or one
+-- of its files, a commit, or a file or folder at a commit or a version. A
+-- branch, such as @tree/main@, fixes none.
+pinsVersion :: Text -> Bool
+pinsVersion = not . null . pathCitations . githubPath
+
+-- | Whether a link points at a file or a folder of its repository, a
+-- file's raw and blame views included.
+linksFile :: Text -> Bool
+linksFile = matches fileView . githubPath
+
+fileView :: Regex
+fileView = regex "^[^/]+/[^/]+/(?:blob|tree|raw|blame)/"
+
 -- | The delivered repositories of a report, in order of first appearance.
 --
 --  * Only a link into a repository's code counts ('isCodeLink'). A link to
@@ -142,28 +135,37 @@ inProposal proposal issueBody repo =
 --  * A repository of an upstream organization is the delivery only when
 --    the proposal or the issue body also names it, its owner is a grantee,
 --    or it is the only repository the report links.
---  * Any other repository is the delivery.
+--  * Any other repository is the delivery only when its owner is a grantee
+--    or owns a repository the proposal links or names in a code span,
+--    when the report pins it to a version ('pinsVersion'), or when the
+--    report links files of it and no other repository outside the upstream
+--    organizations. A link to its page alone is not enough: a report also
+--    links other parties' code as its evidence.
 --
 -- The caller caps the list with 'capRepos'; this returns all of them.
 deliveredRepos
   :: Upstreams
   -> Text
-  -- ^ The proposal text (its links say whose code the grant delivers).
+  -- ^ The proposal text (the repositories it names say whose code the grant delivers).
   -> Text
   -- ^ The issue body (a grantee who opens the issue writes it).
   -> [Text]
   -- ^ The links of the report.
   -> [Text]
-  -- ^ The logins of the grantee set and the grant's champions.
+  -- ^ The logins of the grantee set.
   -> [Text]
 deliveredRepos upstreams proposal issueBody reportLinks grantees = filter isDelivered linked
   where
-    linked = filter (not . isFund) (reposOf (T.intercalate "\n" (filter isCodeLink reportLinks)))
-    isFund repo = sameRepo repo fundRepo
+    linked = codeRepos reportLinks
+    outsideUpstream = filter (not . isUpstream upstreams) linked
+    owners = grantees <> proposalOwners proposal
     isDelivered repo
       | isUpstream upstreams repo =
           inProposal proposal issueBody repo || ownerIn grantees repo || linked == [repo]
-      | otherwise = True
+      | otherwise =
+          ownerIn owners repo || any pinsVersion intoRepo || (outsideUpstream == [repo] && any linksFile intoRepo)
+      where
+        intoRepo = linksInto repo reportLinks
 
 -- | The repositories a review reads, at most the limit; the rest are not
 -- checked. The first linked are kept, so the report's order decides.

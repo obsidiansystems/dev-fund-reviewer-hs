@@ -35,6 +35,7 @@ import Dfreview.Spec.Reference (milestoneWord, numKey, numberPattern, severalNam
 import Dfreview.Spec.Scope (Scope (..), scopeIn)
 import Dfreview.Spec.Sections (Block (..), Layout (..), Section (..), within)
 import Dfreview.Spec.Wide (Entry (..), wideEntries, wideRest)
+import Dfreview.Text (isAre)
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
 
 -- | What a proposal gives one milestone.
@@ -229,14 +230,13 @@ processNote marked sharedBlocks sharedAt wideBlocks
           <> " "
           <> verb
           <> " how the Fund decides, not what is delivered, and "
-          <> isAre
+          <> isAre n
           <> " not checked."
       ]
   where
     n = length marked
     countWord = if n == 1 then "One sentence" else T.pack (show n) <> " sentences"
     verb = if n == 1 then "says" else "say"
-    isAre = if n == 1 then "is" else "are"
     place = if null sharedBlocks then linesText [(blockStart b, blockEnd b) | b <- wideBlocks] else sharedAt
 
 -- | The milestones a heading names, each with a milestone word or the

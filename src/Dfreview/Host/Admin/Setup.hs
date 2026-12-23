@@ -1,5 +1,6 @@
 -- | @dfreview-host setup@: set up the test host one part at a time. Each
--- part can be run again without harm: it leaves what is already in place.
+-- part can be run again without harm, since what may be the operator's own
+-- is kept.
 --
 -- Docker's daemon is never restarted ("Dfreview.Host.Admin.Daemon"), and
 -- firewall rules go into the chain @DOCKER-USER@, and into @INPUT@ only on

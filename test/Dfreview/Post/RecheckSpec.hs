@@ -19,7 +19,7 @@ import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), Verifie
 import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), IssueState (..), SpecSource (..))
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..))
-import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
+import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..), notReached)
 import Dfreview.Verify.Sources (Facts (..), Sources (..), liveSources)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
@@ -58,7 +58,7 @@ assessment = Assessment{assessmentVerdicts = [verdict (Just Confirmed)], assessm
 recheckWith :: [VerifiedClaim] -> [Dropped] -> [ItemVerdict]
 recheckWith passed dropped =
   recheckedVerdicts $
-    applyRecheck [criterion] (assessment{assessmentVerdicts = [verdict (Just Confirmed)]}) (Map.fromList [(claimId c, c) | c <- passed]) dropped
+    applyRecheck [criterion] [] (assessment{assessmentVerdicts = [verdict (Just Confirmed)]}) (Map.fromList [(claimId c, c) | c <- passed]) dropped
 
 -- | The Scan fact the model pass recorded, with the count it read then.
 scanClaim :: Text -> VerifiedClaim
@@ -109,7 +109,7 @@ facts =
           }
     , factsChecks = []
     , factsRuns = []
-    , factsThirdParties = ThirdParties{thirdPartyOwners = [], thirdPartyHosts = []}
+    , factsThirdParties = ThirdParties{thirdPartyOwners = [], thirdPartyHosts = [], thirdPartyEveryPath = []}
     }
 
 -- | The ids of the claims the second read drops, on these sources.
@@ -130,6 +130,12 @@ logLines =
     }
   where
     input = RunLines "a1" 1 2
+
+-- | What run a1 ended with, as the model pass recorded it.
+runResult :: VerifiedClaim
+runResult = logLines{claimId = claimIdOf input, claimInput = input, claimTrust = Harness, claimQuote = Nothing}
+  where
+    input = RunResult "a1"
 
 -- | The bytes run a1 wrote to its log.
 logged :: ByteString
@@ -173,11 +179,16 @@ spec = do
         other -> expectationFailure ("expected one verdict, got " <> show (length other))
 
     it "demotes a verdict the refute pass never looked at" $
-      case recheckedVerdicts (applyRecheck [criterion] (assessment{assessmentVerdicts = [verdict Nothing]}) (Map.fromList [("abc123", claim)]) []) of
+      case recheckedVerdicts (applyRecheck [criterion] [] (assessment{assessmentVerdicts = [verdict Nothing]}) (Map.fromList [("abc123", claim)]) []) of
         [demoted] -> do
           verdictVerdict demoted `shouldBe` CannotVerify
           verdictReason demoted `shouldBe` notRefuted
         other -> expectationFailure ("expected one verdict, got " <> show (length other))
+
+    it "says of a criterion no pass reached that the review did not reach it" $ do
+      let unreached = (verdict Nothing){verdictVerdict = CannotVerify, verdictReason = notReached, verdictClaims = []}
+      map verdictReason (recheckedVerdicts (applyRecheck [criterion] [] (assessment{assessmentVerdicts = [unreached]}) Map.empty []))
+        `shouldBe` ["The review did not reach this criterion."]
 
   describe "recheck" $ do
     it "drops a claim that is not among the claims of the assessment" $
@@ -197,6 +208,14 @@ spec = do
 
     it "keeps a Scan fact whose value is the same" $
       droppedIds (scanSources 3) (citing (scanClaim "3")) `shouldReturn` []
+
+    it "turns a Not met that rests on a run that could show nothing into Can't verify" $ do
+      let known = withRun ""
+          stopped = known{factsRuns = [run{recordStatus = Unverified} | run <- factsRuns known]}
+          notMet = (verdict (Just Confirmed)){verdictVerdict = NotMet, verdictClaims = [claimId runResult]}
+      rechecked <- recheck (scanSources 3) stopped [criterion] (citing runResult){assessmentVerdicts = [notMet]}
+      recheckedDropped rechecked `shouldBe` []
+      map verdictVerdict (recheckedVerdicts rechecked) `shouldBe` [CannotVerify]
 
     it "drops lines of a log whose bytes do not have the digest the test host signed" $
       withSystemTempDirectory "dfreview-recheck" $ \dir -> do

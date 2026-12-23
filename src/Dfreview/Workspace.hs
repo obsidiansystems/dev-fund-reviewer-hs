@@ -8,6 +8,7 @@ module Dfreview.Workspace
   , workspaceFiles
   , workspaceRead
   , workspaceSearch
+  , skipFolders
   , workspaceProblems
   , Hit (..)
   ) where
@@ -41,6 +42,10 @@ import System.FilePath (isAbsolute, (</>))
 -- this is refused, so that a repository cannot fill the disk.
 archiveCap :: Int
 archiveCap = 150 * 1024 * 1024
+
+-- | The longest the download of one archive may take: two minutes.
+archiveSeconds :: Int
+archiveSeconds = 120
 
 -- | What one archive may unpack to: 2 GB of files, and 200,000 entries. A
 -- small archive can unpack to a thousand times its size.
@@ -118,7 +123,7 @@ repoFolder dir repo = dir </> T.unpack (T.replace "/" "-" repo)
 -- folder that is there is a whole one.
 unpack :: Http -> FilePath -> Text -> Text -> IO (Either Text ())
 unpack http folder repo sha = do
-  downloaded <- httpGet http{httpMaxBytes = archiveCap} (archiveUrl repo sha)
+  downloaded <- httpGet http{httpMaxBytes = archiveCap, httpSeconds = archiveSeconds} (archiveUrl repo sha)
   case downloaded of
     Left why -> pure (Left why)
     Right response

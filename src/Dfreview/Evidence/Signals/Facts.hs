@@ -13,7 +13,7 @@ module Dfreview.Evidence.Signals.Facts
   , readmeText
   , issueText
   , checksOf
-  , failedOf
+  , failureOf
   , passedOf
   , kindsOfFacts
   , criteriaStates
@@ -36,7 +36,6 @@ module Dfreview.Evidence.Signals.Facts
   , ciRunPattern
   , pullPattern
   , firstOf
-  , firstCheckOf
   , firstMaybe
   ) where
 
@@ -116,7 +115,9 @@ allText facts = T.intercalate "\n" [reportText facts, laterText facts]
 
 -- | The comments of the report, then the grantee's later ones.
 allComments :: Facts -> [ReportComment]
-allComments facts = contextDelivery (factsContext facts) <> contextLater (factsContext facts)
+allComments facts = contextDelivery context <> contextLater context
+  where
+    context = factsContext facts
 
 -- | Each criterion's own words.
 criteriaTexts :: Facts -> [Text]
@@ -134,9 +135,10 @@ readmeText facts = T.intercalate "\n\n" (Map.elems (factsReadmes facts))
 checksOf :: Facts -> Text -> [Check]
 checksOf facts rule = filter ((== rule) . checkRule) (factsChecks facts)
 
--- | Whether a rule has a failed check.
-failedOf :: Facts -> Text -> Bool
-failedOf facts rule = any ((== Fail) . checkStatus) (checksOf facts rule)
+-- | Why a rule failed, in the words of its first failed check. A check that
+-- passed may stand before it.
+failureOf :: Facts -> Text -> Maybe Text
+failureOf facts rule = checkDetail <$> find ((== Fail) . checkStatus) (checksOf facts rule)
 
 -- | Whether a rule has a check that passed.
 passedOf :: Facts -> Text -> Bool
@@ -291,11 +293,6 @@ pullPattern = regexI "github\\.com/[\\w.-]+/[\\w.-]+/pull/\\d+"
 firstOf :: [Text] -> Text
 firstOf (first : _) = first
 firstOf [] = ""
-
--- | The first of a list of checks, or 'Nothing'.
-firstCheckOf :: [Check] -> Maybe Check
-firstCheckOf (first : _) = Just first
-firstCheckOf [] = Nothing
 
 -- | The first of a list, or 'Nothing'.
 firstMaybe :: [a] -> Maybe a

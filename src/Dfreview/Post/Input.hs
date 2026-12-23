@@ -10,10 +10,9 @@ module Dfreview.Post.Input
   ( ReviewData (..)
   , outcomeOf
   , wasRefunded
-  , buildReviewData
   ) where
 
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Types.Artifacts
@@ -23,7 +22,7 @@ import Dfreview.Types.Artifacts
   , StaticAnalysisArtifact (..)
   )
 import Dfreview.Types.Evidence (Completeness (..))
-import Dfreview.Types.Run (Mode (..), RunInfo (..))
+import Dfreview.Types.Run (Mode (..))
 import Dfreview.Types.Sandbox (SandboxResult)
 import Dfreview.Types.Writes (BoardOutcome (..), StartArtifact (..))
 
@@ -39,6 +38,10 @@ data ReviewData = ReviewData
   , reviewResult :: Maybe SandboxResult
   , reviewSandboxNote :: Maybe Text
   -- ^ Why the test host's result was not used, when it was not.
+  , reviewLogs :: [Text]
+  -- ^ The logs of the accepted result's runs that the run folder holds with
+  -- the sha256 the host signed, by name: in GitHub Actions, those the
+  -- artifact @dfreview-sandbox@ keeps.
   , reviewBoard :: Maybe BoardOutcome
   -- ^ What the run's outcome asks of the board; 'Nothing' leaves the board
   -- as it is.
@@ -72,33 +75,3 @@ wasRefunded _ = False
 noteOr :: Bool -> Text -> Bool
 noteOr True = const False
 noteOr False = not . T.null . T.strip
-
--- | The record of a review, from the daily run limit and the artifacts
--- the jobs before verify wrote. The board outcome is 'outcomeOf' of the
--- run's mode, the evidence check and whether an assessment was made.
-buildReviewData
-  :: Int
-  -> StartArtifact
-  -> StaticAnalysisArtifact
-  -> Maybe EvidenceArtifact
-  -> Maybe InvestigateArtifact
-  -> Maybe AssessArtifact
-  -> Maybe SandboxResult
-  -> Maybe Text
-  -> ReviewData
-buildReviewData dailyRuns start checks evidence investigate assess result sandboxNote =
-  ReviewData
-    { reviewStart = start
-    , reviewChecks = checks
-    , reviewEvidence = evidence
-    , reviewInvestigate = investigate
-    , reviewAssess = assess
-    , reviewResult = result
-    , reviewSandboxNote = sandboxNote
-    , reviewBoard =
-        outcomeOf
-          (runMode (startRun start))
-          evidence
-          (maybe False (isJust . assessAssessment) assess)
-    , reviewDailyRuns = dailyRuns
-    }

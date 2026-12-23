@@ -9,10 +9,12 @@
 module Dfreview.Markdown
   ( Link (..)
   , links
+  , lineOfLink
   , Heading (..)
   , headings
   , Row (..)
   , Table (..)
+  , tableRowLines
   , tables
   , Seen (..)
   , seen
@@ -33,6 +35,7 @@ module Dfreview.Markdown
 
 import CMarkGFM (NodeType (..))
 import Data.List (nub)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown.Blocks
@@ -46,11 +49,13 @@ import Dfreview.Markdown.Blocks
   , ruleLinesIn
   , seenLines
   , seenOf
+  , tableRowLines
   , tablesIn
   )
 import Dfreview.Markdown.Hidden (Hidden (..), hidden, isHiddenChar, visible)
 import Dfreview.Markdown.Node (Node, childrenOf, everyNode, inlineText, lineOf, parse, typeOf)
 import Dfreview.Regex (Regex, allCaptures, regex)
+import Dfreview.Text (lineRange)
 
 -- | A link a reader can follow: a Markdown link, an autolink or a bare
 -- address. Images and addresses inside code are left out.
@@ -65,6 +70,10 @@ links text =
   , LINK url _ <- [typeOf node]
   , let label = T.strip (inlineText (childrenOf node))
   ]
+
+-- | The line of a text on which one of its links starts.
+lineOfLink :: Text -> Link -> Text
+lineOfLink text link = fromMaybe "" (lineRange (linkLine link) (linkLine link) text)
 
 -- | The nodes a reader can follow: everything but the inside of an image.
 followable :: Node -> [Node]

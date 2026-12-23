@@ -11,7 +11,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
-import Dfreview.Evidence.Kinds (beforeNoun, ledgerStep, numeral, ownProduction, sharedNetworks, usedByCount, userNouns, withoutAdoption)
+import Dfreview.Evidence.Kinds (beforeNoun, ledgerStep, numeral, ownProduction, sharedNetworks, usedByCount, userNouns, verbsOfUse, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Regex (Regex, allCaptures, matches, regexI, replaceAll)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
@@ -25,16 +25,16 @@ condition = \case
   CondNever -> const False
   CondCantVerify -> const False
   CondVersionedDelivery -> versionedDelivery
-  CondCriteriaSayReproducible -> \facts -> matches reproduciblePattern (criteriaText facts)
+  CondCriteriaSayReproducible -> anyCriterion (matches reproduciblePattern)
   CondOnlyEvidence -> onlyEvidence
   CondPublishesPackage -> publishesPackage
   CondCriteriaPromiseVersion -> criteriaPromiseVersion
-  CondCriteriaNameOutputs -> \facts -> matches outputsPattern (criteriaText facts)
+  CondCriteriaNameOutputs -> anyCriterion (matches outputsPattern)
   CondCriteriaNameNetwork -> anyCriterion (matches networkPattern . withoutAdoption)
   CondCriteriaSayLive -> anyCriterion (matches livePattern . ownProduction)
-  CondCriteriaNameWallet -> \facts -> matches walletPattern (criteriaText facts)
-  CondCriteriaNamePrs -> \facts -> matches prsPattern (criteriaText facts)
-  CondSecurityClaims -> \facts -> matches securityPattern (criteriaText facts)
+  CondCriteriaNameWallet -> anyCriterion (matches walletPattern)
+  CondCriteriaNamePrs -> anyCriterion (matches prsPattern)
+  CondSecurityClaims -> anyCriterion (matches securityPattern)
   CondAuditMilestone -> auditMilestone
   CondCriteriaCountAdopters -> anyCriterion (matches countAdoptersPattern)
   CondTieredPayment -> \facts -> matches tieredPattern (criteriaText facts <> "\n" <> issueText facts)
@@ -119,7 +119,8 @@ promiseVersionPattern =
 licencePattern :: Regex
 licencePattern =
   regexI
-    ( "\\b(?:Apache(?: Software)?|A?GPL|LGPL|MPL|EPL|EUPL|(?:Public|Business Source) Licen[cs]e|CC[- ]?BY(?:[- ](?:SA|NC|ND))*)(?:[\\s,-]+(?:Licen[cs]e|Version))*"
+    ( "\\b(?:Apache(?: Software)?|A?GPL|LGPL|MPL|EPL|EUPL|(?:Public|Business Source) Licen[cs]e|CC[- ]?BY(?:[- ](?:SA|NC|ND))*)"
+        <> "(?:[\\s,-]+(?:Licen[cs]e|Version))*"
         <> "[\\s,v-]*\\d+(?:\\.\\d+)*(?:-(?:only|or-later))?\\b"
     )
 
@@ -173,17 +174,18 @@ reproduciblePattern =
 networkPattern :: Regex
 networkPattern =
   regexI
-    ( "\\b(localnet|devnet|testnet|mainnet|cn-quickstart|(?:canton|daml|dpm) sandbox|on-?ledger"
+    ( "\\b(local ?net|devnet|testnet|mainnet|cn-quickstart|(?:canton|daml|dpm) sandbox|on-?ledger"
         <> "|ledger api|between parties|(?:across|multiple|two|several) participants|end[- ]to[- ]end|e2e|"
         <> ledgerStep
         <> ")\\b"
     )
 
 -- | The delivery is live, on a host, in the criteria's words; deployed
--- to or hosted on LocalNet alone, a participant or validator, a registry
--- or a code host is not, with an adjective before it or none ("on a
--- public GitHub repository"), and neither is code publicly available
--- there or as a package ("a publicly available npm package").
+-- to or hosted on LocalNet alone, a local cluster, a sandbox, Docker, a
+-- participant or validator, a registry or a code host is not, with an
+-- adjective before it or none ("on a public GitHub repository"), and
+-- neither is code publicly available there or as a package ("a publicly
+-- available npm package").
 livePattern :: Regex
 livePattern =
   regexI
@@ -207,7 +209,13 @@ livePattern =
         <> ")"
     )
   where
-    noHost = article <> "(?:" <> localNetAlone <> "|local\\b(?! net\\b)|sandbox|docker|(?:[\\w-]+ )?(?:participants?|validators?)\\b|" <> codeHost <> ")"
+    noHost =
+      article
+        <> "(?:"
+        <> localNetAlone
+        <> "|local\\b(?! net\\b)|(?:(?:canton|daml|dpm) )?sandbox|docker|(?:[\\w-]+ )?(?:participants?|validators?)\\b|"
+        <> codeHost
+        <> ")"
     -- not "LocalNet and DevNet" or "LocalNet/DevNet"
     localNetAlone = "(?:canton )?local ?net(?![\\s,/&]+(?:(?:and|then|to|on)\\s+){0,2}(?:canton )?" <> sharedNetworks <> ")"
     -- a registry, a code host or a package, which may also follow
@@ -259,8 +267,9 @@ countAdoptersPattern =
         <> numeral
         <> "\\+?\\s+"
         <> counted
-        <> "\\s+(?:uses?|using|adopt\\w*|integrat\\w*|run\\w*|deploy\\w*|onboard\\w*|in production"
-        <> "|confirm\\w*|have|has|demonstrat\\w*|evaluat\\w*|tr(?:y|ie[sd]|ying)|(?:giv\\w*|gave) feedback)\\b|"
+        <> "\\s+(?:"
+        <> verbsOfUse
+        <> "|in production|demonstrat\\w*|evaluat\\w*|tr(?:y|ie[sd]|ying)|(?:giv\\w*|gave) feedback)\\b|"
         <> usedByCount
         <> "(?:\\+?\\s+"
         <> counted
@@ -274,7 +283,10 @@ countAdoptersPattern =
 -- | The criteria count two or more apps or validators that use the work,
 -- each with a party ID a reviewer can look up.
 criteriaCountApps :: Facts -> Bool
-criteriaCountApps = anyCriterion (any (any (matches appsPattern)) . allCaptures countAdoptersPattern . replaceAll onePattern "")
+criteriaCountApps = anyCriterion (any (matches appsPattern) . usersCounted)
+  where
+    -- the users the criterion counts, leaving out a count of one
+    usersCounted = concat . allCaptures countAdoptersPattern . replaceAll onePattern ""
 
 -- | A count of one.
 onePattern :: Regex

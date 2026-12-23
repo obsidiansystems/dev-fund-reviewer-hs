@@ -24,6 +24,7 @@ review ev assess =
     , reviewAssess = assess
     , reviewResult = Nothing
     , reviewSandboxNote = Nothing
+    , reviewLogs = []
     , reviewBoard = Nothing
     , reviewDailyRuns = 1
     }

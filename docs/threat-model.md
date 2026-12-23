@@ -4,7 +4,7 @@ Milestone 1 of the proposal says: "The Security SIG has reviewed the workflow." 
 
 FTP wrote the threat model of the prototype. This one follows its structure and its numbering of attack paths (T1 to T30), checked against the Haskell code. Where this version does less than the prototype did, the path says so.
 
-**Nothing here has run against real systems yet.** The GitHub App, its environments, the Fund's installation of the workflows and Obsidian's test host are not set up, and the sandbox has not run under Docker and gVisor. Where this page describes them, it describes what the code and templates do. `TODO.md` lists what is known to be missing.
+**Nothing here has run in the Fund's repository or on Obsidian's test host yet.** The GitHub App, its environments, the Fund's installation of the workflows and Obsidian's test host are not set up. In a test repository the review workflow has run in the mode `measure`, which skips the jobs that write, and a test host on a test machine has run its builds and tests in the sandbox, without a LocalNet. Where this page describes the rest, it describes what the code and templates do. `TODO.md` lists what is known to be missing.
 
 ## In short
 
@@ -64,7 +64,7 @@ Every job that runs bot code first checks that `REVIEWER_SHA` is a full commit S
 | `classify` | none | `contents: read`, `issues: read` | no | no | no | `dfreview route` | a decision as job outputs |
 | `dispatch` | none | `actions: write` | no | no | no | no (`gh`, `jq`) | dispatches of `dfreview-review.yml` |
 | `ack` | `dfreview-write` | none | `issues: write` | no | no | the writer only | one reaction |
-| `start` | none | `contents: read`, `issues: read` | no | no | no | `dfreview start` | `start.json` |
+| `start` | none | `contents: read`, `issues: read`, `actions: read` | no | no | no | `dfreview start` | `start.json` |
 | `start-write` | `dfreview-write` | none | `issues: write` | no | no | the writer only | the status line and reaction from `start.json` |
 | `checks` | none | `contents: read`, `issues: read` | no | no | no | `dfreview collect` | `checks.json` |
 | `evidence`, `investigate`, `assess` | `dfreview-model` | read scopes | no | yes | no | `dfreview evidence` etc. | their artifacts |
@@ -79,7 +79,7 @@ Data moves between jobs as artifacts. Any job of a run can replace another job's
 
 From the outside in:
 
-1. **The service,** `dfreview-host` (`Host.Server`). It takes a plan with a GitHub OIDC token, which it checks before it reads the plan (`Host.Oidc`), and returns a result signed with the host's Ed25519 key (`Sandbox.Signing`). It holds no GitHub or model credential. The key is read and checked when the service starts (`Host.Config.readHostConfig`), and the key file must not be readable by group or others.
+1. **The service,** `dfreview-host` (`Host.Server`). It takes a plan with a GitHub OIDC token. The token names the SHA-256 of the request's body, so the host first reads and parses the body, and refuses one larger than 8 MiB. Nothing of the plan is stored or run before the token passes (`Host.Routes`, `Host.Oidc`). The host returns a result signed with its Ed25519 key (`Sandbox.Signing`). It holds no GitHub or model credential. The key is read and checked when the service starts (`Host.Config.readHostConfig`), and the key file must not be readable by group or others.
 2. **The orchestrator,** the same program, running as root. It calls `docker` with argument lists and never through a shell on the host (`Sandbox.Docker`, `Dfreview.Process`).
 3. **The session's disk:** one file system of `diskGiB` per session (`Sandbox.Disk`).
 4. **The session proxy:** Squid under gVisor, as user 65534, with a read-only root, on the egress network and the session's internal network (`Sandbox.Proxy`).
@@ -93,21 +93,21 @@ From the outside in:
 **T1. A stranger starts paid runs, or takes the place of the grantee's report.**
 - Mitigation: a run starts only for someone in the milestone's grantee set or a listed reviewer. A report by anyone else starts nothing and gets a status line saying the account is not linked to the grant. `/verify` and the label start nothing when anyone else uses them. The lists are read from the Fund repository's default branch only. The author of the proposal PR and its commit authors become grantees only once the PR is merged.
 - Where: `Trigger.decide`, `Trigger.Decision`; `Checks.Report.pickReport`; `Grantees.granteeSet`; `People.loadFundLists`.
-- Left: a listed reviewer can link any account that posted a report on the issue (`/verify @login`).
+- Left: a listed reviewer can link any account that is neither a listed reviewer, the champion nor a grantee, and whose report on the issue the review would then read (`/verify @login`); two accounts named in one command, each tested alone, can both be linked while the review reads the report of only one.
 
 **T2. A grantee runs up cost or uses up a milestone's runs.**
 - Mitigation: three charged runs per milestone issue per UTC day, report edits included, and thirty reviews per UTC day on all issues together (`config/limits.json`). The start of a review counts the reviews dispatched before it today from GitHub's list of the workflow's runs, and does not go on past the limit; when the list cannot be read, the limit is taken as reached. Each review has a 120-minute deadline and a USD 15 model cap. Only one review runs per issue at a time.
-- Where: `Trigger.Decision.admit`; `Trigger.History`, `Job.Start.withinDailyLimit`; `State`; `Agent.Budget`, `Agent.Loop.runPass`.
-- Left: every dispatched run counts against the daily limit, also one that its start then refused, so someone who can make the router dispatch runs can use the day's reviews up. The router dispatches only for the grantee set and listed reviewers. A measurement is not counted. There is no monthly limit (question 24).
+- Where: `Trigger.Decision.admit`; `Trigger.History`, `Job.Start.withinDailyLimits`; `State`; `Agent.Budget`, `Agent.Loop.runPass`.
+- Left: every dispatched run counts against the daily limit, also one that its start then refused, so someone who can make the router dispatch runs can use the day's reviews up. The router dispatches only for the grantee set and listed reviewers. A measurement counts too, but is not held to the limit. No monthly limit stops a review (question 24).
 
 **T3. The bot triggers itself or another workflow.**
 - Mitigation: events from bot accounts start nothing, in the `if:` of `classify` and again in `Trigger.decide`. The bot comment's first line is always the marker `<!-- dev-fund-reviewer -->`, so it never starts with a command another bot reads. The cc comment starts with "cc". The posting policy and the writer both check this.
 - Where: `Trigger.decide`; `State.withState`; `Post.Policy.checkPublish`; `Write.Check.checkComment`, `checkCc`.
 
 **T4. Someone forges or edits the bot's state.**
-- Mitigation: the state is read only from the oldest comment by the App's login that starts with the marker, and only when its line parses and names the issue.
-- Where: `State.findBotComment`, `State.readState`.
-- Left: people with write access can edit the bot comment and keep the line valid, for example to reset the run count. They can already start uncharged manual runs. Unlike the prototype, the start does not rebuild the run count from the run history when the state cannot be used.
+- Mitigation: the state is read only from the oldest comment by the App's login that starts with the marker, and only when its line parses and names the issue. When the state cannot be used, the start rebuilds the issue's run count from the run history; when that cannot be read either, no review starts.
+- Where: `State.findBotComment`, `State.readState`; `Trigger.History.rebuiltState`, `Job.Start.withinDailyLimits`.
+- Left: people with write access can edit the bot comment and keep the line valid, or delete the comment, for example to reset the run count. They can already start uncharged manual runs. A rebuilt state holds only the runs: a listed reviewer has to link accounts again, the daily pass can review an unchanged report once more, and the bot can tag the same people again.
 
 **T5. Text from an event reaches a shell.**
 - Mitigation: event text reaches scripts only through environment variables, never through a `${{ }}` expression in a `run:` script. The review workflow checks every input's shape before using it (issue and comment ids are numbers, the cutoff is an ISO time, the starter is a GitHub login), and takes the trigger and starter from the inputs only when `github-actions[bot]` dispatched the run.
@@ -152,10 +152,10 @@ From the outside in:
 **T13. Hidden text steers the model.**
 - Mitigation: the model has no write tool, no shell and no secret. Every text that the team, the code, a log or the web controls reaches the model inside a `<data>` block. HTML comments and invisible characters are removed, and any `<data` or `</data` in the text is escaped so that it cannot close the block. `read_page` opens only https addresses that appear whole in the issue, the proposal, the report or a page already read, and never another issue, pull request or discussion of the Fund's repository. Builds and tests are fixed templates with checked arguments. Code checks every claim, and checks every verdict against the rules for the standing of its claims. The bot's sentences must pass a wording check that refuses links, mentions, quality words and recommendations, and the words an absence claim names, when they have a blank, must hold no recommendation and no letter of another alphabet.
 - Where: `Agent.Tools.Read.dataBlock`, `pageRefusal`; `Markdown.visible`; `Sandbox.Templates`; `Verify.Claims.verifyClaim`; `Verify.Verdicts.checkVerdict`; `Verify.Wording.checkSentence`, `checkPhrase`; the prompts.
-- Left: injected text can still make the bot miss something, pick a true but weak fact, or word a reason within the rules so that it misleads. The wording check is a list of words and phrases. It reads full-width and accented letters as plain ones and refuses a sentence with a letter of another alphabet, so a look-alike letter does not hide a word; a digit in place of a letter ("appr0ve") still does. The wording check can also refuse a plain sentence that has the shape of an order, such as one that quotes a merge commit's subject, and the model then words it another way.
+- Left: injected text can still make the bot miss something, pick a true but weak fact, or word a reason within the rules so that it misleads. It can also pick words to quote that recommend a decision: the fold `What the sources say` gives a source's own words beside that source, and the wording check does not hold them. The wording check is a list of words and phrases. It reads full-width and accented letters as plain ones and refuses a sentence with a letter of another alphabet, so a look-alike letter does not hide a word; a digit in place of a letter ("appr0ve") still does. The wording check can also refuse a plain sentence that has the shape of an order, such as one that quotes a merge commit's subject, and the model then words it another way.
 
 **T14. A grantee makes weak evidence look strong.**
-- Mitigation: every claim records whose word its source is (`Independent`, `Harness`, `Grantee`, `Web`) and what it can support (`Observed`, `Failed`, `Stated`, `Unverifiable`). The report, pages the team controls and lines a test prints are the grantee's word, and only an `Observed` fact can support Met. A delivered commit must be shown, by a time GitHub records, to predate the report; otherwise facts read at that commit are `Stated`. A tag with no release is `Stated` as well: GitHub's list of tags gives no time for it. A run supports Met only when it passed with at least one counted test, or when it was a build and the build passed.
+- Mitigation: every claim records whose word its source is (`Independent`, `Harness`, `Grantee`, `Web`) and what it can support (`Observed`, `Failed`, `Stated`, `Unverifiable`). The report, pages the team controls and lines a test prints are the grantee's word, and only an `Observed` fact can support Met. A delivered commit must be shown, by a time GitHub records, to predate the report; otherwise facts read at that commit are `Stated`. A delivered repository's tag with no release is `Stated` as well: GitHub's list of tags gives no time for it. A run supports Met only when it passed with at least one counted test, or when it was a build and the build passed. A known third party's raw file on GitHub is just a page.
 - Where: `Types.Claim`; `Verify.Claims.*`; `Checks.Delivered` (`targetBeforeReport`); `Verify.Claims.Runs`.
 - Left: test counts are read from the log, which the team's code writes, so a suite that prints a passing summary looks like a passing run.
 
@@ -165,7 +165,7 @@ From the outside in:
 - Left: a true source can still support a reason more weakly than the reason suggests.
 
 **T16. The posted comment links, tags or formats what it should not.**
-- Mitigation: every string from a submission or the model goes through `plain`, which removes hidden characters, escapes Markdown and HTML, and breaks mentions. A link is made only for an address that the second read confirmed; every other address is shown as code. `Post.Policy.linkProblems` parses the finished comment as GitHub would and fails the job if it links anything else. The main comment mentions nobody. Only the cc comment tags anyone: at most three people, and never a grantee. The writer checks the comment again with its own reader, which also counts a mention that follows a stray backtick.
+- Mitigation: every string from a submission or the model goes through `plain`, which removes hidden characters, escapes Markdown and HTML, and breaks mentions. A link is made only for an address that the second read confirmed and for the page of the review's own run; every other address is shown as code or as text that GitHub does not link. `Post.Policy.linkProblems` parses the finished comment as GitHub would and fails the job if it links anything else. The main comment mentions nobody. Only the cc comment tags anyone: at most three people, and never a grantee. The writer checks the comment again with its own reader, which also counts a mention that follows a stray backtick.
 - Where: `Post.Escape`; `Post.Render.*`; `Post.Policy`; `Write.Check`.
 - Left: a confirmed link can still point at a page the team controls.
 
@@ -185,9 +185,9 @@ From the outside in:
 - Left: the quality of verdicts, which the held-out evaluation and the reviewers' `/wrong` marks measure.
 
 **T20. The bot's own teams bias the measurement or Milestone 3.**
-- Mitigation: a `/wrong` mark counts only when a listed reviewer outside both teams and outside the grant makes it. Measurement runs post nothing and never write to the board. The exclusion ledger keeps held-out issues out of the draw, and `dfreview eval guard`, run in CI, fails when a held-out number appears in the prompts, knowledge, criteria or config. The grader records their own verdict before seeing the bot's.
-- Where: `Marks.summarize`; `Eval.Ledger`, `Eval.Draw`, `Eval.Guard`; `Eval.Sheet`; `.github/workflows/ci.yml`.
-- Left: the guard sees numbers only. A lesson from a held-out issue that is written down without its number is covered by a rule in `eval/METHOD.md` instead.
+- Mitigation: a `/wrong` mark counts only when a listed reviewer outside both teams and outside the grant makes it. Measurement runs post nothing and never write to the board. The exclusion ledger keeps held-out issues out of the draw, and `dfreview eval guard`, run in CI, fails when a held-out number appears in the prompts, knowledge, criteria or config. The grader records their own verdict before seeing the bot's. The Milestone 1 measurement counts neither team's milestones nor a run that names nobody or whose starter the Fund's lists make staff of either team, except this grant's own review.
+- Where: `Marks.summarize`; `Eval.Ledger`, `Eval.Draw`, `Eval.Guard`; `Eval.Sheet`; `Eval.Composition`; `.github/workflows/ci.yml`.
+- Left: the guard sees numbers only. A lesson from a held-out issue that is written down without its number is covered by a rule in `eval/METHOD.md` instead. A local run's starter is the `--actor` it names, and a team member whom the Fund's lists leave out is not seen as staff.
 
 ### The test host
 

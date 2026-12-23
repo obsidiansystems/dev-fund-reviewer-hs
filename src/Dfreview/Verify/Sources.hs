@@ -9,14 +9,21 @@ module Dfreview.Verify.Sources
   , Release (..)
   , Facts (..)
   , liveSources
+  , keptLogs
+  , sourcesAsOf
+  , fundThread
+  , isScanPath
   ) where
 
 import Control.Exception (IOException, try)
+import Control.Monad (filterM)
 import Data.Aeson (FromJSON (..), Value, eitherDecodeStrict', withObject, (.!=), (.:), (.:?))
 import Data.ByteString qualified as BS
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -26,14 +33,13 @@ import Dfreview.GitHub (GitHub, describeError, ghGetAll)
 import Dfreview.Http (Http, Response (..), httpGet)
 import Dfreview.Json (sha256Hex)
 import Dfreview.Page (pageText)
-import Dfreview.Regex (Regex, matches, regex)
+import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Registry (Published, versionHistory)
 import Dfreview.Types.Check (Check)
 import Dfreview.Types.Claim (Ecosystem)
 import Dfreview.Types.Milestone (Context, contextTargets)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..))
 import Dfreview.Workspace (Hit, openWorkspace, workspaceFiles, workspaceRead, workspaceSearch)
-import System.Directory (doesFileExist)
 import System.Environment (lookupEnv)
 import System.FilePath (takeFileName, (</>))
 
@@ -56,8 +62,8 @@ data Sources = Sources
   -- ^ A text file of a delivered repository.
   , sourceSearch :: Text -> Text -> IO [Hit]
   -- ^ The lines of a delivered repository that hold the words.
-  , sourcePage :: Text -> IO (Either Text Text)
-  -- ^ The text a reader sees on a web page.
+  , sourcePage :: Text -> IO (Either Text (Text, Text))
+  -- ^ The address that answered, after redirects, and the text a reader sees on a web page.
   , sourceVersions :: Ecosystem -> Text -> IO (Either Text [Published])
   -- ^ Every version of a package on its registry.
   , sourceReleases :: Text -> IO (Either Text [Release])
@@ -99,15 +105,29 @@ liveSources gh http runFolder facts = do
       , sourceVersions = \eco name -> remember (memoVersions memo) (eco, name) (versionHistory http eco name)
       , sourceReleases = \repo -> remember (memoReleases memo) repo (releaseList gh repo)
       , sourceScan = \path -> remember (memoScans memo) path (scanAnswer http scanUrl path)
-      , sourceLog = \name -> remember (memoLogs memo) name (logAnswer runFolder facts name)
+      , sourceLog = \name -> remember (memoLogs memo) name (logAnswer runFolder (factsRuns facts) name)
       }
+
+-- | The sources of a review with this cutoff, if it has one. Under a
+-- cutoff no thread of the Fund's is read: its page shows what came later.
+sourcesAsOf :: Maybe UTCTime -> Sources -> Sources
+sourcesAsOf cutoff sources = sources{sourcePage = page}
+  where
+    page url
+      | isJust cutoff && matches fundThread url = pure (Left "it is a page of the Fund's repository, which shows what was written after the cutoff")
+      | otherwise = sourcePage sources url
+
+-- | The page of an issue, a pull request or a discussion of the Fund's
+-- repository, with its number.
+fundThread :: Regex
+fundThread = regexI "^https://(?:www\\.)?github\\.com/canton-foundation/canton-dev-fund/(?:issues|pull|discussions)/(\\d+)"
 
 -- | One 'IORef' per kind of answer, so that a record's fields keep their
 -- own types. A key is what the answer depends on.
 data Memo = Memo
   { memoFilesOf :: IORef (Map (Text, FilePath) (Maybe Text))
   , memoSearches :: IORef (Map (Text, Text) [Hit])
-  , memoPages :: IORef (Map Text (Either Text Text))
+  , memoPages :: IORef (Map Text (Either Text (Text, Text)))
   , memoVersions :: IORef (Map (Ecosystem, Text) (Either Text [Published]))
   , memoReleases :: IORef (Map Text (Either Text [Release]))
   , memoScans :: IORef (Map Text (Either Text Value))
@@ -185,16 +205,20 @@ releaseList gh repo = do
 
 -- Scan -------------------------------------------------------------------
 
--- | The paths the bot may ask Scan for: a versioned API path of at most
--- 300 characters, and no step back up the tree.
+-- | Whether the bot may ask Scan for a path: a versioned API path of at
+-- most 300 characters, and no step back up the tree.
+isScanPath :: Text -> Bool
+isScanPath path = T.length path <= 300 && matches scanPath path && not (".." `T.isInfixOf` path)
+
+-- | One line of plain characters and percent codes. No code stands for a
+-- dot or a percent sign, so that no step up the tree is hidden in one.
 scanPath :: Regex
-scanPath = regex "^/v[0-9]/[\\w\\-./:%]{1,300}$"
+scanPath = regex "\\A/v[0-9]/(?:[A-Za-z0-9_./:-]|%(?!2[5Ee])[0-9A-Fa-f]{2})+\\z"
 
 -- | One GET of a Scan answer, as JSON.
 scanAnswer :: Http -> Maybe Text -> Text -> IO (Either Text Value)
 scanAnswer http base path
-  | not (matches scanPath path) || ".." `T.isInfixOf` path =
-      pure (Left ("a Scan path looks like /v1/... and does not step back up the tree: " <> path))
+  | not (isScanPath path) = pure (Left ("a Scan path looks like /v1/... and does not step back up the tree: " <> path))
   | otherwise = case base of
       Nothing -> pure (Left "Scan is not configured for this review")
       Just url -> do
@@ -210,26 +234,31 @@ scanAnswer http base path
 
 -- Logs -------------------------------------------------------------------
 
+-- | The names of the runs' logs that the run folder holds with the sha256
+-- the host signed. In GitHub Actions the folder has them from the artifact
+-- @dfreview-sandbox@, which keeps only the logs the sandbox job could
+-- fetch with that sha256.
+keptLogs :: FilePath -> [RunRecord] -> IO [Text]
+keptLogs runFolder runs = map logName <$> filterM (fmap isJust . signedLog runFolder) (mapMaybe recordLog runs)
+
 -- | The bytes of a run's log, when a run record names that log and the
 -- file has the sha256 the host signed for it.
-logAnswer :: FilePath -> Facts -> Text -> IO (Maybe Text)
-logAnswer runFolder facts name = case namedLogs of
-  [] -> pure Nothing
-  logFile : _ -> do
-    let fileName = T.unpack name
-        path = runFolder </> "logs" </> fileName
-    if takeFileName fileName /= fileName || fileName `elem` [".", ".."]
-      then pure Nothing
-      else do
-        present <- doesFileExist path
-        if not present
-          then pure Nothing
-          else do
-            outcome <- try (BS.readFile path) :: IO (Either IOException BS.ByteString)
-            pure $ case outcome of
-              Left (_ :: IOException) -> Nothing
-              Right bytes
-                | sha256Hex bytes == logSha256 logFile -> Just (TE.decodeUtf8Lenient bytes)
-                | otherwise -> Nothing
+logAnswer :: FilePath -> [RunRecord] -> Text -> IO (Maybe Text)
+logAnswer runFolder runs name =
+  maybe (pure Nothing) (signedLog runFolder) (find ((== name) . logName) (mapMaybe recordLog runs))
+
+-- | The bytes of a log in the run folder, when the file has the sha256 the
+-- host signed for it.
+signedLog :: FilePath -> LogFile -> IO (Maybe Text)
+signedLog runFolder logFile
+  | takeFileName fileName /= fileName || fileName == "." || fileName == ".." = pure Nothing
+  | otherwise = do
+      outcome <- try (BS.readFile path)
+      pure $ case outcome of
+        Left (_ :: IOException) -> Nothing
+        Right bytes
+          | sha256Hex bytes == logSha256 logFile -> Just (TE.decodeUtf8Lenient bytes)
+          | otherwise -> Nothing
   where
-    namedLogs = [lf | record <- factsRuns facts, Just lf <- [recordLog record], logName lf == name]
+    fileName = T.unpack (logName logFile)
+    path = runFolder </> "logs" </> fileName

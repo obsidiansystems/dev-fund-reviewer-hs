@@ -63,8 +63,10 @@ gatesData :: Issue -> [Comment] -> GatesData
 gatesData iss comments =
   GatesData
     { gdIssue = iss
+    , gdBodyEditedAt = Nothing
     , gdAllComments = comments
     , gdFilteredComments = comments
+    , gdReviewers = []
     , gdSpec = emptySpec
     , gdNotes = []
     }
@@ -109,6 +111,11 @@ spec =
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [c])
       cdReportAt cd `shouldBe` at "2026-01-10T00:00:00Z"
 
+    it "holds a report in the issue's body to the body's last edit, not to the issue's last change" $ do
+      let reportAt edited = cdReportAt (collectForChecks limits ["grantee-one"] (gatesData (issue sampleReport) []){gdBodyEditedAt = edited})
+      reportAt (Just (at "2026-01-03T00:00:00Z")) `shouldBe` at "2026-01-03T00:00:00Z"
+      reportAt Nothing `shouldBe` at "2026-01-01T00:00:00Z"
+
     it "does not pick a report from a non-grantee commenter" $ do
       let c = comment 10 "reviewer-one" "2026-01-10T00:00:00Z" sampleReport
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [c])
@@ -126,6 +133,12 @@ spec =
           report' = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [confirmation, report']){gdAllComments = [confirmation, dropped, report']}
       map otherUrl (cdOthers cd) `shouldBe` [commentUrl confirmation]
+
+    it "keeps no comment of the champion or a listed reviewer, who confirm no adoption" $ do
+      let question = comment 8 "Reviewer-One" "2026-01-08T00:00:00Z" "Which teams use the SDK?"
+          report' = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
+          cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [question, report']){gdReviewers = ["reviewer-one"]}
+      cdOthers cd `shouldBe` []
 
     it "includes the report body in the concatenated report text" $ do
       let c = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport

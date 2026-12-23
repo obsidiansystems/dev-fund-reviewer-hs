@@ -1,12 +1,17 @@
--- | "Dfreview.GitHub": which requests are sent again. The loop that sends
--- a request again is scripted here: each try gets the next answer of the
+-- | "Dfreview.GitHub": which requests are sent again, and what an answer
+-- gives: its value, or the words for its error. The loop that sends a
+-- request again is scripted here: each try gets the next answer of the
 -- script, and is sent at once, with no wait and no network.
 module Dfreview.GitHubSpec (spec) where
 
 import Control.Exception (AsyncException (..), SomeException, throwIO, toException)
 import Control.Monad (forM_)
+import Data.Aeson (Value (..), encode, object, (.=))
+import Data.ByteString.Lazy (ByteString)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
-import Dfreview.GitHub (graphqlWaits, retrying)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.GitHub (GhError, GitHub (..), GraphqlAnswer (..), describeError, ghGet, graphqlWaits, readAnswer, retrying)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec
 
@@ -94,6 +99,73 @@ spec = do
       graphqlWaits "{ viewer { login } }" `shouldBe` [2, 4, 8, 16]
       graphqlWaits "\n  { viewer { login } }" `shouldBe` [2, 4, 8, 16]
       graphqlWaits "\n  mutation { updateProjectV2ItemFieldValue }" `shouldBe` []
+
+  describe "ghGet" $
+    it "says of a read that could not be made the reason alone, not the request" $ do
+      -- this client has no TLS, so the read fails before anything is sent
+      manager <- Client.newManager Client.defaultManagerSettings
+      answer <- ghGet GitHub{gitHubManager = manager, gitHubToken = Nothing} "repos/acme/widget"
+      wordsOf answer `shouldBe` Just "the read from GitHub failed: TlsNotSupported"
+
+  describe "readAnswer" $ do
+    it "names a refused request by its status and GitHub's message" $
+      wordsOf (readAnswer 403 "{\"message\": \"Resource not accessible by integration\", \"documentation_url\": \"https://docs.github.com/rest\", \"status\": \"403\"}")
+        `shouldBe` Just "GitHub answered 403: Resource not accessible by integration"
+
+    it "gives GitHub's message without the full stop at its end, since the sentence that quotes it has its own" $
+      wordsOf (readAnswer 403 "{\"message\": \"You have exceeded a secondary rate limit. Please wait a few minutes before you try again.\"}")
+        `shouldBe` Just "GitHub answered 403: You have exceeded a secondary rate limit. Please wait a few minutes before you try again"
+
+    it "adds the messages of the errors below GitHub's message, which say why a write was refused" $
+      wordsOf (readAnswer 422 "{\"message\": \"Validation Failed\", \"errors\": [{\"resource\": \"IssueComment\", \"code\": \"unprocessable\", \"field\": \"data\", \"message\": \"Body is too long (maximum is 65536 characters)\"}]}")
+        `shouldBe` Just "GitHub answered 422: Validation Failed: Body is too long (maximum is 65536 characters)"
+
+    it "gives GitHub's message alone when the error below it has none" $
+      wordsOf (readAnswer 422 "{\"message\": \"Validation Failed\", \"errors\": [{\"resource\": \"Label\", \"code\": \"already_exists\", \"field\": \"name\"}]}")
+        `shouldBe` Just "GitHub answered 422: Validation Failed"
+
+    it "keeps the message of one error below GitHub's message when another has none" $
+      wordsOf (readAnswer 422 "{\"message\": \"Validation Failed\", \"errors\": [{\"resource\": \"IssueComment\", \"code\": \"missing_field\", \"field\": \"body\"}, {\"resource\": \"IssueComment\", \"code\": \"unprocessable\", \"field\": \"data\", \"message\": \"Body is too long (maximum is 65536 characters)\"}]}")
+        `shouldBe` Just "GitHub answered 422: Validation Failed: Body is too long (maximum is 65536 characters)"
+
+    it "names an answer without a message, such as the page of a gateway, by its status alone" $
+      forM_ ["<html><body><h1>502 Bad Gateway</h1></body></html>", "{}", ""] $ \body ->
+        wordsOf (readAnswer 502 body) `shouldBe` Just "GitHub answered 502"
+
+    it "cuts GitHub's words at 200 characters" $
+      wordsOf (readAnswer 403 (encode (object ["message" .= T.replicate 201 "a"])))
+        `shouldBe` Just ("GitHub answered 403: " <> T.replicate 200 "a")
+
+    it "says of a 404 or a 410 that GitHub does not have it or does not show it, whatever its message" $
+      forM_ [404, 410] $ \code ->
+        wordsOf (readAnswer code "{\"message\": \"Not Found\"}") `shouldBe` Just "GitHub does not have it, or does not show it to the bot"
+
+    it "gives null for a success without a body" $
+      readAnswer 204 "" `shouldBe` Right Null
+
+    it "says that the read failed when a success is not JSON" $
+      wordsOf (readAnswer 200 "<html></html>") `shouldSatisfy` maybe False (T.isPrefixOf "the read from GitHub failed: ")
+
+  describe "GraphqlAnswer" $ do
+    it "names each error of a GraphQL answer by its type, if it has one, and its message" $
+      wordsOf (graphqlOf "{\"data\": null, \"errors\": [{\"type\": \"NOT_FOUND\", \"message\": \"Could not resolve to an Organization with the login of 'acme'.\"}, {\"message\": \"Something went wrong\"}]}")
+        `shouldBe` Just "the read from GitHub failed: GraphQL: NOT_FOUND: Could not resolve to an Organization with the login of 'acme'; Something went wrong"
+
+    it "cuts the errors' words at 300 characters, and keeps the type, which stands first" $
+      wordsOf (graphqlOf (encode (object ["errors" .= [object ["type" .= ("NOT_FOUND" :: Text), "message" .= T.replicate 300 "a"]]])))
+        `shouldBe` Just ("the read from GitHub failed: GraphQL: NOT_FOUND: " <> T.replicate 289 "a")
+
+    it "gives the data of an answer without errors, whether their list is left out or empty" $
+      forM_ ["{\"data\": {\"organization\": null}}", "{\"data\": {\"organization\": null}, \"errors\": []}"] $ \body ->
+        graphqlOf body `shouldBe` Right (object ["organization" .= Null])
+
+-- | The words for the error an answer gives, 'Nothing' when it gives none.
+wordsOf :: Either GhError Value -> Maybe Text
+wordsOf = either (Just . describeError) (const Nothing)
+
+-- | What a GraphQL answer with this body gives: its data, or the error.
+graphqlOf :: ByteString -> Either GhError Value
+graphqlOf body = readAnswer 200 body >>= graphqlAnswer
 
 -- | A request whose tries get these answers in turn, and the number of
 -- times it was sent.
