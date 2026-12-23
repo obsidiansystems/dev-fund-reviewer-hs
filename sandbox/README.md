@@ -93,4 +93,4 @@ Before any run, two containers of the run image run on the run network under gVi
 
 A run on LocalNet then gets a read-only folder at `/dfr/localnet` with `localnet.env` (the endpoints, the party ids and the tokens) and `forwarders.sh`. Its command starts the forwarders and exports the variables first. gVisor keeps loopback inside each sandbox, so `localhost:3901` reaches LocalNet only because a forwarder in the run's own container listens there.
 
-**None of this has been run on a real host yet.** The pure parts have unit tests: the firewall rules, the reading of `iptables` output, the slice limits, the pins, and every Docker command line. The commands themselves need a first run on a test machine. See `TODO.md` in the repository root.
+**Nothing in this section has been run on a real host yet.** The pure parts have unit tests: the pins, the reading of what `probe.sh` and `provision.sh` print, and every Docker command line. The LocalNet commands need a first run on a test machine. See `TODO.md` in the repository root.

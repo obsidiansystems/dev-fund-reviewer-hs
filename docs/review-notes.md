@@ -41,7 +41,7 @@ None of this has run in a container. The commands are tested only as text.
 
 ## The host commands
 
-`Host.Admin.*` replaces the shell scripts. `EgressSpec` runs `apply`, `remove`, `inputDropUp` and `inputDropDown` against stand-in `iptables` and `docker` scripts, which shows that the chains end up right. Nothing else there has run as root. The parts most worth a careful read are `Daemon.editDaemonJson` (it edits Docker's settings), `Disk` (it mounts and unmounts as root) and `Iptables.inputDrop` (its reading of the filter table is a security judgement).
+`Host.Admin.*` replaces the shell scripts. `EgressSpec` runs `apply`, `remove`, `inputDropUp` and `inputDropDown` against stand-in `iptables` and `docker` scripts, which shows that the chains end up right. The commands of the setup steps, `check`, `reap` and `cleanup all` have run as root on a new machine, without LocalNet. The parts most worth a careful read are `Daemon.editDaemonJson` (it edits Docker's settings), `Disk` (it mounts and unmounts as root) and `Iptables.inputDrop` (its reading of the filter table is a security judgement).
 
 ## Threat model and container log limit
 
