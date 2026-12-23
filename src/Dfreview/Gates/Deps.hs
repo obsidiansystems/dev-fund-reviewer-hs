@@ -43,7 +43,7 @@ import Dfreview.Gates.Deps.Types
   )
 import Dfreview.Text (day, plural, sentenceList)
 import Dfreview.Types.Gate (GateLink (..), GateResult (..), Level (..), unknownGate)
-import Dfreview.Types.Milestone (Proposal (..))
+import Dfreview.Types.Milestone (Proposal (..), ReportComment)
 
 -- The checks ---------------------------------------------------------------
 
@@ -155,9 +155,9 @@ checkBlockedBy answer = case answer of
 -- | Linked PRs: one the milestone's criteria link, or one on a line about
 -- merging, is a dependency; an unmerged dependency flags, one the bot
 -- could not read leaves the check unknown, and more than the cap of links
--- does too.
-checkLinkedPrs :: DepsSettings -> Bool -> Either Text [LinkedPr] -> CheckOutcome
-checkLinkedPrs _settings sectionRead answer = case answer of
+-- does too. With no dependency the sentence says where one was looked for.
+checkLinkedPrs :: [ReportComment] -> Bool -> Either Text [LinkedPr] -> CheckOutcome
+checkLinkedPrs reports sectionRead answer = case answer of
   Left why -> unknown ("The linked PRs could not be read: " <> why <> ".")
   Right linked ->
     let dependencies = [p | p <- linked, isDependency p]
@@ -174,7 +174,7 @@ checkLinkedPrs _settings sectionRead answer = case answer of
                   <> "."
               ]
           | not (null unread) = ["The bot could not read a PR this milestone depends on."]
-          | null dependencies = ["No PR outside the Fund repository is linked."]
+          | null dependencies = [noDependency]
           | otherwise = ["Every PR this milestone depends on is merged."]
         links = [gateLink (linkedPrUrl p) "linked PR" | p <- unmerged]
      in checkOutcome level sentences links
@@ -183,6 +183,11 @@ checkLinkedPrs _settings sectionRead answer = case answer of
     -- cannot tell which the milestone needs.
     isDependency p =
       (sectionRead && (linkedPrInCriteria p || linkedPrOnCriterionLine p)) || not sectionRead
+    noDependency
+      | null reports =
+          "No line about merging in the criteria links a PR this milestone depends on, and no delivery report was read."
+      | otherwise =
+          "No line about merging in the criteria or the delivery report links a PR this milestone depends on."
 
 -- The gate ---------------------------------------------------------------
 
@@ -198,7 +203,7 @@ runChecks settings facts = map outcome (dedupe (depsChecks settings))
       "prior-milestones" -> Just (checkPriorMilestones settings (depsFactPriors facts))
       "blocked-by" -> Just (checkBlockedBy (depsFactBlockers facts))
       "linked-prs" ->
-        Just (checkLinkedPrs settings (sectionReadOf facts) (Right (concatMap sndOf (depsFactLinked facts))))
+        Just (checkLinkedPrs (depsFactReports facts) (sectionReadOf facts) (Right (concatMap sndOf (depsFactLinked facts))))
       _ -> Nothing
     sndOf (_, Right prs) = prs
     sndOf (_, Left _) = []

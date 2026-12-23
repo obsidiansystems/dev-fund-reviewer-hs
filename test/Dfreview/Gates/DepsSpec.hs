@@ -28,7 +28,7 @@ import Dfreview.Gates.Deps.Types
 import Dfreview.GitHub (Issue (..))
 import Dfreview.Regex (Regex, compileRegex)
 import Dfreview.Types.Gate (Level (..))
-import Dfreview.Types.Milestone (Proposal (..))
+import Dfreview.Types.Milestone (Proposal (..), ReportComment (..))
 import Test.Hspec (Spec, describe, it, runIO, shouldBe)
 
 spec :: Spec
@@ -77,13 +77,21 @@ spec = do
 
   describe "checkLinkedPrs" $ do
     it "flags an unmerged PR the criteria link" $ do
-      checkLevel (checkLinkedPrs settings True (Right [openLinked True])) `shouldBe` GateFlag
+      checkLevel (checkLinkedPrs [] True (Right [openLinked True])) `shouldBe` GateFlag
     it "passes when every linked dependency is merged" $ do
-      checkLevel (checkLinkedPrs settings True (Right [mergedLinked True])) `shouldBe` GatePass
+      checkLevel (checkLinkedPrs [] True (Right [mergedLinked True])) `shouldBe` GatePass
     it "is unknown when a dependency could not be read" $ do
-      checkLevel (checkLinkedPrs settings True (Right [unreadLinked True])) `shouldBe` GateUnknown
+      checkLevel (checkLinkedPrs [] True (Right [unreadLinked True])) `shouldBe` GateUnknown
     it "counts a PR the report cites as a dependency when no section was read" $ do
-      checkLevel (checkLinkedPrs settings False (Right [mergedLinked False])) `shouldBe` GatePass
+      checkLevel (checkLinkedPrs [report] False (Right [openLinked False])) `shouldBe` GateFlag
+    it "passes a PR that is linked on no line about merging, and says which lines it went by" $ do
+      let outcome = checkLinkedPrs [report] True (Right [openLinked False])
+       in do
+            checkLevel outcome `shouldBe` GatePass
+            checkSentences outcome `shouldBe` ["No line about merging in the criteria or the delivery report links a PR this milestone depends on."]
+    it "says that it looked only at the criteria when no report was read" $ do
+      checkSentences (checkLinkedPrs [] True (Right []))
+        `shouldBe` ["No line about merging in the criteria links a PR this milestone depends on, and no delivery report was read."]
 
   describe "findPriorRefs" $ do
     it "finds an issue reference and a milestone number, skipping payment lines" $ do
@@ -202,6 +210,17 @@ linked state merged onLine =
     , linkedPrMerged = merged
     , linkedPrInCriteria = onLine
     , linkedPrOnCriterionLine = onLine
+    }
+
+report :: ReportComment
+report =
+  ReportComment
+    { reportId = 7
+    , reportAuthor = "someone"
+    , reportCreatedAt = at "2026-10-01T10:00:00Z"
+    , reportEditedAt = Nothing
+    , reportUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-7"
+    , reportBody = "Delivered."
     }
 
 -- The combined level the gate reports, as decide does.
