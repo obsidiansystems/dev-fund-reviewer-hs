@@ -314,7 +314,7 @@ sampleOutput facts
 testsExplained :: Facts -> Answer
 testsExplained facts
   | not (null said) = Yes (sentenceList said)
-  | otherwise = No "The report does not say what the tests cover or where they run."
+  | otherwise = No "The report links no CI run, gives no count of its tests and names no test file."
   where
     text = allText facts
     said =

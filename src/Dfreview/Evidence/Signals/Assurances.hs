@@ -75,13 +75,17 @@ auditWordsPattern = regexI "\\b(audit\\w*|auditors?)\\b"
 -- the report. Where the criteria count two or more apps or validators,
 -- only party IDs do, and with either comment, code cannot tell: it may be
 -- an adopter's, and the checklist does not count EC-16 as missing then.
+-- With neither, the answer says whether the adopters are named with links.
 adopters :: Facts -> Answer
 adopters facts
   | givesPartyIds text = Yes "party IDs"
   | criteriaCountApps facts =
       if linksComment || othersCommented
         then CannotTell
-        else No "The criteria count apps or validators, and fewer than two party IDs are given for them."
+        else
+          No . T.unwords $
+            "The criteria count apps or validators, and the report does not give a party ID for each."
+              : ["The review found the adopters, with links." | hasLinkedAdopters]
   | hasLinkedAdopters = Yes "the adopters, with links"
   | linksComment = Yes "a link to a comment on an issue"
   | othersCommented = Yes "comments on the issue by other accounts"

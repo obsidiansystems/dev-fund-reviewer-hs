@@ -698,6 +698,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       adopters ["At least 5 Featured Apps use the SDK."] ("Featured Apps using the SDK: [Acme Pay](https://acme.io) (" <> partyOf "acme-pay" <> "), [Beta Wallet](https://beta.example) (" <> partyOf "beta-wallet" <> "), confirmed in https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2")
         `shouldBe` Yes "party IDs"
 
+    it "says beside the missing party IDs whether the adopters are named with links" $ do
+      let counted = adopters ["At least 5 Featured Apps use the SDK."]
+      counted "Five apps use the SDK." `shouldBe` No "The criteria count apps or validators, and the report does not give a party ID for each."
+      counted "Partner feedback: https://acme.io" `shouldBe` noParty
+
     it "takes no party ID given for a payout, and takes two on one line about payments" $ do
       let afterApp later = appsAfterLater ["The app runs as " <> partyOf "acme-pay", later]
       filter ((/= noParty) . afterApp) ["This is the party for the payout:\n\n" <> partyOf "acme", "From now on the payouts go to " <> partyOf "acme-treasury", "The payment goes to " <> partyOf "acme", "Paid to " <> partyOf "acme", "Payable to " <> partyOf "acme"]
@@ -773,7 +778,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
   describe "the signal that the report says where the tests run or what they cover" $
     it "finds a test file the report names by its path, also one under __tests__ or named test_*.py, and not a file with only a part of the word in its path" $
       [signal SignalTestsExplained (factsOf (reviewOf [] ("See `" <> path <> "`.") []) []) | path <- ["src/__tests__/env.ts", "src/test_ledger.py", "src/latest/env.ts"]]
-        `shouldBe` [Yes "test files by name", Yes "test files by name", No "The report does not say what the tests cover or where they run."]
+        `shouldBe` [Yes "test files by name", Yes "test files by name", No "The report links no CI run, gives no count of its tests and names no test file."]
   where
     isYes = \case
       Yes _ -> True
@@ -802,7 +807,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       No why -> quote `T.isInfixOf` why
       _ -> False
     adopters criteria body = signal SignalAdopters (factsOf (reviewOf criteria body []) [])
-    noParty = No "The criteria count apps or validators, and fewer than two party IDs are given for them."
+    noParty = No "The criteria count apps or validators, and the report does not give a party ID for each. The review found the adopters, with links."
     -- the adopters of a report that links two Featured Apps, after these later comments
     appsAfterLater bodies = signal SignalAdopters (factsOf (reviewOf ["At least 5 Featured Apps use the SDK."] "Featured Apps using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []){contextLater = zipWith commentOf [2 ..] bodies} [])
 
