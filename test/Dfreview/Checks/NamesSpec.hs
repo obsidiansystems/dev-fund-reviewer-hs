@@ -56,24 +56,24 @@ spec = do
         `shouldBe` [False, False, True]
   describe "firstReads" $ do
     it "names a file that is no test before a test that holds a name, as one that checks the name is dropped" $
-      firstReads (pure . (`lookup` secretFiles)) (map fst secretFiles) ["CANTON_AUTH_SECRET"]
-        `shouldReturn` [("CANTON_AUTH_SECRET", Just "scripts/mint-token.mjs")]
+      firstReads secretFiles ["CANTON_AUTH_SECRET"]
+        `shouldBe` [("CANTON_AUTH_SECRET", Just "scripts/mint-token.mjs")]
 
     it "names a source file that holds a name before a workflow that holds it in a comment" $
-      firstReads (pure . (`lookup` sdkFiles)) (map fst sdkFiles) ["CANTON_TEST_ENDPOINT"]
-        `shouldReturn` [("CANTON_TEST_ENDPOINT", Just "crates/canton-admin/tests/live.rs")]
+      firstReads sdkFiles ["CANTON_TEST_ENDPOINT"]
+        `shouldBe` [("CANTON_TEST_ENDPOINT", Just "crates/canton-admin/tests/live.rs")]
 
     it "passes over a file that writes a name short beside a read of its longer form, as a skip message does, for a later file that holds it" $
-      firstReads (pure . (`lookup` shortFiles)) (map fst shortFiles) ["CLIENT_ID", "PARTY"]
-        `shouldReturn` [("CLIENT_ID", Just "docker-compose.yml"), ("PARTY", Nothing)]
+      firstReads shortFiles ["CLIENT_ID", "PARTY"]
+        `shouldBe` [("CLIENT_ID", Just "docker-compose.yml"), ("PARTY", Nothing)]
 
     it "names the source file that reads a name before a Dockerfile and a compose file that pass it on, and such a file before a workflow that names it in a comment where no source file holds the name" $
-      firstReads (pure . (`lookup` walletFiles)) (map fst walletFiles) ["WALLET_GATEWAY_URL", "WALLET_PORT"]
-        `shouldReturn` [("WALLET_GATEWAY_URL", Just "packages/dashboard/src/config.ts"), ("WALLET_PORT", Just "docker/docker-compose.yml")]
+      firstReads walletFiles ["WALLET_GATEWAY_URL", "WALLET_PORT"]
+        `shouldBe` [("WALLET_GATEWAY_URL", Just "packages/dashboard/src/config.ts"), ("WALLET_PORT", Just "docker/docker-compose.yml")]
 
-    it "names a file that reads a name and its longer form, and passes over one that cannot be read" $
-      firstReads (pure . (`lookup` [("src/client.ts", "const id = process.env.CANTON_TEST_CLIENT_ID ?? process.env.CLIENT_ID;\n")])) ["src/auth.ts", "src/client.ts"] ["CLIENT_ID"]
-        `shouldReturn` [("CLIENT_ID", Just "src/client.ts")]
+    it "names a file that reads a name and its longer form" $
+      firstReads [("src/client.ts", "const id = process.env.CANTON_TEST_CLIENT_ID ?? process.env.CLIENT_ID;\n")] ["CLIENT_ID"]
+        `shouldBe` [("CLIENT_ID", Just "src/client.ts")]
   describe "undocumented" $
     it "leaves out a name the docs hold, one that ends in a name they ask for, one every program has, and every name where one of the docs could not be read" $
       [filter (undocumented (Just "Run the live suite with `CANTON_TEST_ENDPOINT` set." : others) ["PARTY", "TOKEN_URL"]) ["CANTON_TEST_JSON_ENDPOINT", "COUNTERPARTY", "CANTON_TEST_PARTY", "CANTON_TEST_ENDPOINT", "CI"] | others <- [[], [Nothing]]]

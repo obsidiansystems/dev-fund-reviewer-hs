@@ -5,10 +5,8 @@
 -- searches the delivered files.
 module Dfreview.Checks.Names (Readme (..), settingNames, assignedNames, holdsWord, firstReads, undocumented, namesVerdict, reportVerdict, unreadVerdict, nameChecks) where
 
-import Control.Monad (foldM)
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (find, inits, sort, sortOn)
-import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, isNothing, listToMaybe, maybeToList)
 import Data.Ord (Down (..))
 import Data.Set (Set)
@@ -17,7 +15,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, fileUrl, reportText, unreadRepos)
 import Dfreview.Checks.Paths (containerFile, isCodePath, isReadme, testPath)
-import Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, testSkips, testsVerdict)
+import Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, skippingTests, testsVerdict)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
 import Dfreview.Regex (Regex, allCaptures, literal, matches, regex, regexI)
@@ -237,7 +235,7 @@ docWords =
 -- names, and the names its tests skip or stop early without that neither
 -- the README nor the delivery report gives; unverified where the README
 -- could not be read. Then the settings the report gives a value, against
--- the code of every delivered repository.
+-- the code of every delivered repository. Each file is read once.
 nameChecks :: CheckInput -> IO [Check]
 nameChecks input = do
   perRepo <- sequence [oneTarget target files | (target, Just files) <- trees]
@@ -250,22 +248,20 @@ nameChecks input = do
     asked = projectNames (assignedNames report)
     oneTarget target files = do
       let repo = targetRepo target
-          readPath = workspaceRead (inputWorkspace input) repo
-          code = filter isCodePath files
-      -- the root README, and its text where it could be read
-      readme <- mapM (\path -> (path,) <$> readPath path) (find isReadme files)
-      let names = maybe [] settingNames (snd =<< readme)
-      settings <- firstReads readPath code names
-      hits <- firstReads readPath code asked
-      skips <- testSkips readPath code
-      readmeChecks <- case readme of
-        Just (path, Nothing) -> pure [(check rules "MS-NAMES" Unverified repo (T.pack path <> " could not be read, so its settings and those the tests need were not checked.")){checkUrl = Just (fileUrl target path Nothing)}]
-        Just (path, Just text) | any (isNothing . snd) settings -> do
-          envReads <- concat <$> mapM (fmap (maybe [] (projectNames . envNames)) . readPath) code
-          pure (unreadVerdict rules target (Readme path text) envReads settings)
-        _ -> pure (namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings])
-      let needed = undocumented (Just report : map snd (maybeToList readme)) (unheld settings <> unheld hits) . skipName
-      pure (readmeChecks <> testsVerdict rules target (filter needed skips), [(name, (\path -> T.pack path <> " of " <> repo) <$> found) | (name, found) <- hits])
+          -- a file with its text, or without where it could not be read
+          withText path = (path,) <$> workspaceRead (inputWorkspace input) repo path
+      readme <- mapM withText (find isReadme files)
+      codeFiles <- mapM withText (filter isCodePath files)
+      let code = [(path, text) | (path, Just text) <- codeFiles]
+          settings = firstReads code (maybe [] settingNames (snd =<< readme))
+          hits = firstReads code asked
+          readmeChecks = case readme of
+            Just (path, Nothing) -> [(check rules "MS-NAMES" Unverified repo (T.pack path <> " could not be read, so its settings and those the tests need were not checked.")){checkUrl = Just (fileUrl target path Nothing)}]
+            Just (path, Just text) | any (isNothing . snd) settings -> unreadVerdict rules target (Readme path text) (concatMap (projectNames . envNames . snd) code) settings
+            _ -> namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings]
+          needed = undocumented (Just report : map snd (maybeToList readme)) (unheld settings <> unheld hits) . skipName
+          skips = concatMap (filter needed . uncurry skippingTests) code
+      pure (readmeChecks <> testsVerdict rules target skips, [(name, (\path -> T.pack path <> " of " <> repo) <$> found) | (name, found) <- hits])
 
 -- | Each name with the first of the files that holds it as a whole word,
 -- a file that is no test before a test, which may hold it only to check it,
@@ -275,19 +271,15 @@ nameChecks input = do
 -- comment. A file that reads a longer name ending in an underscore and
 -- the name, as @CANTON_TEST_CLIENT_ID@ ends in @CLIENT_ID@, and not the
 -- name itself, writes the name short, as a test's skip message does, and
--- is passed over. A file is read once for all the names.
-firstReads :: (FilePath -> IO (Maybe Text)) -> [FilePath] -> [Text] -> IO [(Text, Maybe FilePath)]
-firstReads readPath paths names = do
-  found <- foldM readOne Map.empty (sortOn (rank . T.pack) paths)
-  pure [(name, Map.lookup name found) | name <- names]
+-- is passed over.
+firstReads :: [(FilePath, Text)] -> [Text] -> [(Text, Maybe FilePath)]
+firstReads files names = [(name, listToMaybe (holding name)) | name <- names]
   where
+    ranked = [(path, text, envNames text) | (path, text) <- sortOn (rank . T.pack . fst) files]
     rank file = (".github/" `T.isPrefixOf` file, matches containerFile file, matches testPath file)
-    readers = [(name, holdsWord name) | name <- names]
-    readOne found path
-      | Map.size found == length names = pure found
-      | otherwise = do
-          text <- readPath path
-          pure (Map.union found (Map.fromList [(name, path) | Just content <- [text], let fileReads = envNames content, (name, holds) <- readers, Map.notMember name found, holds content, not (writesShort fileReads name)]))
+    holding name = [path | (path, text, fileReads) <- ranked, holds text, not (writesShort fileReads name)]
+      where
+        holds = holdsWord name
 
 -- | Whether a file that reads these names from the environment writes a
 -- name short: it reads a longer one that ends in an underscore and the

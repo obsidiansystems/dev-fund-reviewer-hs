@@ -5,11 +5,11 @@ module Dfreview.Checks.TestReadsSpec (spec) where
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.TestReads (Skip (..), envNames, skippingTests, testSkips, testsVerdict)
+import Dfreview.Checks.TestReads (Skip (..), envNames, skippingTests, testsVerdict)
 import Dfreview.Config.Rules (Rule (..))
 import Dfreview.Types.Check (Check (..), Severity (..))
 import Dfreview.Types.Milestone (Target (..))
-import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
+import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
 spec = do
@@ -18,10 +18,6 @@ spec = do
       envNames "env::var(\"V_1\") env::var_os(\"V_2\") process.env.V_3 process.env?.V_4 process.env['V_5'] process.env?.[\"V_6\"] Bun.env.V_7 Bun.env[\"V_8\"] import.meta.env.V_9 \"MAINNET\" in os.environ[\"V_10\"] \"TESTNET\" in os.environ.get('V_11') os.getenv(\"V_12\") os.Getenv(\"V_13\") os.LookupEnv(\"V_14\") \"V_15\" not in os.environ \"V_16\" in os.environ process.env[prefix + \"V_17\"]"
         `shouldBe` ["V_" <> T.pack (show n) | n <- [1 .. 16 :: Int]]
   describe "skippingTests" skippingSpec
-  describe "testSkips" $
-    it "gives each name with its file, line and test, and passes over a file of another language and one that cannot be read" $
-      testSkips (pure . (`lookup` [("scripts/live.sh", scriptSuite), ("test/ledger.test.ts", scriptSuite)])) ["scripts/live.sh", "tests/gone.rs", "test/ledger.test.ts"]
-        `shouldReturn` [Skip "LEDGER_URL" "test/ledger.test.ts" 3 "reads the ledger"]
   describe "testsVerdict" $ do
     it "leads with the name the tests need, links the line of its first read at the delivered commit and keeps the rule's severity" $ do
       let found = testsVerdict rules sdk [Skip "CANTON_TEST_JSON_ENDPOINT" "crates/canton-ledger/tests/live.rs" line test | (line, test) <- [(3, "json_transport_version_and_ledger_end"), (14, "json_bad_token_is_an_http_error")]]

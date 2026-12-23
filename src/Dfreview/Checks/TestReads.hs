@@ -4,11 +4,11 @@
 -- Rust, Go, Python and JavaScript or TypeScript, the lines of each by
 -- indentation, and its statements by the lines at its body's first
 -- indentation. Nothing is parsed.
-module Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, skippingTests, testSkips, testsVerdict) where
+module Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, skippingTests, testsVerdict) where
 
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.List (isSuffixOf)
-import Data.Maybe (fromMaybe, isJust, listToMaybe)
+import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (fileUrl)
@@ -55,12 +55,6 @@ data Skip = Skip
   -- ^ The test's name.
   }
   deriving stock (Eq, Show)
-
--- | Each name a test of these files skips or stops early without.
-testSkips :: (FilePath -> IO (Maybe Text)) -> [FilePath] -> IO [Skip]
-testSkips readPath paths = concat <$> mapM inFile (filter (isJust . languageOf) paths)
-  where
-    inFile path = maybe [] (skippingTests path) <$> readPath path
 
 -- | The check of the names a delivered repository's tests skip or stop
 -- early without, given those the docs do not give, with the line of the
