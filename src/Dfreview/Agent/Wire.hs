@@ -149,11 +149,14 @@ narrowingFields = ["start_line", "prefix", "words"]
 isCut :: Value -> Bool
 isCut = not . T.null . snd . splitAnswer
 
--- | A tool's answer as JSON, split at 200,000 characters, where 'toolText'
--- cuts it: room for a whole proposal or delivery report, which the model
--- cannot read in parts.
+-- | The most characters of an answer the model reads: room for a whole
+-- proposal or delivery report, which it cannot read in parts.
+answerLimit :: Int
+answerLimit = 200_000
+
+-- | A tool's answer as JSON, split where 'toolText' cuts it.
 splitAnswer :: Value -> (Text, Text)
-splitAnswer = T.splitAt 200_000 . jsonText
+splitAnswer = T.splitAt answerLimit . jsonText
 
 -- | A value's JSON as text.
 jsonText :: ToJSON a => a -> Text
