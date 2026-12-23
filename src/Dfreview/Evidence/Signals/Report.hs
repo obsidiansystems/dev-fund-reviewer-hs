@@ -21,7 +21,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Delivered (linkCitations)
+import Dfreview.Checks.Delivered (CitedRef (..), linkCitations, treeVersion)
 import Dfreview.Checks.Paths (testPath)
 import Dfreview.Evidence.Kinds (sharedNetworks)
 import Dfreview.Evidence.Signals.Facts
@@ -96,7 +96,7 @@ versionInLater repo later =
     -- the repository's own name, also as its clone address ends, and
     -- not the start of a longer one, as acme/sdk in acme/sdk-cli
     named = regexI ("(?<![\\w-])" <> literal repo <> "(?![\\w-]|\\.(?!git\\b)\\w)")
-    pinnedPattern = regexI ("github\\.com/" <> literal repo <> "/(?:releases/tag/\\S+|commit/[0-9a-f]{7,40}|(?:tree|blob)/(?:[0-9a-f]{40}|v?\\d+\\.\\d+\\.\\d+))")
+    pinnedPattern = regexI ("github\\.com/" <> literal repo <> "/(?:releases/tag/\\S+|commit/[0-9a-f]{7,40}|(?:tree|blob)/(?:[0-9a-f]{40}|" <> treeVersion <> "))")
     -- a full stop may end the sentence, but not continue a file name
     versionPattern = regexI "(?<![\\w.@/-])v\\d+\\.\\d+\\.\\d+(?:-[\\w.]+)?(?![\\w-]|\\.\\w)"
 
@@ -116,13 +116,18 @@ shaBeside repo text = any both (T.splitOn "\n\n" text)
 -- ('linkCitations'). Nothing the review reads lists the repository's
 -- branches, so any such ref counts as a branch. A tag not named like a
 -- version, such as @m3@, counts as one too; it is not missing evidence
--- either.
+-- either. So does a version of two numbers ('minorVersion').
 linkedAtBranch :: Text -> Text -> Bool
 linkedAtBranch repo text = any (atBranch . linkUrl) (links text)
   where
-    atBranch url = matches atRef url && null (linkCitations url)
+    atBranch url = matches atRef url && all (matches minorVersion . citedRefName) (linkCitations url)
     -- the views of code that put a ref right after their name
     atRef = regexI ("^(?:https?://)?(?:www\\.)?github\\.com/" <> literal repo <> "/(?:tree|blob|blame|raw|commit|commits)/\\w")
+
+-- | A version of two numbers, as @v1.2@: the name of a tag, or of a branch
+-- that takes the fixes of that version.
+minorVersion :: Regex
+minorVersion = regex ("^" <> treeVersion <> "(?!\\.)")
 
 -- | The evidence states of the criteria: any with none, or any the map
 -- left undecided. A criterion that says how the Fund decides is not

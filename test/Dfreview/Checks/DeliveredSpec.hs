@@ -57,6 +57,10 @@ spec = do
       let refs = cites "acme/sdk" ["https://github.com/acme/sdk/tree/v1.2.3"] ""
       map citedRefName refs `shouldBe` ["v1.2.3"]
 
+    it "takes a version of two numbers from a tree link and a blob link, but no branch such as 1.12.x or release/1.2" $
+      map (\ref -> map citedRefName (cites "acme/sdk" ["https://github.com/acme/sdk/" <> ref] "")) ["tree/v1.2", "blob/1.2-rc.1/README.md", "tree/1.12.x", "tree/1.2.X", "tree/release/1.2"]
+        `shouldBe` [["v1.2"], ["1.2-rc.1"], [], [], []]
+
     it "takes a sha from a commit link and from a blob link" $ do
       let refs =
             cites

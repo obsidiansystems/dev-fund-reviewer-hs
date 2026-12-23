@@ -7,6 +7,7 @@ module Dfreview.Checks.Delivered
     CitedRef (..)
   , linkCitations
   , pathCitations
+  , treeVersion
   , SectionVersion
   , sectionVersions
   , citedRefs
@@ -109,7 +110,13 @@ treeSha :: Regex
 treeSha = regex "^[^/]+/[^/]+/(?:tree|blob)/([0-9a-f]{7,40})(?:[/#?]|$)"
 
 treeTag :: Regex
-treeTag = regex "^[^/]+/[^/]+/(?:tree|blob)/(v?[0-9]+\\.[0-9]+\\.[0-9]+[^/#?]*)"
+treeTag = regex ("^[^/]+/[^/]+/(?:tree|blob)/(" <> treeVersion <> "[^/#?]*)")
+
+-- | The version in the address of a tag's tree: two numbers or more, as in
+-- @v1.2@ and @1.2.0@. A name such as @1.12.x@ is a branch's, and the @++@
+-- keeps its @1.1@ from counting.
+treeVersion :: Text
+treeVersion = "v?[0-9]+\\.[0-9]++(?!\\.[xX])"
 
 -- | The versions written in the report's own words, as @v1.2.3@, at a
 -- sentence's end too. One after a product's name ('productName'), as in

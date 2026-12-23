@@ -81,6 +81,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/blob/0123456789abcdef0123456789abcdef01234567/src/Lib.daml" [guessed]) [])
         `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
 
+    it "neither credits nor misses a guessed repository linked at a version of two numbers, which may be a branch" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/v1.2" [guessed]) [])
+        `shouldBe` CannotTell
+
     it "misses only the repositories that are not linked at a branch" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/main and https://github.com/acme/cli" [guessed, guessed{targetRepo = "acme/cli"}]) [])
         `shouldBe` No "The report names no tag or full commit that acme/cli had by the time of the report."
@@ -132,6 +136,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "credits a later comment's link to a release of the repository, not of another one" $ do
       afterLater "Delivered: https://github.com/acme/sdk/releases/tag/v1.2.0" `shouldSatisfy` isYes
       afterLater "Delivered: https://github.com/acme/sdk-cli/releases/tag/v1.2.0" `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
+
+    it "credits a later comment's link to a tree at a version of two numbers, but not at a branch such as 1.12.x" $ do
+      afterLater "Delivered: https://github.com/acme/sdk/tree/v1.2" `shouldSatisfy` isYes
+      afterLater "Delivered: https://github.com/acme/sdk/tree/1.12.x" `shouldBe` CannotTell
 
     it "credits a version that ends a sentence of a later comment, not one given for a longer name" $ do
       afterLater "acme/sdk is delivered as v1.2.0." `shouldSatisfy` isYes
