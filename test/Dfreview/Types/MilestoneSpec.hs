@@ -4,7 +4,9 @@ module Dfreview.Types.MilestoneSpec (spec) where
 
 import Data.Aeson (Value (..), eitherDecode, encode, toJSON)
 import Data.Aeson.KeyMap qualified as KeyMap
-import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), OtherComment (..), SpecSource (..))
+import Data.Text (Text)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), OtherComment (..), ReportComment (..), SpecSource (..))
 import Dfreview.Types.Milestone qualified as M
 import Test.Hspec
 
@@ -18,15 +20,19 @@ spec = describe "Dfreview.Types.Milestone" $ do
       Object written -> eitherDecode (encode (Object (KeyMap.delete "others" written))) `shouldBe` Right aContext{contextOthers = []}
       _ -> expectationFailure "a context is not written as an object"
 
--- | A context with one comment by another account, and no criteria,
--- report or targets.
+-- | A context with a report, a later comment and one comment by another
+-- account, and no criteria or targets.
 aContext :: Context
 aContext =
   Context
     { contextIssue = IssueRef{issueRefNumber = 1, issueRefTitle = "Milestone 1", issueRefUrl = "", issueRefState = Open, issueRefBody = ""}
     , contextSpec = M.Spec{M.specSource = FromProposal, M.specMilestone = Nothing, M.specCriteria = [], M.specNotJudged = [], M.specProposal = Nothing, M.specChampionLines = [], M.specOrganization = Nothing, M.specNotes = []}
-    , contextDelivery = []
-    , contextLater = []
+    , contextDelivery = [aComment 1 "The SDK is delivered."]
+    , contextLater = [aComment 2 "It is tagged v1.0.0."]
     , contextOthers = [OtherComment{otherAuthor = "acme-pay", otherUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2"}]
     , contextTargets = []
     }
+
+-- | A comment of the grantee's, with its id and text.
+aComment :: Int -> Text -> ReportComment
+aComment ident body = ReportComment{reportId = ident, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "", reportBody = body}
