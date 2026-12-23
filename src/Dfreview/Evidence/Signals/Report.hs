@@ -318,13 +318,16 @@ docsMatch facts
   | Map.null (factsReadmes facts) && null names = CannotTell
   | otherwise = Yes "a README with no stale status line"
   where
-    wrong =
-      ["The README still says the work is to come, on line " <> T.intercalate "; on line " stale <> "." | not (null stale)]
-        <> ["The docs and the code do not agree on environment variable names; see " <> plural (length failedNames) "MS-NAMES finding" <> "." | not (null failedNames)]
+    wrong = [staleSaid | not (null stale)] <> [namesSaid | not (null failedNames)]
+    staleSaid = "The README still says the work is to come, on line " <> T.intercalate "; on line " stale <> "."
+    namesSaid =
+      "The docs and the code do not agree on environment variable names; see "
+        <> plural (length failedNames) "MS-NAMES finding"
+        <> "."
     names = checksOf facts "MS-NAMES"
-    failedNames = [check | check <- names, checkStatus check == Fail]
+    failedNames = filter ((== Fail) . checkStatus) names
     stale = concatMap staleLines (Map.toList (factsReadmes facts))
-    unverified check = checkStatus check == Unverified
+    unverified = (== Unverified) . checkStatus
     staleLines (_, readme) =
       [ T.pack (show line) <> ": \"" <> cut 160 sentence <> "\""
       | (line, sentence) <- readmeSentences readme
