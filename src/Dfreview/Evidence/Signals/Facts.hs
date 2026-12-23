@@ -22,6 +22,8 @@ module Dfreview.Evidence.Signals.Facts
   , claimsOf
   , citedTextOf
   , packageClaimPattern
+  , registryHosts
+  , registryPages
   , pullGroups
   , hits
   , stepsIn
@@ -180,7 +182,17 @@ issueText facts = issueRefBody (contextIssue (factsContext facts))
 
 -- | A package version the report claims, in backticks or a registry page.
 packageClaimPattern :: Regex
-packageClaimPattern = regex (packageAtVersion <> "|npmjs\\.com/package/|crates\\.io/crates/|pypi\\.org/project/")
+packageClaimPattern = regexI (packageAtVersion <> "|" <> registryPages)
+
+-- | The hosts of npm, crates.io, PyPI, NuGet and Maven Central.
+registryHosts :: Text
+registryHosts =
+  "npmjs\\.com|crates\\.io|pypi\\.org|nuget\\.org|central\\.sonatype\\.com"
+    <> "|repo1\\.maven\\.org|repo\\.maven\\.apache\\.org"
+
+-- | A package's page on one of these registries.
+registryPages :: Text
+registryPages = "(?:" <> registryHosts <> ")/(?:package|crates|project|packages|artifact|maven2)/"
 
 -- | The map's mappings, by the criterion they answer.
 mappingsOf :: Facts -> Map Text Mapping

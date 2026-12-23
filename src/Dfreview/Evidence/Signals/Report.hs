@@ -23,6 +23,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (CitedRef (..), linkCitations, taggedName, treeVersion)
 import Dfreview.Checks.Paths (testPath)
+import Dfreview.Checks.Versions (releaseLink)
 import Dfreview.Evidence.Kinds (sharedNetworks)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Link (..), links)
@@ -301,13 +302,13 @@ packagePublished facts
   | not (null (checksOf facts "MS-VERSION")) = CannotTell
   | otherwise = No "No registry URL or package version is given."
 
--- | A package page on a registry, or a release page.
+-- | A package page on a registry, or a release.
 registryPagePattern :: Regex
-registryPagePattern =
-  regexI
-    ( "npmjs\\.com/package/|crates\\.io/crates/|pypi\\.org/project/"
-        <> "|github\\.com/[\\w.-]+/[\\w.-]+/releases/tag/"
-    )
+registryPagePattern = regexI (registryPages <> "|" <> regexSource releasePattern)
+
+-- | A release on GitHub, by its page, one of its files or the tree of its tag.
+releasePattern :: Regex
+releasePattern = regexI (regexSource releaseLink <> "|github\\.com/[\\w.-]+/[\\w.-]+/tree/" <> treeVersion)
 
 -- | A code fence or a screenshot or video link, which shows a run or its
 -- output.

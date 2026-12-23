@@ -10,6 +10,7 @@ module Dfreview.Checks.Versions
   , promisedPackages
   , unclaimedPromises
   , linkedReleases
+  , releaseLink
   , promisedVerdict
   , versionChecks
   ) where
