@@ -213,12 +213,24 @@ promisedVerdict rules reportAt released package = \case
     onTime found = daysLate found <= 0
     ofPackage tag = maybe (not ("@" `T.isPrefixOf` tag)) (matches tagVersion) (T.stripPrefix name tag)
     verdict published
-      | (found : _) <- filter onTime meeting = promised Pass (publishedInTime name found <> ", as the milestone promises.")
-      | any (meets version . T.takeWhileEnd isVersionChar) (filter ofPackage released) = unmet Unverified ", which npm did not have by the day of the delivery report; the report links a release on GitHub at that version."
-      | (found : _) <- meeting = (unmet Fail ("; " <> publishedVersion found <> " was published " <> plural (fromInteger (daysLate found)) "day" <> " after the delivery report, when " <> maybe noVersion ("the latest version was " <>) newestAtReport <> ".")){checkSeverity = Minor}
-      | otherwise = (unmet Fail (", but no such version has been published; on the delivery date " <> latest <> ".")){checkCode = Just Absent}
+      | (found : _) <- filter onTime meeting =
+          promised Pass (publishedInTime name found <> ", as the milestone promises.")
+      | any (meets version . T.takeWhileEnd isVersionChar) (filter ofPackage released) =
+          unmet Unverified ", which npm did not have by the day of the delivery report; the report links a release on GitHub at that version."
+      | (found : _) <- meeting =
+          (unmet Fail (outLate found)){checkSeverity = Minor}
+      | otherwise =
+          (unmet Fail (", but no such version has been published; on the delivery date " <> latest <> ".")){checkCode = Just Absent}
       where
         meeting = sortOn publishedAt (filter (meets version . publishedVersion) published)
+        outLate found =
+          "; "
+            <> publishedVersion found
+            <> " was published "
+            <> plural (fromInteger (daysLate found)) "day"
+            <> " after the delivery report, when "
+            <> maybe noVersion ("the latest version was " <>) newestAtReport
+            <> "."
         newestAtReport = newest (filter onTime published)
         latest = case (newestAtReport, newest published) of
           (Just atReport, Just today) -> "the latest was " <> atReport <> ", and today it is " <> today
@@ -248,7 +260,10 @@ isVersionChar c = isDigit c || c == '.'
 unclaimedPromises :: [PackageVersion] -> [PackageVersion] -> [PackageVersion]
 unclaimedPromises claimed promises = [promise | promise <- promises, not (any (standsFor promise) claimed)]
   where
-    standsFor promise claim = packageEcosystem claim == Npm && packageName claim == packageName promise && meets (packageVersion promise) (packageVersion claim)
+    standsFor promise claim =
+      packageEcosystem claim == Npm
+        && packageName claim == packageName promise
+        && meets (packageVersion promise) (packageVersion claim)
 
 -- | One check per claimed version, at the day of the report, and one per
 -- version the milestone promises that no claimed version stands for.
@@ -279,8 +294,10 @@ versionChecks input = do
       case reportDay of
         Nothing -> finding claim Unverified "the day of the delivery report is not known, so whether the version was out by then is not known"
         Just dayOfReport
-          | publishedOn <= dayOfReport -> finding claim Pass (publishedInTime (packageName claim) found <> ".")
-          | otherwise -> (finding claim Fail (label claim <> " was published " <> publishedOn <> ", after the delivery report.")){checkSeverity = Minor}
+          | publishedOn <= dayOfReport ->
+              finding claim Pass (publishedInTime (packageName claim) found <> ".")
+          | otherwise ->
+              (finding claim Fail (label claim <> " was published " <> publishedOn <> ", after the delivery report.")){checkSeverity = Minor}
       where
         publishedOn = day (publishedAt found)
     -- the check of a claimed version, which links its page on the registry
@@ -293,8 +310,10 @@ versionChecks input = do
 -- package at it.
 neverPublished :: [PackageVersion] -> PackageVersion -> Text
 neverPublished listed claim
-  | claim `elem` listed = "The delivery report gives " <> packageVersion claim <> " for the npm packages it lists, and " <> label claim <> " was never published."
-  | otherwise = "The delivery report names " <> label claim <> ", which was never published."
+  | claim `elem` listed =
+      "The delivery report gives " <> packageVersion claim <> " for the npm packages it lists, and " <> label claim <> " was never published."
+  | otherwise =
+      "The delivery report names " <> label claim <> ", which was never published."
 
 lookupVersion :: Text -> [Published] -> Maybe Published
 lookupVersion version published =
@@ -305,11 +324,13 @@ lookupVersion version published =
 -- | That a version of a package was out by the day of the report, as the
 -- start of a sentence.
 publishedInTime :: Text -> Published -> Text
-publishedInTime name found = name <> " " <> publishedVersion found <> " was published " <> day (publishedAt found) <> ", by the day of the delivery report"
+publishedInTime name found =
+  name <> " " <> publishedVersion found <> " was published " <> day (publishedAt found) <> ", by the day of the delivery report"
 
 -- | Why the versions of a package are not known.
 registryUnread :: PackageVersion -> Text -> Text
-registryUnread package why = "the " <> ecosystemName (packageEcosystem package) <> " registry could not be read for " <> packageName package <> ": " <> why
+registryUnread package why =
+  "the " <> ecosystemName (packageEcosystem package) <> " registry could not be read for " <> packageName package <> ": " <> why
 
 -- | A version of a package as a finding names it, such as
 -- @npm \@acme\/sdk\@1.0.0@.
