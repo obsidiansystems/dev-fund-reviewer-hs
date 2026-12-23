@@ -47,7 +47,7 @@ verifyRunLines sources facts input runId from to = case runOf facts runId of
         Nothing -> Left ("the log of run " <> runId <> " is not there with the digest the test host signed")
         Just text -> do
           (summary, quote) <- quotedLines from to ("the log of run " <> runId) text
-          pure (verified input Grantee Stated summary quote ["run " <> runId <> " log L" <> T.pack (show from) <> "-L" <> T.pack (show to)])
+          pure (verified input Grantee Stated summary quote ["run " <> runId <> " log " <> linesAnchor from to])
 
 -- | One code check, by the id the comment gives it.
 verifyCodeCheck :: Sources -> Facts -> ClaimInput -> Text -> IO (Either Text VerifiedClaim)

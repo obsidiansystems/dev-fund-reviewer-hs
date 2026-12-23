@@ -11,6 +11,7 @@ module Dfreview.Verify.Claims.Common
   , runUrl
   , lineSlice
   , linesWords
+  , linesAnchor
   , quotedLines
   , quoteText
   , oneLine
@@ -71,7 +72,7 @@ blobUrl repo sha path range =
     <> sha
     <> "/"
     <> encoded
-    <> maybe "" (\(from, to) -> plainView <> "#L" <> T.pack (show from) <> "-L" <> T.pack (show to)) range
+    <> maybe "" (\(from, to) -> plainView <> "#" <> linesAnchor from to) range
   where
     plainView = if any (`T.isSuffixOf` T.toLower path) renderedEndings then "?plain=1" else ""
     encoded = T.intercalate "/" (map encodePart (T.splitOn "/" path))
@@ -97,6 +98,10 @@ linesWords :: Int -> Int -> Text
 linesWords from to
   | from == to = "line " <> T.pack (show from)
   | otherwise = "lines " <> T.pack (show from) <> " to " <> T.pack (show to)
+
+-- | The lines a claim cites, as GitHub writes them in an address: @L3-L5@.
+linesAnchor :: Int -> Int -> Text
+linesAnchor from to = "L" <> T.pack (show from) <> "-L" <> T.pack (show to)
 
 -- | Lines @from@ to @to@ of a text, refusing a range that is not there or
 -- is longer than 60 lines.
