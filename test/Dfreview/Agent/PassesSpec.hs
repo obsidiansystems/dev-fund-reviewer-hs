@@ -89,6 +89,12 @@ spec = do
         fmap (T.isInfixOf ("D1: " <> word <> " ")) (runsFirst facts (deliveryCheck []) [] [runRecord] (Map.fromList [("D1", draft "D1" verdict)]))
           `shouldBe` Just True
 
+    forM_ [(Pass, "pass"), (Fail, "fail"), (Unverified, "unverified")] $ \(status, word) ->
+      it ("lists a code check by its finding id, its subject and the word " <> T.unpack word) $ do
+        let check = runCheck{checkStatus = status}
+        fmap (T.isInfixOf ("\n  " <> findingId check <> " acme/widget@a1b2c3: " <> word <> "\n")) (runsFirst facts [check] [] [runRecord] standing)
+          `shouldBe` Just True
+
     it "names a run asked for that came back with no record, and does not say that the builds ran" $ do
       let shown = runsFirst facts (deliveryCheck []) [queuedRun] [] standing
       fmap (T.isInfixOf "\n  a1: cargo build --offline on acme/widget\n") shown `shouldBe` Just True

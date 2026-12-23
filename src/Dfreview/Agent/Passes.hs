@@ -37,8 +37,9 @@ import Dfreview.Agent.Tools.Read (readTools)
 import Dfreview.Agent.Tools.Verdicts (confirmVerdictTool, reviseVerdictTool, setVerdictTool)
 import Dfreview.Config (Root)
 import Dfreview.Config.Limits (PassCaps)
+import Dfreview.Json (enumWord)
 import Dfreview.Sandbox.Templates (templateCommand)
-import Dfreview.Types.Check (Check (..), Status (..), findingId)
+import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Claim (VerifiedClaim (..), claimInput, claimType)
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Spec (..), SpecSource (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunRecord (..), networkWords)
@@ -165,7 +166,7 @@ runsFirst facts checks queued runs standing =
     ( [issueLine issue]
         <> ["The test environment has run " <> (if null unstarted && null unrecorded then "" else "some of ") <> "this review's builds and tests." | not (null started)]
         <> ["The code checks (get_code_checks; cite them as CODE_CHECK):"]
-        <> [ "  " <> findingId check <> " " <> checkSubject check <> ": " <> statusWord (checkStatus check)
+        <> [ "  " <> findingId check <> " " <> checkSubject check <> ": " <> enumWord (checkStatus check)
            | check <- checks
            ]
         <> section "The runs, this review's own and the ones you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):" (map recordLine started)
@@ -186,21 +187,6 @@ runsFirst facts checks queued runs standing =
 section :: Text -> [Text] -> [Text]
 section _ [] = []
 section heading rows = heading : map ("  " <>) rows
-
-statusWord :: Status -> Text
-statusWord = \case
-  Dfreview.Types.Check.Pass -> "pass"
-  Dfreview.Types.Check.Fail -> "fail"
-  Dfreview.Types.Check.Unverified -> "unverified"
-
--- | A verdict as the model writes it in set_verdict and revise_verdict.
-verdictWord :: Verdict -> Text
-verdictWord = \case
-  Met -> "met"
-  Partly -> "partly"
-  NotMet -> "not_met"
-  CannotVerify -> "cannot_verify"
-  HeadsUp -> "heads_up"
 
 -- | One run as the runs pass's message lists it: how it ended, or why it
 -- never started.
@@ -228,10 +214,11 @@ recordLine run =
 queuedLine :: QueuedRun -> Text
 queuedLine run = queuedId run <> ": " <> either id id (templateCommand (queuedTemplate run) (queuedArgs run)) <> " on " <> queuedRepo run
 
--- | A verdict in one line: its item, the verdict and its reason.
+-- | A verdict in one line: its item, the verdict as the model writes it in
+-- set_verdict and revise_verdict, and its reason.
 standingLine :: ItemVerdict -> Text
 standingLine verdict =
-  verdictItem verdict <> ": " <> verdictWord (verdictVerdict verdict) <> " — " <> verdictReason verdict
+  verdictItem verdict <> ": " <> enumWord (verdictVerdict verdict) <> " — " <> verdictReason verdict
 
 -- | The refute pass's message: each verdict with its claims.
 refuteFirst

@@ -25,7 +25,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Dfreview.Agent.Tools.Common (dataBlock, teamText, textField, window)
 import Dfreview.Registry (Published (..))
-import Dfreview.Types.Check (Check (..), Status (..), findingId)
+import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..))
@@ -69,14 +69,10 @@ checksAnswer facts = object ["checks" .= map checkOf (factsChecks facts)]
       object
         [ "id" .= findingId check
         , "rule" .= checkRule check
-        , "status" .= statusWord (checkStatus check)
+        , "status" .= checkStatus check
         , "subject" .= checkSubject check
         , "detail" .= checkDetail check
         ]
-    statusWord = \case
-      Pass -> "pass" :: Text
-      Fail -> "fail"
-      Unverified -> "unverified"
 
 -- | The paths of a repository that start with the prefix.
 filesAnswer :: Sources -> Text -> Text -> Value
