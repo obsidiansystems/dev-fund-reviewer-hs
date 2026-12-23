@@ -6,6 +6,7 @@ module Dfreview.Text
   , numberLines
   , numberLinesFrom
   , cut
+  , firstWithin
   , plural
   , wasWere
   , code
@@ -16,6 +17,8 @@ module Dfreview.Text
   ) where
 
 import Control.Exception (SomeException, fromException)
+import Data.List (find)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, defaultTimeLocale, formatTime)
@@ -58,6 +61,11 @@ cut :: Int -> Text -> Text
 cut n text
   | T.length text <= n = text
   | otherwise = T.take (n - 1) text <> "…"
+
+-- | The first of these texts with at most @n@ characters, or the last
+-- argument where none is that short.
+firstWithin :: Int -> [Text] -> Text -> Text
+firstWithin n texts short = fromMaybe short (find ((<= n) . T.length) texts)
 
 -- | @plural 1 "comment" == "1 comment"@, @plural 3 "comment" == "3 comments"@
 plural :: Int -> Text -> Text
