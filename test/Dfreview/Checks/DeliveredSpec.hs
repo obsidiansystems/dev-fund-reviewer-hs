@@ -93,8 +93,8 @@ spec = do
         `shouldBe` ["v1.2.0"]
 
     it "takes a version after the first word of a heading, a nested list item, a ticked box, a table row, a line in bold, a sentence in bold and a sentence after a question mark" $
-      map (\line -> map citedRefName (cites "acme/sdk" [] (line <> "\n\nhttps://github.com/acme/sdk"))) ["## Release v1.2.0", "  - Released v1.2.0", "1) Released v1.2.0", "- [x] Released v1.2.0", "| Release v1.2.0 | out |", "**Release v1.2.0**", "It is out. **Release v1.2.0** is tagged.", "Is it out? Release v1.2.0 is."]
-        `shouldBe` replicate 8 ["v1.2.0"]
+      forM_ ["## Release v1.2.0", "  - Released v1.2.0", "1) Released v1.2.0", "- [x] Released v1.2.0", "| Release v1.2.0 | out |", "**Release v1.2.0**", "It is out. **Release v1.2.0** is tagged.", "Is it out? Release v1.2.0 is."] $ \line ->
+        (line, map citedRefName (cites "acme/sdk" [] (line <> "\n\nhttps://github.com/acme/sdk"))) `shouldBe` (line, ["v1.2.0"])
 
     -- Ten seconds is far above what one walk over the text takes, and below
     -- what a walk from each line or each capital to the last would take.

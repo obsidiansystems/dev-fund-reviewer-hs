@@ -346,7 +346,8 @@ headAtReport gh repo reportAt = do
       case answer of
         Right (commit : _) -> pure (Just BranchHead{headSha = commitAnswerSha commit, headPushed = False})
         Right [] -> pure Nothing
-        Left err -> Nothing <$ logUnread ("the commits of " <> repo <> " up to the report could not be read, so none is taken as delivered") err
+        Left err ->
+          Nothing <$ logUnread ("the commits of " <> repo <> " up to the report") "none is taken as delivered" err
 
 -- | What the default branch held at the report, by GitHub's record of
 -- pushes to it: what the last push by then left there. 'Nothing' when the
@@ -365,7 +366,8 @@ commitShownBeforeReport gh reportAt repo sha = do
       :: IO (Either GhError SuitePage)
   suitesShown <- case suites of
     Right page -> pure (suiteBeforeReport reportAt page)
-    Left err -> False <$ logUnread ("the check suites of commit " <> T.take 12 sha <> " of " <> repo <> " could not be read, so the review does without them") err
+    Left err ->
+      False <$ logUnread ("the check suites of commit " <> T.take 12 sha <> " of " <> repo) "the review does without them" err
   if suitesShown
     then pure True
     else pushShows gh repo sha reportAt
@@ -393,13 +395,16 @@ branchPushes gh repo = do
   answer <- either (pure . Left) pushesTo branch
   case answer of
     Right pushes -> pure pushes
-    Left err -> [] <$ logUnread ("GitHub's record of pushes to " <> repo <> " could not be read, so the review does without it") err
+    Left err ->
+      [] <$ logUnread ("GitHub's record of pushes to " <> repo) "the review does without it" err
   where
     pushesTo name = ghGet gh ("repos/" <> repo <> "/activity?ref=refs%2Fheads%2F" <> name <> "&per_page=100")
 
--- | Say in the job's log what could not be read from GitHub, and why.
-logUnread :: Text -> GhError -> IO ()
-logUnread what err = hPutStrLn stderr (T.unpack ("dfreview: " <> what <> ": " <> describeError err))
+-- | Say in the job's log what could not be read from GitHub, what follows
+-- from that, and why it could not be read.
+logUnread :: Text -> Text -> GhError -> IO ()
+logUnread what consequence err =
+  hPutStrLn stderr (T.unpack ("dfreview: " <> what <> " could not be read, so " <> consequence <> ": " <> describeError err))
 
 defaultBranch :: GitHub -> Text -> IO (Either GhError Text)
 defaultBranch gh repo = fmap repoDefaultBranch <$> ghGet gh ("repos/" <> repo)
@@ -562,7 +567,10 @@ guessedTarget rules repo cited resolved = \case
     , check rules "MS-REF" Unverified repo "No commit of the repository before the delivery report could be read."
     )
   Just BranchHead{headSha = sha, headPushed = pushed} ->
-    let how = if pushed then "head of the default branch at the delivery report" else "last commit its committer dated before the delivery report"
+    let how =
+          if pushed
+            then "head of the default branch at the delivery report"
+            else "last commit its committer dated before the delivery report"
      in ( guess sha how pushed
         , if absent
             then (check rules "MS-REF" Fail repo (whyGuessed repo answered resolved)){checkCode = Just Absent}

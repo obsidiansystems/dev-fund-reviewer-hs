@@ -56,7 +56,11 @@ namedVersion facts
     unpinned = [targetRepo target | target <- targets, targetGuessed target, not (namedElsewhere (targetRepo target))]
     failed = [check | check <- checksOf facts "MS-REF", checkStatus check == Fail, checkSubject check `elem` unpinned]
     unnamed = [repo | repo <- unpinned, repo `notElem` map checkSubject failed, not (linkedAtBranch repo text)]
-    missing = ["The report names no tag or full commit that " <> sentenceList unnamed <> " had by the time of the report." | not (null unnamed)] <> map checkDetail failed
+    missing =
+      [ "The report names no tag or full commit that " <> sentenceList unnamed <> " had by the time of the report."
+      | not (null unnamed)
+      ]
+        <> map checkDetail failed
     namedElsewhere repo =
       versionInLater repo (laterText facts)
         || matches (pullInto (literal repo)) text
