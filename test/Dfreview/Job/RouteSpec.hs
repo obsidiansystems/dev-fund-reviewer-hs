@@ -83,15 +83,16 @@ routed :: String -> FilePath -> (Call -> (Int, Value)) -> IO Text
 routed name file answer =
   withSystemTempDirectory "dfreview-route" $ \dir -> do
     (gh, _) <- answering answer
-    let variables =
+    let outputFile = dir </> "output"
+        variables =
           [ ("GITHUB_EVENT_NAME", name)
           , ("GITHUB_EVENT_PATH", "test/fixtures/events" </> file)
-          , ("GITHUB_OUTPUT", dir </> "output")
+          , ("GITHUB_OUTPUT", outputFile)
           , ("DFREVIEW_APP_SLUG", "dev-fund-reviewer")
           , ("DFREVIEW_LABEL", "dfreview/run")
           ]
     foldr (uncurry withVariable) (inActions (routeJob (Root ".") gh)) variables
-    TIO.readFile (dir </> "output")
+    TIO.readFile outputFile
 
 -- | The job outputs that name these runs and these acks.
 outputs :: [Value] -> [Value] -> Text

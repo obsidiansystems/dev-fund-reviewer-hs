@@ -66,7 +66,12 @@ answering answer = do
 -- | The request that stands in the bytes a client wrote.
 callOf :: ByteString -> Call
 callOf bytes = case BC.words (BC.takeWhile (/= '\r') bytes) of
-  method : path : _ -> Call{callMethod = TE.decodeUtf8Lenient method, callPath = TE.decodeUtf8Lenient path, callBody = fromMaybe Null (decodeStrict' body)}
+  method : path : _ ->
+    Call
+      { callMethod = TE.decodeUtf8Lenient method
+      , callPath = TE.decodeUtf8Lenient path
+      , callBody = fromMaybe Null (decodeStrict' body)
+      }
   _ -> error ("not a request: " <> T.unpack (TE.decodeUtf8Lenient bytes))
   where
     body = BS.drop 4 (snd (BS.breakSubstring "\r\n\r\n" bytes))

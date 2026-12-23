@@ -136,7 +136,8 @@ bodyOf write = commentWriteBody write
 -- given answer to every other request.
 withReviews :: [(Int, Text)] -> (Call -> (Int, Value)) -> Call -> (Int, Value)
 withReviews runs others call
-  | "/repos/canton-foundation/canton-dev-fund/actions/workflows/dfreview-review.yml/runs?" `T.isPrefixOf` path = (200, object ["workflow_runs" .= map dispatched runs])
+  | "/repos/canton-foundation/canton-dev-fund/actions/workflows/dfreview-review.yml/runs?" `T.isPrefixOf` path =
+      (200, object ["workflow_runs" .= map dispatched runs])
   | otherwise = others call
   where
     path = callPath call
@@ -360,9 +361,9 @@ spec = do
                    ]
 
     it "links to the grant the author of a posted report whom a listed reviewer's /verify names, and says that it does not link one without a report" $ do
-      let report = issueComment at 7 1 "dev-two" ("Delivered: https://github.com/acme/widget/releases/tag/v2.0.0 " <> T.replicate 300 "a")
+      let posted = issueComment at 7 1 "dev-two" ("Delivered: https://github.com/acme/widget/releases/tag/v2.0.0 " <> T.replicate 300 "a")
           command = issueComment at 7 2 "reviewer-one" "/verify @dev-two @dev-three"
           start = options{optTrigger = ByCommand, optActor = Just "reviewer-one", optComment = Just 2}
-      artifacts <- startsOn (withReviews [] (withReviewers ["reviewer-one"] (issueAnswers at 7 [report, command]))) [start]
+      artifacts <- startsOn (withReviews [] (withReviewers ["reviewer-one"] (issueAnswers at 7 [posted, command]))) [start]
       [(startGo artifact, stateLinked (startState artifact), startReason artifact) | artifact <- artifacts]
         `shouldBe` [(True, ["dev-two"], "`/verify` by `reviewer-one`. Linked to the grant: `dev-two`. Not linked, as the review would read no delivery report of theirs on this issue: `dev-three`.")]
