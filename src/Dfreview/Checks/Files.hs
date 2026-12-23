@@ -14,6 +14,7 @@ import Dfreview.Markdown (codeSpans, ownText)
 import Dfreview.Text (plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
+import Dfreview.Verify.Claims.Common (treeUrl)
 
 -- | The file, license and CI checks of the delivery.
 fileChecks :: CheckInput -> IO [Check]
@@ -125,7 +126,7 @@ licenseChecks rules trees = concatMap one trees
                     (repo <> " has no license file at the delivered commit " <> short <> ".")
                 )
                   { checkSeverity = Minor
-                  , checkUrl = Just ("https://github.com/" <> repo <> "/tree/" <> targetSha target)
+                  , checkUrl = Just (treeUrl repo (targetSha target))
                   }
               ]
 
