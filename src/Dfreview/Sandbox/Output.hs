@@ -12,9 +12,6 @@ module Dfreview.Sandbox.Output
   ( PhaseOutcome (..)
   , failLine
   , dockerError
-  , compileError
-  , toolchainTooOld
-  , buildExit
   , cleanExit
   , classify
   , notStarted
@@ -173,7 +170,7 @@ classify fetch test = case test of
     -- way did not stop it
     | phaseExit fetch == Just 0 && not (phaseTimedOut fetch) ->
         (Pass, "the dependencies were downloaded; the project has no build or test command that the review runs")
-    | otherwise -> fetchFailed fetch "its dependencies could not be fetched"
+    | otherwise -> fetchFailed fetch
   Just outcome
     | phaseTimedOut outcome -> (Unverified, "the run reached its time limit before it ended")
     | phaseExit outcome == Just 127 -> (Unverified, "the test environment's image does not have a tool the run needs")
@@ -236,8 +233,8 @@ notStarted exit startedAt logText
 -- proxy refused does not excuse a compiler's error, though the words name
 -- it too. No other plan compiles the delivered code there, so no other
 -- compiler's error is read.
-fetchFailed :: PhaseOutcome -> Text -> (Status, Text)
-fetchFailed fetch why
+fetchFailed :: PhaseOutcome -> (Status, Text)
+fetchFailed fetch
   | phaseTimedOut fetch = (Unverified, "the fetch of the dependencies reached its time limit" <> refused)
   | phaseExit fetch == Just 127 =
       (Unverified, "the test environment's image does not have a tool the fetch needs" <> refused)
@@ -245,7 +242,7 @@ fetchFailed fetch why
   | Just line <- toolchainTooOld logText = (Unverified, needsNewerToolchain line <> refused)
   | Just line <- firstError jvmErrors (linesOf logText) = (Fail, notCompiled line <> refused)
   | Just names <- hosts = (Unverified, "the fetch needed " <> names <> ", which is not an approved package source")
-  | otherwise = (Unverified, "the fetch failed, so " <> why <> ": " <> failLine logText)
+  | otherwise = (Unverified, "the fetch failed, so its dependencies could not be fetched: " <> failLine logText)
   where
     logText = clean (phaseLog fetch)
     -- the hosts the proxy refused, if it refused any
