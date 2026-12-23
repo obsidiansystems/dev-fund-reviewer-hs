@@ -51,9 +51,9 @@ noise line =
     || T.isInfixOf "'docker run --help'" line
     || T.all isSpace line
 
--- | A failed log's 'errorLine', at most its first 200 characters.
+-- | A failed log's 'errorLine', as a run's reason quotes it.
 failLine :: Text -> Text
-failLine = T.take 200 . errorLine
+failLine = quoted . errorLine
 
 -- | Docker's error in what one of its commands printed, and of a long one
 -- its end, which names the cause.
