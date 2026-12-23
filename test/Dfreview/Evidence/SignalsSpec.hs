@@ -341,7 +341,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` noParty
 
     it "names no adopter by a word only listed among other things, by what users can do or by what the delivery uses" $
-      filter (isYes . adopters []) ["The API serves the network surface (validators, Featured Apps, CC price): https://api.acme.io/openapi.json", "The API serves (Featured Apps, CC price): https://api.acme.io/openapi.json", "Users can now sign in at https://acme.io", "Users in the EU sign in at https://acme.io", "The client uses [tonic](https://docs.rs/tonic).", "The API serves (CC price, Featured Apps): https://api.acme.io/openapi.json"]
+      filter (isYes . adopters []) ["The API serves the network surface (validators, Featured Apps, CC price): https://api.acme.io/openapi.json", "The API serves (Featured Apps, CC price): https://api.acme.io/openapi.json", "Users can now sign in at https://acme.io", "Users in the EU sign in at https://acme.io", "The client uses [tonic](https://docs.rs/tonic).", "The API serves (CC price, Featured Apps): https://api.acme.io/openapi.json", "The API serves the network surface (deployments, adopters, CC price): https://api.acme.io/openapi.json"]
         `shouldBe` []
 
   describe "the condition that the criteria count adopters" $ do

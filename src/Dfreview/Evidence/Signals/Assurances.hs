@@ -151,7 +151,9 @@ usesAfterLinkPattern =
 useVerbPattern :: Regex
 useVerbPattern = regexI ("\\b" <> useVerbs)
 
--- | The verbs of using the work.
+-- | The verbs of using the work, each form written out. The stems that
+-- "Dfreview.Evidence.Kinds" reads in the criteria would also take a noun
+-- in the report's line, such as "adopters" or "integration".
 useVerbs :: Text
 useVerbs = "(?:uses|use|using|runs|run|running|integrates|integrate|integrated|integrating|adopted|adopts|adopt|deploys|deploy|deployed)\\b"
 

@@ -181,10 +181,11 @@ networkPattern =
     )
 
 -- | The delivery is live, on a host, in the criteria's words; deployed
--- to or hosted on LocalNet alone, a participant or validator, a registry
--- or a code host is not, with an adjective before it or none ("on a
--- public GitHub repository"), and neither is code publicly available
--- there or as a package ("a publicly available npm package").
+-- to or hosted on LocalNet alone, a local cluster, a sandbox, Docker, a
+-- participant or validator, a registry or a code host is not, with an
+-- adjective before it or none ("on a public GitHub repository"), and
+-- neither is code publicly available there or as a package ("a publicly
+-- available npm package").
 livePattern :: Regex
 livePattern =
   regexI

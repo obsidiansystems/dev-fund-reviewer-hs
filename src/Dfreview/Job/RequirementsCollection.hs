@@ -59,7 +59,8 @@ data CollectedRequirements = CollectedRequirements
   , reqsLaterComments :: [ReportComment]
   -- ^ Comments posted after the latest delivery report.
   , reqsOthers :: [OtherComment]
-  -- ^ Comments other accounts posted before the delivery report.
+  -- ^ Comments posted before the delivery report by accounts other than a
+  -- bot, a grantee, the champion or a listed reviewer.
   , reqsRepos :: [Text]
   -- ^ Repositories whose delivered commits the checks step resolves.
   , reqsReportAt :: UTCTime
