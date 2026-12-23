@@ -34,12 +34,13 @@ notices review = concatMap withBlank (concat [measure, closed, aiSkipped, stoppe
     sandbox = maybeToList (reviewSandboxNote review)
 
 -- | Why the AI review did not run, when it did not: the evidence check's
--- word first, then the investigate pass's, then that no assessment came.
+-- word first, unless it found no report, then the assess job's.
 aiSkippedWhy :: ReviewData -> Maybe Text
 aiSkippedWhy review = case reviewEvidence review of
   Just evidence
-    | not (completenessNoReport (evidenceCompleteness evidence)) ->
-        evidenceAiSkipped evidence
+    | not (completenessNoReport (evidenceCompleteness evidence))
+    , Just why <- evidenceAiSkipped evidence ->
+        Just why
   _ -> reviewAssess review >>= assessAiSkipped
 
 -- | What a measurement run says of itself.
