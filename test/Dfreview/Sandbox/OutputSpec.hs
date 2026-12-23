@@ -196,6 +196,10 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "does not blame the delivery when the log shows no cause" $
       fst (ended 1 "connecting to localhost:5012\nconnection refused") `shouldBe` Unverified
 
+    it "says that the build step failed when a Node build shows no cause, though the tests then passed" $
+      ended 0 "Build failed: no space left on device\n[dfreview] build exited 1\n# pass 3\n# fail 0"
+        `shouldBe` (Unverified, "the project's build step did not end cleanly, for a reason the log does not show: Build failed: no space left on device")
+
     it "passes a run whose tests passed after a Node build that ended with 0, though it printed a compiler's error" $
       fst (ended 0 "src/a.ts(1,1): error TS1005: ';' expected.\n[dfreview] build exited 0\n# pass 3\n# fail 0") `shouldBe` Pass
 
@@ -206,6 +210,13 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       fst (ended 134 "Tests:       3 failed, 5 passed, 8 total\nFATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory") `shouldBe` Fail
       killed 137 "assertion failed: tries == 2\ntest result: FAILED. 4 passed; 1 failed; 0 ignored"
         `shouldBe` (Fail, "the project's own tests failed: assertion failed: tries == 2; docker killed a process of the run for its memory")
+
+    it "does not blame the delivery for a run that reached its time limit or lacked a tool, though a test had failed before that" $ do
+      let counted = "test result: FAILED. 4 passed; 1 failed; 0 ignored"
+      classify fetched (Just fetched{phaseExit = Just 124, phaseTimedOut = True, phaseLog = counted})
+        `shouldBe` (Unverified, "the run reached its time limit before it ended")
+      ended 127 counted
+        `shouldBe` (Unverified, "the test environment's image does not have a tool the run needs")
 
     it "passes a run that ended well, though docker reports a memory kill in it" $
       fst (killed 0 "test result: ok. 3 passed; 0 failed; 0 ignored") `shouldBe` Pass
