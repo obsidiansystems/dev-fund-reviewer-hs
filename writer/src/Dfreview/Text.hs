@@ -1,6 +1,7 @@
 -- | Small helpers on text that several modules share.
 module Dfreview.Text
   ( linesOf
+  , firstLine
   , lineRange
   , numberLines
   , numberLinesFrom
@@ -23,6 +24,10 @@ import Network.HTTP.Client qualified as Client
 -- | The lines of a text, whichever line ending it uses.
 linesOf :: Text -> [Text]
 linesOf = map (T.dropWhileEnd (== '\r')) . T.splitOn "\n"
+
+-- | The first line of a text, up to its first line feed or carriage return.
+firstLine :: Text -> Text
+firstLine = T.takeWhile (\c -> c /= '\n' && c /= '\r')
 
 -- | Lines @from@ to @to@ of a text, counted from 1, both included;
 -- 'Nothing' when the text does not have them.

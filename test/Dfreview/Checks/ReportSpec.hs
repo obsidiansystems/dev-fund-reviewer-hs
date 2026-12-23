@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Report (bodyIsReport, laterComments, looksLikeReport, pickReport)
+import Dfreview.Checks.Report (bodyIsReport, commentLooksLikeReport, laterComments, looksLikeReport, pickReport, postedReport)
 import Dfreview.GitHub (Comment (..), Issue (..))
 import Dfreview.Types.Milestone (ReportComment (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -58,6 +58,18 @@ sampleReport =
     , "of support are linked from https://acme.example/letters."
     ]
 
+-- A comment that reads as a report with one link, which an issue body
+-- would need two of.
+oneLinkReport :: Text
+oneLinkReport =
+  T.unlines
+    [ "We delivered milestone 2 of the grant. The scanner now covers every node"
+    , "of a LocalNet, and the ledger keeps its state across a restart. Each of"
+    , "the acceptance criteria is met: the tests of the suite pass on the main"
+    , "branch, the guide explains how to run the scanner on a node of your own,"
+    , "and the code is at https://github.com/acme/sdk/tree/v1.2.0 for review."
+    ]
+
 spec :: Spec
 spec = do
   describe "looksLikeReport" $ do
@@ -69,6 +81,30 @@ spec = do
       looksLikeReport ("Originally posted by @someone\n" <> sampleReport) `shouldBe` False
     it "refuses a delivery word with no links" $
       looksLikeReport "We delivered the work. The evidence went to the committee." `shouldBe` False
+
+  describe "commentLooksLikeReport" $ do
+    -- oneLinkReport without a word that says it is about the delivery
+    let plain = T.replace "We delivered milestone 2 of the grant." "We worked on the grant." (T.replace "the acceptance criteria" "the points we set" oneLinkReport)
+    it "takes a comment long enough to be a report, with a delivery word and one link, also beside one that leads to no web page" $
+      map commentLooksLikeReport [oneLinkReport, oneLinkReport <> "See [docs/guide.md](docs/guide.md)."] `shouldBe` [True, True]
+    it "refuses a short comment, even with two links" $
+      commentLooksLikeReport "Delivered: https://github.com/acme/sdk and https://acme.example/report." `shouldBe` False
+    it "takes a comment from 301 characters on" $ do
+      let ofLength n = T.take n ("Delivered: https://github.com/acme/sdk " <> T.replicate 300 "x")
+      map (commentLooksLikeReport . ofLength) [300, 301] `shouldBe` [False, True]
+    it "refuses a comment that quotes someone else, and one whose only link leads to no web page" $ do
+      commentLooksLikeReport ("Originally posted by @someone\n" <> oneLinkReport) `shouldBe` False
+      commentLooksLikeReport (T.replace "https://github.com/acme/sdk/tree/v1.2.0" "[docs/guide.md](docs/guide.md)" oneLinkReport) `shouldBe` False
+    it "takes the words a comment uses for its delivery, such as milestone 2 and submission" $ do
+      commentLooksLikeReport plain `shouldBe` False
+      commentLooksLikeReport (plain <> "This closes milestone 2.") `shouldBe` True
+      commentLooksLikeReport (plain <> "I changed the submission now.") `shouldBe` True
+      let others = ["delivery", "deliverables", "submitting", "evidences", "complete", "release", "published", "acceptance criteria", "documentation of", "available at", "available here"]
+      filter (not . commentLooksLikeReport . (plain <>)) others `shouldBe` []
+    it "takes every delivery word that an issue body needs, such as merged" $ do
+      commentLooksLikeReport (plain <> "The scanner is live.") `shouldBe` True
+      commentLooksLikeReport (plain <> "The fix is merged.") `shouldBe` True
+      commentLooksLikeReport (plain <> "We shipped the scanner.") `shouldBe` True
 
   describe "bodyIsReport" $
     it "takes a grantee's body that reads as a report, and no one else's" $
@@ -114,6 +150,20 @@ spec = do
           c = comment 11 "acme" "2026-01-05T10:00:00Z" quoted
           found = pickReport grantees' Nothing (issue "someone" "Nothing here.") [c]
       found `shouldBe` []
+
+  describe "postedReport" $ do
+    let isGrantee login = login `elem` ["acme", "alice"]
+        bob = comment 11 "bob" "2026-01-05T10:00:00Z" sampleReport
+
+    it "takes an account outside the grantee set whose report, a comment or the issue body, the review would read once the account is in it" $ do
+      postedReport isGrantee (issue "someone" "Nothing here.") [bob] "bob" `shouldBe` True
+      postedReport isGrantee (issue "Bob" sampleReport) [] "BOB" `shouldBe` True
+
+    it "refuses one whose report the review would not read, since a grantee's issue body is the report" $
+      postedReport isGrantee (issue "acme" sampleReport) [bob] "bob" `shouldBe` False
+
+    it "refuses a bot, which is never in the grantee set" $
+      postedReport isGrantee (issue "tracker[bot]" sampleReport) [] "tracker[bot]" `shouldBe` False
 
   describe "reportEditedAt" $ do
     it "takes the body's last edit as given, not the issue's last change, which any comment moves" $ do
