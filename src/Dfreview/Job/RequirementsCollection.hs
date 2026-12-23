@@ -153,7 +153,8 @@ data GatesData = GatesData
   -- ^ Comments after any as-of cutoff is applied; used to find the report.
   , gdReviewers :: [Text]
   -- ^ The champion and the listed reviewers, by login in lower case: their
-  -- comments confirm no adoption and are no account's delivery report.
+  -- comments confirm no adoption, and are never taken for a delivery report
+  -- by an account outside the grant.
   , gdSpec :: Spec
   -- ^ The acceptance criteria the grant was approved against.
   , gdNotes :: [Text]

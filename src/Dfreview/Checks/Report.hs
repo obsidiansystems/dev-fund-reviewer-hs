@@ -163,12 +163,12 @@ postedReport isGrantee issue comments login =
   where
     account = T.toLower login
 
--- | With no delivery report of the grantee set on the issue, the accounts
--- that posted one, other than the given reviewers and champions, by login
--- in lower case, read as the review would read theirs: whom a listed
--- reviewer's @/verify \@login@ would link. Each once, the oldest report
--- first, and never a bot; none when the set has a report. The given reports
--- are the set's, as 'pickReport' finds them.
+-- | The accounts outside the grant that posted a delivery report on an
+-- issue where the grantee set posted none: whom a listed reviewer's
+-- @/verify \@login@ would link. By login in lower case, each once, the
+-- oldest report first, and never a bot nor one of the given reviewers and
+-- champions. The given reports are the grantee set's, as 'pickReport'
+-- finds them.
 unlinkedAuthors :: [Text] -> [ReportComment] -> Issue -> [Comment] -> [Text]
 unlinkedAuthors reviewers reports issue comments
   | null reports = reportAuthors (pickReport outside Nothing issue comments)
