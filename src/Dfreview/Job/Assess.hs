@@ -2,11 +2,14 @@
 -- the start, the code checks, the investigate artifact and, when there is
 -- one, the test host's signed result; it runs the runs pass when a run was
 -- asked for or has a record, then the refute pass, and writes
--- @assess.json@ from the pure 'finishAssessment'.
-module Dfreview.Job.Assess (assessJob) where
+-- @assess.json@ from the pure 'finishAssessment', or with the reason alone
+-- when the AI review did not run.
+module Dfreview.Job.Assess (assessJob, didNotRun) where
 
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, listToMaybe)
+import Data.Text (Text)
+import Data.Text qualified as T
 import Dfreview.Agent.Budget (budgetFor, capsFor, passCostOf)
 import Dfreview.Agent.Model (Model (..), modelFromEnv)
 import Dfreview.Agent.Pass (PassResult (..))
@@ -20,6 +23,8 @@ import Dfreview.Sandbox.Signing (acceptResult)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , InvestigateArtifact (..)
+  , PassCost (..)
+  , Spend (..)
   , StaticAnalysisArtifact (..)
   , addPass
   )
@@ -30,6 +35,7 @@ import Dfreview.Types.Verdict (ItemVerdict (..))
 import Dfreview.Types.Writes (StartArtifact (..))
 import Dfreview.Verify.Sources (Facts (..), liveSources)
 import System.FilePath ((</>))
+import System.IO (hPutStrLn, stderr)
 
 -- | The passes that read the runs and try to disprove each verdict.
 assessJob :: Env -> Bool -> IO AssessArtifact
@@ -82,19 +88,29 @@ assessJob env allowUnsigned = do
               , assessSandboxRefused = sandboxNote
               , assessSpend = spendAfterRefute
               }
-      _ <- writeResult env Assess artifact
-      pure artifact
+      case didNotRun spendAfterRefute of
+        Just why -> writeSkipped spendAfterRefute sandboxNote why
+        Nothing -> written artifact
   where
     writeSkipped spend note why = do
-      let artifact =
-            AssessArtifact
-              { assessAssessment = Nothing
-              , assessAiSkipped = Just why
-              , assessSandboxRefused = note
-              , assessSpend = spend
-              }
-      _ <- writeResult env Assess artifact
-      pure artifact
+      hPutStrLn stderr ("dfreview: the AI review did not run (" <> T.unpack why <> ")")
+      written
+        AssessArtifact
+          { assessAssessment = Nothing
+          , assessAiSkipped = Just why
+          , assessSandboxRefused = note
+          , assessSpend = spend
+          }
+    written artifact = artifact <$ writeResult env Assess artifact
+
+-- | Why the AI review did not run, when the model answered none of its
+-- passes, as when the API refuses the key: the evidence pass's reason, the
+-- first of them. An assessment would call every criterion Can't verify, as
+-- if the delivery could not be checked.
+didNotRun :: Spend -> Maybe Text
+didNotRun (Spend passes)
+  | all ((== 0) . passCostTurns) passes = passCostStopped =<< listToMaybe passes
+  | otherwise = Nothing
 
 -- | What the passes read: the context, the checks and the runs that happened.
 factsOf :: Env -> StaticAnalysisArtifact -> [RunRecord] -> IO Facts

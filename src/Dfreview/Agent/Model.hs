@@ -6,13 +6,16 @@ module Dfreview.Agent.Model
   ( Model (..)
   , modelFromEnv
   , modelKey
+  , apiMessage
   ) where
 
 import Control.Concurrent (threadDelay)
 import Control.Exception (SomeException, toException, try)
-import Data.Aeson (Value, eitherDecode', encode)
+import Data.Aeson (Value, decode', eitherDecode', encode, withObject, (.:))
+import Data.Aeson.Types (parseMaybe)
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
+import Data.Maybe (maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -98,11 +101,12 @@ post manager secret waits body = do
     Right response -> answered response
   where
     answered response
-      | code == 429 || code >= 500 = again asked ("the model's API answered " <> T.pack (show code))
+      | code == 429 || code >= 500 = again asked status
       | code >= 200 && code < 300 = pure (either (Left . ("the model's answer is not JSON: " <>) . T.pack) Right (eitherDecode' bytes))
-      | otherwise = pure (Left ("the model's API answered " <> T.pack (show code) <> ": " <> T.take 300 (TE.decodeUtf8Lenient (BL.toStrict bytes))))
+      | otherwise = pure (Left (T.intercalate ": " (status : maybeToList (apiMessage bytes))))
       where
         code = statusCode (Client.responseStatus response)
+        status = "the model's API answered " <> T.pack (show code)
         bytes = Client.responseBody response
         asked = readMaybe . BC.unpack =<< lookup "retry-after" (Client.responseHeaders response)
 
@@ -122,3 +126,12 @@ post manager secret waits body = do
             ]
         , Client.requestBody = Client.RequestBodyLBS body
         }
+
+-- | The message of an error as the Messages API answers one, such as
+-- @invalid x-api-key@, without the full stop at its end, since the sentence
+-- that quotes it has its own. An answer of another form, such as the page
+-- of a gateway, has none.
+apiMessage :: BL.ByteString -> Maybe Text
+apiMessage bytes = T.take 300 . T.dropWhileEnd (== '.') <$> (decode' bytes >>= parseMaybe message)
+  where
+    message = withObject "error answer" (\answer -> answer .: "error" >>= (.: "message"))

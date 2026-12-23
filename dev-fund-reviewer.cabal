@@ -376,6 +376,7 @@ test-suite spec
     Dfreview.Host.Queue.StoreSpec
     Dfreview.Host.QueueSpec
     Dfreview.Host.TestKeys
+    Dfreview.Job.AssessSpec
     Dfreview.Job.ChecksSpec
     Dfreview.Job.ManifestSpec
     Dfreview.Job.RequirementsCollectionSpec
