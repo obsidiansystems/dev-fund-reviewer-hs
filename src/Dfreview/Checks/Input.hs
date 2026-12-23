@@ -1,5 +1,5 @@
 -- | What every code check is given, and what several of them read from it.
-module Dfreview.Checks.Input (CheckInput (..), reportText, deliveredTrees, unreadRepos, allTreesRead, fileUrl) where
+module Dfreview.Checks.Input (CheckInput (..), reportText, deliveredTrees, unreadRepos, allTreesRead, markGuess, fileUrl) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -8,6 +8,7 @@ import Dfreview.Config.Limits (ReadLimits)
 import Dfreview.Config.Rules (Rules)
 import Dfreview.GitHub (GitHub)
 import Dfreview.Http (Http)
+import Dfreview.Types.Check (Check (..))
 import Dfreview.Types.Milestone (Context (..), Target (..))
 import Dfreview.Verify.Claims.Common (blobUrl)
 import Dfreview.Workspace (Workspace, workspaceFiles)
@@ -49,6 +50,11 @@ unreadRepos trees unresolved = [targetRepo target | (target, Nothing) <- trees] 
 -- so that a file no tree holds is in none of them.
 allTreesRead :: [(Target, Maybe [FilePath])] -> [Text] -> Bool
 allTreesRead trees unresolved = not (null trees) && null (unreadRepos trees unresolved)
+
+-- | A check that read all these trees, marked when the commit of one is a
+-- guess.
+markGuess :: [(Target, Maybe [FilePath])] -> Check -> Check
+markGuess trees c = c{checkAtGuess = any (targetGuessed . fst) trees}
 
 -- | GitHub's page of a file at the delivered commit, or of a line of it in
 -- the plain view, the only one that shows a Markdown file's lines.

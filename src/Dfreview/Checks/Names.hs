@@ -14,7 +14,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, fileUrl, reportText)
+import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, fileUrl, markGuess, reportText)
 import Dfreview.Checks.Paths (containerFile, isCodePath, isReadme, testPath)
 import Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, skippingTests, testsVerdict)
 import Dfreview.Config.Rules (Rules, check)
@@ -341,7 +341,7 @@ reportVerdict :: Rules -> [(Target, Maybe [FilePath])] -> [Text] -> [ReportComme
 reportVerdict rules trees unresolved comments settings
   | not (allTreesRead trees unresolved) = []
   | otherwise =
-      [ c{checkAtGuess = any (targetGuessed . fst) trees, checkUrl = address}
+      [ (markGuess trees c){checkUrl = address}
       | c <- namesVerdict rules "Delivery report" "delivery report" settings
       ]
   where

@@ -1,16 +1,25 @@
 -- | MS-FILES, MS-LICENSE and MS-CI: the repository paths the delivery report
 -- names, a license file and the project's own CI, at each delivered commit.
--- The three are read from the same delivered tree and reported together.
-module Dfreview.Checks.Files (fileChecks, pathChecks, licenseChecks) where
+-- The three are read from the same delivered tree and reported together. A
+-- named document that no tree holds is asked for at the deployments the
+-- report links.
+module Dfreview.Checks.Files (fileChecks, pathChecks, servedDocuments, servedAt, servedAnswer, notAsked, servedChecks, licenseChecks) where
 
+import Data.Containers.ListUtils (nubOrdOn)
 import Data.List (find, partition)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Attestations (isDelivered)
 import Dfreview.Checks.Ci (ciChecks)
-import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, fileUrl, unreadRepos)
+import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, fileUrl, markGuess, reportText, unreadRepos)
 import Dfreview.Checks.Paths (candidatePaths, licenseFile, mayBeServed, pathInFiles)
+import Dfreview.Checks.Url (dropScheme)
 import Dfreview.Config.Rules (Rules, check)
+import Dfreview.Evidence.Signals.Kinds (deploymentLinks)
+import Dfreview.Http (Response (..), escapedPart, httpGet)
 import Dfreview.Markdown (codeSpans, ownText)
+import Dfreview.Page (answeredPage)
+import Dfreview.Regex (Regex, firstMatch, regex)
 import Dfreview.Text (isAre, mentioned, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
@@ -19,10 +28,18 @@ import Dfreview.Verify.Claims.Common (treeUrl)
 -- | The file, license and CI checks of the delivery.
 fileChecks :: CheckInput -> IO [Check]
 fileChecks input = do
-  let trees = deliveredTrees input
-      paths = reportPaths input
+  let rules = inputRules input
+      unresolved = inputUnresolved input
+      trees = deliveredTrees input
+      (served, paths) = servedDocuments (reportPaths input) unresolved trees
+      (asked, total) = servedAt (reportText (inputContext input)) served
+  answers <- mapM (\url -> servedAnswer (map fst trees) url <$> httpGet (inputHttp input) url) asked
   ci <- ciChecks input
-  pure (pathChecks (inputRules input) paths (inputUnresolved input) trees <> licenseChecks (inputRules input) trees <> ci)
+  pure $
+    pathChecks rules paths unresolved trees
+      <> servedChecks rules trees served (notAsked asked total <> answers)
+      <> licenseChecks rules trees
+      <> ci
 
 -- | The paths the report names in code spans.
 reportPaths :: CheckInput -> [Text]
@@ -39,19 +56,16 @@ reportPaths input =
 -- tree could not be read, or the delivered commit of a repository is not
 -- known, a path the others do not hold may be in it, so it is unverified
 -- rather than missing. So is every path when no delivered repository was
--- identified, and a document that may be served ('mayBeServed') and that
--- no tree holds.
+-- identified.
 pathChecks :: Rules -> [Text] -> [Text] -> [(Target, Maybe [FilePath])] -> [Check]
 pathChecks rules named unresolved trees
   | null named = []
-  | allTreesRead trees unresolved = passChecks <> failChecks <> servedChecks
+  | allTreesRead trees unresolved = passChecks <> failChecks
   | otherwise = passChecks <> unreadChecks
   where
     readable = [(target, files) | (target, Just files) <- trees]
     unread = unreadRepos trees unresolved
-    (found, notFound) = partition holds named
-    -- with every tree read, a document that may be served is still not known
-    (served, missing) = partition mayBeServed notFound
+    (found, missing) = partition holds named
     holds path = any (\(_, files) -> inTree files path) readable
     inTree files path = pathInFiles files (stripRepoPrefix path readable)
     at = deliveredAt readable
@@ -74,23 +88,89 @@ pathChecks rules named unresolved trees
       | not (null missing)
       ]
     unreadChecks =
-      [ check rules "MS-FILES" Unverified (plural (length notFound) "path" <> " not known") (theReportNames notFound <> whyNotKnown)
-      | not (null notFound)
+      [ check rules "MS-FILES" Unverified (plural (length missing) "path" <> " not known") (theReportNames missing <> whyNotKnown)
+      | not (null missing)
       ]
     whyNotKnown
       | null unread = ", and no delivered repository was identified, so nothing was looked up."
       | otherwise =
-          (if null readable then "" else ", which " <> isAre (length notFound) <> " not in " <> at)
+          (if null readable then "" else ", which " <> isAre (length missing) <> " not in " <> at)
             <> "; the delivered code of "
             <> sentenceList unread
             <> " could not be read."
-    servedChecks =
-      [ check rules "MS-FILES" Unverified (plural (length served) "document" <> " not known") $
-          theReportNames served
-            <> ", which no delivered tree holds; such a document may be one a deployment serves or a build writes."
-      | not (null served)
-      ]
-    theReportNames = reportNames . mentioned
+
+-- | The start of a sentence on paths of the report.
+theReportNames :: [Text] -> Text
+theReportNames = reportNames . mentioned
+
+-- | The named documents that a deployment may serve ('mayBeServed') and that
+-- no tree holds, and the other paths. While a tree that may hold such a
+-- document could not be read, all are among the others.
+servedDocuments :: [Text] -> [Text] -> [(Target, Maybe [FilePath])] -> ([Text], [Text])
+servedDocuments named unresolved trees
+  | allTreesRead trees unresolved = partition served named
+  | otherwise = ([], named)
+  where
+    served path = mayBeServed path && not (any (`pathInFiles` path) files)
+    files = [held | (_, Just held) <- trees]
+
+-- | The most addresses that are asked for the documents of one report: as
+-- many answers as the comment's line has room for.
+askedAtMost :: Int
+askedAtMost = 3
+
+-- | The address of each document at the root of each deployment the report
+-- links, once whatever the case of the host and the scheme: the first ones,
+-- up to 'askedAtMost', and how many addresses there are.
+servedAt :: Text -> [Text] -> ([Text], Int)
+servedAt report documents = (take askedAtMost addresses, length addresses)
+  where
+    addresses = [root <> "/" <> escapedPart document | root <- roots, document <- documents]
+    roots = nubOrdOn dropScheme (map (rootOf . snd) (deploymentLinks report))
+    rootOf = T.intercalate "/" . take 3 . T.splitOn "/" . T.toLower . T.takeWhile (`notElem` ("?#" :: String))
+
+-- | What an address answered for a document, in one sentence, and whether
+-- the commit it gives is one of the delivered commits. A web page is no such
+-- document: a deployment may give its own for every address.
+servedAnswer :: [Target] -> Text -> Either Text Response -> Text
+servedAnswer targets url answer =
+  dropScheme url <> case answer of
+    Right response
+      | not ("html" `T.isInfixOf` T.toLower (responseContentType response))
+      , Right (_, text) <- answeredPage response ->
+          maybe " is there, and the review found no commit in it." given (firstMatch commitPattern text)
+    _ -> " could not be read."
+  where
+    given commit =
+      " gives commit "
+        <> T.take 12 commit
+        <> (if isDelivered targets commit then ", a delivered commit." else ", not a delivered commit.")
+
+-- | A commit hash that stands alone, short or full: no number, and no part
+-- of a longer identifier.
+commitPattern :: Regex
+commitPattern = regex "(?<![\\w-])(?=[0-9]*[a-f])(?:[0-9a-f]{40}|[0-9a-f]{7,12})(?![\\w-])"
+
+-- | How many of the addresses were asked, where not all were.
+notAsked :: [Text] -> Int -> [Text]
+notAsked asked total =
+  [ "Only the first " <> T.pack (show count) <> " of " <> T.pack (show total) <> " addresses were asked."
+  | let count = length asked
+  , count < total
+  ]
+
+-- | The check of the documents a deployment may serve, with the answers, or
+-- with where such a document may be when no deployment was asked. It is
+-- marked when a delivered commit is a guess, since the answers are held to
+-- the delivered commits.
+servedChecks :: Rules -> [(Target, Maybe [FilePath])] -> [Text] -> [Text] -> [Check]
+servedChecks rules trees served answers =
+  [ markGuess trees . check rules "MS-FILES" Unverified (plural (length served) "document" <> " not in the delivered code") $
+      T.unwords ((theReportNames served <> ", which no delivered tree holds" <> ending) : answers)
+  | not (null served)
+  ]
+  where
+    ending = if null answers then "; such a document may be one a deployment serves or a build writes." else "."
 
 deliveredAt :: [(Target, [FilePath])] -> Text
 deliveredAt trees =

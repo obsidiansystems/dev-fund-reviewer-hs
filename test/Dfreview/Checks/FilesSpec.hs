@@ -3,8 +3,9 @@
 module Dfreview.Checks.FilesSpec (spec) where
 
 import Data.Map.Strict qualified as Map
-import Dfreview.Checks.Files (licenseChecks, pathChecks)
+import Dfreview.Checks.Files (licenseChecks, notAsked, pathChecks, servedAnswer, servedAt, servedChecks, servedDocuments)
 import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, isCodePath, licenseFile, pathInFiles, testPath)
+import Dfreview.Http (Response (..))
 import Dfreview.Regex (matches)
 import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Milestone (Target (..))
@@ -86,14 +87,10 @@ spec = do
     it "fails a path that no tree holds when every delivered tree was read" $
       map checkStatus (pathChecks Map.empty ["src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"])])
         `shouldBe` [Fail]
-    it "counts a document named in lower case with no folder that a tree holds, and leaves those it lacks unverified rather than missing, also one ending in .markdown or .TXT" $
-      map checkStatus (pathChecks Map.empty ["scheme.md", "setup.md", "version.txt", "guide.markdown", "notes.TXT"] [] [(delivered "acme/sdk", Just ["docs/scheme.md"])])
-        `shouldBe` [Pass, Unverified]
     it "still takes for missing a document that starts with a capital or lies in a folder, and a file that is no document" $
-      map checkDetail (pathChecks Map.empty ["README.md", "CHANGELOG.md", "Änderungen.md", "docs/guide.md", "main.rs", "version.txt"] [] [(delivered "acme/sdk", Just ["README.md"])])
+      map checkDetail (pathChecks Map.empty ["README.md", "CHANGELOG.md", "Änderungen.md", "docs/guide.md", "main.rs"] [] [(delivered "acme/sdk", Just ["README.md"])])
         `shouldBe` [ "README.md found in acme/sdk at 0123456789ab."
                    , "The delivery report names CHANGELOG.md, Änderungen.md, docs/guide.md and main.rs, which are not in acme/sdk at 0123456789ab."
-                   , "The delivery report names version.txt, which no delivered tree holds; such a document may be one a deployment serves or a build writes."
                    ]
     it "lists a document named in lower case with no folder among the paths not known while a delivered tree could not be read" $
       map checkDetail (pathChecks Map.empty ["version.txt"] [] [(delivered "acme/sdk", Just ["README.md"]), (delivered "acme/cli", Nothing)])
@@ -101,12 +98,51 @@ spec = do
     it "counts a path that a tree holds also while another delivered tree could not be read" $
       map checkStatus (pathChecks Map.empty ["README.md", "src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"]), (delivered "acme/cli", Nothing)])
         `shouldBe` [Pass, Unverified]
+    it "leaves nothing unverified when a tree holds every path, though another delivered tree could not be read" $
+      map checkStatus (pathChecks Map.empty ["README.md"] [] [(delivered "acme/sdk", Just ["README.md"]), (delivered "acme/cli", Nothing)])
+        `shouldBe` [Pass]
     it "names with a found path only the trees that hold one" $
       map checkDetail (pathChecks Map.empty ["proto/version.go"] [] [(delivered "acme/sdk", Just ["proto/version.go"]), (delivered "acme/cli", Just ["README.md"])])
         `shouldBe` ["proto/version.go found in acme/sdk at 0123456789ab."]
     it "names with the found paths each tree that holds any of them, and no other" $
       map checkDetail (pathChecks Map.empty ["proto/version.go", "src/main.rs"] [] [(delivered "acme/sdk", Just ["proto/version.go"]), (delivered "acme/cli", Just ["src/main.rs"]), (delivered "acme/docs", Just ["README.md"])])
         `shouldBe` ["proto/version.go and src/main.rs found in acme/sdk at 0123456789ab and acme/cli at 0123456789ab."]
+  describe "servedDocuments" $
+    it "gives the documents named in lower case with no folder that no tree holds, also one ending in .markdown or .TXT, and the other paths, and no document while a tree could not be read or where no repository was identified" $ do
+      let named = ["scheme.md", "setup.md", "version.txt", "guide.markdown", "notes.TXT", "README.md", "Änderungen.md", "docs/guide.md", "main.rs"]
+      servedDocuments named [] [(delivered "acme/sdk", Just ["docs/scheme.md"]), (delivered "acme/web", Just ["README.md"])]
+        `shouldBe` (["setup.md", "version.txt", "guide.markdown", "notes.TXT"], ["scheme.md", "README.md", "Änderungen.md", "docs/guide.md", "main.rs"])
+      servedDocuments named [] [(delivered "acme/sdk", Just []), (delivered "acme/cli", Nothing)] `shouldBe` ([], named)
+      servedDocuments named ["acme/cli"] [(delivered "acme/sdk", Just [])] `shouldBe` ([], named)
+      servedDocuments named [] [] `shouldBe` ([], named)
+  describe "servedAt" $
+    it "gives each document once at the root of each deployment, whatever its scheme and letter case, and gives the first three with how many there are" $
+      servedAt "Live at https://App.acme.io/demo and http://app.acme.io?x=1 and https://pay.acme.io:8443#demo with the code at https://github.com/acme/app" ["version.txt", "über.md"]
+        `shouldBe` (["https://app.acme.io/version.txt", "https://app.acme.io/%C3%BCber.md", "https://pay.acme.io:8443/version.txt"], 4)
+  describe "servedAnswer" $
+    it "gives the commit, short or full, and whether it is a delivered one, or says that none was found or that the document could not be read, as where a web page answers" $ do
+      let targets = [delivered "acme/sdk", (delivered "acme/cli"){targetSha = "fedcba9876543210fedcba9876543210fedcba98"}]
+          page = Response{responseStatus = 200, responseBody = "", responseCut = False, responseUrl = "", responseContentType = "text/plain"}
+          answers =
+            [ (Right page{responseBody = "build=20261203\nsha=0123456789abcdef0123456789abcdef01234567"}, "gives commit 0123456789ab, a delivered commit.")
+            , (Right page{responseBody = "{\"commit\":\"fedcba9\"}", responseContentType = "application/json"}, "gives commit fedcba9, a delivered commit.")
+            , (Right page{responseBody = "abcdef0"}, "gives commit abcdef0, not a delivered commit.")
+            , (Right page{responseBody = "1.2.0 550e8400-e29b-41d4-a716-44665544000a 64f1c2ab34cd56ef78ab90cd"}, "is there, and the review found no commit in it.")
+            , (Right page{responseStatus = 404}, "could not be read.")
+            , (Right page{responseBody = "fedcba9", responseContentType = "Text/HTML"}, "could not be read.")
+            , (Left "no answer", "could not be read.")
+            ]
+      map (servedAnswer targets "https://app.acme.io/version.txt" . fst) answers
+        `shouldBe` map (("app.acme.io/version.txt " <>) . snd) answers
+  describe "servedChecks" $
+    it "leaves the documents unverified, adds how many addresses were asked and what they answered, says without an answer where such a document may be, marks the check at a guessed commit, and gives nothing without a document" $ do
+      let checked guessed = servedChecks Map.empty [((delivered "acme/sdk"){targetGuessed = guessed}, Just [])]
+      map (\c -> (checkStatus c, checkSubject c, checkDetail c)) (checked False ["version.txt"] (notAsked ["a", "b", "c"] 4 <> ["app.acme.io/version.txt could not be read."]))
+        `shouldBe` [(Unverified, "1 document not in the delivered code", "The delivery report names version.txt, which no delivered tree holds. Only the first 3 of 4 addresses were asked. app.acme.io/version.txt could not be read.")]
+      notAsked ["a", "b", "c"] 3 `shouldBe` []
+      map checkDetail (checked False ["version.txt"] []) `shouldBe` ["The delivery report names version.txt, which no delivered tree holds; such a document may be one a deployment serves or a build writes."]
+      [checkAtGuess c | guessed <- [False, True], c <- checked guessed ["version.txt"] []] `shouldBe` [False, True]
+      map checkDetail (checked False [] []) `shouldBe` []
   describe "licenseChecks" $
     it "links the license file at the delivered commit, also one with a space in its name, and leaves the license of a delivered tree that could not be read unverified" $
       map (\c -> (checkStatus c, checkUrl c)) (licenseChecks Map.empty [(delivered "acme/sdk", Just ["LICENSE"]), (delivered "acme/web", Just ["LICENSE-Apache 2.0"]), (delivered "acme/cli", Nothing)])
