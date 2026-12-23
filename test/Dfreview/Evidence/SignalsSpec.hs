@@ -145,6 +145,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
         `shouldBe` Yes "a paragraph on security, with a link"
 
+  describe "the condition that the milestone publishes a package" $
+    it "holds for a package on a registry, and not where npm or Maven is the tool that builds or tests" $ do
+      filter (not . publishesPackage) ["Publish the SDK to npm, tested on Node 22.14", "The package is on npm", "Publish the SDK to npm v1.0.0", "Published on Maven Central", "A Maven Central release of the bindings", "Publish the bindings to Maven", "Publish the Maven artifacts", "Helm charts in a helm registry", "Publish v1.0 of the SDK", "Publish it on npm" <> T.replicate 5_000 " " <> "today"]
+        `shouldBe` []
+      filter publishesPackage ["npm ci && npm test passes", "npm ci && npm run build && npm test passes on Node.js 22", "CI runs npm audit", "Works with npm 10", "Works with npm version 10", "Works with npm >= 10", "Works with npm ≥ 10", "The project builds with Maven"]
+        `shouldBe` []
+
   describe "the condition that the criteria promise a version" $ do
     it "holds for a version named before or after the word for publishing it, or before a registry" $
       filter (not . promisesVersion) ["Release v2.0.0 of the SDK on npm.", "`@acme/sdk` v1.0 published to npm", "Under the MIT licence, version 1.0 of the SDK is published on npm.", "v1.0 of the SDK is available from crates.io.", "The image, v1.2 on a public container registry."]
@@ -349,6 +356,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       Yes _ -> True
       _ -> False
     holds asked criteria = condition asked (factsOf (reviewOf criteria "" []) [])
+    publishesPackage criterion = holds CondPublishesPackage [criterion]
     promisesVersion criterion = holds CondCriteriaPromiseVersion [criterion]
     saysLive criterion = holds CondCriteriaSayLive [criterion]
     namesNetwork criterion = holds CondCriteriaNameNetwork [criterion]

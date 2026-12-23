@@ -9,6 +9,7 @@ module Dfreview.Evidence.Signals.Conditions
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
 import Dfreview.Evidence.Kinds (beforeNoun, ledgerStep, numeral, ownProduction, sharedNetworks, usedByCount, userNouns, withoutAdoption)
@@ -44,6 +45,10 @@ condition = \case
 -- number one ends with ("Canton 3.4") counts nothing in the next.
 anyCriterion :: (Text -> Bool) -> Facts -> Bool
 anyCriterion test = any test . criteriaTexts
+
+-- | A pattern that matches where one of these does.
+anyOf :: [Text] -> Regex
+anyOf = regexI . T.intercalate "|"
 
 -- | Whether the delivery has a version to name: a repository at a commit,
 -- a kind that delivers code, or a package the report claims.
@@ -81,10 +86,25 @@ publishesPackage facts =
     || matches packageClaimPattern (allText facts)
     || not (null (checksOf facts "MS-VERSION"))
 
--- | The words that say a package is published on a registry.
+-- | The words that say a package is published on a registry. npm and
+-- Maven as the tool that builds it say nothing of that, but Maven does as
+-- the place a package goes to or is taken from.
 publishPattern :: Regex
 publishPattern =
-  regexI ("\\b(?:" <> registries <> ")\\b|\\bpublish\\w*\\s+(?:v\\d+|version\\s+\\d+)\\.\\d+")
+  anyOf
+    [ "\\b(?!" <> buildTool <> ")(?:" <> registries <> ")\\b"
+    , "\\b(?:to |" <> takenFrom <> ")" <> article <> "maven\\b"
+    , "\\bpublish\\w*\\s+(?:v\\d+|version\\s+\\d+)\\.\\d+"
+    ]
+
+-- | npm and Maven as the tool that builds, not the registry: npm with one
+-- of its commands or its own major version ("npm ci", "npm 10"), not with
+-- a longer version, which is a package's ("npm v1.0.0"), and Maven by
+-- itself, not Maven Central or a Maven package.
+buildTool :: Text
+buildTool =
+  "npm\\s+(?:ci|i|install|test|t|run|start|audit|exec|pack|scripts?|workspaces?|(?:version )?(?:[v>=≥]+ ?)?\\d+)\\b(?!\\.\\w)"
+    <> "|maven\\b(?!\\s+(?:central|packages?|artifacts?)\\b)"
 
 -- | The registries a package or an image is published on.
 registries :: Text
