@@ -195,9 +195,10 @@ recordLine run =
     <> recordRepo run
     <> ended
   where
+    why = recordDetail run
     ended = case recordLog run of
       -- the host's own words, which can quote names the team chose
-      Nothing -> ", not run: " <> block "test-host" (fromMaybe (recordDetail run) (T.stripPrefix "not run: " (recordDetail run)))
+      Nothing -> ", not run: " <> block "test-host" (fromMaybe why (T.stripPrefix "not run: " why))
       Just _ ->
         ", exit "
           <> maybe "unknown" (T.pack . show) (recordExit run)
