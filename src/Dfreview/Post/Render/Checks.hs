@@ -68,14 +68,12 @@ checkWords check
         <> sentence (shown foldedDetail (checkDetail check))
         <> ruleOf check
   where
-    shown = if checkRule check `elem` proseRules then prose else plain
-
--- | The rules whose detail is the bot's own words and the logins GitHub
--- gave, so that an account it puts in backquotes is code, as in the
--- header. Any other rule's detail can hold a submission's words, and is
--- plain.
-proseRules :: [Text]
-proseRules = ["MS-DELIVERY"]
+    -- MS-DELIVERY's detail is the bot's own words and the logins GitHub gave,
+    -- so an account in backquotes is code, as in the header. The detail of any
+    -- other rule can hold a submission's words.
+    shown
+      | checkRule check == "MS-DELIVERY" = prose
+      | otherwise = plain
 
 -- | The rule a check failed, as a tool rule.
 ruleOf :: Check -> Text
