@@ -4,7 +4,7 @@
 -- memory, the bot's daily limit on reviews and the accounts a command links.
 module Dfreview.Job.StartSpec (spec) where
 
-import Data.Aeson (Value, object, (.=))
+import Data.Aeson (object, (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime)
@@ -15,7 +15,7 @@ import Dfreview.GitHub (Comment (..))
 import Dfreview.Http (newHttp)
 import Dfreview.Job.Env (Env (..))
 import Dfreview.Job.Start (StartFacts (..), StartOptions (..), startArtifact, startJob, stateWarning, withinDailyLimits)
-import Dfreview.StandIn (Call (..), answering, issueAnswers, issueComment, withReviewers)
+import Dfreview.StandIn (Answers, Call (..), answering, issueAnswers, issueComment, withReviewers)
 import Dfreview.State (readState, stateLine)
 import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..), Who (..))
 import Dfreview.Trigger qualified as Trigger
@@ -134,7 +134,7 @@ bodyOf write = commentWriteBody write
 -- | What GitHub answers when these reviews were dispatched on the day the
 -- start asks about, each by its run id and its time: their list, and the
 -- given answer to every other request.
-withReviews :: [(Int, Text)] -> (Call -> (Int, Value)) -> Call -> (Int, Value)
+withReviews :: [(Int, Text)] -> Answers -> Answers
 withReviews runs others call
   | "/repos/canton-foundation/canton-dev-fund/actions/workflows/dfreview-review.yml/runs?" `T.isPrefixOf` path =
       (200, object ["workflow_runs" .= map dispatched runs])
@@ -147,7 +147,7 @@ withReviews runs others call
 
 -- | What the start of each of these runs gives, in order, with GitHub
 -- answering as the function says and two reviews a day on all milestones.
-startsOn :: (Call -> (Int, Value)) -> [StartOptions] -> IO [StartArtifact]
+startsOn :: Answers -> [StartOptions] -> IO [StartArtifact]
 startsOn answer runs =
   withSystemTempDirectory "dfreview-start" $ \dir -> do
     (gh, _) <- answering answer
@@ -354,7 +354,7 @@ spec = do
   describe "startJob" $ do
     it "says why a review does not go when the day's reviews are used up, and lets go the one dispatched just before it" $ do
       let start n = options{optTrigger = ByManual, optActor = Just "reviewer-one", optComment = Nothing, optRunId = n}
-      artifacts <- startsOn (withReviews [(30, "00:00:00"), (40, "00:00:01"), (41, "00:00:01")] (issueAnswers at 7 [])) [start 40, start 41]
+      artifacts <- startsOn (withReviews [(30, "00:00:00"), (40, "00:00:01"), (41, "00:00:01")] (issueAnswers at 7 "" [])) [start 40, start 41]
       [(startGo artifact, startReason artifact) | artifact <- artifacts]
         `shouldBe` [ (True, "Manual run by `reviewer-one`")
                    , (False, "Not run: the bot's limit of 2 reviews a day on all milestones (UTC) is reached. The next daily pass looks at this issue again.")
@@ -364,6 +364,6 @@ spec = do
       let posted = issueComment at 7 1 "dev-two" ("Delivered: https://github.com/acme/widget/releases/tag/v2.0.0 " <> T.replicate 300 "a")
           command = issueComment at 7 2 "reviewer-one" "/verify @dev-two @dev-three"
           start = options{optTrigger = ByCommand, optActor = Just "reviewer-one", optComment = Just 2}
-      artifacts <- startsOn (withReviews [] (withReviewers ["reviewer-one"] (issueAnswers at 7 [posted, command]))) [start]
+      artifacts <- startsOn (withReviews [] (withReviewers ["reviewer-one"] (issueAnswers at 7 "" [posted, command]))) [start]
       [(startGo artifact, stateLinked (startState artifact), startReason artifact) | artifact <- artifacts]
         `shouldBe` [(True, ["dev-two"], "`/verify` by `reviewer-one`. Linked to the grant: `dev-two`. Not linked, as the review would read no delivery report of theirs on this issue: `dev-three`.")]

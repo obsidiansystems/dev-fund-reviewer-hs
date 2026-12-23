@@ -11,7 +11,7 @@ import Data.Time (UTCTime (..))
 import Data.Time.Calendar (fromGregorian)
 import Dfreview.GitHub (Issue (..))
 import Dfreview.Grantees (CommitAuthor (..), grantOrganizations, granteeSet, resolveGrantees)
-import Dfreview.StandIn (Call (..), answering)
+import Dfreview.StandIn (Answers, Call (..), answering)
 import Dfreview.Types.Milestone (SpecSource (..))
 import Dfreview.Types.Milestone qualified as M
 import Dfreview.Types.People (FundLists (..), Grant (..), ListsSource (..), People (..), Person (..), Role (..), noTagging)
@@ -81,7 +81,7 @@ issueBy author =
 
 -- | GitHub's list of the commits of PR 12: a hundred by grantee-one on the
 -- first page, and one by grantee-two on the second.
-commitPages :: Call -> (Int, Value)
+commitPages :: Answers
 commitPages call = case T.stripPrefix "/repos/canton-foundation/canton-dev-fund/pulls/12/commits?per_page=100&page=" (callPath call) of
   Just "1" -> (200, toJSON (replicate 100 (commitBy "grantee-one")))
   Just "2" -> (200, toJSON [commitBy "grantee-two"])

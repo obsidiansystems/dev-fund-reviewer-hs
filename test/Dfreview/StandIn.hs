@@ -3,8 +3,10 @@
 -- runs in a test as it does against the real one.
 module Dfreview.StandIn
   ( Call (..)
+  , Answers
   , answering
   , issueAnswers
+  , withList
   , withReviewers
   , milestoneIssue
   , issueComment
@@ -38,9 +40,13 @@ data Call = Call
   }
   deriving stock (Eq, Show)
 
+-- | What a test's GitHub answers to each request: the status, and the JSON
+-- of the answer's body.
+type Answers = Call -> (Int, Value)
+
 -- | A client that answers each request with the status and the JSON the
 -- function gives for it, and the requests it was sent so far, in order.
-answering :: (Call -> (Int, Value)) -> IO (GitHub, IO [Call])
+answering :: Answers -> IO (GitHub, IO [Call])
 answering answer = do
   calls <- newIORef []
   let inMemory = pure (\_ _ _ -> connection calls)
@@ -83,23 +89,33 @@ reply (status, value) =
   where
     body = BL.toStrict (encode value)
 
--- | What GitHub answers about an open milestone issue with an empty body:
--- the issue, these comments on the first page of their list, and a 404 to
--- every other request.
-issueAnswers :: UTCTime -> Int -> [Value] -> Call -> (Int, Value)
-issueAnswers time number comments call = case T.stripPrefix ("/repos/canton-foundation/canton-dev-fund/issues/" <> T.pack (show number)) (callPath call) of
-  Just "" -> (200, milestoneIssue time number "")
-  Just "/comments?per_page=100&page=1" -> (200, toJSON comments)
+-- | What GitHub answers about an open milestone issue with this body: the
+-- issue, these comments, a hundred on the first page of their list and the
+-- others on the second, and a 404 to every other request.
+issueAnswers :: UTCTime -> Int -> Text -> [Value] -> Answers
+issueAnswers time number body comments call = case T.stripPrefix ("/repos/canton-foundation/canton-dev-fund/issues/" <> T.pack (show number)) (callPath call) of
+  Just "" -> (200, milestoneIssue time number body)
+  Just "/comments?per_page=100&page=1" -> (200, toJSON (take 100 comments))
+  Just "/comments?per_page=100&page=2" -> (200, toJSON (drop 100 comments))
   _ -> (404, Null)
+
+-- | What GitHub answers when a read of the Fund's list of this name, such as
+-- reviewers, gets this answer, and every other request the given one.
+withList :: Text -> (Int, Value) -> Answers -> Answers
+withList name answer others call
+  | callPath call == path = answer
+  | otherwise = others call
+  where
+    path = "/canton-foundation/canton-dev-fund/HEAD/.github/dev-fund-reviewer/" <> name <> ".yml"
 
 -- | What GitHub answers when the Fund's repository has a reviewers.yml that
 -- lists these logins: that file, and the given answer to every other
 -- request.
-withReviewers :: [Text] -> (Call -> (Int, Value)) -> Call -> (Int, Value)
-withReviewers logins others call = case callPath call of
-  -- a list is YAML, and JSON is YAML too
-  "/canton-foundation/canton-dev-fund/HEAD/.github/dev-fund-reviewer/reviewers.yml" -> (200, object ["reviewers" .= object ["sig" .= [object ["login" .= login] | login <- logins]]])
-  _ -> others call
+withReviewers :: [Text] -> Answers -> Answers
+withReviewers logins = withList "reviewers" (200, reviewers)
+  where
+    -- a list is YAML, and JSON is YAML too
+    reviewers = object ["reviewers" .= object ["sig" .= [object ["login" .= login] | login <- logins]]]
 
 -- | An open issue of the Fund's repository by grantee-one, titled
 -- Milestone 2, as GitHub's REST API gives it, cut to some of the fields the

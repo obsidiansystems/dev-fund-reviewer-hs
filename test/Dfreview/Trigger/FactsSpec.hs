@@ -3,7 +3,7 @@
 -- posted a report, and the Fund's lists.
 module Dfreview.Trigger.FactsSpec (spec) where
 
-import Data.Aeson (Value (..), toJSON)
+import Data.Aeson (Value (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -12,7 +12,7 @@ import Data.Time.Calendar (fromGregorian)
 import Dfreview.Config (Root (..))
 import Dfreview.Environment (inActions)
 import Dfreview.GitHub (Comment (..))
-import Dfreview.StandIn (Call (..), answering, issueAnswers, issueComment, milestoneIssue, stateComment, withReviewers)
+import Dfreview.StandIn (Answers, Call (..), answering, issueAnswers, issueComment, stateComment, withList, withReviewers)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), Who (..), chargedToday, readFacts, readFactsWithLists)
 import Dfreview.Types.People (FundLists (..), ListsSource (..), People (..), noTagging)
 import Dfreview.Types.Run (Mode (..), Trigger (..))
@@ -43,10 +43,8 @@ questions = [issueComment noon 7 n "reviewer-one" "A question." | n <- [1 .. 100
 
 -- | Issue 7 with a hundred comments by reviewer-one and, on the second page,
 -- the bot's comment, whose state holds three charged runs of the day.
-longIssue :: Call -> (Int, Value)
-longIssue call = case callPath call of
-  "/repos/canton-foundation/canton-dev-fund/issues/7/comments?per_page=100&page=2" -> (200, toJSON [stateComment noon 101 state])
-  _ -> issueAnswers noon 7 questions call
+longIssue :: Answers
+longIssue = issueAnswers noon 7 "" (questions <> [stateComment noon 101 state])
   where
     state = (emptyState 7){stateRuns = map charged [1, 2, 3]}
     charged run = RunEntry{entryRun = run, entryAt = noon, entryBy = Just "grantee-one", entryVia = ByCommand, entryCharged = True, entryRefunded = False}
@@ -54,10 +52,8 @@ longIssue call = case callPath call of
 -- | Issue 7 with this body by grantee-one, a delivery report by builder-two
 -- in a comment, and the bot's comment, whose state links grantee-one to the
 -- grant.
-reportedBy :: Text -> Call -> (Int, Value)
-reportedBy body call = case callPath call of
-  "/repos/canton-foundation/canton-dev-fund/issues/7" -> (200, milestoneIssue noon 7 body)
-  _ -> issueAnswers noon 7 [issueComment noon 7 1 "builder-two" report, stateComment noon 2 linked] call
+reportedBy :: Text -> Answers
+reportedBy body = issueAnswers noon 7 body [issueComment noon 7 1 "builder-two" report, stateComment noon 2 linked]
   where
     linked = (emptyState 7){stateLinked = ["grantee-one"]}
 
@@ -72,10 +68,8 @@ noLists = FundLists{listsPeople = People Map.empty, listsTagging = noTagging, li
 -- | The Fund's repository with a reviewers.yml that lists reviewer-one, no
 -- tagging.yml, a grantees.yml answered with this status, and issue 7
 -- without comments.
-fund :: Int -> Call -> (Int, Value)
-fund grantees call = case callPath call of
-  "/canton-foundation/canton-dev-fund/HEAD/.github/dev-fund-reviewer/grantees.yml" -> (grantees, Null)
-  _ -> withReviewers ["reviewer-one"] (issueAnswers noon 7 []) call
+fund :: Int -> Answers
+fund grantees = withList "grantees" (grantees, Null) (withReviewers ["reviewer-one"] (issueAnswers noon 7 "" []))
 
 spec :: Spec
 spec = do

@@ -13,7 +13,7 @@ import Dfreview.Artifact (outputLine)
 import Dfreview.Config (Root (..))
 import Dfreview.Environment (inActions, withVariables)
 import Dfreview.Job.Route (dailyRuns, outputJson, readFailure, routeJob)
-import Dfreview.StandIn (Call (..), answering, issueAnswers, milestoneIssue, stateComment, withReviewers)
+import Dfreview.StandIn (Answers, Call (..), answering, issueAnswers, milestoneIssue, stateComment, withReviewers)
 import Dfreview.Trigger (Who (..))
 import Dfreview.Trigger.TestWho (baseWho)
 import Dfreview.Types.State (BotState (..), emptyState)
@@ -79,7 +79,7 @@ spec = do
 -- payload is in this file of @test\/fixtures\/events@, as GitHub Actions
 -- gives them, with dfreview/run as the start label and GitHub answering as
 -- the function says.
-routed :: String -> FilePath -> (Call -> (Int, Value)) -> IO Text
+routed :: String -> FilePath -> Answers -> IO Text
 routed name file answer =
   withSystemTempDirectory "dfreview-route" $ \dir -> do
     (gh, _) <- answering answer
@@ -106,13 +106,13 @@ at = UTCTime (fromGregorian 2026 10 28) 0
 -- issue 90001 without comments. It is titled Milestone 2 and names no
 -- proposal, unlike the issue of the event payloads, so that no proposal is
 -- read.
-listing :: [Text] -> Call -> (Int, Value)
-listing logins = withReviewers logins (issueAnswers at 90001 [])
+listing :: [Text] -> Answers
+listing logins = withReviewers logins (issueAnswers at 90001 "" [])
 
 -- | The Fund's repository with no lists, and issue 90001, titled Milestone 2,
 -- whose bot comment holds a state that links these logins to the grant.
-linking :: [Text] -> Call -> (Int, Value)
-linking logins = issueAnswers at 90001 [stateComment at 1 linked]
+linking :: [Text] -> Answers
+linking logins = issueAnswers at 90001 "" [stateComment at 1 linked]
   where
     linked = (emptyState 90001){stateLinked = logins}
 
@@ -120,15 +120,15 @@ linking logins = issueAnswers at 90001 [stateComment at 1 linked]
 -- milestone issues, which changed now. Issue 8 cannot be read. Issue 7
 -- holds a report by an account a listed reviewer linked to the grant, which
 -- changed since the review its bot comment shows.
-dailyPass :: UTCTime -> [Int] -> Call -> (Int, Value)
+dailyPass :: UTCTime -> [Int] -> Answers
 dailyPass now open call = case T.stripPrefix "/repos/canton-foundation/canton-dev-fund/issues" (callPath call) of
-  Just "/7" -> (200, issue 7)
   Just "/8" -> (500, Null)
   Just query
     | "?state=open" `T.isPrefixOf` query -> (200, toJSON (map issue open))
-  _ -> issueAnswers now 7 [stateComment now 1 reviewed] call
+  _ -> issueAnswers now 7 delivered [stateComment now 1 reviewed] call
   where
-    issue n = milestoneIssue now n "Delivered: https://github.com/acme/widget/releases/tag/v2.0.0 and https://github.com/acme/widget/pull/12."
+    issue n = milestoneIssue now n delivered
+    delivered = "Delivered: https://github.com/acme/widget/releases/tag/v2.0.0 and https://github.com/acme/widget/pull/12."
     reviewed = (emptyState 7){stateReportHash = Just "hash-of-the-posted-review", stateLinked = ["grantee-one"]}
 
 -- | A review to dispatch, as the job output holds it: the issue, what
