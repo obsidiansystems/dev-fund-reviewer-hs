@@ -59,6 +59,17 @@ spec = describe "Dfreview.Eval.Draw" $ do
       l <- ledger
       either (\m -> T.isInfixOf "20 are needed" m `shouldBe` True) (\_ -> expectationFailure "expected Left") (draw seedHex f l)
 
+  describe "pool" $
+    it "refuses an issue when the ledger names another issue of its milestone, and says which one" $ do
+      let p = pool defaultPlan twinFrame emptyLedger{ledgerCategories = Map.singleton "backtest" (Category "r" Nothing (Just [1, 4]) Nothing Nothing Nothing)}
+      [(refusedNumber r, refusalName (refusedReason r), refusedDetail r) | r <- poolRefused p]
+        `shouldBe` [ (1, "excluded", Just ["backtest"])
+                   , (2, "same-milestone", Just ["1"])
+                   , (3, "same-milestone", Just ["4"])
+                   , (4, "excluded", Just ["backtest"])
+                   ]
+      map frameIssueNumber (poolSentBack p) `shouldBe` [5, 6]
+
   describe "sizes" $ do
     it "caps the sent-back stratum at 10 and fills accepted to 20" $
       sizes defaultPlan (Sizes 30 14) `shouldBe` Right (Sizes 10 10)
