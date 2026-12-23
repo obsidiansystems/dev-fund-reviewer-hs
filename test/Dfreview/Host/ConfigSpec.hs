@@ -11,8 +11,8 @@ spec :: Spec
 spec =
   describe "readHostConfig" $
     it "refuses an id that is not a whole number, and names the setting" $
-      forM_ ["DFREVIEW_HOST_REPOSITORY_ID", "DFREVIEW_HOST_OWNER_ID"] $ \name ->
-        bracket_ (mapM_ (`setEnv` "1") settings >> setEnv name "x") (mapM_ unsetEnv settings) $
+      forM_ [(name, value) | name <- ["DFREVIEW_HOST_REPOSITORY_ID", "DFREVIEW_HOST_OWNER_ID"], value <- ["x", "7x"]] $ \(name, value) ->
+        bracket_ (mapM_ (`setEnv` "1") settings >> setEnv name value) (mapM_ unsetEnv settings) $
           readHostConfig `shouldThrow` (== userError (name <> " is not a whole number"))
   where
     settings = ["DFREVIEW_HOST_KEY_FILE", "DFREVIEW_HOST_AUDIENCE", "DFREVIEW_HOST_REPOSITORY_ID", "DFREVIEW_HOST_OWNER_ID"]
