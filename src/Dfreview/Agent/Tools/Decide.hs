@@ -23,7 +23,7 @@ import Dfreview.Agent.Tools.Common (accepted, block, jsonField, textField, toolO
 import Dfreview.Agent.Wire (failure, refusal)
 import Dfreview.Evidence.Artifacts (judgeMapping)
 import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
-import Dfreview.Types.Claim (Standing (..), Trust (..), VerifiedClaim (..), claimType)
+import Dfreview.Types.Claim (VerifiedClaim (..), claimType)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
@@ -72,26 +72,12 @@ recordClaimTool =
               , object
                   [ "claim" .= claimId verified
                   , "type" .= claimType (claimInput verified)
-                  , "trust" .= trustWord (claimTrust verified)
-                  , "standing" .= standingWord (claimStanding verified)
+                  , "trust" .= claimTrust verified
+                  , "standing" .= claimStanding verified
                   , "summary" .= block "the bot's reading of the source, which may quote it" (claimSummary verified)
                   ]
               )
     )
-
-trustWord :: Trust -> Text
-trustWord = \case
-  Independent -> "independent"
-  Harness -> "harness"
-  Grantee -> "grantee"
-  Web -> "web"
-
-standingWord :: Standing -> Text
-standingWord = \case
-  Observed -> "observed"
-  Failed -> "failed"
-  Stated -> "stated"
-  Unverifiable -> "unverifiable"
 
 -- The run ------------------------------------------------------------
 
