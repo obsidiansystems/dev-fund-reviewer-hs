@@ -12,7 +12,7 @@ import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, foundCited, guessedTarget, noSuchRef, publishedVersions, pushedHead, suiteBeforeReport, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
+import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, foundCited, guessedTarget, noSuchRef, publishedVersions, pushedHead, sectionVersions, statedRefs, suiteBeforeReport, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
 import Dfreview.GitHub (GhError (..))
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (Target (..))
@@ -27,11 +27,11 @@ spec :: Spec
 spec = do
   describe "citedRefs" $ do
     it "takes a release tag from a release link and a version from the text" $ do
-      let refs = citedRefs "acme/sdk" ["https://github.com/acme/sdk/releases/tag/v1.2.0"] "Released v1.3.0 of https://github.com/acme/sdk today."
+      let refs = cites "acme/sdk" ["https://github.com/acme/sdk/releases/tag/v1.2.0"] "Released v1.3.0 of https://github.com/acme/sdk today."
       map citedRefName refs `shouldBe` ["v1.2.0", "v1.3.0"]
 
     it "reads the repository's name in a link without case" $
-      map citedRefName (citedRefs "acme/sdk" ["https://github.com/Acme/SDK/releases/tag/v1.2.0"] "Released v1.3.0 of https://github.com/Acme/SDK today.") `shouldBe` ["v1.2.0", "v1.3.0"]
+      map citedRefName (cites "acme/sdk" ["https://github.com/Acme/SDK/releases/tag/v1.2.0"] "Released v1.3.0 of https://github.com/Acme/SDK today.") `shouldBe` ["v1.2.0", "v1.3.0"]
 
     it "takes a version of the text only for the repositories linked in its section, from a heading to the next" $ do
       let report =
@@ -48,16 +48,16 @@ spec = do
               , ""
               , "- Templates tagged `v1.0.0`."
               ]
-      map citedRefName (citedRefs "acme/ui" [] report) `shouldBe` ["v1.0.0"]
-      map citedRefName (citedRefs "acme/sdk" [] report) `shouldBe` []
+      map citedRefName (cites "acme/ui" [] report) `shouldBe` ["v1.0.0"]
+      map citedRefName (cites "acme/sdk" [] report) `shouldBe` []
 
     it "takes a version from a tree link" $ do
-      let refs = citedRefs "acme/sdk" ["https://github.com/acme/sdk/tree/v1.2.3"] ""
+      let refs = cites "acme/sdk" ["https://github.com/acme/sdk/tree/v1.2.3"] ""
       map citedRefName refs `shouldBe` ["v1.2.3"]
 
     it "takes a sha from a commit link and from a blob link" $ do
       let refs =
-            citedRefs
+            cites
               "acme/sdk"
               [ "https://github.com/acme/sdk/commit/abc0123456789abcdef0123456789abcdef01234"
               , "https://github.com/acme/sdk/blob/def0123456789/src/Main.hs"
@@ -68,45 +68,45 @@ spec = do
 
     it "keeps the first spelling of a ref named twice" $ do
       let refs =
-            citedRefs
+            cites
               "acme/sdk"
               ["https://github.com/acme/sdk/releases/tag/v1.2.0", "https://github.com/acme/sdk/tree/v1.2.0"]
               ""
       map citedRefName refs `shouldBe` ["v1.2.0"]
 
     it "leaves out a version that is part of an address, a package or a file name" $ do
-      let refs = citedRefs "acme/sdk" [] "In https://github.com/acme/sdk, see https://example.com/v1.2.3 and @acme/pkg@v1.2.3 and file v1.2.3.tar.gz."
+      let refs = cites "acme/sdk" [] "In https://github.com/acme/sdk, see https://example.com/v1.2.3 and @acme/pkg@v1.2.3 and file v1.2.3.tar.gz."
       map citedRefName refs `shouldBe` []
 
     it "leaves out a link into another repository" $
-      map citedRefName (citedRefs "acme/sdk" ["https://github.com/acme/cli/releases/tag/v2.0.0"] "") `shouldBe` []
+      map citedRefName (cites "acme/sdk" ["https://github.com/acme/cli/releases/tag/v2.0.0"] "") `shouldBe` []
 
     it "takes a pre-release and a build whole, as v1.2.0-rc.1, and leaves out a file name with one and a longer number" $ do
-      map citedRefName (citedRefs "acme/sdk" [] "https://github.com/acme/sdk is tagged v1.2.0-rc.1 and v1.2.0+build.5.") `shouldBe` ["v1.2.0-rc.1", "v1.2.0+build.5"]
-      map citedRefName (citedRefs "acme/sdk" [] "https://github.com/acme/sdk is tagged, see v1.2.0-rc.1.tar.gz and v1.2.0.1.") `shouldBe` []
+      map citedRefName (cites "acme/sdk" [] "https://github.com/acme/sdk is tagged v1.2.0-rc.1 and v1.2.0+build.5.") `shouldBe` ["v1.2.0-rc.1", "v1.2.0+build.5"]
+      map citedRefName (cites "acme/sdk" [] "https://github.com/acme/sdk is tagged, see v1.2.0-rc.1.tar.gz and v1.2.0.1.") `shouldBe` []
 
     it "leaves out a file name with forty hyphens after its version" $
-      map citedRefName (citedRefs "acme/sdk" [] ("https://github.com/acme/sdk is tagged, see v1.2.0" <> T.replicate 40 "-a" <> ".zip.")) `shouldBe` []
+      map citedRefName (cites "acme/sdk" [] ("https://github.com/acme/sdk is tagged, see v1.2.0" <> T.replicate 40 "-a" <> ".zip.")) `shouldBe` []
 
     it "leaves out a version right after a product's name, as Canton v3.5.7, a name behind hyphens or with a letter outside ASCII too, but not one after the first word of a sentence" $
-      map citedRefName (citedRefs "acme/sdk" [] "The SDK at https://github.com/acme/sdk runs against Canton v3.5.7, --Splice v0.4.0 and Élan v2.0.0. In v1.2.0 it is tagged.")
+      map citedRefName (cites "acme/sdk" [] "The SDK at https://github.com/acme/sdk runs against Canton v3.5.7, --Splice v0.4.0 and Élan v2.0.0. In v1.2.0 it is tagged.")
         `shouldBe` ["v1.2.0"]
 
     it "takes a version after the first word of a heading, a nested list item, a ticked box, a table row, a line in bold, a sentence in bold and a sentence after a question mark" $
-      map (\line -> map citedRefName (citedRefs "acme/sdk" [] (line <> "\n\nhttps://github.com/acme/sdk"))) ["## Release v1.2.0", "  - Released v1.2.0", "1) Released v1.2.0", "- [x] Released v1.2.0", "| Release v1.2.0 | out |", "**Release v1.2.0**", "It is out. **Release v1.2.0** is tagged.", "Is it out? Release v1.2.0 is."]
+      map (\line -> map citedRefName (cites "acme/sdk" [] (line <> "\n\nhttps://github.com/acme/sdk"))) ["## Release v1.2.0", "  - Released v1.2.0", "1) Released v1.2.0", "- [x] Released v1.2.0", "| Release v1.2.0 | out |", "**Release v1.2.0**", "It is out. **Release v1.2.0** is tagged.", "Is it out? Release v1.2.0 is."]
         `shouldBe` replicate 8 ["v1.2.0"]
 
     -- Ten seconds is far above what one walk over the text takes, and below
     -- what a walk from each line or each capital to the last would take.
     it "reads a version below thirty thousand blank lines, and after a word of two hundred thousand capitals and dots, in a time that grows with the text" $
       forM_ [T.replicate 30000 "\n", T.replicate 100000 "A." <> " "] $ \before ->
-        timeout 10000000 (evaluate (length (citedRefs "acme/sdk" [] (before <> "https://github.com/acme/sdk is tagged v1.2.0.")))) `shouldReturn` Just 1
+        timeout 10000000 (evaluate (length (cites "acme/sdk" [] (before <> "https://github.com/acme/sdk is tagged v1.2.0.")))) `shouldReturn` Just 1
 
   describe "versionsWithoutV" $
     it "takes a version the report's words cite for the repository without its leading v, with the citation's words, but not one a release link cites too" $ do
       let report = "The SDK at https://github.com/acme/sdk is tagged v1.1.0 and released as v1.2.0."
-          cited = citedRefs "acme/sdk" ["https://github.com/acme/sdk/releases/tag/v1.2.0"] report
-      versionsWithoutV "acme/sdk" report cited `shouldBe` [CitedRef "1.1.0" "tag v1.1.0"]
+          cited = cites "acme/sdk" ["https://github.com/acme/sdk/releases/tag/v1.2.0"] report
+      versionsWithoutV "acme/sdk" (sectionVersions report) cited `shouldBe` [CitedRef "1.1.0" "tag v1.1.0"]
 
   describe "unlinkedVersions" $ do
     it "takes a version of a section that links no repository, with the v and without, and none of a section that links one" $ do
@@ -118,12 +118,12 @@ spec = do
               , ""
               , "The SDK at https://github.com/acme/sdk is tagged v1.1.0."
               ]
-      unlinkedVersions report `shouldBe` [CitedRef "v1.0.0" "tag v1.0.0", CitedRef "1.0.0" "tag v1.0.0"]
+      unlinkedVersions (sectionVersions report) `shouldBe` [CitedRef "v1.0.0" "tag v1.0.0", CitedRef "1.0.0" "tag v1.0.0"]
 
     it "takes a version of a section that links only other sites, which is a citation for no repository, and takes one that two sections give once" $ do
       let report = "Tagged v1.0.0, see https://docs.acme.dev/guide for the steps.\n\n## Templates\n\nBoth are tagged v1.0.0."
-      unlinkedVersions report `shouldBe` [CitedRef "v1.0.0" "tag v1.0.0", CitedRef "1.0.0" "tag v1.0.0"]
-      citedRefs "acme/sdk" [] report `shouldBe` []
+      unlinkedVersions (sectionVersions report) `shouldBe` [CitedRef "v1.0.0" "tag v1.0.0", CitedRef "1.0.0" "tag v1.0.0"]
+      cites "acme/sdk" [] report `shouldBe` []
 
   describe "publishedVersions" $ do
     it "takes a version with no leading v that a paragraph linking the repository says is published, with the v and without" $
@@ -156,6 +156,24 @@ spec = do
     it "leaves out a version of a paragraph that says nothing is published, released or tagged, and one that is part of an address, a package, a file name, a pre-release or a longer number" $ do
       publishedVersions "acme/kit" "**Repo:** https://github.com/acme/kit\n**Release:** every library is at `0.4.0`." `shouldBe` []
       publishedVersions "acme/kit" "The kit, https://github.com/acme/kit, is published: see https://example.com/0.4.0, @acme/kit@0.4.0, kit-0.4.0.tgz, 0.4.0-beta.1 and 0.4.0.1." `shouldBe` []
+
+  describe "statedRefs" $
+    it "takes a cited version without its v, a version a paragraph states and one of a section that links no repository, each name once and none the report cites" $ do
+      let report =
+            T.unlines
+              [ "The SDK at https://github.com/acme/sdk is tagged v1.1.0. Versions 1.1.0 and 0.9.0 are published to npm."
+              , ""
+              , "## Templates"
+              , ""
+              , "Both are tagged v2.0.0."
+              ]
+      statedRefs "acme/sdk" report (sectionVersions report) (cites "acme/sdk" [] report)
+        `shouldBe` [ CitedRef "1.1.0" "tag v1.1.0"
+                   , CitedRef "v0.9.0" "version 0.9.0"
+                   , CitedRef "0.9.0" "version 0.9.0"
+                   , CitedRef "v2.0.0" "tag v2.0.0"
+                   , CitedRef "2.0.0" "tag v2.0.0"
+                   ]
 
   describe "chooseRef" $ do
     it "takes the newest citation whose commit was made by the report" $ do
@@ -259,6 +277,7 @@ spec = do
       checkDetail (snd (guessedTarget Map.empty "acme/sdk" [release, CitedRef "v1.3.0" "tag v1.3.0"] [] branchHead))
         `shouldBe` "The delivery report names tag v1.3.0, which acme/sdk does not have."
   where
+    cites repo reportLinks = citedRefs repo reportLinks . sectionVersions
     pick name sha when' =
       ResolvedRef (CitedRef name ("tag " <> name)) sha when'
     unread = [(CitedRef{citedRefName = "v1.4.0", citedRefHow = "tag v1.4.0"}, "GitHub answered 502: Bad Gateway")]

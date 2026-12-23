@@ -7,10 +7,13 @@ module Dfreview.Checks.Delivered
     CitedRef (..)
   , linkCitations
   , pathCitations
+  , SectionVersion
+  , sectionVersions
   , citedRefs
   , versionsWithoutV
   , unlinkedVersions
   , publishedVersions
+  , statedRefs
 
     -- * The choice among the ones GitHub has
   , ResolvedRef (..)
@@ -32,7 +35,7 @@ module Dfreview.Checks.Delivered
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
-import Data.Containers.ListUtils (nubOrd)
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (partitionEithers)
 import Data.List (sortOn)
 import Data.Maybe (catMaybes, isNothing, listToMaybe)
@@ -122,11 +125,17 @@ versionsOf pattern text = [version | [named, version] <- allCaptures pattern tex
 linksRepo :: Text -> [Text] -> Bool
 linksRepo repo = not . null . linksInto repo
 
--- | The versions of the report's words, each with the addresses of the
--- links in its section, from a heading to the next.
-sectionVersions :: Text -> [(Text, [Text])]
+-- | A version in the report's words, and the addresses of the links in its
+-- section, from a heading to the next.
+data SectionVersion = SectionVersion
+  { sectionVersion :: Text
+  , sectionLinks :: [Text]
+  }
+
+-- | The versions in the report's words.
+sectionVersions :: Text -> [SectionVersion]
 sectionVersions reportText =
-  [ (version, linked)
+  [ SectionVersion{sectionVersion = version, sectionLinks = linked}
   | (section, linked) <- cutBefore (map headingLine (headings reportText)) reportText
   , version <- textVersions section
   ]
@@ -136,32 +145,29 @@ sectionVersions reportText =
 -- the words may be another repository's), then the versions of the text
 -- in each section that links the repository, from a heading to the next.
 -- Each once, first spelling kept.
-citedRefs :: Text -> [Text] -> Text -> [CitedRef]
-citedRefs repo reportLinks reportText = foldl' keep [] (linkCitationsOf <> textCitationsOf)
+citedRefs :: Text -> [Text] -> [SectionVersion] -> [CitedRef]
+citedRefs repo reportLinks versions = nubOrdOn citedRefName (linkCitationsOf <> textCitationsOf)
   where
-    keep found ref
-      | any ((== citedRefName ref) . citedRefName) found = found
-      | otherwise = found <> [ref]
     linkCitationsOf = concatMap linkCitations (linksInto repo reportLinks)
-    textCitationsOf = [citation v ("tag " <> v) | (v, linked) <- sectionVersions reportText, linksRepo repo linked]
+    textCitationsOf = [citation v ("tag " <> v) | SectionVersion v linked <- versions, linksRepo repo linked]
 
 -- | The tags the versions that the report's words cite for a repository
 -- may also be, given what the report cites for it ('citedRefs'): each
 -- without its leading v, with the citation's words. A version a release
 -- link cites too is the tag the link names, so it is left out.
-versionsWithoutV :: Text -> Text -> [CitedRef] -> [CitedRef]
-versionsWithoutV repo reportText cited =
-  [citation (T.drop 1 (citedRefName ref)) (citedRefHow ref) | ref <- citedRefs repo [] reportText, ref `elem` cited]
+versionsWithoutV :: Text -> [SectionVersion] -> [CitedRef] -> [CitedRef]
+versionsWithoutV repo versions cited =
+  [citation (T.drop 1 (citedRefName ref)) (citedRefHow ref) | ref <- citedRefs repo [] versions, ref `elem` cited]
 
 -- | The tags a version of the report's words may be, with the v and
 -- without, in each section that links no repository, from a heading to
 -- the next: such a version, as in "all repositories are tagged v1.0.0",
 -- may be any repository's.
-unlinkedVersions :: Text -> [CitedRef]
-unlinkedVersions reportText =
+unlinkedVersions :: [SectionVersion] -> [CitedRef]
+unlinkedVersions versions =
   nubOrd
     [ citation name ("tag " <> version)
-    | (version, linked) <- sectionVersions reportText
+    | SectionVersion version linked <- versions
     , all (isNothing . repoOf) linked
     , name <- [version, T.drop 1 version]
     ]
@@ -185,6 +191,21 @@ publishedVersions repo reportText =
     ]
   where
     blankLines = [n | (n, line) <- zip [1 ..] (T.lines reportText), T.null (T.strip line)]
+
+-- | The tags to look up besides the ones the report cites for a
+-- repository, each name once: a cited version without its leading v, then a
+-- version the report states for the repository, then one that may be any
+-- repository's. The first comes before the others, so that a tag they give
+-- too keeps the citation's words, which 'foundCited' goes by.
+statedRefs :: Text -> Text -> [SectionVersion] -> [CitedRef] -> [CitedRef]
+statedRefs repo reportText versions cited = nubOrdOn citedRefName (filter notCited stated)
+  where
+    notCited ref = citedRefName ref `notElem` citedNames
+    citedNames = map citedRefName cited
+    stated =
+      versionsWithoutV repo versions cited
+        <> publishedVersions repo reportText
+        <> unlinkedVersions versions
 
 -- | A word that says a version is out: published, released or tagged.
 statedWord :: Regex
@@ -230,7 +251,7 @@ cutBefore cuts text = zipWith part starts ends
     ends = map (subtract 1) (drop 1 starts) <> [length textLines]
     part from to =
       ( T.unlines (take (to - from + 1) (drop (from - 1) textLines))
-      , [linkUrl link | link <- found, linkLine link >= from, linkLine link <= to]
+      , [linkUrl link | link <- found, let line = linkLine link, line >= from, line <= to]
       )
 
 -- | What GitHub answered for a citation: the commit the ref points at, and
@@ -416,8 +437,9 @@ instance FromJSON SuitePage where
 -- its place.
 deliveredTarget :: Rules -> GitHub -> UTCTime -> Text -> [Text] -> Text -> [ReportComment] -> IO (Target, Check)
 deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
-  let cited = citedRefs repo reportLinks reportText
-      stated = nubOrd [ref | ref <- publishedVersions repo reportText <> versionsWithoutV repo reportText cited <> unlinkedVersions reportText, citedRefName ref `notElem` map citedRefName cited]
+  let versions = sectionVersions reportText
+      cited = citedRefs repo reportLinks versions
+      stated = statedRefs repo reportText versions cited
   (unread, found) <- partitionEithers <$> mapM (lookupRef gh repo) (cited <> stated)
   let resolved = catMaybes found
   case chooseRef reportAt resolved of
