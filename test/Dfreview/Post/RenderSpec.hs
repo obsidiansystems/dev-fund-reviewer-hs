@@ -38,6 +38,7 @@ import Dfreview.Types.Milestone
   , CriterionKind (..)
   , IssueRef (..)
   , IssueState (..)
+  , Proposal (..)
   , ReportComment (..)
   , Spec (..)
   , SpecSource (..)
@@ -404,6 +405,13 @@ spec = do
       body `shouldSatisfy` T.isInfixOf disclaimer
       body `shouldSatisfy` T.isInfixOf "To mark a line wrong"
       body `shouldSatisfy` (not . T.isInfixOf "Overall")
+
+    it "shows what the proposal says of the milestone outside its lists, before the criteria that are not judged here" $ do
+      let proposal = Proposal{proposalPr = 1, proposalPath = "proposals/tool.md", proposalCommit = "abc123", proposalText = "", proposalAuthor = "grantee-one", proposalMergedAt = Nothing, proposalSection = Nothing, proposalParts = [], proposalOutside = Just "A new user can run the *tool*."}
+          withProposal = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = specification{specProposal = Just proposal}}}
+      renderComment (review Open verdicts){reviewChecks = withProposal} (rechecked verdicts)
+        `shouldSatisfy` T.isInfixOf "\n\nThe proposal says this outside its lists of criteria, so it is not judged here: A new user can run the \\*tool\\*.\n\nThe proposal sets these criteria"
+      body `shouldSatisfy` (not . T.isInfixOf "outside its lists")
 
     it "lists the criteria not judged at this milestone" $
       body `shouldSatisfy` T.isInfixOf "so they are not judged here:\n\n- D9"

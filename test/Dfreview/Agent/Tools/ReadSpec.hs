@@ -479,6 +479,7 @@ proposal =
     , proposalMergedAt = Nothing
     , proposalSection = Just (1, 2)
     , proposalParts = []
+    , proposalOutside = Nothing
     }
 
 filesCheck :: Check

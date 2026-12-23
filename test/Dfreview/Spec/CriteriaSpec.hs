@@ -261,12 +261,82 @@ spec = describe "Dfreview.Spec.Criteria" $ do
         , "the indexer serves every MainNet update."
         ]
 
+  it "keeps the paragraphs of a milestone's section that stand outside its lists, and makes no criterion of them" $ do
+    let doc =
+          T.intercalate
+            "\n\n"
+            [ "## Milestone 1: Alpha"
+            , "**A new user** can run the wallet\nfrom its documentation alone.\nEstimated Delivery: 3 weeks"
+            , "**Deliverables**"
+            , "**The Wallet**\n- A wallet for every user."
+            , "With each release, the team ships:\n- A guide for every user."
+            , "**Acceptance Criteria**"
+            , "The wallet signs a transfer."
+            , "**Funding**"
+            , "- Half of it at the start,\nas the Fund pays it."
+            , "  The rest at the end."
+            , "![A drawing](drawing.png)"
+            , "**Timeline:**"
+            , "The audit comes after the release."
+            , "#### Payment"
+            , "The team asks for it upon acceptance."
+            ]
+    textsFor doc "1" `shouldBe` Just ["A wallet for every user.", "A guide for every user.", "The wallet signs a transfer."]
+    outsideFor doc "1" `shouldBe` Just "A new user can run the wallet from its documentation alone."
+    -- a heading over the section says nothing of what is in it, and a section may have no heading over it and no list
+    map (`outsideFor` "1") ["## Timeline\n\n**Milestone 1: Alpha**\n\nA new user can run the wallet.\n\n- A wallet for every user.", "**Milestone 1: Alpha**\n\nA new user can run the wallet."]
+      `shouldBe` replicate 2 (Just "A new user can run the wallet.")
+    -- nor does the text under a heading of amounts that stands right under the section's own
+    outsideFor "## Milestone 1: Alpha\n#### Payment\n\nThe team asks for it upon acceptance." "1" `shouldBe` Nothing
+    -- a label of a date with the date after it, and a label of another kind, say nothing of the paragraph under them
+    [outsideFor ("## Milestone 1: Alpha\n\n" <> label <> "\n\nA new user can run the wallet.") "1" | label <- ["**Timeline:** Month 2", "**User stories:**"]]
+      `shouldBe` replicate 2 (Just "A new user can run the wallet.")
+
+  it "keeps a paragraph of the proposal-wide section for the milestones it names, or for the one whose entry it stands in" $ do
+    let doc =
+          T.intercalate
+            "\n\n"
+            [ "### Milestone 1: Alpha\n- **Deliverables:** A wallet for every user."
+            , "### Milestone 2: Beta\n- **Deliverables:** A wallet for every phone."
+            , "### Milestone 3: Gamma\n- **Deliverables:** A guide for every user."
+            , "## Acceptance Criteria"
+            , "- All code is published under Apache 2.0."
+            , "If the standard changes before Milestone 2 or 3, its intent counts."
+            , "The audit is public."
+            , "### Milestone 3"
+            , "- The guide covers every command."
+            , "The guide goes on from the one of Milestone 1."
+            ]
+        intent = "If the standard changes before Milestone 2 or 3, its intent counts."
+    map (outsideFor doc) ["1", "2", "3"]
+      `shouldBe` [Nothing, Just intent, Just (intent <> " The guide goes on from the one of Milestone 1.")]
+
+  it "keeps a paragraph once where the milestone's section is in the proposal-wide one, and only its own where an amendment replaced the section" $ do
+    outsideFor "## Acceptance Criteria\n\n### Milestone 1: Alpha\n\nA new user can run the wallet.\n\n- The wallet signs a transfer." "1"
+      `shouldBe` Just "A new user can run the wallet."
+    let amended =
+          T.intercalate
+            "\n\n"
+            [ "### Milestone 1: Alpha\n- **Deliverables:** A wallet for every user."
+            , "## Acceptance Criteria\n- All code is published under Apache 2.0."
+            , "After Milestone 1 the team shows the wallet to every user."
+            , "## Amendment 1"
+            , "### Milestone 1: Alpha"
+            , "The wallet is a web page now."
+            , "- **Deliverables:** A web wallet for every user."
+            ]
+    outsideFor amended "1" `shouldBe` Just "The wallet is a web page now."
+
 draftsFor :: Text -> Text -> [Criterion]
 draftsFor text number = maybe [] readingCriteria (readingFor text number)
 
 -- | The texts of a milestone's criteria, by its number.
 textsFor :: Text -> Text -> Maybe [Text]
 textsFor text number = map criterionText . readingCriteria <$> readingFor text number
+
+-- | What a proposal says of a milestone outside its lists.
+outsideFor :: Text -> Text -> Maybe Text
+outsideFor text number = readingOutside =<< readingFor text number
 
 -- | A proposal whose acceptance section has one criterion, then this line,
 -- then a list of one more item.

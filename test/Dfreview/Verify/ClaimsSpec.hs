@@ -826,6 +826,7 @@ proposal =
     , proposalMergedAt = Nothing
     , proposalSection = Nothing
     , proposalParts = []
+    , proposalOutside = Nothing
     }
 
 filesCheck :: Check
