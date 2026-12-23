@@ -229,6 +229,16 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter saysLive ["At least 5 Featured Apps use the SDK in production on MainNet.", "At least 3 Featured Apps in production on MainNet."] `shouldBe` []
       saysLive "The indexer runs in production on MainNet." `shouldBe` True
 
+    it "does not hold for docs, a video, a workshop, an image, a release or a repository, and holds for a service, alone or beside them" $ do
+      filter saysLive ["Documentation site is live", "Docs hosted at docs.acme.example", "The API docs are live", "Tutorial videos hosted on YouTube", "The demo video is hosted on YouTube", "Two workshops hosted on Zoom", "Publicly accessible docker image and helm chart", "every Canton release live at M3 acceptance", "The repository is publicly available", "The dashboard gets filters; its docs are live"]
+        `shouldBe` []
+      filter (not . saysLive) ["The dashboard is live", "The explorer is hosted at explorer.acme.example", "Deployed to TestNet", "The dashboard and its docs are live", "The product is deployed at acme.example with its docs", "Open-source release and a reference instance live on MainNet", "The first release, and its public deployment", "The indexer is live on MainNet; its docs are published", "The indexer is live on MainNet. Its docs are published."]
+        `shouldBe` []
+
+    it "does not hold for code used in production, ready for it or tried in production-like scenarios" $
+      filter saysLive ["The SDK is ready for use in production", "a .dar that is used in production", "in production-like scenarios", "Tested in production conditions"]
+        `shouldBe` []
+
   describe "the condition that the criteria name a network, an end-to-end flow or an on-ledger step for the delivery's own steps" $ do
     it "does not hold for a network named only where other teams use the work" $ do
       filter namesNetwork ["At least 5 Featured Apps use the SDK in production on MainNet.", "At least 3 Featured Apps in production on MainNet.", "Three teams already use the SDK in production on MainNet.", "Three apps/teams run the SDK on MainNet.", "Other teams run the SDK on MainNet."]

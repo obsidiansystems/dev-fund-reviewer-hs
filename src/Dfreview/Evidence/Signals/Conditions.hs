@@ -13,7 +13,7 @@ import Data.Text qualified as T
 import Dfreview.Checks.Usage (splitSentences)
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
-import Dfreview.Evidence.Kinds (beforeNoun, ledgerStep, numeral, ownProduction, sharedNetworks, usedByCount, userNouns, withoutAdoption)
+import Dfreview.Evidence.Kinds (beforeNoun, docsWords, ledgerStep, numeral, ownProduction, sharedNetworks, usedByCount, userNouns, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Regex (Regex, allCaptures, matches, regexI, replaceAll)
 import Dfreview.Spec.Reference (milestoneWord, numKey, numberPattern, shortWord)
@@ -34,7 +34,7 @@ condition = \case
   CondCriteriaPromiseVersion -> criteriaPromiseVersion
   CondCriteriaNameOutputs -> \facts -> matches outputsPattern (criteriaText facts)
   CondCriteriaNameNetwork -> anyCriterion (matches networkPattern . withoutAdoption)
-  CondCriteriaSayLive -> anyCriterion (matches livePattern . ownProduction)
+  CondCriteriaSayLive -> criteriaSayLive
   CondCriteriaNameWallet -> \facts -> matches walletPattern (criteriaText facts)
   CondCriteriaNamePrs -> \facts -> matches prsPattern (criteriaText facts)
   CondSecurityClaims -> \facts -> matches securityPattern (criteriaText facts)
@@ -47,6 +47,10 @@ condition = \case
 -- number one ends with ("Canton 3.4") counts nothing in the next.
 anyCriterion :: (Text -> Bool) -> Facts -> Bool
 anyCriterion test = any test . criteriaTexts
+
+-- | The clauses of a criterion: its sentences, cut at semicolons too.
+clausesOf :: Text -> [Text]
+clausesOf = concatMap splitSentences . T.splitOn ";"
 
 -- | A pattern that matches where one of these does.
 anyOf :: [Text] -> Regex
@@ -243,16 +247,47 @@ networkPattern =
       "(?:deployments?|validations?|instances?|environments?|flows?|workflows?|scenarios?|steps?|runs?|logs?|test(?:s|ed|ing)?"
         <> "|demo(?:s|nstrations?)?|transactions?|transfers?|payments?|settle\\w*)"
 
+-- | A clause of a criterion says the delivery is live. One about docs, a
+-- video, a repository or another publication says so only where it names
+-- a service too ("the dashboard and its docs are live").
+criteriaSayLive :: Facts -> Bool
+criteriaSayLive = anyCriterion (any live . clausesOf . ownProduction)
+  where
+    live clause = matches livePattern clause && (matches servicePattern clause || not (matches publicationPattern clause))
+
+-- | The words for a service or an app that is deployed, not those before
+-- the name of a publication, as in "API docs" and "demo video".
+servicePattern :: Regex
+servicePattern =
+  regexI
+    ( "\\b(?:d?apps?|applications?|services?|products?|facilitators?|dashboards?|explorers?|portals?|web ?sites?|front-?ends?|apis?|servers?"
+        <> "|nodes?|bots?|bridges?|demos?|endpoints?|instances?|public deployment)\\b(?!\\s+"
+        <> publications
+        <> ")"
+    )
+
+-- | What is published, not deployed.
+publicationPattern :: Regex
+publicationPattern = regexI ("\\b" <> publications)
+
+-- | The words for a publication: docs, videos and courses, code and its
+-- releases.
+publications :: Text
+publications = "(?:" <> docsWords <> "|videos?|recordings?|webinars?|workshops?|courses?|repos?|repositor(?:y|ies)|images?|charts?|matrix|releases?)\\b"
+
 -- | The delivery is live, on a host, in the criteria's words; deployed
 -- to or hosted on LocalNet alone, a participant or validator, a registry
 -- or a code host is not, with an adjective before it or none ("on a
 -- public GitHub repository"), and neither is code publicly available
--- there or as a package ("a publicly available npm package").
+-- there or as a package ("a publicly available npm package"). Neither is
+-- code that is used in production or ready for it, nor a test in
+-- production-like conditions.
 livePattern :: Regex
 livePattern =
   regexI
     ( "\\b(?:is|are|be|been|goes|go|going|went|now)\\s+live\\b|\\bgo(?:es|ing)?-live\\b"
-        <> "|\\blive\\s+(?:on|at)\\b|\\blive\\s+in\\s+production\\b|\\bin production\\b"
+        <> "|\\blive\\s+(?:on|at)\\b|\\blive\\s+in\\s+production\\b"
+        <> "|(?<!\\buse )(?<!\\bused )\\bin production\\b(?!-|\\s+(?:scenarios?|conditions?|code)\\b)"
         <> "|\\b(?:running|available|deployed) on "
         <> sharedNetworks
         <> "\\b"
