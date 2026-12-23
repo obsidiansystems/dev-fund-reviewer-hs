@@ -210,9 +210,13 @@ spec = do
         `shouldBe` [("https://example.org/moved", Just "https://elsewhere.example/page")]
     it "passes a page that opens, fails one that is gone and leaves any other unverified, each at the address that answered" $ do
       input <- checkInput
-      forM_ [(200, Pass, Nothing), (401, Unverified, Just SignIn), (403, Unverified, Just SignIn), (404, Fail, Just Absent), (410, Fail, Just Absent), (500, Unverified, Nothing)] $ \(status, verdict, code) ->
+      forM_ [(200, Pass, Nothing), (401, Unverified, Just SignIn), (403, Unverified, Nothing), (404, Fail, Just Absent), (410, Fail, Just Absent), (500, Unverified, Nothing)] $ \(status, verdict, code) ->
         [(status, checkStatus c, checkCode c, checkUrl c) | c <- webFindings input link (Right moved{responseStatus = status})]
           `shouldBe` [(status, verdict, code, Just "https://elsewhere.example/page")]
+    it "says of a page that answered 403 that a browser may still open it, and of one that answered 401 that it asks for a sign-in" $ do
+      input <- checkInput
+      [checkDetail c | status <- [401, 403], c <- webFindings input link (Right moved{responseStatus = status})]
+        `shouldBe` ["the page asks for a sign-in", "the page refused the read (403); a browser may still open it"]
     it "leaves a page that could not be read unverified, at the address the report cites" $ do
       input <- checkInput
       [(checkStatus c, checkDetail c, checkUrl c) | c <- webFindings input link (Left "the connection timed out")]

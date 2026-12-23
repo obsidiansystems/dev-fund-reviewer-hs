@@ -360,8 +360,10 @@ webFindings input link answer =
     Right response -> map (answeredAt (responseUrl response)) $ case responseStatus response of
       status
         | status >= 200 && status < 300 -> [finding input link Pass "link opens" Nothing]
-        | status == 401 || status == 403 ->
+        | status == 401 ->
             [finding input link Unverified "the page asks for a sign-in" (Just SignIn)]
+        | status == 403 ->
+            [unread input link "the page refused the read (403); a browser may still open it"]
         | status == 404 || status == 410 ->
             [finding input link Fail "The delivery report cites it, but the page is gone." (Just Absent)]
         | otherwise ->
