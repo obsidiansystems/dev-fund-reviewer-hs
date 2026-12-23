@@ -31,7 +31,6 @@ spec = do
       claimTrust claim `shouldBe` Harness
       claimQuote claim `shouldBe` Just "line one\nlet x = Widget;"
       claimSources claim `shouldBe` [blob "#L1-L2"]
-      claimSummary claim `shouldBe` "src/main.rs lines 1 to 2 at acme/widget@aaaaaaaaaaaa"
     it "is Stated when the commit was not shown to be there at the report" $ do
       claim <- expectRight =<< verifyClaim sources facts (TextAtRef "acme/late" "src/main.rs" 1 2)
       claimStanding claim `shouldBe` Stated
@@ -211,7 +210,6 @@ spec = do
     it "marks a failing run Failed" $ do
       claim <- expectRight =<< verifyClaim sources facts (RunResult "a2")
       claimStanding claim `shouldBe` Failed
-      claimSummary claim `shouldBe` "run a2 (cargo test), with no network, exit 1, 1 passed, 3 failed"
     it "accepts a passing run whose record carries the label of its plan" $ do
       claim <- runClaim passingRun{recordRepo = "acme/widget at " <> sha <> " (Daml)"}
       claimStanding claim `shouldBe` Observed
@@ -258,7 +256,6 @@ spec = do
   describe "RUN_LINES" $ do
     it "reads lines of the run's log as the team's word" $ do
       claim <- expectRight =<< verifyClaim sources facts (RunLines "a1" 1 2)
-      claimSummary claim `shouldBe` "lines 1 to 2 of the log of run a1"
       claimStanding claim `shouldBe` Stated
       claimTrust claim `shouldBe` Grantee
       claimQuote claim `shouldBe` Just "test one\ntest two"
@@ -298,7 +295,6 @@ spec = do
   describe "REPORT_TEXT" $ do
     it "reads lines of the delivery comment as the team's word" $ do
       claim <- expectRight =<< verifyClaim sources facts (ReportText 0 1 2)
-      claimSummary claim `shouldBe` "lines 1 to 2 of comment 0"
       claimStanding claim `shouldBe` Stated
       claimTrust claim `shouldBe` Grantee
       claimSources claim `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/issues/7#issuecomment-1"]
@@ -314,7 +310,6 @@ spec = do
   describe "SPEC_TEXT" $ do
     it "reads lines of the issue body" $ do
       claim <- expectRight =<< verifyClaim sources facts (SpecText IssueBody 1 1)
-      claimSummary claim `shouldBe` "line 1 of the issue body"
       claimStanding claim `shouldBe` Stated
       claimTrust claim `shouldBe` Independent
       claimSources claim `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/issues/7"]

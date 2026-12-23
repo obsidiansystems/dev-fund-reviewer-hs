@@ -400,7 +400,7 @@ spec = do
       let closedBody = renderComment (review Closed [verdict "A1" Met "The README shows the command."]) (rechecked [verdict "A1" Met "The README shows the command."])
           note = "This issue is closed, so this review is retrospective: it tags nobody and leaves the board as it is."
       closedBody `shouldSatisfy` T.isInfixOf note
-      countOccurrences "@champ-one" closedBody `shouldBe` 0
+      T.count "@champ-one" closedBody `shouldBe` 0
       notices (review Closed []) `shouldSatisfy` elem note
 
   describe "a link to a confirmed source" $ do
@@ -456,9 +456,9 @@ spec = do
           confirmed = confirming [quoted] verdicts
           body = wholeComment (review Open verdicts) confirmed
           fromRuns = snd (T.breakOn "### Runs" (fst (T.breakOn "**Counts per verdict:**" body)))
-      countOccurrences "<details><summary>What the sources say</summary>" fromRuns `shouldBe` 1
+      T.count "<details><summary>What the sources say</summary>" fromRuns `shouldBe` 1
       fromRuns `shouldSatisfy` T.isInfixOf "- **A1**, **A2** [README says it runs](<https://source.example/readme>): \""
-      countOccurrences "/verify @\x200dsomeone" body `shouldBe` 1
+      T.count "/verify @\x200dsomeone" body `shouldBe` 1
       filter (T.isInfixOf "@\x200dsomeone") (T.lines body) `shouldSatisfy` all (T.isPrefixOf "- **A1**, **A2** ")
       checkPublish 12 [] body Nothing `shouldBe` []
       linkProblems (allowedLinks (review Open verdicts) confirmed) body `shouldBe` []
@@ -492,16 +492,20 @@ spec = do
       withRun runRecord{recordExit = Just 124, recordTimedOut = True}
         `shouldSatisfy` T.isInfixOf ": exit 124, timed out, 2 passed, "
 
-  describe "a run's log" $
-    it "is linked to the page of the review's own run, which the posting policy allows, and in a local run to nothing; it is in that run's artifact only when the run folder holds it" $ do
-      let withLog = (review Open []){reviewLogs = ["a1.log"]}
-          lacking = withLog{reviewLogs = []}
-          local = withLog{reviewStart = start{startRun = (startRun start){runLocal = True}}}
-          body reviewed = wholeComment reviewed (rechecked [])
+  describe "a run's log" $ do
+    let withLog = (review Open []){reviewLogs = ["a1.log"]}
+        local = withLog{reviewStart = start{startRun = (startRun start){runLocal = True}}}
+        body reviewed = wholeComment reviewed (rechecked [])
+
+    it "is linked to the page of the review's own run, which the posting policy allows" $ do
       map linkUrl (links (body withLog)) `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/actions/runs/3"]
       linkProblems (allowedLinks withLog (rechecked [])) (body withLog) `shouldBe` []
+
+    it "is in that run's artifact only when the run folder holds it" $ do
       body withLog `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`, in the artifact `dfreview-sandbox` of run [3]("
-      body lacking `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`, not in the artifact `dfreview-sandbox` of run [3]("
+      body withLog{reviewLogs = []} `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`, not in the artifact `dfreview-sandbox` of run [3]("
+
+    it "is linked to nothing in a local run, for which the posting policy allows no run's page" $ do
       links (body local) `shouldBe` []
       linkProblems (allowedLinks local (rechecked [])) (body withLog) `shouldSatisfy` (not . null)
       body local `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`.\n"
@@ -566,13 +570,3 @@ spec = do
           confirmed = confirming claims []
       numberedSources confirmed (map claimId claims)
         `shouldBe` [("not verifiable: not found after a search", Nothing), ("README says it runs", Just "https://source.example/readme"), ("README says it runs", Just "https://source.example/guide")]
-
--- | How often a text occurs in another, counted without overlapping.
-countOccurrences :: Text -> Text -> Int
-countOccurrences needle hay
-  | T.null needle = 0
-  | otherwise = go 0 hay
-  where
-    go n text = case T.breakOn needle text of
-      (_, rest) | T.null rest -> n
-      (_, rest) -> go (n + 1) (T.drop (T.length needle) rest)
