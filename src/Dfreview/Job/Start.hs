@@ -4,7 +4,9 @@
 -- The start does not trust the dispatch: it reads the issue, its comments,
 -- the bot's state, the Fund's lists and the grantee set again, and decides
 -- again who the starter is to the grant and whether they may start, with
--- the same pure rule the routing used ('Dfreview.Trigger.redecide'). A run
+-- the same pure rule the routing used ('Dfreview.Trigger.redecide'). When
+-- the state cannot be read, it is rebuilt for a review that would start,
+-- from GitHub's list of the day's runs ('Dfreview.Trigger.History'). A run
 -- that starts counts itself on the state, sets the review's deadline, and
 -- leaves the writer the bot comment's new status line, the comment to post
 -- if the run fails, and the reaction the starting comment gets. A review
@@ -14,13 +16,17 @@ module Dfreview.Job.Start
   ( StartOptions (..)
   , StartFacts (..)
   , startArtifact
+  , withinDailyLimits
+  , stateWarning
   , startJob
   ) where
 
+import Control.Monad (mfilter)
 import Data.List (find)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime, addUTCTime, getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Artifact (inGitHubActions, writeOutput)
@@ -29,16 +35,17 @@ import Dfreview.Config (fundRepo, toolVersion)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..))
 import Dfreview.GitHub (Comment (..))
 import Dfreview.Job.Env (Env (..), writeResult)
-import Dfreview.State (recordRun, refundRun)
+import Dfreview.State (readState, recordRun, refundRun)
 import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..), reactionWord, redecide)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), Who (..), botLoginFor, proposalAreas, readFacts)
-import Dfreview.Trigger.History (capRefusal, dispatchedBefore, readRunsOfDay)
-import Dfreview.Trigger.Status (statusLine, withStatusAndState, withStatusLine)
+import Dfreview.Trigger.History (WorkflowRun, capRefusal, dispatchedBefore, readRunsOfDay, rebuiltState)
+import Dfreview.Trigger.Status (statusLine, statusLineOf, withStatusAndState, withStatusLine)
 import Dfreview.Types.People (FundLists (..), Tagging (..))
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger)
 import Dfreview.Types.State (BotState (..), RunEntry (..))
 import Dfreview.Types.Writes (CommentWrite (..), Reaction (..), StartArtifact (..))
 import System.Environment (lookupEnv)
+import System.IO (stderr)
 
 -- | What the workflow gives the start: the issue, what the dispatch says
 -- started the run, and the run itself.
@@ -58,20 +65,23 @@ data StartOptions = StartOptions
   -- up to this time.
   }
 
--- | Everything the pure 'startArtifact' needs, read by 'startJob'.
+-- | Everything the decision and the pure 'startArtifact' need, read by
+-- 'startJob'.
 data StartFacts = StartFacts
   { startFactsOptions :: StartOptions
   , startFactsAt :: UTCTime
   , startFactsLocal :: Bool
   -- ^ The run is outside GitHub Actions, so it has no page to link.
   , startFactsReviewMinutes :: Int
+  , startFactsWho :: Who
+  -- ^ Who is who on the issue and the bot's state on it, as the decision
+  -- takes them.
+  , startFactsComments :: [Comment]
+  -- ^ The issue's comments, with the one the dispatch names.
   , startFactsBotComment :: Maybe Comment
-  , startFactsState :: BotState
   , startFactsGrantees :: [Text]
   , startFactsChampions :: [Text]
   , startFactsReviewers :: [Text]
-  , startFactsTeamStaff :: Text -> Bool
-  -- ^ Whether the Fund's lists make a login staff of one of the two teams.
   , startFactsTagging :: Tagging
   , startFactsAreas :: [Text]
   , startFactsBot :: BotInfo
@@ -107,12 +117,12 @@ startJob env options = do
           , startFactsAt = now
           , startFactsLocal = local
           , startFactsReviewMinutes = reviewMinutes (limitsReview (envLimits env))
+          , startFactsWho = factsWho facts
+          , startFactsComments = factsComments facts
           , startFactsBotComment = factsBotComment facts
-          , startFactsState = factsState facts
           , startFactsGrantees = factsGrantees facts
           , startFactsChampions = factsChampions facts
           , startFactsReviewers = factsReviewers facts
-          , startFactsTeamStaff = whoTeamStaff (factsWho facts)
           , startFactsTagging = tagging
           , startFactsAreas = areas
           , startFactsBot = BotInfo{botLogin = botLogin, botCommit = commit, botVersion = toolVersion}
@@ -121,31 +131,70 @@ startJob env options = do
                 then Nothing
                 else Just ("https://github.com/" <> fundRepo <> "/actions/runs/" <> T.pack (show (optRunId options)))
           }
-      comment = startingComment (optActor options) (factsComments facts) (optComment options)
-      decided = redecide (factsWho facts) (optTrigger options) (optActor options) comment (optMode options)
-  decision <- withinDailyLimit env local now options decided
-  let artifact = startArtifact startFacts decision
+      cap = reviewReviewsPerDay (limitsReview (envLimits env))
+  mapM_ (TIO.hPutStrLn stderr) (stateWarning startFacts)
+  artifact <- withinDailyLimits cap startFacts (readRunsOfDay (envGitHub env) now)
   _digest <- writeResult env Artifact.Start artifact
   writeOutput "run" (if startGo artifact then "true" else "false")
   writeOutput "mode" (modeWord (runMode (startRun artifact)))
   writeOutput "deadline" (T.pack (iso8601Show (startDeadline artifact)))
   pure artifact
 
--- | A review that would start, held to the bot's daily limit on reviews of
--- all issues. A measurement is not counted against the limit, and neither
--- is a run outside GitHub Actions, which has no run history to read.
-withinDailyLimit :: Env -> Bool -> UTCTime -> StartOptions -> Decision -> IO Decision
-withinDailyLimit env local now options decision = case decision of
+-- | What the start writes, with a review that would start held to both daily
+-- limits: the grantee's on the issue and the bot's on all issues. It takes
+-- the bot's limit, the facts, and the read of GitHub's list of the day's
+-- runs. The list is read only for a review that would start: a measurement
+-- is held to no limit, and a run outside GitHub Actions has no run history
+-- to read. The decision is then made again, since the issue's state may be
+-- one rebuilt from the list. When the list cannot be read, no review starts,
+-- and a state line that cannot be read stays as it is, since an empty state
+-- would count as no runs.
+withinDailyLimits :: Int -> StartFacts -> IO (Either Text [WorkflowRun]) -> IO StartArtifact
+withinDailyLimits cap facts readRuns = case decideStart facts of
   Start request
-    | not local
+    | not (startFactsLocal facts)
     , requestMode request == Review -> do
-        listed <- readRunsOfDay (envGitHub env) now
-        let before = dispatchedBefore now (optRunId options) <$> listed
-            cap = reviewReviewsPerDay (limitsReview (envLimits env))
-        pure $ case capRefusal cap before of
-          Nothing -> decision
-          Just why -> No Refusal{refusalCode = CodeCapped, refusalReason = why, refusalReaction = Nothing}
-  _ -> pure decision
+        listed <- readRuns
+        let before = dispatchedBefore (startFactsAt facts) (optRunId (startFactsOptions facts)) <$> listed
+            known = either (const facts) (withRebuiltState facts) before
+        pure . startArtifact known $ case decideStart known of
+          Start _
+            | Just why <- capRefusal cap (length <$> before) -> No Refusal{refusalCode = CodeCapped, refusalReason = why, refusalReaction = Nothing}
+          decided -> decided
+  decided -> pure (startArtifact facts decided)
+
+-- | The start's own decision on the run that the dispatch names.
+decideStart :: StartFacts -> Decision
+decideStart facts = redecide (startFactsWho facts) (optTrigger options) (optActor options) comment (optMode options)
+  where
+    options = startFactsOptions facts
+    comment = startingComment (optActor options) (startFactsComments facts) (optComment options)
+
+-- | The facts with a state rebuilt from the issue's runs among these, when
+-- the bot comment's cannot be read. The comment gets the new state line, so
+-- that the next run reads a whole state again, also when this one is
+-- refused. An issue without a bot comment keeps its empty state: no review
+-- goes on before its start's comment is there. A comment that was deleted
+-- is not told apart from one that was never posted.
+withRebuiltState :: StartFacts -> [WorkflowRun] -> StartFacts
+withRebuiltState facts runs = case unreadComment facts of
+  Just comment -> facts{startFactsWho = (startFactsWho facts){whoState = state}, startFactsBotComment = Just (withLine comment)}
+  Nothing -> facts
+  where
+    state = rebuiltState (optIssue (startFactsOptions facts)) runs
+    withLine comment = comment{commentBody = withStatusAndState state (statusLineOf (commentBody comment)) (commentBody comment)}
+
+-- | The line for the job's log when the bot comment's state cannot be read.
+stateWarning :: StartFacts -> Maybe Text
+stateWarning facts = warning <$> unreadComment facts
+  where
+    warning comment = "dfreview: the state in the bot comment " <> commentUrl comment <> " cannot be read"
+
+-- | The bot comment, when its state cannot be read.
+unreadComment :: StartFacts -> Maybe Comment
+unreadComment facts = mfilter (isNothing . readState issue . commentBody) (startFactsBotComment facts)
+  where
+    issue = optIssue (startFactsOptions facts)
 
 -- | The comment the dispatch names, when its author is the dispatch's
 -- actor: a command of someone else is no command of this run.
@@ -234,7 +283,7 @@ baseArtifact facts run go reason =
     , startDeadline = addUTCTime (fromIntegral (startFactsReviewMinutes facts) * 60) (startFactsAt facts)
     , startAsOf = optAsOf options
     , startBot = startFactsBot facts
-    , startState = startFactsState facts
+    , startState = whoState (startFactsWho facts)
     , startComment = Nothing
     , startOnFailure = Nothing
     , startReaction = Nothing
@@ -299,12 +348,13 @@ dispatchRunInfo facts =
 startedByStaff :: StartFacts -> Maybe Text -> Maybe Bool
 startedByStaff facts starter
   | null (startFactsReviewers facts) = Nothing
-  | otherwise = Just (maybe False (startFactsTeamStaff facts) starter)
+  | otherwise = Just (maybe False (whoTeamStaff (startFactsWho facts)) starter)
 
 -- | The state with the report authors this run links added to its links.
 linkedState :: StartFacts -> [Text] -> BotState
-linkedState facts links =
-  (startFactsState facts){stateLinked = addLogins links (stateLinked (startFactsState facts))}
+linkedState facts links = state{stateLinked = addLogins links (stateLinked state)}
+  where
+    state = whoState (startFactsWho facts)
 
 -- | Logins added to a list, without case, each once.
 addLogins :: [Text] -> [Text] -> [Text]

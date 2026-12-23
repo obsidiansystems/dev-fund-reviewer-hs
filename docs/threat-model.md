@@ -64,7 +64,7 @@ Every job that runs bot code first checks that `REVIEWER_SHA` is a full commit S
 | `classify` | none | `contents: read`, `issues: read` | no | no | no | `dfreview route` | a decision as job outputs |
 | `dispatch` | none | `actions: write` | no | no | no | no (`gh`, `jq`) | dispatches of `dfreview-review.yml` |
 | `ack` | `dfreview-write` | none | `issues: write` | no | no | the writer only | one reaction |
-| `start` | none | `contents: read`, `issues: read` | no | no | no | `dfreview start` | `start.json` |
+| `start` | none | `contents: read`, `issues: read`, `actions: read` | no | no | no | `dfreview start` | `start.json` |
 | `start-write` | `dfreview-write` | none | `issues: write` | no | no | the writer only | the status line and reaction from `start.json` |
 | `checks` | none | `contents: read`, `issues: read` | no | no | no | `dfreview collect` | `checks.json` |
 | `evidence`, `investigate`, `assess` | `dfreview-model` | read scopes | no | yes | no | `dfreview evidence` etc. | their artifacts |
@@ -97,17 +97,17 @@ From the outside in:
 
 **T2. A grantee runs up cost or uses up a milestone's runs.**
 - Mitigation: three charged runs per milestone issue per UTC day, report edits included, and thirty reviews per UTC day on all issues together (`config/limits.json`). The start of a review counts the reviews dispatched before it today from GitHub's list of the workflow's runs, and does not go on past the limit; when the list cannot be read, the limit is taken as reached. Each review has a 120-minute deadline and a USD 15 model cap. Only one review runs per issue at a time.
-- Where: `Trigger.Decision.admit`; `Trigger.History`, `Job.Start.withinDailyLimit`; `State`; `Agent.Budget`, `Agent.Loop.runPass`.
-- Left: every dispatched run counts against the daily limit, also one that its start then refused, so someone who can make the router dispatch runs can use the day's reviews up. The router dispatches only for the grantee set and listed reviewers. A measurement is not counted. No monthly limit stops a review (question 24).
+- Where: `Trigger.Decision.admit`; `Trigger.History`, `Job.Start.withinDailyLimits`; `State`; `Agent.Budget`, `Agent.Loop.runPass`.
+- Left: every dispatched run counts against the daily limit, also one that its start then refused, so someone who can make the router dispatch runs can use the day's reviews up. The router dispatches only for the grantee set and listed reviewers. A measurement counts too, but is not held to the limit. No monthly limit stops a review (question 24).
 
 **T3. The bot triggers itself or another workflow.**
 - Mitigation: events from bot accounts start nothing, in the `if:` of `classify` and again in `Trigger.decide`. The bot comment's first line is always the marker `<!-- dev-fund-reviewer -->`, so it never starts with a command another bot reads. The cc comment starts with "cc". The posting policy and the writer both check this.
 - Where: `Trigger.decide`; `State.withState`; `Post.Policy.checkPublish`; `Write.Check.checkComment`, `checkCc`.
 
 **T4. Someone forges or edits the bot's state.**
-- Mitigation: the state is read only from the oldest comment by the App's login that starts with the marker, and only when its line parses and names the issue.
-- Where: `State.findBotComment`, `State.readState`.
-- Left: people with write access can edit the bot comment and keep the line valid, for example to reset the run count. They can already start uncharged manual runs. Unlike the prototype, the start does not rebuild the run count from the run history when the state cannot be used.
+- Mitigation: the state is read only from the oldest comment by the App's login that starts with the marker, and only when its line parses and names the issue. When the state cannot be used, the start rebuilds the issue's run count from the run history; when that cannot be read either, no review starts.
+- Where: `State.findBotComment`, `State.readState`; `Trigger.History.rebuiltState`, `Job.Start.withinDailyLimits`.
+- Left: people with write access can edit the bot comment and keep the line valid, or delete the comment, for example to reset the run count. They can already start uncharged manual runs. A rebuilt state holds only the runs: a listed reviewer has to link accounts again, the daily pass can review an unchanged report once more, and the bot can tag the same people again.
 
 **T5. Text from an event reaches a shell.**
 - Mitigation: event text reaches scripts only through environment variables, never through a `${{ }}` expression in a `run:` script. The review workflow checks every input's shape before using it (issue and comment ids are numbers, the cutoff is an ISO time, the starter is a GitHub login), and takes the trigger and starter from the inputs only when `github-actions[bot]` dispatched the run.

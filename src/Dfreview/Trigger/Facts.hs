@@ -128,7 +128,6 @@ data Facts = Facts
   , factsComments :: [Comment]
   , factsBotComment :: Maybe Comment
   -- ^ The bot's own comment, whose second line holds the state.
-  , factsState :: BotState
   , factsLists :: FundLists
   , factsSpec :: Spec
   , factsGrantees :: [Text]
@@ -162,7 +161,6 @@ readFactsWithLists gh options lists = do
       , factsIssue = issue
       , factsComments = comments
       , factsBotComment = bot
-      , factsState = state
       , factsLists = lists
       , factsSpec = spec
       , factsGrantees = grantees
@@ -171,7 +169,10 @@ readFactsWithLists gh options lists = do
       }
 
 -- | The state the bot comment holds. A measurement reads no state, and an
--- issue without a bot comment has none.
+-- issue without a bot comment has none. One that cannot be read is empty
+-- here: the start rebuilds its run count ('Dfreview.Job.Start'), and the
+-- routing, which cannot read the run history, may dispatch a run that its
+-- start then refuses.
 stateOf :: FactOptions -> Maybe Comment -> BotState
 stateOf options bot = case factMode options of
   Measure -> emptyState (factIssue options)
