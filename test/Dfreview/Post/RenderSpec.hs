@@ -358,7 +358,7 @@ spec = do
           withChecks found = renderComment (review Open []){reviewChecks = (checks Open){checksChecks = found}} (rechecked [])
           shown = withChecks [checked Fail "acme/cli", checked Unverified "acme/app", checked Pass "acme/lib", checked Pass "acme/sdk"]
       shown `shouldSatisfy` T.isInfixOf "### Findings from the code checks (1)\n"
-      shown `shouldSatisfy` T.isInfixOf "<details><summary>Checks that could not finish (1)</summary>\n"
+      shown `shouldSatisfy` T.isInfixOf "<details><summary>Checks that neither passed nor failed (1)</summary>\n"
       shown `shouldSatisfy` T.isInfixOf "<details><summary>Passed checks (2)</summary>\n"
       withChecks [] `shouldSatisfy` (not . T.isInfixOf "<details>")
 
@@ -451,12 +451,12 @@ spec = do
       linkedBody (T.unwords others)
         `shouldSatisfy` T.isInfixOf " · Linked as code but not read: `other/a`, `other/b`, `other/c`, `other/d`, `other/e` and 1 more · Started by"
 
-    it "lists a check that did not pass at the commit the bot took as delivered in a fold of its own, before the checks that could not finish" $ do
+    it "lists a check that did not pass at the commit the bot took as delivered in a fold of its own, before the checks that neither passed nor failed" $ do
       let ci = (check Map.empty "MS-CI" Unverified "acme/sdk CI at 0123456789ab" "The project's own CI at 0123456789ab has 1 of 2 check runs not passing: build"){checkAtGuess = True}
           page = check Map.empty "MS-EVIDENCE" Unverified "https://docs.example.org/guide" "the page answered 503"
           guessedBody = renderComment ((review Open verdicts){reviewChecks = (checks Open){checksChecks = [page, ci]}}) (rechecked verdicts)
       guessedBody `shouldSatisfy` T.isInfixOf "<details><summary>Checks that did not pass at the commit the bot took as delivered (1)</summary>"
-      guessedBody `shouldSatisfy` T.isInfixOf "not passing: build. MS-CI, a tool rule\n\n</details>\n\n<details><summary>Checks that could not finish (1)</summary>"
+      guessedBody `shouldSatisfy` T.isInfixOf "not passing: build. MS-CI, a tool rule\n\n</details>\n\n<details><summary>Checks that neither passed nor failed (1)</summary>"
 
     it "escapes hostile text but keeps a backquoted span as code" $ do
       let hostile = "@someone #12 <img> [link](https://evil.example)"

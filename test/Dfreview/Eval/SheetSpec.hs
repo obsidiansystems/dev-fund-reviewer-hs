@@ -263,7 +263,7 @@ spec = describe "Dfreview.Eval.Sheet" $ do
       [botLineText l | l <- botLines gated, botLineKind l `elem` [GateLine, CheckLine]]
         `shouldBe` [ "**Vote**: Pass. The vote passed \\(60.00% in favor\\). Sources: vote result `https://example.test/vote`."
                    , "Findings from the code checks, Minor. tag v1 is at a\\_b. MS-REF, a tool rule"
-                   , "Checks that could not finish. **acme/app.** tag v1 is at a\\_b. MS-REF, a tool rule"
+                   , "Checks that neither passed nor failed. **acme/app.** tag v1 is at a\\_b. MS-REF, a tool rule"
                    , "Passed checks. **acme/lib.** tag v1 is at a\\_b. MS-REF, a tool rule"
                    ]
 

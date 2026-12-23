@@ -24,8 +24,9 @@ import Data.Text.Encoding qualified as TE
 import Dfreview.Json (enumOptions, recordOptions, sha1Hex)
 import GHC.Generics (Generic)
 
--- | 'Unverified' means the check could not be completed. It is never a
--- finding against the delivery.
+-- | 'Unverified' means the check neither passed nor failed: it could not be
+-- completed, or it leaves what it found to a person. It is never a finding
+-- against the delivery.
 data Status = Pass | Fail | Unverified
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 

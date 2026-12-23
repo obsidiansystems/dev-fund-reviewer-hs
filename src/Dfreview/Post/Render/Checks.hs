@@ -36,8 +36,8 @@ findingsSection review = heading <> [""] <> failedLines <> folds
     group severity = case [c | c <- failed, checkSeverity c == severity] of
       [] -> []
       group' -> ["**" <> severityWord severity <> "**", ""] <> map line group'
-    (guessed, unfinished) = partition checkAtGuess unverified
-    folds = fold guessed <> fold unfinished <> fold passed
+    (guessed, undecided) = partition checkAtGuess unverified
+    folds = fold guessed <> fold undecided <> fold passed
     fold [] = []
     fold cs@(c : _) = folded (counted (checkGroup c) cs) (map line cs)
     line check = "- `" <> findingId check <> "` " <> checkWords check
@@ -49,15 +49,15 @@ findingsTitle = "Findings from the code checks"
 -- | The group a check's line stands in, in the words of the headings that
 -- name it, without their counts: the section's title and the severity of
 -- a finding, or the title of the fold of any other check. A check that did
--- not pass at a commit the bot guessed did finish, so its fold's title says
--- why it is no finding. The grader's sheet shows them before the line
+-- not pass at a commit the bot guessed has a fold of its own, whose title
+-- says why it is no finding. The grader's sheet shows them before the line
 -- ("Dfreview.Eval.Sheet.Reveal").
 checkGroup :: Check -> Text
 checkGroup check = case checkStatus check of
   Fail -> findingsTitle <> ", " <> severityWord (checkSeverity check)
   Unverified
     | checkAtGuess check -> "Checks that did not pass at the commit the bot took as delivered"
-    | otherwise -> "Checks that could not finish"
+    | otherwise -> "Checks that neither passed nor failed"
   Pass -> "Passed checks"
 
 -- | A check's words after its id, as its line shows them: a finding's
