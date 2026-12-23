@@ -11,6 +11,7 @@ module Dfreview.Verify.Sources
   , liveSources
   , sourcesAsOf
   , fundThread
+  , isScanPath
   ) where
 
 import Control.Exception (IOException, try)
@@ -202,16 +203,20 @@ releaseList gh repo = do
 
 -- Scan -------------------------------------------------------------------
 
--- | The paths the bot may ask Scan for: a versioned API path of at most
--- 300 characters, and no step back up the tree.
+-- | Whether the bot may ask Scan for a path: a versioned API path of at
+-- most 300 characters, and no step back up the tree.
+isScanPath :: Text -> Bool
+isScanPath path = T.length path <= 300 && matches scanPath path && not (".." `T.isInfixOf` path)
+
+-- | One line of plain characters and percent codes. No code stands for a
+-- dot or a percent sign, so that no step up the tree is hidden in one.
 scanPath :: Regex
-scanPath = regex "^/v[0-9]/[\\w\\-./:%]{1,300}$"
+scanPath = regex "\\A/v[0-9]/(?:[A-Za-z0-9_./:-]|%(?!2[5Ee])[0-9A-Fa-f]{2})+\\z"
 
 -- | One GET of a Scan answer, as JSON.
 scanAnswer :: Http -> Maybe Text -> Text -> IO (Either Text Value)
 scanAnswer http base path
-  | not (matches scanPath path) || ".." `T.isInfixOf` path =
-      pure (Left ("a Scan path looks like /v1/... and does not step back up the tree: " <> path))
+  | not (isScanPath path) = pure (Left ("a Scan path looks like /v1/... and does not step back up the tree: " <> path))
   | otherwise = case base of
       Nothing -> pure (Left "Scan is not configured for this review")
       Just url -> do

@@ -1,12 +1,14 @@
--- | Which pages a review with a cutoff reads.
+-- | Which pages a review with a cutoff reads, and which paths the bot may
+-- ask Scan for.
 module Dfreview.Verify.SourcesSpec (spec) where
 
+import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Verify.Sources (Sources (..), sourcesAsOf)
+import Dfreview.Verify.Sources (Sources (..), isScanPath, sourcesAsOf)
 import Test.Hspec
 
 spec :: Spec
-spec =
+spec = do
   describe "sourcesAsOf" $
     it "reads no issue, pull request or discussion of the Fund under a cutoff, and every other page as without one" $ do
       let pages asOf = traverse (sourcePage (sourcesAsOf asOf sources))
@@ -17,6 +19,14 @@ spec =
         `shouldReturn` replicate 3 (Left "it is a page of the Fund's repository, which shows what was written after the cutoff")
       pages cutoff [other] `shouldReturn` [Left "not read"]
       pages Nothing (other : threads) `shouldReturn` replicate 4 (Left "not read")
+
+  describe "isScanPath" $ do
+    let longest = "/v0/" <> T.replicate 296 "a"
+    it "takes a versioned path of at most 300 characters, percent codes included" $
+      filter (not . isScanPath) ["/v0/dso", "/v2/updates/1220ab", "/v0/entries/DSO%3A%3a1220", longest] `shouldBe` []
+    it "refuses any other, such as one with a line end, a letter outside ASCII or a step up the tree in any spelling" $
+      filter isScanPath ["", "/dso", "/v0/", longest <> "a", "/v0/dso\n", "@elsewhere.example/\n/v0/dso", "/v0/ds\x43e", "/v0/100%", "/v0/../a", "/v0/%2e%2E/a", "/v0/%252e%252e/a"]
+        `shouldBe` []
 
 -- | Sources that hold no file and read no page.
 sources :: Sources
