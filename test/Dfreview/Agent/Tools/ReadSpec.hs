@@ -1,5 +1,6 @@
 -- | What each read tool answers the model on canned sources, which pages
--- the model may open with read_page, and which of them a claim may quote.
+-- the model may open with read_page, which of them a claim may quote, and
+-- which paths scan_request does not ask Scan for.
 module Dfreview.Agent.Tools.ReadSpec (spec) where
 
 import Control.Monad (forM_)
@@ -14,13 +15,16 @@ import Dfreview.Agent.Tools.Decide (recordClaimTool)
 import Dfreview.Agent.Tools.Read (codeChecksTool, githubReleasesTool, listFilesTool, pageRefusal, readFileTool, readMilestoneTool, readPageTool, readReportTool, readRunLogTool, registryVersionsTool, scanRequestTool, searchCodeTool)
 import Dfreview.Agent.Wire (refusal)
 import Dfreview.Config (ThirdParties (..))
+import Dfreview.GitHub (newGitHub)
+import Dfreview.Http (newHttp)
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId)
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..))
-import Dfreview.Verify.Sources (Facts (..), Release (..), Sources (..))
+import Dfreview.Verify.Sources (Facts (..), Release (..), Sources (..), liveSources)
 import Dfreview.Workspace (Hit (..))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec hiding (Spec, context)
 import Test.Hspec qualified as H
 
@@ -274,6 +278,15 @@ spec = do
     it "answers the error Scan gives" $
       call scanRequestTool [("path", "/v0/gone")]
         `shouldReturn` object ["error" .= String "not found"]
+
+    it "refuses a path that could lead the request to another address, and one longer than 300 characters" $
+      withSystemTempDirectory "dfreview-read" $ \dir -> do
+        http <- newHttp 1000
+        gitHub <- newGitHub
+        live <- liveSources gitHub http dir facts
+        forM_ ["@elsewhere.example/", "/v0/" <> T.replicate 297 "a"] $ \path ->
+          callIn start{agentSources = live} scanRequestTool [("path", path)]
+            `shouldReturn` object ["error" .= ("a Scan path looks like /v1/... and does not step back up the tree: " <> path)]
 
   describe "read_run_log" $ do
     it "numbers the lines of a run's log" $

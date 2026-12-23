@@ -4,10 +4,12 @@
 -- runs pass starts only when a run was asked for or has a record; a
 -- verdict is set as not yet checked, only the runs pass refuses a change
 -- that cites no run, and the runs pass's list says why a run never started;
--- the evidence pass maps the milestone's criteria and nothing else, and
--- ends only once each that needs evidence has a status.
+-- no pass takes a Not met on a run that could show nothing; the evidence
+-- pass maps the milestone's criteria and nothing else, and ends only once
+-- each that needs evidence has a status.
 module Dfreview.Agent.PassesSpec (spec) where
 
+import Control.Monad (forM_)
 import Data.Aeson (Key, Value, encode, object, (.=))
 import Data.Bifunctor (first)
 import Data.ByteString.Lazy qualified as BL
@@ -20,7 +22,7 @@ import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.Passes (finishAssessment, investigateTools, notReached, notRefuted, recordLine, runsFirst, runsTools)
 import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Agent.Tools.Common (accepted)
-import Dfreview.Agent.Tools.Verdicts (runsRefusal)
+import Dfreview.Agent.Tools.Verdicts (reviseVerdictTool, runsRefusal, setVerdictTool)
 import Dfreview.Agent.Wire (refusal)
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.Job.Checks (deliveryCheck)
@@ -127,6 +129,14 @@ spec = do
       state <- callSetVerdict runsTools (stateWith standing) (revised [claimId observed])
       fmap verdictVerdict (Map.lookup "D1" (agentVerdicts state)) `shouldBe` Just Met
 
+  describe "set_verdict and revise_verdict" $
+    it "refuse a Not met on a run that could show nothing, so the verdict before it stands, and accept one on a run that failed" $
+      forM_ [setVerdictTool False, setVerdictTool True, reviseVerdictTool] $ \tool ->
+        forM_ [(Unverified, Met), (Fail, NotMet)] $ \(status, stands) -> do
+          let known = facts{factsRuns = [runRecord{recordStatus = status}]}
+          state <- callVerdictTool tool (stateWith standing){agentFacts = known} (revised [claimId runResult])
+          fmap verdictVerdict (Map.lookup "D1" (agentVerdicts state)) `shouldBe` Just stands
+
   describe "set_evidence" $
     it "refuses an item that is no criterion of the milestone, and names those there are" $ do
       let mapped item = callEvidenceTool "set_evidence" (stateWith Map.empty) [("item", item), ("status", "none")]
@@ -226,8 +236,12 @@ revised cited = (draft "D1" NotMet){verdictClaims = cited}
 -- in a pass that has these tools.
 callSetVerdict :: [Tool AgentState] -> AgentState -> ItemVerdict -> IO AgentState
 callSetVerdict tools state verdict = case filter ((== "set_verdict") . toolName) tools of
-  tool : _ -> fst <$> toolRun tool state (object ["verdict" .= TE.decodeUtf8Lenient (BL.toStrict (encode verdict))])
+  tool : _ -> callVerdictTool tool state verdict
   [] -> fail "no set_verdict in this pass"
+
+-- | The state after the model calls this tool with this verdict as JSON.
+callVerdictTool :: Tool AgentState -> AgentState -> ItemVerdict -> IO AgentState
+callVerdictTool tool state verdict = fst <$> toolRun tool state (object ["verdict" .= TE.decodeUtf8Lenient (BL.toStrict (encode verdict))])
 
 -- | Whether the evidence pass is done after a call of its tool of this
 -- name, and what the tool answered.
