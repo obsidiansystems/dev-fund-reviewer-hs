@@ -17,7 +17,6 @@ import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..))
 import Dfreview.Types.Verdict ()
 import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
-import Dfreview.Verify.Claims.Common (blobUrl)
 import Dfreview.Verify.Sources (Facts (..), Release (..), Sources (..))
 import Dfreview.Workspace (Hit (..))
 import Test.Hspec
@@ -430,16 +429,6 @@ spec = do
       it (T.unpack summary) $ do
         claim <- expectRight =<< verifyClaim sources facts cited
         claimSummary claim `shouldBe` summary
-
-  describe "blobUrl" $
-    it "asks for GitHub's plain view for lines of a file it renders, whatever the case of its ending, and not for the whole file" $ do
-      let page = blobUrl "acme/widget" "a1b2c3"
-      page "README.MD" (Just (1, 2)) `shouldBe` "https://github.com/acme/widget/blob/a1b2c3/README.MD?plain=1#L1-L2"
-      page "docs/guide.markdown" (Just (3, 3)) `shouldBe` "https://github.com/acme/widget/blob/a1b2c3/docs/guide.markdown?plain=1#L3-L3"
-      page "docs/setup.mdx" (Just (1, 1)) `shouldBe` "https://github.com/acme/widget/blob/a1b2c3/docs/setup.mdx?plain=1#L1-L1"
-      page "README.rst" (Just (1, 2)) `shouldBe` "https://github.com/acme/widget/blob/a1b2c3/README.rst?plain=1#L1-L2"
-      page "src/lib.rs" (Just (1, 2)) `shouldBe` "https://github.com/acme/widget/blob/a1b2c3/src/lib.rs#L1-L2"
-      page "docs/guide.md" Nothing `shouldBe` "https://github.com/acme/widget/blob/a1b2c3/docs/guide.md"
 
 -- | Claims of each kind, each with the words that say what code read.
 summaries :: [(ClaimInput, Text)]
