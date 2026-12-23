@@ -7,7 +7,7 @@
 module Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, skippingTests, testsVerdict) where
 
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
-import Data.List (isSuffixOf)
+import Data.List (find, isSuffixOf)
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -112,12 +112,13 @@ skippingIn language path rows =
     [ Skip{skipName = name, skipPath = path, skipLine = k + 1, skipTest = unitName test}
     | Line{lineAt = k, lineText = body} <- codeLines language rows
     , name <- projectNames (envNames body)
-    , Just test <- [within k]
-    , holds (statements language rows test) stopping k
+    , Just (test, parts) <- [within k]
+    , holds parts stopping k
     ]
   where
-    found = units language rows
-    within k = listToMaybe (reverse [unit | unit <- found, unitTest unit, unitFrom unit <= k, k < unitEnd unit])
+    -- each test with its statements, the inner of two nested tests first
+    tests = reverse [(test, statements language rows test) | test <- units language rows, unitTest test]
+    within k = find (\(test, _) -> unitFrom test <= k && k < unitEnd test) tests
     stopping body = matches bareReturn body || matches skipCall body
 
 -- | The lines of a text.
@@ -162,14 +163,13 @@ headOf language marked body = case language of
 -- body's first, and goes on over deeper lines and those that close a
 -- bracket.
 statements :: Language -> [Line] -> Unit -> [[Line]]
-statements language rows unit = parted (drop 1 bounds) (codeLines language inUnit)
+statements language rows unit = parted (starts <> [unitEnd unit]) (codeLines language inUnit)
   where
     inUnit = take (unitEnd unit - unitFrom unit) (drop (unitFrom unit) rows)
     bodyRows = [line | line <- inUnit, lineAt line > unitHead unit, not (goesOn language (lineText line))]
     starts = case bodyRows of
       first : _ -> [lineAt line | line <- bodyRows, lineIndent line <= lineIndent first]
       [] -> []
-    bounds = unitFrom unit : starts <> [unitEnd unit]
     parted (next : more) left = now : parted more later
       where
         (now, later) = span ((< next) . lineAt) left
