@@ -31,7 +31,7 @@ import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector qualified as V
-import Dfreview.Regex (matches, regexI)
+import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Text (lineRange)
 import Dfreview.Types.Claim (ClaimInput, Standing (..), Trust, VerifiedClaim (..), claimIdOf)
 import Dfreview.Types.Milestone (Context (..), Target (..))
@@ -219,5 +219,11 @@ normalizePath given
 -- between backquotes.
 chosenWords :: Text -> Either Text ()
 chosenWords text
-  | T.any isSpace text, Left why <- checkPhrase text = Left ("the comment shows these words among its sources, and " <> why <> ": name something else, or leave the claim out")
+  | matches blank text, Left why <- checkPhrase text = Left ("the comment shows these words among its sources, and " <> why <> ": name something else, or leave the claim out")
   | otherwise = Right ()
+
+-- | A blank as the patterns of those checks read one. A line separator, a
+-- paragraph separator and a next-line character are blanks to them, though
+-- not to 'isSpace'.
+blank :: Regex
+blank = regex "\\s"
