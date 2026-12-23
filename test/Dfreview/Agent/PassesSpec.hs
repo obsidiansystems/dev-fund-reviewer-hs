@@ -3,24 +3,24 @@
 -- every criterion it never reached, and keeps only the claims cited; the
 -- runs pass starts only when a run was asked for or has a record, and its
 -- first message shows the verdicts as the model writes them and says which
--- runs started, which did not start and why, and which have no record; a
--- verdict is set as not yet checked, and only the runs pass refuses a
--- change that cites no run.
+-- runs started, which did not start and why, and which have no record; the
+-- refute pass shows the verdicts in the same words, and at its limit asks
+-- only to confirm or revise them; a verdict is set as not yet checked, and
+-- only the runs pass refuses a change that cites no run.
 module Dfreview.Agent.PassesSpec (spec) where
 
 import Control.Monad (forM_)
-import Data.Aeson (encode, object, (.=))
-import Data.ByteString.Lazy qualified as BL
+import Data.Aeson (object, (.=))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
 import Dfreview.Agent.Pass (Tool (..))
-import Dfreview.Agent.Passes (finishAssessment, investigateTools, notReached, notRefuted, recordLine, runsFirst, runsTools)
+import Dfreview.Agent.Passes (finishAssessment, investigateTools, notReached, notRefuted, recordLine, refutePass, runsFirst, runsTools)
 import Dfreview.Agent.State (AgentState (..), emptyState)
+import Dfreview.Agent.TestModel (answer, ask, budget, caps, said, scripted)
 import Dfreview.Agent.Tools.Verdicts (runsRefusal)
-import Dfreview.Config (ThirdParties (..))
+import Dfreview.Config (Root (..), ThirdParties (..))
 import Dfreview.Job.Checks (deliveryCheck)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
@@ -29,6 +29,8 @@ import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), QueuedRun (..), RunRecord (..), RunTemplate (..))
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
 
 spec :: Spec
@@ -120,6 +122,15 @@ spec = do
       fmap (T.isInfixOf "\n  a1: " . fst . parts) shown `shouldBe` Just True
       fmap (T.isInfixOf "\n  a2: " . fst . parts) shown `shouldBe` Just False
       fmap (T.isInfixOf "\n  a2: " . snd . parts) shown `shouldBe` Just True
+
+  describe "refutePass" $
+    it "shows a standing verdict as the model writes it, and past the limit on tool calls asks to confirm or revise, not to set" $
+      withSystemTempDirectory "dfreview-passes" $ \dir -> do
+        (model, requests) <- scripted (repeat (answer [ask "t1" "get_code_checks"]))
+        _ <- refutePass (Root ".") model (budget 10) (caps 2 0) (dir </> "transcript.jsonl") (stateWith (Map.fromList [("D1", draft "D1" NotMet)]))
+        sent <- map said <$> requests
+        map (T.isInfixOf "D1: not_met — the source says what it says") sent `shouldBe` [True, True]
+        map (T.isInfixOf "Tool call limit reached. Confirm or revise the verdicts you tried to break, then call finish.") sent `shouldBe` [False, True]
 
   describe "runsRefusal" $ do
     it "refuses a verdict change that cites no run, and asks for the RUN_RESULT or RUN_LINES claim it rests on" $
@@ -245,7 +256,7 @@ revised cited = (draft "D1" NotMet){verdictClaims = cited}
 -- in a pass that has these tools.
 callSetVerdict :: [Tool AgentState] -> AgentState -> ItemVerdict -> IO AgentState
 callSetVerdict tools state verdict = case filter ((== "set_verdict") . toolName) tools of
-  tool : _ -> fst <$> toolRun tool state (object ["verdict" .= TE.decodeUtf8Lenient (BL.toStrict (encode verdict))])
+  tool : _ -> fst <$> toolRun tool state (object ["verdict" .= said verdict])
   [] -> fail "no set_verdict in this pass"
 
 -- | A pass's state: the criteria and claims above, and these verdicts.
