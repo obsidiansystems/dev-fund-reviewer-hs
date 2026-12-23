@@ -79,7 +79,7 @@ checksAnswer facts = object ["checks" .= map checkOf (factsChecks facts)]
 filesAnswer :: Sources -> Text -> Text -> Value
 filesAnswer sources repo prefix = case sourceFiles sources repo of
   Nothing -> unreadRepository repo
-  Just paths -> object ["repo" .= repo, "paths" .= block "code" (jsonText [T.pack path | path <- paths, prefix `T.isPrefixOf` T.pack path])]
+  Just paths -> object ["repo" .= repo, "paths" .= block "code" (jsonText (filter (prefix `T.isPrefixOf`) (map T.pack paths)))]
 
 -- | The answer about a repository whose files the review did not read.
 unreadRepository :: Text -> Value
