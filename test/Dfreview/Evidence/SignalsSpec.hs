@@ -145,6 +145,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
         `shouldBe` Yes "a paragraph on security, with a link"
 
+  describe "the condition that the criteria ask for steps a reviewer can reproduce" $
+    it "holds for work that can be reproduced or followed from its docs, and not for a guide, the CN Quickstart or defects" $ do
+      filter (not . saysReproducible) ["Reproducible build from a clean clone", "Step-by-step commands from a clean clone", "A quick start from a clean clone", "The example runs from the docs alone", "A new developer can run the example from the docs alone", "A reviewer can build the project"]
+        `shouldBe` []
+      filter saysReproducible ["Getting started guide for the API is published", "CN Quick Start", "Runs on the cn-quickstart", "reproducible defects"]
+        `shouldBe` []
+
   describe "the condition that the milestone publishes a package" $
     it "holds for a package on a registry, and not where npm or Maven is the tool that builds or tests" $ do
       filter (not . publishesPackage) ["Publish the SDK to npm, tested on Node 22.14", "The package is on npm", "Publish the SDK to npm v1.0.0", "Published on Maven Central", "A Maven Central release of the bindings", "Publish the bindings to Maven", "Publish the Maven artifacts", "Helm charts in a helm registry", "Publish v1.0 of the SDK", "Publish it on npm" <> T.replicate 5_000 " " <> "today"]
@@ -388,11 +395,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       holds CondCriteriaSayLive ["Support Canton 3.4", "Apps run in production on MainNet"] `shouldBe` True
       holds CondCriteriaPromiseVersion ["All code is released under the Apache License", "v1.0 of the SDK is published on npm"] `shouldBe` True
       holds CondPublishesPackage ["The API docs are published", "v1.0 of the SDK has tests"] `shouldBe` False
+      holds CondCriteriaSayReproducible ["Build the SDK step by step", "Docs of the API"] `shouldBe` True
   where
     isYes = \case
       Yes _ -> True
       _ -> False
     holds asked criteria = condition asked (factsOf (reviewOf criteria "" []) [])
+    saysReproducible criterion = holds CondCriteriaSayReproducible [criterion]
     publishesPackage criterion = holds CondPublishesPackage [criterion]
     promisesVersion criterion = holds CondCriteriaPromiseVersion [criterion]
     saysLive criterion = holds CondCriteriaSayLive [criterion]

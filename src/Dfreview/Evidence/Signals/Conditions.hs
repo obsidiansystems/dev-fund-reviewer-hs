@@ -28,7 +28,7 @@ condition = \case
   CondNever -> const False
   CondCantVerify -> const False
   CondVersionedDelivery -> versionedDelivery
-  CondCriteriaSayReproducible -> \facts -> matches reproduciblePattern (criteriaText facts)
+  CondCriteriaSayReproducible -> anyCriterion (matches reproduciblePattern)
   CondOnlyEvidence -> onlyEvidence
   CondPublishesPackage -> publishesPackage
   CondCriteriaPromiseVersion -> criteriaPromiseVersion
@@ -216,13 +216,17 @@ changeWordsPattern =
         <> "|scope (?:change|adjustment|flexibility|amendment)|amendment|amended scope)\\b"
     )
 
--- | The words that say the criteria are reproducible from the docs.
+-- | The words that say the criteria are reproducible from the docs. The
+-- name of a document ("a getting started guide"), the platform's CN
+-- Quickstart and a defect to reproduce say nothing of it.
 reproduciblePattern :: Regex
 reproduciblePattern =
-  regexI
-    ( "\\b(reproduc\\w+|quick ?start|from the docs alone|step[- ]by[- ]step|getting started)\\b"
-        <> "|\\b(?:new )?(?:evaluator|developer|reviewer|user) can (?:clone|run|build|follow|reproduce)\\b"
-    )
+  anyOf
+    [ "\\breproduc\\w+\\b(?!\\s+(?:defects?|bugs?|issues?|errors?|failures?)\\b)"
+    , "\\b(?:(?<!\\bcn[- ])quick ?start|step[- ]by[- ]step|getting started)\\b(?!\\s+(?:" <> docsWords <> "|doc|pages?|sections?|templates?|repos?)\\b)"
+    , "\\bfrom the docs alone\\b"
+    , "\\b(?:new )?(?:evaluator|developer|reviewer|user) can (?:clone|run|build|follow|reproduce)\\b"
+    ]
 
 -- | A step of the delivery's own that needs a node: work done on a
 -- network ("tests pass on LocalNet", "TestNet deployment", "upgrade
