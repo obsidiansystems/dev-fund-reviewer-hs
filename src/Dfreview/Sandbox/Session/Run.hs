@@ -158,7 +158,9 @@ onePhase open network run phase = do
       testOf = case networkLocalnetDir network of
         Just _ -> localnetPrelude <> " && " <> plannedTest run
         Nothing -> plannedTest run
-      state = commandsOutput commands (cmd "docker" ["container", "inspect", "--format", "{{.State.StartedAt}} {{.State.OOMKilled}}", T.unpack (containerName container)])
+      state =
+        commandsOutput commands $
+          cmd "docker" ["container", "inspect", "--format", "{{.State.StartedAt}} {{.State.OOMKilled}}", T.unpack (containerName container)]
       remove = runDocker commands (containerRemoveArgs (containerName container)) 60 "/dev/null"
   -- the container's unprivileged user must be able to write to the folder
   createDirectoryIfMissing True dir
@@ -189,7 +191,15 @@ onePhase open network run phase = do
           _ -> (Nothing, False)
     pure $ case notStarted code startedAt logged of
       Just why -> Left why
-      Nothing -> Right PhaseOutcome{phaseExit = code, phaseTimedOut = timedOut, phaseOomKilled = oomKilled, phaseLog = logged, phaseRefused = refused}
+      Nothing ->
+        Right
+          PhaseOutcome
+            { phaseExit = code
+            , phaseTimedOut = timedOut
+            , phaseOomKilled = oomKilled
+            , phaseLog = logged
+            , phaseRefused = refused
+            }
 
 combinedLog :: PhaseOutcome -> Maybe PhaseOutcome -> Text
 combinedLog fetch test = phaseLog fetch <> "\n" <> maybe "" phaseLog test
