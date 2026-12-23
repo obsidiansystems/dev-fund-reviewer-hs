@@ -16,7 +16,7 @@ import Dfreview.Checks.Paths (testPath)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Regex (Regex, captures, filledGroups, matches, regex, regexI)
 import Dfreview.Spec.Page (leadOf)
-import Dfreview.Text (cut, firstWithin, plural, sentenceList)
+import Dfreview.Text (cut, firstWithin, linesOf, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..), findingDetail, foldedDetail)
 import Dfreview.Types.Milestone (Target (..))
 
@@ -126,7 +126,7 @@ skippingIn language path rows =
 linesIn :: Text -> [Line]
 linesIn text =
   [ Line{lineAt = k, lineIndent = leadOf line, lineText = T.strip line}
-  | (k, line) <- zip [0 ..] (T.splitOn "\n" text)
+  | (k, line) <- zip [0 ..] (linesOf text)
   ]
 
 -- | The functions of a file, top to bottom. Marks wait for the function
