@@ -84,6 +84,10 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedTest run `shouldSatisfy` T.isInfixOf "pip install --no-index --find-links /w/wheels --no-build-isolation ."
       plannedTest run `shouldSatisfy` T.isSuffixOf "echo '[dfreview] setup done' && python -m pytest --verbosity=0"
 
+    it "runs pip's download outside the repository, so that none of its files runs while the network is reachable" $ do
+      [run] <- pure (planned [("setup.py", "")])
+      plannedFetch run `shouldSatisfy` T.isInfixOf " && cd /w && python -m pip download "
+
     it "puts the image's Daml SDK on the PATH for a project that pins it" $ do
       [run] <- pure (planned [("daml.yaml", "sdk-version: 3.6.3\n")])
       plannedTest run `shouldBe` inRepository <> "export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && dpm build && dpm test"
@@ -117,6 +121,8 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
   describe "a run the model asked for" $ do
     let queued template args = QueuedRun{queuedId = "a1", queuedRepo = "example/repo", queuedTemplate = template, queuedArgs = args, queuedLocalnet = False, queuedEnv = []}
         asked files template args = planQueued versions ["3.6.3"] target (filesWith files) (queued template args)
+        -- all runs of a review of one cargo repository: its own run, then the ones asked for
+        allRuns = planAll limits versions [] (const (Just (filesWith [("Cargo.toml", "[package]\n")]))) [target]
 
     it "clones and downloads like the repository's own run, then runs the template's command in the repository" $
       case asked [("Cargo.toml", "[package]\n")] CargoTest ["--features", "a,b"] of
@@ -136,6 +142,11 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
 
     it "refuses a repository whose name is not safe on a command line" $
       planQueued versions [] target{targetRepo = "../escape"} emptyFiles (queued GoTest []) `shouldSatisfy` isLeft
+
+    it "takes an id from a1 to a99, and refuses any other, such as a path on the test host" $ do
+      let withId ident = planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) (queued CargoTest []){queuedId = ident}
+      mapM_ (\ident -> withId ident `shouldSatisfy` isLeft) ["../../etc", "/etc", "a1/..", "", "a0", "a100"]
+      withId "a99" `shouldSatisfy` isRight
 
     it "runs a make target with the setup of the repository's own run" $
       case asked [("Cargo.toml", "[package]\n"), ("Makefile", "demo: build\n\tcargo run\n")] MakeTarget ["demo"] of
@@ -169,6 +180,28 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     it "sets no variable for a run with no LocalNet" $
       planQueued versions [] target (filesWith [("Cargo.toml", "[package]\n")]) (queued CargoTest []){queuedEnv = [("LEDGER_URL", "LOCALNET_SCAN_URL")]}
         `shouldBe` Left "only a run on LocalNet sets variables"
+
+    it "is not started, and says why, when the host cannot plan it, and names the commit only of a delivered repository" $ do
+      let runs = allRuns [queued GoTest [], (queued CargoTest []){queuedRepo = "other/repo"}]
+      map plannedSkip runs
+        `shouldBe` [Nothing, Just "the repository has no readable go.mod at the delivered commit", Just "the repository is not one this review delivered"]
+      map plannedSha runs `shouldBe` [targetSha target, targetSha target, ""]
+
+    it "names its command when it is not started, and none when its template refuses its arguments" $
+      map plannedCommand (planAll limits versions [] (const (Just emptyFiles)) [target] [queued GoTest [], queued CargoTest ["--no-such-flag"]])
+        `shouldBe` ["go test -v ./...", ""]
+
+    it "is not started, and says why, when the build files of its repository could not be read" $
+      map plannedSkip (planAll limits versions [] (const Nothing) [target] [queued CargoTest []])
+        `shouldBe` [Just "the build files of the repository could not be read"]
+
+    it "is not started, and says why, past the limit of runs" $ do
+      let runs = allRuns (replicate 5 (queued CargoTest []))
+      map plannedSkip (drop 1 runs) `shouldBe` replicate 4 Nothing <> [Just "at most 4 runs per review"]
+
+    it "says first that a run's repository was not delivered, even past the limit of runs" $ do
+      let runs = allRuns (replicate 4 (queued CargoTest []) <> [(queued CargoTest []){queuedRepo = "other/repo"}])
+      map plannedSkip (drop 1 runs) `shouldBe` replicate 4 Nothing <> [Just "the repository is not one this review delivered"]
 
   it "reads the sbt build file, so that an sbt project gets a run of its own" $
     wantedFiles `shouldSatisfy` elem "build.sbt"

@@ -1,11 +1,13 @@
--- | Tests of the writer's pure checks: what it accepts, what it refuses, and
--- when a later run has written over the bot comment.
+-- | Tests of the writer's pure checks: what it accepts, what it refuses, when
+-- a later run has written over the bot comment, and when the text for a run
+-- that could not finish is due in it.
 module Dfreview.Write.CheckSpec (spec) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Config (commentMarker)
+import Dfreview.GitHub (GhError (..))
 import Dfreview.Types.People (noTagging)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
@@ -26,7 +28,7 @@ start :: StartArtifact
 start =
   StartArtifact
     { startIssue = 1
-    , startRun = RunInfo 7 1 time ByManual Review Nothing False False Nothing False
+    , startRun = RunInfo 7 1 time ByManual Review Nothing (Just False) False False Nothing False
     , startGo = True
     , startReason = ""
     , startDeadline = time
@@ -88,6 +90,27 @@ spec = do
     it "does not see a run the start already knew" $
       let known = start{startState = (startState start){stateRuns = RunEntry 8 time Nothing ByDaily False False : stateRuns (startState start)}}
        in movedOn (live 8) known `shouldBe` False
+
+  describe "failureTextDue" $ do
+    let refusal = GhStatus 422 "Validation Failed"
+        firstReview = start{startState = emptyState 1}
+        secondReview = start{startState = (startState start){stateLastRun = Just 5}}
+    it "says yes when GitHub refused the review's comment" $
+      [failureTextDue err (Just (live 5)) secondReview | err <- [GhNotFound, GhStatus 403 "", GhStatus 429 "", refusal]]
+        `shouldSatisfy` all (== Right ())
+    it "says yes on an issue's first review, where the comment holds only the start's status line" $
+      failureTextDue refusal (Just (emptyState 1)) firstReview `shouldBe` Right ()
+    it "says no, and why, after an error of GitHub's own or a broken connection, whatever the comment shows" $
+      [failureTextDue err shown secondReview | err <- [GhStatus 500 "", GhStatus 502 "", GhFailed "timeout"], shown <- [Nothing, Just (live 5), Just (live 7)]]
+        `shouldSatisfy` all (== Left "the review may be on the issue all the same, so nothing more was written")
+    it "says yes when there is no bot comment to edit, its state cannot be read, or it names no last run" $
+      [failureTextDue refusal shown secondReview | shown <- [Nothing, Just (emptyState 1)]]
+        `shouldSatisfy` all (== Right ())
+    it "says no, and why, when the comment shows this run's review, which an earlier attempt of the job posted" $
+      map (failureTextDue refusal (Just (live 7))) [firstReview, secondReview]
+        `shouldSatisfy` all (== Left "the bot comment shows a review posted since this run started, so nothing was written over it")
+    it "says yes when the start had found this run's review there, as after all jobs ran again" $
+      failureTextDue refusal (Just (live 7)) start `shouldBe` Right ()
 
 live :: Int -> BotState
 live run =

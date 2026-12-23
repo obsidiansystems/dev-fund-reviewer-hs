@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Report (laterComments, looksLikeReport, pickReport)
+import Dfreview.Checks.Report (bodyIsReport, laterComments, looksLikeReport, pickReport)
 import Dfreview.GitHub (Comment (..), Issue (..))
 import Dfreview.Types.Milestone (ReportComment (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -70,33 +70,38 @@ spec = do
     it "refuses a delivery word with no links" $
       looksLikeReport "We delivered the work. The evidence went to the committee." `shouldBe` False
 
+  describe "bodyIsReport" $
+    it "takes a grantee's body that reads as a report, and no one else's" $
+      map (bodyIsReport (== "acme")) [issue "Acme" sampleReport, issue "acme" "The milestone's list is here.", issue "stranger" sampleReport]
+        `shouldBe` [True, False, False]
+
   describe "pickReport" $ do
     let isGrantee login = login `elem` ["acme", "alice"]
         grantees' = isGrantee
 
     it "takes the issue body when the author is a grantee and it reads as a report" $ do
-      let found = pickReport grantees' (issue "acme" sampleReport) []
+      let found = pickReport grantees' Nothing (issue "acme" sampleReport) []
       map reportId found `shouldBe` [0]
 
     it "does not take the body of an account outside the grantee set" $ do
-      let found = pickReport grantees' (issue "stranger" sampleReport) []
+      let found = pickReport grantees' Nothing (issue "stranger" sampleReport) []
       found `shouldBe` []
 
     it "does not take a bot's body" $ do
-      let found = pickReport grantees' (issue "milestone-tracker[bot]" sampleReport) []
+      let found = pickReport grantees' Nothing (issue "milestone-tracker[bot]" sampleReport) []
       found `shouldBe` []
 
     it "takes the grantee's report-like comments when the body is none" $ do
       let first' = comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport
           other = comment 12 "bob" "2026-01-06T10:00:00Z" sampleReport
-          found = pickReport grantees' (issue "someone" "The milestone's list is here.") [other, first']
+          found = pickReport grantees' Nothing (issue "someone" "The milestone's list is here.") [other, first']
       map reportId found `shouldBe` [11]
 
     it "keeps every report-like comment of the first author, oldest first" $ do
       let one = comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport
           two = comment 12 "acme" "2026-01-06T10:00:00Z" sampleReport
           other = comment 13 "bob" "2026-01-07T10:00:00Z" sampleReport
-          found = pickReport grantees' (issue "someone" "Nothing to see.") [two, other, one]
+          found = pickReport grantees' Nothing (issue "someone" "Nothing to see.") [two, other, one]
       map reportId found `shouldBe` [11, 12]
 
     it "leaves out a comment that is mostly a quote of someone else" $ do
@@ -107,19 +112,25 @@ spec = do
               , "We delivered. See above for the links and the evidence."
               ]
           c = comment 11 "acme" "2026-01-05T10:00:00Z" quoted
-          found = pickReport grantees' (issue "someone" "Nothing here.") [c]
+          found = pickReport grantees' Nothing (issue "someone" "Nothing here.") [c]
       found `shouldBe` []
 
   describe "reportEditedAt" $ do
+    it "takes the body's last edit as given, not the issue's last change, which any comment moves" $ do
+      let commented = (issue "acme" sampleReport){issueUpdatedAt = at "2026-01-09T00:00:00Z"}
+      reportEditedAt <$> pickReport (const True) (Just (at "2026-01-03T00:00:00Z")) commented [] `shouldBe` [Just (at "2026-01-03T00:00:00Z")]
+      reportEditedAt <$> pickReport (const True) Nothing commented [] `shouldBe` [Nothing]
+
     it "is set when the comment was edited more than a second after it was created" $ do
       let c = (comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport){commentUpdatedAt = at "2026-01-05T11:00:00Z"}
-          found = pickReport (const True) (issue "someone" "Nothing here.") [c]
+          found = pickReport (const True) Nothing (issue "someone" "Nothing here.") [c]
       reportEditedAt <$> found `shouldBe` [Just (at "2026-01-05T11:00:00Z")]
 
     it "is not set for a timestamp within a second of the creation" $ do
       let c = (comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport){commentUpdatedAt = at "2026-01-05T10:00:00.500Z"}
-          found = pickReport (const True) (issue "someone" "Nothing here.") [c]
+          found = pickReport (const True) Nothing (issue "someone" "Nothing here.") [c]
       reportEditedAt <$> found `shouldBe` [Nothing]
+      reportEditedAt <$> pickReport (const True) (Just (at "2026-01-01T00:00:00.500Z")) (issue "acme" sampleReport) [] `shouldBe` [Nothing]
 
   describe "laterComments" $ do
     it "holds the report author's comments after the last comment of the report" $ do

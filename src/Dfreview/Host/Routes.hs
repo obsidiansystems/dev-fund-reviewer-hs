@@ -117,25 +117,33 @@ bearerOf request =
 -- body gets the plan of the first request.
 acceptPlan :: HostConfig -> MVar (Map Text PlanRecord) -> UTCTime -> JWKSet -> PlanBody -> ByteString -> Text -> IO Response
 acceptPlan config state now jwks planBody bytes token = do
-  let expected =
+  let asked =
+        PlanRequest
+          { planRequestIssue = bodyIssue planBody
+          , planRequestRun = bodyRun planBody
+          , planRequestAttempt = bodyAttempt planBody
+          , planRequestBodySha256 = sha256Hex bytes
+          , planRequestCommit = planCommit planBody
+          }
+      expected =
         Expected
           { expectedIssuer = issuer
           , expectedAudience = configAudience config
-          , expectedPlanSha256 = sha256Hex bytes
+          , expectedPlanSha256 = planRequestBodySha256 asked
           , expectedRepository = fundRepo
           , expectedRepositoryId = configRepositoryId config
           , expectedOwnerId = configOwnerId config
-          , expectedRun = bodyRun planBody
-          , expectedAttempt = bodyAttempt planBody
+          , expectedRun = planRequestRun asked
+          , expectedAttempt = planRequestAttempt asked
           }
   case verifyToken expected jwks now token of
     Left refusal -> pure (answer status401 refusal)
     Right _claims
-      | Just refusal <- commitRefusal (configCommit config) (planCommit planBody) -> pure (answer status409 refusal)
+      | Just refusal <- commitRefusal (configCommit config) (planRequestCommit asked) -> pure (answer status409 refusal)
       | otherwise -> do
           taken <-
             modifyAndSave (queueFile config) state $ \plans ->
-              case takePlan plans (bodyIssue planBody) (bodyRun planBody) (bodyAttempt planBody) (sha256Hex bytes) now of
+              case takePlan plans asked now of
                 Left refusal -> pure (plans, Left refusal)
                 Right record
                   | Map.member (planRecordId record) plans -> pure (plans, Right record)

@@ -45,6 +45,7 @@ import Dfreview.Gates.ChampionSpec qualified
 import Dfreview.Gates.ConfigSpec qualified
 import Dfreview.Gates.DepsSpec qualified
 import Dfreview.Gates.VoteSpec qualified
+import Dfreview.GitHubSpec qualified
 import Dfreview.GranteesSpec qualified
 import Dfreview.Host.Admin.CheckSpec qualified
 import Dfreview.Host.Admin.EgressSpec qualified
@@ -56,11 +57,13 @@ import Dfreview.Host.OidcSpec qualified
 import Dfreview.Host.PlanSpec qualified
 import Dfreview.Host.Queue.StoreSpec qualified
 import Dfreview.Host.QueueSpec qualified
+import Dfreview.HttpSpec qualified
 import Dfreview.Job.ChecksSpec qualified
 import Dfreview.Job.ManifestSpec qualified
 import Dfreview.Job.RequirementsCollectionSpec qualified
 import Dfreview.Job.RouteSpec qualified
 import Dfreview.Job.StartSpec qualified
+import Dfreview.JsonSpec qualified
 import Dfreview.KindSpec qualified
 import Dfreview.MarkdownSpec qualified
 import Dfreview.Marks.IssueSpec qualified
@@ -75,6 +78,7 @@ import Dfreview.Post.RenderSpec qualified
 import Dfreview.RegexSpec qualified
 import Dfreview.RegistrySpec qualified
 import Dfreview.Sandbox.DockerSpec qualified
+import Dfreview.Sandbox.ImagesSpec qualified
 import Dfreview.Sandbox.Localnet.AttachSpec qualified
 import Dfreview.Sandbox.Localnet.ProvisionSpec qualified
 import Dfreview.Sandbox.Localnet.TreeSpec qualified
@@ -84,6 +88,7 @@ import Dfreview.Sandbox.Output.CountsSpec qualified
 import Dfreview.Sandbox.OutputSpec qualified
 import Dfreview.Sandbox.PlanSpec qualified
 import Dfreview.Sandbox.ProxySpec qualified
+import Dfreview.Sandbox.SessionSpec qualified
 import Dfreview.Sandbox.SigningSpec qualified
 import Dfreview.Sandbox.TemplatesSpec qualified
 import Dfreview.Spec.CriteriaSpec qualified
@@ -101,6 +106,7 @@ import Dfreview.Trigger.RedecideSpec qualified
 import Dfreview.Trigger.StatusSpec qualified
 import Dfreview.TriggerSpec qualified
 import Dfreview.Types.FindingsSpec qualified
+import Dfreview.Verify.Claims.CommonSpec qualified
 import Dfreview.Verify.ClaimsSpec qualified
 import Dfreview.Verify.TrustSpec qualified
 import Dfreview.Verify.VerdictsSpec qualified
@@ -155,6 +161,7 @@ main = hspec $ do
   Dfreview.Gates.ConfigSpec.spec
   Dfreview.Gates.DepsSpec.spec
   Dfreview.Gates.VoteSpec.spec
+  Dfreview.GitHubSpec.spec
   Dfreview.GranteesSpec.spec
   Dfreview.Host.Admin.CheckSpec.spec
   Dfreview.Host.Admin.EgressSpec.spec
@@ -166,11 +173,13 @@ main = hspec $ do
   Dfreview.Host.PlanSpec.spec
   Dfreview.Host.Queue.StoreSpec.spec
   Dfreview.Host.QueueSpec.spec
+  Dfreview.HttpSpec.spec
   Dfreview.Job.ChecksSpec.spec
   Dfreview.Job.ManifestSpec.spec
   Dfreview.Job.RequirementsCollectionSpec.spec
   Dfreview.Job.RouteSpec.spec
   Dfreview.Job.StartSpec.spec
+  Dfreview.JsonSpec.spec
   Dfreview.KindSpec.spec
   Dfreview.MarkdownSpec.spec
   Dfreview.Marks.IssueSpec.spec
@@ -185,6 +194,7 @@ main = hspec $ do
   Dfreview.RegexSpec.spec
   Dfreview.RegistrySpec.spec
   Dfreview.Sandbox.DockerSpec.spec
+  Dfreview.Sandbox.ImagesSpec.spec
   Dfreview.Sandbox.LocalnetSpec.spec
   Dfreview.Sandbox.Localnet.AttachSpec.spec
   Dfreview.Sandbox.Localnet.ProvisionSpec.spec
@@ -194,6 +204,7 @@ main = hspec $ do
   Dfreview.Sandbox.OutputSpec.spec
   Dfreview.Sandbox.PlanSpec.spec
   Dfreview.Sandbox.ProxySpec.spec
+  Dfreview.Sandbox.SessionSpec.spec
   Dfreview.Sandbox.SigningSpec.spec
   Dfreview.Sandbox.TemplatesSpec.spec
   Dfreview.Spec.CriteriaSpec.spec
@@ -211,6 +222,7 @@ main = hspec $ do
   Dfreview.Trigger.StatusSpec.spec
   Dfreview.TriggerSpec.spec
   Dfreview.Types.FindingsSpec.spec
+  Dfreview.Verify.Claims.CommonSpec.spec
   Dfreview.Verify.ClaimsSpec.spec
   Dfreview.Verify.TrustSpec.spec
   Dfreview.Verify.VerdictsSpec.spec

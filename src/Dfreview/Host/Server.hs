@@ -52,7 +52,7 @@ startHost config = do
       exitFailure
     Right plans -> pure plans
   now <- getCurrentTime
-  let initial = forget now (afterRestart plans)
+  let initial = forget now (afterRestart (configCommit config) plans)
   savePlans (queueFile config) initial
   state <- newMVar initial
   worker config state

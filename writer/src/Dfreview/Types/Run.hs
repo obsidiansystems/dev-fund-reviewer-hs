@@ -61,9 +61,15 @@ data RunInfo = RunInfo
   , runMode :: Mode
   , runStarter :: Maybe Text
   -- ^ The login that started it; nobody for the daily pass.
+  , runTeamStaff :: Maybe Bool
+  -- ^ The Fund's lists make the starter staff of one of the bot's two
+  -- teams. Such a run counts toward no measurement, but for this grant's
+  -- own review. 'Nothing' when the lists name no reviewer, and in a start
+  -- written before the start recorded it.
   , runForce :: Bool
   -- ^ The run goes on past an incomplete evidence check: a listed
-  -- reviewer started it, or it is a measurement.
+  -- reviewer or the milestone's champion started it, it was started by
+  -- hand and by nobody in the grantee set, or it is a measurement.
   , runCharged :: Bool
   -- ^ The run counts toward the grantee's runs of the day.
   , runCommentId :: Maybe Int

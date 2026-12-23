@@ -95,6 +95,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/Acme/SDK/tree/main" [guessed]) [])
         `shouldBe` CannotTell
 
+    it "neither credits nor misses a repository linked at a version and also at a branch" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/v1.2.0 and https://github.com/acme/sdk/tree/main" [guessed]) [])
+        `shouldBe` CannotTell
+
     it "misses a guessed repository whose address at a branch stands inside a link to another site" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://example.com/?to=https://github.com/acme/sdk/tree/main" [guessed]) [])
         `shouldBe` No "No fixed version is named for acme/sdk."

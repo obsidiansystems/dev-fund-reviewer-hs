@@ -26,7 +26,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock (UTCTime (..))
 import Dfreview.AsOf (issueAsOf)
-import Dfreview.Champion (findChampions)
+import Dfreview.Champion (findChampions, isChampion)
 import Dfreview.Checks.Report (looksLikeReport, pickReport)
 import Dfreview.Config (Root, fundRepo)
 import Dfreview.Fingerprint (reportHash)
@@ -128,7 +128,6 @@ data Facts = Facts
   , factsComments :: [Comment]
   , factsBotComment :: Maybe Comment
   -- ^ The bot's own comment, whose second line holds the state.
-  , factsState :: BotState
   , factsLists :: FundLists
   , factsSpec :: Spec
   , factsGrantees :: [Text]
@@ -162,7 +161,6 @@ readFactsWithLists gh options lists = do
       , factsIssue = issue
       , factsComments = comments
       , factsBotComment = bot
-      , factsState = state
       , factsLists = lists
       , factsSpec = spec
       , factsGrantees = grantees
@@ -171,7 +169,10 @@ readFactsWithLists gh options lists = do
       }
 
 -- | The state the bot comment holds. A measurement reads no state, and an
--- issue without a bot comment has none.
+-- issue without a bot comment has none. One that cannot be read is empty
+-- here: the start rebuilds its run count ('Dfreview.Job.Start'), and the
+-- routing, which cannot read the run history, may dispatch a run that its
+-- start then refuses.
 stateOf :: FactOptions -> Maybe Comment -> BotState
 stateOf options bot = case factMode options of
   Measure -> emptyState (factIssue options)
@@ -202,14 +203,15 @@ whoOf options issue comments state lists spec grantees champions =
   where
     people = listsPeople lists
     orgs = grantOrganizations spec lists
-    reports = pickReport (\login -> capacityOn people grantees orgs champions login == AsGrantee) issue comments
+    -- who posted the report and its hash need no time, so the body's last edit is not read
+    reports = pickReport (\login -> capacityOn people grantees orgs champions login == AsGrantee) Nothing issue comments
 
 -- | What a login is on the issue, with a champion who is not a listed
 -- reviewer standing as one.
 capacityOn :: People -> [Text] -> [Text] -> [Text] -> Text -> Capacity
 capacityOn people grantees orgs champions login = case capacity people grantees orgs login of
   AsOther
-    | T.toLower login `elem` map T.toLower champions -> AsReviewer
+    | isChampion champions login -> AsReviewer
   role -> role
 
 -- | The grant's organizations, for the conflict rule: the proposal's

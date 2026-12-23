@@ -73,6 +73,7 @@ claims aud expiry runId attempt repositoryId =
     , "repository_id" .= repositoryId
     , "repository_owner_id" .= ("189780072" :: Text)
     , "ref" .= ("refs/heads/main" :: Text)
+    , "workflow_ref" .= (fundRepo <> "/.github/workflows/dfreview-review.yml@refs/heads/main")
     , "environment" .= ("dfreview-sandbox" :: Text)
     , "event_name" .= ("workflow_dispatch" :: Text)
     , "runner_environment" .= ("github-hosted" :: Text)
@@ -96,6 +97,12 @@ mint private headerValue payload = do
 without :: Key -> Value -> Value
 without name = \case
   Object members -> Object (KeyMap.delete name members)
+  other -> other
+
+-- | A set of claims with one of them set to another text.
+withClaim :: Key -> Text -> Value -> Value
+withClaim name text = \case
+  Object members -> Object (KeyMap.insert name (String text) members)
   other -> other
 
 keySet :: PublicKey -> JWKSet
@@ -135,6 +142,10 @@ spec = do
       token <- mint private header (claims (planAudience audience bodySha256) 1_800_000_600 8 2 "1156484704")
       refused token
 
+    it "refuses a token of another workflow of the Fund's repository" $ do
+      token <- mint private header (withClaim "workflow_ref" (fundRepo <> "/.github/workflows/other.yml@refs/heads/main") goodClaims)
+      refused token
+
     it "refuses a signature made with another key" $ do
       token <- mint otherPrivate header goodClaims
       verifyToken expected keys now token `shouldSatisfy` isLeft
@@ -153,7 +164,7 @@ spec = do
     it "refuses a token that lacks one of GitHub's claims" $ do
       mapM_
         (\name -> mint private header (without name goodClaims) >>= refused)
-        ["sub", "repository", "repository_id", "repository_owner_id", "ref", "environment", "event_name", "runner_environment", "run_id", "run_attempt", "sha"]
+        ["sub", "repository", "repository_id", "repository_owner_id", "ref", "workflow_ref", "environment", "event_name", "runner_environment", "run_id", "run_attempt", "sha"]
 
     it "refuses a token whose audience names this plan and another" $ do
       let both = object ["aud" .= [planAudience audience bodySha256, "https://elsewhere.example" :: Text]]

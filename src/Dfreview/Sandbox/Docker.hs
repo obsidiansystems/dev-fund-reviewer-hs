@@ -15,11 +15,13 @@ module Dfreview.Sandbox.Docker
   , containerRemoveArgs
   , runtimeName
   , runtimeRefusal
+  , Commands (..)
   , runDocker
   , runDockerWithEnv
   , logCapBytes
   , runDockerCapped
   , copyCapped
+  , readLog
   ) where
 
 import Control.Concurrent.Async (wait, withAsync)
@@ -29,8 +31,11 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Dfreview.Config.Limits (ContainerLimits (..))
+import Dfreview.Process (Cmd)
 import Dfreview.Sandbox.Names (Labels, labelArgs, sliceName)
+import System.Directory (doesFileExist)
 import System.Environment (getEnvironment, lookupEnv)
 import System.Exit (ExitCode (..))
 import System.IO (Handle, IOMode (..), hClose, withFile)
@@ -93,6 +98,24 @@ phaseCommand command phase = case phase of
   Fetch -> command
   Test -> command <> "; dfr_exit=$?; " <> tmpFree <> "; exit $dfr_exit"
 
+-- | The environment variables that are the same in both phases.
+commonEnv :: [(Text, Text)]
+commonEnv =
+  [ ("HOME", "/w/home")
+  , ("CI", "1")
+  , ("GIT_TERMINAL_PROMPT", "0")
+  , -- corepack runs the manager the plan picked, whatever packageManager names, and leaves package.json as delivered
+    ("COREPACK_ENABLE_STRICT", "0")
+  , ("COREPACK_ENABLE_AUTO_PIN", "0")
+  , -- phase 2 runs the Yarn release phase 1 ran, not the project's own one that yarnPath in .yarnrc.yml names
+    ("YARN_IGNORE_PATH", "1")
+  , -- the same Yarn cache in both phases, though only phase 2 has .yarnrc.yml, which can name another
+    ("YARN_ENABLE_GLOBAL_CACHE", "false")
+  , ("YARN_CACHE_FOLDER", "/w/yarn-cache")
+  , -- the telemetry host is not an approved package source
+    ("YARN_ENABLE_TELEMETRY", "0")
+  ]
+
 -- | The environment variables of a phase. In phase 1 they point every tool
 -- at the session's proxy; a tool that ignores them fails to connect, since
 -- the network has no other route out. In phase 2 they tell the tools that
@@ -100,7 +123,6 @@ phaseCommand command phase = case phase of
 envOf :: Text -> Phase -> [(Text, Text)]
 envOf proxyUrl phase = commonEnv <> proxyVars
   where
-    commonEnv = [("HOME", "/w/home"), ("CI", "1"), ("GIT_TERMINAL_PROMPT", "0")]
     proxyVars = case phase of
       Fetch ->
         [ ("HTTPS_PROXY", proxyUrl)
@@ -109,6 +131,10 @@ envOf proxyUrl phase = commonEnv <> proxyVars
         , ("http_proxy", proxyUrl)
         , ("NO_PROXY", "localhost,127.0.0.1,::1")
         , ("no_proxy", "localhost,127.0.0.1,::1")
+        , -- corepack downloads pnpm and Yarn with Node's own fetch, which reads the proxy variables only when this is set
+          ("NODE_USE_ENV_PROXY", "1")
+        , -- Yarn 2 and later read the proxy only from their own setting
+          ("YARN_HTTPS_PROXY", proxyUrl)
         ]
       Test -> [("COREPACK_ENABLE_NETWORK", "0"), ("CARGO_NET_OFFLINE", "true"), ("npm_config_offline", "true")]
 
@@ -210,12 +236,21 @@ networkRemoveArgs name = ["network", "rm", "-f", T.unpack name]
 containerRemoveArgs :: Text -> [String]
 containerRemoveArgs name = ["rm", "--force", "--volumes", T.unpack name]
 
+-- | The commands a session runs on its host, apart from those of its disk,
+-- which "Dfreview.Sandbox.Disk" runs itself. Tests give a stand-in for them.
+data Commands = Commands
+  { commandsDocker :: Int -> [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
+  -- ^ One docker command, as 'runDockerCapped' runs it.
+  , commandsOutput :: Cmd -> IO (Maybe Text)
+  -- ^ What a short command printed, when it exited 0.
+  }
+
 -- | Run one docker command with a time limit in seconds. Its output and
 -- errors are written to the log file, at most 'logCapBytes' of them. The
 -- result is the exit code, which is 'Nothing' when docker itself could
 -- not be run, and whether the time limit ended the command.
-runDocker :: [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
-runDocker = runDockerWithEnv []
+runDocker :: Commands -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
+runDocker commands = runDockerWithEnv commands []
 
 -- | The most bytes of a host command's output that reach its log file.
 -- The rest is read and dropped. A run's own phases use the container
@@ -225,8 +260,8 @@ logCapBytes = 16 * 1024 * 1024
 
 -- | 'runDocker' with variables added to docker's environment, which the
 -- LocalNet's compose file reads.
-runDockerWithEnv :: [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
-runDockerWithEnv = runDockerCapped logCapBytes
+runDockerWithEnv :: Commands -> [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
+runDockerWithEnv commands = commandsDocker commands logCapBytes
 
 -- | 'runDockerWithEnv' with the most bytes of output its log keeps.
 --
@@ -285,3 +320,12 @@ copyCapped cap from to = go 0 >> hClose from
           BS.hPut to (BS.take room chunk)
           when (written < cap && BS.length chunk > room) $ BS.hPut to (BC.pack ("\n[dfreview] the log was cut at " <> show cap <> " bytes\n"))
           go (written + BS.length chunk)
+
+-- | What a docker command printed, read back from its log file, which was
+-- cut at its cap while it was written. Bytes that are not UTF-8 become
+-- U+FFFD, since a cut or a binary can leave them. Empty when the file is
+-- not there.
+readLog :: FilePath -> IO Text
+readLog path = do
+  present <- doesFileExist path
+  if present then TE.decodeUtf8Lenient <$> BS.readFile path else pure ""

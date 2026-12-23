@@ -16,6 +16,7 @@ module Dfreview.Host.Queue
     -- * Taking a plan
   , plansPerIssuePerDay
   , dailyRefusal
+  , PlanRequest (..)
   , takePlan
 
     -- * Running plans in order
@@ -30,10 +31,11 @@ import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, 
 import Data.List (find, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, utctDay)
+import Dfreview.Host.Plan (commitRefusal)
 import Dfreview.Json (recordOptions)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (recordLog), SandboxResult (..))
 import GHC.Generics (Generic)
@@ -85,6 +87,9 @@ data PlanRecord = PlanRecord
   , planRecordRun :: Int
   , planRecordAttempt :: Int
   , planRecordBodySha256 :: Text
+  , planRecordCommit :: Maybe Text
+  -- ^ The commit of the bot that made the plan; none in a record that an
+  -- older version of the host wrote.
   , planRecordAcceptedAt :: UTCTime
   , planRecordState :: PlanState
   , planRecordError :: Maybe Text
@@ -97,17 +102,25 @@ instance ToJSON PlanRecord where
 instance FromJSON PlanRecord where
   parseJSON = genericParseJSON (recordOptions "planRecord")
 
--- | The plans after the host restarted: a plan that was running failed,
--- since it may have left a half-finished session and is not run again; every
--- other plan is unchanged, so the waiting ones still wait.
-afterRestart :: Map Text PlanRecord -> Map Text PlanRecord
-afterRestart = Map.map restartOne
+-- | The plans after the host restarted, built from the given commit: a
+-- plan that was running failed, since it may have left a half-finished
+-- session and is not run again. A waiting plan still waits only if the bot
+-- that made it was at that commit, and fails otherwise, since a host at
+-- another commit could work out other commands than its review expects.
+-- Done and failed plans are unchanged.
+afterRestart :: Maybe Text -> Map Text PlanRecord -> Map Text PlanRecord
+afterRestart own = Map.map restartOne
   where
     restartOne record
       | planRecordState record == Running =
           record
             { planRecordState = Failed
             , planRecordError = Just "The test host restarted while this plan ran."
+            }
+      | planRecordState record == Queued && isJust (commitRefusal own (planRecordCommit record)) =
+          record
+            { planRecordState = Failed
+            , planRecordError = Just "The test host restarted at another commit of the bot while this plan waited."
             }
       | otherwise = record
 
@@ -152,25 +165,38 @@ takenToday plans issue now =
     , utctDay (planRecordAcceptedAt r) == utctDay now
     ]
 
+-- | A plan the review asks the host to take.
+data PlanRequest = PlanRequest
+  { planRequestIssue :: Int
+  , planRequestRun :: Int
+  , planRequestAttempt :: Int
+  , planRequestBodySha256 :: Text
+  , planRequestCommit :: Maybe Text
+  -- ^ The commit of the bot that made the plan, when the plan names it.
+  }
+  deriving stock (Eq, Show)
+
 -- | The plan a request makes: the same run attempt with the same body
 -- again finds the plan the host took the first time; another body for that
--- attempt is refused; a new plan is taken only within the day's limit.
-takePlan :: Map Text PlanRecord -> Int -> Int -> Int -> Text -> UTCTime -> Either Text PlanRecord
-takePlan plans issue run attempt bodySha256 now =
-  case [r | r <- Map.elems plans, planRecordRun r == run, planRecordAttempt r == attempt] of
+-- attempt is refused; a new plan is taken only within the day's limit,
+-- with the commit of the bot that made it.
+takePlan :: Map Text PlanRecord -> PlanRequest -> UTCTime -> Either Text PlanRecord
+takePlan plans asked now =
+  case [r | r <- Map.elems plans, planRecordRun r == planRequestRun asked, planRecordAttempt r == planRequestAttempt asked] of
     [taken]
-      | planRecordBodySha256 taken == bodySha256 -> Right taken
+      | planRecordBodySha256 taken == planRequestBodySha256 asked -> Right taken
       | otherwise -> Left "This run attempt has already sent another plan."
-    [] -> case dailyRefusal (takenToday plans issue now) plansPerIssuePerDay of
+    [] -> case dailyRefusal (takenToday plans (planRequestIssue asked) now) plansPerIssuePerDay of
       Just refusal -> Left refusal
       Nothing ->
         Right
           PlanRecord
-            { planRecordId = T.take 32 bodySha256
-            , planRecordIssue = issue
-            , planRecordRun = run
-            , planRecordAttempt = attempt
-            , planRecordBodySha256 = bodySha256
+            { planRecordId = T.take 32 (planRequestBodySha256 asked)
+            , planRecordIssue = planRequestIssue asked
+            , planRecordRun = planRequestRun asked
+            , planRecordAttempt = planRequestAttempt asked
+            , planRecordBodySha256 = planRequestBodySha256 asked
+            , planRecordCommit = planRequestCommit asked
             , planRecordAcceptedAt = now
             , planRecordState = Queued
             , planRecordError = Nothing

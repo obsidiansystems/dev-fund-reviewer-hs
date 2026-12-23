@@ -56,6 +56,9 @@ spec = do
     it "a payment after a modal" $ refused "the grantee should be paid"
     it "a decision after shall" $ refused "the milestone shall be paid"
     it "a decision after ought to" $ refused "the pull request ought to be merged"
+    it "a decision after ought not to" $ refused "the pull request ought not to be merged"
+    it "a decision after oughtn't to" $ refused "the pull request oughtn't to be merged"
+    it "a decision after oughtn't to with a curly apostrophe" $ refused "the pull request oughtn\x2019t to be merged"
     it "a decision after has to" $ refused "the change has to be merged"
     it "a decision after had better" $ refused "the work had better be approved"
     it "a decision after a modal with n't" $ refused "the pull request shouldn't be merged"
@@ -140,8 +143,8 @@ orders =
 
 -- | Near misses: the same words naming a thing, after "a", before "of" or
 -- "for", or before a number; a step whose object the committee does not
--- decide on, quoted, in a list or after a colon; and a decision a source
--- asks for, deep in the sentence.
+-- decide on, quoted, in a list or after a colon; and a decision word past
+-- the first three words of its sentence, as the fourth or deeper.
 facts :: [Text]
 facts =
   [ "Release notes have one line"
@@ -158,4 +161,5 @@ facts =
   , "The guide says: close the channel before you upgrade."
   , "The installer prints: accept these terms to continue."
   , "The report asks the committee to approve the milestone"
+  , "Two maintainers then approve the change"
   ]

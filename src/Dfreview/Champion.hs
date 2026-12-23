@@ -4,6 +4,7 @@
 module Dfreview.Champion
   ( findChampions
   , championOf
+  , isChampion
   , nameLogin
   , assigneeChampions
   ) where
@@ -50,6 +51,11 @@ championOf people _grantees spec = case logins of
     stated line = case [login | login <- mentions line, not (isBotLogin login)] of
       [] -> maybe [] pure (nameLogin people line)
       mentioned -> mentioned
+
+-- | Whether a login is one of the milestone's champions. Logins match
+-- without case.
+isChampion :: [Text] -> Text -> Bool
+isChampion champions login = T.toLower login `elem` map T.toLower champions
 
 -- | The listed reviewer whose name the Champion line gives, when exactly
 -- one has it. A name of one word, as a login alone is, names nobody.
