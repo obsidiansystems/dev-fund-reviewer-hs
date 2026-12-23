@@ -237,19 +237,21 @@ notStarted exit startedAt logText = do
 -- compiler's error is read.
 fetchFailed :: PhaseOutcome -> (Status, Text)
 fetchFailed fetch
-  | phaseTimedOut fetch = (Unverified, "the fetch of the dependencies reached its time limit" <> refused)
-  | phaseExit fetch == Just 127 =
-      (Unverified, "the test environment's image does not have a tool the fetch needs" <> refused)
-  | phaseOomKilled fetch = (Unverified, "the fetch was stopped when it used all the memory one container has" <> refused)
-  | Just line <- toolchainTooOld logText = (Unverified, needsNewerToolchain line <> refused)
-  | Just line <- firstError jvmErrors (linesOf logText) = (Fail, notCompiled line <> refused)
+  | Just (status, cause) <- stopped = (status, cause <> maybe "" ("; the proxy refused " <>) hosts)
   | Just names <- hosts = (Unverified, "the fetch needed " <> names <> ", which is not an approved package source")
   | otherwise = (Unverified, "the fetch failed, so its dependencies could not be fetched: " <> failLine logText)
   where
     logText = clean (phaseLog fetch)
     -- the hosts the proxy refused, if it refused any
     hosts = if null (phaseRefused fetch) then Nothing else Just (T.intercalate ", " (phaseRefused fetch))
-    refused = maybe "" ("; the proxy refused " <>) hosts
+    -- what stopped the fetch, when it was more than a failed download
+    stopped
+      | phaseTimedOut fetch = Just (Unverified, "the fetch of the dependencies reached its time limit")
+      | phaseExit fetch == Just 127 = Just (Unverified, "the test environment's image does not have a tool the fetch needs")
+      | phaseOomKilled fetch = Just (Unverified, "the fetch was stopped when it used all the memory one container has")
+      | Just line <- toolchainTooOld logText = Just (Unverified, needsNewerToolchain line)
+      | Just line <- firstError jvmErrors (linesOf logText) = Just (Fail, notCompiled line)
+      | otherwise = Nothing
 
 -- | The words for delivered code that does not compile, from the
 -- compiler's line.
