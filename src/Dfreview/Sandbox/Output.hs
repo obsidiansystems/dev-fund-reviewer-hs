@@ -243,7 +243,9 @@ fetchFailed fetch
   where
     logText = clean (phaseLog fetch)
     -- the hosts the proxy refused, if it refused any
-    hosts = if null (phaseRefused fetch) then Nothing else Just (T.intercalate ", " (phaseRefused fetch))
+    hosts = case phaseRefused fetch of
+      [] -> Nothing
+      names -> Just (T.intercalate ", " names)
     -- what stopped the fetch, when it was more than a failed download
     stopped
       | phaseTimedOut fetch = Just (Unverified, "the fetch of the dependencies reached its time limit")
