@@ -33,6 +33,17 @@ spec = do
       headings "Intro\n\n## The *second* part\n"
         `shouldBe` [Heading 2 "The second part" 3]
 
+  describe "hasSection" $ do
+    it "finds a heading by the name GitHub makes from its text, and by no part of that name" $ do
+      let file = "# :rocket: Go SDK\n\n## [0.2.0] — 2026-08-24\n\n## The `daml` *Codegen*, [again](https://a.example/x)\n\n## Area in m²\n\nÜber uns\n---\n"
+      filter (hasSection file) ["rocket-go-sdk", "go-sdk", "020--2026-08-24", "the-daml-codegen-again", "area-in-m", "über-uns", "uns"]
+        `shouldBe` ["rocket-go-sdk", "020--2026-08-24", "the-daml-codegen-again", "area-in-m", "über-uns"]
+    it "numbers a repeated heading from -1 on" $
+      filter (hasSection "## Testing\n\n### Testing\n") ["testing", "testing-1", "testing-2"] `shouldBe` ["testing", "testing-1"]
+    it "finds an HTML heading and the id or the name of a tag, in any letter case, and none that code shows" $ do
+      let file = "<H2 align=\"center\">Quick\n  start</H2>\nRun it.\n\n<a NAME=\"Set_up\"></a>First, <b id=\"faq\">read</b> `<a id=\"code\">`.\n"
+      filter (hasSection file) ["quick--start", "set_up", "faq", "code", "run-it", "center"] `shouldBe` ["quick--start", "set_up", "faq"]
+
   describe "tables" $ do
     it "reads the header and the rows, each with its line" $
       map (\t -> (tableHeader t, [(rowCells r, rowLine r) | r <- tableRows t])) (tables "| A | B |\n|---|---|\n| one | two |\n| **three** | four |\n")

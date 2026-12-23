@@ -14,7 +14,7 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Links (Cited (..), Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
 import Dfreview.Checks.TestInput (checking, inputOnDisk, outcome)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, linksInto, needsRefNames, splitRef)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, linksInto, needsRefNames, sectionOf, splitRef)
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Http (Response (..))
@@ -30,6 +30,11 @@ import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
 spec :: Spec
 spec = do
   describe "classifyLink" classifyLinkSpec
+  describe "sectionOf" $
+    it "gives the name after the # with its percent escapes decoded, and none for a whole file, for lines of the source or for words that a browser marks" $ do
+      let page = "https://github.com/acme/tool/blob/main/README.md"
+      map (sectionOf . (page <>)) ["#%C3%BCber-uns", "?plain=1#l2-fees", "#quick-start:~:text=npm", "", "#", "#readme", "#README", "#readme-ov-file", "#Apache-2.0-1-ov-file", "#L10", "#L10-L20", "#L10C3-L12C5", "#:~:text=Quick%20start"]
+        `shouldBe` [Just "über-uns", Just "l2-fees", Just "quick-start"] <> replicate 10 Nothing
   describe "linkRepo" $
     it "names the repository of an address on GitHub, and none for a file attached to a comment or a package page" $
       map (linkRepo . classifyLink) ["https://github.com/acme/widget/actions/runs/7", "https://github.com/acme/widget/wiki/Setup", "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f", "https://www.npmjs.com/package/@acme/widget"]
@@ -207,6 +212,17 @@ spec = do
         $ \(status, pushes, expected) -> do
           (checks, paths) <- checksWith [] (const (status, pushes)) ["https://github.com/acme/tool/blob/main/audit.pdf"]
           (status, pushes, map outcome checks, length paths) `shouldBe` (status, pushes, [expected], 1)
+    it "leaves a link unverified when the delivered README, or the Markdown file it names, has no such section, and asks GitHub nothing for it" $
+      forM_ ["https://github.com/acme/tool", "https://github.com/acme/tool/tree/main", "https://github.com/acme/tool/blob/main/README.md"] $ \page -> do
+        let sections = checksWith [("README.md", "# Tool\n\n## Quick start\n")] (const (200, Null)) . map (page <>)
+        (missing, paths) <- sections ["#upgrade"]
+        (page, [(checkStatus c, checkCode c, checkDetail c) | c <- missing], paths) `shouldBe` (page, [(Unverified, Nothing, "the section is not in README.md of acme/tool at 0123456789ab")], [])
+        (others, _) <- sections ["#quick-start", "#readme", ""]
+        (page, map checkStatus others) `shouldBe` (page, [Pass, Pass, Pass])
+    it "passes a link to a section where the file could not be read, is no Markdown or is not in a delivered commit" $ do
+      let pages = ["acme/tool/blob/main/guide.md", "acme/tool/blob/main/notes.txt", "acme/tool", "acme/cli"]
+      (checks, _) <- checksWith [("guide.md", "\0"), ("notes.txt", "Notes")] (const (200, Null)) ["https://github.com/" <> page <> "#upgrade" | page <- pages]
+      map checkStatus checks `shouldBe` [Pass, Pass, Pass, Pass]
   describe "untilDeadline" $
     it "acts on each item before the deadline, and leaves those it comes to at the deadline or later" $ do
       ticks <- newIORef 0

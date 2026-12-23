@@ -1,13 +1,14 @@
 -- | MS-EVIDENCE: every link the delivery report cites is opened. A link
 -- into the delivered code is looked up in the delivered commit rather than
--- on the branch, whatever branch or tag the link itself names. Only a path
--- that this commit lacks is looked up on the link's branch too, as it stood
--- when the report was posted. There is one check for each address, however
--- often the report cites it. Links past the read limit, and links left when
--- the time for links has passed, become one check that says how many were
--- not read and why. Links into the Fund's own repository are not checked,
--- except for its comments: the others point at the issue and the proposal,
--- not at evidence.
+-- on the branch, whatever branch or tag the link itself names, and so is
+-- the section of a Markdown file that a link names. Only a path that this
+-- commit lacks is looked up on the link's branch too, as it stood when the
+-- report was posted. There is one check for each address, however often the
+-- report cites it. Links past the read limit, and links left when the time
+-- for links has passed, become one check that says how many were not read
+-- and why. Links into the Fund's own repository are not checked, except for
+-- its comments: the others point at the issue and the proposal, not at
+-- evidence.
 module Dfreview.Checks.Links
   ( linkChecks
   , Cited (..)
@@ -28,28 +29,29 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.Either (partitionEithers)
 import Data.List (find)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.Checks.Delivered (branchAt, noSuchRef, pushesTo)
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Paths (exactPathInFiles)
+import Dfreview.Checks.Paths (exactPathInFiles, isReadme)
 import Dfreview.Checks.Trace (ciRunPath)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, isHash, linkRepo, needsRefNames, normaliseUrl, pathParts, sameRepo, splitRef)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, isHash, linkRepo, needsRefNames, normaliseUrl, pathParts, sameRepo, sectionOf, splitRef)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (Comment (..), GhError (..), GitHub, Issue (..), Pull (..), PullState (..), describeError, getComment, getIssue, getPull, ghExists, ghGet)
 import Dfreview.Http (Response (..), escapedPart, httpGet)
-import Dfreview.Markdown (Link (..), lineOfLink, links, ownText)
+import Dfreview.Markdown (Link (..), hasSection, lineOfLink, links, ownText)
 import Dfreview.Regex (Regex, matches, regexI)
 import Dfreview.Registry (versionHistory)
 import Dfreview.Text (day, plural, wasWere)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), reportTime)
-import Dfreview.Workspace (workspaceFiles)
+import Dfreview.Verify.Claims.Common (markdownPath)
+import Dfreview.Workspace (workspaceFiles, workspaceRead)
 import GHC.Clock (getMonotonicTime)
 
 -- | The longest the links of one report are opened: ten minutes, so that
@@ -113,7 +115,7 @@ linkCheck input cited
       LinkBlob repo ref path -> fileCheck input cited False Place{placeRepo = repo, placeRef = ref, placePath = path}
       LinkTree repo ref path -> fileCheck input cited True Place{placeRepo = repo, placeRef = ref, placePath = path}
       LinkPull repo number -> pullCheck input cited repo number
-      LinkRepo repo -> existsCheck input link kind ("repos/" <> repo)
+      LinkRepo repo -> repositoryCheck input link repo
       LinkCommit repo sha -> existsCheck input link kind ("repos/" <> repo <> "/commits/" <> sha)
       LinkRelease repo tag -> existsCheck input link kind ("repos/" <> repo <> "/releases/tags/" <> tag)
       LinkIssue repo number -> issueCheck input cited repo number
@@ -178,7 +180,7 @@ instance FromJSON RefAnswer where
 deliveredPath :: CheckInput -> Cited -> Target -> Place -> Maybe [FilePath] -> IO [Check]
 deliveredPath input cited target place files
   | T.null (placePath place) =
-      map wholeRepository <$> existsCheck input link (LinkRepo repo) ("repos/" <> repo)
+      map wholeRepository <$> repositoryCheck input link (targetRepo target)
   | otherwise =
       maybe
         (pure [unread input link "the delivered code could not be read"])
@@ -186,7 +188,6 @@ deliveredPath input cited target place files
         files
   where
     link = citedLink cited
-    repo = targetRepo target
 
 -- | The check of a link to a delivered repository itself, marked as one
 -- when GitHub shows the repository.
@@ -201,7 +202,9 @@ wholeRepository c
 -- commit, or GitHub did not say what the branch held then.
 pathCheck :: CheckInput -> Cited -> Target -> Place -> [FilePath] -> IO [Check]
 pathCheck input cited target place files
-  | exactPathInFiles files (placePath place) = pure [finding input link Pass ("the path is in " <> commitOf target) Nothing]
+  | exactPathInFiles files (placePath place) = do
+      missing <- missingSection input link target (placePath place)
+      pure [fromMaybe (finding input link Pass ("the path is in " <> commitOf target) Nothing) missing]
   | otherwise = do
       held <- heldAtReport input cited target place
       pure $ case held of
@@ -234,6 +237,19 @@ heldAtReport input cited target place
             Left err -> Left (describeError err)
         Right _ -> pure (Right Nothing)
         Left why -> pure (Left why)
+
+-- | The check of a link that names a section which a delivered Markdown file
+-- does not have in the delivered commit. It is no finding, since the file
+-- is there. 'Nothing' for any other link into the file, and for a file that
+-- is no Markdown or could not be read.
+missingSection :: CheckInput -> Link -> Target -> Text -> IO (Maybe Check)
+missingSection input link target path = case sectionOf (linkUrl link) of
+  Just section | markdownPath path -> do
+    text <- workspaceRead (inputWorkspace input) (targetRepo target) (T.unpack path)
+    pure (if maybe True (`hasSection` section) text then Nothing else Just notThere)
+  _ -> pure Nothing
+  where
+    notThere = finding input link Unverified ("the section is not in " <> path <> " of " <> commitOf target) Nothing
 
 commitOf :: Target -> Text
 commitOf target = targetRepo target <> " at " <> T.take 12 (targetSha target)
@@ -326,6 +342,20 @@ notGiven :: CheckInput -> Link -> Text -> GhError -> IO [Check]
 notGiven input link repo = \case
   GhNotFound -> gone input link repo
   err -> pure [unread input link (describeError err)]
+
+-- | A link to a repository's own page. That of a delivered one shows its
+-- README, in which a section the link names is looked up first.
+repositoryCheck :: CheckInput -> Link -> Text -> IO [Check]
+repositoryCheck input link repo = do
+  missing <- maybe (pure Nothing) (uncurry (missingSection input link)) readme
+  case missing of
+    Just lacking -> pure [lacking]
+    Nothing -> existsCheck input link (LinkRepo repo) ("repos/" <> repo)
+  where
+    readme = do
+      target <- targetOf (inputContext input) repo
+      files <- workspaceFiles (inputWorkspace input) (targetRepo target)
+      (target,) . T.pack <$> find isReadme files
 
 existsCheck :: CheckInput -> Link -> LinkKind -> Text -> IO [Check]
 existsCheck input link kind path = do

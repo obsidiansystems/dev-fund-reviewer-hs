@@ -13,6 +13,7 @@ module Dfreview.Markdown
   , withoutEndMarks
   , Heading (..)
   , headings
+  , hasSection
   , Row (..)
   , Table (..)
   , tableRowLines
@@ -36,8 +37,9 @@ module Dfreview.Markdown
   ) where
 
 import CMarkGFM (NodeType (..))
-import Data.List (nub)
-import Data.Maybe (fromMaybe)
+import Data.Char (isDigit, isLetter)
+import Data.List (group, nub, sort, tails)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown.Blocks
@@ -54,10 +56,11 @@ import Dfreview.Markdown.Blocks
   , tableRowLines
   , tablesIn
   )
-import Dfreview.Markdown.Hidden (Hidden (..), hidden, shownChars, visible)
+import Dfreview.Markdown.Hidden (Hidden (..), hidden, htmlTextOf, shownChars, visible)
 import Dfreview.Markdown.Node (Node, childrenOf, everyNode, inlineText, lineOf, parse, typeOf)
 import Dfreview.Regex (Regex, allCaptures, regex)
 import Dfreview.Text (lineRange)
+import Text.HTML.TagSoup (Tag (..), canonicalizeTags, innerText, isTagCloseName, parseTags)
 
 -- | A link a reader can follow: a Markdown link, an autolink or a bare
 -- address. Images and addresses inside code are left out.
@@ -93,6 +96,46 @@ withoutEndMarks = T.dropWhileEnd (`elem` (".,:;!?*_~" :: String))
 -- | Every heading, in document order.
 headings :: Text -> [Heading]
 headings = headingsIn . parse
+
+-- | Whether a Markdown file has the section that an address of its page on
+-- GitHub names at its end, as @quick-start@ in @README.md#quick-start@: a
+-- heading, in Markdown or in HTML, or a tag with that @id@ or @name@.
+--
+-- GitHub makes this name from the heading's text, in lower case, with
+-- hyphens for the spaces and without most other marks, and adds @-1@, @-2@
+-- and so on where a heading is repeated. So the names are compared by their
+-- letters and digits alone.
+hasSection :: Text -> Text -> Bool
+hasSection text section = lettersOf section `elem` concatMap numbered (group (sort names))
+  where
+    names = map lettersOf (map headingText (headingsIn root) <> htmlNames root)
+    root = parse text
+    numbered same = zipWith (<>) same suffixes
+    suffixes = "" : map (T.pack . show) [1 :: Int ..]
+    -- not isAlphaNum, which takes a sign such as "²" for a number
+    lettersOf = T.filter (\c -> isLetter c || isDigit c) . T.toLower
+
+-- | The names that the HTML of a Markdown file gives its sections: the text
+-- of each heading, and the @id@ and the @name@ of any tag.
+htmlNames :: Node -> [Text]
+htmlNames root = headingTexts <> anchors
+  where
+    headingTexts =
+      [ innerText (takeWhile (not . isTagCloseName name) inside)
+      | (TagOpen name _ : inside) <- tails tags
+      , name `elem` headingTags
+      ]
+    anchors =
+      [ value
+      | TagOpen _ attributes <- tags
+      , (attribute, value) <- attributes
+      , attribute == "id" || attribute == "name"
+      ]
+    tags = concatMap (canonicalizeTags . parseTags) (mapMaybe htmlTextOf (everyNode root))
+
+-- | The tags of a heading in HTML.
+headingTags :: [Text]
+headingTags = ["h1", "h2", "h3", "h4", "h5", "h6"]
 
 -- | Every table, in document order. The first row is the header.
 tables :: Text -> [Table]
