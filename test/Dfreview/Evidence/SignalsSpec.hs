@@ -344,6 +344,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (isYes . adopters []) ["The API serves the network surface (validators, Featured Apps, CC price): https://api.acme.io/openapi.json", "The API serves (Featured Apps, CC price): https://api.acme.io/openapi.json", "Users can now sign in at https://acme.io", "Users in the EU sign in at https://acme.io", "The client uses [tonic](https://docs.rs/tonic).", "The API serves (CC price, Featured Apps): https://api.acme.io/openapi.json"]
         `shouldBe` []
 
+  describe "the condition that the criteria name a pull request or an upstream repository" $
+    it "holds for a pull request the work opens, merges or gets approved and for work given upstream, and not where pull requests are only named or reviewed or an upstream release is followed" $ do
+      filter (not . namesPulls) ["Submit a pull request to acme/sdk", "A merged PR to acme/sdk", "Open a pull request that adds the parser", "Draft Daml PR with the core templates", "The PRs are merged", "Fixes (PRs #541 and #543 in acme/sdk)", "PR to the Splice repository with the new release steps", "Contributions to acme/sdk", "PR merged upstream", "Fixes contributed upstream", "The fix is upstreamed", "Upstream the fix to Splice", "All review comments addressed; PR approved by the maintainers"]
+        `shouldBe` []
+      filter namesPulls ["CI runs on push and pull request", "Open-source repository with CI on every pull request", "external PRs triaged within a reasonable SLA", "Every PR is reviewed by a second engineer", "Every PR to the repository is reviewed", "A bot that comments on pull requests", "PRs reviewed within 2 weeks", "PR validation workflows", "public issue/PR activity", "the support model of the approved grant (PR #262)", "The fork stays compatible with upstream releases", "integrated with the upstream Splice SDK", "For related work, changes must remain upstream-compatible and accompanied by tests."]
+        `shouldBe` []
+
   describe "the condition that the criteria count adopters" $ do
     it "holds for two nouns joined by a slash, and for adopters that demonstrate, evaluate, try or give feedback" $
       filter (not . countsAdopters) ["At least 7 external projects/teams demonstrate a LocalNet workflow.", "Three teams evaluate the SDK.", "Ten users try the wallet.", "Two partners give feedback on the API.", "Two partners gave feedback on the API.", "One external company uses the SDK."]
@@ -373,6 +380,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     promisesVersion criterion = holds CondCriteriaPromiseVersion [criterion]
     saysLive criterion = holds CondCriteriaSayLive [criterion]
     namesNetwork criterion = holds CondCriteriaNameNetwork [criterion]
+    namesPulls criterion = holds CondCriteriaNamePrs [criterion]
     countsAdopters criterion = holds CondCriteriaCountAdopters [criterion]
     -- the answer for a guessed acme/sdk, after a later comment that says this
     afterLater body = signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [commentOf 2 body]} [])

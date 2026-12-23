@@ -277,13 +277,27 @@ walletPattern =
         <> "|\\bconnect(?:s|ing)? (?:a |the )?wallet\\b|\\bsign(?:s|ing)? (?:a |the )?(?:transaction|message)\\b"
     )
 
--- | A pull request upstream.
+-- | A pull request that the work opens, merges or gets approved, one to a
+-- repository the criteria name, or work given upstream. A pull request
+-- that others open, that is reviewed or that CI runs on does not count,
+-- and neither does an upstream release that the work follows.
 prsPattern :: Regex
 prsPattern =
-  regexI
-    ( "\\b(pull requests?|PRs?|upstream)\\b"
-        <> "|\\bcontribut\\w+ (?:to|into) (?:the )?[\\w.-]+/[\\w.-]+\\b"
-    )
+  anyOf
+    [ "\\b(?:open(?:s|ed|ing)?(?![- ]source)|rais(?:e[sd]?|ing)|creat\\w*|fil(?:e[sd]?|ing)|propos\\w*|post\\w*|link\\w*|" <> given <> ")\\b[^.;()\\n]{0,60}\\b" <> pulls <> "\\b"
+    , "\\b" <> pulls <> "\\b[^.;()\\n]{0,60}\\b(?:submitted|opened|merged|raised|accepted|landed|filed|upstream)\\b"
+    , "\\b" <> pulls <> "(?:(?:,| and)? #\\d+)* (?:to|into|against|in) (?:" <> repository <> "|the [\\w.-]+ repo(?:s|sitor(?:y|ies))?\\b)"
+    , "\\bcontribut\\w+ (?:to|into) " <> repository
+    , "\\bdraft (?:[\\w-]+ )?" <> pulls <> "\\b"
+    , "\\b" <> pulls <> " approved\\b"
+    , "\\bupstream(?:ed|ing| " <> pulls <> ")\\b"
+    , "\\bupstream (?:the|an?|our|all|these|those) "
+    , "\\b(?:" <> given <> ")\\b[^.;()\\n]{0,40}\\bupstream\\b"
+    ]
+  where
+    pulls = "(?:pull requests?|PRs?)"
+    given = "submit\\w*|merg\\w*|land(?:s|ed|ing)?|accepted|contribut\\w*"
+    repository = "(?:the )?[\\w.-]+/[\\w.-]+\\b"
 
 -- | The words on security.
 securityPattern :: Regex
