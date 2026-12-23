@@ -99,7 +99,7 @@ spec = do
       refused =<< verifyClaim sources facts (NameAtRef "acme/widget" "idget" True)
     it "refuses an absence of such a name without asking for present true, which needs a whole word" $ do
       verifyClaim sources facts (NameAtRef "acme/widget" "idget" False)
-        `shouldReturn` Left "idget is in acme/widget@aaaaaaaaaaaa at src/main.rs:2, so it is not absent; present true needs it as a whole word"
+        `shouldReturn` Left "idget is in acme/widget@aaaaaaaaaaaa, so it is not absent; present true needs it as a whole word"
     it "accepts a name that occurs nowhere" $ do
       claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "Missing" False)
       claimStanding claim `shouldBe` Observed
