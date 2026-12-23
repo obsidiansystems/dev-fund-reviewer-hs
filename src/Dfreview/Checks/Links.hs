@@ -5,7 +5,17 @@
 -- for links has passed, become one check that says how many were not read
 -- and why. Links into the Fund's own repository are not checked: they
 -- point at the issue and the proposal, not at evidence.
-module Dfreview.Checks.Links (linkChecks, webFindings, notCheckedDetail, Place (..), placeAddress, wholeRepository, pullVerdict, pullCode, issueState) where
+module Dfreview.Checks.Links
+  ( linkChecks
+  , webFindings
+  , notCheckedDetail
+  , Place (..)
+  , placeAddress
+  , wholeRepository
+  , pullVerdict
+  , pullCode
+  , issueState
+  ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.List (find)

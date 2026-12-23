@@ -186,7 +186,8 @@ gitHubAnswer gh path = do
   case answer of
     Left err
       | err /= GhNotFound ->
-          TIO.hPutStrLn stderr ("dfreview: GitHub's answer to " <> path <> " could not be read, so a claim that needs it is only stated: " <> describeError err)
+          TIO.hPutStrLn stderr $
+            "dfreview: GitHub's answer to " <> path <> " could not be read, so a claim that needs it is only stated: " <> describeError err
     _ -> pure ()
   pure (first describeError answer)
 

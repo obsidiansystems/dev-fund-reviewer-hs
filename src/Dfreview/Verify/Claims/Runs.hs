@@ -179,10 +179,7 @@ linkTrust sources facts check = case classifyLink cited of
   -- a tree link with no path is a link to the repository itself, and so is
   -- one whose path is the rest of its branch's name, which its check tells
   LinkTree repo _ path | not (T.null path) && checkCode check /= Just WholeRepository && isDelivered repo -> pure Independent
-  -- the check of one closed unmerged passes where the report says so, and
-  -- that of one merged after the day of the report passes too
-  LinkPull repo _
-    | checkStatus check == Pass && checkCode check `notElem` [Just ClosedUnmerged, Just MergedAfterReport] && known repo -> knownNow repo
+  LinkPull repo _ | checkStatus check == Pass && mergedInTime && known repo -> knownNow repo
   LinkRelease repo _ -> pageIn repo
   _ -> page
   where
@@ -191,6 +188,9 @@ linkTrust sources facts check = case classifyLink cited of
     linkFacts = facts{factsThirdParties = parties{thirdPartyHosts = filter (`notElem` thirdPartyEveryPath parties) (thirdPartyHosts parties)}}
     parties = factsThirdParties facts
     isDelivered repo = isJust (targetOf facts repo)
+    -- the check of a pull request closed unmerged passes where the report
+    -- says so, and that of one merged after the day of the report passes too
+    mergedInTime = checkCode check /= Just ClosedUnmerged && checkCode check /= Just MergedAfterReport
     page = pageTrust sources linkFacts cited (fromMaybe cited (checkUrl check))
     pageIn repo = do
       trust <- page
