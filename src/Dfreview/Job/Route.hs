@@ -18,6 +18,7 @@ import Control.Exception (SomeAsyncException, SomeException, displayException, f
 import Data.Aeson (Value, object, toJSON, (.=))
 import Data.Aeson qualified as Aeson
 import Data.ByteString.Lazy qualified as BL
+import Data.Either (partitionEithers)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -101,15 +102,16 @@ routeDaily root gh now botLogin label runsPerDay = do
 dailyRuns :: [Either (Int, Text) Who] -> ([Value], [Text])
 dailyRuns outcomes = (take 50 runs, skipped)
   where
+    (unread, known) = partitionEithers outcomes
     runs =
       [ runValue (whoIssue who) start
-      | Right who <- outcomes
+      | who <- known
       , Start start <- [dailyDecision who (whoReportHash who)]
       ]
     -- one line each, so that nothing a read gave can start a workflow command
     skipped =
       [ "::error::Daily pass: issue " <> T.pack (show n) <> " is skipped, as it could not be read: " <> firstLine why
-      | Left (n, why) <- outcomes
+      | (n, why) <- unread
       ]
 
 -- | A failed read of an issue, which the daily pass skips: any exception
