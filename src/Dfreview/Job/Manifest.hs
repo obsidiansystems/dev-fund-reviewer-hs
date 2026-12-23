@@ -60,13 +60,22 @@ manifestJob env = do
   now <- getCurrentTime
   artifacts <- artifactHashes (envDir env)
   instructions <- folderDigests (envRoot env) instructionFolders
-  let record =
+  let facts =
+        ManifestFacts
+          { factsStarted = startGo start
+          , factsMeasured = runMode (startRun start) == Measure
+          , factsUnchanged = maybe False checksUnchanged checks
+          , factsEvidenceStopped = maybe False evidenceStop evidence
+          , factsReviewed = maybe False finalPost final && maybe False (isJust . assessAssessment) assess
+          , factsPosted = wroteReview publish
+          }
+      record =
         Manifest
           { manifestIssue = startIssue start
           , manifestRun = startRun start
           , manifestBot = startBot start
           , manifestFinishedAt = now
-          , manifestOutcome = manifestOutcomeOf (factsOf start checks evidence assess final publish)
+          , manifestOutcome = manifestOutcomeOf facts
           , manifestModel = assess >>= assessAssessment >>= Just . assessmentModel
           , manifestSpend = latestSpend evidence investigate assess
           , manifestBuilds = buildsOf sandbox
@@ -96,25 +105,6 @@ data ManifestFacts = ManifestFacts
   , factsPosted :: Bool
   -- ^ The writer's @publish.json@ says that the review's comment was written.
   }
-
--- | What the run's artifacts show.
-factsOf
-  :: StartArtifact
-  -> Maybe StaticAnalysisArtifact
-  -> Maybe EvidenceArtifact
-  -> Maybe AssessArtifact
-  -> Maybe FinalArtifact
-  -> Maybe PublishRecord
-  -> ManifestFacts
-factsOf start checks evidence assess final publish =
-  ManifestFacts
-    { factsStarted = startGo start
-    , factsMeasured = runMode (startRun start) == Measure
-    , factsUnchanged = maybe False checksUnchanged checks
-    , factsEvidenceStopped = maybe False evidenceStop evidence
-    , factsReviewed = maybe False finalPost final && maybe False (isJust . assessAssessment) assess
-    , factsPosted = wroteReview publish
-    }
 
 -- | Whether the writer wrote the review's comment: its record lists a write
 -- whose line starts with 'reviewWrite' and a colon. The line is there also
