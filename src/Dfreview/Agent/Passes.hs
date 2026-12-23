@@ -39,7 +39,8 @@ import Dfreview.Config (Root)
 import Dfreview.Config.Limits (PassCaps)
 import Dfreview.Json (enumWord)
 import Dfreview.Sandbox.Templates (templateCommand)
-import Dfreview.Types.Check (Check (..), Status (..), findingId)
+import Dfreview.Types.Check (Check (..), findingId)
+import Dfreview.Types.Check qualified as Check
 import Dfreview.Types.Claim (VerifiedClaim (..), claimInput, claimType)
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Spec (..), SpecSource (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunRecord (..), networkWords)
@@ -203,9 +204,9 @@ recordLine run =
           <> ", "
           <> networkWords (recordNetwork run)
           <> judged
-    judged
-      | recordStatus run == Dfreview.Types.Check.Pass = ""
-      | otherwise = ", " <> enumWord (recordStatus run) <> ": " <> dataBlock "test-host" (recordDetail run)
+    judged = case recordStatus run of
+      Check.Pass -> ""
+      status -> ", " <> enumWord status <> ": " <> dataBlock "test-host" (recordDetail run)
 
 -- | A run the earlier pass asked for: its id, its command, or why its
 -- template refuses its arguments, and the repository.

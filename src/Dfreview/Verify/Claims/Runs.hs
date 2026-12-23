@@ -119,9 +119,16 @@ runTarget facts record =
 -- keep it.
 runSummary :: RunRecord -> Text
 runSummary record =
-  T.intercalate ", " ["run " <> recordId record <> judged <> " (" <> recordCommand record <> ")", networkWords (recordNetwork record), runText record]
+  T.intercalate
+    ", "
+    [ "run " <> recordId record <> judged <> " (" <> recordCommand record <> ")"
+    , networkWords (recordNetwork record)
+    , runText record
+    ]
   where
-    judged = if recordStatus record == Pass then "" else " " <> statusWords (recordStatus record)
+    judged = case recordStatus record of
+      Pass -> ""
+      status -> " " <> statusWords status
 
 -- | The rules whose pass shows the delivered work itself.
 observingRule :: Text -> Bool

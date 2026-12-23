@@ -11,7 +11,7 @@ module Dfreview.Verify.Claims.Texts
   ) where
 
 import Data.Char (isDigit)
-import Data.List (find)
+import Data.List (find, findIndex)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
@@ -58,11 +58,10 @@ verifyReportText _ facts input commentId from to =
       pure (verified input Grantee Stated summary quote [reportUrl comment])
   where
     Context{contextDelivery = delivery, contextLater = later} = factsContext facts
-    named comment = case lookup (reportId comment) (zip (map reportId delivery) [1 :: Int ..]) of
+    named comment = case findIndex ((== commentId) . reportId) delivery of
       Nothing -> "the grantee's later comment of " <> day (reportCreatedAt comment)
-      Just n
-        | length delivery == 1 -> "the delivery report"
-        | otherwise -> "delivery comment " <> T.pack (show n)
+      Just 0 | length delivery == 1 -> "the delivery report"
+      Just before -> "delivery comment " <> T.pack (show (before + 1))
 
 -- | Lines of the issue body or of the approved proposal.
 verifySpecText :: Sources -> Facts -> ClaimInput -> SpecDoc -> Int -> Int -> IO (Either Text VerifiedClaim)
