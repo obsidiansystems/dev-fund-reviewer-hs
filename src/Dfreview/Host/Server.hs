@@ -28,6 +28,7 @@ import System.Directory (createDirectoryIfMissing)
 import System.Exit (exitFailure)
 import System.FilePath ((</>))
 import System.IO (hPutStrLn, stderr)
+import System.Posix.Files (setFileMode)
 
 -- | Start the service: take the plans' folder, print the key that
 -- @config\/test-host.json@ must list, run the worker, and answer on the
@@ -37,6 +38,7 @@ startHost config = do
   http <- newHttp (1024 * 1024)
   cache <- newJwksCache http issuer
   createDirectoryIfMissing True plansFolder
+  setFileMode plansFolder 0o700
   say $
     "listening on port "
       <> T.pack (show (configPort config))
