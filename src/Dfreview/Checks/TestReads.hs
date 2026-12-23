@@ -186,9 +186,13 @@ codeLines language = filter (not . comment language . lineText)
 
 -- | A comment line.
 comment :: Language -> Text -> Bool
-comment language body
-  | language == Python = "#" `T.isPrefixOf` body
-  | otherwise = "//" `T.isPrefixOf` body || "/*" `T.isPrefixOf` body
+comment language body = case language of
+  Python -> "#" `T.isPrefixOf` body
+  Rust -> slashes
+  Go -> slashes
+  Script -> slashes
+  where
+    slashes = "//" `T.isPrefixOf` body || "/*" `T.isPrefixOf` body
 
 -- | A line that goes on with the line above it: a blank line, a comment,
 -- or one that closes a bracket or opens a body.
@@ -198,7 +202,11 @@ goesOn language body = T.null body || comment language body || T.any (`elem` (")
 -- | A line that marks the function below it: an attribute in Rust, a
 -- decorator in Python.
 isMark :: Language -> Text -> Bool
-isMark language body = (language == Rust && "#" `T.isPrefixOf` body) || (language == Python && "@" `T.isPrefixOf` body)
+isMark language body = case language of
+  Rust -> "#" `T.isPrefixOf` body
+  Python -> "@" `T.isPrefixOf` body
+  Go -> False
+  Script -> False
 
 rustFn :: Regex
 rustFn = regex "^(?:pub(?:\\([^)]*\\))?\\s+)?(?:(?:const|async|unsafe|extern(?:\\s+\"[^\"]*\")?)\\s+)*fn\\s+([A-Za-z_]\\w*)"
