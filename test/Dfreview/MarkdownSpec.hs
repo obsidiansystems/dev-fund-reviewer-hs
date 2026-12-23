@@ -18,6 +18,11 @@ spec = do
       map linkUrl (links sampleLinks)
         `shouldBe` ["https://a.example/x", "https://b.example/y", "https://c.example/z"]
 
+  describe "lineOfLink" $
+    it "gives the line a link starts on, empty in a text that has no such line" $ do
+      map (lineOfLink sampleLinks) (links sampleLinks) `shouldBe` ["one [label](https://a.example/x) two", "<https://b.example/y>", "https://c.example/z"]
+      map (lineOfLink "one line") (links sampleLinks) `shouldBe` ["one line", "", ""]
+
   describe "headings" $
     it "gives the level, the inline text and the line" $
       headings "Intro\n\n## The *second* part\n"

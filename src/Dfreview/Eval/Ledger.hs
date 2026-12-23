@@ -170,7 +170,11 @@ ownGrantIssues ledger =
     , n <- grantIssues g
     ]
 
--- | The milestones of FTP's and Obsidian's grants. Apart from this grant's
--- own, they count toward no measurement.
+-- | The two teams' own milestones: those of FTP's and Obsidian's grants,
+-- and those a team member is named on or gave user feedback on
+-- (@teamAffiliated@). Apart from this grant's own, they count toward no
+-- measurement.
 teamIssues :: Ledger -> Set Int
-teamIssues = Map.keysSet . Map.filter (elem "team") . exclusionsOf
+teamIssues = Map.keysSet . Map.filter (any ofTeams) . exclusionsOf
+  where
+    ofTeams category = category == "team" || category == "teamAffiliated"

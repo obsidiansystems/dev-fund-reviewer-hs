@@ -8,6 +8,7 @@ module Dfreview.Agent.Tools.Answers
   , reportAnswer
   , checksAnswer
   , filesAnswer
+  , unreadRepository
   , searchAnswer
   , versionsAnswer
   , releasesAnswer
@@ -23,7 +24,7 @@ import Data.Text qualified as T
 import Dfreview.Agent.Tools.Common (block, checksOrigin, dataBlock, teamText, textField, window)
 import Dfreview.Agent.Wire (failure, jsonText)
 import Dfreview.Registry (Published (..))
-import Dfreview.Types.Check (Check (..), Status (..), findingId)
+import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..))
@@ -68,21 +69,21 @@ checksAnswer facts = object ["checks" .= map checkOf (factsChecks facts)]
       object
         [ "id" .= findingId check
         , "rule" .= checkRule check
-        , "status" .= statusWord (checkStatus check)
+        , "status" .= checkStatus check
         , "subject" .= block checksOrigin (checkSubject check)
         , "detail" .= block checksOrigin (checkDetail check)
         ]
-    statusWord = \case
-      Pass -> "pass" :: Text
-      Fail -> "fail"
-      Unverified -> "unverified"
 
 -- | The paths of a repository that start with the prefix, as a JSON list
 -- in a data block.
 filesAnswer :: Sources -> Text -> Text -> Value
 filesAnswer sources repo prefix = case sourceFiles sources repo of
-  Nothing -> failure ("no delivered repository " <> repo)
+  Nothing -> unreadRepository repo
   Just paths -> object ["repo" .= repo, "paths" .= block "code" (jsonText [T.pack path | path <- paths, prefix `T.isPrefixOf` T.pack path])]
+
+-- | The answer about a repository whose files the review did not read.
+unreadRepository :: Text -> Value
+unreadRepository repo = failure ("the review read no repository named " <> repo)
 
 -- | The first 100 hits of a search, as one data block, with the id that names it.
 searchAnswer :: Text -> [Hit] -> Value

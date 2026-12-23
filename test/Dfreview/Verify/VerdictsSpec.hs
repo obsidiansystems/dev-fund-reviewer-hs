@@ -79,8 +79,9 @@ spec = do
     it "accepts LOCALNET_FAILED with a run that is not Observed" $
       verdict CannotVerify [localnetClaim, statedRunClaim] `shouldBe` Right ()
 
-    it "refuses a heads-up without what was checked" $
-      headsUp [reportClaim] Nothing `shouldSatisfy` refused
+    it "refuses a heads-up without what was checked, and names the field checked" $
+      headsUp [reportClaim] Nothing
+        `shouldBe` Left "a heads-up says what the review looked at: give checked"
 
     it "refuses a heads-up that only repeats the task text" $
       headsUp [specClaim] (Just "the proposal was read") `shouldSatisfy` refused

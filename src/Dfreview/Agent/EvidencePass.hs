@@ -14,6 +14,7 @@ import Dfreview.Agent.Instructions (instructionsOf)
 import Dfreview.Agent.Loop (runPass)
 import Dfreview.Agent.Model (Model)
 import Dfreview.Agent.Pass (Budget (..), Pass (..), PassResult (..), Tool (..))
+import Dfreview.Agent.Passes (sourceOf)
 import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Agent.Tools.Common (issueHeader)
 import Dfreview.Agent.Tools.Decide (finishTool, recordClaimTool, setEvidenceTool)
@@ -22,7 +23,7 @@ import Dfreview.Config (Root)
 import Dfreview.Config.Limits (Limits, PassCaps (..))
 import Dfreview.Types.Artifacts (PassCost (..))
 import Dfreview.Types.Evidence (EvidenceMap (..))
-import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), SpecSource (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..))
 import Dfreview.Verify.Sources (Facts (..), Sources)
 
 -- | The model pass of the evidence check: for each criterion, where the
@@ -83,12 +84,6 @@ firstMessage facts items =
            ]
         <> ["Start with read_report and get_code_checks."]
     )
-
--- | Where the criteria come from, as the first message names it.
-sourceOf :: Spec -> Text
-sourceOf spec = case specSource spec of
-  FromProposal -> "the approved proposal"
-  FromIssue why -> "the issue body, because " <> why
 
 -- The tools ------------------------------------------------------------
 

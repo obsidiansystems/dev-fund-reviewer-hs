@@ -322,6 +322,7 @@ test-suite spec
     Dfreview.Agent.LoopSpec
     Dfreview.Agent.PassesSpec
     Dfreview.Agent.StateSpec
+    Dfreview.Agent.TestModel
     Dfreview.Agent.Tools.AnswersSpec
     Dfreview.Agent.Tools.CommonSpec
     Dfreview.Agent.Tools.DecideSpec
@@ -344,6 +345,7 @@ test-suite spec
     Dfreview.Checks.ReposSpec
     Dfreview.Checks.UsageSpec
     Dfreview.Checks.VersionsSpec
+    Dfreview.Environment
     Dfreview.Eval.BeaconSpec
     Dfreview.Eval.CliSpec
     Dfreview.Eval.CompositionSpec
@@ -361,6 +363,7 @@ test-suite spec
     Dfreview.Evidence.KindsSpec
     Dfreview.Evidence.SignalsSpec
     Dfreview.FingerprintSpec
+    Dfreview.Gates.BoardSpec
     Dfreview.Gates.ChampionSpec
     Dfreview.Gates.ConfigSpec
     Dfreview.Gates.DepsSpec
@@ -368,6 +371,7 @@ test-suite spec
     Dfreview.GitHubSpec
     Dfreview.GranteesSpec
     Dfreview.Host.Admin.CheckSpec
+    Dfreview.Host.Admin.DownloadSpec
     Dfreview.Host.Admin.EgressSpec
     Dfreview.Host.Admin.IptablesSpec
     Dfreview.Host.Admin.LocalnetPullSpec
@@ -378,11 +382,13 @@ test-suite spec
     Dfreview.Host.Queue.StoreSpec
     Dfreview.Host.QueueSpec
     Dfreview.Host.TestKeys
+    Dfreview.HttpSpec
     Dfreview.Job.ChecksSpec
     Dfreview.Job.ManifestSpec
     Dfreview.Job.RequirementsCollectionSpec
     Dfreview.Job.RouteSpec
     Dfreview.Job.StartSpec
+    Dfreview.JsonSpec
     Dfreview.KindSpec
     Dfreview.MarkdownSpec
     Dfreview.Marks.IssueSpec
@@ -407,6 +413,7 @@ test-suite spec
     Dfreview.Sandbox.OutputSpec
     Dfreview.Sandbox.PlanSpec
     Dfreview.Sandbox.ProxySpec
+    Dfreview.Sandbox.SessionSpec
     Dfreview.Sandbox.SigningSpec
     Dfreview.Sandbox.TemplatesSpec
     Dfreview.Spec.CriteriaSpec
@@ -417,11 +424,13 @@ test-suite spec
     Dfreview.Spec.SectionsSpec
     Dfreview.Spec.SentencesSpec
     Dfreview.StateSpec
+    Dfreview.TextSpec
     Dfreview.Trigger.CommandsSpec
     Dfreview.Trigger.HistorySpec
     Dfreview.Trigger.PayloadSpec
     Dfreview.Trigger.RedecideSpec
     Dfreview.Trigger.StatusSpec
+    Dfreview.Trigger.TestWho
     Dfreview.TriggerSpec
     Dfreview.Types.FindingsSpec
     Dfreview.Verify.Claims.CommonSpec

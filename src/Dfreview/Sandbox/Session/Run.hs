@@ -11,7 +11,6 @@ module Dfreview.Sandbox.Session.Run
   ) where
 
 import Control.Exception (finally, onException)
-import Data.ByteString qualified as BS
 import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -20,7 +19,7 @@ import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime, getCurrentTime)
 import Dfreview.Config.Limits (ContainerLimits (..), TestLimits (..))
 import Dfreview.Json (sha256Hex)
-import Dfreview.Process (cmd, output)
+import Dfreview.Process (cmd)
 import Dfreview.Sandbox.Docker
 import Dfreview.Sandbox.Images (Images (..))
 import Dfreview.Sandbox.Localnet.Attach (Attached (..), localnetPrelude)
@@ -30,7 +29,7 @@ import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Sandbox.Proxy (HostGroups, accessLogLines, refusedHosts)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), RunRecord (..))
-import System.Directory (createDirectoryIfMissing, doesFileExist)
+import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.Posix.Files (setFileMode)
 
@@ -56,6 +55,7 @@ data SessionConfig = SessionConfig
 -- | A session that is open: what every run of it needs to know.
 data Open = Open
   { openConfig :: SessionConfig
+  , openCommands :: Commands
   , openRuntime :: Text
   , openWork :: FilePath
   -- ^ The session's disk, where each run has a folder.
@@ -138,6 +138,7 @@ networkPlanOf open localnet run =
 onePhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> IO (Either Text PhaseOutcome)
 onePhase open network run phase = do
   let config = openConfig open
+      commands = openCommands open
       limits = sessionLimits config
       dir = openWork open </> T.unpack (plannedId run)
       logFile = sessionLogDir config </> T.unpack (plannedId run <> "-" <> phaseName phase <> ".log")
@@ -157,17 +158,18 @@ onePhase open network run phase = do
       testOf = case networkLocalnetDir network of
         Just _ -> localnetPrelude <> " && " <> plannedTest run
         Nothing -> plannedTest run
-      startTime = output (cmd "docker" ["container", "inspect", "--format", "{{.State.StartedAt}}", T.unpack (containerName container)])
-      remove = runDocker (containerRemoveArgs (containerName container)) 60 "/dev/null"
+      startTime = commandsOutput commands (cmd "docker" ["container", "inspect", "--format", "{{.State.StartedAt}}", T.unpack (containerName container)])
+      remove = runDocker commands (containerRemoveArgs (containerName container)) 60 "/dev/null"
   -- the container's unprivileged user must be able to write to the folder
   createDirectoryIfMissing True dir
   setFileMode dir 0o777
   -- Runs go one at a time, so the lines the proxy logs during a fetch are
   -- that fetch's own.
-  let proxyLog = if phase == Fetch then accessLogLines (proxyContainer (tagOf config)) (sessionDir config </> "proxy-access.log") else pure []
+  let proxyLog = if phase == Fetch then accessLogLines commands (proxyContainer (tagOf config)) (sessionDir config </> "proxy-access.log") else pure []
   before <- length <$> proxyLog
   (code, timedOut) <-
-    runDockerCapped
+    commandsDocker
+      commands
       (containerLogMiB (testContainer limits) * 1024 * 1024)
       []
       (containerArgs (testContainer limits) container)
@@ -181,15 +183,6 @@ onePhase open network run phase = do
   pure $ case notStarted code startedAt logged of
     Just why -> Left why
     Nothing -> Right PhaseOutcome{phaseExit = code, phaseTimedOut = timedOut, phaseLog = logged, phaseRefused = refused}
-
--- | A phase's log, read back from its file, which was cut at the
--- container's log limit while it was written. Bytes that are not UTF-8
--- become U+FFFD, since a cut or a binary can leave them. Empty when the
--- file is not there.
-readLog :: FilePath -> IO Text
-readLog path = do
-  present <- doesFileExist path
-  if present then TE.decodeUtf8Lenient <$> BS.readFile path else pure ""
 
 combinedLog :: PhaseOutcome -> Maybe PhaseOutcome -> Text
 combinedLog fetch test = phaseLog fetch <> "\n" <> maybe "" phaseLog test

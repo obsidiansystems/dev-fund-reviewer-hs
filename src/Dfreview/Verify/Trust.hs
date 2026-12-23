@@ -6,6 +6,7 @@ module Dfreview.Verify.Trust (trustOfUrl) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Url (pathParts, sameRepo)
 import Dfreview.Config (ThirdParties (..), fundRepo)
 import Dfreview.Types.Claim (Trust (..))
 
@@ -24,9 +25,9 @@ trustOfUrl thirdParties delivered url = case parseUrl url of
     deliveredOwners = [T.toLower (T.takeWhile (/= '/') repo) | repo <- delivered]
 
     githubTrust parts =
-      case pathParts parts of
+      case pathParts (urlPath parts) of
         owner : repo : rest
-          | T.toLower (owner <> "/" <> repo) == T.toLower fundRepo -> Grantee
+          | sameRepo (owner <> "/" <> repo) fundRepo -> Grantee
           | T.toLower owner `elem` deliveredOwners -> Grantee
           | writable rest -> Grantee
           | otherwise ->
@@ -73,6 +74,3 @@ parseUrl url = do
               , urlPath = T.takeWhile (/= '#') path
               , urlQuery = not (T.null query)
               }
-
-pathParts :: UrlParts -> [Text]
-pathParts parts = filter (not . T.null) (T.splitOn "/" (urlPath parts))
