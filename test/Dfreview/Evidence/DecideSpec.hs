@@ -71,6 +71,7 @@ theContext =
     , contextSpec = theSpec
     , contextDelivery = [aComment]
     , contextLater = []
+    , contextOthers = []
     , contextTargets = [aTarget]
     }
 

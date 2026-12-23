@@ -41,6 +41,7 @@ import Dfreview.Types.Milestone
   ( Context (..)
   , Criterion (..)
   , IssueRef
+  , OtherComment
   , ReportComment (..)
   , Spec (..)
   , SpecSource (..)
@@ -62,6 +63,7 @@ data ChecksInput = ChecksInput
   , ciSpec :: Spec
   , ciReports :: [ReportComment]
   , ciLaterComments :: [ReportComment]
+  , ciOthers :: [OtherComment]
   , ciRepos :: [Text]
   , ciReportAt :: UTCTime
   , ciReportLinks :: [Text]
@@ -92,6 +94,7 @@ collectChecks input = do
           , contextSpec = ciSpec input
           , contextDelivery = ciReports input
           , contextLater = ciLaterComments input
+          , contextOthers = ciOthers input
           , contextTargets = targets
           }
       checkInput =

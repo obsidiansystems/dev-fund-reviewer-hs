@@ -111,7 +111,7 @@ start =
 checks :: IssueState -> StaticAnalysisArtifact
 checks state =
   StaticAnalysisArtifact
-    { checksContext = Context{contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextTargets = []}
+    { checksContext = Context{contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextOthers = [], contextTargets = []}
     , checksChecklist = Checklist{checklistVersion = "", checklistNote = "", checklistItems = []}
     , checksChecks = []
     , checksGates = [GateResult{gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}]

@@ -11,23 +11,90 @@ module Dfreview.Evidence.Signals.Kinds
   ) where
 
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
+import Data.Set qualified as Set
+import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Url (bareUrlPattern)
+import Dfreview.Evidence.Artifacts (isWeb)
+import Dfreview.Evidence.Checklist.Words (Condition (..))
+import Dfreview.Evidence.Kinds (sharedNetworks)
+import Dfreview.Evidence.Signals.Conditions (condition)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI)
-import Dfreview.Text (sentenceList)
+import Dfreview.Markdown (Heading (..), Link (..), Outline (..), codeSpans, links, outline, ownText, tableRowLines)
+import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI, replaceAll)
+import Dfreview.Text (lineRange, sentenceList)
+import Dfreview.Types.Milestone (ReportComment (..))
 
 -- | The steps that need a node: update IDs, a CI run or log tied to the
--- network words, or a deployment on a shared network.
+-- network words, or a deployment on a shared network. Without them, the
+-- answer says the report names the network and a command only where a
+-- command stands in a part tied to the node.
 nodeSteps :: Facts -> Answer
 nodeSteps facts
   | matches updateIdPattern text = Yes "update IDs for the steps that need a node"
-  | matches ciRunPattern text && matches nodeWordPattern text = Yes "a CI run for the steps that need a node"
-  | matches runOutputPattern text && matches nodeWordPattern text = Yes "a log for the steps that need a node"
-  | matches nodeWordPattern text, Just _ <- commandOf text = No "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
-  | Map.null (factsReadmes facts) && matches readmeWordPattern text = CannotTell
-  | otherwise = No "No network, steps, log or update IDs are given for the steps that need a node."
+  | matches ciRunPattern tied = Yes "a CI run for the steps that need a node"
+  | matches runOutputPattern tied = Yes "a log for the steps that need a node"
+  | any (matches sharedNetworkPattern . fst) (deploymentLinks text) = Yes "the deployment on the network"
+  | Map.null (factsReadmes facts) && matches readmeWordPattern text && not namesBoth = CannotTell
+  | otherwise = No noProof
   where
     text = allText facts
+    tied = T.unlines (concatMap (tiedParts . ownText . reportBody) (allComments facts))
+    namesNetwork = matches nodeWordPattern text
+    -- the report names the network and a command itself, so a README adds neither
+    namesBoth = namesNetwork && isJust (stepsIn text)
+    noProof
+      | not namesNetwork =
+          "No network, steps, log or update IDs are given for the steps that need a node."
+      | isJust (stepsIn tied) =
+          "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
+      | otherwise =
+          "No log, CI run or update IDs show that steps that need a node ran."
+
+-- | The parts of one comment that its words tie to the steps that need a
+-- node: a paragraph, list item or table row that names the network, a
+-- participant or the live suite, or stands under a heading that does, and
+-- a code block that names them, stands under such a heading or follows
+-- such a paragraph.
+tiedParts :: Text -> [Text]
+tiedParts comment = go "" "" (zip [1 ..] (T.lines comment))
+  where
+    shape = outline comment
+    headings = Map.fromList [(headingLine heading, headingText heading) | heading <- outlineHeadings shape]
+    codeBlocks = Map.fromList (outlineCodeBlocks shape)
+    names = any (matches nodePlacePattern)
+    -- the first lines of a list item, a heading, a code block and each
+    -- row of a table, so that no row ties another
+    starts = Map.keysSet headings <> Map.keysSet codeBlocks <> Set.fromList (outlineItemLines shape <> rowLines)
+    rowLines = concatMap tableRowLines (outlineTables shape)
+    -- a line that ends a paragraph: a blank one, or the first of a block
+    ends (n, line) = T.null (T.strip line) || n `Set.member` starts
+    go _ _ [] = []
+    go heading before numbered@((n, line) : rest)
+      | Just title <- Map.lookup n headings = go title "" rest
+      | Just to <- Map.lookup n codeBlocks =
+          let (block, after) = span ((<= to) . fst) numbered
+              code = T.unlines (map snd block)
+           in [code | names [heading, before, code]] <> go heading before after
+      | T.null (T.strip line) = go heading before rest
+      | otherwise =
+          let (more, after) = break ends rest
+              part = T.unlines (line : map snd more)
+              -- a repository named for LocalNet ties nothing
+              words' = replaceAll bareUrlPattern " " part
+           in [part | names [heading, words']] <> go heading words' after
+
+-- | The words that tie a log or a run to the steps that need a node: the
+-- network, a participant or the live suite. "node" is not one of them,
+-- as in "the tests that need no node".
+nodePlacePattern :: Regex
+nodePlacePattern =
+  regexI ("\\b(?:" <> nodeWords <> "|live[ -](?:suite|tests?|runs?)|e2e|end[- ]to[- ]end)\\b")
+
+-- | A shared network, where a deployment of the delivery can be checked.
+sharedNetworkPattern :: Regex
+sharedNetworkPattern = regexI ("\\b" <> sharedNetworks <> "\\b")
 
 -- | An update ID, or the fingerprint of a party ID.
 updateIdPattern :: Regex
@@ -35,43 +102,86 @@ updateIdPattern = regex "(?<!::)\\b1220[0-9a-f]{64}\\b"
 
 -- | A network the steps can run on.
 nodeWordPattern :: Regex
-nodeWordPattern = regexI "\\b(localnet|cn-quickstart|devnet|testnet|mainnet|sandbox|participants?|validators?)\\b"
+nodeWordPattern = regexI ("\\b(" <> nodeWords <> ")\\b")
+
+-- | The words for a network the steps can run on, or for a node of one.
+nodeWords :: Text
+nodeWords = "local ?net|cn-quickstart|devnet|testnet|mainnet|sandbox|participants?|validators?"
 
 -- | A run's output, pasted in the report.
 runOutputPattern :: Regex
 runOutputPattern = regexI "\\btest result: ok\\b|\\b\\d+ (?:passed|passing)\\b"
 
--- | A public URL of the deployment: a link whose label or line calls it
--- live or deployed on a host that is not a docs site or a registry.
+-- | A public URL of the deployment: a link, or an address in code marks,
+-- whose line calls it live, deployed, hosted or a demo, on a host that
+-- can serve it. It is missing only where the criteria say the delivery is
+-- live, deployed or hosted, and a milestone whose criteria put it on
+-- LocalNet, and do not say it is live, needs none, though one it links
+-- counts.
 deploymentUrl :: Facts -> Answer
 deploymentUrl facts
-  | matches liveWordPattern (criteriaText facts) || matches deployedPattern (criteriaText facts) =
-      case deploymentLink of
-        Just url -> Yes ("the deployment at " <> url)
-        Nothing -> No "No public URL of the deployment is given."
+  | ((_, url) : _) <- deploymentLinks (allText facts) = Yes ("the deployment at " <> url)
+  | live || (matches deployedPattern criteria && not (matches localNetPattern criteria)) =
+      No "No public URL of the deployment is given."
   | otherwise = CannotTell
   where
-    deploymentLink = firstMatch deployedLinkPattern (allText facts)
+    criteria = criteriaText facts
+    live = condition CondCriteriaSayLive facts
 
--- | The criteria say the delivery is live.
-liveWordPattern :: Regex
-liveWordPattern =
-  regexI
-    ( "\\b(?:is|are|be|been|goes|go|going|went|now)\\s+live\\b|\\bgo(?:es|ing)?-live\\b"
-        <> "|\\blive\\s+(?:on|at)\\b|\\blive\\s+in\\s+production\\b"
-    )
+-- | The criteria name LocalNet.
+localNetPattern :: Regex
+localNetPattern = regexI "\\blocal ?net\\b"
 
 -- | The criteria say a deployment.
 deployedPattern :: Regex
 deployedPattern = regexI "\\b(deployed|deployment of|hosted)\\b"
 
--- | A link to a host that is not a docs site or a registry, called live
--- or deployed.
-deployedLinkPattern :: Regex
-deployedLinkPattern =
+-- | Each link of the text, and each address in code marks, that its line
+-- calls live, deployed, hosted or a demo, with that line. The delivery's
+-- code, a registry, a local address, a video, docs and the Fund's and the
+-- network's own sites deploy nothing of it, and neither does a link whose
+-- label calls it docs or a guide.
+deploymentLinks :: Text -> [(Text, Text)]
+deploymentLinks text =
+  [ (line, url)
+  | link <- links text <> [coded{linkLine = at} | (at, code) <- codeSpans text, coded <- links code]
+  , let url = linkUrl link
+        number = linkLine link
+  , Just line <- [lineRange number number text]
+  , matches deployedWordPattern line
+  , isWeb url
+  , not (any (`matches` url) [notDeployedPattern, privateAddressPattern, videoPattern, docsHostPattern, docsSitePattern])
+  , not (matches guidePattern (linkLabel link))
+  ]
+
+-- | The words that call a link the deployment.
+deployedWordPattern :: Regex
+deployedWordPattern = regexI "\\b(?:live|deployed|hosted|demo)\\b"
+
+-- | An address of the delivery's code, a registry, or the Fund's and the
+-- network's own sites, as the Featured App board.
+notDeployedPattern :: Regex
+notDeployedPattern =
   regexI
-    ( "\\b(?:live|deployed|hosted|demo)\\b[^\\n]{0,80}(?:https?://(?!docs\\.|github\\.com|npmjs\\.com"
-        <> "|crates\\.io|pypi\\.org)[\\w.-]+)"
+    ( "^https?://(?:[\\w-]+\\.)*(?:github\\.com|githubusercontent\\.com|gitlab\\.com|npmjs\\.com|crates\\.io|pypi\\.org"
+        <> "|canton\\.foundation|canton\\.network|sync\\.global)\\b"
+    )
+
+-- | An address of one machine or a private network, which no reviewer can
+-- open.
+privateAddressPattern :: Regex
+privateAddressPattern =
+  regexI
+    ( "^https?://(?:(?:[\\w-]+\\.)*local(?:host)?|\\[::1\\]|(?:0|10|127)(?:\\.\\d{1,3}){3}"
+        <> "|(?:192\\.168|169\\.254|172\\.(?:1[6-9]|2\\d|3[01])|100\\.(?:6[4-9]|[7-9]\\d|1[01]\\d|12[0-7]))(?:\\.\\d{1,3}){2})(?![\\w.-])"
+    )
+
+-- | The words of a link's label that call it docs or a guide.
+guidePattern :: Regex
+guidePattern =
+  regexI
+    ( "\\b(?:guides?|docs?|documentation|tutorials?|instructions?|how[- ]to|setup|walkthrough|readme"
+        <> "|quick[- ]?start|getting[- ]started)\\b"
     )
 
 -- | One paragraph that says which wallet the flow was tested with, on
