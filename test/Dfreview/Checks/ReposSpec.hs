@@ -36,11 +36,12 @@ spec = do
       isCodeLink "https://GitHub.com/acme/sdk" `shouldBe` True
       isCodeLink "HTTP://github.com/acme/sdk" `shouldBe` True
       isCodeLink "github.com/acme/sdk" `shouldBe` True
-    it "refuses an issue, a pull request, an account and another host" $ do
+    it "refuses an issue, a pull request, an account, a name with an escape and another host" $ do
       isCodeLink "https://github.com/acme/sdk/issues/7" `shouldBe` False
       isCodeLink "https://github.com/acme/sdk/pull/9" `shouldBe` False
       isCodeLink "https://github.com/acme" `shouldBe` False
       isCodeLink "https://github.com/acme/" `shouldBe` False
+      isCodeLink "https://github.com/acme/my%20sdk" `shouldBe` False
       isCodeLink "https://gitlab.com/acme/sdk" `shouldBe` False
 
   describe "deliveredRepos" $ do
@@ -50,9 +51,9 @@ spec = do
     it "keeps the repositories of the report's own links, in order of first appearance" $ do
       deliveredRepos upstreamOwners noProposal noIssue (linksOf sample) ["acme"] `shouldBe` ["acme/sdk", "acme/docs"]
 
-    it "names the repository of a page link without its query or fragment" $ do
-      let links' = ["https://github.com/acme/sdk?tab=readme-ov-file", "https://GitHub.com/acme/docs/#readme"]
-      deliveredRepos upstreamOwners noProposal noIssue links' ["acme"] `shouldBe` ["acme/sdk", "acme/docs"]
+    it "names the repository of a page link without its query or fragment, and of a clone address without its .git" $ do
+      let links' = ["https://github.com/acme/sdk?tab=readme-ov-file", "https://GitHub.com/acme/docs/#readme", "https://github.com/acme/cli.git"]
+      deliveredRepos upstreamOwners noProposal noIssue links' ["acme"] `shouldBe` ["acme/sdk", "acme/docs", "acme/cli"]
 
     it "keeps a repository of an upstream organization that the proposal also links" $ do
       let proposal = "Built on https://github.com/canton-network/ledger."

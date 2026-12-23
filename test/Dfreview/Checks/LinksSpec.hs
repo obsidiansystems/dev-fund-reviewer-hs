@@ -2,11 +2,21 @@
 module Dfreview.Checks.LinksSpec (spec) where
 
 import Data.Either (isLeft)
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Checks.Links (Place (..), issueState, notCheckedDetail, placeAddress, pullVerdict)
+import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Links (Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullVerdict)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, linksInto, needsRefNames, splitRef)
+import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.GitHub (PullState (..))
-import Dfreview.Types.Check (Status (..))
+import Dfreview.Types.Check (Check (..), Status (..))
+import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
+import Dfreview.Workspace (localWorkspace)
+import System.Directory (createDirectoryIfMissing)
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
@@ -30,20 +40,37 @@ spec = do
       splitRef False ["release", "v1", "docs", "guide.md"] ["release", "release/v1"] `shouldSatisfy` isLeft
     it "does not split a path with a \"..\" part, whatever branch starts it" $
       splitRef False ["main", "..", "src", "Main.hs"] ["main"] `shouldSatisfy` isLeft
-    it "does not split a path that no branch, tag or commit hash starts" $
-      splitRef False ["feature", "src", "Main.hs"] ["feature-old"] `shouldSatisfy` isLeft
+    it "does not split a path that no branch, tag or commit hash starts, and gives that as the reason" $
+      splitRef False ["feature", "src", "Main.hs"] ["feature-old"]
+        `shouldBe` Left "where the link's ref ends is not known: no branch or tag of the repository starts the link's path, and it does not start with a commit hash"
   describe "needsRefNames" $ do
     it "reads no branches or tags where the address alone ends the ref" $
       map (needsRefNames False) [["main", "README.md"], ["0123456789abcdef0123456789abcdef01234567", "src", "Main.hs"], ["HEAD", "src", "Main.hs"], ["main", "src", "Main.hs"]]
         `shouldBe` [False, False, False, True]
-    it "reads them for a folder link of two parts, since the ref may take both" $
-      map (needsRefNames True) [["feature", "cli"], ["main"]] `shouldBe` [True, False]
+    it "reads them for a folder link of two parts, since the ref may take both, and for no shorter one" $
+      map (needsRefNames True) [["feature", "cli"], ["main"], []] `shouldBe` [True, False, False]
     it "reads none for a path with a \".\" or \"..\" part, which is not split" $
       map (needsRefNames False) [["main", ".", "src", "Main.hs"], ["main", "..", "src", "Main.hs"]] `shouldBe` [False, False]
   describe "placeAddress" $
     it "asks for a path at a ref, or for the ref's commit without one, with every special character escaped" $
-      map (placeAddress . Place "acme/tool" "feature/x y") ["docs/Präzision.md", ""]
-        `shouldBe` ["repos/acme/tool/contents/docs/Pr%C3%A4zision.md?ref=feature%2Fx%20y", "repos/acme/tool/commits/feature%2Fx%20y"]
+      map (placeAddress . Place "acme/tool" "feature/x+y") ["docs/Präzision.md", ""]
+        `shouldBe` ["repos/acme/tool/contents/docs/Pr%C3%A4zision.md?ref=feature%2Fx%2By", "repos/acme/tool/commits/feature%2Fx%2By"]
+  describe "linkChecks" $
+    it "looks up a link into the delivered code in its files, leaves a link it cannot read unverified, and checks no page of the Fund's own repository" $
+      withSystemTempDirectory "dfreview-links" $ \folder -> do
+        createDirectoryIfMissing True (folder </> "docs")
+        writeFile (folder </> "README.md") ""
+        writeFile (folder </> "docs" </> "guide.md") ""
+        let expected =
+              [ ("https://github.com/acme/tool/blob/main/README.md", [Pass])
+              , ("https://github.com/acme/tool/tree/HEAD/docs", [Pass])
+              , ("https://github.com/acme/tool/blob/main/SETUP.md", [Fail])
+              , ("https://github.com/acme/tool/blob/main/../README.md", [Unverified])
+              , ("https://127.0.0.1/status", [Unverified])
+              , ("https://github.com/canton-foundation/canton-dev-fund/wiki", [])
+              ]
+        checks <- linkChecks =<< inputOf folder (map fst expected)
+        [(url, [checkStatus c | c <- checks, checkSubject c == url]) | (url, _) <- expected] `shouldBe` expected
   describe "notCheckedDetail" $
     it "says whether the read limit, the time for links or both left links out" $ do
       notCheckedDetail 3 0 `shouldBe` "3 links of the delivery report were not checked, past the read limit."
@@ -74,8 +101,8 @@ spec = do
         `shouldBe` replicate 7 Pass <> [Fail]
   describe "issueState" $
     it "says whether a cited issue is open, and when it was closed, after the report was posted where it was" $
-      map (uncurry (issueState (onDay 10))) [(True, Nothing), (False, Just (onDay 5)), (False, Just (onDay 15)), (False, Nothing)]
-        `shouldBe` ["the issue is open", "the issue was closed on 2026-10-05", "the issue was closed on 2026-10-15, after the report was posted", "the issue is closed; GitHub gives no time for the close"]
+      map (uncurry (issueState (onDay 10))) [(True, Nothing), (False, Just (onDay 5)), (False, Just (onDay 10)), (False, Just (onDay 15)), (False, Nothing)]
+        `shouldBe` ["the issue is open", "the issue was closed on 2026-10-05", "the issue was closed on 2026-10-10", "the issue was closed on 2026-10-15, after the report was posted", "the issue is closed; GitHub gives no time for the close"]
 
 classifyLinkSpec :: Spec
 classifyLinkSpec = do
@@ -94,9 +121,9 @@ classifyLinkSpec = do
   it "reads a file's path without the query, its escapes decoded" $
     classifyLink "https://github.com/acme/tool/blob/main/docs/My%20Guide.md?plain=1#L10"
       `shouldBe` LinkBlob "acme/tool" "main" "docs/My Guide.md"
-  it "decodes each escape of a file's path once, and keeps a name as written that does not decode to UTF-8" $
-    map (classifyLink . ("https://github.com/acme/tool/blob/main/docs/" <>)) ["r%C3%A9sum%C3%A9.md", "a%2520b.md", "%FF.md"]
-      `shouldBe` map (LinkBlob "acme/tool" "main" . ("docs/" <>)) ["résumé.md", "a%20b.md", "%FF.md"]
+  it "decodes each escape of a file's path once, and keeps as written a + and a name that does not decode to UTF-8" $
+    map (classifyLink . ("https://github.com/acme/tool/blob/main/docs/" <>)) ["r%C3%A9sum%C3%A9.md", "a%2520b.md", "c++.md", "%FF.md"]
+      `shouldBe` map (LinkBlob "acme/tool" "main" . ("docs/" <>)) ["résumé.md", "a%20b.md", "c++.md", "%FF.md"]
   it "reads a file link with no path and a folder link with no ref as pages of the repository" $
     map classifyLink ["https://github.com/acme/tool/blob/main", "https://github.com/acme/tool/tree"]
       `shouldBe` [LinkPage "acme/tool", LinkPage "acme/tool"]
@@ -154,6 +181,31 @@ classifyLinkSpec = do
   it "reads a comment on the Fund's own issue, where attestations are often posted" $
     classifyLink "https://github.com/canton-foundation/canton-dev-fund/issues/12#issuecomment-345"
       `shouldBe` LinkIssueComment "canton-foundation/canton-dev-fund" 345
+
+-- | What the checks are given when acme/tool is delivered, its files in a
+-- folder, and the delivery report links these addresses. A read of GitHub
+-- or of the web fails here, which leaves its link unverified.
+inputOf :: FilePath -> [Text] -> IO CheckInput
+inputOf folder cited = do
+  workspace <- localWorkspace folder [("acme/tool", folder)]
+  pure
+    CheckInput
+      { inputRules = Map.empty
+      , inputLimits = ReadLimits{readLinksPerReport = 80, readReposPerReport = 3, readBodyBytes = 1000}
+      , inputGitHub = error "no link of this report is looked up on GitHub"
+      , inputHttp = error "no link of this report is opened"
+      , inputContext =
+          Context
+            { contextIssue = error "linkChecks does not read contextIssue"
+            , contextSpec = error "linkChecks does not read contextSpec"
+            , contextDelivery = [ReportComment{reportId = 0, reportAuthor = "acme", reportCreatedAt = onDay 10, reportEditedAt = Nothing, reportUrl = "", reportBody = T.unlines cited}]
+            , contextLater = []
+            , contextTargets = [Target{targetRepo = "acme/tool", targetSha = "0123456789abcdef0123456789abcdef01234567", targetHow = "", targetGuessed = False, targetBeforeReport = True}]
+            }
+      , inputWorkspace = workspace
+      , inputGrantees = ["acme"]
+      , inputUnresolved = []
+      }
 
 -- | Midnight of a day of October 2026.
 onDay :: Int -> UTCTime
