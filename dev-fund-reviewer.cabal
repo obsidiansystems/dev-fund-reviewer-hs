@@ -119,6 +119,7 @@ library
     Dfreview.Evidence.Signals.Assurances
     Dfreview.Evidence.Signals.Facts
     Dfreview.Evidence.Signals.Kinds
+    Dfreview.Evidence.Signals.Live
     Dfreview.Evidence.Signals.Report
     Dfreview.Fingerprint
     Dfreview.Gates
