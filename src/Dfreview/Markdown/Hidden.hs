@@ -31,19 +31,19 @@ hidden text = sortOn hiddenLine (commentHiddens <> characterHiddens)
     comments = allComments text
     commentHiddens =
       [ Hidden{hiddenLine = lineAt text from, hiddenWhat = if closed then "an HTML comment" else "an unclosed HTML comment"}
-      | ((from, _) : _, closed) <- comments
+      | Comment{commentLines = (from, _) : _, commentClosed = closed} <- comments
       ]
     characterHiddens =
       [ Hidden{hiddenLine = lineAt text offset, hiddenWhat = what}
       | (offset, c) <- zip [0 ..] (T.unpack text)
       , Just what <- [invisibleWhat c]
-      , not (any (any (inside offset) . fst) comments)
+      , not (any (any (inside offset) . commentLines) comments)
       ]
     inside offset (from, to) = offset >= from && offset < to
 
 -- | The text with each CRLF made LF and what 'hidden' finds blanked out, keeping line numbers. The model reads Markdown only through this.
 visible :: Text -> Text
-visible text = shownChars (T.concat (outside 0 lfText (concatMap fst (allComments lfText))))
+visible text = shownChars (T.concat (outside 0 lfText (concatMap commentLines (allComments lfText))))
   where
     lfText = T.replace "\r\n" "\n" text
     outside _ rest [] = [rest]
@@ -86,10 +86,16 @@ htmlTextOf node = case typeOf node of
   HTML_INLINE value -> Just value
   _ -> Nothing
 
--- | Every HTML comment in a text without CRLF, with the character range of
--- each of its lines and whether it is closed. A comment left open runs to
+-- | An HTML comment of a text.
+data Comment = Comment
+  { commentLines :: [(Int, Int)]
+  -- ^ The character range of each of its lines.
+  , commentClosed :: Bool
+  }
+
+-- | Every HTML comment in a text without CRLF. A comment left open runs to
 -- the end of its node.
-allComments :: Text -> [([(Int, Int)], Bool)]
+allComments :: Text -> [Comment]
 allComments given = snd (mapAccumL place 0 comments)
   where
     -- cmark-gfm ends a line at a lone CR too, reads a NUL character as
@@ -104,7 +110,7 @@ allComments given = snd (mapAccumL place 0 comments)
     -- each is looked for after the one before it, since a line can hold the same comment twice
     place past (start, comment, closed) =
       let ranges = commentRanges text (max past start) comment
-       in (maximum (past : map snd ranges), (ranges, closed))
+       in (maximum (past : map snd ranges), Comment{commentLines = ranges, commentClosed = closed})
 
 -- | The comments of an HTML node's text, each with whether it is closed.
 commentsIn :: Text -> [(Text, Bool)]
