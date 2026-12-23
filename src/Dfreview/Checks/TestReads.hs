@@ -166,7 +166,8 @@ headOf language marked body = case language of
 statements :: Language -> [Line] -> Unit -> [[Line]]
 statements language rows unit = parted (starts <> [unitEnd unit]) (codeLines language inUnit)
   where
-    inUnit = take (unitEnd unit - unitFrom unit) (drop (unitFrom unit) rows)
+    from = unitFrom unit
+    inUnit = take (unitEnd unit - from) (drop from rows)
     bodyRows = [line | line <- inUnit, lineAt line > unitHead unit, not (goesOn language (lineText line))]
     starts = case bodyRows of
       first : _ -> [lineAt line | line <- bodyRows, lineIndent line <= lineIndent first]
