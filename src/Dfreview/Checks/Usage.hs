@@ -16,7 +16,8 @@ import Dfreview.Types.Milestone (Context (..), ReportComment (..))
 
 -- | The sentences of a text with a count of usage in them: a number within
 -- two words of users, transactions, validators, wallets, teams and the
--- like. Dates, versions, CIP numbers, test counts, amounts of CC and the
+-- like, or after such a word in a label or a table's cell, however short
+-- that is. Dates, versions, CIP numbers, test counts, amounts of CC and the
 -- projects of a workspace are removed first, because a number beside those
 -- words is not a usage claim. Text a reader does not see is left out.
 usageSentences :: Text -> [(Int, Text)]
@@ -25,8 +26,8 @@ usageSentences text = concatMap perLine (zip [1 ..] (T.splitOn "\n" (visible tex
     perLine (number, line) =
       [ (number, T.strip sentence)
       | sentence <- splitSentences line
-      , T.length (T.strip sentence) >= 20
-      , matches usageClaim (clean sentence)
+      , let counts = clean sentence
+      , matches labelledCount counts || (T.length (T.strip sentence) >= 20 && matches usageClaim counts)
       ]
 
 -- | The sentences of one line.
@@ -71,10 +72,10 @@ ratePattern = regexI "\\b\\d[\\d,.]*\\s+\\w+\\s+(?:per|\\/)\\s*(?:second|minute|
 cipPattern :: Regex
 cipPattern = regexI "\\bCIP[- ]?\\d+"
 
--- | A count of a workspace's projects, as in "3 workspace projects", which
--- a package manager prints.
+-- | The projects of a workspace, also with their count before them, as in
+-- "3 workspace projects", which a package manager prints.
 workspacePattern :: Regex
-workspacePattern = regexI "\\b\\d[\\d,.]*\\s+(?:[A-Za-z-]+\\s+)?workspace projects\\b"
+workspacePattern = regexI "\\b(?:\\d[\\d,.]*\\s+(?:[A-Za-z-]+\\s+)?)?workspace projects\\b"
 
 -- | A count of usage: a number, at most two words, and what is counted.
 -- Teams, projects, partners and integrations are counted only in the
@@ -82,7 +83,35 @@ workspacePattern = regexI "\\b\\d[\\d,.]*\\s+(?:[A-Za-z-]+\\s+)?workspace projec
 usageClaim :: Regex
 usageClaim =
   regexI
-    "\\b\\d[\\d,.]*(?:\\s*(?:k|m|million|thousand)\\+?|\\+)?\\s+(?:[A-Za-z-]+\\s+){0,2}(?:users?|transactions?|validators?|wallets?|downloads?|installs?|dapps?|teams|projects|partners|integrations|tvl|contracts?|payments?|customers?|transfers?|volume|traffic)\\b"
+    ( "\\b"
+        <> usageNumber
+        <> "\\s+(?:[A-Za-z-]+\\s+){0,2}(?!(?:team|project|partner|integration)\\b)"
+        <> usageNouns
+    )
+
+-- | A count of usage after its label: at the head of a sentence what is
+-- counted, as a label or a table's cell, and its number after it, as in
+-- "Registered users: 20,000" or "User count: 20,000". A singular describes
+-- another word, as in "Contract coverage: 92%", and is no such label.
+labelledCount :: Regex
+labelledCount =
+  regexI
+    ( "^(?:\\W|\\d+[.)])*+(?:[A-Za-z-]+\\s+){0,2}"
+        <> usageNouns
+        <> "(?:(?<=s|tvl|volume|traffic)|\\s+count\\b)[^:|]{0,40}(?::(?!:)|\\|)\\W*"
+        <> usageNumber
+        <> "(?!\\w)"
+    )
+
+-- | The number of a count, as in "20,000", "1.2k+" or "3 million".
+usageNumber :: Text
+usageNumber = "\\d[\\d,.]*(?:\\s*(?:k|m|million|thousand)\\+?|\\+)?"
+
+-- | What is counted.
+usageNouns :: Text
+usageNouns =
+  "(?:users?|transactions?|validators?|wallets?|downloads?|installs?|dapps?|teams?|projects?|partners?"
+    <> "|integrations?|tvl|contracts?|payments?|customers?|transfers?|volume|traffic)\\b"
 
 -- | Up to ten usage claims of the delivery, each an unverified check.
 usageChecks :: CheckInput -> [Check]
