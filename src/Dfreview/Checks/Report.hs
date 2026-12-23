@@ -144,16 +144,16 @@ laterComments reports comments = case reverse reports of
         && commentId > afterId
         && not (isBotAuthor commentAuthor)
 
--- | The comments that accounts other than a bot or a grantee posted before
--- the report, each by its author and address: an adopter may have
--- confirmed there.
+-- | The comments posted before the report by accounts other than a bot or
+-- one that takes part in the delivery or its review, each by its author and
+-- address: an adopter may have confirmed there.
 othersBefore :: (Text -> Bool) -> [ReportComment] -> [Comment] -> [OtherComment]
-othersBefore isGrantee reports comments = case reports of
+othersBefore takesPart reports comments = case reports of
   [] -> []
   (ReportComment{reportCreatedAt} : _) ->
     [ OtherComment{otherAuthor = commentAuthor, otherUrl = commentUrl}
     | Comment{commentAuthor, commentCreatedAt, commentUrl} <- comments
     , commentCreatedAt < reportCreatedAt
     , not (isBotAuthor commentAuthor)
-    , not (isGrantee (T.toLower commentAuthor))
+    , not (takesPart (T.toLower commentAuthor))
     ]

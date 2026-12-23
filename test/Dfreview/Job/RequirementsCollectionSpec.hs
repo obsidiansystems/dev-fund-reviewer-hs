@@ -66,6 +66,7 @@ gatesData iss comments =
     , gdBodyEditedAt = Nothing
     , gdAllComments = comments
     , gdFilteredComments = comments
+    , gdReviewers = []
     , gdSpec = emptySpec
     , gdNotes = []
     }
@@ -132,6 +133,12 @@ spec =
           report' = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [confirmation, report']){gdAllComments = [confirmation, dropped, report']}
       map otherUrl (cdOthers cd) `shouldBe` [commentUrl confirmation]
+
+    it "keeps no comment of the champion or a listed reviewer, who confirm no adoption" $ do
+      let question = comment 8 "Reviewer-One" "2026-01-08T00:00:00Z" "Which teams use the SDK?"
+          report' = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
+          cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [question, report']){gdReviewers = ["reviewer-one"]}
+      cdOthers cd `shouldBe` []
 
     it "includes the report body in the concatenated report text" $ do
       let c = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport

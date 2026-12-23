@@ -146,6 +146,9 @@ data GatesData = GatesData
   -- ^ All comments before the cutoff, unfiltered.
   , gdFilteredComments :: [Comment]
   -- ^ Comments after any as-of cutoff is applied; used to find the report.
+  , gdReviewers :: [Text]
+  -- ^ The champion and the listed reviewers, by login in lower case: their
+  -- comments confirm no adoption.
   , gdSpec :: Spec
   -- ^ The acceptance criteria the grant was approved against.
   , gdNotes :: [Text]
@@ -155,7 +158,7 @@ data GatesData = GatesData
 -- | Fetch everything the gates need to reach a decision: the current issue,
 -- its comment history, and the accepted proposal.
 collectForGates :: Env -> [Text] -> StartArtifact -> IO GatesData
-collectForGates (Env{envGitHub}) grantees (StartArtifact{startIssue, startAsOf}) = do
+collectForGates (Env{envGitHub}) grantees (StartArtifact{startIssue, startAsOf, startChampions, startReviewers}) = do
   let issueChain = do
         issueNow <- readIssueOr envGitHub startIssue
         (issue, issueNotes) <- issueAsOf envGitHub startAsOf issueNow
@@ -174,6 +177,7 @@ collectForGates (Env{envGitHub}) grantees (StartArtifact{startIssue, startAsOf})
       , gdBodyEditedAt = bodyEdited
       , gdAllComments = allComments
       , gdFilteredComments = comments
+      , gdReviewers = map T.toLower (startChampions <> startReviewers)
       , gdSpec = spec
       , gdNotes = issueNotes <> commentNotes
       }
@@ -216,7 +220,7 @@ data ChecksData = ChecksData
 -- | Derive delivery data from the gates data. Pure: everything is already
 -- in hand from the GitHub reads.
 collectForChecks :: ReadLimits -> [Text] -> GatesData -> ChecksData
-collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments} =
+collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments, gdReviewers} =
   let isGrantee = (`elem` grantees)
       reports = pickReport isGrantee gdBodyEditedAt (gdIssue gd) gdFilteredComments
       reportLinks = concatMap linksOfReport reports
@@ -229,7 +233,7 @@ collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments
    in ChecksData
         { cdReports = reports
         , cdLaterComments = laterComments reports gdFilteredComments
-        , cdOthers = othersBefore isGrantee reports gdFilteredComments
+        , cdOthers = othersBefore (`elem` (grantees <> gdReviewers)) reports gdFilteredComments
         , cdRepos = repos
         , cdReportAt = reportAt
         , cdReportLinks = reportLinks

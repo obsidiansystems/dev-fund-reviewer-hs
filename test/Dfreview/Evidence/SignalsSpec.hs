@@ -312,7 +312,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "calls the adopters missing when the report links none and no other account commented before it" $
       adopters [] "The SDK is used by seven teams."
-        `shouldBe` No "No adopter or evaluator is named with a link, and no other account commented on the issue before the report."
+        `shouldBe` No "No adopter or evaluator is named with a link, and nobody but the grantee and the reviewers commented on the issue before the report."
 
     it "asks the party IDs of the apps or validators the criteria count, and not of the teams they count" $ do
       let linking criterion = adopters [criterion] "Teams using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)"
