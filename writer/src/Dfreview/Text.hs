@@ -7,6 +7,7 @@ module Dfreview.Text
   , cut
   , firstWithin
   , plural
+  , wasWere
   , code
   , day
   , minute
@@ -61,6 +62,10 @@ firstWithin n texts short = fromMaybe short (find ((<= n) . T.length) texts)
 -- | @plural 1 "comment" == "1 comment"@, @plural 3 "comment" == "3 comments"@
 plural :: Int -> Text -> Text
 plural n word = T.pack (show n) <> " " <> word <> (if n == 1 then "" else "s")
+
+-- | @wasWere 1 == "was"@, @wasWere 3 == "were"@
+wasWere :: Int -> Text
+wasWere n = if n == 1 then "was" else "were"
 
 -- | Inline code in Markdown. What a submission or the model wrote is shown
 -- this way, so that nothing in it is read as Markdown.

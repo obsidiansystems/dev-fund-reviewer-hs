@@ -75,7 +75,7 @@ checkHeadsUp :: ItemVerdict -> [VerifiedClaim] -> Either Text ()
 checkHeadsUp verdict cited
   | verdictVerdict verdict /= HeadsUp = Right ()
   | otherwise = case verdictChecked verdict of
-      Nothing -> Left "a heads-up says what the review looked at: give verdictChecked"
+      Nothing -> Left "a heads-up says what the review looked at: give checked"
       Just checked
         | any unverifiable cited ->
             Left "a heads-up cites no claim code could not verify: what it could not check is Can't verify"

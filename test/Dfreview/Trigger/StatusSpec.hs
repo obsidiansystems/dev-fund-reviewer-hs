@@ -21,6 +21,7 @@ run trigger starter =
     , runTrigger = trigger
     , runMode = Review
     , runStarter = starter
+    , runTeamStaff = Just False
     , runForce = False
     , runCharged = False
     , runCommentId = Nothing

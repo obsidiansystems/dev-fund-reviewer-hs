@@ -14,6 +14,7 @@ import Dfreview.Agent.Instructions (instructionsOf)
 import Dfreview.Agent.Loop (runPass)
 import Dfreview.Agent.Model (Model)
 import Dfreview.Agent.Pass (Budget (..), Pass (..), PassResult (..), Tool (..))
+import Dfreview.Agent.Passes (issueLine, sourceOf)
 import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Agent.Tools.Decide (finishTool, recordClaimTool, setEvidenceTool)
 import Dfreview.Agent.Tools.Read (codeChecksTool, readMilestoneTool, readPageTool, readReportTool)
@@ -21,7 +22,7 @@ import Dfreview.Config (Root)
 import Dfreview.Config.Limits (Limits, PassCaps (..))
 import Dfreview.Types.Artifacts (PassCost (..))
 import Dfreview.Types.Evidence (EvidenceMap (..))
-import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Spec (..), SpecSource (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..))
 import Dfreview.Verify.Sources (Facts (..), Sources)
 
 -- | The model pass of the evidence check: for each criterion, where the
@@ -74,7 +75,7 @@ specsOf = contextSpec . factsContext
 firstMessage :: Facts -> [Criterion] -> Text
 firstMessage facts items =
   T.unlines
-    ( [ "Milestone issue #" <> T.pack (show (issueNumberOf facts)) <> ": " <> issueTitleOf facts <> "."
+    ( [ issueLine (contextIssue (factsContext facts))
       , "Items to map: " <> T.intercalate ", " (map criterionId items) <> "."
       ]
         <> [ "The criteria come from " <> sourceOf (specsOf facts) <> "."
@@ -82,15 +83,6 @@ firstMessage facts items =
            ]
         <> ["Start with read_report and get_code_checks."]
     )
-  where
-    issueNumberOf = issueRefNumber . contextIssue . factsContext
-    issueTitleOf = issueRefTitle . contextIssue . factsContext
-
--- | Where the criteria come from, as the first message names it.
-sourceOf :: Spec -> Text
-sourceOf spec = case specSource spec of
-  FromProposal -> "the approved proposal"
-  FromIssue why -> "the issue body, because " <> why
 
 -- The tools ------------------------------------------------------------
 

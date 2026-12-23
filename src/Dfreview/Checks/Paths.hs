@@ -4,6 +4,7 @@
 module Dfreview.Checks.Paths
   ( candidatePaths
   , pathInFiles
+  , exactPathInFiles
   , licenseFile
   , isReadme
   , isCodePath
@@ -120,6 +121,13 @@ pathInFiles files path = any holds files
 
 norm :: Text -> Text
 norm = T.dropWhile (== '/')
+
+-- | Whether a tree with these files holds the path itself, as a file or as
+-- a folder that some file lies in. A link names the whole path.
+exactPathInFiles :: [FilePath] -> Text -> Bool
+exactPathInFiles files path = any holds files
+  where
+    holds file = T.pack file == path || (path <> "/") `T.isPrefixOf` T.pack file
 
 -- | The root license file of a tree, if it has one. Any extension counts:
 -- @LICENSE@, @LICENCE.md@, @COPYING.LESSER@.
