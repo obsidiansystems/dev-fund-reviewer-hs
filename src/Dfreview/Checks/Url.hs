@@ -15,6 +15,9 @@ module Dfreview.Checks.Url
   , repoOf
   , sameRepo
   , linksInto
+
+    -- * An address in a text
+  , bareUrlPattern
   ) where
 
 import Data.Char (isHexDigit)
@@ -23,8 +26,13 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Dfreview.Regex (Regex, regexI)
 import Network.HTTP.Types.URI (urlDecode)
 import Text.Read (readMaybe)
+
+-- | A web address as it stands in a text, up to the next blank.
+bareUrlPattern :: Regex
+bareUrlPattern = regexI "https?://\\S+"
 
 -- | The kinds of address a delivery report cites, with the parts a check
 -- reads from them.

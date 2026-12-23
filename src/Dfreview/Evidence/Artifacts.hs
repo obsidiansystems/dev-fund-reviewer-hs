@@ -25,7 +25,6 @@ module Dfreview.Evidence.Artifacts
 
     -- * Web addresses
   , isWeb
-  , bareUrlPattern
   ) where
 
 import Data.List (find, nub)
@@ -34,6 +33,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Url (bareUrlPattern)
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (Link (..), links, ownText)
 import Dfreview.Regex (Regex, captures, matches, regex, regexI, replaceAll)
@@ -167,10 +167,6 @@ withoutLinks :: Text -> Text
 withoutLinks = replaceAll bareUrlPattern " " . replaceAll markdownLink " "
   where
     markdownLink = regex "\\[[^\\]]*\\]\\([^)]*\\)"
-
--- | A web address as it stands in a text, up to the next blank.
-bareUrlPattern :: Regex
-bareUrlPattern = regexI "https?://\\S+"
 
 -- | The words right before a bare issue number, on its own line, cut to
 -- the length the 'notAnIssue' window reads.

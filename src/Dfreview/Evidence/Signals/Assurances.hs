@@ -18,7 +18,8 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Evidence.Artifacts (bareUrlPattern, saysPrivate)
+import Dfreview.Checks.Url (bareUrlPattern)
+import Dfreview.Evidence.Artifacts (saysPrivate)
 import Dfreview.Evidence.Signals.Conditions (criteriaCountApps)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (links)
