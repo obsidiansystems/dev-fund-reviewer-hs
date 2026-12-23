@@ -347,7 +347,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (not . countsAdopters) ["The SDK is used by three teams.", "The SDK is used by over 3 teams.", "The SDK is used in production by more than 3 teams.", "The SDK is adopted by partner teams."] `shouldBe` []
 
     it "does not hold for the delivery's own samples and examples" $
-      filter countsAdopters ["Two sample dApps demonstrate the flows.", "Deliver 2 example projects demonstrating the SDK.", "Two reference apps use the SDK.", "Two demo apps use the SDK.", "The SDK is used by two new sample apps.", "The SDK is used by two of our sample apps."]
+      filter countsAdopters ["Two sample dApps demonstrate the flows.", "Deliver 2 example projects demonstrating the SDK.", "Two reference apps use the SDK.", "Two demo apps use the SDK.", "The SDK is used by two new sample apps.", "The SDK is used by two of our sample apps.", "Deliver three apps built with the SDK."]
         `shouldBe` []
 
   describe "the conditions on more than one criterion" $

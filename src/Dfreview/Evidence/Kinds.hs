@@ -16,6 +16,7 @@ module Dfreview.Evidence.Kinds
   , numeral
   , beforeNoun
   , userNouns
+  , verbsOfUse
   , usedByCount
   ) where
 
@@ -198,7 +199,13 @@ numeral = "(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)"
 
 -- | Their use of the work.
 theirUse :: Text
-theirUse = "(?:use|uses|used|using|adopt\\w*|run\\w*|integrat\\w*|build\\w*|built|deploy\\w*|onboard\\w*|confirm\\w*|have|has)\\b"
+theirUse = "(?:" <> verbsOfUse <> "|used|build\\w*|built)\\b"
+
+-- | The verbs of using the work, which a count of its users reads too;
+-- without "built", since "three apps built with the SDK" may be the
+-- delivery's own.
+verbsOfUse :: Text
+verbsOfUse = "uses?|using|adopt\\w*|run\\w*|integrat\\w*|deploy\\w*|onboard\\w*|confirm\\w*|have|has"
 
 -- | Use of the work by a count of users: "used by at least 3 teams",
 -- "used in production by five apps", "adopted by 3 validators"; not by
