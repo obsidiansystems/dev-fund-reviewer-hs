@@ -22,11 +22,12 @@ import Data.Text.Encoding qualified as TE
 import Dfreview.Config (Root)
 import Dfreview.Config.Limits (Limits (..), ModelLimits (..))
 import Dfreview.Config.Prices (Price, loadPrice)
-import Dfreview.Text (failureLine)
+import Dfreview.Text (failureLine, plural)
 import Network.HTTP.Client qualified as Client
 import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
 import Network.HTTP.Types (statusCode)
 import System.Environment (lookupEnv)
+import System.IO (hPutStrLn, stderr)
 import Text.Read (readMaybe)
 
 -- | A model that answers one turn.
@@ -86,10 +87,11 @@ retryWaits = [2, 4, 8, 16]
 -- | POST one request to the Messages API, with a ten-minute timeout.
 --
 -- An answer of 429 or of 500 and over is asked for again, and so is a
--- request that got no answer because the connection failed. The wait is
--- the next of 'retryWaits', or what the API's @retry-after@ header asks
--- for when that is longer, up to a minute. A request that timed out is
--- not sent again: it has already taken ten minutes of the review's time.
+-- request that got no answer because the connection failed, each time with
+-- a line in the job's log that says why. The wait is the next of
+-- 'retryWaits', or what the API's @retry-after@ header asks for when that
+-- is longer, up to a minute. A request that timed out is not sent again: it
+-- has already taken ten minutes of the review's time.
 post :: Client.Manager -> Text -> [Int] -> BL.ByteString -> IO (Either Text Value)
 post manager secret waits body = do
   outcome <- try (Client.httpLbs request manager)
@@ -113,7 +115,9 @@ post manager secret waits body = do
     again asked why = case waits of
       [] -> pure (Left (why <> ", also after " <> T.pack (show (length retryWaits)) <> " more tries"))
       seconds : later -> do
-        threadDelay (min 60 (maybe seconds (max seconds) asked) * 1_000_000)
+        let wait = min 60 (maybe seconds (max seconds) asked)
+        hPutStrLn stderr (T.unpack ("dfreview: " <> why <> "; sent again in " <> plural wait "second"))
+        threadDelay (wait * 1_000_000)
         post manager secret later body
 
     request =
