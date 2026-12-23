@@ -4,13 +4,14 @@
 module Dfreview.Host.Queue.StoreSpec (spec) where
 
 import Data.ByteString qualified as BS
+import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), addUTCTime)
 import Dfreview.Host.Queue
-import Dfreview.Host.Queue.Store (loadPlans, savePlans)
+import Dfreview.Host.Queue.Store (loadPlans, savePlans, untilSaved)
 import System.Directory (doesFileExist)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -107,6 +108,15 @@ spec = do
         let path = dir </> "queue.json"
         savePlans path somePlans
         doesFileExist (path <> ".new") `shouldReturn` False
+
+  describe "untilSaved" $
+    it "runs an action again for as long as it throws an IOException, and gives its result" $ do
+      runs <- newIORef (0 :: Int)
+      let save = do
+            count <- atomicModifyIORef' runs (\n -> (n + 1, n + 1))
+            if count < 3 then ioError (userError "the disk is full") else pure (5 :: Int)
+      untilSaved 0 save `shouldReturn` 5
+      readIORef runs `shouldReturn` 3
 
   describe "the day's limit" $
     it "survives a restart" $

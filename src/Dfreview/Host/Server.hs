@@ -19,7 +19,7 @@ import Data.Time (getCurrentTime)
 import Dfreview.Host.Config (HostConfig (..), keyEntry, queueFile)
 import Dfreview.Host.Oidc.Keys (newJwksCache)
 import Dfreview.Host.Queue
-import Dfreview.Host.Queue.Store (loadPlans, modifyAndSave, savePlans)
+import Dfreview.Host.Queue.Store (loadPlans, modifyAndSave, savePlans, say, untilSaved)
 import Dfreview.Host.Routes (application, issuer)
 import Dfreview.Host.Run (runPlan)
 import Dfreview.Http (newHttp)
@@ -37,18 +37,18 @@ startHost config = do
   http <- newHttp (1024 * 1024)
   cache <- newJwksCache http issuer
   createDirectoryIfMissing True plansFolder
-  hPutStrLn stderr $
-    "dfreview-host: listening on port "
-      <> show (configPort config)
+  say $
+    "listening on port "
+      <> T.pack (show (configPort config))
       <> ", its results signed with the key "
-      <> T.unpack (configKeyId config)
+      <> configKeyId config
       <> "; its entry for config/test-host.json is"
   hPutStrLn stderr ("  " <> T.unpack (keyEntry (configKeyPublic config)))
-  hPutStrLn stderr ("dfreview-host: " <> maybe "built from no commit, so it takes no plan" (("built from commit " <>) . T.unpack) (configCommit config))
+  say (maybe "built from no commit, so it takes no plan" ("built from commit " <>) (configCommit config))
   loaded <- loadPlans (queueFile config)
   plans <- case loaded of
     Left why -> do
-      hPutStrLn stderr ("dfreview-host: " <> T.unpack why)
+      say why
       exitFailure
     Right plans -> pure plans
   now <- getCurrentTime
@@ -60,20 +60,25 @@ startHost config = do
         defaultSettings
           & setPort (configPort config)
           & setHost "127.0.0.1"
-          & setOnException (\_ err -> hPutStrLn stderr ("dfreview-host: " <> show err))
+          & setOnException (\_ err -> say (T.pack (show err)))
   runSettings settings (application config cache state)
   where
     plansFolder = configData config </> "plans"
+
+-- | Change the queue and save it, trying again every ten seconds until the
+-- save succeeds, so that a full disk does not end the thread that asks.
+changeQueue :: HostConfig -> MVar (Map Text PlanRecord) -> (Map Text PlanRecord -> IO (Map Text PlanRecord, a)) -> IO a
+changeQueue config state = untilSaved 10 . modifyAndSave (queueFile config) state
 
 -- | The worker thread: take the waiting plan the host took first, run it,
 -- and say what became of it. When nothing waits, look again a second later.
 worker :: HostConfig -> MVar (Map Text PlanRecord) -> IO ()
 worker config state = void . forkIO . forever $ do
-  next <- modifyAndSave (queueFile config) state (pure . startNext)
+  next <- changeQueue config state (pure . startNext)
   case next of
     Nothing -> threadDelay 1000000
     Just record -> do
       outcome <- try (runPlan config record) :: IO (Either SomeException ())
       let errorText = either (Just . T.pack . show) (const Nothing) outcome
-      modifyAndSave (queueFile config) state $ \plans ->
+      changeQueue config state $ \plans ->
         pure (finishPlan (planRecordId record) errorText plans, ())

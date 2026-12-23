@@ -1,16 +1,21 @@
 -- | The plans the host has taken, kept in one file of the host's data
 -- folder, so that a restart keeps the waiting plans and the day's count for
--- each issue.
+-- each issue, and the lines the host writes about them to its journal.
 module Dfreview.Host.Queue.Store
   ( -- * Reading and writing the queue
     loadPlans
   , savePlans
   , modifyAndSave
+  , untilSaved
+
+    -- * The journal
+  , say
   ) where
 
+import Control.Concurrent (threadDelay)
 import Control.Concurrent.MVar (MVar, modifyMVar)
 import Control.Exception (IOException, try)
-import Control.Monad (when)
+import Control.Monad (void, when)
 import Data.Aeson (eitherDecodeStrict', encode)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -19,8 +24,11 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Dfreview.Host.Queue (PlanRecord (planRecordId))
+import Dfreview.Text (plural)
 import System.Directory (doesFileExist, renameFile)
+import System.IO (stderr)
 
 -- | The plans in the file at a path, or why the file could not be read or
 -- parsed. A file that does not exist is no plans, which is the state of a
@@ -62,3 +70,19 @@ modifyAndSave path state change = modifyMVar state $ \plans -> do
   (plans', result) <- change plans
   when (plans' /= plans) $ savePlans path plans'
   pure (plans', result)
+
+-- | Run an action that saves the queue, and run it again after so many
+-- seconds while it throws an 'IOException'. Every kind is tried again, since
+-- a full disk, a wrong mode and a lost mount end when the host is repaired.
+untilSaved :: Int -> IO a -> IO a
+untilSaved seconds save = try save >>= either again pure
+  where
+    again problem = do
+      say ("the queue is not saved, and is tried again in " <> plural seconds "second" <> ": " <> T.pack (show (problem :: IOException)))
+      threadDelay (seconds * 1_000_000)
+      untilSaved seconds save
+
+-- | Write a line to the service's journal, in one piece, so that the lines
+-- of two threads do not mix. One that cannot be written ends no thread.
+say :: Text -> IO ()
+say line = void (try (BS.hPutStr stderr (TE.encodeUtf8 ("dfreview-host: " <> line <> "\n"))) :: IO (Either IOException ()))
