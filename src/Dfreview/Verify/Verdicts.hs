@@ -24,13 +24,12 @@ checkVerdict criteria runs accepted verdict
   | not (any ((== verdictItem verdict) . criterionId) criteria) = Left ("no criterion " <> verdictItem verdict)
   | null (verdictClaims verdict) = Left "a verdict needs at least one claim: cite the claims that show what you say"
   | not (null missing) = Left ("not claims code accepted: " <> T.intercalate ", " missing)
-  | otherwise = case verdictVerdict verdict of
-      Met -> checkMet cited >> checkRest runs verdict cited
-      CannotVerify
-        | not (any (isJust . reasonOf) cited) -> Left "Can't verify needs a NOT_VERIFIABLE claim saying why"
-        | otherwise -> checkRest runs verdict cited
-      _ -> checkRest runs verdict cited
+  | otherwise = ownRule >> checkRest runs verdict cited
   where
+    ownRule = case verdictVerdict verdict of
+      Met -> checkMet cited
+      CannotVerify | not (any (isJust . reasonOf) cited) -> Left "Can't verify needs a NOT_VERIFIABLE claim saying why"
+      _ -> Right ()
     cited = [asCited runs claim | ident <- verdictClaims verdict, Just claim <- [Map.lookup ident accepted]]
     missing = [ident | ident <- verdictClaims verdict, Map.notMember ident accepted]
 
