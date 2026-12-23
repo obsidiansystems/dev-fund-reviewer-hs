@@ -26,7 +26,7 @@ import Dfreview.Checks.Repos (sameRepo)
 import Dfreview.Checks.Trace (ciRunOf, ciRunPath, logCommits, logTests, looksLikeTestLog, testIdent)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.GitHub (Comment (..), GhError (..), Issue (..), Pull (..), describeError, getIssue, getPull, ghGet)
+import Dfreview.GitHub (Comment (..), GhError (..), Issue (..), Pull (..), describeError, getComment, getIssue, getPull, ghGet)
 import Dfreview.Markdown (Link (..), codeBlocks, lineOfLink, links, ownText)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (isAre, sentenceList)
@@ -138,11 +138,7 @@ authorOf :: CheckInput -> LinkKind -> IO (Either GhError Text)
 authorOf input kind = case kind of
   LinkIssue repo number -> fmap issueAuthor <$> getIssue (inputGitHub input) repo number
   LinkPull repo number -> fmap pullAuthor <$> getPull (inputGitHub input) repo number
-  LinkIssueComment repo ident -> do
-    answer <-
-      ghGet (inputGitHub input) ("repos/" <> repo <> "/issues/comments/" <> T.pack (show ident))
-        :: IO (Either GhError Comment)
-    pure (commentAuthor <$> answer)
+  LinkIssueComment repo ident -> fmap commentAuthor <$> getComment (inputGitHub input) repo ident
   _ -> pure (Left (GhFailed "the link is not a comment this check reads"))
 
 -- | The test runs of the delivery report, held to the delivered commits

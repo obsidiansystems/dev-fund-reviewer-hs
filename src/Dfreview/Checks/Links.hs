@@ -4,8 +4,8 @@
 -- check for each address, however often the report cites it. Links past the
 -- read limit, and links left when the time for links has passed, become one
 -- check that says how many were not read and why. Links into the Fund's own
--- repository are not checked: they point at the issue and the proposal, not
--- at evidence.
+-- repository are not checked, except for its comments: the others point at
+-- the issue and the proposal, not at evidence.
 module Dfreview.Checks.Links
   ( linkChecks
   , Cited (..)
@@ -38,7 +38,7 @@ import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, needsRefNames
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (check)
-import Dfreview.GitHub (GhError (..), GitHub, Issue (..), Pull (..), PullState (..), describeError, getIssue, getPull, ghExists, ghGet)
+import Dfreview.GitHub (Comment (..), GhError (..), GitHub, Issue (..), Pull (..), PullState (..), describeError, getComment, getIssue, getPull, ghExists, ghGet)
 import Dfreview.Http (Response (..), escapedPart, httpGet)
 import Dfreview.Markdown (Link (..), lineOfLink, links, ownText)
 import Dfreview.Regex (Regex, matches, regexI)
@@ -105,7 +105,7 @@ untilDeadline clock deadline act = fmap partitionEithers . mapM beforeDeadline
 -- | The checks of one link of the report.
 linkCheck :: CheckInput -> Cited -> IO [Check]
 linkCheck input cited
-  | maybe False (sameRepo fundRepo) (linkRepo kind) = pure []
+  | fundPage kind = pure []
   | otherwise = case kind of
       LinkSkip _ -> pure []
       LinkBlob repo ref path -> fileCheck input link False Place{placeRepo = repo, placeRef = ref, placePath = path}
@@ -115,8 +115,7 @@ linkCheck input cited
       LinkCommit repo sha -> existsCheck input link kind ("repos/" <> repo <> "/commits/" <> sha)
       LinkRelease repo tag -> existsCheck input link kind ("repos/" <> repo <> "/releases/tags/" <> tag)
       LinkIssue repo number -> issueCheck input cited repo number
-      LinkIssueComment repo ident ->
-        existsCheck input link kind ("repos/" <> repo <> "/issues/comments/" <> T.pack (show ident))
+      LinkIssueComment repo ident -> commentCheck input link repo ident
       LinkActionRun repo ident -> existsCheck input link kind (ciRunPath repo ident)
       LinkPage repo -> pageCheck input link repo
       LinkNpm name -> registryCheck input link "npm" Npm name
@@ -126,6 +125,14 @@ linkCheck input cited
   where
     link = citedLink cited
     kind = classifyLink (linkUrl link)
+
+-- | Whether an address is a page of the Fund's repository that is no
+-- evidence, such as the issue or the proposal. A comment there can be
+-- evidence, as the word of an adopter or an evaluator.
+fundPage :: LinkKind -> Bool
+fundPage = \case
+  LinkIssueComment _ _ -> False
+  kind -> maybe False (sameRepo fundRepo) (linkRepo kind)
 
 -- | Where a file or folder is: its repository, the branch, tag or commit,
 -- and its path there, which is empty for the whole repository.
@@ -205,6 +212,7 @@ pullCheck :: CheckInput -> Cited -> Text -> Int -> IO [Check]
 pullCheck input cited repo number = do
   answer <- getPull (inputGitHub input) repo number
   pure $ case answer of
+    -- a missing one is no finding, as GitHub answers so for an issue's number too
     Left err -> [unread input link (describeError err)]
     Right pull -> [judged (pullState pull) (pullClosedAt pull)]
   where
@@ -256,8 +264,7 @@ issueCheck input cited repo number = do
     Right issue
       | issueIsPull issue -> pullCheck input cited repo number
       | otherwise -> pure [finding input link Pass (issueState (citedAt cited) (issueOpen issue) (issueClosedAt issue)) Nothing]
-    Left GhNotFound -> gone input link repo
-    Left err -> pure [unread input link (describeError err)]
+    Left err -> notGiven input link repo err
   where
     link = citedLink cited
 
@@ -272,6 +279,20 @@ issueState posted open closedAt
       Just closed
         | closed > posted -> "the issue was closed on " <> day closed <> ", after the report was posted"
         | otherwise -> "the issue was closed on " <> day closed
+
+-- | A comment the report cites, with who posted it and when.
+commentCheck :: CheckInput -> Link -> Text -> Int -> IO [Check]
+commentCheck input link repo ident =
+  getComment (inputGitHub input) repo ident >>= either (notGiven input link repo) (pure . posted)
+  where
+    posted comment =
+      [finding input link Pass ("the comment is by @" <> commentAuthor comment <> ", posted on " <> day (commentCreatedAt comment)) Nothing]
+
+-- | The checks of an issue or a comment that GitHub did not give.
+notGiven :: CheckInput -> Link -> Text -> GhError -> IO [Check]
+notGiven input link repo = \case
+  GhNotFound -> gone input link repo
+  err -> pure [unread input link (describeError err)]
 
 existsCheck :: CheckInput -> Link -> LinkKind -> Text -> IO [Check]
 existsCheck input link kind path = do

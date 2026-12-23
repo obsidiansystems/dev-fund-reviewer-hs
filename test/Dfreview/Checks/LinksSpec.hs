@@ -18,7 +18,7 @@ import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Http (Response (..))
 import Dfreview.Markdown (Link (..))
-import Dfreview.StandIn (Call (..), milestoneIssue, recorded)
+import Dfreview.StandIn (Call (..), commentAddress, issueAddress, issueComment, milestoneIssue, recorded)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (ReportComment (..), Target (..))
 import System.Directory (createDirectoryIfMissing)
@@ -118,6 +118,15 @@ spec = do
       opened (onlyAt "/repos/acme/widget") `shouldReturn` ([(Fail, Just Absent)], [issue, "/repos/acme/widget"])
       opened (const (404, Null)) `shouldReturn` ([(Unverified, Just MaybePrivate)], [issue, "/repos/acme/widget"])
       opened (const (500, Null)) `shouldReturn` ([(Unverified, Nothing)], [issue])
+    it "says who posted a cited comment and when, on the Fund's repository too, and opens no issue or pull request there" $ do
+      let posted = issueComment (UTCTime (fromGregorian 2026 1 4) 0) 7 99 "adopter-one" "We use it."
+      (checks, paths) <- opening (T.unlines [commentAddress 7 99, "https://github.com/acme/widget/pull/3#issuecomment-98", issueAddress 7, "https://github.com/canton-foundation/canton-dev-fund/pull/8"]) (const (200, posted))
+      map outcome checks `shouldBe` replicate 2 (Pass, "the comment is by @adopter-one, posted on 2026-01-04")
+      paths `shouldBe` ["/repos/canton-foundation/canton-dev-fund/issues/comments/99", "/repos/acme/widget/issues/comments/98"]
+    it "fails a cited comment GitHub does not have in a repository it shows, and leaves a pull request it does not have unverified" $ do
+      (checks, paths) <- opening "See https://github.com/acme/widget/issues/3#issuecomment-99 and https://github.com/acme/widget/pull/60" (onlyAt "/repos/acme/widget")
+      [(checkStatus c, checkCode c) | c <- checks] `shouldBe` [(Fail, Just Absent), (Unverified, Nothing)]
+      paths `shouldBe` ["/repos/acme/widget/issues/comments/99", "/repos/acme/widget", "/repos/acme/widget/pulls/60"]
     it "leaves a link to a repository that GitHub does not show unverified, as it may be private" $ do
       (checks, paths) <- opening "The code is at https://github.com/acme/widget" (const (404, Null))
       [(checkStatus c, checkCode c) | c <- checks] `shouldBe` [(Unverified, Just MaybePrivate)]

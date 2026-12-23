@@ -30,6 +30,8 @@ module Dfreview.GitHub
   , PullState (..)
   , Pull (..)
   , getIssue
+  , issueCommentPath
+  , getComment
   , getComments
   , getPull
   , isBotLogin
@@ -456,6 +458,14 @@ instance FromJSON Pull where
 -- | An issue of a repository (@owner/name@) by its number.
 getIssue :: GitHub -> Text -> Int -> IO (Either GhError Issue)
 getIssue gh repo number = ghGet gh ("repos/" <> repo <> "/issues/" <> T.pack (show number))
+
+-- | The API's path of a comment on an issue or a pull request, by its id.
+issueCommentPath :: Text -> Int -> Text
+issueCommentPath repo ident = "repos/" <> repo <> "/issues/comments/" <> T.pack (show ident)
+
+-- | One comment on an issue or a pull request by its id.
+getComment :: GitHub -> Text -> Int -> IO (Either GhError Comment)
+getComment gh repo ident = ghGet gh (issueCommentPath repo ident)
 
 -- | All comments of an issue, oldest first; at most 1,000.
 getComments :: GitHub -> Text -> Int -> IO (Either GhError [Comment])
