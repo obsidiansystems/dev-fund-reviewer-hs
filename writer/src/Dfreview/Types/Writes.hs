@@ -13,6 +13,8 @@ module Dfreview.Types.Writes
   , StartArtifact (..)
   , FinalArtifact (..)
   , PublishRecord (..)
+  , reviewWrite
+  , writeLine
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -126,3 +128,12 @@ data PublishRecord = PublishRecord
 
 instance ToJSON PublishRecord where toJSON = genericToJSON (recordOptions "publish")
 instance FromJSON PublishRecord where parseJSON = genericParseJSON (recordOptions "publish")
+
+-- | What 'publishWrites' calls the review's comment.
+reviewWrite :: Text
+reviewWrite = "the bot comment"
+
+-- | A line of 'publishWrites' for a comment: what it calls the comment, then
+-- what the writer did.
+writeLine :: Text -> Text -> Text
+writeLine what done = what <> ": " <> done

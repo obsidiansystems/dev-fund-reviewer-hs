@@ -9,9 +9,11 @@ module Dfreview.Trigger.Status
   , withStatusAndState
   ) where
 
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (commentMarker)
+import Dfreview.Post.Render.Runs (runLink)
 import Dfreview.State (withState)
 import Dfreview.Text (minute)
 import Dfreview.Types.Run (Mode (..), RunInfo (..), triggerWords)
@@ -19,8 +21,8 @@ import Dfreview.Types.State (BotState)
 
 -- | The status line a run writes into the bot comment, the line after the
 -- state line: who started it, how it came, when, and where the run is.
-statusLine :: RunInfo -> Maybe Text -> Text
-statusLine run url =
+statusLine :: RunInfo -> Text
+statusLine run =
   "**Status:** "
     <> what
     <> " started "
@@ -37,11 +39,7 @@ statusLine run url =
     who = case runStarter run of
       Nothing -> "by the " <> triggerWords (runTrigger run)
       Just login -> "by `" <> login <> "` (" <> triggerWords (runTrigger run) <> ")"
-    place
-      | runLocal run = "run " <> runNamedNoLink <> ", a local run outside GitHub Actions"
-      | Just url' <- url = "run [" <> runNamedNoLink <> "](" <> url' <> ")"
-      | otherwise = "run " <> runNamedNoLink
-    runNamedNoLink = T.pack (show (runId run))
+    place = fromMaybe ("run " <> T.pack (show (runId run)) <> ", a local run outside GitHub Actions") (runLink run)
 
 -- | The status line the bot comment shows while a review runs, or empty
 -- when the body has none where one stands.

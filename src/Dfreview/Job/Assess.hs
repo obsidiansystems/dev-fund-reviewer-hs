@@ -3,10 +3,11 @@
 -- one, the test host's signed result; it runs the runs pass when a run was
 -- asked for or has a record, then the refute pass, and writes
 -- @assess.json@ from the pure 'finishAssessment'.
-module Dfreview.Job.Assess (assessJob) where
+module Dfreview.Job.Assess (assessJob, stoppedEarly) where
 
+import Data.Foldable (asum)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, listToMaybe)
+import Data.Text (Text)
 import Dfreview.Agent.Budget (budgetFor, capsFor, passCostOf)
 import Dfreview.Agent.Model (Model (..), modelFromEnv)
 import Dfreview.Agent.Pass (PassResult (..))
@@ -20,6 +21,8 @@ import Dfreview.Sandbox.Signing (acceptResult)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , InvestigateArtifact (..)
+  , PassCost (..)
+  , Spend (..)
   , StaticAnalysisArtifact (..)
   , addPass
   )
@@ -70,11 +73,7 @@ assessJob env allowUnsigned = do
       refute <- refutePass (envRoot env) model (budgetFor (envLimits env) deadline spendAfterRuns) refuteCaps transcript afterRuns
       let afterRefute = maybe afterRuns resultState refute
           spendAfterRefute = maybe spendAfterRuns (\result -> addPass (passCostOf "refute" result) spendAfterRuns) refute
-          stopped =
-            listToMaybe
-              ( catMaybes
-                  [resultStopped =<< runsResult, resultStopped =<< refute]
-              )
+          stopped = stoppedEarly spendAfterRefute
           artifact =
             AssessArtifact
               { assessAssessment =
@@ -96,6 +95,12 @@ assessJob env allowUnsigned = do
               }
       _ <- writeResult env Assess artifact
       pure artifact
+
+-- | Why the AI review stopped early, when a pass did: the first stop of its
+-- passes, in the order they ran. The evidence pass judges no criterion, so
+-- its stop is not one of them.
+stoppedEarly :: Spend -> Maybe Text
+stoppedEarly spend = asum [passCostStopped pass | pass <- spendPasses spend, passCostName pass /= "evidence"]
 
 -- | What the passes read: the context, the checks and the runs that happened.
 factsOf :: Env -> StaticAnalysisArtifact -> [RunRecord] -> IO Facts

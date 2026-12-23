@@ -63,6 +63,7 @@ import Dfreview.Host.Queue.StoreSpec qualified
 import Dfreview.Host.QueueSpec qualified
 import Dfreview.Host.RunSpec qualified
 import Dfreview.HttpSpec qualified
+import Dfreview.Job.AssessSpec qualified
 import Dfreview.Job.ChecksSpec qualified
 import Dfreview.Job.ManifestSpec qualified
 import Dfreview.Job.RequirementsCollectionSpec qualified
@@ -114,6 +115,7 @@ import Dfreview.TriggerSpec qualified
 import Dfreview.Types.FindingsSpec qualified
 import Dfreview.Verify.Claims.CommonSpec qualified
 import Dfreview.Verify.ClaimsSpec qualified
+import Dfreview.Verify.SourcesSpec qualified
 import Dfreview.Verify.TrustSpec qualified
 import Dfreview.Verify.VerdictsSpec qualified
 import Dfreview.Verify.WordingSpec qualified
@@ -185,6 +187,7 @@ main = hspec $ do
   Dfreview.Host.QueueSpec.spec
   Dfreview.Host.RunSpec.spec
   Dfreview.HttpSpec.spec
+  Dfreview.Job.AssessSpec.spec
   Dfreview.Job.ChecksSpec.spec
   Dfreview.Job.ManifestSpec.spec
   Dfreview.Job.RequirementsCollectionSpec.spec
@@ -236,6 +239,7 @@ main = hspec $ do
   Dfreview.Types.FindingsSpec.spec
   Dfreview.Verify.Claims.CommonSpec.spec
   Dfreview.Verify.ClaimsSpec.spec
+  Dfreview.Verify.SourcesSpec.spec
   Dfreview.Verify.TrustSpec.spec
   Dfreview.Verify.VerdictsSpec.spec
   Dfreview.Verify.WordingSpec.spec

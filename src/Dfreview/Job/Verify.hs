@@ -8,7 +8,7 @@ module Dfreview.Job.Verify (verifyJob) where
 import Control.Monad (unless)
 import Data.List (find, nub)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isNothing)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
@@ -17,7 +17,7 @@ import Dfreview.Config (ThirdParties, loadHostKeys, loadThirdParties)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..))
 import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, unsignedAllowed, writeResult)
 import Dfreview.Job.Sandbox (planOf)
-import Dfreview.Post.Input (ReviewData (..), buildReviewData, wasRefunded)
+import Dfreview.Post.Input (ReviewData (..), outcomeOf, wasRefunded)
 import Dfreview.Post.Policy (TagPlan (..), allowedLinks, allowedTags, ccComment, checkPublish, chooseTags, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..), recheck)
 import Dfreview.Post.Render (fitComment, renderComment)
@@ -39,7 +39,7 @@ import Dfreview.Types.Writes
   , Reaction (..)
   , StartArtifact (..)
   )
-import Dfreview.Verify.Sources (Facts (..), liveSources)
+import Dfreview.Verify.Sources (Facts (..), keptLogs, liveSources)
 import System.FilePath ((</>))
 
 -- | The comment of one review, checked once more and written as
@@ -60,7 +60,20 @@ verifyJob env allowUnsigned = do
         Just (Right ok) -> (Just ok, Nothing)
         Just (Left why) -> (Nothing, Just why)
         Nothing -> (Nothing, Nothing)
-      review = buildReviewData (reviewRunsPerDay (limitsReview (envLimits env))) start checks evidence investigate assess result note
+  kept <- maybe (pure []) (keptLogs (envDir env) . resultRuns) result
+  let review =
+        ReviewData
+          { reviewStart = start
+          , reviewChecks = checks
+          , reviewEvidence = evidence
+          , reviewInvestigate = investigate
+          , reviewAssess = assess
+          , reviewResult = result
+          , reviewSandboxNote = note
+          , reviewLogs = kept
+          , reviewBoard = outcomeOf (runMode (startRun start)) evidence (isJust (assess >>= assessAssessment))
+          , reviewDailyRuns = reviewRunsPerDay (limitsReview (envLimits env))
+          }
   rechecked <- recheckedOf env review
   let plan = if retrospective review then TagPlan{tagPlanTags = [], tagPlanFresh = [], tagPlanItems = []} else tagsOf review rechecked
       cc = ccComment plan

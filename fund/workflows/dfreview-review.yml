@@ -14,7 +14,7 @@
 # job output. A later job receives that digest in DFREVIEW_DIGEST_<NAME> and
 # reads the file only if the file matches it. This matters because any job
 # can overwrite another job's artifact, but a job can set only its own outputs.
-# The jobs from checks to verify give the digest only if the file was
+# The jobs from checks to publish give the digest only if the file was
 # uploaded, so a job that runs after one of them failed can go on without it.
 #
 # No job has both access to the model and a credential that can write:
@@ -546,7 +546,7 @@ jobs:
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}
       DFREVIEW_DIGEST_FINAL: ${{ needs.verify.outputs.final_sha256 }}
     outputs:
-      publish_sha256: ${{ steps.publish.outputs.publish_sha256 }}
+      publish_sha256: ${{ steps.upload.outcome == 'success' && steps.publish.outputs.publish_sha256 || '' }}
     steps:
       - *nix
       - *build-writer
@@ -579,7 +579,8 @@ jobs:
           DFREVIEW_BOARD_TOKEN: ${{ steps.board.outputs.token }}
           DFREVIEW_APP_SLUG: ${{ vars.DFREVIEW_APP_SLUG }}
         run: dfreview-write publish --dir run
-      - if: ${{ !cancelled() && steps.publish.outputs.publish_sha256 != '' }}
+      - id: upload
+        if: ${{ !cancelled() && steps.publish.outputs.publish_sha256 != '' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: dfreview-publish
