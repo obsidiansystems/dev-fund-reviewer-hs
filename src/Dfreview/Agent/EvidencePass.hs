@@ -3,7 +3,7 @@
 -- the report and the code checks, records claims for the lines it cites
 -- and maps each item with @set_evidence@; the map counts as finished only
 -- when the pass ended by its own @finish@ and no limit stopped it.
-module Dfreview.Agent.EvidencePass (runEvidencePass) where
+module Dfreview.Agent.EvidencePass (runEvidencePass, evidenceTools) where
 
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)

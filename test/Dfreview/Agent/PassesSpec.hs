@@ -3,19 +3,24 @@
 -- every criterion it never reached, and keeps only the claims cited; the
 -- runs pass starts only when a run was asked for or has a record; a
 -- verdict is set as not yet checked, only the runs pass refuses a change
--- that cites no run, and the runs pass's list says why a run never started.
+-- that cites no run, and the runs pass's list says why a run never started;
+-- the evidence pass maps the milestone's criteria and nothing else.
 module Dfreview.Agent.PassesSpec (spec) where
 
-import Data.Aeson (encode, object, (.=))
+import Data.Aeson (Key, Value, encode, object, (.=))
+import Data.Bifunctor (first)
 import Data.ByteString.Lazy qualified as BL
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text.Encoding qualified as TE
+import Dfreview.Agent.EvidencePass (evidenceTools)
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.Passes (finishAssessment, investigateTools, notReached, notRefuted, recordLine, runsFirst, runsTools)
 import Dfreview.Agent.State (AgentState (..), emptyState)
+import Dfreview.Agent.Tools.Common (accepted)
 import Dfreview.Agent.Tools.Verdicts (runsRefusal)
+import Dfreview.Agent.Wire (refusal)
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.Job.Checks (deliveryCheck)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId)
@@ -120,6 +125,12 @@ spec = do
       state <- callSetVerdict runsTools (stateWith standing) (revised [claimId observed])
       fmap verdictVerdict (Map.lookup "D1" (agentVerdicts state)) `shouldBe` Just Met
 
+  describe "set_evidence" $
+    it "refuses an item that is no criterion of the milestone, and names those there are" $ do
+      let mapped item = callEvidenceTool "set_evidence" (stateWith Map.empty) [("item", item), ("status", "none")]
+      mapped "A9" `shouldReturn` [(False, refusal "no criterion A9 among the items to map (D1, A1 and A2)")]
+      mapped "A1" `shouldReturn` [(False, accepted)]
+
 refused :: Maybe Text -> Bool
 refused = \case
   Just _ -> True
@@ -209,6 +220,12 @@ callSetVerdict tools state verdict = case filter ((== "set_verdict") . toolName)
   tool : _ -> fst <$> toolRun tool state (object ["verdict" .= TE.decodeUtf8Lenient (BL.toStrict (encode verdict))])
   [] -> fail "no set_verdict in this pass"
 
+-- | Whether the evidence pass is done after a call of its tool of this
+-- name, and what the tool answered.
+callEvidenceTool :: Text -> AgentState -> [(Key, Text)] -> IO [(Bool, Value)]
+callEvidenceTool name state fields =
+  sequence [first agentFinished <$> toolRun tool state (object [key .= value | (key, value) <- fields]) | tool <- evidenceTools, toolName tool == name]
+
 -- | A pass's state: the criteria and claims above, and these verdicts.
 stateWith :: Map.Map Text ItemVerdict -> AgentState
 stateWith verdicts = (emptyState sources facts False){agentClaims = claims, agentVerdicts = verdicts}
@@ -268,7 +285,7 @@ milestone =
   Milestone.Spec
     { specSource = FromProposal
     , specMilestone = Just "2"
-    , specCriteria = criteria
+    , specCriteria = criteria <> [Criterion "A2" Acceptance "The Tech & Ops Committee accepts each milestone against the criteria above." 3]
     , specNotJudged = []
     , specProposal = Nothing
     , specChampionLines = []

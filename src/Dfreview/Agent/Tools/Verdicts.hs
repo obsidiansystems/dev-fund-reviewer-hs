@@ -2,7 +2,8 @@
 -- the pass that tries to disprove it confirms or revises it. Code refuses
 -- a verdict that the rules do not allow, and says why.
 module Dfreview.Agent.Tools.Verdicts
-  ( runsRefusal
+  ( criteriaOf
+  , runsRefusal
   , setVerdictTool
   , verdictForms
   , confirmVerdictTool
@@ -82,6 +83,7 @@ setVerdictTool inRunsPass =
 checkInPass :: AgentState -> ItemVerdict -> Either Text ()
 checkInPass state = checkVerdict (criteriaOf state) (factsRuns (agentFacts state)) (agentClaims state)
 
+-- | The criteria of the milestone that a pass reviews.
 criteriaOf :: AgentState -> [Criterion]
 criteriaOf state = specCriteria (contextSpec (factsContext (agentFacts state)))
 

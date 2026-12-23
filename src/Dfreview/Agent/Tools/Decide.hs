@@ -21,11 +21,14 @@ import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..), nextRunId, queueRun, setEvidence)
 import Dfreview.Agent.Tools.Common (accepted, jsonField, textField, toolOf)
 import Dfreview.Agent.Tools.Read (pageRefusal)
+import Dfreview.Agent.Tools.Verdicts (criteriaOf)
 import Dfreview.Agent.Wire (failure, refusal)
 import Dfreview.Evidence.Artifacts (judgeMapping)
 import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
+import Dfreview.Text (sentenceList)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..), claimType)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
+import Dfreview.Types.Milestone (Criterion (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
@@ -214,9 +217,11 @@ setEvidenceTool =
         let item = textField input "item"
             claims = T.words (textField input "claims")
             facts = agentFacts state
+            items = map criterionId (criteriaOf state)
          in pure $ case mapStatusOf (textField input "status") of
               Nothing -> (state, failure "unknown status")
               Just status
+                | item `notElem` items -> (state, refusal ("no criterion " <> item <> " among the items to map (" <> sentenceList items <> ")"))
                 | status == MapNone && not (null claims) -> (state, refusal "none cites no claims")
                 | otherwise ->
                     let mapping = Mapping{mappingItem = item, mappingStatus = status, mappingClaims = claims}
