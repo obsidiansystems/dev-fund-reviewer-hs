@@ -169,6 +169,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldSatisfy` all isYes
       steps "The tests:\n\n```\n$ make test\n```" `shouldSatisfy` isYes
 
+    it "finds the commands of .NET, Cabal, CMake and Nix that build or test, but takes none that installs, nor the words of a sentence on a Nix build" $ do
+      map steps ["`dotnet test`", "`cabal build all`", "`cmake --build build`", "`ctest`", "`nix build .#sdk`", "`nix-build`", "`nix run .#test`", "`nix flake check`"] `shouldSatisfy` all isYes
+      map steps ["`dotnet add package Acme.Sdk`", "`cabal install acme`", "The nix build is reproducible."] `shouldBe` replicate 3 (No "No build or test command is given in the report.")
+
     it "takes no words of a sentence for a command" $
       steps "We make test vectors for each case." `shouldBe` No "No build or test command is given in the report."
 

@@ -233,18 +233,20 @@ commandPattern =
         <> "|\\bpython3?\\s+(?:-m\\s+pytest|[\\w/.-]+\\.py)\\b|\\bpytest\\b"
         <> "|\\b(?:mvn|\\./mvnw)\\s+(?:test|verify|package)\\b"
         <> "|\\b(?:gradle|\\./gradlew)\\s+(?:test|build|check)\\b"
+        <> "|\\b(?:dotnet|cabal)\\s+(?:build|test|run)\\b|\\bcmake\\s+--build\\b|\\bctest\\b"
     )
 
 -- | A make or sbt target, a tool that npx runs to build or test, forge
 -- test, a shell script, or docker compose starting the services. Docker
 -- compose counts only where a line of code starts with it, so that a line
 -- naming it many times is read once; "cd app && docker compose up" does
--- not count.
+-- not count. Nix counts where it builds, runs or checks a flake.
 codeCommandPattern :: Regex
 codeCommandPattern =
   regexI
     ( "\\bmake\\s+(?:test|build|check|run|e2e)\\b|\\bsbt\\s+(?:test|run|compile|assembly)\\b"
         <> "|\\bnpx\\s+[\\w@/.-]+\\s+(?:test|build|run|compile)\\b|\\bforge\\s+test\\b|\\./scripts?/[\\w.-]+\\.sh\\b|\\bbash\\s+[\\w/.-]+\\.sh\\b"
+        <> "|\\bnix(?:-build|\\s+(?:build|run|flake\\s+check))\\b"
         <> "|^[ \\t]*(?:\\$[ \\t]*)?docker[- ]compose\\b.*?\\bup\\b"
     )
 
