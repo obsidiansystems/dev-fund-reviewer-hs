@@ -13,7 +13,7 @@ import Dfreview.Agent.Passes (investigatePass)
 import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Artifact (Name (..))
 import Dfreview.Config (loadThirdParties)
-import Dfreview.Job.Env (Env (..), readInput, writeResult)
+import Dfreview.Job.Env (Env (..), passSources, readInput, writeResult)
 import Dfreview.Types.Artifacts
   ( EvidenceArtifact (..)
   , InvestigateArtifact (..)
@@ -21,7 +21,7 @@ import Dfreview.Types.Artifacts
   , addPass
   )
 import Dfreview.Types.Writes (StartArtifact (..))
-import Dfreview.Verify.Sources (Facts (..), liveSources)
+import Dfreview.Verify.Sources (Facts (..))
 import System.FilePath ((</>))
 
 -- | The first model pass: draft verdicts, and the runs the model asks for.
@@ -37,7 +37,7 @@ investigateJob env = do
     Right model -> do
       caps <- capsFor (envLimits env) "investigate"
       facts <- factsOf env checks
-      sources <- liveSources (envGitHub env) (envHttp env) (envDir env) facts
+      sources <- passSources env start facts
       let budget = budgetFor (envLimits env) (startDeadline start) spend
       result <- investigatePass (envRoot env) model budget caps (envDir env </> "investigate.transcript.jsonl") (emptyState sources facts True)
       let state = resultState result

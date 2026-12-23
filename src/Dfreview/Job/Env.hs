@@ -7,6 +7,7 @@ module Dfreview.Job.Env
   , readOptionalInput
   , writeResult
   , pastDeadline
+  , passSources
   , unsignedAllowed
   ) where
 
@@ -18,6 +19,8 @@ import Dfreview.Config (Root, findRoot)
 import Dfreview.Config.Limits (Limits (..), ReadLimits (..), loadLimits)
 import Dfreview.GitHub (GitHub, newGitHub)
 import Dfreview.Http (Http, newHttp)
+import Dfreview.Types.Writes (StartArtifact (..))
+import Dfreview.Verify.Sources (Facts, Sources, liveSources, sourcesAsOf)
 
 data Env = Env
   { envRoot :: Root
@@ -64,6 +67,12 @@ writeResult = writeArtifact . envDir
 -- starts after it.
 pastDeadline :: UTCTime -> IO Bool
 pastDeadline deadline = (> deadline) <$> getCurrentTime
+
+-- | The sources that a model pass of this review reads, as its cutoff
+-- leaves them.
+passSources :: Env -> StartArtifact -> Facts -> IO Sources
+passSources env start facts =
+  sourcesAsOf (startAsOf start) <$> liveSources (envGitHub env) (envHttp env) (envDir env) facts
 
 -- | Whether a job takes a test result that no host key signed: when the run
 -- allows it, and never in GitHub Actions.

@@ -15,7 +15,7 @@ import Dfreview.Agent.Passes (finishAssessment, refutePass, runsPass)
 import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Artifact (Name (..))
 import Dfreview.Config (loadHostKeys, loadThirdParties)
-import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, unsignedAllowed, writeResult)
+import Dfreview.Job.Env (Env (..), passSources, readInput, readOptionalInput, unsignedAllowed, writeResult)
 import Dfreview.Job.Sandbox (planOf)
 import Dfreview.Sandbox.Signing (acceptResult)
 import Dfreview.Types.Artifacts
@@ -31,7 +31,7 @@ import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 import Dfreview.Types.Sandbox (RunRecord (..), SandboxResult (..))
 import Dfreview.Types.Verdict (ItemVerdict (..))
 import Dfreview.Types.Writes (StartArtifact (..))
-import Dfreview.Verify.Sources (Facts (..), liveSources)
+import Dfreview.Verify.Sources (Facts (..))
 import System.FilePath ((</>))
 
 -- | The passes that read the runs and try to disprove each verdict.
@@ -58,7 +58,7 @@ assessJob env allowUnsigned = do
       runsCaps <- capsFor (envLimits env) "runs"
       refuteCaps <- capsFor (envLimits env) "refute"
       facts <- factsOf env checks runs
-      sources <- liveSources (envGitHub env) (envHttp env) (envDir env) facts
+      sources <- passSources env start facts
       let state0 =
             (emptyState sources facts False)
               { agentClaims = Map.fromList [(claimId c, c) | c <- investigateClaims investigate]
