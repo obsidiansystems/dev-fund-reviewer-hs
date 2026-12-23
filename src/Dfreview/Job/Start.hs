@@ -65,20 +65,23 @@ data StartOptions = StartOptions
   -- up to this time.
   }
 
--- | Everything the pure 'startArtifact' needs, read by 'startJob'.
+-- | Everything the decision and the pure 'startArtifact' need, read by
+-- 'startJob'.
 data StartFacts = StartFacts
   { startFactsOptions :: StartOptions
   , startFactsAt :: UTCTime
   , startFactsLocal :: Bool
   -- ^ The run is outside GitHub Actions, so it has no page to link.
   , startFactsReviewMinutes :: Int
+  , startFactsWho :: Who
+  -- ^ Who is who on the issue and the bot's state on it, as the decision
+  -- takes them.
+  , startFactsComments :: [Comment]
+  -- ^ The issue's comments, with the one the dispatch names.
   , startFactsBotComment :: Maybe Comment
-  , startFactsState :: BotState
   , startFactsGrantees :: [Text]
   , startFactsChampions :: [Text]
   , startFactsReviewers :: [Text]
-  , startFactsTeamStaff :: Text -> Bool
-  -- ^ Whether the Fund's lists make a login staff of one of the two teams.
   , startFactsTagging :: Tagging
   , startFactsAreas :: [Text]
   , startFactsBot :: BotInfo
@@ -114,12 +117,12 @@ startJob env options = do
           , startFactsAt = now
           , startFactsLocal = local
           , startFactsReviewMinutes = reviewMinutes (limitsReview (envLimits env))
+          , startFactsWho = factsWho facts
+          , startFactsComments = factsComments facts
           , startFactsBotComment = factsBotComment facts
-          , startFactsState = factsState facts
           , startFactsGrantees = factsGrantees facts
           , startFactsChampions = factsChampions facts
           , startFactsReviewers = factsReviewers facts
-          , startFactsTeamStaff = whoTeamStaff (factsWho facts)
           , startFactsTagging = tagging
           , startFactsAreas = areas
           , startFactsBot = BotInfo{botLogin = botLogin, botCommit = commit, botVersion = toolVersion}
@@ -128,11 +131,9 @@ startJob env options = do
                 then Nothing
                 else Just ("https://github.com/" <> fundRepo <> "/actions/runs/" <> T.pack (show (optRunId options)))
           }
-      comment = startingComment (optActor options) (factsComments facts) (optComment options)
-      decideOn state = redecide (factsWho facts){whoState = state} (optTrigger options) (optActor options) comment (optMode options)
       cap = reviewReviewsPerDay (limitsReview (envLimits env))
   mapM_ (TIO.hPutStrLn stderr) (stateWarning startFacts)
-  artifact <- withinDailyLimits cap decideOn startFacts (readRunsOfDay (envGitHub env) now)
+  artifact <- withinDailyLimits cap startFacts (readRunsOfDay (envGitHub env) now)
   _digest <- writeResult env Artifact.Start artifact
   writeOutput "run" (if startGo artifact then "true" else "false")
   writeOutput "mode" (modeWord (runMode (startRun artifact)))
@@ -141,26 +142,33 @@ startJob env options = do
 
 -- | What the start writes, with a review that would start held to both daily
 -- limits: the grantee's on the issue and the bot's on all issues. It takes
--- the bot's limit, the decision as a function of the issue's state, and the
--- read of GitHub's list of the day's runs. The list is read only for a
--- review that would start: a measurement is held to no limit, and a run
--- outside GitHub Actions has no run history to read. The decision is then
--- made again, since the issue's state may be one rebuilt from the list. When
--- the list cannot be read, no review starts, and a state line that cannot be
--- read stays as it is, since an empty state would count as no runs.
-withinDailyLimits :: Int -> (BotState -> Decision) -> StartFacts -> IO (Either Text [WorkflowRun]) -> IO StartArtifact
-withinDailyLimits cap decideOn facts readRuns = case decideOn (startFactsState facts) of
+-- the bot's limit, the facts, and the read of GitHub's list of the day's
+-- runs. The list is read only for a review that would start: a measurement
+-- is held to no limit, and a run outside GitHub Actions has no run history
+-- to read. The decision is then made again, since the issue's state may be
+-- one rebuilt from the list. When the list cannot be read, no review starts,
+-- and a state line that cannot be read stays as it is, since an empty state
+-- would count as no runs.
+withinDailyLimits :: Int -> StartFacts -> IO (Either Text [WorkflowRun]) -> IO StartArtifact
+withinDailyLimits cap facts readRuns = case decideStart facts of
   Start request
     | not (startFactsLocal facts)
     , requestMode request == Review -> do
         listed <- readRuns
         let before = dispatchedBefore (startFactsAt facts) (optRunId (startFactsOptions facts)) <$> listed
             known = either (const facts) (withRebuiltState facts) before
-        pure . startArtifact known $ case decideOn (startFactsState known) of
+        pure . startArtifact known $ case decideStart known of
           Start _
             | Just why <- capRefusal cap (length <$> before) -> No Refusal{refusalCode = CodeCapped, refusalReason = why, refusalReaction = Nothing}
           decided -> decided
   decided -> pure (startArtifact facts decided)
+
+-- | The start's own decision on the run that the dispatch names.
+decideStart :: StartFacts -> Decision
+decideStart facts = redecide (startFactsWho facts) (optTrigger options) (optActor options) comment (optMode options)
+  where
+    options = startFactsOptions facts
+    comment = startingComment (optActor options) (startFactsComments facts) (optComment options)
 
 -- | The facts with a state rebuilt from the issue's runs among these, when
 -- the bot comment's cannot be read. The comment gets the new state line, so
@@ -170,7 +178,7 @@ withinDailyLimits cap decideOn facts readRuns = case decideOn (startFactsState f
 -- is not told apart from one that was never posted.
 withRebuiltState :: StartFacts -> [WorkflowRun] -> StartFacts
 withRebuiltState facts runs = case unreadComment facts of
-  Just comment -> facts{startFactsState = state, startFactsBotComment = Just (withLine comment)}
+  Just comment -> facts{startFactsWho = (startFactsWho facts){whoState = state}, startFactsBotComment = Just (withLine comment)}
   Nothing -> facts
   where
     state = rebuiltState (optIssue (startFactsOptions facts)) runs
@@ -275,7 +283,7 @@ baseArtifact facts run go reason =
     , startDeadline = addUTCTime (fromIntegral (startFactsReviewMinutes facts) * 60) (startFactsAt facts)
     , startAsOf = optAsOf options
     , startBot = startFactsBot facts
-    , startState = startFactsState facts
+    , startState = whoState (startFactsWho facts)
     , startComment = Nothing
     , startOnFailure = Nothing
     , startReaction = Nothing
@@ -340,12 +348,13 @@ dispatchRunInfo facts =
 startedByStaff :: StartFacts -> Maybe Text -> Maybe Bool
 startedByStaff facts starter
   | null (startFactsReviewers facts) = Nothing
-  | otherwise = Just (maybe False (startFactsTeamStaff facts) starter)
+  | otherwise = Just (maybe False (whoTeamStaff (startFactsWho facts)) starter)
 
 -- | The state with the report authors this run links added to its links.
 linkedState :: StartFacts -> [Text] -> BotState
-linkedState facts links =
-  (startFactsState facts){stateLinked = addLogins links (stateLinked (startFactsState facts))}
+linkedState facts links = state{stateLinked = addLogins links (stateLinked state)}
+  where
+    state = whoState (startFactsWho facts)
 
 -- | Logins added to a list, without case, each once.
 addLogins :: [Text] -> [Text] -> [Text]

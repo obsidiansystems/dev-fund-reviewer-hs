@@ -128,7 +128,6 @@ data Facts = Facts
   , factsComments :: [Comment]
   , factsBotComment :: Maybe Comment
   -- ^ The bot's own comment, whose second line holds the state.
-  , factsState :: BotState
   , factsLists :: FundLists
   , factsSpec :: Spec
   , factsGrantees :: [Text]
@@ -162,7 +161,6 @@ readFactsWithLists gh options lists = do
       , factsIssue = issue
       , factsComments = comments
       , factsBotComment = bot
-      , factsState = state
       , factsLists = lists
       , factsSpec = spec
       , factsGrantees = grantees
