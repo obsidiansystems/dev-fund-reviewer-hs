@@ -4,7 +4,7 @@ module Dfreview.Checks.VersionsSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Checks.Versions (claimedPackages, linkedReleases, neverPublished, promisedPackages, promisedVerdict, unclaimedPromises)
+import Dfreview.Checks.Versions (claimedPackages, linkedReleases, listedPackages, neverPublished, promisedPackages, promisedVerdict, unclaimedPromises)
 import Dfreview.Config.Rules (Rule (..))
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
@@ -17,7 +17,7 @@ spec = do
   describe "claimedPackages" claimedSpec
   describe "neverPublished" $
     it "says what the report wrote of a version npm never had: the version it gives the npm packages it lists, or the package at that version" $
-      map (neverPublished "Two libraries are published to npm (0.4.0), both built on `@acme/base`:\n  - `@acme/core`\n  - `@acme/react`\n\nIt also uses `@acme/tool@1.2.3`.") [(Npm, "@acme/base", "0.4.0"), (Npm, "@acme/tool", "1.2.3")]
+      map (neverPublished (listedPackages "Two libraries are published to npm (0.4.0), both built on `@acme/base`:\n  - `@acme/core`\n  - `@acme/react`\n\nIt also uses `@acme/tool@1.2.3`.")) [(Npm, "@acme/base", "0.4.0"), (Npm, "@acme/tool", "1.2.3")]
         `shouldBe` ["The delivery report gives 0.4.0 for the npm packages it lists, and npm @acme/base@0.4.0 was never published.", "The delivery report names npm @acme/tool@1.2.3, which was never published."]
   describe "promisedPackages" $ do
     it "reads a scoped package and its version from a criterion that names npm" $

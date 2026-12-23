@@ -2,7 +2,7 @@
 -- scoped npm versions the milestone promises. A version has to exist on its
 -- registry and to have been published by the day of the report; a version
 -- published later is a minor finding.
-module Dfreview.Checks.Versions (claimedPackages, linkedReleases, neverPublished, promisedPackages, promisedVerdict, unclaimedPromises, versionChecks) where
+module Dfreview.Checks.Versions (claimedPackages, linkedReleases, listedPackages, neverPublished, promisedPackages, promisedVerdict, unclaimedPromises, versionChecks) where
 
 import Data.Char (isDigit)
 import Data.Containers.ListUtils (nubOrd)
@@ -182,14 +182,15 @@ promisedVerdict rules reportAt released (name, version) = \case
   where
     named = "npm " <> name <> " " <> version
     promised status detail = (check rules "MS-VERSION" status ("promised " <> named) detail){checkUrl = Just (npmPage name <> "?activeTab=versions")}
+    unmet status rest = promised status ("The milestone promises " <> named <> rest)
     daysLate found = diffDays (utctDay (publishedAt found)) (utctDay reportAt)
     onTime found = daysLate found <= 0
     ofPackage tag = maybe (not ("@" `T.isPrefixOf` tag)) (matches tagVersion) (T.stripPrefix name tag)
     verdict published
       | (found : _) <- filter onTime meeting = promised Pass (publishedInTime name found <> ", as the milestone promises.")
-      | any (meets version . T.takeWhileEnd isVersionChar) (filter ofPackage released) = promised Unverified ("The milestone promises " <> named <> ", which npm did not have by the day of the delivery report; the report links a release on GitHub at that version.")
-      | (found : _) <- meeting = (promised Fail ("The milestone promises " <> named <> "; " <> publishedVersion found <> " was published " <> plural (fromInteger (daysLate found)) "day" <> " after the delivery report, when " <> maybe noVersion ("the latest version was " <>) newestAtReport <> ".")){checkSeverity = Minor}
-      | otherwise = (promised Fail ("The milestone promises " <> named <> ", but no such version has been published; on the delivery date " <> latest <> ".")){checkCode = Just Absent}
+      | any (meets version . T.takeWhileEnd isVersionChar) (filter ofPackage released) = unmet Unverified ", which npm did not have by the day of the delivery report; the report links a release on GitHub at that version."
+      | (found : _) <- meeting = (unmet Fail ("; " <> publishedVersion found <> " was published " <> plural (fromInteger (daysLate found)) "day" <> " after the delivery report, when " <> maybe noVersion ("the latest version was " <>) newestAtReport <> ".")){checkSeverity = Minor}
+      | otherwise = (unmet Fail (", but no such version has been published; on the delivery date " <> latest <> ".")){checkCode = Just Absent}
       where
         meeting = sortOn publishedAt (filter (meets version . publishedVersion) published)
         newestAtReport = newest (filter onTime published)
@@ -237,6 +238,7 @@ versionChecks input = do
     reportedAt = contextReportTime context
     report = reportText context
     claimed = claimedPackages report
+    listed = listedPackages report
     released = linkedReleases (map targetRepo (contextTargets context)) report
     promise reportAt (name, version) = promisedVerdict (inputRules input) reportAt released (name, version) <$> versionHistory (inputHttp input) Npm name
     reportDay = day <$> reportedAt
@@ -251,7 +253,7 @@ versionChecks input = do
           "MS-VERSION"
           Fail
           (label ecosystem name version)
-          (neverPublished report (ecosystem, name, version))
+          (neverPublished listed (ecosystem, name, version))
       )
         { checkCode = Just Absent
         , checkUrl = Just (registryUrl ecosystem name version)
@@ -302,11 +304,12 @@ versionChecks input = do
         }
 
 -- | The finding on a claimed version that was never published, given the
--- report's text: the report names the package at that version, or gives
--- that version for the npm packages it lists ('listedPackages').
-neverPublished :: Text -> (Ecosystem, Text, Text) -> Text
-neverPublished text claim@(ecosystem, name, version)
-  | claim `elem` listedPackages text = "The delivery report gives " <> version <> " for the npm packages it lists, and " <> label ecosystem name version <> " was never published."
+-- npm packages the report lists with one version ('listedPackages'): the
+-- report gives that version for the packages it lists, or names the
+-- package at it.
+neverPublished :: [(Ecosystem, Text, Text)] -> (Ecosystem, Text, Text) -> Text
+neverPublished listed claim@(ecosystem, name, version)
+  | claim `elem` listed = "The delivery report gives " <> version <> " for the npm packages it lists, and " <> label ecosystem name version <> " was never published."
   | otherwise = "The delivery report names " <> label ecosystem name version <> ", which was never published."
 
 lookupVersion :: Text -> [Published] -> Maybe Published
