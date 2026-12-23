@@ -32,7 +32,7 @@ import Data.Time (UTCTime, addUTCTime, getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Dfreview.Artifact (inGitHubActions, writeOutput)
 import Dfreview.Artifact qualified as Artifact
-import Dfreview.Config (fundRepo, toolVersion)
+import Dfreview.Config (toolVersion)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..))
 import Dfreview.GitHub (Comment (..))
 import Dfreview.Job.Env (Env (..), writeResult)
@@ -87,7 +87,6 @@ data StartFacts = StartFacts
   , startFactsTagging :: Tagging
   , startFactsAreas :: [Text]
   , startFactsBot :: BotInfo
-  , startFactsRunUrl :: Maybe Text
   }
 
 -- | Read the world, decide the run, and write @start.json@ with its
@@ -128,10 +127,6 @@ startJob env options = do
           , startFactsTagging = tagging
           , startFactsAreas = areas
           , startFactsBot = BotInfo{botLogin = botLogin, botCommit = commit, botVersion = toolVersion}
-          , startFactsRunUrl =
-              if local
-                then Nothing
-                else Just ("https://github.com/" <> fundRepo <> "/actions/runs/" <> T.pack (show (optRunId options)))
           }
       cap = reviewReviewsPerDay (limitsReview (envLimits env))
   mapM_ (TIO.hPutStrLn stderr) (stateWarning startFacts)
@@ -248,7 +243,7 @@ started facts request =
     posting = requestMode request == Review
     oldBody = maybe "" commentBody (startFactsBotComment facts)
     botCommentId = commentId <$> startFactsBotComment facts
-    comment = commentWith counted (statusLine run (startFactsRunUrl facts))
+    comment = commentWith counted (statusLine run)
     onFailure = commentWith (refundRun (optRunId options) counted) failureText
     -- the bot comment with this state and status line, for a run that posts
     commentWith state status

@@ -28,7 +28,7 @@ import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.State (findBotComment, readState)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..))
 import Dfreview.Types.State (BotState)
-import Dfreview.Types.Writes (BoardOutcome, CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..))
+import Dfreview.Types.Writes (BoardOutcome, CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..), reviewWrite, writeLine)
 import Dfreview.Write.Check (checkCc, checkComment, failureTextDue, firstLine, markerFirst, movedOn)
 import Dfreview.Write.GitHub (comment, comments, createComment, editComment, react)
 import System.Environment (lookupEnv)
@@ -209,7 +209,7 @@ publishFinal gh config bot start dir digests record = do
             fail "the run asks for a Status, and DFREVIEW_BOARD_TOKEN was not given; nothing was written"
       target <- resolveBotComment gh bot (finalIssue final) (commentWriteId (finalComment final))
       stillOurs (finalIssue final) start target
-      answer <- tryComment gh (finalIssue final) (finalComment final){commentWriteId = commentId <$> target} "the bot comment"
+      answer <- tryComment gh (finalIssue final) (finalComment final){commentWriteId = commentId <$> target} reviewWrite
       bodyWrite <- case answer of
         Right write -> pure write
         Left err -> case failureTextDue err (liveState (finalIssue final) target) start of
@@ -295,7 +295,7 @@ tryComment gh issue write what = case commentWriteId write of
   Just ident -> fmap (line "edited") <$> editComment gh ident (commentWriteBody write)
   Nothing -> fmap (line "posted") <$> createComment gh issue (commentWriteBody write)
   where
-    line done found = what <> ": " <> done <> " comment " <> T.pack (show (commentId found))
+    line done found = writeLine what (done <> " comment " <> T.pack (show (commentId found)))
 
 -- | Add a reaction, or say in the record why it was not added. A reaction
 -- that fails stops nothing.

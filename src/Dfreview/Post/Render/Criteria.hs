@@ -2,7 +2,7 @@
 -- its verdict, its reason and the sources the verdict cites; then a
 -- heads-up line for a criterion the review checked but did not judge, and
 -- the criteria of the proposal that this milestone is not judged by.
-module Dfreview.Post.Render.Criteria (criteriaSection, verdictWords) where
+module Dfreview.Post.Render.Criteria (criteriaSection, judgedCriteria, verdictWords) where
 
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -20,17 +20,24 @@ import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..), notReached, verdi
 -- | The section, as lines. A criterion with no verdict says the review
 -- did not reach it.
 criteriaSection :: Int -> ReviewData -> Rechecked -> [Text]
-criteriaSection issue review rechecked = ["### Criteria", ""] <> map line criteria <> notJudged
+criteriaSection issue review rechecked = ["### Criteria", ""] <> map (uncurry (criterionTextLine issue rechecked)) (judgedCriteria review rechecked) <> notJudged
   where
-    criteria = specCriteria (contextSpec (checksContext (reviewChecks review)))
-    byItem = Map.fromList [(verdictItem v, v) | v <- recheckedVerdicts rechecked]
-    line criterion = criterionTextLine issue rechecked criterion (Map.lookup (criterionId criterion) byItem)
     notJudged
       | null others = []
       | otherwise =
           ["", "The proposal sets these criteria for another milestone or for the whole grant, so they are not judged here:", ""]
             <> ["- " <> plain 300 other | other <- others]
     others = specNotJudged (contextSpec (checksContext (reviewChecks review)))
+
+-- | The milestone's criteria in the order of its spec, each with the
+-- verdict the review gave it, if it reached it.
+judgedCriteria :: ReviewData -> Rechecked -> [(Criterion, Maybe ItemVerdict)]
+judgedCriteria review rechecked =
+  [ (criterion, Map.lookup (criterionId criterion) byItem)
+  | criterion <- specCriteria (contextSpec (checksContext (reviewChecks review)))
+  ]
+  where
+    byItem = Map.fromList [(verdictItem v, v) | v <- recheckedVerdicts rechecked]
 
 -- | One criterion's line: its id, its label, its text, its verdict, its
 -- reason and the sources its claims name.

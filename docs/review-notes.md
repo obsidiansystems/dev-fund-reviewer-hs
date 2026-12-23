@@ -37,16 +37,16 @@ These are the decisions and changes from the review of December 2026 that a seco
 - **The Daml SDK list** now comes from `sandbox/images.json` (`pinnedDamlSdks`) instead of being assumed.
 - **A plan can now skip a run with a reason** (`plannedSkip`), for example Daml SDK 2. A run with no test command stops after phase 1 and passes if the download worked.
 
-None of this has run in a container. The commands are tested only as text.
+The commands are tested as text. The plans for Python and Go have also run in containers on a test machine.
 
 ## The host commands
 
-`Host.Admin.*` replaces the shell scripts. `EgressSpec` runs `apply`, `remove`, `inputDropUp` and `inputDropDown` against stand-in `iptables` and `docker` scripts, which shows that the chains end up right. Nothing else there has run as root. The parts most worth a careful read are `Daemon.editDaemonJson` (it edits Docker's settings), `Disk` (it mounts and unmounts as root) and `Iptables.inputDrop` (its reading of the filter table is a security judgement).
+`Host.Admin.*` replaces the shell scripts. `EgressSpec` runs `apply`, `remove`, `inputDropUp` and `inputDropDown` against stand-in `iptables` and `docker` scripts, which shows that the chains end up right. The commands of the setup steps, `check`, `reap` and `cleanup all` have run as root on a new machine, without LocalNet. The parts most worth a careful read are `Daemon.editDaemonJson` (it edits Docker's settings), `Disk` (it mounts and unmounts as root) and `Iptables.inputDrop` (its reading of the filter table is a security judgement).
 
 ## Threat model and container log limit
 
 - `container.logMiB` in `config/limits.json` was read but never used. A run's phase log is now cut at that size while it is written (`Sandbox.Docker.runDockerCapped`); other host commands keep the 16 MiB cap.
-- `docs/threat-model.md` was written against the Haskell code and keeps the prototype's numbering, T1 to T30. Where this version does less than the prototype, the attack path says so and `TODO.md` lists the gap: no global daily run cap, a stored model key, a writer built with the whole flake, no limit on unpacked archive size, no check by the host of its own commit, and no rebuild of the state from the run history.
+- `docs/threat-model.md` was written against the Haskell code and keeps the prototype's numbering, T1 to T30. Where this version does less than the prototype, the attack path says so and `TODO.md` lists the gap.
 
 ## Phase A of the parity plan
 
@@ -177,9 +177,9 @@ Known differences that remain:
 
 ## Checked before the first runs with real keys
 
-- **Every GraphQL query and the one mutation are valid against GitHub's published schema.** The seven texts (`AsOf`, `Board.GitHub`, `Gates.Board`, `Gates.Facts`) were taken from the compiled modules and checked with the `graphql` reference library against `schema.docs.graphql`. All seven passed unchanged. None has yet been sent to GitHub, so what the schema does not say (permissions, limits, what a field holds for this board) is still unknown.
+- **Every GraphQL query and the one mutation are valid against GitHub's published schema.** The seven texts (`AsOf`, `Board.GitHub`, `Gates.Board`, `Gates.Facts`) were taken from the compiled modules and checked with the `graphql` reference library against `schema.docs.graphql`. All seven passed unchanged. Those of the gates have since been sent from a test repository, and GitHub answered the one for open pull requests. For the others, what the schema does not say (permissions, limits, what a field holds for this board) is still unknown.
 - **`actionlint` reads the three workflow files without an error**, YAML anchors included. Its one finding was an anchor that nothing used, which is gone. Every command line in the workflows names a subcommand and options that the programs have, and no `${{ }}` expression stands inside a `run:` script.
-- **Not checked:** the REST parsers have still read only one real issue, and `Job.Route` has not read a real event payload.
+- **Not checked:** `Job.Route` has not read a real event payload.
 
 ## Look-alike letters in the bot's sentences (T13)
 
@@ -212,7 +212,7 @@ From the same list the start rebuilds an issue's own run count when the bot comm
 
 ## The test host: its queue survives a restart, and it takes only plans of its own commit (T30)
 
-- **The queue of plans is kept in a file** (`plans/queue.json` in the host's data folder, `Host.Queue.Store`), written whole after every change. It used to be in memory only, so a restart forgot the waiting plans and started the limit of six plans per issue per day from zero. After a restart, a plan that was waiting still waits if the host is at the commit of the bot that made it, and has failed otherwise; a plan that was running has failed with a sentence that says why: its session may be half done, so it is not run again. A queue file that cannot be read stops the service, since an empty queue in its place would reset the day's limits. Finished plans are forgotten after thirty days.
+- **The queue of plans is kept in a file** (`plans/queue.json` in the host's data folder, `Host.Queue.Store`), written whole after every change. It used to be in memory only, so a restart forgot the waiting plans and started the limit of six plans per issue per day from zero. After a restart, a plan that was waiting still waits if the host is at the commit of the bot that made it, and has failed otherwise; a plan that was running has failed with a sentence that says why: its session may be half done, so it is not run again. A queue file that cannot be read stops the service, since an empty queue in its place would reset the day's limits. Finished plans are forgotten after thirty days, and their folders removed, when the service starts and once a day.
 - **The host takes only a plan of the commit it was built from.** A plan carries no commands; the host works them out with its own code. If the host and the bot that made the plan were at different commits, the host could run other commands than the review expects. The plan's `start.json` names the bot's commit, and the plan's token covers that file. The host answers 409 to a plan of another commit, and to every plan when it does not know its own.
 - **Each program now knows its commit.** The start job read the bot's commit from `DFREVIEW_TOOL_COMMIT`, which nothing set, so `start.json` and the review's header named no commit. The Nix build now sets it, in a wrapper around the programs, from the commit the flake is built at. A build of a tree with uncommitted changes names none.
 - The prototype's host ran from a git checkout, and checked that the checkout was clean and at the commit the Fund's workflow file pins. This host is a Nix build, which cannot be edited in place, so the check that is left to make is the one above. It does not read the Fund's workflow file.

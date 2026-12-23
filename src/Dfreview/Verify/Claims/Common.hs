@@ -8,7 +8,11 @@ module Dfreview.Verify.Claims.Common
   , targetOf
   , blobUrl
   , treeUrl
+  , runUrl
   , lineSlice
+  , linesWords
+  , linesAnchor
+  , quotedLines
   , quoteText
   , oneLine
   , standingAt
@@ -58,7 +62,8 @@ verified input trust standing summary quote sources =
 targetOf :: Facts -> Text -> Maybe Target
 targetOf facts repo = find ((== T.toLower repo) . T.toLower . targetRepo) (contextTargets (factsContext facts))
 
--- | GitHub's page of a file at a commit, with a line range when one is cited.
+-- | GitHub's page of a file at a commit, with a line range when one is
+-- cited. GitHub shows the lines of a file it renders only in its plain view.
 blobUrl :: Text -> Text -> Text -> Maybe (Int, Int) -> Text
 blobUrl repo sha path range =
   "https://github.com/"
@@ -67,14 +72,36 @@ blobUrl repo sha path range =
     <> sha
     <> "/"
     <> encoded
-    <> maybe "" (\(from, to) -> "#L" <> T.pack (show from) <> "-L" <> T.pack (show to)) range
+    <> maybe "" (\(from, to) -> plainView <> "#" <> linesAnchor from to) range
   where
+    plainView = if any (`T.isSuffixOf` T.toLower path) renderedEndings then "?plain=1" else ""
     encoded = T.intercalate "/" (map encodePart (T.splitOn "/" path))
     encodePart part = T.replace "#" "%23" (T.replace "?" "%3F" (T.replace " " "%20" part))
+
+-- | The endings, in lower case, of the files GitHub renders as a page, as
+-- its github/markup lists them: Markdown first, then the other formats.
+renderedEndings :: [Text]
+renderedEndings =
+  [".md", ".markdown", ".mdown", ".mdwn", ".mkd", ".mkdn", ".mdx", ".litcoffee"]
+    <> [".rst", ".adoc", ".asciidoc", ".asc", ".org", ".textile", ".rdoc", ".creole", ".mediawiki", ".wiki", ".pod"]
 
 -- | GitHub's page of a folder at a commit.
 treeUrl :: Text -> Text -> Text
 treeUrl repo sha = "https://github.com/" <> repo <> "/tree/" <> sha
+
+-- | GitHub's page of a GitHub Actions run.
+runUrl :: Text -> Int -> Text
+runUrl repo run = "https://github.com/" <> repo <> "/actions/runs/" <> T.pack (show run)
+
+-- | The lines a claim cites, in words.
+linesWords :: Int -> Int -> Text
+linesWords from to
+  | from == to = "line " <> T.pack (show from)
+  | otherwise = "lines " <> T.pack (show from) <> " to " <> T.pack (show to)
+
+-- | The lines a claim cites, as GitHub writes them in an address: @L3-L5@.
+linesAnchor :: Int -> Int -> Text
+linesAnchor from to = "L" <> T.pack (show from) <> "-L" <> T.pack (show to)
 
 -- | Lines @from@ to @to@ of a text, refusing a range that is not there or
 -- is longer than 60 lines.
@@ -92,6 +119,14 @@ quoteText :: Text -> Maybe Text
 quoteText text
   | T.null (T.strip text) = Nothing
   | otherwise = Just (T.take 1500 text)
+
+-- | The words and the quote of a claim on lines @from@ to @to@ of a text,
+-- which has the name a reader knows it by. A range is refused as
+-- 'lineSlice' refuses it.
+quotedLines :: Int -> Int -> Text -> Text -> Either Text (Text, Maybe Text)
+quotedLines from to name text = do
+  sliced <- lineSlice from to text
+  pure (linesWords from to <> " of " <> name, quoteText sliced)
 
 -- | One line, with runs of white space made single spaces.
 oneLine :: Text -> Text

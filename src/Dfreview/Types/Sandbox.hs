@@ -13,6 +13,7 @@ module Dfreview.Types.Sandbox
   , Plan (..)
   , PlannedRun (..)
   , RunRecord (..)
+  , runText
   , LogFile (..)
   , SandboxResult (..)
   , Signature (..)
@@ -24,7 +25,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.Json (enumOptions, recordOptions)
-import Dfreview.Types.Check (Status, TestCounts)
+import Dfreview.Types.Check (Status, TestCounts, testWords)
 import Dfreview.Types.Milestone (Target)
 import GHC.Generics (Generic)
 
@@ -153,6 +154,19 @@ data RunRecord = RunRecord
 
 instance ToJSON RunRecord where toJSON = genericToJSON (recordOptions "record")
 instance FromJSON RunRecord where parseJSON = genericParseJSON (recordOptions "record")
+
+-- | How a run ended, in the comment's words: its exit, whether its time
+-- limit ended it, and its test counts. A run's line and the summary of its
+-- @RUN_RESULT@ claim both use these words.
+runText :: RunRecord -> Text
+runText record = end <> (if recordTimedOut record then ", timed out" else "") <> counts
+  where
+    end = case recordExit record of
+      Just n -> "exit " <> T.pack (show n)
+      Nothing -> "no exit code"
+    counts = case recordTests record of
+      Nothing -> ""
+      Just tests -> ", " <> testWords tests
 
 -- | A log the host kept, by name, with the digest it signed.
 data LogFile = LogFile
