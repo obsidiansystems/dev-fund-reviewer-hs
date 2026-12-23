@@ -11,7 +11,7 @@ import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, fileUrl, unreadRe
 import Dfreview.Checks.Paths (candidatePaths, licenseFile, mayBeServed, pathInFiles)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (codeSpans, ownText)
-import Dfreview.Text (plural, sentenceList)
+import Dfreview.Text (isAre, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 import Dfreview.Verify.Claims.Common (treeUrl)
@@ -67,7 +67,7 @@ pathChecks rules named unresolved trees
             "MS-FILES"
             Fail
             (plural (length missing) "path")
-            (theReportNames missing <> ", which " <> isAre missing <> " not in " <> at <> ".")
+            (theReportNames missing <> ", which " <> isAre (length missing) <> " not in " <> at <> ".")
         )
           { checkCode = Just Absent
           }
@@ -76,7 +76,7 @@ pathChecks rules named unresolved trees
     unreadChecks =
       [ check rules "MS-FILES" Unverified (plural (length notFound) "path" <> " not known") $
           theReportNames notFound
-            <> (if null readable then "" else ", which " <> isAre notFound <> " not in " <> at)
+            <> (if null readable then "" else ", which " <> isAre (length notFound) <> " not in " <> at)
             <> "; the delivered code of "
             <> sentenceList unread
             <> " could not be read."
@@ -89,7 +89,6 @@ pathChecks rules named unresolved trees
       | not (null served)
       ]
     theReportNames paths = "The delivery report names " <> mentioned paths
-    isAre paths = if length paths == 1 then "is" else "are"
 
 deliveredAt :: [(Target, [FilePath])] -> Text
 deliveredAt trees =

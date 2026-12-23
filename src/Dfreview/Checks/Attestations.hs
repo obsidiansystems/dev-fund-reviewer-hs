@@ -25,7 +25,7 @@ import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (Comment (..), GhError (..), Issue (..), Pull (..), describeError, getIssue, getPull, ghGet)
 import Dfreview.Markdown (Link (..), codeBlocks, lineOfLink, links, ownText)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
-import Dfreview.Text (sentenceList)
+import Dfreview.Text (isAre, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 import Dfreview.Workspace (workspaceSearch)
@@ -241,7 +241,7 @@ commitVerdict rules line targets unresolved named runCommits =
         , subject
             <> sentenceList (map (T.take 12) commits)
             <> ", which "
-            <> (if length commits == 1 then "is" else "are")
+            <> isAre (length commits)
             <> " not a delivered commit."
         )
 
