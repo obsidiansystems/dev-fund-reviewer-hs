@@ -36,6 +36,7 @@ spec = describe "usageSentences" $ do
     map usageSentences ["The SDK grew out of a 2025 project and is in use.", "The 2025 partner program has ended.", "The 2024 team wrote the first version.", "The 2025 integration guide is out."]
       `shouldBe` [[], [], [], []]
   it "takes no count of a workspace's projects, as a package manager prints it" $
-    usageSentences "Scope: 2 of 3 workspace projects" `shouldBe` []
+    map usageSentences ["Scope: 2 of 3 workspace projects", "The 3 workspace projects build wallets."]
+      `shouldBe` [[], []]
   it "keeps the line of the sentence" $
     map fst (usageSentences "Intro.\nThe app has 900 users today.") `shouldBe` [2]

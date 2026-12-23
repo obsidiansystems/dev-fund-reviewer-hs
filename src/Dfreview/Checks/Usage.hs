@@ -72,10 +72,10 @@ ratePattern = regexI "\\b\\d[\\d,.]*\\s+\\w+\\s+(?:per|\\/)\\s*(?:second|minute|
 cipPattern :: Regex
 cipPattern = regexI "\\bCIP[- ]?\\d+"
 
--- | The projects of a workspace, as in "3 workspace projects", which a
--- package manager prints.
+-- | A count of a workspace's projects, as in "3 workspace projects", which
+-- a package manager prints.
 workspacePattern :: Regex
-workspacePattern = regexI "\\bworkspace projects\\b"
+workspacePattern = regexI "\\b\\d[\\d,.]*\\s+(?:[A-Za-z-]+\\s+)?workspace projects\\b"
 
 -- | A count of usage: a number, at most two words, and what is counted.
 -- Teams, projects, partners and integrations are counted only in the
