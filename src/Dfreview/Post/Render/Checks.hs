@@ -34,10 +34,10 @@ findingsSection review = heading <> [""] <> failedLines <> folds
     heading = ["### " <> counted findingsTitle failed]
     failedLines
       | null failed = [if null unverified then "No failed checks." else "No findings.", ""]
-      | otherwise = concatMap group [Blocker, Major, Minor, Info] <> [""]
+      | otherwise = concatMap group [Blocker, Major, Minor, Info]
     group severity = case [c | c <- failed, checkSeverity c == severity] of
       [] -> []
-      group' -> ["**" <> severityWord severity <> "**", ""] <> map line group'
+      group' -> ["**" <> severityWord severity <> "**", ""] <> map line group' <> [""]
     (guessed, unfinished) = partition checkAtGuess unverified
     folds = fold guessed <> fold unfinished <> fold passed
     fold [] = []

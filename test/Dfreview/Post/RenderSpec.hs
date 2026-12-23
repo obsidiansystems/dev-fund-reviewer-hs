@@ -450,6 +450,11 @@ spec = do
       guessedBody `shouldSatisfy` T.isInfixOf "<details><summary>Checks that did not pass at the commit the bot took as delivered (1)</summary>"
       guessedBody `shouldSatisfy` T.isInfixOf "not passing: build. MS-CI, a tool rule\n\n</details>\n\n<details><summary>Checks that could not finish (1)</summary>"
 
+    it "ends each group of findings with a blank line, which keeps the next group's heading out of the list above it" $ do
+      let finding severity repo = (check Map.empty "MS-REF" Fail repo (repo <> " has no tag v1")){checkSeverity = severity}
+          foundBody = renderComment ((review Open verdicts){reviewChecks = (checks Open){checksChecks = [finding Minor "acme/cli", finding Major "acme/sdk"]}}) (rechecked verdicts)
+      foundBody `shouldSatisfy` T.isInfixOf " acme/sdk has no tag v1. MS-REF, a tool rule\n\n**Minor**\n\n- `"
+
     it "escapes hostile text but keeps a backquoted span as code" $ do
       let hostile = "@someone #12 <img> [link](https://evil.example)"
           hostileCriterion = criterion "A1" hostile
