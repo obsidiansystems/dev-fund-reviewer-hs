@@ -17,7 +17,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, fileUrl, reportText, unreadRepos)
 import Dfreview.Checks.Paths (containerFile, isCodePath, isReadme, testPath)
-import Dfreview.Checks.TestReads (envNames, projectNames, testSkips, testsVerdict)
+import Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, testSkips, testsVerdict)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
 import Dfreview.Regex (Regex, allCaptures, literal, matches, regex, regexI)
@@ -264,7 +264,7 @@ nameChecks input = do
           envReads <- concat <$> mapM (fmap (maybe [] (projectNames . envNames)) . readPath) code
           pure (unreadVerdict rules target (Readme path text) envReads settings)
         _ -> pure (namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings])
-      let needed (name, _, _) = undocumented (Just report : map snd (maybeToList readme)) (unheld settings <> unheld hits) name
+      let needed = undocumented (Just report : map snd (maybeToList readme)) (unheld settings <> unheld hits) . skipName
       pure (readmeChecks <> testsVerdict rules target (filter needed skips), [(name, (\path -> T.pack path <> " of " <> repo) <$> found) | (name, found) <- hits])
 
 -- | Each name with the first of the files that holds it as a whole word,

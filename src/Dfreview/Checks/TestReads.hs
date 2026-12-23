@@ -4,7 +4,7 @@
 -- Rust, Go, Python and JavaScript or TypeScript, the lines of each by
 -- indentation, and its statements by the lines at its body's first
 -- indentation. Nothing is parsed.
-module Dfreview.Checks.TestReads (envNames, projectNames, skippingTests, testSkips, testsVerdict) where
+module Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, skippingTests, testSkips, testsVerdict) where
 
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.List (isSuffixOf)
@@ -34,26 +34,46 @@ data Unit = Unit
   , unitEnd :: Int
   }
 
--- | Each name a test of these files skips or stops early without, with the
--- file and the line that read it and the test.
-testSkips :: (FilePath -> IO (Maybe Text)) -> [FilePath] -> IO [(Text, (FilePath, Int), Text)]
+-- | A line of a file.
+data Line = Line
+  { lineAt :: Int
+  -- ^ Its number, counted from 0.
+  , lineIndent :: Int
+  , lineText :: Text
+  -- ^ Its text without the blanks around it.
+  }
+
+-- | A name that a test skips or stops early without.
+data Skip = Skip
+  { skipName :: Text
+  -- ^ The environment variable.
+  , skipPath :: FilePath
+  -- ^ The file of the test.
+  , skipLine :: Int
+  -- ^ The line that reads the name, counted from 1.
+  , skipTest :: Text
+  -- ^ The test's name.
+  }
+  deriving stock (Eq, Show)
+
+-- | Each name a test of these files skips or stops early without.
+testSkips :: (FilePath -> IO (Maybe Text)) -> [FilePath] -> IO [Skip]
 testSkips readPath paths = concat <$> mapM inFile (filter (isJust . languageOf) paths)
   where
-    inFile path = maybe [] (\text -> [(name, (path, line), test) | (name, line, test) <- skippingTests path text]) <$> readPath path
+    inFile path = maybe [] (skippingTests path) <$> readPath path
 
 -- | The check of the names a delivered repository's tests skip or stop
--- early without, given those the docs do not give, each with the file and
--- the line that read it and the test, and the first of those lines as its
--- address. The detail names the tests where it fits in what the comment
--- shows of it (a fold, for a check at a guessed commit); otherwise it
--- counts them by file, and where that does not fit either, in all.
-testsVerdict :: Rules -> Target -> [(Text, (FilePath, Int), Text)] -> [Check]
+-- early without, given those the docs do not give, with the line of the
+-- first read as its address. The detail names the tests where it fits in
+-- what the comment shows of it (a fold, for a check at a guessed commit);
+-- otherwise it counts them by file, and where that does not fit either, in
+-- all.
+testsVerdict :: Rules -> Target -> [Skip] -> [Check]
 testsVerdict rules target skips =
-  [(check rules "MS-NAMES" Fail (targetRepo target <> ": environment its tests read") detail){checkUrl = Just (fileUrl target path (Just line))} | (path, line) <- take 1 places]
+  [(check rules "MS-NAMES" Fail (targetRepo target <> ": environment its tests read") detail){checkUrl = Just (fileUrl target (skipPath skip) (Just (skipLine skip)))} | skip <- take 1 skips]
   where
-    (needed, places, skipping) = unzip3 skips
-    names = nubOrd needed
-    tests = nubOrd (zip (map fst places) skipping)
+    names = nubOrd (map skipName skips)
+    tests = nubOrd [(skipPath skip, skipTest skip) | skip <- skips]
     several = length names > 1
     them = if several then "them" else "it"
     shown = if targetGuessed target then foldedDetail else findingDetail
@@ -61,9 +81,9 @@ testsVerdict rules target skips =
     byFile named = T.intercalate "; " (map (testsOf named) names) <> notGiven
     inAll = sentenceList names <> (if several then " are" else " is") <> " needed by " <> plural (length tests) "test" <> " in " <> plural (length (nubOrd (map fst tests))) "file" <> notGiven
     notGiven = ", and neither the README nor the delivery report names " <> them <> ". Without " <> them <> (if length tests == 1 then " the test skips or stops early, so a reader who follows those docs does not run it." else " they skip or stop early, so a reader who follows those docs does not run them.")
-    testsOf named name = name <> " is needed by " <> T.intercalate " and " [plural (length found) "test" <> " of " <> T.pack path <> (if named then " (" <> T.intercalate ", " found <> ")" else "") | path <- nubOrd (map fst needing), let found = [test | (path', test) <- needing, path' == path]]
+    testsOf named name = name <> " is needed by " <> T.intercalate " and " [plural (length found) "test" <> " of " <> T.pack path <> (if named then " (" <> T.intercalate ", " found <> ")" else "") | path <- nubOrd (map skipPath needing), let found = [skipTest skip | skip <- needing, skipPath skip == path]]
       where
-        needing = [(path, test) | (other, (path, _), test) <- skips, other == name]
+        needing = [skip | skip <- skips, skipName skip == name]
 
 -- | The language of a file whose tests are read: Rust, JavaScript or
 -- TypeScript, a Go test file, or a Python file of tests.
@@ -79,40 +99,48 @@ languageOf path
 scriptEndings :: [FilePath]
 scriptEndings = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]
 
--- | Each name a test of a file skips or stops early without, with the line
--- of the first such read and the test's name: the test reads the name, and
--- a line of the read's statement or the next returns with nothing or
--- skips. Names a toolchain or a CI service sets or reads by itself are
--- left out.
-skippingTests :: FilePath -> Text -> [(Text, Int, Text)]
+-- | Each name a test of a file skips or stops early without, at the first
+-- such read in the test: the test reads the name, and a line of the read's
+-- statement or the next returns with nothing or skips. Names a toolchain
+-- or a CI service sets or reads by itself are left out, and a file of
+-- another language gives none.
+skippingTests :: FilePath -> Text -> [Skip]
 skippingTests path text = case languageOf path of
   Just language
-    | matches envRead text -> skippingIn language (zip [0 ..] (rowsOf text))
+    | matches envRead text -> skippingIn language path (linesIn text)
   _ -> []
 
--- | 'skippingTests' for the lines of a file of a language, each with its
--- number, counted from 0.
-skippingIn :: Language -> [(Int, (Int, Text))] -> [(Text, Int, Text)]
-skippingIn language indexed = nubOrdOn (\(name, _, test) -> (name, test)) [(name, k + 1, unitName test) | (k, name) <- envReads, Just test <- [within k], stops test k]
+-- | 'skippingTests' for the lines of a file of a language.
+skippingIn :: Language -> FilePath -> [Line] -> [Skip]
+skippingIn language path rows =
+  nubOrdOn
+    (\skip -> (skipName skip, skipTest skip))
+    [ Skip{skipName = name, skipPath = path, skipLine = k + 1, skipTest = unitName test}
+    | Line{lineAt = k, lineText = body} <- codeLines language rows
+    , name <- projectNames (envNames body)
+    , Just test <- [within k]
+    , holds (statements language rows test) stopping k
+    ]
   where
-    found = units language (map snd indexed)
+    found = units language rows
     within k = listToMaybe (reverse [unit | unit <- found, unitTest unit, unitFrom unit <= k, k < unitEnd unit])
-    stops test = holds (statements language indexed test) stopping
     stopping body = matches bareReturn body || matches skipCall body
-    envReads = [(k, name) | (k, body) <- codeLines language indexed, name <- projectNames (envNames body)]
 
--- | Each line's indentation, and its text without the blanks around it.
-rowsOf :: Text -> [(Int, Text)]
-rowsOf text = [(T.length (T.takeWhile (`elem` (" \t" :: String)) line), T.strip line) | line <- T.splitOn "\n" text]
+-- | The lines of a text.
+linesIn :: Text -> [Line]
+linesIn text =
+  [ Line{lineAt = k, lineIndent = T.length (T.takeWhile (`elem` (" \t" :: String)) line), lineText = T.strip line}
+  | (k, line) <- zip [0 ..] (T.splitOn "\n" text)
+  ]
 
 -- | The functions of a file, top to bottom. Marks wait for the function
 -- below them and go on over deeper lines; a function goes on to the first
 -- line as shallow as its head that does not go on with the line above.
-units :: Language -> [(Int, Text)] -> [Unit]
-units language rows = go Nothing (zip [0 ..] rows)
+units :: Language -> [Line] -> [Unit]
+units language = go Nothing
   where
     go _ [] = []
-    go marks ((k, (indent, body)) : rest)
+    go marks (Line{lineAt = k, lineIndent = indent, lineText = body} : rest)
       | goesOn language body = go marks rest
       | isMark language body = go (Just (from, col, marked || testMark body)) rest
       | Just (name, isTest) <- headOf language marked body = Unit{unitName = name, unitTest = isTest, unitFrom = from, unitHead = k, unitEnd = k + 1 + length (takeWhile (inside indent) rest)} : go Nothing rest
@@ -120,7 +148,7 @@ units language rows = go Nothing (zip [0 ..] rows)
       | otherwise = go Nothing rest
       where
         (from, col, marked) = fromMaybe (k, indent, False) marks
-    inside indent (_, (depth, body)) = goesOn language body || depth > indent
+    inside indent line = goesOn language (lineText line) || lineIndent line > indent
     testMark body = language == Rust && matches testAttribute body
 
 -- | The function a line starts, given whether the marks above it hold a
@@ -139,28 +167,28 @@ headOf language marked body = case language of
 -- statement of its body: a statement starts at a line no deeper than the
 -- body's first, and goes on over deeper lines and those that close a
 -- bracket.
-statements :: Language -> [(Int, (Int, Text))] -> Unit -> [[(Int, Text)]]
-statements language indexed unit = parted (drop 1 bounds) (codeLines language inUnit)
+statements :: Language -> [Line] -> Unit -> [[Line]]
+statements language rows unit = parted (drop 1 bounds) (codeLines language inUnit)
   where
-    inUnit = take (unitEnd unit - unitFrom unit) (drop (unitFrom unit) indexed)
-    bodyRows = [(k, indent) | (k, (indent, body)) <- inUnit, k > unitHead unit, not (goesOn language body)]
+    inUnit = take (unitEnd unit - unitFrom unit) (drop (unitFrom unit) rows)
+    bodyRows = [line | line <- inUnit, lineAt line > unitHead unit, not (goesOn language (lineText line))]
     starts = case bodyRows of
-      ((_, col) : _) -> [k | (k, indent) <- bodyRows, indent <= col]
+      first : _ -> [lineAt line | line <- bodyRows, lineIndent line <= lineIndent first]
       [] -> []
     bounds = unitFrom unit : starts <> [unitEnd unit]
-    parted (next : more) rows = now : parted more later
+    parted (next : more) left = now : parted more later
       where
-        (now, later) = span ((< next) . fst) rows
+        (now, later) = span ((< next) . lineAt) left
     parted [] _ = []
 
 -- | Whether the statement of line k, or the next, holds a line that stops
 -- the function, given its statements.
-holds :: [[(Int, Text)]] -> (Text -> Bool) -> Int -> Bool
-holds parts stopping k = any (any (stopping . snd)) (take 2 (dropWhile (notElem k . map fst) parts))
+holds :: [[Line]] -> (Text -> Bool) -> Int -> Bool
+holds parts stopping k = any (any (stopping . lineText)) (take 2 (dropWhile (notElem k . map lineAt) parts))
 
--- | The lines but for the comments, each with its number.
-codeLines :: Language -> [(Int, (Int, Text))] -> [(Int, Text)]
-codeLines language rows = [(k, body) | (k, (_, body)) <- rows, not (comment language body)]
+-- | The lines but for the comments.
+codeLines :: Language -> [Line] -> [Line]
+codeLines language = filter (not . comment language . lineText)
 
 -- | A comment line.
 comment :: Language -> Text -> Bool
