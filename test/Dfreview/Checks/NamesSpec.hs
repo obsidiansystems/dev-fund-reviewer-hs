@@ -18,13 +18,14 @@ import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), ReportComment (..), SpecSource (..), Target (..))
 import Dfreview.Types.Milestone qualified as M
 import Dfreview.Workspace (localWorkspace)
+import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
 spec = do
-  describe "nameChecks" $
+  describe "nameChecks" $ do
     it "checks the README's settings, the report's and those a test skips without, and only the report's where the README could not be read" $ do
       let readBy = "The delivery report's settings are read by the code: LEDGER_URL in config.ts of acme/sdk."
       checksWith "Set `LEDGER_URL`.\n" "LEDGER_URL"
@@ -45,6 +46,17 @@ spec = do
         `shouldReturn` [ (Pass, "The README's settings are read by the code: LEDGER_URL in config.ts.")
                        , (Fail, "The delivery report tells users to set TEST_PARTY, which the delivered code does not name.")
                        ]
+      checksWith "Set `LEDGER_URL`.\n" "CANTON_TEST_PARTY"
+        `shouldReturn` [ (Pass, "The README's settings are read by the code: LEDGER_URL in config.ts.")
+                       , (Pass, "The delivery report's settings are read by the code: CANTON_TEST_PARTY in pay.test.ts of acme/sdk.")
+                       ]
+    it "looks for the report's settings in every delivered repository, and for the names the tests need also in one without a README" $
+      checksOf [(sdk, [payTest]), (sdk{targetRepo = "acme/cli"}, [configFile])] "LEDGER_URL"
+        `shouldReturn` [ (Fail, "CANTON_TEST_PARTY is needed by 1 test of pay.test.ts (pays), and neither the README nor the delivery report names it. Without it the test skips or stops early, so a reader who follows those docs does not run it.")
+                       , (Pass, "The delivery report's settings are read by the code: LEDGER_URL in config.ts of acme/cli.")
+                       ]
+    it "leaves out a name the report sets for a toolchain" $
+      checksOf [(sdk, [configFile])] "CARGO_TARGET_DIR" `shouldReturn` []
   describe "settingNames" settingNamesSpec
   describe "assignedNames" $
     it "reads from a delivery report only the names it gives a value, not a constant it names in a code span" $
@@ -62,6 +74,10 @@ spec = do
     it "names a source file that holds a name before a workflow that holds it in a comment" $
       firstReads sdkFiles ["CANTON_TEST_ENDPOINT"]
         `shouldBe` [("CANTON_TEST_ENDPOINT", Just "crates/canton-admin/tests/live.rs")]
+
+    it "names a test that reads a name before a compose file that sets it" $
+      firstReads [("docker-compose.yml", "      LEDGER_URL: http://ledger:5011\n"), ("test/live.test.ts", "const url = process.env.LEDGER_URL;\n")] ["LEDGER_URL"]
+        `shouldBe` [("LEDGER_URL", Just "test/live.test.ts")]
 
     it "passes over a file that writes a name short beside a read of its longer form, as a skip message does, for a later file that holds it" $
       firstReads shortFiles ["CLIENT_ID", "PARTY"]
@@ -150,9 +166,17 @@ spec = do
 -- reads a setting, a test that skips without another and a file that is no
 -- text, whose report gives this setting a value.
 checksWith :: Text -> Text -> IO [(Status, Text)]
-checksWith readmeWords asked = withSystemTempDirectory "dfreview-names" $ \dir -> do
-  forM_ files $ \(path, text) -> TIO.writeFile (dir </> path) text
-  workspace <- localWorkspace dir [(targetRepo sdk, dir)]
+checksWith readmeWords = checksOf [(sdk, [("README.md", readmeWords), configFile, ("logo.ts", "\0"), payTest])]
+
+-- | What 'nameChecks' says of these repositories, each with its files,
+-- whose report gives this setting a value.
+checksOf :: [(Target, [(FilePath, Text)])] -> Text -> IO [(Status, Text)]
+checksOf delivered asked = withSystemTempDirectory "dfreview-names" $ \dir -> do
+  let folderOf target = dir </> T.unpack (targetRepo target)
+  forM_ delivered $ \(target, files) -> do
+    createDirectoryIfMissing True (folderOf target)
+    forM_ files $ \(path, text) -> TIO.writeFile (folderOf target </> path) text
+  workspace <- localWorkspace dir [(targetRepo target, folderOf target) | (target, _) <- delivered]
   gitHub <- newGitHub
   http <- newHttp 0
   checks <-
@@ -162,25 +186,27 @@ checksWith readmeWords asked = withSystemTempDirectory "dfreview-names" $ \dir -
         , inputLimits = ReadLimits{readLinksPerReport = 0, readReposPerReport = 0, readBodyBytes = 0}
         , inputGitHub = gitHub
         , inputHttp = http
-        , inputContext = Context{contextIssue = issue, contextSpec = milestone, contextDelivery = [comment asked], contextLater = [], contextTargets = [sdk]}
+        , inputContext = Context{contextIssue = issue, contextSpec = milestone, contextDelivery = [comment asked], contextLater = [], contextTargets = map fst delivered}
         , inputWorkspace = workspace
         , inputGrantees = []
         , inputUnresolved = []
         }
   pure [(checkStatus c, checkDetail c) | c <- checks]
   where
-    files =
-      [ ("README.md", readmeWords)
-      , ("config.ts", "export const url = process.env.LEDGER_URL;\n")
-      , ("logo.ts", "\0")
-      , ("pay.test.ts", "test('pays', () => {\n  if (!process.env.CANTON_TEST_PARTY) return;\n});\n")
-      ]
     issue = IssueRef{issueRefNumber = 7, issueRefTitle = "Milestone 1", issueRefUrl = "", issueRefState = Open, issueRefBody = ""}
     milestone = M.Spec{M.specSource = FromProposal, M.specMilestone = Nothing, M.specCriteria = [], M.specNotJudged = [], M.specProposal = Nothing, M.specChampionLines = [], M.specOrganization = Nothing, M.specNotes = []}
 
 -- | A comment of the delivery report that gives this setting a value.
 comment :: Text -> ReportComment
 comment name = ReportComment{reportId = 1, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "#" <> name, reportBody = "Set `" <> name <> "=...`."}
+
+-- | A source file that reads a setting.
+configFile :: (FilePath, Text)
+configFile = ("config.ts", "export const url = process.env.LEDGER_URL;\n")
+
+-- | A test that skips without a setting.
+payTest :: (FilePath, Text)
+payTest = ("pay.test.ts", "test('pays', () => {\n  if (!process.env.CANTON_TEST_PARTY) return;\n});\n")
 
 sdk :: Target
 sdk = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
@@ -212,6 +238,9 @@ settingNamesSpec = do
   it "does not read a single word in capitals at a list's end or beside one setting name" $
     settingNames "Set `CANTON_TEST_ENDPOINT` / `PARTY`, and `DEBUG`, `LEDGER_URL`.\n"
       `shouldBe` ["CANTON_TEST_ENDPOINT", "LEDGER_URL"]
+  it "reads a single word in capitals that a list parted by commas gives between two setting names" $
+    settingNames "Set `LEDGER_URL`, `PARTY`, `LEDGER_TOKEN` and run the suite.\n"
+      `shouldBe` ["LEDGER_URL", "PARTY", "LEDGER_TOKEN"]
   it "reads names that stand alone in code spans, and a single word a list gives between two of them, as the README of a Rust SDK lists them" $
     settingNames "- **Live integration tests** run against a participant node when `CANTON_TEST_ENDPOINT` (and, for authenticated tests, `CANTON_TEST_TOKEN_URL` / `CLIENT_ID` / `CLIENT_SECRET` / `PARTY` / `LICENSING_PKG`; for admin, `CANTON_TEST_ADMIN_ENDPOINT` / `ADMIN_CLIENT_ID` / `ADMIN_CLIENT_SECRET`) are set; otherwise they skip.\n"
       `shouldBe` ["CANTON_TEST_ENDPOINT", "CANTON_TEST_TOKEN_URL", "CLIENT_ID", "CLIENT_SECRET", "PARTY", "LICENSING_PKG", "CANTON_TEST_ADMIN_ENDPOINT", "ADMIN_CLIENT_ID", "ADMIN_CLIENT_SECRET"]
