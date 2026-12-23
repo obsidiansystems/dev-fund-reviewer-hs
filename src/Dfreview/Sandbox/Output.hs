@@ -17,6 +17,7 @@ module Dfreview.Sandbox.Output
   , notStarted
   ) where
 
+import Control.Monad (guard)
 import Data.Char (digitToInt, isSpace)
 import Data.List (find)
 import Data.Text (Text)
@@ -223,9 +224,10 @@ notStarted
   -> Text
   -- ^ What the docker command printed.
   -> Maybe Text
-notStarted exit startedAt logText
-  | maybe False (`elem` startFailures) exit && maybe (exit == Just 125) (T.isPrefixOf "0001-01-01") startedAt = Just ("docker could not start its container: " <> dockerError logText)
-  | otherwise = Nothing
+notStarted exit startedAt logText = do
+  code <- exit
+  guard (code `elem` startFailures && maybe (code == 125) (T.isPrefixOf "0001-01-01") startedAt)
+  pure ("docker could not start its container: " <> dockerError logText)
 
 -- | The words of a fetch that failed: what the run could not do, or that
 -- the delivered code did not compile, since Maven, Gradle and sbt compile
