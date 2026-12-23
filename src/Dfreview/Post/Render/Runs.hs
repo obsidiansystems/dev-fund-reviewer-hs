@@ -13,6 +13,7 @@ import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), SandboxResult (..), networkWords, runText)
 import Dfreview.Types.Writes (StartArtifact (..))
+import Dfreview.Verify.Claims.Common (runUrl)
 
 -- | The section, as lines. A review with no runs has no section.
 runsSection :: Int -> ReviewData -> [Text]
@@ -79,7 +80,7 @@ logWords review logFile =
 runPage :: RunInfo -> Maybe Text
 runPage run
   | runLocal run = Nothing
-  | otherwise = Just ("https://github.com/" <> fundRepo <> "/actions/runs/" <> T.pack (show (runId run)))
+  | otherwise = Just (runUrl fundRepo (runId run))
 
 -- | The review's own run as the comment links it: its number, with its
 -- page.
