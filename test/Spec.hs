@@ -57,12 +57,14 @@ import Dfreview.Host.OidcSpec qualified
 import Dfreview.Host.PlanSpec qualified
 import Dfreview.Host.Queue.StoreSpec qualified
 import Dfreview.Host.QueueSpec qualified
+import Dfreview.HttpSpec qualified
 import Dfreview.Job.AssessSpec qualified
 import Dfreview.Job.ChecksSpec qualified
 import Dfreview.Job.ManifestSpec qualified
 import Dfreview.Job.RequirementsCollectionSpec qualified
 import Dfreview.Job.RouteSpec qualified
 import Dfreview.Job.StartSpec qualified
+import Dfreview.JsonSpec qualified
 import Dfreview.KindSpec qualified
 import Dfreview.MarkdownSpec qualified
 import Dfreview.Marks.IssueSpec qualified
@@ -87,6 +89,7 @@ import Dfreview.Sandbox.Output.CountsSpec qualified
 import Dfreview.Sandbox.OutputSpec qualified
 import Dfreview.Sandbox.PlanSpec qualified
 import Dfreview.Sandbox.ProxySpec qualified
+import Dfreview.Sandbox.SessionSpec qualified
 import Dfreview.Sandbox.SigningSpec qualified
 import Dfreview.Sandbox.TemplatesSpec qualified
 import Dfreview.Spec.CriteriaSpec qualified
@@ -172,12 +175,14 @@ main = hspec $ do
   Dfreview.Host.PlanSpec.spec
   Dfreview.Host.Queue.StoreSpec.spec
   Dfreview.Host.QueueSpec.spec
+  Dfreview.HttpSpec.spec
   Dfreview.Job.AssessSpec.spec
   Dfreview.Job.ChecksSpec.spec
   Dfreview.Job.ManifestSpec.spec
   Dfreview.Job.RequirementsCollectionSpec.spec
   Dfreview.Job.RouteSpec.spec
   Dfreview.Job.StartSpec.spec
+  Dfreview.JsonSpec.spec
   Dfreview.KindSpec.spec
   Dfreview.MarkdownSpec.spec
   Dfreview.Marks.IssueSpec.spec
@@ -202,6 +207,7 @@ main = hspec $ do
   Dfreview.Sandbox.OutputSpec.spec
   Dfreview.Sandbox.PlanSpec.spec
   Dfreview.Sandbox.ProxySpec.spec
+  Dfreview.Sandbox.SessionSpec.spec
   Dfreview.Sandbox.SigningSpec.spec
   Dfreview.Sandbox.TemplatesSpec.spec
   Dfreview.Spec.CriteriaSpec.spec

@@ -87,14 +87,14 @@ quality :: Regex
 quality = regexI "\\b(robust|comprehensive|solid|well[- ]structured|high[- ]quality|production[- ]ready|seamless(?:ly)?|impressive|likely|excellent|great|thorough(?:ly)?)\\b"
 
 -- | A decision word in a frame that advises: after "can", "could", "may",
--- "must", "shall", "should" or "will", also with "not" or "n't", or after
--- "ought to", "need to", "has to", "had better" or "ready to". Not after
--- "would" or "might", which only guess at what could happen, nor after
--- "had to", a need that is past.
+-- "must", "shall", "should", "will" or "ought to", also with "not" or
+-- "n't", or after "need to", "has to", "have to", "had better" or
+-- "ready to". Not after "would" or "might", which only guess at what
+-- could happen, nor after "had to", a need that is past.
 advice :: Regex
 advice =
   regexI
-    ( "\\b(?:can|cannot|could|may|must|shall|should|will|ought to|needs? to|ha(?:s|ve) to|had better|ready to|(?:ca|could|may|must|sha|should|wo)n['’]t)\\b"
+    ( "\\b(?:can|cannot|could|may|must|shall|should|will|ought(?: not|n['’]t)? to|needs? to|ha(?:s|ve) to|had better|ready to|(?:ca|could|may|must|sha|should|wo)n['’]t)\\b"
         <> "(?:\\s+\\w+){0,3}?\\s+"
         <> decisionWord
     )

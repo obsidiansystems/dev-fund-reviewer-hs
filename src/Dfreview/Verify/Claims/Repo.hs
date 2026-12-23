@@ -105,7 +105,7 @@ verifyName sources facts input repo name present
                     )
                 )
           else case hits of
-            first : _ -> pure (Left (name <> " is in " <> where_ <> " at " <> T.pack (hitPath first) <> ":" <> T.pack (show (hitLine first)) <> ", so present must be true"))
+            first : _ -> pure (Left (name <> " is in " <> where_ <> " at " <> T.pack (hitPath first) <> ":" <> T.pack (show (hitLine first)) <> ", so it is not absent; present true needs it as a whole word"))
             [] ->
               pure
                 ( Right

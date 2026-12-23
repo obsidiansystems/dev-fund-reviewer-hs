@@ -28,7 +28,7 @@ start :: StartArtifact
 start =
   StartArtifact
     { startIssue = 1
-    , startRun = RunInfo 7 1 time ByManual Review Nothing False False Nothing False
+    , startRun = RunInfo 7 1 time ByManual Review Nothing (Just False) False False Nothing False
     , startGo = True
     , startReason = ""
     , startDeadline = time

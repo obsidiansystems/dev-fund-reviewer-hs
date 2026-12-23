@@ -99,6 +99,9 @@ spec = do
       claimSources claim `shouldBe` map blobAt [1 .. 3]
     it "refuses a present name that is only part of another word" $ do
       refused =<< verifyClaim sources facts (NameAtRef "acme/widget" "idget" True)
+    it "refuses an absence of such a name without asking for present true, which needs a whole word" $ do
+      verifyClaim sources facts (NameAtRef "acme/widget" "idget" False)
+        `shouldReturn` Left "idget is in acme/widget@aaaaaaaaaaaa at src/main.rs:2, so it is not absent; present true needs it as a whole word"
     it "accepts a name that occurs nowhere, as the bot's search of the tree it names" $ do
       claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "Missing" False)
       claimStanding claim `shouldBe` Observed
