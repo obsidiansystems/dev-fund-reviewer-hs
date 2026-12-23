@@ -21,6 +21,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Word (Word16, Word32, Word8)
+import Dfreview.Text (failureLine)
 import GHC.Clock (getMonotonicTime)
 import Network.HTTP.Client qualified as Client
 import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
@@ -83,7 +84,7 @@ httpGetWith http headers address = do
             -- the whole loop would end inside this try, as a failed read
             outcome <- try (timeout (max 0 (round ((deadline - now) * 1_000_000))) (Client.withResponse request' (httpManager http) (readCapped (httpMaxBytes http))))
             case outcome of
-              Left (err :: SomeException) -> pure (Left ("could not read " <> url <> ": " <> T.pack (takeWhile (/= '\n') (show err))))
+              Left (err :: SomeException) -> pure (Left ("could not read " <> url <> ": " <> failureLine err))
               Right Nothing -> pure (Left ("could not read " <> url <> " within " <> T.pack (show (httpSeconds http)) <> " seconds"))
               Right (Just (status, responseHeaders, body, cut))
                 | status `elem` [301, 302, 303, 307, 308]

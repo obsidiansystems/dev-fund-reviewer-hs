@@ -14,7 +14,7 @@ module Dfreview.Job.Checks
   , resolvedTargets
   ) where
 
-import Control.Exception (SomeException, displayException, try)
+import Control.Exception (SomeException, try)
 import Control.Monad (forM)
 import Data.List (partition)
 import Data.Text (Text)
@@ -35,7 +35,7 @@ import Dfreview.Config.Limits (ReadLimits)
 import Dfreview.Config.Rules (Rules, check, loadRules)
 import Dfreview.GitHub (GitHub)
 import Dfreview.Http (Http)
-import Dfreview.Text (day, plural, sentenceList)
+import Dfreview.Text (day, failureLine, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone
   ( Context (..)
@@ -158,7 +158,7 @@ readChecks input =
         Right found -> found
         Left (problem :: SomeException) ->
           [ check (inputRules input) rule Unverified subject $
-              "These checks could not be run: " <> T.takeWhile (/= '\n') (T.pack (displayException problem))
+              "These checks could not be run: " <> failureLine problem
           ]
 
 -- | MS-DELIVERY: the delivery report is posted on the milestone issue.

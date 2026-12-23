@@ -12,13 +12,16 @@ module Dfreview.Text
   , day
   , minute
   , sentenceList
+  , failureLine
   ) where
 
+import Control.Exception (SomeException, fromException)
 import Data.List (find)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, defaultTimeLocale, formatTime)
+import Network.HTTP.Client qualified as Client
 
 -- | The lines of a text, whichever line ending it uses.
 linesOf :: Text -> [Text]
@@ -86,3 +89,17 @@ sentenceList = \case
   [] -> ""
   [x] -> x
   xs -> T.intercalate ", " (init xs) <> " and " <> last xs
+
+-- | The first line of what a failure shows. The HTTP client shows the
+-- request before the reason, over many lines, so of a request that failed
+-- this is the reason alone, such as @ResponseTimeout@. A reason that holds
+-- what the server sent is given by its name alone, since this line reaches
+-- the model outside a @<data>@ block.
+failureLine :: SomeException -> Text
+failureLine failure = T.pack . takeWhile (/= '\n') $ case fromException failure of
+  Just (Client.HttpExceptionRequest _ why) -> case why of
+    Client.InvalidStatusLine _ -> "InvalidStatusLine"
+    Client.InvalidHeader _ -> "InvalidHeader"
+    Client.TooManyRedirects _ -> "TooManyRedirects"
+    _ -> show why
+  _ -> show failure
