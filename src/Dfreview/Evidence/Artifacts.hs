@@ -38,7 +38,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Paths (candidatePaths)
+import Dfreview.Checks.Paths (candidatePaths, knownExtensions)
 import Dfreview.Checks.Url (LinkKind (..), bareUrlPattern, classifyLink, sameRepo)
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (Link (..), Outline (..), codeSpans, codeTexts, links, outline, ownText, visible, withoutEndMarks)
@@ -105,22 +105,52 @@ fundPullPattern = regexI "https://github\\.com/canton-foundation/canton-dev-fund
 
 -- | The backticked paths a reviewer can open: a file whose name ends in
 -- an extension of source or documents, taken whole so that package.json
--- is not read as package.js, or a folder with its trailing slash.
+-- is not read as package.js, a file known by its name, such as LICENSE or
+-- LICENSE-MIT, or a folder with its trailing slash. A folder with none
+-- counts below a usual folder of a repository's root, as pkg/crypto: any
+-- other name with a slash, as acme/sdk, may be a repository's.
 pathPattern :: Regex
 pathPattern =
-  regex
-    ( "`((?:\\.{0,2}/)?(?:[\\w@.-]+/)*(?:[\\w@.-]+\\.(?:md|markdown|txt|rst|adoc|ts|tsx|js|mjs|rs|go|py"
-        <> "|daml|scala|java|kt|cs|sol|json|ya?ml|toml|sh|proto|pdf)\\w*))"
-        <> "|`((?:\\.{0,2}/)?(?:[\\w@.-]+/)+)`"
-    )
+  regex ("`(" <> start <> file <> ")|`(" <> start <> "(?:" <> oneOf [folder, namedFile, belowRoot] <> "))`")
+  where
+    start = "(?:\\.{0,2}/)?"
+    file = "(?:[\\w@.-]+/)*[\\w@.-]+\\.(?i:" <> oneOf knownExtensions <> ")\\w*"
+    folder = "(?:[\\w@.-]+/)+"
+    namedFile = "(?:[\\w@.-]+/)*(?:" <> oneOf filesWithNoEnding <> ")(?:[.-][\\w.-]+)?"
+    belowRoot = "(?:" <> oneOf rootFolders <> ")(?:/[\\w@.-]+)+"
+    oneOf = T.intercalate "|"
+
+-- | The files that repositories keep under a name with no ending.
+filesWithNoEnding :: [Text]
+filesWithNoEnding = ["LICENSE", "LICENCE", "COPYING", "README", "Dockerfile", "Makefile"]
+
+-- | The usual folders of a repository's root.
+rootFolders :: [Text]
+rootFolders =
+  [ "apps"
+  , "cmd"
+  , "contracts"
+  , "crates"
+  , "daml"
+  , "demos"
+  , "docs"
+  , "examples"
+  , "internal"
+  , "lib"
+  , "libs"
+  , "packages"
+  , "pkg"
+  , "scripts"
+  , "services"
+  , "src"
+  , "test"
+  , "tests"
+  ]
 
 -- | A path that names no file or folder a reviewer opens: a package name
 -- with a version, an address with a dot in its host.
-notAPath :: Text -> Bool
-notAPath p
-  | matches (regexI "[\\w.-]+\\.(?:com|io|org|net|dev|xyz)/") p = True
-  | matches (regex "@[\\w-]+$") p = True
-  | otherwise = not (T.any (== '/') p) && not (T.any (== '.') p)
+notAPath :: Regex
+notAPath = regexI "[\\w.-]+\\.(?:com|io|org|net|dev|xyz)/|@[\\w-]+$"
 
 -- | A package version in backticks: @npm name@1.2.3@, @crate name@1.2.3@,
 -- or @name@1.2.3@.
@@ -218,7 +248,7 @@ artifactsIn text =
       [ Artifact KindPath p
       | groups <- groupsOf pathPattern text
       , Just p <- [firstFull groups]
-      , not (notAPath p)
+      , not (matches notAPath p)
       ]
     packageArtifacts =
       [Artifact KindPackage p | groups <- groupsOf packagePattern text, Just p <- [firstFull groups]]

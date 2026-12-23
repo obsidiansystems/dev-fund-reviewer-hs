@@ -143,6 +143,12 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       artifactsIn "The manifest is `package.json`, and the page is `src/App.tsx`."
         `shouldBe` [Artifact KindPath "package.json", Artifact KindPath "src/App.tsx"]
 
+    it "finds a path with any ending the files check reads, a file known by its name and a folder, also with no last slash, but no repository, address, package version, media type or name of a method" $ do
+      let paths name = map artifactRef (artifactsIn ("It is in `" <> name <> "`."))
+          files = ["src/Main.hs", "guide.rst", "docs/index.adoc", "notes.TXT", "flake.nix", "LICENSE", "LICENSE-MIT", "Makefile", "docker/Dockerfile.dashboard", "docs/", "examples/ledger_app", "./pkg/crypto/x509"]
+      map paths files `shouldBe` map pure files
+      map paths ["acme/sdk", "github.com/acme/sdk/blob/main/README.md", "packages/cli@next", "application/json", "tools/list", "license", "examples"] `shouldBe` replicate 7 []
+
     it "finds a short pull request reference" $
       artifactsIn (line 4) `shouldBe` [Artifact KindPull "acme/other#7"]
 
