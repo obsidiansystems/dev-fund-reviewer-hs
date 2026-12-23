@@ -18,6 +18,7 @@ import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render
+import Dfreview.Post.Render.Checks (checkWords)
 import Dfreview.Post.Render.Notices (notices)
 import Dfreview.Post.Render.Sources (confirmedUrls, numberedSources, sourceWords)
 import Dfreview.State (withState)
@@ -518,6 +519,14 @@ spec = do
       closedBody `shouldSatisfy` T.isInfixOf note
       T.count "@champ-one" closedBody `shouldBe` 0
       notices (review Closed []) `shouldSatisfy` elem note
+
+  describe "checkWords" $ do
+    it "names the address a check is about as code, in a finding as in a fold, on one line and at most 300 characters long" $ do
+      let line status address = checkWords (check Map.empty "MS-EVIDENCE" status address "the page answered 404")
+          named address = "**`" <> address <> "`.** the page answered 404. MS-EVIDENCE, a tool rule"
+      forM_ [Fail, Unverified, Pass] $ \status -> line status "HTTP://acme.example/a_b" `shouldBe` named "HTTP://acme.example/a_b"
+      line Fail "https://acme.example/\n\n# a" `shouldBe` named "https://acme.example/ # a"
+      line Fail ("https://acme.example/" <> T.replicate 300 "a") `shouldBe` named ("https://acme.example/" <> T.replicate 278 "a" <> "…")
 
   describe "a link to a confirmed source" $ do
     it "writes the letter after an @ of an npm address in its percent form, so that the posting checks read no mention" $ do

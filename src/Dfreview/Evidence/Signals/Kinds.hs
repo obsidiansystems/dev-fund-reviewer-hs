@@ -16,8 +16,8 @@ import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Url (bareUrlPattern, sameRepo)
-import Dfreview.Evidence.Artifacts (isWeb, showsTestLog)
+import Dfreview.Checks.Url (bareUrlPattern, isWeb, sameRepo)
+import Dfreview.Evidence.Artifacts (showsTestLog)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (docsWords, sharedNetworks)
 import Dfreview.Evidence.Signals.Conditions (condition)

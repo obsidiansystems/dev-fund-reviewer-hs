@@ -119,6 +119,9 @@ spec = do
       verdict (Right CiRun{ciHeadSha = targetSha delivered, ciConclusion = Just "failure"}) `shouldBe` Fail
     it "leaves a run that cannot be read unverified" $
       verdict (Left GhNotFound) `shouldBe` Unverified
+    it "is about the address of the run, which its line in the comment shows, and gives the line of the report that links it" $ do
+      let about = runVerdict Map.empty [delivered] [] (LinkedRun "acme/tool" 7 3) (Left GhNotFound)
+      (checkSubject about, checkLine about) `shouldBe` ("https://github.com/acme/tool/actions/runs/7", Just 3)
     it "leaves a run unverified when no delivered commit is known" $
       checkStatus (runVerdict Map.empty [] [] (LinkedRun "acme/tool" 7 3) (Right CiRun{ciHeadSha = targetSha delivered, ciConclusion = Just "success"}))
         `shouldBe` Unverified

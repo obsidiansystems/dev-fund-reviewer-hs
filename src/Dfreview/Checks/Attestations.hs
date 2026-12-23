@@ -212,9 +212,10 @@ isDelivered targets sha = any (\target -> T.toLower sha `T.isPrefixOf` T.toLower
 -- that commit, so it does not fail.
 runVerdict :: Rules -> [Target] -> [Text] -> LinkedRun -> Either GhError CiRun -> Check
 runVerdict rules targets unresolved linked answer =
-  (check rules "AT-TRACE" status "CI run" detail){checkLine = Just (linkedLine linked), checkUrl = Just (runUrl repo (linkedId linked))}
+  (check rules "AT-TRACE" status url detail){checkLine = Just (linkedLine linked), checkUrl = Just url}
   where
     repo = linkedRepo linked
+    url = runUrl repo (linkedId linked)
     (status, detail) = case answer of
       Left GhNotFound -> (Unverified, "The linked CI run could not be read: GitHub does not have it.")
       Left err -> (Unverified, "The linked CI run could not be read: " <> describeError err)

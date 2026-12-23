@@ -26,9 +26,6 @@ module Dfreview.Evidence.Artifacts
   , saysPrivate
   , saysDeferred
   , saysChanged
-
-    -- * Web addresses
-  , isWeb
   ) where
 
 import Data.Containers.ListUtils (nubOrd)
@@ -39,7 +36,7 @@ import Data.Maybe (catMaybes, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Paths (candidatePaths)
-import Dfreview.Checks.Url (LinkKind (..), bareUrlPattern, classifyLink, normaliseUrl, sameRepo)
+import Dfreview.Checks.Url (LinkKind (..), bareUrlPattern, classifyLink, isWeb, normaliseUrl, sameRepo)
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (Link (..), Outline (..), codeSpans, codeTexts, links, outline, ownText, visible, withoutEndMarks)
 import Dfreview.Regex (Regex, captures, literal, located, matches, regex, regexI, replaceAll)
@@ -88,10 +85,6 @@ data Artifact = Artifact
   , artifactRef :: Text
   }
   deriving stock (Eq, Ord, Show)
-
--- | Whether an address is one of the web, whatever the case of its scheme.
-isWeb :: Text -> Bool
-isWeb = matches (regexI "^https?://")
 
 -- | A link to a pull request of the Fund: the proposal or an amendment,
 -- not evidence of the delivery.

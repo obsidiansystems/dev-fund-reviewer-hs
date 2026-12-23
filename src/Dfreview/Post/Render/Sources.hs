@@ -18,6 +18,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Url (isWeb)
 import Dfreview.Post.Escape (codeOf, plain)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), notVerifiable, reasonWords)
@@ -80,7 +81,6 @@ confirmedUrls :: Rechecked -> [Text]
 confirmedUrls rechecked = nubOrd (concatMap (filter isWeb . claimSources) claims)
   where
     claims = Map.elems (recheckedClaims rechecked)
-    isWeb url = any (`T.isPrefixOf` T.toLower url) ["https://", "http://"]
 
 -- | The words of several sources, joined with semicolons.
 sourceWords :: Rechecked -> [Source] -> Text

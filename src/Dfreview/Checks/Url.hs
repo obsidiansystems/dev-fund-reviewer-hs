@@ -13,6 +13,7 @@ module Dfreview.Checks.Url
   , isHash
   , pathParts
   , normaliseUrl
+  , isWeb
 
     -- * The repository of an address
   , stripWww
@@ -32,7 +33,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Dfreview.Regex (Regex, regexI)
+import Dfreview.Regex (Regex, matches, regexI)
 import Network.HTTP.Types.URI (urlDecode)
 import Text.Read (readMaybe)
 
@@ -283,6 +284,10 @@ pathParts = filter (not . T.null) . T.splitOn "/"
 -- | An address without its trailing slashes, as the checks key it.
 normaliseUrl :: Text -> Text
 normaliseUrl = T.dropWhileEnd (== '/')
+
+-- | Whether an address is one of the web, whatever the case of its scheme.
+isWeb :: Text -> Bool
+isWeb = matches (regexI "^https?://")
 
 readSome :: Text -> Maybe Int
 readSome = readMaybe . T.unpack
