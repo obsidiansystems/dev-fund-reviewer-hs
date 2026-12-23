@@ -5,6 +5,7 @@
 module Dfreview.Agent.Model
   ( Model (..)
   , modelFromEnv
+  , modelKey
   ) where
 
 import Control.Concurrent (threadDelay)
@@ -46,10 +47,9 @@ modelFromEnv root limits = do
   key <- lookupEnv "ANTHROPIC_API_KEY"
   let settings = limitsModel limits
       name = modelName settings
-  case (agent, key) of
-    (Just "off", _) -> pure (Left "the model is switched off")
-    (_, Nothing) -> pure (Left "no model credentials")
-    (_, Just secret) -> do
+  case modelKey agent key of
+    Left why -> pure (Left why)
+    Right secret -> do
       priced <- try (loadPrice root name)
       case priced of
         Left (why :: SomeException) -> pure (Left ("the model has no price, so it is never called: " <> T.pack (show why)))
@@ -64,6 +64,17 @@ modelFromEnv root limits = do
               , modelTurn = post manager secret retryWaits . encode
               }
 
+-- | The key the model is called with, given @DFREVIEW_AGENT@ and
+-- @ANTHROPIC_API_KEY@, or why no model is called. The key is taken without
+-- the white space around it, such as the line break of a pasted line. An
+-- empty one is no key: GitHub Actions passes empty text for a secret that
+-- is not set.
+modelKey :: Maybe String -> Maybe String -> Either Text Text
+modelKey (Just "off") _ = Left "the model is switched off"
+modelKey _ key = case T.strip . T.pack <$> key of
+  Just secret | not (T.null secret) -> Right secret
+  _ -> Left "no model credentials"
+
 -- | The seconds to wait before each new try of a request that failed in
 -- a way that may pass.
 retryWaits :: [Int]
@@ -76,7 +87,7 @@ retryWaits = [2, 4, 8, 16]
 -- the next of 'retryWaits', or what the API's @retry-after@ header asks
 -- for when that is longer, up to a minute. A request that timed out is
 -- not sent again: it has already taken ten minutes of the review's time.
-post :: Client.Manager -> String -> [Int] -> BL.ByteString -> IO (Either Text Value)
+post :: Client.Manager -> Text -> [Int] -> BL.ByteString -> IO (Either Text Value)
 post manager secret waits body = do
   outcome <- try (Client.httpLbs request manager)
   case outcome of
@@ -106,7 +117,7 @@ post manager secret waits body = do
         { Client.method = "POST"
         , Client.requestHeaders =
             [ ("content-type", "application/json")
-            , ("x-api-key", TE.encodeUtf8 (T.pack secret))
+            , ("x-api-key", TE.encodeUtf8 secret)
             , ("anthropic-version", "2023-06-01")
             ]
         , Client.requestBody = Client.RequestBodyLBS body
