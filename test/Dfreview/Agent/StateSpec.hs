@@ -57,7 +57,7 @@ noFacts =
     { factsContext = Context issue emptySpec [] [] []
     , factsChecks = []
     , factsRuns = []
-    , factsThirdParties = ThirdParties [] []
+    , factsThirdParties = ThirdParties [] [] []
     }
 
 issue :: IssueRef

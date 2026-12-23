@@ -33,7 +33,7 @@ facts =
           }
     , factsChecks = [usageCheck]
     , factsRuns = []
-    , factsThirdParties = ThirdParties{thirdPartyOwners = [], thirdPartyHosts = []}
+    , factsThirdParties = ThirdParties{thirdPartyOwners = [], thirdPartyHosts = [], thirdPartyEveryPath = []}
     }
 
 milestone :: Spec

@@ -18,13 +18,13 @@ import Dfreview.Config (ThirdParties, loadThirdParties)
 import Dfreview.Config.Limits (Limits (..), ModelLimits (..))
 import Dfreview.Evidence.Decide (decideWith, stopsReview)
 import Dfreview.Evidence.Signals (Facts (..), factsOf)
-import Dfreview.Job.Env (Env (..), readInput, writeResult)
+import Dfreview.Job.Env (Env (..), passSources, readInput, writeResult)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), Spend (..), StaticAnalysisArtifact (..), noSpend)
 import Dfreview.Types.Check (Check)
 import Dfreview.Types.Evidence (EvidenceMap)
 import Dfreview.Types.Milestone (Context (..), Target (..))
 import Dfreview.Types.Writes (StartArtifact (..))
-import Dfreview.Verify.Sources (Facts (..), liveSources)
+import Dfreview.Verify.Sources (Facts (..))
 import Dfreview.Workspace (openWorkspace, workspaceFiles, workspaceRead)
 import System.FilePath ((</>))
 
@@ -63,7 +63,7 @@ theMap env start facts = do
   case model of
     Left why -> pure (Nothing, Just why, noSpend)
     Right model' -> do
-      sources <- liveSources (envGitHub env) (envHttp env) (envDir env) facts
+      sources <- passSources env start facts
       (evidenceMap', passCost) <-
         runEvidencePass
           (envRoot env)

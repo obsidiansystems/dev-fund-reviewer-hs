@@ -19,6 +19,7 @@ import Dfreview.Types.People (noTagging)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
 import Dfreview.Types.Writes (CommentWrite (..), Reaction (..), StartArtifact (..))
+import Dfreview.Write.Check (checkComment)
 import Test.Hspec
 
 at :: UTCTime
@@ -81,7 +82,6 @@ facts =
     , startFactsTagging = noTagging
     , startFactsAreas = ["area"]
     , startFactsBot = BotInfo "dev-fund-reviewer[bot]" "abc123" "0.3.0"
-    , startFactsRunUrl = Just "https://github.com/canton-foundation/canton-dev-fund/actions/runs/9"
     }
 
 -- | These facts, with this body in the bot comment.
@@ -293,3 +293,19 @@ spec = do
     case startComment artifact of
       Nothing -> expectationFailure "no comment was prepared"
       Just write -> commentWriteId write `shouldBe` Nothing
+
+  describe "startArtifact on an earlier review that nearly fills a comment" $ do
+    let passed = "- `256042` **A package link.** The package is on crates.io. MS-EVIDENCE, a tool rule"
+        review = replicate 750 passed <> ["", "**Counts per verdict:** Met 1.", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"]
+        -- a bot comment of 63,915 characters, which the writer takes; with a status line it is over 64,000
+        long = botComment{commentBody = T.intercalate "\n" (commentMarker : oldStateLine : review)}
+        started = startArtifact facts{startFactsBotComment = Just long} (Start reportRequest)
+        closed = Refusal{refusalCode = CodeClosed, refusalReason = "The issue is closed. The grantee can start a review only on an open issue.", refusalReaction = Nothing}
+        refused = startArtifact facts{startFactsBotComment = Just long} (No closed)
+
+    it "cuts it, so that the writer takes the new comment, the failure comment and a refusal's line" $ do
+      fmap (checkComment . bodyOf) (startComment started) `shouldBe` Just (Right ())
+      fmap (checkComment . bodyOf) (startOnFailure started) `shouldBe` Just (Right ())
+      fmap (checkComment . bodyOf) (startComment refused) `shouldBe` Just (Right ())
+      fmap (statusLineOf . bodyOf) (startComment started)
+        `shouldBe` Just "Review started by `grantee` (delivery report) at 2026-10-28 12:00 UTC, run [9](https://github.com/canton-foundation/canton-dev-fund/actions/runs/9)."

@@ -3,7 +3,7 @@
 -- the report and the code checks, records claims for the lines it cites
 -- and maps each item with @set_evidence@; the map counts as finished only
 -- when the pass ended by its own @finish@ and no limit stopped it.
-module Dfreview.Agent.EvidencePass (runEvidencePass, firstMessage) where
+module Dfreview.Agent.EvidencePass (runEvidencePass, firstMessage, evidenceTools) where
 
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
@@ -17,7 +17,7 @@ import Dfreview.Agent.Pass (Budget (..), Pass (..), PassResult (..), Tool (..))
 import Dfreview.Agent.Passes (sourceOf)
 import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Agent.Tools.Common (issueHeader)
-import Dfreview.Agent.Tools.Decide (finishTool, recordClaimTool, setEvidenceTool)
+import Dfreview.Agent.Tools.Decide (finishMapTool, recordClaimTool, setEvidenceTool)
 import Dfreview.Agent.Tools.Read (codeChecksTool, readMilestoneTool, readPageTool, readReportTool)
 import Dfreview.Config (Root)
 import Dfreview.Config.Limits (Limits, PassCaps (..))
@@ -88,7 +88,7 @@ firstMessage facts items =
 -- The tools ------------------------------------------------------------
 
 -- | The tools of the evidence pass: the reads, the claims, the map and
--- finish. All but the map are the investigate pass's own, so code opens
--- and checks every claim the same way in both.
+-- its finish. All but the last two are the investigate pass's own, so code
+-- opens and checks every claim the same way in both.
 evidenceTools :: [Tool AgentState]
-evidenceTools = [readMilestoneTool, readReportTool, codeChecksTool, readPageTool, recordClaimTool, setEvidenceTool, finishTool]
+evidenceTools = [readMilestoneTool, readReportTool, codeChecksTool, readPageTool, recordClaimTool, setEvidenceTool, finishMapTool]

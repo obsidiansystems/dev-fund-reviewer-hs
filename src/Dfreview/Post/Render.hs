@@ -2,12 +2,14 @@
 -- line. The sections are in 'Dfreview.Post.Render.Header',
 -- 'Dfreview.Post.Render.Notices', 'Dfreview.Post.Render.Gates',
 -- 'Dfreview.Post.Render.Evidence', 'Dfreview.Post.Render.Criteria',
--- 'Dfreview.Post.Render.Checks' and 'Dfreview.Post.Render.Runs'; this
--- module puts them together, adds the counts per verdict and the footer,
--- and keeps the whole to a comment's size.
+-- 'Dfreview.Post.Render.Checks', 'Dfreview.Post.Render.Runs' and
+-- 'Dfreview.Post.Render.Quotes'; this module puts them together, adds the
+-- counts per verdict and the footer, and keeps the whole to a comment's
+-- size.
 module Dfreview.Post.Render
   ( renderComment
   , fitComment
+  , cutToFit
   , maxChars
   , fits
   ) where
@@ -22,6 +24,7 @@ import Dfreview.Post.Render.Evidence (evidenceSection)
 import Dfreview.Post.Render.Gates (gates)
 import Dfreview.Post.Render.Header (header)
 import Dfreview.Post.Render.Notices (notices)
+import Dfreview.Post.Render.Quotes (quotesSection)
 import Dfreview.Post.Render.Runs (runsSection)
 import Dfreview.State (withState)
 import Dfreview.Types.State (BotState)
@@ -48,6 +51,7 @@ renderComment review rechecked = joinBlocks (header review <> notices review <> 
         <> criteriaSection issue review rechecked
         <> findingsSection review
         <> runsSection issue review
+        <> quotesSection review rechecked
     tailLines = ["" | counted] <> ["**Counts per verdict:** " <> countsLine <> "." | counted] <> ["", footer]
     -- a review whose criteria got no verdict shows no line of zeros
     counted = not (null (recheckedVerdicts rechecked))
@@ -78,17 +82,22 @@ joinBlocks = T.intercalate "\n" . trimBlank . collapse . concatMap spaced
     collapse rest = rest
     trimBlank = dropWhile T.null . reverse . dropWhile T.null . reverse
 
--- | The whole comment, the marker and the state line above the body; a
--- comment too long for a comment is cut before the counts line with a
--- line that says it was cut. An open code fence and an open @details@ fold
--- are closed first, and the counts line and footer stay, so a reader still
--- sees how the criteria were judged.
+-- | The whole comment, the marker and the state line above the body, cut
+-- by 'cutToFit' when it is too long for a comment.
 fitComment :: BotState -> Text -> Text
-fitComment state body
+fitComment state body = cutToFit (withState state body)
+
+-- | A whole comment as it is or, when it is too long for a comment, cut
+-- before the counts line with a line that says it was cut. Its first lines
+-- stay, so the marker, the state line and a status line under it do. An
+-- open code fence and an open @details@ fold are closed first, and the
+-- counts line and footer stay, so a reader still sees how the criteria were
+-- judged.
+cutToFit :: Text -> Text
+cutToFit whole
   | fits whole = whole
   | otherwise = T.intercalate "\n" (kept <> closed <> ["", cutNote, ""] <> suffix)
   where
-    whole = withState state body
     allLines = T.splitOn "\n" whole
     (prefix, suffix) = breakAtTail allLines
     kept = takeWithin (budget suffix) prefix
@@ -96,7 +105,7 @@ fitComment state body
 
 -- | The line a cut comment carries.
 cutNote :: Text
-cutNote = "_Cut to fit a comment. The full report is in the run's artifacts._"
+cutNote = "_Cut to fit a comment. The full report is in the artifacts of the run that posted the review._"
 
 -- | The room the cut comment may take, after the note and the tail it keeps.
 budget :: [Text] -> Int

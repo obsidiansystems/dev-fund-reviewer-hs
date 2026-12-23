@@ -25,6 +25,7 @@ import Dfreview.Checks.NamesSpec qualified
 import Dfreview.Checks.OnChainSpec qualified
 import Dfreview.Checks.ReportSpec qualified
 import Dfreview.Checks.ReposSpec qualified
+import Dfreview.Checks.TestReadsSpec qualified
 import Dfreview.Checks.UsageSpec qualified
 import Dfreview.Checks.VersionsSpec qualified
 import Dfreview.Eval.BeaconSpec qualified
@@ -58,11 +59,14 @@ import Dfreview.Host.Admin.IptablesSpec qualified
 import Dfreview.Host.Admin.LocalnetPullSpec qualified
 import Dfreview.Host.Admin.ReapSpec qualified
 import Dfreview.Host.Admin.SliceSpec qualified
+import Dfreview.Host.ConfigSpec qualified
 import Dfreview.Host.OidcSpec qualified
 import Dfreview.Host.PlanSpec qualified
 import Dfreview.Host.Queue.StoreSpec qualified
 import Dfreview.Host.QueueSpec qualified
+import Dfreview.Host.RunSpec qualified
 import Dfreview.HttpSpec qualified
+import Dfreview.Job.AssessSpec qualified
 import Dfreview.Job.ChecksSpec qualified
 import Dfreview.Job.ManifestSpec qualified
 import Dfreview.Job.RequirementsCollectionSpec qualified
@@ -114,6 +118,7 @@ import Dfreview.TriggerSpec qualified
 import Dfreview.Types.FindingsSpec qualified
 import Dfreview.Verify.Claims.CommonSpec qualified
 import Dfreview.Verify.ClaimsSpec qualified
+import Dfreview.Verify.SourcesSpec qualified
 import Dfreview.Verify.TrustSpec qualified
 import Dfreview.Verify.VerdictsSpec qualified
 import Dfreview.Verify.WordingSpec qualified
@@ -147,6 +152,7 @@ main = hspec $ do
   Dfreview.Checks.OnChainSpec.spec
   Dfreview.Checks.ReportSpec.spec
   Dfreview.Checks.ReposSpec.spec
+  Dfreview.Checks.TestReadsSpec.spec
   Dfreview.Checks.UsageSpec.spec
   Dfreview.Checks.VersionsSpec.spec
   Dfreview.Eval.BeaconSpec.spec
@@ -180,11 +186,14 @@ main = hspec $ do
   Dfreview.Host.Admin.LocalnetPullSpec.spec
   Dfreview.Host.Admin.ReapSpec.spec
   Dfreview.Host.Admin.SliceSpec.spec
+  Dfreview.Host.ConfigSpec.spec
   Dfreview.Host.OidcSpec.spec
   Dfreview.Host.PlanSpec.spec
   Dfreview.Host.Queue.StoreSpec.spec
   Dfreview.Host.QueueSpec.spec
+  Dfreview.Host.RunSpec.spec
   Dfreview.HttpSpec.spec
+  Dfreview.Job.AssessSpec.spec
   Dfreview.Job.ChecksSpec.spec
   Dfreview.Job.ManifestSpec.spec
   Dfreview.Job.RequirementsCollectionSpec.spec
@@ -236,6 +245,7 @@ main = hspec $ do
   Dfreview.Types.FindingsSpec.spec
   Dfreview.Verify.Claims.CommonSpec.spec
   Dfreview.Verify.ClaimsSpec.spec
+  Dfreview.Verify.SourcesSpec.spec
   Dfreview.Verify.TrustSpec.spec
   Dfreview.Verify.VerdictsSpec.spec
   Dfreview.Verify.WordingSpec.spec

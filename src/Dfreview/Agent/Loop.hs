@@ -102,9 +102,13 @@ runPass model budget pass state0 = do
       | runningTurns r >= capTurns caps = Just ("turn limit (" <> shown (capTurns caps) <> ")")
       | inputUsed (runningUsage r) >= capInputTokens caps || usageOutput (runningUsage r) >= capOutputTokens caps = Just "token limit"
       | now > budgetDeadline budget = Just "time limit"
-      | overBudget (runningCost r + turnCost (modelPrice model) (modelMaxOutput model) tokens) (budgetUsd budget) = Just "cost limit"
+      | overBudget (runningCost r + dearestTurn tokens) (budgetUsd budget) = Just "cost limit"
       | tokens + modelMaxOutput model > modelWindow model = Just "context limit"
       | otherwise = Nothing
+
+    -- The most a turn of this model can cost whose request has this many
+    -- tokens at most.
+    dearestTurn = turnCost (modelPrice model) (modelMaxOutput model)
 
     requestOf r =
       turnRequest
@@ -205,12 +209,36 @@ runPass model budget pass state0 = do
     -- What the pass has left after this many tool calls.
     left r calls =
       "[turns left "
-        <> shown (capTurns caps - runningTurns r)
+        <> shown (turnsLeft r)
         <> " · tool calls left "
         <> shown (max 0 (capToolCalls caps - calls))
         <> " · input tokens left "
-        <> shown (max 0 (capInputTokens caps - inputUsed (runningUsage r)))
+        <> shown (inputLeft r)
         <> "]"
+
+    -- Each turn sends the whole conversation again, so the input tokens or
+    -- the review's cost limit can end the pass well before its turns do.
+    turnsLeft r = minimum [capTurns caps - runningTurns r, (inputLeft r + conversation - 1) `div` conversation, paidFor r]
+      where
+        conversation = max 1 (runningKnown r)
+
+    -- The turns the review's cost limit pays for after the next one. The
+    -- next one is not counted, since whether the loop starts it depends on
+    -- the size of the results it sends, which are not all in yet. What it
+    -- can cost at most without them is set aside. Each of the others is
+    -- taken to read the conversation as it is now from the cache, and to
+    -- cost for the rest what a turn of this pass has cost on average.
+    -- While no turn has cost anything there is nothing to divide by, and
+    -- the other two limits decide.
+    paidFor r
+      | runningCost r <= 0 = maxBound
+      | otherwise = floor (max 0 spare / perTurn)
+      where
+        spare = budgetUsd budget - runningCost r - dearestTurn (runningKnown r)
+        perTurn = cacheRead (runningKnown r) + (runningCost r - cacheRead (usageCacheRead (runningUsage r))) / fromIntegral (runningTurns r)
+        cacheRead tokens = costUsd (modelPrice model) mempty{usageCacheRead = tokens}
+
+    inputLeft r = max 0 (capInputTokens caps - inputUsed (runningUsage r))
 
     end r stopped = do
       record ["stopped" .= stopped, "usd" .= runningCost r]
