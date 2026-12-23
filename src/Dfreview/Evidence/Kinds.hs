@@ -12,6 +12,7 @@ module Dfreview.Evidence.Kinds
   , ownProduction
   , withoutAdoption
   , sharedNetworks
+  , goesLive
   , ledgerStep
   , docsWords
   , numeral
@@ -97,10 +98,15 @@ kindPattern = \case
 -- balances or live ledger events.
 liveWord :: Text
 liveWord =
-  "\\b(?:is|are|be|been|goes|go|going|went|now)\\s+live\\b|\\bgo(?:es|ing)?-live\\b"
-    <> "|\\blive\\s+(?:on|at)\\b|\\blive\\s+in\\s+production\\b"
+  goesLive
     <> "|\\blive\\s+(?:apps?|application|site|website|deployment|instance|service|demo|url"
     <> "|endpoint|version|environment|dapps?|devnet|testnet|mainnet)\\b"
+
+-- | The words that say something is live or goes live, whatever it is.
+goesLive :: Text
+goesLive =
+  "\\b(?:is|are|be|been|goes|go|going|went|now)\\s+live\\b|\\bgo(?:es|ing)?-live\\b"
+    <> "|\\blive\\s+(?:on|at)\\b|\\blive\\s+in\\s+production\\b"
 
 -- | An on-ledger step: submitting a command, observing or reading back a
 -- transaction, querying the active contract set, allocating a party,

@@ -8,14 +8,16 @@ module Dfreview.Evidence.Signals.Live
   ) where
 
 import Data.Text (Text)
-import Dfreview.Evidence.Kinds (docsWords, sharedNetworks)
+import Dfreview.Evidence.Kinds (docsWords, goesLive, sharedNetworks)
 import Dfreview.Regex (Regex, matches, regexI)
 
 -- | A clause of a criterion says the delivery is live. One about docs, a
 -- video, a repository or another publication says so only where it names
 -- a service too ("the dashboard and its docs are live").
 saysLive :: Text -> Bool
-saysLive clause = matches livePattern clause && (matches servicePattern clause || not (matches publicationPattern clause))
+saysLive clause =
+  matches livePattern clause
+    && (matches servicePattern clause || not (matches publicationPattern clause))
 
 -- | The words for a service or an app that is deployed, not those before
 -- the name of a publication, as in "API docs" and "demo video".
@@ -47,8 +49,7 @@ publications = "(?:" <> docsWords <> "|videos?|recordings?|webinars?|workshops?|
 livePattern :: Regex
 livePattern =
   regexI
-    ( "\\b(?:is|are|be|been|goes|go|going|went|now)\\s+live\\b|\\bgo(?:es|ing)?-live\\b"
-        <> "|\\blive\\s+(?:on|at)\\b|\\blive\\s+in\\s+production\\b"
+    ( goesLive
         <> "|(?<!\\buse )(?<!\\bused )\\bin production\\b(?!-|\\s+(?:scenarios?|conditions?|code)\\b)"
         <> "|\\b(?:running|available|deployed) on "
         <> sharedNetworks
