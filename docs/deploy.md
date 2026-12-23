@@ -15,13 +15,13 @@ Both workflows build the bot with Nix at a pinned commit (`REVIEWER_SHA`) and th
 
 ## Steps
 
-1. Publish the bot's repository and protect its `main` branch: every change must go through a reviewed pull request and must pass the `build` job of the CI workflow.
+1. Publish the bot's repository and protect its `main` branch: every change must go through a reviewed pull request and must pass the `build` job of the CI workflow. Switch on private vulnerability reporting in the repository's security settings, since `SECURITY.md` sends reporters there.
 2. In the Fund's repository, create the three environments described below. Restrict each one to the `main` branch.
 3. Create the GitHub App from `fund/app-manifest.json`. Store its private key and client ID in the `dfreview-write` environment. Install the App on `canton-dev-fund` only.
 4. Set the repository variables described below. Set `DFREVIEW_AGENT` and `DFREVIEW_SANDBOX` to `off` until the model key and the test host are ready.
 5. Add the lists of people under `.github/dev-fund-reviewer/`.
 6. Add both workflow files in a single pull request, with `REVIEWER_SHA` set to a commit of the bot's repository.
-7. When the model key and the test host are ready, delete `DFREVIEW_AGENT` and `DFREVIEW_SANDBOX`.
+7. When the model key and the test host are ready, delete `DFREVIEW_AGENT` and `DFREVIEW_SANDBOX`. The daily pass does not repeat a review posted before that while its report is unchanged, so have a listed reviewer start it again with `/verify`.
 8. Before the first review that counts, start `dfreview-review.yml` by hand in `measure` mode on a past milestone. This runs every job but posts nothing.
 
 ## Files the Fund adds to its repository

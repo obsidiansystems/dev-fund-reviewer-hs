@@ -37,7 +37,7 @@ These are the decisions and changes from the review of December 2026 that a seco
 - **The Daml SDK list** now comes from `sandbox/images.json` (`pinnedDamlSdks`) instead of being assumed.
 - **A plan can now skip a run with a reason** (`plannedSkip`), for example Daml SDK 2. A run with no test command stops after phase 1 and passes if the download worked.
 
-None of this has run in a container. The commands are tested only as text.
+The commands are tested as text. The plans for Python and Go have also run in containers on a test machine.
 
 ## The host commands
 
@@ -46,7 +46,7 @@ None of this has run in a container. The commands are tested only as text.
 ## Threat model and container log limit
 
 - `container.logMiB` in `config/limits.json` was read but never used. A run's phase log is now cut at that size while it is written (`Sandbox.Docker.runDockerCapped`); other host commands keep the 16 MiB cap.
-- `docs/threat-model.md` was written against the Haskell code and keeps the prototype's numbering, T1 to T30. Where this version does less than the prototype, the attack path says so and `TODO.md` lists the gap: no global daily run cap, a stored model key, a writer built with the whole flake, no limit on unpacked archive size, no check by the host of its own commit, and no rebuild of the state from the run history.
+- `docs/threat-model.md` was written against the Haskell code and keeps the prototype's numbering, T1 to T30. Where this version does less than the prototype, the attack path says so and `TODO.md` lists the gap.
 
 ## Phase A of the parity plan
 
@@ -177,9 +177,9 @@ Known differences that remain:
 
 ## Checked before the first runs with real keys
 
-- **Every GraphQL query and the one mutation are valid against GitHub's published schema.** The seven texts (`AsOf`, `Board.GitHub`, `Gates.Board`, `Gates.Facts`) were taken from the compiled modules and checked with the `graphql` reference library against `schema.docs.graphql`. All seven passed unchanged. None has yet been sent to GitHub, so what the schema does not say (permissions, limits, what a field holds for this board) is still unknown.
+- **Every GraphQL query and the one mutation are valid against GitHub's published schema.** The seven texts (`AsOf`, `Board.GitHub`, `Gates.Board`, `Gates.Facts`) were taken from the compiled modules and checked with the `graphql` reference library against `schema.docs.graphql`. All seven passed unchanged. Those of the gates have since been sent from a test repository, and GitHub answered the one for open pull requests. For the others, what the schema does not say (permissions, limits, what a field holds for this board) is still unknown.
 - **`actionlint` reads the three workflow files without an error**, YAML anchors included. Its one finding was an anchor that nothing used, which is gone. Every command line in the workflows names a subcommand and options that the programs have, and no `${{ }}` expression stands inside a `run:` script.
-- **Not checked:** the REST parsers have still read only one real issue, and `Job.Route` has not read a real event payload.
+- **Not checked:** `Job.Route` has not read a real event payload.
 
 ## Look-alike letters in the bot's sentences (T13)
 

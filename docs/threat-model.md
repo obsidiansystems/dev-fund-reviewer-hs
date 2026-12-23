@@ -4,7 +4,7 @@ Milestone 1 of the proposal says: "The Security SIG has reviewed the workflow." 
 
 FTP wrote the threat model of the prototype. This one follows its structure and its numbering of attack paths (T1 to T30), checked against the Haskell code. Where this version does less than the prototype did, the path says so.
 
-**Nothing here has run against real systems yet.** The GitHub App, its environments, the Fund's installation of the workflows and Obsidian's test host are not set up, and the sandbox has not run under Docker and gVisor. Where this page describes them, it describes what the code and templates do. `TODO.md` lists what is known to be missing.
+**Nothing here has run in the Fund's repository or on Obsidian's test host yet.** The GitHub App, its environments, the Fund's installation of the workflows and Obsidian's test host are not set up. In a test repository the review workflow has run in the mode `measure`, which skips the jobs that write, and a test host on a test machine has run its builds and tests in the sandbox, without a LocalNet. Where this page describes the rest, it describes what the code and templates do. `TODO.md` lists what is known to be missing.
 
 ## In short
 
@@ -79,7 +79,7 @@ Data moves between jobs as artifacts. Any job of a run can replace another job's
 
 From the outside in:
 
-1. **The service,** `dfreview-host` (`Host.Server`). It takes a plan with a GitHub OIDC token, which it checks before it reads the plan (`Host.Oidc`), and returns a result signed with the host's Ed25519 key (`Sandbox.Signing`). It holds no GitHub or model credential. The key is read and checked when the service starts (`Host.Config.readHostConfig`), and the key file must not be readable by group or others.
+1. **The service,** `dfreview-host` (`Host.Server`). It takes a plan with a GitHub OIDC token. The token names the SHA-256 of the request's body, so the host first reads and parses the body, and refuses one larger than 8 MiB. Nothing of the plan is stored or run before the token passes (`Host.Routes`, `Host.Oidc`). The host returns a result signed with its Ed25519 key (`Sandbox.Signing`). It holds no GitHub or model credential. The key is read and checked when the service starts (`Host.Config.readHostConfig`), and the key file must not be readable by group or others.
 2. **The orchestrator,** the same program, running as root. It calls `docker` with argument lists and never through a shell on the host (`Sandbox.Docker`, `Dfreview.Process`).
 3. **The session's disk:** one file system of `diskGiB` per session (`Sandbox.Disk`).
 4. **The session proxy:** Squid under gVisor, as user 65534, with a read-only root, on the egress network and the session's internal network (`Sandbox.Proxy`).

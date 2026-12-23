@@ -14,10 +14,10 @@ Two pages follow from this one: `docs/parity-plan.md` plans the work on everythi
 | Tests | 222,000 lines in 337 files | 9,800 lines, 1,869 examples; 893 of them are cases recorded from the prototype's own tests (553 proposals and issue bodies, 330 test logs, 10 event payloads) |
 | Largest files | `milestone/names.ts` 3,751, `refs.ts` 3,629, `milestone/attestations.ts` 3,043, `agent/tools.ts` 2,912, `evidence/complete.ts` 2,404 | `Evidence.Artifacts` 494, `Job.Checks` 401, `GitHub` 335, `Eval.Commands` 320; 20 modules are over the 250-line target |
 | Markdown | A hand-written CommonMark parser and HTML tokenizer, about 8,000 lines with generated Unicode tables | `cmark-gfm`, GitHub's own parser, behind `Dfreview.Markdown` (197 lines) |
-| Run against real systems | Backtests on 12 closed milestones (`docs/history/backtest.md`); the sandbox and host scripts ran on FTP's host (`docs/history/test-host-measurements.md`) | One dry run with the model off (`dfreview review 554 --dry-run`). No model call, no App token, no Docker or gVisor, no workflow run |
+| Run against real systems | Backtests on 12 closed milestones (`docs/history/backtest.md`); the sandbox and host scripts ran on FTP's host (`docs/history/test-host-measurements.md`) | Dry runs with the model off (`dfreview review 554 --dry-run`), and the review workflow of a test repository with a test host under Docker and gVisor. No App token, no LocalNet, no events workflow |
 | How it was written | By FTP, over many revisions, with an AI assistant | First written by fast language models from fixed types and interfaces, then reviewed by hand; the review found defects in every part it covered (`TODO.md`) |
 
-The last two rows are the most important difference. The prototype is large and over-defended, but it has met real data. The Haskell version is about a third of the size and much easier to read, but none of its effects has been exercised end to end, and it is only as good as the hand review that followed the fast models.
+The last two rows are the most important difference. The prototype is large and over-defended, but it has met real data. The Haskell version is about a third of the size and much easier to read, but it has never written to GitHub, its LocalNet and its events workflow have never run, and it is only as good as the hand review that followed the fast models.
 
 ## Classification
 
@@ -51,10 +51,10 @@ The last two rows are the most important difference. The prototype is large and 
 | Verify job re-reads every source | Required | Yes | Yes |
 | Posting policy and the separate writer | Required | Yes; the writer needs no package | Yes; the writer is a package of its own, of 19 modules and 15 packages |
 | Board Status | Required | Yes | Yes |
-| Test environment: gVisor, two phases, approved sources | Required | Yes, measured on a host | Yes, never run |
+| Test environment: gVisor, two phases, approved sources | Required | Yes, measured on a host | Yes, run on a test machine |
 | Runs for demo steps (`cargo run`, a Makefile target, a repository script) | Required (P: "build, test and demo steps") | Yes, 13 templates, each held to a cited line | Yes, 13 templates, never run; no cited line |
 | LocalNet with test parties | Required, including 3 measured milestones that need one | Yes, run on a host | Written and tested as text; never run |
-| Test host service, OIDC, signed results | Required in effect (P: Obsidian hosts it) | Yes | Yes, never run; the token check is a library's, the queue survives a restart, and the host takes only plans of its own commit |
+| Test host service, OIDC, signed results | Required in effect (P: Obsidian hosts it) | Yes | Yes, run on a test machine with a real GitHub OIDC token; the token check is a library's, the queue survives a restart, and the host takes only plans of its own commit |
 | Host rebuilds and compares the plan's commands | Extraneous once plans carry no commands | Yes | No; the host builds every command |
 | Host admin tooling | Required in effect | Shell scripts, run on a host | Haskell (`Host.Admin.*`), never run as root |
 | Held-out draw, ledger, guard, tolerance gate | Required | Yes | Yes |
@@ -99,7 +99,7 @@ The last two rows are the most important difference. The prototype is large and 
 - **Haskell** (`Gates`, `Gates.*`, `Champion`; about 2,200 lines): the same three gates from `config/gates.yml`. Review fixed the champion gate's rule order and two vote conditions that were listed in the config but never evaluated; an unknown condition now makes the gate "unknown".
 - **Worth having:** the vote gate's timeline reasoning (a vote closed while open, earlier rounds). Both keep it.
 
-**Quality.** `gates/deps.ts` (1,575 lines) is the hardest file among the prototype's gates: it spends 300 lines modelling headings, tables and lists to decide what is "under" a merge line. The Haskell dependency gate is smaller, but the GraphQL queries in `Gates.Board` and `Gates.Facts.readOpenPulls` have never been sent to GitHub. **Reviewability: Haskell better. Correctness of its GitHub reads: unproven until run.**
+**Quality.** `gates/deps.ts` (1,575 lines) is the hardest file among the prototype's gates: it spends 300 lines modelling headings, tables and lists to decide what is "under" a merge line. The Haskell dependency gate is smaller, and GitHub has answered its query for open pull requests (`Gates.Facts.readOpenPulls`). No run has shown the answer of the query in `Gates.Board` for a real board. **Reviewability: Haskell better. Correctness of its board read: unproven until run.**
 
 ### 4. Reading the approved proposal
 
@@ -145,7 +145,7 @@ The last two rows are the most important difference. The prototype is large and 
 - **Worth having, dropped:** `pr_state` (a pull request's state at the cutoff). It always answered with an error in the port; adding it back needs a GitHub client among the agent's sources.
 - **Required:** the proposal says the bot "follows the team's build, test and demo steps". Both versions have templates for an example or binary of a Rust crate, an sbt task, a make target and a script of the repository. The prototype held each requested run to a line of a file at the delivered commit that tells a reader to run it. This version does not: it checks that the script or the make target exists (`docs/extraneous.md`, entry 16). A run on LocalNet can give a project's own variables the values of `localnet.env`; it cannot set a variable to anything else.
 
-**Quality.** Review found that the loop never counted tool calls, that the passes did not share one cost limit, and that `read_file` numbered lines from 1 instead of from the start of the range, so the model's citations would have been refused. The comparison with the prototype's loop then found that the first request with thinking would have been refused, and that a long pass would have stopped at its cost limit with most of the budget unspent. All of these are fixed and tested with a scripted model, but no request has gone to the real API, and the prompts are not calibrated. It is far easier to audit what the model can reach through the Haskell tools. **Reviewability: Haskell much better. Behaviour with a real model: unknown.**
+**Quality.** Review found that the loop never counted tool calls, that the passes did not share one cost limit, and that `read_file` numbered lines from 1 instead of from the start of the range, so the model's citations would have been refused. The comparison with the prototype's loop then found that the first request with thinking would have been refused, and that a long pass would have stopped at its cost limit with most of the budget unspent. All of these are fixed and tested with a scripted model, but the prompts are not calibrated. It is far easier to audit what the model can reach through the Haskell tools. **Reviewability: Haskell much better. Behaviour with a real model: not yet measured.**
 
 ### 8. Checking claims and verdicts
 
@@ -186,7 +186,7 @@ The last two rows are the most important difference. The prototype is large and 
 - **Worth having, missing:** uploading DARs during provisioning; reading back the settings of LocalNet's own containers; the Canton version in `localnet.env`.
 - **Extraneous, dropped:** the giant refused-variable table, the hand-built X.509 encoder, the YAML-subset checker on the host.
 
-**Quality.** The Haskell planner is much easier to review: each language's plan is a small pure function, and the commands are tested as text. But nothing has run in a container, and the number of defects review found in the port suggests that more remain. The prototype's 2,179-line `output.ts` is over-built, but it encodes runner quirks learned from real logs; the one part of it compared so far showed the bot wrong on almost half the cases. **Reviewability: Haskell much better. Readiness: prototype well ahead.**
+**Quality.** The Haskell planner is much easier to review: each language's plan is a small pure function, and the commands are tested as text. The plans for Python and Go have run in containers on a test machine, but the number of defects review found in the port suggests that more remain. The prototype's 2,179-line `output.ts` is over-built, but it encodes runner quirks learned from real logs; the one part of it compared so far showed the bot wrong on almost half the cases. **Reviewability: Haskell much better. Readiness: prototype well ahead.**
 
 ### 12. The test host
 
@@ -228,7 +228,7 @@ The last two rows are the most important difference. The prototype is large and 
 - Both keep `permissions: {}` at the top, digests on every artifact, and the App key and model access in separate environments (`docs/threat-model.md`).
 - **Worth having, weaker in Haskell:** the model key is a stored secret; the prototype used workload identity federation. Every Haskell job builds the bot with Nix, which needs a binary cache to be practical.
 
-**Quality.** The Haskell workflow templates are shorter because the logic moved into `dfreview`, and every job runs the same pinned build. They rely on YAML anchors and have never run. `actionlint` reads them without an error, every command line in them names a subcommand and options the programs have, and all seven GraphQL texts of the bot are valid against GitHub's published schema (`docs/review-notes.md`). **Reviewability: Haskell better. Neither version's workflows have run in the Fund's repository.**
+**Quality.** The Haskell workflow templates are shorter because the logic moved into `dfreview`, and every job runs the same pinned build. They rely on YAML anchors. The review workflow has run in a test repository, in the mode `measure`; the events workflow has never run. `actionlint` reads them without an error, every command line in them names a subcommand and options the programs have, and all seven GraphQL texts of the bot are valid against GitHub's published schema (`docs/review-notes.md`). **Reviewability: Haskell better. Neither version's workflows have run in the Fund's repository.**
 
 ## What the rewrite is for, and what it costs
 
@@ -238,4 +238,4 @@ The cost is confidence. The prototype's defences were often excessive, but many 
 
 Reading a part side by side with the prototype's has found such defects each time it was done. The reader of proposals differed on 160 of 515 recorded cases and was rewritten. The reader of test counts differed on 157 of 330 recorded logs and was rewritten. The model loop would have had its first request with thinking refused. The test host's token check read a token's expiry from the wrong starting date, so it would have refused every real token. The parts that have had this comparison are those four, the wording check and the reading of event payloads. The code checks, the evidence signals, the gates, the planners of the test environment and the tools the model calls have not, and they are where the prototype most likely still knows something this version does not (`docs/parity-plan.md`, Phase E).
 
-The required pieces are now written: the LocalNet wiring, the runs for demo steps, the measurement's composition check, the issue as it was under a cutoff, and a reader of proposals that agrees with the prototype's reader on every recorded case but twelve. Before Milestone 1 can be claimed, the Haskell bot still needs its first end-to-end runs: a model call, an App token, a gVisor host with a LocalNet, and the workflows.
+The required pieces are now written: the LocalNet wiring, the runs for demo steps, the measurement's composition check, the issue as it was under a cutoff, and a reader of proposals that agrees with the prototype's reader on every recorded case but twelve. Before Milestone 1 can be claimed, the Haskell bot still needs its first end-to-end runs with an App token, with a LocalNet, and of the events workflow.
