@@ -238,29 +238,19 @@ withoutAdoption = replaceAll adoptionClause ""
 -- bridge".
 adoptionClause :: Regex
 adoptionClause =
-  regexI
-    ( "(?:"
-        <> otherUsers
-        <> theirUse
-        <> "|"
-        <> othersUseIn
-        <> "production\\b|\\badopt(?:ed|ion) by\\b|\\bused in "
-        <> productionByOthers
-        <> "|\\bused by "
-        <> otherUsers
-        <> "|"
-        <> usedByCount
-        <> "|\\b(?:adopters?|evaluators?) (?:confirm|comment|post)\\w*"
-        <> "|\\b"
-        <> sharedNetworks
-        <> "\\s+(?:adoptions?|adopters?|usage)\\b"
-        <> "|\\b(?:adoptions?|adopters?|usage)\\s+(?:on|in)\\s+(?:canton\\s+)?"
-        <> sharedNetworks
-        <> "\\b)"
-        <> "(?:(?!\\.(?:\\s|$)|"
-        <> otherClause
-        <> ")[^;\\n])*"
-    )
+  regexI ("(?:" <> T.intercalate "|" starts <> ")(?:(?!\\.(?:\\s|$)|" <> otherClause <> ")[^;\\n])*")
+  where
+    starts =
+      [ otherUsers <> theirUse
+      , othersUseIn <> "production\\b"
+      , "\\badopt(?:ed|ion) by\\b"
+      , "\\bused in " <> productionByOthers
+      , "\\bused by " <> otherUsers
+      , usedByCount
+      , "\\b(?:adopters?|evaluators?) (?:confirm|comment|post)\\w*"
+      , "\\b" <> sharedNetworks <> "\\s+(?:adoptions?|adopters?|usage)\\b"
+      , "\\b(?:adoptions?|adopters?|usage)\\s+(?:on|in)\\s+(?:canton\\s+)?" <> sharedNetworks <> "\\b"
+      ]
 
 -- | The networks that others can reach, on which a deployment or use of
 -- the work can be looked up.
