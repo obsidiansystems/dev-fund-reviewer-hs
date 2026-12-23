@@ -14,6 +14,7 @@ module Dfreview.Markdown.Hidden
 
 import CMarkGFM (NodeType (..))
 import Data.List (find, intercalate, isPrefixOf, mapAccumL, sortOn)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown.Node (Node, everyNode, lineOf, parse, typeOf)
@@ -50,9 +51,7 @@ visible text = shownChars (T.concat (outside 0 lfText (concatMap fst (allComment
 
 -- | Whether a character is one a reader does not see. Line endings and tabs stay.
 isHiddenChar :: Char -> Bool
-isHiddenChar c = case invisibleWhat c of
-  Nothing -> False
-  Just _ -> True
+isHiddenChar = isJust . invisibleWhat
 
 -- | A text without the characters a reader does not see, such as a
 -- zero-width space or a right-to-left override, which could hide words or
