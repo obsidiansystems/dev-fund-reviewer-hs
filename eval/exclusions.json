@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-10-28",
+  "updated": "2026-12-20",
   "method": "eval/METHOD.md",
   "note": "An issue named in any category is never drawn. The ledger only grows: an issue stays excluded after its citation or use is removed.",
   "categories": {
@@ -16,9 +16,9 @@
         {"team": "Obsidian", "pr": 459, "file": "proposals/2026-06-Obsidian-lms-maintenance.md", "issues": [772, 773, 774, 775]},
         {"team": "Obsidian", "pr": 533, "file": "proposals/2026-07-Obsidian-Package-Distribution.md", "note": "#704-#711 are the tracker copies from update PR #691", "issues": [704, 705, 706, 707, 708, 709, 710, 711, 842, 843, 844, 845, 846, 847, 848, 849]},
         {"team": "Obsidian", "pr": null, "file": "proposals/2026-10-Obsidian-DA-CIP-0127.md", "note": "draft with Digital Asset; no milestone issues on 2026-10-28", "issues": []},
-        {"team": "FTP and Obsidian", "pr": 912, "file": "rfps/governance-identity-network-coordination/2026-10-FTP-dev-fund-reviewer.md", "note": "this grant (with Obsidian PR #917); add its milestone issues when staff open them", "issues": []}
+        {"team": "FTP and Obsidian", "pr": 912, "file": "rfps/governance-identity-network-coordination/2026-10-FTP-dev-fund-reviewer.md", "note": "this grant (with Obsidian PR #917); #1141-#1143 are Milestones 1 to 3, opened by staff on 2026-12-01", "issues": [1141, 1142, 1143]}
       ],
-      "issues": [199, 200, 201, 202, 239, 240, 241, 242, 468, 469, 470, 471, 537, 582, 583, 584, 585, 704, 705, 706, 707, 708, 709, 710, 711, 772, 773, 774, 775, 842, 843, 844, 845, 846, 847, 848, 849, 939, 940]
+      "issues": [199, 200, 201, 202, 239, 240, 241, 242, 468, 469, 470, 471, 537, 582, 583, 584, 585, 704, 705, 706, 707, 708, 709, 710, 711, 772, 773, 774, 775, 842, 843, 844, 845, 846, 847, 848, 849, 939, 940, 1141, 1142, 1143]
     },
     "teamAffiliated": {
       "reason": "A team member is named as a user, design partner or champion of the milestone, or posted user feedback on it.",

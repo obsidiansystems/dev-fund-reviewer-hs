@@ -18,7 +18,8 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Evidence.Artifacts (bareUrlPattern, saysPrivate)
+import Dfreview.Checks.Url (bareUrlPattern)
+import Dfreview.Evidence.Artifacts (saysPrivate)
 import Dfreview.Evidence.Signals.Conditions (criteriaCountApps)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (links)
@@ -84,7 +85,8 @@ adopters facts
   | hasLinkedAdopters = Yes "the adopters, with links"
   | linksComment = Yes "a link to a comment on an issue"
   | othersCommented = Yes "comments on the issue by other accounts"
-  | otherwise = No "No adopter or evaluator is named with a link, and no other account commented on the issue before the report."
+  | otherwise =
+      No "No adopter or evaluator is named with a link, and nobody but the grantee and the reviewers commented on the issue before the report."
   where
     text = allText facts
     linksComment = matches commentLinkPattern text
@@ -149,7 +151,9 @@ usesAfterLinkPattern =
 useVerbPattern :: Regex
 useVerbPattern = regexI ("\\b" <> useVerbs)
 
--- | The verbs of using the work.
+-- | The verbs of using the work, each form written out. The stems that
+-- "Dfreview.Evidence.Kinds" reads in the criteria would also take a noun
+-- in the report's line, such as "adopters" or "integration".
 useVerbs :: Text
 useVerbs = "(?:uses|use|using|runs|run|running|integrates|integrate|integrated|integrating|adopted|adopts|adopt|deploys|deploy|deployed)\\b"
 
@@ -162,11 +166,11 @@ commentLinkPattern = regexI "/issues/\\d+#issuecomment-\\d+"
 -- or a payout, or on the line right under one. A party ID given alone is
 -- the grantee's own, whatever words stand beside it.
 givesPartyIds :: Text -> Bool
-givesPartyIds text = length (nubOrd (concatMap others (zip ("" : filled) filled))) > 1
+givesPartyIds text = length (nubOrd (concat (zipWith others ("" : filled) filled))) > 1
   where
     -- the lines that are not blank
     filled = filter (not . T.null . T.strip) (T.lines text)
-    others (before, line) = case allMatches partyIdPattern line of
+    others before line = case allMatches partyIdPattern line of
       [_] | any (matches payoutPattern) [before, line] -> []
       found -> found
 

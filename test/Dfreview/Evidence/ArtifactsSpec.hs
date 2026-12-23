@@ -128,6 +128,11 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       artifactsIn "The proposal is at https://github.com/canton-foundation/canton-dev-fund/pull/7."
         `shouldBe` []
 
+    it "reads a bare number as an issue of the Fund, and not one inside an address, whatever the case of its scheme" $ do
+      let issue12 = Artifact KindUrl "https://github.com/canton-foundation/canton-dev-fund/issues/12"
+      artifactsIn "The flow is described in #12." `shouldBe` [issue12]
+      artifactsIn "The flow: HTTPS://acme.io/flow?#12" `shouldNotContain` [issue12]
+
   describe "judgeMapping" $ do
     it "accepts none with no claims" $
       judgeMapping theContext [] Map.empty (Mapping "A1" MapNone []) `shouldBe` Right ()

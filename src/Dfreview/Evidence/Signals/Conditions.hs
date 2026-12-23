@@ -13,7 +13,7 @@ import Data.Text qualified as T
 import Dfreview.Checks.Usage (splitSentences)
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
-import Dfreview.Evidence.Kinds (beforeNoun, docsWords, ledgerStep, numeral, ownProduction, ownValidators, sharedNetworks, usedByCount, userNouns, withoutAdoption)
+import Dfreview.Evidence.Kinds (beforeNoun, docsWords, ledgerStep, numeral, ownProduction, ownValidators, sharedNetworks, usedByCount, userNouns, verbsOfUse, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Evidence.Signals.Live (article, registries, saysLive, takenFrom)
 import Dfreview.Regex (Regex, allCaptures, matches, regexI, replaceAll)
@@ -33,12 +33,12 @@ condition = \case
   CondOnlyEvidence -> onlyEvidence
   CondPublishesPackage -> publishesPackage
   CondCriteriaPromiseVersion -> criteriaPromiseVersion
-  CondCriteriaNameOutputs -> \facts -> matches outputsPattern (criteriaText facts)
+  CondCriteriaNameOutputs -> anyCriterion (matches outputsPattern)
   CondCriteriaNameNetwork -> anyCriterion (matches networkPattern . withoutAdoption)
   CondCriteriaSayLive -> anyCriterion (any saysLive . clausesOf . ownProduction)
-  CondCriteriaNameWallet -> \facts -> matches walletPattern (criteriaText facts)
-  CondCriteriaNamePrs -> \facts -> matches prsPattern (criteriaText facts)
-  CondSecurityClaims -> \facts -> matches securityPattern (criteriaText facts)
+  CondCriteriaNameWallet -> anyCriterion (matches walletPattern)
+  CondCriteriaNamePrs -> anyCriterion (matches prsPattern)
+  CondSecurityClaims -> anyCriterion (matches securityPattern)
   CondAuditMilestone -> auditMilestone
   CondCriteriaCountAdopters -> anyCriterion (not . null . adopterCounts)
   CondTieredPayment -> \facts -> matches tieredPattern (criteriaText facts <> "\n" <> issueText facts)
@@ -143,7 +143,8 @@ promiseVersionPattern =
 licencePattern :: Regex
 licencePattern =
   regexI
-    ( "\\b(?:Apache(?: Software)?|A?GPL|LGPL|MPL|EPL|EUPL|(?:Public|Business Source) Licen[cs]e|CC[- ]?BY(?:[- ](?:SA|NC|ND))*)(?:[\\s,-]+(?:Licen[cs]e|Version))*"
+    ( "\\b(?:Apache(?: Software)?|A?GPL|LGPL|MPL|EPL|EUPL|(?:Public|Business Source) Licen[cs]e|CC[- ]?BY(?:[- ](?:SA|NC|ND))*)"
+        <> "(?:[\\s,-]+(?:Licen[cs]e|Version))*"
         <> "[\\s,v-]*\\d+(?:\\.\\d+)*(?:-(?:only|or-later))?\\b"
     )
 
@@ -298,8 +299,9 @@ countAdoptersPattern =
         <> ownValidators
         <> ")"
         <> counted
-        <> "\\s+(?:uses?|using|adopt\\w*|integrat\\w*|run\\w*|deploy\\w*|onboard\\w*|in production"
-        <> "|confirm\\w*|have|has|demonstrat\\w*|evaluat\\w*|tr(?:y|ie[sd]|ying)|(?:giv\\w*|gave) feedback)\\b|"
+        <> "\\s+(?:"
+        <> verbsOfUse
+        <> "|in production|demonstrat\\w*|evaluat\\w*|tr(?:y|ie[sd]|ying)|(?:giv\\w*|gave) feedback)\\b|"
         <> usedByCount
         <> "(?:\\+?\\s+"
         <> counted
@@ -322,7 +324,10 @@ loadTestPattern = regexI "\\b(?:load|stress|soak|performance|scale)[- ]test\\w*|
 -- | The criteria count two or more apps or validators that use the work,
 -- each with a party ID a reviewer can look up.
 criteriaCountApps :: Facts -> Bool
-criteriaCountApps = anyCriterion (any (any (matches appsPattern)) . adopterCounts . replaceAll onePattern "")
+criteriaCountApps = anyCriterion (any (matches appsPattern) . usersCounted)
+  where
+    -- the users the criterion counts, leaving out a count of one
+    usersCounted = concat . adopterCounts . replaceAll onePattern ""
 
 -- | A count of one.
 onePattern :: Regex

@@ -38,12 +38,12 @@ publications :: Text
 publications = "(?:" <> docsWords <> "|videos?|recordings?|webinars?|workshops?|courses?|repos?|repositor(?:y|ies)|images?|charts?|matrix|releases?)\\b"
 
 -- | The delivery is live, on a host, in the criteria's words; deployed
--- to or hosted on LocalNet alone, a participant or validator, a registry
--- or a code host is not, with an adjective before it or none ("on a
--- public GitHub repository"), and neither is code publicly available
--- there or as a package ("a publicly available npm package"). Neither is
--- code that is used in production or ready for it, nor a test in
--- production-like conditions.
+-- to or hosted on LocalNet alone, a local cluster, a sandbox, Docker, a
+-- participant or validator, a registry or a code host is not, with an
+-- adjective before it or none ("on a public GitHub repository"), and
+-- neither is code publicly available there or as a package ("a publicly
+-- available npm package"). Neither is code that is used in production or
+-- ready for it, nor a test in production-like conditions.
 livePattern :: Regex
 livePattern =
   regexI
@@ -68,7 +68,13 @@ livePattern =
         <> ")"
     )
   where
-    noHost = article <> "(?:" <> localNetAlone <> "|local\\b(?! net\\b)|sandbox|docker|(?:[\\w-]+ )?(?:participants?|validators?)\\b|" <> codeHost <> ")"
+    noHost =
+      article
+        <> "(?:"
+        <> localNetAlone
+        <> "|local\\b(?! net\\b)|(?:(?:canton|daml|dpm) )?sandbox|docker|(?:[\\w-]+ )?(?:participants?|validators?)\\b|"
+        <> codeHost
+        <> ")"
     -- not "LocalNet and DevNet" or "LocalNet/DevNet"
     localNetAlone = "(?:canton )?local ?net(?![\\s,/&]+(?:(?:and|then|to|on)\\s+){0,2}(?:canton )?" <> sharedNetworks <> ")"
     -- a registry, a code host or a package, which may also follow

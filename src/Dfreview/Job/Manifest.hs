@@ -5,6 +5,7 @@ module Dfreview.Job.Manifest
   ( manifestJob
   , ManifestFacts (..)
   , manifestOutcomeOf
+  , wroteReview
   , digestOfFiles
   , folderDigests
   , folderDigestOf
@@ -39,7 +40,7 @@ import Dfreview.Types.Artifacts
 import Dfreview.Types.Run (Mode (..), RunInfo (..))
 import Dfreview.Types.Sandbox (SandboxResult (..), Signed (..))
 import Dfreview.Types.Verdict (Assessment (..))
-import Dfreview.Types.Writes (FinalArtifact (..), StartArtifact (..))
+import Dfreview.Types.Writes (FinalArtifact (..), PublishRecord (..), StartArtifact (..), reviewWrite, writeLine)
 import System.Directory (doesDirectoryExist, listDirectory)
 import System.FilePath ((</>))
 
@@ -55,16 +56,26 @@ manifestJob env = do
   assess <- readOptionalInput env Artifact.Assess
   sandbox <- readOptionalInput env Artifact.Sandbox
   final <- readOptionalInput env Artifact.Final
+  publish <- readOptionalInput env Artifact.Publish
   now <- getCurrentTime
   artifacts <- artifactHashes (envDir env)
   instructions <- folderDigests (envRoot env) instructionFolders
-  let record =
+  let facts =
+        ManifestFacts
+          { factsStarted = startGo start
+          , factsMeasured = runMode (startRun start) == Measure
+          , factsUnchanged = maybe False checksUnchanged checks
+          , factsEvidenceStopped = maybe False evidenceStop evidence
+          , factsReviewed = maybe False finalPost final && maybe False (isJust . assessAssessment) assess
+          , factsPosted = wroteReview publish
+          }
+      record =
         Manifest
           { manifestIssue = startIssue start
           , manifestRun = startRun start
           , manifestBot = startBot start
           , manifestFinishedAt = now
-          , manifestOutcome = manifestOutcomeOf (factsOf start checks evidence assess final)
+          , manifestOutcome = manifestOutcomeOf facts
           , manifestModel = assess >>= assessAssessment >>= Just . assessmentModel
           , manifestSpend = latestSpend evidence investigate assess
           , manifestBuilds = buildsOf sandbox
@@ -90,25 +101,19 @@ data ManifestFacts = ManifestFacts
   , factsEvidenceStopped :: Bool
   -- ^ The evidence check stopped the run before the criteria.
   , factsReviewed :: Bool
-  -- ^ An assessment was made and its comment posted.
+  -- ^ An assessment was made, and @final.json@ asks to post its comment.
+  , factsPosted :: Bool
+  -- ^ The writer's @publish.json@ says that the review's comment was written.
   }
 
--- | What the run's artifacts show.
-factsOf
-  :: StartArtifact
-  -> Maybe StaticAnalysisArtifact
-  -> Maybe EvidenceArtifact
-  -> Maybe AssessArtifact
-  -> Maybe FinalArtifact
-  -> ManifestFacts
-factsOf start checks evidence assess final =
-  ManifestFacts
-    { factsStarted = startGo start
-    , factsMeasured = runMode (startRun start) == Measure
-    , factsUnchanged = maybe False checksUnchanged checks
-    , factsEvidenceStopped = maybe False evidenceStop evidence
-    , factsReviewed = maybe False finalPost final && maybe False (isJust . assessAssessment) assess
-    }
+-- | Whether the writer wrote the review's comment: its record lists a write
+-- whose line starts with 'reviewWrite' and a colon. The line is there also
+-- when a later write, a cc comment or a reaction, stopped with an error. The
+-- text for a run that could not finish has a line of its own, which starts
+-- with @the bot comment, saying@. A dry run lists the writes it would make
+-- and makes none, and without the writer's record nothing says that it wrote.
+wroteReview :: Maybe PublishRecord -> Bool
+wroteReview = maybe False (\record -> not (publishDryRun record) && any (writeLine reviewWrite "" `T.isPrefixOf`) (publishWrites record))
 
 -- | How a run ended, in words: the one word of the monthly counts.
 manifestOutcomeOf :: ManifestFacts -> Text
@@ -117,7 +122,7 @@ manifestOutcomeOf facts
   | factsMeasured facts = "measurement"
   | factsUnchanged facts = "unchanged"
   | factsEvidenceStopped facts = "evidence-incomplete"
-  | factsReviewed facts = "review-posted"
+  | factsReviewed facts && factsPosted facts = "review-posted"
   | otherwise = "could-not-finish"
 
 -- | The spend the latest model job wrote: assess, else investigate, else

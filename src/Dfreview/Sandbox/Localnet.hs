@@ -9,6 +9,7 @@ module Dfreview.Sandbox.Localnet
   , LocalnetConfig (..)
   , composeArgs
   , composeEnv
+  , composeProblem
   , withLocalnet
   ) where
 
@@ -22,9 +23,10 @@ import Data.Text qualified as T
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Dfreview.Json (readJsonFile)
 import Dfreview.Regex (captures, matches, regex)
-import Dfreview.Sandbox.Docker (InternalNetwork (..), networkCreateArgs, networkRemoveArgs, runDocker, runDockerWithEnv)
+import Dfreview.Sandbox.Docker (Commands, InternalNetwork (..), networkCreateArgs, networkRemoveArgs, readLog, runDocker, runDockerWithEnv)
 import Dfreview.Sandbox.Localnet.Tree (imagesFile, pinsDir, treeDir, treeProblem)
 import Dfreview.Sandbox.Names (Labels (..), sliceName)
+import Dfreview.Sandbox.Output (dockerError)
 import Dfreview.Sandbox.Project (ProjectFiles, filesOf)
 import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.FilePath ((</>))
@@ -182,6 +184,14 @@ composeEnv config =
   where
     labels = localnetLabels config
 
+-- | Why @docker compose up@ did not bring a LocalNet up: that the time
+-- limit ended it, or else compose's own error, and of a long one its end,
+-- which names the cause.
+composeProblem :: Bool -> Text -> Text
+composeProblem timedOut printed
+  | timedOut = "docker compose did not bring it up in time"
+  | otherwise = "docker compose did not bring it up: " <> dockerError printed
+
 -- | Run an action while the session's LocalNet is up, and take the
 -- LocalNet down afterwards, with its volumes and its network. 'Left' says
 -- why the LocalNet did not start; the action is then not run.
@@ -189,27 +199,30 @@ composeEnv config =
 -- The compose tree on the host is checked against the pinned checksum list
 -- first, so a LocalNet never starts from files the bot's repository does
 -- not vouch for.
-withLocalnet :: LocalnetConfig -> IO a -> IO (Either Text a)
-withLocalnet config action = do
+withLocalnet :: Commands -> LocalnetConfig -> IO a -> IO (Either Text a)
+withLocalnet commands config action = do
   problem <- treeProblem (pinsDir (localnetRepository config)) (localnetBundles config) (localnetVersion config)
   case problem of
     Just why -> pure (Left why)
     Nothing -> do
       createDirectoryIfMissing True (localnetDataDir config)
-      (made, _) <- runDocker (networkCreateArgs (localnetLabels config) (localnetNetwork config)) 60 "/dev/null"
+      (made, _) <- runDocker commands (networkCreateArgs (localnetLabels config) (localnetNetwork config)) 60 "/dev/null"
       if made /= Just 0
         then pure (Left "its network could not be created")
         else do
           hasConstraints <- doesFileExist (treeDir (localnetBundles config) (localnetVersion config) </> "resource-constraints.yaml")
-          (started, _) <- runDockerWithEnv (composeEnv config) (composeArgs config hasConstraints) 360 (localnetLog config)
+          (started, timedOut) <- runDockerWithEnv commands (composeEnv config) (composeArgs config hasConstraints) 360 (localnetLog config)
           if started /= Just 0
-            then close config >> pure (Left "docker compose did not bring it up in time")
-            else Right <$> (action `finally` close config)
+            then do
+              close commands config
+              printed <- readLog (localnetLog config)
+              pure (Left (composeProblem timedOut printed))
+            else Right <$> (action `finally` close commands config)
 
 -- | Take the LocalNet down, with its volumes, and remove its network.
-close :: LocalnetConfig -> IO ()
-close config = do
+close :: Commands -> LocalnetConfig -> IO ()
+close commands config = do
   let project = T.unpack (internalName (localnetNetwork config))
-  _ <- runDocker ["compose", "-p", project, "down", "-v"] 120 "/dev/null"
-  _ <- runDocker (networkRemoveArgs (internalName (localnetNetwork config))) 30 "/dev/null"
+  _ <- runDocker commands ["compose", "-p", project, "down", "-v"] 120 "/dev/null"
+  _ <- runDocker commands (networkRemoveArgs (internalName (localnetNetwork config))) 30 "/dev/null"
   pure ()

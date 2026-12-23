@@ -1,24 +1,37 @@
 -- | Small helpers on text that several modules share.
 module Dfreview.Text
   ( linesOf
+  , firstLine
   , lineRange
   , numberLines
   , numberLinesFrom
   , cut
+  , firstWithin
   , plural
+  , wasWere
+  , isAre
   , code
   , day
   , minute
   , sentenceList
+  , failureLine
   ) where
 
+import Control.Exception (SomeException, fromException)
+import Data.List (find)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, defaultTimeLocale, formatTime)
+import Network.HTTP.Client qualified as Client
 
 -- | The lines of a text, whichever line ending it uses.
 linesOf :: Text -> [Text]
 linesOf = map (T.dropWhileEnd (== '\r')) . T.splitOn "\n"
+
+-- | The first line of a text, up to its first line feed or carriage return.
+firstLine :: Text -> Text
+firstLine = T.takeWhile (\c -> c /= '\n' && c /= '\r')
 
 -- | Lines @from@ to @to@ of a text, counted from 1, both included;
 -- 'Nothing' when the text does not have them.
@@ -50,9 +63,22 @@ cut n text
   | T.length text <= n = text
   | otherwise = T.take (n - 1) text <> "…"
 
+-- | The first of these texts with at most @n@ characters, or the last
+-- argument where none is that short.
+firstWithin :: Int -> [Text] -> Text -> Text
+firstWithin n texts short = fromMaybe short (find ((<= n) . T.length) texts)
+
 -- | @plural 1 "comment" == "1 comment"@, @plural 3 "comment" == "3 comments"@
 plural :: Int -> Text -> Text
 plural n word = T.pack (show n) <> " " <> word <> (if n == 1 then "" else "s")
+
+-- | @wasWere 1 == "was"@, @wasWere 3 == "were"@
+wasWere :: Int -> Text
+wasWere n = if n == 1 then "was" else "were"
+
+-- | @isAre 1 == "is"@, @isAre 3 == "are"@
+isAre :: Int -> Text
+isAre n = if n == 1 then "is" else "are"
 
 -- | Inline code in Markdown. What a submission or the model wrote is shown
 -- this way, so that nothing in it is read as Markdown.
@@ -73,3 +99,17 @@ sentenceList = \case
   [] -> ""
   [x] -> x
   xs -> T.intercalate ", " (init xs) <> " and " <> last xs
+
+-- | The first line of what a failure shows. The HTTP client shows the
+-- request before the reason, over many lines, so of a request that failed
+-- this is the reason alone, such as @ResponseTimeout@. A reason that holds
+-- what the server sent is given by its name alone, since this line reaches
+-- the model outside a @<data>@ block.
+failureLine :: SomeException -> Text
+failureLine failure = T.pack . takeWhile (/= '\n') $ case fromException failure of
+  Just (Client.HttpExceptionRequest _ why) -> case why of
+    Client.InvalidStatusLine _ -> "InvalidStatusLine"
+    Client.InvalidHeader _ -> "InvalidHeader"
+    Client.TooManyRedirects _ -> "TooManyRedirects"
+    _ -> show why
+  _ -> show failure

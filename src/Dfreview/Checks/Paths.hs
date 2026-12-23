@@ -4,30 +4,39 @@
 module Dfreview.Checks.Paths
   ( candidatePaths
   , pathInFiles
+  , exactPathInFiles
   , licenseFile
   , isReadme
   , isCodePath
+  , containerFile
+  , testPath
+  , mayBeServed
   ) where
 
-import Data.List (nub)
+import Data.Char (isUpper)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (matches, regexI)
+import Dfreview.Regex (Regex, matches, regexI)
+import Dfreview.Workspace (skipFolders)
 import System.FilePath (takeExtension)
 
 -- | The repository paths a piece of report text names in code spans. A span
 -- that holds a command contributes the path-shaped words of that command.
 -- Paths that only look like paths (a domain, a package scope, a line with
--- @..@) are left out.
+-- @..@, a pattern with @*@ or @?@, a place on a server or a machine such as
+-- @\/api\/v1\/@) are left out.
 candidatePaths :: [Text] -> [Text]
-candidatePaths = nub . concatMap (mapMaybe cleanPath . T.words . T.replace "\n" " ")
+candidatePaths = nubOrd . concatMap (mapMaybe cleanPath . T.words . T.replace "\n" " ")
 
 cleanPath :: Text -> Maybe Text
 cleanPath token
   | T.null word = Nothing
   | "://" `T.isInfixOf` word = Nothing
   | "…" `T.isInfixOf` word = Nothing
+  | T.any (\c -> c == '*' || c == '?') word = Nothing
+  | "/" `T.isPrefixOf` word = Nothing
   | any dottedSegment segments = Nothing
   | isFundDocument word = Nothing
   | "@" `T.isPrefixOf` word = Nothing
@@ -42,11 +51,34 @@ cleanPath token
     path = T.dropWhileEnd (== '/') withoutPrefix
     segments = T.splitOn "/" path
 
--- | The words around a path in prose: quotes, brackets and a full stop.
+-- | The words around a path in prose: quotes, brackets and a full stop
+-- after it. A dot in front is the name's own, as in @.github@.
 trimPunctuation :: Text -> Text
 trimPunctuation =
-  T.dropAround (\c -> c `elem` (".,;:()[]{}<>\"'" :: String))
+  T.dropWhileEnd (`elem` ('.' : around))
+    . T.dropWhile (`elem` around)
     . T.strip
+  where
+    around = ",;:()[]{}<>\"'" :: String
+
+-- | Whether a path is a document with no folder whose name does not start
+-- with a capital, as @version.txt@ is. Such a file may be one that a
+-- deployment serves or a build writes rather than one the repository holds,
+-- so a tree without it leaves it unverified rather than missing; a tree
+-- that holds it still counts it.
+mayBeServed :: Text -> Bool
+mayBeServed path =
+  T.all (/= '/') path
+    && not (T.any isUpper (T.take 1 path))
+    && extensionOf path `elem` documentExtensions
+
+-- | The endings of a document: a page of Markdown or plain text.
+documentExtensions :: [Text]
+documentExtensions = ["md", "markdown", "txt"]
+
+-- | A path's ending in lower case, without the dot before it.
+extensionOf :: Text -> Text
+extensionOf = T.drop 1 . T.toLower . T.pack . takeExtension . T.unpack
 
 dropDotSlash :: Text -> Text
 dropDotSlash text =
@@ -54,16 +86,19 @@ dropDotSlash text =
 
 isKnownFile :: Text -> Bool
 isKnownFile path =
-  let ext = T.drop 1 (T.toLower (T.pack (takeExtension (T.unpack path))))
+  let ext = extensionOf path
       name = T.takeWhileEnd (/= '/') path
    in ext `elem` knownExtensions && T.length name > T.length ext + 1
 
+-- | The endings of the files a report may name.
 knownExtensions :: [Text]
-knownExtensions =
-  [ "md"
-  , "markdown"
-  , "txt"
-  , "ts"
+knownExtensions = documentExtensions <> sourceExtensions
+
+-- | The endings of the files that are no document: source, settings, data
+-- and PDF.
+sourceExtensions :: [Text]
+sourceExtensions =
+  [ "ts"
   , "tsx"
   , "js"
   , "mjs"
@@ -118,6 +153,13 @@ pathInFiles files path = any holds files
 norm :: Text -> Text
 norm = T.dropWhile (== '/')
 
+-- | Whether a tree with these files holds the path itself, as a file or as
+-- a folder that some file lies in. A link names the whole path.
+exactPathInFiles :: [FilePath] -> Text -> Bool
+exactPathInFiles files path = any holds files
+  where
+    holds file = T.pack file == path || (path <> "/") `T.isPrefixOf` T.pack file
+
 -- | The root license file of a tree, if it has one. Any extension counts:
 -- @LICENSE@, @LICENCE.md@, @COPYING.LESSER@.
 licenseFile :: [FilePath] -> Maybe FilePath
@@ -133,13 +175,42 @@ isReadme path = notElem '/' path && T.toLower (T.pack path) `elem` readmeNames
 readmeNames :: [Text]
 readmeNames = ["readme", "readme.md", "readme.markdown", "readme.txt", "readme.rst"]
 
--- | A file of a delivered repository that may read a setting. READMEs,
--- documentation and example files only tell a reader about the setting,
--- so a name found there alone is not read by the code.
+-- | A file of a delivered repository that may read a setting. READMEs and
+-- other documents, changelogs, @.env@ files, and examples, samples and
+-- templates such as @env.sample@ only tell a reader about the setting or
+-- give it a value, and the folders of dependencies and build output hold
+-- no code of the delivery's own, so a name found there alone is not read
+-- by the code.
 isCodePath :: FilePath -> Bool
 isCodePath path =
   let parts = map T.toLower (T.splitOn "/" (T.pack path))
       base = if null parts then "" else last parts
    in not (isReadme path)
         && base `notElem` readmeNames
-        && all (`notElem` ["docs", "doc", "example", "examples"]) parts
+        && not (any (`T.isSuffixOf` base) documentEndings)
+        && not ("changelog" `T.isPrefixOf` base || ".env" `T.isPrefixOf` base || ".env" `T.isSuffixOf` base)
+        && not (any (`elem` sampleWords) (drop 1 (T.splitOn "." base)))
+        && all (`notElem` noCodeFolders) parts
+
+-- | How the name of a document ends.
+documentEndings :: [Text]
+documentEndings = [".md", ".markdown", ".mdx", ".rst", ".adoc"]
+
+-- | The words that mark a file as a sample where one stands after a dot of
+-- its name, as in @env.sample@ and @config.example.json@.
+sampleWords :: [Text]
+sampleWords = ["example", "sample", "template", "tmpl", "tpl", "dist"]
+
+-- | The folders that hold no code of the delivery's own: documentation,
+-- examples, and those a search of the delivered code skips.
+noCodeFolders :: [Text]
+noCodeFolders = ["docs", "doc", "example", "examples"] <> map T.pack skipFolders
+
+-- | The path of a compose file or a Dockerfile, which sets a setting or
+-- passes it on rather than reads it.
+containerFile :: Regex
+containerFile = regexI "(^|/)((docker-)?compose([.-][^/]*)?\\.ya?ml|([^/]*\\.)?dockerfile(\\.[^/]*)?)$"
+
+-- | The path of a test: a file in a tests folder, or one named as a test.
+testPath :: Regex
+testPath = regexI "(?:\\b|_)tests?/|__tests__/|\\.test\\.|_test\\.|\\.spec\\.|\\btest_[\\w.-]*\\.py"

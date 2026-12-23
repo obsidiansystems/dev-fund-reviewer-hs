@@ -18,7 +18,7 @@ Purpose: how Dev Fund reviewers checked milestone deliveries per deliverable typ
 1. Map AC to evidence, one row per AC bullet. A row with no artifact is "missing".
 2. Read the AC literally. "PR submitted" is not "PR merged". "MainNet or TestNet" means TestNet is enough [#438]. Reviewers passed a delivery meeting the literal wording (PR opened) and said future AC would be stricter, "e.g. merge of a PR" [#286]. When the AC required merges, they waited for them [#529, #287].
 3. Open every link logged out. Check that it resolves; that it points to the right repo (GitHub autolinks bare `#N` to the current repo, which produced wrong-repo links [#287]); that content matches the claim; that listed files exist (a file the report cited was absent [#446]).
-4. Dates: tag, release or publish date on or before the delivery comment and the deadline.
+4. Dates: release or publish date on or before the delivery comment and the deadline. A tag with no release has no date of GitHub's own.
 5. Access: private LMS links stalled review until fixed [#200]. Repos under a personal account drew a "make a github org" recommendation, not a blocker [#446].
 6. Third-party comments: who posts, are they affiliated, did they post commands and outputs or only praise?
 
@@ -108,8 +108,8 @@ Purpose: how Dev Fund reviewers checked milestone deliveries per deliverable typ
 ## 4. Scan usage notes
 
 - `external` endpoints "will remain backward-compatible"; `internal` are "not guaranteed to be stable or backward-compatible"; `pre-alpha` is "highly unstable"; `deprecated` (for example `/v1/updates`) will be removed. [https://github.com/canton-network/splice/blob/main/apps/scan/src/main/openapi/scan.yaml]
-- Base path `/api/scan`; `/api/scan/v0/scans` lists each SV Scan's `publicUrl`. SV Scans are IP-allowlisted, and the Scan web UI "is not (yet) fully public". [https://docs.sync.global/validator_operator/validator_onboarding.html] If the agent cannot reach Scan, mark "can't verify on-chain", not "fail".
-- Scan runs on SV nodes. Compare several, or use the validator's Scan Proxy API for BFT reads. [https://docs.sync.global/app_dev/scan_api/index.html]
+- Base path `/api/scan`; `/v0/scans` lists each SV Scan's `publicUrl`. SV Scans are IP-allowlisted, and the Scan web UI "is not (yet) fully public". [https://docs.sync.global/validator_operator/validator_onboarding.html] If the agent cannot reach Scan, mark "can't verify on-chain", not "fail".
+- Scan runs on SV nodes, and one Scan is one SV's view; `scan_request` reads only the Scan configured for this review. [https://docs.sync.global/app_dev/scan_api/index.html]
 - Third-party explorers (such as the lighthouse links in payment comments) are not official sources.
 
 ## 5. Verdict wording

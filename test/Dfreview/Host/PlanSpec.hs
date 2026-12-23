@@ -5,7 +5,7 @@ module Dfreview.Host.PlanSpec (spec) where
 
 import Data.Aeson (Value, encode, object, (.=))
 import Data.ByteString.Lazy qualified as BL
-import Data.Either (isLeft)
+import Data.Either (fromLeft, isLeft)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -17,19 +17,11 @@ import Test.Hspec
 -- A body, as the sandbox job writes it --------------------------------------
 
 artifact :: Text -> Value
-artifact text =
-  object
-    [ "sha256" .= sha256Hex (TE.encodeUtf8 text)
-    , "text" .= text
-    ]
+artifact text = digestedAs (sha256Hex (TE.encodeUtf8 text)) text
 
--- | The same artifact, but naming another text's digest.
-wronglyDigested :: Text -> Value
-wronglyDigested text =
-  object
-    [ "sha256" .= sha256Hex (TE.encodeUtf8 "another text")
-    , "text" .= text
-    ]
+-- | An artifact that names this digest, which need not be its text's.
+digestedAs :: Text -> Text -> Value
+digestedAs digest text = object ["sha256" .= digest, "text" .= text]
 
 planValue :: Value -> Value -> Value -> Value
 planValue start checks queued =
@@ -63,8 +55,13 @@ spec = do
           artifactText (bodyQueued body) `shouldBe` "queued text"
 
     it "refuses a text that does not have the digest it names" $ do
-      let bytes = encode (planValue (wronglyDigested "start text") (artifact "checks text") (artifact "queued text"))
+      let bytes = encode (planValue (digestedAs (sha256Hex "another text") "start text") (artifact "checks text") (artifact "queued text"))
       isLeft (parseBody (BL.toStrict bytes)) `shouldBe` True
+
+    it "refuses a digest that is not 64 hex characters in lower case, and says so" $ do
+      let named digest = parseBody (BL.toStrict (encode (planValue (digestedAs digest "start text") (artifact "checks text") (artifact "queued text"))))
+      map (fromLeft "taken" . named) [T.replicate 63 "a", T.replicate 64 "A", T.replicate 63 "a" <> "g"]
+        `shouldSatisfy` all (T.isInfixOf " is not given as a 64-hex sha256 and its text")
 
     it "refuses an issue that is not a whole number" $ do
       let bytes = encode (object ["issue" .= (1.5 :: Double), "run" .= (1 :: Int), "attempt" .= (1 :: Int), "artifacts" .= object ["start" .= artifact "s", "checks" .= artifact "c", "queued" .= artifact "q"]])

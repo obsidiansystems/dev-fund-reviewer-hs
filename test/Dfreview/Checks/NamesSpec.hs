@@ -1,22 +1,297 @@
--- | Tests of reading the settings a README tells users to set.
+-- | Tests of reading the settings a README and a delivery report tell users
+-- to set, and of checking them and the names the delivered tests need.
 module Dfreview.Checks.NamesSpec (spec) where
 
+import Control.Monad (forM_)
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Dfreview.Checks.Names (settingNames)
-import Test.Hspec (Spec, describe, it, shouldBe)
+import Data.Text qualified as T
+import Data.Text.IO qualified as TIO
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Names (Readme (..), assignedNames, firstReads, holdsWord, nameChecks, namesVerdict, reportVerdict, settingNames, undocumented, unreadVerdict)
+import Dfreview.Config.Limits (ReadLimits (..))
+import Dfreview.Config.Rules (Rule (..))
+import Dfreview.GitHub (newGitHub)
+import Dfreview.Http (newHttp)
+import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), ReportComment (..), SpecSource (..), Target (..))
+import Dfreview.Types.Milestone qualified as M
+import Dfreview.Workspace (localWorkspace)
+import System.Directory (createDirectoryIfMissing)
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
-spec = describe "settingNames" $ do
+spec = do
+  describe "nameChecks" $ do
+    it "checks the README's settings, the report's and those a test skips without, and only the report's where the README could not be read" $ do
+      let readBy = "The delivery report's settings are read by the code: LEDGER_URL in config.ts of acme/sdk."
+      checksWith "Set `LEDGER_URL`.\n" "LEDGER_URL"
+        `shouldReturn` [ (Pass, "The README's settings are read by the code: LEDGER_URL in config.ts.")
+                       , (Fail, "CANTON_TEST_PARTY is needed by 1 test of pay.test.ts (pays), and neither the README nor the delivery report names it. Without it the test skips or stops early, so a reader who follows those docs does not run it.")
+                       , (Pass, readBy)
+                       ]
+      checksWith "Set `LEDGER_URL` and `TEST_PARTY`.\n" "LEDGER_URL"
+        `shouldReturn` [ (Fail, "README.md line 1 tells users to set TEST_PARTY, which the delivered code reads with the prefix CANTON_ that the README leaves out.")
+                       , (Pass, "The README's other settings are read by the code: LEDGER_URL in config.ts.")
+                       , (Pass, readBy)
+                       ]
+      checksWith "\0" "LEDGER_URL"
+        `shouldReturn` [ (Unverified, "README.md could not be read, so its settings and those the tests need were not checked.")
+                       , (Pass, readBy)
+                       ]
+      checksWith "Set `LEDGER_URL`.\n" "TEST_PARTY"
+        `shouldReturn` [ (Pass, "The README's settings are read by the code: LEDGER_URL in config.ts.")
+                       , (Fail, "The delivery report tells users to set TEST_PARTY, which the delivered code does not name.")
+                       ]
+      checksWith "Set `LEDGER_URL`.\n" "CANTON_TEST_PARTY"
+        `shouldReturn` [ (Pass, "The README's settings are read by the code: LEDGER_URL in config.ts.")
+                       , (Pass, "The delivery report's settings are read by the code: CANTON_TEST_PARTY in pay.test.ts of acme/sdk.")
+                       ]
+    it "looks for the report's settings in every delivered repository, and for the names the tests need also in one without a README" $
+      checksOf [(sdk, [payTest]), (sdk{targetRepo = "acme/cli"}, [configFile])] "LEDGER_URL"
+        `shouldReturn` [ (Fail, "CANTON_TEST_PARTY is needed by 1 test of pay.test.ts (pays), and neither the README nor the delivery report names it. Without it the test skips or stops early, so a reader who follows those docs does not run it.")
+                       , (Pass, "The delivery report's settings are read by the code: LEDGER_URL in config.ts of acme/cli.")
+                       ]
+    it "leaves out a name the report sets for a toolchain" $
+      checksOf [(sdk, [configFile])] "CARGO_TARGET_DIR" `shouldReturn` []
+  describe "settingNames" settingNamesSpec
+  describe "assignedNames" $
+    it "reads from a delivery report only the names it gives a value, not a constant it names in a code span" $
+      assignedNames "Set `CANTON_TEST_REQUIRE_LIVE=1` and the suites fail instead of skipping. A bump changes the `PACKAGE_ID` constant.\n"
+        `shouldBe` ["CANTON_TEST_REQUIRE_LIVE"]
+  describe "holdsWord" $
+    it "finds a name only as a whole word, case and all, not inside a longer name" $
+      map (holdsWord "BSC_RPC") ["const rpc = process.env.SOON_BSC_RPC", "const rpc = process.env.bsc_rpc", "const rpc = process.env.BSC_RPC"]
+        `shouldBe` [False, False, True]
+  describe "firstReads" $ do
+    it "names a file that is no test before a test that holds a name, as one that checks the name is dropped" $
+      firstReads secretFiles ["CANTON_AUTH_SECRET"]
+        `shouldBe` [("CANTON_AUTH_SECRET", Just "scripts/mint-token.mjs")]
+
+    it "names a source file that holds a name before a workflow that holds it in a comment" $
+      firstReads sdkFiles ["CANTON_TEST_ENDPOINT"]
+        `shouldBe` [("CANTON_TEST_ENDPOINT", Just "crates/canton-admin/tests/live.rs")]
+
+    it "names a test that reads a name before a compose file that sets it" $
+      firstReads [("docker-compose.yml", "      LEDGER_URL: http://ledger:5011\n"), ("test/live.test.ts", "const url = process.env.LEDGER_URL;\n")] ["LEDGER_URL"]
+        `shouldBe` [("LEDGER_URL", Just "test/live.test.ts")]
+
+    it "passes over a file that writes a name short beside a read of its longer form, as a skip message does, for a later file that holds it" $
+      firstReads shortFiles ["CLIENT_ID", "PARTY"]
+        `shouldBe` [("CLIENT_ID", Just "docker-compose.yml"), ("PARTY", Nothing)]
+
+    it "names the source file that reads a name before a Dockerfile and a compose file that pass it on, and such a file before a workflow that names it in a comment where no source file holds the name" $
+      firstReads walletFiles ["WALLET_GATEWAY_URL", "WALLET_PORT"]
+        `shouldBe` [("WALLET_GATEWAY_URL", Just "packages/dashboard/src/config.ts"), ("WALLET_PORT", Just "docker/docker-compose.yml")]
+
+    it "names a file that reads a name and its longer form" $
+      firstReads [("src/client.ts", "const id = process.env.CANTON_TEST_CLIENT_ID ?? process.env.CLIENT_ID;\n")] ["CLIENT_ID"]
+        `shouldBe` [("CLIENT_ID", Just "src/client.ts")]
+  describe "undocumented" $
+    it "leaves out a name the docs hold, one that ends in a name they ask for, one every program has, and every name where one of the docs could not be read" $
+      [filter (undocumented (Just "Run the live suite with `CANTON_TEST_ENDPOINT` set." : others) ["PARTY", "TOKEN_URL"]) ["CANTON_TEST_JSON_ENDPOINT", "COUNTERPARTY", "CANTON_TEST_PARTY", "CANTON_TEST_ENDPOINT", "CI"] | others <- [[], [Nothing]]]
+        `shouldBe` [["CANTON_TEST_JSON_ENDPOINT", "COUNTERPARTY"], []]
+  describe "namesVerdict" $ do
+    it "passes the settings the code reads by the file that holds them" $
+      map checkDetail (namesVerdict Map.empty "acme/sdk" "README" [("CANTON_TEST_ENDPOINT", Just "crates/canton-admin/tests/live.rs"), ("CANTON_TEST_PARTY", Just "crates/canton-ledger/tests/live.rs"), ("CANTON_TEST_TOKEN_URL", Just "crates/canton-admin/tests/live.rs")])
+        `shouldBe` ["The README's settings are read by the code: CANTON_TEST_ENDPOINT and CANTON_TEST_TOKEN_URL in crates/canton-admin/tests/live.rs; CANTON_TEST_PARTY in crates/canton-ledger/tests/live.rs."]
+
+    it "names the settings of the files that hold fewest and counts the others in the file that holds them where all the names would not fit in a fold, as for the README of a Rust SDK" $
+      map checkDetail (namesVerdict Map.empty "acme/sdk" "README" sdkSettings)
+        `shouldBe` ["The README's settings are read by the code: CANTON_TEST_JSON_ENDPOINT and CANTON_TEST_PARTY in crates/canton-ledger/tests/live.rs; CANTON_ENDPOINT and CANTON_TOKEN in crates/canton-core/src/localnet.rs; the other 10 in crates/canton-admin/tests/live.rs."]
+
+    it "counts the names in more of the files that hold most where the names of all files but one would not fit" $
+      map checkDetail (namesVerdict Map.empty "acme/sdk" "README" (sdkSettings <> [("CANTON_TEST_LEDGER_" <> n, Just "crates/canton-ledger/tests/live.rs") | n <- map (T.pack . show) [1 .. 9 :: Int]]))
+        `shouldBe` ["The README's settings are read by the code: CANTON_ENDPOINT and CANTON_TOKEN in crates/canton-core/src/localnet.rs; the other 11 in crates/canton-ledger/tests/live.rs and 10 in crates/canton-admin/tests/live.rs."]
+
+    it "gives only the count of the names in their one file where they would not fit" $
+      map checkDetail (namesVerdict Map.empty "acme/sdk" "README" [(name, Just "crates/canton-admin/tests/live.rs") | (name, _) <- sdkSettings])
+        `shouldBe` ["The README's settings are read by the code: 14 in crates/canton-admin/tests/live.rs."]
+
+    it "gives only the count of files where even each file with its count would not fit" $
+      map checkDetail (namesVerdict Map.empty "acme/sdk" "README" [("SETTING_" <> n, Just ("crates/part-" <> n <> "/src/config.rs")) | n <- map (T.pack . show) [1 .. 20 :: Int]])
+        `shouldBe` ["The README's settings are read by the code, in 20 files."]
+
+    it "says that the delivered code does not name a setting no source file holds" $
+      map checkDetail (namesVerdict Map.empty "Delivery report" "delivery report" [("LEDGER_URL", Just "src/config.rs of acme/sdk"), ("LEDGER_TOKEN", Nothing)])
+        `shouldBe` ["The delivery report tells users to set LEDGER_TOKEN, which the delivered code does not name."]
+  describe "reportVerdict" $
+    it "gives no check with no delivered repository or where the code of one was not read, marks the check where a commit it read is a guess, and links the comment that names a setting the code does not" $ do
+      let marks trees unresolved = map checkAtGuess (reportVerdict Map.empty trees unresolved [] [("LEDGER_URL", Just "src/config.rs of acme/sdk")])
+      [marks [] [], marks [(sdk, Just []), (sdk, Nothing)] [], marks [(sdk, Just [])] ["acme/cli"], marks [(sdk, Just [])] [], marks [(sdk, Just []), (sdk{targetGuessed = True}, Just [])] []]
+        `shouldBe` [[], [], [], [False], [True]]
+      map checkUrl (reportVerdict Map.empty [(sdk, Just [])] [] (map comment ["LEDGER_URL", "LEDGER_TOKEN"]) [("LEDGER_URL", Just "src/config.rs of acme/sdk"), ("LEDGER_PARTY", Nothing), ("LEDGER_TOKEN", Nothing)]) `shouldBe` [Just "#LEDGER_TOKEN"]
+  describe "unreadVerdict" $ do
+    let rules = Map.singleton "MS-NAMES" (Rule{ruleId = "MS-NAMES", ruleSeverity = Major, ruleTitle = "Settings"})
+        verdict envReads = unreadVerdict rules sdk (Readme "README.md" "# SDK\n\nLive tests read `CANTON_TEST_ENDPOINT` / `CANTON_TEST_TOKEN_URL` / `PARTY` / `LICENSING_PKG`.\n") envReads
+
+    it "gives the README's line and the prefix with which the code reads each of the names it does not, or the names it reads in their place, and keeps the rule's severity" $ do
+      let unread = [("PARTY", Nothing), ("LICENSING_PKG", Nothing)]
+      map (\c -> (checkDetail c, checkSeverity c)) (verdict ["CANTON_TEST_ENDPOINT", "CANTON_TEST_PARTY", "CANTON_TEST_LICENSING_PKG"] unread <> verdict ["CANTON_TEST_PARTY"] unread)
+        `shouldBe` [ ("README.md line 3 tells users to set PARTY and LICENSING_PKG, which the delivered code reads with the prefix CANTON_TEST_ that the README leaves out.", Major)
+                   , ("README.md line 3 tells users to set PARTY and LICENSING_PKG, which the delivered code does not name; it reads CANTON_TEST_PARTY.", Major)
+                   ]
+      map checkUrl (verdict [] unread) `shouldBe` [Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md?plain=1#L3"]
+
+    it "passes the settings the code reads beside the finding, by the file that holds them" $
+      map checkDetail (verdict ["CANTON_TEST_ENDPOINT", "CANTON_TEST_TOKEN_URL", "CANTON_TEST_PARTY"] [("CANTON_TEST_ENDPOINT", Just "crates/canton-admin/tests/live.rs"), ("CANTON_TEST_TOKEN_URL", Just "crates/canton-admin/tests/live.rs"), ("PARTY", Nothing)])
+        `shouldBe` [ "README.md line 3 tells users to set PARTY, which the delivered code reads with the prefix CANTON_TEST_ that the README leaves out."
+                   , "The README's other settings are read by the code: CANTON_TEST_ENDPOINT and CANTON_TEST_TOKEN_URL in crates/canton-admin/tests/live.rs."
+                   ]
+
+    it "ends the names the code reads in place of the others with how many more than three there are, where no one prefix gives them all" $ do
+      let clientNames = ["CANTON_TEST_CLIENT_ID", "CANTON_TEST_ADMIN_CLIENT_ID", "CANTON_TEST_CLIENT_SECRET"]
+          detail envReads = map checkDetail (unreadVerdict rules sdk (Readme "README.md" "# SDK\n\nSet `CLIENT_ID` / `CLIENT_SECRET` / `PARTY` / `LICENSING_PKG`.\n") envReads [("CLIENT_ID", Nothing), ("CLIENT_SECRET", Nothing), ("PARTY", Nothing), ("LICENSING_PKG", Nothing)])
+      detail (clientNames <> ["CANTON_TEST_ADMIN_CLIENT_SECRET", "CANTON_TEST_PARTY"])
+        `shouldBe` ["README.md line 3 tells users to set CLIENT_ID, CLIENT_SECRET, PARTY and LICENSING_PKG, which the delivered code does not name; it reads CANTON_TEST_CLIENT_ID, CANTON_TEST_ADMIN_CLIENT_ID, CANTON_TEST_CLIENT_SECRET and 2 more."]
+      detail clientNames
+        `shouldBe` ["README.md line 3 tells users to set CLIENT_ID, CLIENT_SECRET, PARTY and LICENSING_PKG, which the delivered code does not name; it reads CANTON_TEST_CLIENT_ID, CANTON_TEST_ADMIN_CLIENT_ID and CANTON_TEST_CLIENT_SECRET."]
+
+    it "gives the line of each setting the code does not name, where they are on more than one, and links the first of these lines" $
+      map (\c -> (checkDetail c, checkUrl c)) (unreadVerdict rules sdk (Readme "README.md" "# Adapters\n\n```\nETHEREUM_RPC=\"...\"\nBSC_RPC=\"...\"\nPOLYGON_RPC=\"...\"\n```\n") [] [("ETHEREUM_RPC", Just "utils/rpc.js"), ("POLYGON_RPC", Nothing), ("BSC_RPC", Nothing)])
+        `shouldBe` [ ("README.md tells users to set POLYGON_RPC (line 6) and BSC_RPC (line 5), which the delivered code does not name.", Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md?plain=1#L5")
+                   , ("The README's other settings are read by the code: ETHEREUM_RPC in utils/rpc.js.", Nothing)
+                   ]
+
+    it "gives no line for a setting that no line of the README holds as a word" $
+      map (\c -> (checkDetail c, checkUrl c)) (concatMap (unreadVerdict rules sdk (Readme "README.md" "Set `BSC_RPC`.\n") []) [[("PARTY", Nothing)], [("PARTY", Nothing), ("BSC_RPC", Nothing)]])
+        `shouldBe` [ ("README.md tells users to set PARTY, which the delivered code does not name.", Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md")
+                   , ("README.md tells users to set PARTY and BSC_RPC (line 1), which the delivered code does not name.", Just "https://github.com/acme/sdk/blob/0123456789abcdef/README.md?plain=1#L1")
+                   ]
+
+-- | What 'nameChecks' says of a delivery with this README, a file that
+-- reads a setting, a test that skips without another and a file that is no
+-- text, whose report gives this setting a value.
+checksWith :: Text -> Text -> IO [(Status, Text)]
+checksWith readmeWords = checksOf [(sdk, [("README.md", readmeWords), configFile, ("logo.ts", "\0"), payTest])]
+
+-- | What 'nameChecks' says of these repositories, each with its files,
+-- whose report gives this setting a value.
+checksOf :: [(Target, [(FilePath, Text)])] -> Text -> IO [(Status, Text)]
+checksOf delivered asked = withSystemTempDirectory "dfreview-names" $ \dir -> do
+  let folderOf target = dir </> T.unpack (targetRepo target)
+  forM_ delivered $ \(target, files) -> do
+    createDirectoryIfMissing True (folderOf target)
+    forM_ files $ \(path, text) -> TIO.writeFile (folderOf target </> path) text
+  workspace <- localWorkspace dir [(targetRepo target, folderOf target) | (target, _) <- delivered]
+  gitHub <- newGitHub
+  http <- newHttp 0
+  checks <-
+    nameChecks
+      CheckInput
+        { inputRules = Map.empty
+        , inputLimits = ReadLimits{readLinksPerReport = 0, readReposPerReport = 0, readBodyBytes = 0}
+        , inputGitHub = gitHub
+        , inputHttp = http
+        , inputContext = Context{contextIssue = issue, contextSpec = milestone, contextDelivery = [comment asked], contextLater = [], contextOthers = [], contextTargets = map fst delivered}
+        , inputWorkspace = workspace
+        , inputGrantees = []
+        , inputUnresolved = []
+        }
+  pure [(checkStatus c, checkDetail c) | c <- checks]
+  where
+    issue = IssueRef{issueRefNumber = 7, issueRefTitle = "Milestone 1", issueRefUrl = "", issueRefState = Open, issueRefBody = ""}
+    milestone = M.Spec{M.specSource = FromProposal, M.specMilestone = Nothing, M.specCriteria = [], M.specNotJudged = [], M.specProposal = Nothing, M.specChampionLines = [], M.specOrganization = Nothing, M.specNotes = []}
+
+-- | A comment of the delivery report that gives this setting a value.
+comment :: Text -> ReportComment
+comment name = ReportComment{reportId = 1, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "#" <> name, reportBody = "Set `" <> name <> "=...`."}
+
+-- | A source file that reads a setting.
+configFile :: (FilePath, Text)
+configFile = ("config.ts", "export const url = process.env.LEDGER_URL;\n")
+
+-- | A test that skips without a setting.
+payTest :: (FilePath, Text)
+payTest = ("pay.test.ts", "test('pays', () => {\n  if (!process.env.CANTON_TEST_PARTY) return;\n});\n")
+
+sdk :: Target
+sdk = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
+
+settingNamesSpec :: Spec
+settingNamesSpec = do
   it "reads exports and assignments in code blocks, and names in a variable table" $
     settingNames readme
       `shouldBe` ["API_TOKEN", "DATABASE_URL", "DEBUG", "RPC_URL"]
   it "drops names every program has" $
     settingNames "```\nexport PATH=/usr/bin\n```\n" `shouldBe` []
+  it "reads the names an export gives without values, on the lines a backslash joins" $
+    settingNames "```bash\nexport LEDGER_API_URL ADMIN_PARTY \\\n  PORT\nDOTENV_CONFIG_PATH=/dev/null pnpm start\n```\n"
+      `shouldBe` ["LEDGER_API_URL", "ADMIN_PARTY", "PORT", "DOTENV_CONFIG_PATH"]
+  it "does not join a line that ends in a backslash to the fence that closes its code block" $
+    settingNames "```bash\ncargo build --release \\\n```\n\n```bash\nexport LEDGER_URL=http://localhost:5011\n```\n"
+      `shouldBe` ["LEDGER_URL"]
+  it "joins the lines and reads the table of a README whose lines end as on Windows" $
+    settingNames "```bash\r\nexport LEDGER_API_URL \\\r\n  PORT\r\n```\r\n\r\n| Variable | Meaning |\r\n| --- | --- |\r\n| `RPC_URL` | the node to use |\r\n"
+      `shouldBe` ["LEDGER_API_URL", "PORT", "RPC_URL"]
   it "reads a name from a code span outside a code block" $
     settingNames "Run `export GRANT_TOKEN=abc` first." `shouldBe` ["GRANT_TOKEN"]
+  it "reads each name of a variable table's first cell, as a cell that gives two of them, parted by a comma or a slash, and none of a cell that holds other words or of an empty row" $
+    settingNames "| Variable | What it gates |\n|---|---|\n| `CANTON_TEST_ADMIN_ENDPOINT` | topology reads |\n| | |\n| `CANTON_TEST_ADMIN_CLIENT_ID`, `CANTON_TEST_ADMIN_CLIENT_SECRET` | party-admin RPCs |\n| `CANTON_HOST` / `CANTON_PORT` | the participant node |\n| `LOG_FORMAT` (optional) | json or text |\n"
+      `shouldBe` ["CANTON_TEST_ADMIN_ENDPOINT", "CANTON_TEST_ADMIN_CLIENT_ID", "CANTON_TEST_ADMIN_CLIENT_SECRET", "CANTON_HOST", "CANTON_PORT"]
   it "does not read a table about something else" $
     settingNames "| Release | Date |\n| --- | --- |\n| `VERSION_TAG` | today |\n"
       `shouldBe` []
+  it "does not read a single word in capitals at a list's end or beside one setting name" $
+    settingNames "Set `CANTON_TEST_ENDPOINT` / `PARTY`, and `DEBUG`, `LEDGER_URL`.\n"
+      `shouldBe` ["CANTON_TEST_ENDPOINT", "LEDGER_URL"]
+  it "reads a single word in capitals that a list parted by commas gives between two setting names" $
+    settingNames "Set `LEDGER_URL`, `PARTY`, `LEDGER_TOKEN` and run the suite.\n"
+      `shouldBe` ["LEDGER_URL", "PARTY", "LEDGER_TOKEN"]
+  it "reads names that stand alone in code spans, and a single word a list gives between two of them, as the README of a Rust SDK lists them" $
+    settingNames "- **Live integration tests** run against a participant node when `CANTON_TEST_ENDPOINT` (and, for authenticated tests, `CANTON_TEST_TOKEN_URL` / `CLIENT_ID` / `CLIENT_SECRET` / `PARTY` / `LICENSING_PKG`; for admin, `CANTON_TEST_ADMIN_ENDPOINT` / `ADMIN_CLIENT_ID` / `ADMIN_CLIENT_SECRET`) are set; otherwise they skip.\n"
+      `shouldBe` ["CANTON_TEST_ENDPOINT", "CANTON_TEST_TOKEN_URL", "CLIENT_ID", "CLIENT_SECRET", "PARTY", "LICENSING_PKG", "CANTON_TEST_ADMIN_ENDPOINT", "ADMIN_CLIENT_ID", "ADMIN_CLIENT_SECRET"]
+  it "leaves out names a toolchain reads by itself" $
+    settingNames "Run `RUST_LOG=debug cargo test` with `JAVA_HOME` set.\n" `shouldBe` []
+  it "leaves out the folder cargo gives a build script, which a README names in prose" $
+    settingNames "A build script writes the bindings into `OUT_DIR`, and the crate includes them from there.\n" `shouldBe` []
+
+sdkFiles :: [(FilePath, Text)]
+sdkFiles =
+  [ (".github/workflows/ci.yml", "      # Live tests skip without\n      # CANTON_TEST_ENDPOINT.\n      - run: cargo test --workspace --all-features\n")
+  , ("crates/canton-admin/tests/live.rs", "fn endpoint() -> Option<String> {\n    std::env::var(\"CANTON_TEST_ENDPOINT\").ok()\n}\n")
+  ]
+
+shortFiles :: [(FilePath, Text)]
+shortFiles =
+  [ ("test/live.test.ts", "const id = process.env.CANTON_TEST_CLIENT_ID; const party = process.env.CANTON_TEST_PARTY; if (!id) console.log('skipped: set CLIENT_ID and PARTY');")
+  , ("docker-compose.yml", "CLIENT_ID: ${CLIENT_ID}")
+  ]
+
+sdkSettings :: [(Text, Maybe Text)]
+sdkSettings =
+  [ ("CANTON_TEST_REQUIRE_LIVE", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_ENDPOINT", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_JSON_ENDPOINT", Just "crates/canton-ledger/tests/live.rs")
+  , ("CANTON_TEST_TOKEN_URL", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_CLIENT_ID", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_CLIENT_SECRET", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_PARTY", Just "crates/canton-ledger/tests/live.rs")
+  , ("CANTON_TEST_LICENSING_PKG", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_ADMIN_ENDPOINT", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_ADMIN_CLIENT_ID", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_ADMIN_CLIENT_SECRET", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_TEST_SYNC_ID", Just "crates/canton-admin/tests/live.rs")
+  , ("CANTON_ENDPOINT", Just "crates/canton-core/src/localnet.rs")
+  , ("CANTON_TOKEN", Just "crates/canton-core/src/localnet.rs")
+  ]
+
+walletFiles :: [(FilePath, Text)]
+walletFiles =
+  [ (".github/workflows/e2e.yml", "      # WALLET_PORT is consumed by docker/docker-compose.yml.\n      - run: docker compose -f docker/docker-compose.yml up -d\n")
+  , ("docker/Dockerfile.dashboard", "ARG WALLET_GATEWAY_URL=http://localhost:3030\nENV WALLET_GATEWAY_URL=${WALLET_GATEWAY_URL}\n")
+  , ("docker/docker-compose.yml", "      args:\n        WALLET_GATEWAY_URL: ${WALLET_GATEWAY_URL}\n        WALLET_PORT: ${WALLET_PORT:-8080}\n")
+  , ("packages/dashboard/src/config.ts", "export const gatewayUrl = import.meta.env.WALLET_GATEWAY_URL ?? 'http://localhost:3030';\n")
+  ]
+
+secretFiles :: [(FilePath, Text)]
+secretFiles =
+  [ ("dapp/frontend/src/utils/env.test.ts", "expect(parseEnv({ ...DEFAULTS, CANTON_AUTH_SECRET: 'unsafe' })).toEqual(DEFAULTS)\n")
+  , ("scripts/mint-token.mjs", "const secret = process.env.CANTON_AUTH_SECRET\n")
+  ]
 
 readme :: Text
 readme =

@@ -20,6 +20,7 @@ module Dfreview.Types.Milestone
     -- * Everything the code checks read
   , Context (..)
   , contextReportTime
+  , contextRepos
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, withObject, (.!=), (.:), (.:?))
@@ -183,8 +184,9 @@ data Context = Context
   , contextLater :: [ReportComment]
   -- ^ The grantee's comments after the report.
   , contextOthers :: [OtherComment]
-  -- ^ The comments that accounts other than a bot or a grantee posted on
-  -- the issue before the report, where an adopter may have confirmed.
+  -- ^ The comments posted on the issue before the report by accounts other
+  -- than a bot, a grantee, the champion or a listed reviewer, where an
+  -- adopter may have confirmed.
   , contextTargets :: [Target]
   }
   deriving stock (Eq, Show, Generic)
@@ -209,3 +211,7 @@ contextReportTime :: Context -> Maybe UTCTime
 contextReportTime ctx = case contextDelivery ctx of
   [] -> Nothing
   comments -> Just (maximum (map reportTime comments))
+
+-- | The delivered repositories, each as @owner/name@.
+contextRepos :: Context -> [Text]
+contextRepos = map targetRepo . contextTargets
