@@ -113,7 +113,9 @@ allText facts = T.intercalate "\n" [reportText facts, laterText facts]
 
 -- | The comments of the report, then the grantee's later ones.
 allComments :: Facts -> [ReportComment]
-allComments facts = contextDelivery (factsContext facts) <> contextLater (factsContext facts)
+allComments facts = contextDelivery context <> contextLater context
+  where
+    context = factsContext facts
 
 -- | Each criterion's own words.
 criteriaTexts :: Facts -> [Text]

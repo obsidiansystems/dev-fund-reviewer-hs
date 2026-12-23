@@ -141,7 +141,8 @@ deploymentLinks text =
   [ (line, url)
   | link <- links text <> [coded{linkLine = at} | (at, code) <- codeSpans text, coded <- links code]
   , let url = linkUrl link
-  , Just line <- [lineRange (linkLine link) (linkLine link) text]
+        number = linkLine link
+  , Just line <- [lineRange number number text]
   , matches deployedWordPattern line
   , isWeb url
   , not (any (`matches` url) [notDeployedPattern, privateAddressPattern, videoPattern, docsHostPattern, docsSitePattern])
