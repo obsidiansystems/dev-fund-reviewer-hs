@@ -22,6 +22,9 @@ module Dfreview.Evidence.Artifacts
   , saysPrivate
   , saysDeferred
   , saysChanged
+
+    -- * Web addresses
+  , isWeb
   ) where
 
 import Data.List (find, nub)
@@ -30,6 +33,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Url (bareUrlPattern)
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (Link (..), links, ownText)
 import Dfreview.Regex (Regex, captures, matches, regex, regexI, replaceAll)
@@ -84,6 +88,7 @@ data Artifact = Artifact
 normaliseUrl :: Text -> Text
 normaliseUrl = T.dropWhileEnd (== '/')
 
+-- | Whether an address is one of the web, whatever the case of its scheme.
 isWeb :: Text -> Bool
 isWeb = matches (regexI "^https?://")
 
@@ -159,10 +164,9 @@ testLogPattern =
 -- neither names no issue of its own through a link's label or a page's
 -- address.
 withoutLinks :: Text -> Text
-withoutLinks = replaceAll bareUrl " " . replaceAll markdownLink " "
+withoutLinks = replaceAll bareUrlPattern " " . replaceAll markdownLink " "
   where
     markdownLink = regex "\\[[^\\]]*\\]\\([^)]*\\)"
-    bareUrl = regex "https?://\\S+"
 
 -- | The words right before a bare issue number, on its own line, cut to
 -- the length the 'notAnIssue' window reads.

@@ -14,6 +14,7 @@ module Dfreview.Markdown
   , headings
   , Row (..)
   , Table (..)
+  , tableRowLines
   , tables
   , Seen (..)
   , seen
@@ -48,6 +49,7 @@ import Dfreview.Markdown.Blocks
   , ruleLinesIn
   , seenLines
   , seenOf
+  , tableRowLines
   , tablesIn
   )
 import Dfreview.Markdown.Hidden (Hidden (..), hidden, shownChars, visible)

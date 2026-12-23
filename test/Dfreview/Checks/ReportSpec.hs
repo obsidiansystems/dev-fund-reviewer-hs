@@ -1,6 +1,6 @@
 -- | What a consumer notices of 'Dfreview.Checks.Report': which texts read
--- as a delivery report, which comments are the report, and what a grantee
--- said after it.
+-- as a delivery report, which comments are the report, what a grantee
+-- said after it, and who else commented before it.
 module Dfreview.Checks.ReportSpec (spec) where
 
 import Data.Maybe (fromMaybe)
@@ -8,9 +8,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Report (bodyIsReport, commentLooksLikeReport, laterComments, looksLikeReport, pickReport, postedReport)
+import Dfreview.Checks.Report (bodyIsReport, commentLooksLikeReport, laterComments, looksLikeReport, othersBefore, pickReport, postedReport)
 import Dfreview.GitHub (Comment (..), Issue (..))
-import Dfreview.Types.Milestone (ReportComment (..))
+import Dfreview.Types.Milestone (OtherComment (..), ReportComment (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 at :: Text -> UTCTime
@@ -193,3 +193,20 @@ spec = do
 
     it "holds none when the report is empty" $
       laterComments [] [] `shouldBe` []
+
+  describe "othersBefore" $ do
+    let report = ReportComment 11 "acme" (at "2026-01-05T10:00:00Z") Nothing "" sampleReport
+
+    it "holds the comments another account posted before the report, by author and address" $ do
+      let before = comment 10 "bob" "2026-01-04T10:00:00Z" "We run the SDK in our wallet."
+      othersBefore (== "acme") [report] [before] `shouldBe` [OtherComment{otherAuthor = "bob", otherUrl = commentUrl before}]
+
+    it "leaves out a bot's comment, a grantee's and one after the first part of the report" $ do
+      let bot = comment 8 "acme-ci[bot]" "2026-01-03T10:00:00Z" "The build passed."
+          own = comment 9 "Acme" "2026-01-04T10:00:00Z" "Working on it."
+          after = comment 12 "bob" "2026-01-06T10:00:00Z" "We run the SDK in our wallet."
+          secondPart = report{reportId = 13, reportCreatedAt = at "2026-01-07T10:00:00Z"}
+      othersBefore (== "acme") [report, secondPart] [bot, own, after] `shouldBe` []
+
+    it "holds none when there is no report" $
+      othersBefore (== "acme") [] [comment 10 "bob" "2026-01-04T10:00:00Z" "We run the SDK in our wallet."] `shouldBe` []

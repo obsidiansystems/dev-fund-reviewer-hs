@@ -26,6 +26,7 @@ theContext =
     , contextSpec = error "the artifacts read no criterion"
     , contextDelivery = [aComment 0 10 (T.unlines reportLines), aComment 5 20 (T.unlines laterLines)]
     , contextLater = []
+    , contextOthers = []
     , contextTargets = [aTarget "acme/sdk"]
     }
 
@@ -126,6 +127,11 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
     it "finds no Fund pull request, which is the proposal, and no link of its own" $
       artifactsIn "The proposal is at https://github.com/canton-foundation/canton-dev-fund/pull/7."
         `shouldBe` []
+
+    it "reads a bare number as an issue of the Fund, and not one inside an address, whatever the case of its scheme" $ do
+      let issue12 = Artifact KindUrl "https://github.com/canton-foundation/canton-dev-fund/issues/12"
+      artifactsIn "The flow is described in #12." `shouldBe` [issue12]
+      artifactsIn "The flow: HTTPS://acme.io/flow?#12" `shouldNotContain` [issue12]
 
   describe "judgeMapping" $ do
     it "accepts none with no claims" $

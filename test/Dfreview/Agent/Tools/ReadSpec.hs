@@ -452,6 +452,7 @@ milestone =
           }
     , contextDelivery = [report "The guide is at https://docs.acme.dev/guide. See also https://github.com/canton-foundation/canton-dev-fund/issues/7."]
     , contextLater = [(report "The guide now covers the command line."){reportId = 2}]
+    , contextOthers = []
     , contextTargets = []
     }
 

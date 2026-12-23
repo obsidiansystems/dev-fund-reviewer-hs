@@ -7,6 +7,8 @@ module Dfreview.Evidence.Signals.Facts
   , reportText
   , laterText
   , allText
+  , allComments
+  , criteriaTexts
   , criteriaText
   , readmeText
   , issueText
@@ -22,8 +24,7 @@ module Dfreview.Evidence.Signals.Facts
   , packageClaimPattern
   , pullGroups
   , hits
-  , commandOf
-  , codeCommandOf
+  , stepsIn
   , readmeStepsPattern
   , readmeWordPattern
   , docsSitePattern
@@ -35,6 +36,7 @@ module Dfreview.Evidence.Signals.Facts
   , firstMaybe
   ) where
 
+import Control.Applicative ((<|>))
 import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -108,9 +110,19 @@ laterText facts = T.intercalate "\n\n" (map (ownText . reportBody) (contextLater
 allText :: Facts -> Text
 allText facts = T.intercalate "\n" [reportText facts, laterText facts]
 
--- | The criteria's own words.
+-- | The comments of the report, then the grantee's later ones.
+allComments :: Facts -> [ReportComment]
+allComments facts = contextDelivery context <> contextLater context
+  where
+    context = factsContext facts
+
+-- | Each criterion's own words.
+criteriaTexts :: Facts -> [Text]
+criteriaTexts facts = map criterionText (specCriteria (contextSpec (factsContext facts)))
+
+-- | The criteria's own words, as one text.
 criteriaText :: Facts -> Text
-criteriaText facts = T.intercalate "\n" (map criterionText (specCriteria (contextSpec (factsContext facts))))
+criteriaText facts = T.intercalate "\n" (criteriaTexts facts)
 
 -- | The READMEs, as one text.
 readmeText :: Facts -> Text
@@ -170,11 +182,9 @@ citedTextOf facts claim = case claimInput claim of
 
 -- | The lines a reviewer reads of one comment of the report or later.
 linesOfComment :: Facts -> Int -> Text
-linesOfComment facts commentId = case find ((== commentId) . reportId) comments of
+linesOfComment facts commentId = case find ((== commentId) . reportId) (allComments facts) of
   Just comment -> ownText (reportBody comment)
   Nothing -> ""
-  where
-    comments = contextDelivery (factsContext facts) <> contextLater (factsContext facts)
 
 -- | The pull request numbers the text names, with their repositories.
 pullGroups :: Text -> [[Text]]
@@ -194,6 +204,11 @@ commandOf = firstMatch commandPattern
 -- block of the text, where its words cannot be those of a sentence.
 codeCommandOf :: Text -> Maybe Text
 codeCommandOf text = firstMaybe (mapMaybe (firstMatch codeCommandPattern . snd) (codeSpans text <> codeBlocks text))
+
+-- | The first build or test command of the text: one in its own words, or
+-- else one that only code can hold.
+stepsIn :: Text -> Maybe Text
+stepsIn text = commandOf text <|> codeCommandOf text
 
 commandPattern :: Regex
 commandPattern =

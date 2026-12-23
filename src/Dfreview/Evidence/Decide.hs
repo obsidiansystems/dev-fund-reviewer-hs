@@ -30,7 +30,7 @@ import Dfreview.Evidence.Checklist
 import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (milestoneKinds)
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
-import Dfreview.Evidence.Signals.Facts (allText, mappingsOf)
+import Dfreview.Evidence.Signals.Facts (allText, criteriaTexts, mappingsOf)
 import Dfreview.Spec.Process (isProcess)
 import Dfreview.Types.Check (Check)
 import Dfreview.Types.Evidence
@@ -67,8 +67,7 @@ decideWith checklist facts
         , completenessChecklist = checklistVersion checklist
         }
   where
-    criteriaTexts = map criterionText (specCriteria (contextSpec (factsContext facts)))
-    kinds = milestoneKinds criteriaTexts (allText facts) (contextRepos (factsContext facts))
+    kinds = milestoneKinds (criteriaTexts facts) (allText facts) (contextRepos (factsContext facts))
     criteria = criterionStates facts
     decided = facts{factsKinds = kinds, factsCriteria = criteria}
 

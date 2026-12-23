@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.AsOf (asOfCutoff, bodyEditedAt, issueAsOf)
-import Dfreview.Checks.Report (bodyIsReport, laterComments, linksOfReport, pickReport)
+import Dfreview.Checks.Report (bodyIsReport, laterComments, linksOfReport, othersBefore, pickReport)
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, upstreamOwners)
 import Dfreview.Config (fundRepo, rootFile)
 import Dfreview.Config.Limits (ReadLimits, limitsReads)
@@ -28,6 +28,7 @@ import Dfreview.Spec (loadSpec)
 import Dfreview.Types.Milestone
   ( IssueRef (..)
   , IssueState (..)
+  , OtherComment
   , Proposal (..)
   , ReportComment (..)
   , Spec (..)
@@ -57,6 +58,9 @@ data CollectedRequirements = CollectedRequirements
   -- ^ The delivery report comments.
   , reqsLaterComments :: [ReportComment]
   -- ^ Comments posted after the latest delivery report.
+  , reqsOthers :: [OtherComment]
+  -- ^ Comments posted before the delivery report by accounts other than a
+  -- bot, a grantee, the champion or a listed reviewer.
   , reqsRepos :: [Text]
   -- ^ Repositories whose delivered commits the checks step resolves.
   , reqsReportAt :: UTCTime
@@ -79,6 +83,7 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startI
   let ChecksData
         { cdReports
         , cdLaterComments
+        , cdOthers
         , cdRepos
         , cdReportAt
         , cdReportLinks
@@ -98,6 +103,7 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startI
       , reqsSpec = gdSpec
       , reqsReports = cdReports
       , reqsLaterComments = cdLaterComments
+      , reqsOthers = cdOthers
       , reqsRepos = cdRepos
       , reqsReportAt = cdReportAt
       , reqsReportLinks = cdReportLinks
@@ -141,6 +147,9 @@ data GatesData = GatesData
   -- ^ All comments before the cutoff, unfiltered.
   , gdFilteredComments :: [Comment]
   -- ^ Comments after any as-of cutoff is applied; used to find the report.
+  , gdReviewers :: [Text]
+  -- ^ The champion and the listed reviewers, by login in lower case: their
+  -- comments confirm no adoption.
   , gdSpec :: Spec
   -- ^ The acceptance criteria the grant was approved against.
   , gdNotes :: [Text]
@@ -150,7 +159,7 @@ data GatesData = GatesData
 -- | Fetch everything the gates need to reach a decision: the current issue,
 -- its comment history, and the accepted proposal.
 collectForGates :: Env -> [Text] -> StartArtifact -> IO GatesData
-collectForGates (Env{envGitHub}) grantees (StartArtifact{startIssue, startAsOf}) = do
+collectForGates (Env{envGitHub}) grantees (StartArtifact{startIssue, startAsOf, startChampions, startReviewers}) = do
   let issueChain = do
         issueNow <- readIssueOr envGitHub startIssue
         (issue, issueNotes) <- issueAsOf envGitHub startAsOf issueNow
@@ -169,6 +178,7 @@ collectForGates (Env{envGitHub}) grantees (StartArtifact{startIssue, startAsOf})
       , gdBodyEditedAt = bodyEdited
       , gdAllComments = allComments
       , gdFilteredComments = comments
+      , gdReviewers = map T.toLower (startChampions <> startReviewers)
       , gdSpec = spec
       , gdNotes = issueNotes <> commentNotes
       }
@@ -194,6 +204,8 @@ data ChecksData = ChecksData
   -- ^ What the grantee claims to have delivered — the starting point for all checks.
   , cdLaterComments :: [ReportComment]
   -- ^ Follow-ups the grantee posted after the report, in case the delivery was later revised.
+  , cdOthers :: [OtherComment]
+  -- ^ Who else commented before the report, where an adopter may have confirmed.
   , cdRepos :: [Text]
   -- ^ Where to look for the delivered code.
   , cdReportAt :: UTCTime
@@ -209,7 +221,7 @@ data ChecksData = ChecksData
 -- | Derive delivery data from the gates data. Pure: everything is already
 -- in hand from the GitHub reads.
 collectForChecks :: ReadLimits -> [Text] -> GatesData -> ChecksData
-collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments} =
+collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments, gdReviewers} =
   let isGrantee = (`elem` grantees)
       reports = pickReport isGrantee gdBodyEditedAt (gdIssue gd) gdFilteredComments
       reportLinks = concatMap linksOfReport reports
@@ -222,6 +234,7 @@ collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments
    in ChecksData
         { cdReports = reports
         , cdLaterComments = laterComments reports gdFilteredComments
+        , cdOthers = othersBefore (`elem` (grantees <> gdReviewers)) reports gdFilteredComments
         , cdRepos = repos
         , cdReportAt = reportAt
         , cdReportLinks = reportLinks

@@ -14,14 +14,18 @@ module Dfreview.Evidence.Signals.Assurances
   , performanceRun
   ) where
 
+import Data.Containers.ListUtils (nubOrd)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Url (bareUrlPattern)
 import Dfreview.Evidence.Artifacts (saysPrivate)
+import Dfreview.Evidence.Signals.Conditions (criteriaCountApps)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (links)
-import Dfreview.Regex (Regex, allMatches, firstMatch, matches, regex, regexI)
+import Dfreview.Regex (Regex, allMatches, firstMatch, matches, regex, regexI, replaceAll)
 import Dfreview.Text (sentenceList)
+import Dfreview.Types.Milestone (Context (..))
 
 -- | One paragraph on security with something a reader can open.
 securityReview :: Facts -> Answer
@@ -53,7 +57,7 @@ auditReport facts
       , showsWhat paragraph /= ("" :: Text)
       ]
     showsWhat paragraph
-      | matches (regex "https?://") paragraph = "a paragraph on the audit, with a link"
+      | matches bareUrlPattern paragraph = "a paragraph on the audit, with a link"
       | matches (regexI "\\.pdf\\b") paragraph = "a paragraph on the audit, with a PDF"
       | matches findingIdPattern paragraph = "a paragraph on the audit, with findings by ID or severity"
       | otherwise = ""
@@ -66,35 +70,117 @@ findingIdPattern = regexI "\\b[A-Z]{2,6}-\\d{2}-\\d{3}\\b|\\b(?:critical|high|me
 auditWordsPattern :: Regex
 auditWordsPattern = regexI "\\b(audit\\w*|auditors?)\\b"
 
--- | The adopters, with links, or a comment by another account.
+-- | The adopters' party IDs, the adopters with links, a link to a comment
+-- on an issue, or a comment another account posted on the issue before
+-- the report. Where the criteria count two or more apps or validators,
+-- only party IDs do, and with either comment, code cannot tell: it may be
+-- an adopter's, and the checklist does not count EC-16 as missing then.
 adopters :: Facts -> Answer
 adopters facts
+  | givesPartyIds text = Yes "party IDs"
+  | criteriaCountApps facts =
+      if linksComment || othersCommented
+        then CannotTell
+        else No "The criteria count apps or validators, and fewer than two party IDs are given for them."
   | hasLinkedAdopters = Yes "the adopters, with links"
-  | matches commentLinkPattern text = Yes "a link to a comment on an issue"
-  | matches partyIdPattern text = Yes "party IDs"
-  | otherwise = No "No adopter or evaluator is named with a link, and no other account commented on the issue before the report."
+  | linksComment = Yes "a link to a comment on an issue"
+  | othersCommented = Yes "comments on the issue by other accounts"
+  | otherwise =
+      No "No adopter or evaluator is named with a link, and nobody but the grantee and the reviewers commented on the issue before the report."
   where
     text = allText facts
+    linksComment = matches commentLinkPattern text
+    othersCommented = not (null (contextOthers (factsContext facts)))
     hasLinkedAdopters =
       any linked (T.lines text)
-    linked line = matches adopterWordsPattern line && matches (regex "https?://") line
+    linked line = any (`matches` unlisted line) [adopterWordsPattern, adopterLabelPattern, usesAfterLinkPattern] && matches bareUrlPattern line
+    -- an adopter word that is only one item of a list of other things, on
+    -- a line with no use verb, names nobody: "the network surface
+    -- (validators, Featured Apps, CC price)"
+    unlisted line
+      | matches useVerbPattern line = line
+      | otherwise = replaceAll listedAdopterPattern "" line
 
 -- | A word that names who uses the work.
 adopterWordsPattern :: Regex
-adopterWordsPattern =
+adopterWordsPattern = regexI adopterWords
+
+-- | An adopter word that is one item of a list of other things, with a
+-- comma on one side and a comma or a bracket on the other.
+listedAdopterPattern :: Regex
+listedAdopterPattern =
   regexI
-    ( "\\b(?:adopt\\w*|evaluators?|integrators?|customers?|partners?|featured apps?|testimonials?)\\b"
-        <> "|\\b(?:used|in use|in production) (?:by|at)\\b|\\bfeedback (?:from|by)\\b"
-        <> "|\\b(?:early|beta|pilot|external|independent|outside|third[- ]party)\\s+(?:users?|teams?|testers?|projects?|developers?|validators?)\\b"
+    ( "(?<=,)\\s*(?:"
+        <> adopterWords
+        <> ")\\s*(?=[,)])|(?<=\\()\\s*(?:"
+        <> adopterWords
+        <> ")\\s*(?=,)"
     )
+
+-- | The words that name who uses the work.
+adopterWords :: Text
+adopterWords =
+  "\\b(?:adopt\\w*|evaluators?|integrators?|customers?|partners?|featured apps?|testimonials?)\\b"
+    <> "|\\b(?:used|in use|in production) (?:by|at)\\b|\\bfeedback (?:from|by)\\b"
+    <> "|\\b(?:early|beta|pilot|external|independent|outside|third[- ]party)\\s+(?:users?|teams?|testers?|projects?|developers?|validators?)\\b"
+
+-- | A list of adopters under a label at the head of a line, "Teams using
+-- the library: ...", or in a table's first cell, "| Teams | ... |", in
+-- bold marks or none. "Users can now ..." is no label, and neither is
+-- "Users in the EU sign in at https://...", where the colon is the
+-- address's.
+adopterLabelPattern :: Regex
+adopterLabelPattern =
+  regexI
+    ( "^(?:[\\s>|*_+-]|\\d{1,9}[.)])*(?:users|teams|projects|validators|apps|dapps|applications|companies|organi[sz]ations"
+        <> "|wallets|exchanges|integrators|customers|partners|adopters|evaluators)[*_]*"
+        <> "(?:[ \\t]+(?:using|running|on|that|who|which|with|building|built|integrating|adopting|in)\\b[^:|\\n]{0,40})?[ \\t]*[:|](?!//)"
+    )
+
+-- | A linked name that uses the work, read right after the link: "[Acme
+-- Pay](...) uses the SDK", "Acme Pay (https://acme.io) is running it";
+-- not "the client uses [tonic](...)".
+usesAfterLinkPattern :: Regex
+usesAfterLinkPattern =
+  regexI
+    ( "(?:\\]\\([^)\\s]*\\)|https?://[^\\s)]+\\)?)[*_]*[ \\t]+(?:(?:is|are|now|also|has|have|already)[ \\t]+){0,2}"
+        <> useVerbs
+    )
+
+-- | A verb of using the work.
+useVerbPattern :: Regex
+useVerbPattern = regexI ("\\b" <> useVerbs)
+
+-- | The verbs of using the work, each form written out. The stems that
+-- "Dfreview.Evidence.Kinds" reads in the criteria would also take a noun
+-- in the report's line, such as "adopters" or "integration".
+useVerbs :: Text
+useVerbs = "(?:uses|use|using|runs|run|running|integrates|integrate|integrated|integrating|adopted|adopts|adopt|deploys|deploy|deployed)\\b"
 
 -- | A link to one comment of an issue.
 commentLinkPattern :: Regex
 commentLinkPattern = regexI "/issues/\\d+#issuecomment-\\d+"
 
+-- | Whether the text gives the party IDs of the adopters: two or more
+-- different ones, leaving out a single party ID on a line about a payment
+-- or a payout, or on the line right under one. A party ID given alone is
+-- the grantee's own, whatever words stand beside it.
+givesPartyIds :: Text -> Bool
+givesPartyIds text = length (nubOrd (concat (zipWith others ("" : filled) filled))) > 1
+  where
+    -- the lines that are not blank
+    filled = filter (not . T.null . T.strip) (T.lines text)
+    others before line = case allMatches partyIdPattern line of
+      [_] | any (matches payoutPattern) [before, line] -> []
+      found -> found
+
 -- | A party ID.
 partyIdPattern :: Regex
 partyIdPattern = regex "\\b[A-Za-z0-9_.:-]{1,185}::1220[0-9a-f]{64}\\b"
+
+-- | The words of a payment or a payout.
+payoutPattern :: Regex
+payoutPattern = regexI "\\b(?:payments?|payouts?|paid|payable)\\b"
 
 -- | Every amount of Canton Coin that the report states has a link on the
 -- same line. The bot does not judge the numbers; this only asks whether a
@@ -108,7 +194,7 @@ usageSources facts
     text = allText facts
     claims = map T.strip (allMatches ccAmountPattern text)
     unsourced = [claim | claim <- claims, not (any (lineHasSource claim) (T.lines text))]
-    lineHasSource claim line = claim `T.isInfixOf` line && matches (regex "https?://") line
+    lineHasSource claim line = claim `T.isInfixOf` line && matches bareUrlPattern line
 
 -- | An amount in CC, or a part of a tiered payment named.
 partClaimed :: Facts -> Answer
@@ -201,7 +287,7 @@ performanceRun facts
       ]
     showsWhat paragraph
       | Just measure <- firstMatch perfWordsPattern paragraph =
-          if matches (regex "https?://") paragraph
+          if matches bareUrlPattern paragraph
             then "a measure of performance (" <> measure <> "), with a link"
             else
               if matches (regex "```") paragraph

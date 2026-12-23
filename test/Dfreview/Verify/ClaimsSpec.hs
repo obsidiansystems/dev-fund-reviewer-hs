@@ -696,6 +696,7 @@ reviewContext =
     , contextSpec = Milestone.Spec FromProposal Nothing [] [] Nothing [] Nothing []
     , contextDelivery = [deliveryReport]
     , contextLater = []
+    , contextOthers = []
     , contextTargets =
         [ Target "acme/widget" sha "tag v1.0.0" False True
         , Target "acme/late" (T.replicate 40 "b") "branch head" True False

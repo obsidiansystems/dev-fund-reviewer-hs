@@ -22,7 +22,7 @@ A step holds no write credential: it never names the environment `dfreview-write
 | File | What it holds |
 |---|---|
 | `start.json` | The issue, the run with its trigger and mode, the deadline and the grantee set |
-| `checks.json` | `context`: the issue, the proposal and the milestone's criteria (`spec`), the delivery report (`delivery`), the grantee's later comments (`later`) and each delivered repository at the commit the review takes as delivered (`targets`). `checks`: the code checks. `gates`: the committee's gates |
+| `checks.json` | `context`: the issue, the proposal and the milestone's criteria (`spec`), the delivery report (`delivery`), the grantee's later comments (`later`), the comments anyone but the grantee, the champion and the listed reviewers posted on the issue before the report, by author and address (`others`), and each delivered repository at the commit the review takes as delivered (`targets`). `checks`: the code checks. `gates`: the committee's gates |
 | `evidence.json` | The evidence check, and `stop`: whether the review ends there |
 | `sandbox.json` | The test host's result as the text it signed (`payload`), and the signature. The logs the result names are in `logs/` |
 
