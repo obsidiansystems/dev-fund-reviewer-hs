@@ -287,10 +287,14 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (not . isYes . adopters []) ["**Teams using the SDK:** https://acme.io", "**Teams**: https://acme.io", "* Teams: https://acme.io", "+ Teams: https://acme.io", "1. Teams: https://acme.io", "| **Teams** | https://acme.io |", "Applications using the SDK: https://acme.io", "Acme Pay (https://acme.io) uses the SDK.", "Https://acme.io uses the SDK."]
         `shouldBe` []
 
-    it "credits a comment another account posted on the issue before the report, except where the criteria count apps" $ do
-      let commented criteria = signal SignalAdopters (factsOf (reviewOf criteria "The SDK is used by seven teams." []){contextOthers = [OtherComment{otherAuthor = "acme-pay", otherUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2"}]} [])
+    it "credits a comment another account posted on the issue before the report, or one the report links, and cannot tell where the criteria count apps" $ do
+      let comment = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2"
+          commented criteria = signal SignalAdopters (factsOf (reviewOf criteria "The SDK is used by seven teams." []){contextOthers = [OtherComment{otherAuthor = "acme-pay", otherUrl = comment}]} [])
+          confirmed criteria = adopters criteria ("Confirmed in " <> comment)
       commented [] `shouldBe` Yes "comments on the issue by other accounts"
-      commented ["At least 5 Featured Apps use the SDK."] `shouldBe` noParty
+      confirmed [] `shouldBe` Yes "a link to a comment on an issue"
+      commented ["At least 5 Featured Apps use the SDK."] `shouldBe` CannotTell
+      confirmed ["At least 5 Featured Apps use the SDK."] `shouldBe` CannotTell
 
     it "calls the adopters missing when the report links none and no other account commented before it" $
       adopters [] "The SDK is used by seven teams."
@@ -301,8 +305,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter ((/= noParty) . linking) ["At least 5 Featured Apps use the SDK.", "At least 5 validators use the API.", "Three applications use the API.", "At least 7 apps/teams use the SDK.", "The API is used by at least 5 validators.", "The API is used by three partner apps.", "The SDK is adopted by 5+ teams/apps."]
         `shouldBe` []
       filter ((/= Yes "the adopters, with links") . linking) ["At least 5 teams use the SDK in their apps.", "At least one Featured App uses the SDK."] `shouldBe` []
-      adopters ["At least 5 Featured Apps use the SDK."] "Confirmed in https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2" `shouldBe` noParty
-      adopters ["At least 5 Featured Apps use the SDK."] ("Featured Apps using the SDK: [Acme Pay](https://acme.io) (" <> partyOf "acme-pay" <> "), [Beta Wallet](https://beta.example) (" <> partyOf "beta-wallet" <> ")")
+      adopters ["At least 5 Featured Apps use the SDK."] ("Featured Apps using the SDK: [Acme Pay](https://acme.io) (" <> partyOf "acme-pay" <> "), [Beta Wallet](https://beta.example) (" <> partyOf "beta-wallet" <> "), confirmed in https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2")
         `shouldBe` Yes "party IDs"
 
     it "takes no party ID given for a payout, and takes two on one line about payments" $ do

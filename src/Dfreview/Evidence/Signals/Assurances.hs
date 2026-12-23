@@ -72,17 +72,23 @@ auditWordsPattern = regexI "\\b(audit\\w*|auditors?)\\b"
 -- | The adopters' party IDs, the adopters with links, a link to a comment
 -- on an issue, or a comment another account posted on the issue before
 -- the report. Where the criteria count two or more apps or validators,
--- only party IDs do.
+-- only party IDs do, and with either comment, code cannot tell: it may be
+-- an adopter's, and the checklist does not count EC-16 as missing then.
 adopters :: Facts -> Answer
 adopters facts
   | givesPartyIds text = Yes "party IDs"
-  | criteriaCountApps facts = No "The criteria count apps or validators, and fewer than two party IDs are given for them."
+  | criteriaCountApps facts =
+      if linksComment || othersCommented
+        then CannotTell
+        else No "The criteria count apps or validators, and fewer than two party IDs are given for them."
   | hasLinkedAdopters = Yes "the adopters, with links"
-  | matches commentLinkPattern text = Yes "a link to a comment on an issue"
-  | not (null (contextOthers (factsContext facts))) = Yes "comments on the issue by other accounts"
+  | linksComment = Yes "a link to a comment on an issue"
+  | othersCommented = Yes "comments on the issue by other accounts"
   | otherwise = No "No adopter or evaluator is named with a link, and no other account commented on the issue before the report."
   where
     text = allText facts
+    linksComment = matches commentLinkPattern text
+    othersCommented = not (null (contextOthers (factsContext facts)))
     hasLinkedAdopters =
       any linked (T.lines text)
     linked line = any (`matches` unlisted line) [adopterWordsPattern, adopterLabelPattern, usesAfterLinkPattern] && matches bareUrlPattern line
