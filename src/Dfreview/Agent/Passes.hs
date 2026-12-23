@@ -6,9 +6,11 @@
 -- the claims a verdict cites.
 module Dfreview.Agent.Passes
   ( investigatePass
+  , investigateFirst
   , runsPass
   , runsFirst
   , refutePass
+  , refuteFirst
   , investigateTools
   , runsTools
   , finishAssessment
