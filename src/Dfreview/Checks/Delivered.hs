@@ -50,7 +50,7 @@ import Dfreview.GitHub (GhError (..), GitHub (..), describeError, ghGet)
 import Dfreview.Markdown (Heading (..), Link (..), headings, links)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
-import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (ReportComment (..), Target (..))
 import System.IO (hPutStrLn, stderr)
 
@@ -525,7 +525,8 @@ unreadTarget rules repo unread =
       , targetGuessed = False
       , targetBeforeReport = False
       }
-  , check rules "MS-REF" Unverified repo ("The delivery report names " <> notLookedUp repo unread "the delivered version is not known and its code was not checked")
+  , check rules "MS-REF" Unverified repo $
+      reportNames (notLookedUp repo unread "the delivered version is not known and its code was not checked")
   )
 
 -- | The citations GitHub could not be read for, each named once (a version
@@ -589,10 +590,8 @@ guessedTarget rules repo cited resolved = \case
 whyGuessed :: Text -> [CitedRef] -> [ResolvedRef] -> Text
 whyGuessed repo cited resolved
   | null cited =
-      "The delivery report names no tag or commit for " <> repo <> ", so the delivered version is not fixed."
+      reportNames ("no tag or commit for " <> repo <> ", so the delivered version is not fixed.")
   | null resolved =
-      "The delivery report names " <> namedOnce cited <> ", which " <> repo <> " does not have."
+      reportNames (namedOnce cited <> ", which " <> repo <> " does not have.")
   | otherwise =
-      "The delivery report names "
-        <> namedOnce (map resolvedCited resolved)
-        <> ", but the commit there was made after the report."
+      reportNames (namedOnce (map resolvedCited resolved) <> ", but the commit there was made after the report.")

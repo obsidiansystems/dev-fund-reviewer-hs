@@ -12,7 +12,7 @@ import Dfreview.Checks.Paths (candidatePaths, licenseFile, mayBeServed, pathInFi
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (codeSpans, ownText)
 import Dfreview.Text (isAre, mentioned, plural, sentenceList)
-import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
+import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 import Dfreview.Verify.Claims.Common (treeUrl)
 
@@ -88,7 +88,7 @@ pathChecks rules named unresolved trees
             <> ", which no delivered tree holds; such a document may be one a deployment serves or a build writes."
       | not (null served)
       ]
-    theReportNames paths = "The delivery report names " <> mentioned paths
+    theReportNames = reportNames . mentioned
 
 deliveredAt :: [(Target, [FilePath])] -> Text
 deliveredAt trees =

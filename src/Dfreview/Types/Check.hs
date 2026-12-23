@@ -13,6 +13,7 @@ module Dfreview.Types.Check
   , findingId
   , foldedDetail
   , findingDetail
+  , reportNames
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -135,3 +136,8 @@ foldedDetail = 400
 -- posted comment shows: it cuts a longer detail there.
 findingDetail :: Int
 findingDetail = 900
+
+-- | A sentence of a check's detail that says what the delivery report
+-- names, given the words after its start.
+reportNames :: Text -> Text
+reportNames rest = "The delivery report names " <> rest
