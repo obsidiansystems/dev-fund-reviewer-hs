@@ -45,9 +45,12 @@ nodeSteps facts
     -- the report names the network and a command itself, so a README adds neither
     namesBoth = namesNetwork && isJust (stepsIn text)
     noProof
-      | not namesNetwork = "No network, steps, log or update IDs are given for the steps that need a node."
-      | Just _ <- stepsIn tied = "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
-      | otherwise = "No log, CI run or update IDs show that steps that need a node ran."
+      | not namesNetwork =
+          "No network, steps, log or update IDs are given for the steps that need a node."
+      | isJust (stepsIn tied) =
+          "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
+      | otherwise =
+          "No log, CI run or update IDs show that steps that need a node ran."
 
 -- | The parts of one comment that its words tie to the steps that need a
 -- node: a paragraph, list item or table row that names the network, a
@@ -118,7 +121,8 @@ runOutputPattern = regexI "\\btest result: ok\\b|\\b\\d+ (?:passed|passing)\\b"
 deploymentUrl :: Facts -> Answer
 deploymentUrl facts
   | ((_, url) : _) <- deploymentLinks (allText facts) = Yes ("the deployment at " <> url)
-  | live || (matches deployedPattern criteria && not (matches localNetPattern criteria)) = No "No public URL of the deployment is given."
+  | live || (matches deployedPattern criteria && not (matches localNetPattern criteria)) =
+      No "No public URL of the deployment is given."
   | otherwise = CannotTell
   where
     criteria = criteriaText facts
