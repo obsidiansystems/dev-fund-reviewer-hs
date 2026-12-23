@@ -7,11 +7,12 @@
 module Dfreview.Evidence.SignalsSpec (spec) where
 
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Config.Rules (check)
-import Dfreview.Evidence.Checklist.Words (Condition (..), Signal (..))
+import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..), Signal (..))
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
 import Dfreview.Spec.Draft (draft, numbered)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
@@ -46,6 +47,14 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "does not hold for a name in code, or the word fields, in another list item than the word for printing" $
       filter namesOutputs ["`<PartyAvatar />`: a party's identity display; `<NetworkSwitcher />`: a dialog to select the network", "A form with five fields; weekly reports on the pilot"]
         `shouldBe` []
+
+  describe "the condition that the delivery has a version to name" $
+    it "holds for a delivered repository, a kind of work that is code or a package the report links, and not for a report with none of them" $ do
+      let hasVersion body targets kinds = condition CondVersionedDelivery (factsOf (reviewOf [] body targets) []){factsKinds = Set.fromList kinds}
+      hasVersion "The SDK is delivered." [guessed] [] `shouldBe` True
+      filter (not . hasVersion "The SDK is delivered." [] . pure) [Code, Deployed, Integration] `shouldBe` []
+      hasVersion "The SDK is at https://crates.io/crates/acme-core." [] [] `shouldBe` True
+      hasVersion "The workshop took place." [] [Docs] `shouldBe` False
 
   describe "the signal that each delivered repository has a fixed version" $ do
     it "misses a repository whose commit was guessed" $
@@ -151,6 +160,16 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "The SDK is merged in acme/sdk#12." [guessed]) []) `shouldSatisfy` isYes
       signal SignalNamedVersion (factsOf (reviewOf [] "The fix is merged in acme/sdk#12." []) []) `shouldSatisfy` isYes
       signal SignalNamedVersion (factsOf (reviewOf [] "See acme/sdk#3 for the design discussion." [guessed]) []) `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
+
+  describe "the signal that the report's links open" $
+    it "names a link that is gone or asks for a sign-in, and passes over one that could not be read" $ do
+      let linkFound status detail = check mempty "MS-EVIDENCE" status "https://acme.io/guide" detail
+          linksOpen found = signal SignalLinksOpen (factsOf (reviewOf [] "" []) [found])
+      linksOpen (linkFound Fail "The delivery report cites it, but the page is gone.")
+        `shouldBe` No "https://acme.io/guide: The delivery report cites it, but the page is gone."
+      linksOpen (linkFound Unverified "the page asks for a sign-in"){checkCode = Just SignIn}
+        `shouldBe` No "https://acme.io/guide asks for a sign-in"
+      linksOpen (linkFound Unverified "the page answered 503") `shouldBe` Yes "links that open"
 
   describe "the signal that the report gives steps to build and test" $ do
     it "finds a pnpm command run across a workspace" $
@@ -423,6 +442,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "credits a paragraph on the security review that holds a link" $
       signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
         `shouldBe` Yes "a paragraph on security, with a link"
+
+    it "takes no address inside code for a link to the review" $
+      answerTo SignalSecurityReview "Security review: the scanner posts its findings to `https://acme.io/api/findings`."
+        `shouldBe` No "The report does not say how security was reviewed or what was found."
 
   describe "the condition that the criteria ask for steps a reviewer can reproduce" $
     it "holds for work that can be reproduced or followed from its docs, and not for a guide, the CN Quickstart or defects" $ do

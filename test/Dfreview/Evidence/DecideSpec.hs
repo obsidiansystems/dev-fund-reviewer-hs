@@ -188,10 +188,14 @@ theOtherFix = "https://github.com/acme/internal/commit/abc1234"
 firstLine :: ClaimInput
 firstLine = ReportText 0 1 1
 
+-- | What a decision says of a criterion's evidence, and why.
+evidenceFor :: Text -> Completeness -> [(CriterionState, Maybe Text)]
+evidenceFor ident complete =
+  [(criterionEvidenceState found, criterionEvidenceWhy found) | found <- completenessCriteria complete, criterionEvidenceItem found == ident]
+
 -- | What 'decideCiting' says of D1's evidence, and why.
 evidenceOfD1 :: Checklist -> [ClaimInput] -> Text -> [(CriterionState, Maybe Text)]
-evidenceOfD1 list cited body =
-  [(criterionEvidenceState found, criterionEvidenceWhy found) | found <- completenessCriteria (decideCiting list cited body), criterionEvidenceItem found == "D1"]
+evidenceOfD1 list cited body = evidenceFor "D1" (decideCiting list cited body)
 
 -- | The shipped checklist, loaded once.
 theChecklist :: IO Checklist
@@ -271,6 +275,18 @@ spec = describe "Dfreview.Evidence.Decide" $ do
     missingFiles [firstLine] "The guide is in `docs/guide.md`. <!-- https://acme.example/guide -->" `shouldBe` [(Missing, True)]
     missingFiles [firstLine] "The guide is in `docs/guide.md` and at https://acme.example/guide" `shouldBe` [(Missing, False)]
     missingFiles [firstLine, ReportText 0 2 2] ("The guide is in `docs/guide.md`.\nThe fix is in " <> theFix) `shouldBe` [(Missing, False)]
+
+  it "decides a criterion by the evidence map, each time with the reason: undecided when the map was not made or did not finish, and else as the map says" $ do
+    list <- theChecklist
+    let decidedBy = evidenceFor "D1" . decide list theContext []
+        mapped status = Just aFinishedMap{evidenceMapMappings = [Mapping{mappingItem = "D1", mappingStatus = status, mappingClaims = []}]}
+    decidedBy Nothing `shouldBe` [(Undecided, Just "the evidence map was not made in this run")]
+    decidedBy (Just anUnfinishedMap) `shouldBe` [(Undecided, Just "the evidence map did not finish")]
+    decidedBy (Just aFinishedMap{evidenceMapMappings = []}) `shouldBe` [(NoEvidence, Just "no evidence for it was found in the report")]
+    decidedBy (mapped MapNone) `shouldBe` [(NoEvidence, Just "the report gives no link, file, package version, pull request or test log that shows it")]
+    decidedBy (mapped MapStatement) `shouldBe` [(NoEvidence, Just "the report gives only a statement for it, with nothing a reviewer can open")]
+    decidedBy (mapped MapNotDelivered) `shouldBe` [(NotDelivered, Just "the report says it was deferred, changed or not delivered")]
+    decidedBy (mapped MapPrivate) `shouldBe` [(PrivateEvidence, Just "the report says its evidence went to the committee only or is private")]
 
   it "decides a criterion that only says how the Fund decides, which the map leaves out: nothing blocks" $ do
     list <- theChecklist
