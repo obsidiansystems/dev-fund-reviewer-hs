@@ -3,6 +3,7 @@
 -- posted a report, and the Fund's lists.
 module Dfreview.Trigger.FactsSpec (spec) where
 
+import Control.Monad (forM_)
 import Data.Aeson (Value (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -12,7 +13,7 @@ import Data.Time.Calendar (fromGregorian)
 import Dfreview.Config (Root (..))
 import Dfreview.Environment (inActions)
 import Dfreview.GitHub (Comment (..))
-import Dfreview.StandIn (Answers, Call (..), answering, issueAnswers, issueComment, stateComment, withList, withReviewers)
+import Dfreview.StandIn (Answers, answering, issueAnswers, issueComment, stateComment, withList, withReviewers)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), Who (..), chargedToday, readFacts, readFactsWithLists)
 import Dfreview.Types.People (FundLists (..), ListsSource (..), People (..), noTagging)
 import Dfreview.Types.Run (Mode (..), Trigger (..))
@@ -80,6 +81,10 @@ spec = do
       commentId <$> factsBotComment facts `shouldBe` Just 101
       chargedToday (factsWho facts) `shouldBe` 3
 
+    it "reads no state for a measurement, so that no run of the day counts" $ do
+      (gh, _) <- answering longIssue
+      chargedToday . factsWho <$> readFactsWithLists gh options{factMode = Measure} noLists `shouldReturn` 0
+
     it "counts an outside account's comment as a posted report, but not while the grantee's issue body is the report" $ do
       let posted body = do
             (gh, _) <- answering (reportedBy body)
@@ -87,9 +92,14 @@ spec = do
       posted "" `shouldReturn` True
       posted report `shouldReturn` False
 
-  describe "readFacts" $
+  describe "readFacts" $ do
     it "reads the lists the Fund has, goes on without one it has not added, and stops at one GitHub does not give" $ do
       (found, _) <- answering (fund 404)
       factsReviewers <$> inActions (readFacts (Root ".") found options) `shouldReturn` ["reviewer-one"]
       (failing, _) <- answering (fund 500)
       inActions (readFacts (Root ".") failing options) `shouldThrow` isUserError
+
+    it "stops as well when GitHub does not give reviewers.yml or tagging.yml" $
+      forM_ ["reviewers", "tagging"] $ \list -> do
+        (gh, _) <- answering (withList list (500, Null) (fund 404))
+        inActions (readFacts (Root ".") gh options) `shouldThrow` isUserError

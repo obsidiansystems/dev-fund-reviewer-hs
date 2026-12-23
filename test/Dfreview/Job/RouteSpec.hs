@@ -7,7 +7,7 @@ import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Data.Time (UTCTime (..), getCurrentTime)
+import Data.Time (UTCTime (..), addUTCTime, getCurrentTime)
 import Data.Time.Calendar (fromGregorian)
 import Dfreview.Artifact (outputLine)
 import Dfreview.Config (Root (..))
@@ -50,7 +50,7 @@ spec = do
       verifying [] `shouldReturn` outputs [] []
 
     it "dispatches the review a delivery report by the grantee set starts, posted or edited, and none for a report by an account not linked to the grant" $ do
-      let reporting file linked = routed "issue_comment" file (linking linked)
+      let reporting file linked = routed "issue_comment" file (linking 90001 linked)
       reporting "issue_comment.created.report.json" ["bob-dev"] `shouldReturn` outputs [review 90001 "report" "bob-dev" (Just 7000000003)] []
       reporting "issue_comment.edited.report.json" ["bob-dev"] `shouldReturn` outputs [review 90001 "report-edit" "bob-dev" (Just 7000000003)] []
       reporting "issue_comment.created.report.json" [] `shouldReturn` outputs [] []
@@ -65,8 +65,15 @@ spec = do
         `shouldReturn` outputs [] [ack 7000000006 "+1"]
 
     it "asks for a confused reaction to a /verify by the grantee set before its report, and dispatches no review for it" $
-      routed "issue_comment" "issue_comment.created.verify.json" (linking ["carol-sig"])
+      routed "issue_comment" "issue_comment.created.verify.json" (linking 90001 ["carol-sig"])
         `shouldReturn` outputs [] [ack 7000000005 "confused"]
+
+    it "dispatches the review an edit of the grantee's report in the issue's body starts, which names no comment" $
+      routed "issues" "issues.edited.body-report.json" (linking 90002 ["alice-dev"])
+        `shouldReturn` outputs [review 90002 "report-edit" "alice-dev" Nothing] []
+
+    it "writes empty lists for an event the bot reads nothing from, such as a comment on a pull request, and asks GitHub nothing" $
+      routed "issue_comment" "issue_comment.created.pull_request.json" (const (500, Null)) `shouldReturn` outputs [] []
 
     it "dispatches the daily pass's review of an issue it can read, past one it cannot, and says whether it skipped one" $ do
       now <- getCurrentTime
@@ -74,6 +81,11 @@ spec = do
       passing [8, 7] `shouldReturn` (outputs [daily 7] [] <> "skipped=true\n")
       passing [8] `shouldReturn` (outputs [] [] <> "skipped=true\n")
       passing [7] `shouldReturn` (outputs [daily 7] [] <> "skipped=false\n")
+
+    it "leaves issues that last changed more than 48 hours ago out of the daily pass" $ do
+      now <- getCurrentTime
+      routed "schedule" "schedule.json" (dailyPass (addUTCTime (-(49 * 3600)) now) [8, 7])
+        `shouldReturn` (outputs [] [] <> "skipped=false\n")
 
 -- | The job outputs the route writes for an event of this name, whose
 -- payload is in this file of @test\/fixtures\/events@, as GitHub Actions
@@ -109,25 +121,25 @@ at = UTCTime (fromGregorian 2026 10 28) 0
 listing :: [Text] -> Answers
 listing logins = withReviewers logins (issueAnswers at 90001 "" [])
 
--- | The Fund's repository with no lists, and issue 90001, titled Milestone 2,
+-- | The Fund's repository with no lists, and this issue, titled Milestone 2,
 -- whose bot comment holds a state that links these logins to the grant.
-linking :: [Text] -> Answers
-linking logins = issueAnswers at 90001 "" [stateComment at 1 linked]
+linking :: Int -> [Text] -> Answers
+linking number logins = issueAnswers at number "" [stateComment at 1 linked]
   where
-    linked = (emptyState 90001){stateLinked = logins}
+    linked = (emptyState number){stateLinked = logins}
 
 -- | The Fund's repository on the daily pass: no lists, and these open
--- milestone issues, which changed now. Issue 8 cannot be read. Issue 7
--- holds a report by an account a listed reviewer linked to the grant, which
--- changed since the review its bot comment shows.
+-- milestone issues, which last changed at this time. Issue 8 cannot be
+-- read. Issue 7 holds a report by an account a listed reviewer linked to the
+-- grant, which changed since the review its bot comment shows.
 dailyPass :: UTCTime -> [Int] -> Answers
-dailyPass now open call = case T.stripPrefix "/repos/canton-foundation/canton-dev-fund/issues" (callPath call) of
+dailyPass time open call = case T.stripPrefix "/repos/canton-foundation/canton-dev-fund/issues" (callPath call) of
   Just "/8" -> (500, Null)
   Just query
     | "?state=open" `T.isPrefixOf` query -> (200, toJSON (map issue open))
-  _ -> issueAnswers now 7 delivered [stateComment now 1 reviewed] call
+  _ -> issueAnswers time 7 delivered [stateComment time 1 reviewed] call
   where
-    issue n = milestoneIssue now n delivered
+    issue n = milestoneIssue time n delivered
     delivered = "Delivered: https://github.com/acme/widget/releases/tag/v2.0.0 and https://github.com/acme/widget/pull/12."
     reviewed = (emptyState 7){stateReportHash = Just "hash-of-the-posted-review", stateLinked = ["grantee-one"]}
 
