@@ -43,10 +43,10 @@ Every command except `check` and `keygen` must be run as root. None of them rest
 
 ## Setting up a host from scratch
 
-Run these steps as root.
+Run these steps as root. The setup needs about 40 GB of free disk without LocalNet, and a session reserves another 30 GiB while it runs (`diskGiB` in `config/limits.json`).
 
 1. Install Docker 26 or newer. Do not use the snap package.
-2. Install Nix, and install the bot from its flake into root's profile: `nix profile install github:<owner>/<repository>/<commit>`. This provides `dfreview-host`, together with the settings and pins of that commit.
+2. Install Nix. A new installation has flakes switched off, so add the line `experimental-features = nix-command flakes` to `/etc/nix/nix.conf`. Then install the bot from its flake into root's profile: `nix profile install github:<owner>/<repository>/<commit>`. This provides `dfreview-host`, together with the settings and pins of that commit. To install another commit later, first remove this one from the profile (`nix profile remove`), since Nix refuses a second package with the same files.
 3. Install gVisor: `dfreview-host setup runsc`. On bare metal with `/dev/kvm`, also run `dfreview-host setup kvm`.
 4. Create the slice: `dfreview-host setup slice`. The limits it writes suit a machine with 16 CPUs and 64 GiB of memory. On a smaller machine, write `/etc/systemd/system/dfreview.slice` yourself with lower limits; the setup keeps a slice that exists.
 5. Create the egress network: `dfreview-host setup network --input-drop 1`. The option records this host's choice about one extra firewall rule, which drops what the egress network sends to the host itself. Choose `0` only if the host's owner allows no rule outside Docker's `DOCKER-USER` chain.
