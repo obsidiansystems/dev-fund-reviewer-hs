@@ -11,6 +11,8 @@ module Dfreview.Evidence.Signals.Kinds
   ) where
 
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts (bareUrlPattern, isWeb)
@@ -33,13 +35,14 @@ nodeSteps facts
   | matches ciRunPattern tied = Yes "a CI run for the steps that need a node"
   | matches runOutputPattern tied = Yes "a log for the steps that need a node"
   | any (matches sharedNetworkPattern . fst) (deploymentLinks text) = Yes "the deployment on the network"
-  | namesNetwork, Just _ <- stepsIn text = No noProof
-  | Map.null (factsReadmes facts) && matches readmeWordPattern text = CannotTell
+  | Map.null (factsReadmes facts) && matches readmeWordPattern text && not namesBoth = CannotTell
   | otherwise = No noProof
   where
     text = allText facts
     tied = T.unlines (concatMap (tiedParts . ownText . reportBody) (allComments facts))
     namesNetwork = matches nodeWordPattern text
+    -- the report names the network and a command itself, so a README adds neither
+    namesBoth = namesNetwork && isJust (stepsIn text)
     noProof
       | not namesNetwork = "No network, steps, log or update IDs are given for the steps that need a node."
       | Just _ <- stepsIn tied = "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
@@ -54,19 +57,19 @@ tiedParts :: Text -> [Text]
 tiedParts comment = go "" "" (zip [1 ..] (T.lines comment))
   where
     shape = outline comment
-    headings = [(headingLine heading, headingText heading) | heading <- outlineHeadings shape]
-    codeBlocks = outlineCodeBlocks shape
+    headings = Map.fromList [(headingLine heading, headingText heading) | heading <- outlineHeadings shape]
+    codeBlocks = Map.fromList (outlineCodeBlocks shape)
     names = any (matches nodePlacePattern)
     -- the first lines of a list item, a heading, a code block and each
     -- row of a table, so that no row ties another
-    starts = outlineItemLines shape <> map fst headings <> map fst codeBlocks <> rowLines
+    starts = Map.keysSet headings <> Map.keysSet codeBlocks <> Set.fromList (outlineItemLines shape <> rowLines)
     rowLines = concat [tableLine table : map rowLine (tableRows table) | table <- outlineTables shape]
     -- a line that ends a paragraph: a blank one, or the first of a block
-    ends (n, line) = T.null (T.strip line) || n `elem` starts
+    ends (n, line) = T.null (T.strip line) || n `Set.member` starts
     go _ _ [] = []
     go heading before numbered@((n, line) : rest)
-      | Just title <- lookup n headings = go title "" rest
-      | Just to <- lookup n codeBlocks =
+      | Just title <- Map.lookup n headings = go title "" rest
+      | Just to <- Map.lookup n codeBlocks =
           let (block, after) = span ((<= to) . fst) numbered
               code = T.unlines (map snd block)
            in [code | names [heading, before, code]] <> go heading before after
@@ -114,8 +117,7 @@ runOutputPattern = regexI "\\btest result: ok\\b|\\b\\d+ (?:passed|passing)\\b"
 deploymentUrl :: Facts -> Answer
 deploymentUrl facts
   | ((_, url) : _) <- deploymentLinks (allText facts) = Yes ("the deployment at " <> url)
-  | matches localNetPattern criteria && not live = CannotTell
-  | live || matches deployedPattern criteria = No "No public URL of the deployment is given."
+  | live || (matches deployedPattern criteria && not (matches localNetPattern criteria)) = No "No public URL of the deployment is given."
   | otherwise = CannotTell
   where
     criteria = criteriaText facts

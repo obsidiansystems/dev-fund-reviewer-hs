@@ -162,11 +162,11 @@ commentLinkPattern = regexI "/issues/\\d+#issuecomment-\\d+"
 -- or a payout, or on the line right under one. A party ID given alone is
 -- the grantee's own, whatever words stand beside it.
 givesPartyIds :: Text -> Bool
-givesPartyIds text = length (nubOrd (concatMap others (zip ("" : filled) filled))) > 1
+givesPartyIds text = length (nubOrd (concat (zipWith others ("" : filled) filled))) > 1
   where
     -- the lines that are not blank
     filled = filter (not . T.null . T.strip) (T.lines text)
-    others (before, line) = case allMatches partyIdPattern line of
+    others before line = case allMatches partyIdPattern line of
       [_] | any (matches payoutPattern) [before, line] -> []
       found -> found
 
