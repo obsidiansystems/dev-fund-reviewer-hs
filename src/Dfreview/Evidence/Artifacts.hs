@@ -39,7 +39,7 @@ import Data.Maybe (catMaybes, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Paths (candidatePaths)
-import Dfreview.Checks.Url (LinkKind (..), bareUrlPattern, classifyLink, sameRepo)
+import Dfreview.Checks.Url (LinkKind (..), bareUrlPattern, classifyLink, normaliseUrl, sameRepo)
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (Link (..), Outline (..), codeSpans, codeTexts, links, outline, ownText, visible, withoutEndMarks)
 import Dfreview.Regex (Regex, captures, literal, located, matches, regex, regexI, replaceAll)
@@ -88,10 +88,6 @@ data Artifact = Artifact
   , artifactRef :: Text
   }
   deriving stock (Eq, Ord, Show)
-
--- | An address without its trailing slashes, as the checks key it.
-normaliseUrl :: Text -> Text
-normaliseUrl = T.dropWhileEnd (== '/')
 
 -- | Whether an address is one of the web, whatever the case of its scheme.
 isWeb :: Text -> Bool

@@ -10,7 +10,7 @@
     "linksPerReport": 80,
     "reposPerReport": 6,
     "bodyBytes": 16000000,
-    "comment": "The most that one review reads. linksPerReport: how many of the links in a report are opened (any others are listed as not checked). reposPerReport: how many delivered repositories are read. bodyBytes: how many bytes of a single HTTP response are read."
+    "comment": "The most that one review reads. linksPerReport: how many of the addresses a report links are opened, each once (any others are listed as not checked). reposPerReport: how many delivered repositories are read. bodyBytes: how many bytes of a single HTTP response are read."
   },
   "testEnvironment": {
     "minutesPerReview": 60,

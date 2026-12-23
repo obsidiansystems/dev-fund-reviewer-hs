@@ -12,6 +12,7 @@ module Dfreview.Checks.Url
   , hasDotPart
   , isHash
   , pathParts
+  , normaliseUrl
 
     -- * The repository of an address
   , stripWww
@@ -278,6 +279,10 @@ joinPath = T.intercalate "/"
 -- | The parts of a path between its slashes, empty ones left out.
 pathParts :: Text -> [Text]
 pathParts = filter (not . T.null) . T.splitOn "/"
+
+-- | An address without its trailing slashes, as the checks key it.
+normaliseUrl :: Text -> Text
+normaliseUrl = T.dropWhileEnd (== '/')
 
 readSome :: Text -> Maybe Int
 readSome = readMaybe . T.unpack

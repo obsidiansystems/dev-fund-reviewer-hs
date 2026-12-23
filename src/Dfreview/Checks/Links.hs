@@ -1,12 +1,16 @@
 -- | MS-EVIDENCE: every link the delivery report cites is opened. A link
 -- into the delivered code is looked up in the delivered commit rather than
 -- on the branch, whatever branch or tag the link itself names. There is one
--- check per link. Links past the read limit, and links left when the time
--- for links has passed, become one check that says how many were not read
--- and why. Links into the Fund's own repository are not checked: they
--- point at the issue and the proposal, not at evidence.
+-- check for each address, however often the report cites it. Links past the
+-- read limit, and links left when the time for links has passed, become one
+-- check that says how many were not read and why. Links into the Fund's own
+-- repository are not checked: they point at the issue and the proposal, not
+-- at evidence.
 module Dfreview.Checks.Links
   ( linkChecks
+  , Cited (..)
+  , reportLinks
+  , untilDeadline
   , webFindings
   , notCheckedDetail
   , Place (..)
@@ -18,7 +22,10 @@ module Dfreview.Checks.Links
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:))
+import Data.Containers.ListUtils (nubOrd)
+import Data.Either (partitionEithers)
 import Data.List (find)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -26,7 +33,8 @@ import Data.Time (UTCTime)
 import Dfreview.Checks.Delivered (noSuchRef)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Paths (exactPathInFiles)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, needsRefNames, pathParts, sameRepo, splitRef)
+import Dfreview.Checks.Trace (ciRunPath)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, needsRefNames, normaliseUrl, pathParts, sameRepo, splitRef)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (check)
@@ -48,54 +56,76 @@ import GHC.Clock (getMonotonicTime)
 linkSeconds :: Double
 linkSeconds = 600
 
+-- | A link of the delivery report, and where the report cites it.
+data Cited = Cited
+  { citedLink :: Link
+  -- ^ The link where the report cites it first.
+  , citedText :: Text
+  -- ^ Every line of the report that cites it.
+  , citedAt :: UTCTime
+  -- ^ When the last comment that cites it was posted or last changed.
+  }
+  deriving stock (Eq, Show)
+
+-- | The links of the delivery report in the order it cites them, each
+-- address once, with or without a slash at its end.
+reportLinks :: [ReportComment] -> [Cited]
+reportLinks comments = mapMaybe (`Map.lookup` byAddress) (nubOrd (map address cited))
+  where
+    byAddress = Map.fromListWith (flip joined) [(address place, place) | place <- cited]
+    joined first later = first{citedText = citedText first <> citedText later, citedAt = max (citedAt first) (citedAt later)}
+    address = normaliseUrl . linkUrl . citedLink
+    cited =
+      [ Cited{citedLink = link, citedText = lineOfLink text link <> "\n", citedAt = reportTime comment}
+      | comment <- comments
+      , let text = ownText (reportBody comment)
+      , link <- links text
+      ]
+
 -- | The link checks of the delivery report: each link up to the read limit
 -- while 'linkSeconds' last, then a note for the links left out.
 linkChecks :: CheckInput -> IO [Check]
 linkChecks input = do
-  let context = inputContext input
-      cited =
-        [ (comment, link)
-        | comment <- contextDelivery context
-        , link <- links (ownText (reportBody comment))
-        ]
+  let cited = reportLinks (contextDelivery (inputContext input))
       limit = readLinksPerReport (inputLimits input)
       (readNow, leftOut) = splitAt limit cited
   started <- getMonotonicTime
-  (checks, late) <- openUntil (started + linkSeconds) readNow
-  pure (checks <> notChecked input (length leftOut) late)
-  where
-    openUntil _ [] = pure ([], 0)
-    openUntil deadline (next@(comment, link) : rest) = do
-      now <- getMonotonicTime
-      if now >= deadline
-        then pure ([], length (next : rest))
-        else do
-          found <- linkCheck input comment (link, classifyLink (linkUrl link))
-          (more, late) <- openUntil deadline rest
-          pure (found <> more, late)
+  (late, checks) <- untilDeadline getMonotonicTime (started + linkSeconds) (linkCheck input) readNow
+  pure (concat checks <> notChecked input (length leftOut) (length late))
 
--- | The checks of one link, which the comment cites.
-linkCheck :: CheckInput -> ReportComment -> (Link, LinkKind) -> IO [Check]
-linkCheck input comment (link, kind)
+-- | Act on each item in turn while the clock is before the deadline: the items
+-- left at the deadline, and what the action gave for the others.
+untilDeadline :: IO Double -> Double -> (a -> IO b) -> [a] -> IO ([a], [b])
+untilDeadline clock deadline act = fmap partitionEithers . mapM beforeDeadline
+  where
+    beforeDeadline item = do
+      now <- clock
+      if now < deadline then Right <$> act item else pure (Left item)
+
+-- | The checks of one link of the report.
+linkCheck :: CheckInput -> Cited -> IO [Check]
+linkCheck input cited
   | maybe False (sameRepo fundRepo) (linkRepo kind) = pure []
   | otherwise = case kind of
       LinkSkip _ -> pure []
       LinkBlob repo ref path -> fileCheck input link False Place{placeRepo = repo, placeRef = ref, placePath = path}
       LinkTree repo ref path -> fileCheck input link True Place{placeRepo = repo, placeRef = ref, placePath = path}
-      LinkPull repo number -> pullCheck input comment link repo number
+      LinkPull repo number -> pullCheck input cited repo number
       LinkRepo repo -> existsCheck input link kind ("repos/" <> repo)
       LinkCommit repo sha -> existsCheck input link kind ("repos/" <> repo <> "/commits/" <> sha)
       LinkRelease repo tag -> existsCheck input link kind ("repos/" <> repo <> "/releases/tags/" <> tag)
-      LinkIssue repo number -> issueCheck input comment link repo number
+      LinkIssue repo number -> issueCheck input cited repo number
       LinkIssueComment repo ident ->
         existsCheck input link kind ("repos/" <> repo <> "/issues/comments/" <> T.pack (show ident))
-      LinkActionRun repo ident ->
-        existsCheck input link kind ("repos/" <> repo <> "/actions/runs/" <> T.pack (show ident))
+      LinkActionRun repo ident -> existsCheck input link kind (ciRunPath repo ident)
       LinkPage repo -> pageCheck input link repo
       LinkNpm name -> registryCheck input link "npm" Npm name
       LinkCrates name -> registryCheck input link "crates.io" Crates name
       LinkPypi name -> registryCheck input link "PyPI" Pypi name
       LinkWeb -> webCheck input link
+  where
+    link = citedLink cited
+    kind = classifyLink (linkUrl link)
 
 -- | Where a file or folder is: its repository, the branch, tag or commit,
 -- and its path there, which is empty for the whole repository.
@@ -168,25 +198,27 @@ pathCheck input link target path files
 commitOf :: Target -> Text
 commitOf target = targetRepo target <> " at " <> T.take 12 (targetSha target)
 
--- | A pull request a comment of the report cites, judged by the line it
--- stands on and by whether it was closed before the comment was posted or
--- last changed.
-pullCheck :: CheckInput -> ReportComment -> Link -> Text -> Int -> IO [Check]
-pullCheck input comment link repo number = do
+-- | A pull request the report cites, judged by the lines it stands on and
+-- by whether it was closed before the last comment that cites it was posted
+-- or last changed.
+pullCheck :: CheckInput -> Cited -> Text -> Int -> IO [Check]
+pullCheck input cited repo number = do
   answer <- getPull (inputGitHub input) repo number
   pure $ case answer of
     Left err -> [unread input link (describeError err)]
-    Right pull ->
-      let (status, detail) = pullVerdict (reportTime comment) said (pullState pull) (pullClosedAt pull)
-       in [finding input link status detail (pullCode (reportTime comment) (pullState pull) (pullClosedAt pull))]
+    Right pull -> [judged (pullState pull) (pullClosedAt pull)]
   where
-    said = lineOfLink (ownText (reportBody comment)) link
+    link = citedLink cited
+    posted = citedAt cited
+    judged state closedAt =
+      let (status, detail) = pullVerdict posted (citedText cited) state closedAt
+       in finding input link status detail (pullCode posted state closedAt)
 
--- | What a cited pull request shows, from when the comment that cites it
--- was posted or last changed, the line it stands on, its state and when it
+-- | What a cited pull request shows, from when the last comment that cites it
+-- was posted or last changed, the lines it stands on, its state and when it
 -- was closed, which for a merged one is when it was merged. Merged passes,
 -- and says so when the merge came after that time; open is not merged yet.
--- Closed without merging passes where the line says so, as a report may
+-- Closed without merging passes where a line says so, as a report may
 -- cite one on purpose, and is a finding only when it was closed before
 -- that time: one closed later may have been open then.
 pullVerdict :: UTCTime -> Text -> PullState -> Maybe UTCTime -> (Status, Text)
@@ -216,19 +248,20 @@ pullCode posted state closedAt = case state of
 closedWords :: Regex
 closedWords = regexI "\\b(closed|unmerged|not merged|superseded|declined|rejected|abandoned)\\b"
 
--- | An issue a comment of the report cites, read as its pull request when
--- it is one.
-issueCheck :: CheckInput -> ReportComment -> Link -> Text -> Int -> IO [Check]
-issueCheck input comment link repo number = do
+-- | An issue the report cites, read as its pull request when it is one.
+issueCheck :: CheckInput -> Cited -> Text -> Int -> IO [Check]
+issueCheck input cited repo number = do
   answer <- getIssue (inputGitHub input) repo number
   case answer of
     Right issue
-      | issueIsPull issue -> pullCheck input comment link repo number
-      | otherwise -> pure [finding input link Pass (issueState (reportTime comment) (issueOpen issue) (issueClosedAt issue)) Nothing]
+      | issueIsPull issue -> pullCheck input cited repo number
+      | otherwise -> pure [finding input link Pass (issueState (citedAt cited) (issueOpen issue) (issueClosedAt issue)) Nothing]
     Left GhNotFound -> gone input link repo
     Left err -> pure [unread input link (describeError err)]
+  where
+    link = citedLink cited
 
--- | What a cited issue shows, from when the comment that cites it was
+-- | What a cited issue shows, from when the last comment that cites it was
 -- posted or last changed: whether it is open, and when it was closed. An
 -- open one is no finding, as a report may cite one as a known limitation.
 issueState :: UTCTime -> Bool -> Maybe UTCTime -> Text

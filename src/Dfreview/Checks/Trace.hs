@@ -8,6 +8,7 @@ module Dfreview.Checks.Trace
   , logTests
   , testIdent
   , ciRunOf
+  , ciRunPath
   ) where
 
 import Data.Containers.ListUtils (nubOrd)
@@ -25,6 +26,10 @@ ciRunOf url = case allCaptures ciRunUrl url of
 
 ciRunUrl :: Regex
 ciRunUrl = regex "^https://github\\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/actions/runs/([0-9]{1,18})(?:[/?#]|$)"
+
+-- | The path of GitHub's API for a run, by its repository and number.
+ciRunPath :: Text -> Int -> Text
+ciRunPath repo number = "repos/" <> repo <> "/actions/runs/" <> T.pack (show number)
 
 -- | The commit hashes a log names after @commit@, @HEAD is now at@ or
 -- @checkout@.

@@ -6,6 +6,8 @@ module Dfreview.Checks.Attestations
   ( Attestation (..)
   , findAttestations
   , attestationChecks
+  , LinkedRun (..)
+  , linkedRuns
   , CiRun (..)
   , runVerdict
   , commitVerdict
@@ -15,12 +17,13 @@ module Dfreview.Checks.Attestations
 
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
 
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.List (nub)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, unreadRepos)
 import Dfreview.Checks.Repos (sameRepo)
-import Dfreview.Checks.Trace (ciRunOf, logCommits, logTests, looksLikeTestLog, testIdent)
+import Dfreview.Checks.Trace (ciRunOf, ciRunPath, logCommits, logTests, looksLikeTestLog, testIdent)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (Comment (..), GhError (..), Issue (..), Pull (..), describeError, getIssue, getPull, ghGet)
@@ -154,14 +157,34 @@ traceChecks input = concat <$> mapM commentTrace (contextDelivery (inputContext 
     targets = contextTargets (inputContext input)
     commentTrace comment = do
       let text = ownText (reportBody comment)
-          linked = take 10 (nub [(run, linkLine link) | link <- links text, Just run <- [ciRunOf (linkUrl link)]])
-      runs <- mapM (\(run, line) -> (,,) run line <$> readRun input run) linked
-      let runCommits = nub [T.toLower (ciHeadSha run) | (_, _, Right run) <- runs]
+          linked = take 10 (linkedRuns text)
+      answers <- mapM (readRun input) linked
+      let runCommits = nubOrd [T.toLower (ciHeadSha run) | Right run <- answers]
       logs <-
         mapM
           (traceCheck input runCommits)
           [block | block <- codeBlocks text, looksLikeTestLog (snd block)]
-      pure ([runVerdict rules targets (inputUnresolved input) run line answer | (run, line, answer) <- runs] <> concat logs)
+      pure (zipWith (runVerdict rules targets (inputUnresolved input)) linked answers <> concat logs)
+
+-- | An Actions run that a comment links.
+data LinkedRun = LinkedRun
+  { linkedRepo :: Text
+  , linkedId :: Int
+  , linkedLine :: Int
+  -- ^ The first line of the comment that links it.
+  }
+  deriving stock (Eq, Show)
+
+-- | The Actions runs a comment links, each once, whatever the letter case of
+-- its repository's name.
+linkedRuns :: Text -> [LinkedRun]
+linkedRuns text =
+  nubOrdOn
+    (\run -> (T.toLower (linkedRepo run), linkedId run))
+    [ LinkedRun{linkedRepo = repo, linkedId = ident, linkedLine = linkLine link}
+    | link <- links text
+    , Just (repo, ident) <- [ciRunOf (linkUrl link)]
+    ]
 
 -- | What GitHub records of an Actions run: the commit it ran at, and how
 -- it ended (@success@, @failure@ and so on; nothing while it runs).
@@ -177,8 +200,8 @@ instance FromJSON CiRun where
     conclusion <- o .:? "conclusion"
     pure CiRun{ciHeadSha = sha, ciConclusion = conclusion}
 
-readRun :: CheckInput -> (Text, Int) -> IO (Either GhError CiRun)
-readRun input (repo, ident) = ghGet (inputGitHub input) ("repos/" <> repo <> "/actions/runs/" <> T.pack (show ident))
+readRun :: CheckInput -> LinkedRun -> IO (Either GhError CiRun)
+readRun input run = ghGet (inputGitHub input) (ciRunPath (linkedRepo run) (linkedId run))
 
 -- | Whether a commit, full or short, is one of the delivered commits.
 isDelivered :: [Target] -> Text -> Bool
@@ -187,10 +210,11 @@ isDelivered targets sha = any (\target -> T.toLower sha `T.isPrefixOf` T.toLower
 -- | Whether a linked Actions run ran at a delivered commit and succeeded. A
 -- run of a repository whose delivered commit is not known may have run at
 -- that commit, so it does not fail.
-runVerdict :: Rules -> [Target] -> [Text] -> (Text, Int) -> Int -> Either GhError CiRun -> Check
-runVerdict rules targets unresolved (repo, ident) line answer =
-  (check rules "AT-TRACE" status "CI run" detail){checkLine = Just line, checkUrl = Just (runUrl repo ident)}
+runVerdict :: Rules -> [Target] -> [Text] -> LinkedRun -> Either GhError CiRun -> Check
+runVerdict rules targets unresolved linked answer =
+  (check rules "AT-TRACE" status "CI run" detail){checkLine = Just (linkedLine linked), checkUrl = Just (runUrl repo (linkedId linked))}
   where
+    repo = linkedRepo linked
     (status, detail) = case answer of
       Left GhNotFound -> (Unverified, "The linked CI run could not be read: GitHub does not have it.")
       Left err -> (Unverified, "The linked CI run could not be read: " <> describeError err)

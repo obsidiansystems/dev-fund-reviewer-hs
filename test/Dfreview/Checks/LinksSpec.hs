@@ -3,22 +3,24 @@ module Dfreview.Checks.LinksSpec (spec) where
 
 import Control.Monad (forM_)
 import Data.Aeson (Value (..), object)
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Either (isLeft)
+import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput)
-import Dfreview.Checks.Links (Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullCode, pullVerdict, webFindings, wholeRepository)
+import Dfreview.Checks.Links (Cited (..), Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
 import Dfreview.Checks.TestInput (checking, inputOnDisk, outcome)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, linksInto, needsRefNames, splitRef)
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Http (Response (..))
 import Dfreview.Markdown (Link (..))
-import Dfreview.StandIn (Call (..), recorded)
+import Dfreview.StandIn (Call (..), milestoneIssue, recorded)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
-import Dfreview.Types.Milestone (Target (..))
+import Dfreview.Types.Milestone (ReportComment (..), Target (..))
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -69,6 +71,16 @@ spec = do
       let shown = check Map.empty "MS-EVIDENCE" Pass "https://github.com/acme/tool/tree/release/1.2" "link opens"
           private = shown{checkStatus = Unverified, checkCode = Just MaybePrivate}
       map wholeRepository [shown, private] `shouldBe` [shown{checkCode = Just WholeRepository}, private]
+  describe "reportLinks" $ do
+    it "gives each address once, with or without a slash at its end, where the report cites it first" $
+      map citedLink (reportLinks [postedOn 5 "The [tool](https://github.com/acme/tool) and the\n[docs](https://acme.example/docs/), see https://github.com/acme/tool/", postedOn 6 "https://acme.example/docs"])
+        `shouldBe` [Link "https://github.com/acme/tool" "tool" 1, Link "https://acme.example/docs/" "docs" 2]
+    it "keeps every line that cites an address, and when the last comment that cites it was posted or last changed" $
+      [(citedText cited, citedAt cited) | cited <- reportLinks [(postedOn 5 "one https://acme.example/a"){reportEditedAt = Just (onDay 9)}, postedOn 7 "https://acme.example/b\n\ntwo https://acme.example/a", postedOn 8 "see https://acme.example/b"]]
+        `shouldBe` [("one https://acme.example/a\ntwo https://acme.example/a\n", onDay 9), ("https://acme.example/b\nsee https://acme.example/b\n", onDay 8)]
+    it "leaves out an address that the report only quotes" $
+      map (linkUrl . citedLink) (reportLinks [postedOn 5 "> See https://acme.example/old\n\nIt is at https://acme.example/new"])
+        `shouldBe` ["https://acme.example/new"]
 
   describe "linkChecks" $ do
     let opening report = checking linkChecks [report] []
@@ -89,6 +101,15 @@ spec = do
               ]
         checks <- linkChecks =<< inputOf folder (map fst expected)
         [(url, [checkStatus c | c <- checks, checkSubject c == url]) | (url, _) <- expected] `shouldBe` expected
+    it "says of a cited issue that it is open, and judges one that GitHub gives as a pull request as that" $ do
+      let issue = milestoneIssue (UTCTime (fromGregorian 2026 1 4) 0) 60 "The widget fails."
+          cited answer = do
+            (checks, paths) <- opening "See https://github.com/acme/widget/issues/60." $ \call ->
+              (200, if callPath call == "/repos/acme/widget/pulls/60" then mergedPull else answer)
+            pure (map outcome checks, paths)
+      cited issue `shouldReturn` ([(Pass, "the issue is open")], ["/repos/acme/widget/issues/60"])
+      cited (withField "pull_request" (object []) issue)
+        `shouldReturn` ([(Pass, "the pull request is merged")], ["/repos/acme/widget/issues/60", "/repos/acme/widget/pulls/60"])
     it "fails a cited issue GitHub does not have, and leaves it unverified when its repository does not show or GitHub answers 500" $ do
       let opened answer = do
             (checks, paths) <- opening "Fixed in [issue 3](https://github.com/acme/widget/issues/3)." answer
@@ -97,10 +118,31 @@ spec = do
       opened (onlyAt "/repos/acme/widget") `shouldReturn` ([(Fail, Just Absent)], [issue, "/repos/acme/widget"])
       opened (const (404, Null)) `shouldReturn` ([(Unverified, Just MaybePrivate)], [issue, "/repos/acme/widget"])
       opened (const (500, Null)) `shouldReturn` ([(Unverified, Nothing)], [issue])
+    it "leaves a link to a repository that GitHub does not show unverified, as it may be private" $ do
+      (checks, paths) <- opening "The code is at https://github.com/acme/widget" (const (404, Null))
+      [(checkStatus c, checkCode c) | c <- checks] `shouldBe` [(Unverified, Just MaybePrivate)]
+      paths `shouldBe` ["/repos/acme/widget"]
     it "passes a cited pull request that was merged, which GitHub gives as closed" $ do
       (checks, paths) <- opening "Fixed in [#60](https://github.com/acme/widget/pull/60)." (const (200, mergedPull))
       map outcome checks `shouldBe` [(Pass, "the pull request is merged")]
       paths `shouldBe` ["/repos/acme/widget/pulls/60"]
+    it "reads a pull request the report cites on two lines once, and passes one closed without merging where either line says so" $ do
+      let citations = ["Fixed in https://github.com/acme/widget/pull/60", "https://github.com/acme/widget/pull/60 was closed unmerged."]
+      forM_ [citations, reverse citations] $ \cited -> do
+        (checks, paths) <- opening (T.unlines cited) (const (200, closedPull))
+        [(checkStatus c, checkLine c) | c <- checks] `shouldBe` [(Pass, Just 1)]
+        paths `shouldBe` ["/repos/acme/widget/pulls/60"]
+    it "counts an address once towards the read limit, however often the report cites it" $ do
+      (checks, _) <- opening (T.unlines (replicate 81 "https://github.com/acme/widget/pull/60")) (const (200, mergedPull))
+      map checkStatus checks `shouldBe` [Pass]
+    it "opens the first 80 addresses of a report that links more, and says how many it left out" $ do
+      let numbers = map (T.pack . show) [1 .. 82 :: Int]
+      (checks, paths) <- opening (T.unlines (map ("https://github.com/acme/widget/pull/" <>) numbers)) (const (200, mergedPull))
+      paths `shouldBe` map ("/repos/acme/widget/pulls/" <>) (take 80 numbers)
+      map outcome (drop 80 checks) `shouldBe` [(Unverified, "2 links of the delivery report were not checked, past the read limit.")]
+    it "passes a link to a CI run that GitHub has" $ do
+      (checks, paths) <- opening "The tests pass in [CI](https://github.com/acme/widget/actions/runs/7)." (onlyAt "/repos/acme/widget/actions/runs/7")
+      (map outcome checks, paths) `shouldBe` ([(Pass, "link opens")], ["/repos/acme/widget/actions/runs/7"])
     it "passes a link to a tag that has no release, whose page GitHub shows all the same" $ do
       (checks, paths) <- opening "Released as [v1.2.0](https://github.com/acme/widget/releases/tag/v1.2.0)." (onlyAt "/repos/acme/widget/git/ref/tags/v1.2.0")
       map checkStatus checks `shouldBe` [Pass]
@@ -118,6 +160,11 @@ spec = do
       map outcome checks
         `shouldBe` [(Fail, "The delivery report cites it, but the page is gone."), (Unverified, "the address is not a public one: https://169.254.169.254/latest/meta-data")]
       paths `shouldBe` ["/guide"]
+  describe "untilDeadline" $
+    it "acts on each item before the deadline, and leaves those it comes to at the deadline or later" $ do
+      ticks <- newIORef 0
+      let clock = atomicModifyIORef' ticks (\now -> (now + 1, now))
+      untilDeadline clock 2 (pure . T.toUpper) ["a", "b", "c", "d"] `shouldReturn` (["c", "d"], ["A", "B"])
   describe "notCheckedDetail" $
     it "says whether the read limit, the time for links or both left links out" $ do
       notCheckedDetail 3 0 `shouldBe` "3 links of the delivery report were not checked, past the read limit."
@@ -278,6 +325,20 @@ inputOf folder cited =
 mergedPull :: Value
 mergedPull =
   recorded "{\"number\": 60, \"title\": \"Fix the widget\", \"state\": \"closed\", \"user\": {\"login\": \"grantee-one\"}, \"created_at\": \"2026-01-03T00:00:00Z\", \"closed_at\": \"2026-01-04T00:00:00Z\", \"merged_at\": \"2026-01-04T00:00:00Z\", \"head\": {\"ref\": \"fix\", \"sha\": \"abc0123456789abcdef0123456789abcdef01234\"}, \"base\": {\"ref\": \"main\"}, \"html_url\": \"https://github.com/acme/widget/pull/60\"}"
+
+-- | That pull request, closed without merging.
+closedPull :: Value
+closedPull = withField "merged_at" Null mergedPull
+
+-- | A JSON object with this value in this field.
+withField :: KeyMap.Key -> Value -> Value -> Value
+withField name value = \case
+  Object fields -> Object (KeyMap.insert name value fields)
+  other -> other
+
+-- | A comment of the delivery report, posted on a day of October 2026.
+postedOn :: Int -> Text -> ReportComment
+postedOn d body = ReportComment{reportId = 0, reportAuthor = "acme", reportCreatedAt = onDay d, reportEditedAt = Nothing, reportUrl = "", reportBody = body}
 
 -- | Midnight of a day of October 2026.
 onDay :: Int -> UTCTime
