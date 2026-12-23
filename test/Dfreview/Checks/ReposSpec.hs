@@ -119,9 +119,12 @@ spec = do
       deliveredRepos upstreamOwners proposal noIssue ["https://github.com/acme/sdk", "https://github.com/Canton-Foundation/Canton-Dev-Fund"] ["acme"]
         `shouldBe` ["acme/sdk"]
 
-  describe "capRepos" $
+  describe "capRepos" $ do
     it "keeps at most the limit, first linked first" $
       capRepos limits ["a/one", "b/two", "c/three", "d/four"] `shouldBe` ["a/one", "b/two", "c/three"]
+
+    it "counts a repository given twice once" $
+      capRepos limits ["a/one", "a/one", "b/two", "c/three"] `shouldBe` ["a/one", "b/two", "c/three"]
   where
     linksOf text = filter isWebLink (T.words (T.replace "(" " " (T.replace ")" " " text)))
     isWebLink = T.isPrefixOf "https://"
