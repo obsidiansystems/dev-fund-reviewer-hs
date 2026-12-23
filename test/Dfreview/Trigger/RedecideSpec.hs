@@ -2,48 +2,10 @@
 -- its trigger had, not as a manual run.
 module Dfreview.Trigger.RedecideSpec (spec) where
 
-import Data.Maybe (fromMaybe)
-import Data.Text (Text)
-import Data.Text qualified as T
-import Data.Time.Calendar (fromGregorian)
-import Data.Time.Clock (UTCTime (..))
 import Dfreview.Trigger
-import Dfreview.Types.People (Capacity (..))
+import Dfreview.Trigger.TestWho (baseWho)
 import Dfreview.Types.Run (Mode (..), Trigger (..))
-import Dfreview.Types.State (emptyState)
 import Test.Hspec
-
-now :: UTCTime
-now = UTCTime (fromGregorian 2026 10 28) (fromRational (12 * 3600))
-
-logins :: [(Text, Capacity)]
-logins =
-  [ ("grantee", AsGrantee)
-  , ("reviewer", AsReviewer)
-  , ("staff", AsReviewer)
-  , ("other", AsOther)
-  ]
-
-baseWho :: Who
-baseWho =
-  Who
-    { whoIssue = 7
-    , whoMilestone = True
-    , whoExcluded = False
-    , whoOpen = True
-    , whoCapacity = \login -> fromMaybe AsOther (lookup (T.toLower login) logins)
-    , whoTeamStaff = (== "staff")
-    , whoReported = True
-    , whoPostedReport = (`elem` ["grantee", "other"])
-    , whoCouldBeReport = const True
-    , whoBodyCouldBeReport = const True
-    , whoReportHash = "hash-of-now"
-    , whoState = emptyState 7
-    , whoNow = now
-    , whoRunsPerDay = 3
-    , whoBotLogin = "dev-fund-reviewer[bot]"
-    , whoStartLabel = "review"
-    }
 
 spec :: Spec
 spec = describe "redecide" $ do
