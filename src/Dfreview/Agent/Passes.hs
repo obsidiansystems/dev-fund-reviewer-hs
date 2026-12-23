@@ -163,7 +163,7 @@ runsFirst facts checks queued runs standing =
     ( [issueHeader issue]
         <> ["The test environment has run " <> (if null unstarted && null unrecorded then "" else "some of ") <> "this review's builds and tests." | not (null started)]
         <> ["The code checks (get_code_checks; cite them as CODE_CHECK):"]
-        <> [block checksOrigin (T.intercalate "\n" [findingId check <> " " <> checkSubject check <> ": " <> enumWord (checkStatus check) | check <- checks])]
+        <> [block checksOrigin (T.intercalate "\n" (map checkRow checks))]
         <> section "The runs, this review's own and the ones you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):" (map recordLine started)
         <> section ("The runs that did not start" <> noResult) (map recordLine unstarted)
         <> section ("The runs you asked for that came back with no record" <> noResult) (map queuedLine unrecorded)
@@ -175,6 +175,7 @@ runsFirst facts checks queued runs standing =
     issue = contextIssue context
     (started, unstarted) = partition runStarted runs
     unrecorded = [run | run <- queued, queuedId run `notElem` map recordId runs]
+    checkRow check = findingId check <> " " <> checkSubject check <> ": " <> enumWord (checkStatus check)
     -- how the heading of runs with nothing to cite ends
     noResult = ", so with no result or log (for an item that rests on one, cite a NOT_VERIFIABLE claim RUN_NOT_AVAILABLE):"
 
