@@ -686,9 +686,10 @@ sources =
       , (comparedWith aheadCommit, comparison "ahead")
       , (comparedWith forkCommit, comparison "diverged")
       ]
-    repository name = object ["full_name" .= (name :: Text), "default_branch" .= ("trunk" :: Text)]
+    -- the default branch's name holds a character that a path must escape
+    repository name = object ["full_name" .= (name :: Text), "default_branch" .= ("trunk#1" :: Text)]
     refNamed name = object ["ref" .= (name :: Text)]
-    comparedWith commit = "repos/thirdparty/project/compare/trunk..." <> commit <> "?per_page=1&page=2"
+    comparedWith commit = "repos/thirdparty/project/compare/trunk%231..." <> commit <> "?per_page=1&page=2"
     comparison status = object ["status" .= (status :: Text)]
 
 time :: Integer -> Int -> Int -> UTCTime
