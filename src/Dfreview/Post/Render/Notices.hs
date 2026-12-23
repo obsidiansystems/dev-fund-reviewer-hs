@@ -25,7 +25,7 @@ notices review = concatMap withBlank (concat [measure, closed, aiSkipped, stoppe
     aiSkipped
       | isJust (reviewAssess review >>= assessAssessment) = []
       | otherwise = case aiSkippedWhy review of
-          Just why -> ["The AI review did not run (" <> plain 200 why <> "), so no criterion has a verdict."]
+          Just why -> ["The AI review did not run (" <> plain 200 why <> "), so no criterion has a verdict. " <> repeatLine]
           Nothing -> []
     stopped = case reviewAssess review >>= assessAssessment >>= assessmentStopped of
       Just why ->
@@ -42,6 +42,11 @@ aiSkippedWhy review = case reviewEvidence review of
     , Just why <- evidenceAiSkipped evidence ->
         Just why
   _ -> reviewAssess review >>= assessAiSkipped
+
+-- | How a review without its AI part is started again. Its state holds the
+-- report's hash, so the daily pass finds the report unchanged.
+repeatLine :: Text
+repeatLine = "The daily pass starts no new review while the report is unchanged; `/verify` does."
 
 -- | What a measurement run says of itself.
 measureLine :: Text

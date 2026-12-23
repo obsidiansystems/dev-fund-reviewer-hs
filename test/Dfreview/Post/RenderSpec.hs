@@ -249,6 +249,9 @@ spec = do
         countOccurrences "**No verdict**" (comment evidence) `shouldBe` 2
         comment evidence `shouldSatisfy` (not . T.isInfixOf "Can't verify")
 
+      it "says that the daily pass does not repeat the review and that `/verify` does" $
+        comment evidence `shouldSatisfy` T.isInfixOf "), so no criterion has a verdict. The daily pass starts no new review while the report is unchanged; `/verify` does."
+
       it "gives the evidence check's reason first, unless that check found no report" $ do
         let noKey = evidence{evidenceAiSkipped = Just "no model credentials"}
         comment noKey `shouldSatisfy` because "no model credentials"
