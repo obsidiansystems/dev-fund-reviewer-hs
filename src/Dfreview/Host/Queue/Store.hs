@@ -26,7 +26,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Dfreview.Host.Queue (PlanRecord (planRecordId))
+import Dfreview.Host.Queue (PlanRecord (planRecordId), journalLines)
 import Dfreview.Text (plural)
 import GHC.IO.Exception (ioe_description)
 import System.Directory (doesFileExist, renameFile)
@@ -66,11 +66,14 @@ savePlans path plans = do
   renameFile temporary path
 
 -- | Change the queue while holding it, and save a changed map before the
--- hold is released, so that the file never lags behind memory.
+-- hold is released, so that the file never lags behind memory. The journal
+-- then gets a line for each plan that is new or changed.
 modifyAndSave :: FilePath -> MVar (Map Text PlanRecord) -> (Map Text PlanRecord -> IO (Map Text PlanRecord, a)) -> IO a
 modifyAndSave path state change = modifyMVar state $ \plans -> do
   (plans', result) <- change plans
-  when (plans' /= plans) $ savePlans path plans'
+  when (plans' /= plans) $ do
+    savePlans path plans'
+    mapM_ say (journalLines plans plans')
   pure (plans', result)
 
 -- | Run an action that saves the queue, and run it again after so many

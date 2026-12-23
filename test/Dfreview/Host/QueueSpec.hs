@@ -192,6 +192,17 @@ spec = do
       let plans = plansWith [old Queued (hex "a"), old Running (hex "b"), old Done (hex "c")]
       foldersOfNoPlan (forget today plans) (Map.keys plans) `shouldBe` [hex "c"]
 
+  describe "journalLines" $ do
+    let plans = plansWith [taken "1425plan" 7 today]
+
+    it "names a new plan by its issue, run and attempt, and says nothing of an unchanged one" $
+      journalLines plans (plansWith [taken "1425plan" 7 today, (taken "another" 8 today){planRecordRun = 2}])
+        `shouldBe` ["the plan of issue 8, run 2, attempt 1: queued"]
+
+    it "gives the first line of why a plan failed, without the plan's id" $
+      journalLines plans (finishPlan "1425plan" (Just "plans/1425plan/body: no such file\nat line 7") plans)
+        `shouldBe` ["the plan of issue 7, run 1, attempt 1: failed: plans/<id>/body: no such file"]
+
   describe "its JSON" $
     it "reads back a record in every state, with the commit of the bot that made it and without" $
       sequence_ [roundTrips state commit | state <- [Queued, Running, Done, Failed], commit <- [Just here, Nothing]]

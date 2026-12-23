@@ -26,7 +26,7 @@ import Dfreview.Host.Oidc
 import Dfreview.Host.Oidc.Keys (JWKSet, JwksCache, cachedJwks)
 import Dfreview.Host.Plan (PlanBody (..), commitRefusal, parseBody, planCommit)
 import Dfreview.Host.Queue
-import Dfreview.Host.Queue.Store (modifyAndSave)
+import Dfreview.Host.Queue.Store (modifyAndSave, say)
 import Dfreview.Host.Run (planFolder, writePlan)
 import Dfreview.Json (sha256Hex)
 import Dfreview.Types.Sandbox (LogFile (..), SandboxResult (..), Signed (..))
@@ -65,6 +65,13 @@ answer :: Status -> Text -> Response
 answer status message =
   responseLBS status [("Content-Type", "application/json")] (encode (object ["error" .= message]))
 
+-- | The answer to a plan the host does not take, with a line in the journal
+-- that calls the plan by the given words.
+refuse :: Text -> Status -> Text -> IO Response
+refuse plan status why = do
+  say (plan <> ": refused: " <> why)
+  pure (answer status why)
+
 -- | A plan arrives: its token names the digest of its body, so the body is
 -- read first. Nothing of the body is used before the token passes.
 postPlan :: HostConfig -> JwksCache -> MVar (Map Text PlanRecord) -> UTCTime -> Request -> IO Response
@@ -73,17 +80,17 @@ postPlan config cache state now request
   | otherwise = do
       token <- bearerOf request
       case token of
-        Nothing -> pure (answer status401 "the request has no bearer token")
+        Nothing -> refuse "a plan" status401 "the request has no bearer token"
         Just value -> do
           body <- readBody request
           case body of
-            Left tooLarge -> pure tooLarge
+            Left tooLarge -> refuse "a plan" status413 tooLarge
             Right bytes -> case parseBody bytes of
-              Left refusal -> pure (answer status400 refusal)
+              Left refusal -> refuse "a plan" status400 refusal
               Right planBody -> do
                 keys <- cachedJwks cache now
                 case keys of
-                  Left problem -> pure (answer status503 problem)
+                  Left problem -> refuse "a plan" status503 problem
                   Right jwks -> acceptPlan config state now jwks planBody bytes value
   where
     readBody r = go [] 0
@@ -95,7 +102,7 @@ postPlan config cache state now request
             else
               let total' = total + BS.length chunk
                in if total' > bodyCap
-                    then pure (Left (answer status413 "the plan is larger than 8388608 bytes"))
+                    then pure (Left "the plan is larger than 8388608 bytes")
                     else go (chunk : chunks) total'
 
 -- | The bearer token of a request, without the word @Bearer@.
@@ -121,6 +128,7 @@ acceptPlan config state now jwks planBody bytes token = do
           , planRequestBodySha256 = sha256Hex bytes
           , planRequestCommit = planCommit planBody
           }
+      thisPlan = planWords (planRequestIssue asked) (planRequestRun asked) (planRequestAttempt asked)
       expected =
         Expected
           { expectedIssuer = issuer
@@ -133,9 +141,9 @@ acceptPlan config state now jwks planBody bytes token = do
           , expectedAttempt = planRequestAttempt asked
           }
   case verifyToken expected jwks now token of
-    Left refusal -> pure (answer status401 refusal)
+    Left refusal -> refuse "a plan" status401 refusal
     Right _claims
-      | Just refusal <- commitRefusal (configCommit config) (planRequestCommit asked) -> pure (answer status409 refusal)
+      | Just refusal <- commitRefusal (configCommit config) (planRequestCommit asked) -> refuse thisPlan status409 refusal
       | otherwise -> do
           taken <-
             modifyAndSave (queueFile config) state $ \plans ->
@@ -147,7 +155,7 @@ acceptPlan config state now jwks planBody bytes token = do
                       writePlan config record bytes planBody
                       pure (Map.insert (planRecordId record) record plans, Right record)
           case taken of
-            Left refusal -> pure (answer status429 refusal)
+            Left refusal -> refuse thisPlan status429 refusal
             Right record ->
               pure (responseLBS status202 [("Content-Type", "application/json")] (encode (object ["id" .= planRecordId record])))
 

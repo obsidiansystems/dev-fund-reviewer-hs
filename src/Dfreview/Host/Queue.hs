@@ -9,6 +9,8 @@ module Dfreview.Host.Queue
   , PlanRecord (..)
   , stateWord
   , isPlanId
+  , planWords
+  , journalLines
 
     -- * A restart
   , afterRestart
@@ -107,6 +109,24 @@ instance FromJSON PlanRecord where
 -- | A plan's id: 32 hex characters.
 isPlanId :: Text -> Bool
 isPlanId = isHex 32
+
+-- | A plan by its issue, run and attempt, for the journal. The id is left
+-- out, since whoever knows it can read the plan's result and logs.
+planWords :: Int -> Int -> Int -> Text
+planWords issue run attempt =
+  T.pack ("the plan of issue " <> show issue <> ", run " <> show run <> ", attempt " <> show attempt)
+
+-- | The journal's lines for a change of the plans, one for each new or
+-- changed plan: its state and, when it failed, the first line of why.
+journalLines :: Map Text PlanRecord -> Map Text PlanRecord -> [Text]
+journalLines before after =
+  [line record | record <- Map.elems after, Map.lookup (planRecordId record) before /= Just record]
+  where
+    line record =
+      planWords (planRecordIssue record) (planRecordRun record) (planRecordAttempt record)
+        <> ": "
+        <> stateWord (planRecordState record)
+        <> maybe "" ((": " <>) . T.takeWhile (/= '\n') . T.replace (planRecordId record) "<id>") (planRecordError record)
 
 -- | The plans after the host restarted, built from the given commit: a
 -- plan that was running failed, since it may have left a half-finished
