@@ -369,6 +369,7 @@ test-suite spec
     Dfreview.Host.Admin.LocalnetPullSpec
     Dfreview.Host.Admin.ReapSpec
     Dfreview.Host.Admin.SliceSpec
+    Dfreview.Host.ConfigSpec
     Dfreview.Host.OidcSpec
     Dfreview.Host.PlanSpec
     Dfreview.Host.Queue.StoreSpec
