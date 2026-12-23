@@ -6,7 +6,6 @@
 module Dfreview.Agent.Tools.Decide
   ( recordClaimTool
   , claimForms
-  , modelSummary
   , requestRunTool
   , setEvidenceTool
   , finishMapTool
@@ -21,7 +20,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..), nextRunId, queueRun, setEvidence)
-import Dfreview.Agent.Tools.Common (accepted, dataBlock, jsonField, textField, toolOf)
+import Dfreview.Agent.Tools.Common (accepted, jsonField, textField, toolOf)
 import Dfreview.Agent.Tools.Read (pageRefusal)
 import Dfreview.Agent.Tools.Verdicts (criteriaOf)
 import Dfreview.Agent.Wire (failure, refusal)
@@ -83,36 +82,10 @@ recordClaimTool =
                   , "type" .= claimType (claimInput verified)
                   , "trust" .= trustWord (claimTrust verified)
                   , "standing" .= standingWord (claimStanding verified)
-                  , "summary" .= modelSummary verified
+                  , "summary" .= claimSummary verified
                   ]
               )
     )
-
--- | A claim's summary as the model reads it in the answer. A summary that
--- holds text from outside comes in a data block, with the origin that says
--- whose word it is. A code check's names what the check looked at, such as
--- an address the report gives; that of a name the code holds gives the
--- path of a file that holds it; a Scan fact's gives the value found there.
--- The others, and that of a name the code does not hold, have only what
--- the model named and the bot's own words.
-modelSummary :: VerifiedClaim -> Text
-modelSummary claim = case claimInput claim of
-  CodeCheck{} -> dataBlock "team" summary
-  NameAtRef _ _ True -> dataBlock "code" summary
-  ScanFact{} -> dataBlock "scan" summary
-  NameAtRef _ _ False -> summary
-  TextAtRef{} -> summary
-  FileAtRef{} -> summary
-  PackageAtDate{} -> summary
-  ReleaseAtDate{} -> summary
-  RunResult{} -> summary
-  RunLines{} -> summary
-  UrlText{} -> summary
-  ReportText{} -> summary
-  SpecText{} -> summary
-  NotVerifiable{} -> summary
-  where
-    summary = claimSummary claim
 
 -- | Why the page a claim quotes is not one that @read_page@ opens, or 'Nothing'.
 unopenedPage :: AgentState -> ClaimInput -> Maybe Text
