@@ -278,8 +278,8 @@ data ArtifactState
     ArtifactDead
   | -- | It may exist, but the bot cannot open it, or its failed check does
     -- not show that it is gone: a private repository, a sign-in, another
-    -- Fund issue, an update another network holds, a path looked up at the
-    -- delivered commit and not where its link points.
+    -- Fund issue, an update another network holds, a path whose link names a
+    -- tag or a commit, where the check does not look it up.
     ArtifactUnreachable
   deriving stock (Eq, Ord, Show, Enum, Bounded)
 
@@ -413,10 +413,11 @@ stateOf context checks artifact = case artifactKind artifact of
       where
         sameUrl = normaliseUrl (checkSubject check) == ref
     -- whether the link may open though its check found nothing there: a
-    -- path in a delivered repository is looked up at the delivered commit,
-    -- not where the link points; GitHub answers 404 for a raw file of a
-    -- repository it does not show; and a host with no page at its root
-    -- answers 404 there while it is up
+    -- path in a delivered repository is looked up at the delivered commit
+    -- and on the link's branch, but not at a tag or a commit the link
+    -- names; GitHub answers 404 for a raw file of a repository it does not
+    -- show; and a host with no page at its root answers 404 there while it
+    -- is up
     mayOpen = case classifyLink ref of
       LinkBlob repo _ _ -> delivered repo
       LinkTree repo _ _ -> delivered repo

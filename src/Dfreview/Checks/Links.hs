@@ -1,11 +1,13 @@
 -- | MS-EVIDENCE: every link the delivery report cites is opened. A link
 -- into the delivered code is looked up in the delivered commit rather than
--- on the branch, whatever branch or tag the link itself names. There is one
--- check for each address, however often the report cites it. Links past the
--- read limit, and links left when the time for links has passed, become one
--- check that says how many were not read and why. Links into the Fund's own
--- repository are not checked, except for its comments: the others point at
--- the issue and the proposal, not at evidence.
+-- on the branch, whatever branch or tag the link itself names. Only a path
+-- that this commit lacks is looked up on the link's branch too, as it stood
+-- when the report was posted. There is one check for each address, however
+-- often the report cites it. Links past the read limit, and links left when
+-- the time for links has passed, become one check that says how many were
+-- not read and why. Links into the Fund's own repository are not checked,
+-- except for its comments: the others point at the issue and the proposal,
+-- not at evidence.
 module Dfreview.Checks.Links
   ( linkChecks
   , Cited (..)
@@ -30,11 +32,11 @@ import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
-import Dfreview.Checks.Delivered (noSuchRef)
+import Dfreview.Checks.Delivered (branchAt, noSuchRef, pushesTo)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Paths (exactPathInFiles)
 import Dfreview.Checks.Trace (ciRunPath)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, needsRefNames, normaliseUrl, pathParts, sameRepo, splitRef)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, isHash, linkRepo, needsRefNames, normaliseUrl, pathParts, sameRepo, splitRef)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (check)
@@ -44,7 +46,7 @@ import Dfreview.Markdown (Link (..), lineOfLink, links, ownText)
 import Dfreview.Regex (Regex, matches, regexI)
 import Dfreview.Registry (versionHistory)
 import Dfreview.Text (day, plural, wasWere)
-import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), reportTime)
 import Dfreview.Workspace (workspaceFiles)
@@ -108,8 +110,8 @@ linkCheck input cited
   | fundPage kind = pure []
   | otherwise = case kind of
       LinkSkip _ -> pure []
-      LinkBlob repo ref path -> fileCheck input link False Place{placeRepo = repo, placeRef = ref, placePath = path}
-      LinkTree repo ref path -> fileCheck input link True Place{placeRepo = repo, placeRef = ref, placePath = path}
+      LinkBlob repo ref path -> fileCheck input cited False Place{placeRepo = repo, placeRef = ref, placePath = path}
+      LinkTree repo ref path -> fileCheck input cited True Place{placeRepo = repo, placeRef = ref, placePath = path}
       LinkPull repo number -> pullCheck input cited repo number
       LinkRepo repo -> existsCheck input link kind ("repos/" <> repo)
       LinkCommit repo sha -> existsCheck input link kind ("repos/" <> repo <> "/commits/" <> sha)
@@ -141,17 +143,20 @@ data Place = Place {placeRepo :: Text, placeRef :: Text, placePath :: Text}
 -- | A link to a file or folder, its place as the address alone splits it. A
 -- ref may hold slashes, so the repository's branches and tags tell where it
 -- ends, and until they do the link is not read.
-fileCheck :: CheckInput -> Link -> Bool -> Place -> IO [Check]
-fileCheck input link folder place = do
+fileCheck :: CheckInput -> Cited -> Bool -> Place -> IO [Check]
+fileCheck input cited folder place = do
   names <- if needsRefNames folder parts then refNames (inputGitHub input) repo (placeRef place) else pure (Right [])
   case splitRef folder parts <$> names of
     Left GhNotFound -> pure [notShown input link]
     Left err -> pure [unread input link ("the branches and tags of " <> repo <> " could not be read: " <> describeError err)]
     Right (Left why) -> pure [unread input link why]
-    Right (Right (ref, path)) -> case targetOf (inputContext input) repo of
-      Just target -> deliveredPath input link target path (workspaceFiles (inputWorkspace input) (targetRepo target))
-      Nothing -> otherPath input link place{placeRef = ref, placePath = path}
+    Right (Right (ref, path)) -> do
+      let linked = place{placeRef = ref, placePath = path}
+      case targetOf (inputContext input) repo of
+        Just target -> deliveredPath input cited target linked (workspaceFiles (inputWorkspace input) (targetRepo target))
+        Nothing -> otherPath input link linked
   where
+    link = citedLink cited
     repo = placeRepo place
     parts = placeRef place : pathParts (placePath place)
 
@@ -170,16 +175,17 @@ instance FromJSON RefAnswer where
 
 -- | A link to a file or folder of a delivered repository. A link with no
 -- path is a link to the repository itself.
-deliveredPath :: CheckInput -> Link -> Target -> Text -> Maybe [FilePath] -> IO [Check]
-deliveredPath input link target path files
-  | T.null path =
+deliveredPath :: CheckInput -> Cited -> Target -> Place -> Maybe [FilePath] -> IO [Check]
+deliveredPath input cited target place files
+  | T.null (placePath place) =
       map wholeRepository <$> existsCheck input link (LinkRepo repo) ("repos/" <> repo)
   | otherwise =
       maybe
         (pure [unread input link "the delivered code could not be read"])
-        (pathCheck input link target path)
+        (pathCheck input cited target place)
         files
   where
+    link = citedLink cited
     repo = targetRepo target
 
 -- | The check of a link to a delivered repository itself, marked as one
@@ -189,18 +195,45 @@ wholeRepository c
   | checkStatus c == Pass = c{checkCode = Just WholeRepository}
   | otherwise = c
 
-pathCheck :: CheckInput -> Link -> Target -> Text -> [FilePath] -> IO [Check]
-pathCheck input link target path files
-  | exactPathInFiles files path = pure [finding input link Pass ("the path is in " <> commitOf target) Nothing]
-  | otherwise =
-      pure
-        [ finding
-            input
-            link
-            Fail
-            ("The delivery report names this path, which is not in " <> commitOf target <> ".")
-            (Just Absent)
-        ]
+-- | A path of a delivered repository, looked up in the delivered commit. One
+-- that is not there is a finding, unless the link's own branch had it when
+-- the report was posted, as the team may have added it after the delivered
+-- commit, or GitHub did not say what the branch held then.
+pathCheck :: CheckInput -> Cited -> Target -> Place -> [FilePath] -> IO [Check]
+pathCheck input cited target place files
+  | exactPathInFiles files (placePath place) = pure [finding input link Pass ("the path is in " <> commitOf target) Nothing]
+  | otherwise = do
+      held <- heldAtReport input cited target place
+      pure $ case held of
+        Right Nothing ->
+          [finding input link Fail (reportNames ("this path, which is not in " <> commitOf target <> ".")) (Just Absent)]
+        Right (Just sha) ->
+          [finding input link Unverified (notDelivered <> ", but " <> onBranch <> ", at commit " <> T.take 12 sha) Nothing]
+        Left why ->
+          [unread input link (notDelivered <> "; whether " <> onBranch <> " could not be read: " <> why)]
+  where
+    link = citedLink cited
+    notDelivered = "the path is not in " <> commitOf target
+    onBranch = placeRef place <> " had it when the report was posted"
+
+-- | The commit at which the link's own branch had the path when the report
+-- was posted, or why that is not known. 'Nothing' when it did not have the
+-- path, which is so where it held the delivered commit.
+heldAtReport :: CheckInput -> Cited -> Target -> Place -> IO (Either Text (Maybe Text))
+heldAtReport input cited target place
+  -- a full commit hash is no branch
+  | isHash 40 (placeRef place) = pure (Right Nothing)
+  | otherwise = do
+      held <- branchAt (citedAt cited) <$> pushesTo (inputGitHub input) (placeRepo place) (placeRef place)
+      case held of
+        Right (Just sha) | sha /= targetSha target -> do
+          shown <- ghExists (inputGitHub input) (placeAddress place{placeRef = sha})
+          pure $ case shown of
+            Right True -> Right (Just sha)
+            Right False -> Right Nothing
+            Left err -> Left (describeError err)
+        Right _ -> pure (Right Nothing)
+        Left why -> pure (Left why)
 
 commitOf :: Target -> Text
 commitOf target = targetRepo target <> " at " <> T.take 12 (targetSha target)
