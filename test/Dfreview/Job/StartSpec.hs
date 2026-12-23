@@ -16,7 +16,7 @@ import Dfreview.Trigger qualified as Trigger
 import Dfreview.Trigger.History (WorkflowRun (..))
 import Dfreview.Trigger.Status (statusLineOf)
 import Dfreview.Types.People (noTagging)
-import Dfreview.Types.Run (BotInfo (..), Mode (..), Trigger (..))
+import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
 import Dfreview.Types.Writes (CommentWrite (..), Reaction (..), StartArtifact (..))
 import Test.Hspec
@@ -73,6 +73,7 @@ facts =
     , startFactsGrantees = ["grantee"]
     , startFactsChampions = ["champ"]
     , startFactsReviewers = ["reviewer"]
+    , startFactsTeamStaff = (== "staff")
     , startFactsTagging = noTagging
     , startFactsAreas = ["area"]
     , startFactsBot = BotInfo "dev-fund-reviewer[bot]" "abc123" "0.3.0"
@@ -175,6 +176,13 @@ spec = do
       startState artifact
         `shouldBe` (emptyState 7){stateRuns = [RunEntry 9 at (Just "grantee") ByManual False False]}
 
+    it "records whether staff of either team started it, and that none did when it names nobody" $ do
+      let staffStarted starter = runTeamStaff (startRun (startArtifact facts (Start measurementRequest{requestStarter = starter})))
+      map staffStarted [Just "grantee", Just "staff", Nothing] `shouldBe` [Just False, Just True, Just False]
+
+    it "does not record whether staff started it when the Fund's lists name no reviewer, as nothing then shows who is staff" $
+      runTeamStaff (startRun (startArtifact facts{startFactsReviewers = []} (Start measurementRequest{requestStarter = Just "staff"}))) `shouldBe` Nothing
+
   describe "startArtifact of a refusal" $ do
     let refusal = No (Refusal CodeClosed "The issue is closed. The grantee can start a review only on an open issue." Nothing)
         artifact = startArtifact facts refusal
@@ -184,6 +192,10 @@ spec = do
       startReason artifact `shouldBe` "The issue is closed. The grantee can start a review only on an open issue."
       startState artifact `shouldBe` emptyState 7
       startOnFailure artifact `shouldBe` Nothing
+
+    it "records whether staff of either team asked for it" $ do
+      runTeamStaff (startRun artifact) `shouldBe` Just False
+      runTeamStaff (startRun (startArtifact facts{startFactsOptions = options{optActor = Just "staff"}} refusal)) `shouldBe` Just True
 
     it "changes only the status line of an existing bot comment" $
       case startComment artifact of
