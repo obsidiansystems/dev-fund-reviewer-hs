@@ -81,17 +81,12 @@ testWords tests
   where
     parts = counted <> [printed | testsPrintedSkip tests > 0]
     counted =
-      filter
-        (not . T.null)
-        [ count (countedTests tests) "passed"
-        , count (testsFailed tests) "failed"
-        , count (testsSkipped tests) "skipped"
-        ]
+      [ T.pack (show n) <> " " <> word
+      | (n, word) <- [(countedTests tests, "passed"), (testsFailed tests, "failed"), (testsSkipped tests, "skipped")]
+      , n > 0
+      ]
     printed = (if null counted then shown <> " passed" else "and " <> shown <> " more passed") <> " but only printed that they skipped their work"
     shown = T.pack (show (testsPrintedSkip tests))
-    count n word
-      | n > 0 = T.pack (show n) <> " " <> word
-      | otherwise = ""
 
 -- | The id of a rule in @criteria/dev-fund.json@, such as @MS-FILES@.
 type RuleId = Text

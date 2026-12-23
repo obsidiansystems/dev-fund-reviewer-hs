@@ -13,6 +13,7 @@ module Dfreview.Post.Render.Sources
 import Data.Char (isAlphaNum, isAscii, ord)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Post.Escape (codeOf, plain)
@@ -87,7 +88,7 @@ sourceWords rechecked sources = T.intercalate "; " (map (sourceWord rechecked) s
 numberedSources :: Rechecked -> [Text] -> [Source]
 numberedSources rechecked ids =
   nubOrd
-    [ (wordsOf claim, firstOf (claimSources claim))
+    [ (wordsOf claim, listToMaybe (claimSources claim))
     | ident <- ids
     , Just claim <- [Map.lookup ident (recheckedClaims rechecked)]
     ]
@@ -97,6 +98,3 @@ numberedSources rechecked ids =
     wordsOf claim = case claimInput claim of
       NotVerifiable reason _ -> "not verifiable: " <> reasonWords reason
       _ -> claimSummary claim
-    firstOf = \case
-      [] -> Nothing
-      url : _ -> Just url
