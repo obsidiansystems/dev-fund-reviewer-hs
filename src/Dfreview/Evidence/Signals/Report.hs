@@ -16,7 +16,8 @@ module Dfreview.Evidence.Signals.Report
   ) where
 
 import Control.Applicative ((<|>))
-import Data.List (find, nub)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (find)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
@@ -185,7 +186,7 @@ versionsStated facts
 
 -- | The versions the text states, each once.
 statedVersions :: Text -> [Text]
-statedVersions text = nub [T.strip v | v <- allMatches versionPattern text]
+statedVersions text = nubOrd [T.strip v | v <- allMatches versionPattern text]
   where
     versionPattern =
       regexI

@@ -12,7 +12,7 @@ module Dfreview.Checks.Paths
   ) where
 
 import Data.Char (isUpper)
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -25,7 +25,7 @@ import System.FilePath (takeExtension)
 -- @..@, a pattern with @*@ or @?@, a place on a server or a machine such as
 -- @\/api\/v1\/@) are left out.
 candidatePaths :: [Text] -> [Text]
-candidatePaths = nub . concatMap (mapMaybe cleanPath . T.words . T.replace "\n" " ")
+candidatePaths = nubOrd . concatMap (mapMaybe cleanPath . T.words . T.replace "\n" " ")
 
 cleanPath :: Text -> Maybe Text
 cleanPath token
