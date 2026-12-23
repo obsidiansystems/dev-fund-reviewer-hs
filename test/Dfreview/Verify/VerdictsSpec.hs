@@ -14,16 +14,22 @@ spec :: Spec
 spec = do
   describe "checkVerdict" $ do
     it "refuses a criterion it does not know" $
-      verdict Met [reportClaim] `shouldSatisfy` refused
+      checkVerdict criteria claims ((item Met [claimId observedClaim]){verdictItem = "D9"}) `shouldSatisfy` refused
+
+    it "refuses a verdict that cites no claim" $
+      verdict Met [] `shouldBe` Left "a verdict needs at least one claim: cite the claims that show what you say"
 
     it "refuses a claim id that was not accepted" $
-      checkVerdict criteria Map.empty (item Met ["nope"]) `shouldSatisfy` refused
+      checkVerdict criteria claims (item Met [claimId observedClaim, "nope"]) `shouldSatisfy` refused
 
     it "refuses a Met that rests only on the report" $
       verdict Met [reportClaim] `shouldSatisfy` refused
 
     it "refuses a Met that cites a failed claim" $
       verdict Met [observedClaim, failedClaim] `shouldSatisfy` refused
+
+    it "refuses a Met that cites a NOT_VERIFIABLE claim" $
+      verdict Met [observedClaim, notFoundClaim] `shouldSatisfy` refused
 
     it "accepts a Met on an Observed claim" $
       verdict Met [observedClaim] `shouldBe` Right ()
@@ -37,11 +43,26 @@ spec = do
     it "refuses a Not met that rests only on a NOT_VERIFIABLE claim" $
       verdict NotMet [notFoundClaim] `shouldSatisfy` refused
 
+    it "refuses a Partly met that rests only on a NOT_VERIFIABLE claim" $
+      verdict Partly [notFoundClaim] `shouldSatisfy` refused
+
     it "accepts a Not met that also cites a claim with a location" $
       verdict NotMet [notFoundClaim, observedClaim] `shouldBe` Right ()
 
+    it "accepts a Partly met that also cites a claim with a location" $
+      verdict Partly [notFoundClaim, observedClaim] `shouldBe` Right ()
+
     it "refuses a Partly met that cites a reason the review could not run" $
       verdict Partly [runLimitClaim, observedClaim] `shouldSatisfy` refused
+
+    it "refuses a Not met that cites a reason the review could not run" $
+      verdict NotMet [runLimitClaim, observedClaim] `shouldSatisfy` refused
+
+    it "refuses a Partly met that cites LOCALNET_FAILED" $
+      verdict Partly [localnetClaim, statedRunClaim] `shouldSatisfy` refused
+
+    it "refuses a Partly met that cites LOCALNET_LACKS" $
+      verdict Partly [localnetLacksClaim, observedClaim] `shouldSatisfy` refused
 
     it "needs the report line for USAGE_OR_AFFILIATION" $
       verdict CannotVerify [usageClaim] `shouldSatisfy` refused
@@ -52,17 +73,29 @@ spec = do
     it "needs the failed run for LOCALNET_FAILED" $
       verdict CannotVerify [localnetClaim] `shouldSatisfy` refused
 
+    it "refuses LOCALNET_FAILED with a run that is Observed" $
+      verdict CannotVerify [localnetClaim, observedRunClaim] `shouldSatisfy` refused
+
     it "accepts LOCALNET_FAILED with a run that is not Observed" $
       verdict CannotVerify [localnetClaim, statedRunClaim] `shouldBe` Right ()
 
     it "refuses a heads-up without what was checked" $
-      checkVerdict criteria claims ((item HeadsUp [claimId reportClaim]){verdictChecked = Nothing}) `shouldSatisfy` refused
+      headsUp [reportClaim] Nothing `shouldSatisfy` refused
 
     it "refuses a heads-up that only repeats the task text" $
-      checkVerdict criteria claims ((item HeadsUp [claimId specClaim]){verdictChecked = Just "the proposal was read"}) `shouldSatisfy` refused
+      headsUp [specClaim] (Just "the proposal was read") `shouldSatisfy` refused
+
+    it "refuses a heads-up that cites a claim code could not verify" $
+      headsUp [reportClaim, notFoundClaim] (Just "the report was read") `shouldSatisfy` refused
+
+    it "refuses a heads-up with a link in what was checked" $
+      headsUp [reportClaim] (Just "the report at https://example.org was read") `shouldSatisfy` refused
 
     it "accepts a heads-up with a fact and what was checked" $
-      checkVerdict criteria claims ((item HeadsUp [claimId reportClaim]){verdictChecked = Just "the report was read"}) `shouldBe` Right ()
+      headsUp [reportClaim] (Just "the report was read") `shouldBe` Right ()
+
+    it "accepts a heads-up that cites the task text beside a fact" $
+      headsUp [specClaim, reportClaim] (Just "the report was read") `shouldBe` Right ()
 
     it "refuses a reason with a link" $
       verdictWith Met [observedClaim] "the file is at https://example.org" `shouldSatisfy` refused
@@ -87,6 +120,10 @@ verdict kind cited = checkVerdict criteria claims (item kind (map claimId cited)
 
 verdictWith :: Verdict -> [VerifiedClaim] -> Text -> Either Text ()
 verdictWith kind cited reason = checkVerdict criteria claims ((item kind (map claimId cited)){verdictReason = reason})
+
+-- | A heads-up that cites these claims and says this of what was checked.
+headsUp :: [VerifiedClaim] -> Maybe Text -> Either Text ()
+headsUp cited checked = checkVerdict criteria claims ((item HeadsUp (map claimId cited)){verdictChecked = checked})
 
 item :: Verdict -> [Text] -> ItemVerdict
 item kind ids =
@@ -113,6 +150,8 @@ claims =
         , localnetClaim
         , statedRunClaim
         , specClaim
+        , observedRunClaim
+        , localnetLacksClaim
         ]
     ]
 
@@ -128,7 +167,7 @@ claim ident input trust standing =
     , claimSources = []
     }
 
-observedClaim, reportClaim, failedClaim, notFoundClaim, runLimitClaim, usageClaim, localnetClaim, statedRunClaim, specClaim :: VerifiedClaim
+observedClaim, reportClaim, failedClaim, notFoundClaim, runLimitClaim, usageClaim, localnetClaim, statedRunClaim, specClaim, observedRunClaim, localnetLacksClaim :: VerifiedClaim
 observedClaim = claim "c1" (TextAtRef "acme/widget" "src/main.rs" 1 2) Harness Observed
 reportClaim = claim "c2" (ReportText 0 1 1) Grantee Stated
 failedClaim = claim "c3" (CodeCheck "f1") Independent Failed
@@ -138,3 +177,5 @@ usageClaim = claim "c6" (NotVerifiable UsageOrAffiliation []) Independent Unveri
 localnetClaim = claim "c7" (NotVerifiable LocalnetFailed []) Independent Unverifiable
 statedRunClaim = claim "c8" (RunResult "a1") Harness Stated
 specClaim = claim "c9" (SpecText IssueBody 1 1) Independent Stated
+observedRunClaim = claim "c10" (RunResult "a2") Harness Observed
+localnetLacksClaim = claim "c11" (NotVerifiable LocalnetLacks []) Independent Unverifiable
