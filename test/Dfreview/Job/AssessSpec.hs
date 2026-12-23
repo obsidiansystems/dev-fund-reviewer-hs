@@ -12,20 +12,18 @@ passNamed name stopped = PassCost{passCostName = name, passCostUsd = 0.5, passCo
 
 spec :: Spec
 spec = describe "stoppedEarly" $ do
-  it "names the first pass's stop, which only the spend before the assess job keeps" $
-    stoppedEarly (Spend [passNamed "evidence" (Just "token limit"), passNamed "investigate" (Just "time limit")]) [Nothing, Nothing]
-      `shouldBe` Just "time limit"
-
   it "names the first pass's stop before a later pass's" $
-    stoppedEarly (Spend [passNamed "investigate" (Just "cost limit")]) [Just "time limit", Nothing]
+    stoppedEarly (Spend [passNamed "investigate" (Just "cost limit"), passNamed "runs" (Just "time limit")])
       `shouldBe` Just "cost limit"
 
   it "names a later pass's stop, the earliest one, when the first pass ended by itself or did not run" $ do
-    stoppedEarly (Spend [passNamed "investigate" Nothing]) [Just "time limit", Just "cost limit"]
+    stoppedEarly (Spend [passNamed "investigate" Nothing, passNamed "runs" (Just "time limit"), passNamed "refute" (Just "cost limit")])
       `shouldBe` Just "time limit"
-    stoppedEarly (Spend []) [Nothing, Just "cost limit"]
+    stoppedEarly (Spend [passNamed "refute" (Just "cost limit")])
       `shouldBe` Just "cost limit"
 
-  it "names no stop when only the evidence pass stopped, which judges no criterion" $
-    stoppedEarly (Spend [passNamed "evidence" (Just "token limit"), passNamed "investigate" Nothing]) [Nothing, Nothing]
+  it "passes over the stop of the evidence pass, which judges no criterion" $ do
+    stoppedEarly (Spend [passNamed "evidence" (Just "token limit"), passNamed "investigate" (Just "time limit")])
+      `shouldBe` Just "time limit"
+    stoppedEarly (Spend [passNamed "evidence" (Just "token limit"), passNamed "investigate" Nothing])
       `shouldBe` Nothing

@@ -3,10 +3,13 @@
 module Dfreview.Host.Admin.CheckSpec (spec) where
 
 import Data.Text qualified as T
+import Dfreview.Host.Admin.Check (existing)
 import Dfreview.Host.Admin.Check.Rows
 import Dfreview.Host.Admin.Check.Service (keyText)
 import Dfreview.Host.Admin.EnvFile (setting, withSetting)
 import Dfreview.Host.Admin.Iptables (InputDrop (..))
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
 
 spec :: Spec
@@ -50,6 +53,26 @@ spec = describe "Dfreview.Host.Admin.Check" $ do
 
     it "rejects a list that could not be read" $
       rowVerdict (publishedPortsRow Nothing) `shouldBe` Bad
+
+  describe "diskRow" $ do
+    let row = diskRow "/srv/dfreview/sandbox/sessions" 30
+
+    it "needs room for the whole disk of one session" $ do
+      rowVerdict (row "     Avail\n32212254720\n") `shouldBe` Good
+      rowVerdict (row "     Avail\n32212254719\n") `shouldBe` Bad
+
+    it "says how much is free and how much a session takes" $
+      rowText (row "     Avail\n 3972844748\n") `shouldBe` "3 GiB (a session takes 30 GiB)"
+
+    it "rejects an answer with no number in it" $ do
+      rowVerdict (row "") `shouldBe` Bad
+      rowText (row "") `shouldBe` "unknown (a session takes 30 GiB)"
+
+  describe "existing" $
+    it "gives a folder that is there, and for one that is not the closest folder above it" $
+      withSystemTempDirectory "dfreview-check" $ \dir -> do
+        existing dir `shouldReturn` dir
+        existing (dir </> "sandbox" </> "sessions") `shouldReturn` dir
 
   describe "inputDropRow" $ do
     it "needs the rule first on a host that chose it" $ do

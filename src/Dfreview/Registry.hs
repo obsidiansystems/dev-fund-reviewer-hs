@@ -5,6 +5,8 @@ module Dfreview.Registry
   ( Published (..)
   , versionHistory
   , packagePath
+  , npmPage
+  , versionPage
   ) where
 
 import Data.Aeson (Array, Object, Value (..), eitherDecodeStrict')
@@ -15,11 +17,10 @@ import Data.Char (isDigit)
 
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Data.Vector qualified as V
-import Dfreview.Http (Http (..), Response (..), httpGet)
+import Dfreview.Http (Http (..), Response (..), escapedPart, httpGet)
 import Dfreview.Types.Claim (Ecosystem (..), ecosystemName)
 
 -- | One published version of a package, with when the registry recorded
@@ -36,10 +37,8 @@ data Published = Published {publishedVersion :: Text, publishedAt :: UTCTime}
 packagePath :: Ecosystem -> Text -> Maybe Text
 packagePath eco name = case eco of
   Npm -> npmPath name
-  Crates -> if validCrates name then Just (percent name) else Nothing
-  Pypi -> if validPypi name then Just (percent name) else Nothing
-  where
-    percent = TE.decodeUtf8 . urlEncode
+  Crates -> if validCrates name then Just (escapedPart name) else Nothing
+  Pypi -> if validPypi name then Just (escapedPart name) else Nothing
 
 -- | The address part of an npm package: @@scope/name@ joins with @%2F@.
 npmPath :: Text -> Maybe Text
@@ -47,12 +46,10 @@ npmPath name
   | "@" `T.isPrefixOf` name = case T.splitOn "/" (T.drop 1 name) of
       [scope, pkg]
         | validScopePart scope && validNpmPart pkg ->
-            Just ("@" <> percent scope <> "%2F" <> percent pkg)
+            Just ("@" <> escapedPart scope <> "%2F" <> escapedPart pkg)
       _ -> Nothing
-  | validNpmPart name = Just (percent name)
+  | validNpmPart name = Just (escapedPart name)
   | otherwise = Nothing
-  where
-    percent = TE.decodeUtf8 . urlEncode
 
 -- | Whether a part of an npm name is one the registry takes: lowercase
 -- letters, digits and @._-@, not empty.
@@ -91,19 +88,6 @@ validPypi name =
     endsAlnum text = maybe False (\(_, last') -> isAlnum last') (T.unsnoc text)
     isAlnum c = c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || isDigit c
 
--- | The percent-encoded form of a package name, @%@ itself included: the
--- name goes into one address part.
-urlEncode :: Text -> BS.ByteString
-urlEncode = TE.encodeUtf8 . T.concatMap encode
-  where
-    encode c
-      | c `elem` ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~" :: String) = T.singleton c
-      | otherwise = T.pack ('%' : hexOf c)
-    hexOf c = [hexDigit (fromEnum c `div` 16), hexDigit (fromEnum c `mod` 16)]
-    hexDigit n
-      | n < 10 = toEnum (fromEnum '0' + n)
-      | otherwise = toEnum (fromEnum 'A' + n - 10)
-
 -- | Every version of a package with when it was published, oldest first;
 -- @Right []@ when the registry has no such package, @Left@ with why when
 -- the registry could not be read or the name is not one it takes.
@@ -126,6 +110,17 @@ registryUrl = \case
   Npm -> \path -> "https://registry.npmjs.org/" <> path
   Crates -> \path -> "https://crates.io/api/v1/crates/" <> path
   Pypi -> \path -> "https://pypi.org/pypi/" <> path <> "/json"
+
+-- | The address of a package's page on npm, as a reader opens it.
+npmPage :: Text -> Text
+npmPage name = "https://www.npmjs.com/package/" <> name
+
+-- | The address of a version's page on its registry, as a reader opens it.
+versionPage :: Ecosystem -> Text -> Text -> Text
+versionPage ecosystem name version = case ecosystem of
+  Npm -> npmPage name <> "/v/" <> version
+  Crates -> "https://crates.io/crates/" <> name <> "/" <> version
+  Pypi -> "https://pypi.org/project/" <> name <> "/" <> version <> "/"
 
 -- | The published versions of a registry's answer: npm holds a @time@
 -- object of every version, crates.io a list of @versions@ with a

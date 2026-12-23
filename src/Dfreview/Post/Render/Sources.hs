@@ -1,10 +1,12 @@
 -- | The sources of one line, as the comment names them. A web address the
 -- second read confirmed is a link, when it can be written so that the
--- checks before posting read no mention in it; every other address is
--- code, so no source is linked that the verify job did not open. The
--- addresses are also what the posting policy allows the comment to link.
+-- checks before posting read that address and no mention in it; every
+-- other address is code, so no source is linked that the verify job did
+-- not open. The addresses are also what the posting policy allows the
+-- comment to link.
 module Dfreview.Post.Render.Sources
   ( sourceWords
+  , sourcesEnd
   , numberedSources
   , confirmedUrls
   , linkAddress
@@ -13,11 +15,12 @@ module Dfreview.Post.Render.Sources
 import Data.Char (isAlphaNum, isAscii, ord)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Post.Escape (codeOf, plain)
 import Dfreview.Post.Recheck (Rechecked (..))
-import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), reasonWords)
+import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), notVerifiable, reasonWords)
 import Dfreview.Write.Check (liveMentions)
 import Numeric (showHex)
 
@@ -50,6 +53,8 @@ isConfirmed rechecked url = url `elem` confirmedUrls rechecked
 -- address that holds an @\@@ is shown as code.
 linkAddress :: Text -> Maybe Text
 linkAddress url
+  -- with one of these in it, Markdown can read another address back
+  | T.any (`elem` ("<>\\" :: String)) url = Nothing
   | not ("@" `T.isInfixOf` url) = Just url
   | any (`T.isPrefixOf` url) readsPercent, null (liveMentions written) = Just written
   | otherwise = Nothing
@@ -81,13 +86,20 @@ confirmedUrls rechecked = nubOrd (concatMap (filter isWeb . claimSources) claims
 sourceWords :: Rechecked -> [Source] -> Text
 sourceWords rechecked sources = T.intercalate "; " (map (sourceWord rechecked) sources)
 
+-- | How a line that names sources ends: the words of its sources, or
+-- nothing when it has none.
+sourcesEnd :: Rechecked -> [Source] -> Text
+sourcesEnd rechecked = \case
+  [] -> ""
+  sources -> " Sources: " <> sourceWords rechecked sources <> "."
+
 -- | The sources of a criterion's line, in the order the verdict cites its
 -- claims. A claim's first address is its source. A source in the same
 -- words at the same address is named once; the verdict keeps every claim.
 numberedSources :: Rechecked -> [Text] -> [Source]
 numberedSources rechecked ids =
   nubOrd
-    [ (wordsOf claim, firstOf (claimSources claim))
+    [ (wordsOf claim, listToMaybe (claimSources claim))
     | ident <- ids
     , Just claim <- [Map.lookup ident (recheckedClaims rechecked)]
     ]
@@ -95,8 +107,5 @@ numberedSources rechecked ids =
     -- the summary of a claim that could not be verified gives the model the
     -- reason's code and the searches it made; a reader gets the reason in words
     wordsOf claim = case claimInput claim of
-      NotVerifiable reason _ -> "not verifiable: " <> reasonWords reason
+      NotVerifiable reason _ -> notVerifiable (reasonWords reason)
       _ -> claimSummary claim
-    firstOf = \case
-      [] -> Nothing
-      url : _ -> Just url

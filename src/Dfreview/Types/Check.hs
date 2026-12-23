@@ -12,6 +12,8 @@ module Dfreview.Types.Check
   , Check (..)
   , RuleId
   , findingId
+  , foldedDetail
+  , findingDetail
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -90,17 +92,12 @@ testWords tests
   where
     parts = counted <> [printed | testsPrintedSkip tests > 0]
     counted =
-      filter
-        (not . T.null)
-        [ count (countedTests tests) "passed"
-        , count (testsFailed tests) "failed"
-        , count (testsSkipped tests) "skipped"
-        ]
+      [ T.pack (show n) <> " " <> word
+      | (n, word) <- [(countedTests tests, "passed"), (testsFailed tests, "failed"), (testsSkipped tests, "skipped")]
+      , n > 0
+      ]
     printed = (if null counted then shown <> " passed" else "and " <> shown <> " more passed") <> " but only printed that they skipped their work"
     shown = T.pack (show (testsPrintedSkip tests))
-    count n word
-      | n > 0 = T.pack (show n) <> " " <> word
-      | otherwise = ""
 
 -- | The id of a rule in @criteria/dev-fund.json@, such as @MS-FILES@.
 type RuleId = Text
@@ -136,3 +133,13 @@ findingId :: Check -> Text
 findingId c =
   T.take 6 . sha1Hex . TE.encodeUtf8 $
     T.intercalate "|" [checkRule c, checkSubject c, maybe "" (T.pack . show) (checkLine c)]
+
+-- | The most characters of a check's detail that a fold of the posted
+-- comment shows: it cuts a longer detail there.
+foldedDetail :: Int
+foldedDetail = 400
+
+-- | The most characters of a check's detail that a finding's line of the
+-- posted comment shows: it cuts a longer detail there.
+findingDetail :: Int
+findingDetail = 900

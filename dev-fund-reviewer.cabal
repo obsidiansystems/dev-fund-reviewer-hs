@@ -37,6 +37,7 @@ common shared
     , process
     , ram
     , scientific
+    , streaming-commons
     , tagsoup
     , tar
     , temporary
@@ -84,6 +85,7 @@ library
     Dfreview.Checks.Paths
     Dfreview.Checks.Report
     Dfreview.Checks.Repos
+    Dfreview.Checks.TestReads
     Dfreview.Checks.Trace
     Dfreview.Checks.Url
     Dfreview.Checks.Usage
@@ -323,6 +325,7 @@ test-suite spec
     Dfreview.Agent.LoopSpec
     Dfreview.Agent.PassesSpec
     Dfreview.Agent.StateSpec
+    Dfreview.Agent.TestModel
     Dfreview.Agent.Tools.DecideSpec
     Dfreview.Agent.Tools.ReadSpec
     Dfreview.Agent.Tools.VerdictsSpec
@@ -340,8 +343,10 @@ test-suite spec
     Dfreview.Checks.OnChainSpec
     Dfreview.Checks.ReportSpec
     Dfreview.Checks.ReposSpec
+    Dfreview.Checks.TestReadsSpec
     Dfreview.Checks.UsageSpec
     Dfreview.Checks.VersionsSpec
+    Dfreview.Environment
     Dfreview.Eval.BeaconSpec
     Dfreview.Eval.CliSpec
     Dfreview.Eval.CompositionSpec
@@ -359,6 +364,7 @@ test-suite spec
     Dfreview.Evidence.KindsSpec
     Dfreview.Evidence.SignalsSpec
     Dfreview.FingerprintSpec
+    Dfreview.Gates.BoardSpec
     Dfreview.Gates.ChampionSpec
     Dfreview.Gates.ConfigSpec
     Dfreview.Gates.DepsSpec
@@ -366,22 +372,27 @@ test-suite spec
     Dfreview.GitHubSpec
     Dfreview.GranteesSpec
     Dfreview.Host.Admin.CheckSpec
+    Dfreview.Host.Admin.DownloadSpec
     Dfreview.Host.Admin.EgressSpec
     Dfreview.Host.Admin.IptablesSpec
     Dfreview.Host.Admin.LocalnetPullSpec
     Dfreview.Host.Admin.ReapSpec
     Dfreview.Host.Admin.SliceSpec
+    Dfreview.Host.ConfigSpec
     Dfreview.Host.OidcSpec
     Dfreview.Host.PlanSpec
     Dfreview.Host.Queue.StoreSpec
     Dfreview.Host.QueueSpec
+    Dfreview.Host.RunSpec
     Dfreview.Host.TestKeys
+    Dfreview.HttpSpec
     Dfreview.Job.AssessSpec
     Dfreview.Job.ChecksSpec
     Dfreview.Job.ManifestSpec
     Dfreview.Job.RequirementsCollectionSpec
     Dfreview.Job.RouteSpec
     Dfreview.Job.StartSpec
+    Dfreview.JsonSpec
     Dfreview.KindSpec
     Dfreview.MarkdownSpec
     Dfreview.Marks.IssueSpec
@@ -406,6 +417,7 @@ test-suite spec
     Dfreview.Sandbox.OutputSpec
     Dfreview.Sandbox.PlanSpec
     Dfreview.Sandbox.ProxySpec
+    Dfreview.Sandbox.SessionSpec
     Dfreview.Sandbox.SigningSpec
     Dfreview.Sandbox.TemplatesSpec
     Dfreview.Spec.CriteriaSpec
@@ -416,13 +428,16 @@ test-suite spec
     Dfreview.Spec.SectionsSpec
     Dfreview.Spec.SentencesSpec
     Dfreview.StateSpec
+    Dfreview.TextSpec
     Dfreview.Trigger.CommandsSpec
     Dfreview.Trigger.HistorySpec
     Dfreview.Trigger.PayloadSpec
     Dfreview.Trigger.RedecideSpec
     Dfreview.Trigger.StatusSpec
+    Dfreview.Trigger.TestWho
     Dfreview.TriggerSpec
     Dfreview.Types.FindingsSpec
+    Dfreview.Verify.Claims.CommonSpec
     Dfreview.Verify.ClaimsSpec
     Dfreview.Verify.SourcesSpec
     Dfreview.Verify.TrustSpec

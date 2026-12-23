@@ -17,11 +17,10 @@ import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (visible)
 import Dfreview.Text (day)
-import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), reasonCode)
-import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), Target (..))
+import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), notVerifiable, reasonCode)
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
-import Dfreview.Verify.Trust (trustOfUrl)
 
 -- | A quote on a page. The quote is 12 to 200 characters and the page must
 -- hold it, read with white space collapsed and case kept.
@@ -32,10 +31,10 @@ verifyUrlText sources facts input url quote
       answer <- sourcePage sources url
       case answer of
         Left why -> pure (Left ("the page could not be read: " <> why))
-        Right page -> pure $ case quoteSpan quote page of
+        Right (answered, page) -> pure $ case quoteSpan quote page of
           Nothing -> Left ("the quote is not on the page " <> url)
           Just span' ->
-            let trust = trustOfUrl (factsThirdParties facts) (map targetRepo (contextTargets (factsContext facts))) url
+            let trust = pageTrust facts url answered
                 standing = if trust == Independent then Observed else Stated
              in Right
                   ( verified
@@ -55,16 +54,8 @@ verifyReportText _ facts input commentId from to =
   pure $ case find ((== commentId) . reportId) (delivery <> later) of
     Nothing -> Left ("comment " <> T.pack (show commentId) <> " is not one of the grantee's delivery or later comments")
     Just comment -> do
-      sliced <- lineSlice from to (visible (reportBody comment))
-      pure
-        ( verified
-            input
-            Grantee
-            Stated
-            (linesWords from to <> " of " <> named comment)
-            (quoteText sliced)
-            [reportUrl comment]
-        )
+      (summary, quote) <- quotedLines from to (named comment) (visible (reportBody comment))
+      pure (verified input Grantee Stated summary quote [reportUrl comment])
   where
     Context{contextDelivery = delivery, contextLater = later} = factsContext facts
     named comment = case lookup (reportId comment) (zip (map reportId delivery) [1 :: Int ..]) of
@@ -84,16 +75,8 @@ verifySpecText _ facts input doc from to = case doc of
   where
     issue = contextIssue (factsContext facts)
     claimOn name text address = pure $ do
-      sliced <- lineSlice from to (visible text)
-      pure
-        ( verified
-            input
-            Independent
-            Stated
-            (linesWords from to <> " of " <> name)
-            (quoteText sliced)
-            [address]
-        )
+      (summary, quote) <- quotedLines from to name (visible text)
+      pure (verified input Independent Stated summary quote [address])
 
 -- | The claim that something cannot be verified, with the reason and the
 -- searches made. A search that found nothing names at least one search.
@@ -110,7 +93,7 @@ verifyNotVerifiable _ _ input reason searched
                 input
                 Independent
                 Unverifiable
-                ("not verifiable: " <> reasonCode reason <> searchedWords)
+                (notVerifiable (reasonCode reason <> searchedWords))
                 Nothing
                 []
             )

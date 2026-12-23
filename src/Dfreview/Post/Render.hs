@@ -10,6 +10,7 @@ module Dfreview.Post.Render
   ( renderComment
   , fitComment
   , fullComment
+  , cutToFit
   , maxChars
   , fits
   ) where
@@ -82,17 +83,27 @@ joinBlocks = T.intercalate "\n" . trimBlank . collapse . concatMap spaced
     collapse rest = rest
     trimBlank = dropWhile T.null . reverse . dropWhile T.null . reverse
 
--- | A whole comment, its marker and state line included; a comment too
--- long for a comment is cut before the counts line with a line that says
--- it was cut and where it is kept whole. An open code fence and an open
+-- | The comment the verify job posts, its marker and state line included:
+-- the whole one, cut by 'cutWith' when it is too long for a comment.
+fitComment :: RunInfo -> Text -> Text
+fitComment run = cutWith (fullNote run)
+
+-- | The bot comment with the lines a start gives it, cut by 'cutWith' when
+-- they make it too long for a comment.
+cutToFit :: Text -> Text
+cutToFit = cutWith cutNote
+
+-- | A whole comment as it is or, when it is too long for a comment, cut
+-- before the counts line with this note, which says that it was cut and
+-- where it is kept whole. Its first lines stay, so the marker, the state
+-- line and a status line under it do. An open code fence and an open
 -- @details@ fold are closed first, and the counts line and footer stay, so
 -- a reader still sees how the criteria were judged.
-fitComment :: RunInfo -> Text -> Text
-fitComment run whole
+cutWith :: Text -> Text -> Text
+cutWith note whole
   | fits whole = whole
   | otherwise = T.intercalate "\n" (kept <> closed <> ["", note, ""] <> suffix)
   where
-    note = fullNote run
     allLines = T.splitOn "\n" whole
     (prefix, suffix) = breakAtTail allLines
     kept = takeWithin (budget note suffix) prefix
@@ -113,6 +124,11 @@ fullNote :: RunInfo -> Text
 fullNote run = "_Cut to fit a comment. The full report is `full.md` in " <> place <> "._"
   where
     place = fromMaybe "the run folder" (runArtifact run "dfreview-final")
+
+-- | The line a comment carries that a start cut. The review in it is an
+-- earlier run's, whose artifacts keep it whole.
+cutNote :: Text
+cutNote = "_Cut to fit a comment. The full report is in the artifacts of the run that posted the review._"
 
 -- | The room the cut comment may take, after the note and the tail it keeps.
 budget :: Text -> [Text] -> Int

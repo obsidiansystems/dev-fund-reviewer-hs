@@ -1,17 +1,21 @@
 -- | The small pieces every kind of claim shares: finding the delivered
--- commit a claim points into, the addresses a reader can open, reading a
--- range of lines, checking that a name occurs as a word, and keeping the
--- words the model chose for a source from telling the committee how to
--- decide.
+-- commit a claim points into, the addresses a reader can open, whose word a
+-- cited page is, reading a range of lines, checking that a name occurs as a
+-- word, and keeping the words the model chose for a source from telling the
+-- committee how to decide.
 module Dfreview.Verify.Claims.Common
   ( verified
   , targetOf
   , blobUrl
   , treeUrl
+  , runUrl
   , lineSlice
   , linesWords
+  , linesAnchor
+  , quotedLines
   , quoteText
   , oneLine
+  , pageTrust
   , standingAt
   , runStarted
   , buildCommand
@@ -32,12 +36,13 @@ import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector qualified as V
-import Dfreview.Regex (matches, regexI)
+import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Text (lineRange)
-import Dfreview.Types.Claim (ClaimInput, Standing (..), Trust, VerifiedClaim (..), claimIdOf)
-import Dfreview.Types.Milestone (Context (..), Target (..))
+import Dfreview.Types.Claim (ClaimInput, Standing (..), Trust (..), VerifiedClaim (..), claimIdOf)
+import Dfreview.Types.Milestone (Context (..), Target (..), contextRepos)
 import Dfreview.Types.Sandbox (RunRecord (..))
 import Dfreview.Verify.Sources (Facts (..))
+import Dfreview.Verify.Trust (trustOfUrl)
 import Dfreview.Verify.Wording (checkPhrase)
 import Dfreview.Workspace (Hit (..))
 import Text.Read (readMaybe)
@@ -60,7 +65,7 @@ targetOf :: Facts -> Text -> Maybe Target
 targetOf facts repo = find ((== T.toLower repo) . T.toLower . targetRepo) (contextTargets (factsContext facts))
 
 -- | GitHub's page of a file at a commit, with a line range when one is
--- cited. GitHub shows the lines of a Markdown file only in its plain view.
+-- cited. GitHub shows the lines of a file it renders only in its plain view.
 blobUrl :: Text -> Text -> Text -> Maybe (Int, Int) -> Text
 blobUrl repo sha path range =
   "https://github.com/"
@@ -69,26 +74,36 @@ blobUrl repo sha path range =
     <> sha
     <> "/"
     <> encoded
-    <> maybe "" (\(from, to) -> plainView <> "#L" <> T.pack (show from) <> "-L" <> T.pack (show to)) range
+    <> maybe "" (\(from, to) -> plainView <> "#" <> linesAnchor from to) range
   where
-    plainView = if any (`T.isSuffixOf` T.toLower path) markdownEndings then "?plain=1" else ""
+    plainView = if any (`T.isSuffixOf` T.toLower path) renderedEndings then "?plain=1" else ""
     encoded = T.intercalate "/" (map encodePart (T.splitOn "/" path))
     encodePart part = T.replace "#" "%23" (T.replace "?" "%3F" (T.replace " " "%20" part))
 
--- | The endings, in lower case, of the files GitHub renders as Markdown,
--- as its github/markup lists them.
-markdownEndings :: [Text]
-markdownEndings = [".md", ".markdown", ".mdown", ".mdwn", ".mkd", ".mkdn", ".mdx", ".litcoffee"]
+-- | The endings, in lower case, of the files GitHub renders as a page, as
+-- its github/markup lists them: Markdown first, then the other formats.
+renderedEndings :: [Text]
+renderedEndings =
+  [".md", ".markdown", ".mdown", ".mdwn", ".mkd", ".mkdn", ".mdx", ".litcoffee"]
+    <> [".rst", ".adoc", ".asciidoc", ".asc", ".org", ".textile", ".rdoc", ".creole", ".mediawiki", ".wiki", ".pod"]
 
 -- | GitHub's page of a folder at a commit.
 treeUrl :: Text -> Text -> Text
 treeUrl repo sha = "https://github.com/" <> repo <> "/tree/" <> sha
+
+-- | GitHub's page of a GitHub Actions run.
+runUrl :: Text -> Int -> Text
+runUrl repo run = "https://github.com/" <> repo <> "/actions/runs/" <> T.pack (show run)
 
 -- | The lines a claim cites, in words.
 linesWords :: Int -> Int -> Text
 linesWords from to
   | from == to = "line " <> T.pack (show from)
   | otherwise = "lines " <> T.pack (show from) <> " to " <> T.pack (show to)
+
+-- | The lines a claim cites, as GitHub writes them in an address: @L3-L5@.
+linesAnchor :: Int -> Int -> Text
+linesAnchor from to = "L" <> T.pack (show from) <> "-L" <> T.pack (show to)
 
 -- | Lines @from@ to @to@ of a text, refusing a range that is not there or
 -- is longer than 60 lines.
@@ -107,9 +122,28 @@ quoteText text
   | T.null (T.strip text) = Nothing
   | otherwise = Just (T.take 1500 text)
 
+-- | The words and the quote of a claim on lines @from@ to @to@ of a text,
+-- which has the name a reader knows it by. A range is refused as
+-- 'lineSlice' refuses it.
+quotedLines :: Int -> Int -> Text -> Text -> Either Text (Text, Maybe Text)
+quotedLines from to name text = do
+  sliced <- lineSlice from to text
+  pure (linesWords from to <> " of " <> name, quoteText sliced)
+
 -- | One line, with runs of white space made single spaces.
 oneLine :: Text -> Text
 oneLine = T.unwords . T.words
+
+-- | Whose word a cited page is, by the address cited and the one that
+-- answered after redirects. It is 'Independent' only when both are a known
+-- third party's: a redirect can lead such an address to a page the team
+-- writes.
+pageTrust :: Facts -> Text -> Text -> Trust
+pageTrust facts cited answered = case trustOf cited of
+  Independent -> trustOf answered
+  trust -> trust
+  where
+    trustOf = trustOfUrl (factsThirdParties facts) (contextRepos (factsContext facts))
 
 -- | A fact at a delivered commit is observed only when a time the team
 -- cannot set shows the commit was there when the report was posted.
@@ -233,5 +267,11 @@ normalizePath given
 -- between backquotes.
 chosenWords :: Text -> Either Text ()
 chosenWords text
-  | T.any isSpace text, Left why <- checkPhrase text = Left ("the comment shows these words among its sources, and " <> why <> ": name something else, or leave the claim out")
+  | matches blank text, Left why <- checkPhrase text = Left ("the comment shows these words among its sources, and " <> why <> ": name something else, or leave the claim out")
   | otherwise = Right ()
+
+-- | A blank as the patterns of those checks read one. A line separator, a
+-- paragraph separator and a next-line character are blanks to them, though
+-- not to 'isSpace'.
+blank :: Regex
+blank = regex "\\s"

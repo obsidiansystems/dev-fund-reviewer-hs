@@ -25,7 +25,8 @@
 #   start-write, publish            the App's token (environment dfreview-write); these run only the writer
 
 name: Dev Fund Reviewer (review)
-run-name: "dfreview #${{ inputs.issue }} · ${{ inputs.trigger }}"
+# Trigger.History reads this name, so its trigger is the one the start step takes.
+run-name: "dfreview #${{ inputs.issue }} · ${{ github.event.sender.login == 'github-actions[bot]' && inputs.trigger || 'manual' }}"
 
 on:
   workflow_dispatch:
@@ -77,11 +78,11 @@ defaults:
 jobs:
   start:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
       issues: read
-      actions: read # today's runs of this workflow, for the daily limit on reviews
+      actions: read # today's runs of this workflow, for the daily limits on reviews
     outputs:
       start_sha256: ${{ steps.start.outputs.start_sha256 }}
       run: ${{ steps.start.outputs.run }}
@@ -410,7 +411,8 @@ jobs:
           mkdir -p run/logs
           jq -r '.payload | fromjson | .runs[] | .log // empty | [.name, .sha256] | @tsv' run/sandbox.json | while IFS=$'\t' read -r name digest; do
             [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ && $digest =~ ^[0-9a-f]{64}$ ]] || continue
-            if curl -sSf --max-time 300 --max-filesize 60000000 -o "run/logs/$name" "$host/v1/plans/$id/logs/$name" \
+            # A run's log holds two phases of up to 50 MiB (logMiB) each.
+            if curl -sSf --max-time 300 --max-filesize 110000000 -o "run/logs/$name" "$host/v1/plans/$id/logs/$name" \
               && [ "$(sha256sum < "run/logs/$name" | cut -d' ' -f1)" = "$digest" ]; then :; else
               rm -f "run/logs/$name"
               echo "::warning::A log of the test session could not be fetched."
@@ -531,7 +533,8 @@ jobs:
   publish:
     # This job also runs when an earlier job has failed. If verify did not
     # succeed, the writer posts the text that the start job prepared for a
-    # failure, which says that the run could not finish.
+    # failure, which says that the run could not finish. It posts the same
+    # text when GitHub refuses the review's comment, and then this job fails.
     needs: [start, checks, verify]
     if: ${{ always() && needs.start.outputs.run == 'true' && needs.start.outputs.mode != 'measure' && needs.checks.outputs.unchanged != 'true' }}
     runs-on: ubuntu-latest
@@ -591,7 +594,7 @@ jobs:
     needs: [start, checks, evidence, investigate, sandbox, assess, verify, publish]
     if: ${{ always() && needs.start.outputs.run == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions: {}
     env:
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}

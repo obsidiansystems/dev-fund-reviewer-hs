@@ -9,16 +9,20 @@ module Dfreview.Verify.Claims.Runs
   ) where
 
 import Data.List (find)
+import Data.Maybe (fromMaybe, isJust, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo)
+import Dfreview.Config (ThirdParties (..))
 import Dfreview.Sandbox.Output.Counts (clean)
 import Dfreview.Text (cut)
 import Dfreview.Types.Check (Check (..), Status (..), TestCounts (..), countedTests, findingId, statusWords)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim)
-import Dfreview.Types.Milestone (Target (..), contextTargets)
+import Dfreview.Types.Milestone (Target (..), contextRepos, contextTargets)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), networkWords, runText)
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
+import Dfreview.Verify.Trust (repoOwner)
 
 -- | What a run ended with: its exit, its test counts and the network it had,
 -- and of a run that did not pass, that it failed or could not be verified.
@@ -49,17 +53,9 @@ verifyRunLines sources facts input runId from to = case runOf facts runId of
       pure $ case content of
         Nothing -> Left ("the log of run " <> runId <> " is not there with the digest the test host signed")
         Just text -> do
+          (summary, quote) <- quotedLines from to ("the log of run " <> runId) text
           -- a runner's colour codes would show in the quote as text such as [90m
-          sliced <- clean <$> lineSlice from to text
-          pure
-            ( verified
-                input
-                Grantee
-                Stated
-                (linesWords from to <> " of the log of run " <> runId)
-                (quoteText sliced)
-                ["run " <> runId <> " log L" <> T.pack (show from) <> "-L" <> T.pack (show to)]
-            )
+          pure (verified input Grantee Stated summary (quoteText . clean =<< quote) ["run " <> runId <> " log " <> linesAnchor from to])
 
 -- | One code check, by the id the comment gives it. Its summary names
 -- what the check is about after its rule and status and before what it
@@ -72,8 +68,8 @@ verifyCodeCheck _ facts input ident = pure $ case find ((== ident) . findingId) 
     Right
       ( verified
           input
-          (checkTrust check)
-          (checkStanding check)
+          (checkTrust facts check)
+          (checkStanding facts check)
           (checkRule check <> " " <> statusWords (checkStatus check) <> " (" <> shortSubject (checkSubject check) <> "): " <> checkDetail check)
           Nothing
           (maybe ["code check " <> ident] (: []) (checkUrl check))
@@ -132,26 +128,76 @@ observingRule :: Text -> Bool
 observingRule rule =
   rule `elem` ["MS-EVIDENCE", "MS-FILES", "MS-VERSION", "MS-NAMES", "MS-LICENSE", "MS-ONCHAIN"]
 
--- | A check can carry a Met only when it passed, at a commit the report
--- names, and when its rule observes the work rather than a report or a CI.
-checkStanding :: Check -> Standing
-checkStanding check = case checkStatus check of
+-- | A check can carry a Met only when it passed, when every delivered
+-- commit it read is one the report names and was there when the report
+-- was posted, and when its rule observes the work rather than a report or
+-- a CI.
+-- A link check observes the work only in the delivered code, on a page
+-- that only a known third party can write, or in a pull request that such
+-- a party merged.
+checkStanding :: Facts -> Check -> Standing
+checkStanding facts check = case checkStatus check of
   Fail -> Failed
   Pass
-    | observes && not (checkAtGuess check) -> Observed
+    | observes && not (checkAtGuess check) && beforeReport -> Observed
     | otherwise -> Stated
   Unverified -> Stated
   where
-    observes = observingRule (checkRule check) || (checkRule check == "MS-RUN" && countedCheck check)
+    observes =
+      (observingRule (checkRule check) && checkTrust facts check == Independent)
+        || (checkRule check == "MS-RUN" && countedCheck check)
+    beforeReport = all targetBeforeReport (checkTargets facts check)
+
+-- | The rules of 'observingRule' whose checks read no delivered commit: a
+-- package version is on its registry, and an update ID on the Scan.
+rulesWithoutCommit :: [Text]
+rulesWithoutCommit = ["MS-VERSION", "MS-ONCHAIN"]
+
+-- | The delivered commits a check read: for a link, the one of the
+-- delivered repository it points into, if any; none for a package version
+-- or an update ID, which no delivered tree holds; for a check whose subject
+-- is a delivered repository, that one; and for any other check, such as
+-- the paths the report names, every one, since any delivered tree may hold
+-- what it read.
+checkTargets :: Facts -> Check -> [Target]
+checkTargets facts check
+  | checkRule check == "MS-EVIDENCE" = maybeToList (linkRepo (classifyLink (checkSubject check)) >>= targetOf facts)
+  | checkRule check `elem` rulesWithoutCommit = []
+  | otherwise = maybe (contextTargets (factsContext facts)) (: []) (targetOf facts (checkSubject check))
 
 -- | Whether an MS-RUN check counted a test that passed and did not print
 -- that it skipped.
 countedCheck :: Check -> Bool
 countedCheck check = maybe False (\tests -> countedTests tests > 0 && testsFailed tests == 0) (checkTests check)
 
--- | Who controls what a code check rests on.
-checkTrust :: Check -> Trust
-checkTrust check
+-- | Who controls what a code check rests on. A link check rests on the
+-- page at its address, a link into the delivered code on the delivered
+-- commit, and a merged pull request in a known third party's repository
+-- on that party's merge. A link that opens on a host that answers every
+-- path with its home page shows only that the host is up, so that host is
+-- no third party's for a link check. A link that opened as a page on the web
+-- rests as well on the page at the address that answered after redirects.
+checkTrust :: Facts -> Check -> Trust
+checkTrust facts check
   | checkRule check == "MS-RUN" = Harness
   | checkRule check `elem` ["MS-DELIVERY", "MS-CLAIM", "MS-CI"] = Grantee
+  | checkRule check == "MS-EVIDENCE"
+  , not (offPage (classifyLink cited)) =
+      pageTrust linkFacts cited (fromMaybe cited (checkUrl check))
   | otherwise = Independent
+  where
+    -- a link check's subject is the address the report cites
+    cited = checkSubject check
+    linkFacts = facts{factsThirdParties = parties{thirdPartyHosts = filter (`notElem` thirdPartyEveryPath parties) (thirdPartyHosts parties)}}
+    parties = factsThirdParties facts
+    isDelivered repo = isJust (targetOf facts repo)
+    offPage = \case
+      LinkBlob repo _ _ -> isDelivered repo
+      -- a tree link with no path is a link to the repository itself
+      LinkTree repo _ path -> not (T.null path) && isDelivered repo
+      -- the team can write in an account that holds delivered code
+      LinkPull repo _ ->
+        checkStatus check == Pass
+          && repoOwner repo `elem` thirdPartyOwners parties
+          && repoOwner repo `notElem` map repoOwner (contextRepos (factsContext facts))
+      _ -> False

@@ -146,8 +146,8 @@ refuse = Left
 
 -- | Checks a token's signature, its times and every claim the host relies
 -- on, against the keys GitHub publishes and what the host and the plan
--- require. The caller has read the body only from a request whose token
--- passed this, so a good audience binds the token to this plan.
+-- require. The audience it asks for names the SHA-256 of the body that the
+-- caller read, so a token that passes is for this plan and no other.
 --
 -- Only RS256 is accepted. Any key of the set may have signed the token:
 -- the library tries each, and does not go by the key the header names.

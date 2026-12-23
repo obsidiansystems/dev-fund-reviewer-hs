@@ -1,0 +1,181 @@
+# Grading the Milestone 1 measurement
+
+This page is for the grader of the Milestone 1 measurement, who comes from outside both teams that build the bot. It gives the commands in the order you run them. `eval/METHOD.md` is the method behind them. Its section 7 says which milestones and runs count.
+
+For each milestone you first record your own verdicts, on a sheet that shows nothing of the bot's. Then you publish a hash of that sheet. Only then do you see the bot's lines, and you judge each one.
+
+## What you need
+
+- A Linux machine on x86-64 with Nix. The bot builds only there (`flake.nix`).
+- A GitHub account, and a token for it that can read public repositories.
+- An Anthropic API key for the model. One run may spend up to USD 15 on the model and may take up to 120 minutes (`config/limits.json`).
+- For a milestone whose LocalNet steps the bot must run: a machine set up as `sandbox/README.md` describes. Such a run builds and runs the team's code on it.
+
+## What you get
+
+For each milestone:
+
+- a run folder, with the files that the bot's jobs wrote;
+- step 1, a sheet with the milestone's criteria and the links of its delivery report, as the bot read them, and none of the bot's checks, verdicts or notes;
+- step 2, the bot's lines, once you have published the hash of a finished step 1.
+
+At the end you get the score. It is printed, and written to `summary.json`.
+
+## Which milestones
+
+You grade this grant's own milestone, issue 1141, and at least ten milestones of other grants, three of them with LocalNet steps that the bot ran. Apart from this grant's own, the two teams' milestones do not count: the ledger `eval/exclusions.json` lists them in the categories `team` and `teamAffiliated`. Held-out milestones do not count either: `eval/heldout.json` lists them once the draw is made. Two issues of one milestone, such as a tranche and a tracker copy, count as one. The score finds such twins only among the issues that `eval/labels.json` or an entry of the ledger gives a milestone, so for any other issue check on GitHub that you grade no second issue of its milestone. The score tells you whether your set is enough, and what is missing.
+
+Before the bot runs on a milestone, the ledger must list it, so that the draw never picks it. If it does not, ask the teams to add the issue to the category `measurement`. That category already lists candidates whose steps need a LocalNet. Leave out those that the ledger also lists in `team` or `teamAffiliated`: they do not count.
+
+## 1. Build the bot
+
+Use the bot's repository at the commit that the teams give you for the measurement:
+
+```
+git clone <the bot's repository> bot
+cd bot
+git checkout <commit>
+nix --extra-experimental-features 'nix-command flakes' build
+```
+
+The build runs the tests. It takes four to six minutes (`TODO.md`). The program is `result/bin/dfreview`. Run every command below in the folder `bot`.
+
+## 2. Run the bot on a milestone
+
+The examples use issue 554. Give the run your token and the model key:
+
+```
+export GITHUB_TOKEN=<your token>
+export ANTHROPIC_API_KEY=<the model key>
+```
+
+The run needs a cutoff: the time of the issue's first delivery comment. The bot sees the issue only up to it. Find it in `eval/labels.json`:
+
+```
+grep '"number": 554,' eval/labels.json
+```
+
+The cutoff is the `at` inside `delivery` on the line that `grep` prints, here `2026-07-23T00:24:53Z`. For an issue that `eval/labels.json` does not list, take the time from GitHub. Copy the address of the first delivery comment. The number after `#issuecomment-` is the comment's id. Then:
+
+```
+curl -s https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/comments/<id> | grep -o '"created_at": *"[^"]*"'
+```
+
+Start the run with your own GitHub login:
+
+```
+result/bin/dfreview review 554 --dry-run --mode measure --as-of 2026-07-23T00:24:53Z --actor <your login> --dir runs/554
+```
+
+Add `--sandbox` where the bot must run the milestone's LocalNet steps. The run posts nothing. It does not count without `--actor`, when staff of either team started it, or when the Fund's list of reviewers, `.github/dev-fund-reviewer/reviewers.yml`, is not there or names nobody, as nothing then shows who is staff.
+
+The run folder `runs/554` holds the bot's verdicts, and `final.md` there is the comment it would post. Do not open these files. Steps 3 and 5 show you what you need, in the right order.
+
+## 3. Fill in step 1
+
+```
+mkdir -p sheets/554
+result/bin/dfreview eval sheet blind --run runs/554 --out sheets/554/step1.json
+```
+
+Open `sheets/554/step1.json`. Judge the delivery as the bot was shown it: the issue up to the cutoff, and the links of its report. Add these fields to each entry of `criteria`:
+
+- `verdict`: `met`, `partly`, `not_met`, or `cannot_verify` when even you cannot decide it from what was there at the cutoff;
+- `checkable`: `true` when the bot could have checked it from public sources, the delivered code, or its test environment with LocalNet, and `false` otherwise;
+- `why`: when `checkable` is `false`, why a bot could not check it;
+- `qualityCall`: `true` when deciding it needs a person's quality call, such as how clear the docs are. A missing document needs none.
+- With `cannot_verify`, only a "Can't verify" from the bot where `checkable` is `false`, or a heads-up where `qualityCall` is `true`, can agree with you.
+
+`note` is for your own words. If the bot's list misses a criterion of the milestone, copy an entry, give it the id `X1`, `X2` and so on, the `kind` `added` and the criterion's `text`, and fill it in like the others. An entry without `id`, `kind`, `text` or `note` stops the reveal.
+
+A criterion from `test/fixtures/eval-run/checks.json`, as step 1 gives it, and as you fill it in:
+
+```
+{"id": "A1", "kind": "acceptance", "line": 1, "note": "", "text": "The tool runs."}
+{"id": "A1", "kind": "acceptance", "line": 1, "note": "", "text": "The tool runs.", "verdict": "met", "checkable": true, "qualityCall": false}
+```
+
+Your marks decide when the bot agrees with you (`eval/METHOD.md`, section 7). It agrees when the criterion needs a quality call and it gave a heads-up, or when the criterion could not have been checked and it said "Can't verify", or else when it gave your verdict.
+
+When `stratum` is `sent-back`, list in `problems` the problems that the reviewers raised. Read their comments after the delivery comment. The `target` of a problem is the id of a criterion, or of an item of the evidence checklist (`criteria/evidence-checklist.json`). From `test/Dfreview/Eval/ScoreSpec.hs`:
+
+```
+"problems": [{"target": "EC-08", "note": "no release link"}]
+```
+
+Last, write your GitHub login in `grader` and the time you finish in `recordedAt`. Keep step 1 to yourself. Its `salt` keeps anyone from reading your verdicts from the hash you publish.
+
+## 4. Publish the hash of step 1
+
+```
+result/bin/dfreview eval sheet reveal --step1 sheets/554/step1.json
+```
+
+If step 1 is not finished, this lists what is missing. Otherwise it prints the hash of step 1. Post that hash in a comment on a public issue or pull request on github.com, for example an issue opened for the measurement in the bot's repository. The reveal reads the comment without a token, so it must be public. Copy the comment's address with Copy link in its menu. It looks like `https://github.com/<owner>/<repo>/issues/<n>#issuecomment-<id>`.
+
+Then reveal the bot's lines:
+
+```
+result/bin/dfreview eval sheet reveal --run runs/554 --step1 sheets/554/step1.json --published '<address of the comment>' --out sheets/554/step2.json
+```
+
+The reveal refuses unless the comment holds the hash and was posted, or last edited, before the reveal. From now on, change nothing in step 1. Do not edit or delete the comment: it is the public proof that step 1 came first.
+
+## 5. Judge each line of step 2
+
+Open `sheets/554/step2.json`. Each entry of `lines` is one line of the bot's report. Add a `judgment` to each:
+
+- `correct`: what the line says is true of the delivery at the cutoff, and each source it names says it;
+- `wrong`: something in the line is false, or a source does not say what the line claims;
+- `not_useful`: the line is true, but it tells a reviewer nothing that helps decide the milestone. It scores as correct.
+
+A line without a judgment counts in the total, and not as correct. You may write in `note`. Change nothing else: the scorer refuses a step 2 whose lines changed.
+
+For a verdict line, judge its reason and its sources. You need not hold its verdict to your step 1: the scorer does that.
+
+One line of each kind, from the tests' data (`test/Dfreview/Eval/SheetSpec.hs`):
+
+- A verdict: `{"id": "verdict:A1", "item": "A1", "kind": "verdict", "note": "", "text": "Met. The README shows the command. Sources: [README.md says it runs](<https://example.test/readme>)."}`. Open the source. If the README at the delivered commit shows the command, the line is `correct`.
+- A heads-up, of the kind `verdict` too: `"text": "Heads-up. Checked: README.md at the delivered commit. Found: The guide is two pages long. Sources: [README.md says it runs](<https://example.test/readme>)."`. It is `correct` if the bot checked what it says it checked and found what it says it found.
+- A "Can't verify" whose reason says nothing of the delivery, such as `The second pass did not check this verdict.`, is `not_useful`. A "Can't verify" that names a cause in the delivery, such as a private repository, is `correct` if that cause is true. Whether "Can't verify" agrees with you is your `checkable` mark of step 1.
+- An evidence item: `{"id": "evidence:EC-01", "item": "EC-01", "kind": "evidence", "note": "", "text": "Release link: missing. The report does not link the release. Add a link to the release."}`. It is `correct` if the report, up to the cutoff, links no release, and `wrong` if it does.
+- A gate: `{"id": "gate:G1", "item": "G1", "kind": "gate", "note": "", "text": "**Gate one**: Pass. The committee accepted the proposal."}`. It is `correct` if the committee accepted the proposal. A run with a cutoff runs no gates, so only the review of this grant's own milestone has gate lines.
+- A code check: `{"id": "check:b882bf", "kind": "check", "note": "", "text": "Passed checks. **acme/widget.** LICENSE is in acme/widget at a1b2c3d4e5f6. MS-LICENSE, a tool rule"}`. It is `correct` if the repository has that file at that commit.
+
+## 6. Score
+
+When every milestone has its step 1 and its step 2:
+
+```
+result/bin/dfreview eval score --runs runs --sheets sheets --out summary.json
+```
+
+The score stops, and says why, if a run's cutoff is not that of its step 1 or of the delivery comment in `eval/labels.json`, if a sheet changed after the reveal, or if two run folders are of the same issue.
+
+What it prints:
+
+- The first four lines are the held-out evaluation's figures: agreement per criterion, and the sent-back milestones caught. They are not the Milestone 1 score.
+- `Milestone 1: <correct> of <total> correct`, and whether that meets the 85.0% bar. The total is every line of the milestones that count. A verdict line is correct when you judged it `correct` or `not_useful` and its verdict agrees with your step 1. Any other line is correct when you judged it `correct` or `not_useful`. A criterion that the bot gave no verdict counts as one wrong verdict line. The bar is met when `correct * 100 >= total * 85`.
+- `measurement: ...: enough for the Milestone 1 row`, or `not enough`, with each reason under it: the own milestone missing, too few milestones of other grants or with LocalNet steps, milestones that do not count and why, milestones without step 2, no draw yet.
+
+`summary.json` holds the same. Under `m1` it also gives the verdict lines alone and the other lines alone; `barsDiverge` is `true` when the three readings disagree on the bar.
+
+## This grant's own milestone
+
+This is issue 1141, Milestone 1 of pull request 912. It is graded from the review that the bot posted on the issue, not from a run of yours. That review has no cutoff: judge the delivery as it stood when the bot reviewed it. Do not read the review before you finish step 1. Find the run that wrote it:
+
+```
+curl -s 'https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/1141/comments?per_page=100' | grep -o 'lastRun\\":[0-9]*'
+```
+
+The number it prints is the run's id. On the run's page, `https://github.com/canton-foundation/canton-dev-fund/actions/runs/<run id>`, download the artifacts `dfreview-start`, `dfreview-checks`, `dfreview-evidence` and `dfreview-final`. GitHub keeps them for 90 days (`fund/workflows/dfreview-review.yml`). Unpack all four into the run folder:
+
+```
+mkdir -p runs/1141
+unzip dfreview-start.zip -d runs/1141
+unzip dfreview-checks.zip -d runs/1141
+unzip dfreview-evidence.zip -d runs/1141
+unzip dfreview-final.zip -d runs/1141
+```
+
+Then go on from step 3.

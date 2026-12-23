@@ -180,6 +180,6 @@ describeTemplates =
     , "repo_script: `bash <script> <arguments>`; the path of a shell script that is in the repository, then its own arguments."
     , "cargo_run, sbt_task, make_target and repo_script are for the build, test and demo steps the team describes: ask for what the report or the repository's documentation tells a reader to run."
     , "Every argument is a word of letters, digits and _@./:+=,-; at most 12. A run has no network, or only the review's LocalNet."
-    , "localnet: true runs the command on a fresh Splice LocalNet with three participants, Scan, and test parties that hold Canton Coin. Its endpoints are on localhost and *.localhost as LocalNet documents them, and the variables of localnet.env are set."
+    , "localnet: true runs the command on a Splice LocalNet started for this review and shared by all its runs on LocalNet, with three participants, Scan, and test parties that hold Canton Coin. Its endpoints are on localhost and *.localhost as LocalNet documents them, and the variables of localnet.env are set."
     , "env: for a run on LocalNet, NAME=VARIABLE pairs separated by spaces, which give a variable the project's code reads the value of a variable of localnet.env, for example LEDGER_URL=LOCALNET_APP_PROVIDER_JSON_API_URL. The variables: " <> T.intercalate ", " localnetVariables <> "."
     ]

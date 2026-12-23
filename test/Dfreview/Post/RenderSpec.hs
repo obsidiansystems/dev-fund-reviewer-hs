@@ -3,6 +3,7 @@
 -- submission or the model wrote shown safely.
 module Dfreview.Post.RenderSpec (spec) where
 
+import Control.Monad (forM_)
 import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Text (Text)
@@ -25,7 +26,7 @@ import Dfreview.Types.Artifacts
   , StaticAnalysisArtifact (..)
   , noSpend
   )
-import Dfreview.Types.Check (Status (..), TestCounts (..))
+import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..))
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..))
 import Dfreview.Types.Gate (GateResult (..), Level (..))
@@ -35,8 +36,10 @@ import Dfreview.Types.Milestone
   , CriterionKind (..)
   , IssueRef (..)
   , IssueState (..)
+  , ReportComment (..)
   , Spec (..)
   , SpecSource (..)
+  , Target (..)
   )
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.People (noTagging)
@@ -83,6 +86,7 @@ start =
           , runTrigger = ByCommand
           , runMode = Review
           , runStarter = Just "alice"
+          , runTeamStaff = Just False
           , runForce = False
           , runCharged = True
           , runCommentId = Nothing
@@ -255,6 +259,13 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "**Met**"
       body `shouldSatisfy` T.isInfixOf "README says it runs"
 
+    it "writes no sources after a verdict that cites none" $ do
+      let bare = (verdict "A1" CannotVerify "The review did not reach this criterion."){verdictClaims = []}
+      renderComment (review Open [bare]) (rechecked [bare]) `shouldSatisfy` T.isInfixOf "**Can't verify**. The review did not reach this criterion.\n"
+
+    it "says of a criterion with no verdict that the review did not reach it" $
+      renderComment (review Open []) (rechecked []) `shouldSatisfy` T.isInfixOf "**No verdict**. The review did not reach this criterion.\n"
+
     it "writes a heads-up line with what the review checked and what it found" $
       body `shouldSatisfy` T.isInfixOf "**Heads-up**. Checked: README.md at the delivered commit. Found: The parser reports errors."
 
@@ -313,6 +324,15 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "**Gate one**"
       body `shouldSatisfy` T.isInfixOf "Pass"
 
+    it "counts the failed checks in their heading, and folds the others under their own counts" $ do
+      let checked status subject = Check{checkRule = "MS-LICENSE", checkStatus = status, checkSubject = subject, checkDetail = "the check ran", checkSeverity = Minor, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing}
+          withChecks found = renderComment (review Open []){reviewChecks = (checks Open){checksChecks = found}} (rechecked [])
+          shown = withChecks [checked Fail "acme/cli", checked Unverified "acme/app", checked Pass "acme/lib", checked Pass "acme/sdk"]
+      shown `shouldSatisfy` T.isInfixOf "### Findings from the code checks (1)\n"
+      shown `shouldSatisfy` T.isInfixOf "<details><summary>Checks that could not finish (1)</summary>\n"
+      shown `shouldSatisfy` T.isInfixOf "<details><summary>Passed checks (2)</summary>\n"
+      withChecks [] `shouldSatisfy` (not . T.isInfixOf "<details>")
+
     it "states the test counts of a run" $ do
       body `shouldSatisfy` T.isInfixOf "2 passed"
       body `shouldSatisfy` T.isInfixOf "1 failed"
@@ -364,6 +384,28 @@ spec = do
     it "lists the criteria not judged at this milestone" $
       body `shouldSatisfy` T.isInfixOf "so they are not judged here:\n\n- D9"
 
+    it "names the repositories the report links as code that the review did not read, at most five" $ do
+      let report said =
+            ReportComment
+              { reportId = 0
+              , reportAuthor = "grantee-one"
+              , reportCreatedAt = at
+              , reportEditedAt = Nothing
+              , reportUrl = "https://example.test/issues/12"
+              , reportBody = said
+              }
+          target = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
+          linked said = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = [report said], contextTargets = [target, target{targetRepo = "acme/docs"}]}}
+          linkedBody said = renderComment ((review Open verdicts){reviewChecks = linked said}) (rechecked verdicts)
+          others = ["https://github.com/other/" <> name | name <- ["a", "b", "c", "d", "e", "f"]]
+      linkedBody "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0, used by https://github.com/other/toolkit/tree/main."
+        `shouldSatisfy` T.isInfixOf " · Linked as code but not read: `other/toolkit` · Started by"
+      linkedBody "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0." `shouldSatisfy` (not . T.isInfixOf "Linked as code")
+      linkedBody (T.unwords (take 5 others))
+        `shouldSatisfy` T.isInfixOf " · Linked as code but not read: `other/a`, `other/b`, `other/c`, `other/d` and `other/e` · Started by"
+      linkedBody (T.unwords others)
+        `shouldSatisfy` T.isInfixOf " · Linked as code but not read: `other/a`, `other/b`, `other/c`, `other/d`, `other/e` and 1 more · Started by"
+
     it "escapes hostile text but keeps a backquoted span as code" $ do
       let hostile = "@someone #12 <img> [link](https://evil.example)"
           hostileCriterion = criterion "A1" hostile
@@ -387,7 +429,7 @@ spec = do
       let closedBody = renderComment (review Closed [verdict "A1" Met "The README shows the command."]) (rechecked [verdict "A1" Met "The README shows the command."])
           note = "This issue is closed, so this review is retrospective: it tags nobody and leaves the board as it is."
       closedBody `shouldSatisfy` T.isInfixOf note
-      countOccurrences "@champ-one" closedBody `shouldBe` 0
+      T.count "@champ-one" closedBody `shouldBe` 0
       notices (review Closed []) `shouldSatisfy` elem note
 
   describe "a link to a confirmed source" $ do
@@ -426,6 +468,13 @@ spec = do
       linkProblems allowed body `shouldBe` []
       map linkUrl (links body) `shouldBe` ["https://docs.example.org/guide?part=2&amp;lang=en"]
 
+    it "shows an address with <, > or a backslash as code, since Markdown would read another address back" $ do
+      forM_ ["https://docs.example.org/a<b", "https://docs.example.org/a>b", "https://docs.example.org/a\\_b"] $ \address -> do
+        let (body, _) = citing address
+        checkPublish 12 [] body Nothing `shouldBe` []
+        links body `shouldBe` []
+        body `shouldSatisfy` T.isInfixOf ("`" <> address <> "`")
+
   describe "a claim that the review could not verify" $
     it "names its reason in words, without the reason's code or the searches" $ do
       let lacking = claim{claimId = "c0ffee", claimInput = NotVerifiable LocalnetLacks ["s2"], claimStanding = Unverifiable, claimSummary = "not verifiable: LOCALNET_LACKS after s2", claimSources = []}
@@ -443,9 +492,9 @@ spec = do
           confirmed = confirming [quoted] verdicts
           body = wholeComment (review Open verdicts) confirmed
           fromRuns = snd (T.breakOn "### Runs" (fst (T.breakOn "**Counts per verdict:**" body)))
-      countOccurrences "<details><summary>What the sources say</summary>" fromRuns `shouldBe` 1
+      T.count "<details><summary>What the sources say</summary>" fromRuns `shouldBe` 1
       fromRuns `shouldSatisfy` T.isInfixOf "- **A1**, **A2** [README says it runs](<https://source.example/readme>): \""
-      countOccurrences "/verify @\x200dsomeone" body `shouldBe` 1
+      T.count "/verify @\x200dsomeone" body `shouldBe` 1
       filter (T.isInfixOf "@\x200dsomeone") (T.lines body) `shouldSatisfy` all (T.isPrefixOf "- **A1**, **A2** ")
       checkPublish 12 [] body Nothing `shouldBe` []
       linkProblems (allowedLinks (review Open verdicts) confirmed) body `shouldBe` []
@@ -459,6 +508,11 @@ spec = do
           confirmed = confirming [saying "c1" "the FAQ" "It needs Java 17.", saying "c2" "the guide" "Run make demo.", claim] verdicts
       filter (T.isPrefixOf "- **") (T.lines (renderComment (review Open verdicts) confirmed))
         `shouldBe` ["- **A1**, **A2** [the guide](<https://source.example/readme>): \"Run make demo.\"", "- **A2** [the FAQ](<https://source.example/readme>): \"It needs Java 17.\""]
+
+    it "cuts a quote at 400 characters" $ do
+      let verdicts = [verdict "A1" Met "The README shows the command."]
+          confirmed = confirming [claim{claimQuote = Just (T.replicate 401 "a")}] verdicts
+      renderComment (review Open verdicts) confirmed `shouldSatisfy` T.isInfixOf (": \"" <> T.replicate 399 "a" <> "…\"")
 
     it "is left out when no cited claim has a quote" $ do
       let verdicts = [verdict "A1" Met "The README shows the command."]
@@ -474,16 +528,20 @@ spec = do
       withRun runRecord{recordExit = Just 124, recordTimedOut = True}
         `shouldSatisfy` T.isInfixOf ": exit 124, timed out, 2 passed, "
 
-  describe "a run's log" $
-    it "is linked to the page of the review's own run, which the posting policy allows, and in a local run to nothing; it is in that run's artifact only when the run folder holds it" $ do
-      let withLog = (review Open []){reviewLogs = ["a1.log"]}
-          lacking = withLog{reviewLogs = []}
-          local = withLog{reviewStart = start{startRun = (startRun start){runLocal = True}}}
-          body reviewed = wholeComment reviewed (rechecked [])
+  describe "a run's log" $ do
+    let withLog = (review Open []){reviewLogs = ["a1.log"]}
+        local = withLog{reviewStart = start{startRun = (startRun start){runLocal = True}}}
+        body reviewed = wholeComment reviewed (rechecked [])
+
+    it "is linked to the page of the review's own run, which the posting policy allows" $ do
       map linkUrl (links (body withLog)) `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/actions/runs/3"]
       linkProblems (allowedLinks withLog (rechecked [])) (body withLog) `shouldBe` []
+
+    it "is in that run's artifact only when the run folder holds it" $ do
       body withLog `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`, in the artifact `dfreview-sandbox` of run [3]("
-      body lacking `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`, not in the artifact `dfreview-sandbox` of run [3]("
+      body withLog{reviewLogs = []} `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`, not in the artifact `dfreview-sandbox` of run [3]("
+
+    it "is linked to nothing in a local run, for which the posting policy allows no run's page" $ do
       links (body local) `shouldBe` []
       linkProblems (allowedLinks local (rechecked [])) (body withLog) `shouldSatisfy` (not . null)
       body local `shouldSatisfy` T.isInfixOf "Log: `a1.log`, sha256 `0123456789ab`.\n"
@@ -561,13 +619,3 @@ spec = do
           confirmed = confirming claims []
       numberedSources confirmed (map claimId claims)
         `shouldBe` [("not verifiable: not found after a search", Nothing), ("README says it runs", Just "https://source.example/readme"), ("README says it runs", Just "https://source.example/guide")]
-
--- | How often a text occurs in another, counted without overlapping.
-countOccurrences :: Text -> Text -> Int
-countOccurrences needle hay
-  | T.null needle = 0
-  | otherwise = go 0 hay
-  where
-    go n text = case T.breakOn needle text of
-      (_, rest) | T.null rest -> n
-      (_, rest) -> go (n + 1) (T.drop (T.length needle) rest)

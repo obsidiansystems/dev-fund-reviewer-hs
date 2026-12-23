@@ -16,6 +16,7 @@ module Dfreview.People
   , isTeamStaff
   , hasRole
   , sameOrg
+  , isReviewerFrom
   , capacity
   , tagsFor
   ) where
@@ -351,6 +352,10 @@ personOf people login = Map.lookup (T.toLower login) (peopleByLogin people)
 sameOrg :: Text -> Text -> Bool
 sameOrg = Org.sameOrg
 
+-- | Whether a login is a listed reviewer from one of these organizations.
+isReviewerFrom :: People -> [Text] -> Text -> Bool
+isReviewerFrom people orgs login = maybe False (any (\org -> any (sameOrg org) orgs) . personOrgs) (personOf people login)
+
 -- | What a login is on an issue, given the grantee logins and the grant's organizations.
 capacity :: People -> [Text] -> [Text] -> Text -> Capacity
 capacity people granteeLogins grantOrgs login
@@ -360,9 +365,7 @@ capacity people granteeLogins grantOrgs login
   where
     isGrantee =
       Set.member (T.toLower login) (Set.fromList (map T.toLower granteeLogins))
-        || case personOf people login of
-          Just person -> any (\org -> any (sameOrg org) grantOrgs) (personOrgs person)
-          Nothing -> False
+        || isReviewerFrom people grantOrgs login
 
 -- | The logins to tag for heads-ups: tagging list, the proposal's areas, the texts of the criteria with a heads-up.
 tagsFor :: Tagging -> [Text] -> [Text] -> [Text]
