@@ -25,6 +25,7 @@ module Dfreview.Checks.Delivered
   , deliveredTarget
   , citedTarget
   , unreadTarget
+  , BranchHead (..)
   , guessedTarget
   , whyGuessed
   , targetBeforeReport
@@ -66,6 +67,14 @@ data CitedRef = CitedRef
 citation :: Text -> Text -> CitedRef
 citation name how = CitedRef{citedRefName = name, citedRefHow = how}
 
+-- | The citation of a link to a release's page or to one of its files.
+releaseCitation :: Text -> CitedRef
+releaseCitation tag = citation tag ("release " <> tag)
+
+-- | Whether a citation is one of a link to a release.
+isRelease :: CitedRef -> Bool
+isRelease ref = ref == releaseCitation (citedRefName ref)
+
 -- | Citations as one sentence names them, each once: a version is looked up
 -- with a leading v and without, and a commit can be cited by a short and by
 -- its full hash.
@@ -82,7 +91,7 @@ linkCitations = maybe [] pathCitations . T.stripPrefix "https://github.com/"
 pathCitations :: Text -> [CitedRef]
 pathCitations path = concat [tagOf, commitOf, treeOf, versionOf]
   where
-    tagOf = [citation r ("release " <> r) | r <- firstGroup releaseTag]
+    tagOf = map releaseCitation (firstGroup releaseTag)
     commitOf = [citation s ("commit " <> T.take 12 s) | s <- firstGroup commitSha]
     treeOf = [citation s ("commit " <> T.take 12 s) | s <- firstGroup treeSha]
     versionOf = [citation v ("tag " <> v) | v <- firstGroup treeTag]
@@ -309,20 +318,28 @@ noSuchRef = \case
   GhStatus 422 _ -> True
   _ -> False
 
--- | The head of the default branch at the report, and whether it was found
--- by GitHub's record of pushes: where the record does not reach back to the
--- report or could not be read, it is the one commit GitHub lists up to then,
--- which goes by the date its committer set. 'Nothing' when GitHub lists
--- none, or when its list could not be read, and then the log says why.
-headAtReport :: GitHub -> Text -> UTCTime -> IO (Maybe (Text, Bool))
+-- | The head of the default branch at the report.
+data BranchHead = BranchHead
+  { headSha :: Text
+  , headPushed :: Bool
+  -- ^ GitHub's record of pushes says so. Where the record does not reach
+  -- back to the report or could not be read, this is the one commit GitHub
+  -- lists up to then, which goes by the date its committer set.
+  }
+  deriving stock (Eq, Show)
+
+-- | The head of the default branch at the report. 'Nothing' when GitHub
+-- lists no commit up to then, or when its list could not be read, and then
+-- the log says why.
+headAtReport :: GitHub -> Text -> UTCTime -> IO (Maybe BranchHead)
 headAtReport gh repo reportAt = do
   pushes <- branchPushes gh repo
   case pushedHead reportAt pushes of
-    Just sha -> pure (Just (sha, True))
+    Just sha -> pure (Just BranchHead{headSha = sha, headPushed = True})
     Nothing -> do
       answer <- ghGet gh ("repos/" <> repo <> "/commits?until=" <> isoOf reportAt <> "&per_page=1")
       case answer of
-        Right (commit : _) -> pure (Just (commitAnswerSha commit, False))
+        Right (commit : _) -> pure (Just BranchHead{headSha = commitAnswerSha commit, headPushed = False})
         Right [] -> pure Nothing
         Left err -> Nothing <$ logUnread ("the commits of " <> repo <> " up to the report could not be read, so none is taken as delivered") err
 
@@ -532,13 +549,13 @@ notLookedUp repo unread consequence =
 -- fails, so the check neither fails on such links alone nor names them
 -- when it fails. When no commit of the repository could be read either,
 -- GitHub may not show the repository at all, so the check is unverified.
-guessedTarget :: Rules -> Text -> [CitedRef] -> [ResolvedRef] -> Maybe (Text, Bool) -> (Target, Check)
+guessedTarget :: Rules -> Text -> [CitedRef] -> [ResolvedRef] -> Maybe BranchHead -> (Target, Check)
 guessedTarget rules repo cited resolved = \case
   Nothing ->
     ( guess "" "no commit before the report could be read" False
     , check rules "MS-REF" Unverified repo "No commit of the repository before the delivery report could be read."
     )
-  Just (sha, pushed) ->
+  Just BranchHead{headSha = sha, headPushed = pushed} ->
     let how = if pushed then "head of the default branch at the delivery report" else "last commit its committer dated before the delivery report"
      in ( guess sha how pushed
         , if absent
@@ -548,7 +565,7 @@ guessedTarget rules repo cited resolved = \case
   where
     why = whyGuessed repo cited resolved
     -- the citations the check answers for: all but release links
-    answered = [ref | ref <- cited, not ("release " `T.isPrefixOf` citedRefHow ref)]
+    answered = filter (not . isRelease) cited
     -- the repository has none of the tags and commits the report cites,
     -- and the check answers for one of them
     absent = null resolved && not (null answered)

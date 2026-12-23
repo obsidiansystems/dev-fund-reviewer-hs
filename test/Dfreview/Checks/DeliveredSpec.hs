@@ -12,7 +12,7 @@ import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Delivered (CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, foundCited, guessedTarget, noSuchRef, publishedVersions, pushedHead, sectionVersions, statedRefs, suiteBeforeReport, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
+import Dfreview.Checks.Delivered (BranchHead (..), CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, foundCited, guessedTarget, noSuchRef, publishedVersions, pushedHead, sectionVersions, statedRefs, suiteBeforeReport, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
 import Dfreview.GitHub (GhError (..))
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (Target (..))
@@ -250,16 +250,16 @@ spec = do
 
   describe "guessedTarget" $ do
     it "takes a branch head GitHub's record of pushes shows at the report as there by the report, and not the last commit its committer dated before it" $
-      map ((\target -> (targetHow target, targetBeforeReport target)) . fst . guessedTarget Map.empty "acme/sdk" [] [] . Just) [("bbb0123456789abcdef0123456789abcdef01234", True), ("aaa0123456789abcdef0123456789abcdef01234", False)]
+      map ((\target -> (targetHow target, targetBeforeReport target)) . fst . guessedTarget Map.empty "acme/sdk" [] [] . Just) [BranchHead "bbb0123456789abcdef0123456789abcdef01234" True, BranchHead "aaa0123456789abcdef0123456789abcdef01234" False]
         `shouldBe` [("head of the default branch at the delivery report", True), ("last commit its committer dated before the delivery report", False)]
 
     it "says in the check why the version is not fixed and which commit the checks use" $
-      checkDetail (snd (guessedTarget Map.empty "acme/sdk" [] [] (Just ("aaa0123456789abcdef0123456789abcdef01234", False))))
+      checkDetail (snd (guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "aaa0123456789abcdef0123456789abcdef01234" False))))
         `shouldBe` "The delivery report names no tag or commit for acme/sdk, so the delivered version is not fixed. Checks use the last commit its committer dated before the delivery report, aaa012345678."
 
     it "fails the check when the repository has none of the tags and commits the report cites, and still takes the branch head, but not when no commit of it could be read" $ do
       let cited = [CitedRef "v1.4.0" "tag v1.4.0"]
-          (target, refCheck) = guessedTarget Map.empty "acme/sdk" cited [] (Just ("bbb0123456789abcdef0123456789abcdef01234", True))
+          (target, refCheck) = guessedTarget Map.empty "acme/sdk" cited [] (Just (BranchHead "bbb0123456789abcdef0123456789abcdef01234" True))
       (targetSha target, targetGuessed target) `shouldBe` ("bbb0123456789abcdef0123456789abcdef01234", True)
       (checkStatus refCheck, checkCode refCheck, checkDetail refCheck) `shouldBe` (Fail, Just Absent, "The delivery report names tag v1.4.0, which acme/sdk does not have.")
       checkStatus (snd (guessedTarget Map.empty "acme/sdk" cited [] Nothing)) `shouldBe` Unverified
@@ -267,12 +267,12 @@ spec = do
     it "leaves the check unverified when the repository has one of the tags the report cites, though from after the report" $ do
       let cited = [CitedRef "v1.4.0" "tag v1.4.0", CitedRef "v1.3.0" "tag v1.3.0"]
           after = pick "v1.4.0" "ccc" (at "2026-01-10T00:00:00Z")
-          refCheck = snd (guessedTarget Map.empty "acme/sdk" cited [after] (Just ("bbb0123456789abcdef0123456789abcdef01234", True)))
+          refCheck = snd (guessedTarget Map.empty "acme/sdk" cited [after] (Just (BranchHead "bbb0123456789abcdef0123456789abcdef01234" True)))
       (checkStatus refCheck, checkDetail refCheck) `shouldBe` (Unverified, "The delivery report names tag v1.4.0, but the commit there was made after the report. Checks use the head of the default branch at the delivery report, bbb012345678.")
 
     it "neither fails the check on a release link to a tag the repository lacks, which MS-EVIDENCE fails as a link that does not open, nor names it when the check fails on another citation" $ do
       let release = CitedRef "v1.4.0" "release v1.4.0"
-          branchHead = Just ("bbb0123456789abcdef0123456789abcdef01234", True)
+          branchHead = Just (BranchHead "bbb0123456789abcdef0123456789abcdef01234" True)
       checkStatus (snd (guessedTarget Map.empty "acme/sdk" [release] [] branchHead)) `shouldBe` Unverified
       checkDetail (snd (guessedTarget Map.empty "acme/sdk" [release, CitedRef "v1.3.0" "tag v1.3.0"] [] branchHead))
         `shouldBe` "The delivery report names tag v1.3.0, which acme/sdk does not have."
