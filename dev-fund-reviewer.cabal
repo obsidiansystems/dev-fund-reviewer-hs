@@ -322,6 +322,7 @@ test-suite spec
     Dfreview.Agent.LoopSpec
     Dfreview.Agent.PassesSpec
     Dfreview.Agent.StateSpec
+    Dfreview.Agent.TestModel
     Dfreview.Agent.Tools.DecideSpec
     Dfreview.Agent.Tools.ReadSpec
     Dfreview.Agent.Tools.VerdictsSpec
@@ -359,6 +360,7 @@ test-suite spec
     Dfreview.Evidence.KindsSpec
     Dfreview.Evidence.SignalsSpec
     Dfreview.FingerprintSpec
+    Dfreview.Gates.BoardSpec
     Dfreview.Gates.ChampionSpec
     Dfreview.Gates.ConfigSpec
     Dfreview.Gates.DepsSpec
@@ -366,6 +368,7 @@ test-suite spec
     Dfreview.GitHubSpec
     Dfreview.GranteesSpec
     Dfreview.Host.Admin.CheckSpec
+    Dfreview.Host.Admin.DownloadSpec
     Dfreview.Host.Admin.EgressSpec
     Dfreview.Host.Admin.IptablesSpec
     Dfreview.Host.Admin.LocalnetPullSpec
@@ -378,11 +381,13 @@ test-suite spec
     Dfreview.Host.QueueSpec
     Dfreview.Host.RunSpec
     Dfreview.Host.TestKeys
+    Dfreview.HttpSpec
     Dfreview.Job.ChecksSpec
     Dfreview.Job.ManifestSpec
     Dfreview.Job.RequirementsCollectionSpec
     Dfreview.Job.RouteSpec
     Dfreview.Job.StartSpec
+    Dfreview.JsonSpec
     Dfreview.KindSpec
     Dfreview.MarkdownSpec
     Dfreview.Marks.IssueSpec
@@ -418,11 +423,13 @@ test-suite spec
     Dfreview.Spec.SectionsSpec
     Dfreview.Spec.SentencesSpec
     Dfreview.StateSpec
+    Dfreview.TextSpec
     Dfreview.Trigger.CommandsSpec
     Dfreview.Trigger.HistorySpec
     Dfreview.Trigger.PayloadSpec
     Dfreview.Trigger.RedecideSpec
     Dfreview.Trigger.StatusSpec
+    Dfreview.Trigger.TestWho
     Dfreview.TriggerSpec
     Dfreview.Types.FindingsSpec
     Dfreview.Verify.Claims.CommonSpec

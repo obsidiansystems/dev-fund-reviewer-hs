@@ -25,7 +25,8 @@
 #   start-write, publish            the App's token (environment dfreview-write); these run only the writer
 
 name: Dev Fund Reviewer (review)
-run-name: "dfreview #${{ inputs.issue }} · ${{ inputs.trigger }}"
+# Trigger.History reads this name, so its trigger is the one the start step takes.
+run-name: "dfreview #${{ inputs.issue }} · ${{ github.event.sender.login == 'github-actions[bot]' && inputs.trigger || 'manual' }}"
 
 on:
   workflow_dispatch:
@@ -77,11 +78,11 @@ defaults:
 jobs:
   start:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
       issues: read
-      actions: read # today's runs of this workflow, for the daily limit on reviews
+      actions: read # today's runs of this workflow, for the daily limits on reviews
     outputs:
       start_sha256: ${{ steps.start.outputs.start_sha256 }}
       run: ${{ steps.start.outputs.run }}
@@ -591,7 +592,7 @@ jobs:
     needs: [start, checks, evidence, investigate, sandbox, assess, verify, publish]
     if: ${{ always() && needs.start.outputs.run == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions: {}
     env:
       DFREVIEW_DIGEST_START: ${{ needs.start.outputs.start_sha256 }}

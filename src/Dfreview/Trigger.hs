@@ -14,6 +14,7 @@
 module Dfreview.Trigger
   ( -- * The event
     Sender (..)
+  , Edit (..)
   , Event (..)
   , senderOf
 
@@ -47,7 +48,6 @@ module Dfreview.Trigger
   , statusLineOf
   ) where
 
-import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Trigger.Commands (isMarkLine, isVerifyLine, markLine, verifyNamed)
@@ -75,7 +75,9 @@ whoByBot who sender =
 --  * a comment whose first line is @/verify [@login...]@ is a start
 --    request, and so is the start label;
 --  * a comment or issue body that reads as a delivery report starts a run
---    when the grantee set wrote it;
+--    when the grantee set posts it, or when the grantee set or a listed
+--    reviewer edits a comment or issue body that the grantee set wrote
+--    ('reportEdit');
 --  * a manual dispatch starts a run for whoever dispatched it;
 --  * the daily pass is 'dailyDecision'.
 decide :: Who -> Event -> Decision
@@ -87,29 +89,28 @@ decide who event
       CommentCreated _ cid body author
         | Just mark <- markLine who (senderLogin author) body -> Marked mark
         | Just named <- verifyNamed body -> startRequest who ByCommand (senderLogin author) (Just cid) named
-        | not (whoMilestone who) -> notMilestone
-        | not (whoCouldBeReport who body) -> notReport
-        | otherwise -> reportChange who ByReport (senderLogin author) (Just cid)
-      CommentEdited _ cid body author changed
-        | not (whoMilestone who) -> notMilestone
-        | not changed -> nothingChanged
-        | not (whoCouldBeReport who body) -> notReport
-        | otherwise -> reportChange who ByReportEdit (senderLogin author) (Just cid)
-      IssueOpened _ body author
-        | not (whoMilestone who) -> notMilestone
-        | not (whoCouldBeReport who body) -> notReport
-        | otherwise -> reportChange who ByReport (senderLogin author) Nothing
-      IssueEdited _ body author changed
-        | not (whoMilestone who) -> notMilestone
-        | not changed -> nothingChanged
-        | not (whoCouldBeReport who body) -> notReport
-        | otherwise -> reportChange who ByReportEdit (senderLogin author) Nothing
+        | otherwise -> ifReport True (whoCouldBeReport who body) (reportChange who ByReport (senderLogin author) (Just cid))
+      CommentEdited _ cid edit -> ifReportEdit (whoCouldBeReport who) edit (Just cid)
+      IssueOpened _ body author ->
+        ifReport True (whoBodyCouldBeReport who body) (reportChange who ByReport (senderLogin author) Nothing)
+      IssueEdited _ edit -> ifReportEdit (whoBodyCouldBeReport who) edit Nothing
       IssueLabeled _ by label
         | T.toLower label /= T.toLower (whoStartLabel who) ->
             refuse CodeIgnored "Only the start label starts a review." Nothing
         | otherwise -> startRequest who ByLabel by Nothing []
       Daily -> dailyDecision who (whoReportHash who)
       ManualDispatch _ actor mode commentId -> manualDispatch who actor mode commentId
+  where
+    -- A comment or an issue body is decided as a report only on a milestone
+    -- issue, when it is new or an edit changed it, and when it reads as one.
+    ifReport changed isReport decision
+      | not (whoMilestone who) = notMilestone
+      | not changed = nothingChanged
+      | not isReport = notReport
+      | otherwise = decision
+    -- An edit is decided by who made it and who wrote the text.
+    ifReportEdit couldBeReport edit commentId =
+      ifReport (editChanged edit) (couldBeReport (editBody edit)) (reportEdit who (senderLogin (editBy edit)) (editAuthor edit) commentId)
 
 -- The start's own decision ------------------------------------------------
 
@@ -127,26 +128,30 @@ redecide who trigger actor comment mode
         (Just by, Just (cid, body))
           | Just named <- verifyNamed body -> startRequest who ByCommand by (Just cid) named
         _ -> refuse CodeIgnored "The run names no `/verify` comment of its starter." Nothing
-      ByLabel -> startRequest who ByLabel (namedBy actor) Nothing []
+      ByLabel -> withActor actor $ \by -> startRequest who ByLabel by Nothing []
       ByReport -> reportRedecide who ByReport actor comment
       ByReportEdit -> reportRedecide who ByReportEdit actor comment
       ByDaily -> dailyDecision who (whoReportHash who)
       ByManual -> manualDispatch who actor mode (fst <$> comment)
 
--- | The actor a start names. A dispatch without one cannot have made a
--- command, so the command's rule refuses it.
-namedBy :: Maybe Text -> Text
-namedBy = fromMaybe ""
+-- | Decide a label or a report by the actor the start names, or refuse it
+-- when the start names none.
+withActor :: Maybe Text -> (Text -> Decision) -> Decision
+withActor actor decideBy = maybe (refuse CodeIgnored "The run names no starter." Nothing) decideBy actor
 
--- | A report change the start decides again. The comment the dispatch names
--- must read as a report when it is there; the issue body is the report when
--- it is not.
+-- | A report change the start decides again. The start passes the comment
+-- the dispatch names only when the run's actor wrote it: it must then read
+-- as a report, and an edit of it is decided as the route decides an edit by
+-- its author. With none passed, the report is the issue body or a comment
+-- that the actor edited but did not write, and the decision rests on the
+-- actor alone.
 reportRedecide :: Who -> Trigger -> Maybe Text -> Maybe (Int, Text) -> Decision
-reportRedecide who trigger actor comment = case comment of
-  Nothing -> reportChange who trigger (namedBy actor) Nothing
+reportRedecide who trigger actor comment = withActor actor $ \by -> case comment of
+  Nothing -> reportChange who trigger by Nothing
   Just (cid, body)
-    | whoCouldBeReport who body -> reportChange who trigger (namedBy actor) (Just cid)
-    | otherwise -> notReport
+    | not (whoCouldBeReport who body) -> notReport
+    | trigger == ByReportEdit -> reportEdit who by by (Just cid)
+    | otherwise -> reportChange who trigger by (Just cid)
 
 -- | A measurement: forced and uncharged whoever dispatched it, and of no
 -- trigger's rule.

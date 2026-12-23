@@ -23,7 +23,6 @@ Everything in this section builds, and its pure functions have unit tests. None 
 - **Gaps the threat model names** (`docs/threat-model.md`), where this version does less than the prototype:
   - The model key is a stored secret (T10); the prototype used workload identity federation.
   - The writer still depends on 15 pinned packages and on nixpkgs (T9, T28); the prototype's writer ran from a sparse checkout of five files with no packages installed. It is now a package of its own, so the writing jobs build nothing else of the bot.
-  - The start does not rebuild the run count from the run history when the bot comment's state cannot be used (T4).
 - **The model passes** (`Agent.*`). The loop has been tested only with a scripted stand-in for the model. No request has been sent to the real API. The loop was compared with the prototype's and rewritten (`docs/review-notes.md`); what remains different is that requests are not streamed, so a very long answer can time out after ten minutes. The tools' answers and their size limits have not been compared with the prototype's. `github_releases` does not cut its answer: it lists up to 999 releases and 999 tags, and answers with an error for a repository with 1,000 or more of either. The prompts were rewritten to match the simplified verdict rules and have not been calibrated.
 - **The writer** (`Write.*`, `Board`). It has never been run with a GitHub App token. The GraphQL queries for the project board have never been sent to GitHub. The same is true of the GraphQL queries in `Gates.Board` and `Gates.Facts.readOpenPulls`.
 - **Event routing** (`Job.Route`). It has not been run on a real event payload or as the daily pass.
@@ -53,7 +52,6 @@ What has been run: `dfreview review 554 --dry-run` with the model switched off, 
 - **The manifest's outcome is misleading for a run without the model.** It records `could-not-finish`.
 - **The gates are not run under a cutoff.** A measurement with a cutoff now reads the issue's title, body and comments as they were then (`Dfreview.AsOf`), and leaves out what it cannot read at that time. The gates read the issue as it is now, so such a measurement runs none.
 - **The marks export lacks some of the prototype's fields.** `dfreview marks --jsonl` leaves out those that `docs/calibration.md` lists, and it prints to standard output where the prototype merged the marks into a file.
-- **`dfreview marks` misses part of the conflict rule.** Its grantees are the grantee set (`Grantees.granteeSet`), whose conflict rule reads only the organizations that `grantees.yml` gives for a merged proposal. It misses the proposal's own Organization field, which only the route adds, and every organization while the proposal PR is not merged: a listed reviewer from one of those is counted and listed as a listed reviewer, where the route's acknowledgement (`Trigger.Commands.markLine`) and the prototype's standing treat them as the grantee.
 - **The randomness beacon's BLS signature is not verified.** `eval/METHOD.md` describes what is checked instead.
 - **The prompts have not been edited for clarity.** They keep some of the prototype's unusual phrasing (for example "carries a Met"). Edit them together with the first calibration round, since any change to a prompt needs a fresh evaluation score.
 - **The wording of the bot's comment has been edited only in a few places.** Most of it follows the prototype, and some sentences are still awkward.
@@ -68,7 +66,7 @@ The candidates, grouped by the job they run in:
 
 - **Reading the proposal** (`Spec.Labels`, `Spec.Scope`; checks job, which holds no model key). This covers which labels and headings mean deliverables, acceptance criteria or something else, and which milestones a criterion's wording makes it apply to ("each milestone", "by Milestone 2", "the Milestone 4 adoption gate").
 - **Evidence signals** (`Evidence.Signals.*`, `Evidence.Kinds`; evidence job, which holds the key). This covers criterion conditions (security, preparation, publishing a version), the kind of evidence (deployed, wallet, audit, load test, "on request"), "remaining" or "todo", integration words and the negation window.
-- **Check rules** (`Checks.Report` delivery-claim words, `Checks.Names` "variable/env"; checks job).
+- **Check rules** (`Checks.Report` delivery-claim words, `Checks.Names` "variable/env", `Checks.Links` "closed" or "superseded" beside a pull request; checks job).
 - **Deferred or changed work** (`Evidence.Artifacts.deferralWords`; evidence job).
 
 Decided (not yet started):

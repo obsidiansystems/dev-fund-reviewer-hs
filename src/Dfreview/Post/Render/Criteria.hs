@@ -12,10 +12,10 @@ import Dfreview.Post.Escape (plain, prose)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Sentence (sentence)
-import Dfreview.Post.Render.Sources (numberedSources, sourceWords)
+import Dfreview.Post.Render.Sources (numberedSources, sourcesEnd)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
-import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..), verdictLabel)
+import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..), notReached, verdictLabel)
 
 -- | The section, as lines. A criterion with no verdict says the review
 -- did not reach it.
@@ -36,7 +36,7 @@ criteriaSection issue review rechecked = ["### Criteria", ""] <> map line criter
 -- reason and the sources its claims name.
 criterionTextLine :: Int -> Rechecked -> Criterion -> Maybe ItemVerdict -> Text
 criterionTextLine issue rechecked criterion verdict = case verdict of
-  Nothing -> head' <> ": **No verdict**. The review did not reach this criterion."
+  Nothing -> head' <> ": **No verdict**. " <> notReached
   Just v -> head' <> ": **" <> verdictLabel (verdictVerdict v) <> "**. " <> verdictWords rechecked v
   where
     head' =
@@ -50,15 +50,12 @@ criterionTextLine issue rechecked criterion verdict = case verdict of
     kindOf Nothing = "verdict"
 
 -- | A verdict's words after its label, as its line shows them: what a
--- heads-up checked, the reason, and the sources its claims name. The
--- grader's sheet shows a verdict in these words
+-- heads-up checked, the reason, and the sources its claims name, when
+-- there are any. The grader's sheet shows a verdict in these words
 -- ("Dfreview.Eval.Sheet.Reveal").
 verdictWords :: Rechecked -> ItemVerdict -> Text
-verdictWords rechecked v = checked <> sentence (prose 200 (verdictReason v)) <> " Sources: " <> sources <> "."
+verdictWords rechecked v = checked <> sentence (prose 200 (verdictReason v)) <> sourcesEnd rechecked (numberedSources rechecked (verdictClaims v))
   where
     checked
       | verdictVerdict v == HeadsUp = "Checked: " <> sentence (prose 200 (fromMaybe "" (verdictChecked v))) <> " Found: "
       | otherwise = ""
-    sources = case numberedSources rechecked (verdictClaims v) of
-      [] -> ""
-      found -> sourceWords rechecked found

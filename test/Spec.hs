@@ -41,6 +41,7 @@ import Dfreview.Evidence.DecideSpec qualified
 import Dfreview.Evidence.KindsSpec qualified
 import Dfreview.Evidence.SignalsSpec qualified
 import Dfreview.FingerprintSpec qualified
+import Dfreview.Gates.BoardSpec qualified
 import Dfreview.Gates.ChampionSpec qualified
 import Dfreview.Gates.ConfigSpec qualified
 import Dfreview.Gates.DepsSpec qualified
@@ -48,6 +49,7 @@ import Dfreview.Gates.VoteSpec qualified
 import Dfreview.GitHubSpec qualified
 import Dfreview.GranteesSpec qualified
 import Dfreview.Host.Admin.CheckSpec qualified
+import Dfreview.Host.Admin.DownloadSpec qualified
 import Dfreview.Host.Admin.EgressSpec qualified
 import Dfreview.Host.Admin.IptablesSpec qualified
 import Dfreview.Host.Admin.LocalnetPullSpec qualified
@@ -59,11 +61,13 @@ import Dfreview.Host.PlanSpec qualified
 import Dfreview.Host.Queue.StoreSpec qualified
 import Dfreview.Host.QueueSpec qualified
 import Dfreview.Host.RunSpec qualified
+import Dfreview.HttpSpec qualified
 import Dfreview.Job.ChecksSpec qualified
 import Dfreview.Job.ManifestSpec qualified
 import Dfreview.Job.RequirementsCollectionSpec qualified
 import Dfreview.Job.RouteSpec qualified
 import Dfreview.Job.StartSpec qualified
+import Dfreview.JsonSpec qualified
 import Dfreview.KindSpec qualified
 import Dfreview.MarkdownSpec qualified
 import Dfreview.Marks.IssueSpec qualified
@@ -99,6 +103,7 @@ import Dfreview.Spec.ScopeSpec qualified
 import Dfreview.Spec.SectionsSpec qualified
 import Dfreview.Spec.SentencesSpec qualified
 import Dfreview.StateSpec qualified
+import Dfreview.TextSpec qualified
 import Dfreview.Trigger.CommandsSpec qualified
 import Dfreview.Trigger.HistorySpec qualified
 import Dfreview.Trigger.PayloadSpec qualified
@@ -157,6 +162,7 @@ main = hspec $ do
   Dfreview.Evidence.KindsSpec.spec
   Dfreview.Evidence.SignalsSpec.spec
   Dfreview.FingerprintSpec.spec
+  Dfreview.Gates.BoardSpec.spec
   Dfreview.Gates.ChampionSpec.spec
   Dfreview.Gates.ConfigSpec.spec
   Dfreview.Gates.DepsSpec.spec
@@ -164,6 +170,7 @@ main = hspec $ do
   Dfreview.GitHubSpec.spec
   Dfreview.GranteesSpec.spec
   Dfreview.Host.Admin.CheckSpec.spec
+  Dfreview.Host.Admin.DownloadSpec.spec
   Dfreview.Host.Admin.EgressSpec.spec
   Dfreview.Host.Admin.IptablesSpec.spec
   Dfreview.Host.Admin.LocalnetPullSpec.spec
@@ -175,11 +182,13 @@ main = hspec $ do
   Dfreview.Host.Queue.StoreSpec.spec
   Dfreview.Host.QueueSpec.spec
   Dfreview.Host.RunSpec.spec
+  Dfreview.HttpSpec.spec
   Dfreview.Job.ChecksSpec.spec
   Dfreview.Job.ManifestSpec.spec
   Dfreview.Job.RequirementsCollectionSpec.spec
   Dfreview.Job.RouteSpec.spec
   Dfreview.Job.StartSpec.spec
+  Dfreview.JsonSpec.spec
   Dfreview.KindSpec.spec
   Dfreview.MarkdownSpec.spec
   Dfreview.Marks.IssueSpec.spec
@@ -215,6 +224,7 @@ main = hspec $ do
   Dfreview.Spec.SectionsSpec.spec
   Dfreview.Spec.SentencesSpec.spec
   Dfreview.StateSpec.spec
+  Dfreview.TextSpec.spec
   Dfreview.Trigger.CommandsSpec.spec
   Dfreview.Trigger.HistorySpec.spec
   Dfreview.Trigger.PayloadSpec.spec

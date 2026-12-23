@@ -19,7 +19,7 @@ import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), Verifie
 import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), IssueState (..), SpecSource (..))
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..))
-import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
+import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..), notReached)
 import Dfreview.Verify.Sources (Facts (..), Sources (..), liveSources)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
@@ -177,6 +177,11 @@ spec = do
           verdictVerdict demoted `shouldBe` CannotVerify
           verdictReason demoted `shouldBe` notRefuted
         other -> expectationFailure ("expected one verdict, got " <> show (length other))
+
+    it "says of a criterion no pass reached that the review did not reach it" $ do
+      let unreached = (verdict Nothing){verdictVerdict = CannotVerify, verdictReason = notReached, verdictClaims = []}
+      map verdictReason (recheckedVerdicts (applyRecheck [criterion] (assessment{assessmentVerdicts = [unreached]}) Map.empty []))
+        `shouldBe` ["The review did not reach this criterion."]
 
   describe "recheck" $ do
     it "drops a claim that is not among the claims of the assessment" $
