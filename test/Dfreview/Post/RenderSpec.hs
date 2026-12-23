@@ -533,6 +533,10 @@ spec = do
       line Fail "https://acme.example/\n\n# a" `shouldBe` named "https://acme.example/ # a"
       line Fail ("https://acme.example/" <> T.replicate 300 "a") `shouldBe` named ("https://acme.example/" <> T.replicate 278 "a" <> "…")
 
+    it "names the repository of a finding on its CI or on the settings its README names, whose words leave it out, and of no other finding" $
+      [checkWords (check Map.empty rule Fail "acme/sdk" "The words of the finding.") | rule <- ["MS-CI", "MS-NAMES", "MS-REF"]]
+        `shouldBe` ["**acme/sdk.** The words of the finding. MS-CI, a tool rule", "**acme/sdk.** The words of the finding. MS-NAMES, a tool rule", "The words of the finding. MS-REF, a tool rule"]
+
   describe "a link to a confirmed source" $ do
     it "writes the letter after an @ of an npm address in its percent form, so that the posting checks read no mention" $ do
       let (body, allowed) = citing "https://www.npmjs.com/package/@partylayer/sdk/v/0.16.0"

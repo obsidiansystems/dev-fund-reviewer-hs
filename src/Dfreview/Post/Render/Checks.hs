@@ -65,14 +65,14 @@ checkGroup check = case checkStatus check of
 -- | A check's words after its id, as its line shows them: a finding's
 -- detail and the rule it failed; in a fold, the check's subject, its
 -- detail and its rule. A finding on an address, such as a link or a CI run,
--- shows its subject too, since its detail does not name it. An address is
--- shown as code, whole up to 300 characters, so that a reader can copy it.
--- The grader's sheet shows a check in these words
--- ("Dfreview.Eval.Sheet.Reveal").
+-- or by one of the 'repositoryRules' shows its subject too, since its
+-- detail does not name it. An address is shown as code, whole up to 300
+-- characters, so that a reader can copy it. The grader's sheet shows a
+-- check in these words ("Dfreview.Eval.Sheet.Reveal").
 checkWords :: Check -> Text
 checkWords check
   | checkStatus check == Fail =
-      (if isAddress then subject else "")
+      (if showsSubject then subject else "")
         <> sentence (plain findingDetail (checkDetail check))
         <> ruleOf check
   | otherwise =
@@ -80,6 +80,7 @@ checkWords check
         <> sentence (shown foldedDetail (checkDetail check))
         <> ruleOf check
   where
+    showsSubject = isAddress || checkRule check `elem` repositoryRules
     subject = "**" <> named (checkSubject check) <> ".** "
     named
       | isAddress = codeOf . cut 300 . oneLine
@@ -91,6 +92,13 @@ checkWords check
     shown
       | checkRule check == "MS-DELIVERY" = prose
       | otherwise = plain
+
+-- | The rules whose findings name the delivered repository in their subject
+-- alone: its own CI, and the settings its README and its tests name. One on
+-- the settings the delivery report names starts with @Delivery report@, as
+-- its pass does in a fold.
+repositoryRules :: [Text]
+repositoryRules = ["MS-CI", "MS-NAMES"]
 
 -- | The rule a check failed, as a tool rule.
 ruleOf :: Check -> Text
