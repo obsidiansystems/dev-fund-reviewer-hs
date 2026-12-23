@@ -87,12 +87,15 @@ isKnownFile path =
       name = T.takeWhileEnd (/= '/') path
    in ext `elem` knownExtensions && T.length name > T.length ext + 1
 
+-- | The endings of the files a report may name.
 knownExtensions :: [Text]
-knownExtensions =
-  [ "md"
-  , "markdown"
-  , "txt"
-  , "ts"
+knownExtensions = documentExtensions <> sourceExtensions
+
+-- | The endings of the files that are no document: source, settings, data
+-- and PDF.
+sourceExtensions :: [Text]
+sourceExtensions =
+  [ "ts"
   , "tsx"
   , "js"
   , "mjs"
