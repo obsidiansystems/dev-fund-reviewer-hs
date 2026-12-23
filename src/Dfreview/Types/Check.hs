@@ -53,6 +53,8 @@ data CheckCode
     ClosedUnmerged
   | -- | The cited pull request was merged only after the day of the report.
     MergedAfterReport
+  | -- | The cited folder link leads to the repository itself: its ref takes the whole path.
+    WholeRepository
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
 instance ToJSON CheckCode where toJSON = genericToJSON (enumOptions "" '-')

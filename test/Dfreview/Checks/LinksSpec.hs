@@ -8,9 +8,10 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Links (Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullCode, pullVerdict, webFindings)
+import Dfreview.Checks.Links (Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullCode, pullVerdict, webFindings, wholeRepository)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, linksInto, needsRefNames, splitRef)
 import Dfreview.Config.Limits (ReadLimits (..))
+import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (PullState (..), newGitHub)
 import Dfreview.Http (Response (..), newHttp)
 import Dfreview.Markdown (Link (..))
@@ -59,6 +60,12 @@ spec = do
     it "asks for a path at a ref, or for the ref's commit without one, with every special character escaped" $
       map (placeAddress . Place "acme/tool" "feature/x+y") ["docs/Präzision.md", ""]
         `shouldBe` ["repos/acme/tool/contents/docs/Pr%C3%A4zision.md?ref=feature%2Fx%2By", "repos/acme/tool/commits/feature%2Fx%2By"]
+  describe "wholeRepository" $
+    it "marks the check of a repository that GitHub shows, and leaves any other check as it is" $ do
+      let shown = check Map.empty "MS-EVIDENCE" Pass "https://github.com/acme/tool/tree/release/1.2" "link opens"
+          private = shown{checkStatus = Unverified, checkCode = Just MaybePrivate}
+      map wholeRepository [shown, private] `shouldBe` [shown{checkCode = Just WholeRepository}, private]
+
   describe "linkChecks" $
     it "looks up a link into the delivered code in its files, leaves a link it cannot read unverified, and checks no page of the Fund's own repository" $
       withSystemTempDirectory "dfreview-links" $ \folder -> do

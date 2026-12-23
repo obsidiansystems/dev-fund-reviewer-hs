@@ -559,6 +559,9 @@ spec = do
     it "is Stated for a tree link with no path, which is a link to the repository itself" $ do
       claim <- checkClaim deliveredRootCheck
       claimStanding claim `shouldBe` Stated
+    it "is Stated for a tree link whose path is the rest of its branch's name, which is a link to the repository itself" $ do
+      claim <- checkClaim (linkCheck Pass "https://github.com/acme/widget/tree/release/1.2"){checkCode = Just WholeRepository}
+      claimStanding claim `shouldBe` Stated
     it "marks a dead link on the team's own site Failed" $ do
       claim <- checkClaim deadLinkCheck
       claimStanding claim `shouldBe` Failed

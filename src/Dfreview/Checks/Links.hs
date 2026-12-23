@@ -5,7 +5,7 @@
 -- for links has passed, become one check that says how many were not read
 -- and why. Links into the Fund's own repository are not checked: they
 -- point at the issue and the proposal, not at evidence.
-module Dfreview.Checks.Links (linkChecks, webFindings, notCheckedDetail, Place (..), placeAddress, pullVerdict, pullCode, issueState) where
+module Dfreview.Checks.Links (linkChecks, webFindings, notCheckedDetail, Place (..), placeAddress, wholeRepository, pullVerdict, pullCode, issueState) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.List (find)
@@ -126,12 +126,21 @@ instance FromJSON RefAnswer where
 deliveredPath :: CheckInput -> Link -> Target -> Text -> Maybe [FilePath] -> IO [Check]
 deliveredPath input link target path files
   | T.null path =
-      existsCheck input link (LinkRepo (targetRepo target)) ("repos/" <> targetRepo target)
+      map wholeRepository <$> existsCheck input link (LinkRepo repo) ("repos/" <> repo)
   | otherwise =
       maybe
         (pure [unread input link "the delivered code could not be read"])
         (pathCheck input link target path)
         files
+  where
+    repo = targetRepo target
+
+-- | The check of a link to a delivered repository itself, marked as one
+-- when GitHub shows the repository.
+wholeRepository :: Check -> Check
+wholeRepository c
+  | checkStatus c == Pass = c{checkCode = Just WholeRepository}
+  | otherwise = c
 
 pathCheck :: CheckInput -> Link -> Target -> Text -> [FilePath] -> IO [Check]
 pathCheck input link target path files

@@ -176,8 +176,9 @@ linkTrust sources facts check = case classifyLink cited of
   LinkBlob repo _ _
     | isDelivered repo -> pure Independent
     | otherwise -> pageIn repo
-  -- a tree link with no path is a link to the repository itself
-  LinkTree repo _ path | not (T.null path) && isDelivered repo -> pure Independent
+  -- a tree link with no path is a link to the repository itself, and so is
+  -- one whose path is the rest of its branch's name, which its check tells
+  LinkTree repo _ path | not (T.null path) && checkCode check /= Just WholeRepository && isDelivered repo -> pure Independent
   -- the check of one closed unmerged passes where the report says so, and
   -- that of one merged after the day of the report passes too
   LinkPull repo _
