@@ -145,6 +145,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "cannot tell when the report links a docs site" $ do
       steps "Guide: https://docs.acme.io/quickstart" `shouldBe` CannotTell
+      signal SignalTestSteps (factsOf (reviewOf [] "Guide: https://docs.acme.io/quickstart" []) []){factsReadmes = Map.fromList [("acme/sdk", "An SDK for the ledger.")]} `shouldBe` CannotTell
       steps "The docs are published at https://acme.github.io/sdk/" `shouldBe` CannotTell
       steps "The docs are at https://acme.io/docs." `shouldBe` CannotTell
 
@@ -204,6 +205,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       versions "The docs are at https://acme.github.io/sdk/." `shouldBe` CannotTell
       versions "The docs are at https://acme.io/docs." `shouldBe` CannotTell
       versions "Compatibility: https://acme.github.io/sdk/compatibility" `shouldBe` CannotTell
+      versionsWithReadme "A Rust SDK for the ledger." "The docs are at https://docs.acme.io." `shouldBe` CannotTell
 
     it "cannot tell when one README was read and another could not be read" $
       signal SignalVersionsStated (factsOf (reviewOf [] "The SDK is delivered." [guessed]) []){factsReadmes = Map.fromList [("acme/cli", "A CLI for the ledger.")], factsUnreadReadmes = ["acme/sdk"]} `shouldBe` CannotTell
@@ -242,9 +244,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       versions "The script builds the DAR with Daml SDK 3.4.11 and needs Node.js 22+."
         `shouldBe` Yes "versions (Daml SDK 3.4.11)"
 
-    it "names the first three toolchain versions of a report that states more" $
+    it "names the first three versions of a report that states more" $ do
       versions "The dpm component runs on Node 20, Node 22, Node 24 and Go 1.22."
         `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node 20, Node 22 and Node 24."
+      versions "Runs on Daml SDK 3.4.9, Canton 3.5.7, Splice 0.5.1 and dpm 1.0.2."
+        `shouldBe` Yes "versions (Daml SDK 3.4.9, Canton 3.5.7 and Splice 0.5.1)"
 
     it "takes a site of the network's own for no docs that can hold the versions, though it may hold the steps" $ do
       versions "Built on https://docs.digitalasset.com/build/3.4/index.html."
