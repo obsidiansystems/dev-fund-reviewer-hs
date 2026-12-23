@@ -12,11 +12,11 @@ import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 spec :: Spec
 spec = describe "decideCi" $ do
   it "names eight of the completed runs and says how many more there are" $
-    checkDetail (decideCi Map.empty sdk (CheckRuns [run ("job " <> T.pack (show n)) "success" | n <- [1 .. 10 :: Int]] 10))
-      `shouldSatisfy` T.isSuffixOf "job 7 (success) and job 8 (success) and 2 more."
+    checkDetail (decideCi Map.empty sdk (CheckRuns (passed 10) 10))
+      `shouldSatisfy` T.isSuffixOf "job 7 (success), job 8 (success) and 2 more."
 
   it "names all of eight completed runs and says of no more" $
-    checkDetail (decideCi Map.empty sdk (CheckRuns [run ("job " <> T.pack (show n)) "success" | n <- [1 .. 8 :: Int]] 8))
+    checkDetail (decideCi Map.empty sdk (CheckRuns (passed 8) 8))
       `shouldSatisfy` T.isSuffixOf "job 7 (success) and job 8 (success)."
 
   it "passes a commit whose runs were all read when one succeeded and none failed" $
@@ -25,20 +25,20 @@ spec = describe "decideCi" $ do
 
   it "says how many of the completed runs did not pass, naming each once" $
     checkDetail (decideCi Map.empty sdk (CheckRuns [run "build" "failure", run "build" "failure", run "lint" "success"] 3))
-      `shouldBe` "The project's own CI at 0123456789ab has 2 of 3 check runs not passing: build (failure)."
+      `shouldBe` "The project's own CI at 0123456789ab has 2 of 3 completed check runs not passing: build (failure)."
 
   it "names four of the runs that did not pass and counts the names it leaves out, as one name can stand for several runs" $
     checkDetail (decideCi Map.empty sdk (CheckRuns [run "build" "failure", run "build" "failure", run "lint" "failure", run "test" "failure", run "docs" "failure", run "deploy" "failure"] 6))
-      `shouldBe` "The project's own CI at 0123456789ab has 6 of 6 check runs not passing: build (failure), lint (failure), test (failure) and docs (failure) and 1 more name."
+      `shouldBe` "The project's own CI at 0123456789ab has 6 of 6 completed check runs not passing: build (failure), lint (failure), test (failure), docs (failure) and 1 more name."
 
   it "does not pass a commit with more runs than GitHub's answer holds, and says how many were not read" $ do
-    let ci = decideCi Map.empty sdk (CheckRuns [run ("job " <> T.pack (show n)) "success" | n <- [1 .. 100 :: Int]] 120)
+    let ci = decideCi Map.empty sdk (CheckRuns (passed 100) 120)
     checkStatus ci `shouldBe` Unverified
     checkDetail ci `shouldSatisfy` T.isInfixOf "has 100 completed check runs (20 more not read): job 1 (success)"
 
   it "reads GitHub's answer, a run with no conclusion yet too, and fails a commit with a failed run also when others were not read" $
     fmap (answer . decideCi Map.empty sdk) (eitherDecode "{\"total_count\": 120, \"check_runs\": [{\"name\": \"build\", \"conclusion\": \"failure\"}, {\"name\": \"lint\", \"conclusion\": \"success\"}, {\"name\": \"docs\", \"conclusion\": null}]}")
-      `shouldBe` Right (Fail, "The project's own CI at 0123456789ab has 1 of 2 check runs not passing (117 more not read): build (failure).")
+      `shouldBe` Right (Fail, "The project's own CI at 0123456789ab has 1 of 2 completed check runs not passing (117 more not read): build (failure).")
 
   it "leaves a commit with no run that succeeded or no completed run unverified, and says how many were not read, if any" $
     map (answer . decideCi Map.empty sdk) [CheckRuns [run "deploy" "skipped"] 1, CheckRuns [run "deploy" "skipped"] 3, CheckRuns [CheckRun{ciRunName = "build", ciRunConclusion = Nothing}] 4, CheckRuns [] 0]
@@ -50,4 +50,5 @@ spec = describe "decideCi" $ do
   where
     sdk = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
     run name conclusion = CheckRun{ciRunName = name, ciRunConclusion = Just conclusion}
+    passed count = [run ("job " <> T.pack (show n)) "success" | n <- [1 .. count :: Int]]
     answer ci = (checkStatus ci, checkDetail ci)

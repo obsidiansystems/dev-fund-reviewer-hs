@@ -82,7 +82,9 @@ decideCi rules target runs =
     sha = targetSha target
     short = T.take 12 sha
     subject = repo <> " CI at " <> short
+    projectCi = "project's own CI at " <> short
     completed = mapMaybe withConclusion (ciRuns runs)
+    completedRuns = plural (length completed) "completed check run"
     failures = filter ((`notElem` allowed) . snd) completed
     allowed = ["success", "skipped", "neutral"]
     successes = [run | (run, conclusion) <- completed, conclusion == "success"]
@@ -93,30 +95,30 @@ decideCi rules target runs =
       | otherwise = Pass
     detail
       | not (null failures) =
-          "The project's own CI at "
-            <> short
+          "The "
+            <> projectCi
             <> " has "
             <> T.pack (show (length failures))
             <> " of "
-            <> plural (length completed) "check run"
+            <> completedRuns
             <> " not passing"
             <> notRead
             <> ": "
             <> failedNames
       | null completed =
-          "the project's own CI at " <> short <> " has no completed check run" <> notRead
+          "the " <> projectCi <> " has no completed check run" <> notRead
       | null successes =
-          "The project's own CI at "
-            <> short
+          "The "
+            <> projectCi
             <> " has no check run that passed"
             <> notRead
             <> ": "
             <> described completed
       | otherwise =
-          "the project's own CI at "
-            <> short
+          "the "
+            <> projectCi
             <> " has "
-            <> plural (length completed) "completed check run"
+            <> completedRuns
             <> notRead
             <> ": "
             <> described completed

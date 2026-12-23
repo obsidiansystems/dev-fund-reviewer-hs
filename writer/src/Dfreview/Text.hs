@@ -105,9 +105,7 @@ sentenceList = \case
 -- | Names as one sentence lists them: the first @n@, and the rest counted
 -- in the words given for their number.
 upTo :: Int -> (Int -> Text) -> [Text] -> Text
-upTo n counted names
-  | left > 0 = sentenceList (take n names) <> " and " <> counted left
-  | otherwise = sentenceList names
+upTo n counted names = sentenceList (take n names <> [counted left | left > 0])
   where
     left = length names - n
 
