@@ -73,10 +73,14 @@ setVerdictTool inRunsPass =
         Right verdict ->
           case runsRefusal (factsChecks (agentFacts state)) (agentClaims state) (agentVerdicts state) verdict of
             Just why | inRunsPass -> (state, refusal why)
-            _ -> case checkVerdict (criteriaOf state) (agentClaims state) verdict of
+            _ -> case checkInPass state verdict of
               Left why -> (state, refusal why)
               Right () -> (setVerdict verdict{verdictRefutation = Nothing} state, accepted)
     )
+
+-- | The verdict rules, on the criteria, the runs and the claims of a pass.
+checkInPass :: AgentState -> ItemVerdict -> Either Text ()
+checkInPass state = checkVerdict (criteriaOf state) (factsRuns (agentFacts state)) (agentClaims state)
 
 criteriaOf :: AgentState -> [Criterion]
 criteriaOf state = specCriteria (contextSpec (factsContext (agentFacts state)))
@@ -110,7 +114,7 @@ reviseVerdictTool =
         Right verdict
           | not (Map.member (verdictItem verdict) (agentVerdicts state)) ->
               (state, failure ("no verdict for " <> verdictItem verdict <> " to revise"))
-          | otherwise -> case checkVerdict (criteriaOf state) (agentClaims state) verdict of
+          | otherwise -> case checkInPass state verdict of
               Left refused -> (state, refusal refused)
               Right () -> (reviseVerdict (verdictItem verdict) (textField input "why") verdict state, accepted)
     )

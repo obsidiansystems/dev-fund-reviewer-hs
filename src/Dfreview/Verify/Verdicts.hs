@@ -1,6 +1,7 @@
 -- | The rules a verdict must pass before it is posted, and the rules for
 -- the wording of its sentence. Code looks at the standing of every claim
--- the verdict cites and decides whether those claims support it.
+-- the verdict cites, and at the record of a run whose outcome it cites,
+-- and decides whether those claims support it.
 module Dfreview.Verify.Verdicts (checkVerdict, checkSentence) where
 
 import Data.List (find)
@@ -9,27 +10,40 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), Standing (..), VerifiedClaim (..), isRunLimit)
 import Dfreview.Types.Milestone (Criterion (..))
+import Dfreview.Types.Sandbox (RunRecord (..))
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..))
 import Dfreview.Verify.Wording (checkSentence)
 
 -- | Whether the claims a verdict cites support it, or why not. The answer
 -- names the first rule that fails and tells the model what to do instead.
-checkVerdict :: [Criterion] -> Map Text VerifiedClaim -> ItemVerdict -> Either Text ()
-checkVerdict criteria accepted verdict
+checkVerdict :: [Criterion] -> [RunRecord] -> Map Text VerifiedClaim -> ItemVerdict -> Either Text ()
+checkVerdict criteria runs accepted verdict
   | not (any ((== verdictItem verdict) . criterionId) criteria) = Left ("no criterion " <> verdictItem verdict)
   | null (verdictClaims verdict) = Left "a verdict needs at least one claim: cite the claims that show what you say"
   | not (null missing) = Left ("not claims code accepted: " <> T.intercalate ", " missing)
   | otherwise = case verdictVerdict verdict of
       Met -> checkMet cited >> checkRest verdict cited
       CannotVerify
-        | not (any unverifiable cited) -> Left "Can't verify needs a NOT_VERIFIABLE claim saying why"
+        | not (any (isJust . reasonOf) cited) -> Left "Can't verify needs a NOT_VERIFIABLE claim saying why"
         | otherwise -> checkRest verdict cited
       _ -> checkRest verdict cited
   where
-    cited = [claim | ident <- verdictClaims verdict, Just claim <- [Map.lookup ident accepted]]
+    cited = [asCited runs claim | ident <- verdictClaims verdict, Just claim <- [Map.lookup ident accepted]]
     missing = [ident | ident <- verdictClaims verdict, Map.notMember ident accepted]
+
+-- | A claim as the rules take it. The outcome of a run that could show
+-- nothing of the delivery is something the review could not verify.
+asCited :: [RunRecord] -> VerifiedClaim -> VerifiedClaim
+asCited runs claim = case recordStatus <$> citedRun runs claim of
+  Just Unverified -> claim{claimStanding = Unverifiable}
+  _ -> claim
+
+-- | The record of the run whose outcome a claim cites, if it cites one.
+citedRun :: [RunRecord] -> VerifiedClaim -> Maybe RunRecord
+citedRun runs claim = find ((== claimInput claim) . RunResult . recordId) runs
 
 -- | The rules every verdict passes, whatever it is: the reasons, the
 -- heads-up rules, and the wording.
@@ -51,10 +65,10 @@ checkMet cited
 
 -- | Two reasons need a second claim that backs them up: a usage claim
 -- needs the report line that states it, and a LocalNet failure needs the
--- run that failed. A step the review could not run is never a reason for
--- Partly met or Not met, since that is the review's limit, not the
--- delivery's. Neither may rest on NOT_VERIFIABLE claims alone, which
--- have no location.
+-- run that failed. A step the review could not run, or a run that could
+-- show nothing, is never a reason for Partly met or Not met, since that
+-- is the review's limit, not the delivery's. Neither may rest on
+-- NOT_VERIFIABLE claims alone, which have no location.
 checkReasons :: ItemVerdict -> [VerifiedClaim] -> Either Text ()
 checkReasons verdict cited
   | any ((== Just UsageOrAffiliation) . reasonOf) cited && not (any isReportText cited) =
@@ -67,7 +81,7 @@ checkReasons verdict cited
       Left "Partly met and Not met need a claim with a location, and a NOT_VERIFIABLE claim has none. Cite where the shortfall can be read, or give the item Can't verify"
   | otherwise = Right ()
   where
-    limit = find (\claim -> maybe False isRunLimit (reasonOf claim)) cited
+    limit = find (\claim -> maybe (unverifiable claim) isRunLimit (reasonOf claim)) cited
 
 -- | A heads-up says what the review checked and found. It never says that
 -- something could not be checked, and it never just repeats the task.
