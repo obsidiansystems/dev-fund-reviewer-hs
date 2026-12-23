@@ -82,9 +82,8 @@ data ChecksOutput = ChecksOutput
 collectChecks :: ChecksInput -> IO ChecksOutput
 collectChecks input = do
   rules <- loadRules (ciRoot input)
-  delivered <- forM (ciRepos input) (deliveredOf rules input)
-  let targets = [t | (t, _) <- delivered, not (T.null (targetSha t))]
-      msRefChecks = map snd delivered
+  (delivered, msRefChecks) <- unzip <$> forM (ciRepos input) (deliveredOf rules input)
+  let (unresolved, targets) = partition (T.null . targetSha) delivered
   workspace <- openWorkspace (ciHttp input) (ciDir input </> "workspace") targets
   let context =
         Context
@@ -103,7 +102,7 @@ collectChecks input = do
           , inputContext = context
           , inputWorkspace = workspace
           , inputGrantees = ciGrantees input
-          , inputUnresolved = [targetRepo t | (t, _) <- delivered, T.null (targetSha t)]
+          , inputUnresolved = map targetRepo unresolved
           }
   ioChecks <- readChecks checkInput
   let allChecks =
