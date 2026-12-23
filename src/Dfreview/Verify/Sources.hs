@@ -17,6 +17,7 @@ import Control.Monad (filterM)
 import Data.Aeson (FromJSON (..), Value, eitherDecodeStrict', withObject, (.!=), (.:), (.:?))
 import Data.ByteString qualified as BS
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, mapMaybe)
@@ -218,28 +219,30 @@ scanAnswer http base path
 -- @dfreview-sandbox@, which keeps only the logs the sandbox job could
 -- fetch with that sha256.
 keptLogs :: FilePath -> [RunRecord] -> IO [Text]
-keptLogs runFolder runs = filterM (fmap isJust . logAnswer runFolder runs) (map logName (mapMaybe recordLog runs))
+keptLogs runFolder runs = map logName <$> filterM (fmap isJust . signedLog runFolder) (mapMaybe recordLog runs)
 
 -- | The bytes of a run's log, when a run record names that log and the
 -- file has the sha256 the host signed for it.
 logAnswer :: FilePath -> [RunRecord] -> Text -> IO (Maybe Text)
-logAnswer runFolder runs name = case namedLogs of
-  [] -> pure Nothing
-  logFile : _ -> do
-    let fileName = T.unpack name
-        path = runFolder </> "logs" </> fileName
-    if takeFileName fileName /= fileName || fileName `elem` [".", ".."]
-      then pure Nothing
-      else do
-        present <- doesFileExist path
-        if not present
-          then pure Nothing
-          else do
-            outcome <- try (BS.readFile path) :: IO (Either IOException BS.ByteString)
-            pure $ case outcome of
-              Left (_ :: IOException) -> Nothing
-              Right bytes
-                | sha256Hex bytes == logSha256 logFile -> Just (TE.decodeUtf8Lenient bytes)
-                | otherwise -> Nothing
+logAnswer runFolder runs name =
+  maybe (pure Nothing) (signedLog runFolder) (find ((== name) . logName) (mapMaybe recordLog runs))
+
+-- | The bytes of a log in the run folder, when the file has the sha256 the
+-- host signed for it.
+signedLog :: FilePath -> LogFile -> IO (Maybe Text)
+signedLog runFolder logFile
+  | takeFileName fileName /= fileName || fileName `elem` [".", ".."] = pure Nothing
+  | otherwise = do
+      present <- doesFileExist path
+      if not present
+        then pure Nothing
+        else do
+          outcome <- try (BS.readFile path) :: IO (Either IOException BS.ByteString)
+          pure $ case outcome of
+            Left (_ :: IOException) -> Nothing
+            Right bytes
+              | sha256Hex bytes == logSha256 logFile -> Just (TE.decodeUtf8Lenient bytes)
+              | otherwise -> Nothing
   where
-    namedLogs = filter ((== name) . logName) (mapMaybe recordLog runs)
+    fileName = T.unpack (logName logFile)
+    path = runFolder </> "logs" </> fileName
