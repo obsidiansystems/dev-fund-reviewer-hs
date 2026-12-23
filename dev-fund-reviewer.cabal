@@ -365,6 +365,7 @@ test-suite spec
     Dfreview.GitHubSpec
     Dfreview.GranteesSpec
     Dfreview.Host.Admin.CheckSpec
+    Dfreview.Host.Admin.DownloadSpec
     Dfreview.Host.Admin.EgressSpec
     Dfreview.Host.Admin.IptablesSpec
     Dfreview.Host.Admin.LocalnetPullSpec
@@ -375,6 +376,7 @@ test-suite spec
     Dfreview.Host.Queue.StoreSpec
     Dfreview.Host.QueueSpec
     Dfreview.Host.TestKeys
+    Dfreview.HttpSpec
     Dfreview.Job.ChecksSpec
     Dfreview.Job.ManifestSpec
     Dfreview.Job.RequirementsCollectionSpec

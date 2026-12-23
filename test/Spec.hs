@@ -49,6 +49,7 @@ import Dfreview.Gates.VoteSpec qualified
 import Dfreview.GitHubSpec qualified
 import Dfreview.GranteesSpec qualified
 import Dfreview.Host.Admin.CheckSpec qualified
+import Dfreview.Host.Admin.DownloadSpec qualified
 import Dfreview.Host.Admin.EgressSpec qualified
 import Dfreview.Host.Admin.IptablesSpec qualified
 import Dfreview.Host.Admin.LocalnetPullSpec qualified
@@ -58,6 +59,7 @@ import Dfreview.Host.OidcSpec qualified
 import Dfreview.Host.PlanSpec qualified
 import Dfreview.Host.Queue.StoreSpec qualified
 import Dfreview.Host.QueueSpec qualified
+import Dfreview.HttpSpec qualified
 import Dfreview.Job.ChecksSpec qualified
 import Dfreview.Job.ManifestSpec qualified
 import Dfreview.Job.RequirementsCollectionSpec qualified
@@ -163,6 +165,7 @@ main = hspec $ do
   Dfreview.GitHubSpec.spec
   Dfreview.GranteesSpec.spec
   Dfreview.Host.Admin.CheckSpec.spec
+  Dfreview.Host.Admin.DownloadSpec.spec
   Dfreview.Host.Admin.EgressSpec.spec
   Dfreview.Host.Admin.IptablesSpec.spec
   Dfreview.Host.Admin.LocalnetPullSpec.spec
@@ -172,6 +175,7 @@ main = hspec $ do
   Dfreview.Host.PlanSpec.spec
   Dfreview.Host.Queue.StoreSpec.spec
   Dfreview.Host.QueueSpec.spec
+  Dfreview.HttpSpec.spec
   Dfreview.Job.ChecksSpec.spec
   Dfreview.Job.ManifestSpec.spec
   Dfreview.Job.RequirementsCollectionSpec.spec

@@ -11,7 +11,7 @@ import Data.ByteString.Lazy (ByteString)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.GitHub (GhError, GraphqlAnswer (..), describeError, graphqlWaits, readAnswer, retrying)
+import Dfreview.GitHub (GhError, GitHub (..), GraphqlAnswer (..), describeError, ghGet, graphqlWaits, readAnswer, retrying)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec
 
@@ -99,6 +99,13 @@ spec = do
       graphqlWaits "{ viewer { login } }" `shouldBe` [2, 4, 8, 16]
       graphqlWaits "\n  { viewer { login } }" `shouldBe` [2, 4, 8, 16]
       graphqlWaits "\n  mutation { updateProjectV2ItemFieldValue }" `shouldBe` []
+
+  describe "ghGet" $
+    it "says of a read that could not be made the reason alone, not the request" $ do
+      -- this client has no TLS, so the read fails before anything is sent
+      manager <- Client.newManager Client.defaultManagerSettings
+      answer <- ghGet GitHub{gitHubManager = manager, gitHubToken = Nothing} "repos/acme/widget"
+      wordsOf answer `shouldBe` Just "the read from GitHub failed: TlsNotSupported"
 
   describe "readAnswer" $ do
     it "names a refused request by its status and GitHub's message" $
