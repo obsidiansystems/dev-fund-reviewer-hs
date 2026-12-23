@@ -2,7 +2,7 @@
 -- write may carry a Met on its own; the team's report, their repositories
 -- and the threads they can write are their word, and any other page is
 -- just a page.
-module Dfreview.Verify.Trust (trustOfUrl, repoOwner, FileRef (..), fileRef, holdsRef) where
+module Dfreview.Verify.Trust (trustOfUrl, repoOwner, FileRef (..), fileRef, holdsRef, nameNow) where
 
 import Data.Aeson (Key, withObject, (.:))
 import Data.Aeson.Types (parseMaybe)
@@ -140,6 +140,11 @@ onDefaultBranch sources repo sha = askGitHub sources "default_branch" ("repos/" 
     holds branch = do
       status <- askGitHub sources "status" ("repos/" <> repo <> "/compare/" <> branch <> "..." <> sha <> "?per_page=1&page=2")
       pure (status == Just "identical" || status == Just "behind")
+
+-- | The name a repository has now, when GitHub could be asked: its API
+-- answers a repository that moved at its old name.
+nameNow :: Sources -> Text -> IO (Maybe Text)
+nameNow sources repo = askGitHub sources "full_name" ("repos/" <> repo)
 
 -- | The text in a field of what GitHub's API answers to a path, or
 -- 'Nothing' when the answer could not be read or has no such text.

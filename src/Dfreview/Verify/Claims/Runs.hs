@@ -20,7 +20,7 @@ import Dfreview.Types.Milestone (Target (..), contextRepos, contextTargets)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), networkWords, runText)
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
-import Dfreview.Verify.Trust (repoOwner)
+import Dfreview.Verify.Trust (nameNow, repoOwner)
 
 -- | What a run ended with: its exit, its test counts and the network it had.
 verifyRunResult :: Sources -> Facts -> ClaimInput -> Text -> IO (Either Text VerifiedClaim)
@@ -160,13 +160,14 @@ countedCheck check = maybe False (\tests -> countedTests tests > 0 && testsFaile
 -- path with its home page shows only that the host is up, so that host is
 -- no third party's for a link check. A link that opened as a page on the web
 -- rests as well on the page at the address that answered after redirects.
+-- GitHub's API answers a repository that moved at its old name, so a file, a
+-- release or a merged pull request that the API answered for rests as well on
+-- the account the repository is in now.
 checkTrust :: Sources -> Facts -> Check -> IO Trust
 checkTrust sources facts check
   | checkRule check == "MS-RUN" = pure Harness
   | checkRule check `elem` ["MS-DELIVERY", "MS-CLAIM", "MS-CI"] = pure Grantee
-  | checkRule check == "MS-EVIDENCE"
-  , not (offPage (classifyLink cited)) =
-      pageTrust sources linkFacts cited (fromMaybe cited (checkUrl check))
+  | checkRule check == "MS-EVIDENCE" = linkTrust (classifyLink cited)
   | otherwise = pure Independent
   where
     -- a link check's subject is the address the report cites
@@ -174,16 +175,29 @@ checkTrust sources facts check
     linkFacts = facts{factsThirdParties = parties{thirdPartyHosts = filter (`notElem` thirdPartyEveryPath parties) (thirdPartyHosts parties)}}
     parties = factsThirdParties facts
     isDelivered repo = isJust (targetOf facts repo)
-    offPage = \case
-      LinkBlob repo _ _ -> isDelivered repo
+    linkTrust = \case
+      LinkBlob repo _ _
+        | isDelivered repo -> pure Independent
+        | otherwise -> pageIn repo
       -- a tree link with no path is a link to the repository itself
-      LinkTree repo _ path -> not (T.null path) && isDelivered repo
-      -- the team can write in an account that holds delivered code
-      LinkPull repo _ ->
-        checkStatus check == Pass
-          && repoOwner repo `elem` thirdPartyOwners parties
-          && repoOwner repo `notElem` map repoOwner (contextRepos (factsContext facts))
-      _ -> False
+      LinkTree repo _ path | not (T.null path) && isDelivered repo -> pure Independent
+      LinkPull repo _ | checkStatus check == Pass && known repo -> knownNow repo
+      LinkRelease repo _ -> pageIn repo
+      _ -> page
+    page = pageTrust sources linkFacts cited (fromMaybe cited (checkUrl check))
+    pageIn repo = do
+      trust <- page
+      if trust == Independent then knownNow repo else pure trust
+    -- a known third party's repository; the team can write in an account
+    -- that holds delivered code
+    known repo =
+      owner `elem` thirdPartyOwners parties
+        && owner `notElem` map repoOwner (contextRepos (factsContext facts))
+      where
+        owner = repoOwner repo
+    knownNow repo = do
+      now <- nameNow sources repo
+      pure (if maybe False known now then Independent else Web)
 
 statusWord :: Status -> Text
 statusWord = \case

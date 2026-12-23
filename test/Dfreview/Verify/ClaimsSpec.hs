@@ -522,6 +522,21 @@ spec = do
       claim <- checkClaim (linkCheck Pass "https://github.com/acme/widget/pull/7")
       claimTrust claim `shouldBe` Grantee
       claimStanding claim `shouldBe` Stated
+    it "takes a release of the delivered repository as the team's word" $ do
+      claim <- checkClaim (linkCheck Pass "https://github.com/acme/widget/releases/tag/v1.0.0")
+      claimTrust claim `shouldBe` Grantee
+    it "is Observed for a file, a release or a merged pull request in a listed third party's repository that moved to another listed third party" $ do
+      forM_ pagesOfRepository $ \page -> do
+        claim <- checkClaimIn facts (linkCheck Pass ("https://github.com/thirdparty/tool/" <> page))
+        (page, claimStanding claim) `shouldBe` (page, Observed)
+    it "is Stated for a file, a release or a merged pull request in a listed third party's repository that moved to a listed third party that holds delivered code" $ do
+      forM_ pagesOfRepository $ \page -> do
+        claim <- checkClaimIn (alsoDelivering "steward/kit") (linkCheck Pass ("https://github.com/thirdparty/tool/" <> page))
+        (page, claimTrust claim, claimStanding claim) `shouldBe` (page, Web, Stated)
+    it "is Stated for a file, a release or a merged pull request in a listed third party's repository that moved to an owner who is not listed, or that GitHub does not answer for" $ do
+      forM_ [repo <> page | repo <- ["moved/", "down/"], page <- pagesOfRepository] $ \page -> do
+        claim <- checkClaim (linkCheck Pass ("https://github.com/thirdparty/" <> page))
+        (page, claimTrust claim, claimStanding claim) `shouldBe` (page, Web, Stated)
     it "is Observed for a link to a file of the delivered commit" $ do
       claim <- checkClaimIn facts deliveredFileCheck
       claimStanding claim `shouldBe` Observed
@@ -651,7 +666,9 @@ sources =
       _ -> []
     -- what GitHub's API answers about the listed third parties' repositories, by the path in lower case
     githubAnswers =
-      [ ("repos/thirdparty/project", object ["default_branch" .= ("trunk" :: Text)])
+      [ ("repos/thirdparty/project", repository "thirdparty/project")
+      , ("repos/thirdparty/tool", repository "steward/tool")
+      , ("repos/thirdparty/moved", repository "stranger/moved")
       , ("repos/thirdparty/project/git/ref/heads/main", refNamed "refs/heads/main")
       , ("repos/thirdparty/project/git/ref/heads/release/1.0", refNamed "refs/heads/release/1.0")
       , ("repos/thirdparty/project/git/ref/heads/renamed", refNamed "refs/heads/main")
@@ -662,6 +679,7 @@ sources =
       , (comparedWith aheadCommit, comparison "ahead")
       , (comparedWith forkCommit, comparison "diverged")
       ]
+    repository name = object ["full_name" .= (name :: Text), "default_branch" .= ("trunk" :: Text)]
     refNamed name = object ["ref" .= (name :: Text)]
     comparedWith commit = "repos/thirdparty/project/compare/trunk..." <> commit <> "?per_page=1&page=2"
     comparison status = object ["status" .= (status :: Text)]
@@ -689,6 +707,11 @@ tree = "https://github.com/acme/widget/tree/" <> sha
 listedFile :: Text -> Text
 listedFile ref = "https://github.com/thirdparty/project/blob/" <> ref <> "/docs/guide.md"
 
+-- | A file, a release and a pull request, by their addresses in a
+-- repository.
+pagesOfRepository :: [Text]
+pagesOfRepository = ["blob/HEAD/docs/guide.md", "releases/tag/v1.0", "pull/12"]
+
 -- | Commits of that repository: the head of its default branch, one behind
 -- the head, one ahead of it and one apart from it.
 headCommit, mergedCommit, aheadCommit, forkCommit :: Text
@@ -703,7 +726,7 @@ facts =
     { factsContext = reviewContext
     , factsChecks = [filesCheck, ciCheck, failingCheck]
     , factsRuns = [passingRun, failingRun]
-    , factsThirdParties = ThirdParties ["thirdparty"] ["example.org"] []
+    , factsThirdParties = ThirdParties ["thirdparty", "steward"] ["example.org"] []
     }
 
 -- | The facts of a review with no delivery report, so with no time of one.
