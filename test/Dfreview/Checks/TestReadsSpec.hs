@@ -54,12 +54,26 @@ skippingSpec = do
   it "reads a Go test that looks a name up, a Python mark over several lines and a TypeScript test that runs on a condition, and neither Go's TestMain nor a Python or a Go file that is no test" $
     map (uncurry skippingTests) [("ledger_test.go", "func TestMain(m *testing.M) {\n\tif os.Getenv(\"LEDGER_URL\") == \"\" {\n\t\treturn\n\t}\n\tos.Exit(m.Run())\n}\n\nfunc TestParty(t *testing.T) {\n\tif _, ok := os.LookupEnv(\"LEDGER_PARTY\"); !ok {\n\t\tt.SkipNow()\n\t}\n}\n"), ("test_ledger.py", "@pytest.mark.skipif(\n    os.environ.get(\"LEDGER_URL\") is None,\n    reason=\"no ledger\",\n)\ndef test_ledger():\n    assert read()\n"), ("test/ledger.test.ts", "it.runIf(process.env.LEDGER_URL)(\"reads the ledger\", async () => {\n  expect(await read()).toBe(true);\n});\n"), ("src/ledger.py", pythonSuite), ("ledger.go", goSuite)]
       `shouldBe` [[Skip "LEDGER_PARTY" "ledger_test.go" 9 "TestParty"], [Skip "LEDGER_URL" "test_ledger.py" 2 "test_ledger"], [Skip "LEDGER_URL" "test/ledger.test.ts" 1 "reads the ledger"], [], []]
+  it "reads a Rust test with a comment under its attribute and its body opened on a line of its own, and a Python test that closes a list before it skips" $
+    map (uncurry skippingTests) [("tests/live.rs", "#[test]\n// needs a ledger\nfn reads_the_ledger()\n{\n    let Ok(url) = env::var(\"LEDGER_URL\") else { return };\n    assert!(read(&url));\n}\n"), ("tests/test_ledger.py", "def test_ledger():\n    urls = [\n        os.environ.get(\"LEDGER_URL\"),\n    ]\n    if not urls[0]:\n        pytest.skip(\"no ledger\")\n")]
+      `shouldBe` [[Skip "LEDGER_URL" "tests/live.rs" 5 "reads_the_ledger"], [Skip "LEDGER_URL" "tests/test_ledger.py" 3 "test_ledger"]]
   it "reads a test on one line and one with a blank line before it returns, and no function whose only attribute marks no test" $
     map (uncurry skippingTests) [("tests/live.rs", "#[test]\nfn pays() { if env::var(\"LEDGER_URL\").is_err() { return; } }\n\n#[allow(dead_code)]\nfn token() {\n    if env::var(\"LEDGER_TOKEN\").is_err() {\n        return;\n    }\n}\n"), ("ledger_test.go", "func TestLedger(t *testing.T) {\n\turl := os.Getenv(\"LEDGER_URL\")\n\n\tif url == \"\" {\n\t\treturn\n\t}\n}\n")]
       `shouldBe` [[Skip "LEDGER_URL" "tests/live.rs" 2 "pays"], [Skip "LEDGER_URL" "ledger_test.go" 2 "TestLedger"]]
+  it "reads a test inside a Rust module, and each test of a describe block by its own lines alone" $
+    map (uncurry skippingTests) [("src/ledger.rs", "#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn reads_the_ledger() {\n        let Ok(url) = env::var(\"LEDGER_URL\") else { return };\n        assert!(read(&url));\n    }\n}\n"), ("test/ledger.test.ts", "describe(\"ledger\", () => {\n  it(\"connects\", async () => {\n    await connect(process.env.LEDGER_URL);\n  });\n  it.skipIf(!process.env.LEDGER_TOKEN)(\"signs\", async () => {\n    await sign();\n  });\n});\n")]
+      `shouldBe` [[Skip "LEDGER_URL" "src/ledger.rs" 7 "reads_the_ledger"], [Skip "LEDGER_TOKEN" "test/ledger.test.ts" 5 "signs"]]
+  it "gives a read in a test inside another test to the inner one alone" $
+    skippingTests "test/ledger.test.ts" "test(\"ledger\", () => {\n  it(\"connects\", async () => {\n    if (!process.env.LEDGER_URL) return;\n  });\n});\n"
+      `shouldBe` [Skip "LEDGER_URL" "test/ledger.test.ts" 3 "connects"]
+  it "reads no file of another language" $
+    skippingTests "scripts/live.sh" scriptSuite `shouldBe` []
   it "leaves out a name a CI service sets" $
     skippingTests "tests/ci.rs" "#[test]\nfn skips_on_ci() {\n    if std::env::var(\"GITHUB_ACTIONS\").is_ok() {\n        return;\n    }\n}\n"
       `shouldBe` []
+  it "reads no function of a Go or a Python test file that is not named as a test" $
+    map (uncurry skippingTests) [("ledger_test.go", "func dial(t *testing.T) *Ledger {\n\turl := os.Getenv(\"LEDGER_URL\")\n\tif url == \"\" {\n\t\tt.Skip(\"no ledger\")\n\t}\n\treturn open(url)\n}\n"), ("tests/test_ledger.py", "def ledger_url():\n    if not os.getenv(\"LEDGER_URL\"):\n        return None\n    return os.environ[\"LEDGER_URL\"]\n")]
+      `shouldBe` [[], []]
   it "leaves out a name Node or Go reads by itself, and not a project's own name that starts as theirs do" $
     map (uncurry skippingTests) [("test/node.test.ts", "it(\"reads the node\", async () => {\n  if (process.env.NODE_ENV === \"production\") return;\n  if (!process.env.NODE_URL) return;\n});\n"), ("governance_test.go", "func TestVote(t *testing.T) {\n\tif os.Getenv(\"GOOS\") == \"windows\" {\n\t\tt.Skip(\"not on windows\")\n\t}\n\tif os.Getenv(\"GOVERNANCE_PARTY\") == \"\" {\n\t\tt.Skip(\"set GOVERNANCE_PARTY\")\n\t}\n}\n")]
       `shouldBe` [[Skip "NODE_URL" "test/node.test.ts" 3 "reads the node"], [Skip "GOVERNANCE_PARTY" "governance_test.go" 5 "TestVote"]]
