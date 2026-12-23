@@ -38,7 +38,7 @@ spec = do
         `shouldBe` [("@acme/cli", "1.0"), ("@acme/vue", "1.0")]
   describe "linkedReleases" $ do
     it "takes the release tags of the delivered repositories, and none of a library they use" $
-      linkedReleases ["acme/sdk"] "The release https://github.com/Acme/sdk/releases/tag/v1.0.0 is built on https://github.com/other/dep/releases/tag/v1.2.0 of a library."
+      linkedReleases ["acme/docs", "acme/sdk"] "The release https://github.com/Acme/sdk/releases/tag/v1.0.0 is built on https://github.com/other/dep/releases/tag/v1.2.0 of a library."
         `shouldBe` ["v1.0.0"]
     it "reads a tag with a scope as GitHub's address writes it, one before a comma or in a code span, and one from the address of a release's file" $
       linkedReleases ["acme/sdk"] "The releases https://github.com/acme/sdk/releases/tag/%40acme%2Fsdk%401.0.0, `http://www.GitHub.com/acme/sdk/releases/tag/v1.1.0` and https://github.com/acme/sdk/releases/download/v1.2.0/sdk.tgz."
