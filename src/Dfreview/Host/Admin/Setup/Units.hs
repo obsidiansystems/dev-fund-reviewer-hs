@@ -2,8 +2,9 @@
 -- units that restore the firewall after a reboot and run the reaper, and
 -- the @dfreview-host@ service with its settings and its signing key.
 --
--- Nothing here replaces a file that is already there. A unit, a settings
--- file or a key that exists may be the operator's own, so it is kept.
+-- The slice, the service's unit, its settings and its key may be the
+-- operator's own, so one that is already there is kept. The maintenance
+-- units are the bot's, and 'installUnits' writes them again each time.
 module Dfreview.Host.Admin.Setup.Units
   ( unitDir
   , maintenanceUnits

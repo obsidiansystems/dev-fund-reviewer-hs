@@ -40,10 +40,10 @@
         "outputTokens": 20000
       },
       "investigate": {
-        "turns": 60,
-        "toolCalls": 180,
-        "inputTokens": 10000000,
-        "outputTokens": 120000
+        "turns": 120,
+        "toolCalls": 360,
+        "inputTokens": 30000000,
+        "outputTokens": 200000
       },
       "runs": {
         "turns": 60,
@@ -52,10 +52,10 @@
         "outputTokens": 60000
       },
       "refute": {
-        "turns": 60,
-        "toolCalls": 180,
-        "inputTokens": 12000000,
-        "outputTokens": 60000
+        "turns": 100,
+        "toolCalls": 240,
+        "inputTokens": 20000000,
+        "outputTokens": 100000
       }
     },
     "comment": "usdPerReview is one budget shared by all the model passes of a review: each pass may spend only what the earlier passes left. A pass also stops as soon as it reaches any one of its own caps. The price of the model is in config/prices.json. A model that has no price there is never called."

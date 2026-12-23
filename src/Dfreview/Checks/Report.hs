@@ -5,10 +5,12 @@
 module Dfreview.Checks.Report
   ( -- * Is this a report?
     looksLikeReport
+  , commentLooksLikeReport
 
     -- * Which comments are the report
   , bodyIsReport
   , pickReport
+  , postedReport
   , laterComments
   , othersBefore
   , toReport
@@ -36,6 +38,16 @@ deliveryWordPattern =
 
 deliveryWord :: Text -> Bool
 deliveryWord = matches deliveryWordPattern
+
+deliveryHintPattern :: Regex
+deliveryHintPattern =
+  regexI "\\b(delivery|deliverables?|submission|submitting|evidences|complete|milestone\\s*\\d|releases?|published|acceptance criteria|documentation of|available (at|here))\\b"
+
+-- | A word that says a comment is about the delivery. It reads every word
+-- of 'deliveryWord', which an issue body needs, and more: the body may be
+-- the spec, which also speaks of deliverables, and a comment is not.
+deliveryHint :: Text -> Bool
+deliveryHint text = deliveryWord text || matches deliveryHintPattern text
 
 -- | A text a reader copies from the proposal or from someone else's
 -- comment, which says whose words it holds. Such a text is a reply, not a
@@ -102,19 +114,25 @@ editSince created changed
 linksOfReport :: ReportComment -> [Text]
 linksOfReport = map linkUrl . links . ownText . reportBody
 
--- | A comment that reads as a delivery report of the grantee: long enough
--- to be a report, in its own words, with a delivery word and a link, and
--- not a bot's.
+-- | Whether a comment reads as a delivery report, whoever wrote it: long
+-- enough to be a report, in its own words, about the delivery and with a
+-- link.
+commentLooksLikeReport :: Text -> Bool
+commentLooksLikeReport body =
+  not (quotesOther body)
+    && T.length own > 300
+    && deliveryHint own
+    && any (isWeb . linkUrl) (links own)
+  where
+    own = ownText body
+
+-- | A comment that reads as a delivery report of the grantee, and not a
+-- bot's.
 reportLikeComment :: (Text -> Bool) -> Comment -> Bool
 reportLikeComment isGrantee Comment{commentAuthor, commentBody} =
   not (isBotAuthor commentAuthor)
     && isGrantee (T.toLower commentAuthor)
-    && not (quotesOther commentBody)
-    && T.length own > 300
-    && deliveryWord own
-    && any (isWeb . linkUrl) (links own)
-  where
-    own = ownText commentBody
+    && commentLooksLikeReport commentBody
 
 -- | Whether the issue's body is the delivery report: its author is a
 -- grantee and it reads as a report.
@@ -130,6 +148,17 @@ pickReport :: (Text -> Bool) -> Maybe UTCTime -> Issue -> [Comment] -> [ReportCo
 pickReport isGrantee bodyEdited issue comments
   | bodyIsReport isGrantee issue = [issueToReport bodyEdited issue]
   | otherwise = sortOn reportCreatedAt . map toReport $ filter (reportLikeComment isGrantee) comments
+
+-- | Whether this login wrote a delivery report on the issue that the review
+-- would read if the login were in the grantee set: what a listed reviewer's
+-- @/verify \@login@ needs to link it to the grant. No bot did, since the
+-- grantee set never holds one.
+postedReport :: (Text -> Bool) -> Issue -> [Comment] -> Text -> Bool
+postedReport isGrantee issue comments login =
+  not (isBotAuthor login)
+    && account `elem` map reportAuthor (pickReport (\author -> author == account || isGrantee author) Nothing issue comments)
+  where
+    account = T.toLower login
 
 -- | The grantee's comments after the report: a change of plan the team
 -- says when the report no longer holds.

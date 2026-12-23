@@ -10,6 +10,8 @@ module Dfreview.Types.Check
   , Check (..)
   , RuleId
   , findingId
+  , foldedDetail
+  , findingDetail
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -103,3 +105,13 @@ findingId :: Check -> Text
 findingId c =
   T.take 6 . sha1Hex . TE.encodeUtf8 $
     T.intercalate "|" [checkRule c, checkSubject c, maybe "" (T.pack . show) (checkLine c)]
+
+-- | The most characters of a check's detail that a fold of the posted
+-- comment shows: it cuts a longer detail there.
+foldedDetail :: Int
+foldedDetail = 400
+
+-- | The most characters of a check's detail that a finding's line of the
+-- posted comment shows: it cuts a longer detail there.
+findingDetail :: Int
+findingDetail = 900

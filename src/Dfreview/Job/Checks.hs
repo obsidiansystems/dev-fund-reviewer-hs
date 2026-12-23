@@ -11,6 +11,7 @@ module Dfreview.Job.Checks
   , deliveryCheck
   , specChecks
   , atGuess
+  , resolvedTargets
   ) where
 
 import Control.Exception (SomeException, try)
@@ -84,9 +85,8 @@ data ChecksOutput = ChecksOutput
 collectChecks :: ChecksInput -> IO ChecksOutput
 collectChecks input = do
   rules <- loadRules (ciRoot input)
-  delivered <- forM (ciRepos input) (deliveredOf rules input)
-  let targets = [t | (t, _) <- delivered, not (T.null (targetSha t))]
-      msRefChecks = map snd delivered
+  (delivered, msRefChecks) <- unzip <$> forM (ciRepos input) (deliveredOf rules input)
+  let (targets, unresolved) = resolvedTargets delivered
   workspace <- openWorkspace (ciHttp input) (ciDir input </> "workspace") targets
   let context =
         Context
@@ -106,7 +106,7 @@ collectChecks input = do
           , inputContext = context
           , inputWorkspace = workspace
           , inputGrantees = ciGrantees input
-          , inputUnresolved = [targetRepo t | (t, _) <- delivered, T.null (targetSha t), not (targetGuessed t)]
+          , inputUnresolved = unresolved
           }
   ioChecks <- readChecks checkInput
   let allChecks =
@@ -123,6 +123,15 @@ collectChecks input = do
       , coChecks = map (atGuess targets) allChecks
       , coNotes = notes
       }
+
+-- | The delivered repositories whose delivered commit is known, which the
+-- checks read, and the names of the others ('inputUnresolved'): those of a
+-- citation that could not be looked up, and those with no commit before
+-- the report that could be read.
+resolvedTargets :: [Target] -> ([Target], [Text])
+resolvedTargets delivered = (targets, map targetRepo unresolved)
+  where
+    (unresolved, targets) = partition (T.null . targetSha) delivered
 
 -- | A delivered repository with the commit the review takes as delivered,
 -- and its MS-REF check. A repository whose commit could not be resolved
@@ -141,7 +150,7 @@ readChecks input =
       [ run "MS-EVIDENCE" "Links of the delivery report" (linkChecks input)
       , run "MS-FILES" "Files, license and CI" (fileChecks input)
       , run "MS-VERSION" "Package versions" (versionChecks input)
-      , run "MS-NAMES" "Settings the README names" (nameChecks input)
+      , run "MS-NAMES" "Settings the README and the report name" (nameChecks input)
       , run "MS-ONCHAIN" "Update IDs" (onChainChecks input)
       , run "AT-ATTEST" "Attestations and test logs" (attestationChecks input)
       ]

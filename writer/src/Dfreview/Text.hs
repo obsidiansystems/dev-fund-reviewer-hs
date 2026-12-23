@@ -1,10 +1,12 @@
 -- | Small helpers on text that several modules share.
 module Dfreview.Text
   ( linesOf
+  , firstLine
   , lineRange
   , numberLines
   , numberLinesFrom
   , cut
+  , firstWithin
   , plural
   , wasWere
   , code
@@ -15,6 +17,8 @@ module Dfreview.Text
   ) where
 
 import Control.Exception (SomeException, fromException)
+import Data.List (find)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, defaultTimeLocale, formatTime)
@@ -23,6 +27,10 @@ import Network.HTTP.Client qualified as Client
 -- | The lines of a text, whichever line ending it uses.
 linesOf :: Text -> [Text]
 linesOf = map (T.dropWhileEnd (== '\r')) . T.splitOn "\n"
+
+-- | The first line of a text, up to its first line feed or carriage return.
+firstLine :: Text -> Text
+firstLine = T.takeWhile (\c -> c /= '\n' && c /= '\r')
 
 -- | Lines @from@ to @to@ of a text, counted from 1, both included;
 -- 'Nothing' when the text does not have them.
@@ -53,6 +61,11 @@ cut :: Int -> Text -> Text
 cut n text
   | T.length text <= n = text
   | otherwise = T.take (n - 1) text <> "…"
+
+-- | The first of these texts with at most @n@ characters, or the last
+-- argument where none is that short.
+firstWithin :: Int -> [Text] -> Text -> Text
+firstWithin n texts short = fromMaybe short (find ((<= n) . T.length) texts)
 
 -- | @plural 1 "comment" == "1 comment"@, @plural 3 "comment" == "3 comments"@
 plural :: Int -> Text -> Text

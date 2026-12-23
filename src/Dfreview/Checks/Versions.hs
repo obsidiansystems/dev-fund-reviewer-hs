@@ -7,15 +7,15 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Input (CheckInput (..), reportText)
 import Dfreview.Config.Rules (check)
-import Dfreview.Markdown (Row (..), Table (..), ownText, tables)
+import Dfreview.Markdown (Row (..), Table (..), tables)
 import Dfreview.Regex (Regex, allCaptures, captures, matches, regex)
 import Dfreview.Registry (Published (..), versionHistory)
 import Dfreview.Text (day)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
 import Dfreview.Types.Claim (Ecosystem (..), ecosystemName)
-import Dfreview.Types.Milestone (Context (..), ReportComment (..), contextReportTime)
+import Dfreview.Types.Milestone (contextReportTime)
 
 -- | The package versions a text claims. A pair in backticks, such as
 -- @`name\@1.2.3`@, is read as an npm package, since that is npm's own way
@@ -180,7 +180,3 @@ registryUrl ecosystem name version = case ecosystem of
   Npm -> "https://www.npmjs.com/package/" <> name <> "/v/" <> version
   Crates -> "https://crates.io/crates/" <> name <> "/" <> version
   Pypi -> "https://pypi.org/project/" <> name <> "/" <> version
-
--- | The delivery report as the checks read it: the comments' own text.
-reportText :: Context -> Text
-reportText context = T.intercalate "\n\n" [ownText (reportBody comment) | comment <- contextDelivery context]
