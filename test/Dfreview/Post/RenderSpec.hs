@@ -516,6 +516,25 @@ spec = do
           "### Evidence check: no delivery report\n\nNo delivery report was found on this issue, so there is no evidence to check yet.\n"
       unread [] `shouldSatisfy` T.isInfixOf "**Delivery report.** none found. MS-DELIVERY, a tool rule"
 
+    it "says that what was delivered is not known and was not checked, with no count of findings, when there is no report or only one by an account not linked to the grant" $
+      forM_ [unread [], unread ["outsider"]] $ \unreadBody -> do
+        unreadBody `shouldSatisfy` T.isInfixOf " · Delivered: not known · Started by"
+        unreadBody `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks\n\nThe delivery was not checked, because no delivery report was read.\n"
+
+    it "says that no repository was identified, and counts no finding, when a report was read that links no code" $ do
+      let report = ReportComment{reportId = 5, reportAuthor = "grantee-one", reportCreatedAt = at, reportEditedAt = Nothing, reportUrl = "https://example.test/issues/12#issuecomment-5", reportBody = "Delivered."}
+          readWith found = renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = [report]}, checksChecks = found}} (rechecked verdicts)
+          page = check Map.empty "MS-EVIDENCE" Unverified "https://docs.example.org/guide" "the page answered 503"
+      readWith [page] `shouldSatisfy` T.isInfixOf " · Delivered: no repository was identified · Started by"
+      readWith [page] `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (0)\n\nNo findings.\n"
+      readWith [] `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (0)\n\nNo failed checks.\n"
+
+    it "counts and lists a failed check though no report was read" $ do
+      let failed = check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."
+          failedBody = renderComment (review Open verdicts){reviewChecks = (checks Open){checksChecks = [failed]}} (rechecked verdicts)
+      failedBody `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (1)\n"
+      failedBody `shouldSatisfy` T.isInfixOf "` The proposal lists none. MS-SPEC, a tool rule"
+
     it "shows a backquote in the detail of any check but the delivery check as text" $ do
       let named = map (\c -> c{checkRule = "MS-NAMES", checkSubject = "Settings", checkDetail = "The README tells users to set `TOKEN`"}) (deliveryCheck [] [])
           namedBody = renderComment (review Open verdicts){reviewChecks = (checks Open){checksChecks = named}} (rechecked verdicts)

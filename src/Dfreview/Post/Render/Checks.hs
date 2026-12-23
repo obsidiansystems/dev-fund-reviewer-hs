@@ -7,7 +7,7 @@ module Dfreview.Post.Render.Checks (findingsSection, checkGroup, checkWords) whe
 import Data.List (partition)
 import Data.Text (Text)
 import Dfreview.Post.Escape (plain, prose)
-import Dfreview.Post.Input (ReviewData (..))
+import Dfreview.Post.Input (ReviewData (..), reportRead)
 import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
@@ -21,7 +21,9 @@ severityWord = \case
   Minor -> "Minor"
   Info -> "Note"
 
--- | The section, as lines.
+-- | The section, as lines. With no report read and no failed check it says
+-- that the delivery was not checked, as a count of 0 would read as a clean
+-- result.
 findingsSection :: ReviewData -> [Text]
 findingsSection review = heading <> [""] <> failedLines <> folds
   where
@@ -29,8 +31,10 @@ findingsSection review = heading <> [""] <> failedLines <> folds
     failed = [c | c <- checks, checkStatus c == Fail]
     unverified = [c | c <- checks, checkStatus c == Unverified]
     passed = [c | c <- checks, checkStatus c == Pass]
-    heading = ["### " <> counted findingsTitle failed]
+    unchecked = null failed && not (reportRead review)
+    heading = ["### " <> (if unchecked then findingsTitle else counted findingsTitle failed)]
     failedLines
+      | unchecked = ["The delivery was not checked, because no delivery report was read.", ""]
       | null failed = [if null unverified then "No failed checks." else "No findings.", ""]
       | otherwise = concatMap group [Blocker, Major, Minor, Info] <> [""]
     group severity = case [c | c <- failed, checkSeverity c == severity] of

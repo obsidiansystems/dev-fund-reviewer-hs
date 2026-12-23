@@ -11,7 +11,7 @@ import Dfreview.Checks.Report (linksOfReport, unlinkedWords)
 import Dfreview.Checks.Repos (codeRepos, sameRepo)
 import Dfreview.Config (disclaimer)
 import Dfreview.Post.Escape (codeOf, plain)
-import Dfreview.Post.Input (ReviewData (..))
+import Dfreview.Post.Input (ReviewData (..), reportRead)
 import Dfreview.Text (code, cut, more, sentenceList, upTo)
 import Dfreview.Types.Artifacts (AssessArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Milestone (IssueRef (..), Spec (..), Target (..), contextDelivery, contextIssue, contextSpec, contextTargets, reportAuthors)
@@ -67,13 +67,14 @@ reportLine review
 
 -- | What was delivered: each delivered repository at its commit, in the
 -- header's words. A commit the report named by no version of its own is
--- marked as a guess.
+-- marked as a guess. With no report read, what was delivered is not known.
 deliveredLine :: ReviewData -> Text
 deliveredLine review = "Delivered: " <> listed
   where
     listed
-      | null targets = "no repository was identified"
-      | otherwise = T.intercalate ", " (map atCommit targets)
+      | not (null targets) = T.intercalate ", " (map atCommit targets)
+      | reportRead review = "no repository was identified"
+      | otherwise = "not known"
     targets = contextTargets (checksContext (reviewChecks review))
     atCommit target =
       codeOf (targetRepo target)
