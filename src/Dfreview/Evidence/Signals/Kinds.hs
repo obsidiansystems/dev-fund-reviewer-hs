@@ -246,7 +246,8 @@ onRequestPattern = regexI "\\bon request\\b|\\bupon request\\b"
 -- where the criteria ask for docs there alone ('docsInRepository').
 docsEntry :: Facts -> Answer
 docsEntry facts
-  | (url : _) <- hosted <> [url | docsInRepository facts, url <- inRepository] = Yes ("the docs entry point (" <> url <> ")")
+  | (url : _) <- hosted = entry url
+  | docsInRepository facts, (url : _) <- inRepository = entry url
   | (url : _) <- inRepository = No ("The report links docs only in the repository (" <> url <> "), not hosted docs.")
   | otherwise = No "No docs URL or index page is given."
   where
@@ -254,6 +255,7 @@ docsEntry facts
     hosted = filter ownDocs (allMatches docsSitePattern text <> allMatches docsPathPattern text)
     inRepository = [url | [url, repo] <- hits repositoryDocsPattern text, delivered repo] <> allMatches indexPagePattern text
     delivered repo = any (sameRepo repo . targetRepo) (contextTargets (factsContext facts))
+    entry url = Yes ("the docs entry point (" <> url <> ")")
 
 -- | Whether the criteria ask for docs only in the repository: each one
 -- that names docs names the repository or a README too.
