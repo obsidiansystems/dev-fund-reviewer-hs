@@ -64,7 +64,7 @@ Every job that runs bot code first checks that `REVIEWER_SHA` is a full commit S
 | `classify` | none | `contents: read`, `issues: read` | no | no | no | `dfreview route` | a decision as job outputs |
 | `dispatch` | none | `actions: write` | no | no | no | no (`gh`, `jq`) | dispatches of `dfreview-review.yml` |
 | `ack` | `dfreview-write` | none | `issues: write` | no | no | the writer only | one reaction |
-| `start` | none | `contents: read`, `issues: read` | no | no | no | `dfreview start` | `start.json` |
+| `start` | none | `contents: read`, `issues: read`, `actions: read` | no | no | no | `dfreview start` | `start.json` |
 | `start-write` | `dfreview-write` | none | `issues: write` | no | no | the writer only | the status line and reaction from `start.json` |
 | `checks` | none | `contents: read`, `issues: read` | no | no | no | `dfreview collect` | `checks.json` |
 | `evidence`, `investigate`, `assess` | `dfreview-model` | read scopes | no | yes | no | `dfreview evidence` etc. | their artifacts |
@@ -97,17 +97,17 @@ From the outside in:
 
 **T2. A grantee runs up cost or uses up a milestone's runs.**
 - Mitigation: three charged runs per milestone issue per UTC day, report edits included, and thirty reviews per UTC day on all issues together (`config/limits.json`). The start of a review counts the reviews dispatched before it today from GitHub's list of the workflow's runs, and does not go on past the limit; when the list cannot be read, the limit is taken as reached. Each review has a 120-minute deadline and a USD 15 model cap. Only one review runs per issue at a time.
-- Where: `Trigger.Decision.admit`; `Trigger.History`, `Job.Start.withinDailyLimit`; `State`; `Agent.Budget`, `Agent.Loop.runPass`.
-- Left: every dispatched run counts against the daily limit, also one that its start then refused, so someone who can make the router dispatch runs can use the day's reviews up. The router dispatches only for the grantee set and listed reviewers. A measurement is not counted. No monthly limit stops a review (question 24).
+- Where: `Trigger.Decision.admit`; `Trigger.History`, `Job.Start.withinDailyLimits`; `State`; `Agent.Budget`, `Agent.Loop.runPass`.
+- Left: every dispatched run counts against the daily limit, also one that its start then refused, so someone who can make the router dispatch runs can use the day's reviews up. The router dispatches only for the grantee set and listed reviewers. A measurement counts too, but is not held to the limit. No monthly limit stops a review (question 24).
 
 **T3. The bot triggers itself or another workflow.**
 - Mitigation: events from bot accounts start nothing, in the `if:` of `classify` and again in `Trigger.decide`. The bot comment's first line is always the marker `<!-- dev-fund-reviewer -->`, so it never starts with a command another bot reads. The cc comment starts with "cc". The posting policy and the writer both check this.
 - Where: `Trigger.decide`; `State.withState`; `Post.Policy.checkPublish`; `Write.Check.checkComment`, `checkCc`.
 
 **T4. Someone forges or edits the bot's state.**
-- Mitigation: the state is read only from the oldest comment by the App's login that starts with the marker, and only when its line parses and names the issue.
-- Where: `State.findBotComment`, `State.readState`.
-- Left: people with write access can edit the bot comment and keep the line valid, for example to reset the run count. They can already start uncharged manual runs. Unlike the prototype, the start does not rebuild the run count from the run history when the state cannot be used.
+- Mitigation: the state is read only from the oldest comment by the App's login that starts with the marker, and only when its line parses and names the issue. When the state cannot be used, the start rebuilds the issue's run count from the run history; when that cannot be read either, no review starts.
+- Where: `State.findBotComment`, `State.readState`; `Trigger.History.rebuiltState`, `Job.Start.withinDailyLimits`.
+- Left: people with write access can edit the bot comment and keep the line valid, or delete the comment, for example to reset the run count. They can already start uncharged manual runs. A rebuilt state holds only the runs: a listed reviewer has to link accounts again, the daily pass can review an unchanged report once more, and the bot can tag the same people again.
 
 **T5. Text from an event reaches a shell.**
 - Mitigation: event text reaches scripts only through environment variables, never through a `${{ }}` expression in a `run:` script. The review workflow checks every input's shape before using it (issue and comment ids are numbers, the cutoff is an ISO time, the starter is a GitHub login), and takes the trigger and starter from the inputs only when `github-actions[bot]` dispatched the run.
@@ -155,7 +155,7 @@ From the outside in:
 - Left: injected text can still make the bot miss something, pick a true but weak fact, or word a reason within the rules so that it misleads. The wording check is a list of words and phrases. It reads full-width and accented letters as plain ones and refuses a sentence with a letter of another alphabet, so a look-alike letter does not hide a word; a digit in place of a letter ("appr0ve") still does. The wording check can also refuse a plain sentence that has the shape of an order, such as one that quotes a merge commit's subject, and the model then words it another way.
 
 **T14. A grantee makes weak evidence look strong.**
-- Mitigation: every claim records whose word its source is (`Independent`, `Harness`, `Grantee`, `Web`) and what it can support (`Observed`, `Failed`, `Stated`, `Unverifiable`). The report, pages the team controls and lines a test prints are the grantee's word, and only an `Observed` fact can support Met. A delivered commit must be shown, by a time GitHub records, to predate the report; otherwise facts read at that commit are `Stated`. A tag with no release is `Stated` as well: GitHub's list of tags gives no time for it. A run supports Met only when it passed with at least one counted test, or when it was a build and the build passed.
+- Mitigation: every claim records whose word its source is (`Independent`, `Harness`, `Grantee`, `Web`) and what it can support (`Observed`, `Failed`, `Stated`, `Unverifiable`). The report, pages the team controls and lines a test prints are the grantee's word, and only an `Observed` fact can support Met. A delivered commit must be shown, by a time GitHub records, to predate the report; otherwise facts read at that commit are `Stated`. A delivered repository's tag with no release is `Stated` as well: GitHub's list of tags gives no time for it. A run supports Met only when it passed with at least one counted test, or when it was a build and the build passed.
 - Where: `Types.Claim`; `Verify.Claims.*`; `Checks.Delivered` (`targetBeforeReport`); `Verify.Claims.Runs`.
 - Left: test counts are read from the log, which the team's code writes, so a suite that prints a passing summary looks like a passing run.
 
@@ -185,9 +185,9 @@ From the outside in:
 - Left: the quality of verdicts, which the held-out evaluation and the reviewers' `/wrong` marks measure.
 
 **T20. The bot's own teams bias the measurement or Milestone 3.**
-- Mitigation: a `/wrong` mark counts only when a listed reviewer outside both teams and outside the grant makes it. Measurement runs post nothing and never write to the board. The exclusion ledger keeps held-out issues out of the draw, and `dfreview eval guard`, run in CI, fails when a held-out number appears in the prompts, knowledge, criteria or config. The grader records their own verdict before seeing the bot's.
-- Where: `Marks.summarize`; `Eval.Ledger`, `Eval.Draw`, `Eval.Guard`; `Eval.Sheet`; `.github/workflows/ci.yml`.
-- Left: the guard sees numbers only. A lesson from a held-out issue that is written down without its number is covered by a rule in `eval/METHOD.md` instead.
+- Mitigation: a `/wrong` mark counts only when a listed reviewer outside both teams and outside the grant makes it. Measurement runs post nothing and never write to the board. The exclusion ledger keeps held-out issues out of the draw, and `dfreview eval guard`, run in CI, fails when a held-out number appears in the prompts, knowledge, criteria or config. The grader records their own verdict before seeing the bot's. The Milestone 1 measurement counts neither team's milestones nor a run that names nobody or whose starter the Fund's lists make staff of either team, except this grant's own review.
+- Where: `Marks.summarize`; `Eval.Ledger`, `Eval.Draw`, `Eval.Guard`; `Eval.Sheet`; `Eval.Composition`; `.github/workflows/ci.yml`.
+- Left: the guard sees numbers only. A lesson from a held-out issue that is written down without its number is covered by a rule in `eval/METHOD.md` instead. A local run's starter is the `--actor` it names, and a team member whom the Fund's lists leave out is not seen as staff.
 
 ### The test host
 

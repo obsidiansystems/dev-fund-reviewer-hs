@@ -130,6 +130,8 @@ Privacy limits: Canton keeps transaction details private. Scan serves data from 
 
 ## 11. Review checklist for a delivery
 
+Steps 1 and 2 are for a person: `read_page` does not open another issue, pull request or discussion of the Fund.
+
 1. Load the proposal as merged plus every later PR editing its file. Use the latest criteria, deadlines and CC amounts.
 2. Find all milestone issues for the grant (auto and manual titles) and read the full threads, including reviewer comments, staff comments and `git-vote` tables.
 3. Map each acceptance criterion to evidence you can open: a repo, tag, package registry entry or public ledger data. A milestone written as adoption needs adoption evidence, not an artifact. Mark private ledger claims as not publicly verifiable.

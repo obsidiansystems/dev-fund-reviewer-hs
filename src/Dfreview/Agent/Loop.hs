@@ -35,6 +35,7 @@ import Dfreview.Agent.Pass
 import Dfreview.Agent.Wire
 import Dfreview.Config.Limits (PassCaps (..))
 import Dfreview.Config.Prices (Usage (..), costUsd)
+import Dfreview.Text (failureLine)
 
 -- | A pass under way.
 data Running s = Running
@@ -189,7 +190,7 @@ runPass model budget pass state0 = do
           -- a tool that throws changes nothing, and the model is told what failed
           outcome <- try (toolRun tool before (callInput call))
           let (after, value) = case outcome of
-                Left (err :: SomeException) -> (before, failure ("tool failed: " <> T.pack (takeWhile (/= '\n') (show err))))
+                Left (err :: SomeException) -> (before, failure ("tool failed: " <> failureLine err))
                 Right changed -> changed
               finishing = not (passFinished pass before) && passFinished pass after
           pure

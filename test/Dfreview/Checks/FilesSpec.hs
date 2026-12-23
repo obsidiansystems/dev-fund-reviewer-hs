@@ -4,7 +4,7 @@ module Dfreview.Checks.FilesSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Dfreview.Checks.Files (licenseChecks, pathChecks)
-import Dfreview.Checks.Paths (candidatePaths, licenseFile, pathInFiles)
+import Dfreview.Checks.Paths (candidatePaths, exactPathInFiles, licenseFile, pathInFiles)
 import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Milestone (Target (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -36,6 +36,10 @@ spec = do
       pathInFiles ["notdocs/guide.md"] "docs" `shouldBe` False
     it "does not match a path that is only a suffix of a name" $
       pathInFiles ["services/a/notsrc/Main.hs"] "src/Main.hs" `shouldBe` False
+  describe "exactPathInFiles" $
+    it "holds a file or a folder at the whole path a link names, not at its tail" $
+      map (exactPathInFiles ["services/a/src/Main.hs", "README.md"]) ["README.md", "services/a", "src/Main.hs", "service"]
+        `shouldBe` [True, True, False, False]
   describe "licenseFile" $ do
     it "finds a root license file with any extension" $
       licenseFile ["LICENSE", "src/Main.hs", "COPYING.LESSER"] `shouldBe` Just "LICENSE"
