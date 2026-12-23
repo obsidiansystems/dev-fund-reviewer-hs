@@ -99,7 +99,7 @@ nodeWordPattern = regexI ("\\b(" <> nodeWords <> ")\\b")
 
 -- | The words for a network the steps can run on, or for a node of one.
 nodeWords :: Text
-nodeWords = "localnet|cn-quickstart|devnet|testnet|mainnet|sandbox|participants?|validators?"
+nodeWords = "local ?net|cn-quickstart|devnet|testnet|mainnet|sandbox|participants?|validators?"
 
 -- | A run's output, pasted in the report.
 runOutputPattern :: Regex

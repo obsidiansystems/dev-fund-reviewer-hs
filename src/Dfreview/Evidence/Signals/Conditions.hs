@@ -173,7 +173,7 @@ reproduciblePattern =
 networkPattern :: Regex
 networkPattern =
   regexI
-    ( "\\b(localnet|devnet|testnet|mainnet|cn-quickstart|(?:canton|daml|dpm) sandbox|on-?ledger"
+    ( "\\b(local ?net|devnet|testnet|mainnet|cn-quickstart|(?:canton|daml|dpm) sandbox|on-?ledger"
         <> "|ledger api|between parties|(?:across|multiple|two|several) participants|end[- ]to[- ]end|e2e|"
         <> ledgerStep
         <> ")\\b"

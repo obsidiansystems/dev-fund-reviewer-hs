@@ -234,7 +234,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "does not hold for a network named only where other teams use the work" $ do
       filter namesNetwork ["At least 5 Featured Apps use the SDK in production on MainNet.", "At least 3 Featured Apps in production on MainNet.", "Three teams already use the SDK in production on MainNet.", "Three apps/teams run the SDK on MainNet.", "Other teams run the SDK on MainNet."]
         `shouldBe` []
-      filter (not . namesNetwork) ["Deploy 2 validators on TestNet running the bridge.", "Two sample dApps run on DevNet.", "The dashboard and other apps run on MainNet.", "Three teams use the SDK, and the bridge settles transfers on DevNet.", "Three teams use the SDK and the bridge is live on DevNet.", "Three teams use the SDK on MainNet. The bridge runs on DevNet.", "The indexer is used in production by our own dashboard on MainNet."]
+      filter (not . namesNetwork) ["The flow runs on a Canton Local Net.", "Deploy 2 validators on TestNet running the bridge.", "Two sample dApps run on DevNet.", "The dashboard and other apps run on MainNet.", "Three teams use the SDK, and the bridge settles transfers on DevNet.", "Three teams use the SDK and the bridge is live on DevNet.", "Three teams use the SDK on MainNet. The bridge runs on DevNet.", "The indexer is used in production by our own dashboard on MainNet."]
         `shouldBe` []
       holds CondCriteriaNameNetwork ["At least 5 Featured Apps use the SDK.", "The bridge settles a transfer on DevNet."] `shouldBe` True
 
@@ -258,7 +258,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "takes a CI run that its own words, its heading or a later comment's own words tie to the node, and no other" $ do
       let run = "https://github.com/acme/kit/actions/runs/7"
           followed report later = signal SignalNodeSteps (factsOf (reviewOf [] report []){contextLater = [commentOf 2 later]} [])
-      filter ((/= Yes "a CI run for the steps that need a node") . nodeSteps) ["The live suite: " <> run, "The e2e tests: " <> run, "## LocalNet\n\nAll green: " <> run]
+      filter ((/= Yes "a CI run for the steps that need a node") . nodeSteps) ["The live suite: " <> run, "The e2e tests: " <> run, "## LocalNet\n\nAll green: " <> run, "## Local Net\n\nAll green: " <> run]
         `shouldBe` []
       filter (isYes . nodeSteps) ["## LocalNet\n\nBring it up.\n\n## Unit tests\n\nAll green: " <> run, "- LocalNet: `make e2e`\n- Unit tests: " <> run, "> The live suite: " <> run, "All green: https://github.com/acme/localnet-kit/actions/runs/7", "All green: Https://github.com/acme/localnet-kit/actions/runs/7", "Bring up LocalNet.\n## Unit tests\nAll green: " <> run, "Bring up LocalNet:\n```\nmake up\n```\nUnit tests: " <> run]
         `shouldBe` []

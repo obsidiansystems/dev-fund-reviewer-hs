@@ -71,7 +71,7 @@ kindPattern = \case
       )
   Node ->
     regexI
-      ( "\\b(localnet|sandbox|devnet|testnet|mainnet|validators?|participants?|ledger api"
+      ( "\\b(local ?net|sandbox|devnet|testnet|mainnet|validators?|participants?|ledger api"
           <> "|on-?ledger|on-?chain|end[- ]to[- ]end|e2e|canton coin|parties|"
           <> ledgerStep
           <> ")\\b"
