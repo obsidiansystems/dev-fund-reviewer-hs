@@ -4,7 +4,7 @@ Milestone 1 of the proposal says: "The Security SIG has reviewed the workflow." 
 
 FTP wrote the threat model of the prototype. This one follows its structure and its numbering of attack paths (T1 to T30), checked against the Haskell code. Where this version does less than the prototype did, the path says so.
 
-**Nothing here has run against real systems yet.** The GitHub App, its environments, the Fund's installation of the workflows and Obsidian's test host are not set up, and the sandbox has not run under Docker and gVisor. Where this page describes them, it describes what the code and templates do. `TODO.md` lists what is known to be missing.
+**Nothing here has run in the Fund's repository or on Obsidian's test host yet.** The GitHub App, its environments, the Fund's installation of the workflows and Obsidian's test host are not set up. In a test repository the review workflow has run in the mode `measure`, which skips the jobs that write, and a test host on a test machine has run its builds and tests in the sandbox, without a LocalNet. Where this page describes the rest, it describes what the code and templates do. `TODO.md` lists what is known to be missing.
 
 ## In short
 
