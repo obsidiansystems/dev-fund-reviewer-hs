@@ -418,6 +418,7 @@ test-suite spec
     Dfreview.Trigger.PayloadSpec
     Dfreview.Trigger.RedecideSpec
     Dfreview.Trigger.StatusSpec
+    Dfreview.Trigger.TestWho
     Dfreview.TriggerSpec
     Dfreview.Types.FindingsSpec
     Dfreview.Verify.Claims.CommonSpec
