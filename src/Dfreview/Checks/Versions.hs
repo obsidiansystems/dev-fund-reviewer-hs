@@ -2,7 +2,17 @@
 -- scoped npm versions the milestone promises. A version has to exist on its
 -- registry and to have been published by the day of the report; a version
 -- published later is a minor finding.
-module Dfreview.Checks.Versions (claimedPackages, linkedReleases, listedPackages, neverPublished, promisedPackages, promisedVerdict, unclaimedPromises, versionChecks) where
+module Dfreview.Checks.Versions
+  ( PackageVersion (..)
+  , claimedPackages
+  , listedPackages
+  , neverPublished
+  , promisedPackages
+  , unclaimedPromises
+  , linkedReleases
+  , promisedVerdict
+  , versionChecks
+  ) where
 
 import Data.Char (isDigit)
 import Data.Containers.ListUtils (nubOrd)
@@ -25,6 +35,15 @@ import Dfreview.Types.Claim (Ecosystem (..), ecosystemName)
 import Dfreview.Types.Milestone (Context (..), Criterion (..), ReportComment (..), Spec (..), Target (..), contextReportTime)
 import Text.Read (readMaybe)
 
+-- | One version of a package on its registry, as the report claims it or
+-- the milestone promises it.
+data PackageVersion = PackageVersion
+  { packageEcosystem :: Ecosystem
+  , packageName :: Text
+  , packageVersion :: Text
+  }
+  deriving stock (Eq, Ord, Show)
+
 -- | The package versions a text claims. A pair in backticks, such as
 -- @`name\@1.2.3`@, is read as an npm package, since that is npm's own way
 -- of writing one, and so is a scoped package in a table cell with a
@@ -37,17 +56,17 @@ import Text.Read (readMaybe)
 -- libraries are published to npm (0.4.0):", when all the scoped packages
 -- in backticks there share one scope; a paragraph runs to the next blank
 -- line, so it holds the list written right under such a sentence.
-claimedPackages :: Text -> [(Ecosystem, Text, Text)]
+claimedPackages :: Text -> [PackageVersion]
 claimedPackages text =
   nubOrd (linked Npm backtickClaim <> inTables <> listedPackages text <> linked Npm npmClaim <> concatMap lineCrates (T.lines text) <> linked Pypi pypiClaim)
   where
     linked ecosystem pattern =
-      [ (ecosystem, clean name, clean version)
+      [ PackageVersion ecosystem (clean name) (clean version)
       | (name : versions) <- allCaptures pattern text
       , Just version <- [find (not . T.null) versions]
       ]
     inTables =
-      [ (Npm, clean name, clean version)
+      [ PackageVersion Npm (clean name) (clean version)
       | table <- tables text
       , row <- tableRows table
       , (name, next) <- zip (rowCells row) (drop 1 (rowCells row))
@@ -55,7 +74,7 @@ claimedPackages text =
       , Just (version : _) <- [captures cellVersion next]
       ]
     lineCrates line =
-      [ (Crates, clean name, clean version)
+      [ PackageVersion Crates (clean name) (clean version)
       | (name : own : _) <- allCaptures crateClaim line
       , let version = if T.null own then afterCrates line else own
       , not (T.null version)
@@ -64,9 +83,9 @@ claimedPackages text =
 -- | The scoped packages in backticks that take the one version their
 -- paragraph writes right after npm, as 'claimedPackages' reads them. A
 -- line of spaces ends a paragraph, as an empty line does.
-listedPackages :: Text -> [(Ecosystem, Text, Text)]
+listedPackages :: Text -> [PackageVersion]
 listedPackages text =
-  [ (Npm, clean name, version)
+  [ PackageVersion Npm (clean name) version
   | paragraph <- T.splitOn "\n\n" (T.unlines (map T.stripEnd (T.lines text)))
   , [version] <- [nubOrd [found | (found : _) <- allCaptures npmVersion paragraph]]
   , let names = [name | (_, name) <- codeSpans paragraph, matches scopedPackage name]
@@ -135,10 +154,10 @@ pypiClaim =
 -- | The npm packages the milestone promises at a version: a scoped name
 -- and a version right after it, in a criterion that names npm. A name with
 -- no scope is left out, as a criterion's text has lost its backticks.
-promisedPackages :: [Criterion] -> [(Text, Text)]
+promisedPackages :: [Criterion] -> [PackageVersion]
 promisedPackages criteria =
   nubOrd
-    [ (name, version)
+    [ PackageVersion Npm name version
     | text <- map criterionText criteria
     , matches npmWord text
     , (name : version : _) <- allCaptures promisedPackage text
@@ -175,11 +194,13 @@ tagVersion = regex "^[@/-]v?\\d"
 -- version, at or after it and out by the day of the report, meets it; so
 -- may a linked release on GitHub, which leaves the check unverified,
 -- unless its tag names another scoped package.
-promisedVerdict :: Rules -> UTCTime -> [Text] -> (Text, Text) -> Either Text [Published] -> Check
-promisedVerdict rules reportAt released (name, version) = \case
-  Left why -> promised Unverified (registryUnread Npm name why)
+promisedVerdict :: Rules -> UTCTime -> [Text] -> PackageVersion -> Either Text [Published] -> Check
+promisedVerdict rules reportAt released package = \case
+  Left why -> promised Unverified (registryUnread package why)
   Right published -> verdict published
   where
+    name = packageName package
+    version = packageVersion package
     named = "npm " <> name <> " " <> version
     promised status detail = (check rules "MS-VERSION" status ("promised " <> named) detail){checkUrl = Just (npmPage name <> "?activeTab=versions")}
     unmet status rest = promised status ("The milestone promises " <> named <> rest)
@@ -219,10 +240,10 @@ isVersionChar c = isDigit c || c == '.'
 
 -- | The promised versions that no version the report claims stands for. An
 -- npm version of the same package that meets a promise stands for it.
-unclaimedPromises :: [(Ecosystem, Text, Text)] -> [(Text, Text)] -> [(Text, Text)]
-unclaimedPromises claimed promises = [(name, version) | (name, version) <- promises, not (any (standsFor name version) claimed)]
+unclaimedPromises :: [PackageVersion] -> [PackageVersion] -> [PackageVersion]
+unclaimedPromises claimed promises = [promise | promise <- promises, not (any (standsFor promise) claimed)]
   where
-    standsFor name version (ecosystem, name', version') = ecosystem == Npm && name' == name && meets version version'
+    standsFor promise claim = packageEcosystem claim == Npm && packageName claim == packageName promise && meets (packageVersion promise) (packageVersion claim)
 
 -- | One check per claimed version, at the day of the report, and one per
 -- version the milestone promises that no claimed version stands for.
@@ -240,77 +261,32 @@ versionChecks input = do
     claimed = claimedPackages report
     listed = listedPackages report
     released = linkedReleases (map targetRepo (contextTargets context)) report
-    promise reportAt (name, version) = promisedVerdict (inputRules input) reportAt released (name, version) <$> versionHistory (inputHttp input) Npm name
+    history package = versionHistory (inputHttp input) (packageEcosystem package) (packageName package)
+    promise reportAt package = promisedVerdict (inputRules input) reportAt released package <$> history package
     reportDay = day <$> reportedAt
-    one (ecosystem, name, version) = do
-      answer <- versionHistory (inputHttp input) ecosystem name
+    one claim = do
+      answer <- history claim
       pure $ case answer of
-        Left why -> unread ecosystem name version why
-        Right published -> decision ecosystem name version (lookupVersion version published)
-    decision ecosystem name version Nothing =
-      ( check
-          (inputRules input)
-          "MS-VERSION"
-          Fail
-          (label ecosystem name version)
-          (neverPublished listed (ecosystem, name, version))
-      )
-        { checkCode = Just Absent
-        , checkUrl = Just (registryUrl ecosystem name version)
-        }
-    decision ecosystem name version (Just found) =
+        Left why -> finding claim Unverified (registryUnread claim why)
+        Right published -> decision claim (lookupVersion (packageVersion claim) published)
+    decision claim Nothing = (finding claim Fail (neverPublished listed claim)){checkCode = Just Absent}
+    decision claim (Just found) =
       case reportDay of
-        Nothing ->
-          ( check
-              (inputRules input)
-              "MS-VERSION"
-              Unverified
-              (label ecosystem name version)
-              "the day of the delivery report is not known, so whether the version was out by then is not known"
-          )
-            { checkUrl = Just (registryUrl ecosystem name version)
-            }
+        Nothing -> finding claim Unverified "the day of the delivery report is not known, so whether the version was out by then is not known"
         Just dayOfReport
-          | day (publishedAt found) <= dayOfReport ->
-              ( check
-                  (inputRules input)
-                  "MS-VERSION"
-                  Pass
-                  (label ecosystem name version)
-                  (publishedInTime name found <> ".")
-              )
-                { checkUrl = Just (registryUrl ecosystem name version)
-                }
-          | otherwise ->
-              ( check
-                  (inputRules input)
-                  "MS-VERSION"
-                  Fail
-                  (label ecosystem name version)
-                  (label ecosystem name version <> " was published " <> day (publishedAt found) <> ", after the delivery report.")
-              )
-                { checkSeverity = Minor
-                , checkUrl = Just (registryUrl ecosystem name version)
-                }
-    unread ecosystem name version why =
-      ( check
-          (inputRules input)
-          "MS-VERSION"
-          Unverified
-          (label ecosystem name version)
-          (registryUnread ecosystem name why)
-      )
-        { checkUrl = Just (registryUrl ecosystem name version)
-        }
+          | day (publishedAt found) <= dayOfReport -> finding claim Pass (publishedInTime (packageName claim) found <> ".")
+          | otherwise -> (finding claim Fail (label claim <> " was published " <> day (publishedAt found) <> ", after the delivery report.")){checkSeverity = Minor}
+    -- the check of a claimed version, which links its page on the registry
+    finding claim status detail = (check (inputRules input) "MS-VERSION" status (label claim) detail){checkUrl = Just (registryUrl claim)}
 
 -- | The finding on a claimed version that was never published, given the
 -- npm packages the report lists with one version ('listedPackages'): the
 -- report gives that version for the packages it lists, or names the
 -- package at it.
-neverPublished :: [(Ecosystem, Text, Text)] -> (Ecosystem, Text, Text) -> Text
-neverPublished listed claim@(ecosystem, name, version)
-  | claim `elem` listed = "The delivery report gives " <> version <> " for the npm packages it lists, and " <> label ecosystem name version <> " was never published."
-  | otherwise = "The delivery report names " <> label ecosystem name version <> ", which was never published."
+neverPublished :: [PackageVersion] -> PackageVersion -> Text
+neverPublished listed claim
+  | claim `elem` listed = "The delivery report gives " <> packageVersion claim <> " for the npm packages it lists, and " <> label claim <> " was never published."
+  | otherwise = "The delivery report names " <> label claim <> ", which was never published."
 
 lookupVersion :: Text -> [Published] -> Maybe Published
 lookupVersion version published =
@@ -324,11 +300,13 @@ publishedInTime :: Text -> Published -> Text
 publishedInTime name found = name <> " " <> publishedVersion found <> " was published " <> day (publishedAt found) <> ", by the day of the delivery report"
 
 -- | Why the versions of a package are not known.
-registryUnread :: Ecosystem -> Text -> Text -> Text
-registryUnread ecosystem name why = "the " <> ecosystemName ecosystem <> " registry could not be read for " <> name <> ": " <> why
+registryUnread :: PackageVersion -> Text -> Text
+registryUnread package why = "the " <> ecosystemName (packageEcosystem package) <> " registry could not be read for " <> packageName package <> ": " <> why
 
-label :: Ecosystem -> Text -> Text -> Text
-label ecosystem name version = ecosystemLabel ecosystem <> " " <> name <> "@" <> version
+-- | A version of a package as a finding names it, such as
+-- @npm \@acme\/sdk\@1.0.0@.
+label :: PackageVersion -> Text
+label package = ecosystemLabel (packageEcosystem package) <> " " <> packageName package <> "@" <> packageVersion package
 
 ecosystemLabel :: Ecosystem -> Text
 ecosystemLabel = \case
@@ -340,8 +318,9 @@ ecosystemLabel = \case
 npmPage :: Text -> Text
 npmPage name = "https://www.npmjs.com/package/" <> name
 
-registryUrl :: Ecosystem -> Text -> Text -> Text
-registryUrl ecosystem name version = case ecosystem of
+-- | The address of a version's page on its registry.
+registryUrl :: PackageVersion -> Text
+registryUrl (PackageVersion ecosystem name version) = case ecosystem of
   Npm -> npmPage name <> "/v/" <> version
   Crates -> "https://crates.io/crates/" <> name <> "/" <> version
   Pypi -> "https://pypi.org/project/" <> name <> "/" <> version
