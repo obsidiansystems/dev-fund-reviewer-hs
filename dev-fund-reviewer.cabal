@@ -359,6 +359,7 @@ test-suite spec
     Dfreview.Evidence.KindsSpec
     Dfreview.Evidence.SignalsSpec
     Dfreview.FingerprintSpec
+    Dfreview.Gates.BoardSpec
     Dfreview.Gates.ChampionSpec
     Dfreview.Gates.ConfigSpec
     Dfreview.Gates.DepsSpec
@@ -366,6 +367,7 @@ test-suite spec
     Dfreview.GitHubSpec
     Dfreview.GranteesSpec
     Dfreview.Host.Admin.CheckSpec
+    Dfreview.Host.Admin.DownloadSpec
     Dfreview.Host.Admin.EgressSpec
     Dfreview.Host.Admin.IptablesSpec
     Dfreview.Host.Admin.LocalnetPullSpec
@@ -418,6 +420,7 @@ test-suite spec
     Dfreview.Spec.SectionsSpec
     Dfreview.Spec.SentencesSpec
     Dfreview.StateSpec
+    Dfreview.TextSpec
     Dfreview.Trigger.CommandsSpec
     Dfreview.Trigger.HistorySpec
     Dfreview.Trigger.PayloadSpec

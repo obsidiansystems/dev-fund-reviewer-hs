@@ -3,6 +3,7 @@
 -- the pass, and what the model is told when a call is not run.
 module Dfreview.Agent.LoopSpec (spec) where
 
+import Control.Exception (throwIO)
 import Data.Aeson (Key, Value (..), object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Foldable (toList)
@@ -15,6 +16,7 @@ import Dfreview.Agent.Pass
 import Dfreview.Agent.TestModel (answer, answerWith, ask, budget, caps, said, scripted, usage)
 import Dfreview.Agent.Wire (failure)
 import Dfreview.Config.Prices (Price (..))
+import Network.HTTP.Client qualified as Client
 import Test.Hspec
 
 spec :: Spec
@@ -144,6 +146,14 @@ spec = do
       _ <- runPass model (budget 10) countingPass start
       sent <- requests
       map (resultsIn . last . messagesOf) (drop 1 sent) `shouldBe` [[("t1", said (failure "no tool delete_everything in this pass"), True)]]
+
+    it "tells the model why a tool failed, of a failed request the reason alone" $ do
+      (model, requests) <- scripted [answer [ask "t1" "read"], answer [ask "t2" "finish"]]
+      let unanswered = Client.HttpExceptionRequest Client.defaultRequest Client.ResponseTimeout
+          failing tool = if toolName tool == "read" then tool{toolRun = \_ _ -> throwIO unanswered} else tool
+      _ <- runPass model (budget 10) countingPass{passTools = map failing (passTools countingPass)} start
+      sent <- requests
+      map (resultsIn . last . messagesOf) (drop 1 sent) `shouldBe` [[("t1", said (failure "tool failed: ResponseTimeout"), True)]]
 
     it "stops when the API declines, with the category it names" $ do
       let declined = object ["content" .= ([] :: [Value]), "stop_reason" .= ("refusal" :: Text), "stop_details" .= object ["category" .= ("cyber" :: Text)], "usage" .= usage]

@@ -28,6 +28,7 @@ import Dfreview.Gates.Facts (readBlockers, readIssueFor, readLinkedPr, readOpenP
 import Dfreview.Gates.Vote (voteGate)
 import Dfreview.Gates.Vote.Types (VoteFacts (..))
 import Dfreview.GitHub (Comment, GitHub, Issue (..), Pull (..), getPull)
+import Dfreview.Text (failureLine)
 import Dfreview.Types.Gate (GateResult (..), unknownGate)
 import Dfreview.Types.Milestone (Criterion (..), Proposal (..), ReportComment (..), Spec (..), reportTime)
 import Dfreview.Types.People (People)
@@ -70,7 +71,7 @@ readGateList root = do
     else do
       outcome <- try (TIO.readFile path)
       pure $ case outcome of
-        Left (err :: SomeException) -> Left (T.pack (takeWhile (/= '\n') (show err)))
+        Left (err :: SomeException) -> Left (failureLine err)
         Right text -> parseGateList text
 
 -- | Each entry with whether its id was already seen earlier in the list.
@@ -98,7 +99,7 @@ runEntry env (entry, repeated)
       outcome <- try (runGate env entry)
       pure $ case outcome of
         Left (err :: SomeException) ->
-          unknownGate ident title (T.pack (takeWhile (/= '\n') (show err)) <> ".")
+          unknownGate ident title (failureLine err <> ".")
         Right result -> result
   where
     ident = gateEntryId entry
