@@ -82,7 +82,6 @@ facts =
     , startFactsTagging = noTagging
     , startFactsAreas = ["area"]
     , startFactsBot = BotInfo "dev-fund-reviewer[bot]" "abc123" "0.3.0"
-    , startFactsRunUrl = Just "https://github.com/canton-foundation/canton-dev-fund/actions/runs/9"
     }
 
 -- | These facts, with this body in the bot comment.

@@ -37,7 +37,7 @@ spec = describe "Dfreview.Host.Admin.Iptables" $ do
 
     it "drops private ranges before it lets port 443 through" $ do
       let position rule = length (takeWhile (/= rule) rules)
-      position ["-i", "dfr-sbx-e", "-d", "10.0.0.0/8", "-j", "DROP"]
+      position ["-d", "10.0.0.0/8", "-i", "dfr-sbx-e", "-j", "DROP"]
         `shouldSatisfy` (< position ["-i", "dfr-sbx-e", "-p", "tcp", "-m", "tcp", "--dport", "443", "-j", "RETURN"])
 
     it "lets DNS through to the configured resolvers only" $ do
@@ -45,9 +45,10 @@ spec = describe "Dfreview.Host.Admin.Iptables" $ do
       length dns `shouldBe` 4
       dns `shouldSatisfy` all (\rule -> any (`elem` rule) ["1.1.1.1/32", "9.9.9.9/32"])
 
-    it "produces rules that iptables prints back the same way" $
+    it "produces rules that iptables prints back the same way" $ do
       -- `up` finds its own rules again by reading `iptables -S`
       chainRules "DOCKER-USER" (T.unlines [T.unwords ("-A" : "DOCKER-USER" : rule) | rule <- rules]) `shouldBe` rules
+      [rule | rule <- rules, "-d" `elem` rule] `shouldSatisfy` all ((== ["-d"]) . take 1)
 
   describe "rulesInPlace" $ do
     let wanted = egressRules ["1.1.1.1"]

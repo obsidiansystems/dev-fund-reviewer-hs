@@ -1,5 +1,6 @@
--- | What each read tool answers the model on canned sources, and which
--- pages the model may open with read_page.
+-- | What each read tool answers the model on canned sources, which pages
+-- the model may open with read_page, which of them a claim may quote, and
+-- which paths scan_request does not ask Scan for.
 module Dfreview.Agent.Tools.ReadSpec (spec) where
 
 import Control.Monad (forM_)
@@ -10,15 +11,20 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..), emptyState)
+import Dfreview.Agent.Tools.Decide (recordClaimTool)
 import Dfreview.Agent.Tools.Read (codeChecksTool, githubReleasesTool, listFilesTool, pageRefusal, readFileTool, readMilestoneTool, readPageTool, readReportTool, readRunLogTool, registryVersionsTool, scanRequestTool, searchCodeTool)
+import Dfreview.Agent.Wire (refusal)
 import Dfreview.Config (ThirdParties (..))
+import Dfreview.GitHub (newGitHub)
+import Dfreview.Http (newHttp)
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId)
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..))
-import Dfreview.Verify.Sources (Facts (..), Release (..), Sources (..))
+import Dfreview.Verify.Sources (Facts (..), Release (..), Sources (..), liveSources)
 import Dfreview.Workspace (Hit (..))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec hiding (Spec, context)
 import Test.Hspec qualified as H
 
@@ -163,6 +169,19 @@ spec = do
       call readFileTool [("repo", "acme/widget"), ("path", "src/main.rs"), ("start_line", "1"), ("end_line", "401")]
         `shouldReturn` object ["error" .= String "a read shows at most 400 lines: ask for a shorter range"]
 
+  describe "record_claim" $ do
+    it "refuses a quote from a page that read_page does not open, and asks the source for a page that it opens" $ do
+      let quoted seen url = recorded seen ("{\"type\":\"URL_TEXT\",\"url\":\"" <> url <> "\",\"quote\":\"Install with npm.\"}")
+          page = "https://docs.acme.example/x"
+          unread = refusal "the page could not be read: not found"
+      quoted [] page
+        `shouldReturn` refusal "a URL_TEXT claim quotes a page that read_page opens, and it does not open https://docs.acme.example/x: the address does not appear whole in the issue, the proposal, the delivery report or a page already read"
+      quoted [page] page `shouldReturn` unread
+      quoted [] "https://docs.acme.dev/guide" `shouldReturn` refusal "the quote is not on the page https://docs.acme.dev/guide"
+
+    it "asks for no page when the claim quotes none" $
+      recorded [] "{\"type\":\"RUN_RESULT\",\"run_id\":\"a9\"}" `shouldReturn` refusal "no run a9 in this review"
+
   describe "search_code" $ do
     it "gives the search an id and lists the lines that hold the words" $
       call searchCodeTool [("repo", "acme/widget"), ("words", "Widget::new")]
@@ -268,6 +287,15 @@ spec = do
       call scanRequestTool [("path", "/v0/gone")]
         `shouldReturn` object ["error" .= String "not found"]
 
+    it "refuses a path that could lead the request to another address, and one longer than 300 characters" $
+      withSystemTempDirectory "dfreview-read" $ \dir -> do
+        http <- newHttp 1000
+        gitHub <- newGitHub
+        live <- liveSources gitHub http dir facts
+        forM_ ["@elsewhere.example/", "/v0/" <> T.replicate 297 "a"] $ \path ->
+          callIn start{agentSources = live} scanRequestTool [("path", path)]
+            `shouldReturn` object ["error" .= ("a Scan path looks like /v1/... and does not step back up the tree: " <> path)]
+
   describe "read_run_log" $ do
     it "numbers the lines of a run's log" $
       call readRunLogTool [("run_id", "a1"), ("start_line", "1"), ("end_line", "")]
@@ -314,7 +342,7 @@ callIn state tool fields = snd <$> toolRun tool state (input fields)
 
 -- | What read_page answers for the guide when reading the page gives this.
 readGuide :: Either Text Text -> IO Value
-readGuide page = callIn start{agentSources = sources{sourcePage = \_ -> pure page}} readPageTool [("url", "https://docs.acme.dev/guide")]
+readGuide page = callIn start{agentSources = sources{sourcePage = \url -> pure ((,) url <$> page)}} readPageTool [("url", "https://docs.acme.dev/guide")]
 
 -- | Why the model may not open an address that a page already read gave.
 refusalOfSeen :: Text -> Maybe Text
@@ -327,6 +355,11 @@ input fields = object [key .= value | (key, value) <- fields]
 start :: AgentState
 start = emptyState sources facts False
 
+-- | What record_claim answers to a claim, when the pages already read
+-- gave these addresses.
+recorded :: [Text] -> Text -> IO Value
+recorded seen claim = callIn start{agentPageLinks = Set.fromList seen} recordClaimTool [("claim", claim)]
+
 -- | The review read the code of acme/widget and of no other repository.
 sources :: Sources
 sources =
@@ -335,8 +368,8 @@ sources =
     , sourceFile = \repo path -> pure (if (repo, path) == ("acme/widget", "src/main.rs") then Just "use widget::Widget;\n\nfn main() {\n    Widget::new().run();\n}\n" else Nothing)
     , sourceSearch = \repo words' -> pure [Hit{hitPath = "src/main.rs", hitLine = 4, hitText = "    Widget::new().run();"} | (repo, words') == ("acme/widget", "Widget::new")]
     , sourcePage = \url -> pure $ case url of
-        "https://docs.acme.dev/guide" -> Right "Install the widget with cargo.\nThen read https://docs.acme.dev/next."
-        "https://docs.acme.dev/next" -> Right "Run the widget."
+        "https://docs.acme.dev/guide" -> Right (url, "Install the widget with cargo.\nThen read https://docs.acme.dev/next.")
+        "https://docs.acme.dev/next" -> Right (url, "Run the widget.")
         _ -> Left "not found"
     , sourceVersions = \ecosystem name -> pure (Right [Published "0.1.0" published | (ecosystem, name) == (Crates, "widget")])
     , sourceReleases = \repo -> pure (if repo == "acme/widget" then Right [Release{releaseTag = "v0.1.0", releaseAt = Just published, releaseIsRelease = True}, Release{releaseTag = "nightly", releaseAt = Nothing, releaseIsRelease = False}] else Left "not found")
@@ -354,7 +387,7 @@ facts =
     { factsContext = milestone
     , factsChecks = [filesCheck]
     , factsRuns = [testRun]
-    , factsThirdParties = ThirdParties{thirdPartyOwners = [], thirdPartyHosts = []}
+    , factsThirdParties = ThirdParties{thirdPartyOwners = [], thirdPartyHosts = [], thirdPartyEveryPath = []}
     }
 
 -- | The facts of a review whose delivery report says this.

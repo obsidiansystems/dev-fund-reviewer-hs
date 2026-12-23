@@ -369,6 +369,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       holds CondAuditMilestone ["Prepare the contracts for the audit", "Publish the audit report"] `shouldBe` True
       holds CondAuditMilestone ["Prepare the audit report"] `shouldBe` False
 
+  describe "the signal that the promised package versions were published by the day of the report" $
+    it "names the promised version that was not published, beside a claimed one that was" $
+      signal SignalPackagePublished (factsOf (reviewOf [] "" []) [check mempty "MS-VERSION" Pass "npm @acme/sdk@0.9.0" "@acme/sdk 0.9.0 was published 2026-07-20, by the day of the delivery report.", check mempty "MS-VERSION" Fail "promised npm @acme/sdk 1.0" "The milestone promises npm @acme/sdk 1.0, but no such version has been published."])
+        `shouldBe` No "The milestone promises npm @acme/sdk 1.0, but no such version has been published."
+
   describe "the signal that the docs agree with the code" $
     it "gives the failed MS-NAMES check as the reason, not a passing one before it" $
       signal SignalDocsMatch (factsOf (reviewOf [] "" []) [check Map.empty "MS-NAMES" Pass "acme/sdk" "The README's settings are read by the code: LEDGER_URL in src/config.rs.", check Map.empty "MS-NAMES" Fail "acme/cli" "The README tells users to set LEDGER_TOKEN, which the delivered code does not name."])

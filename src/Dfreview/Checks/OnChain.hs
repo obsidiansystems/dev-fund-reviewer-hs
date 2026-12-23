@@ -1,7 +1,7 @@
 -- | MS-ONCHAIN: the update IDs the delivery report cites, looked up on the
 -- configured Canton Scan. A party ID ends in an update-shaped string but is
 -- not an update, so it is not looked up.
-module Dfreview.Checks.OnChain (updateIds, onChainChecks) where
+module Dfreview.Checks.OnChain (updateIds, onChainChecks, verdict, noScan) where
 
 import Data.List (nub)
 import Data.Set qualified as Set
@@ -11,6 +11,7 @@ import Dfreview.Checks.Input (CheckInput (..), reportText)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Http (Response (..), httpGet)
 import Dfreview.Regex (Regex, allCaptures, allMatches, regex)
+import Dfreview.Text (plural)
 import Dfreview.Types.Check (Check (..), Status (..))
 import System.Environment (lookupEnv)
 
@@ -38,11 +39,15 @@ onChainChecks input = do
       configured <- lookupEnv "DFREVIEW_SCAN_URL"
       case configured of
         Nothing -> pure [noScan (inputRules input) (length ids)]
-        Just base -> lookUp input (trimSlash (T.pack base)) (take 20 ids)
+        Just base -> lookUp input (trimSlash (T.pack base)) ids
+
+-- | The most update IDs of one report that are looked up.
+lookedUpAtMost :: Int
+lookedUpAtMost = 20
 
 lookUp :: CheckInput -> Text -> [Text] -> IO [Check]
 lookUp input base ids = do
-  outcomes <- mapM (lookUpOne input base) ids
+  outcomes <- mapM (lookUpOne input base) (take lookedUpAtMost ids)
   let missing = [ident | (ident, Missing) <- outcomes]
       unreadIds = [ident | (ident, Unread) <- outcomes]
   pure [verdict (inputRules input) (length ids) missing unreadIds]
@@ -61,8 +66,11 @@ lookUpOne input base ident = do
       | responseStatus response >= 200 && responseStatus response < 300 = Present
       | otherwise = Unread
 
+-- | The check of the update IDs a report cites, from how many it cites and
+-- which of those looked up the Scan does not have or could not be read for.
+-- It passes only when all were looked up.
 verdict :: Rules -> Int -> [Text] -> [Text] -> Check
-verdict rules total missing unreadIds
+verdict rules cited missing unreadIds
   | not (null missing) =
       check
         rules
@@ -70,7 +78,7 @@ verdict rules total missing unreadIds
         Fail
         "Update IDs"
         ( "The configured Scan does not have "
-            <> showCount (length missing) total
+            <> countOf missing
             <> " that the delivery report cites: "
             <> T.intercalate ", " missing
             <> "."
@@ -81,22 +89,28 @@ verdict rules total missing unreadIds
         "MS-ONCHAIN"
         Unverified
         "Update IDs"
-        (showCount (length unreadIds) total <> " that the delivery report cites could not be read from the configured Scan.")
+        (countOf unreadIds <> " that the delivery report cites could not be read from the configured Scan.")
+  | onlySome =
+      check
+        rules
+        "MS-ONCHAIN"
+        Unverified
+        "Update IDs"
+        ("The configured Scan has " <> lookedUp <> " that the delivery report cites, and only these were looked up.")
   | otherwise =
       check
         rules
         "MS-ONCHAIN"
         Pass
         "Update IDs"
-        ("The configured Scan has the " <> pluralOf total <> " that the delivery report cites.")
+        ("The configured Scan has " <> lookedUp <> " that the delivery report cites.")
+  where
+    onlySome = cited > lookedUpAtMost
+    lookedUp = (if onlySome then "the first " <> T.pack (show lookedUpAtMost) <> " of the " else "the ") <> plural cited "update ID"
+    countOf ids = T.pack (show (length ids)) <> " of " <> lookedUp
 
-showCount :: Int -> Int -> Text
-showCount count total =
-  T.pack (show count) <> " of the " <> T.pack (show total) <> " update IDs"
-
-pluralOf :: Int -> Text
-pluralOf total = T.pack (show total) <> " update IDs"
-
+-- | The check when no Scan is configured, from how many update IDs the
+-- report cites.
 noScan :: Rules -> Int -> Check
 noScan rules count =
   check
@@ -104,10 +118,7 @@ noScan rules count =
     "MS-ONCHAIN"
     Unverified
     "Update IDs"
-    ( "No Scan is configured, so the "
-        <> pluralOf count
-        <> " the delivery report cites were not checked."
-    )
+    ("No Scan is configured to check the " <> plural count "update ID" <> " that the delivery report cites.")
 
 trimSlash :: Text -> Text
 trimSlash = T.dropWhileEnd (== '/')

@@ -81,7 +81,7 @@ The host runs `dfreview-host`. This service holds an Ed25519 signing key. It hol
 
 ## Updating the bot
 
-To update the bot, the Fund changes `REVIEWER_SHA` in both workflow files by pull request, after reading the diff between the old commit and the new one.
+To update the bot, the Fund changes `REVIEWER_SHA` in both workflow files by pull request, after reading the diff between the old commit and the new one. The new commit must be on the bot's protected `main` branch, and the same pull request copies both workflow files from it again. The test host is then installed at the new commit (`sandbox/README.md`, step 2) and its service restarted. Until then it refuses every plan, and reviews use no build or test results.
 
 A change to the bot's instructions (`prompts/`, `knowledge/`, `criteria/`) or to its model can be merged into the bot's `main` branch only if it comes with a score from the held-out evaluation that is within the allowed tolerance. The CI workflow of the bot's repository enforces this. See `eval/METHOD.md`.
 

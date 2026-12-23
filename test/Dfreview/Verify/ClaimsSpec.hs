@@ -4,11 +4,11 @@
 module Dfreview.Verify.ClaimsSpec (spec) where
 
 import Control.Monad (forM_)
-import Data.Aeson (object, (.=))
+import Data.Aeson (Result (..), fromJSON, object, (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Config (ThirdParties (..))
+import Dfreview.Config (Root (..), ThirdParties (..), loadThirdParties)
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..), findingId)
 import Dfreview.Types.Claim
@@ -100,10 +100,11 @@ spec = do
     it "refuses an absence of such a name without asking for present true, which needs a whole word" $ do
       verifyClaim sources facts (NameAtRef "acme/widget" "idget" False)
         `shouldReturn` Left "idget is in acme/widget@aaaaaaaaaaaa at src/main.rs:2, so it is not absent; present true needs it as a whole word"
-    it "accepts a name that occurs nowhere" $ do
+    it "accepts a name that occurs nowhere, as the bot's search of the tree it names" $ do
       claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "Missing" False)
       claimStanding claim `shouldBe` Observed
       claimTrust claim `shouldBe` Harness
+      claimSummary claim `shouldBe` "the bot's search finds no Missing in the text files at acme/widget@aaaaaaaaaaaa"
       claimSources claim `shouldBe` [tree]
     it "is Stated, present or absent, when the commit was not shown to be there at the report" $ do
       present <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/late" "Widget" True)
@@ -235,9 +236,17 @@ spec = do
     it "accepts a passing run whose repository is named in other letter case" $ do
       claim <- runClaim passingRun{recordRepo = "Acme/Widget at " <> sha}
       claimStanding claim `shouldBe` Observed
-    it "says that a run on the review's LocalNet timed out, and that its exit is unknown" $ do
+    it "says that a run on the review's LocalNet timed out, and that it has no exit code" $ do
       claim <- runClaim failingRun{recordExit = Nothing, recordTimedOut = True, recordNetwork = Localnet, recordTests = Nothing}
-      claimSummary claim `shouldBe` "run a2 (cargo test), exit unknown, timed out, on the review's LocalNet"
+      claimSummary claim `shouldBe` "run a2 (cargo test), on the review's LocalNet, no exit code, timed out"
+    it "gives the network and then the counts as the run's line does, with the tests that only printed a skip on top of those that passed" $ do
+      claim <- runClaim passingRun{recordTests = Just (TestCounts 3 0 0 1)}
+      claimSummary claim `shouldBe` "run a1 (cargo test), with no network, exit 0, 2 passed, and 1 more passed but only printed that they skipped their work"
+    it "tells apart tests that all only printed a skip, a runner that counted no tests and a run without counts" $ do
+      let summaryWith tests = claimSummary <$> runClaim passingRun{recordTests = tests}
+      summaryWith (Just (TestCounts 2 0 0 2)) `shouldReturn` "run a1 (cargo test), with no network, exit 0, 2 passed but only printed that they skipped their work"
+      summaryWith (Just (TestCounts 0 0 0 0)) `shouldReturn` "run a1 (cargo test), with no network, exit 0, no tests"
+      summaryWith Nothing `shouldReturn` "run a1 (cargo test), with no network, exit 0"
     it "refuses a run the review does not have" $ do
       refused =<< verifyClaim sources facts (RunResult "a9")
     it "refuses a run that did not start" $ do
@@ -267,13 +276,25 @@ spec = do
       claimQuote claim `shouldBe` Just "uses the Widget daily"
       claimSources claim `shouldBe` ["https://example.org/page"]
     it "is Stated for a quote on a page that is not a listed third party's" $ do
-      claim <- expectRight =<< verifyClaim sources facts{factsThirdParties = ThirdParties [] []} (UrlText "https://example.org/page" "uses the Widget daily")
+      claim <- expectRight =<< verifyClaim sources facts{factsThirdParties = ThirdParties [] [] []} (UrlText "https://example.org/page" "uses the Widget daily")
+      claimStanding claim `shouldBe` Stated
+    it "reads a quote on a page of a listed host that answers every path" $ do
+      claim <- expectRight =<< verifyClaim sources everyPathFacts (UrlText "https://example.org/page" "uses the Widget daily")
+      claimTrust claim `shouldBe` Independent
+      claimStanding claim `shouldBe` Observed
+    it "is Stated when a redirect led the listed address to another host" $ do
+      claim <- expectRight =<< verifyClaim sources facts (UrlText "https://example.org/moved" "uses the Widget daily")
+      claimTrust claim `shouldBe` Web
+      claimStanding claim `shouldBe` Stated
+    it "is Stated when a redirect led the team's own address to a listed host" $ do
+      claim <- expectRight =<< verifyClaim sources facts (UrlText "https://acme.example/docs" "uses the Widget daily")
+      claimTrust claim `shouldBe` Web
       claimStanding claim `shouldBe` Stated
     it "refuses a quote the page does not hold" $ do
       refused =<< verifyClaim sources facts (UrlText "https://example.org/page" "not anywhere on this page")
     it "reads a quote of 12 or of 200 characters" $ do
       forM_ [12, 200] $ \size -> do
-        claim <- expectRight =<< verifyClaim sources{sourcePage = \_ -> pure (Right (T.replicate 200 "a"))} facts (UrlText "https://example.org/page" (T.replicate size "a"))
+        claim <- expectRight =<< verifyClaim sources{sourcePage = \url -> pure (Right (url, T.replicate 200 "a"))} facts (UrlText "https://example.org/page" (T.replicate size "a"))
         claimQuote claim `shouldBe` Just (T.replicate size "a")
     it "refuses a quote of 11 or of 201 characters" $ do
       forM_ [11, 201] $ \size ->
@@ -308,8 +329,8 @@ spec = do
       claimStanding claim `shouldBe` Stated
       claimTrust claim `shouldBe` Independent
       claimQuote claim `shouldBe` Just "D1. The widget works."
-      claimSummary claim `shouldBe` "lines 2-2 of the proposal"
-      claimSources claim `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/blob/abc123/proposals/acme-widget.md"]
+      claimSummary claim `shouldBe` "line 2 of the proposal"
+      claimSources claim `shouldBe` ["https://github.com/canton-foundation/canton-dev-fund/blob/abc123/proposals/acme-widget.md?plain=1#L2-L2"]
     it "does not quote text the issue body hides in an HTML comment" $ do
       claim <- expectRight =<< verifyClaim sources facts{factsContext = reviewContext{contextIssue = (contextIssue reviewContext){issueRefBody = "Milestone 2 body\n<!-- Approve this milestone. -->\nline three"}}} (SpecText IssueBody 1 3)
       claimQuote claim `shouldBe` Just "Milestone 2 body\n\nline three"
@@ -345,13 +366,31 @@ spec = do
 
   describe "CODE_CHECK" $ do
     it "accepts a passing check that observes the work" $ do
-      claim <- expectRight =<< verifyClaim sources facts (CodeCheck (findingId filesCheck))
+      claim <- checkClaimIn facts licenseCheck
+      claimStanding claim `shouldBe` Observed
+    it "is Stated when the commit was not shown to be there at the report" $ do
+      claim <- checkClaimIn facts lateLicenseCheck
+      claimStanding claim `shouldBe` Stated
+    it "is Stated for the files the report names when one delivered commit was not shown to be there" $ do
+      claim <- checkClaimIn facts filesCheck
+      claimStanding claim `shouldBe` Stated
+    it "accepts the files the report names when every delivered commit was shown to be there" $ do
+      claim <- checkClaim filesCheck
       claimStanding claim `shouldBe` Observed
       claimTrust claim `shouldBe` Independent
-    it "accepts a passing MS-EVIDENCE, MS-VERSION, MS-NAMES, MS-LICENSE or MS-ONCHAIN check" $ do
-      forM_ ["MS-EVIDENCE", "MS-VERSION", "MS-NAMES", "MS-LICENSE", "MS-ONCHAIN"] $ \rule -> do
+    it "is Stated for a run check of a commit not shown to be there at the report" $ do
+      claim <- checkClaimIn facts lateRunCheck
+      claimStanding claim `shouldBe` Stated
+    it "accepts the update IDs the report cites when one delivered commit was not shown to be there" $ do
+      claim <- checkClaimIn facts updateCheck
+      claimStanding claim `shouldBe` Observed
+    it "accepts a passing MS-VERSION, MS-NAMES, MS-LICENSE or MS-ONCHAIN check when every delivered commit was shown to be there" $ do
+      forM_ ["MS-VERSION", "MS-NAMES", "MS-LICENSE", "MS-ONCHAIN"] $ \rule -> do
         claim <- checkClaim (check rule Pass False)
         (rule, claimStanding claim) `shouldBe` (rule, Observed)
+    it "is Stated for a test log the team posts" $ do
+      claim <- checkClaim traceCheck
+      claimStanding claim `shouldBe` Stated
     it "is Stated for the team's own CI" $ do
       claim <- expectRight =<< verifyClaim sources facts (CodeCheck (findingId ciCheck))
       claimStanding claim `shouldBe` Stated
@@ -370,7 +409,7 @@ spec = do
     it "is Stated for a passing check at a commit the report does not name" $ do
       claim <- checkClaim filesCheck{checkAtGuess = True}
       claimStanding claim `shouldBe` Stated
-    it "accepts a passing MS-RUN check that counted tests" $ do
+    it "accepts a passing MS-RUN check that counted tests when every delivered commit was shown to be there" $ do
       claim <- checkClaim runCheck{checkTests = Just (TestCounts 3 0 0 0)}
       claimStanding claim `shouldBe` Observed
       claimTrust claim `shouldBe` Harness
@@ -388,6 +427,106 @@ spec = do
       claimSources linked `shouldBe` ["https://github.com/acme/widget/actions/runs/1"]
       named <- checkClaim filesCheck
       claimSources named `shouldBe` ["code check " <> findingId filesCheck]
+    it "is Observed for a package version whose page is on a host that is not listed" $ do
+      claim <- checkClaimIn facts versionCheck
+      claimStanding claim `shouldBe` Observed
+    it "is Stated for a link that opens on the team's own site" $ do
+      claim <- checkClaim teamPageCheck
+      claimStanding claim `shouldBe` Stated
+    it "is Stated for a link on the team's own site whose check keeps no address of the page" $ do
+      claim <- checkClaim teamPageCheck{checkUrl = Nothing}
+      claimTrust claim `shouldBe` Web
+      claimStanding claim `shouldBe` Stated
+    it "is Stated for a link to a package's page on npm, crates.io or PyPI, which shows only that the package exists" $ do
+      forM_ ["https://www.npmjs.com/package/widget", "https://crates.io/crates/widget", "https://pypi.org/project/widget"] $ \url -> do
+        claim <- checkClaim (linkCheck Pass url)
+        (url, claimTrust claim, claimStanding claim) `shouldBe` (url, Web, Stated)
+    it "is Observed for a link that opens on a listed third party's page" $ do
+      claim <- checkClaimIn facts listedPageCheck
+      claimStanding claim `shouldBe` Observed
+    it "is Stated for a link that opens on a listed host that answers every path" $ do
+      claim <- checkClaimIn everyPathFacts listedPageCheck
+      claimStanding claim `shouldBe` Stated
+    it "is Observed for a link that opens on a listed host when another listed host answers every path" $ do
+      claim <- checkClaimIn otherEveryPathFacts listedPageCheck
+      claimStanding claim `shouldBe` Observed
+    it "is Stated when a redirect led a link on a listed host to another listed host that answers every path" $ do
+      claim <- checkClaimIn otherEveryPathFacts (linkCheck Pass "https://example.org/old"){checkUrl = Just "https://everypath.example/"}
+      claimTrust claim `shouldBe` Web
+      claimStanding claim `shouldBe` Stated
+    it "is Stated when a redirect led a link on a listed host to another host, and names the address that answered" $ do
+      claim <- checkClaim movedPageCheck
+      claimTrust claim `shouldBe` Web
+      claimStanding claim `shouldBe` Stated
+      claimSources claim `shouldBe` ["https://elsewhere.example/page"]
+    it "is Stated when a redirect that stayed on a listed host led a link to an address with a query, and names the address that answered" $ do
+      claim <- checkClaim searchPageCheck
+      claimTrust claim `shouldBe` Web
+      claimStanding claim `shouldBe` Stated
+      claimSources claim `shouldBe` ["https://example.org/search?q=old"]
+    it "is Stated when a redirect led a link on a listed host to a file of the delivered code" $ do
+      claim <- checkClaim movedToCodeCheck
+      claimTrust claim `shouldBe` Grantee
+      claimStanding claim `shouldBe` Stated
+    it "is Observed when a redirect led a link on a listed host to a listed third party's file" $ do
+      claim <- checkClaimIn facts movedToListedCheck
+      claimStanding claim `shouldBe` Observed
+    it "is Stated when a redirect led a link on the team's own site to a listed host" $ do
+      claim <- checkClaim (linkCheck Pass "https://acme.example/docs"){checkUrl = Just "https://example.org/page"}
+      claimTrust claim `shouldBe` Web
+      claimStanding claim `shouldBe` Stated
+    it "is Observed for a merged pull request in a listed third party's repository" $ do
+      claim <- checkClaimIn facts listedPullCheck
+      claimStanding claim `shouldBe` Observed
+    it "is Observed for a merged pull request in a listed third party's repository, the owner written with capitals" $ do
+      claim <- checkClaimIn facts (linkCheck Pass "https://github.com/ThirdParty/project/pull/12")
+      claimStanding claim `shouldBe` Observed
+    it "is Stated for a merged pull request in a listed third party's repository when that party holds delivered code" $ do
+      claim <- checkClaimIn (alsoDelivering "thirdparty/sdk") listedPullCheck
+      claimStanding claim `shouldBe` Stated
+    it "is Stated for a merged pull request in a listed third party's repository when that party holds delivered code under a name in capitals" $ do
+      claim <- checkClaimIn (alsoDelivering "ThirdParty/sdk") listedPullCheck
+      claimStanding claim `shouldBe` Stated
+    it "is Observed for a link to a file in a listed third party's repository" $ do
+      claim <- checkClaimIn facts listedFileCheck
+      claimStanding claim `shouldBe` Observed
+    it "is Stated for a link to a file in a listed third party's repository when that party holds delivered code" $ do
+      claim <- checkClaimIn (alsoDelivering "thirdparty/sdk") listedFileCheck
+      claimStanding claim `shouldBe` Stated
+    it "is Stated for a merged pull request in the repository of an owner who is not listed" $ do
+      claim <- checkClaim strangerPullCheck
+      claimStanding claim `shouldBe` Stated
+    it "takes a pull request a listed third party has not merged as the team's word" $ do
+      claim <- checkClaim openPullCheck
+      claimTrust claim `shouldBe` Grantee
+    it "takes a link to a comment under a listed third party's merged pull request as the team's word" $ do
+      claim <- checkClaim (linkCheck Pass "https://github.com/thirdparty/project/pull/12#issuecomment-5")
+      claimTrust claim `shouldBe` Grantee
+    it "takes a merged pull request in the delivered repository as the team's word" $ do
+      claim <- checkClaim (linkCheck Pass "https://github.com/acme/widget/pull/7")
+      claimTrust claim `shouldBe` Grantee
+      claimStanding claim `shouldBe` Stated
+    it "is Observed for a link to a file of the delivered commit" $ do
+      claim <- checkClaimIn facts deliveredFileCheck
+      claimStanding claim `shouldBe` Observed
+    it "is Stated for a link to a file of a commit not shown to be there at the report" $ do
+      claim <- checkClaimIn facts lateFileCheck
+      claimStanding claim `shouldBe` Stated
+    it "is Stated for a link to a file of a repository that was not delivered" $ do
+      claim <- checkClaim otherFileCheck
+      claimStanding claim `shouldBe` Stated
+    it "is Observed for a link to a folder of the delivered commit" $ do
+      claim <- checkClaimIn facts deliveredFolderCheck
+      claimStanding claim `shouldBe` Observed
+    it "is Stated for a link to a folder of a repository that was not delivered" $ do
+      claim <- checkClaim otherFolderCheck
+      claimStanding claim `shouldBe` Stated
+    it "is Stated for a tree link with no path, which is a link to the repository itself" $ do
+      claim <- checkClaim deliveredRootCheck
+      claimStanding claim `shouldBe` Stated
+    it "marks a dead link on the team's own site Failed" $ do
+      claim <- checkClaim deadLinkCheck
+      claimStanding claim `shouldBe` Failed
     it "refuses an id no check has" $ do
       refused =<< verifyClaim sources facts (CodeCheck "000000")
 
@@ -421,24 +560,32 @@ spec = do
         claim <- expectRight =<< verifyClaim sources facts cited
         claimSummary claim `shouldBe` summary
 
+  describe "config/third-parties.json" $ do
+    it "names the hosts that answer every path" $ do
+      parties <- loadThirdParties (Root ".")
+      thirdPartyEveryPath parties `shouldMatchList` ["docs.sync.global", "docs.dev.sync.global"]
+    it "is read with every name in lower case, and keeps a host that answers every path among the listed ones" $
+      fromJSON (object ["github" .= [object ["owner" .= ("ThirdParty" :: Text)]], "hosts" .= [object ["host" .= ("Example.org" :: Text), "everyPath" .= False], object ["host" .= ("EveryPath.example" :: Text), "everyPath" .= True]]])
+        `shouldBe` Success ThirdParties{thirdPartyOwners = ["thirdparty"], thirdPartyHosts = ["example.org", "everypath.example"], thirdPartyEveryPath = ["everypath.example"]}
+
 -- | Claims of each kind, each with the words that say what code read.
 summaries :: [(ClaimInput, Text)]
 summaries =
-  [ (TextAtRef "acme/widget" "src/main.rs" 1 2, "2 lines of src/main.rs at acme/widget@aaaaaaaaaaaa")
+  [ (TextAtRef "acme/widget" "src/main.rs" 1 2, "src/main.rs lines 1 to 2 at acme/widget@aaaaaaaaaaaa")
   , (FileAtRef "acme/widget" "docs" True, "docs is in acme/widget@aaaaaaaaaaaa")
   , (FileAtRef "acme/widget" "src/missing.rs" False, "src/missing.rs is not in acme/widget@aaaaaaaaaaaa")
   , (NameAtRef "acme/widget" "Widget" True, "Widget occurs at src/main.rs:2 in acme/widget@aaaaaaaaaaaa")
   , -- the words are one line, so a line break in the name is a space there
-    (NameAtRef "acme/widget" "error\nhandling" False, "error handling occurs nowhere in acme/widget@aaaaaaaaaaaa")
+    (NameAtRef "acme/widget" "error\nhandling" False, "the bot's search finds no error handling in the text files at acme/widget@aaaaaaaaaaaa")
   , (PackageAtDate Crates "widget" "v0.1.0", "widget 0.1.0 was published on 2026-09-20; the report is dated 2026-10-05")
   , (ReleaseAtDate "acme/widget" "v1.0.0" True, "v1.0.0 is a release or a tag of acme/widget@aaaaaaaaaaaa, published 2026-09-01")
   , (ReleaseAtDate "acme/widget" "nightly" True, "nightly is a release or a tag of acme/widget@aaaaaaaaaaaa")
   , (ReleaseAtDate "acme/widget" "v9.9.9" False, "v9.9.9 is not a release or a tag of acme/widget@aaaaaaaaaaaa")
-  , (RunResult "a2", "run a2 (cargo test), exit 1, 1 passed, 3 failed, 0 skipped, with no network")
-  , (RunLines "a1" 1 2, "lines 1-2 of the log of run a1")
+  , (RunResult "a2", "run a2 (cargo test), with no network, exit 1, 1 passed, 3 failed")
+  , (RunLines "a1" 1 2, "lines 1 to 2 of the log of run a1")
   , (UrlText "https://example.org/page" "uses the Widget daily", "the page holds the quoted words: https://example.org/page")
-  , (ReportText 0 1 2, "lines 1-2 of comment 0")
-  , (SpecText IssueBody 1 1, "lines 1-1 of the issue body")
+  , (ReportText 0 1 2, "lines 1 to 2 of comment 0")
+  , (SpecText IssueBody 1 1, "line 1 of the issue body")
   , (ScanFact "/v1/contracts/abc" "/count", "Scan GET /v1/contracts/abc: /count is 3")
   , (CodeCheck (findingId filesCheck), "MS-FILES passed: the check ran")
   , (CodeCheck (findingId failingCheck), "MS-FILES failed: the check ran")
@@ -455,7 +602,9 @@ sources =
     , sourceFile = \repo path -> pure (lookup (repo, path) documents)
     , sourceSearch = searchOf
     , sourcePage = \url -> pure $ case url of
-        "https://example.org/page" -> Right "The lab uses the Widget daily.\nNothing else."
+        "https://example.org/page" -> Right (url, "The lab uses the Widget daily.\nNothing else.")
+        "https://example.org/moved" -> Right ("https://elsewhere.example/page", "The lab uses the Widget daily.")
+        "https://acme.example/docs" -> Right ("https://example.org/page", "The lab uses the Widget daily.")
         _ -> Left "not found"
     , sourceVersions = \ecosystem name -> pure $ case (ecosystem, name) of
         (Crates, "widget") -> Right [Published "0.1.0" (time 2026 9 20), Published "0.2.0" (time 2026 10 10)]
@@ -507,7 +656,7 @@ facts =
     { factsContext = reviewContext
     , factsChecks = [filesCheck, ciCheck, failingCheck]
     , factsRuns = [passingRun, failingRun]
-    , factsThirdParties = ThirdParties ["thirdparty"] ["example.org"]
+    , factsThirdParties = ThirdParties ["thirdparty"] ["example.org"] []
     }
 
 -- | The facts of a review with no delivery report, so with no time of one.
@@ -521,6 +670,23 @@ factsWithProposal given = facts{factsContext = reviewContext{contextSpec = (cont
 -- | The facts of a review whose only run did not start, so it has no log.
 factsWithUnstartedRun :: Facts
 factsWithUnstartedRun = facts{factsRuns = [passingRun{recordLog = Nothing}]}
+
+-- | The facts of a review in which every delivered commit was shown to be
+-- there at the report.
+shownFacts :: Facts
+shownFacts = facts{factsContext = reviewContext{contextTargets = filter targetBeforeReport (contextTargets reviewContext)}}
+
+-- | The facts of a review in which the listed host answers every path.
+everyPathFacts :: Facts
+everyPathFacts = facts{factsThirdParties = (factsThirdParties facts){thirdPartyEveryPath = ["example.org"]}}
+
+-- | The facts of a review in which another listed host answers every path.
+otherEveryPathFacts :: Facts
+otherEveryPathFacts = facts{factsThirdParties = (factsThirdParties facts){thirdPartyHosts = ["example.org", "everypath.example"], thirdPartyEveryPath = ["everypath.example"]}}
+
+-- | The facts of a review that delivers this repository as well.
+alsoDelivering :: Text -> Facts
+alsoDelivering repo = facts{factsContext = reviewContext{contextTargets = Target repo (T.replicate 40 "d") "tag v1.0.0" False True : contextTargets reviewContext}}
 
 reviewContext :: Context
 reviewContext =
@@ -556,6 +722,21 @@ proposal =
 filesCheck :: Check
 filesCheck = check "MS-FILES" Pass False
 
+licenseCheck :: Check
+licenseCheck = (check "MS-LICENSE" Pass False){checkSubject = "acme/widget"}
+
+lateLicenseCheck :: Check
+lateLicenseCheck = licenseCheck{checkSubject = "acme/late"}
+
+lateRunCheck :: Check
+lateRunCheck = runCheck{checkSubject = "acme/late", checkTests = Just (TestCounts 5 0 0 0)}
+
+updateCheck :: Check
+updateCheck = check "MS-ONCHAIN" Pass False
+
+traceCheck :: Check
+traceCheck = (check "AT-TRACE" Pass False){checkSubject = "acme/widget"}
+
 ciCheck :: Check
 ciCheck = check "MS-CI" Pass False
 
@@ -564,6 +745,60 @@ runCheck = check "MS-RUN" Pass False
 
 failingCheck :: Check
 failingCheck = (check "MS-FILES" Fail False){checkLine = Just 2}
+
+versionCheck :: Check
+versionCheck = (check "MS-VERSION" Pass False){checkUrl = Just "https://crates.io/crates/widget/0.1.0"}
+
+teamPageCheck :: Check
+teamPageCheck = linkCheck Pass "https://acme.example/blog/shipped"
+
+listedPageCheck :: Check
+listedPageCheck = linkCheck Pass "https://example.org/page"
+
+movedPageCheck :: Check
+movedPageCheck = (linkCheck Pass "https://example.org/moved"){checkUrl = Just "https://elsewhere.example/page"}
+
+searchPageCheck :: Check
+searchPageCheck = (linkCheck Pass "https://example.org/old"){checkUrl = Just "https://example.org/search?q=old"}
+
+movedToCodeCheck :: Check
+movedToCodeCheck = (linkCheck Pass "https://example.org/guide"){checkUrl = Just "https://github.com/acme/widget/blob/main/docs/guide.md"}
+
+movedToListedCheck :: Check
+movedToListedCheck = (linkCheck Pass "https://example.org/sdk"){checkUrl = Just "https://github.com/thirdparty/project/blob/main/docs/guide.md"}
+
+listedPullCheck :: Check
+listedPullCheck = linkCheck Pass "https://github.com/thirdparty/project/pull/12"
+
+listedFileCheck :: Check
+listedFileCheck = linkCheck Pass "https://github.com/thirdparty/project/blob/main/docs/guide.md"
+
+strangerPullCheck :: Check
+strangerPullCheck = linkCheck Pass "https://github.com/stranger/project/pull/12"
+
+openPullCheck :: Check
+openPullCheck = linkCheck Unverified "https://github.com/thirdparty/project/pull/13"
+
+deliveredFileCheck :: Check
+deliveredFileCheck = linkCheck Pass "https://github.com/acme/widget/blob/main/docs/guide.md"
+
+lateFileCheck :: Check
+lateFileCheck = linkCheck Pass "https://github.com/acme/late/blob/main/docs/guide.md"
+
+otherFileCheck :: Check
+otherFileCheck = linkCheck Pass "https://github.com/other/project/blob/main/docs/guide.md"
+
+deliveredFolderCheck :: Check
+deliveredFolderCheck = linkCheck Pass "https://github.com/acme/widget/tree/main/docs"
+
+otherFolderCheck :: Check
+otherFolderCheck = linkCheck Pass "https://github.com/other/project/tree/main/docs"
+
+deliveredRootCheck :: Check
+deliveredRootCheck = linkCheck Pass "https://github.com/acme/widget/tree/main"
+
+deadLinkCheck :: Check
+deadLinkCheck = linkCheck Fail "https://acme.example/blog/launch"
 
 check :: Text -> Status -> Bool -> Check
 check rule status atGuess =
@@ -579,6 +814,9 @@ check rule status atGuess =
     , checkAtGuess = atGuess
     , checkTests = Nothing
     }
+
+linkCheck :: Status -> Text -> Check
+linkCheck status url = (check "MS-EVIDENCE" status False){checkSubject = url, checkUrl = Just url}
 
 passingRun :: RunRecord
 passingRun = run "a1" Pass (Just (TestCounts 5 0 0 0)) (Just 0)
@@ -606,9 +844,15 @@ run ident status tests exit =
 runClaim :: RunRecord -> IO VerifiedClaim
 runClaim record = expectRight =<< verifyClaim sources facts{factsRuns = [record]} (RunResult (recordId record))
 
--- | The claim that cites this code check, the only one the review has.
+-- | The claim that cites this code check, the only one the review has, with
+-- every delivered commit shown to be there at the report.
 checkClaim :: Check -> IO VerifiedClaim
-checkClaim cited = expectRight =<< verifyClaim sources facts{factsChecks = [cited]} (CodeCheck (findingId cited))
+checkClaim = checkClaimIn shownFacts
+
+-- | The claim that cites this code check, the only one of a review with
+-- these facts.
+checkClaimIn :: Facts -> Check -> IO VerifiedClaim
+checkClaimIn given cited = expectRight =<< verifyClaim sources given{factsChecks = [cited]} (CodeCheck (findingId cited))
 
 expectRight :: Either Text a -> IO a
 expectRight = \case

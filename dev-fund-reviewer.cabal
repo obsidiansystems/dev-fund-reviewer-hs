@@ -37,6 +37,7 @@ common shared
     , process
     , ram
     , scientific
+    , streaming-commons
     , tagsoup
     , tar
     , temporary
@@ -196,9 +197,11 @@ library
     Dfreview.Post.Render.Checks
     Dfreview.Post.Render.Criteria
     Dfreview.Post.Render.Evidence
+    Dfreview.Post.Render.Fold
     Dfreview.Post.Render.Gates
     Dfreview.Post.Render.Header
     Dfreview.Post.Render.Notices
+    Dfreview.Post.Render.Quotes
     Dfreview.Post.Render.Runs
     Dfreview.Post.Render.Sentence
     Dfreview.Post.Render.Sources
@@ -375,12 +378,15 @@ test-suite spec
     Dfreview.Host.Admin.LocalnetPullSpec
     Dfreview.Host.Admin.ReapSpec
     Dfreview.Host.Admin.SliceSpec
+    Dfreview.Host.ConfigSpec
     Dfreview.Host.OidcSpec
     Dfreview.Host.PlanSpec
     Dfreview.Host.Queue.StoreSpec
     Dfreview.Host.QueueSpec
+    Dfreview.Host.RunSpec
     Dfreview.Host.TestKeys
     Dfreview.HttpSpec
+    Dfreview.Job.AssessSpec
     Dfreview.Job.ChecksSpec
     Dfreview.Job.ManifestSpec
     Dfreview.Job.RequirementsCollectionSpec
@@ -434,6 +440,7 @@ test-suite spec
     Dfreview.Types.MilestoneSpec
     Dfreview.Verify.Claims.CommonSpec
     Dfreview.Verify.ClaimsSpec
+    Dfreview.Verify.SourcesSpec
     Dfreview.Verify.TrustSpec
     Dfreview.Verify.VerdictsSpec
     Dfreview.Verify.WordingSpec

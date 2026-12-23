@@ -25,9 +25,10 @@ import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (Comment (..), GhError (..), Issue (..), Pull (..), describeError, getIssue, getPull, ghGet)
 import Dfreview.Markdown (Link (..), codeBlocks, lineOfLink, links, ownText)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
-import Dfreview.Text (sentenceList)
+import Dfreview.Text (isAre, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
+import Dfreview.Verify.Claims.Common (runUrl)
 import Dfreview.Workspace (workspaceSearch)
 
 -- | A link the report presents as an attestation, with the account it names.
@@ -186,9 +187,8 @@ isDelivered targets sha = any (\target -> T.toLower sha `T.isPrefixOf` T.toLower
 -- that commit, so it does not fail.
 runVerdict :: Rules -> [Target] -> [Text] -> (Text, Int) -> Int -> Either GhError CiRun -> Check
 runVerdict rules targets unresolved (repo, ident) line answer =
-  (check rules "AT-TRACE" status "CI run" detail){checkLine = Just line, checkUrl = Just url}
+  (check rules "AT-TRACE" status "CI run" detail){checkLine = Just line, checkUrl = Just (runUrl repo ident)}
   where
-    url = "https://github.com/" <> repo <> "/actions/runs/" <> T.pack (show ident)
     (status, detail) = case answer of
       Left GhNotFound -> (Unverified, "The linked CI run could not be read: GitHub does not have it.")
       Left err -> (Unverified, "The linked CI run could not be read: " <> describeError err)
@@ -241,7 +241,7 @@ commitVerdict rules line targets unresolved named runCommits =
         , subject
             <> sentenceList (map (T.take 12) commits)
             <> ", which "
-            <> (if length commits == 1 then "is" else "are")
+            <> isAre (length commits)
             <> " not a delivered commit."
         )
 

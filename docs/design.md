@@ -82,7 +82,7 @@ The bot is split into three programs because each one is trusted with something 
 
 **JSON.** JSON instances are derived with `recordOptions` and `enumOptions` from `Dfreview.Json`.
 
-**The bot's wording.** Text that the bot posts follows the prototype's wording where the behaviour is unchanged. It uses plain sentences, does not praise, and does not advise the committee on how to decide.
+**The bot's wording.** Text that the bot posts follows the prototype's wording where the behaviour is unchanged. It uses plain sentences, does not praise, and does not advise the committee on how to decide. A quote in the fold `What the sources say` is the source's own words, which these rules do not hold.
 
 **Tests.** Tests use `hspec`. There is one spec file per tested module (`test/Dfreview/.../FooSpec.hs`), and each exports `spec :: Spec`. A test should check behaviour of a pure function that a caller would notice. Do not test wiring, text that merely repeats its input, or default values.
 
@@ -145,7 +145,7 @@ All modules are under `src/Dfreview/`.
 - `Stated`: somebody's word, such as a sentence in the delivery report.
 - `Unverifiable`: the model's explanation of why something could not be checked.
 
-The verdict rules look only at standing. A "Met" verdict needs at least one `Observed` claim and no `Failed` or `Unverifiable` claims. A "Can't verify" verdict needs an `Unverifiable` claim. "Partly met" and "Not met" cannot rest on something that the review itself was unable to run, or on `Unverifiable` claims alone.
+The verdict rules look only at standing and, for the outcome of a run, at whether the run could show anything of the delivery. A "Met" verdict needs at least one `Observed` claim and no `Failed` or `Unverifiable` claims. A "Can't verify" verdict needs an `Unverifiable` claim. "Partly met" and "Not met" cannot rest on something that the review itself was unable to run, or on `Unverifiable` claims alone.
 
 **A delivered commit must be shown to predate the report.** Commit dates are set by the committer and prove nothing. For each delivered commit, the bot looks for a time recorded by GitHub (a push, a check suite or a merge) that shows the commit existed when the report was posted. The result is stored in `Target.targetBeforeReport`. If no such time is found, claims about that commit are `Stated` rather than `Observed`, so they cannot support a "Met" verdict.
 
@@ -157,7 +157,7 @@ The verdict rules look only at standing. A "Met" verdict needs at least one `Obs
 
 **The test host's key is stored as raw bytes.** Each entry in `config/test-host.json` contains the 32 bytes of an Ed25519 public key, encoded in base64.
 
-**Links are checked after the comment is written.** The code that writes the comment creates a link only for a source that the final check confirmed, and shows every other address as inline code. `Post.Policy.linkProblems` then parses the finished comment the way GitHub would. If the comment would link to anything else, the verify job fails.
+**Links are checked after the comment is written.** The code that writes the comment creates a link only for a source that the final check confirmed and for the page of the review's own run, whose artifacts hold the logs of the test runs that the sandbox job could fetch, and shows every other address as inline code or as text that GitHub does not link. `Post.Policy.linkProblems` then parses the finished comment the way GitHub would. If the comment would link to anything else, the verify job fails.
 
 ## 6. Security properties
 

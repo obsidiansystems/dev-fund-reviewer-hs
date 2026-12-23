@@ -44,7 +44,7 @@ import Dfreview.Types.Evidence
   , Mapping (..)
   , missingItems
   )
-import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), Target (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), contextRepos)
 import Dfreview.Types.Run (Mode (..), RunInfo (..))
 
 -- | The decision, from the context, the code checks and the model's map.
@@ -67,7 +67,7 @@ decideWith checklist facts
         , completenessChecklist = checklistVersion checklist
         }
   where
-    kinds = milestoneKinds (criteriaTexts facts) (allText facts) (map targetRepo (contextTargets (factsContext facts)))
+    kinds = milestoneKinds (criteriaTexts facts) (allText facts) (contextRepos (factsContext facts))
     criteria = criterionStates facts
     decided = facts{factsKinds = kinds, factsCriteria = criteria}
 

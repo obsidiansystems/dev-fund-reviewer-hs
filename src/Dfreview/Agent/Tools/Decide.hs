@@ -8,6 +8,7 @@ module Dfreview.Agent.Tools.Decide
   , claimForms
   , requestRunTool
   , setEvidenceTool
+  , finishMapTool
   , finishTool
   ) where
 
@@ -20,11 +21,16 @@ import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..), nextRunId, queueRun, setEvidence)
 import Dfreview.Agent.Tools.Common (accepted, jsonField, textField, toolOf)
+import Dfreview.Agent.Tools.Read (pageRefusal)
+import Dfreview.Agent.Tools.Verdicts (criteriaOf)
 import Dfreview.Agent.Wire (failure, refusal)
 import Dfreview.Evidence.Artifacts (judgeMapping)
 import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
-import Dfreview.Types.Claim (Standing (..), Trust (..), VerifiedClaim (..), claimType)
+import Dfreview.Spec.Process (isProcess)
+import Dfreview.Text (sentenceList)
+import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..), claimType)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
+import Dfreview.Types.Milestone (Criterion (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
@@ -64,7 +70,9 @@ recordClaimTool =
     ( \state input -> case jsonField input "claim" of
         Left why -> pure (state, failure ("not a claim: " <> why))
         Right claim -> do
-          outcome <- verifyClaim (agentSources state) (agentFacts state) claim
+          outcome <- case unopenedPage state claim of
+            Just why -> pure (Left why)
+            Nothing -> verifyClaim (agentSources state) (agentFacts state) claim
           pure $ case outcome >>= onlySearchesMade (agentSearches state) of
             Left why -> (state, refusal why)
             Right verified ->
@@ -78,6 +86,14 @@ recordClaimTool =
                   ]
               )
     )
+
+-- | Why the page a claim quotes is not one that @read_page@ opens, or 'Nothing'.
+unopenedPage :: AgentState -> ClaimInput -> Maybe Text
+unopenedPage state = \case
+  UrlText url _ -> do
+    why <- pageRefusal (agentFacts state) (agentPageLinks state) url
+    pure ("a URL_TEXT claim quotes a page that read_page opens, and it does not open " <> url <> ": " <> why)
+  _ -> Nothing
 
 trustWord :: Trust -> Text
 trustWord = \case
@@ -210,9 +226,11 @@ setEvidenceTool =
         let item = textField input "item"
             claims = T.words (textField input "claims")
             facts = agentFacts state
+            items = map criterionId (criteriaOf state)
          in pure $ case mapStatusOf (textField input "status") of
               Nothing -> (state, failure "unknown status")
               Just status
+                | item `notElem` items -> (state, refusal ("no criterion " <> item <> " among the items to map (" <> sentenceList items <> ")"))
                 | status == MapNone && not (null claims) -> (state, refusal "none cites no claims")
                 | otherwise ->
                     let mapping = Mapping{mappingItem = item, mappingStatus = status, mappingClaims = claims}
@@ -220,6 +238,21 @@ setEvidenceTool =
                           Left why -> (state, refusal why)
                           Right () -> (setEvidence item mapping state, accepted)
     )
+
+-- | End the evidence pass, refused while a criterion that needs evidence
+-- has no status: it would read as one that the report gives none for.
+finishMapTool :: Tool AgentState
+finishMapTool = finishTool{toolRun = finish}
+  where
+    finish state input = case unmapped (criteriaOf state) (agentMappings state) of
+      [] -> toolRun finishTool state input
+      items -> pure (state, refusal ("no status yet for " <> sentenceList items <> ": call set_evidence for each, with status none where the report gives nothing"))
+
+-- | The ids of the criteria that a map gives no status yet. One that only
+-- says how the Fund decides needs none.
+unmapped :: [Criterion] -> [Mapping] -> [Text]
+unmapped criteria mappings =
+  [criterionId c | c <- criteria, criterionId c `notElem` map mappingItem mappings, not (isProcess (criterionText c))]
 
 -- | End the pass.
 finishTool :: Tool AgentState

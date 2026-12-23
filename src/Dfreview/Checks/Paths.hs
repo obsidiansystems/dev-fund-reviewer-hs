@@ -10,9 +10,11 @@ module Dfreview.Checks.Paths
   , isCodePath
   , containerFile
   , testPath
+  , mayBeServed
   ) where
 
-import Data.List (nub)
+import Data.Char (isUpper)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -23,15 +25,18 @@ import System.FilePath (takeExtension)
 -- | The repository paths a piece of report text names in code spans. A span
 -- that holds a command contributes the path-shaped words of that command.
 -- Paths that only look like paths (a domain, a package scope, a line with
--- @..@) are left out.
+-- @..@, a pattern with @*@ or @?@, a place on a server or a machine such as
+-- @\/api\/v1\/@) are left out.
 candidatePaths :: [Text] -> [Text]
-candidatePaths = nub . concatMap (mapMaybe cleanPath . T.words . T.replace "\n" " ")
+candidatePaths = nubOrd . concatMap (mapMaybe cleanPath . T.words . T.replace "\n" " ")
 
 cleanPath :: Text -> Maybe Text
 cleanPath token
   | T.null word = Nothing
   | "://" `T.isInfixOf` word = Nothing
   | "…" `T.isInfixOf` word = Nothing
+  | T.any (\c -> c == '*' || c == '?') word = Nothing
+  | "/" `T.isPrefixOf` word = Nothing
   | any dottedSegment segments = Nothing
   | isFundDocument word = Nothing
   | "@" `T.isPrefixOf` word = Nothing
@@ -46,11 +51,34 @@ cleanPath token
     path = T.dropWhileEnd (== '/') withoutPrefix
     segments = T.splitOn "/" path
 
--- | The words around a path in prose: quotes, brackets and a full stop.
+-- | The words around a path in prose: quotes, brackets and a full stop
+-- after it. A dot in front is the name's own, as in @.github@.
 trimPunctuation :: Text -> Text
 trimPunctuation =
-  T.dropAround (\c -> c `elem` (".,;:()[]{}<>\"'" :: String))
+  T.dropWhileEnd (`elem` ('.' : around))
+    . T.dropWhile (`elem` around)
     . T.strip
+  where
+    around = ",;:()[]{}<>\"'" :: String
+
+-- | Whether a path is a document with no folder whose name does not start
+-- with a capital, as @version.txt@ is. Such a file may be one that a
+-- deployment serves or a build writes rather than one the repository holds,
+-- so a tree without it leaves it unverified rather than missing; a tree
+-- that holds it still counts it.
+mayBeServed :: Text -> Bool
+mayBeServed path =
+  T.all (/= '/') path
+    && not (T.any isUpper (T.take 1 path))
+    && extensionOf path `elem` documentExtensions
+
+-- | The endings of a document: a page of Markdown or plain text.
+documentExtensions :: [Text]
+documentExtensions = ["md", "markdown", "txt"]
+
+-- | A path's ending in lower case, without the dot before it.
+extensionOf :: Text -> Text
+extensionOf = T.drop 1 . T.toLower . T.pack . takeExtension . T.unpack
 
 dropDotSlash :: Text -> Text
 dropDotSlash text =
@@ -58,16 +86,19 @@ dropDotSlash text =
 
 isKnownFile :: Text -> Bool
 isKnownFile path =
-  let ext = T.drop 1 (T.toLower (T.pack (takeExtension (T.unpack path))))
+  let ext = extensionOf path
       name = T.takeWhileEnd (/= '/') path
    in ext `elem` knownExtensions && T.length name > T.length ext + 1
 
+-- | The endings of the files a report may name.
 knownExtensions :: [Text]
-knownExtensions =
-  [ "md"
-  , "markdown"
-  , "txt"
-  , "ts"
+knownExtensions = documentExtensions <> sourceExtensions
+
+-- | The endings of the files that are no document: source, settings, data
+-- and PDF.
+sourceExtensions :: [Text]
+sourceExtensions =
+  [ "ts"
   , "tsx"
   , "js"
   , "mjs"
