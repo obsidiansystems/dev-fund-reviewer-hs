@@ -17,7 +17,7 @@ import Control.Monad (filterM, forM, forM_)
 import Data.Aeson (FromJSON, ToJSON)
 import Data.ByteString qualified as BS
 import Data.List (sort)
-import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
+import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -201,14 +201,12 @@ runScore runsDir sheetsDir out = do
   let p = pool defaultPlan frame ledger
       weights = Weights{weightsAccepted = length (poolAccepted p), weightsSentBack = length (poolSentBack p)}
   dirs <- subdirs runsDir
-  scored <- forM dirs (scoreOne frame ledger sheetsDir)
-  let runs = [m | (_, _, m) <- scored]
+  (scores, runs, revealed) <- unzip3 <$> forM dirs (scoreOne frame ledger sheetsDir)
   case sameIssueProblems runs of
     [] -> pure ()
     bad -> fail (T.unpack (T.intercalate "; " bad))
   heldOut <- heldOutNumbers
-  let scores = [score | (score, _, _) <- scored]
-      lineCounts = [(m, counts) | (_, Just counts, m) <- scored]
+  let lineCounts = catMaybes revealed
       -- a run with no second sheet at all is the held-out evaluation, not the measurement
       made
         | null lineCounts = Nothing
@@ -244,7 +242,10 @@ localnetRanIn dir = do
         (Right accepted, Right result) -> isNothing (assessSandboxRefused accepted) && ranOnLocalnet result
         _ -> False
 
-scoreOne :: Frame -> Ledger -> FilePath -> FilePath -> IO (MilestoneScore, Maybe M1Counts, Measured)
+-- | Score one run folder against its sheets. Gives the score of its
+-- verdicts, what the measurement's composition reads of it, and, when it has
+-- a second sheet, that with the counts of its lines.
+scoreOne :: Frame -> Ledger -> FilePath -> FilePath -> IO (MilestoneScore, Measured, Maybe (Measured, M1Counts))
 scoreOne frame ledger sheetsDir dir = do
   rec <- readRun dir
   let issue = evalRecordIssue rec
@@ -265,7 +266,7 @@ scoreOne frame ledger sheetsDir dir = do
           , measuredStarter = recordStarter rec
           , measuredTeamStaff = recordTeamStaff rec
           }
-  pure (scoreMilestone step1 rec, counts, measured)
+  pure (scoreMilestone step1 rec, measured, (measured,) <$> counts)
 
 readSheet :: FromJSON a => FilePath -> Int -> String -> IO (Maybe a)
 readSheet base issue name = do
