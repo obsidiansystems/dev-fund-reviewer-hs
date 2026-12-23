@@ -15,7 +15,7 @@ import Dfreview.Environment (inActions, withVariables)
 import Dfreview.Job.Route (dailyRuns, outputJson, readFailure, routeJob)
 import Dfreview.StandIn (Call (..), answering, issueAnswers, milestoneIssue, stateComment, withReviewers)
 import Dfreview.Trigger (Who (..))
-import Dfreview.Types.People (Capacity (..))
+import Dfreview.Trigger.TestWho (baseWho)
 import Dfreview.Types.State (BotState (..), emptyState)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -157,22 +157,4 @@ daily n = review n "daily" "" Nothing
 
 -- | An open milestone issue with a report that no posted review has read.
 changed :: Int -> Who
-changed n =
-  Who
-    { whoIssue = n
-    , whoMilestone = True
-    , whoExcluded = False
-    , whoOpen = True
-    , whoCapacity = const AsOther
-    , whoTeamStaff = const False
-    , whoReported = True
-    , whoPostedReport = const False
-    , whoCouldBeReport = const True
-    , whoBodyCouldBeReport = const True
-    , whoReportHash = "hash-of-now"
-    , whoState = emptyState n
-    , whoNow = at
-    , whoRunsPerDay = 3
-    , whoBotLogin = "dev-fund-reviewer[bot]"
-    , whoStartLabel = ""
-    }
+changed n = baseWho{whoIssue = n, whoState = emptyState n}
