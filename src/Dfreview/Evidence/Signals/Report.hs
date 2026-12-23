@@ -199,7 +199,7 @@ statedVersions text = nub [T.strip v | v <- allMatches versionPattern text]
 -- failure says which are not.
 namedFiles :: Facts -> Answer
 namedFiles facts
-  | failedOf facts "MS-FILES" = No (maybe "" checkDetail (firstCheckOf (checksOf facts "MS-FILES")))
+  | Just why <- failureOf facts "MS-FILES" = No why
   | passedOf facts "MS-FILES" = Yes "the files the report names"
   | otherwise = CannotTell
 
@@ -207,7 +207,7 @@ namedFiles facts
 -- says which were not, and one pass says what was.
 packagePublished :: Facts -> Answer
 packagePublished facts
-  | failedOf facts "MS-VERSION" = No (maybe "" checkDetail (firstCheckOf (checksOf facts "MS-VERSION")))
+  | Just why <- failureOf facts "MS-VERSION" = No why
   | passedOf facts "MS-VERSION" = Yes "the published package versions"
   | matches registryPagePattern (allText facts) = Yes "a registry page or release"
   | not (null (checksOf facts "MS-VERSION")) = CannotTell
@@ -261,7 +261,7 @@ testFilePattern = regexI ("`[^`]*(?:" <> regexSource testPath <> ")[^`]*`")
 -- line of a README that says the work is still to come.
 docsMatch :: Facts -> Answer
 docsMatch facts
-  | (failed : _) <- filter ((== Fail) . checkStatus) (checksOf facts "MS-NAMES") = No (checkDetail failed)
+  | Just why <- failureOf facts "MS-NAMES" = No why
   | not (null stale) = No ("The README says, on line " <> T.intercalate "; on line " stale <> ", that the work is still to come.")
   | any unverified (checksOf facts "MS-NAMES") = CannotTell
   | otherwise = Yes "a README with no stale status line"
