@@ -45,7 +45,7 @@ jobs:
       && !github.event.issue.pull_request
       && (github.event.action != 'labeled' || github.event.label.name == vars.DFREVIEW_LABEL)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read # the Fund-side lists and the proposal
       issues: read # the issue, its comments and the bot's state
@@ -65,6 +65,7 @@ jobs:
     outputs:
       runs: ${{ steps.route.outputs.runs }}
       acks: ${{ steps.route.outputs.acks }}
+      skipped: ${{ steps.route.outputs.skipped }}
     steps:
       - &nix
         name: Install Nix
@@ -85,7 +86,9 @@ jobs:
 
   dispatch:
     needs: classify
-    if: needs.classify.outputs.runs != '' && needs.classify.outputs.runs != '[]'
+    if: >-
+      needs.classify.outputs.runs != '' && needs.classify.outputs.runs != '[]'
+      || needs.classify.outputs.skipped == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -95,6 +98,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUNS: ${{ needs.classify.outputs.runs }}
+          SKIPPED: ${{ needs.classify.outputs.skipped }}
         run: |
           # The list of runs was produced by the bot's code, so it is validated
           # here before it is used. An event may start at most one run, and only
@@ -130,6 +134,9 @@ jobs:
             fi
             sleep 1
           done <<< "$entries"
+          # The daily pass names each issue it could not read in an error of
+          # classify; the run fails for them once the others are dispatched.
+          [ "$SKIPPED" != true ] || { echo '::error::The daily pass skipped an issue it could not read.'; failed=1; }
           exit "$failed"
 
   ack:

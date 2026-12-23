@@ -9,9 +9,10 @@
 -- from GitHub's list of the day's runs ('Dfreview.Trigger.History'). A run
 -- that starts counts itself on the state, sets the review's deadline, and
 -- leaves the writer the bot comment's new status line, the comment to post
--- if the run fails, and the reaction the starting comment gets. A review
--- that would start is also held to the bot's daily limit on reviews of all
--- issues ('Dfreview.Trigger.History').
+-- if the run fails, and the reaction the starting comment gets. A comment
+-- that the new lines make too long for GitHub is cut as the verify job cuts
+-- its own. A review that would start is also held to the bot's daily limit
+-- on reviews of all issues ('Dfreview.Trigger.History').
 module Dfreview.Job.Start
   ( StartOptions (..)
   , StartFacts (..)
@@ -35,6 +36,7 @@ import Dfreview.Config (toolVersion)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..))
 import Dfreview.GitHub (Comment (..))
 import Dfreview.Job.Env (Env (..), writeResult)
+import Dfreview.Post.Render (cutToFit)
 import Dfreview.State (readState, recordRun, refundRun)
 import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..), reactionWord, redecide)
 import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), Who (..), botLoginFor, proposalAreas, readFacts)
@@ -241,11 +243,11 @@ started facts request =
     posting = requestMode request == Review
     oldBody = maybe "" commentBody (startFactsBotComment facts)
     botCommentId = commentId <$> startFactsBotComment facts
-    comment
-      | posting = Just CommentWrite{commentWriteId = botCommentId, commentWriteBody = withStatusAndState counted (statusLine run) oldBody}
-      | otherwise = Nothing
-    onFailure
-      | posting = Just CommentWrite{commentWriteId = botCommentId, commentWriteBody = withStatusAndState (refundRun (optRunId options) counted) failureText oldBody}
+    comment = commentWith counted (statusLine run)
+    onFailure = commentWith (refundRun (optRunId options) counted) failureText
+    -- the bot comment with this state and status line, for a run that posts
+    commentWith state status
+      | posting = Just CommentWrite{commentWriteId = botCommentId, commentWriteBody = cutToFit (withStatusAndState state status oldBody)}
       | otherwise = Nothing
     failureText =
       "The latest run ("
@@ -265,7 +267,7 @@ refused facts reason =
     { startComment = fmap showRefusal (startFactsBotComment facts)
     }
   where
-    showRefusal comment = CommentWrite{commentWriteId = Just (commentId comment), commentWriteBody = withStatusLine reason (commentBody comment)}
+    showRefusal comment = CommentWrite{commentWriteId = Just (commentId comment), commentWriteBody = cutToFit (withStatusLine reason (commentBody comment))}
 
 -- | The fields every start artifact shares; the two outcomes add the rest.
 baseArtifact :: StartFacts -> RunInfo -> Bool -> Text -> StartArtifact

@@ -9,6 +9,7 @@
 module Dfreview.Post.Render
   ( renderComment
   , fitComment
+  , cutToFit
   , maxChars
   , fits
   ) where
@@ -81,17 +82,22 @@ joinBlocks = T.intercalate "\n" . trimBlank . collapse . concatMap spaced
     collapse rest = rest
     trimBlank = dropWhile T.null . reverse . dropWhile T.null . reverse
 
--- | The whole comment, the marker and the state line above the body; a
--- comment too long for a comment is cut before the counts line with a
--- line that says it was cut. An open code fence and an open @details@ fold
--- are closed first, and the counts line and footer stay, so a reader still
--- sees how the criteria were judged.
+-- | The whole comment, the marker and the state line above the body, cut
+-- by 'cutToFit' when it is too long for a comment.
 fitComment :: BotState -> Text -> Text
-fitComment state body
+fitComment state body = cutToFit (withState state body)
+
+-- | A whole comment as it is or, when it is too long for a comment, cut
+-- before the counts line with a line that says it was cut. Its first lines
+-- stay, so the marker, the state line and a status line under it do. An
+-- open code fence and an open @details@ fold are closed first, and the
+-- counts line and footer stay, so a reader still sees how the criteria were
+-- judged.
+cutToFit :: Text -> Text
+cutToFit whole
   | fits whole = whole
   | otherwise = T.intercalate "\n" (kept <> closed <> ["", cutNote, ""] <> suffix)
   where
-    whole = withState state body
     allLines = T.splitOn "\n" whole
     (prefix, suffix) = breakAtTail allLines
     kept = takeWithin (budget suffix) prefix
@@ -99,7 +105,7 @@ fitComment state body
 
 -- | The line a cut comment carries.
 cutNote :: Text
-cutNote = "_Cut to fit a comment. The full report is in the run's artifacts._"
+cutNote = "_Cut to fit a comment. The full report is in the artifacts of the run that posted the review._"
 
 -- | The room the cut comment may take, after the note and the tail it keeps.
 budget :: [Text] -> Int

@@ -254,6 +254,13 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "**Met**"
       body `shouldSatisfy` T.isInfixOf "README says it runs"
 
+    it "writes no sources after a verdict that cites none" $ do
+      let bare = (verdict "A1" CannotVerify "The review did not reach this criterion."){verdictClaims = []}
+      renderComment (review Open [bare]) (rechecked [bare]) `shouldSatisfy` T.isInfixOf "**Can't verify**. The review did not reach this criterion.\n"
+
+    it "says of a criterion with no verdict that the review did not reach it" $
+      renderComment (review Open []) (rechecked []) `shouldSatisfy` T.isInfixOf "**No verdict**. The review did not reach this criterion.\n"
+
     it "writes a heads-up line with what the review checked and what it found" $
       body `shouldSatisfy` T.isInfixOf "**Heads-up**. Checked: README.md at the delivered commit. Found: The parser reports errors."
 

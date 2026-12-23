@@ -5,6 +5,7 @@
 -- addresses are also what the posting policy allows the comment to link.
 module Dfreview.Post.Render.Sources
   ( sourceWords
+  , sourcesEnd
   , numberedSources
   , confirmedUrls
   , linkAddress
@@ -81,6 +82,13 @@ confirmedUrls rechecked = nubOrd (concatMap (filter isWeb . claimSources) claims
 -- | The words of several sources, joined with semicolons.
 sourceWords :: Rechecked -> [Source] -> Text
 sourceWords rechecked sources = T.intercalate "; " (map (sourceWord rechecked) sources)
+
+-- | How a line that names sources ends: the words of its sources, or
+-- nothing when it has none.
+sourcesEnd :: Rechecked -> [Source] -> Text
+sourcesEnd rechecked = \case
+  [] -> ""
+  sources -> " Sources: " <> sourceWords rechecked sources <> "."
 
 -- | The sources of a criterion's line, in the order the verdict cites its
 -- claims. A claim's first address is its source. A source in the same
