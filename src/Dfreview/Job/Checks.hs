@@ -11,6 +11,7 @@ module Dfreview.Job.Checks
   , deliveryCheck
   , specChecks
   , atGuess
+  , resolvedTargets
   ) where
 
 import Control.Exception (SomeException, displayException, try)
@@ -83,7 +84,7 @@ collectChecks :: ChecksInput -> IO ChecksOutput
 collectChecks input = do
   rules <- loadRules (ciRoot input)
   (delivered, msRefChecks) <- unzip <$> forM (ciRepos input) (deliveredOf rules input)
-  let (unresolved, targets) = partition (T.null . targetSha) delivered
+  let (targets, unresolved) = resolvedTargets delivered
   workspace <- openWorkspace (ciHttp input) (ciDir input </> "workspace") targets
   let context =
         Context
@@ -102,7 +103,7 @@ collectChecks input = do
           , inputContext = context
           , inputWorkspace = workspace
           , inputGrantees = ciGrantees input
-          , inputUnresolved = map targetRepo unresolved
+          , inputUnresolved = unresolved
           }
   ioChecks <- readChecks checkInput
   let allChecks =
@@ -119,6 +120,15 @@ collectChecks input = do
       , coChecks = map (atGuess targets) allChecks
       , coNotes = notes
       }
+
+-- | The delivered repositories whose delivered commit is known, which the
+-- checks read, and the names of the others ('inputUnresolved'): those of a
+-- citation that could not be looked up, and those with no commit before
+-- the report that could be read.
+resolvedTargets :: [Target] -> ([Target], [Text])
+resolvedTargets delivered = (targets, map targetRepo unresolved)
+  where
+    (unresolved, targets) = partition (T.null . targetSha) delivered
 
 -- | A delivered repository with the commit the review takes as delivered,
 -- and its MS-REF check. A repository whose commit could not be resolved
