@@ -235,7 +235,24 @@ envNames = filledGroups envRead
 -- | A read of the environment that names the variable, as Rust, Node, Bun,
 -- Vite, Python and Go read one.
 envRead :: Regex
-envRead = regex "\\benv::var(?:_os)?\\(\\s*\"([A-Z][A-Z0-9_]*)\"|\\b(?:process|Bun)\\.env\\??\\.([A-Z][A-Z0-9_]*)|\\b(?:process|Bun)\\.env(?:\\?\\.)?\\[\\s*['\"`]([A-Z][A-Z0-9_]*)['\"`]\\s*\\]|\\bimport\\.meta\\.env\\.([A-Z][A-Z0-9_]*)|\\bos\\.(?:environ(?:\\.get)?|getenv)\\s*[\\[(]\\s*['\"]([A-Z][A-Z0-9_]*)['\"]|\\bos\\.(?:Getenv|LookupEnv)\\(\\s*\"([A-Z][A-Z0-9_]*)\"|['\"]([A-Z][A-Z0-9_]*)['\"]\\s+(?:not\\s+)?in\\s+os\\.environ(?!\\w|\\.get|\\s*\\[)"
+envRead =
+  regex . T.intercalate "|" $
+    [ -- Rust
+      "\\benv::var(?:_os)?\\(\\s*\"" <> name <> "\""
+    , -- Node and Bun, by field and by index
+      "\\b(?:process|Bun)\\.env\\??\\." <> name
+    , "\\b(?:process|Bun)\\.env(?:\\?\\.)?\\[\\s*['\"`]" <> name <> "['\"`]\\s*\\]"
+    , -- Vite
+      "\\bimport\\.meta\\.env\\." <> name
+    , -- Python, by index or by a call
+      "\\bos\\.(?:environ(?:\\.get)?|getenv)\\s*[\\[(]\\s*['\"]" <> name <> "['\"]"
+    , -- Go
+      "\\bos\\.(?:Getenv|LookupEnv)\\(\\s*\"" <> name <> "\""
+    , -- Python, a name looked for in the whole environment
+      "['\"]" <> name <> "['\"]\\s+(?:not\\s+)?in\\s+os\\.environ(?!\\w|\\.get|\\s*\\[)"
+    ]
+  where
+    name = "([A-Z][A-Z0-9_]*)"
 
 -- | A return with no value, or with one that says there is none.
 bareReturn :: Regex
