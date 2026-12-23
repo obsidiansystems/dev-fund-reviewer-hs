@@ -28,7 +28,7 @@ import Dfreview.Checks.Url (decodeSegment)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, ownText, tables)
 import Dfreview.Regex (Regex, allCaptures, captures, matches, regex, regexI)
-import Dfreview.Registry (Published (..), versionHistory)
+import Dfreview.Registry (Published (..), npmPage, versionHistory, versionPage)
 import Dfreview.Text (day, plural)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
 import Dfreview.Types.Claim (Ecosystem (..), ecosystemName)
@@ -277,7 +277,8 @@ versionChecks input = do
           | day (publishedAt found) <= dayOfReport -> finding claim Pass (publishedInTime (packageName claim) found <> ".")
           | otherwise -> (finding claim Fail (label claim <> " was published " <> day (publishedAt found) <> ", after the delivery report.")){checkSeverity = Minor}
     -- the check of a claimed version, which links its page on the registry
-    finding claim status detail = (check (inputRules input) "MS-VERSION" status (label claim) detail){checkUrl = Just (registryUrl claim)}
+    finding claim@(PackageVersion ecosystem name version) status detail =
+      (check (inputRules input) "MS-VERSION" status (label claim) detail){checkUrl = Just (versionPage ecosystem name version)}
 
 -- | The finding on a claimed version that was never published, given the
 -- npm packages the report lists with one version ('listedPackages'): the
@@ -313,17 +314,6 @@ ecosystemLabel = \case
   Npm -> "npm"
   Crates -> "crate"
   Pypi -> "PyPI package"
-
--- | The address of a package's page on npm.
-npmPage :: Text -> Text
-npmPage name = "https://www.npmjs.com/package/" <> name
-
--- | The address of a version's page on its registry.
-registryUrl :: PackageVersion -> Text
-registryUrl (PackageVersion ecosystem name version) = case ecosystem of
-  Npm -> npmPage name <> "/v/" <> version
-  Crates -> "https://crates.io/crates/" <> name <> "/" <> version
-  Pypi -> "https://pypi.org/project/" <> name <> "/" <> version
 
 -- | The delivery report as the checks read it: the comments' own text.
 reportText :: Context -> Text

@@ -5,6 +5,8 @@ module Dfreview.Registry
   ( Published (..)
   , versionHistory
   , packagePath
+  , npmPage
+  , versionPage
   ) where
 
 import Data.Aeson (Array, Object, Value (..), eitherDecodeStrict')
@@ -108,6 +110,17 @@ registryUrl = \case
   Npm -> \path -> "https://registry.npmjs.org/" <> path
   Crates -> \path -> "https://crates.io/api/v1/crates/" <> path
   Pypi -> \path -> "https://pypi.org/pypi/" <> path <> "/json"
+
+-- | The address of a package's page on npm, as a reader opens it.
+npmPage :: Text -> Text
+npmPage name = "https://www.npmjs.com/package/" <> name
+
+-- | The address of a version's page on its registry, as a reader opens it.
+versionPage :: Ecosystem -> Text -> Text -> Text
+versionPage ecosystem name version = case ecosystem of
+  Npm -> npmPage name <> "/v/" <> version
+  Crates -> "https://crates.io/crates/" <> name <> "/" <> version
+  Pypi -> "https://pypi.org/project/" <> name <> "/" <> version <> "/"
 
 -- | The published versions of a registry's answer: npm holds a @time@
 -- object of every version, crates.io a list of @versions@ with a
