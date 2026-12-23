@@ -9,12 +9,18 @@
       pkgs = nixpkgs.legacyPackages.${system};
       inherit (pkgs) lib;
 
+      # A package without the extras that nothing uses: its HTML
+      # documentation, where Haddock can hang when it runs on several threads,
+      # and a second copy of each library module, compiled for profiling.
+      withoutExtras = pkgs.haskell.lib.compose.overrideCabal (_: {
+        doHaddock = false;
+        enableLibraryProfiling = false;
+      });
+
       # The writer and the modules it imports are a package of their own, in
-      # writer/. The rest of the bot depends on it. Neither package builds its
-      # HTML documentation: nothing reads it, and Haddock can hang when it runs
-      # on several threads.
+      # writer/. The rest of the bot depends on it.
       haskellPackages = pkgs.haskellPackages.extend (final: _: {
-        dev-fund-reviewer-writer = pkgs.haskell.lib.compose.dontHaddock
+        dev-fund-reviewer-writer = withoutExtras
           (final.callCabal2nix "dev-fund-reviewer-writer"
             (lib.fileset.toSource { root = ./writer; fileset = ./writer; })
             { });
@@ -45,7 +51,6 @@
       dfreview = pkgs.haskell.lib.compose.overrideCabal (old: {
         buildTools = (old.buildTools or [ ]) ++ [ pkgs.makeWrapper ];
         testToolDepends = (old.testToolDepends or [ ]) ++ runtimePrograms;
-        doHaddock = false;
         postInstall = (old.postInstall or "") + ''
           mkdir -p $out/share/dev-fund-reviewer
           cp -r ${lib.concatStringsSep " " instructions} $out/share/dev-fund-reviewer/
@@ -55,7 +60,7 @@
               --prefix PATH : ${lib.makeBinPath runtimePrograms}
           done
         '';
-      }) (haskellPackages.callCabal2nix "dev-fund-reviewer" src { });
+      }) (withoutExtras (haskellPackages.callCabal2nix "dev-fund-reviewer" src { }));
 
       # The writer with the one folder of the bot's settings that it reads,
       # for config/board.json.
