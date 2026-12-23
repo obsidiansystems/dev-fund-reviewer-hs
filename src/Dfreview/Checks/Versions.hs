@@ -61,12 +61,12 @@ claimedPackages text =
   nubOrd (linked Npm backtickClaim <> inTables <> listedPackages text <> linked Npm npmClaim <> concatMap lineCrates (T.lines text) <> linked Pypi pypiClaim)
   where
     linked ecosystem pattern =
-      [ PackageVersion ecosystem (clean name) (clean version)
+      [ written ecosystem name version
       | (name : versions) <- allCaptures pattern text
       , Just version <- [find (not . T.null) versions]
       ]
     inTables =
-      [ PackageVersion Npm (clean name) (clean version)
+      [ written Npm name version
       | table <- tables text
       , row <- tableRows table
       , (name, next) <- zip (rowCells row) (drop 1 (rowCells row))
@@ -74,7 +74,7 @@ claimedPackages text =
       , Just (version : _) <- [captures cellVersion next]
       ]
     lineCrates line =
-      [ PackageVersion Crates (clean name) (clean version)
+      [ written Crates name version
       | (name : own : _) <- allCaptures crateClaim line
       , let version = if T.null own then afterCrates line else own
       , not (T.null version)
@@ -85,7 +85,7 @@ claimedPackages text =
 -- line of spaces ends a paragraph, as an empty line does.
 listedPackages :: Text -> [PackageVersion]
 listedPackages text =
-  [ PackageVersion Npm (clean name) version
+  [ written Npm name version
   | paragraph <- T.splitOn "\n\n" (T.unlines (map T.stripEnd (T.lines text)))
   , [version] <- [nubOrd [found | (found : _) <- allCaptures npmVersion paragraph]]
   , let names = [name | (_, name) <- codeSpans paragraph, matches scopedPackage name]
@@ -93,8 +93,12 @@ listedPackages text =
   , name <- names
   ]
 
--- | A name or a version without the punctuation that may follow it in a
--- sentence.
+-- | A version of a package, from its name and version as a text writes them.
+written :: Ecosystem -> Text -> Text -> PackageVersion
+written ecosystem name version = PackageVersion ecosystem (clean name) (clean version)
+
+-- | A name, a version or a tag without the punctuation that may follow it
+-- in a sentence.
 clean :: Text -> Text
 clean = T.dropWhileEnd (\c -> c `elem` (".;,:)" :: String))
 
@@ -274,8 +278,10 @@ versionChecks input = do
       case reportDay of
         Nothing -> finding claim Unverified "the day of the delivery report is not known, so whether the version was out by then is not known"
         Just dayOfReport
-          | day (publishedAt found) <= dayOfReport -> finding claim Pass (publishedInTime (packageName claim) found <> ".")
-          | otherwise -> (finding claim Fail (label claim <> " was published " <> day (publishedAt found) <> ", after the delivery report.")){checkSeverity = Minor}
+          | publishedOn <= dayOfReport -> finding claim Pass (publishedInTime (packageName claim) found <> ".")
+          | otherwise -> (finding claim Fail (label claim <> " was published " <> publishedOn <> ", after the delivery report.")){checkSeverity = Minor}
+      where
+        publishedOn = day (publishedAt found)
     -- the check of a claimed version, which links its page on the registry
     finding claim@(PackageVersion ecosystem name version) status detail =
       (check (inputRules input) "MS-VERSION" status (label claim) detail){checkUrl = Just (versionPage ecosystem name version)}
