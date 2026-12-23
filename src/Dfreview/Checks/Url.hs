@@ -188,7 +188,10 @@ repoOf url = do
   where
     address = T.dropWhileEnd (== '.') . T.takeWhile (`notElem` ("?#" :: String)) . T.dropWhile (== '/')
     isName part = not (T.null part) && not (T.any (\c -> c `elem` ("%\\ " :: String)) part)
-    stripGit r = if ".git" `T.isSuffixOf` r then T.dropEnd 4 r else r
+
+-- | A repository's name without the @.git@ that ends it in a clone address.
+stripGit :: Text -> Text
+stripGit name = fromMaybe name (T.stripSuffix ".git" name)
 
 -- | Whether two @owner/repo@ names are the same repository, without case.
 sameRepo :: Text -> Text -> Bool
@@ -213,7 +216,7 @@ kindOf host segments fragment =
       | Just commentId <- readSome idText = LinkIssueComment (owner <> "/" <> name) commentId
     githubKind (owner : name : rest)
       | T.null owner || T.null name = LinkSkip "a GitHub address with no repository"
-      | otherwise = githubPage (owner <> "/" <> name) rest
+      | otherwise = githubPage (owner <> "/" <> stripGit name) rest
     githubKind _ = LinkSkip "a GitHub address with no repository"
 
     githubPage repo rest =

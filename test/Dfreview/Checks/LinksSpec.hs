@@ -109,6 +109,9 @@ classifyLinkSpec = do
   it "reads a repository page" $
     classifyLink "https://github.com/acme/tool"
       `shouldBe` LinkRepo "acme/tool"
+  it "reads a clone address, which ends in .git, as the repository's page" $
+    classifyLink "https://github.com/acme/tool.git"
+      `shouldBe` LinkRepo "acme/tool"
   it "reads a file at a ref, with its path" $
     classifyLink "https://github.com/acme/tool/blob/main/src/Main.hs"
       `shouldBe` LinkBlob "acme/tool" "main" "src/Main.hs"
