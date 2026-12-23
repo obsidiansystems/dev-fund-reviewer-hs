@@ -241,12 +241,19 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter namesNetwork ["The SDK is adopted by partner teams on MainNet.", "The SDK is used by at least three teams on MainNet.", "The SDK is used by external teams on MainNet.", "The SDK is used in production by partners on MainNet.", "The SDK is used in production on MainNet by partners.", "Adopters confirm the flow on TestNet.", "MainNet adoption by partners.", "Two MainNet adoptions.", "Usage on Canton MainNet is reported monthly.", "At least four production adoptions on Canton MainNet."]
         `shouldBe` []
 
-    it "holds for end-to-end examples of the delivery's own, and not for those other teams run" $ do
-      namesNetwork "Add at least 2 end-to-end reference examples using generated types." `shouldBe` True
-      namesNetwork "At least 3 partner teams run the e2e examples." `shouldBe` False
+    it "holds for work on a network or in a sandbox, and not for one that is only named, nor for the Ledger API" $ do
+      filter (not . namesNetwork) ["Integration tests pass on LocalNet", "TestNet deployment", "The bridge settles on Canton DevNet", "The rewards are live on the Global Synchronizer MainNet", "Integration tests against a local cn-quickstart deployment", "Tests in a sandbox", "Daml script and sandbox integration tests for both slices", "Integration testing on staging environments (DevNet, TestNet)", "Regression tests and MainNet validation", "Upgrade MainNet to a new version of Canton", "Tests pass on a fresh Splice LocalNet", "It runs the code, including LocalNet and browser steps"]
+        `shouldBe` []
+      filter namesNetwork ["Localnet initial release", "Security audit completed before MainNet launch", "Load tested on three machines before MainNet launch", "Agents run in a sandboxed browser", "Active set fetcher design against JSON Ledger API", "The Ledger API was independently reviewed in 2025"]
+        `shouldBe` []
+
+    it "holds for a flow of the delivery's own run end to end, and not for examples, other end-to-end work or what other teams run" $ do
+      filter (not . namesNetwork) ["An end-to-end transfer between two parties", "End-to-end demonstration of both flows", "The payment flow is tested end-to-end", "At least one end-to-end OTC / RFQ settlement flow"] `shouldBe` []
+      filter namesNetwork ["Add at least 2 end-to-end reference examples using generated types.", "5-10 developers complete the modules end-to-end", "End-to-end encryption", "At least 3 partner teams run the e2e examples.", "End-to-end " <> T.replicate 5_000 "-"] `shouldBe` []
 
     it "holds for a step on the ledger of the delivery's own, and not for a verb alone" $ do
       namesNetwork "Demonstrate codegen -> submit command -> observe transaction -> query ACS on both gRPC and JSON paths." `shouldBe` True
+      namesNetwork "Submit a command and read back the transaction" `shouldBe` True
       namesNetwork "Initial SDK surface for create/query/withdraw/cancel." `shouldBe` False
 
   describe "the signal that the steps that need a node ran" $ do

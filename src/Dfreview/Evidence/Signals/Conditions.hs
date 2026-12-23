@@ -198,16 +198,28 @@ reproduciblePattern =
         <> "|\\b(?:new )?(?:evaluator|developer|reviewer|user) can (?:clone|run|build|follow|reproduce)\\b"
     )
 
--- | A network, an end-to-end flow or an on-ledger step that a criterion
--- names for the delivery's own steps.
+-- | A step of the delivery's own that needs a node: work done on a
+-- network ("tests pass on LocalNet", "TestNet deployment", "upgrade
+-- MainNet"), a flow run end to end, or a step on the ledger. A network
+-- that is only named ("before MainNet launch"), an example or a course
+-- that is end to end, and the Ledger API by name are no such steps.
 networkPattern :: Regex
 networkPattern =
-  regexI
-    ( "\\b(localnet|devnet|testnet|mainnet|cn-quickstart|(?:canton|daml|dpm) sandbox|on-?ledger"
-        <> "|ledger api|between parties|(?:across|multiple|two|several) participants|end[- ]to[- ]end|e2e|"
-        <> ledgerStep
-        <> ")\\b"
-    )
+  anyOf
+    [ "\\b(?:on|to|against|in|using|with|over) (?:(?:the|a|an|its|our|both|live|running|local|public|shared|fresh) )*" <> network <> "\\b"
+    , "\\btest(?:s|ed|ing)? on [^.;()\\n]{0,40}\\([^.;()\\n]{0,40}\\b" <> network <> "\\b"
+    , "\\bupgrad(?:es?|ed|ing) " <> network <> "\\b"
+    , "\\b" <> network <> "[ -](?:(?:and )?[\\w/-]+[ -])?" <> steps <> "\\b"
+    , "\\b(?:on-?ledger|between parties|(?:across|multiple|two|several) participants|" <> ledgerStep <> ")\\b"
+    , "\\b" <> endToEnd <> "[ -](?:[\\w/-]+ ){0,3}" <> steps <> "\\b"
+    , "\\b" <> steps <> "(?: [\\w-]+){0,2} " <> endToEnd <> "\\b"
+    ]
+  where
+    network = "(?:canton |splice |global synchronizer )?(?:local ?net|" <> sharedNetworks <> "|cn-quickstart|(?:daml |dpm )?sandbox)"
+    endToEnd = "(?:end[- ]to[- ]end|e2e)"
+    steps =
+      "(?:deployments?|validations?|instances?|environments?|flows?|workflows?|scenarios?|steps?|runs?|logs?|test(?:s|ed|ing)?"
+        <> "|demo(?:s|nstrations?)?|transactions?|transfers?|payments?|settle\\w*)"
 
 -- | The delivery is live, on a host, in the criteria's words; deployed
 -- to or hosted on LocalNet alone, a participant or validator, a registry
