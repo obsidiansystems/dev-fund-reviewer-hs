@@ -7,7 +7,7 @@ module Dfreview.Host.Admin.EgressSpec (spec) where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
-import Dfreview.Environment (withVariable)
+import Dfreview.Environment (withVariables)
 import Dfreview.Host.Admin.Egress
 import Dfreview.Host.Admin.Iptables (egressRules, inputDropRule)
 import Dfreview.Sandbox.Names (defaultResolvers)
@@ -83,7 +83,7 @@ withStandIns body =
     install (dir </> "iptables") iptablesStandIn
     install (dir </> "docker") dockerStandIn
     path <- getEnv "PATH"
-    withVariable "PATH" (dir <> ":" <> path) (withVariable "FAKE_STATE" dir (body dir))
+    withVariables [("PATH", dir <> ":" <> path), ("FAKE_STATE", dir)] (body dir)
   where
     install path text = do
       TIO.writeFile path text

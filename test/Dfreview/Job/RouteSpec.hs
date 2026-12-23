@@ -11,7 +11,7 @@ import Data.Time (UTCTime (..), getCurrentTime)
 import Data.Time.Calendar (fromGregorian)
 import Dfreview.Artifact (outputLine)
 import Dfreview.Config (Root (..))
-import Dfreview.Environment (inActions, withVariable)
+import Dfreview.Environment (inActions, withVariables)
 import Dfreview.Job.Route (dailyRuns, outputJson, readFailure, routeJob)
 import Dfreview.StandIn (Call (..), answering, issueAnswers, milestoneIssue, stateComment, withReviewers)
 import Dfreview.Trigger (Who (..))
@@ -91,7 +91,7 @@ routed name file answer =
           , ("DFREVIEW_APP_SLUG", "dev-fund-reviewer")
           , ("DFREVIEW_LABEL", "dfreview/run")
           ]
-    foldr (uncurry withVariable) (inActions (routeJob (Root ".") gh)) variables
+    withVariables variables (inActions (routeJob (Root ".") gh))
     TIO.readFile outputFile
 
 -- | The job outputs that name these runs and these acks.

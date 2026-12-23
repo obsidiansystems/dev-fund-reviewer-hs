@@ -347,6 +347,7 @@ test-suite spec
     Dfreview.Checks.UsageSpec
     Dfreview.Checks.VersionsSpec
     Dfreview.Environment
+    Dfreview.EnvironmentSpec
     Dfreview.Eval.BeaconSpec
     Dfreview.Eval.CliSpec
     Dfreview.Eval.CompositionSpec
