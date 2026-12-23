@@ -13,6 +13,7 @@ module Dfreview.Checks.Report
   , laterComments
   , toReport
   , linksOfReport
+  , ownWords
   ) where
 
 import Data.List (sortOn)
@@ -111,6 +112,11 @@ editSince created changed
 -- Links inside text the comment quotes from someone else are left out.
 linksOfReport :: ReportComment -> [Text]
 linksOfReport = map linkUrl . links . ownText . reportBody
+
+-- | What comments say in their author's own words, as one text. The lines
+-- quoted from someone else are left out.
+ownWords :: [ReportComment] -> Text
+ownWords = T.intercalate "\n\n" . map (ownText . reportBody)
 
 -- | Whether a comment reads as a delivery report, whoever wrote it: long
 -- enough to be a report, in its own words, about the delivery and with a

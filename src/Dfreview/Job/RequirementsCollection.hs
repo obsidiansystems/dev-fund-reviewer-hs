@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.AsOf (asOfCutoff, bodyEditedAt, issueAsOf)
-import Dfreview.Checks.Report (bodyIsReport, laterComments, linksOfReport, pickReport)
+import Dfreview.Checks.Report (bodyIsReport, laterComments, linksOfReport, ownWords, pickReport)
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, upstreamOwners)
 import Dfreview.Config (fundRepo, rootFile)
 import Dfreview.Config.Limits (ReadLimits, limitsReads)
@@ -24,7 +24,6 @@ import Dfreview.Evidence.Checklist (Checklist (..), loadChecklist)
 import Dfreview.Fingerprint (reportHash)
 import Dfreview.GitHub (Comment (..), GhError, GitHub, Issue (..), describeError, getComments, getIssue)
 import Dfreview.Job.Env (Env (..))
-import Dfreview.Markdown (ownText)
 import Dfreview.Spec (loadSpec)
 import Dfreview.Types.Milestone
   ( IssueRef (..)
@@ -65,7 +64,7 @@ data CollectedRequirements = CollectedRequirements
   , reqsReportLinks :: [Text]
   -- ^ Links extracted from the delivery reports.
   , reqsReportText :: Text
-  -- ^ The concatenated body of the delivery reports.
+  -- ^ The delivery reports in their own words, as one text.
   , reqsChecklist :: Checklist
   -- ^ The evidence checklist policy, loaded from @criteria/evidence-checklist.json@.
   }
@@ -214,7 +213,7 @@ collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments
   let isGrantee = (`elem` grantees)
       reports = pickReport isGrantee gdBodyEditedAt (gdIssue gd) gdFilteredComments
       reportLinks = concatMap linksOfReport reports
-      reportText = T.intercalate "\n\n" (map (ownText . reportBody) reports)
+      reportText = ownWords reports
       reportAt = reportTimeOf reports (gdIssue gd)
       repos =
         capRepos
