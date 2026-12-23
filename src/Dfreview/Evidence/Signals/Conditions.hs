@@ -25,16 +25,16 @@ condition = \case
   CondNever -> const False
   CondCantVerify -> const False
   CondVersionedDelivery -> versionedDelivery
-  CondCriteriaSayReproducible -> \facts -> matches reproduciblePattern (criteriaText facts)
+  CondCriteriaSayReproducible -> anyCriterion (matches reproduciblePattern)
   CondOnlyEvidence -> onlyEvidence
   CondPublishesPackage -> publishesPackage
   CondCriteriaPromiseVersion -> criteriaPromiseVersion
-  CondCriteriaNameOutputs -> \facts -> matches outputsPattern (criteriaText facts)
+  CondCriteriaNameOutputs -> anyCriterion (matches outputsPattern)
   CondCriteriaNameNetwork -> anyCriterion (matches networkPattern . withoutAdoption)
   CondCriteriaSayLive -> anyCriterion (matches livePattern . ownProduction)
-  CondCriteriaNameWallet -> \facts -> matches walletPattern (criteriaText facts)
-  CondCriteriaNamePrs -> \facts -> matches prsPattern (criteriaText facts)
-  CondSecurityClaims -> \facts -> matches securityPattern (criteriaText facts)
+  CondCriteriaNameWallet -> anyCriterion (matches walletPattern)
+  CondCriteriaNamePrs -> anyCriterion (matches prsPattern)
+  CondSecurityClaims -> anyCriterion (matches securityPattern)
   CondAuditMilestone -> auditMilestone
   CondCriteriaCountAdopters -> anyCriterion (matches countAdoptersPattern)
   CondTieredPayment -> \facts -> matches tieredPattern (criteriaText facts <> "\n" <> issueText facts)
@@ -274,7 +274,10 @@ countAdoptersPattern =
 -- | The criteria count two or more apps or validators that use the work,
 -- each with a party ID a reviewer can look up.
 criteriaCountApps :: Facts -> Bool
-criteriaCountApps = anyCriterion (any (any (matches appsPattern)) . allCaptures countAdoptersPattern . replaceAll onePattern "")
+criteriaCountApps = anyCriterion (any (matches appsPattern) . usersCounted)
+  where
+    -- the users the criterion counts, leaving out a count of one
+    usersCounted = concat . allCaptures countAdoptersPattern . replaceAll onePattern ""
 
 -- | A count of one.
 onePattern :: Regex
