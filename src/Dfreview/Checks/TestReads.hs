@@ -49,10 +49,11 @@ testSkips readPath paths = concat <$> mapM inFile (filter (isJust . languageOf) 
 -- counts them by file, and where that does not fit either, in all.
 testsVerdict :: Rules -> Target -> [(Text, (FilePath, Int), Text)] -> [Check]
 testsVerdict rules target skips =
-  [(check rules "MS-NAMES" Fail (targetRepo target <> ": environment its tests read") detail){checkUrl = Just (fileUrl target path (Just line))} | (_, (path, line), _) <- take 1 skips]
+  [(check rules "MS-NAMES" Fail (targetRepo target <> ": environment its tests read") detail){checkUrl = Just (fileUrl target path (Just line))} | (path, line) <- take 1 places]
   where
-    names = nubOrd [name | (name, _, _) <- skips]
-    tests = nubOrd [(path, test) | (_, (path, _), test) <- skips]
+    (needed, places, skipping) = unzip3 skips
+    names = nubOrd needed
+    tests = nubOrd (zip (map fst places) skipping)
     several = length names > 1
     them = if several then "them" else "it"
     shown = if targetGuessed target then foldedDetail else findingDetail
