@@ -76,6 +76,13 @@ spec = do
     it "leaves a path unverified, not missing, while the cited version of a delivered repository could not be looked up" $
       map checkStatus (pathChecks Map.empty ["src/main.rs"] ["acme/cli"] [(delivered "acme/sdk", Just ["README.md"])])
         `shouldBe` [Unverified]
+    it "leaves every path unverified where no delivered repository was identified, with the first eight names and how many more, and says nothing where the report names none" $ do
+      map (\c -> (checkStatus c, checkSubject c, checkDetail c)) (pathChecks Map.empty ["a.rs", "b.rs", "c.rs", "d.rs", "e.rs", "f.rs", "g.rs", "h.rs", "i.rs", "version.txt"] [] [])
+        `shouldBe` [(Unverified, "10 paths not known", "The delivery report names a.rs, b.rs, c.rs, d.rs, e.rs, f.rs, g.rs, h.rs and 2 more, and no delivered repository was identified, so nothing was looked up.")]
+      map checkDetail (pathChecks Map.empty [] [] []) `shouldBe` []
+    it "says of the only delivered repository, whose cited version could not be looked up, that its code could not be read" $
+      map checkDetail (pathChecks Map.empty ["src/main.rs"] ["acme/cli"] [])
+        `shouldBe` ["The delivery report names src/main.rs; the delivered code of acme/cli could not be read."]
     it "fails a path that no tree holds when every delivered tree was read" $
       map checkStatus (pathChecks Map.empty ["src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"])])
         `shouldBe` [Fail]

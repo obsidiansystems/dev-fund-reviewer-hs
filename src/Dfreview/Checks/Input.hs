@@ -1,5 +1,5 @@
 -- | What every code check is given, and what several of them read from it.
-module Dfreview.Checks.Input (CheckInput (..), reportText, deliveredTrees, unreadRepos, fileUrl) where
+module Dfreview.Checks.Input (CheckInput (..), reportText, deliveredTrees, unreadRepos, allTreesRead, fileUrl) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -44,6 +44,11 @@ deliveredTrees input =
 -- could not be read, then the unresolved ones.
 unreadRepos :: [(Target, Maybe [FilePath])] -> [Text] -> [Text]
 unreadRepos trees unresolved = [targetRepo target | (target, Nothing) <- trees] <> unresolved
+
+-- | Whether a repository was delivered and the code of every one was read,
+-- so that a file no tree holds is in none of them.
+allTreesRead :: [(Target, Maybe [FilePath])] -> [Text] -> Bool
+allTreesRead trees unresolved = not (null trees) && null (unreadRepos trees unresolved)
 
 -- | GitHub's page of a file at the delivered commit, or of a line of it in
 -- the plain view, the only one that shows a Markdown file's lines.

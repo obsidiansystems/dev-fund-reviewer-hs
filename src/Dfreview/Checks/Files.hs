@@ -7,7 +7,7 @@ import Data.List (find, partition)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Ci (ciChecks)
-import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, fileUrl, unreadRepos)
+import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, fileUrl, unreadRepos)
 import Dfreview.Checks.Paths (candidatePaths, licenseFile, mayBeServed, pathInFiles)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (codeSpans, ownText)
@@ -38,13 +38,13 @@ reportPaths input =
 -- front; that prefix is not part of the path in the tree. While a delivered
 -- tree could not be read, or the delivered commit of a repository is not
 -- known, a path the others do not hold may be in it, so it is unverified
--- rather than missing. So is a document that may be served ('mayBeServed')
--- and that no tree holds.
+-- rather than missing. So is every path when no delivered repository was
+-- identified, and a document that may be served ('mayBeServed') and that
+-- no tree holds.
 pathChecks :: Rules -> [Text] -> [Text] -> [(Target, Maybe [FilePath])] -> [Check]
-pathChecks _ _ _ [] = []
 pathChecks rules named unresolved trees
   | null named = []
-  | null unread = passChecks <> failChecks <> servedChecks
+  | allTreesRead trees unresolved = passChecks <> failChecks <> servedChecks
   | otherwise = passChecks <> unreadChecks
   where
     readable = [(target, files) | (target, Just files) <- trees]
@@ -74,14 +74,16 @@ pathChecks rules named unresolved trees
       | not (null missing)
       ]
     unreadChecks =
-      [ check rules "MS-FILES" Unverified (plural (length notFound) "path" <> " not known") $
-          theReportNames notFound
-            <> (if null readable then "" else ", which " <> isAre (length notFound) <> " not in " <> at)
+      [ check rules "MS-FILES" Unverified (plural (length notFound) "path" <> " not known") (theReportNames notFound <> whyNotKnown)
+      | not (null notFound)
+      ]
+    whyNotKnown
+      | null unread = ", and no delivered repository was identified, so nothing was looked up."
+      | otherwise =
+          (if null readable then "" else ", which " <> isAre (length notFound) <> " not in " <> at)
             <> "; the delivered code of "
             <> sentenceList unread
             <> " could not be read."
-      | not (null notFound)
-      ]
     servedChecks =
       [ check rules "MS-FILES" Unverified (plural (length served) "document" <> " not known") $
           theReportNames served
