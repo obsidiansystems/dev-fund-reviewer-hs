@@ -43,6 +43,7 @@ import Dfreview.Types.Evidence
   , MapStatus (..)
   , Mapping (..)
   , missingItems
+  , noReportFound
   )
 import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), contextRepos)
 import Dfreview.Types.Run (Mode (..), RunInfo (..))
@@ -89,7 +90,7 @@ missingReport checklist =
             , checkedTitle = maybe "Evidence for each acceptance criterion" itemTitle g2
             , checkedState = Missing
             , checkedBlocks = True
-            , checkedWhy = Just "No delivery report was found on this issue, so there is no evidence to check yet."
+            , checkedWhy = Just noReportFound
             , checkedAsk = maybe "Post a delivery report on this issue." itemAsk g2
             }
         ]

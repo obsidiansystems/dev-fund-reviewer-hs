@@ -13,6 +13,7 @@ module Dfreview.Types.Evidence
   , CriterionEvidence (..)
   , Completeness (..)
   , missingItems
+  , noReportFound
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -133,3 +134,8 @@ instance FromJSON Completeness where parseJSON = genericParseJSON (recordOptions
 -- complete when there are none.
 missingItems :: Completeness -> [CheckedItem]
 missingItems c = [item | item <- completenessItems c, checkedState item == Missing, checkedBlocks item]
+
+-- | What the evidence check says of an issue on which nobody posted a
+-- delivery report.
+noReportFound :: Text
+noReportFound = "No delivery report was found on this issue, so there is no evidence to check yet."

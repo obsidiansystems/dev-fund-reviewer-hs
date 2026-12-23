@@ -17,7 +17,7 @@ import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (code, plural)
 import Dfreview.Trigger.Status (unlinkedLine)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), missingItems)
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), missingItems, noReportFound)
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 import Dfreview.Types.Run (Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.Writes (StartArtifact (..))
@@ -29,8 +29,9 @@ evidenceSection issue review = case reviewEvidence review of
   Just evidence -> heading <> [""] <> body
     where
       completeness = evidenceCompleteness evidence
-      criteria = specCriteria (contextSpec (checksContext (reviewChecks review)))
-      unlinked = checksUnlinked (reviewChecks review)
+      checks = reviewChecks review
+      criteria = specCriteria (contextSpec (checksContext checks))
+      unlinked = checksUnlinked checks
       unmapped = leftToReview evidence
       heading = ["### Evidence check: " <> stateWord completeness unlinked (isJust unmapped)]
       body
@@ -74,7 +75,7 @@ leftToReview evidence
 -- report.
 noReportLines :: [Text] -> [Text]
 noReportLines = \case
-  [] -> ["No delivery report was found on this issue, so there is no evidence to check yet."]
+  [] -> [noReportFound]
   unlinked -> map (`unlinkedLine` True) unlinked
 
 -- | One line per missing item, with what the grantee is asked to add, and
