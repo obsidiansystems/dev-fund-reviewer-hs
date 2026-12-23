@@ -15,8 +15,9 @@ import Dfreview.Types.Milestone (Context (..), ReportComment (..))
 
 -- | The sentences of a text with a count of usage in them: a number within
 -- two words of users, transactions, validators, wallets, teams and the
--- like. Dates, versions, CIP numbers, test counts and amounts of CC are
--- removed first, because a number beside those words is not a usage claim.
+-- like. Dates, versions, CIP numbers, test counts, amounts of CC and the
+-- projects of a workspace are removed first, because a number beside those
+-- words is not a usage claim.
 usageSentences :: Text -> [(Int, Text)]
 usageSentences text = concatMap perLine (zip [1 ..] (T.splitOn "\n" text))
   where
@@ -43,6 +44,7 @@ clean =
     . replaceAll milestonePattern " "
     . replaceAll ratePattern " "
     . replaceAll cipPattern " "
+    . replaceAll workspacePattern " "
 
 urlPattern :: Regex
 urlPattern = regexI "https?://\\S+"
@@ -70,13 +72,18 @@ ratePattern = regexI "\\b\\d[\\d,.]*\\s+\\w+\\s+(?:per|\\/)\\s*(?:second|minute|
 cipPattern :: Regex
 cipPattern = regexI "\\bCIP[- ]?\\d+"
 
--- | A count of usage: a number, at most two words, and what is counted. The
--- one exception is a count of a workspace's projects, as in "3 workspace
--- projects", which a package manager prints.
+-- | The projects of a workspace, as in "3 workspace projects", which a
+-- package manager prints.
+workspacePattern :: Regex
+workspacePattern = regexI "\\bworkspace projects\\b"
+
+-- | A count of usage: a number, at most two words, and what is counted.
+-- Teams, projects, partners and integrations are counted only in the
+-- plural, since a year may stand before one, as in "a 2025 project".
 usageClaim :: Regex
 usageClaim =
   regexI
-    "\\b\\d[\\d,.]*(?:\\s*(?:k|m|million|thousand)\\+?|\\+)?\\s+(?:[A-Za-z-]+\\s+){0,2}(?:users?|transactions?|validators?|wallets?|downloads?|installs?|dapps?|teams?|(?<!workspace )projects|partners?|integrations?|tvl|contracts?|payments?|customers?|transfers?|volume|traffic)\\b"
+    "\\b\\d[\\d,.]*(?:\\s*(?:k|m|million|thousand)\\+?|\\+)?\\s+(?:[A-Za-z-]+\\s+){0,2}(?:users?|transactions?|validators?|wallets?|downloads?|installs?|dapps?|teams|projects|partners|integrations|tvl|contracts?|payments?|customers?|transfers?|volume|traffic)\\b"
 
 -- | Up to ten usage claims of the delivery, each an unverified check.
 usageChecks :: CheckInput -> [Check]

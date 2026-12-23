@@ -32,8 +32,9 @@ spec = describe "usageSentences" $ do
   it "reads a count of projects" $
     map snd (usageSentences "At least 7 external projects/teams ran the workflow.")
       `shouldBe` ["At least 7 external projects/teams ran the workflow."]
-  it "does not read a year before a single project as a count" $
-    usageSentences "The SDK grew out of a 2025 project and is in use." `shouldBe` []
+  it "does not read a year before a single project, partner, team or integration as a count" $
+    map usageSentences ["The SDK grew out of a 2025 project and is in use.", "The 2025 partner program has ended.", "The 2024 team wrote the first version.", "The 2025 integration guide is out."]
+      `shouldBe` [[], [], [], []]
   it "takes no count of a workspace's projects, as a package manager prints it" $
     usageSentences "Scope: 2 of 3 workspace projects" `shouldBe` []
   it "keeps the line of the sentence" $
