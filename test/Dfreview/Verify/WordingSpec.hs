@@ -140,8 +140,8 @@ orders =
 
 -- | Near misses: the same words naming a thing, after "a", before "of" or
 -- "for", or before a number; a step whose object the committee does not
--- decide on, quoted, in a list or after a colon; and a decision a source
--- asks for, deep in the sentence.
+-- decide on, quoted, in a list or after a colon; and a decision word past
+-- the first three words of its sentence, as the fourth or deeper.
 facts :: [Text]
 facts =
   [ "Release notes have one line"
@@ -158,4 +158,5 @@ facts =
   , "The guide says: close the channel before you upgrade."
   , "The installer prints: accept these terms to continue."
   , "The report asks the committee to approve the milestone"
+  , "Two maintainers then approve the change"
   ]

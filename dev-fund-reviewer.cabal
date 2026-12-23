@@ -423,6 +423,7 @@ test-suite spec
     Dfreview.Trigger.StatusSpec
     Dfreview.TriggerSpec
     Dfreview.Types.FindingsSpec
+    Dfreview.Verify.Claims.CommonSpec
     Dfreview.Verify.ClaimsSpec
     Dfreview.Verify.SourcesSpec
     Dfreview.Verify.TrustSpec

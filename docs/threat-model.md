@@ -98,7 +98,7 @@ From the outside in:
 **T2. A grantee runs up cost or uses up a milestone's runs.**
 - Mitigation: three charged runs per milestone issue per UTC day, report edits included, and thirty reviews per UTC day on all issues together (`config/limits.json`). The start of a review counts the reviews dispatched before it today from GitHub's list of the workflow's runs, and does not go on past the limit; when the list cannot be read, the limit is taken as reached. Each review has a 120-minute deadline and a USD 15 model cap. Only one review runs per issue at a time.
 - Where: `Trigger.Decision.admit`; `Trigger.History`, `Job.Start.withinDailyLimit`; `State`; `Agent.Budget`, `Agent.Loop.runPass`.
-- Left: every dispatched run counts against the daily limit, also one that its start then refused, so someone who can make the router dispatch runs can use the day's reviews up. The router dispatches only for the grantee set and listed reviewers. A measurement is not counted. There is no monthly limit (question 24).
+- Left: every dispatched run counts against the daily limit, also one that its start then refused, so someone who can make the router dispatch runs can use the day's reviews up. The router dispatches only for the grantee set and listed reviewers. A measurement is not counted. No monthly limit stops a review (question 24).
 
 **T3. The bot triggers itself or another workflow.**
 - Mitigation: events from bot accounts start nothing, in the `if:` of `classify` and again in `Trigger.decide`. The bot comment's first line is always the marker `<!-- dev-fund-reviewer -->`, so it never starts with a command another bot reads. The cc comment starts with "cc". The posting policy and the writer both check this.

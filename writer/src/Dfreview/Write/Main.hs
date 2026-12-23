@@ -14,7 +14,7 @@ import Control.Monad (unless, when)
 import Data.Aeson (FromJSON)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
@@ -22,14 +22,14 @@ import Dfreview.Artifact (Digests, Name (..), digestsFromEnv, fileName, inGitHub
 import Dfreview.Board (BoardDecision (..), BoardView (..), decideStatus, describeReason)
 import Dfreview.Board.GitHub (readBoard, setStatus)
 import Dfreview.Config (BoardConfig (..), findRoot, loadBoardConfig)
-import Dfreview.GitHub (Comment (..), GitHub, describeError, gitHubWithToken)
+import Dfreview.GitHub (Comment (..), GhError, GitHub, describeError, gitHubWithToken)
 import Dfreview.Marks.Command (parseMark)
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.State (findBotComment, readState)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..))
 import Dfreview.Types.State (BotState)
 import Dfreview.Types.Writes (BoardOutcome, CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..), reviewWrite)
-import Dfreview.Write.Check (checkCc, checkComment, firstLine, markerFirst, movedOn)
+import Dfreview.Write.Check (checkCc, checkComment, failureTextDue, firstLine, markerFirst, movedOn)
 import Dfreview.Write.GitHub (comment, comments, createComment, editComment, react)
 import System.Environment (lookupEnv)
 
@@ -92,9 +92,13 @@ botOwns bot found = T.toLower (commentAuthor found) == T.toLower bot && markerFi
 commentIsOn :: Int -> Comment -> Bool
 commentIsOn issue found = ("/issues/" <> T.pack (show issue) <> "#issuecomment-") `T.isInfixOf` commentUrl found
 
+-- | The state the bot comment holds, when there is a comment and its state can be read.
+liveState :: Int -> Maybe Comment -> Maybe BotState
+liveState issue target = target >>= readState issue . commentBody
+
 -- | Refuse when a later run has written to the bot comment since this run started.
 stillOurs :: Int -> StartArtifact -> Maybe Comment -> IO ()
-stillOurs issue start target = case target >>= readState issue . commentBody of
+stillOurs issue start target = case liveState issue target of
   Nothing -> pure ()
   Just (live :: BotState) ->
     when (movedOn live start) $
@@ -139,6 +143,7 @@ writeStart gh dir = do
   pure (commentWrites <> reactionWrites)
 
 -- | Write what @final.json@ holds, or @start.json@'s body for a failed run
+-- when GitHub refuses the review's comment (and the job then fails) or
 -- when verify did not finish. Always writes @publish.json@.
 writePublish :: GitHub -> FilePath -> IO PublishRecord
 writePublish gh dir = do
@@ -204,7 +209,12 @@ publishFinal gh config bot start dir digests record = do
             fail "the run asks for a Status, and DFREVIEW_BOARD_TOKEN was not given; nothing was written"
       target <- resolveBotComment gh bot (finalIssue final) (commentWriteId (finalComment final))
       stillOurs (finalIssue final) start target
-      bodyWrite <- putComment gh (finalIssue final) (commentId <$> target) (commentWriteBody (finalComment final)) reviewWrite
+      answer <- tryComment gh (finalIssue final) (finalComment final){commentWriteId = commentId <$> target} reviewWrite
+      bodyWrite <- case answer of
+        Right write -> pure write
+        Left err -> case failureTextDue err (liveState (finalIssue final) target) start of
+          Right () -> publishRefused err (publishFailure gh bot start record)
+          Left why -> fail (T.unpack ("the write of the review's comment failed: " <> describeError err <> "; " <> why))
       record bodyWrite
       ccWrites <- case ccToWrite of
         Nothing -> pure []
@@ -233,6 +243,17 @@ publishFailure gh bot start record = case startOnFailure start of
     written <- putComment gh (startIssue start) (commentId <$> target) (commentWriteBody body) "the bot comment, saying the run could not finish"
     record written
     pure ([written], "The run did not finish, so the board is left as it is.")
+
+-- | Stop the job after GitHub refused the review's comment, once the text
+-- for a run that could not finish is written there instead. The error says
+-- what was refused, and what was written or why that write failed too.
+publishRefused :: GhError -> IO ([Text], Text) -> IO a
+publishRefused err writeFailure = do
+  outcome <- try writeFailure
+  let instead = case outcome of
+        Left (why :: SomeException) -> ["writing that the run could not finish failed too: " <> T.pack (displayException why)]
+        Right (written, _) -> written
+  fail (T.unpack (T.intercalate "; " (("the review's comment was refused: " <> describeError err) : instead)))
 
 -- | The board write, with its own token. What it answered is recorded in words.
 writeBoard :: BoardConfig -> Int -> Maybe UTCTime -> Maybe BoardOutcome -> IO Text
@@ -265,11 +286,16 @@ ensureReaction start reaction =
 -- | Post (no id) or edit (an id) the bot comment. Returns the line for the record.
 putComment :: GitHub -> Int -> Maybe Int -> Text -> Text -> IO Text
 putComment gh issue given body what = do
-  answer <- case given of
-    Just ident -> editComment gh ident body
-    Nothing -> createComment gh issue body
-  found <- either (fail . T.unpack . describeError) pure answer
-  pure (what <> ": " <> (if isNothing given then "posted" else "edited") <> " comment " <> T.pack (show (commentId found)))
+  answer <- tryComment gh issue CommentWrite{commentWriteId = given, commentWriteBody = body} what
+  either (fail . T.unpack . describeError) pure answer
+
+-- | As 'putComment', but GitHub's error is the answer and does not stop the job.
+tryComment :: GitHub -> Int -> CommentWrite -> Text -> IO (Either GhError Text)
+tryComment gh issue write what = case commentWriteId write of
+  Just ident -> fmap (line "edited") <$> editComment gh ident (commentWriteBody write)
+  Nothing -> fmap (line "posted") <$> createComment gh issue (commentWriteBody write)
+  where
+    line done found = what <> ": " <> done <> " comment " <> T.pack (show (commentId found))
 
 -- | Add a reaction, or say in the record why it was not added. A reaction
 -- that fails stops nothing.
