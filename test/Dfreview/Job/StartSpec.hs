@@ -1,6 +1,6 @@
 -- | What the start prepares from a decision: the state entry, the comment
 -- bodies and the reaction, on pure inputs; and, on a GitHub in memory, the
--- bot's daily limit on reviews.
+-- bot's daily limit on reviews and the accounts a command links.
 module Dfreview.Job.StartSpec (spec) where
 
 import Data.Aeson (Value, object, (.=))
@@ -15,7 +15,7 @@ import Dfreview.GitHub (Comment (..))
 import Dfreview.Http (newHttp)
 import Dfreview.Job.Env (Env (..))
 import Dfreview.Job.Start (StartFacts (..), StartOptions (..), startArtifact, startJob)
-import Dfreview.StandIn (Call (..), answering, issueAnswers)
+import Dfreview.StandIn (Call (..), answering, issueAnswers, issueComment, withReviewers)
 import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..))
 import Dfreview.Trigger qualified as Trigger
 import Dfreview.Trigger.Status (statusLineOf)
@@ -111,18 +111,36 @@ measurementRequest =
 bodyOf :: CommentWrite -> Text
 bodyOf write = commentWriteBody write
 
--- | The Fund's repository on a day when one review was dispatched at
--- midnight, and runs 40 and 41 in one second after it: no lists, issue 7
--- without comments, and those runs as GitHub lists them for the day the
--- start asks about.
-lastReview :: Call -> (Int, Value)
-lastReview call
-  | "/repos/canton-foundation/canton-dev-fund/actions/workflows/dfreview-review.yml/runs?" `T.isPrefixOf` path = (200, object ["workflow_runs" .= [dispatched 30 "00:00:00", dispatched 40 "00:00:01", dispatched 41 "00:00:01"]])
-  | otherwise = issueAnswers at 7 [] call
+-- | What GitHub answers when these reviews were dispatched on the day the
+-- start asks about, each by its run id and its time: their list, and the
+-- given answer to every other request.
+withReviews :: [(Int, Text)] -> (Call -> (Int, Value)) -> Call -> (Int, Value)
+withReviews runs others call
+  | "/repos/canton-foundation/canton-dev-fund/actions/workflows/dfreview-review.yml/runs?" `T.isPrefixOf` path = (200, object ["workflow_runs" .= map dispatched runs])
+  | otherwise = others call
   where
     path = callPath call
     day = T.takeWhile (/= '&') (snd (T.breakOnEnd "created=%3E%3D" path))
-    dispatched n time = object ["id" .= (n :: Int), "created_at" .= (day <> "T" <> time <> "Z")]
+    dispatched (run, time) = object ["id" .= run, "created_at" .= (day <> "T" <> time <> "Z")]
+
+-- | What the start of each of these runs gives, in order, with GitHub
+-- answering as the function says and two reviews a day on all milestones.
+startsOn :: (Call -> (Int, Value)) -> [StartOptions] -> IO [StartArtifact]
+startsOn answer runs =
+  withSystemTempDirectory "dfreview-start" $ \dir -> do
+    (gh, _) <- answering answer
+    limits <- loadLimits (Root ".")
+    http <- newHttp 1000
+    let env =
+          Env
+            { envRoot = Root "."
+            , envLimits = limits{limitsReview = (limitsReview limits){reviewReviewsPerDay = 2}}
+            , envGitHub = gh
+            , envHttp = http
+            , envDir = dir
+            , envDigests = mempty
+            }
+    inActions (mapM (startJob env) runs)
 
 spec :: Spec
 spec = do
@@ -221,23 +239,19 @@ spec = do
       fmap (statusLineOf . bodyOf) (startComment started)
         `shouldBe` Just "Review started by `grantee` (delivery report) at 2026-10-28 12:00 UTC, run [9](https://github.com/canton-foundation/canton-dev-fund/actions/runs/9)."
 
-  describe "startJob" $
-    it "says why a review does not go when the day's reviews are used up, and lets go the one dispatched just before it" $
-      withSystemTempDirectory "dfreview-start" $ \dir -> do
-        (gh, _) <- answering lastReview
-        limits <- loadLimits (Root ".")
-        http <- newHttp 1000
-        let env =
-              Env
-                { envRoot = Root "."
-                , envLimits = limits{limitsReview = (limitsReview limits){reviewReviewsPerDay = 2}}
-                , envGitHub = gh
-                , envHttp = http
-                , envDir = dir
-                , envDigests = mempty
-                }
-            start n = startJob env options{optTrigger = ByManual, optActor = Just "reviewer-one", optComment = Nothing, optRunId = n}
-        (earlier, later) <- inActions ((,) <$> start 40 <*> start 41)
-        startGo earlier `shouldBe` True
-        (startGo later, startReason later)
-          `shouldBe` (False, "Not run: the bot's limit of 2 reviews a day on all milestones (UTC) is reached. The next daily pass looks at this issue again.")
+  describe "startJob" $ do
+    it "says why a review does not go when the day's reviews are used up, and lets go the one dispatched just before it" $ do
+      let start n = options{optTrigger = ByManual, optActor = Just "reviewer-one", optComment = Nothing, optRunId = n}
+      artifacts <- startsOn (withReviews [(30, "00:00:00"), (40, "00:00:01"), (41, "00:00:01")] (issueAnswers at 7 [])) [start 40, start 41]
+      [(startGo artifact, startReason artifact) | artifact <- artifacts]
+        `shouldBe` [ (True, "Manual run by `reviewer-one`")
+                   , (False, "Not run: the bot's limit of 2 reviews a day on all milestones (UTC) is reached. The next daily pass looks at this issue again.")
+                   ]
+
+    it "links to the grant the author of a posted report whom a listed reviewer's /verify names, and says that it does not link one without a report" $ do
+      let report = issueComment at 7 1 "dev-two" ("Delivered: https://github.com/acme/widget/releases/tag/v2.0.0 " <> T.replicate 300 "a")
+          command = issueComment at 7 2 "reviewer-one" "/verify @dev-two @dev-three"
+          start = options{optTrigger = ByCommand, optActor = Just "reviewer-one", optComment = Just 2}
+      artifacts <- startsOn (withReviews [] (withReviewers ["reviewer-one"] (issueAnswers at 7 [report, command]))) [start]
+      [(startGo artifact, stateLinked (startState artifact), startReason artifact) | artifact <- artifacts]
+        `shouldBe` [(True, ["dev-two"], "`/verify` by `reviewer-one`. Linked to the grant: `dev-two`. Not linked, as the review would read no delivery report of theirs on this issue: `dev-three`.")]
