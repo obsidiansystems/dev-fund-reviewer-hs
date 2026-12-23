@@ -299,8 +299,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       readme "The wallet is not yet on DevNet." `shouldBe` No "The README still says the work is to come, on line 1: \"The wallet is not yet on DevNet.\"."
 
     it "reads each word for a release, a milestone or where a release goes" $
-      map readme ["The npm package is coming soon.", "TODO: publish on PyPI.", "The crate is not yet on crates.io.", "The SDK is not yet released.", "Milestone 2 is work in progress.", "The wallet is not yet on MainNet.", "The faucet is not yet on TestNet."]
+      map readme ["The npm package is coming soon.", "TODO: publish on PyPI.", "The crate is not yet on crates.io.", "The SDK is not yet released.", "Milestone 1 is work in progress.", "The wallet is not yet on MainNet.", "The faucet is not yet on TestNet."]
         `shouldSatisfy` all (noWith "The README still says the work is to come, on line 1")
+
+    it "takes no sentence on another milestone than the one under review for stale" $
+      readme "Milestone 2 is not yet started." `shouldBe` Yes "a README with no stale status line"
 
     it "quotes the sentence of a long line that says the release is still to come" $ do
       readme "> **Status: Milestone 1 code-complete.** Every deliverable is verified. The remaining step before the submission is the first crates.io release."

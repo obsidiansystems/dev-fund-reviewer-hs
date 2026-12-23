@@ -29,6 +29,8 @@ import Dfreview.Markdown (Link (..), links)
 import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI, regexSource)
 import Dfreview.Spec.Draft (Draft (..), proseDrafts)
 import Dfreview.Spec.Page (Line (..), classify, lineAt, lineCount, pageOf)
+import Dfreview.Spec.Reference (numKey)
+import Dfreview.Spec.Title (MilestoneRef (..), milestoneOf)
 import Dfreview.Text (cut, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..))
@@ -350,7 +352,12 @@ docsMatch facts
       | (line, sentence) <- readmeSentences readme
       , matches staleStatusPattern sentence
       , matches releaseWordsPattern sentence
+      , not (onOtherMilestone sentence)
       ]
+    -- "Milestone 2 is not yet started." is right in a review of milestone 1
+    onOtherMilestone sentence = case (refNumber (milestoneOf sentence), specMilestone (contextSpec (factsContext facts))) of
+      (Just named, Just reviewed) -> numKey named /= numKey reviewed
+      _ -> False
 
 -- | Each sentence of a README as a reader sees it, with the line it starts
 -- on, its lines told apart by "Dfreview.Spec.Page" and its sentences by
