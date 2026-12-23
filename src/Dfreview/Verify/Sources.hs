@@ -28,9 +28,10 @@ import Data.Maybe (isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime)
 import Dfreview.Config (ThirdParties)
-import Dfreview.GitHub (GitHub, describeError, ghGet, ghGetAll)
+import Dfreview.GitHub (GhError (..), GitHub, describeError, ghGet, ghGetAll)
 import Dfreview.Http (Http, Response (..), httpGet)
 import Dfreview.Json (sha256Hex)
 import Dfreview.Page (pageText)
@@ -43,6 +44,7 @@ import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..))
 import Dfreview.Workspace (Hit, openWorkspace, workspaceFiles, workspaceRead, workspaceSearch)
 import System.Environment (lookupEnv)
 import System.FilePath (takeFileName, (</>))
+import System.IO (stderr)
 
 -- | A release or a tag of a repository, as GitHub lists it.
 data Release = Release
@@ -107,7 +109,7 @@ liveSources gh http runFolder facts = do
       , sourcePage = \url -> remember (memoPages memo) url (pageText http url)
       , sourceVersions = \eco name -> remember (memoVersions memo) (eco, name) (versionHistory http eco name)
       , sourceReleases = \repo -> remember (memoReleases memo) repo (releaseList gh repo)
-      , sourceGitHub = \path -> remember (memoGitHub memo) path (first describeError <$> ghGet gh path)
+      , sourceGitHub = \path -> remember (memoGitHub memo) path (gitHubAnswer gh path)
       , sourceScan = \path -> remember (memoScans memo) path (scanAnswer http scanUrl path)
       , sourceLog = \name -> remember (memoLogs memo) name (logAnswer runFolder (factsRuns facts) name)
       }
@@ -174,6 +176,19 @@ remember cell key compute = do
       pure answer
 
 -- GitHub releases and tags ----------------------------------------------
+
+-- | What GitHub's API answers to a path. When it could not be read, a claim
+-- that needs it is only stated, so a line in the job's log says why. That
+-- GitHub does not have the path is an answer.
+gitHubAnswer :: GitHub -> Text -> IO (Either Text Value)
+gitHubAnswer gh path = do
+  answer <- ghGet gh path
+  case answer of
+    Left err
+      | err /= GhNotFound ->
+          TIO.hPutStrLn stderr ("dfreview: GitHub's answer to " <> path <> " could not be read, so a claim that needs it is only stated: " <> describeError err)
+    _ -> pure ()
+  pure (first describeError answer)
 
 data ReleaseEntry = ReleaseEntry
   { releaseEntryTag :: Text
