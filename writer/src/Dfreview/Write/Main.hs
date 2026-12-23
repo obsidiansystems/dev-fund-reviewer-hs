@@ -140,7 +140,7 @@ writeStart gh dir = do
       checkOrFail "start.json" (checkComment (commentWriteBody body))
       target <- resolveBotComment gh bot (startIssue start) (commentWriteId body)
       stillOurs (startIssue start) start target
-      written <- putComment gh (startIssue start) (commentId <$> target) (commentWriteBody body) "the bot comment with the status line"
+      written <- putComment gh (startIssue start) (commentId <$> target) (commentWriteBody body) statusComment
       pure [written]
   reactionWrites <- case startReaction start of
     Nothing -> pure []
@@ -290,6 +290,11 @@ ensureReaction start reaction =
   unless (runCommentId (startRun start) == Just (reactionComment reaction)) $
     fail ("comment " <> show (reactionComment reaction) <> " is not the comment that started the run; nothing was written")
 
+-- | What the line for the record calls the bot comment when its status line
+-- is written.
+statusComment :: Text
+statusComment = "the bot comment with the status line"
+
 -- | Post (no id) or edit (an id) the bot comment. Returns the line for the record.
 putComment :: GitHub -> Int -> Maybe Int -> Text -> Text -> IO Text
 putComment gh issue given body what = do
@@ -366,37 +371,40 @@ writeUnlinked :: GitHub -> UnlinkedReport -> IO Text
 writeUnlinked gh report = do
   writerConfig >>= ensureRepository
   bot <- botFromEnvironment
-  checkOrFail "the status line" (checkLogin (unlinkedLogin report))
-  found <- readComments gh (unlinkedIssue report)
+  check (checkLogin (unlinkedLogin report))
+  found <- readComments gh issue
   case unlinkedWrite bot report found of
     Left why -> pure (why <> ", so nothing was written")
-    Right write -> do
-      checkOrFail "the status line" (checkComment (commentWriteBody write))
-      putComment gh (unlinkedIssue report) (commentWriteId write) (commentWriteBody write) "the bot comment with the status line"
+    Right CommentWrite{commentWriteId, commentWriteBody} -> do
+      check (checkComment commentWriteBody)
+      putComment gh issue commentWriteId commentWriteBody statusComment
+  where
+    issue = unlinkedIssue report
+    check = checkOrFail "the status line"
 
 -- | What the status line for a report by an account not linked to the
 -- grant writes, given the issue's comments: the bot comment with the line
 -- in place of its status line, or a new bot comment with the issue's empty
--- state and the line; or why it writes nothing, for the job log. It writes
--- nothing when the bot comment's status line is this line already, so that
--- a second report or an edit by the account writes nothing new; and nothing
--- while the bot comment shows a review running: that review writes the
--- whole comment when it ends, and this write, which waits for no review,
--- could put the comment back over it as it was read. Nothing, too, when
--- the line would make the comment longer than GitHub takes, as it can over
--- a posted review, which has no status line for it to replace: a report
--- outside the grant never cuts a review.
--- The review says in its header whose report outside the grant it did not
--- read, when it read none of the grantee set.
+-- state and the line. It writes nothing, and says why for the job log,
+-- when the bot comment
+--
+-- * shows the line already, so a second report or an edit by the account
+--   writes nothing new;
+-- * shows a review running. That review writes the whole comment when it
+--   ends, and this write waits for no review, so it could put the comment
+--   back as it was read;
+-- * has no room for the line, as can be with a posted review, which has no
+--   status line to replace. The line never cuts a review.
 unlinkedWrite :: Text -> UnlinkedReport -> [Comment] -> Either Text CommentWrite
 unlinkedWrite bot report found = case findBotComment bot found of
-  Nothing -> Right CommentWrite{commentWriteId = Nothing, commentWriteBody = withStatusAndState (emptyState (unlinkedIssue report)) line ""}
-  Just existing
-    | statusLineOf (commentBody existing) == line -> Left "the bot comment already shows the status line"
-    | reviewRunning (commentBody existing) -> Left "the bot comment shows a review running"
-    | T.length written > maxChars -> Left "the bot comment has no room for the status line"
-    | otherwise -> Right CommentWrite{commentWriteId = Just (commentId existing), commentWriteBody = written}
-    where
-      written = withStatusLine line (commentBody existing)
+  Nothing -> Right (CommentWrite Nothing (withStatusAndState (emptyState (unlinkedIssue report)) line ""))
+  Just existing -> CommentWrite (Just (commentId existing)) <$> withLine (commentBody existing)
   where
     line = unlinkedLine (unlinkedLogin report) (unlinkedLinkable report)
+    withLine body
+      | statusLineOf body == line = Left "the bot comment already shows the status line"
+      | reviewRunning body = Left "the bot comment shows a review running"
+      | T.length written > maxChars = Left "the bot comment has no room for the status line"
+      | otherwise = Right written
+      where
+        written = withStatusLine line body
