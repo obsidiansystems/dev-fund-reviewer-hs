@@ -356,7 +356,7 @@ unstartedRun = notStarted{recordId = "a2"}
 facts :: Facts
 facts =
   Facts
-    { factsContext = Context (IssueRef 7 "Milestone 2" "https://example.org" Open "") milestone [] [] []
+    { factsContext = Context (IssueRef 7 "Milestone 2" "https://example.org" Open "") milestone [] [] [] []
     , factsChecks = checks
     , factsRuns = []
     , factsThirdParties = ThirdParties [] [] []

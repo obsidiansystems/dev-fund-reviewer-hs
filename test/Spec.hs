@@ -114,6 +114,7 @@ import Dfreview.Trigger.RedecideSpec qualified
 import Dfreview.Trigger.StatusSpec qualified
 import Dfreview.TriggerSpec qualified
 import Dfreview.Types.FindingsSpec qualified
+import Dfreview.Types.MilestoneSpec qualified
 import Dfreview.Verify.Claims.CommonSpec qualified
 import Dfreview.Verify.ClaimsSpec qualified
 import Dfreview.Verify.SourcesSpec qualified
@@ -239,6 +240,7 @@ main = hspec $ do
   Dfreview.Trigger.StatusSpec.spec
   Dfreview.TriggerSpec.spec
   Dfreview.Types.FindingsSpec.spec
+  Dfreview.Types.MilestoneSpec.spec
   Dfreview.Verify.Claims.CommonSpec.spec
   Dfreview.Verify.ClaimsSpec.spec
   Dfreview.Verify.SourcesSpec.spec

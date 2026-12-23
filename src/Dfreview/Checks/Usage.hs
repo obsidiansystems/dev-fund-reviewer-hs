@@ -6,6 +6,7 @@ module Dfreview.Checks.Usage (usageSentences, usageChecks) where
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Url (bareUrlPattern)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (ownText)
 import Dfreview.Regex (Regex, matches, regex, regexI, replaceAll)
@@ -36,7 +37,7 @@ sentenceEnd = regex "(?<=[.!?])\\s+"
 
 clean :: Text -> Text
 clean =
-  replaceAll urlPattern " "
+  replaceAll bareUrlPattern " "
     . replaceAll testCount " "
     . replaceAll datePattern " "
     . replaceAll moneyPattern " "
@@ -45,9 +46,6 @@ clean =
     . replaceAll ratePattern " "
     . replaceAll cipPattern " "
     . replaceAll workspacePattern " "
-
-urlPattern :: Regex
-urlPattern = regexI "https?://\\S+"
 
 testCount :: Regex
 testCount = regexI "\\b\\d[\\d,.]*\\s+(?:[A-Za-z-]+\\s+){0,3}(?:tests?|specs?|test cases|assertions?)\\b"

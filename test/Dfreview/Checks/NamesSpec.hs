@@ -186,7 +186,7 @@ checksOf delivered asked = withSystemTempDirectory "dfreview-names" $ \dir -> do
         , inputLimits = ReadLimits{readLinksPerReport = 0, readReposPerReport = 0, readBodyBytes = 0}
         , inputGitHub = gitHub
         , inputHttp = http
-        , inputContext = Context{contextIssue = issue, contextSpec = milestone, contextDelivery = [comment asked], contextLater = [], contextTargets = map fst delivered}
+        , inputContext = Context{contextIssue = issue, contextSpec = milestone, contextDelivery = [comment asked], contextLater = [], contextOthers = [], contextTargets = map fst delivered}
         , inputWorkspace = workspace
         , inputGrantees = []
         , inputUnresolved = []

@@ -228,7 +228,7 @@ checkInput = do
       , inputLimits = ReadLimits 0 0 0
       , inputGitHub = gitHub
       , inputHttp = http
-      , inputContext = Context (IssueRef 7 "Milestone 2" "https://github.com/canton-foundation/canton-dev-fund/issues/7" Open "") (Milestone.Spec FromProposal Nothing [] [] Nothing [] Nothing []) [] [] []
+      , inputContext = Context (IssueRef 7 "Milestone 2" "https://github.com/canton-foundation/canton-dev-fund/issues/7" Open "") (Milestone.Spec FromProposal Nothing [] [] Nothing [] Nothing []) [] [] [] []
       , inputWorkspace = workspace
       , inputGrantees = []
       , inputUnresolved = []
@@ -252,6 +252,7 @@ inputOf folder cited = do
             , contextSpec = error "linkChecks does not read contextSpec"
             , contextDelivery = [ReportComment{reportId = 0, reportAuthor = "acme", reportCreatedAt = onDay 10, reportEditedAt = Nothing, reportUrl = "", reportBody = T.unlines cited}]
             , contextLater = []
+            , contextOthers = []
             , contextTargets = [Target{targetRepo = "acme/tool", targetSha = "0123456789abcdef0123456789abcdef01234567", targetHow = "", targetGuessed = False, targetBeforeReport = True}]
             }
       , inputWorkspace = workspace
