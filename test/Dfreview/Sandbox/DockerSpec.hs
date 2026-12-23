@@ -30,6 +30,13 @@ spec = describe "Dfreview.Sandbox.Docker" $ do
       kept <- BS.readFile path
       kept `shouldBe` BC.replicate 10 'a' <> "\n[dfreview] the log was cut at 10 bytes\n"
 
+  it "reads back a log that was cut inside a letter, and nothing when there is no log" $
+    withSystemTempFile "log" $ \path out -> do
+      BS.hPut out "caf\xc3\xa9 caf\xc3"
+      hClose out
+      readLog path `shouldReturn` "caf\xe9 caf\xfffd"
+      readLog (path <> ".none") `shouldReturn` ""
+
   it "lets only gVisor's runtimes run delivered code" $ do
     runtimeRefusal "runsc" `shouldBe` Nothing
     runtimeRefusal "runsc-dfr-kvm" `shouldBe` Nothing
