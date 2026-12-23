@@ -16,6 +16,7 @@ module Dfreview.Evidence.Signals.Report
   ) where
 
 import Data.Containers.ListUtils (nubOrd)
+import Data.List (groupBy)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
@@ -24,14 +25,14 @@ import Dfreview.Checks.Delivered (linkCitations)
 import Dfreview.Checks.Paths (testPath)
 import Dfreview.Evidence.Kinds (sharedNetworks)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Markdown (Link (..), Seen (..), links)
+import Dfreview.Markdown (Link (..), links)
 import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI, regexSource)
+import Dfreview.Spec.Draft (Draft (..), proseDrafts)
 import Dfreview.Spec.Page (Line (..), classify, lineAt, lineCount, pageOf)
-import Dfreview.Spec.Sentences (sentences)
 import Dfreview.Text (cut, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..))
-import Dfreview.Types.Milestone (Context (..), Proposal (..), Spec (..), Target (..))
+import Dfreview.Types.Milestone (Context (..), CriterionKind (..), Proposal (..), Spec (..), Target (..))
 
 -- | Every delivered repository has a fixed version. A repository whose
 -- commit the review had to guess, because the report names no tag or
@@ -351,41 +352,33 @@ docsMatch facts
       , matches releaseWordsPattern sentence
       ]
 
--- | Each sentence of a README with the line it starts on, its lines told
--- apart by "Dfreview.Spec.Page" and its sentences by
--- "Dfreview.Spec.Sentences". A paragraph or a list item is read with the
--- lines it wraps onto as one text, without the marks of a quote, so that
--- a sentence wrapped over lines is read whole. A heading and a line of a
--- table are each read alone. Fenced code and what a reader does not see
--- are not read.
+-- | Each sentence of a README as a reader sees it, with the line it starts
+-- on, its lines told apart by "Dfreview.Spec.Page" and its sentences by
+-- 'proseDrafts'. A paragraph or a list item is read with the lines it
+-- wraps onto as one text, without the marks of a quote, so that a sentence
+-- wrapped over lines is read whole. A heading and a line of a table are
+-- each read alone. Fenced code and what a reader does not see are not
+-- read.
 readmeSentences :: Text -> [(Int, Text)]
-readmeSentences readme = concatMap sentencesOf (blocks [1 .. lineCount page])
+readmeSentences readme =
+  -- no criterion is made of these drafts, so nothing reads their kind
+  [ (draftLine sentence, draftText sentence)
+  | block <- groupBy goesOn [1 .. lineCount page]
+  , sentence <- proseDrafts Acceptance [(n, lineAt page n) | n <- block]
+  ]
   where
     page = pageOf (T.unlines (map unquote (T.lines readme)))
     unquote line = maybe line T.stripStart (T.stripPrefix ">" (T.stripStart line))
-    blocks [] = []
-    blocks (n : rest) = case lineKind n of
-      Blank -> blocks rest
-      Bullet _ -> wrapped
-      Words -> wrapped
-      _ -> [n] : blocks rest
-      where
-        (more, after) = span wraps rest
-        wrapped = (n : more) : blocks after
-    wraps n = case lineKind n of
-      Words -> True
+    -- whether a line goes on with the paragraph or the list item that the
+    -- first line starts
+    goesOn first n = case (lineKind first, lineKind n) of
+      (Bullet _, Words) -> True
+      (Words, Words) -> True
       _ -> False
     -- a heading's underline, for which 'classify' has no kind, holds no words
     lineKind n
       | T.all (`elem` ("=-" :: String)) (T.strip (lineAt page n)) = Blank
       | otherwise = classify page n
-    -- each sentence with the line its first word is on
-    sentencesOf block = [(n, sentence) | ((n, _) : _, sentence) <- zip (scanl afterWords numbered found) found]
-      where
-        numbered = [(n, word) | n <- block, word <- T.words (lineAt page n)]
-        text = T.unwords (map snd numbered)
-        found = sentences Seen{seenText = text, seenMasked = text}
-        afterWords left sentence = drop (length (T.words sentence)) left
 
 -- | Words that say the work is still to come.
 staleStatusPattern :: Regex

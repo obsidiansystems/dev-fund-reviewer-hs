@@ -311,13 +311,16 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "reads a sentence wrapped over lines, also in a quote or a list item, whole and from the line it starts on, and no heading, code fence or list item into another" $ do
       readme "The SDK is ready.\nThe crates.io release is\nnot yet out." `shouldSatisfy` noWith "on line 2: \"The crates.io release is not yet out.\""
       readme "## Status\nThe crates.io release is not yet out.\n```\nnpm test\n```\nThe npm release is not yet out." `shouldSatisfy` noWith "on line 2: \"The crates.io release is not yet out.\"; on line 6: \"The npm release is not yet out.\""
-      readme "> **Status:** the npm release\n> is not yet out." `shouldSatisfy` noWith "on line 1: \"**Status:** the npm release is not yet out.\""
-      readme "- The npm release\n  is not yet out." `shouldSatisfy` noWith "on line 1: \"- The npm release is not yet out.\""
+      readme "> **Status:** the npm release\n> is not yet out." `shouldSatisfy` noWith "on line 1: \"Status: the npm release is not yet out.\""
+      readme "- The npm release\n  is not yet out." `shouldSatisfy` noWith "on line 1: \"The npm release is not yet out.\""
       readme "- Publish to npm\n- TODO: write the guide" `shouldBe` Yes "a README with no stale status line"
 
     it "reads no fenced code and no hidden comment, and a wrapped line that starts with an issue's number as part of its sentence" $ do
       map readme ["Run it:\n\n```\nnpm run todo\n```", "<!-- TODO: add the npm badge -->\n# Acme SDK"] `shouldSatisfy` all isYes
       readme "The npm release waits on\n#12 and is not yet out." `shouldSatisfy` noWith "on line 1: \"The npm release waits on #12 and is not yet out.\""
+
+    it "takes no word of a link's address for one of the sentence" $
+      readme "TODO: describe the [crate](https://crates.io/crates/acme)." `shouldBe` Yes "a README with no stale status line"
 
     it "gives the line as the README has it, below a hidden comment or an underlined heading, in a quote too" $
       map readme ["<!-- the\nbadges -->\nThe npm release is not yet out.", "Status\n------\nThe npm release is not yet out.", "> Status\n> ===\n> The npm release is not yet out."]
