@@ -1,5 +1,5 @@
--- | Which pages the model may open with read_page, and which repositories
--- it may search with search_code.
+-- | Which pages the model may open with read_page and quote in a claim,
+-- and which repositories it may search with search_code.
 module Dfreview.Agent.Tools.ReadSpec (spec) where
 
 import Data.Aeson (Value, object, (.=))
@@ -7,8 +7,10 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Agent.Pass (Tool (..))
-import Dfreview.Agent.State (emptyState)
+import Dfreview.Agent.State (AgentState (..), emptyState)
+import Dfreview.Agent.Tools.Decide (recordClaimTool)
 import Dfreview.Agent.Tools.Read (pageRefusal, searchCodeTool)
+import Dfreview.Agent.Wire (refusal)
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.Types.Milestone
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
@@ -36,12 +38,32 @@ spec = do
     it "refuses plain http" $
       pageRefusal facts Set.empty "http://docs.acme.dev/guide" `shouldNotBe` Nothing
 
+  describe "record_claim" $ do
+    it "refuses a quote from a page that read_page does not open, and asks the source for a page that it opens" $ do
+      let quoted seen url = recorded seen ("{\"type\":\"URL_TEXT\",\"url\":\"" <> url <> "\",\"quote\":\"Install with npm.\"}")
+          page = "https://docs.acme.example/x"
+          asked = refusal "the page could not be read: not read"
+      quoted [] page
+        `shouldReturn` refusal "a URL_TEXT claim quotes a page that read_page opens, and it does not open https://docs.acme.example/x: the address does not appear whole in the issue, the proposal, the delivery report or a page already read"
+      quoted [page] page `shouldReturn` asked
+      quoted [] "https://docs.acme.dev/guide" `shouldReturn` asked
+
+    it "asks for no page when the claim quotes none" $
+      recorded [] "{\"type\":\"RUN_RESULT\",\"run_id\":\"a1\"}" `shouldReturn` refusal "no run a1 in this review"
+
   describe "search_code" $ do
     it "answers an error, not zero hits, for a repository the review could not read" $
       search "acme/big" `shouldReturn` object ["error" .= ("the review read no repository named acme/big" :: Text)]
 
     it "answers an error for a repository name that differs only in letter case" $
       search "Acme/Widget" `shouldReturn` object ["error" .= ("the review read no repository named Acme/Widget" :: Text)]
+
+-- | What record_claim answers to a claim, when the pages already read
+-- gave these addresses.
+recorded :: [Text] -> Text -> IO Value
+recorded seen claim = snd <$> toolRun recordClaimTool state (object ["claim" .= claim])
+  where
+    state = (emptyState sources facts False){agentPageLinks = Set.fromList seen}
 
 -- | What search_code answers to a search for "compress" in a repository.
 search :: Text -> IO Value

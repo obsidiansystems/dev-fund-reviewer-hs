@@ -20,10 +20,11 @@ import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..), nextRunId, queueRun, setEvidence)
 import Dfreview.Agent.Tools.Common (accepted, jsonField, textField, toolOf)
+import Dfreview.Agent.Tools.Read (pageRefusal)
 import Dfreview.Agent.Wire (failure, refusal)
 import Dfreview.Evidence.Artifacts (judgeMapping)
 import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
-import Dfreview.Types.Claim (Standing (..), Trust (..), VerifiedClaim (..), claimType)
+import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..), claimType)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
@@ -64,7 +65,9 @@ recordClaimTool =
     ( \state input -> case jsonField input "claim" of
         Left why -> pure (state, failure ("not a claim: " <> why))
         Right claim -> do
-          outcome <- verifyClaim (agentSources state) (agentFacts state) claim
+          outcome <- case unopenedPage state claim of
+            Just why -> pure (Left why)
+            Nothing -> verifyClaim (agentSources state) (agentFacts state) claim
           pure $ case outcome >>= onlySearchesMade (agentSearches state) of
             Left why -> (state, refusal why)
             Right verified ->
@@ -78,6 +81,14 @@ recordClaimTool =
                   ]
               )
     )
+
+-- | Why the page a claim quotes is not one that @read_page@ opens, or 'Nothing'.
+unopenedPage :: AgentState -> ClaimInput -> Maybe Text
+unopenedPage state = \case
+  UrlText url _ -> do
+    why <- pageRefusal (agentFacts state) (agentPageLinks state) url
+    pure ("a URL_TEXT claim quotes a page that read_page opens, and it does not open " <> url <> ": " <> why)
+  _ -> Nothing
 
 trustWord :: Trust -> Text
 trustWord = \case
