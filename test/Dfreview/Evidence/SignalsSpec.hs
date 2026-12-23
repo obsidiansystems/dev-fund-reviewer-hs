@@ -874,13 +874,22 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       condition CondPublishesPackage (factsOf (reviewOf [] "The SDK is at https://www.NuGet.org/packages/Acme.Sdk." []) []) `shouldBe` True
       filter given ["https://github.com/acme/sdk/tree/main", "https://www.nuget.org/profiles/acme"] `shouldBe` []
 
+    it "counts the failure of a package the criteria do not name only when they name none, no other version passed and no release is linked" $ do
+      let published criterion body checked = signal SignalPackagePublished (factsOf (reviewOf [criterion] body []) [versionOf package status "It was never published." | (status, package) <- checked])
+          failed = (Fail, "@acme/cli")
+      published "Publish `@acme/cli-react` 1.0.0 on npm." "" [(Pass, "@acme/cli-react"), failed] `shouldBe` Yes "the published package versions"
+      published "Publish `@acme/sdk` on npm." "" [(Unverified, "@acme/sdk"), failed] `shouldBe` CannotTell
+      published "Publish it on npm." "" [(Pass, "@acme/sdk"), failed] `shouldBe` Yes "the published package versions"
+      published "Publish it on npm." "https://github.com/acme/cli/releases/tag/v1.0.0" [failed] `shouldBe` Yes "a registry page or release"
+      published "Publish it on npm." "https://www.npmjs.com/package/@acme/cli" [failed] `shouldBe` No "It was never published."
+
     it "names the promised version that was not published, beside a claimed one that was" $
-      signal SignalPackagePublished (factsOf (reviewOf [] "" []) [check mempty "MS-VERSION" Pass "npm @acme/sdk@0.9.0" "@acme/sdk 0.9.0 was published 2026-07-20, by the day of the delivery report.", check mempty "MS-VERSION" Fail "promised npm @acme/sdk 1.0" "The milestone promises npm @acme/sdk 1.0, but no such version has been published."])
+      signal SignalPackagePublished (factsOf (reviewOf ["Publish @acme/sdk 1.0 on npm."] "" []) [versionOf "@acme/sdk" Pass "@acme/sdk 0.9.0 was published 2026-07-20, by the day of the delivery report.", versionOf "@acme/sdk" Fail "The milestone promises npm @acme/sdk 1.0, but no such version has been published."])
         `shouldBe` No "The milestone promises npm @acme/sdk 1.0, but no such version has been published."
 
   describe "the signals that the files the report names are delivered and the versions it names are published" $
     it "give the failed check as the reason, not a passing one before it" $
-      [signal which (factsOf (reviewOf [] "" []) [check Map.empty rule Pass "acme/sdk" "It is there.", check Map.empty rule Fail "acme/cli" "It is not there."]) | (which, rule) <- [(SignalNamedFiles, "MS-FILES"), (SignalPackagePublished, "MS-VERSION")]]
+      [signal which (factsOf (reviewOf ["Publish `@acme/cli` on npm."] "" []) [check Map.empty rule Pass "acme/sdk" "It is there.", (check Map.empty rule Fail "acme/cli" "It is not there."){checkPackage = Just "@acme/cli"}]) | (which, rule) <- [(SignalNamedFiles, "MS-FILES"), (SignalPackagePublished, "MS-VERSION")]]
         `shouldBe` [No "It is not there.", No "It is not there."]
 
   describe "the signal that the report says where the tests run or what they cover" $ do
@@ -953,6 +962,11 @@ reviewOf criteria body targets =
 -- | A comment of the grantee's, with its id and text.
 commentOf :: Int -> Text -> ReportComment
 commentOf ident body = ReportComment{reportId = ident, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "", reportBody = body}
+
+-- | An MS-VERSION check of the given npm package, with its status and its
+-- sentence.
+versionOf :: Text -> Status -> Text -> Check
+versionOf package status detail = (check mempty "MS-VERSION" status ("npm " <> package <> "@1.0.0") detail){checkPackage = Just package}
 
 -- | A party ID with the given name.
 partyOf :: Text -> Text

@@ -130,6 +130,8 @@ data Check = Check
   -- sure of the delivery.
   , checkTests :: Maybe TestCounts
   -- ^ For MS-RUN: what the test runner counted.
+  , checkPackage :: Maybe Text
+  -- ^ For MS-VERSION: the package whose version was looked up.
   }
   deriving stock (Eq, Show, Generic)
 

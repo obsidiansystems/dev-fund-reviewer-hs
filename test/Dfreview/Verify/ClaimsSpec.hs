@@ -923,6 +923,7 @@ check rule status atGuess =
     , checkCode = Nothing
     , checkAtGuess = atGuess
     , checkTests = Nothing
+    , checkPackage = Nothing
     }
 
 linkCheck :: Status -> Text -> Check

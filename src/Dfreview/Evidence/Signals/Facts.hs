@@ -14,6 +14,7 @@ module Dfreview.Evidence.Signals.Facts
   , issueText
   , checksOf
   , failureOf
+  , failureAmong
   , passedOf
   , kindsOfFacts
   , criteriaStates
@@ -157,7 +158,11 @@ checksOf facts rule = filter ((== rule) . checkRule) (factsChecks facts)
 -- | Why a rule failed, in the words of its first failed check. A check that
 -- passed may stand before it.
 failureOf :: Facts -> Text -> Maybe Text
-failureOf facts rule = checkDetail <$> find ((== Fail) . checkStatus) (checksOf facts rule)
+failureOf facts rule = failureAmong (checksOf facts rule)
+
+-- | The words of the first of these checks that failed, if one did.
+failureAmong :: [Check] -> Maybe Text
+failureAmong checks = checkDetail <$> find ((== Fail) . checkStatus) checks
 
 -- | Whether a rule has a check that passed.
 passedOf :: Facts -> Text -> Bool

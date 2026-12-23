@@ -93,11 +93,8 @@ pullInto repo =
 versionInLater :: Text -> Text -> Bool
 versionInLater repo later =
   matches pinnedPattern later
-    || (matches named later && (matches versionPattern later || matches taggedName later))
+    || (namesWhole repo later && (matches versionPattern later || matches taggedName later))
   where
-    -- the repository's own name, also as its clone address ends, and
-    -- not the start of a longer one, as acme/sdk in acme/sdk-cli
-    named = regexI ("(?<![\\w-])" <> literal repo <> "(?![\\w-]|\\.(?!git\\b)\\w)")
     pinnedPattern =
       regexI
         ( "github\\.com/"
@@ -108,6 +105,11 @@ versionInLater repo later =
         )
     -- a full stop may end the sentence, but not continue a file name
     versionPattern = regexI "(?<![\\w.@/-])v\\d+\\.\\d+\\.\\d+(?:-[\\w.]+)?(?![\\w-]|\\.\\w)"
+
+-- | Whether the text names the repository or package, also as its clone
+-- address ends, but not in a longer name, as acme/sdk in acme/sdk-cli.
+namesWhole :: Text -> Text -> Bool
+namesWhole name = matches (regexI ("(?<![\\w-])" <> literal name <> "(?![\\w-]|\\.(?!git\\b)\\w)"))
 
 -- | Whether a full commit hash, outside a link, stands in the same
 -- paragraph as the repository's name. The code checks read versions from
@@ -293,14 +295,21 @@ namedFiles facts
 
 -- | The versions the report names and the milestone promises were
 -- published: an MS-VERSION failure says which were not, and one pass says
--- what was.
+-- what was. Only the failure of a package the criteria name counts. When
+-- they name none of the packages, any may be theirs, so a failure counts
+-- where no other version passed and the report links no release.
 packagePublished :: Facts -> Answer
 packagePublished facts
-  | Just why <- failureOf facts "MS-VERSION" = No why
+  | Just why <- failureAmong promised = No why
   | passedOf facts "MS-VERSION" = Yes "the published package versions"
-  | matches registryPagePattern (allText facts) = Yes "a registry page or release"
-  | not (null (checksOf facts "MS-VERSION")) = CannotTell
+  | null promised, not (matches releasePattern text), Just why <- failureAmong checks = No why
+  | matches registryPagePattern text = Yes "a registry page or release"
+  | not (null checks) = CannotTell
   | otherwise = No "No registry URL or package version is given."
+  where
+    text = allText facts
+    checks = checksOf facts "MS-VERSION"
+    promised = [check | check <- checks, Just package <- [checkPackage check], namesWhole package (criteriaText facts)]
 
 -- | A package page on a registry, or a release.
 registryPagePattern :: Regex
