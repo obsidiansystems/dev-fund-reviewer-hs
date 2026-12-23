@@ -135,6 +135,9 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "takes no words of a sentence for a command" $
       steps "We make test vectors for each case." `shouldBe` No "No build or test command is given in the report."
 
+    it "counts a link to a README section of steps" $
+      steps "To run it, see https://github.com/acme/sdk/blob/main/README.md#quick-start." `shouldBe` Yes "a link to a README section of steps"
+
     it "names the README in its reason only when a README was read" $
       signal SignalTestSteps (factsOf (reviewOf [] "We make test vectors for each case." []) []){factsReadmes = Map.fromList [("acme/sdk", "Test vectors for each case.")]}
         `shouldBe` No "No build or test command is given, in the report or the README."
