@@ -64,6 +64,17 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     started calls `shouldBe` ["a1-fetch", "a2-fetch", "a2-test"]
     leftOver calls `shouldBe` []
 
+  it "runs nothing under a container runtime that is not gVisor's, and says so for each run" $ \dir -> do
+    (records, calls) <- withVariable "DFREVIEW_RUNTIME" "runc" (session dir [] [planned "a1" Nothing, planned "a2" Nothing])
+    let why = "not run: the container runtime runc is not gVisor's, and only gVisor may run delivered code"
+    unstarted records `shouldBe` [("a1", why), ("a2", why)]
+    calls `shouldBe` []
+
+  it "does not start a run that the plan skips, gives the plan's reason, and goes on with the next run" $ \dir -> do
+    (records, calls) <- session dir [] [(planned "a1" Nothing){plannedSkip = Just "at most 4 runs per review"}, planned "a2" Nothing]
+    unstarted records `shouldBe` [("a1", "not run: at most 4 runs per review")]
+    started calls `shouldBe` ["a2-fetch", "a2-test"]
+
   it "starts no run after the test environment's minutes for the review, and says so for each run" $ \dir -> do
     let over config = config{sessionLimits = limits{testMinutesPerReview = 0}}
         why = "not run: time limit: the review's run window ended before the run could start"
