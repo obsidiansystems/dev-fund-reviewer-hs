@@ -17,6 +17,7 @@ module Dfreview.GitHub
   , ghGraphql
   , ghRaw
   , ghExists
+  , comparisonPath
   , graphqlWaits
   , retrying
   , readAnswer
@@ -290,6 +291,13 @@ ghExists gh path = do
     Right _ -> Right True
     Left GhNotFound -> Right False
     Left err -> Left err
+
+-- | The path of GitHub's comparison of two commits or branches, which says
+-- how the second stands to the first. A branch is given by its name with
+-- the escapes of an address. The second page of a comparison one commit a
+-- page long has no list of files, so the answer stays small.
+comparisonPath :: Text -> Text -> Text -> Text
+comparisonPath repo first second = "repos/" <> repo <> "/compare/" <> first <> "..." <> second <> "?per_page=1&page=2"
 
 -- Records ----------------------------------------------------------------
 

@@ -4,7 +4,7 @@ module Dfreview.Checks.DeliveredSpec (spec) where
 
 import Control.Exception (evaluate)
 import Control.Monad (forM_)
-import Data.Aeson (Value (..), eitherDecode)
+import Data.Aeson (Value (..), eitherDecode, object, (.=))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -12,10 +12,10 @@ import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Delivered (BranchHead (..), CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, deliveredTarget, foundCited, guessedTarget, noSuchRef, publishedVersions, pushedHead, sectionsOf, statedRefs, suiteBeforeReport, taggedNames, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
+import Dfreview.Checks.Delivered (BranchHead (..), CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, deliveredTarget, foundCited, guessedTarget, noSuchRef, publishedVersions, pushShows, pushedHead, sectionsOf, statedRefs, suiteBeforeReport, taggedNames, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
 import Dfreview.Checks.TestInput (outcome)
 import Dfreview.GitHub (GhError (..))
-import Dfreview.StandIn (Call (..), asking, recorded)
+import Dfreview.StandIn (Call (..), answering, asking, recorded)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (ReportComment (..), Target (..))
 import System.Timeout (timeout)
@@ -359,11 +359,27 @@ spec = do
       checkStatus (snd (guessedTarget Map.empty "acme/sdk" [release] [] branchHead)) `shouldBe` Unverified
       checkDetail (snd (guessedTarget Map.empty "acme/sdk" [release, CitedRef "v1.3.0" "tag v1.3.0"] [] branchHead))
         `shouldBe` "The delivery report names tag v1.3.0, which acme/sdk does not have."
+
+  describe "pushShows" $
+    it "takes the head the last push before the report left and a commit below it, but none pushed later, none of another branch, none GitHub cannot compare, and none for a report older than the pushes" $ do
+      (gh, _) <- answering compared
+      let shown day sha = pushShows gh "acme/widget" (whole sha) (at (day <> "T00:00:00Z"))
+      mapM (shown "2026-01-05") ["bbb", "ddd", "ccc", "eee", "fff"] `shouldReturn` [True, True, False, False, False]
+      shown "2026-01-01" "ddd" `shouldReturn` False
   where
     cites repo reportLinks = citedRefs repo reportLinks . sectionsOf
     pick name sha when' =
       ResolvedRef (CitedRef name ("tag " <> name)) sha when'
     unread = [(CitedRef{citedRefName = "v1.4.0", citedRefHow = "tag v1.4.0"}, "GitHub answered 502: Bad Gateway")]
+    -- GitHub's answers about acme/widget, also on the comparisons below
+    compared call = maybe (widget (404, Null) call) (\status -> (200, object ["status" .= status])) (lookup (callPath call) comparisons)
+    -- how the pushed bbb stands to a commit, in GitHub's word: the later ccc
+    -- is above it, ddd is below it, and eee is on another branch
+    comparisons =
+      [ ("/repos/acme/widget/compare/" <> whole sha <> "..." <> whole "bbb" <> "?per_page=1&page=2", status)
+      | (sha, status) <- [("ccc", "behind"), ("ddd", "ahead"), ("eee", "diverged" :: Text)]
+      ]
+    whole sha = sha <> "0123456789abcdef0123456789abcdef01234"
     suites =
       "{\"total_count\": 1, \"check_suites\": [{\"id\": 31962558744, \"head_branch\": \"main\", \"head_sha\": \"abc0123456789abcdef0123456789abcdef01234\", \"status\": \"completed\", \"conclusion\": \"success\", \"created_at\": \"2026-01-03T00:00:00Z\", \"updated_at\": \"2026-01-03T00:04:12Z\"}]}"
     pushes =

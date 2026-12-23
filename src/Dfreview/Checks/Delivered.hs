@@ -35,6 +35,7 @@ module Dfreview.Checks.Delivered
   , SuitePage
   , suiteBeforeReport
   , PushAnswer
+  , pushShows
   , pushedHead
   ) where
 
@@ -50,7 +51,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime)
 import Dfreview.Checks.Url (isHash, linksInto, repoOf)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.GitHub (GhError (..), GitHub (..), describeError, ghGet)
+import Dfreview.GitHub (GhError (..), GitHub (..), comparisonPath, describeError, ghGet)
 import Dfreview.Markdown (Heading (..), Link (..), headings, links)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
@@ -457,10 +458,22 @@ suiteBeforeReport reportAt (SuitePage suites) = any (madeBy reportAt . suiteCrea
 madeBy :: UTCTime -> Maybe UTCTime -> Bool
 madeBy reportAt = maybe False (<= reportAt)
 
--- | Whether GitHub's record of pushes to the default branch holds a push
--- of the commit before the report: one that made it the head.
+-- | Whether GitHub's record of pushes to the default branch shows the
+-- commit there before the report: a push made it the head, or what the
+-- last push by then left there ('pushedHead') is ahead of it.
 pushShows :: GitHub -> Text -> Text -> UTCTime -> IO Bool
-pushShows gh repo sha reportAt = any (\p -> pushAfter p == sha && madeBy reportAt (pushAt p)) <$> branchPushes gh repo
+pushShows gh repo sha reportAt = do
+  pushes <- branchPushes gh repo
+  if any (\p -> pushAfter p == sha && madeBy reportAt (pushAt p)) pushes
+    then pure True
+    else maybe (pure False) aheadOfIt (pushedHead reportAt pushes)
+  where
+    aheadOfIt tip = do
+      answer <- ghGet gh (comparisonPath repo sha tip)
+      case answer of
+        Right (Comparison status) -> pure (status == "ahead")
+        Left err -> False <$ logUnread question "the commit does not count as there by then" err
+    question = "whether the last push to " <> repo <> " before the report holds commit " <> T.take 12 sha
 
 -- | GitHub's record of the newest pushes to the default branch, at most
 -- 100; none when it could not be read, and then the log says why.
@@ -498,6 +511,13 @@ data PushAnswer = PushAnswer
 
 instance FromJSON PushAnswer where
   parseJSON = withObject "push" $ \o -> PushAnswer <$> o .: "after" <*> o .:? "timestamp"
+
+-- | How the second of two commits stands to the first, in GitHub's word:
+-- ahead, behind, identical or diverged.
+newtype Comparison = Comparison Text
+
+instance FromJSON Comparison where
+  parseJSON = withObject "comparison" $ \o -> Comparison <$> o .: "status"
 
 data SuiteAnswer = SuiteAnswer {suiteCreatedAt :: Maybe UTCTime}
 
