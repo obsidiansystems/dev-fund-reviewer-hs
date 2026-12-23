@@ -7,14 +7,19 @@
 module Dfreview.Gates.Deps.Find
   ( findPriorRefs
   , findLinkedPrs
+  , sectionRead
   ) where
 
+import Data.Containers.ListUtils (nubOrdOn)
+import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (maybeToList)
+import Data.Maybe (isJust, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Gates.Deps.Types (DepsSettings (..), PriorRef (..))
-import Dfreview.Regex (matches, namedCaptures)
+import Dfreview.Checks.Links (closedWords)
+import Dfreview.Gates.Deps.Types (DepsSettings (..), LinkedPr (..), PriorRef (..))
+import Dfreview.Regex (allNamedCaptures, matches, namedCaptures)
+import Dfreview.Types.Milestone (Proposal (..), ReportComment (..))
 
 -- | Every prior milestone the given texts name, deduplicated in order of
 -- appearance, skipping lines about payment. Each text comes with its
@@ -53,17 +58,38 @@ findPriorRefs settings texts = go [] (concatMap fromText texts)
       | any (\y -> priorKey y == priorKey x) seen = go seen xs
       | otherwise = x : go (x : seen) xs
 
--- | Every PR address in the given texts, each with whether its own line is
--- a line about merging or upstream work. A text is one line per element.
-findLinkedPrs :: DepsSettings -> [Text] -> [(Text, Text, Int, Bool)]
-findLinkedPrs settings lines' = concatMap fromLine (zip lines' [1 :: Int ..])
+-- | The PRs that the milestone may depend on, not read yet: each PR address
+-- in a criterion or a line of the delivery report about merging, or in any of
+-- them when the milestone's section was not read. An address is given once,
+-- read without case. A line of the report calls a PR closed in the words that
+-- MS-EVIDENCE goes by, and a criterion never does, as it was written before the
+-- delivery.
+findLinkedPrs :: DepsSettings -> Maybe Proposal -> [Text] -> [ReportComment] -> [LinkedPr]
+findLinkedPrs settings proposal criteria reports =
+  -- False goes first, so one line that does not call the PR closed decides
+  nubOrdOn (T.toLower . linkedPrUrl) (sortOn linkedPrCalledClosed found)
   where
-    fromLine (line, _) =
-      [ (owner, repo, number, onCriterionLine)
-      | caps <- maybeToList (namedCaptures (depsPrLink settings) line)
+    found =
+      concatMap (fromLine False) criteria
+        <> concatMap (concatMap (fromLine True) . T.lines . reportBody) reports
+    fromLine inReport line =
+      [ LinkedPr
+          { linkedPrRepo = fullName
+          , linkedPrNumber = number
+          , linkedPrUrl = "https://github.com/" <> fullName <> "/pull/" <> T.pack (show number)
+          , linkedPrState = Nothing
+          , linkedPrCalledClosed = inReport && matches closedWords line
+          }
+      | not (sectionRead proposal) || matches (depsCriterionLine settings) line
+      , caps <- allNamedCaptures (depsPrLink settings) line
       , Just owner <- [Map.lookup "owner" caps]
       , Just repo <- [Map.lookup "repo" caps]
+      , let fullName = owner <> "/" <> repo
       , Just numberText <- [Map.lookup "n" caps]
       , (number, _) : _ <- [reads (T.unpack numberText) :: [(Int, String)]]
-      , let onCriterionLine = matches (depsCriterionLine settings) line
       ]
+
+-- | Whether the milestone's section of the proposal was read. Without it the
+-- bot cannot tell which linked PRs the milestone needs, so each one counts.
+sectionRead :: Maybe Proposal -> Bool
+sectionRead = isJust . (proposalSection =<<)

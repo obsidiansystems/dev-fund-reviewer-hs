@@ -21,6 +21,7 @@ module Dfreview.Regex
   , filledGroups
   , located
   , namedCaptures
+  , allNamedCaptures
   , replaceAll
 
     -- * Writing a pattern
@@ -134,9 +135,14 @@ located r = go 0 . regexGapped r
 -- pattern must be one that 'compileRegex' read; a pattern written in the
 -- code has no names here, and its groups are read by position ('captures').
 namedCaptures :: Regex -> Text -> Maybe (Map Text Text)
-namedCaptures r text = do
-  groups <- captures r text
-  pure (Map.fromList [(name, value) | (name, number) <- regexNames r, value <- take 1 (drop (number - 1) groups)])
+namedCaptures r = listToMaybe . allNamedCaptures r
+
+-- | The named groups of every match, left to right, where 'namedCaptures'
+-- gives those of the first.
+allNamedCaptures :: Regex -> Text -> [Map Text Text]
+allNamedCaptures r = map named . allCaptures r
+  where
+    named groups = Map.fromList [(name, value) | (name, number) <- regexNames r, value <- take 1 (drop (number - 1) groups)]
 
 -- | Replace every match. In the replacement, @$1@ is the first group.
 replaceAll :: Regex -> Text -> Text -> Text

@@ -16,7 +16,7 @@ module Dfreview.Gates.Deps.Types
   ) where
 
 import Data.Text (Text)
-import Dfreview.GitHub (Issue (..))
+import Dfreview.GitHub (Issue (..), PullState (..))
 import Dfreview.Regex (Regex)
 import Dfreview.Types.Gate (GateLink (..), Level (..))
 import Dfreview.Types.Milestone (Criterion (..), Proposal (..), ReportComment (..))
@@ -45,8 +45,8 @@ data DepsFacts = DepsFacts
   , depsFactOpenPulls :: Either Text [OpenPull]
   , depsFactPriors :: [Either Text (PriorRef, [PriorIssue])]
   , depsFactBlockers :: Either Text [Blocker]
-  , depsFactLinked :: [(Text, Either Text [LinkedPr])]
-  -- ^ Every link found, with GitHub's answer for it, if any.
+  , depsFactLinked :: [LinkedPr]
+  -- ^ Every linked PR found, with GitHub's answer for it, if any.
   , depsFactCriteria :: [Criterion]
   , depsFactReports :: [ReportComment]
   }
@@ -93,16 +93,17 @@ data Blocker = Blocker
   }
   deriving (Eq, Show)
 
--- | A PR that the milestone or the report links, as GitHub answered it.
+-- | A PR that the milestone or the report links, with what the lines that link
+-- it say of it and what GitHub answered.
 data LinkedPr = LinkedPr
   { linkedPrRepo :: Text
   , linkedPrNumber :: Int
   , linkedPrUrl :: Text
-  , linkedPrState :: Text
-  , linkedPrMerged :: Maybe Bool
-  -- ^ 'Nothing' when the PR could not be read.
-  , linkedPrInCriteria :: Bool
-  , linkedPrOnCriterionLine :: Bool
+  , linkedPrState :: Maybe PullState
+  -- ^ 'Nothing' when the PR was not read.
+  , linkedPrCalledClosed :: Bool
+  -- ^ Whether it was found only on lines of the report, and each says that it
+  -- was closed or not merged.
   }
   deriving (Eq, Show)
 

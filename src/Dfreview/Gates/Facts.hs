@@ -2,8 +2,9 @@
 --
 -- Every gate is a pure function of what was read; this module does the
 -- reads. Each gatherer is small, catches every failure of its own reads
--- into an @Either Text@, and never throws: a failed read is part of what a
--- gate reports as unknown, not an end of the run.
+-- into an @Either Text@, or gives a linked PR as unread, and never throws: a
+-- failed read is part of what a gate reports as unknown, not an end of the
+-- run.
 module Dfreview.Gates.Facts
   ( -- * The Fund repository's API
     fundRepo
@@ -13,7 +14,7 @@ module Dfreview.Gates.Facts
   , readOpenPulls
   , readIssueFor
   , readBlockers
-  , readLinkedPr
+  , readLinkedPrs
   , sectionTextOf
   ) where
 
@@ -23,7 +24,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.Gates.Deps.Types (Blocker (..), LinkedPr (..), OpenPull (..))
-import Dfreview.GitHub (GhError (..), GitHub (..), Issue (..), Pull (..), PullState (..), describeError, getPull, ghGet, ghGetAll, ghGraphql)
+import Dfreview.GitHub (GhError (..), GitHub (..), Issue (..), Pull (..), describeError, getPull, ghGet, ghGetAll, ghGraphql, logUnread)
 import Dfreview.Text (lineRange)
 import Dfreview.Types.Milestone (Proposal (..))
 
@@ -137,40 +138,21 @@ readMaybeInt text = case reads (T.unpack text) of
   (n, "") : _ -> Just n
   _ -> Nothing
 
--- | One PR of another repository, for the linked-prs check: whether it is
--- merged, or why it could not be read.
-readLinkedPr :: GitHub -> Text -> Text -> Int -> IO (Either Text LinkedPr)
-readLinkedPr gh owner repo number = do
-  answer <- around (getPull gh (owner <> "/" <> repo) number)
-  pure $ Right $ case answer of
-    Left _ ->
-      LinkedPr
-        { linkedPrRepo = owner <> "/" <> repo
-        , linkedPrNumber = number
-        , linkedPrUrl = address
-        , linkedPrState = "unread"
-        , linkedPrMerged = Nothing
-        , linkedPrInCriteria = False
-        , linkedPrOnCriterionLine = False
-        }
-    Right pull ->
-      LinkedPr
-        { linkedPrRepo = owner <> "/" <> repo
-        , linkedPrNumber = number
-        , linkedPrUrl = pullUrl pull
-        , linkedPrState = pullStateName (pullState pull)
-        , linkedPrMerged = Just (pullState pull == PullMerged)
-        , linkedPrInCriteria = False
-        , linkedPrOnCriterionLine = False
-        }
+-- | The linked PRs with GitHub's answers, for the linked-prs check. At most
+-- this many are read, and the ones past them stay unread.
+readLinkedPrs :: GitHub -> Int -> [LinkedPr] -> IO [LinkedPr]
+readLinkedPrs gh limit found = (<> leftOut) <$> mapM (readLinkedPr gh) toRead
   where
-    address = "https://github.com/" <> owner <> "/" <> repo <> "/pull/" <> T.pack (show number)
+    (toRead, leftOut) = splitAt limit found
 
-pullStateName :: PullState -> Text
-pullStateName = \case
-  PullOpen -> "open"
-  PullClosed -> "closed"
-  PullMerged -> "merged"
+-- | One linked PR with its state, or the PR as it was found when it could not
+-- be read.
+readLinkedPr :: GitHub -> LinkedPr -> IO LinkedPr
+readLinkedPr gh found = do
+  answer <- getPull gh (linkedPrRepo found) (linkedPrNumber found)
+  case answer of
+    Left err -> found <$ logUnread (linkedPrUrl found) "the dependencies gate cannot tell whether it is merged" err
+    Right pull -> pure found{linkedPrUrl = pullUrl pull, linkedPrState = Just (pullState pull)}
 
 -- | The milestone's text in the proposal, when the spec loader found its
 -- section: the section, then the lines outside it that hold criteria of

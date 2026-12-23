@@ -14,6 +14,7 @@ module Dfreview.Checks.Links
   , wholeRepository
   , pullVerdict
   , pullCode
+  , closedWords
   , issueState
   ) where
 
@@ -212,7 +213,8 @@ pullCode posted state closedAt = case state of
   _ -> Nothing
 
 -- | The words with which a report says that a pull request it cites was
--- not merged, as in "closed unmerged" and "superseded by".
+-- not merged, as in "closed unmerged" and "superseded by". The dependencies
+-- gate goes by them too ("Dfreview.Gates.Deps.Find").
 closedWords :: Regex
 closedWords = regexI "\\b(closed|unmerged|not merged|superseded|declined|rejected|abandoned)\\b"
 
