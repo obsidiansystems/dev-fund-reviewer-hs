@@ -23,7 +23,7 @@ import Data.Char (digitToInt, isSpace)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (captures, matches, regex)
+import Dfreview.Regex (Regex, captures, matches, regex)
 import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
@@ -108,11 +108,14 @@ toolchainTooOld logText = find (\line -> any (`matches` line) patterns) (linesOf
 -- "Dfreview.Sandbox.Plan.Node"). The tests run whatever the build did, so
 -- the command's own exit code does not show a failed build.
 buildExit :: Text -> Maybe Int
-buildExit logText = case reverse [code | Just [code] <- map (captures marker) (linesOf logText)] of
+buildExit logText = case reverse [code | Just [code] <- map (captures buildExitLine) (linesOf logText)] of
   code : _ -> Just (number code)
   [] -> Nothing
-  where
-    marker = regex "^\\[dfreview\\] build exited (\\d+)\\s*$"
+
+-- | The line that gives the build's exit code, in ASCII digits, the only
+-- ones 'number' can read.
+buildExitLine :: Regex
+buildExitLine = regex "^\\[dfreview\\] build exited ([0-9]+)\\s*$"
 
 -- | The number that a run of digits names, as the build's exit code.
 number :: Text -> Int
