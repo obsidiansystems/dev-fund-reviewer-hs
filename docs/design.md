@@ -51,7 +51,7 @@ The bot is split into three programs because each one is trusted with something 
 |---|---|
 | The hand-written Markdown parser (8,000 lines), the HTML tokenizer and the Unicode tables | The rewrite uses `cmark-gfm`, which is GitHub's own Markdown parser. |
 | The machinery that compared every text against GitHub's rendered HTML page (`held.ts`, `page.ts`, the page recorder and watcher, the emoji table) | This existed to double-check the hand-written parser. With GitHub's own parser, it is no longer needed. |
-| The "gates-only refresh" mode, deferred runs, the global daily cap, and the merging of cancelled runs | The proposal does not ask for these. The daily pass now simply reviews a report that has changed and skips one that has not. |
+| The "gates-only refresh" mode, deferred runs, and the merging of cancelled runs | The proposal does not ask for these. The daily pass now simply reviews a report that has changed and skips one that has not. |
 | The division of a verdict into "parts", "gaps" and "overlaps", and the comparison against the code as it was when the grant was approved | The proposal asks for one verdict and a one-line reason for each criterion. |
 | The grammar that detected "decision words", the tables of look-alike characters, and the per-language comment lexers | A simpler check enforces the same rule: one plain sentence, with no links and no words that judge quality or recommend a decision. |
 | The rules MS-DEADLINE, REF-QUOTE and RULES-STALE, the coverage report, and the local Markdown report | These were heuristics used only in local runs, or are now covered by the model's `URL_TEXT` claims, which code re-opens. |

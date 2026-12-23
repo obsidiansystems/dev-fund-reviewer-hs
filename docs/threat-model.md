@@ -79,7 +79,7 @@ Data moves between jobs as artifacts. Any job of a run can replace another job's
 
 From the outside in:
 
-1. **The service,** `dfreview-host` (`Host.Server`). It takes a plan with a GitHub OIDC token, which it checks before it reads the plan (`Host.Oidc`), and returns a result signed with the host's Ed25519 key (`Sandbox.Signing`). It holds no GitHub or model credential. The key is read and checked when the service starts (`Host.Config.readHostConfig`), and the key file must not be readable by group or others.
+1. **The service,** `dfreview-host` (`Host.Server`). It takes a plan with a GitHub OIDC token. The token names the SHA-256 of the request's body, so the host first reads and parses the body, and refuses one larger than 8 MiB. Nothing of the plan is stored or run before the token passes (`Host.Routes`, `Host.Oidc`). The host returns a result signed with its Ed25519 key (`Sandbox.Signing`). It holds no GitHub or model credential. The key is read and checked when the service starts (`Host.Config.readHostConfig`), and the key file must not be readable by group or others.
 2. **The orchestrator,** the same program, running as root. It calls `docker` with argument lists and never through a shell on the host (`Sandbox.Docker`, `Dfreview.Process`).
 3. **The session's disk:** one file system of `diskGiB` per session (`Sandbox.Disk`).
 4. **The session proxy:** Squid under gVisor, as user 65534, with a read-only root, on the egress network and the session's internal network (`Sandbox.Proxy`).

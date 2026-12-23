@@ -46,7 +46,7 @@ The commands are tested as text. The plans for Python and Go have also run in co
 ## Threat model and container log limit
 
 - `container.logMiB` in `config/limits.json` was read but never used. A run's phase log is now cut at that size while it is written (`Sandbox.Docker.runDockerCapped`); other host commands keep the 16 MiB cap.
-- `docs/threat-model.md` was written against the Haskell code and keeps the prototype's numbering, T1 to T30. Where this version does less than the prototype, the attack path says so and `TODO.md` lists the gap: no global daily run cap, a stored model key, a writer built with the whole flake, no limit on unpacked archive size, no check by the host of its own commit, and no rebuild of the state from the run history.
+- `docs/threat-model.md` was written against the Haskell code and keeps the prototype's numbering, T1 to T30. Where this version does less than the prototype, the attack path says so and `TODO.md` lists the gap.
 
 ## Phase A of the parity plan
 
