@@ -9,6 +9,7 @@ import Dfreview.GitHub (GitHub)
 import Dfreview.Http (Http)
 import Dfreview.Markdown (ownText)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
+import Dfreview.Verify.Claims.Common (blobUrl)
 import Dfreview.Workspace (Workspace, workspaceFiles)
 
 data CheckInput = CheckInput
@@ -47,4 +48,4 @@ unreadRepos trees unresolved = [targetRepo target | (target, Nothing) <- trees] 
 -- | GitHub's page of a file at the delivered commit, or of a line of it in
 -- the plain view, the only one that shows a Markdown file's lines.
 fileUrl :: Target -> FilePath -> Maybe Int -> Text
-fileUrl target path line = "https://github.com/" <> targetRepo target <> "/blob/" <> targetSha target <> "/" <> T.pack path <> maybe "" (("?plain=1#L" <>) . T.pack . show) line
+fileUrl target path line = blobUrl (targetRepo target) (targetSha target) (T.pack path) Nothing <> maybe "" (("?plain=1#L" <>) . T.pack . show) line

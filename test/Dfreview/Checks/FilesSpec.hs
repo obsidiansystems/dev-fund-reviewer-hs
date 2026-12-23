@@ -71,9 +71,9 @@ spec = do
       map checkStatus (pathChecks Map.empty ["src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"])])
         `shouldBe` [Fail]
   describe "licenseChecks" $
-    it "links the license file at the delivered commit, and leaves the license of a delivered tree that could not be read unverified" $
-      map (\c -> (checkStatus c, checkUrl c)) (licenseChecks Map.empty [(delivered "acme/sdk", Just ["LICENSE"]), (delivered "acme/cli", Nothing)])
-        `shouldBe` [(Pass, Just "https://github.com/acme/sdk/blob/0123456789abcdef0123456789abcdef01234567/LICENSE"), (Unverified, Nothing)]
+    it "links the license file at the delivered commit, also one with a space in its name, and leaves the license of a delivered tree that could not be read unverified" $
+      map (\c -> (checkStatus c, checkUrl c)) (licenseChecks Map.empty [(delivered "acme/sdk", Just ["LICENSE"]), (delivered "acme/web", Just ["LICENSE-Apache 2.0"]), (delivered "acme/cli", Nothing)])
+        `shouldBe` [(Pass, Just "https://github.com/acme/sdk/blob/0123456789abcdef0123456789abcdef01234567/LICENSE"), (Pass, Just "https://github.com/acme/web/blob/0123456789abcdef0123456789abcdef01234567/LICENSE-Apache%202.0"), (Unverified, Nothing)]
   where
     delivered repo =
       Target
