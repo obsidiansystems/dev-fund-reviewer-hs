@@ -197,9 +197,9 @@ wholeHash = "3a5b8c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b"
 
 -- | A shorter hash, down to git's four digits; git's revision syntax and
 -- its describe form; a pull request's ref and a full ref name; a percent
--- escape, after a name and after a whole hash; a letter outside ASCII; dot
--- parts; repository names GitHub does not give; and a ref with no file
--- after it.
+-- escape, after a name and after a whole hash; a letter outside ASCII and a
+-- plus; dot parts; repository names GitHub does not give; and a ref with no
+-- file after it.
 unplaced :: [Text]
 unplaced =
   [ "lib/blob/3a5b8c1/lib.rs"
@@ -214,6 +214,7 @@ unplaced =
   , "lib/blob/main/src%2Flib.rs"
   , "lib/blob/" <> wholeHash <> "/src%2Flib.rs"
   , "lib/blob/main/docs/caf\xe9.md"
+  , "lib/blob/main/docs/c++.md"
   , "lib/blob/main/docs/../lib.rs"
   , "lib/blob/main/./lib.rs"
   , "l%69b/blob/main/lib.rs"

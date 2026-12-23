@@ -9,6 +9,8 @@ module Dfreview.Checks.Url
   , linkRepo
   , needsRefNames
   , splitRef
+  , hasDotPart
+  , isHash
   , pathParts
 
     -- * The repository of an address

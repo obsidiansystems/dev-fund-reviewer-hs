@@ -6,12 +6,11 @@ module Dfreview.Verify.Trust (trustOfUrl, repoOwner, FileRef (..), fileRef, hold
 
 import Data.Aeson (Key, withObject, (.:))
 import Data.Aeson.Types (parseMaybe)
-import Data.Char (isAlphaNum, isAscii, isHexDigit)
+import Data.Char (isAlphaNum, isAscii)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Url (pathParts, sameRepo, stripWww)
+import Dfreview.Checks.Url (hasDotPart, isHash, pathParts, sameRepo, stripWww)
 import Dfreview.Config (ThirdParties (..), fundRepo)
-import Dfreview.Sandbox.Shell (validSha)
 import Dfreview.Types.Claim (Trust (..))
 import Dfreview.Verify.Sources (Sources (..))
 
@@ -92,27 +91,27 @@ fileRef url = do
 refOf :: Text -> Text -> [Text] -> FileRef
 refOf owner name rest = case map T.toLower rest of
   first : _ : _
-    | not (all plain (owner : name : rest)) || any described rest -> Unplaced
-    | validSha first -> AtCommit repo first
+    | hasDotPart parts || not (all plain parts) || any described rest -> Unplaced
+    | isHash 40 first -> AtCommit repo first
     -- git gives no branch this name, and GitHub reads it as the default
     -- branch; in small letters it is a name like any other
     | ("HEAD" : _) <- rest -> AtHead
-    -- a shorter hash, a pull request's ref or a full ref name
-    | hash first || first == "pull" || first == "refs" -> Unplaced
+    -- a shorter hash, which git reads from four hex digits on, a pull
+    -- request's ref or a full ref name
+    | isHash 4 first || first == "pull" || first == "refs" -> Unplaced
     | otherwise -> AtName repo [T.intercalate "/" (take k rest) | k <- [1 .. length rest - 1]]
   _ -> Unplaced
   where
     repo = owner <> "/" <> name
+    parts = owner : name : rest
     -- only the characters of a repository's name: a percent sign spells an
     -- escape, which GitHub decodes, and others spell git's revision syntax,
     -- as in "main~1"; a file with any other character in its path, such as a
     -- plus or a letter outside ASCII, is just a page as well
-    plain part = part /= "." && part /= ".." && T.all (\c -> isAscii c && (isAlphaNum c || c `elem` ("-_." :: String))) part
+    plain = T.all (\c -> isAscii c && (isAlphaNum c || c `elem` ("-_." :: String)))
     -- git reads a name in its describe form, such as "v1.0-2-g3a5b8c1", as
     -- the hash at its end
-    described part = "-g" `T.isInfixOf` part && hash (snd (T.breakOnEnd "-g" part))
-    -- git reads four hex digits or more as the start of a commit's hash
-    hash part = T.length part >= 4 && T.all isHexDigit part
+    described part = "-g" `T.isInfixOf` part && isHash 4 (snd (T.breakOnEnd "-g" part))
 
 -- | Whether GitHub shows that a repository holds a file's ref: its default
 -- branch, a branch or a tag of one of its names, or a commit its default
