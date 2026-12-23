@@ -325,7 +325,8 @@ testFilePattern = regexI ("`[^`]*(?:" <> regexSource testPath <> ")[^`]*`")
 -- check. The reason gives both when both are wrong: first the README's
 -- sentence, with its line and quote, then a pointer to the failed checks,
 -- which the comment lists as findings of their own. Code cannot tell when
--- it read no README and checked no names.
+-- a check of the names is unverified, or when it read no README and checked
+-- no names.
 docsMatch :: Facts -> Answer
 docsMatch facts
   | not (null wrong) = No (T.unwords wrong)
@@ -341,9 +342,9 @@ docsMatch facts
         <> "."
     names = checksOf facts "MS-NAMES"
     failedNames = filter ((== Fail) . checkStatus) names
-    stale = concatMap staleLines (Map.toList (factsReadmes facts))
+    stale = concatMap staleLines (Map.elems (factsReadmes facts))
     unverified = (== Unverified) . checkStatus
-    staleLines (_, readme) =
+    staleLines readme =
       [ T.pack (show line) <> ": \"" <> cut 160 sentence <> "\""
       | (line, sentence) <- readmeSentences readme
       , matches staleStatusPattern sentence
