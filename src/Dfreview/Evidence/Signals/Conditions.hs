@@ -10,14 +10,16 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Usage (splitSentences)
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
 import Dfreview.Evidence.Kinds (beforeNoun, ledgerStep, numeral, ownProduction, sharedNetworks, usedByCount, userNouns, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Regex (Regex, allCaptures, matches, regexI, replaceAll)
+import Dfreview.Spec.Reference (milestoneWord, numKey, numberPattern, shortWord)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), Mapping (..))
-import Dfreview.Types.Milestone (Context (..))
+import Dfreview.Types.Milestone (Context (..), Spec (..))
 
 -- | Whether a condition of the checklist holds on this milestone.
 condition :: Condition -> Facts -> Bool
@@ -164,23 +166,43 @@ toolNames :: Text
 toolNames = "Node(?:\\.?js)?|Java|JDK|Kotlin|Scala|Go|Rust|Python|TypeScript|\\.NET|Docker|OpenAPI|JSON-RPC|OAuth|TLS"
 
 -- | A sentence names an audit as the delivery, with no word that says the
--- audit is only being prepared for.
+-- audit is only being prepared for or is no part of this milestone, and
+-- with no other milestone's number.
 auditMilestone :: Facts -> Bool
-auditMilestone = anyCriterion good
+auditMilestone facts = anyCriterion (any good . splitSentences) facts
   where
-    good sentence = matches auditMilestonePattern sentence && not (matches auditPrepPattern sentence)
+    good sentence =
+      matches auditMilestonePattern sentence
+        && not (matches auditPrepPattern sentence)
+        && all (all own) (allCaptures namedMilestone sentence)
+    own number = Just (numKey number) == fmap numKey (specMilestone (contextSpec (factsContext facts)))
 
--- | The words that say an audit is the delivery.
+-- | The words that say an audit is the delivery: an audit or a security
+-- review by someone independent, its findings, firm or report, or an
+-- auditor who reviews the work or is named for it ("Selected Independent
+-- Auditor: ..."). An auditor named for something else says nothing of it,
+-- nor does a report the work prints ("an audit report of all transfers").
 auditMilestonePattern :: Regex
 auditMilestonePattern =
+  anyOf
+    [ "\\b(?:independent|third[- ]party|external)\\s+(?:[\\w-]+\\s+)?(?:(?:audits?|security (?:reviews?|assessments?))\\b|auditors?:)"
+    , "\\baudit\\s+(?:by|findings|firm)\\b|\\baudited by\\b"
+    , "\\baudit\\s+report\\b(?!\\s+(?:of|on|for)\\s+(?:all|every|each)\\b)"
+    , "\\bauditors?\\s+(?:reviews?|reviewed|audits?|audited|assess\\w*|examin\\w*)\\b"
+    ]
+
+-- | The words that say the audit is only being prepared for, comes later
+-- or is out of scope.
+auditPrepPattern :: Regex
+auditPrepPattern =
   regexI
-    ( "\\b(?:independent|third[- ]party|external)\\s+(?:[\\w-]+\\s+)?audits?\\b"
-        <> "|\\baudit\\s+(?:report|by|findings|firm)\\b|\\bauditors?\\b|\\baudited by\\b"
+    ( "\\b(?:prepar\\w*|readiness|ready for|ahead of|in advance of|follows?|later|planned|next milestone"
+        <> "|out of scope|not (?:in|part of))\\b"
     )
 
--- | The words that say the audit is only being prepared for.
-auditPrepPattern :: Regex
-auditPrepPattern = regexI "\\b(?:prepar\\w*|readiness|ready for|ahead of|in advance of)\\b"
+-- | A milestone named as the one something comes with, by its number.
+namedMilestone :: Regex
+namedMilestone = regexI ("\\b(?:in|by) (?:" <> milestoneWord <> "|" <> shortWord <> ")\\s*(" <> numberPattern <> ")\\b")
 
 -- | The words of a scope change, not "no findings were deferred".
 changeWordsPattern :: Regex

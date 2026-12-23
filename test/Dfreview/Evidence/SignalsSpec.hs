@@ -351,6 +351,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter namesPulls ["CI runs on push and pull request", "Open-source repository with CI on every pull request", "external PRs triaged within a reasonable SLA", "Every PR is reviewed by a second engineer", "Every PR to the repository is reviewed", "A bot that comments on pull requests", "PRs reviewed within 2 weeks", "PR validation workflows", "public issue/PR activity", "the support model of the approved grant (PR #262)", "The fork stays compatible with upstream releases", "integrated with the upstream Splice SDK", "For related work, changes must remain upstream-compatible and accompanied by tests."]
         `shouldBe` []
 
+  describe "the condition that the milestone delivers an audit" $
+    it "holds for an audit that is the delivery, and not for one that is prepared, out of scope or another milestone's, nor for an auditor or a report named for something else" $ do
+      filter (not . deliversAudit) ["Independent security audit completed and report published", "Independent audit report published by M1", "Selected Independent Auditor: RFQ", "Independent security review of the client, codegen, and token crates", "The contracts are audited by a third party", "An audit by a security firm", "The audit report is published", "An independent auditor reviews the contracts. The team prepares a fix for each finding."]
+        `shouldBe` []
+      filter deliversAudit ["Prepare the code for an external audit", "Threat model written; an external audit follows in Milestone 4", "An external audit follows", "The external audit is delivered by M4", "An external audit in Milestone 1.2", "An external audit is planned", "The external audit comes later", "an external audit is out of scope for this milestone", "An external audit is not part of this milestone", "Regulators and auditors can be added as observers", "Use by an independent auditor", "verifies the DAR hash, publisher signature, and auditor signature", "exports an audit report of all transfers"]
+        `shouldBe` []
+
   describe "the condition that the criteria count adopters" $ do
     it "holds for two nouns joined by a slash, and for adopters that demonstrate, evaluate, try or give feedback" $
       filter (not . countsAdopters) ["At least 7 external projects/teams demonstrate a LocalNet workflow.", "Three teams evaluate the SDK.", "Ten users try the wallet.", "Two partners give feedback on the API.", "Two partners gave feedback on the API.", "One external company uses the SDK."]
@@ -381,6 +388,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     saysLive criterion = holds CondCriteriaSayLive [criterion]
     namesNetwork criterion = holds CondCriteriaNameNetwork [criterion]
     namesPulls criterion = holds CondCriteriaNamePrs [criterion]
+    deliversAudit criterion = holds CondAuditMilestone [criterion]
     countsAdopters criterion = holds CondCriteriaCountAdopters [criterion]
     -- the answer for a guessed acme/sdk, after a later comment that says this
     afterLater body = signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [commentOf 2 body]} [])
