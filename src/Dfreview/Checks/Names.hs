@@ -7,6 +7,7 @@ module Dfreview.Checks.Names (Readme (..), settingNames, assignedNames, holdsWor
 
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (find, inits, sort, sortOn)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, listToMaybe, maybeToList)
 import Data.Ord (Down (..))
 import Data.Set (Set)
@@ -349,7 +350,8 @@ readByCode :: Text -> [(Text, Text)] -> Text
 readByCode whose found = firstWithin foldedDetail (map counting (inits most)) inFiles
   where
     files = nubOrd (map snd found)
-    namesIn file = [name | (name, place) <- found, place == file]
+    byFile = Map.fromListWith (flip (<>)) [(file, [name]) | (name, file) <- found]
+    namesIn file = Map.findWithDefault [] file byFile
     most = sortOn (Down . length . namesIn) files
     lead = whose <> " settings are read by the code"
     -- the sentence with the names by the file that holds them, but for
