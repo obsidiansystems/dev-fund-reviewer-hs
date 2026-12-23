@@ -2,6 +2,8 @@
 -- quote of an error of its API.
 module Dfreview.Agent.ModelSpec (spec) where
 
+import Data.Aeson (encode, object, (.=))
+import Data.Text qualified as T
 import Dfreview.Agent.Model (apiMessage, modelKey)
 import Test.Hspec
 
@@ -20,9 +22,12 @@ spec = do
     it "calls no model when DFREVIEW_AGENT is off, though a key is set" $
       modelKey (Just "off") (Just "sk-example") `shouldBe` Left "the model is switched off"
 
-  describe "apiMessage" $
+  describe "apiMessage" $ do
     it "gives the message of an error of the API, and none for an answer of another form" $ do
       apiMessage "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}" `shouldBe` Just "invalid x-api-key"
       apiMessage "{\"type\":\"error\",\"error\":{\"type\":\"permission_error\",\"message\":\"Your API key does not have permission to use the specified resource.\"}}" `shouldBe` Just "Your API key does not have permission to use the specified resource"
       apiMessage "<h1>Forbidden</h1>" `shouldBe` Nothing
       apiMessage "{}" `shouldBe` Nothing
+
+    it "cuts a message at 300 characters" $
+      apiMessage (encode (object ["error" .= object ["message" .= T.replicate 301 "a"]])) `shouldBe` Just (T.replicate 300 "a")

@@ -20,8 +20,8 @@ spec = describe "didNotRun" $ do
     didNotRun (Spend [unanswered "evidence" refused, unanswered "investigate" "time limit"]) `shouldBe` Just refused
 
   it "gives none when one pass got an answer, before or after one that did not" $ do
-    didNotRun (Spend [passNamed "evidence" Nothing, unanswered "investigate" refused]) `shouldBe` Nothing
-    didNotRun (Spend [unanswered "evidence" refused, passNamed "investigate" (Just "cost limit")]) `shouldBe` Nothing
+    didNotRun (Spend [passNamed "evidence" (Just "cost limit"), unanswered "investigate" refused]) `shouldBe` Nothing
+    didNotRun (Spend [unanswered "evidence" refused, passNamed "investigate" Nothing]) `shouldBe` Nothing
 
   it "gives none when there was no pass" $
     didNotRun (Spend []) `shouldBe` Nothing
