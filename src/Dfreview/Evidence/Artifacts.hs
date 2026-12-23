@@ -44,7 +44,8 @@ import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (Link (..), Outline (..), codeSpans, codeTexts, links, outline, ownText, visible, withoutEndMarks)
 import Dfreview.Regex (Regex, captures, literal, located, matches, regex, regexI, replaceAll)
 import Dfreview.Regex qualified as R
-import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingId)
+import Dfreview.Sandbox.Output.Counts (testCounts)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), countedTests, findingId)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), claimType, isReportText)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), ReportComment (..), contextRepos)
@@ -244,10 +245,13 @@ artifactsIn text =
       ]
     logArtifacts = [Artifact KindLog "test output" | showsTestLog text]
 
--- | Whether a text holds a test run's output: a runner's count in code, or
--- cargo's summary line anywhere.
+-- | Whether a text holds a test run's output: cargo's summary line anywhere,
+-- or in code a runner's count or an output in which 'testCounts' counts a
+-- test that ran its work and passed.
 showsTestLog :: Text -> Bool
-showsTestLog text = matches cargoResultPattern text || any (matches testLogPattern) (codeTexts text)
+showsTestLog text = matches cargoResultPattern text || any isLog (codeTexts text)
+  where
+    isLog code = matches testLogPattern code || maybe False ((> 0) . countedTests) (testCounts code)
 
 -- | The addresses in the text, those in code too, which 'links' leaves out,
 -- each without the marks that end it.

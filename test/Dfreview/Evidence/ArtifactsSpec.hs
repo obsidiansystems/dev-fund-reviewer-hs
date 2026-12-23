@@ -179,10 +179,18 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       filter ((/= [issue12]) . artifactsIn) ["Run `make test`, as #12 asks.", "As #12 asks:\n\n```\n$ gh issue view #7\n```", "```\n$ gh issue view #7\n```\n\nThe follow-up is #12."]
         `shouldBe` []
 
-  describe "showsTestLog" $
+  describe "showsTestLog" $ do
     it "takes a runner's count for a test log only in code, and cargo's summary line wherever it stands" $ do
       let logs = ["The tests pass with `42 passed, 0 failed`.", "The run:\n\n```\n42 passed, 0 failed\n```", "test result: ok. 12 passed; 0 failed"]
       filter showsTestLog ("All 42 tests pass." : logs) `shouldBe` logs
+
+    it "takes the output of go test, Gradle and node:test in a code block or a code span, but none outside code, nor code that holds a command, only failed tests or only a test that printed that it skipped its work" $ do
+      let inBlock code = "```\n" <> code <> "\n```"
+          nodeLog = "# tests 3\n# pass 3\n# fail 0"
+          skipLog = "=== RUN   TestNode\n    node_test.go:12: skipping: no ledger is reachable\n--- PASS: TestNode (0.00s)"
+          logs = "It ends in `ok  github.com/acme/sdk  0.012s`." : map inBlock ["ok  \tgithub.com/acme/sdk\t0.012s", "LedgerTest > submits() PASSED", nodeLog]
+          others = nodeLog : map inBlock ["go test ./...", "LedgerTest > submits() FAILED", skipLog]
+      filter showsTestLog (logs <> others) `shouldBe` logs
 
   describe "citedLines" $
     it "gives the lines a claim cites, and with a line in a code block the fences of that block and of no other" $ do

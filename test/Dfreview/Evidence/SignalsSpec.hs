@@ -649,9 +649,9 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (/= No "No log, CI run or update IDs show that steps that need a node ran.") [followed ("All green: " <> run) "It ran on LocalNet.", followed "## LocalNet" ("All green: " <> run)] `shouldBe` []
 
     it "takes a pasted run only where its block, its heading or the paragraph before it names the node" $ do
-      filter ((/= Yes "a log for the steps that need a node") . nodeSteps) ["The live suite against LocalNet:\n\n```\ntest result: ok. 12 passed; 0 failed\n```", "The output:\n\n```\n$ kit --network localnet\n12 passed\n```", "## LocalNet\n\n```\n12 passed\n```", "The live suite against LocalNet:\n\n```\n$ kit start\n```\n\n```\n12 passed\n```"]
+      filter ((/= Yes "a log for the steps that need a node") . nodeSteps) ["The live suite against LocalNet:\n\n```\ntest result: ok. 12 passed; 0 failed\n```", "The output:\n\n```\n$ kit --network localnet\n12 passed\n```", "## LocalNet\n\n```\n12 passed\n```", "The live suite against LocalNet:\n\n```\n$ kit start\n```\n\n```\n12 passed\n```", "## LocalNet\n\n```\nok  \tgithub.com/acme/sdk\t0.012s\n```"]
         `shouldBe` []
-      filter (isYes . nodeSteps) ["The unit tests:\n\n```\ntest result: ok. 12 passed; 0 failed\n```\n\nBring up LocalNet, then run `cargo test --test live`.", "Bring up LocalNet.\n\n## Unit tests\n\n```\n12 passed\n```", "From https://github.com/acme/localnet-kit:\n\n```\n12 passed\n```"]
+      filter (isYes . nodeSteps) ["The unit tests:\n\n```\ntest result: ok. 12 passed; 0 failed\n```\n\nBring up LocalNet, then run `cargo test --test live`.", "Bring up LocalNet.\n\n## Unit tests\n\n```\n12 passed\n```", "Bring up LocalNet.\n\n## Unit tests\n\n```\nok  \tgithub.com/acme/sdk\t0.012s\n```", "From https://github.com/acme/localnet-kit:\n\n```\n12 passed\n```"]
         `shouldBe` []
 
     it "takes a count of passed tests for a log only in code" $ do
