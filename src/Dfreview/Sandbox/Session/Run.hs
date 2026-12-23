@@ -10,7 +10,7 @@ module Dfreview.Sandbox.Session.Run
   , notRun
   ) where
 
-import Control.Exception (finally, onException)
+import Control.Exception (finally)
 import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -167,29 +167,29 @@ onePhase open network run phase = do
   -- that fetch's own.
   let proxyLog = if phase == Fetch then accessLogLines commands (proxyContainer (tagOf config)) (sessionDir config </> "proxy-access.log") else pure []
   before <- length <$> proxyLog
-  (code, timedOut) <-
-    commandsDocker
-      commands
-      (containerLogMiB (testContainer limits) * 1024 * 1024)
-      []
-      (containerArgs (testContainer limits) container)
-      (testMinutesPerStep limits * 60)
-      logFile
-      `onException` remove
-  logged <- readLog logFile `onException` remove
-  -- asked before the container is removed, and not after a phase that ended
-  -- well or reached its time limit, where the answer is not used: whether
-  -- it started at all, and whether a process of it was killed for its
-  -- memory. An exit of 0 alone does not rule that out: a Node project's
-  -- tests run after its build, also after one that was killed.
-  inspected <- (if timedOut || cleanExit code logged then pure Nothing else state) `finally` remove
-  refused <- refusedHosts . drop before <$> proxyLog
-  let (startedAt, oomKilled) = case T.words <$> inspected of
-        Just (started : rest) -> (Just started, rest == ["true"])
-        _ -> (Nothing, False)
-  pure $ case notStarted code startedAt logged of
-    Just why -> Left why
-    Nothing -> Right PhaseOutcome{phaseExit = code, phaseTimedOut = timedOut, phaseOomKilled = oomKilled, phaseLog = logged, phaseRefused = refused}
+  (`finally` remove) $ do
+    (code, timedOut) <-
+      commandsDocker
+        commands
+        (containerLogMiB (testContainer limits) * 1024 * 1024)
+        []
+        (containerArgs (testContainer limits) container)
+        (testMinutesPerStep limits * 60)
+        logFile
+    logged <- readLog logFile
+    -- asked before the container is removed, and not after a phase that ended
+    -- well or reached its time limit, where the answer is not used: whether
+    -- it started at all, and whether a process of it was killed for its
+    -- memory. An exit of 0 alone does not rule that out: a Node project's
+    -- tests run after its build, also after one that was killed.
+    inspected <- if timedOut || cleanExit code logged then pure Nothing else state
+    refused <- refusedHosts . drop before <$> proxyLog
+    let (startedAt, oomKilled) = case T.words <$> inspected of
+          Just (started : rest) -> (Just started, rest == ["true"])
+          _ -> (Nothing, False)
+    pure $ case notStarted code startedAt logged of
+      Just why -> Left why
+      Nothing -> Right PhaseOutcome{phaseExit = code, phaseTimedOut = timedOut, phaseOomKilled = oomKilled, phaseLog = logged, phaseRefused = refused}
 
 combinedLog :: PhaseOutcome -> Maybe PhaseOutcome -> Text
 combinedLog fetch test = phaseLog fetch <> "\n" <> maybe "" phaseLog test
