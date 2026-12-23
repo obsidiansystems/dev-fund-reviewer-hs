@@ -89,7 +89,7 @@ The cutoff is the time of the issue's first delivery comment. The bot sees the i
 
 ## 7. Grading and scoring
 
-A grader from outside both teams grades each run in two steps.
+A grader from outside both teams grades each run in two steps. `eval/GRADER.md` gives the grader the commands in the order they are run.
 
 **Step 1 (blind).** The grader receives a sheet that lists the criteria as the bot read them, the links in the delivery report, and the address and time of each delivery comment. The sheet contains none of the bot's checks, verdicts or notes. For each criterion, the grader records their own verdict, whether the criterion could have been checked at all, and whether it needs a quality judgement. For a sent-back milestone, the grader also records the problems that the reviewers raised.
 
@@ -132,6 +132,14 @@ For the grant's Milestone 1 measurement, each line of the bot's report is scored
 - A criterion with no verdict counts as one incorrect verdict line.
 
 The bar is 85%, computed in integers as `correct * 100 >= total * 85`. A report with no lines does not pass. The summary gives the score for all lines, for verdict lines alone, and for evidence lines alone.
+
+### What the Milestone 1 measurement counts
+
+The measurement scores this grant's own delivery and at least ten milestones of other grants, three of them with LocalNet steps that the bot ran (REQ-2 in `docs/requirements-m1.md`). Held-out milestones, their twins and the two teams' own milestones (the ledger's `team` and `teamAffiliated`) other than this grant's do not count. Twins count once, through one with LocalNet steps where there is one; the scorer knows an issue's milestone from `eval/labels.json`, or else from an entry of the ledger that names the issue.
+
+The grader, or someone outside both teams whom the grader names, starts each run with the command of section 6 and `--actor` with their GitHub login. A run that names nobody, whose starter the Fund's lists make staff of either team, or whose start does not record whether staff started it, does not count, and the Milestone 1 totals leave it out.
+
+The one exception is this grant's own milestone, issue 1141 (Milestone 1): it is graded from the review the bot posted on its issue, whoever started that review. The ledger lists it under pull request 912 with 1142 and 1143, Milestones 2 and 3, and the scorer counts a scored run of any of the three as the own delivery.
 
 ## 8. The tolerance and the gate
 

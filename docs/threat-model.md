@@ -185,9 +185,9 @@ From the outside in:
 - Left: the quality of verdicts, which the held-out evaluation and the reviewers' `/wrong` marks measure.
 
 **T20. The bot's own teams bias the measurement or Milestone 3.**
-- Mitigation: a `/wrong` mark counts only when a listed reviewer outside both teams and outside the grant makes it. Measurement runs post nothing and never write to the board. The exclusion ledger keeps held-out issues out of the draw, and `dfreview eval guard`, run in CI, fails when a held-out number appears in the prompts, knowledge, criteria or config. The grader records their own verdict before seeing the bot's.
-- Where: `Marks.summarize`; `Eval.Ledger`, `Eval.Draw`, `Eval.Guard`; `Eval.Sheet`; `.github/workflows/ci.yml`.
-- Left: the guard sees numbers only. A lesson from a held-out issue that is written down without its number is covered by a rule in `eval/METHOD.md` instead.
+- Mitigation: a `/wrong` mark counts only when a listed reviewer outside both teams and outside the grant makes it. Measurement runs post nothing and never write to the board. The exclusion ledger keeps held-out issues out of the draw, and `dfreview eval guard`, run in CI, fails when a held-out number appears in the prompts, knowledge, criteria or config. The grader records their own verdict before seeing the bot's. The Milestone 1 measurement counts neither team's milestones nor a run that names nobody or whose starter the Fund's lists make staff of either team, except this grant's own review.
+- Where: `Marks.summarize`; `Eval.Ledger`, `Eval.Draw`, `Eval.Guard`; `Eval.Sheet`; `Eval.Composition`; `.github/workflows/ci.yml`.
+- Left: the guard sees numbers only. A lesson from a held-out issue that is written down without its number is covered by a rule in `eval/METHOD.md` instead. A local run's starter is the `--actor` it names, and a team member whom the Fund's lists leave out is not seen as staff.
 
 ### The test host
 
