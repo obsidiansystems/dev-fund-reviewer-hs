@@ -1,9 +1,9 @@
 -- | What a session does on a stand-in for Docker: which runs it starts,
--- on which LocalNet, why a run does not start, and that it removes every
--- container, network and LocalNet it made, also when a step fails or
--- throws. The stand-in answers in the forms of Docker and of LocalNet's
--- probe and provisioning scripts, unless a rule of the example says
--- otherwise.
+-- on which LocalNet, why a run does not start, which hosts a failed
+-- fetch names, and that it removes every container, network and LocalNet
+-- it made, also when a step fails or throws. The stand-in answers in
+-- the forms of Docker and of LocalNet's probe and provisioning scripts,
+-- unless a rule of the example says otherwise.
 module Dfreview.Sandbox.SessionSpec (spec) where
 
 import Control.Monad (forM_)
@@ -59,6 +59,15 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     map recordExit records `shouldBe` [Just 101, Just 0]
     started calls `shouldBe` ["a1-fetch", "a2-fetch", "a2-test"]
     leftOver calls `shouldBe` []
+
+  it "names in each failed fetch only the hosts the proxy refused during it" $ \dir -> do
+    accessLog <- newIORef ""
+    let denied host = "1766432861.007 10.231.129.3 CONNECT " <> host <> ":443 403 TCP_DENIED 3851 118 0 - - -\n"
+        failing suffix host = container suffix (modifyIORef' accessLog (<> denied host) *> answer 1 cargoFetchFailed)
+        needed host = "the fetch needed " <> host <> ", which is not an approved package source"
+        rules = [on ["docker", "exec"] (answer 0 =<< readIORef accessLog), failing "-a1-fetch" "evil.example.com", failing "-a2-fetch" "other.example.net"]
+    (records, _) <- session dir rules [planned "a1" Nothing, planned "a2" Nothing]
+    map recordDetail records `shouldBe` [needed "evil.example.com", needed "other.example.net"]
 
   it "removes the run's container, the proxy and the network when a run throws" $ \dir -> do
     (commands, calls) <- standIn (container "-a1-test" (ioError (userError "the host's disk is full")) : healthy)

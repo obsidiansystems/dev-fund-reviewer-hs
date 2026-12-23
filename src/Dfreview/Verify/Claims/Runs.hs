@@ -14,7 +14,7 @@ import Data.Text qualified as T
 import Dfreview.Types.Check (Check (..), Status (..), TestCounts (..), countedTests, findingId)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim)
 import Dfreview.Types.Milestone (Target (..), contextTargets)
-import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), networkWords)
+import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), networkWords, runText)
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
 
@@ -46,16 +46,8 @@ verifyRunLines sources facts input runId from to = case runOf facts runId of
       pure $ case content of
         Nothing -> Left ("the log of run " <> runId <> " is not there with the digest the test host signed")
         Just text -> do
-          sliced <- lineSlice from to text
-          pure
-            ( verified
-                input
-                Grantee
-                Stated
-                ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " of the log of run " <> runId)
-                (quoteText sliced)
-                ["run " <> runId <> " log L" <> T.pack (show from) <> "-L" <> T.pack (show to)]
-            )
+          (summary, quote) <- quotedLines from to ("the log of run " <> runId) text
+          pure (verified input Grantee Stated summary quote ["run " <> runId <> " log " <> linesAnchor from to])
 
 -- | One code check, by the id the comment gives it.
 verifyCodeCheck :: Sources -> Facts -> ClaimInput -> Text -> IO (Either Text VerifiedClaim)
@@ -101,25 +93,11 @@ runTarget facts record =
     (\target -> T.toLower (targetRepo target) == T.toLower (T.takeWhile (/= ' ') (recordRepo record)) && targetSha target == recordSha record)
     (contextTargets (factsContext facts))
 
--- | One line: the command, its exit, its counts and its network.
+-- | One line: the command, its network and how it ended, as the run's line
+-- has them.
 runSummary :: RunRecord -> Text
 runSummary record =
-  T.intercalate ", " . filter (not . T.null) $
-    [ "run " <> recordId record <> " (" <> recordCommand record <> ")"
-    , "exit " <> maybe "unknown" (T.pack . show) (recordExit record)
-    , if recordTimedOut record then "timed out" else ""
-    , maybe "" testsWords (recordTests record)
-    , networkWords (recordNetwork record)
-    ]
-
-testsWords :: TestCounts -> Text
-testsWords tests =
-  T.pack (show (testsPassed tests))
-    <> " passed, "
-    <> T.pack (show (testsFailed tests))
-    <> " failed, "
-    <> T.pack (show (testsSkipped tests))
-    <> " skipped"
+  T.intercalate ", " ["run " <> recordId record <> " (" <> recordCommand record <> ")", networkWords (recordNetwork record), runText record]
 
 -- | The rules whose pass shows the delivered work itself.
 observingRule :: Text -> Bool

@@ -6,11 +6,14 @@
 -- branch read as missing evidence.
 module Dfreview.Evidence.SignalsSpec (spec) where
 
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Signal (..))
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
+import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Milestone
   ( Context (..)
   , Criterion (..)
@@ -93,6 +96,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/Acme/SDK/tree/main" [guessed]) [])
         `shouldBe` CannotTell
 
+    it "neither credits nor misses a repository linked at a version and also at a branch" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/v1.2.0 and https://github.com/acme/sdk/tree/main" [guessed]) [])
+        `shouldBe` CannotTell
+
     it "misses a guessed repository whose address at a branch stands inside a link to another site" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://example.com/?to=https://github.com/acme/sdk/tree/main" [guessed]) [])
         `shouldBe` No "No fixed version is named for acme/sdk."
@@ -143,6 +150,21 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "credits a paragraph on the security review that holds a link" $
       signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
         `shouldBe` Yes "a paragraph on security, with a link"
+
+  describe "the signal that the docs agree with the code" $
+    it "gives the failed MS-NAMES check as the reason, not a passing one before it" $
+      signal SignalDocsMatch (factsOf (reviewOf [] "" []) [check Map.empty "MS-NAMES" Pass "acme/sdk" "The README's settings are read by the code: LEDGER_URL in src/config.rs.", check Map.empty "MS-NAMES" Fail "acme/cli" "The README tells users to set LEDGER_TOKEN, which the delivered code does not name."])
+        `shouldBe` No "The README tells users to set LEDGER_TOKEN, which the delivered code does not name."
+
+  describe "the signals that the files the report names are delivered and the versions it names are published" $
+    it "give the failed check as the reason, not a passing one before it" $
+      [signal which (factsOf (reviewOf [] "" []) [check Map.empty rule Pass "acme/sdk" "It is there.", check Map.empty rule Fail "acme/cli" "It is not there."]) | (which, rule) <- [(SignalNamedFiles, "MS-FILES"), (SignalPackagePublished, "MS-VERSION")]]
+        `shouldBe` [No "It is not there.", No "It is not there."]
+
+  describe "the signal that the report says where the tests run or what they cover" $
+    it "finds a test file the report names by its path, also one under __tests__ or named test_*.py, and not a file with only a part of the word in its path" $
+      [signal SignalTestsExplained (factsOf (reviewOf [] ("See `" <> path <> "`.") []) []) | path <- ["src/__tests__/env.ts", "src/test_ledger.py", "src/latest/env.ts"]]
+        `shouldBe` [Yes "test files by name", Yes "test files by name", No "The report does not say what the tests cover or where they run."]
   where
     isYes = \case
       Yes _ -> True

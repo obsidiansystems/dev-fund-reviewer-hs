@@ -6,6 +6,7 @@ module Dfreview.Checks.Delivered
   ( -- * What the report cites
     CitedRef (..)
   , linkCitations
+  , pathCitations
   , citedRefs
 
     -- * The choice among the ones GitHub has
@@ -31,7 +32,7 @@ import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime)
-import Dfreview.Checks.Repos (repoOf, sameRepo)
+import Dfreview.Checks.Url (linksInto)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (GhError (..), GitHub (..), describeError, ghGet)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
@@ -55,27 +56,31 @@ citation name how = CitedRef{citedRefName = name, citedRefHow = how}
 -- the release's tag; a commit, or a file or a folder at one, by its sha;
 -- a file or a folder at a version, by the tag's name.
 linkCitations :: Text -> [CitedRef]
-linkCitations link = concat [tagOf, commitOf, treeOf, versionOf]
+linkCitations = maybe [] pathCitations . T.stripPrefix "https://github.com/"
+
+-- | What a link cites, read from the part of its address after the host.
+pathCitations :: Text -> [CitedRef]
+pathCitations path = concat [tagOf, commitOf, treeOf, versionOf]
   where
     tagOf = [citation r ("release " <> r) | r <- firstGroup releaseTag]
     commitOf = [citation s ("commit " <> T.take 12 s) | s <- firstGroup commitSha]
     treeOf = [citation s ("commit " <> T.take 12 s) | s <- firstGroup treeSha]
     versionOf = [citation v ("tag " <> v) | v <- firstGroup treeTag]
-    firstGroup pattern = case allCaptures pattern link of
+    firstGroup pattern = case allCaptures pattern path of
       ((value : _) : _) -> [value]
       _ -> []
 
 releaseTag :: Regex
-releaseTag = regex "^https://github\\.com/[^/]+/[^/]+/releases/(?:tag|download)/([^/#?]+)"
+releaseTag = regex "^[^/]+/[^/]+/releases/(?:tag|download)/([^/#?]+)"
 
 commitSha :: Regex
-commitSha = regex "^https://github\\.com/[^/]+/[^/]+/commit/([0-9a-f]{7,40})"
+commitSha = regex "^[^/]+/[^/]+/commit/([0-9a-f]{7,40})"
 
 treeSha :: Regex
-treeSha = regex "^https://github\\.com/[^/]+/[^/]+/(?:tree|blob)/([0-9a-f]{7,40})(?:[/#?]|$)"
+treeSha = regex "^[^/]+/[^/]+/(?:tree|blob)/([0-9a-f]{7,40})(?:[/#?]|$)"
 
 treeTag :: Regex
-treeTag = regex "^https://github\\.com/[^/]+/[^/]+/(?:tree|blob)/(v?[0-9]+\\.[0-9]+\\.[0-9]+[^/#?]*)"
+treeTag = regex "^[^/]+/[^/]+/(?:tree|blob)/(v?[0-9]+\\.[0-9]+\\.[0-9]+[^/#?]*)"
 
 -- | A version written in the report's own words: @v1.2.3@, at a sentence's
 -- end too. What stands around it keeps an address, a package version or a
@@ -99,7 +104,7 @@ citedRefs repo reportLinks reportText = foldl' keep [] (linkCitationsOf <> textC
     keep found ref
       | any ((== citedRefName ref) . citedRefName) found = found
       | otherwise = found <> [ref]
-    linkCitationsOf = concatMap linkCitations [link | link <- reportLinks, maybe False (sameRepo repo) (repoOf link)]
+    linkCitationsOf = concatMap linkCitations (linksInto repo reportLinks)
     textCitationsOf = [citation v ("tag " <> v) | v <- textVersions reportText]
 
 -- | What GitHub answered for a citation: the commit the ref points at, and

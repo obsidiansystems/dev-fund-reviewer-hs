@@ -2,7 +2,7 @@
 -- its verdict, its reason and the sources the verdict cites; then a
 -- heads-up line for a criterion the review checked but did not judge, and
 -- the criteria of the proposal that this milestone is not judged by.
-module Dfreview.Post.Render.Criteria (criteriaSection, verdictWords) where
+module Dfreview.Post.Render.Criteria (criteriaSection, judgedCriteria, verdictWords) where
 
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -12,19 +12,16 @@ import Dfreview.Post.Escape (plain, prose)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Sentence (sentence)
-import Dfreview.Post.Render.Sources (numberedSources, sourceWords)
+import Dfreview.Post.Render.Sources (numberedSources, sourcesEnd)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
-import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..), verdictLabel)
+import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..), notReached, verdictLabel)
 
 -- | The section, as lines. A criterion with no verdict says the review
 -- did not reach it.
 criteriaSection :: Int -> ReviewData -> Rechecked -> [Text]
-criteriaSection issue review rechecked = ["### Criteria", ""] <> map line criteria <> notJudged
+criteriaSection issue review rechecked = ["### Criteria", ""] <> map (uncurry (criterionTextLine issue rechecked)) (judgedCriteria review rechecked) <> notJudged
   where
-    criteria = specCriteria (contextSpec (checksContext (reviewChecks review)))
-    byItem = Map.fromList [(verdictItem v, v) | v <- recheckedVerdicts rechecked]
-    line criterion = criterionTextLine issue rechecked criterion (Map.lookup (criterionId criterion) byItem)
     notJudged
       | null others = []
       | otherwise =
@@ -32,11 +29,21 @@ criteriaSection issue review rechecked = ["### Criteria", ""] <> map line criter
             <> ["- " <> plain 300 other | other <- others]
     others = specNotJudged (contextSpec (checksContext (reviewChecks review)))
 
+-- | The milestone's criteria in the order of its spec, each with the
+-- verdict the review gave it, if it reached it.
+judgedCriteria :: ReviewData -> Rechecked -> [(Criterion, Maybe ItemVerdict)]
+judgedCriteria review rechecked =
+  [ (criterion, Map.lookup (criterionId criterion) byItem)
+  | criterion <- specCriteria (contextSpec (checksContext (reviewChecks review)))
+  ]
+  where
+    byItem = Map.fromList [(verdictItem v, v) | v <- recheckedVerdicts rechecked]
+
 -- | One criterion's line: its id, its label, its text, its verdict, its
 -- reason and the sources its claims name.
 criterionTextLine :: Int -> Rechecked -> Criterion -> Maybe ItemVerdict -> Text
 criterionTextLine issue rechecked criterion verdict = case verdict of
-  Nothing -> head' <> ": **No verdict**. The review did not reach this criterion."
+  Nothing -> head' <> ": **No verdict**. " <> notReached
   Just v -> head' <> ": **" <> verdictLabel (verdictVerdict v) <> "**. " <> verdictWords rechecked v
   where
     head' =
@@ -50,15 +57,12 @@ criterionTextLine issue rechecked criterion verdict = case verdict of
     kindOf Nothing = "verdict"
 
 -- | A verdict's words after its label, as its line shows them: what a
--- heads-up checked, the reason, and the sources its claims name. The
--- grader's sheet shows a verdict in these words
+-- heads-up checked, the reason, and the sources its claims name, when
+-- there are any. The grader's sheet shows a verdict in these words
 -- ("Dfreview.Eval.Sheet.Reveal").
 verdictWords :: Rechecked -> ItemVerdict -> Text
-verdictWords rechecked v = checked <> sentence (prose 200 (verdictReason v)) <> " Sources: " <> sources <> "."
+verdictWords rechecked v = checked <> sentence (prose 200 (verdictReason v)) <> sourcesEnd rechecked (numberedSources rechecked (verdictClaims v))
   where
     checked
       | verdictVerdict v == HeadsUp = "Checked: " <> sentence (prose 200 (fromMaybe "" (verdictChecked v))) <> " Found: "
       | otherwise = ""
-    sources = case numberedSources rechecked (verdictClaims v) of
-      [] -> ""
-      found -> sourceWords rechecked found

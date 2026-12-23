@@ -7,12 +7,13 @@ module Dfreview.Job.Env
   , readOptionalInput
   , writeResult
   , pastDeadline
+  , unsignedAllowed
   ) where
 
 import Data.Aeson (FromJSON, ToJSON)
 import Data.Text (Text)
 import Data.Time (UTCTime, getCurrentTime)
-import Dfreview.Artifact (Digests, Name, digestsFromEnv, readArtifact, readOptional, writeArtifact)
+import Dfreview.Artifact (Digests, Name, digestsFromEnv, inGitHubActions, readArtifact, readOptional, writeArtifact)
 import Dfreview.Config (Root, findRoot)
 import Dfreview.Config.Limits (Limits (..), ReadLimits (..), loadLimits)
 import Dfreview.GitHub (GitHub, newGitHub)
@@ -63,3 +64,8 @@ writeResult = writeArtifact . envDir
 -- starts after it.
 pastDeadline :: UTCTime -> IO Bool
 pastDeadline deadline = (> deadline) <$> getCurrentTime
+
+-- | Whether a job takes a test result that no host key signed: when the run
+-- allows it, and never in GitHub Actions.
+unsignedAllowed :: Bool -> IO Bool
+unsignedAllowed allowUnsigned = (allowUnsigned &&) . not <$> inGitHubActions

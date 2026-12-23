@@ -3,10 +3,14 @@
 -- so a body or comment edited after the cutoff is read at its last
 -- revision by then, from GraphQL's @userContentEdits@, and the title is
 -- the one the issue had then. A text whose revision cannot be read is
--- left out, never read as it is today.
+-- left out, never read as it is today. A text read at a revision was last
+-- edited then. The last edit of a body that is the delivery report is read
+-- from GraphQL without a cutoff too, since the issue's own last change
+-- moves with every comment.
 module Dfreview.AsOf
   ( asOfCutoff
   , issueAsOf
+  , bodyEditedAt
   , Revision (..)
   , Rename (..)
   , IssueEdits (..)
@@ -14,6 +18,7 @@ module Dfreview.AsOf
   , splitAtCutoff
   , titleAt
   , bodyAt
+  , lastEditAt
   ) where
 
 import Data.Aeson (FromJSON (..), Value, object, withObject, (.:), (.:?), (.=))
@@ -25,8 +30,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.Config (fundRepo)
-import Dfreview.GitHub (Comment (..), GitHub, Issue (..), describeError, ghGraphql)
-import Dfreview.Text (plural)
+import Dfreview.GitHub (Comment (..), GhError, GitHub, Issue (..), describeError, ghGraphql)
+import Dfreview.Text (plural, wasWere)
+import System.IO (hPutStrLn, stderr)
 
 -- | One revision of a comment, as GraphQL lists it. The first is the text
 -- as posted. A revision deleted from the history has no text.
@@ -45,24 +51,25 @@ splitAtCutoff cutoff comments = partition (not . editedAfter) kept
     kept = filter (\c -> commentCreatedAt c <= cutoff) comments
     editedAfter c = commentUpdatedAt c > cutoff
 
--- | The text of the last revision made at or before the cutoff, or
--- 'Nothing' when there is none or its text was deleted.
-revisionAt :: UTCTime -> [Revision] -> Maybe Text
+-- | When the last revision made at or before the cutoff was made, and its
+-- text; 'Nothing' when there is none or its text was deleted.
+revisionAt :: UTCTime -> [Revision] -> Maybe (UTCTime, Text)
 revisionAt cutoff revisions = case sortOn (Down . revisionEditedAt) eligible of
-  (latest : _) | not (revisionDeleted latest) -> revisionText latest
+  (latest : _) | not (revisionDeleted latest) -> (,) (revisionEditedAt latest) <$> revisionText latest
   _ -> Nothing
   where
     eligible = filter (\r -> revisionEditedAt r <= cutoff) revisions
 
 -- | The comments as the review sees them under a cutoff, in their order,
 -- and a note for each comment left out because its text at the cutoff
--- could not be read. Without a cutoff, all comments as they are.
+-- could not be read. A comment read at a revision was last changed then.
+-- Without a cutoff, all comments as they are.
 asOfCutoff :: GitHub -> Maybe UTCTime -> [Comment] -> IO ([Comment], [Text])
 asOfCutoff _ Nothing comments = pure (comments, [])
 asOfCutoff gh (Just cutoff) comments = do
   let (unedited, edited) = splitAtCutoff cutoff comments
   revised <- mapM (\c -> (,) c <$> commentRevisions gh c) edited
-  let readBack = [c{commentBody = text} | (c, Right revisions) <- revised, Just text <- [revisionAt cutoff revisions]]
+  let readBack = [c{commentBody = text, commentUpdatedAt = editedAt} | (c, Right revisions) <- revised, Just (editedAt, text) <- [revisionAt cutoff revisions]]
       missing = length edited - length readBack
       kept = sortOn commentCreatedAt (unedited <> readBack)
       note = [missingNote missing | missing > 0]
@@ -71,7 +78,7 @@ asOfCutoff gh (Just cutoff) comments = do
     missingNote n =
       plural n "comment"
         <> " edited after the cutoff "
-        <> (if n == 1 then "was" else "were")
+        <> wasWere n
         <> " left out, because "
         <> (if n == 1 then "its" else "their")
         <> " text at the cutoff could not be read."
@@ -160,15 +167,32 @@ titleAt cutoff today edits = case sortOn renameAt afterCutoff of
   where
     afterCutoff = filter (\r -> renameAt r > cutoff) (editsRenames edits)
 
+-- | The body's last revision by the cutoff, for a body edited since: when it
+-- was made, and its text. 'Nothing' when it cannot be read.
+bodyRevisionAt :: UTCTime -> IssueEdits -> Maybe (UTCTime, Text)
+bodyRevisionAt cutoff edits
+  | editsMoreRevisions edits = Nothing
+  | otherwise = revisionAt cutoff (editsRevisions edits)
+
 -- | The body an issue had at the cutoff: today's when it was not edited
 -- since, otherwise its last revision by then. 'Nothing' when that
 -- revision cannot be read.
 bodyAt :: UTCTime -> Text -> IssueEdits -> Maybe Text
 bodyAt cutoff today edits = case editsLastEditedAt edits of
   Just edited
-    | edited > cutoff ->
-        if editsMoreRevisions edits then Nothing else revisionAt cutoff (editsRevisions edits)
+    | edited > cutoff -> snd <$> bodyRevisionAt cutoff edits
   _ -> Just today
+
+-- | When the body was last edited, by the cutoff when there is one: the
+-- last edit GitHub records if it was made by then, else the time of the
+-- revision 'bodyAt' reads, which is when the body was posted if it was not
+-- edited by then. 'Nothing' when it was never edited, or when that
+-- revision cannot be read.
+lastEditAt :: Maybe UTCTime -> IssueEdits -> Maybe UTCTime
+lastEditAt cutoff edits = case (cutoff, editsLastEditedAt edits) of
+  (Just at, Just edited)
+    | edited > at -> fst <$> bodyRevisionAt at edits
+  (_, edited) -> edited
 
 splitRepo :: Text -> (Text, Text)
 splitRepo r = case T.splitOn "/" r of
@@ -202,15 +226,31 @@ issueAsOf gh (Just cutoff) issue
   | issueCreatedAt issue > cutoff =
       fail ("issue #" <> show (issueNumber issue) <> " was opened after the cutoff")
   | otherwise = do
-      let (owner, repo) = splitRepo fundRepo
-      answer <-
-        ghGraphql gh issueEditsQuery (object ["owner" .= owner, "name" .= repo, "number" .= issueNumber issue])
+      answer <- issueEdits gh issue
       pure $ case answer of
         Left err ->
           ( issue{issueBody = ""}
           , ["The issue's body was left out, because its edit history could not be read (" <> describeError err <> ")."]
           )
         Right edits -> reviseIssue cutoff issue edits
+
+-- | When the issue's body was last edited, as 'lastEditAt' reads GitHub's
+-- record of its edits. When that cannot be read, the issue's last change
+-- stands in, cut at the cutoff: it is never earlier than the last edit.
+bodyEditedAt :: GitHub -> Maybe UTCTime -> Issue -> IO (Maybe UTCTime)
+bodyEditedAt gh cutoff issue = do
+  answer <- issueEdits gh issue
+  case answer of
+    Right edits -> pure (lastEditAt cutoff edits)
+    Left err -> do
+      hPutStrLn stderr ("dfreview: the edits of issue #" <> show (issueNumber issue) <> " could not be read (" <> T.unpack (describeError err) <> "), so the issue's last change is taken for the last edit of its body")
+      pure (Just (maybe id min cutoff (issueUpdatedAt issue)))
+
+-- | What GitHub records of the edits of an issue of the Fund's repository.
+issueEdits :: GitHub -> Issue -> IO (Either GhError IssueEdits)
+issueEdits gh issue = ghGraphql gh issueEditsQuery (object ["owner" .= owner, "name" .= repo, "number" .= issueNumber issue])
+  where
+    (owner, repo) = splitRepo fundRepo
 
 issueEditsQuery :: Text
 issueEditsQuery =
