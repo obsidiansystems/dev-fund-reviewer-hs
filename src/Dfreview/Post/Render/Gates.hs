@@ -10,7 +10,7 @@ import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Sentence (sentence)
-import Dfreview.Post.Render.Sources (sourceWords)
+import Dfreview.Post.Render.Sources (sourcesEnd)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Gate (GateLink (..), GateResult (..), levelWord)
 
@@ -32,9 +32,6 @@ gateWords rechecked gate =
     <> levelWord (gateLevel gate)
     <> ". "
     <> sentence (plain 600 (gateSummary gate))
-    <> sources
+    <> sourcesEnd rechecked (map sourceOf (gateLinks gate))
   where
-    sources = case gateLinks gate of
-      [] -> ""
-      links -> " Sources: " <> sourceWords rechecked (map sourceOf links) <> "."
     sourceOf link = (gateLinkLabel link, Just (gateLinkUrl link))
