@@ -85,7 +85,8 @@ adopters facts
   | hasLinkedAdopters = Yes "the adopters, with links"
   | linksComment = Yes "a link to a comment on an issue"
   | othersCommented = Yes "comments on the issue by other accounts"
-  | otherwise = No "No adopter or evaluator is named with a link, and nobody but the grantee and the reviewers commented on the issue before the report."
+  | otherwise =
+      No "No adopter or evaluator is named with a link, and nobody but the grantee and the reviewers commented on the issue before the report."
   where
     text = allText facts
     linksComment = matches commentLinkPattern text

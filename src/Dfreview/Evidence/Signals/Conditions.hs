@@ -119,7 +119,8 @@ promiseVersionPattern =
 licencePattern :: Regex
 licencePattern =
   regexI
-    ( "\\b(?:Apache(?: Software)?|A?GPL|LGPL|MPL|EPL|EUPL|(?:Public|Business Source) Licen[cs]e|CC[- ]?BY(?:[- ](?:SA|NC|ND))*)(?:[\\s,-]+(?:Licen[cs]e|Version))*"
+    ( "\\b(?:Apache(?: Software)?|A?GPL|LGPL|MPL|EPL|EUPL|(?:Public|Business Source) Licen[cs]e|CC[- ]?BY(?:[- ](?:SA|NC|ND))*)"
+        <> "(?:[\\s,-]+(?:Licen[cs]e|Version))*"
         <> "[\\s,v-]*\\d+(?:\\.\\d+)*(?:-(?:only|or-later))?\\b"
     )
 
@@ -207,7 +208,13 @@ livePattern =
         <> ")"
     )
   where
-    noHost = article <> "(?:" <> localNetAlone <> "|local\\b(?! net\\b)|(?:(?:canton|daml|dpm) )?sandbox|docker|(?:[\\w-]+ )?(?:participants?|validators?)\\b|" <> codeHost <> ")"
+    noHost =
+      article
+        <> "(?:"
+        <> localNetAlone
+        <> "|local\\b(?! net\\b)|(?:(?:canton|daml|dpm) )?sandbox|docker|(?:[\\w-]+ )?(?:participants?|validators?)\\b|"
+        <> codeHost
+        <> ")"
     -- not "LocalNet and DevNet" or "LocalNet/DevNet"
     localNetAlone = "(?:canton )?local ?net(?![\\s,/&]+(?:(?:and|then|to|on)\\s+){0,2}(?:canton )?" <> sharedNetworks <> ")"
     -- a registry, a code host or a package, which may also follow
