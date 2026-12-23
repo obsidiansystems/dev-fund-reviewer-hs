@@ -167,8 +167,12 @@ spec = do
       map checkUrl checks
         `shouldBe` [Just "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-11"]
 
-    it "names the author of several comments once" $
-      map checkDetail (deliveryCheck [] [report "We delivered." (at 5 10), report "The docs too." (at 6 10)])
+    it "names the author of several comments once, with the days of the first and of the last" $
+      map checkDetail (deliveryCheck [] [report "We delivered." (at 5 10), report "The docs too." (at 6 10), report "The tests too." (at 6 12), report "All of it is merged." (at 9 10)])
+        `shouldBe` ["4 delivery comments by acme, first on 2026-01-05 and last on 2026-01-09"]
+
+    it "gives one day for several comments of the same day" $
+      map checkDetail (deliveryCheck [] [report "We delivered." (at 5 10), report "The docs too." (at 5 12)])
         `shouldBe` ["2 delivery comments by acme, first on 2026-01-05"]
 
     it "names no account outside the grant beside a report of the grantee set" $

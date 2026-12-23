@@ -49,7 +49,7 @@ import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (GhError (..), GitHub (..), describeError, ghGet, logUnread)
 import Dfreview.Markdown (Heading (..), Link (..), headings, links)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
-import Dfreview.Text (sentenceList)
+import Dfreview.Text (day, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (ReportComment (..), Target (..))
 
@@ -74,6 +74,15 @@ releaseCitation tag = citation tag ("release " <> tag)
 isRelease :: CitedRef -> Bool
 isRelease ref = ref == releaseCitation (citedRefName ref)
 
+-- | The citation of a commit by its hash, short or full, of which the words
+-- give the first twelve characters.
+commitCitation :: Text -> CitedRef
+commitCitation sha = citation sha ("commit " <> T.take 12 sha)
+
+-- | Whether a citation is one of a commit by its hash.
+isCommit :: CitedRef -> Bool
+isCommit ref = ref == commitCitation (citedRefName ref)
+
 -- | Citations as one sentence names them, each once: a version is looked up
 -- with a leading v and without, and a commit can be cited by a short and by
 -- its full hash.
@@ -91,8 +100,8 @@ pathCitations :: Text -> [CitedRef]
 pathCitations path = concat [tagOf, commitOf, treeOf, versionOf]
   where
     tagOf = map releaseCitation (firstGroup releaseTag)
-    commitOf = [citation s ("commit " <> T.take 12 s) | s <- firstGroup commitSha]
-    treeOf = [citation s ("commit " <> T.take 12 s) | s <- firstGroup treeSha]
+    commitOf = map commitCitation (firstGroup commitSha)
+    treeOf = map commitCitation (firstGroup treeSha)
     versionOf = [citation v ("tag " <> v) | v <- firstGroup treeTag]
     firstGroup pattern = case allCaptures pattern path of
       ((value : _) : _) -> [value]
@@ -329,6 +338,8 @@ data BranchHead = BranchHead
   -- ^ GitHub's record of pushes says so. Where the record does not reach
   -- back to the report or could not be read, this is the one commit GitHub
   -- lists up to then, which goes by the date its committer set.
+  , headReportAt :: UTCTime
+  -- ^ When the report was posted or last edited.
   }
   deriving stock (Eq, Show)
 
@@ -339,11 +350,11 @@ headAtReport :: GitHub -> Text -> UTCTime -> IO (Maybe BranchHead)
 headAtReport gh repo reportAt = do
   pushes <- branchPushes gh repo
   case pushedHead reportAt pushes of
-    Just sha -> pure (Just BranchHead{headSha = sha, headPushed = True})
+    Just sha -> pure (Just BranchHead{headSha = sha, headPushed = True, headReportAt = reportAt})
     Nothing -> do
       answer <- ghGet gh ("repos/" <> repo <> "/commits?until=" <> isoOf reportAt <> "&per_page=1")
       case answer of
-        Right (commit : _) -> pure (Just BranchHead{headSha = commitAnswerSha commit, headPushed = False})
+        Right (commit : _) -> pure (Just BranchHead{headSha = commitAnswerSha commit, headPushed = False, headReportAt = reportAt})
         Right [] -> pure Nothing
         Left err ->
           Nothing <$ logUnread ("the commits of " <> repo <> " up to the report") "none is taken as delivered" err
@@ -495,15 +506,22 @@ citedTarget rules repo unread pick shown =
   ( Target
       { targetRepo = repo
       , targetSha = sha
-      , targetHow = how <> " named in the delivery report"
+      , targetHow = chosen
       , targetGuessed = False
       , targetBeforeReport = shown
       }
-  , check rules "MS-REF" (if shown && null unread then Pass else Unverified) repo (how <> " of " <> repo <> " is commit " <> T.take 12 sha <> evidence <> later)
+  , check rules "MS-REF" (if shown && null unread then Pass else Unverified) repo (named <> evidence <> later)
   )
   where
     sha = resolvedSha pick
-    how = citedRefHow (resolvedCited pick)
+    cited = resolvedCited pick
+    how = citedRefHow cited
+    commit = citedRefHow (commitCitation sha)
+    inReport = "named in the delivery report"
+    -- the words of a citation by hash would say the commit a second time
+    (chosen, named)
+      | isCommit cited = (inReport, reportNames (commit <> " of " <> repo))
+      | otherwise = (how <> " " <> inReport, how <> " of " <> repo <> " is " <> commit)
     evidence
       | shown = ", and GitHub's own records show it was there when the report was posted."
       | otherwise = ", and only the date its committer set shows it was there before the report, which anyone can set."
@@ -544,7 +562,8 @@ notLookedUp repo unread consequence =
 -- default branch at the time of the report, if it could be read, and
 -- whether GitHub's record of pushes shows it was the head then. A push is a
 -- time GitHub records, so it shows the commit was there by the report; the
--- date its committer set shows nothing.
+-- date its committer set shows nothing. The words on the commit give the day
+-- of the report, the last one of a report posted in parts or edited.
 --
 -- The check fails when the report cites tags or commits and the
 -- repository has none of them, which no guess changes; its words then say
@@ -559,11 +578,12 @@ guessedTarget rules repo cited resolved = \case
     ( guess "" "no commit before the report could be read" False
     , check rules "MS-REF" Unverified repo "No commit of the repository before the delivery report could be read."
     )
-  Just BranchHead{headSha = sha, headPushed = pushed} ->
-    let how =
+  Just BranchHead{headSha = sha, headPushed = pushed, headReportAt = reportAt} ->
+    let report = "the latest delivery report of " <> day reportAt
+        how =
           if pushed
-            then "head of the default branch at the delivery report"
-            else "last commit its committer dated before the delivery report"
+            then "head of the default branch at " <> report
+            else "last commit its committer dated before " <> report
      in ( guess sha how pushed
         , if absent
             then (check rules "MS-REF" Fail repo (whyGuessed repo answered resolved)){checkCode = Just Absent}
