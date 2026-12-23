@@ -60,10 +60,6 @@ handle config cache state now request
   where
     path = pathInfo request
 
--- | A plan's id: 32 hex characters.
-isPlanId :: Text -> Bool
-isPlanId text = T.length text == 32 && T.all (`elem` ("0123456789abcdef" :: String)) text
-
 -- | The service's answer to a refused request.
 answer :: Status -> Text -> Response
 answer status message =

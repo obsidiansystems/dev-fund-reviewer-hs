@@ -2,7 +2,7 @@
 -- thread that runs the waiting plans one at a time, and answers the routes of
 -- "Dfreview.Host.Routes" on the loopback until stopped. The worker runs the
 -- plans with 'Dfreview.Job.Sandbox.sandboxJob' and signs the result with the
--- host's key.
+-- host's key. A second thread removes old plans once a day.
 module Dfreview.Host.Server
   ( startHost
   ) where
@@ -10,7 +10,7 @@ module Dfreview.Host.Server
 import Control.Concurrent (forkIO, threadDelay)
 import Control.Concurrent.MVar (MVar, newMVar)
 import Control.Exception (SomeException, try)
-import Control.Monad (forever, void)
+import Control.Monad (forM_, forever, void)
 import Data.Function ((&))
 import Data.Map.Strict (Map)
 import Data.Text (Text)
@@ -19,12 +19,12 @@ import Data.Time (getCurrentTime)
 import Dfreview.Host.Config (HostConfig (..), keyEntry, queueFile)
 import Dfreview.Host.Oidc.Keys (newJwksCache)
 import Dfreview.Host.Queue
-import Dfreview.Host.Queue.Store (loadPlans, modifyAndSave, savePlans, say, untilSaved)
+import Dfreview.Host.Queue.Store (loadPlans, modifyAndSave, orSay, say, untilSaved)
 import Dfreview.Host.Routes (application, issuer)
-import Dfreview.Host.Run (runPlan)
+import Dfreview.Host.Run (planFolder, runPlan)
 import Dfreview.Http (newHttp)
 import Network.Wai.Handler.Warp (defaultSettings, runSettings, setHost, setOnException, setPort)
-import System.Directory (createDirectoryIfMissing)
+import System.Directory (createDirectoryIfMissing, listDirectory, removePathForcibly)
 import System.Exit (exitFailure)
 import System.FilePath ((</>))
 import System.IO (hPutStrLn, stderr)
@@ -53,11 +53,12 @@ startHost config = do
       say why
       exitFailure
     Right plans -> pure plans
-  now <- getCurrentTime
-  let initial = forget now (afterRestart (configCommit config) plans)
-  savePlans (queueFile config) initial
-  state <- newMVar initial
+  state <- newMVar plans
+  -- The folders of forgotten plans go before the queue is saved, so that a
+  -- disk they filled does not end the start.
+  modifyAndSave (queueFile config) state (tidied config plansFolder . afterRestart (configCommit config))
   worker config state
+  void . forkIO . forever $ threadDelay (24 * 60 * 60 * 1_000_000) >> changeQueue config state (tidied config plansFolder)
   let settings =
         defaultSettings
           & setPort (configPort config)
@@ -84,3 +85,15 @@ worker config state = void . forkIO . forever $ do
       let errorText = either (Just . T.pack . show) (const Nothing) outcome
       changeQueue config state $ \plans ->
         pure (finishPlan (planRecordId record) errorText plans, ())
+
+-- | The plans without the old ones, once the folders of forgotten plans are
+-- removed. The queue is held meanwhile, so that a plan just taken does not
+-- lose its folder.
+tidied :: HostConfig -> FilePath -> Map Text PlanRecord -> IO (Map Text PlanRecord, ())
+tidied config plansFolder plans = do
+  now <- getCurrentTime
+  names <- listDirectory plansFolder
+  let kept = forget now plans
+  forM_ (foldersOfNoPlan kept (map T.pack names)) $ \planId ->
+    orSay "the folder of a forgotten plan could not be removed" (removePathForcibly (planFolder config planId))
+  pure (kept, ())

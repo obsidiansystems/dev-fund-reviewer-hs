@@ -8,10 +8,12 @@ module Dfreview.Host.Queue
     PlanState (..)
   , PlanRecord (..)
   , stateWord
+  , isPlanId
 
     -- * A restart
   , afterRestart
   , forget
+  , foldersOfNoPlan
 
     -- * Taking a plan
   , plansPerIssuePerDay
@@ -35,7 +37,7 @@ import Data.Maybe (isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, utctDay)
-import Dfreview.Host.Plan (commitRefusal)
+import Dfreview.Host.Plan (commitRefusal, isHex)
 import Dfreview.Json (recordOptions)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (recordLog), SandboxResult (..))
 import GHC.Generics (Generic)
@@ -102,6 +104,10 @@ instance ToJSON PlanRecord where
 instance FromJSON PlanRecord where
   parseJSON = genericParseJSON (recordOptions "planRecord")
 
+-- | A plan's id: 32 hex characters.
+isPlanId :: Text -> Bool
+isPlanId = isHex 32
+
 -- | The plans after the host restarted, built from the given commit: a
 -- plan that was running failed, since it may have left a half-finished
 -- session and is not run again. A waiting plan still waits only if the bot
@@ -133,6 +139,10 @@ forget now = Map.filter keep
     keep record =
       planRecordState record `notElem` [Done, Failed]
         || planRecordAcceptedAt record >= cutoff
+
+-- | The folders whose name is a plan's id, but of no plan the host keeps.
+foldersOfNoPlan :: Map Text PlanRecord -> [Text] -> [Text]
+foldersOfNoPlan plans names = [name | name <- names, isPlanId name, Map.notMember name plans]
 
 -- | The plans of one issue the host takes in a UTC day.
 plansPerIssuePerDay :: Int

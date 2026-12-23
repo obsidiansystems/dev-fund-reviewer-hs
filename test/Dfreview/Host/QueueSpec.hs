@@ -181,6 +181,17 @@ spec = do
       let plans = plansWith [(doneAgo 31){planRecordState = Queued, planRecordError = Nothing}]
       Map.lookup "old" (forget today plans) `shouldBe` Map.lookup "old" plans
 
+  describe "foldersOfNoPlan" $ do
+    let hex = T.replicate 32
+        old state planId = (doneAgo 31){planRecordId = planId, planRecordState = state}
+
+    it "names a folder that has a plan's id and is of no plan the host keeps" $
+      foldersOfNoPlan (plansWith [taken (hex "a") 7 today]) [hex "a", hex "b", "notes", "queue.json"] `shouldBe` [hex "b"]
+
+    it "names the folder of an old plan when it is done, not while it waits or runs" $ do
+      let plans = plansWith [old Queued (hex "a"), old Running (hex "b"), old Done (hex "c")]
+      foldersOfNoPlan (forget today plans) (Map.keys plans) `shouldBe` [hex "c"]
+
   describe "its JSON" $
     it "reads back a record in every state, with the commit of the bot that made it and without" $
       sequence_ [roundTrips state commit | state <- [Queued, Running, Done, Failed], commit <- [Just here, Nothing]]
