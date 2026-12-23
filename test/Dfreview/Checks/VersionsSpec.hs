@@ -37,57 +37,62 @@ spec = do
       unclaimedPromises [(Npm, "@acme/sdk", "1.2.0"), (Npm, "@acme/cli", "0.9.0"), (Crates, "@acme/vue", "1.0.0")] [("@acme/sdk", "1.0"), ("@acme/cli", "1.0"), ("@acme/vue", "1.0")]
         `shouldBe` [("@acme/cli", "1.0"), ("@acme/vue", "1.0")]
   describe "linkedReleases" $ do
-    it "takes the release tags of the delivered repositories, and none of a library they use" $
-      linkedReleases ["acme/docs", "acme/sdk"] "The release https://github.com/Acme/sdk/releases/tag/v1.0.0 is built on https://github.com/other/dep/releases/tag/v1.2.0 of a library."
+    it "takes the release tags of the delivered repositories, also one that ends a sentence, and none of a library they use" $
+      linkedReleases ["acme/docs", "acme/sdk"] "It is built on https://github.com/other/dep/releases/tag/v1.2.0 of a library, and released as https://github.com/Acme/sdk/releases/tag/v1.0.0."
         `shouldBe` ["v1.0.0"]
     it "reads a tag with a scope as GitHub's address writes it, one before a comma or in a code span, and one from the address of a release's file" $
       linkedReleases ["acme/sdk"] "The releases https://github.com/acme/sdk/releases/tag/%40acme%2Fsdk%401.0.0, `http://www.GitHub.com/acme/sdk/releases/tag/v1.1.0` and https://github.com/acme/sdk/releases/download/v1.2.0/sdk.tgz."
         `shouldBe` ["@acme/sdk@1.0.0", "v1.1.0", "v1.2.0"]
   describe "promisedVerdict" $ do
     it "says how late the promised version came and what the registry had on the day of the report" $
-      checkDetail (promisedVerdict Map.empty (onDay 2026 7 31) [] ("@acme/react-native", "1.0") (Right [Published "0.2.2" (onDay 2026 7 20), Published "1.0.0" (onDay 2026 8 19)]))
+      checkDetail (verdict [] ("@acme/react-native", "1.0") (Right [Published "0.2.2" (onDay 2026 7 20), Published "1.0.0" (onDay 2026 8 19)]))
         `shouldBe` "The milestone promises npm @acme/react-native 1.0; 1.0.0 was published 19 days after the delivery report, when the latest version was 0.2.2."
     it "takes a later minor release as the promised one, and leaves unverified a promise only a linked release on GitHub may meet" $
-      map checkStatus [promisedVerdict Map.empty (onDay 2026 7 31) [] ("@acme/sdk", "1.0") (Right [Published "1.1.0" (onDay 2026 7 25)]), promisedVerdict Map.empty (onDay 2026 7 31) ["v1.0.0"] ("@acme/sdk", "1.0") (Right [Published "0.9.0" (onDay 2026 7 25)])]
+      map checkStatus [verdict [] ("@acme/sdk", "1.0") (Right [Published "1.1.0" (onDay 2026 7 25)]), verdict ["v1.0.0"] ("@acme/sdk", "1.0") (Right [Published "0.9.0" (onDay 2026 7 25)])]
         `shouldBe` [Pass, Unverified]
+    it "passes a promise that npm met in time, also when the report links a release on GitHub at that version" $
+      checkStatus (promisedVerdict Map.empty (onDay 2026 7 31) ["v1.0.0"] ("@acme/sdk", "1.0") (Right [Published "1.0.0" (onDay 2026 7 25)]))
+        `shouldBe` Pass
     it "takes no pre-release as the promised version" $
-      checkStatus (promisedVerdict Map.empty (onDay 2026 7 31) [] ("@acme/sdk", "1.0") (Right [Published "1.0.0-rc.1" (onDay 2026 7 20), Published "1.0.0" (onDay 2026 8 19)]))
+      checkStatus (verdict [] ("@acme/sdk", "1.0") (Right [Published "1.0.0-rc.1" (onDay 2026 7 20), Published "1.0.0" (onDay 2026 8 19)]))
         `shouldBe` Fail
     it "says when no release of the promised version was published, with the latest version on the day of the report and today" $
-      checkDetail (promisedVerdict Map.empty (onDay 2026 7 31) [] ("@acme/sdk", "2.0") (Right [Published "1.4.0" (onDay 2026 7 20), Published "1.5.0" (onDay 2026 8 19)]))
+      checkDetail (verdict [] ("@acme/sdk", "2.0") (Right [Published "1.4.0" (onDay 2026 7 20), Published "1.5.0" (onDay 2026 8 19)]))
         `shouldBe` "The milestone promises npm @acme/sdk 2.0, but no such version has been published; on the delivery date the latest was 1.4.0, and today it is 1.5.0."
     it "says that npm had no version of the package by the day of the report, for a release one day late and for one never published" $
-      map checkDetail [promisedVerdict Map.empty (onDay 2026 7 31) [] ("@acme/sdk", "1.0") (Right [Published "1.0.0" (onDay 2026 8 1)]), promisedVerdict Map.empty (onDay 2026 7 31) [] ("@acme/sdk", "2.0") (Right [Published "1.0.0" (onDay 2026 8 19)])]
+      map checkDetail [verdict [] ("@acme/sdk", "1.0") (Right [Published "1.0.0" (onDay 2026 8 1)]), verdict [] ("@acme/sdk", "2.0") (Right [Published "1.0.0" (onDay 2026 8 19)])]
         `shouldBe` ["The milestone promises npm @acme/sdk 1.0; 1.0.0 was published 1 day after the delivery report, when npm had no version of it.", "The milestone promises npm @acme/sdk 2.0, but no such version has been published; on the delivery date npm had no version of it, and today the latest is 1.0.0."]
     it "says that npm had no version of a package it does not hold" $
-      checkDetail (promisedVerdict Map.empty (onDay 2026 7 31) [] ("@acme/sdk", "1.0") (Right []))
+      checkDetail (verdict [] ("@acme/sdk", "1.0") (Right []))
         `shouldBe` "The milestone promises npm @acme/sdk 1.0, but no such version has been published; on the delivery date npm had no version of it."
     it "names the first release that meets the promise, and counts one published later on the day of the report" $
-      map (checkDetail . promisedVerdict Map.empty (onDay 2026 7 31) [] ("@acme/sdk", "1.0") . Right) [[Published "1.1.0" (onDay 2026 7 25), Published "1.0.0" (onDay 2026 7 20)], [Published "1.0.0" (UTCTime (fromGregorian 2026 7 31) 82800)]]
+      map (checkDetail . verdict [] ("@acme/sdk", "1.0") . Right) [[Published "1.1.0" (onDay 2026 7 25), Published "1.0.0" (onDay 2026 7 20)], [Published "1.0.0" (UTCTime (fromGregorian 2026 7 31) 82800)]]
         `shouldBe` [ "@acme/sdk 1.0.0 was published 2026-07-20, by the day of the delivery report, as the milestone promises."
                    , "@acme/sdk 1.0.0 was published 2026-07-31, by the day of the delivery report, as the milestone promises."
                    ]
     it "fails a promise when npm has only an older release and the next major version, and each linked release is at another version or of another package" $
-      checkStatus (promisedVerdict Map.empty (onDay 2026 7 31) ["v0.9.0", "v1.2.0-rc.1", "nightly", "@acme/cli@1.2.0", "@acme/sdk-react@1.2.0"] ("@acme/sdk", "1.2") (Right [Published "1.1.0" (onDay 2026 7 20), Published "2.0.0" (onDay 2026 7 25)]))
+      checkStatus (verdict ["v0.9.0", "v1.2.0-rc.1", "nightly", "@acme/cli@1.2.0", "@acme/sdk-react@1.2.0"] ("@acme/sdk", "1.2") (Right [Published "1.1.0" (onDay 2026 7 20), Published "2.0.0" (onDay 2026 7 25)]))
         `shouldBe` Fail
     it "leaves unverified a promise npm met only after the report when the report links a release at that version" $
-      map (\tag -> checkStatus (promisedVerdict Map.empty (onDay 2026 7 31) [tag] ("@acme/sdk", "1.0") (Right [Published "1.0.0" (onDay 2026 8 19)]))) ["@acme/sdk@1.0.0", "@acme/sdk-v1.0.0", "@acme/sdk/v1.0.0"]
+      map (\tag -> checkStatus (verdict [tag] ("@acme/sdk", "1.0") (Right [Published "1.0.0" (onDay 2026 8 19)]))) ["@acme/sdk@1.0.0", "@acme/sdk-v1.0.0", "@acme/sdk/v1.0.0"]
         `shouldBe` [Unverified, Unverified, Unverified]
     it "takes a linked release tagged v1.0 for a promise of 1.0.0, and no pre-release tag" $
-      map (\tag -> checkStatus (promisedVerdict Map.empty (onDay 2026 7 31) [tag] ("@acme/sdk", "1.0.0") (Right []))) ["v1.0", "v1.0.0-rc.1"]
+      map (\tag -> checkStatus (verdict [tag] ("@acme/sdk", "1.0.0") (Right []))) ["v1.0", "v1.0.0-rc.1"]
         `shouldBe` [Unverified, Fail]
     it "makes a late release a minor finding, and a version never published one of the rule's own severity, marked absent" $ do
       let found = map (promisedVerdict (Map.singleton "MS-VERSION" versionRule) (onDay 2026 7 31) [] ("@acme/sdk", "1.0") . Right) [[Published "1.0.0" (onDay 2026 8 19)], []]
       map checkSeverity found `shouldBe` [Minor, Major]
       map checkCode found `shouldBe` [Nothing, Just Absent]
     it "is unverified when npm could not be read, and says why and where npm lists the package's versions" $ do
-      let unread = promisedVerdict Map.empty (onDay 2026 7 31) [] ("@acme/sdk", "1.0") (Left "the registry answered 503")
+      let unread = verdict [] ("@acme/sdk", "1.0") (Left "the registry answered 503")
       checkStatus unread `shouldBe` Unverified
       checkDetail unread `shouldBe` "the npm registry could not be read for @acme/sdk: the registry answered 503"
       checkUrl unread `shouldBe` Just "https://www.npmjs.com/package/@acme/sdk?activeTab=versions"
   where
     criterion ident text = Criterion{criterionId = ident, criterionKind = Acceptance, criterionText = text, criterionLine = 1}
     onDay year month dayOfMonth = UTCTime (fromGregorian year month dayOfMonth) 0
+    -- the verdict on a promise, in a report of 31 July
+    verdict = promisedVerdict Map.empty (onDay 2026 7 31)
     versionRule = Rule{ruleId = "MS-VERSION", ruleSeverity = Major, ruleTitle = "Package versions"}
 
 claimedSpec :: Spec
