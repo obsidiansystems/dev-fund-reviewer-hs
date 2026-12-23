@@ -141,6 +141,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       afterLater "Delivered: https://github.com/acme/sdk/tree/v1.2" `shouldSatisfy` isYes
       afterLater "Delivered: https://github.com/acme/sdk/tree/1.12.x" `shouldBe` CannotTell
 
+    it "credits a later comment's version of two numbers or name in code after release or tagged, and its link to a release's file, but neither the version of a tool nor a release of another repository" $ do
+      map afterLater ["Release 1.2 of https://github.com/acme/sdk is out.", "acme/sdk is tagged `sdk-2026-11`.", "Delivered: https://github.com/acme/sdk/releases/download/v1.2.0/sdk.tgz"] `shouldSatisfy` all isYes
+      map afterLater ["acme/sdk runs on Node 22.14.", "Release 1.2 of https://github.com/acme/sdk-cli is out."]
+        `shouldBe` replicate 2 (No "The report names no tag or full commit that acme/sdk had by the time of the report.")
+
     it "credits a version that ends a sentence of a later comment, not one given for a longer name" $ do
       afterLater "acme/sdk is delivered as v1.2.0." `shouldSatisfy` isYes
       afterLater "Tagged v1.2.0, clone https://github.com/acme/sdk.git" `shouldSatisfy` isYes

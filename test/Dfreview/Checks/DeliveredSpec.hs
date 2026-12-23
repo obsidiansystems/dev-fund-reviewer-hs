@@ -12,7 +12,7 @@ import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Delivered (BranchHead (..), CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, deliveredTarget, foundCited, guessedTarget, noSuchRef, publishedVersions, pushedHead, sectionVersions, statedRefs, suiteBeforeReport, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
+import Dfreview.Checks.Delivered (BranchHead (..), CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, deliveredTarget, foundCited, guessedTarget, noSuchRef, publishedVersions, pushedHead, sectionsOf, statedRefs, suiteBeforeReport, taggedNames, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
 import Dfreview.Checks.TestInput (outcome)
 import Dfreview.GitHub (GhError (..))
 import Dfreview.StandIn (Call (..), asking, recorded)
@@ -112,7 +112,7 @@ spec = do
     it "takes a version the report's words cite for the repository without its leading v, with the citation's words, but not one a release link cites too" $ do
       let report = "The SDK at https://github.com/acme/sdk is tagged v1.1.0 and released as v1.2.0."
           cited = cites "acme/sdk" ["https://github.com/acme/sdk/releases/tag/v1.2.0"] report
-      versionsWithoutV "acme/sdk" (sectionVersions report) cited `shouldBe` [CitedRef "1.1.0" "tag v1.1.0"]
+      versionsWithoutV "acme/sdk" (sectionsOf report) cited `shouldBe` [CitedRef "1.1.0" "tag v1.1.0"]
 
   describe "unlinkedVersions" $ do
     it "takes a version of a section that links no repository, with the v and without, and none of a section that links one" $ do
@@ -124,11 +124,11 @@ spec = do
               , ""
               , "The SDK at https://github.com/acme/sdk is tagged v1.1.0."
               ]
-      unlinkedVersions (sectionVersions report) `shouldBe` [CitedRef "v1.0.0" "tag v1.0.0", CitedRef "1.0.0" "tag v1.0.0"]
+      unlinkedVersions (sectionsOf report) `shouldBe` [CitedRef "v1.0.0" "tag v1.0.0", CitedRef "1.0.0" "tag v1.0.0"]
 
     it "takes a version of a section that links only other sites, which is a citation for no repository, and takes one that two sections give once" $ do
       let report = "Tagged v1.0.0, see https://docs.acme.dev/guide for the steps.\n\n## Templates\n\nBoth are tagged v1.0.0."
-      unlinkedVersions (sectionVersions report) `shouldBe` [CitedRef "v1.0.0" "tag v1.0.0", CitedRef "1.0.0" "tag v1.0.0"]
+      unlinkedVersions (sectionsOf report) `shouldBe` [CitedRef "v1.0.0" "tag v1.0.0", CitedRef "1.0.0" "tag v1.0.0"]
       cites "acme/sdk" [] report `shouldBe` []
 
   describe "publishedVersions" $ do
@@ -163,20 +163,42 @@ spec = do
       publishedVersions "acme/kit" "**Repo:** https://github.com/acme/kit\n**Release:** every library is at `0.4.0`." `shouldBe` []
       publishedVersions "acme/kit" "The kit, https://github.com/acme/kit, is published: see https://example.com/0.4.0, @acme/kit@0.4.0, kit-0.4.0.tgz, 0.4.0-beta.1 and 0.4.0.1." `shouldBe` []
 
+  describe "taggedNames" $ do
+    let tagged = taggedNames "acme/sdk" . sectionsOf
+        named text = map citedRefName (tagged (text <> "\n\nhttps://github.com/acme/sdk"))
+    it "takes a version of two numbers, or of three with no v, that follows tag, tagged or release with only marks, as or version between, with the v and without" $ do
+      tagged "Release 1.2 of https://github.com/acme/sdk is out." `shouldBe` [CitedRef "v1.2" "version 1.2", CitedRef "1.2" "version 1.2"]
+      map named ["It is tagged as `v1.2`.", "**Release:** version 1.2", "| Tags | v1.2 |", "### Releases\n\n**1.2.0** is out."] `shouldBe` replicate 3 ["v1.2", "1.2"] <> [["v1.2.0", "1.2.0"]]
+
+    it "takes each tag of a list after one of these words, not only the first, until a word other than and comes" $
+      map named ["Tags: `v1.0` and `v1.1`.", "### Releases\n\n- 1.0\n- 1.1", "Tagged `sdk-2026-10`, `sdk-2026-11`.", "Release 1.2 needs Node 22.14."]
+        `shouldBe` [["v1.0", "1.0", "v1.1", "1.1"], ["v1.0", "1.0", "v1.1", "1.1"], ["sdk-2026-10", "sdk-2026-11"], ["v1.2", "1.2"]]
+
+    it "takes a name in code after these words as it is written, a hash as a commit, but none outside code, with no digit, or with a letter outside ASCII" $ do
+      tagged "https://github.com/acme/sdk is tagged `sdk-2026-11`." `shouldBe` [CitedRef "sdk-2026-11" "tag sdk-2026-11"]
+      map citedRefHow (tagged "Releases `def0123456789` and `20261120` of https://github.com/acme/sdk are out.") `shouldBe` ["commit def012345678", "tag 20261120"]
+      map named ["Released as `@acme/sdk@1.2.0`.", "Tag: `v1.2-rc.1`", "It is tagged sdk-2026-11.", "We tagged `main` today.", "It is tagged `sdk-2026-é`."] `shouldBe` [["@acme/sdk@1.2.0"], ["v1.2-rc.1"], [], [], []]
+
+    it "takes neither the version of a tool, nor one in an address, nor one of a section that links another repository" $ do
+      map named ["It is built with Node 22.14 and Go 1.25.", "22.14 is the Node version.", "It is at https://github.com/acme/sdk/tree/release/1.2 today."] `shouldBe` [[], [], []]
+      tagged "Release 1.2 of https://github.com/acme/cli is out." `shouldBe` []
+
   describe "statedRefs" $
-    it "takes a cited version without its v, a version a paragraph states and one of a section that links no repository, each name once and none the report cites" $ do
+    it "takes a cited version without its v, a version a paragraph states, one after a word such as release and one of a section that links no repository, each name once and none the report cites" $ do
       let report =
             T.unlines
-              [ "The SDK at https://github.com/acme/sdk is tagged v1.1.0. Versions 1.1.0 and 0.9.0 are published to npm."
+              [ "The SDK at https://github.com/acme/sdk is tagged v1.1.0. Versions 1.1.0 and 0.9.0 are published to npm. Release 1.2 is out too."
               , ""
               , "## Templates"
               , ""
               , "Both are tagged v2.0.0."
               ]
-      statedRefs "acme/sdk" report (sectionVersions report) (cites "acme/sdk" [] report)
+      statedRefs "acme/sdk" report (sectionsOf report) (cites "acme/sdk" [] report)
         `shouldBe` [ CitedRef "1.1.0" "tag v1.1.0"
                    , CitedRef "v0.9.0" "version 0.9.0"
                    , CitedRef "0.9.0" "version 0.9.0"
+                   , CitedRef "v1.2" "version 1.2"
+                   , CitedRef "1.2" "version 1.2"
                    , CitedRef "v2.0.0" "tag v2.0.0"
                    , CitedRef "2.0.0" "tag v2.0.0"
                    ]
@@ -299,6 +321,16 @@ spec = do
       (_, refCheck) <- stating "Released v1.3.0. " (commitAt "2026-01-06T00:00:00Z")
       outcome refCheck `shouldBe` (Fail, "The delivery report names tag v1.3.0, which acme/widget does not have.")
 
+    it "fixes the code at a version of two numbers that the report only states, and leaves the check unverified when the repository has no tag for it" $ do
+      let tagged call
+            | callPath call == "/repos/acme/widget/commits/v1.2" = commitAt "2026-01-02T00:00:00Z"
+            | otherwise = widget (404, Null) call
+          delivered version = do
+            ((target, refCheck), _) <- asking tagged (\gh -> deliveredTarget Map.empty gh (at "2026-01-05T00:00:00Z") "acme/widget" [] ("Release " <> version <> " of https://github.com/acme/widget is out.") [])
+            pure (targetSha target, checkStatus refCheck)
+      delivered "1.2" `shouldReturn` (suiteSha, Pass)
+      delivered "1.3" `shouldReturn` (pushedSha, Unverified)
+
   describe "guessedTarget" $ do
     it "takes a branch head GitHub's record of pushes shows at the report as there by the report, and not the last commit its committer dated before it" $
       map ((\target -> (targetHow target, targetBeforeReport target)) . fst . guessedTarget Map.empty "acme/sdk" [] [] . Just) [BranchHead "bbb0123456789abcdef0123456789abcdef01234" True, BranchHead "aaa0123456789abcdef0123456789abcdef01234" False]
@@ -306,7 +338,7 @@ spec = do
 
     it "says in the check why the version is not fixed and which commit the checks use" $
       checkDetail (snd (guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "aaa0123456789abcdef0123456789abcdef01234" False))))
-        `shouldBe` "The delivery report names no tag or commit for acme/sdk, so the delivered version is not fixed. Checks use the last commit its committer dated before the delivery report, aaa012345678."
+        `shouldBe` "The delivery report names no tag or commit that acme/sdk had by the time of the report, so the delivered version is not fixed. Checks use the last commit its committer dated before the delivery report, aaa012345678."
 
     it "fails the check when the repository has none of the tags and commits the report cites, and still takes the branch head, but not when no commit of it could be read" $ do
       let cited = [CitedRef "v1.4.0" "tag v1.4.0"]
@@ -328,7 +360,7 @@ spec = do
       checkDetail (snd (guessedTarget Map.empty "acme/sdk" [release, CitedRef "v1.3.0" "tag v1.3.0"] [] branchHead))
         `shouldBe` "The delivery report names tag v1.3.0, which acme/sdk does not have."
   where
-    cites repo reportLinks = citedRefs repo reportLinks . sectionVersions
+    cites repo reportLinks = citedRefs repo reportLinks . sectionsOf
     pick name sha when' =
       ResolvedRef (CitedRef name ("tag " <> name)) sha when'
     unread = [(CitedRef{citedRefName = "v1.4.0", citedRefHow = "tag v1.4.0"}, "GitHub answered 502: Bad Gateway")]

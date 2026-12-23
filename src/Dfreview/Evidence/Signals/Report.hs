@@ -21,7 +21,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Delivered (CitedRef (..), linkCitations, treeVersion)
+import Dfreview.Checks.Delivered (CitedRef (..), linkCitations, taggedName, treeVersion)
 import Dfreview.Checks.Paths (testPath)
 import Dfreview.Evidence.Kinds (sharedNetworks)
 import Dfreview.Evidence.Signals.Facts
@@ -85,18 +85,26 @@ pullInto repo =
     )
 
 -- | Whether the later comments give a version of the repository: a link
--- to one of its releases, to a commit, or to a tree or file at a commit
--- or a version; or its name and a version, read over all of them as one
--- text.
+-- to one of its releases or to a file of one, to a commit, or to a tree or
+-- file at a commit or a version; or its name and a version, or its name
+-- and what stands after a word such as tagged ('taggedName'), read over all
+-- of them as one text.
 versionInLater :: Text -> Text -> Bool
 versionInLater repo later =
   matches pinnedPattern later
-    || (matches named later && matches versionPattern later)
+    || (matches named later && (matches versionPattern later || matches taggedName later))
   where
     -- the repository's own name, also as its clone address ends, and
     -- not the start of a longer one, as acme/sdk in acme/sdk-cli
     named = regexI ("(?<![\\w-])" <> literal repo <> "(?![\\w-]|\\.(?!git\\b)\\w)")
-    pinnedPattern = regexI ("github\\.com/" <> literal repo <> "/(?:releases/tag/\\S+|commit/[0-9a-f]{7,40}|(?:tree|blob)/(?:[0-9a-f]{40}|" <> treeVersion <> "))")
+    pinnedPattern =
+      regexI
+        ( "github\\.com/"
+            <> literal repo
+            <> "/(?:releases/(?:tag|download)/\\S+|commit/[0-9a-f]{7,40}|(?:tree|blob)/(?:[0-9a-f]{40}|"
+            <> treeVersion
+            <> "))"
+        )
     -- a full stop may end the sentence, but not continue a file name
     versionPattern = regexI "(?<![\\w.@/-])v\\d+\\.\\d+\\.\\d+(?:-[\\w.]+)?(?![\\w-]|\\.\\w)"
 
