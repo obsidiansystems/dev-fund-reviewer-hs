@@ -4,7 +4,7 @@ module Dfreview.Job.ManifestSpec (spec) where
 
 import Data.ByteString (ByteString)
 import Dfreview.Job.Manifest
-import Dfreview.Types.Writes (PublishRecord (..))
+import Dfreview.Types.Writes (PublishRecord (..), reviewWrite, writeLine)
 import Test.Hspec
 
 files :: [(FilePath, ByteString)]
@@ -61,7 +61,7 @@ spec = do
             , publishBoard = ""
             , publishError = Just "GitHub answered 403"
             }
-        posted = refused{publishWrites = ["the bot comment: posted comment 7"]}
+        posted = refused{publishWrites = [writeLine reviewWrite "posted comment 7"]}
 
     it "says no when the writer wrote nothing, stopped by an error or with nothing to write" $ do
       wroteReview (Just refused) `shouldBe` False

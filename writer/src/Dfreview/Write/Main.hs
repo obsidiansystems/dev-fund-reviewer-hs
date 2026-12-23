@@ -28,7 +28,7 @@ import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.State (findBotComment, readState)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..))
 import Dfreview.Types.State (BotState)
-import Dfreview.Types.Writes (BoardOutcome, CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..), reviewWrite)
+import Dfreview.Types.Writes (BoardOutcome, CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..), reviewWrite, writeLine)
 import Dfreview.Write.Check (checkCc, checkComment, failureTextDue, firstLine, markerFirst, movedOn)
 import Dfreview.Write.GitHub (comment, comments, createComment, editComment, react)
 import System.Environment (lookupEnv)
@@ -295,7 +295,7 @@ tryComment gh issue write what = case commentWriteId write of
   Just ident -> fmap (line "edited") <$> editComment gh ident (commentWriteBody write)
   Nothing -> fmap (line "posted") <$> createComment gh issue (commentWriteBody write)
   where
-    line done found = what <> ": " <> done <> " comment " <> T.pack (show (commentId found))
+    line done found = writeLine what (done <> " comment " <> T.pack (show (commentId found)))
 
 -- | Add a reaction, or say in the record why it was not added. A reaction
 -- that fails stops nothing.

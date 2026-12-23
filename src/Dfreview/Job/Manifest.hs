@@ -40,7 +40,7 @@ import Dfreview.Types.Artifacts
 import Dfreview.Types.Run (Mode (..), RunInfo (..))
 import Dfreview.Types.Sandbox (SandboxResult (..), Signed (..))
 import Dfreview.Types.Verdict (Assessment (..))
-import Dfreview.Types.Writes (FinalArtifact (..), PublishRecord (..), StartArtifact (..), reviewWrite)
+import Dfreview.Types.Writes (FinalArtifact (..), PublishRecord (..), StartArtifact (..), reviewWrite, writeLine)
 import System.Directory (doesDirectoryExist, listDirectory)
 import System.FilePath ((</>))
 
@@ -113,7 +113,7 @@ data ManifestFacts = ManifestFacts
 -- with @the bot comment, saying@. A dry run lists the writes it would make
 -- and makes none, and without the writer's record nothing says that it wrote.
 wroteReview :: Maybe PublishRecord -> Bool
-wroteReview = maybe False (\record -> not (publishDryRun record) && any ((reviewWrite <> ": ") `T.isPrefixOf`) (publishWrites record))
+wroteReview = maybe False (\record -> not (publishDryRun record) && any (writeLine reviewWrite "" `T.isPrefixOf`) (publishWrites record))
 
 -- | How a run ended, in words: the one word of the monthly counts.
 manifestOutcomeOf :: ManifestFacts -> Text
