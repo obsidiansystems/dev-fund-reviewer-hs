@@ -37,6 +37,7 @@ common shared
     , process
     , ram
     , scientific
+    , streaming-commons
     , tagsoup
     , tar
     , temporary

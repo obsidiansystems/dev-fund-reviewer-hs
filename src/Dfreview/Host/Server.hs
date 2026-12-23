@@ -13,6 +13,7 @@ import Control.Exception (SomeException, try)
 import Control.Monad (forM_, forever, void)
 import Data.Function ((&))
 import Data.Map.Strict (Map)
+import Data.Streaming.Network (bindPortTCP)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (getCurrentTime)
@@ -23,7 +24,8 @@ import Dfreview.Host.Queue.Store (loadPlans, modifyAndSave, orSay, say, untilSav
 import Dfreview.Host.Routes (application, issuer)
 import Dfreview.Host.Run (planFolder, runPlan)
 import Dfreview.Http (newHttp)
-import Network.Wai.Handler.Warp (defaultSettings, runSettings, setHost, setOnException, setPort)
+import Network.Socket (setCloseOnExecIfNeeded, withFdSocket)
+import Network.Wai.Handler.Warp (defaultSettings, runSettingsSocket, setOnException)
 import System.Directory (createDirectoryIfMissing, listDirectory, removePathForcibly)
 import System.Exit (exitFailure)
 import System.FilePath ((</>))
@@ -35,6 +37,10 @@ import System.Posix.Files (setFileMode)
 -- loopback until stopped.
 startHost :: HostConfig -> IO ()
 startHost config = do
+  -- A second service ends here, before it reads or changes the queue. The
+  -- programs a run starts do not get the port.
+  socket <- bindPortTCP (configPort config) "127.0.0.1"
+  withFdSocket socket setCloseOnExecIfNeeded
   http <- newHttp (1024 * 1024)
   cache <- newJwksCache http issuer
   createDirectoryIfMissing True plansFolder
@@ -61,10 +67,8 @@ startHost config = do
   void . forkIO . forever $ threadDelay (24 * 60 * 60 * 1_000_000) >> changeQueue config state (tidied config plansFolder)
   let settings =
         defaultSettings
-          & setPort (configPort config)
-          & setHost "127.0.0.1"
           & setOnException (\_ err -> say (T.pack (show err)))
-  runSettings settings (application config cache state)
+  runSettingsSocket settings socket (application config cache state)
   where
     plansFolder = configData config </> "plans"
 
