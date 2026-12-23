@@ -34,7 +34,9 @@ header review =
   , ""
   ]
   where
-    meta = T.intercalate " · " ([issueLine, milestoneLine] <> reportLine review <> [deliveredLine review] <> notReadLine review <> [startLine review])
+    meta =
+      T.intercalate " · " $
+        [issueLine, milestoneLine] <> reportLine review <> [deliveredLine review] <> notReadLine review <> [startLine review]
     start = reviewStart review
     issue = contextIssue context
     context = checksContext (reviewChecks review)
@@ -52,13 +54,15 @@ header review =
 -- such part.
 reportLine :: ReviewData -> [Text]
 reportLine review
-  | not (null unlinked) = ["Report by " <> unlinkedWords unlinked]
+  | not (null unlinked) = reportBy (unlinkedWords unlinked)
   | not (null authors) && all (`elem` linked) authors =
-      ["Report by " <> sentenceList (map code authors) <> ", linked to the grant with `/verify`"]
+      reportBy (sentenceList (map code authors) <> ", linked to the grant with `/verify`")
   | otherwise = []
   where
-    unlinked = checksUnlinked (reviewChecks review)
-    authors = reportAuthors (contextDelivery (checksContext (reviewChecks review)))
+    reportBy accounts = ["Report by " <> accounts]
+    checks = reviewChecks review
+    unlinked = checksUnlinked checks
+    authors = reportAuthors (contextDelivery (checksContext checks))
     linked = map T.toLower (stateLinked (startState (reviewStart review)))
 
 -- | What was delivered: each delivered repository at its commit, in the
