@@ -25,7 +25,7 @@ import Dfreview.Types.Artifacts
   , StaticAnalysisArtifact (..)
   , noSpend
   )
-import Dfreview.Types.Check (Status (..), TestCounts (..))
+import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..))
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..))
 import Dfreview.Types.Gate (GateResult (..), Level (..))
@@ -312,6 +312,15 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "**Gate one**"
       body `shouldSatisfy` T.isInfixOf "Pass"
 
+    it "counts the failed checks in their heading, and folds the others under their own counts" $ do
+      let checked status subject = Check{checkRule = "MS-LICENSE", checkStatus = status, checkSubject = subject, checkDetail = "the check ran", checkSeverity = Minor, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing}
+          withChecks found = renderComment (review Open []){reviewChecks = (checks Open){checksChecks = found}} (rechecked [])
+          shown = withChecks [checked Fail "acme/cli", checked Unverified "acme/app", checked Pass "acme/lib", checked Pass "acme/sdk"]
+      shown `shouldSatisfy` T.isInfixOf "### Findings from the code checks (1)\n"
+      shown `shouldSatisfy` T.isInfixOf "<details><summary>Checks that could not finish (1)</summary>\n"
+      shown `shouldSatisfy` T.isInfixOf "<details><summary>Passed checks (2)</summary>\n"
+      withChecks [] `shouldSatisfy` (not . T.isInfixOf "<details>")
+
     it "states the test counts of a run" $ do
       body `shouldSatisfy` T.isInfixOf "2 passed"
       body `shouldSatisfy` T.isInfixOf "1 failed"
@@ -463,6 +472,11 @@ spec = do
           confirmed = confirming [saying "c1" "the FAQ" "It needs Java 17.", saying "c2" "the guide" "Run make demo.", claim] verdicts
       filter (T.isPrefixOf "- **") (T.lines (renderComment (review Open verdicts) confirmed))
         `shouldBe` ["- **A1**, **A2** [the guide](<https://source.example/readme>): \"Run make demo.\"", "- **A2** [the FAQ](<https://source.example/readme>): \"It needs Java 17.\""]
+
+    it "cuts a quote at 400 characters" $ do
+      let verdicts = [verdict "A1" Met "The README shows the command."]
+          confirmed = confirming [claim{claimQuote = Just (T.replicate 401 "a")}] verdicts
+      renderComment (review Open verdicts) confirmed `shouldSatisfy` T.isInfixOf (": \"" <> T.replicate 399 "a" <> "…\"")
 
     it "is left out when no cited claim has a quote" $ do
       let verdicts = [verdict "A1" Met "The README shows the command."]

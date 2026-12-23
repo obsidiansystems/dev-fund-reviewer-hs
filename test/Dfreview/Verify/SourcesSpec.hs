@@ -37,7 +37,7 @@ run ident digest =
     }
 
 spec :: Spec
-spec = describe "keptLogs" $
+spec = describe "keptLogs" $ do
   it "keeps a log the run folder holds with the sha256 the host signed, and not one it lacks or one with other bytes; a run that did not start has no log" $
     withSystemTempDirectory "dfreview-sources" $ \dir -> do
       createDirectoryIfMissing True (dir </> "logs")
@@ -45,3 +45,10 @@ spec = describe "keptLogs" $
       BS.writeFile (dir </> "logs" </> "a2.log") logged
       keptLogs dir [run "a1" (sha256Hex logged), run "a2" (sha256Hex "other bytes"), run "a3" (sha256Hex logged), (run "a4" ""){recordLog = Nothing}]
         `shouldReturn` ["a1.log"]
+
+  it "keeps no log whose name leads out of the folder of logs" $
+    withSystemTempDirectory "dfreview-sources" $ \dir -> do
+      createDirectoryIfMissing True (dir </> "logs")
+      BS.writeFile (dir </> "final.json") logged
+      keptLogs dir [(run "a1" ""){recordLog = Just LogFile{logName = "../final.json", logBytes = BS.length logged, logSha256 = sha256Hex logged}}]
+        `shouldReturn` []
