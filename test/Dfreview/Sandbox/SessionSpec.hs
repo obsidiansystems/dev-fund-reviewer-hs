@@ -72,10 +72,10 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     (_, calls) <- session dir [container "-a1-test" (answer 0 "[dfreview] build exited 0\n# pass 3\n# fail 0\n"), container "-a2-test" (answer 124 "")] [planned "a1" Nothing, planned "a2" Nothing]
     filter (["docker", "container", "inspect"] `isPrefixOf`) calls `shouldBe` []
 
-  it "says that a run used all its memory when Docker killed a process of it for that, also when the run ended with 0" $ \dir -> do
+  it "says that a run used all its memory when Docker killed a process of it for that, also when the run ended with 0 and when a colour code stands before the line on its build" $ \dir -> do
     let buildKilled = "[dfreview] build exited 137\n# pass 3\n# fail 0\n"
-    (records, _) <- session dir [inspected "-test" (answer 0 "2026-12-12T17:21:40.505771366Z true"), container "-a1-test" (answer 137 ""), container "-a2-test" (answer 0 buildKilled)] [planned "a1" Nothing, planned "a2" Nothing]
-    map recordDetail records `shouldBe` replicate 2 "the run was stopped when it used all the memory one container has"
+    (records, _) <- session dir [inspected "-test" (answer 0 "2026-12-12T17:21:40.505771366Z true"), container "-a1-test" (answer 137 ""), container "-a2-test" (answer 0 buildKilled), container "-a3-test" (answer 0 ("\ESC[0m" <> buildKilled))] [planned "a1" Nothing, planned "a2" Nothing, planned "a3" Nothing]
+    map recordDetail records `shouldBe` replicate 3 "the run was stopped when it used all the memory one container has"
 
   it "does not blame the memory for a run that failed when Docker killed no process of its container, or does not answer about it" $ \dir -> do
     (records, _) <- session dir [container "-test" (answer 1 "error: boom"), inspected "-a2-test" (answer 1 "")] [planned "a1" Nothing, planned "a2" Nothing]
