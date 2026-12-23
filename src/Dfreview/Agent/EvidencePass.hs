@@ -15,7 +15,7 @@ import Dfreview.Agent.Loop (runPass)
 import Dfreview.Agent.Model (Model)
 import Dfreview.Agent.Pass (Budget (..), Pass (..), PassResult (..), Tool (..))
 import Dfreview.Agent.State (AgentState (..), emptyState)
-import Dfreview.Agent.Tools.Decide (finishTool, recordClaimTool, setEvidenceTool)
+import Dfreview.Agent.Tools.Decide (finishMapTool, recordClaimTool, setEvidenceTool)
 import Dfreview.Agent.Tools.Read (codeChecksTool, readMilestoneTool, readPageTool, readReportTool)
 import Dfreview.Config (Root)
 import Dfreview.Config.Limits (Limits, PassCaps (..))
@@ -95,7 +95,7 @@ sourceOf spec = case specSource spec of
 -- The tools ------------------------------------------------------------
 
 -- | The tools of the evidence pass: the reads, the claims, the map and
--- finish. All but the map are the investigate pass's own, so code opens
--- and checks every claim the same way in both.
+-- its finish. All but the last two are the investigate pass's own, so code
+-- opens and checks every claim the same way in both.
 evidenceTools :: [Tool AgentState]
-evidenceTools = [readMilestoneTool, readReportTool, codeChecksTool, readPageTool, recordClaimTool, setEvidenceTool, finishTool]
+evidenceTools = [readMilestoneTool, readReportTool, codeChecksTool, readPageTool, recordClaimTool, setEvidenceTool, finishMapTool]

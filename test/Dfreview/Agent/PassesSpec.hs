@@ -4,7 +4,8 @@
 -- runs pass starts only when a run was asked for or has a record; a
 -- verdict is set as not yet checked, only the runs pass refuses a change
 -- that cites no run, and the runs pass's list says why a run never started;
--- the evidence pass maps the milestone's criteria and nothing else.
+-- the evidence pass maps the milestone's criteria and nothing else, and
+-- ends only once each that needs evidence has a status.
 module Dfreview.Agent.PassesSpec (spec) where
 
 import Data.Aeson (Key, Value, encode, object, (.=))
@@ -25,6 +26,7 @@ import Dfreview.Config (ThirdParties (..))
 import Dfreview.Job.Checks (deliveryCheck)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
+import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), IssueState (..), SpecSource (..))
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), QueuedRun (..), RunRecord (..), RunTemplate (..))
@@ -130,6 +132,13 @@ spec = do
       let mapped item = callEvidenceTool "set_evidence" (stateWith Map.empty) [("item", item), ("status", "none")]
       mapped "A9" `shouldReturn` [(False, refusal "no criterion A9 among the items to map (D1, A1 and A2)")]
       mapped "A1" `shouldReturn` [(False, accepted)]
+
+  describe "finish of the evidence pass" $
+    it "is refused while a criterion has no status, and names it, but asks none for one that says how the Fund decides" $ do
+      let finished items = callEvidenceTool "finish" (stateWith Map.empty){agentMappings = [Mapping item MapNone [] | item <- items]} []
+      finished ["D1"]
+        `shouldReturn` [(False, refusal "no status yet for A1: call set_evidence for each, with status none where the report gives nothing")]
+      finished ["D1", "A1"] `shouldReturn` [(True, accepted)]
 
 refused :: Maybe Text -> Bool
 refused = \case

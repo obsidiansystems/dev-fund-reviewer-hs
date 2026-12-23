@@ -8,6 +8,7 @@ module Dfreview.Agent.Tools.Decide
   , claimForms
   , requestRunTool
   , setEvidenceTool
+  , finishMapTool
   , finishTool
   ) where
 
@@ -25,6 +26,7 @@ import Dfreview.Agent.Tools.Verdicts (criteriaOf)
 import Dfreview.Agent.Wire (failure, refusal)
 import Dfreview.Evidence.Artifacts (judgeMapping)
 import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
+import Dfreview.Spec.Process (isProcess)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..), claimType)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
@@ -229,6 +231,21 @@ setEvidenceTool =
                           Left why -> (state, refusal why)
                           Right () -> (setEvidence item mapping state, accepted)
     )
+
+-- | End the evidence pass, refused while a criterion that needs evidence
+-- has no status: it would read as one that the report gives none for.
+finishMapTool :: Tool AgentState
+finishMapTool = finishTool{toolRun = finish}
+  where
+    finish state input = case unmapped (criteriaOf state) (agentMappings state) of
+      [] -> toolRun finishTool state input
+      items -> pure (state, refusal ("no status yet for " <> sentenceList items <> ": call set_evidence for each, with status none where the report gives nothing"))
+
+-- | The ids of the criteria that a map gives no status yet. One that only
+-- says how the Fund decides needs none.
+unmapped :: [Criterion] -> [Mapping] -> [Text]
+unmapped criteria mappings =
+  [criterionId c | c <- criteria, criterionId c `notElem` map mappingItem mappings, not (isProcess (criterionText c))]
 
 -- | End the pass.
 finishTool :: Tool AgentState
