@@ -11,6 +11,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Text (failureLine)
 import Network.HTTP.Client qualified as Client
 import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
 import Network.HTTP.Types (statusCode)
@@ -34,7 +35,7 @@ download url path
         request <- Client.parseRequest (T.unpack url)
         timeout (3600 * 1_000_000) (Client.withResponse request manager save)
       pure $ case outcome of
-        Left (problem :: SomeException) -> Left ("could not download " <> url <> ": " <> T.pack (takeWhile (/= '\n') (show problem)))
+        Left (problem :: SomeException) -> Left ("could not download " <> url <> ": " <> failureLine problem)
         Right Nothing -> Left ("the download of " <> url <> " took longer than an hour")
         Right (Just result) -> result
   where

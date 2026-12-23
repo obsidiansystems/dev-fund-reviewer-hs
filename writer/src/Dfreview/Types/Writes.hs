@@ -13,6 +13,8 @@ module Dfreview.Types.Writes
   , StartArtifact (..)
   , FinalArtifact (..)
   , PublishRecord (..)
+  , reviewWrite
+  , writeLine
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -87,7 +89,8 @@ instance ToJSON StartArtifact where toJSON = genericToJSON (recordOptions "start
 instance FromJSON StartArtifact where parseJSON = genericParseJSON (recordOptions "start")
 
 -- | @final.json@: all that the publish job writes. The writer checks it
--- again and adds nothing.
+-- again and adds nothing. When GitHub refuses the comment, it may write
+-- 'startOnFailure' instead.
 data FinalArtifact = FinalArtifact
   { finalIssue :: Int
   , finalRun :: Int
@@ -125,3 +128,12 @@ data PublishRecord = PublishRecord
 
 instance ToJSON PublishRecord where toJSON = genericToJSON (recordOptions "publish")
 instance FromJSON PublishRecord where parseJSON = genericParseJSON (recordOptions "publish")
+
+-- | What 'publishWrites' calls the review's comment.
+reviewWrite :: Text
+reviewWrite = "the bot comment"
+
+-- | A line of 'publishWrites' for a comment: what it calls the comment, then
+-- what the writer did.
+writeLine :: Text -> Text -> Text
+writeLine what done = what <> ": " <> done

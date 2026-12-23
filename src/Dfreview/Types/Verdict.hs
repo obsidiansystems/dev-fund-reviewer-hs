@@ -2,6 +2,8 @@
 module Dfreview.Types.Verdict
   ( Verdict (..)
   , verdictLabel
+  , notRefuted
+  , notReached
   , Refutation (..)
   , ItemVerdict (..)
   , Assessment (..)
@@ -35,6 +37,14 @@ verdictLabel = \case
   NotMet -> "Not met"
   CannotVerify -> "Can't verify"
   HeadsUp -> "Heads-up"
+
+-- | The name of the not-refuted reason: a verdict the refute pass did not check.
+notRefuted :: Text
+notRefuted = "The second pass did not check this verdict."
+
+-- | The name of the not-reached reason: a criterion no pass gave a verdict.
+notReached :: Text
+notReached = "The review did not reach this criterion."
 
 -- | What the second pass, which tries to disprove each verdict, did with it.
 data Refutation

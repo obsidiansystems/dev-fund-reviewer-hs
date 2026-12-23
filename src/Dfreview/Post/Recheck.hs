@@ -8,7 +8,8 @@
 -- value is not the one the model pass recorded. A verdict that lost a claim, or
 -- that no longer passes the verdict rules on the claims that passed,
 -- becomes Can't verify with the ids that are gone. A verdict the refute
--- pass never looked at is Can't verify too, whatever its claims say.
+-- pass never looked at is Can't verify too, whatever its claims say. The
+-- verdict of a criterion no pass reached keeps the reason that says so.
 module Dfreview.Post.Recheck
   ( Rechecked (..)
   , Dropped (..)
@@ -26,9 +27,10 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), claimIdOf)
 import Dfreview.Types.Milestone (Criterion)
-import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..))
+import Dfreview.Types.Sandbox (RunRecord)
+import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..), notReached, notRefuted)
 import Dfreview.Verify.Claims (verifyClaim)
-import Dfreview.Verify.Sources (Facts, Sources)
+import Dfreview.Verify.Sources (Facts (..), Sources)
 import Dfreview.Verify.Verdicts (checkVerdict)
 
 -- | Why a claim did not survive the second read.
@@ -46,10 +48,6 @@ data Rechecked = Rechecked
   -- ^ The confirmed claims, by id.
   , recheckedDropped :: [Dropped]
   }
-
--- | Why a verdict the refute pass never looked at is Can't verify.
-notRefuted :: Text
-notRefuted = "The second pass did not check this verdict."
 
 -- | What the verdict rules say a Can't verify means, with the ids of the
 -- claims that are gone. At most five are named; the rest are counted.
@@ -84,7 +82,7 @@ recheck sources facts criteria assessment = do
   checked <- mapM (reread (assessmentClaims assessment)) cited
   let dropped = lefts checked
       confirmed = [(claimId claim, claim) | Right claim <- checked]
-  pure (applyRecheck criteria assessment (Map.fromList confirmed) dropped)
+  pure (applyRecheck criteria (factsRuns facts) assessment (Map.fromList confirmed) dropped)
   where
     reread stored ident = case findClaim stored ident of
       Nothing -> pure (Left (droppedFor ident "not among the claims of the assessment"))
@@ -122,13 +120,15 @@ findClaim stored ident = case [claim | claim <- stored, claimId claim == ident] 
 -- so a test gives it the outcome of a second read and checks the verdicts.
 applyRecheck
   :: [Criterion]
+  -> [RunRecord]
+  -- ^ The runs of the review, with how each ended.
   -> Assessment
   -> Map Text VerifiedClaim
   -- ^ The claims that passed, by id.
   -> [Dropped]
   -- ^ The claims that did not, with why.
   -> Rechecked
-applyRecheck criteria assessment passed dropped =
+applyRecheck criteria runs assessment passed dropped =
   Rechecked
     { recheckedVerdicts = map verdict (assessmentVerdicts assessment)
     , recheckedClaims = Map.filterWithKey (\ident _ -> ident `elem` cited) passed
@@ -138,11 +138,11 @@ applyRecheck criteria assessment passed dropped =
     cited = nub (concatMap verdictClaims (assessmentVerdicts assessment))
     droppedIds = map droppedId dropped
     verdict v
-      | Nothing <- verdictRefutation v = demoted v notRefuted
+      | Nothing <- verdictRefutation v = demoted v (if verdictReason v == notReached then notReached else notRefuted)
       | lost <- [ident | ident <- verdictClaims v, ident `elem` droppedIds]
       , not (null lost) =
           demoted v (sourceChanged lost)
-      | otherwise = case checkVerdict criteria (keptOf v) v of
+      | otherwise = case checkVerdict criteria runs (keptOf v) v of
           Right () ->
             v
               { verdictClaims = [ident | ident <- verdictClaims v, ident `notElem` droppedIds]

@@ -19,6 +19,7 @@ module Dfreview.Types.Milestone
     -- * Everything the code checks read
   , Context (..)
   , contextReportTime
+  , contextRepos
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -184,3 +185,7 @@ contextReportTime :: Context -> Maybe UTCTime
 contextReportTime ctx = case contextDelivery ctx of
   [] -> Nothing
   comments -> Just (maximum (map reportTime comments))
+
+-- | The delivered repositories, each as @owner/name@.
+contextRepos :: Context -> [Text]
+contextRepos = map targetRepo . contextTargets

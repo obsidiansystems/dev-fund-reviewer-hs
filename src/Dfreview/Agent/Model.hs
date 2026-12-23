@@ -8,7 +8,7 @@ module Dfreview.Agent.Model
   ) where
 
 import Control.Concurrent (threadDelay)
-import Control.Exception (SomeException, try)
+import Control.Exception (SomeException, toException, try)
 import Data.Aeson (Value, eitherDecode', encode)
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
@@ -18,6 +18,7 @@ import Data.Text.Encoding qualified as TE
 import Dfreview.Config (Root)
 import Dfreview.Config.Limits (Limits (..), ModelLimits (..))
 import Dfreview.Config.Prices (Price, loadPrice)
+import Dfreview.Text (failureLine)
 import Network.HTTP.Client qualified as Client
 import Network.HTTP.Client.TLS (newTlsManagerWith, tlsManagerSettings)
 import Network.HTTP.Types (statusCode)
@@ -81,7 +82,7 @@ post manager secret waits body = do
   case outcome of
     -- only the kind of failure is shown: the request holds the key
     Left (Client.HttpExceptionRequest _ Client.ResponseTimeout) -> pure (Left "the request to the model's API timed out")
-    Left (Client.HttpExceptionRequest _ why) -> again Nothing ("the model's API could not be reached: " <> T.pack (takeWhile (/= '\n') (show why)))
+    Left err@Client.HttpExceptionRequest{} -> again Nothing ("the model's API could not be reached: " <> failureLine (toException err))
     Left (Client.InvalidUrlException _ why) -> pure (Left (T.pack why))
     Right response -> answered response
   where

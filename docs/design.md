@@ -8,8 +8,9 @@ This document covers:
 2. what was dropped from the prototype, and why,
 3. the coding conventions,
 4. the module layout,
-5. the design decisions that differ from the prototype, and
-6. the security properties the design is meant to guarantee.
+5. the design decisions that differ from the prototype,
+6. the security properties the design is meant to guarantee, and
+7. the agent framework, the tolerance of the evaluation, and the limits of one review and of one month.
 
 ## 1. What the bot does
 
@@ -26,7 +27,7 @@ A review is a sequence of jobs. All the jobs of one review share a folder, calle
 | sandbox | `sandbox.json` | The test host builds and tests the delivered code and returns a signed result. |
 | assess | `assess.json` | One model pass reads the results of the builds and tests. A second pass tries to disprove each verdict. |
 | verify | `final.json`, `final.md`, `verdicts.json` | Opens every cited location again, writes the comment, and applies the posting policy. No model is involved. |
-| write publish | (GitHub comments, board Status) | The writer posts the comment and sets the Status on the project board. |
+| write publish | (GitHub comments, board Status) | The writer posts the comment and sets the Status on the project board. If verify did not finish, or GitHub refuses the comment, it says on the issue that the run could not finish. |
 | manifest | `manifest.json` | Records what happened in the run. |
 
 The bot is split into three programs because each one is trusted with something different:
@@ -50,7 +51,7 @@ The bot is split into three programs because each one is trusted with something 
 |---|---|
 | The hand-written Markdown parser (8,000 lines), the HTML tokenizer and the Unicode tables | The rewrite uses `cmark-gfm`, which is GitHub's own Markdown parser. |
 | The machinery that compared every text against GitHub's rendered HTML page (`held.ts`, `page.ts`, the page recorder and watcher, the emoji table) | This existed to double-check the hand-written parser. With GitHub's own parser, it is no longer needed. |
-| The "gates-only refresh" mode, deferred runs, the global daily cap, and the merging of cancelled runs | The proposal does not ask for these. The daily pass now simply reviews a report that has changed and skips one that has not. |
+| The "gates-only refresh" mode, deferred runs, and the merging of cancelled runs | The proposal does not ask for these. The daily pass now simply reviews a report that has changed and skips one that has not. |
 | The division of a verdict into "parts", "gaps" and "overlaps", and the comparison against the code as it was when the grant was approved | The proposal asks for one verdict and a one-line reason for each criterion. |
 | The grammar that detected "decision words", the tables of look-alike characters, and the per-language comment lexers | A simpler check enforces the same rule: one plain sentence, with no links and no words that judge quality or recommend a decision. |
 | The rules MS-DEADLINE, REF-QUOTE and RULES-STALE, the coverage report, and the local Markdown report | These were heuristics used only in local runs, or are now covered by the model's `URL_TEXT` claims, which code re-opens. |
@@ -81,7 +82,7 @@ The bot is split into three programs because each one is trusted with something 
 
 **JSON.** JSON instances are derived with `recordOptions` and `enumOptions` from `Dfreview.Json`.
 
-**The bot's wording.** Text that the bot posts follows the prototype's wording where the behaviour is unchanged. It uses plain sentences, does not praise, and does not advise the committee on how to decide.
+**The bot's wording.** Text that the bot posts follows the prototype's wording where the behaviour is unchanged. It uses plain sentences, does not praise, and does not advise the committee on how to decide. A quote in the fold `What the sources say` is the source's own words, which these rules do not hold.
 
 **Tests.** Tests use `hspec`. There is one spec file per tested module (`test/Dfreview/.../FooSpec.hs`), and each exports `spec :: Spec`. A test should check behaviour of a pure function that a caller would notice. Do not test wiring, text that merely repeats its input, or default values.
 
@@ -144,7 +145,7 @@ All modules are under `src/Dfreview/`.
 - `Stated`: somebody's word, such as a sentence in the delivery report.
 - `Unverifiable`: the model's explanation of why something could not be checked.
 
-The verdict rules look only at standing. A "Met" verdict needs at least one `Observed` claim and no `Failed` or `Unverifiable` claims. A "Can't verify" verdict needs an `Unverifiable` claim. "Partly met" and "Not met" cannot rest on something that the review itself was unable to run, or on `Unverifiable` claims alone.
+The verdict rules look only at standing and, for the outcome of a run, at whether the run could show anything of the delivery. A "Met" verdict needs at least one `Observed` claim and no `Failed` or `Unverifiable` claims. A "Can't verify" verdict needs an `Unverifiable` claim. "Partly met" and "Not met" cannot rest on something that the review itself was unable to run, or on `Unverifiable` claims alone.
 
 **A delivered commit must be shown to predate the report.** Commit dates are set by the committer and prove nothing. For each delivered commit, the bot looks for a time recorded by GitHub (a push, a check suite or a merge) that shows the commit existed when the report was posted. The result is stored in `Target.targetBeforeReport`. If no such time is found, claims about that commit are `Stated` rather than `Observed`, so they cannot support a "Met" verdict.
 
@@ -152,11 +153,11 @@ The verdict rules look only at standing. A "Met" verdict needs at least one `Obs
 
 **Web pages are read through a single function.** The model's `read_page` tool and the claim checker both use `Sources.sourcePage`. The verify job reads each cited page again.
 
-**There are two run modes.** `review` is a normal review. `measure` checks every criterion but posts nothing; it is used for the evaluation. A run counts against the daily limit when someone in the grantee set started it. The limit is three such runs per issue per UTC day.
+**There are two run modes.** `review` is a normal review. `measure` checks every criterion but posts nothing; it is used for the evaluation. A run counts against the daily limit when someone in the grantee set started it. The limit is three such runs per issue per UTC day. When the bot comment's state cannot be used, every run of the issue that day counts, unless the daily pass started it.
 
 **The test host's key is stored as raw bytes.** Each entry in `config/test-host.json` contains the 32 bytes of an Ed25519 public key, encoded in base64.
 
-**Links are checked after the comment is written.** The code that writes the comment creates a link only for a source that the final check confirmed, and shows every other address as inline code. `Post.Policy.linkProblems` then parses the finished comment the way GitHub would. If the comment would link to anything else, the verify job fails.
+**Links are checked after the comment is written.** The code that writes the comment creates a link only for a source that the final check confirmed and for the page of the review's own run, whose artifacts hold the logs of the test runs that the sandbox job could fetch, and shows every other address as inline code or as text that GitHub does not link. `Post.Policy.linkProblems` then parses the finished comment the way GitHub would. If the comment would link to anything else, the verify job fails.
 
 ## 6. Security properties
 
@@ -168,3 +169,17 @@ The design is meant to guarantee the following.
 - **Text from a submission or from the model cannot inject content into the comment.** All such text is escaped. The comment begins with an HTML comment marker, so it cannot trigger a command in another bot. The main comment mentions nobody. Only the short "cc" comment tags people, and only the champion or people on the tagging list.
 - **The bot's write to the project board is narrow.** It is a single mutation of a single field. The bot never moves an item into or out of the columns that `config/board.json` forbids, and it never overrides a change that a person made after the bot's last write.
 - **The test host is never sent a command.** It receives only commits and template names, and it signs each result for one specific plan.
+
+## 7. The agent framework, the tolerance and the limits
+
+The approved proposal leaves the agent framework, the tolerance and the monthly limits to the Milestone 1 design note, which is this page.
+
+**The agent framework is FTP's own review harness, rewritten in Haskell.** It is the loop that talks to the model (`Agent.Loop`), the tools the model can call (`Agent/Tools/`), the checks of the model's claims (`Verify.Claims`) and the rules for a verdict (`Verify.Verdicts`). The bot uses no outside framework, because its harness enforces two rules that a review depends on. The model only names the location of a fact, and code opens it (section 6). All the model passes of a review share one budget, and no turn starts that could cost more than is left. The bot uses one model provider, Anthropic (`Agent.Model`).
+
+**The tolerance is 5 percentage points of agreement.** The evaluation gate in CI fails a change to the bot's instructions or model when agreement per criterion is more than 5 points below the baseline, or when the bot catches at least 2 fewer sent-back milestones. The baseline is set from the first graded run of the evaluation. Until then the gate has nothing to compare a change with. The numbers are in `config/limits.json`, and section 8 of `eval/METHOD.md` describes the gate.
+
+**One review is limited to 120 minutes and USD 15 of model spend.** It may also make at most 12 runs on the test host, 8 that the bot plans and 4 that the model asks for. `config/limits.json` holds these and the other limits of a review. All its values are provisional until measured ones replace them.
+
+**The provisional monthly limits are 35 reviews, 420 builds and USD 525 of model spend.** A month with more reviews (the proposal calls them runs), builds or model spend triggers a re-scope with the committee. The proposal names only runs and builds, and the limit on model spend is the prototype's addition. The numbers come from the prototype's design: 35 is the top of its estimate of 20 to 35 reviews a month, and the other two are 35 times the 12 runs and the USD 15 of one review, where each run counts as one build. They stay provisional until the committee answers question 24 of `docs/committee-questions-m1.md`, which also asks whether measurement runs and reruns of the evaluation count.
+
+**A month is counted from the run manifests.** Each review leaves a `manifest.json` with its number of builds, its model spend and how it ended, and the review workflow keeps it for 90 days. Its number of builds also counts the runs that the test host recorded as not run. No report adds the manifests up yet (`TODO.md`), and the bot does not stop at the monthly limits.

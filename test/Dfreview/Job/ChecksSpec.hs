@@ -7,7 +7,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
-import Dfreview.Job.Checks (atGuess, deliveryCheck, specChecks)
+import Dfreview.Job.Checks (atGuess, deliveryCheck, resolvedTargets, specChecks)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone
   ( Criterion (..)
@@ -84,6 +84,12 @@ target repo guessed =
 
 spec :: Hspec.Spec
 spec = do
+  describe "resolvedTargets" $
+    it "takes a repository with no commit for unresolved, whether its cited commit or the guessed one could not be read" $ do
+      let known = [target "acme/sdk" True, target "acme/docs" False]
+          noCommit = [(target "acme/cli" True){targetSha = ""}, (target "acme/web" False){targetSha = ""}]
+      resolvedTargets (noCommit <> known) `shouldBe` (known, ["acme/cli", "acme/web"])
+
   describe "atGuess" $ do
     it "softens a failure whose subject names a guessed repository" $ do
       let check = atGuess [target "acme/sdk" True] (failedCheck "MS-FILES" "acme/sdk at the delivered commit")

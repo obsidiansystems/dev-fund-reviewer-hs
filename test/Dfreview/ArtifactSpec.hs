@@ -1,16 +1,15 @@
 -- | "Dfreview.Artifact": the job outputs a job sets for the workflow, and
 -- the files of a run folder, read only when their bytes have the digest
--- their job gave.
+-- their job gave. Also when a job takes an unsigned test result.
 module Dfreview.ArtifactSpec (spec) where
 
-import Control.Exception (bracket)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Dfreview.Artifact (Name (..), digestsFromEnv, fileName, outputLine, readArtifact, readOptional, writeArtifact)
-import System.Environment (lookupEnv, setEnv, unsetEnv)
-import System.Environment.Blank qualified as Blank
+import Dfreview.Environment (withVariable)
+import Dfreview.Job.Env (unsignedAllowed)
 import System.FilePath ((</>))
 import System.IO.Error (isDoesNotExistError, isUserError)
 import System.IO.Temp (withSystemTempDirectory)
@@ -50,17 +49,14 @@ spec = do
         _ <- writeArtifact dir Sandbox ["yes" :: Text]
         inActions (readOptional Map.empty dir Sandbox :: IO (Maybe [Text])) `shouldThrow` isUserError
 
+  describe "unsignedAllowed" $
+    it "is true only outside GitHub Actions, and only when the run allows it" $ do
+      inActions (unsignedAllowed True) `shouldReturn` False
+      withVariable "GITHUB_ACTIONS" "" (mapM unsignedAllowed [True, False]) `shouldReturn` [True, False]
+
   describe "digestsFromEnv" $
     it "takes no digest from a variable that is set to the empty string" $
       withVariable "DFREVIEW_DIGEST_SANDBOX" "" (Map.member Sandbox <$> digestsFromEnv) `shouldReturn` False
-
--- | Run an action with an environment variable set to a value, which may be
--- empty, and set the variable back as it was afterwards.
-withVariable :: String -> String -> IO a -> IO a
-withVariable name value action =
-  bracket (lookupEnv name) (maybe (unsetEnv name) (setEnv name)) $ \_ -> do
-    Blank.setEnv name value True
-    action
 
 -- | Run an action as a GitHub Actions job runs it, with @GITHUB_ACTIONS@
 -- set to @true@.

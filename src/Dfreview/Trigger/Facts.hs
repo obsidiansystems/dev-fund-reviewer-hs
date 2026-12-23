@@ -27,18 +27,17 @@ import Data.Text qualified as T
 import Data.Time.Clock (UTCTime (..))
 import Dfreview.AsOf (issueAsOf)
 import Dfreview.Champion (findChampions, isChampion)
-import Dfreview.Checks.Report (looksLikeReport, pickReport)
+import Dfreview.Checks.Report (commentLooksLikeReport, looksLikeReport, pickReport, postedReport)
 import Dfreview.Config (Root, fundRepo)
 import Dfreview.Fingerprint (reportHash)
 import Dfreview.GitHub (Comment (..), GitHub, Issue (..), Pull (..), describeError, getComments, getIssue, getPull)
-import Dfreview.Grantees (resolveGrantees)
+import Dfreview.Grantees (grantOrganizations, resolveGrantees)
 import Dfreview.Kind (isAmendment, isMilestoneIssue)
 import Dfreview.People (capacity, isTeamStaff, loadFundLists)
-import Dfreview.People.Org (splitOrgs)
 import Dfreview.Spec (loadSpec)
 import Dfreview.State (findBotComment, readState)
-import Dfreview.Types.Milestone (Proposal (..), ReportComment (..), Spec (..))
-import Dfreview.Types.People (Capacity (..), FundLists (..), Grant (..), People (..), Tagging (..))
+import Dfreview.Types.Milestone (Proposal (..), Spec (..))
+import Dfreview.Types.People (Capacity (..), FundLists (..), People (..), Tagging (..))
 import Dfreview.Types.Run (Mode (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
 
@@ -65,11 +64,15 @@ data Who = Who
   -- ^ The grantee set has a delivery report on the issue, as the review
   -- picks reports.
   , whoPostedReport :: Text -> Bool
-  -- ^ This login posted a delivery-report-like comment on the issue, read
-  -- by the report's own rules. A reviewer links only logins that did.
+  -- ^ This login posted a delivery report on the issue, read as the review
+  -- would read it if the login were in the grantee set. A reviewer links
+  -- only accounts outside the grant that did.
   , whoCouldBeReport :: Text -> Bool
-  -- ^ This text could be a delivery report by anyone at all, read by its
+  -- ^ This comment could be a delivery report by anyone at all, read by its
   -- own words alone. A comment that fails it is never the report.
+  , whoBodyCouldBeReport :: Text -> Bool
+  -- ^ The same for the issue body, which the review reads by a rule of its
+  -- own.
   , whoReportHash :: Text
   -- ^ The report hash of the issue as it stands now, computed by the route
   -- with 'Dfreview.Fingerprint.reportHash'. The daily pass compares it with
@@ -128,7 +131,6 @@ data Facts = Facts
   , factsComments :: [Comment]
   , factsBotComment :: Maybe Comment
   -- ^ The bot's own comment, whose second line holds the state.
-  , factsState :: BotState
   , factsLists :: FundLists
   , factsSpec :: Spec
   , factsGrantees :: [Text]
@@ -162,7 +164,6 @@ readFactsWithLists gh options lists = do
       , factsIssue = issue
       , factsComments = comments
       , factsBotComment = bot
-      , factsState = state
       , factsLists = lists
       , factsSpec = spec
       , factsGrantees = grantees
@@ -171,7 +172,10 @@ readFactsWithLists gh options lists = do
       }
 
 -- | The state the bot comment holds. A measurement reads no state, and an
--- issue without a bot comment has none.
+-- issue without a bot comment has none. One that cannot be read is empty
+-- here: the start rebuilds its run count ('Dfreview.Job.Start'), and the
+-- routing, which cannot read the run history, may dispatch a run that its
+-- start then refuses.
 stateOf :: FactOptions -> Maybe Comment -> BotState
 stateOf options bot = case factMode options of
   Measure -> emptyState (factIssue options)
@@ -190,8 +194,9 @@ whoOf options issue comments state lists spec grantees champions =
     , whoCapacity = capacityOn people grantees orgs champions
     , whoTeamStaff = isTeamStaff people
     , whoReported = not (null reports)
-    , whoPostedReport = \login -> T.toLower login `elem` map reportAuthor reports
-    , whoCouldBeReport = looksLikeReport
+    , whoPostedReport = postedReport (`elem` grantees) issue comments
+    , whoCouldBeReport = commentLooksLikeReport
+    , whoBodyCouldBeReport = looksLikeReport
     , whoReportHash = reportHash (issueNumber issue) (issueBody issue) reports
     , whoState = state
     , whoNow = factNow options
@@ -203,7 +208,7 @@ whoOf options issue comments state lists spec grantees champions =
     people = listsPeople lists
     orgs = grantOrganizations spec lists
     -- who posted the report and its hash need no time, so the body's last edit is not read
-    reports = pickReport (\login -> capacityOn people grantees orgs champions login == AsGrantee) Nothing issue comments
+    reports = pickReport (`elem` grantees) Nothing issue comments
 
 -- | What a login is on the issue, with a champion who is not a listed
 -- reviewer standing as one.
@@ -212,17 +217,6 @@ capacityOn people grantees orgs champions login = case capacity people grantees 
   AsOther
     | isChampion champions login -> AsReviewer
   role -> role
-
--- | The grant's organizations, for the conflict rule: the proposal's
--- @Organization@ field, split into the names it gives, and the entry of the
--- grant in @grantees.yml@.
-grantOrganizations :: Spec -> FundLists -> [Text]
-grantOrganizations spec lists = specOrgs <> grantFileOrgs
-  where
-    specOrgs = maybe [] splitOrgs (specOrganization spec)
-    grantFileOrgs = case specProposal spec of
-      Nothing -> []
-      Just proposal -> concat [grantOrgs grant | grant <- listsGrants lists, grantPr grant == proposalPr proposal]
 
 -- | The bot's login, the App's slug plus @[bot]@, never from a comment.
 botLoginFor :: Text -> Text

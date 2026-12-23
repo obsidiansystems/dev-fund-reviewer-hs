@@ -6,12 +6,12 @@ module Dfreview.Post.Render.Checks (findingsSection, checkGroup, checkWords) whe
 
 import Data.List (partition)
 import Data.Text (Text)
-import Data.Text qualified as T
 import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Input (ReviewData (..))
+import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
-import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId)
+import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingDetail, findingId, foldedDetail)
 
 -- | The severity of a finding, as the section names it.
 severityWord :: Severity -> Text
@@ -29,7 +29,7 @@ findingsSection review = heading <> [""] <> failedLines <> folds
     failed = [c | c <- checks, checkStatus c == Fail]
     unverified = [c | c <- checks, checkStatus c == Unverified]
     passed = [c | c <- checks, checkStatus c == Pass]
-    heading = ["### " <> findingsTitle <> " (" <> T.pack (show (length failed)) <> ")"]
+    heading = ["### " <> counted findingsTitle failed]
     failedLines
       | null failed = [if null unverified then "No failed checks." else "No findings.", ""]
       | otherwise = concatMap group [Blocker, Major, Minor, Info] <> [""]
@@ -39,10 +39,7 @@ findingsSection review = heading <> [""] <> failedLines <> folds
     (guessed, unfinished) = partition checkAtGuess unverified
     folds = fold guessed <> fold unfinished <> fold passed
     fold [] = []
-    fold cs@(c : _) =
-      ["<details><summary>" <> checkGroup c <> " (" <> T.pack (show (length cs)) <> ")</summary>", ""]
-        <> map line cs
-        <> ["", "</details>", ""]
+    fold cs@(c : _) = folded (counted (checkGroup c) cs) (map line cs)
     line check = "- `" <> findingId check <> "` " <> checkWords check
 
 -- | The section's title, before its count of findings.
@@ -69,12 +66,12 @@ checkGroup check = case checkStatus check of
 -- ("Dfreview.Eval.Sheet.Reveal").
 checkWords :: Check -> Text
 checkWords check
-  | checkStatus check == Fail = sentence (plain 900 (checkDetail check)) <> ruleOf check
+  | checkStatus check == Fail = sentence (plain findingDetail (checkDetail check)) <> ruleOf check
   | otherwise =
       "**"
         <> plain 140 (checkSubject check)
         <> ".** "
-        <> sentence (plain 400 (checkDetail check))
+        <> sentence (plain foldedDetail (checkDetail check))
         <> ruleOf check
 
 -- | The rule a check failed, as a tool rule.

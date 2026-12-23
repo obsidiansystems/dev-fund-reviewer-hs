@@ -3,8 +3,8 @@ module Dfreview.AsOfSpec (spec) where
 import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.AsOf (IssueEdits (..), Rename (..), Revision (..), bodyAt, lastEditAt, revisionAt, splitAtCutoff, titleAt)
-import Dfreview.GitHub (Comment (..))
+import Dfreview.AsOf (IssueEdits (..), Rename (..), Revision (..), bodyAt, bodyEditedAt, lastEditAt, revisionAt, splitAtCutoff, titleAt)
+import Dfreview.GitHub (Comment (..), Issue (..))
 import Test.Hspec
 
 -- | A test time on a fixed day.
@@ -94,6 +94,12 @@ spec = describe "Dfreview.AsOf" $ do
     it "takes nothing when the revisions were not all read" $
       lastEditAt (Just (at 6 12)) edited{editsMoreRevisions = True} `shouldBe` Nothing
 
+  describe "bodyEditedAt" $
+    it "takes the issue's last change, cut at the cutoff, when GitHub's record of the edits cannot be read" $ do
+      let unreadable = error "no GitHub in this example"
+      bodyEditedAt unreadable Nothing issue `shouldReturn` Just (at 9 10)
+      bodyEditedAt unreadable (Just (at 5 12)) issue `shouldReturn` Just (at 5 12)
+
 -- | An issue that was never edited or renamed.
 edits :: IssueEdits
 edits =
@@ -103,4 +109,22 @@ edits =
     , editsMoreRevisions = False
     , editsRenames = []
     , editsMoreRenames = False
+    }
+
+-- | An issue opened on the fourth and last changed on the ninth.
+issue :: Issue
+issue =
+  Issue
+    { issueNumber = 1
+    , issueTitle = "Milestone 2"
+    , issueBody = "The report."
+    , issueOpen = True
+    , issueAuthor = "acme"
+    , issueLabels = []
+    , issueAssignees = []
+    , issueIsPull = False
+    , issueCreatedAt = at 4 10
+    , issueUpdatedAt = at 9 10
+    , issueClosedAt = Nothing
+    , issueUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1"
     }
