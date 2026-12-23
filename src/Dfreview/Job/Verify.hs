@@ -15,7 +15,7 @@ import Data.Text.IO qualified as TIO
 import Dfreview.Artifact (Name (..), writeOutput)
 import Dfreview.Config (ThirdParties, loadHostKeys, loadThirdParties)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..))
-import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
+import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, unsignedAllowed, writeResult)
 import Dfreview.Job.Sandbox (planOf)
 import Dfreview.Post.Input (ReviewData (..), buildReviewData, wasRefunded)
 import Dfreview.Post.Policy (TagPlan (..), allowedLinks, allowedTags, ccComment, checkPublish, chooseTags, linkProblems)
@@ -146,11 +146,13 @@ assessmentOf :: ReviewData -> Maybe Assessment
 assessmentOf review = reviewAssess review >>= assessAssessment
 
 -- | The test host's result, when one of the host's keys signed it for
--- this run's plan. An unsigned one is taken only when the run allows it.
+-- this run's plan. An unsigned one is taken only where a run outside
+-- GitHub Actions allows it.
 acceptSandbox :: Env -> Bool -> Plan -> Signed -> IO (Either Text SandboxResult)
 acceptSandbox env allowUnsigned plan signed = do
   keys <- loadHostKeys (envRoot env)
-  pure (acceptResult keys allowUnsigned plan signed)
+  allowed <- unsignedAllowed allowUnsigned
+  pure (acceptResult keys allowed plan signed)
 
 -- | Who a run asks for a look: the champions, then the tagging list, for
 -- the criteria with a heads-up.

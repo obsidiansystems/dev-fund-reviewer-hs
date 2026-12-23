@@ -37,6 +37,7 @@ common shared
     , process
     , ram
     , scientific
+    , streaming-commons
     , tagsoup
     , tar
     , temporary
@@ -375,10 +376,12 @@ test-suite spec
     Dfreview.Host.Admin.LocalnetPullSpec
     Dfreview.Host.Admin.ReapSpec
     Dfreview.Host.Admin.SliceSpec
+    Dfreview.Host.ConfigSpec
     Dfreview.Host.OidcSpec
     Dfreview.Host.PlanSpec
     Dfreview.Host.Queue.StoreSpec
     Dfreview.Host.QueueSpec
+    Dfreview.Host.RunSpec
     Dfreview.Host.TestKeys
     Dfreview.HttpSpec
     Dfreview.Job.ChecksSpec

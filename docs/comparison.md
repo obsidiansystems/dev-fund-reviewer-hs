@@ -56,7 +56,7 @@ The last two rows are the most important difference. The prototype is large and 
 | LocalNet with test parties | Required, including 3 measured milestones that need one | Yes, run on a host | Written and tested as text; never run |
 | Test host service, OIDC, signed results | Required in effect (P: Obsidian hosts it) | Yes | Yes, run on a test machine with a real GitHub OIDC token; the token check is a library's, the queue survives a restart, and the host takes only plans of its own commit |
 | Host rebuilds and compares the plan's commands | Extraneous once plans carry no commands | Yes | No; the host builds every command |
-| Host admin tooling | Required in effect | Shell scripts, run on a host | Haskell (`Host.Admin.*`), never run as root |
+| Host admin tooling | Required in effect | Shell scripts, run on a host | Haskell (`Host.Admin.*`), run on a new machine without LocalNet |
 | Held-out draw, ledger, guard, tolerance gate | Required | Yes | Yes |
 | Composition check of the Milestone 1 measurement | Required | Yes | Yes (REQ-2); LocalNet runs read from the run folder, not from the grader |
 | Grader sheets: blind, then reveal | Required | Yes | Yes |
@@ -196,7 +196,7 @@ The last two rows are the most important difference. The prototype is large and 
 - **Haskell** (`Host.*` 3,300, including `Host.Admin.*`): the service, OIDC with the plan's digest in the audience, Ed25519 signing with the key parsed at start, and the admin scripts translated to Haskell with tested pure parts (firewall rules, `iptables` parsing, slice limits). The token is checked by the `jose` library. The check it replaced was written for this program and read a token's expiry from the wrong starting date, so it would have refused every real token (`docs/review-notes.md`). The queue of plans is kept in a file and survives a restart. The host takes only a plan made by the commit it was built from; it is a Nix build, so there is no checkout to keep clean.
 - **Worth having, missing:** nothing that the prototype's host had, apart from what `docs/extraneous.md` drops.
 
-**Quality.** Translating the admin scripts into Haskell makes their logic testable, but an operator now has to read Haskell where a shell script would do, and none of it has run as root. `Daemon.editDaemonJson`, `Disk` and `Iptables.inputDrop` need the most careful reading. **Reviewability: mixed. Readiness: prototype ahead.**
+**Quality.** Translating the admin scripts into Haskell makes their logic testable, but an operator now has to read Haskell where a shell script would do, and its LocalNet commands have not run. `Daemon.editDaemonJson`, `Disk` and `Iptables.inputDrop` need the most careful reading. **Reviewability: mixed. Readiness: prototype ahead.**
 
 ### 13. Evaluation and measurement
 

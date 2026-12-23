@@ -14,7 +14,7 @@ import Dfreview.Agent.Passes (finishAssessment, refutePass, runsPass)
 import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Artifact (Name (..))
 import Dfreview.Config (loadHostKeys, loadThirdParties)
-import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
+import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, unsignedAllowed, writeResult)
 import Dfreview.Job.Sandbox (planOf)
 import Dfreview.Sandbox.Signing (acceptResult)
 import Dfreview.Types.Artifacts
@@ -42,9 +42,10 @@ assessJob env allowUnsigned = do
   -- only where a run outside GitHub Actions allows it.
   signed <- readOptionalInput env Sandbox
   hostKeys <- loadHostKeys (envRoot env)
+  allowed <- unsignedAllowed allowUnsigned
   let queued = investigateQueued investigate
       plan = planOf start checks queued
-      accepted = maybe (Left "The test host gave no result.") (acceptResult hostKeys allowUnsigned plan) signed
+      accepted = maybe (Left "The test host gave no result.") (acceptResult hostKeys allowed plan) signed
       sandboxNote = either Just (const Nothing) accepted
       runs = either (const []) resultRuns accepted
   modelOr <- modelFromEnv (envRoot env) (envLimits env)
