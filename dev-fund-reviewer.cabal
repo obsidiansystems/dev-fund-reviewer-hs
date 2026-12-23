@@ -322,6 +322,8 @@ test-suite spec
     , dev-fund-reviewer
     , hspec
     , QuickCheck
+  -- as the programs are: without it no time limit ends a wait for a process
+  ghc-options:     -threaded
   other-modules:
     Dfreview.Agent.LoopSpec
     Dfreview.Agent.PassesSpec

@@ -11,9 +11,11 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Config.Limits (ContainerLimits (..))
 import Dfreview.Sandbox.Docker
 import Dfreview.Sandbox.Names (Labels (..))
-import System.IO (hClose)
+import System.Exit (ExitCode (..))
+import System.IO (hClose, hGetLine)
 import System.IO.Temp (withSystemTempFile)
-import System.Process (createPipe)
+import System.Process (CreateProcess (..), StdStream (..), createPipe, getProcessExitCode, proc, withCreateProcess)
+import System.Timeout (timeout)
 import Test.Hspec
 
 spec :: Spec
@@ -43,6 +45,13 @@ spec = describe "Dfreview.Sandbox.Docker" $ do
     stepSeconds end (addUTCTime (-3600) end) 900 `shouldBe` Just 900
     stepSeconds end (addUTCTime (-90.5) end) 900 `shouldBe` Just 91
     stepSeconds end end 900 `shouldBe` Nothing
+
+  it "kills a command that does not end when it is asked to" $ do
+    let deaf = (proc "sh" ["-c", "trap '' TERM; echo ready; while :; do sleep 1; done"]){std_out = CreatePipe}
+    withCreateProcess deaf $ \_ out _ process -> do
+      mapM_ hGetLine out
+      timeout 20_000_000 (endOrKill 1 "run" process) `shouldReturn` Just ()
+      getProcessExitCode process `shouldReturn` Just (ExitFailure (-9))
 
   it "lets only gVisor's runtimes run delivered code" $ do
     runtimeRefusal "runsc" `shouldBe` Nothing

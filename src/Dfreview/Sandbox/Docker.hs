@@ -22,6 +22,7 @@ module Dfreview.Sandbox.Docker
   , runDockerWithEnv
   , logCapBytes
   , runDockerCapped
+  , endOrKill
   , runOrKill
   , copyCapped
   , readLog
@@ -29,7 +30,7 @@ module Dfreview.Sandbox.Docker
 
 import Control.Concurrent.Async (wait, withAsync)
 import Control.Exception (SomeException, try)
-import Control.Monad (when)
+import Control.Monad (void, when)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.Maybe (isNothing)
@@ -46,7 +47,7 @@ import System.Exit (ExitCode (..))
 import System.IO (Handle, IOMode (..), hClose, hPutStrLn, stderr, withFile)
 import System.Posix.Files (setFileMode)
 import System.Posix.Signals (sigKILL, signalProcess)
-import System.Process (CreateProcess (..), StdStream (..), createPipe, getPid, proc, terminateProcess, waitForProcess, withCreateProcess)
+import System.Process (CreateProcess (..), ProcessHandle, StdStream (..), createPipe, getPid, proc, terminateProcess, waitForProcess, withCreateProcess)
 import System.Timeout (timeout)
 
 -- | The two containers of one run.
@@ -296,8 +297,7 @@ atTimeLimit = (Just 124, True)
 -- program's memory and a build that prints without end cannot fill the
 -- disk before its time limit. A command that is still running at the
 -- time limit is asked to end, and killed when it has not ended 30 seconds
--- later: a @docker run@ waits for its container, which may not stop. The
--- caller removes the container.
+-- later ('endOrKill'). The caller removes the container.
 runDockerCapped :: Int -> [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
 runDockerCapped cap environment args seconds logFile = do
   outcome <- try (withFile logFile WriteMode run)
@@ -325,18 +325,26 @@ runDockerCapped cap environment args seconds logFile = do
           case finished of
             Just code -> pure (exitOf code, False)
             Nothing -> do
-              terminateProcess process
-              ended <- timeout (30 * 1_000_000) (waitForProcess process)
-              when (isNothing ended) $ do
-                hPutStrLn stderr ("dfreview: docker " <> unwords (take 1 args) <> " has not ended 30 seconds after its time limit and is killed")
-                getPid process >>= mapM_ (signalProcess sigKILL)
-              _ <- waitForProcess process
+              endOrKill 30 (unwords (take 1 args)) process
               pure atTimeLimit
         wait copier
         pure result
     exitOf = \case
       ExitSuccess -> Just 0
       ExitFailure n -> Just n
+
+-- | Ask a docker command that reached its time limit to end, and kill it
+-- when it has not ended after this many seconds: a @docker run@ waits for
+-- its container, which may not stop. A kill is said on stderr with the
+-- command's name.
+endOrKill :: Int -> String -> ProcessHandle -> IO ()
+endOrKill grace command process = do
+  terminateProcess process
+  ended <- timeout (grace * 1_000_000) (waitForProcess process)
+  when (isNothing ended) $ do
+    hPutStrLn stderr ("dfreview: docker " <> command <> " has not ended " <> show grace <> " seconds after its time limit and is killed")
+    getPid process >>= mapM_ (signalProcess sigKILL)
+    void (waitForProcess process)
 
 -- | Run a container in the foreground, as 'commandsDocker' does, and kill
 -- it once it outlives its time limit in seconds. Docker cannot kill a
