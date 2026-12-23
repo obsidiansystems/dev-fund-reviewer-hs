@@ -257,8 +257,14 @@ nameChecks input = do
           settings = firstReads code (maybe [] settingNames (snd =<< readme))
           hits = firstReads code asked
           readmeChecks = case readme of
-            Just (path, Nothing) -> [(check rules "MS-NAMES" Unverified repo (T.pack path <> " could not be read, so its settings and those the tests need were not checked.")){checkUrl = Just (fileUrl target path Nothing)}]
-            Just (path, Just text) | not (null (unheld settings)) -> unreadVerdict rules target (Readme path text) (concatMap (projectNames . envNames . snd) code) settings
+            Just (path, Nothing) ->
+              [ (check rules "MS-NAMES" Unverified repo (T.pack path <> " could not be read, so its settings and those the tests need were not checked."))
+                  { checkUrl = Just (fileUrl target path Nothing)
+                  }
+              ]
+            Just (path, Just text)
+              | not (null (unheld settings)) ->
+                  unreadVerdict rules target (Readme path text) (concatMap (projectNames . envNames . snd) code) settings
             _ -> namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings]
           needed = undocumented (Just report : map snd (maybeToList readme)) (unheld settings <> unheld hits) . skipName
           skips = concatMap (filter needed . uncurry skippingTests) code
@@ -334,7 +340,10 @@ namesVerdict rules subject source settings
 reportVerdict :: Rules -> [(Target, Maybe [FilePath])] -> [Text] -> [ReportComment] -> [(Text, Maybe Text)] -> [Check]
 reportVerdict rules trees unresolved comments settings
   | null trees || not (null (unreadRepos trees unresolved)) = []
-  | otherwise = [c{checkAtGuess = any (targetGuessed . fst) trees, checkUrl = address} | c <- namesVerdict rules "Delivery report" "delivery report" settings]
+  | otherwise =
+      [ c{checkAtGuess = any (targetGuessed . fst) trees, checkUrl = address}
+      | c <- namesVerdict rules "Delivery report" "delivery report" settings
+      ]
   where
     address = listToMaybe [reportUrl comment | comment <- comments, any (`holdsWord` reportBody comment) (unheld settings)]
 
@@ -388,7 +397,8 @@ unreadVerdict rules target (Readme path text) envReads settings =
     (instead, more) = splitAt 3 (nubOrd (concatMap longer unread))
     -- the prefix with which the code reads every unread name, from the
     -- names it reads in place of the first
-    prefix = find (\candidate -> all ((`elem` envReads) . (candidate <>)) unread) [T.dropEnd (T.length name) long | name <- take 1 unread, long <- longer name]
+    prefix = find readsEach [T.dropEnd (T.length name) long | name <- take 1 unread, long <- longer name]
+    readsEach candidate = all ((`elem` envReads) . (candidate <>)) unread
     finding = check rules "MS-NAMES" Fail (targetRepo target) detail
     detail = T.pack path <> atLine <> " tells users to set " <> sentenceList named <> readInstead
     -- the one line that holds every unread name, or the line beside each
@@ -397,4 +407,7 @@ unreadVerdict rules target (Readme path text) envReads settings =
       _ -> ("", [name <> maybe "" (\n -> " (line " <> T.pack (show n) <> ")") at | (name, at) <- zip unread lineOf])
     readInstead = case prefix of
       Just shared -> ", which the delivered code reads with the prefix " <> shared <> " that the README leaves out."
-      Nothing -> ", which the delivered code does not name" <> (if null instead then "." else "; it reads " <> sentenceList (instead <> [T.pack (show (length more)) <> " more" | not (null more)]) <> ".")
+      Nothing
+        | null instead -> ", which the delivered code does not name."
+        | otherwise -> ", which the delivered code does not name; it reads " <> sentenceList (instead <> andMore) <> "."
+    andMore = [T.pack (show (length more)) <> " more" | not (null more)]

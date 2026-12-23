@@ -65,7 +65,11 @@ data Skip = Skip
 -- all.
 testsVerdict :: Rules -> Target -> [Skip] -> [Check]
 testsVerdict rules target skips =
-  [(check rules "MS-NAMES" Fail (targetRepo target <> ": environment its tests read") detail){checkUrl = Just (fileUrl target (skipPath skip) (Just (skipLine skip)))} | skip <- take 1 skips]
+  [ (check rules "MS-NAMES" Fail (targetRepo target <> ": environment its tests read") detail)
+      { checkUrl = Just (fileUrl target (skipPath skip) (Just (skipLine skip)))
+      }
+  | skip <- take 1 skips
+  ]
   where
     names = nubOrd (map skipName skips)
     tests = nubOrd [(skipPath skip, skipTest skip) | skip <- skips]
@@ -74,11 +78,24 @@ testsVerdict rules target skips =
     shown = if targetGuessed target then foldedDetail else findingDetail
     detail = firstWithin shown [byFile True, byFile False] inAll
     byFile named = T.intercalate "; " (map (testsOf named) names) <> notGiven
-    inAll = sentenceList names <> (if several then " are" else " is") <> " needed by " <> plural (length tests) "test" <> " in " <> plural (length (nubOrd (map fst tests))) "file" <> notGiven
-    notGiven = ", and neither the README nor the delivery report names " <> them <> ". Without " <> them <> (if length tests == 1 then " the test skips or stops early, so a reader who follows those docs does not run it." else " they skip or stop early, so a reader who follows those docs does not run them.")
-    testsOf named name = name <> " is needed by " <> T.intercalate " and " [plural (length found) "test" <> " of " <> T.pack path <> (if named then " (" <> T.intercalate ", " found <> ")" else "") | path <- nubOrd (map skipPath needing), let found = [skipTest skip | skip <- needing, skipPath skip == path]]
+    inAll =
+      sentenceList names
+        <> (if several then " are" else " is")
+        <> " needed by "
+        <> plural (length tests) "test"
+        <> " in "
+        <> plural (length (nubOrd (map fst tests))) "file"
+        <> notGiven
+    notGiven = ", and neither the README nor the delivery report names " <> them <> ". Without " <> them <> notRun
+    notRun
+      | length tests == 1 = " the test skips or stops early, so a reader who follows those docs does not run it."
+      | otherwise = " they skip or stop early, so a reader who follows those docs does not run them."
+    testsOf named name = name <> " is needed by " <> T.intercalate " and " (map ofFile (nubOrd (map skipPath needing)))
       where
         needing = [skip | skip <- skips, skipName skip == name]
+        ofFile path = plural (length found) "test" <> " of " <> T.pack path <> (if named then " (" <> T.intercalate ", " found <> ")" else "")
+          where
+            found = [skipTest skip | skip <- needing, skipPath skip == path]
 
 -- | The language of a file whose tests are read: Rust, JavaScript or
 -- TypeScript, a Go test file, or a Python file of tests.
@@ -139,11 +156,13 @@ units language = go Nothing
     go marks (Line{lineAt = k, lineIndent = indent, lineText = body} : rest)
       | goesOn language body = go marks rest
       | isMark language body = go (Just (from, col, marked || testMark body)) rest
-      | Just (name, isTest) <- headOf language marked body = Unit{unitName = name, unitTest = isTest, unitFrom = from, unitHead = k, unitEnd = k + 1 + length (takeWhile (inside indent) rest)} : go Nothing rest
+      | Just (name, isTest) <- headOf language marked body =
+          Unit{unitName = name, unitTest = isTest, unitFrom = from, unitHead = k, unitEnd = end} : go Nothing rest
       | indent > col = go marks rest
       | otherwise = go Nothing rest
       where
         (from, col, marked) = fromMaybe (k, indent, False) marks
+        end = k + 1 + length (takeWhile (inside indent) rest)
     inside indent line = goesOn language (lineText line) || lineIndent line > indent
     testMark body = language == Rust && matches testAttribute body
 
