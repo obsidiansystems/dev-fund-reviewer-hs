@@ -55,17 +55,20 @@ verifyRunLines sources facts input runId from to = case runOf facts runId of
 
 -- | One code check, by the id the comment gives it.
 verifyCodeCheck :: Sources -> Facts -> ClaimInput -> Text -> IO (Either Text VerifiedClaim)
-verifyCodeCheck _ facts input ident = pure $ case find ((== ident) . findingId) (factsChecks facts) of
-  Nothing -> Left ("no code check with id " <> ident)
-  Just check ->
-    Right
-      ( verified
-          input
-          (checkTrust facts check)
-          (checkStanding facts check)
-          (checkRule check <> " " <> statusWord (checkStatus check) <> ": " <> checkDetail check)
-          Nothing
-          (maybe ["code check " <> ident] (: []) (checkUrl check))
+verifyCodeCheck sources facts input ident = case find ((== ident) . findingId) (factsChecks facts) of
+  Nothing -> pure (Left ("no code check with id " <> ident))
+  Just check -> do
+    trust <- checkTrust sources facts check
+    pure
+      ( Right
+          ( verified
+              input
+              trust
+              (checkStanding facts trust check)
+              (checkRule check <> " " <> statusWord (checkStatus check) <> ": " <> checkDetail check)
+              Nothing
+              (maybe ["code check " <> ident] (: []) (checkUrl check))
+          )
       )
 
 runOf :: Facts -> Text -> Maybe RunRecord
@@ -115,8 +118,8 @@ observingRule rule =
 -- A link check observes the work only in the delivered code, on a page
 -- that only a known third party can write, or in a pull request that such
 -- a party merged.
-checkStanding :: Facts -> Check -> Standing
-checkStanding facts check = case checkStatus check of
+checkStanding :: Facts -> Trust -> Check -> Standing
+checkStanding facts trust check = case checkStatus check of
   Fail -> Failed
   Pass
     | observes && not (checkAtGuess check) && beforeReport -> Observed
@@ -124,7 +127,7 @@ checkStanding facts check = case checkStatus check of
   Unverified -> Stated
   where
     observes =
-      (observingRule (checkRule check) && checkTrust facts check == Independent)
+      (observingRule (checkRule check) && trust == Independent)
         || (checkRule check == "MS-RUN" && countedCheck check)
     beforeReport = all targetBeforeReport (checkTargets facts check)
 
@@ -157,14 +160,14 @@ countedCheck check = maybe False (\tests -> countedTests tests > 0 && testsFaile
 -- path with its home page shows only that the host is up, so that host is
 -- no third party's for a link check. A link that opened as a page on the web
 -- rests as well on the page at the address that answered after redirects.
-checkTrust :: Facts -> Check -> Trust
-checkTrust facts check
-  | checkRule check == "MS-RUN" = Harness
-  | checkRule check `elem` ["MS-DELIVERY", "MS-CLAIM", "MS-CI"] = Grantee
+checkTrust :: Sources -> Facts -> Check -> IO Trust
+checkTrust sources facts check
+  | checkRule check == "MS-RUN" = pure Harness
+  | checkRule check `elem` ["MS-DELIVERY", "MS-CLAIM", "MS-CI"] = pure Grantee
   | checkRule check == "MS-EVIDENCE"
   , not (offPage (classifyLink cited)) =
-      pageTrust linkFacts cited (fromMaybe cited (checkUrl check))
-  | otherwise = Independent
+      pageTrust sources linkFacts cited (fromMaybe cited (checkUrl check))
+  | otherwise = pure Independent
   where
     -- a link check's subject is the address the report cites
     cited = checkSubject check

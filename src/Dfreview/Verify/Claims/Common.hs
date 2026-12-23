@@ -41,8 +41,8 @@ import Dfreview.Text (lineRange)
 import Dfreview.Types.Claim (ClaimInput, Standing (..), Trust (..), VerifiedClaim (..), claimIdOf)
 import Dfreview.Types.Milestone (Context (..), Target (..), contextRepos)
 import Dfreview.Types.Sandbox (RunRecord (..))
-import Dfreview.Verify.Sources (Facts (..))
-import Dfreview.Verify.Trust (trustOfUrl)
+import Dfreview.Verify.Sources (Facts (..), Sources)
+import Dfreview.Verify.Trust (fileRef, holdsRef, trustOfUrl)
 import Dfreview.Verify.Wording (checkPhrase)
 import Dfreview.Workspace (Hit (..))
 import Text.Read (readMaybe)
@@ -137,11 +137,16 @@ oneLine = T.unwords . T.words
 -- | Whose word a cited page is, by the address cited and the one that
 -- answered after redirects. It is 'Independent' only when both are a known
 -- third party's: a redirect can lead such an address to a page the team
--- writes.
-pageTrust :: Facts -> Text -> Text -> Trust
-pageTrust facts cited answered = case trustOf cited of
-  Independent -> trustOf answered
-  trust -> trust
+-- writes. A known third party's file is its word only at a ref that GitHub
+-- shows its repository holds; at any other, or when GitHub could not be
+-- asked, it is just a page.
+pageTrust :: Sources -> Facts -> Text -> Text -> IO Trust
+pageTrust sources facts cited answered = case (trustOf cited, trustOf answered) of
+  (Independent, Independent) -> do
+    held <- maybe (pure True) (holdsRef sources) (fileRef answered)
+    pure (if held then Independent else Web)
+  (Independent, trust) -> pure trust
+  (trust, _) -> pure trust
   where
     trustOf = trustOfUrl (factsThirdParties facts) (contextRepos (factsContext facts))
 
