@@ -4,21 +4,17 @@
 module Dfreview.Agent.LoopSpec (spec) where
 
 import Control.Exception (throwIO)
-import Data.Aeson (Key, Value (..), encode, object, (.=))
+import Data.Aeson (Key, Value (..), object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.ByteString.Lazy qualified as BL
 import Data.Foldable (toList)
-import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
-import Data.Time (Day (..), UTCTime (..), addUTCTime)
 import Dfreview.Agent.Loop (runPass)
 import Dfreview.Agent.Model (Model (..))
 import Dfreview.Agent.Pass
+import Dfreview.Agent.TestModel (answer, answerWith, ask, budget, caps, said, scripted, usage)
 import Dfreview.Agent.Wire (failure)
-import Dfreview.Config.Limits (PassCaps (..))
 import Dfreview.Config.Prices (Price (..))
 import Network.HTTP.Client qualified as Client
 import Test.Hspec
@@ -191,45 +187,6 @@ spec = do
       overBudget 1.0 1.0 `shouldBe` False
       overBudget 1.01 1.0 `shouldBe` True
 
--- A scripted model -------------------------------------------------------
-
--- | A model that replays answers in order, one per turn, and the requests
--- it was sent so far, oldest first.
-scripted :: [Value] -> IO (Model, IO [Value])
-scripted answers = do
-  queue <- newIORef answers
-  seen <- newIORef []
-  let turn request = do
-        modifyIORef' seen (request :)
-        left <- readIORef queue
-        case left of
-          [] -> pure (Left "the scripted model has no more answers")
-          next : rest -> writeIORef queue rest >> pure (Right next)
-  pure
-    ( Model
-        { modelId = "claude-opus-5-5"
-        , modelPrice = Price 4 5 0.2 20
-        , modelMaxOutput = 32_000
-        , modelWindow = 1_000_000
-        , modelTurn = turn
-        }
-    , reverse <$> readIORef seen
-    )
-
--- | An answer that ended by itself, with these content blocks.
-answer :: [Value] -> Value
-answer = answerWith "end_turn" usage
-
-answerWith :: Text -> Value -> [Value] -> Value
-answerWith stop tokens content = object ["content" .= content, "stop_reason" .= stop, "usage" .= tokens]
-
-usage :: Value
-usage = object ["input_tokens" .= (10 :: Int), "output_tokens" .= (5 :: Int)]
-
--- | A tool call, as an answer holds it.
-ask :: Text -> Text -> Value
-ask ident name = object ["type" .= ("tool_use" :: Text), "id" .= ident, "name" .= name, "input" .= object []]
-
 -- What the model was sent ------------------------------------------------
 
 member :: Key -> Value -> Value
@@ -264,22 +221,12 @@ listOf = \case
   Array values -> toList values
   _ -> []
 
--- | A tool's answer as it goes back: the text of its JSON.
-said :: Value -> Text
-said = TE.decodeUtf8Lenient . BL.toStrict . encode
-
 -- State and pass ---------------------------------------------------------
 
 data TestState = TestState {testCount :: Int, testDone :: Bool}
 
 start :: TestState
 start = TestState{testCount = 0, testDone = False}
-
-budget :: Double -> Budget
-budget usd = Budget{budgetUsd = usd, budgetDeadline = addUTCTime 3600 (UTCTime (ModifiedJulianDay 66000) 0)}
-
-caps :: Int -> Int -> PassCaps
-caps turns toolCalls = PassCaps{capTurns = turns, capToolCalls = toolCalls, capInputTokens = 1_000_000, capOutputTokens = 100_000}
 
 -- | A pass with a read that counts its calls, a decision that is always
 -- refused, and a finish.

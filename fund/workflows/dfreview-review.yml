@@ -25,7 +25,8 @@
 #   start-write, publish            the App's token (environment dfreview-write); these run only the writer
 
 name: Dev Fund Reviewer (review)
-run-name: "dfreview #${{ inputs.issue }} · ${{ inputs.trigger }}"
+# Trigger.History reads this name, so its trigger is the one the start step takes.
+run-name: "dfreview #${{ inputs.issue }} · ${{ github.event.sender.login == 'github-actions[bot]' && inputs.trigger || 'manual' }}"
 
 on:
   workflow_dispatch:
@@ -81,7 +82,7 @@ jobs:
     permissions:
       contents: read
       issues: read
-      actions: read # today's runs of this workflow, for the daily limit on reviews
+      actions: read # today's runs of this workflow, for the daily limits on reviews
     outputs:
       start_sha256: ${{ steps.start.outputs.start_sha256 }}
       run: ${{ steps.start.outputs.run }}
@@ -530,7 +531,8 @@ jobs:
   publish:
     # This job also runs when an earlier job has failed. If verify did not
     # succeed, the writer posts the text that the start job prepared for a
-    # failure, which says that the run could not finish.
+    # failure, which says that the run could not finish. It posts the same
+    # text when GitHub refuses the review's comment, and then this job fails.
     needs: [start, checks, verify]
     if: ${{ always() && needs.start.outputs.run == 'true' && needs.start.outputs.mode != 'measure' && needs.checks.outputs.unchanged != 'true' }}
     runs-on: ubuntu-latest

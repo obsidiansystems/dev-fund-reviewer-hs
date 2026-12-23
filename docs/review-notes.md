@@ -50,7 +50,7 @@ None of this has run in a container. The commands are tested only as text.
 
 ## Phase A of the parity plan
 
-Everything here was written in one sitting and has only unit tests of its pure parts. Read it with the same suspicion as the first-draft code.
+Everything here was written in one sitting and has only unit tests of its pure parts, apart from LocalNet in a session, which `Sandbox.SessionSpec` runs on a stand-in for Docker. Read it with the same suspicion as the first-draft code.
 
 - **LocalNet** (`Sandbox.Localnet.Attach`, `Sandbox.Localnet.Provision`, `Sandbox.Session`). A run on LocalNet used to join LocalNet's own network. It now joins a second internal network (`10.233.N.0/24`), to which only canton, splice and nginx are connected at fixed addresses. The session creates that network before `docker compose up` and removes it after `down`, because Docker will not remove a network that containers are on. Check on a host: `docker network connect --ip` with an address outside the network's `--ip-range`; that `docker ps -q --filter label=com.docker.compose.service=…` finds exactly one container per service; the format string that reads Postgres's address; and that `forwarders.sh` starts under gVisor.
 - **The probe decides** (`Attach.probeProblem`). No run uses a LocalNet unless the probe exits 0, prints at least one `ok` line and no `FAIL` line.
@@ -62,7 +62,7 @@ Everything here was written in one sitting and has only unit tests of its pure p
 - **The model now sees the templates.** `describeTemplates` existed but nothing used it, so the model was never told which templates exist or what arguments they take. It is now part of `request_run`'s description.
 - **`build.sbt` was not among the files read** (`Sandbox.Project.wantedFiles`), so no sbt project ever got a run.
 - **A cargo flag that takes a value, given last without one,** used to be passed on without its value; it is now refused.
-- **The measurement's composition** (`Eval.Composition`, `Eval.Commands.runScore`). The summary gained `composition`. `teamIssues` is every number the ledger's `team` category excludes. A milestone counts as having a LocalNet run when `sandbox.json` holds a run on LocalNet that started and did not end unverified, and `assess.json` does not say the result was refused.
+- **The measurement's composition** (`Eval.Composition`, `Eval.Commands.runScore`). The summary gained `composition`. `teamIssues` is every number the ledger's `team` and `teamAffiliated` categories exclude. A milestone counts as having a LocalNet run when `sandbox.json` holds a run on LocalNet that started and did not end unverified, and `assess.json` does not say the result was refused.
 - **The issue under a cutoff** (`AsOf.issueAsOf`). The title is the one the first rename after the cutoff replaced. The body is read at its last revision by the cutoff, and left empty with a note when that cannot be read or when GitHub lists more than 100 revisions. The start job finds the milestone by the title the issue had then.
 - **AT-TRACE and CI runs** (`Checks.Attestations`). Each linked Actions run gives a check of its own: pass when GitHub records a delivered commit and the conclusion `success`. The first ten linked runs of a comment are read.
 - **`Sandbox.Session` was split**: the session's opening and closing stay, and one run's two phases moved to `Sandbox.Session.Run`.
@@ -204,11 +204,11 @@ The `dfreview` program no longer runs `tar`. The test host's `localnet pull` sti
 
 The three runs a day were counted for each milestone issue, and nothing limited the reviews of all issues together. The prototype had such a limit (`DFREVIEW_MAX_RUNS_PER_DAY`).
 
-The start of a review now reads GitHub's list of the review workflow's dispatched runs of the day (`Trigger.History`) and counts those dispatched before its own. At thirty (`reviewsPerDay` in `config/limits.json`) the review does not go on, and the bot comment's status line says so. Nothing is held back: the daily pass finds the report again. When the list cannot be read, the limit is taken as reached. A measurement and a run outside GitHub Actions are not counted. The start job needs `actions: read` for this, which the workflow template now gives it.
+The start of a review now reads GitHub's list of the review workflow's dispatched runs of the day (`Trigger.History`) and counts those dispatched before its own. At thirty (`reviewsPerDay` in `config/limits.json`) the review does not go on, and the bot comment's status line says so. Nothing is held back: the daily pass finds the report again. When the list cannot be read, the limit is taken as reached. A measurement and a run outside GitHub Actions are not held to it. The start job needs `actions: read` for this, which the workflow template now gives it.
 
 This is simpler than the prototype's count in two ways, both on purpose. The prototype counted only runs that went on past their start, which took one more read for each run of the day. Here every dispatched run counts, since the router dispatches only what its rules admit. And the prototype kept a run that was over the limit and dispatched it again later; here the daily pass does that, as it does for every report the bot missed.
 
-The start still does not rebuild an issue's own run count from the run history when the bot comment's state cannot be used (T4).
+From the same list the start rebuilds an issue's own run count when the bot comment's state cannot be used (T4). The prototype's run names gave the starter as well; here every run of the issue counts, unless the daily pass started it.
 
 ## The test host: its queue survives a restart, and it takes only plans of its own commit (T30)
 

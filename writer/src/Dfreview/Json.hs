@@ -8,6 +8,7 @@ module Dfreview.Json
   ( -- * Generic options
     recordOptions
   , enumOptions
+  , enumWord
 
     -- * Canonical form and digests
   , canonicalJson
@@ -36,6 +37,7 @@ import Data.Char (isUpper, toLower)
 import Data.List (intersperse, sortOn)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Vector qualified as V
 
 -- | Options for a record whose fields all start with @prefix@:
@@ -57,6 +59,13 @@ enumOptions prefix separator =
     { constructorTagModifier = separateWords separator . drop (length prefix)
     , allNullaryToStringTag = True
     }
+
+-- | The word JSON writes for a value of an enumeration: @enumWord
+-- CannotVerify@ is @"cannot_verify"@. Any other value gives its JSON text.
+enumWord :: ToJSON a => a -> Text
+enumWord value = case toJSON value of
+  String word -> word
+  other -> TE.decodeUtf8Lenient (canonicalJson other)
 
 lowerFirst :: String -> String
 lowerFirst [] = []

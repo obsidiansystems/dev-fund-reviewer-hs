@@ -14,9 +14,20 @@ spec = describe "Dfreview.Eval.Ledger" $ do
       Right l -> do
         -- computed from eval/exclusions.json: the union of categories'
         -- issues, entries' issue/issues and grants' issues
-        Set.size (excluded l) `shouldBe` 318
+        Set.size (excluded l) `shouldBe` 321
         Map.member "team" (ledgerCategories l) `shouldBe` True
         Map.member "outOfScope" (ledgerCategories l) `shouldBe` True
+
+  it "counts as the teams' own a milestone of their grants, and one a team member is named on" $ do
+    ledger <- readLedger "eval/exclusions.json"
+    -- 468 is in a grant of the teams and not in teamAffiliated, 874 the
+    -- other way round; 554 was used, but is no team's
+    fmap (\l -> map (`Set.member` teamIssues l) [468, 874, 554]) ledger `shouldBe` Right [True, True, False]
+
+  it "takes this grant's own milestones from the entry of pull request 912" $ do
+    ledger <- readLedger "eval/exclusions.json"
+    -- the issues of Milestones 1 to 3, which the Fund's staff opened on 2026-12-01
+    fmap ownGrantIssues ledger `shouldBe` Right (Set.fromList [1141, 1142, 1143])
 
   it "reads an issue only from the fields that exclude" $ do
     let entry =
