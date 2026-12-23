@@ -13,7 +13,7 @@ module Dfreview.Write.Main
   ) where
 
 import Control.Exception (SomeException, displayException, throwIO, try)
-import Control.Monad (unless, when)
+import Control.Monad (mfilter, unless, when)
 import Data.Aeson (FromJSON)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
@@ -207,12 +207,6 @@ publishFinal gh config bot start dir digests record = do
       case ccToWrite of
         Nothing -> pure ()
         Just cc -> checkOrFail "the cc comment" (checkCc (finalAllowTags final) cc)
-      case finalBoard final of
-        Nothing -> pure ()
-        Just _ -> do
-          token <- lookupEnv "DFREVIEW_BOARD_TOKEN"
-          when (maybe True null token) $
-            fail "the run asks for a Status, and DFREVIEW_BOARD_TOKEN was not given; nothing was written"
       target <- resolveBotComment gh bot (finalIssue final) (commentWriteId (finalComment final))
       stillOurs (finalIssue final) start target
       answer <- tryComment gh (finalIssue final) (finalComment final){commentWriteId = commentId <$> target} reviewWrite
@@ -262,11 +256,13 @@ publishRefused err writeFailure = do
   fail (T.unpack (T.intercalate "; " (("the review's comment was refused: " <> describeError err) : instead)))
 
 -- | The board write, with its own token. What it answered is recorded in words.
+-- It comes last: without that token a run that asks for a Status stops here,
+-- with its review on the issue.
 writeBoard :: GitHub -> BoardConfig -> FinalArtifact -> IO Text
 writeBoard gh config final = case finalBoard final of
   Nothing -> pure "The run leaves the Status as it is."
   Just wanted -> do
-    token <- lookupEnv "DFREVIEW_BOARD_TOKEN"
+    token <- mfilter (not . null) <$> lookupEnv "DFREVIEW_BOARD_TOKEN"
     case token of
       Nothing -> fail "the run asks for a Status, and DFREVIEW_BOARD_TOKEN was not given"
       Just value -> do

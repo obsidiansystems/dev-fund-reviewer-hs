@@ -164,10 +164,11 @@ spec = do
       published gh measuring{startOnFailure = startOnFailure start} Nothing `shouldWriteNothing` "start.json's onFailure is of a measurement"
       requests calls `shouldReturn` []
 
-    it "writes nothing at all when the run asks for a Status and no board token was given" $ do
-      (gh, calls) <- answering afterRun6
-      publishedStatus "" gh final `shouldWriteNothing` "DFREVIEW_BOARD_TOKEN was not given; nothing was written"
-      requests calls `shouldReturn` []
+    it "writes everything but the Status when the run asks for one and no board token was given, and then stops with an error" $ do
+      (gh, _) <- answering afterRun6
+      record <- publishedStatus "" gh final
+      publishWrites record `shouldBe` [reviewEdited, ccPosted, rocket]
+      record `shouldSatisfy` stoppedWith "the run asks for a Status, and DFREVIEW_BOARD_TOKEN was not given"
 
     it "sets the Status with the board's own token once the review is written, and says so in publish.json" $ do
       (gh, calls) <- answeringAfter (onFundBoard [])
