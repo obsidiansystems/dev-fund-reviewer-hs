@@ -18,7 +18,7 @@ import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, fileUrl, reportTe
 import Dfreview.Checks.Paths (containerFile, isCodePath, isReadme, testPath)
 import Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, skippingTests, testsVerdict)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
+import Dfreview.Markdown (codeSpans, tableRowLines, tables)
 import Dfreview.Regex (Regex, allCaptures, literal, matches, regex, regexI)
 import Dfreview.Text (firstWithin, linesOf, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), Status (..), foldedDetail)
@@ -86,7 +86,7 @@ exportRe = regex "(?:^|[\\s;(])export((?:\\s+[A-Z][A-Z0-9_]*[A-Z0-9](?![\\w=]))+
 spanNames :: Text -> [Text]
 spanNames text = [name | (line, name) <- codeSpans text, line `notElem` rowLines, matches settingShape name || name `elem` listed]
   where
-    rowLines = concat [tableLine table : map rowLine (tableRows table) | table <- tables text]
+    rowLines = concatMap tableRowLines (tables text)
     listed = concat (allCaptures listedWord text)
 
 -- | A name shaped as a setting is, as a pattern.

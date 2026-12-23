@@ -21,7 +21,7 @@ import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (sharedNetworks)
 import Dfreview.Evidence.Signals.Conditions (condition)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Markdown (Heading (..), Link (..), Outline (..), Row (..), Table (..), codeSpans, links, outline, ownText)
+import Dfreview.Markdown (Heading (..), Link (..), Outline (..), codeSpans, links, outline, ownText, tableRowLines)
 import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI, replaceAll)
 import Dfreview.Text (lineRange, sentenceList)
 import Dfreview.Types.Milestone (ReportComment (..))
@@ -64,7 +64,7 @@ tiedParts comment = go "" "" (zip [1 ..] (T.lines comment))
     -- the first lines of a list item, a heading, a code block and each
     -- row of a table, so that no row ties another
     starts = Map.keysSet headings <> Map.keysSet codeBlocks <> Set.fromList (outlineItemLines shape <> rowLines)
-    rowLines = concat [tableLine table : map rowLine (tableRows table) | table <- outlineTables shape]
+    rowLines = concatMap tableRowLines (outlineTables shape)
     -- a line that ends a paragraph: a blank one, or the first of a block
     ends (n, line) = T.null (T.strip line) || n `Set.member` starts
     go _ _ [] = []
