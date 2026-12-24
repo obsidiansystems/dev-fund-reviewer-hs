@@ -5,34 +5,39 @@
 -- The rule for the status is this. A run fails when the log shows that the
 -- delivered code itself is at fault: its tests failed, or it did not
 -- compile. A run is unverified when the test environment is at fault or
--- the cause cannot be told: a download that failed, a time limit, a tool
--- or a toolchain version the image lacks. What the review could not run is
--- never held against the delivery.
+-- the cause cannot be told: a download that failed, a time or a memory
+-- limit, a tool or a toolchain version the image lacks. What the review
+-- could not run is never held against the delivery.
 module Dfreview.Sandbox.Output
   ( PhaseOutcome (..)
   , failLine
   , dockerError
-  , compileError
-  , toolchainTooOld
-  , buildExit
+  , cleanExit
   , classify
-  , startFailures
   , notStarted
   ) where
 
-import Data.Char (digitToInt, isSpace)
+import Control.Applicative ((<|>))
+import Control.Monad (guard)
+import Data.Char (isSpace)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (Regex, captures, matches, regex)
-import Dfreview.Sandbox.Output.Counts (testCounts)
+import Dfreview.Regex (Regex, captures, matches, regex, regexI)
+import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, testCounts)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
+import Text.Read (readMaybe)
 
 -- | What one phase's container ended with.
 data PhaseOutcome = PhaseOutcome
   { phaseExit :: Maybe Int
   , phaseTimedOut :: Bool
+  , phaseOomKilled :: Bool
+  -- ^ Whether a process of the container was killed when it had used all
+  -- its memory, as docker says: the log is the delivery's own and can say
+  -- anything. Docker is not asked after a phase that ended well or reached
+  -- its time limit.
   , phaseLog :: Text
   , phaseRefused :: [Text]
   -- ^ Hosts the proxy refused, which the fetch phase names.
@@ -48,9 +53,9 @@ noise line =
     || T.isInfixOf "'docker run --help'" line
     || T.all isSpace line
 
--- | A failed log's 'errorLine', at most its first 200 characters.
+-- | A failed log's 'errorLine', as a run's reason quotes it.
 failLine :: Text -> Text
-failLine = T.take 200 . errorLine
+failLine = quoted . errorLine
 
 -- | Docker's error in what one of its commands printed, and of a long one
 -- its end, which names the cause.
@@ -82,52 +87,71 @@ errorLine logText = chosen
 -- | The first line where a compiler rejects the project's own source:
 -- Rust, TypeScript, Java, Kotlin, Scala, Go, Daml and Python.
 compileError :: Text -> Maybe Text
-compileError logText = find (\line -> any (`matches` line) patterns) (filter (not . noise) (linesOf logText))
+compileError logText = firstError (jvmErrors <> patterns) (filter (not . noise) (linesOf logText))
   where
     patterns =
       [ regex "\\berror\\[E\\d+\\]"
       , regex "\\berror: could not compile\\b"
       , regex "\\berror TS\\d+\\b"
-      , regex "\\.(?:java|kt|scala):\\[\\d+,\\d+\\] "
-      , regex "\\.(?:java|kt|scala):\\d+:(?: error:|\\d+:? )"
       , regex "^\\S+\\.go:\\d+:\\d+: "
       , regex "^\\s*Severity:\\s+DsError\\b"
       , regex "^\\s*(?:SyntaxError|IndentationError): "
       ]
 
+-- | The lines in which the compilers of Java, Kotlin and Scala reject a
+-- source file, as Maven, Gradle and sbt print them. Maven's checkstyle
+-- plugin names a place in both forms too, but puts the rule's group in
+-- round brackets after it, or the rule's name in square ones at the end.
+jvmErrors :: [Regex]
+jvmErrors =
+  [ regex "\\.(?:java|kt|scala):\\[\\d+,\\d+\\] (?!\\([a-z]+\\) )"
+  , regex "\\.(?:java|kt|scala):\\d+:(?: error:|\\d+:? )(?!.* \\[\\w+\\]$)"
+  ]
+
 -- | A line that says the project needs a newer compiler or runtime than
 -- the test environment's image has. The errors that follow are then the
 -- image's shortfall, not the delivery's.
 toolchainTooOld :: Text -> Maybe Text
-toolchainTooOld logText = find (\line -> any (`matches` line) patterns) (linesOf logText)
+toolchainTooOld logText = firstError patterns (linesOf logText)
   where
     patterns =
       [ regex "requires rustc \\d|rustc [\\d.]+ is not supported"
-      , regex "invalid (?:source|target) release|Unsupported class file major version|release version \\d+ not supported"
+      , regex "invalid (?:source|target) release|Unsupported class file major version|class file has wrong version \\d|release version \\d+ not supported"
       , regex "go\\.mod requires go >= |requires go1\\.\\d+"
       , regex "The engine \"node\" is incompatible|Unsupported engine"
       , regex "(?i)sdk version \\S+ is not installed"
       ]
 
+-- | The first of some lines that one of the patterns matches and that no
+-- build tool printed as a warning.
+firstError :: [Regex] -> [Text] -> Maybe Text
+firstError patterns = find (\line -> not (warning line) && any (`matches` line) patterns)
+
+-- | A line a build tool prints as a warning: Maven's, sbt's, Kotlin's,
+-- npm's or pnpm's. It can name a line of a file as an error does, or an
+-- engine a package asks for, but the build went on after it.
+warning :: Text -> Bool
+warning = matches (regexI "^\\s*(?:\\[?warn(?:ing)?[\\]: ]|npm warn |w: )")
+
 -- | The exit code of a project's build step, when the planned command
 -- printed it between the build and the tests (see
 -- "Dfreview.Sandbox.Plan.Node"). The tests run whatever the build did, so
--- the command's own exit code does not show a failed build.
+-- the command's own exit code does not show a failed build. The log is read
+-- as the container wrote it: 'clean' would take the words' first bracket for
+-- the end of a colour code that the build left unfinished.
 buildExit :: Text -> Maybe Int
-buildExit logText = case reverse [code | Just [code] <- map (captures buildExitLine) (linesOf logText)] of
-  code : _ -> Just (number code)
+buildExit logText = case reverse [code | Just [code] <- map (captures buildDoneLine) (linesOf logText)] of
+  code : _ -> readMaybe (T.unpack code)
   [] -> Nothing
 
--- | The line that gives the build's exit code, in ASCII digits, the only
--- ones 'number' can read.
-buildExitLine :: Regex
-buildExitLine = regex "^\\[dfreview\\] build exited ([0-9]+)\\s*$"
+-- | Whether a phase ended well: its command exited 0, and so did the
+-- project's build step, when it had one.
+cleanExit :: Maybe Int -> Text -> Bool
+cleanExit exit logText = exit == Just 0 && not (buildFailed logText)
 
--- | The number that a run of digits names, as the build's exit code.
-number :: Text -> Int
-number t = T.foldl' step 0 t
-  where
-    step total digit = total * 10 + digitToInt digit
+-- | Whether the log says that the project's build step did not exit 0.
+buildFailed :: Text -> Bool
+buildFailed logText = maybe False (/= 0) (buildExit logText)
 
 -- | The status of one run, from its two phases, and one sentence that
 -- says why. The module's header states the rule.
@@ -143,29 +167,21 @@ classify fetch test = case test of
     -- way did not stop it
     | phaseExit fetch == Just 0 && not (phaseTimedOut fetch) ->
         (Pass, "the dependencies were downloaded; the project has no build or test command that the review runs")
-    | otherwise -> unverifiedOf fetch "its dependencies could not be fetched"
+    | otherwise -> fetchFailed fetch
   Just outcome
-    | phaseTimedOut outcome -> (Unverified, "the run reached its time limit before it ended")
-    | phaseExit outcome == Just 127 -> (Unverified, "the test environment's image does not have a tool the run needs")
-    | oomKilled outcome -> (Unverified, "the run was stopped when it used all the memory one container has")
-    | failedTests > 0 -> (Fail, "the project's own tests failed: " <> failLine logText)
-    | Just line <- toolchainTooOld logText
-    , not cleanExit ->
-        (Unverified, "the project needs a newer toolchain than the test environment has: " <> T.take 200 (T.strip line))
-    | Just line <- compileError logText
-    , not cleanExit ->
-        (Fail, "the delivered code did not compile: " <> T.take 200 (T.strip line))
-    | cleanExit -> passed
+    | Just result <- timeOrTool "the run" outcome -> result
+    | failedTests > 0 -> (Fail, "the project's own tests failed: " <> failLine logText <> memoryKill)
+    | cleanExit (phaseExit outcome) (phaseLog outcome) -> passed
+    | Just result <- memoryOrCompiler "the run" compileError outcome -> result
     | phaseExit outcome == Just 0 ->
         (Unverified, "the project's build step did not end cleanly, for a reason the log does not show: " <> failLine logText)
     | otherwise ->
         (Unverified, "the run's command did not end cleanly, for a reason the log does not show: " <> failLine logText)
     where
-      logText = phaseLog outcome
+      logText = shownLog outcome
       counts = testCounts logText
       failedTests = maybe 0 testsFailed counts
-      -- the command ended with 0, and so did its build step when it had one
-      cleanExit = phaseExit outcome == Just 0 && maybe True (== 0) (buildExit logText)
+      memoryKill = if phaseOomKilled outcome then "; docker killed a process of the run for its memory" else ""
       passed = case counts of
         Just c ->
           ( Pass
@@ -197,29 +213,67 @@ notStarted
   -> Text
   -- ^ What the docker command printed.
   -> Maybe Text
-notStarted exit startedAt logText
-  | maybe (exit == Just 125) (T.isPrefixOf "0001-01-01") startedAt = Just ("docker could not start its container: " <> dockerError logText)
+notStarted exit startedAt logText = do
+  code <- exit
+  guard (code `elem` startFailures && maybe (code == 125) (T.isPrefixOf "0001-01-01") startedAt)
+  pure ("docker could not start its container: " <> dockerError logText)
+
+-- | The words of a fetch that failed: what the run could not do, or that
+-- the delivered code did not compile, since Maven, Gradle and sbt compile
+-- it while they fetch, and only once they have what it needs: a host the
+-- proxy refused does not excuse a compiler's error, though the words name
+-- it too. No other plan compiles the delivered code there, so no other
+-- compiler's error is read.
+fetchFailed :: PhaseOutcome -> (Status, Text)
+fetchFailed fetch
+  | Just (status, cause) <- stopped =
+      (status, cause <> maybe "" ("; the proxy refused " <>) hosts)
+  | Just names <- hosts =
+      (Unverified, "the fetch needed " <> names <> ", which is not an approved package source")
+  | otherwise =
+      (Unverified, "the fetch failed, so its dependencies could not be fetched: " <> failLine (shownLog fetch))
+  where
+    -- what stopped the fetch, when it was more than a failed download
+    stopped = timeOrTool "the fetch" fetch <|> memoryOrCompiler "the fetch" (firstError jvmErrors . linesOf) fetch
+    -- the hosts the proxy refused, if it refused any
+    hosts = case phaseRefused fetch of
+      [] -> Nothing
+      names -> Just (T.intercalate ", " names)
+
+-- | The result of a phase that ended before its command could do its work,
+-- at its time limit or without a tool it needs. The words call the phase by
+-- the given name.
+timeOrTool :: Text -> PhaseOutcome -> Maybe (Status, Text)
+timeOrTool phase outcome
+  | phaseTimedOut outcome =
+      Just (Unverified, phase <> " reached its time limit before it ended")
+  | phaseExit outcome == Just 127 =
+      Just (Unverified, "the test environment's image does not have a tool " <> phase <> " needs")
   | otherwise = Nothing
 
--- | Whether the container was killed for its memory, which its log or its
--- exit shows.
-oomKilled :: PhaseOutcome -> Bool
-oomKilled outcome =
-  phaseExit outcome `elem` [Just 137, Just 134]
-    || matches (regex "(?i)out of memory|oom-kill|killed process") (phaseLog outcome)
+-- | The result of a phase that failed for its memory, for a toolchain older
+-- than the project needs, or for delivered code that does not compile, by
+-- the line of the compiler's error that the given function finds in the log.
+memoryOrCompiler :: Text -> (Text -> Maybe Text) -> PhaseOutcome -> Maybe (Status, Text)
+memoryOrCompiler phase compilerError outcome
+  | phaseOomKilled outcome =
+      Just (Unverified, phase <> " was stopped when it used all the memory one container has")
+  | Just line <- toolchainTooOld logText =
+      Just (Unverified, "the project needs a newer toolchain than the test environment has: " <> quoted line)
+  | Just line <- compilerError logText =
+      Just (Fail, "the delivered code did not compile: " <> quoted line)
+  | otherwise = Nothing
+  where
+    logText = shownLog outcome
 
--- | The words of a fetch that failed: what the run could not do, never a
--- finding against the delivery.
-unverifiedOf :: PhaseOutcome -> Text -> (Status, Text)
-unverifiedOf fetch why
-  | phaseTimedOut fetch = (Unverified, "the fetch of the dependencies reached its time limit")
-  | not (null (phaseRefused fetch)) =
-      ( Unverified
-      , "the fetch needed "
-          <> T.intercalate ", " (phaseRefused fetch)
-          <> ", which is not an approved package source"
-      )
-  | phaseExit fetch == Just 127 =
-      (Unverified, "the test environment's image does not have a tool the fetch needs")
-  | oomKilled fetch = (Unverified, "the fetch was stopped when it used all the memory one container has")
-  | otherwise = (Unverified, "the fetch failed, so " <> why <> ": " <> failLine (phaseLog fetch))
+-- | A phase's log without the codes that colour it, as its tests are
+-- counted: a code hides a compiler's error or a tool's warning, and the cut
+-- of a quoted line could leave one without its end before the words that
+-- follow.
+shownLog :: PhaseOutcome -> Text
+shownLog = clean . phaseLog
+
+-- | A line of a log as a run's reason quotes it: without the blanks around
+-- it, and at most its first 200 characters.
+quoted :: Text -> Text
+quoted = T.take 200 . T.strip

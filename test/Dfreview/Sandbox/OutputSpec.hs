@@ -4,6 +4,7 @@ module Dfreview.Sandbox.OutputSpec (spec) where
 
 import Data.Foldable (forM_)
 import Data.Maybe (isJust)
+import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
@@ -61,45 +62,87 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     failLine (T.unlines ["[dfreview] setup done", "npm ERR! Test failed. See above.", "exit 1"])
       `shouldSatisfy` T.isInfixOf "Test failed"
 
-  it "never reads a failed fetch as a finding, and names the hosts the proxy refused" $ do
-    let refused = PhaseOutcome{phaseExit = Just 1, phaseTimedOut = False, phaseLog = "", phaseRefused = ["registry.example.com"]}
+  it "does not blame the delivery for a fetch the proxy refused, and names the hosts it refused" $ do
+    let refused = (phase 1 ""){phaseRefused = ["registry.example.com"]}
     classify refused Nothing
       `shouldBe` ( Unverified
                  , "the fetch needed registry.example.com, which is not an approved package source"
                  )
 
+  it "fails when the delivered code does not compile while a JVM build fetches, and names the hosts the proxy refused" $ do
+    let compiled = phase 1 "[INFO] --- compiler:3.13.0:compile (default-compile) @ app ---\n[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol\n[INFO] BUILD FAILURE"
+    classify compiled Nothing
+      `shouldBe` (Fail, "the delivered code did not compile: [ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol")
+    classify compiled{phaseRefused = ["telemetry.example.com", "stats.example.com"]} Nothing
+      `shouldBe` (Fail, "the delivered code did not compile: [ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol; the proxy refused telemetry.example.com, stats.example.com")
+    forM_ ["e: file:///w/src/src/main/kotlin/App.kt:12:5 Unresolved reference 'ledger'.", "[error] /w/src/src/main/scala/App.scala:3:8: not found: object ledger"] $ \line ->
+      classify compiled{phaseLog = line} Nothing `shouldBe` (Fail, "the delivered code did not compile: " <> line)
+
+  it "does not blame the delivery for a toolchain the image lacks while a JVM build fetches" $ do
+    let tooOld = phase 1 "[error] Unsupported class file major version 69\n[error] /w/src/src/main/scala/App.scala:3:8: not found: object ledger"
+        (status, why) = classify tooOld Nothing
+    status `shouldBe` Unverified
+    why `shouldSatisfy` T.isInfixOf "newer toolchain"
+    classify tooOld{phaseRefused = ["repo.example.com"]} Nothing
+      `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: [error] Unsupported class file major version 69; the proxy refused repo.example.com")
+    classify tooOld{phaseLog = "[error] Unsupported class file major version 69", phaseRefused = ["repo.example.com"]} Nothing
+      `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: [error] Unsupported class file major version 69; the proxy refused repo.example.com")
+    classify tooOld{phaseLog = "[ERROR] /w/src/src/main/java/App.java:[3,16] cannot access com.acme.Ledger\n  bad class file: /w/home/.m2/repository/com/acme/ledger/1.0/ledger-1.0.jar(com/acme/Ledger.class)\n    class file has wrong version 65.0, should be 61.0"} Nothing
+      `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: class file has wrong version 65.0, should be 61.0")
+
+  it "does not blame the delivery for a fetch that reached its time limit, lacked a tool or was killed for its memory, though a compiler rejected the code before that" $ do
+    let compiled = (phase 1 "[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol"){phaseRefused = ["telemetry.example.com"]}
+    classify compiled{phaseExit = Nothing, phaseTimedOut = True} Nothing
+      `shouldBe` (Unverified, "the fetch reached its time limit before it ended; the proxy refused telemetry.example.com")
+    classify compiled{phaseExit = Just 127} Nothing
+      `shouldBe` (Unverified, "the test environment's image does not have a tool the fetch needs; the proxy refused telemetry.example.com")
+    classify compiled{phaseExit = Just 137, phaseOomKilled = True} Nothing
+      `shouldBe` (Unverified, "the fetch was stopped when it used all the memory one container has; the proxy refused telemetry.example.com")
+
+  it "does not take a build tool's warning or a finding of Maven's checkstyle plugin for why a fetch failed" $ do
+    let fetched logText = classify (phase 1 logText) Nothing
+        afterWarning warned failure = fetched (warned <> "\n" <> failure) `shouldBe` (Unverified, "the fetch failed, so its dependencies could not be fetched: " <> T.strip failure)
+    afterWarning "w: file:///w/src/src/main/kotlin/App.kt:12:5 Variable 'x' is never used" "> Could not GET 'https://repo.maven.apache.org/maven2/a/b/1.0/b-1.0.pom'. Received status code 502 from server: Bad Gateway"
+    afterWarning "[WARNING] /w/src/a/src/main/java/App.java:[12,5] unchecked cast" "[ERROR] Failed to execute goal on project b: Could not resolve dependencies for project com.acme:b:jar:1.0"
+    afterWarning "[warn] /w/src/src/main/scala/App.scala:3:8: Unused import" "[error] (update) sbt.librarymanagement.ResolveException: Error downloading com.acme:b_2.13:1.0"
+    afterWarning "npm warn EBADENGINE Unsupported engine {" "npm error 502 Bad Gateway - GET https://registry.npmjs.org/left-pad"
+    afterWarning " WARN  Unsupported engine: wanted: {\"node\":\">=22\"} (current: {\"node\":\"v20.18.1\",\"pnpm\":\"9.15.0\"})" " ERR_PNPM_FETCH_502  GET https://registry.npmjs.org/left-pad: Bad Gateway - 502"
+    forM_ checkstyleFindings $ \finding -> afterWarning finding checkstyleViolation
+    fetched "warnings/App.java:3: error: cannot find symbol"
+      `shouldBe` (Fail, "the delivered code did not compile: warnings/App.java:3: error: cannot find symbol")
+
+  it "does not take an error of npm's own work for the delivered code's while it fetches, such as a dependency from git that does not compile" $ do
+    let fetched logText = fst (classify (phase 1 logText) Nothing)
+    fetched "npm error code 2\nnpm error path /w/home/.npm/_cacache/tmp/git-cloneAbCdEf\nnpm error command failed\nnpm error command sh -c tsc\nnpm error src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'." `shouldBe` Unverified
+    fetched "SyntaxError: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON\n    at JSON.parse (<anonymous>)" `shouldBe` Unverified
+
   it "passes a fetch that ended well although a host was refused on the way" $ do
-    let fetched = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "", phaseRefused = ["telemetry.example.com"]}
+    let fetched = (phase 0 ""){phaseRefused = ["telemetry.example.com"]}
     fst (classify fetched Nothing) `shouldBe` Pass
 
   it "passes a run whose tests passed" $ do
-    let fetch = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
-        test = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "test result: ok. 3 passed; 0 failed; 0 ignored", phaseRefused = []}
+    let fetch = phase 0 "ok"
+        test = phase 0 "test result: ok. 3 passed; 0 failed; 0 ignored"
     classify fetch (Just test)
       `shouldBe` ( Pass
                  , "the project's own tests passed: 3 passed, 0 of them printed that they skipped their work"
                  )
 
   it "fails a run whose tests failed, quoting the failure" $ do
-    let fetch = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
-        test =
-          PhaseOutcome
-            { phaseExit = Just 1
-            , phaseTimedOut = False
-            , phaseLog = "test result: FAILED. 2 passed; 1 failed; 0 ignored\nerrors: the delivery is wrong"
-            , phaseRefused = []
-            }
+    let fetch = phase 0 "ok"
+        test = phase 1 "test result: FAILED. 2 passed; 1 failed; 0 ignored\nerrors: the delivery is wrong"
     classify fetch (Just test)
       `shouldBe` (Fail, "the project's own tests failed: errors: the delivery is wrong")
 
   it "cannot verify a run that reached its time limit" $ do
-    let fetch = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
-        test = PhaseOutcome{phaseExit = Nothing, phaseTimedOut = True, phaseLog = "still running", phaseRefused = []}
+    let fetch = phase 0 "ok"
+        test = (phase 0 "still running"){phaseExit = Nothing, phaseTimedOut = True}
     classify fetch (Just test) `shouldBe` (Unverified, "the run reached its time limit before it ended")
 
   describe "a run that did not end cleanly" $ do
-    let fetched = PhaseOutcome{phaseExit = Just 0, phaseTimedOut = False, phaseLog = "ok", phaseRefused = []}
-        ended code logText = classify fetched (Just PhaseOutcome{phaseExit = Just code, phaseTimedOut = False, phaseLog = logText, phaseRefused = []})
+    let fetched = phase 0 "ok"
+        ended code logText = classify fetched (Just (phase code logText))
+        killed code logText = classify fetched (Just (phase code logText){phaseOomKilled = True})
 
     it "fails when the delivered code does not compile" $ do
       ended 101 "   Compiling demo v0.1.0\nerror[E0425]: cannot find value `x` in this scope\nerror: could not compile `demo`"
@@ -113,6 +156,9 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 0 "src/a.ts(1,1): error TS1005: ';' expected.\n[dfreview] build exited 2\n# pass 3\n# fail 0"
         `shouldBe` (Fail, "the delivered code did not compile: src/a.ts(1,1): error TS1005: ';' expected.")
 
+    it "fails when a Node build fails, also when its last line has no line end" $
+      fst (ended 0 "src/a.ts(1,1): error TS1005: ';' expected.[dfreview] build exited 2\n# pass 3\n# fail 0") `shouldBe` Fail
+
     it "passes a run whose log has a digit outside ASCII after build exited" $
       fst (ended 0 "[dfreview] build exited \1634\ntest result: ok. 2 passed; 0 failed; 0 ignored") `shouldBe` Pass
 
@@ -121,11 +167,61 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       status `shouldBe` Unverified
       why `shouldSatisfy` T.isInfixOf "newer toolchain"
 
+    it "does not take a build tool's warning for a compiler's error or for a toolchain the image lacks" $ do
+      ended 1 "w: file:///w/src/src/main/kotlin/App.kt:12:5 Variable 'x' is never used\nthe job ended with status 1"
+        `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: the job ended with status 1")
+      ended 2 "npm warn EBADENGINE Unsupported engine {\nsrc/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'."
+        `shouldBe` (Fail, "the delivered code did not compile: src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.")
+
+    it "does not take a finding of Maven's checkstyle plugin for a compiler's error" $
+      forM_ checkstyleFindings $ \finding ->
+        ended 1 (finding <> "\n" <> checkstyleViolation)
+          `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: " <> checkstyleViolation)
+
+    it "reads a log without the codes that colour it, for a compiler's error, for a build tool's warning and for the line it quotes" $ do
+      let failure = "error " <> T.replicate 192 "x"
+      ended 2 "\ESC[96msrc/client.ts\ESC[0m:\ESC[93m12\ESC[0m:\ESC[93m5\ESC[0m - \ESC[91merror\ESC[0m\ESC[90m TS2322: \ESC[0mType 'string' is not assignable to type 'number'."
+        `shouldBe` (Fail, "the delivered code did not compile: src/client.ts:12:5 - error TS2322: Type 'string' is not assignable to type 'number'.")
+      classify fetched{phaseExit = Just 1, phaseLog = "[\ESC[1;33mWARNING\ESC[m] /w/src/src/main/java/App.java:[12,5] unchecked cast\n[\ESC[1;31mERROR\ESC[m] Could not resolve dependencies for project com.acme:b:jar:1.0"} Nothing
+        `shouldBe` (Unverified, "the fetch failed, so its dependencies could not be fetched: [ERROR] Could not resolve dependencies for project com.acme:b:jar:1.0")
+      -- the cut at 200 characters would fall inside the code
+      killed 1 (failure <> "\ESC[31m!\nTests:       1 failed, 1 total")
+        `shouldBe` (Fail, "the project's own tests failed: " <> failure <> "!; docker killed a process of the run for its memory")
+
     it "does not blame the delivery when the log shows no cause" $
       fst (ended 1 "connecting to localhost:5012\nconnection refused") `shouldBe` Unverified
 
+    it "says that the build step failed when a Node build shows no cause, though the tests then passed" $
+      ended 0 "Build failed: no space left on device\n[dfreview] build exited 1\n# pass 3\n# fail 0"
+        `shouldBe` (Unverified, "the project's build step did not end cleanly, for a reason the log does not show: Build failed: no space left on device")
+
+    it "passes a run whose tests passed after a Node build that ended with 0, though it printed a compiler's error" $
+      fst (ended 0 "src/a.ts(1,1): error TS1005: ';' expected.\n[dfreview] build exited 0\n# pass 3\n# fail 0") `shouldBe` Pass
+
     it "passes a run that printed a compiler's warning-like line but ended cleanly" $
       fst (ended 0 "note: error[E0425] is explained in the docs\ntest result: ok. 2 passed; 0 failed; 0 ignored") `shouldBe` Pass
+
+    it "fails a suite whose tests failed, whatever then became of its memory" $ do
+      fst (ended 134 "Tests:       3 failed, 5 passed, 8 total\nFATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory") `shouldBe` Fail
+      killed 137 "assertion failed: tries == 2\ntest result: FAILED. 4 passed; 1 failed; 0 ignored"
+        `shouldBe` (Fail, "the project's own tests failed: assertion failed: tries == 2; docker killed a process of the run for its memory")
+
+    it "does not blame the delivery for a run that reached its time limit or lacked a tool, though a test had failed before that" $ do
+      let counted = "test result: FAILED. 4 passed; 1 failed; 0 ignored"
+      classify fetched (Just fetched{phaseExit = Just 124, phaseTimedOut = True, phaseLog = counted})
+        `shouldBe` (Unverified, "the run reached its time limit before it ended")
+      ended 127 counted
+        `shouldBe` (Unverified, "the test environment's image does not have a tool the run needs")
+
+    it "passes a run that ended well, though docker reports a memory kill in it" $
+      fst (killed 0 "test result: ok. 3 passed; 0 failed; 0 ignored") `shouldBe` Pass
+
+    it "takes a memory kill from docker's report, not from the exit code or the log" $ do
+      fst (ended 0 "allocator: out of memory, as the test expects\ntest result: ok. 3 passed; 0 failed; 0 ignored") `shouldBe` Pass
+      killed 137 "Killed" `shouldBe` (Unverified, "the run was stopped when it used all the memory one container has")
+      killed 101 "error: could not compile `demo` (lib)" `shouldBe` (Unverified, "the run was stopped when it used all the memory one container has")
+      ended 137 "Killed" `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: Killed")
+      ended 134 "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory" `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory")
 
   describe "a container docker did not start" $ do
     let refusal = "Unable to find image 'sha256:0123' locally\ndocker: Error response from daemon: pull access denied for sha256, repository does not exist.\nSee 'docker run --help'.\n"
@@ -154,6 +250,27 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       forM_ [125, 126, 127] $ \exit ->
         notStarted (Just exit) (Just "2026-12-12T17:13:15.512Z") "sh: exit" `shouldBe` Nothing
 
+    it "gives no reason when docker exited 124 at the time limit or could not be run, though its start time is the year 1" $
+      forM_ [Just 124, Nothing] $ \exit ->
+        notStarted exit (Just "0001-01-01T00:00:00Z") refusal `shouldBe` Nothing
+
     it "ran when docker exited with another code than 125 and gave no start time" $
       forM_ [1, 126, 127] $ \exit ->
         notStarted (Just exit) Nothing "sh: exit" `shouldBe` Nothing
+
+-- | Two findings of Maven's checkstyle plugin, which name a place in the
+-- two forms that a Java compiler does too.
+checkstyleFindings :: [Text]
+checkstyleFindings =
+  [ "[ERROR] src/main/java/App.java:[12,5] (javadoc) MissingJavadocMethod: Missing a Javadoc comment."
+  , "[ERROR] /w/src/src/main/java/App.java:4:23: Name 'Twice' must match pattern '^[a-z][a-zA-Z0-9]*$'. [MethodName]"
+  ]
+
+-- | The error that Maven ends with after findings of that plugin.
+checkstyleViolation :: Text
+checkstyleViolation = "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check (validate) on project app: You have 1 Checkstyle violation."
+
+-- | A phase that ended by itself with this exit and this log, within its
+-- time and its memory, and that asked for no host the proxy refused.
+phase :: Int -> Text -> PhaseOutcome
+phase code logText = PhaseOutcome{phaseExit = Just code, phaseTimedOut = False, phaseOomKilled = False, phaseLog = logText, phaseRefused = []}

@@ -228,7 +228,7 @@ The reader was replaced by a port of the prototype's rules, and now agrees on al
 
 Three things a reviewer should know:
 
-- **The counts are what the log says.** A project writes its own log and can print any summary line. In both programs the counts are shown beside a run's result and never decide it; the run's exit status does.
+- **The counts are what the log says.** A project writes its own log and can print any summary line. A count never makes a run pass; the run's exit status decides that. A count of failed tests does fail a run, after a time limit and a missing tool but before a memory kill that Docker reports (`Sandbox.Output.classify`).
 - **One rule reads a line this bot's plans never print.** The prototype's Gradle plan reports whether a test task retries failed tests, and its counter then counts each test by its last run. The rule is ported, but this bot's Gradle plan prints no such line, so a retried test still counts once for each run.
 - **`Sandbox.Output.classify` and its helpers** (which line of a failed log to quote, what a run needed that the environment lacks) have not been compared. The prototype's versions of these are several times longer.
 
