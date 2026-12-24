@@ -46,19 +46,19 @@ import Control.Applicative ((<|>))
 import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Report (ownWords)
+import Dfreview.Evidence.Artifacts (citedLines)
 import Dfreview.Evidence.Checklist.Words (Kind)
-import Dfreview.Markdown (codeBlocks, codeSpans, ownText, visible)
+import Dfreview.Markdown (codeTexts, visible)
 import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI)
 import Dfreview.Regex qualified as R
-import Dfreview.Text (lineRange)
 import Dfreview.Types.Check (Check (..), Status (..))
-import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
+import Dfreview.Types.Claim (VerifiedClaim (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), EvidenceMap (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), ReportComment (..), Spec (..))
 
@@ -195,15 +195,7 @@ claimsOf facts = case factsMap facts of
 
 -- | The lines of the report a claim cites.
 citedTextOf :: Facts -> VerifiedClaim -> Text
-citedTextOf facts claim = case claimInput claim of
-  ReportText commentId from to -> fromMaybe "" (lineRange from to (linesOfComment facts commentId))
-  _ -> ""
-
--- | The lines a reviewer reads of one comment of the report or later.
-linesOfComment :: Facts -> Int -> Text
-linesOfComment facts commentId = case find ((== commentId) . reportId) (allComments facts) of
-  Just comment -> ownText (reportBody comment)
-  Nothing -> ""
+citedTextOf facts claim = citedLines (factsContext facts) (claimInput claim)
 
 -- | The pull request numbers the text names, with their repositories.
 pullGroups :: Text -> [[Text]]
@@ -222,7 +214,7 @@ commandOf = firstMatch commandPattern
 -- | The first command of 'codeCommandPattern' in a code span or a code
 -- block of the text, where its words cannot be those of a sentence.
 codeCommandOf :: Text -> Maybe Text
-codeCommandOf text = firstMaybe (mapMaybe (firstMatch codeCommandPattern . snd) (codeSpans text <> codeBlocks text))
+codeCommandOf text = firstMaybe (mapMaybe (firstMatch codeCommandPattern) (codeTexts text))
 
 -- | The first build or test command of the text: one in its own words, or
 -- else one that only code can hold.

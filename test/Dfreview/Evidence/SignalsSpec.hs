@@ -564,6 +564,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (isYes . nodeSteps) ["The unit tests:\n\n```\ntest result: ok. 12 passed; 0 failed\n```\n\nBring up LocalNet, then run `cargo test --test live`.", "Bring up LocalNet.\n\n## Unit tests\n\n```\n12 passed\n```", "From https://github.com/acme/localnet-kit:\n\n```\n12 passed\n```"]
         `shouldBe` []
 
+    it "takes a count of passed tests for a log only in code" $ do
+      filter ((/= No "No log, CI run or update IDs show that steps that need a node ran.") . nodeSteps) ["On LocalNet, 42 passed.", "- Suites:\n    - On LocalNet, 42 passed."]
+        `shouldBe` []
+      nodeSteps "On LocalNet, `42 passed`." `shouldBe` Yes "a log for the steps that need a node"
+
     it "ties a table row to the node by its own words, not by another row's" $
       nodeSteps "| Part | Evidence |\n| --- | --- |\n| Validator count | `localnet.yaml` |\n| Smoke test | `cargo test --test smoke`, https://github.com/acme/kit/actions/runs/7 |"
         `shouldBe` No "No log, CI run or update IDs show that steps that need a node ran."

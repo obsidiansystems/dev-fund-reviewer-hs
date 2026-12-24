@@ -60,6 +60,8 @@ spec = do
     it "finds inline spans and fenced blocks with their lines" $
       (codeSpans sampleCode, codeBlocks sampleCode)
         `shouldBe` ([(1, "one"), (1, "two`three")], [(3, "fn main() {}\n")])
+    it "gives what the code spans hold, then what the code blocks hold, also when a block stands first" $
+      codeTexts "```\nmake test\n```\n\nThen `make run`.\n" `shouldBe` ["make run", "make test\n"]
 
   describe "plain" $ do
     it "drops emphasis marks, keeps code and uses a link's label" $

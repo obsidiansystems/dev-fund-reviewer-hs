@@ -23,6 +23,7 @@ module Dfreview.Markdown
   , outline
   , codeSpans
   , codeBlocks
+  , codeTexts
   , plain
   , ownText
   , Hidden (..)
@@ -138,6 +139,12 @@ codeSpans text =
 codeBlocks :: Text -> [(Int, Text)]
 codeBlocks text =
   [(lineOf node, content) | node <- everyNode (parse text), CODE_BLOCK _ content <- [typeOf node]]
+
+-- | What the code spans and then the code blocks of a text hold.
+codeTexts :: Text -> [Text]
+codeTexts text = [content | CODE content <- kinds] <> [content | CODE_BLOCK _ content <- kinds]
+  where
+    kinds = map typeOf (everyNode (parse text))
 
 -- | What a reader sees of a piece of Markdown: no emphasis marks, a link's label for the link.
 plain :: Text -> Text

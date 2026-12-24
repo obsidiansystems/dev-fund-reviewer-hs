@@ -49,7 +49,7 @@ reportLines =
   , "See acme/other#7 for the upstream change."
   , "The parties on the ledger are alice::1220abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456, and the update 1220abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789 was posted."
   , "The commit is `acme/sdk` | `abc1234`."
-  , "The tests pass: 42 passed, 0 failed."
+  , "The tests pass: `42 passed, 0 failed`."
   , "This line holds nothing a reviewer can open."
   , "The evidence went to the committee only."
   , "A7 was deferred to the next milestone."
@@ -133,6 +133,21 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       artifactsIn "The flow is described in #12." `shouldBe` [issue12]
       artifactsIn "The flow: HTTPS://acme.io/flow?#12" `shouldNotContain` [issue12]
 
+  describe "showsTestLog" $
+    it "takes a runner's count for a test log only in code, and cargo's summary line wherever it stands" $ do
+      let logs = ["The tests pass with `42 passed, 0 failed`.", "The run:\n\n```\n42 passed, 0 failed\n```", "test result: ok. 12 passed; 0 failed"]
+      filter showsTestLog ("All 42 tests pass." : logs) `shouldBe` logs
+
+  describe "citedLines" $
+    it "gives the lines a claim cites, and with a line in a code block the fences of that block and of no other" $ do
+      let pasted = ["The run:", "```", "$ npm test", "~~~", "42 passed, 0 failed", "```", "The lint:", "```", "$ npm run lint", "```"]
+          cited from to = T.lines (citedLines theContext{contextDelivery = [aComment 0 10 (T.unlines pasted)]} (comment0 from to))
+      cited 1 1 `shouldBe` ["The run:"]
+      cited 5 5 `shouldBe` ["```", "42 passed, 0 failed", "```"]
+      cited 1 2 `shouldBe` ["The run:", "```", "```"]
+      cited 6 7 `shouldBe` ["```", "```", "The lint:"]
+      cited 5 9 `shouldBe` ["```", "42 passed, 0 failed", "```", "The lint:", "```", "$ npm run lint", "```"]
+
   describe "judgeMapping" $ do
     it "accepts none with no claims" $
       judgeMapping theContext [] Map.empty (Mapping "A1" MapNone []) `shouldBe` Right ()
@@ -183,6 +198,18 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
           accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 1 1))
       judgeMapping commented [] accepted (Mapping "A1" MapEvidence ["abc123"])
         `shouldSatisfy` refusedWith "hold nothing a reviewer can open"
+
+    it "accepts evidence whose line stands inside a pasted test log" $ do
+      let pasted = theContext{contextDelivery = [aComment 0 10 "The run:\n\n```\n$ npm test\n42 passed, 0 failed\n```"]}
+          accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 5 5))
+      judgeMapping pasted [] accepted (Mapping "A1" MapEvidence ["abc123"]) `shouldBe` Right ()
+
+    it "reads a nested list item that a claim cites alone as prose, and a line of an indented code block as code" $ do
+      let evidenceAt n body = judgeMapping theContext{contextDelivery = [aComment 0 10 body]} [] (Map.singleton "abc123" (aClaim "abc123" (comment0 n n))) (Mapping "A1" MapEvidence ["abc123"])
+          nested = "- Done:\n    - On LocalNet, 42 passed.\n    - The fix is #12."
+      evidenceAt 2 nested `shouldSatisfy` refusedWith "hold nothing a reviewer can open"
+      evidenceAt 3 nested `shouldBe` Right ()
+      evidenceAt 3 "The run:\n\n    42 passed" `shouldBe` Right ()
 
     it "refuses a claim the code did not accept" $ do
       judgeMapping theContext [] Map.empty (Mapping "A1" MapEvidence ["zzz999"])

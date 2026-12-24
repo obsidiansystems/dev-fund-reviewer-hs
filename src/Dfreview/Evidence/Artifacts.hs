@@ -10,6 +10,7 @@ module Dfreview.Evidence.Artifacts
   , ArtifactKind (..)
   , artifactKindWord
   , artifactsIn
+  , showsTestLog
 
     -- * What the checks found about one
   , ArtifactState (..)
@@ -17,6 +18,7 @@ module Dfreview.Evidence.Artifacts
 
     -- * The code's reading of the model's map
   , judgeMapping
+  , citedLines
 
     -- * What the report's words say
   , saysPrivate
@@ -30,15 +32,14 @@ module Dfreview.Evidence.Artifacts
 import Data.List (find, nub)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, fromMaybe, mapMaybe)
+import Data.Maybe (catMaybes, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern)
 import Dfreview.Config (fundRepo)
-import Dfreview.Markdown (Link (..), links, ownText, visible)
+import Dfreview.Markdown (Link (..), Outline (..), codeTexts, links, outline, ownText, visible)
 import Dfreview.Regex (Regex, captures, matches, regex, regexI, replaceAll)
 import Dfreview.Regex qualified as R
-import Dfreview.Text (lineRange)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), claimType)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
@@ -156,9 +157,14 @@ pinPattern = regex "`([\\w.-]+/[\\w.-]+)`\\s*\\|\\s*`([0-9a-f]{7,40})`|(?<![\\w/
 testLogPattern :: Regex
 testLogPattern =
   regexI
-    ( "\\btest result: ok\\b|\\b\\d+ (?:passed|passing)\\b|\\bTests run: \\d+\\b"
+    ( "\\b\\d+ (?:passed|passing)\\b|\\bTests run: \\d+\\b"
         <> "|\\b\\d+ tests? pass\\w*\\b|\\b\\d+ tests?, \\d+ failed\\b"
     )
+
+-- | Cargo's summary line of a run that passed: a log wherever it stands,
+-- since no sentence is worded so.
+cargoResultPattern :: Regex
+cargoResultPattern = regexI "\\btest result: ok\\b"
 
 -- | A Markdown link or image, whole, and a bare address: the text with
 -- neither names no issue of its own through a link's label or a page's
@@ -228,7 +234,12 @@ artifactsIn text =
       | groups <- groupsOf pinPattern text
       , Just ref <- [firstFull (drop 1 groups)]
       ]
-    logArtifacts = [Artifact KindLog "test output" | matches testLogPattern text]
+    logArtifacts = [Artifact KindLog "test output" | showsTestLog text]
+
+-- | Whether a text holds a test run's output: a runner's count in code, or
+-- cargo's summary line anywhere.
+showsTestLog :: Text -> Bool
+showsTestLog text = matches cargoResultPattern text || any (matches testLogPattern) (codeTexts text)
 
 -- | The addresses in the text, those in code too, which 'links' leaves out.
 bareAddresses :: Text -> [Text]
@@ -282,8 +293,22 @@ citedLines :: Context -> ClaimInput -> Text
 citedLines context = \case
   ReportText commentId from to -> case find ((== commentId) . reportId) (contextDelivery context <> contextLater context) of
     Nothing -> ""
-    Just comment -> fromMaybe "" (lineRange from to (ownText (visible (reportBody comment))))
+    Just comment -> linesWithFences from to (ownText (visible (reportBody comment)))
   _ -> ""
+
+-- | Lines of a text, and the fences of each code block they reach into, so
+-- that what is code in the text is code in them too. Lines that reach into
+-- no code block come without their indent.
+linesWithFences :: Int -> Int -> Text -> Text
+linesWithFences from to text = T.intercalate "\n" (map unindented kept)
+  where
+    kept = [line | (n, line) <- zip [1 ..] (T.lines text), from <= n && n <= to || isFence line && any (endsAt n) blocks]
+    isFence line = any (`T.isInfixOf` line) ["```", "~~~"]
+    endsAt n (first, final) = n == first || n == final
+    -- the code blocks the lines reach into
+    blocks = filter (\(first, final) -> first <= to && from <= final) (outlineCodeBlocks (outline text))
+    -- read alone with its indent, a nested item would be code
+    unindented = if null blocks then T.stripStart else id
 
 -- | Whether the report says the evidence went to the committee only, or is
 -- private: what such evidence covers is Can't verify, never missing.

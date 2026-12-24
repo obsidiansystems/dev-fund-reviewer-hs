@@ -16,7 +16,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern, sameRepo)
-import Dfreview.Evidence.Artifacts (isWeb)
+import Dfreview.Evidence.Artifacts (isWeb, showsTestLog)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (docsWords, sharedNetworks)
 import Dfreview.Evidence.Signals.Conditions (condition)
@@ -34,7 +34,7 @@ nodeSteps :: Facts -> Answer
 nodeSteps facts
   | matches updateIdPattern text = Yes "update IDs for the steps that need a node"
   | matches ciRunPattern tied = Yes "a CI run for the steps that need a node"
-  | matches runOutputPattern tied = Yes "a log for the steps that need a node"
+  | showsTestLog tied = Yes "a log for the steps that need a node"
   | any (matches sharedNetworkPattern . fst) (deploymentLinks text) = Yes "the deployment on the network"
   | namesUnreadReadme facts && not namesBoth = CannotTell
   | otherwise = No noProof
@@ -80,7 +80,8 @@ tiedParts comment = go "" "" (zip [1 ..] (T.lines comment))
       | T.null (T.strip line) = go heading before rest
       | otherwise =
           let (more, after) = break ends rest
-              part = T.unlines (line : map snd more)
+              -- read alone with its indent, a nested item would be code
+              part = T.stripStart (T.unlines (line : map snd more))
               -- a repository named for LocalNet ties nothing
               words' = replaceAll bareUrlPattern " " part
            in [part | names [heading, words']] <> go heading words' after
@@ -107,10 +108,6 @@ nodeWordPattern = regexI ("\\b(" <> nodeWords <> ")\\b")
 -- | The words for a network the steps can run on, or for a node of one.
 nodeWords :: Text
 nodeWords = "local ?net|cn-quickstart|devnet|testnet|mainnet|sandbox|participants?|validators?"
-
--- | A run's output, pasted in the report.
-runOutputPattern :: Regex
-runOutputPattern = regexI "\\btest result: ok\\b|\\b\\d+ (?:passed|passing)\\b"
 
 -- | A public URL of the deployment: a link, or an address in code marks,
 -- whose line calls it live, deployed, hosted or a demo, on a host that
