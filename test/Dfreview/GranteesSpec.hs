@@ -2,14 +2,16 @@
 -- of an issue's authors the conflict rule makes grantees.
 module Dfreview.GranteesSpec (spec) where
 
-import Data.Aeson (eitherDecode)
+import Data.Aeson (Value (..), eitherDecode, object, toJSON, (.=))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Time (UTCTime (..))
 import Data.Time.Calendar (fromGregorian)
 import Dfreview.GitHub (Issue (..))
-import Dfreview.Grantees (CommitAuthor (..), grantOrganizations, granteeSet)
+import Dfreview.Grantees (CommitAuthor (..), grantOrganizations, granteeSet, resolveGrantees)
+import Dfreview.StandIn (Answers, Call (..), answering)
 import Dfreview.Types.Milestone (SpecSource (..))
 import Dfreview.Types.Milestone qualified as M
 import Dfreview.Types.People (FundLists (..), Grant (..), ListsSource (..), People (..), Person (..), Role (..), noTagging)
@@ -77,6 +79,16 @@ issueBy author =
   where
     at = UTCTime (fromGregorian 2026 10 28) 0
 
+-- | GitHub's list of the commits of PR 12: a hundred by grantee-one on the
+-- first page, and one by grantee-two on the second.
+commitPages :: Answers
+commitPages call = case T.stripPrefix "/repos/canton-foundation/canton-dev-fund/pulls/12/commits?per_page=100&page=" (callPath call) of
+  Just "1" -> (200, toJSON (replicate 100 (commitBy "grantee-one")))
+  Just "2" -> (200, toJSON [commitBy "grantee-two"])
+  _ -> (404, Null)
+  where
+    commitBy login = object ["author" .= object ["login" .= (login :: Text), "type" .= ("User" :: Text)]]
+
 spec :: Spec
 spec = do
   describe "CommitAuthor" $ do
@@ -97,6 +109,13 @@ spec = do
       let entry pr = Grant{grantPr = pr, grantLogins = [], grantOrgs = ["Acme"]}
           organizations pr = grantOrganizations milestone{M.specProposal = Just openProposal, M.specOrganization = Nothing} lists{listsGrants = [entry pr]}
       map organizations [12, 13] `shouldBe` [["Acme"], []]
+
+  describe "resolveGrantees" $
+    it "makes the authors of a merged proposal's commits grantees, those on the second page of commits too, and nobody for a proposal not merged" $ do
+      (gh, _) <- answering commitPages
+      let grantees mergedAt = resolveGrantees gh lists (emptyState 7) milestone{M.specProposal = Just openProposal{M.proposalMergedAt = mergedAt}} (issueBy "grantee-one") []
+      grantees (Just (UTCTime (fromGregorian 2026 9 1) 0)) `shouldReturn` ["alice-dev", "grantee-one", "grantee-two"]
+      grantees Nothing `shouldReturn` []
   where
     -- A page of GitHub's list of a pull request's commits, each commit cut to
     -- its sha and the account GitHub links to its author.
