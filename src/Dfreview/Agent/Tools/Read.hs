@@ -27,7 +27,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..))
-import Dfreview.Agent.Tools.Answers (checksAnswer, ecosystemOf, filesAnswer, milestoneAnswer, pageAnswer, releasesAnswer, reportAnswer, runLogAnswer, scanAnswerOf, searchAnswer, unreadRepository, versionsAnswer)
+import Dfreview.Agent.Tools.Answers (checksAnswer, ecosystemOf, filesAnswer, listCap, milestoneAnswer, pageAnswer, pageCap, releasesAnswer, reportAnswer, runLogAnswer, scanAnswerOf, searchAnswer, unreadRepository, versionsAnswer)
 import Dfreview.Agent.Tools.Common (block, textField, toolOf, window)
 import Dfreview.Agent.Wire (failure)
 import Dfreview.Markdown (shownFile, visible, withoutEndMarks)
@@ -120,7 +120,7 @@ searchCodeTool :: Tool AgentState
 searchCodeTool =
   toolOf
     "search_code"
-    ("At most 100 lines of a delivered repository that hold the words, without case, with a search id a NOT_VERIFIABLE claim can cite. hit_count says how many there are, and a search stops at " <> T.pack (show searchCap) <> ".")
+    ("At most " <> T.pack (show listCap) <> " lines of a delivered repository that hold the words, without case, with a search id a NOT_VERIFIABLE claim can cite. hit_count says how many there are, and a search stops at " <> T.pack (show searchCap) <> ".")
     ["repo", "words"]
     False
     ( \state input -> do
@@ -139,7 +139,7 @@ registryVersionsTool :: Tool AgentState
 registryVersionsTool =
   toolOf
     "registry_versions"
-    "At most 100 published versions of a package with their publish times, newest first, from the registry's own record. version_count says how many there are. The ecosystem is npm, crates or pypi."
+    ("At most " <> T.pack (show listCap) <> " published versions of a package with their publish times, newest first, from the registry's own record. version_count says how many there are. The ecosystem is npm, crates or pypi.")
     ["ecosystem", "name"]
     False
     ( \state input -> do
@@ -172,7 +172,7 @@ readPageTool :: Tool AgentState
 readPageTool =
   toolOf
     "read_page"
-    "Read a web page whose https address appears whole in the issue, the proposal, the delivery report or a page already read, and is not another issue, pull request or discussion of the Fund or a GitHub API address of its repository."
+    ("Read a web page whose https address appears whole in the issue, the proposal, the delivery report or a page already read, and is not another issue, pull request or discussion of the Fund or a GitHub API address of its repository. At most its first " <> T.pack (show pageCap) <> " characters are shown.")
     ["url"]
     False
     ( \state input -> do

@@ -15,6 +15,8 @@ module Dfreview.Agent.Tools.Answers
   , pageAnswer
   , scanAnswerOf
   , runLogAnswer
+  , listCap
+  , pageCap
   ) where
 
 import Data.Aeson (Value (..), object, (.=))
@@ -86,13 +88,17 @@ filesAnswer sources repo prefix = case sourceFiles sources repo of
 unreadRepository :: Text -> Value
 unreadRepository repo = failure ("the review read no repository named " <> repo)
 
+-- | The most hits of a search, or versions of a package, that an answer lists.
+listCap :: Int
+listCap = 100
+
 -- | The first 100 hits of a search, as one data block, with the id that names it.
 searchAnswer :: Text -> [Hit] -> Value
 searchAnswer ident hits =
   object
     [ "search_id" .= ident
     , "hit_count" .= length hits
-    , "hits" .= block "code" (T.unlines (map hitRow (take 100 hits)))
+    , "hits" .= block "code" (T.unlines (map hitRow (take listCap hits)))
     ]
   where
     hitRow hit = T.pack (hitPath hit) <> ":" <> T.pack (show (hitLine hit)) <> ": " <> hitText hit
@@ -108,7 +114,7 @@ versionsAnswer eco name history = case history of
       [ "ecosystem" .= eco
       , "name" .= name
       , "version_count" .= length published
-      , "versions" .= map versionRow (take 100 (newestFirst published))
+      , "versions" .= map versionRow (take listCap (newestFirst published))
       ]
   where
     versionRow p = object ["version" .= block "team" (publishedVersion p), "published" .= publishedAt p]
@@ -124,13 +130,17 @@ releasesAnswer repo history = case history of
       , "releases" .= [object ["tag" .= block "team" (releaseTag r), "published" .= releaseAt r, "release" .= releaseIsRelease r] | r <- releases]
       ]
 
+-- | The most characters of a page that an answer shows.
+pageCap :: Int
+pageCap = 20_000
+
 -- | A page's text, cut at 20,000 characters, in a data block. Why a page
 -- could not be read is in one too, since it can repeat the address and the
 -- media type that the page's server gave.
 pageAnswer :: Text -> Either Text Text -> Value
 pageAnswer url page = case page of
   Left why -> failure (block "web" why)
-  Right text -> object ["url" .= url, "text" .= block "web" (visible (T.take 20000 text))]
+  Right text -> object ["url" .= url, "text" .= block "web" (visible (T.take pageCap text))]
 
 -- | A Scan answer as JSON in a data block, or why it could not be read. A
 -- reader sees JSON as it is written, so what looks like an HTML comment stays.
