@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Report (bodyIsReport, commentLooksLikeReport, laterComments, looksLikeReport, othersBefore, pickReport, postedReport)
+import Dfreview.Checks.Report (bodyIsReport, commentLooksLikeReport, laterComments, looksLikeReport, othersBefore, ownWords, pickReport, postedReport)
 import Dfreview.GitHub (Comment (..), Issue (..))
 import Dfreview.Types.Milestone (OtherComment (..), ReportComment (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -210,3 +210,9 @@ spec = do
 
     it "holds none when there is no report" $
       othersBefore (== "acme") [] [comment 10 "bob" "2026-01-04T10:00:00Z" "We run the SDK in our wallet."] `shouldBe` []
+
+  describe "ownWords" $
+    it "joins what the comments say, with an empty line for each line they quote from someone else" $ do
+      let said ident = ReportComment ident "acme" (at "2026-01-05T10:00:00Z") Nothing ""
+      ownWords [said 11 "> Where is the code?\nIn acme/sdk.", said 12 "Released today."]
+        `shouldBe` "\nIn acme/sdk.\n\nReleased today."

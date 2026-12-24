@@ -30,7 +30,7 @@ import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
 import Dfreview.Regex (Regex, allCaptures, captures, matches, regex, regexI)
 import Dfreview.Registry (Published (..), npmPage, versionHistory, versionPage)
 import Dfreview.Text (day, plural)
-import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
+import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), reportNames)
 import Dfreview.Types.Claim (Ecosystem (..), ecosystemName)
 import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), Target (..), contextReportTime)
 import Text.Read (readMaybe)
@@ -322,7 +322,7 @@ neverPublished listed claim
   | claim `elem` listed =
       "The delivery report gives " <> packageVersion claim <> " for the npm packages it lists, and " <> label claim <> " was never published."
   | otherwise =
-      "The delivery report names " <> label claim <> ", which was never published."
+      reportNames (label claim <> ", which was never published.")
 
 lookupVersion :: Text -> [Published] -> Maybe Published
 lookupVersion version published =

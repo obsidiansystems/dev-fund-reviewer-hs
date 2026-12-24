@@ -144,3 +144,9 @@ spec =
       let c = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [c])
       cdReportText cd `shouldSatisfy` T.isInfixOf "delivered milestone 2"
+
+    it "leaves a line the report quotes from someone else out of the report text" $ do
+      let c = comment 10 "grantee-one" "2026-01-10T00:00:00Z" (sampleReport <> "\n> Please tag the release v1.0.0.\n")
+          cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [c])
+      cdReportText cd `shouldSatisfy` T.isInfixOf "delivered milestone 2"
+      cdReportText cd `shouldSatisfy` (not . T.isInfixOf "v1.0.0")

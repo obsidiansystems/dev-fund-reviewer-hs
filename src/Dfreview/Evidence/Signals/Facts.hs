@@ -45,6 +45,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Report (ownWords)
 import Dfreview.Evidence.Checklist.Words (Kind)
 import Dfreview.Markdown (codeBlocks, codeSpans, ownText)
 import Dfreview.Regex (Regex, firstMatch, regex, regexI)
@@ -97,13 +98,11 @@ data Answer
 
 -- | What the text of the delivery report says, quotes left out.
 reportText :: Facts -> Text
-reportText facts = T.intercalate "\n\n" (map (ownText . reportBody) comments)
-  where
-    comments = contextDelivery (factsContext facts)
+reportText = ownWords . contextDelivery . factsContext
 
 -- | What the grantee's later comments say.
 laterText :: Facts -> Text
-laterText facts = T.intercalate "\n\n" (map (ownText . reportBody) (contextLater (factsContext facts)))
+laterText = ownWords . contextLater . factsContext
 
 -- | The report's text and the later comments', which the signals read
 -- together.

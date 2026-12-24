@@ -14,6 +14,7 @@ module Dfreview.Types.Check
   , findingId
   , foldedDetail
   , findingDetail
+  , reportNames
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -116,8 +117,9 @@ data Check = Check
   -- ^ The line of the delivery report the check is about.
   , checkCode :: Maybe CheckCode
   , checkAtGuess :: Bool
-  -- ^ The check ran at a commit the bot took as delivered because the
-  -- report names none. A failure there says nothing sure of the delivery.
+  -- ^ The check ran at a commit the bot took as delivered because no
+  -- version the report names fixes the code. A failure there says nothing
+  -- sure of the delivery.
   , checkTests :: Maybe TestCounts
   -- ^ For MS-RUN: what the test runner counted.
   }
@@ -143,3 +145,8 @@ foldedDetail = 400
 -- posted comment shows: it cuts a longer detail there.
 findingDetail :: Int
 findingDetail = 900
+
+-- | A sentence of a check's detail that says what the delivery report
+-- names, given the words after its start.
+reportNames :: Text -> Text
+reportNames rest = "The delivery report names " <> rest

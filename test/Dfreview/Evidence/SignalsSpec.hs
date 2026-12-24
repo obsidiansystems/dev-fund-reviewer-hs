@@ -41,7 +41,27 @@ spec = describe "Dfreview.Evidence.Signals" $ do
   describe "the signal that each delivered repository has a fixed version" $ do
     it "misses a repository whose commit was guessed" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]) [])
-        `shouldBe` No "No fixed version is named for acme/sdk."
+        `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
+
+    it "names every repository whose commit was guessed in one sentence" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk and https://github.com/acme/cli" [guessed, guessed{targetRepo = "acme/cli"}]) [])
+        `shouldBe` No "The report names no tag or full commit that acme/sdk and acme/cli had by the time of the report."
+
+    it "gives the words of the failed MS-REF check of a repository that does not have the tag the report cites, also one linked at a branch" $ do
+      let absentTag = check mempty "MS-REF" Fail "acme/cli" "The delivery report names tag v1.0.0, which acme/cli does not have."
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk and https://github.com/acme/cli" [guessed, guessed{targetRepo = "acme/cli"}]) [absentTag])
+        `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report. The delivery report names tag v1.0.0, which acme/cli does not have."
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/cli/tree/main" [guessed{targetRepo = "acme/cli"}]) [absentTag])
+        `shouldBe` No "The delivery report names tag v1.0.0, which acme/cli does not have."
+
+    it "gives the words of a failed MS-REF check alone when no other repository was guessed, and never those of a check that did not fail" $ do
+      let answer status = signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]) [check mempty "MS-REF" status "acme/sdk" "The delivery report names tag v1.0.0, which acme/sdk does not have."])
+      answer Fail `shouldBe` No "The delivery report names tag v1.0.0, which acme/sdk does not have."
+      answer Unverified `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
+
+    it "leaves out the failed MS-REF check of a repository a later comment gives a version for" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk and https://github.com/acme/cli" [guessed, guessed{targetRepo = "acme/cli"}]){contextLater = [commentOf 2 "acme/sdk is delivered as v1.2.0."]} [check mempty "MS-REF" Fail "acme/sdk" "The delivery report names tag v1.0.0, which acme/sdk does not have."])
+        `shouldBe` No "The report names no tag or full commit that acme/cli had by the time of the report."
 
     it "credits a full commit hash in the same paragraph as the repository" $
       signal SignalNamedVersion (factsOf (reviewOf [] "acme/sdk is delivered at 0123456789abcdef0123456789abcdef01234567." [guessed]) [])
@@ -57,17 +77,17 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "misses a guessed repository linked at a tag or a full commit, which is no branch" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/v1.2.0" [guessed]) [])
-        `shouldBe` No "No fixed version is named for acme/sdk."
+        `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/blob/0123456789abcdef0123456789abcdef01234567/src/Lib.daml" [guessed]) [])
-        `shouldBe` No "No fixed version is named for acme/sdk."
+        `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
 
     it "misses only the repositories that are not linked at a branch" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/main and https://github.com/acme/cli" [guessed, guessed{targetRepo = "acme/cli"}]) [])
-        `shouldBe` No "No fixed version is named for acme/cli."
+        `shouldBe` No "The report names no tag or full commit that acme/cli had by the time of the report."
 
     it "misses a guessed repository linked at a commit hash as short as seven hex digits, but not at six" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/abc1234" [guessed]) [])
-        `shouldBe` No "No fixed version is named for acme/sdk."
+        `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/abc123" [guessed]) [])
         `shouldBe` CannotTell
 
@@ -103,7 +123,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "misses a guessed repository whose address at a branch stands inside a link to another site" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://example.com/?to=https://github.com/acme/sdk/tree/main" [guessed]) [])
-        `shouldBe` No "No fixed version is named for acme/sdk."
+        `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
 
     it "neither credits nor misses a repository that a later comment of the grantee links at a branch" $
       signal SignalNamedVersion (factsOf ((reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [ReportComment{reportId = 2, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "", reportBody = "It is on https://github.com/acme/sdk/tree/dev"}]}) [])
@@ -111,17 +131,17 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "credits a later comment's link to a release of the repository, not of another one" $ do
       afterLater "Delivered: https://github.com/acme/sdk/releases/tag/v1.2.0" `shouldSatisfy` isYes
-      afterLater "Delivered: https://github.com/acme/sdk-cli/releases/tag/v1.2.0" `shouldBe` No "No fixed version is named for acme/sdk."
+      afterLater "Delivered: https://github.com/acme/sdk-cli/releases/tag/v1.2.0" `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
 
     it "credits a version that ends a sentence of a later comment, not one given for a longer name" $ do
       afterLater "acme/sdk is delivered as v1.2.0." `shouldSatisfy` isYes
       afterLater "Tagged v1.2.0, clone https://github.com/acme/sdk.git" `shouldSatisfy` isYes
-      afterLater "acme/sdk-cli is delivered as v1.2.0." `shouldBe` No "No fixed version is named for acme/sdk."
+      afterLater "acme/sdk-cli is delivered as v1.2.0." `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
 
     it "credits a pull request written as owner/name#N on a line that speaks of a merge, into the repository or with no repository resolved" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "The SDK is merged in acme/sdk#12." [guessed]) []) `shouldSatisfy` isYes
       signal SignalNamedVersion (factsOf (reviewOf [] "The fix is merged in acme/sdk#12." []) []) `shouldSatisfy` isYes
-      signal SignalNamedVersion (factsOf (reviewOf [] "See acme/sdk#3 for the design discussion." [guessed]) []) `shouldBe` No "No fixed version is named for acme/sdk."
+      signal SignalNamedVersion (factsOf (reviewOf [] "See acme/sdk#3 for the design discussion." [guessed]) []) `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
 
   describe "the signal that the report gives steps to build and test" $ do
     it "finds a pnpm command run across a workspace" $
