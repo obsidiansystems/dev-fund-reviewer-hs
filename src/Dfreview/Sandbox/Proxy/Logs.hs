@@ -78,7 +78,7 @@ data AccessLine = AccessLine
   , accessTlsStep :: Maybe Text
   -- ^ What Squid did with a tunnel, such as @splice@ or @terminate@.
   , accessTlsName :: Maybe Text
-  -- ^ The TLS name the run gave.
+  -- ^ The TLS name the run gave, URL-quoted.
   }
   deriving stock (Eq, Show)
 

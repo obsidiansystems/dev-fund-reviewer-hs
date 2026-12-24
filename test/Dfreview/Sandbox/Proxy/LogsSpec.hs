@@ -36,7 +36,7 @@ spec = describe "Dfreview.Sandbox.Proxy.Logs" $ do
   describe "refusedHosts" $ do
     it "names the hosts of denied requests and of tunnels closed for their TLS name, each once" $
       refusedHosts accessLog
-        `shouldBe` ["1.1.1.1", "http://neverssl.example.org", "other.example.org", "registry.example.org"]
+        `shouldBe` ["1.1.1.1", "a%20b%0ac.example.org", "http://neverssl.example.org", "other.example.org", "registry.example.org"]
 
     it "names a host in lower case, an IPv6 address without its brackets, and nothing for a tunnel with no TLS name" $
       refusedHosts
@@ -134,8 +134,8 @@ withLinkThenPipe dir check = do
 
 -- | What the Squid of the proxy's image wrote to its access log for two
 -- fetches that it let through, a CONNECT to a host that is not approved, one
--- whose TLS name was another host, a plain request, and a CONNECT to a bare
--- address.
+-- whose TLS name was another host, one whose TLS name had a blank and a line
+-- end in it, a plain request, and a CONNECT to a bare address.
 accessLog :: [Text]
 accessLog =
   [ "1797968888.144 10.231.77.1 CONNECT registry.npmjs.org:443 200 NONE_NONE 0 127 26 - splice registry.npmjs.org"
@@ -144,6 +144,7 @@ accessLog =
   , "1797968888.465 10.231.77.1 CONNECT static.crates.io:443 200 TCP_TUNNEL 65659 806 48 151.101.194.137 splice static.crates.io"
   , "1797968888.508 10.231.77.1 CONNECT registry.example.org:443 200 TCP_DENIED 0 131 28 - bump registry.example.org"
   , "1797968888.524 10.231.77.1 CONNECT registry.npmjs.org:443 200 NONE_NONE 0 127 3 - terminate other.example.org"
+  , "1798150322.736 10.231.77.1 CONNECT registry.npmjs.org:443 200 NONE_NONE 0 73 0 - terminate a%20b%0Ac.example.org"
   , "1797968888.561 10.231.77.1 GET http://neverssl.example.org/a 403 TCP_DENIED 3376 141 0 - - -"
   , "1797968888.576 10.231.77.1 CONNECT 1.1.1.1:443 200 TCP_DENIED 0 105 4 - bump -"
   , "1797968888.577 10.231.77.1 GET https://1.1.1.1/ 403 NONE_NONE 3347 70 0 - - -"
