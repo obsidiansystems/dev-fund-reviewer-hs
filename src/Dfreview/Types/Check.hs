@@ -65,6 +65,8 @@ data CheckCode
     MergedAfterReport
   | -- | The cited folder link leads to the repository itself: its ref takes the whole path.
     WholeRepository
+  | -- | The delivered tests need a name that neither the README nor the report gives.
+    Undocumented
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
 instance ToJSON CheckCode where toJSON = genericToJSON (enumOptions "" '-')

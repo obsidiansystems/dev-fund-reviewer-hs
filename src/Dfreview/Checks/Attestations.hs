@@ -9,6 +9,7 @@ module Dfreview.Checks.Attestations
   , CiRun (..)
   , runVerdict
   , commitVerdict
+  , isDelivered
   , missingCheck
   ) where
 
@@ -179,6 +180,7 @@ instance FromJSON CiRun where
 readRun :: CheckInput -> (Text, Int) -> IO (Either GhError CiRun)
 readRun input (repo, ident) = ghGet (inputGitHub input) ("repos/" <> repo <> "/actions/runs/" <> T.pack (show ident))
 
+-- | Whether a commit, full or short, is one of the delivered commits.
 isDelivered :: [Target] -> Text -> Bool
 isDelivered targets sha = any (\target -> T.toLower sha `T.isPrefixOf` T.toLower (targetSha target)) targets
 

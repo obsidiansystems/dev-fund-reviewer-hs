@@ -155,6 +155,7 @@ mergedProposal =
     , proposalMergedAt = Just (at "2026-10-01T10:00:00Z")
     , proposalSection = Just (1, 2)
     , proposalParts = []
+    , proposalOutside = Nothing
     }
 openProposal = mergedProposal{proposalMergedAt = Nothing}
 

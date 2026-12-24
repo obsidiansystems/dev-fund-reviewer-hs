@@ -5,6 +5,7 @@ module Dfreview.StandIn
   ( Call (..)
   , Answers
   , answering
+  , answeringAfter
   , asking
   , webReader
   , recorded
@@ -15,6 +16,7 @@ module Dfreview.StandIn
   , issueComment
   , stateComment
   , issueAddress
+  , issuesPath
   , commentAddress
   ) where
 
@@ -24,7 +26,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
@@ -43,6 +45,8 @@ data Call = Call
   -- ^ The path with its query, after the host.
   , callBody :: Value
   -- ^ The JSON body, or 'Null' when there is none.
+  , callToken :: Maybe Text
+  -- ^ The token it was sent with, when there is one.
   }
   deriving stock (Eq, Show)
 
@@ -53,7 +57,12 @@ type Answers = Call -> (Int, Value)
 -- | A client that answers each request with the status and the JSON the
 -- function gives for it, and the requests it was sent so far, in order.
 answering :: Answers -> IO (GitHub, IO [Call])
-answering answer = do
+answering answer = answeringAfter (const answer)
+
+-- | As 'answering', for an answer that an earlier request changes: the
+-- function is also given the requests before this one, in order.
+answeringAfter :: ([Call] -> Answers) -> IO (GitHub, IO [Call])
+answeringAfter answer = do
   calls <- newIORef []
   let inMemory = pure (\_ _ _ -> connection calls)
   -- every request in memory, with TLS or without, and no proxy, which the
@@ -71,8 +80,9 @@ answering answer = do
               then pure BS.empty
               else do
                 call <- callOf <$> readIORef written
+                earlier <- reverse <$> readIORef calls
                 modifyIORef' calls (call :)
-                pure (reply (answer call))
+                pure (reply (answer earlier call))
       makeConnection receive (\bytes -> modifyIORef' written (<> bytes)) (pure ()) :: IO Connection
 
 -- | What an action gives when GitHub answers so, and the paths it asked
@@ -102,10 +112,13 @@ callOf bytes = case BC.words (BC.takeWhile (/= '\r') bytes) of
       { callMethod = TE.decodeUtf8Lenient method
       , callPath = TE.decodeUtf8Lenient path
       , callBody = fromMaybe Null (decodeStrict' body)
+      , callToken = token
       }
   _ -> error ("not a request: " <> T.unpack (TE.decodeUtf8Lenient bytes))
   where
-    body = BS.drop 4 (snd (BS.breakSubstring "\r\n\r\n" bytes))
+    (headers, rest) = BS.breakSubstring "\r\n\r\n" bytes
+    body = BS.drop 4 rest
+    token = listToMaybe (mapMaybe (T.stripPrefix "Authorization: Bearer ") (T.splitOn "\r\n" (TE.decodeUtf8Lenient headers)))
 
 -- | An answer as it stands on the wire.
 reply :: (Int, Value) -> ByteString
@@ -121,7 +134,7 @@ reply (status, value) =
 -- issue, these comments, a hundred on the first page of their list and the
 -- others on the second, and a 404 to every other request.
 issueAnswers :: UTCTime -> Int -> Text -> [Value] -> Answers
-issueAnswers time number body comments call = case T.stripPrefix ("/repos/canton-foundation/canton-dev-fund/issues/" <> T.pack (show number)) (callPath call) of
+issueAnswers time number body comments call = case T.stripPrefix (issuesPath <> T.pack (show number)) (callPath call) of
   Just "" -> (200, milestoneIssue time number body)
   Just "/comments?per_page=100&page=1" -> (200, toJSON (take 100 comments))
   Just "/comments?per_page=100&page=2" -> (200, toJSON (drop 100 comments))
@@ -188,3 +201,7 @@ issueAddress number = "https://github.com/canton-foundation/canton-dev-fund/issu
 -- repository.
 commentAddress :: Int -> Int -> Text
 commentAddress issue ident = issueAddress issue <> "#issuecomment-" <> T.pack (show ident)
+
+-- | The path of the Fund's issues, as a client asks GitHub for them.
+issuesPath :: Text
+issuesPath = "/repos/canton-foundation/canton-dev-fund/issues/"

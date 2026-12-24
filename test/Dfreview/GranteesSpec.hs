@@ -57,6 +57,7 @@ openProposal =
     , M.proposalMergedAt = Nothing
     , M.proposalSection = Nothing
     , M.proposalParts = []
+    , M.proposalOutside = Nothing
     }
 
 -- | The milestone's issue, opened by this login.

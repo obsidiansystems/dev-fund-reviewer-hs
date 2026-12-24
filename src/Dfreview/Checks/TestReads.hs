@@ -17,7 +17,7 @@ import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Regex (Regex, captures, filledGroups, matches, regex, regexI)
 import Dfreview.Spec.Page (leadOf)
 import Dfreview.Text (cut, firstWithin, linesOf, plural, sentenceList)
-import Dfreview.Types.Check (Check (..), Status (..), findingDetail, foldedDetail)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingDetail, foldedDetail)
 import Dfreview.Types.Milestone (Target (..))
 
 -- | The languages whose tests are read.
@@ -67,6 +67,7 @@ testsVerdict :: Rules -> Target -> [Skip] -> [Check]
 testsVerdict rules target skips =
   [ (check rules "MS-NAMES" Fail (targetRepo target <> ": environment its tests read") detail)
       { checkUrl = Just (fileUrl target (skipPath skip) (Just (skipLine skip)))
+      , checkCode = Just Undocumented
       }
   | skip <- take 1 skips
   ]

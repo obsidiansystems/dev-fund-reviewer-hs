@@ -15,6 +15,7 @@ import Dfreview.Agent.WireSpec qualified
 import Dfreview.ArtifactSpec qualified
 import Dfreview.AsOfSpec qualified
 import Dfreview.Board.GitHub.AnswersSpec qualified
+import Dfreview.Board.GitHubSpec qualified
 import Dfreview.BoardSpec qualified
 import Dfreview.ChampionSpec qualified
 import Dfreview.Checks.AttestationsSpec qualified
@@ -103,6 +104,7 @@ import Dfreview.Sandbox.OutputSpec qualified
 import Dfreview.Sandbox.PlanSpec qualified
 import Dfreview.Sandbox.Proxy.LogsSpec qualified
 import Dfreview.Sandbox.ProxySpec qualified
+import Dfreview.Sandbox.Session.UsageSpec qualified
 import Dfreview.Sandbox.SessionSpec qualified
 import Dfreview.Sandbox.SigningSpec qualified
 import Dfreview.Sandbox.TemplatesSpec qualified
@@ -152,6 +154,7 @@ main = hspec $ do
   Dfreview.ArtifactSpec.spec
   Dfreview.AsOfSpec.spec
   Dfreview.Board.GitHub.AnswersSpec.spec
+  Dfreview.Board.GitHubSpec.spec
   Dfreview.BoardSpec.spec
   Dfreview.ChampionSpec.spec
   Dfreview.Checks.AttestationsSpec.spec
@@ -240,6 +243,7 @@ main = hspec $ do
   Dfreview.Sandbox.PlanSpec.spec
   Dfreview.Sandbox.Proxy.LogsSpec.spec
   Dfreview.Sandbox.ProxySpec.spec
+  Dfreview.Sandbox.Session.UsageSpec.spec
   Dfreview.Sandbox.SessionSpec.spec
   Dfreview.Sandbox.SigningSpec.spec
   Dfreview.Sandbox.TemplatesSpec.spec

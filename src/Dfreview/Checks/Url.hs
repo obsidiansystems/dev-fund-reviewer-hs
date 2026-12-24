@@ -15,6 +15,7 @@ module Dfreview.Checks.Url
 
     -- * The repository of an address
   , stripWww
+  , dropScheme
   , afterHost
   , repoOf
   , sameRepo
@@ -163,6 +164,7 @@ schemeOf url =
         then Nothing
         else Just (host, T.drop 1 path, fragment)
 
+-- | An address without the @https:\/\/@ or @http:\/\/@ before its host.
 dropScheme :: Text -> Text
 dropScheme url
   | "https://" `T.isPrefixOf` T.toLower url = T.drop 8 url

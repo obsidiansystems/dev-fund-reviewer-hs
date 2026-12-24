@@ -137,6 +137,7 @@ The result is a `Reading` struct that separates criteria into distinct groups:
 - **`readingGrant`** — criteria for the whole grant, judged with the proposal's last milestone.
 - **`readingNotJudged`** — proposal-wide criteria scoped to other milestones, listed but not checked.
 - **`readingProcess`** — sentences about how the Fund decides, numbered P1, P2, … and never judged.
+- **`readingOutside`** — paragraphs that stand outside the lists, in the section or in a proposal-wide section where they name this milestone. The comment shows them, and they are not judged.
 
 `readingCriteria` assembles the first three into a flat list of `Criterion` values: deliverables numbered D1, D2, … and acceptance criteria numbered A1, A2, … The numbering is computed by `numbered` in `Dfreview.Spec.Draft`, which calls `kept` first to drop items shorter than eight characters or that only restate the milestone title.
 
@@ -144,7 +145,7 @@ Criteria are extracted from a section by one of three strategies in `sectionDraf
 
 - **`Dfreview.Spec.Walk`** — the primary path, for label-structured criteria (a "Deliverables" subheading followed by a list).
 - **`Dfreview.Spec.Bare`** — the plain-list fallback, used when `Walk` finds nothing.
-- **`Dfreview.Spec.Tables`** — for sections that are rows in a Markdown table.
+- **`Dfreview.Spec.Tables`** — for sections that are rows in a Markdown table. The row's description, scope or details join its deliverable.
 
 One important boundary: sentences that describe how the Fund decides ("The committee accepts…", "Payment is released when…") are identified by `isProcess` and separated as process criteria. They are not checked — they describe a governance process, not a deliverable fact that can be verified.
 

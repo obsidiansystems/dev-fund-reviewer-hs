@@ -4,6 +4,7 @@
 module Dfreview.Evidence.Signals.Kinds
   ( nodeSteps
   , deploymentUrl
+  , deploymentLinks
   , walletShown
   , recording
   , docsEntry

@@ -7,7 +7,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.TestReads (Skip (..), envNames, skippingTests, testsVerdict)
 import Dfreview.Config.Rules (Rule (..))
-import Dfreview.Types.Check (Check (..), Severity (..))
+import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..))
 import Dfreview.Types.Milestone (Target (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
@@ -19,12 +19,13 @@ spec = do
         `shouldBe` ["V_" <> T.pack (show n) | n <- [1 .. 16 :: Int]]
   describe "skippingTests" skippingSpec
   describe "testsVerdict" $ do
-    it "leads with the name the tests need, links the line of its first read at the delivered commit and keeps the rule's severity" $ do
+    it "leads with the name the tests need, links the line of its first read at the delivered commit, keeps the rule's severity and has the code of a name the docs leave out" $ do
       let found = testsVerdict rules sdk [Skip "CANTON_TEST_JSON_ENDPOINT" "crates/canton-ledger/tests/live.rs" line test | (line, test) <- [(3, "json_transport_version_and_ledger_end"), (14, "json_bad_token_is_an_http_error")]]
       map checkDetail found
         `shouldBe` ["CANTON_TEST_JSON_ENDPOINT is needed by 2 tests of crates/canton-ledger/tests/live.rs (json_transport_version_and_ledger_end, json_bad_token_is_an_http_error), and neither the README nor the delivery report names it. Without it they skip or stop early, so a reader who follows those docs does not run them."]
       map checkUrl found `shouldBe` [Just "https://github.com/acme/sdk/blob/0123456789abcdef/crates/canton-ledger/tests/live.rs?plain=1#L3"]
       map checkSeverity found `shouldBe` [Major]
+      map checkCode found `shouldBe` [Just Undocumented]
     it "counts the tests by file where naming them would not fit in a finding's line, and in all at a guessed commit, whose check a fold shows" $ do
       let skips = [Skip name ("crates/ledger/tests/" <> T.unpack file <> ".rs") 1 ("a_test_that_needs_a_running_participant_node_" <> file) | name <- ["LEDGER_URL", "LEDGER_TOKEN"], file <- ["submit", "stream", "query", "admin"]]
       map checkDetail (testsVerdict Map.empty sdk skips <> testsVerdict Map.empty sdk{targetGuessed = True} skips)

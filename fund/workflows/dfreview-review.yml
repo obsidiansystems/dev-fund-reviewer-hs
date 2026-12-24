@@ -567,8 +567,11 @@ jobs:
           permission-issues: write
       - name: Mint the App token for the board
         # The board write uses a separate token that has only the Projects permission.
+        # When GitHub gives none, the writer still posts the review, and then this
+        # job fails if the run asks for a Status.
         id: board
         if: needs.verify.result == 'success'
+        continue-on-error: true
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           client-id: ${{ vars.DFREVIEW_APP_CLIENT_ID }}

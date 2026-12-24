@@ -108,7 +108,7 @@ data ManifestFacts = ManifestFacts
 
 -- | Whether the writer wrote the review's comment: its record lists a write
 -- whose line starts with 'reviewWrite' and a colon. The line is there also
--- when a later write, a cc comment or a reaction, stopped with an error. The
+-- when a later write, a cc comment, a reaction or the Status, failed. The
 -- text for a run that could not finish has a line of its own, which starts
 -- with @the bot comment, saying@. A dry run lists the writes it would make
 -- and makes none, and without the writer's record nothing says that it wrote.

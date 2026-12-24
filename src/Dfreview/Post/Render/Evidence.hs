@@ -4,7 +4,7 @@
 -- editing the report, within the daily run limit. A review that read no
 -- report says whether a report by an account not linked to the grant is
 -- on the issue.
-module Dfreview.Post.Render.Evidence (evidenceSection, alsoAskedTitle) where
+module Dfreview.Post.Render.Evidence (evidenceSection, alsoAskedTitle, itemWhy, askWords) where
 
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
@@ -100,11 +100,7 @@ criteriaLines issue criteria completeness =
 
 -- | A missing item's line: its id, its title, why it is missing, and the ask.
 missingLine :: Int -> CheckedItem -> Text
-missingLine issue item =
-  itemStart issue item
-    <> sentence (plain 400 (fromMaybe "" (checkedWhy item)))
-    <> " "
-    <> sentence (plain 300 (checkedAsk item))
+missingLine issue item = itemLine issue item <> " " <> askWords item
 
 -- | How an item's line starts: its id, and its title in bold.
 itemStart :: Int -> CheckedItem -> Text
@@ -135,10 +131,20 @@ alsoAsked issue completeness = folded (counted alsoAskedTitle others <> ". They 
 alsoAskedTitle :: Text
 alsoAskedTitle = "Reviewers have also asked for these on this kind of milestone"
 
--- | An item's line outside the list of what stops the review: its id, its
--- title and why the report does not give it.
+-- | An item's line without its ask: its id, its title and why the report
+-- does not give it.
 itemLine :: Int -> CheckedItem -> Text
-itemLine issue item = itemStart issue item <> sentence (plain 300 (fromMaybe "" (checkedWhy item)))
+itemLine issue item = itemStart issue item <> itemWhy item
+
+-- | Why the report does not give an item, as its line shows it. The
+-- grader's sheet shows it in these words ("Dfreview.Eval.Sheet.Reveal").
+itemWhy :: CheckedItem -> Text
+itemWhy item = sentence (plain 400 (fromMaybe "" (checkedWhy item)))
+
+-- | What the grantee is asked to add for an item, as its line and the
+-- grader's sheet show it.
+askWords :: CheckedItem -> Text
+askWords item = sentence (plain 300 (checkedAsk item))
 
 -- | Why the review stopped or went on, and, when the evidence check
 -- stopped it, how to start it again by editing the report.

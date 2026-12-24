@@ -10,6 +10,7 @@ module Dfreview.Spec.Draft
   ( Draft (..)
   , maxCriterion
   , draft
+  , shown
   , stated
   , proseDrafts
   , append

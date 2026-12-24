@@ -121,7 +121,9 @@ data PublishRecord = PublishRecord
   , publishDryRun :: Bool
   , publishWrites :: [Text]
   , publishBoard :: Text
-  -- ^ What became of the board Status, in words.
+  -- ^ What became of the board Status, in words. It is empty when the
+  -- writer stopped with an error. When only the cc comment failed,
+  -- 'publishError' also says what became of the Status.
   , publishError :: Maybe Text
   }
   deriving stock (Eq, Show, Generic)

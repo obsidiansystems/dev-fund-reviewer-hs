@@ -236,6 +236,7 @@ makeProposal pull path commit txt =
           , proposalMergedAt = pullMergedAt pull
           , proposalSection = Nothing
           , proposalParts = []
+          , proposalOutside = Nothing
           }
     }
 

@@ -54,6 +54,7 @@ import Data.Text qualified as T
 import Dfreview.Checks.Report (ownWords)
 import Dfreview.Evidence.Artifacts (citedLines)
 import Dfreview.Evidence.Checklist.Words (Kind)
+import Dfreview.Evidence.Kinds (packageAtVersion)
 import Dfreview.Markdown (codeTexts, visible)
 import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI)
 import Dfreview.Regex qualified as R
@@ -179,7 +180,7 @@ issueText facts = issueRefBody (contextIssue (factsContext facts))
 
 -- | A package version the report claims, in backticks or a registry page.
 packageClaimPattern :: Regex
-packageClaimPattern = regex "`[\\w.-]+@\\d+\\.\\d+\\.\\d+[\\w.-]*`|npmjs\\.com/package/|crates\\.io/crates/|pypi\\.org/project/"
+packageClaimPattern = regex (packageAtVersion <> "|npmjs\\.com/package/|crates\\.io/crates/|pypi\\.org/project/")
 
 -- | The map's mappings, by the criterion they answer.
 mappingsOf :: Facts -> Map Text Mapping
@@ -226,6 +227,7 @@ commandPattern =
   regexI
     ( "\\b(?:dpm|daml)\\s+(?:build|test|sandbox|start)\\b"
         <> "|\\b(?:pnpm|npm|yarn|bun)\\s+(?:-r\\s+|--filter\\s+\\S+\\s+)?(?:build|test|t|run\\s+[\\w:.-]+)\\b"
+        <> "|\\bdeno\\s+(?:test|task\\s+[\\w:.-]+)\\b"
         <> "|\\bcargo\\s+(?:build|test|run|nextest)\\b"
         <> "|\\bgo\\s+(?:test|build|run)\\b"
         <> "|\\bpython3?\\s+(?:-m\\s+pytest|[\\w/.-]+\\.py)\\b|\\bpytest\\b"
