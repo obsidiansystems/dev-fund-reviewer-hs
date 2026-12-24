@@ -10,6 +10,7 @@ module Dfreview.Workspace
   , workspaceSearch
   , searchCap
   , skipFolders
+  , skippedFolders
   , workspaceProblems
   , Hit (..)
   ) where
@@ -39,7 +40,7 @@ import System.Directory
   , removePathForcibly
   , renameDirectory
   )
-import System.FilePath (isAbsolute, (</>))
+import System.FilePath (isAbsolute, splitDirectories, takeDirectory, (</>))
 
 -- | The bytes of one archive GitHub serves at most; an archive larger than
 -- this is refused, so that a repository cannot fill the disk.
@@ -64,6 +65,10 @@ fileCap = 1024 * 1024
 -- skips, by name at any depth.
 skipFolders :: [FilePath]
 skipFolders = ["node_modules", "target", "dist", "build", "vendor", ".git"]
+
+-- | The folders of a path that a search skips.
+skippedFolders :: FilePath -> [FilePath]
+skippedFolders = filter (`elem` skipFolders) . splitDirectories . takeDirectory
 
 -- | The most hits a search returns.
 searchCap :: Int
@@ -107,7 +112,7 @@ openWorkspace http dir targets = do
 localWorkspace :: FilePath -> [(Text, FilePath)] -> IO Workspace
 localWorkspace dir pairs = do
   indexed <- forM pairs $ \(repo, folder) -> do
-    paths <- walkFrom False folder
+    paths <- walkFrom folder
     pure (repo, folder, paths)
   pure
     Workspace
@@ -154,27 +159,24 @@ entriesOf dir = do
     Left (_ :: SomeException) -> []
     Right entries -> sort entries
 
--- | The paths under a folder, relative to it, sorted; links left out, and
--- the folders a search skips when @skips@ says so.
-walkFrom :: Bool -> FilePath -> IO [FilePath]
-walkFrom skips folder = walk ""
+-- | The paths under a folder, relative to it, sorted; links left out.
+walkFrom :: FilePath -> IO [FilePath]
+walkFrom folder = walk ""
   where
     walk relative = do
       names <- entriesOf (folder </> relative)
       concat <$> mapM (entry relative) names
-    entry relative name
-      | skips && name `elem` skipFolders = pure []
-      | otherwise = do
-          let path = if null relative then name else relative </> name
-              absolute = folder </> path
-          isLink <- pathIsSymbolicLink absolute
-          isDir <- doesDirectoryExist absolute
-          if isLink
-            then pure []
-            else
-              if isDir
-                then walk path
-                else pure [path]
+    entry relative name = do
+      let path = if null relative then name else relative </> name
+          absolute = folder </> path
+      isLink <- pathIsSymbolicLink absolute
+      isDir <- doesDirectoryExist absolute
+      if isLink
+        then pure []
+        else
+          if isDir
+            then walk path
+            else pure [path]
 
 -- | The paths of a delivered repository, relative to its folder; 'Nothing'
 -- for a repository that is not delivered or could not be read.
@@ -242,9 +244,9 @@ data Hit = Hit {hitPath :: FilePath, hitLine :: Int, hitText :: Text}
 -- read as GitHub shows it ('shownFile'), so words in its hidden text are not
 -- found.
 workspaceSearch :: Workspace -> Text -> Text -> IO [Hit]
-workspaceSearch ws repo words' = case Map.lookup repo (workspaceByRepo ws) of
+workspaceSearch ws repo words' = case workspaceFiles ws repo of
   Nothing -> pure []
-  Just folder -> foldM more [] =<< walkFrom True folder
+  Just paths -> foldM more [] (filter (null . skippedFolders) paths)
   where
     -- no file is read once there are enough hits
     more hits relative

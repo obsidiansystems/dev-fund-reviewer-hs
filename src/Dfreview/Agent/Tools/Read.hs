@@ -32,10 +32,11 @@ import Dfreview.Agent.Tools.Common (block, textField, toolOf, window)
 import Dfreview.Agent.Wire (failure)
 import Dfreview.Markdown (shownFile, visible, withoutEndMarks)
 import Dfreview.Regex (allMatches, captures, regex)
+import Dfreview.Text (sentenceList)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
 import Dfreview.Verify.Claims.Common (treePath)
 import Dfreview.Verify.Sources (Facts (..), fundThread, sourceFile, sourceFiles, sourcePage, sourceReleases, sourceScan, sourceSearch, sourceVersions)
-import Dfreview.Workspace (searchCap)
+import Dfreview.Workspace (searchCap, skipFolders)
 import Text.Read (readMaybe)
 
 -- | The read tools, in the order the prompts name them.
@@ -123,7 +124,7 @@ searchCodeTool :: Tool AgentState
 searchCodeTool =
   toolOf
     "search_code"
-    ("At most " <> T.pack (show listCap) <> " lines of a delivered repository that hold the words, without case, with a search id a NOT_VERIFIABLE claim can cite. hit_count says how many there are, and a search stops at " <> T.pack (show searchCap) <> ".")
+    ("At most " <> T.pack (show listCap) <> " lines of a delivered repository that hold the words, without case, with a search id a NOT_VERIFIABLE claim can cite. hit_count says how many there are, and a search stops at " <> T.pack (show searchCap) <> ". Files in folders named " <> sentenceList (map T.pack skipFolders) <> " are not searched.")
     ["repo", "words"]
     False
     ( \state input -> do

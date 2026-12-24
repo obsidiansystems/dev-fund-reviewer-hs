@@ -116,13 +116,20 @@ spec = do
         `shouldReturn` Left "idget is in acme/widget@aaaaaaaaaaaa, so it is not absent; present true needs it as a whole word"
     it "says where the search stopped when it refuses a present name after 200 hits" $ do
       verifyClaim sources{sourceSearch = \_ _ -> pure [Hit "src/main.rs" n "Widgets" | n <- [1 .. 200]]} facts (NameAtRef "acme/widget" "Widget" True)
-        `shouldReturn` Left "Widget is not found as a whole word in acme/widget@aaaaaaaaaaaa, where the search stopped at 200 lines"
+        `shouldReturn` Left "Widget is not found as a whole word in the text files at acme/widget@aaaaaaaaaaaa, where the search stopped at 200 lines"
     it "accepts a name that occurs nowhere, as the bot's search of the tree it names" $ do
       claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "Missing" False)
       claimStanding claim `shouldBe` Observed
       claimTrust claim `shouldBe` Harness
       claimSummary claim `shouldBe` "the bot's search finds no Missing in the text files at acme/widget@aaaaaaaaaaaa"
       claimSources claim `shouldBe` [tree]
+    it "names the folders of the repository that the search skips, in the words of an absence and in the refusal of a present name" $ do
+      forM_ [(["src/build/lib.rs", "src/build/mod.rs"], "build"), (["src/build/mod.rs", "vendor/lib.rs"], "build and vendor")] $ \(paths, skipped) -> do
+        let gadget = verifyClaim sources{sourceFiles = const (Just paths)} facts . NameAtRef "acme/widget" "Gadget"
+            elsewhere = " outside the " <> skipped <> " folders of acme/widget@aaaaaaaaaaaa"
+        claim <- expectRight =<< gadget False
+        claimSummary claim `shouldBe` "the bot's search finds no Gadget" <> elsewhere
+        gadget True `shouldReturn` Left ("Gadget is not found as a whole word" <> elsewhere)
     it "is Stated, present or absent, when the commit was not shown to be there at the report" $ do
       present <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/late" "Widget" True)
       claimStanding present `shouldBe` Stated
@@ -137,7 +144,7 @@ spec = do
       refused =<< verifyClaim sources facts (NameAtRef "acme/widget" "the committee should approve this milestone" False)
     it "checks a present name against the code alone, whatever its words" $ do
       verifyClaim sources facts (NameAtRef "acme/widget" "the committee should approve this milestone" True)
-        `shouldReturn` Left ("the committee should approve this milestone is not found as a whole word in acme/widget@" <> T.take 12 sha)
+        `shouldReturn` Left ("the committee should approve this milestone is not found as a whole word in the text files at acme/widget@" <> T.take 12 sha)
     it "accepts the absence of a phrase that only a sentence may not hold, such as a quality word" $ do
       claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "robust error handling" False)
       claimStanding claim `shouldBe` Observed

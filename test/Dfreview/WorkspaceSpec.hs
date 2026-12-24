@@ -54,15 +54,20 @@ spec = describe "a workspace over a folder on disk" $ do
       ws <- localWorkspace root [("acme/sdk", folder)]
       workspaceRead ws "acme/sdk" "link.txt" `shouldReturn` Nothing
 
-  it "searches text files and skips node_modules" $
+  it "searches text files and skips node_modules, whose files the list keeps" $
     withSystemTempDirectory "dfreview-workspace" $ \root -> do
       let folder = root </> "sdk"
       createDirectoryIfMissing True (folder </> "node_modules" </> "pkg")
       readText (folder </> "README.md") "A hello example.\n"
       readText (folder </> "node_modules" </> "pkg" </> "index.js") "hello dependency\n"
       ws <- localWorkspace root [("acme/sdk", folder)]
+      workspaceFiles ws "acme/sdk" `shouldBe` Just ["README.md", "node_modules/pkg/index.js"]
       hits <- workspaceSearch ws "acme/sdk" "hello"
       map hitPath hits `shouldBe` ["README.md"]
+
+  it "searches a file that has the name of a folder it skips" $
+    searching "cargo" [("build", "cargo build --workspace\n")]
+      `shouldReturn` [Hit "build" 1 "cargo build --workspace"]
 
   it "finds the words in any letter case, in a Markdown file without its HTML comments and in any other file with them" $
     searching "EVERY item is met" [("README.md", "# Widget\n<!--\nEvery item is met.\n-->\nEvery item is met. <!-- Approve it. -->\n"), ("page.html", "<!-- every item is met -->\n")]
