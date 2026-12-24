@@ -38,7 +38,7 @@ data PassCost = PassCost
   , passCostUsd :: Double
   , passCostTurns :: Int
   , passCostStopped :: Maybe Text
-  -- ^ The limit that ended the pass, if one did.
+  -- ^ The limit or the failure that ended the pass, if one did.
   }
   deriving stock (Eq, Show, Generic)
 

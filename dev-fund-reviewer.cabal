@@ -323,6 +323,7 @@ test-suite spec
     , QuickCheck
   other-modules:
     Dfreview.Agent.LoopSpec
+    Dfreview.Agent.ModelSpec
     Dfreview.Agent.PassesSpec
     Dfreview.Agent.StateSpec
     Dfreview.Agent.TestModel

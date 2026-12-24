@@ -265,6 +265,24 @@ spec = do
     it "writes a heads-up line with what the review checked and what it found" $
       body `shouldSatisfy` T.isInfixOf "**Heads-up**. Checked: README.md at the delivered commit. Found: The parser reports errors."
 
+    describe "when the assess job made no assessment" $ do
+      let skipped = AssessArtifact{assessAssessment = Nothing, assessAiSkipped = Just "the model's API answered 401", assessSandboxRefused = Nothing, assessSpend = memptySpend}
+          comment checked = renderComment (review Open []){reviewEvidence = Just checked{evidenceStop = False}, reviewAssess = Just skipped} (rechecked [])
+          because why = T.isInfixOf ("The AI review did not run (" <> why <> "), so no criterion has a verdict.")
+
+      it "says why the AI review did not run, and calls no criterion Can't verify" $ do
+        comment evidence `shouldSatisfy` because "the model's API answered 401"
+        T.count "**No verdict**" (comment evidence) `shouldBe` 2
+        comment evidence `shouldSatisfy` (not . T.isInfixOf "Can't verify")
+
+      it "says that the daily pass does not repeat the review and that `/verify` does" $
+        comment evidence `shouldSatisfy` T.isInfixOf "), so no criterion has a verdict. The daily pass starts no new review while the report is unchanged; `/verify` does."
+
+      it "gives the evidence check's reason first, unless that check found no report" $ do
+        let noKey = evidence{evidenceAiSkipped = Just "no model credentials"}
+        comment noKey `shouldSatisfy` because "no model credentials"
+        comment noKey{evidenceCompleteness = (evidenceCompleteness noKey){completenessNoReport = True}} `shouldSatisfy` because "the model's API answered 401"
+
     it "writes the evidence-incomplete section with an ask" $ do
       body `shouldSatisfy` T.isInfixOf "### Evidence check: incomplete"
       body `shouldSatisfy` T.isInfixOf "` **A public link.** The report does not link it. Add a link to the delivered work."
