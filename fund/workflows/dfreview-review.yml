@@ -527,6 +527,7 @@ jobs:
             run/final.json
             run/final.md
             run/verdicts.json
+            run/full.md
           retention-days: 90
           if-no-files-found: error
 

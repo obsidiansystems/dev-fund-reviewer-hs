@@ -3,13 +3,13 @@
 -- every criterion it never reached, and keeps only the claims cited; the
 -- runs pass starts only when a run was asked for or has a record, and its
 -- first message shows the verdicts as the model writes them and says which
--- runs started, which did not start and why, and which have no record; the
--- refute pass shows the verdicts in the same words, and at its limit asks
--- only to confirm or revise them; a verdict is set as not yet checked, and
--- only the runs pass refuses a change that cites no run; no pass takes a
--- Not met on a run that could show nothing; the evidence pass maps the
--- milestone's criteria and nothing else, and ends only once each that
--- needs evidence has a status.
+-- runs started, which did not start or did not pass and why, and which
+-- have no record; the refute pass shows the verdicts in the same words,
+-- and at its limit asks only to confirm or revise them; a verdict is set
+-- as not yet checked, and only the runs pass refuses a change that cites
+-- no run; no pass takes a Not met on a run that could show nothing; the
+-- evidence pass maps the milestone's criteria and nothing else, and ends
+-- only once each that needs evidence has a status.
 module Dfreview.Agent.PassesSpec (spec) where
 
 import Control.Monad (forM_)
@@ -175,6 +175,14 @@ spec = do
     it "names no command for a run that has none" $
       recordLine notStarted{recordCommand = "", recordDetail = "not run: its build files could not be read"}
         `shouldBe` "a1: on acme/widget, not run: <data origin=\"test-host\">\nits build files could not be read\n</data>"
+
+    it "says why a run failed, in a block of the test host's, after its exit, though its command exited 0" $
+      recordLine runRecord{recordStatus = Fail, recordDetail = "the delivered code did not compile: src/main.rs:3: error[E0425]"}
+        `shouldBe` "a1: cargo build on acme/widget, exit 0, with no network, fail: <data origin=\"test-host\">\nthe delivered code did not compile: src/main.rs:3: error[E0425]\n</data>"
+
+    it "says why a run could not be verified, in a block of the test host's, after its exit" $
+      recordLine runRecord{recordStatus = Unverified, recordDetail = "the run reached its time limit before it ended", recordExit = Just 124, recordTimedOut = True}
+        `shouldBe` "a1: cargo build on acme/widget, exit 124, timed out, with no network, unverified: <data origin=\"test-host\">\nthe run reached its time limit before it ended\n</data>"
 
   describe "set_verdict" $ do
     it "stores a verdict as not yet checked, even one the model marked as confirmed" $ do

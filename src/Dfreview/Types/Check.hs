@@ -3,6 +3,7 @@
 -- what was checked and what was not.
 module Dfreview.Types.Check
   ( Status (..)
+  , statusWords
   , Severity (..)
   , CheckCode (..)
   , TestCounts (..)
@@ -29,6 +30,14 @@ data Status = Pass | Fail | Unverified
 
 instance ToJSON Status where toJSON = genericToJSON (enumOptions "" '-')
 instance FromJSON Status where parseJSON = genericParseJSON (enumOptions "" '-')
+
+-- | How a run or a check ended, in the comment's words. A run's line and
+-- the summary of a claim on a run or a check all use these words.
+statusWords :: Status -> Text
+statusWords = \case
+  Pass -> "passed"
+  Fail -> "failed"
+  Unverified -> "could not be verified"
 
 data Severity = Blocker | Major | Minor | Info
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
