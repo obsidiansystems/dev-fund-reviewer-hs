@@ -135,6 +135,13 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     started calls `shouldBe` []
     leftOver calls `shouldBe` []
 
+  it "does not start the proxy's container when docker cannot connect it to the session's network, and quotes docker's error" $ \dir -> do
+    let refused = "Error response from daemon: Address already in use"
+    (records, calls) <- session dir [on ["docker", "network", "connect"] (answer 1 refused)] [planned "a1" Nothing]
+    unstarted records `shouldBe` [("a1", "not run: docker could not start the proxy: " <> refused)]
+    filter (["docker", "start"] `isPrefixOf`) calls `shouldBe` []
+    leftOver calls `shouldBe` []
+
   it "names in each failed fetch only the hosts the proxy refused during it" $ \dir -> do
     let denied host = "1797968888.508 10.231.77.1 CONNECT " <> host <> ":443 200 TCP_DENIED 0 131 28 - bump " <> host <> "\n"
         failing suffix host = container suffix (proxyWrote "access.log" (denied host) (answer 1 cargoFetchFailed))

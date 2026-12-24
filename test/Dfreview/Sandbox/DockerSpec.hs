@@ -9,11 +9,15 @@ import Data.Text qualified as T
 import Data.Time (addUTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Config.Limits (ContainerLimits (..))
+import Dfreview.Environment (withVariable)
 import Dfreview.Sandbox.Docker
 import Dfreview.Sandbox.Names (Labels (..))
+import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
+import System.FilePath ((</>))
 import System.IO (hClose, hGetLine)
-import System.IO.Temp (withSystemTempFile)
+import System.IO.Temp (withSystemTempDirectory, withSystemTempFile)
+import System.Posix.Files (setFileMode)
 import System.Process (CreateProcess (..), StdStream (..), createPipe, getProcessExitCode, proc, withCreateProcess)
 import System.Timeout (timeout)
 import Test.Hspec
@@ -45,6 +49,7 @@ spec = describe "Dfreview.Sandbox.Docker" $ do
     stepSeconds end (addUTCTime (-3600) end) 900 `shouldBe` Just 900
     stepSeconds end (addUTCTime (-90.5) end) 900 `shouldBe` Just 91
     stepSeconds end end 900 `shouldBe` Nothing
+    stepSeconds end (addUTCTime 1 end) 900 `shouldBe` Nothing
 
   it "kills a command that does not end when it is asked to" $ do
     let deaf = (proc "sh" ["-c", "trap '' TERM; echo ready; while :; do sleep 1; done"]){std_out = CreatePipe}
@@ -52,6 +57,16 @@ spec = describe "Dfreview.Sandbox.Docker" $ do
       mapM_ hGetLine out
       timeout 20_000_000 (endOrKill 1 "run" process) `shouldReturn` Just ()
       getProcessExitCode process `shouldReturn` Just (ExitFailure (-9))
+
+  it "asks a docker command to end at its time limit, says that the limit ended it, and keeps what it printed" $
+    withSystemTempDirectory "docker" $ \dir -> do
+      BS.writeFile (dir </> "docker") "#!/bin/sh\necho \"docker $1\"\nexec sleep 60\n"
+      setFileMode (dir </> "docker") 0o755
+      path <- getEnv "PATH"
+      -- within 20 seconds, so by the request to end: a kill comes only 30 seconds after it
+      ended <- withVariable "PATH" (dir <> ":" <> path) (timeout 20_000_000 (runDockerCapped 100 [] ["run"] 1 (dir </> "log")))
+      ended `shouldBe` Just (Just 124, True)
+      readLog (dir </> "log") `shouldReturn` "docker run\n"
 
   it "lets only gVisor's runtimes run delivered code" $ do
     runtimeRefusal "runsc" `shouldBe` Nothing
