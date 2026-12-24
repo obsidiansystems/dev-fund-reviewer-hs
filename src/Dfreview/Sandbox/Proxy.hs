@@ -28,6 +28,7 @@ import Dfreview.Sandbox.Docker (Commands (..), containerRemoveArgs, createWritab
 import Dfreview.Sandbox.Names (Labels, egressNetwork, labelArgs, resolvers, sliceName)
 import Dfreview.Sandbox.Output (dockerError)
 import Dfreview.Sandbox.Proxy.Logs (waitForTlsCheck)
+import Dfreview.Text (plural)
 import System.Directory (createDirectoryIfMissing, removeFile, removePathForcibly)
 import System.Environment (lookupEnv)
 import System.FilePath ((</>))
@@ -112,7 +113,7 @@ data ProxyConfig = ProxyConfig
 -- fails. The action is given the proxy's URL.
 --
 -- The action runs only once Squid has started with the check of TLS names.
--- When the container ends first, or 30 seconds pass, 'Left' says so and
+-- When the container ends first, or 'startSeconds' pass, 'Left' says so and
 -- quotes the error in the container's output, since a Squid whose
 -- certificate does not load stops at once and writes no cache log. It
 -- quotes docker's own error when docker does not start the container.
@@ -120,12 +121,14 @@ withProxy :: Commands -> ProxyConfig -> (Text -> IO a) -> IO (Either Text a)
 withProxy commands config action = bracket start stop $ \case
   Just refusal -> pure (Left ("docker could not start the proxy: " <> refusal))
   Nothing -> do
-    started <- race (waitForTlsCheck (proxyLogDir config)) (runDocker commands ["wait", name] 30 "/dev/null")
+    started <- race (waitForTlsCheck (proxyLogDir config)) (runDocker commands ["wait", name] startSeconds "/dev/null")
     case started of
       Left () -> Right <$> action ("http://" <> proxyAddress config <> ":3128")
-      Right _ -> do
+      Right (_, atLimit) -> do
         _ <- runDocker commands ["logs", name] 30 output
-        Left . ("the proxy did not start with the check of TLS names: " <>) . dockerError <$> readLog output
+        said <- dockerError <$> readLog output
+        let within = if atLimit then " within " <> plural startSeconds "second" else ""
+        pure (Left ("the proxy did not start with the check of TLS names" <> within <> ": " <> said))
   where
     name = T.unpack (proxyName config)
     output = proxyOutput config
@@ -140,6 +143,10 @@ withProxy commands config action = bracket start stop $ \case
       _ <- runDocker commands (containerRemoveArgs (proxyName config)) 30 "/dev/null"
       removePathForcibly confDir
     confDir = proxyConfDir config
+
+-- | How many seconds Squid has to start with the check of TLS names.
+startSeconds :: Int
+startSeconds = 30
 
 -- | The folder mounted into the proxy container as its configuration.
 proxyConfDir :: ProxyConfig -> FilePath

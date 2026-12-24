@@ -118,6 +118,15 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     started calls `shouldBe` []
     leftOver calls `shouldBe` []
 
+  it "runs nothing when Squid has run for 30 seconds without the check of TLS names, and says so for each run" $ \dir -> do
+    let withoutCheck = T.replace "SSL bumped " "" squidStarted
+        runsOn = [on ["docker", "start"] (proxyWrote "cache.log" withoutCheck (answer 0 "")), on ["docker", "wait"] (answer 124 "")]
+        why = "not run: the proxy did not start with the check of TLS names within 30 seconds: no output"
+    (records, calls) <- inTime (session dir runsOn [planned "a1" Nothing, planned "a2" Nothing])
+    unstarted records `shouldBe` [("a1", why), ("a2", why)]
+    started calls `shouldBe` []
+    leftOver calls `shouldBe` []
+
   it "runs nothing when docker does not start the proxy's container, and quotes docker's error for each run" $ \dir -> do
     let refused = "Error response from daemon: network dfr-sbx-egress not found"
         why = "not run: docker could not start the proxy: " <> refused
@@ -401,7 +410,8 @@ standIn rules = do
         logs <- readIORef proxyLogs
         sequence_ [BS.appendFile (folder </> file) (TE.encodeUtf8 text) | Just folder <- [logs], (file, text) <- answerProxyLogs said]
         BS.writeFile logFile (TE.encodeUtf8 (answerOut said))
-        pure (Just (answerExit said), False)
+        -- 124 is what a docker command that its time limit ended gives
+        pure (Just (answerExit said), answerExit said == 124)
       printed (Cmd program args) = do
         said <- reply (program : args)
         pure (if answerExit said == 0 then Just (T.strip (answerOut said)) else Nothing)

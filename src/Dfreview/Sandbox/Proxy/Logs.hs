@@ -27,7 +27,7 @@ import System.Posix.IO (OpenFileFlags (nofollow, nonBlock), OpenMode (ReadOnly),
 -- | Wait until Squid's cache log shows that Squid accepts connections with
 -- ssl-bump. Without that, a tunnel to an approved host could carry any TLS
 -- name. The wait has no end of its own: 'Dfreview.Sandbox.Proxy.withProxy'
--- stops it when the proxy's container ends, or after 30 seconds.
+-- stops it when the proxy's container ends, or at its time limit.
 waitForTlsCheck :: FilePath -> IO ()
 waitForTlsCheck dir = do
   started <- BS.isInfixOf "Accepting SSL bumped " <$> proxyFileFrom 0 (dir </> "cache.log")
