@@ -1,6 +1,6 @@
 -- | The logs of the test runs that a run folder keeps: those it holds with
--- the sha256 the host signed. Which pages a review with a cutoff reads, and
--- which paths the bot may ask Scan for.
+-- the sha256 the host signed. Which pages a review with a cutoff reads,
+-- which Scan a setting names, and which paths the bot may ask it for.
 module Dfreview.Verify.SourcesSpec (spec) where
 
 import Data.ByteString (ByteString)
@@ -8,10 +8,11 @@ import Data.ByteString qualified as BS
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
+import Dfreview.Environment (withVariable)
 import Dfreview.Json (sha256Hex)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..))
-import Dfreview.Verify.Sources (Sources (..), isScanPath, keptLogs, sourcesAsOf)
+import Dfreview.Verify.Sources (Sources (..), configuredScan, isScanPath, keptLogs, sourcesAsOf)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -82,6 +83,11 @@ spec = do
         `shouldReturn` replicate 3 (Left "it is a page of the Fund's repository, which shows what was written after the cutoff")
       pages cutoff [other] `shouldReturn` [Left "not read"]
       pages Nothing (other : threads) `shouldReturn` replicate 4 (Left "not read")
+
+  describe "configuredScan" $
+    it "takes an empty or blank setting, or a slash alone, for no Scan, and an address without the blanks around it and its closing slash" $
+      mapM (\setting -> withVariable "DFREVIEW_SCAN_URL" setting configuredScan) ["", " ", "/", " https://scan.example/api/scan/ "]
+        `shouldReturn` [Nothing, Nothing, Nothing, Just "https://scan.example/api/scan"]
 
   describe "isScanPath" $ do
     let longest = "/v0/" <> T.replicate 296 "a"

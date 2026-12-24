@@ -352,6 +352,7 @@ test-suite spec
     Dfreview.Checks.OnChainSpec
     Dfreview.Checks.ReportSpec
     Dfreview.Checks.ReposSpec
+    Dfreview.Checks.TestInput
     Dfreview.Checks.TestReadsSpec
     Dfreview.Checks.UsageSpec
     Dfreview.Checks.VersionsSpec

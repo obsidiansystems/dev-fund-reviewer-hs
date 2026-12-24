@@ -9,6 +9,7 @@ module Dfreview.Verify.Sources
   , Release (..)
   , Facts (..)
   , liveSources
+  , configuredScan
   , keptLogs
   , sourcesAsOf
   , fundThread
@@ -16,7 +17,7 @@ module Dfreview.Verify.Sources
   ) where
 
 import Control.Exception (IOException, try)
-import Control.Monad (filterM)
+import Control.Monad (filterM, mfilter)
 import Data.Aeson (FromJSON (..), Value, eitherDecodeStrict', withObject, (.!=), (.:), (.:?))
 import Data.Bifunctor (first)
 import Data.ByteString qualified as BS
@@ -96,10 +97,7 @@ data Facts = Facts
 liveSources :: GitHub -> Http -> FilePath -> Facts -> IO Sources
 liveSources gh http runFolder facts = do
   workspace <- openWorkspace http (runFolder </> "workspace") (contextTargets (factsContext facts))
-  scanBase <- fmap (fmap (T.strip . T.pack)) (lookupEnv "DFREVIEW_SCAN_URL")
-  let scanUrl = case scanBase of
-        Just url | not (T.null url) -> Just url
-        _ -> Nothing
+  scan <- configuredScan
   memo <- newMemo
   pure
     Sources
@@ -110,7 +108,7 @@ liveSources gh http runFolder facts = do
       , sourceVersions = \eco name -> remember (memoVersions memo) (eco, name) (versionHistory http eco name)
       , sourceReleases = \repo -> remember (memoReleases memo) repo (releaseList gh repo)
       , sourceGitHub = \path -> remember (memoGitHub memo) path (gitHubAnswer gh path)
-      , sourceScan = \path -> remember (memoScans memo) path (scanAnswer http scanUrl path)
+      , sourceScan = \path -> remember (memoScans memo) path (scanAnswer http scan path)
       , sourceLog = \name -> remember (memoLogs memo) name (logAnswer runFolder (factsRuns facts) name)
       }
 
@@ -228,6 +226,15 @@ releaseList gh repo = do
 
 -- Scan -------------------------------------------------------------------
 
+-- | The address of the Scan that @DFREVIEW_SCAN_URL@ names, without a
+-- closing slash, for the code checks and for the claims. An empty or blank
+-- setting names none, as a workflow gives an empty one for a repository
+-- variable that is not set.
+configuredScan :: IO (Maybe Text)
+configuredScan = mfilter (not . T.null) . fmap address <$> lookupEnv "DFREVIEW_SCAN_URL"
+  where
+    address = T.dropWhileEnd (== '/') . T.strip . T.pack
+
 -- | Whether the bot may ask Scan for a path: a versioned API path of at
 -- most 300 characters, and no step back up the tree.
 isScanPath :: Text -> Bool
@@ -245,7 +252,7 @@ scanAnswer http base path
   | otherwise = case base of
       Nothing -> pure (Left "Scan is not configured for this review")
       Just url -> do
-        answer <- httpGet http (T.dropWhileEnd (== '/') url <> path)
+        answer <- httpGet http (url <> path)
         pure $ case answer of
           Left why -> Left ("the Scan request to " <> path <> " failed: " <> why)
           Right response

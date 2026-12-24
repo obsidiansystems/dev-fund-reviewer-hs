@@ -4,7 +4,7 @@ module Dfreview.Checks.DeliveredSpec (spec) where
 
 import Control.Exception (evaluate)
 import Control.Monad (forM_)
-import Data.Aeson (eitherDecode)
+import Data.Aeson (Value (..), eitherDecode)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -12,10 +12,12 @@ import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Delivered (BranchHead (..), CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, foundCited, guessedTarget, noSuchRef, publishedVersions, pushedHead, sectionVersions, statedRefs, suiteBeforeReport, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
+import Dfreview.Checks.Delivered (BranchHead (..), CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, deliveredTarget, foundCited, guessedTarget, noSuchRef, publishedVersions, pushedHead, sectionVersions, statedRefs, suiteBeforeReport, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
+import Dfreview.Checks.TestInput (outcome)
 import Dfreview.GitHub (GhError (..))
+import Dfreview.StandIn (Call (..), asking, recorded)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
-import Dfreview.Types.Milestone (Target (..))
+import Dfreview.Types.Milestone (ReportComment (..), Target (..))
 import System.Timeout (timeout)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
 
@@ -252,6 +254,47 @@ spec = do
       fmap (pushedHead (at "2026-01-03T00:00:00Z")) (eitherDecode pushes) `shouldBe` Right (Just "bbb0123456789abcdef0123456789abcdef01234")
       fmap (pushedHead (at "2026-01-05T00:00:00Z")) (eitherDecode "[{\"after\": \"bbb0123456789abcdef0123456789abcdef01234\", \"timestamp\": null}]") `shouldBe` Right Nothing
 
+  describe "deliveredTarget" $ do
+    it "delivers the commit of the release the report links, and passes on a check suite GitHub created for it before the report, without reading the pushes" $ do
+      ((target, refCheck), paths) <- delivering (commitAt "2026-01-02T00:00:00Z") "2026-01-05T00:00:00Z"
+      (targetSha target, targetBeforeReport target, checkStatus refCheck) `shouldBe` (suiteSha, True, Pass)
+      paths `shouldBe` ["/repos/acme/widget/commits/v1.2.0", "/repos/acme/widget/commits/" <> suiteSha <> "/check-suites?per_page=100"]
+
+    it "leaves the check unverified for a commit its committer dated before the report but GitHub first saw after it, by a check suite and a push, as when a tag is moved" $ do
+      ((target, refCheck), _) <- delivering (commitAt "2026-01-01T00:00:00Z") "2026-01-02T12:00:00Z"
+      (targetSha target, targetBeforeReport target, checkStatus refCheck) `shouldBe` (suiteSha, False, Unverified)
+
+    it "passes on a push before the report when GitHub created no check suite for the commit" $ do
+      let noSuite call
+            | "/check-suites" `T.isInfixOf` callPath call = (200, recorded "{\"total_count\": 0, \"check_suites\": []}")
+            | otherwise = widget (commitAt "2026-01-02T00:00:00Z") call
+      ((target, refCheck), _) <- linking noSuite [] "2026-01-08T00:00:00Z"
+      (targetSha target, targetBeforeReport target, checkStatus refCheck) `shouldBe` (suiteSha, True, Pass)
+
+    it "passes on the commit's full hash in the report, and asks GitHub for no check suite or push" $ do
+      let said = ReportComment{reportId = 1, reportAuthor = "grantee-one", reportCreatedAt = at "2026-01-02T12:00:00Z", reportEditedAt = Nothing, reportUrl = "", reportBody = "Built from " <> suiteSha <> "."}
+      ((target, refCheck), paths) <- linking (widget (commitAt "2026-01-02T00:00:00Z")) [said] "2026-01-02T12:00:00Z"
+      (targetBeforeReport target, checkStatus refCheck) `shouldBe` (True, Pass)
+      paths `shouldBe` ["/repos/acme/widget/commits/v1.2.0"]
+
+    it "guesses the head the last push before the report left when the release's commit is later or GitHub has no such tag, and guesses none when GitHub answers 500" $ do
+      ((later, refCheck), _) <- delivering (commitAt "2026-01-06T00:00:00Z") "2026-01-05T00:00:00Z"
+      ((missing, _), _) <- delivering (404, Null) "2026-01-05T00:00:00Z"
+      ((failed, _), paths) <- delivering (500, Null) "2026-01-05T00:00:00Z"
+      checkDetail refCheck `shouldBe` "The delivery report names release v1.2.0, but the commit there was made after the report. Checks use the head of the default branch at the delivery report, bbb012345678."
+      map targetSha [later, missing, failed] `shouldBe` [pushedSha, pushedSha, ""]
+      paths `shouldBe` ["/repos/acme/widget/commits/v1.2.0"]
+
+    it "delivers the commit of a version the report says is published, and fails nothing when the repository has no tag for it" $ do
+      (target, _) <- stating "" (commitAt "2026-01-02T00:00:00Z")
+      (guessed, refCheck) <- stating "" (404, Null)
+      (targetSha target, targetHow target) `shouldBe` (suiteSha, "version 1.2.0 named in the delivery report")
+      (targetSha guessed, checkStatus refCheck) `shouldBe` (pushedSha, Unverified)
+
+    it "fails the check for a tag the report cites that the repository does not have, though a version the report says is published has a commit after the report" $ do
+      (_, refCheck) <- stating "Released v1.3.0. " (commitAt "2026-01-06T00:00:00Z")
+      outcome refCheck `shouldBe` (Fail, "The delivery report names tag v1.3.0, which acme/widget does not have.")
+
   describe "guessedTarget" $ do
     it "takes a branch head GitHub's record of pushes shows at the report as there by the report, and not the last commit its committer dated before it" $
       map ((\target -> (targetHow target, targetBeforeReport target)) . fst . guessedTarget Map.empty "acme/sdk" [] [] . Just) [BranchHead "bbb0123456789abcdef0123456789abcdef01234" True, BranchHead "aaa0123456789abcdef0123456789abcdef01234" False]
@@ -272,7 +315,7 @@ spec = do
       let cited = [CitedRef "v1.4.0" "tag v1.4.0", CitedRef "v1.3.0" "tag v1.3.0"]
           after = pick "v1.4.0" "ccc" (at "2026-01-10T00:00:00Z")
           refCheck = snd (guessedTarget Map.empty "acme/sdk" cited [after] (Just (BranchHead "bbb0123456789abcdef0123456789abcdef01234" True)))
-      (checkStatus refCheck, checkDetail refCheck) `shouldBe` (Unverified, "The delivery report names tag v1.4.0, but the commit there was made after the report. Checks use the head of the default branch at the delivery report, bbb012345678.")
+      outcome refCheck `shouldBe` (Unverified, "The delivery report names tag v1.4.0, but the commit there was made after the report. Checks use the head of the default branch at the delivery report, bbb012345678.")
 
     it "neither fails the check on a release link to a tag the repository lacks, which MS-EVIDENCE fails as a link that does not open, nor names it when the check fails on another citation" $ do
       let release = CitedRef "v1.4.0" "release v1.4.0"
@@ -288,4 +331,26 @@ spec = do
     suites =
       "{\"total_count\": 1, \"check_suites\": [{\"id\": 31962558744, \"head_branch\": \"main\", \"head_sha\": \"abc0123456789abcdef0123456789abcdef01234\", \"status\": \"completed\", \"conclusion\": \"success\", \"created_at\": \"2026-01-03T00:00:00Z\", \"updated_at\": \"2026-01-03T00:04:12Z\"}]}"
     pushes =
-      "[{\"before\": \"bbb0123456789abcdef0123456789abcdef01234\", \"after\": \"ccc0123456789abcdef0123456789abcdef01234\", \"ref\": \"refs/heads/main\", \"timestamp\": \"2026-01-07T00:00:00Z\", \"activity_type\": \"force_push\"}, {\"before\": \"aaa0123456789abcdef0123456789abcdef01234\", \"after\": \"bbb0123456789abcdef0123456789abcdef01234\", \"ref\": \"refs/heads/main\", \"timestamp\": \"2026-01-03T00:00:00Z\", \"activity_type\": \"push\"}, {\"before\": \"0000000000000000000000000000000000000000\", \"after\": \"aaa0123456789abcdef0123456789abcdef01234\", \"ref\": \"refs/heads/main\", \"timestamp\": \"2026-01-02T00:00:00Z\", \"activity_type\": \"branch_creation\"}]"
+      "[{\"before\": \"bbb0123456789abcdef0123456789abcdef01234\", \"after\": \"abc0123456789abcdef0123456789abcdef01234\", \"ref\": \"refs/heads/main\", \"timestamp\": \"2026-01-07T00:00:00Z\", \"activity_type\": \"force_push\"}, {\"before\": \"aaa0123456789abcdef0123456789abcdef01234\", \"after\": \"bbb0123456789abcdef0123456789abcdef01234\", \"ref\": \"refs/heads/main\", \"timestamp\": \"2026-01-03T00:00:00Z\", \"activity_type\": \"push\"}, {\"before\": \"0000000000000000000000000000000000000000\", \"after\": \"aaa0123456789abcdef0123456789abcdef01234\", \"ref\": \"refs/heads/main\", \"timestamp\": \"2026-01-02T00:00:00Z\", \"activity_type\": \"branch_creation\"}]"
+    suiteSha = "abc0123456789abcdef0123456789abcdef01234"
+    pushedSha = "bbb0123456789abcdef0123456789abcdef01234"
+    -- the target and the check of acme/widget, and the paths GitHub was asked
+    -- for, when a report of this time links release v1.2.0
+    delivering tag = linking (widget tag) []
+    -- the same when GitHub answers so and the report is these comments
+    linking answer reports reportAt =
+      asking answer $ \gh ->
+        deliveredTarget Map.empty gh (at reportAt) "acme/widget" ["https://github.com/acme/widget/releases/tag/v1.2.0"] "" reports
+    -- the target and the check of acme/widget when a report says, after these
+    -- words, that the widget is published at 1.2.0
+    stating before tag =
+      fst <$> asking (widget tag) (\gh -> deliveredTarget Map.empty gh (at "2026-01-05T00:00:00Z") "acme/widget" [] (before <> "The widget, https://github.com/acme/widget, is published to npm (1.2.0).") [])
+    -- GitHub's answers about acme/widget, with this one for tag v1.2.0
+    widget tag call = case callPath call of
+      "/repos/acme/widget/commits/v1.2.0" -> tag
+      "/repos/acme/widget/commits/abc0123456789abcdef0123456789abcdef01234/check-suites?per_page=100" -> (200, recorded suites)
+      "/repos/acme/widget" -> (200, recorded "{\"full_name\": \"acme/widget\", \"private\": false, \"default_branch\": \"main\"}")
+      "/repos/acme/widget/activity?ref=refs%2Fheads%2Fmain&per_page=100" -> (200, recorded pushes)
+      _ -> (404, Null)
+    commitAt date =
+      (200, recorded ("{\"sha\": \"abc0123456789abcdef0123456789abcdef01234\", \"node_id\": \"C_kwDOAAAAAA\", \"commit\": {\"message\": \"Release 1.2.0\", \"committer\": {\"date\": \"" <> date <> "\"}}}"))

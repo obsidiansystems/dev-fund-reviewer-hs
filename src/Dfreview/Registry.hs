@@ -4,6 +4,7 @@
 module Dfreview.Registry
   ( Published (..)
   , versionHistory
+  , parseHistory
   , packagePath
   , npmPage
   , versionPage

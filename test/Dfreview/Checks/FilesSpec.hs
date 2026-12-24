@@ -4,7 +4,7 @@ module Dfreview.Checks.FilesSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Dfreview.Checks.Files (licenseChecks, pathChecks)
-import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, isCodePath, licenseFile, pathInFiles, testPath)
+import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, isCodePath, isReadme, licenseFile, pathInFiles, testPath)
 import Dfreview.Regex (matches)
 import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Milestone (Target (..))
@@ -69,6 +69,10 @@ spec = do
     it "takes a file in a tests folder and one named as a test, and not one with only a part of the word in its path" $
       map (matches testPath) ["crates/ledger/tests/live.rs", "integration_tests/live.rs", "src/__tests__/setup.ts", "src/env.test.ts", "src/env.spec.ts", "ledger_test.go", "test_ledger.py", "src/attest_ledger.py", "src/latest/env.ts"]
         `shouldBe` [True, True, True, True, True, True, True, False, False]
+  describe "isReadme" $
+    it "takes the README at the root under any case, and none in a folder or in another language" $
+      map isReadme ["README.md", "Readme.rst", "readme", "docs/README.md", "README.zh-CN.md"]
+        `shouldBe` [True, True, True, False, False]
   describe "pathChecks" $ do
     it "leaves a path unverified, not missing, while a delivered tree could not be read" $
       map checkStatus (pathChecks Map.empty ["src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"]), (delivered "acme/cli", Nothing)])

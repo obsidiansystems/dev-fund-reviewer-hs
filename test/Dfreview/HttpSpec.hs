@@ -1,9 +1,14 @@
--- | Tests of the guarded reader of web pages: where it follows a redirect,
--- and what it says of a page that could not be read.
+-- | Tests of the guarded reader of web pages: which addresses it takes as
+-- public, where it follows a redirect, and what it says of a page that could
+-- not be read.
 module Dfreview.HttpSpec (spec) where
 
-import Dfreview.Http (Http (..), httpGet, redirectTarget)
+import Control.Monad (filterM)
+import Data.Aeson (Value (..))
+import Dfreview.Http (Http (..), Response (..), httpGet, isPublicAddress, redirectTarget)
+import Dfreview.StandIn (Call (..), asking, webReader)
 import Network.HTTP.Client qualified as Client
+import Network.Socket (AddrInfo (..), AddrInfoFlag (..), defaultHints, getAddrInfo)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
@@ -18,7 +23,27 @@ spec = do
       redirectTarget answered "/r\xc3\xa9sum\xc3\xa9" `shouldBe` Just "https://team.example/résumé"
     it "does not follow an address that is not UTF-8 text" $
       redirectTarget answered "/\xff" `shouldBe` Nothing
-  describe "httpGet" $
+  describe "isPublicAddress" $ do
+    it "refuses the unspecified, private, carrier-grade NAT, loopback and link-local ranges of IPv4 and all from multicast up, from first address to last, and no address beside them" $ do
+      let refused = ["0.0.0.0", "0.255.255.255", "10.0.0.0", "10.255.255.255", "100.64.0.0", "100.127.255.255", "127.0.0.0", "127.255.255.255", "169.254.0.0", "169.254.255.255", "172.16.0.0", "172.31.255.255", "192.168.0.0", "192.168.255.255", "224.0.0.0", "255.255.255.255"]
+          beside = ["1.0.0.0", "9.255.255.255", "11.0.0.0", "100.63.255.255", "100.128.0.0", "126.255.255.255", "128.0.0.0", "169.253.255.255", "169.255.0.0", "172.15.255.255", "172.32.0.0", "192.167.255.255", "192.169.0.0", "223.255.255.255"]
+      filterM isPublic (refused <> beside) `shouldReturn` beside
+    it "refuses the unspecified, loopback, private, link-local and multicast addresses of IPv6, and judges an IPv4 address mapped into it as that address" $ do
+      let refused = ["::", "::1", "fc00::1", "fd00::1", "fe80::1", "febf::1", "ff02::1", "::ffff:192.168.0.1"]
+          public = ["::ffff:93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"]
+      filterM isPublic (refused <> public) `shouldReturn` public
+  describe "httpGet" $ do
+    let reading answer address = asking answer (\gh -> httpGet (webReader gh) address)
+    it "follows a redirect to another page at a public address" $ do
+      (page, paths) <- reading moved "https://93.184.216.34/old"
+      responseUrl <$> page `shouldBe` Right "https://93.184.216.34/new"
+      paths `shouldBe` ["/old", "/new"]
+    it "refuses a redirect to a link-local address before it reads there" $
+      reading moved "https://93.184.216.34/away"
+        `shouldReturn` (Left "the address is not a public one: https://169.254.169.254/latest/meta-data", ["/away"])
+    it "stops after five redirects" $
+      reading (const (302, "/again")) "https://93.184.216.34/again"
+        `shouldReturn` (Left "too many redirects from https://93.184.216.34/again", replicate 6 "/again")
     it "says of a page that could not be read the reason alone, not the request" $ do
       -- this client has no TLS, so the read fails before anything is sent
       manager <- Client.newManager Client.defaultManagerSettings
@@ -26,3 +51,11 @@ spec = do
         `shouldReturn` Left "could not read https://1.1.1.1/docs: TlsNotSupported"
   where
     answered = Client.parseRequest_ "https://team.example/start"
+    -- whether an address, given as text and read without a lookup, is public
+    isPublic literal = do
+      info : _ <- getAddrInfo (Just defaultHints{addrFlags = [AI_NUMERICHOST]}) (Just literal) Nothing
+      pure (isPublicAddress (addrAddress info))
+    moved call = case callPath call of
+      "/old" -> (301, "https://93.184.216.34/new")
+      "/away" -> (302, "https://169.254.169.254/latest/meta-data")
+      _ -> (200, Null)

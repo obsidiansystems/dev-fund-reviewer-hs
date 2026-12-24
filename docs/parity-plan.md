@@ -80,7 +80,7 @@ Phase E is done for four parts, each by recording what the prototype does on the
 - **Requirement:** REQ-4.
 - **Now:** the check reads only the log text the team posted.
 - **To do:** when the report links a GitHub Actions run or job, read its `head_sha` from the API and use it as the commit the log belongs to. The posted text then only has to supply the test names.
-- **Proof:** `Checks.TraceSpec` with a recorded run answer.
+- **Proof:** `Checks.AttestationsSpec` with a recorded run answer.
 
 ### A6. Reading the proposal's criteria as the prototype does (M)
 
