@@ -59,6 +59,10 @@ data TestLimits = TestLimits
   , testContainer :: ContainerLimits
   , testDiskGiB :: Int
   -- ^ The size of the disk all runs of one review share.
+  , testCpuMinutes :: Int
+  -- ^ The CPU time that all containers of one review may use together.
+  , testDownloadGiB :: Int
+  -- ^ How much all runs of one review may download together.
   }
   deriving stock (Eq, Show, Generic)
 

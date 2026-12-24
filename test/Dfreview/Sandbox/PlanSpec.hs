@@ -1,6 +1,6 @@
 -- | The commands that "Dfreview.Sandbox.Plan" writes for small
 -- repositories: what phase 1 downloads, and what phase 2 runs and where.
-module Dfreview.Sandbox.PlanSpec (spec) where
+module Dfreview.Sandbox.PlanSpec (spec, limits) where
 
 import Data.Either (isRight)
 import Data.Map.Strict qualified as Map
@@ -244,6 +244,8 @@ target = Target{targetRepo = "example/repo", targetSha = "0123456789abcdef012345
 filesWith :: [(FilePath, Text)] -> ProjectFiles
 filesWith files = ProjectFiles (Map.fromList files)
 
+-- | The limits of the test environment that the examples of a plan and of a
+-- session start from.
 limits :: TestLimits
 limits =
   TestLimits
@@ -253,6 +255,8 @@ limits =
     , testAgentRuns = 4
     , testContainer = ContainerLimits{containerCpus = 4, containerMemoryGiB = 8, containerPids = 4096, containerTmpGiB = 2, containerLogMiB = 50}
     , testDiskGiB = 30
+    , testCpuMinutes = 240
+    , testDownloadGiB = 15
     }
 
 versions :: Versions

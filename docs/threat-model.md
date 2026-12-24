@@ -199,12 +199,12 @@ From the outside in:
 **T22. Code from a delivery reaches the network.**
 - Mitigation: phase 1 runs on an internal network whose only exit is the session's proxy. The proxy allows CONNECT only to port 443 of approved hosts, checks the TLS name, never decrypts, and refuses bare IP addresses and private addresses. The egress firewall allows only DNS to the resolvers and TCP 443 to public addresses. Phase 2 has no network, or only the review's LocalNet. The run's result names the hosts the proxy refused.
 - Where: `sandbox/egress/squid.conf`, `sandbox/egress/approved-hosts.json`; `Sandbox.Proxy`, `Sandbox.Proxy.Logs`; `Host.Admin.Egress`.
-- Left: `github.com` serves and accepts anyone's files, so code in phase 1 can fetch or send through it; the container holds nothing secret. Download volume per session is not limited.
+- Left: `github.com` serves and accepts anyone's files, so code in phase 1 can fetch or send through it; the container holds nothing secret.
 
 **T23. The proxy is taken over.**
 - Mitigation: Squid runs under gVisor as user 65534, with no capabilities and a read-only root. The egress firewall still allows only DNS and TCP 443 to public addresses.
 - Where: `Sandbox.Proxy.proxyCreateArgs`; `Host.Admin.Egress`.
-- Left: a proxy that is taken over can reach any public host on port 443 for the rest of its session.
+- Left: a proxy that is taken over can reach any public host on port 443 for the rest of its session, and can leave its downloads out of the log that the session's limit is counted from.
 
 **T24. LocalNet runs under runc, and a run talks to it.**
 - Mitigation: one fresh LocalNet per review, at one pinned Splice version, from a compose tree checked against pinned SHA-256 sums, with images by digest. A run is never on LocalNet's own network. It joins the session's run network, which is internal and gives the host no address, and which only LocalNet's canton, splice and nginx containers join, at fixed addresses. Postgres and the web UIs are not on it. Before any code of a delivery runs there, a probe in a gVisor container on that network must show that the three services answer and that Postgres, the network's gateway, the host and the internet do not; a failed check means no run uses the LocalNet. The session also reads both networks' options back from Docker. A run's own variables can be given only values of `localnet.env`, by name, and LocalNet's tokens are made from its public development secret and protect nothing.
@@ -212,9 +212,9 @@ From the outside in:
 - Left: **never run.** LocalNet's containers run under runc and parse what a run sends them, so a bug in Canton, Splice or nginx that a run can reach is a way from a team's code to the host's kernel without gVisor in between. Nothing limits what LocalNet's containers write into their own layers. The settings of LocalNet's own containers (no published port, the cgroup parent) come from the compose override and are not read back. See `TODO.md`.
 
 **T25. A run exhausts the host.**
-- Mitigation: per container, 4 CPUs, 8 GiB of memory, 4,096 processes, a 2 GiB `/tmp`, 15 minutes a step and a 50 MiB log, cut while it is written. Per session, 60 minutes or the review's deadline, whichever comes first, and a disk of its own. All runs together sit in one systemd slice with CPU, memory and task limits. A reaper removes whatever sessions past their deadline left behind.
-- Where: `config/limits.json`; `Sandbox.Docker`, `Sandbox.Session`; `Sandbox.Disk`; `Host.Admin.Slice`, `Host.Admin.Reap`.
-- Left: the session's total CPU time and download volume are not limited. Logs other than the proxy's are kept outside the session's disk.
+- Mitigation: per container, 4 CPUs, 8 GiB of memory, 4,096 processes, a 2 GiB `/tmp`, 15 minutes a step and a 50 MiB log, cut while it is written. Per session, 60 minutes or the review's deadline, whichever comes first, 240 minutes of CPU time over all its containers, 15 GiB of downloads, and a disk of its own. All runs together sit in one systemd slice with CPU, memory and task limits. Before each step the session reads its CPU time from the slice's `cpu.stat` and its downloads from the proxy's access log, and it starts no step once one of the limits is reached. A reaper removes whatever sessions past their deadline left behind.
+- Where: `config/limits.json`; `Sandbox.Docker`, `Sandbox.Session`, `Sandbox.Session.Usage`, `Sandbox.Proxy.Logs`; `Sandbox.Disk`; `Host.Admin.Slice`, `Host.Admin.Reap`.
+- Left: one step can take a session past either limit, by what it uses in its own 15 minutes. Squid logs a download when its connection closes, so the download of a fetch that was stopped can count late or not at all. An access log that cannot be read counts as no download, so the downloads then have no limit. On a host that does not show the slice's `cpu.stat`, the CPU time has no limit, and the session says so on standard error. What a crashed session left running counts towards the next session's CPU time until the reaper removes it. Logs other than the proxy's are kept outside the session's disk.
 
 **T26. The orchestrator is attacked through its input.**
 - Mitigation: the orchestrator calls `docker` with argument lists and never uses a shell on the host. The plan sent to the host holds no commands: only delivered commits and runs named by template and arguments, which the host checks and quotes itself. A log that the proxy wrote is read only when it is a plain file, without following a link, and at most 16 MiB of it at a time.
