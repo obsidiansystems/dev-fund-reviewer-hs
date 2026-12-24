@@ -10,7 +10,7 @@ import Data.ByteString.Lazy (ByteString)
 import Data.Text (Text)
 import Dfreview.Board.TestAnswers (fundBoardId, graphql, item, projectData, wholeBoard)
 import Dfreview.Config (BoardConfig (..), Root (..), loadBoardConfig)
-import Dfreview.Gates.Board (BoardRead (..), readBoard, whyUnread)
+import Dfreview.Gates.Board (BoardMove (..), BoardRead (..), readBoard, whyUnread)
 import Dfreview.Gates.ChampionSpec (move, unreadableBoard)
 import Dfreview.GitHub (GhError, GraphqlAnswer (..), readAnswer)
 import Dfreview.StandIn (answering, recordedAnswer)
@@ -30,7 +30,7 @@ spec = do
           , boardOnBoard = True
           , boardStatus = Just "Ready for evidence"
           , boardMoves =
-              [ move "2026-12-23T12:53:31Z" "" "Ready for evidence" "dev-fund-reviewer"
+              [ (move "2026-12-23T12:53:31Z" "" "Ready for evidence" "dev-fund-reviewer"){boardMoveFrom = Nothing}
               , move "2026-12-23T12:55:14Z" "Ready for evidence" "Ready for Vote" "a-reviewer"
               , move "2026-12-23T12:59:03Z" "Ready for Vote" "In Progress" "a-reviewer"
               , move "2026-12-23T16:25:29Z" "In Progress" "Ready for evidence" "dev-fund-reviewer"
