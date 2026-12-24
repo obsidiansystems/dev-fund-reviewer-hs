@@ -100,6 +100,9 @@ spec = do
     it "refuses an absence of such a name without asking for present true, which needs a whole word" $ do
       verifyClaim sources facts (NameAtRef "acme/widget" "idget" False)
         `shouldReturn` Left "idget is in acme/widget@aaaaaaaaaaaa, so it is not absent; present true needs it as a whole word"
+    it "says where the search stopped when it refuses a present name after 200 hits" $ do
+      verifyClaim sources{sourceSearch = \_ _ -> pure [Hit "src/main.rs" n "Widgets" | n <- [1 .. 200]]} facts (NameAtRef "acme/widget" "Widget" True)
+        `shouldReturn` Left "Widget is not found as a whole word in acme/widget@aaaaaaaaaaaa, where the search stopped at 200 lines"
     it "accepts a name that occurs nowhere, as the bot's search of the tree it names" $ do
       claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "Missing" False)
       claimStanding claim `shouldBe` Observed

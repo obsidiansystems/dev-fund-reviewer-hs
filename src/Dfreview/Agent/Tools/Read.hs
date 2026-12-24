@@ -34,6 +34,7 @@ import Dfreview.Markdown (shownFile, visible, withoutEndMarks)
 import Dfreview.Regex (allMatches, captures, regex)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
 import Dfreview.Verify.Sources (Facts (..), fundThread, sourceFile, sourceFiles, sourcePage, sourceReleases, sourceScan, sourceSearch, sourceVersions)
+import Dfreview.Workspace (searchCap)
 import Text.Read (readMaybe)
 
 -- | The read tools, in the order the prompts name them.
@@ -119,7 +120,7 @@ searchCodeTool :: Tool AgentState
 searchCodeTool =
   toolOf
     "search_code"
-    "At most 100 lines of a delivered repository that hold the words, without case, with a search id a NOT_VERIFIABLE claim can cite."
+    ("At most 100 lines of a delivered repository that hold the words, without case, with a search id a NOT_VERIFIABLE claim can cite. hit_count says how many there are, and a search stops at " <> T.pack (show searchCap) <> ".")
     ["repo", "words"]
     False
     ( \state input -> do

@@ -8,13 +8,14 @@ module Dfreview.Workspace
   , workspaceFiles
   , workspaceRead
   , workspaceSearch
+  , searchCap
   , skipFolders
   , workspaceProblems
   , Hit (..)
   ) where
 
 import Control.Exception (SomeException, try)
-import Control.Monad (forM)
+import Control.Monad (foldM, forM)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
 import Data.List (sort)
@@ -243,14 +244,15 @@ data Hit = Hit {hitPath :: FilePath, hitLine :: Int, hitText :: Text}
 workspaceSearch :: Workspace -> Text -> Text -> IO [Hit]
 workspaceSearch ws repo words' = case Map.lookup repo (workspaceByRepo ws) of
   Nothing -> pure []
-  Just folder -> do
-    paths <- walkFrom True folder
-    hits <- concat <$> mapM (hitsIn folder) paths
-    pure (take searchCap hits)
+  Just folder -> foldM more [] =<< walkFrom True folder
   where
+    -- no file is read once there are enough hits
+    more hits relative
+      | length hits >= searchCap = pure hits
+      | otherwise = take searchCap . (hits <>) <$> hitsIn relative
     wanted = T.toLower (shownChars words')
     holds part = wanted `T.isInfixOf` T.toLower part
-    hitsIn _folder relative = do
+    hitsIn relative = do
       text <- workspaceRead ws repo relative
       pure $ case text of
         Nothing -> []

@@ -16,7 +16,7 @@ import Dfreview.Types.Claim (ClaimInput (..), Trust (..), VerifiedClaim)
 import Dfreview.Types.Milestone (Target (..))
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts, Sources (..))
-import Dfreview.Workspace (Hit (..))
+import Dfreview.Workspace (Hit (..), searchCap)
 
 -- | Lines of a file at the delivered commit.
 verifyText :: Sources -> Facts -> ClaimInput -> Text -> FilePath -> Int -> Int -> IO (Either Text VerifiedClaim)
@@ -90,9 +90,10 @@ verifyName sources facts input repo given present
         hits <- sourceSearch sources (targetRepo target) name
         let good = wholeWordHits name hits
             where_ = targetRepo target <> "@" <> shortSha target
+            stopped = if length hits < searchCap then "" else ", where the search stopped at " <> T.pack (show searchCap) <> " lines"
         if present
           then case good of
-            [] -> pure (Left (name <> " is not found as a whole word in " <> where_))
+            [] -> pure (Left (name <> " is not found as a whole word in " <> where_ <> stopped))
             first : _ ->
               pure
                 ( Right

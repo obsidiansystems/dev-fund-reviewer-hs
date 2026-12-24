@@ -78,3 +78,7 @@ spec = describe "a workspace over a folder on disk" $ do
   it "gives a line of a file with CRLF line ends without its carriage return" $
     searching "widget" [("main.rs", "fn main() {\r\n    widget();\r\n}\r\n")]
       `shouldReturn` [Hit "main.rs" 2 "    widget();"]
+
+  it "stops at 200 hits of all files, and does not count one in an HTML comment of a Markdown file" $
+    searching "hello" [("README.md", "<!-- hello -->\n\n" <> T.replicate 199 "hello\n"), ("main.rs", "hello\nhello\n")]
+      `shouldReturn` [Hit "README.md" n "hello" | n <- [3 .. 201]] <> [Hit "main.rs" 1 "hello"]
