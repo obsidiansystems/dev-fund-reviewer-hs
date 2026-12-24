@@ -41,6 +41,7 @@ import Data.Time (UTCTime, diffUTCTime)
 import Dfreview.Config.Limits (ContainerLimits (..))
 import Dfreview.Process (Cmd)
 import Dfreview.Sandbox.Names (Labels, labelArgs, sliceName)
+import Dfreview.Text (plural)
 import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.Environment (getEnvironment, lookupEnv)
 import System.Exit (ExitCode (..))
@@ -342,7 +343,7 @@ endOrKill grace command process = do
   terminateProcess process
   ended <- timeout (grace * 1_000_000) (waitForProcess process)
   when (isNothing ended) $ do
-    hPutStrLn stderr ("dfreview: docker " <> command <> " has not ended " <> show grace <> " seconds after its time limit and is killed")
+    hPutStrLn stderr ("dfreview: docker " <> command <> " has not ended " <> T.unpack (plural grace "second") <> " after its time limit and is killed")
     getPid process >>= mapM_ (signalProcess sigKILL)
     void (waitForProcess process)
 
