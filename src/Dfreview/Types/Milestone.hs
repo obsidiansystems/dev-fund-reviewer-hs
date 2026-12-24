@@ -24,12 +24,12 @@ module Dfreview.Types.Milestone
   , contextRepos
   ) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, withObject, (.!=), (.:), (.:?))
+import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Time (UTCTime)
-import Dfreview.Json (enumOptions, recordOptions)
+import Dfreview.Json (emptyWhenMissing, enumOptions, recordOptions)
 import GHC.Generics (Generic)
 
 data CriterionKind = Deliverable | Acceptance
@@ -202,15 +202,7 @@ instance ToJSON Context where toJSON = genericToJSON (recordOptions "context")
 
 -- | A context written by an older build, which the eval may read from a
 -- past run folder, has no @others@; it reads as one with none.
-instance FromJSON Context where
-  parseJSON = withObject "context" $ \o ->
-    Context
-      <$> o .: "issue"
-      <*> o .: "spec"
-      <*> o .: "delivery"
-      <*> o .: "later"
-      <*> o .:? "others" .!= []
-      <*> o .: "targets"
+instance FromJSON Context where parseJSON = genericParseJSON (recordOptions "context") . emptyWhenMissing "others"
 
 -- | When the report was posted or last edited: the time delivered work is
 -- held to. 'Nothing' when there is no report.

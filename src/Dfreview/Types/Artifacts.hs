@@ -16,12 +16,12 @@ module Dfreview.Types.Artifacts
   , Manifest (..)
   ) where
 
-import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON, withObject, (.!=), (.:), (.:?))
+import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.Map.Strict (Map)
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Dfreview.Evidence.Checklist (Checklist)
-import Dfreview.Json (recordOptions)
+import Dfreview.Json (emptyWhenMissing, recordOptions)
 import Dfreview.Types.Check (Check)
 import Dfreview.Types.Claim (VerifiedClaim)
 import Dfreview.Types.Evidence (Completeness, EvidenceMap)
@@ -84,17 +84,7 @@ instance ToJSON StaticAnalysisArtifact where toJSON = genericToJSON (recordOptio
 
 -- | A file written by an older build, which the eval may read from a past
 -- run folder, has no @unlinked@; it reads as one with none.
-instance FromJSON StaticAnalysisArtifact where
-  parseJSON = withObject "checks" $ \o ->
-    StaticAnalysisArtifact
-      <$> o .: "context"
-      <*> o .:? "unlinked" .!= []
-      <*> o .: "checklist"
-      <*> o .: "checks"
-      <*> o .: "gates"
-      <*> o .: "notes"
-      <*> o .: "reportHash"
-      <*> o .: "unchanged"
+instance FromJSON StaticAnalysisArtifact where parseJSON = genericParseJSON (recordOptions "checks") . emptyWhenMissing "unlinked"
 
 -- | @evidence.json@
 data EvidenceArtifact = EvidenceArtifact
