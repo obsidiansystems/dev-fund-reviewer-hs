@@ -21,13 +21,14 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
 import Data.Time (addUTCTime, getCurrentTime)
-import Dfreview.Config.Limits (ContainerLimits (..), TestLimits (..))
+import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Environment (withVariable)
 import Dfreview.Process (Cmd (..))
 import Dfreview.Sandbox.Docker (Commands (..))
 import Dfreview.Sandbox.Images (Images (..))
 import Dfreview.Sandbox.Localnet.Tree (imagesFile, pinsDir, sumsFile, treeDir, treeSums)
 import Dfreview.Sandbox.Names (localnetProject, localnetRunNetwork, sessionNetwork, sessionTag)
+import Dfreview.Sandbox.PlanSpec (limits)
 import Dfreview.Sandbox.Proxy (HostGroups (..))
 import Dfreview.Sandbox.Session (SessionConfig (..), runSession)
 import Dfreview.Types.Check (Status (..))
@@ -335,19 +336,6 @@ sessionIn dir = do
 -- the Postgres address in the probe's lines is this session's own.
 sessionName :: Text
 sessionName = "554-1797095913-1"
-
-limits :: TestLimits
-limits =
-  TestLimits
-    { testMinutesPerReview = 60
-    , testMinutesPerStep = 15
-    , testPlannedRuns = 8
-    , testAgentRuns = 4
-    , testContainer = ContainerLimits{containerCpus = 4, containerMemoryGiB = 8, containerPids = 4096, containerTmpGiB = 2, containerLogMiB = 50}
-    , testDiskGiB = 30
-    , testCpuMinutes = 240
-    , testDownloadGiB = 15
-    }
 
 -- | A run of a Rust repository, on the LocalNet of the given version.
 planned :: Text -> Maybe Text -> PlannedRun
