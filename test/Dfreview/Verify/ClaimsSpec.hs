@@ -129,8 +129,12 @@ spec = do
       claimStanding claim `shouldBe` Observed
     it "refuses an absent name that is only part of another word" $ do
       refused =<< verifyClaim sources facts (NameAtRef "acme/widget" "idget" False)
-    it "refuses a blank name" $ do
+    it "reads a name without the characters a reader does not see" $ do
+      claim <- expectRight =<< verifyClaim sources facts (NameAtRef "acme/widget" "Wid\x200Bget" True)
+      claimQuote claim `shouldBe` Just "2: let x = Widget;"
+    it "refuses a blank name, and one of characters a reader does not see" $ do
       refused =<< verifyClaim sources facts (NameAtRef "acme/widget" " " False)
+      refused =<< verifyClaim sources facts (NameAtRef "acme/widget" "\x200B" False)
     it "refuses a repository that was not delivered" $ do
       refused =<< verifyClaim sources facts (NameAtRef "other/project" "Widget" True)
 

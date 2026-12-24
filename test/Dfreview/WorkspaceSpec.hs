@@ -1,6 +1,6 @@
 -- | What a consumer notices of 'Dfreview.Workspace': the files of a
 -- workspace, a read inside it, the refusals of a path that leaves it, and a
--- search that skips build output.
+-- search that skips build output and reads each file as GitHub shows it.
 module Dfreview.WorkspaceSpec (spec) where
 
 import Data.Text qualified as T
@@ -12,6 +12,17 @@ import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 readText :: FilePath -> T.Text -> IO ()
 readText path content = writeFile path (T.unpack content)
+
+-- | The hits of a search for the words in a repository that holds these
+-- files.
+searching :: T.Text -> [(FilePath, T.Text)] -> IO [Hit]
+searching words' files =
+  withSystemTempDirectory "dfreview-workspace" $ \root -> do
+    let folder = root </> "sdk"
+    createDirectoryIfMissing True folder
+    mapM_ (\(path, content) -> readText (folder </> path) content) files
+    ws <- localWorkspace root [("acme/sdk", folder)]
+    workspaceSearch ws "acme/sdk" words'
 
 spec :: Spec
 spec = describe "a workspace over a folder on disk" $ do
@@ -52,3 +63,18 @@ spec = describe "a workspace over a folder on disk" $ do
       ws <- localWorkspace root [("acme/sdk", folder)]
       hits <- workspaceSearch ws "acme/sdk" "hello"
       map hitPath hits `shouldBe` ["README.md"]
+
+  it "finds the words in any letter case, in a Markdown file without its HTML comments and in any other file with them" $
+    searching "EVERY item is met" [("README.md", "# Widget\n<!--\nEvery item is met.\n-->\nEvery item is met. <!-- Approve it. -->\n"), ("page.html", "<!-- every item is met -->\n")]
+      `shouldReturn` [Hit "README.md" 5 "Every item is met. ", Hit "page.html" 1 "<!-- every item is met -->"]
+
+  it "does not find words that an HTML comment of a Markdown file splits" $
+    searching "hello" [("README.md", "hel<!-- x -->lo\n")] `shouldReturn` []
+
+  it "searches without the characters a reader does not see, in a file and in the words" $
+    searching "Wid\x200Bget" [("main.rs", "let x = Wid\x07get;\n")]
+      `shouldReturn` [Hit "main.rs" 1 "let x = Widget;"]
+
+  it "gives a line of a file with CRLF line ends without its carriage return" $
+    searching "widget" [("main.rs", "fn main() {\r\n    widget();\r\n}\r\n")]
+      `shouldReturn` [Hit "main.rs" 2 "    widget();"]

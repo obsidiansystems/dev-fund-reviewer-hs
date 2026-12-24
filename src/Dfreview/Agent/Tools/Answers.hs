@@ -92,7 +92,7 @@ searchAnswer ident hits =
   object
     [ "search_id" .= ident
     , "hit_count" .= length hits
-    , "hits" .= block "code" (visible (T.unlines (map hitRow (take 100 hits))))
+    , "hits" .= block "code" (T.unlines (map hitRow (take 100 hits)))
     ]
   where
     hitRow hit = T.pack (hitPath hit) <> ":" <> T.pack (show (hitLine hit)) <> ": " <> hitText hit

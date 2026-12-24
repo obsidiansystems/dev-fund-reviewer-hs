@@ -11,6 +11,7 @@ import Data.List (isPrefixOf)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Markdown (shownChars)
 import Dfreview.Types.Claim (ClaimInput (..), Trust (..), VerifiedClaim)
 import Dfreview.Types.Milestone (Target (..))
 import Dfreview.Verify.Claims.Common
@@ -77,7 +78,7 @@ verifyFile sources facts input repo given present = case targetOf facts repo of
 -- show that a name is missing, so an absence says it is the bot's own
 -- search, and its source is the tree the search read.
 verifyName :: Sources -> Facts -> ClaimInput -> Text -> Text -> Bool -> IO (Either Text VerifiedClaim)
-verifyName sources facts input repo name present
+verifyName sources facts input repo given present
   | T.null (T.strip name) = pure (Left "a name to search for is needed")
   | not present, Left why <- chosenWords name = pure (Left why)
   | otherwise = case targetOf facts repo of
@@ -121,6 +122,8 @@ verifyName sources facts input repo name present
                     )
                 )
   where
+    -- the search leaves out the characters a reader does not see, so the name is read without them too
+    name = shownChars given
     showHit hit = T.pack (show (hitLine hit)) <> ": " <> hitText hit
 
 shortSha :: Target -> Text

@@ -24,6 +24,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Dfreview.Http (Http (..), Response (..), httpGet)
+import Dfreview.Markdown (shownChars, shownFile)
+import Dfreview.Text (linesOf)
 import Dfreview.Types.Milestone (Target (..))
 import Dfreview.Workspace.Archive (ArchiveLimits (..), unpackArchive)
 import System.Directory
@@ -235,7 +237,9 @@ data Hit = Hit {hitPath :: FilePath, hitLine :: Int, hitText :: Text}
 
 -- | Every line of a repository's text files that holds the words, without
 -- case; at most 200 hits, paths in their sorted order. Text files of the
--- repository, up to 1 MB, links and skipped folders left out.
+-- repository, up to 1 MB, links and skipped folders left out. Each file is
+-- read as GitHub shows it ('shownFile'), so words in its hidden text are not
+-- found.
 workspaceSearch :: Workspace -> Text -> Text -> IO [Hit]
 workspaceSearch ws repo words' = case Map.lookup repo (workspaceByRepo ws) of
   Nothing -> pure []
@@ -244,15 +248,18 @@ workspaceSearch ws repo words' = case Map.lookup repo (workspaceByRepo ws) of
     hits <- concat <$> mapM (hitsIn folder) paths
     pure (take searchCap hits)
   where
-    wanted = T.toLower words'
+    wanted = T.toLower (shownChars words')
+    holds part = wanted `T.isInfixOf` T.toLower part
     hitsIn _folder relative = do
       text <- workspaceRead ws repo relative
       pure $ case text of
         Nothing -> []
         Just content ->
+          -- the whole text first, since 'shownFile' parses a Markdown file, so words split by an HTML comment are not found
           [ Hit relative n line
-          | (n, line) <- zip [1 :: Int ..] (T.lines content)
-          , wanted `T.isInfixOf` T.toLower line
+          | holds (shownChars content)
+          , (n, line) <- zip [1 :: Int ..] (linesOf (shownFile (T.pack relative) content))
+          , holds line
           ]
 
 -- | Repositories that could not be read, each with why.

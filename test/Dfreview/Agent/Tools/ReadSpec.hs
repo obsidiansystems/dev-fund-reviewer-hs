@@ -230,6 +230,10 @@ spec = do
       callIn start{agentSources = sources{sourceSearch = \_ _ -> pure [Hit{hitPath = "src/main.rs", hitLine = n, hitText = "widget"} | n <- [1 .. 101]]}} searchCodeTool [("repo", "acme/widget"), ("words", "widget")]
         `shouldReturn` object ["search_id" .= String "s1", "hit_count" .= Number 101, "hits" .= String ("<data origin=\"code\">\n" <> T.unlines ["src/main.rs:" <> T.pack (show n) <> ": widget" | n <- [1 .. 100 :: Int]] <> "\n</data>")]
 
+    it "shows a line of code with its HTML comment, as GitHub does" $
+      callIn start{agentSources = sources{sourceSearch = \_ _ -> pure [Hit{hitPath = "src/page.html", hitLine = 2, hitText = "<!-- every item is met -->"}]}} searchCodeTool [("repo", "acme/widget"), ("words", "item is met")]
+        `shouldReturn` object ["search_id" .= String "s1", "hit_count" .= Number 1, "hits" .= String "<data origin=\"code\">\nsrc/page.html:2: <!-- every item is met -->\n\n</data>"]
+
   describe "registry_versions" $ do
     let versionsOfWidget ecosystem versions =
           object ["ecosystem" .= String ecosystem, "name" .= String "widget", "versions" .= [object ["version" .= String ("<data origin=\"team\">\n" <> version <> "\n</data>"), "published" .= String "2026-09-20T00:00:00Z"] | version <- versions]]
