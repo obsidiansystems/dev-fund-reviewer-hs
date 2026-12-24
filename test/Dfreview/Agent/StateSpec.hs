@@ -6,6 +6,7 @@ module Dfreview.Agent.StateSpec (spec) where
 import Control.Monad (void)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Dfreview.Agent.Canned (noSources)
 import Dfreview.Agent.State
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
@@ -13,7 +14,7 @@ import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), S
 import Dfreview.Types.Milestone qualified as MS
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Dfreview.Types.Verdict (ItemVerdict (..), Refutation (..), Verdict (..))
-import Dfreview.Verify.Sources (Facts (..), Sources (..))
+import Dfreview.Verify.Sources (Facts (..))
 import Test.Hspec
 
 spec :: Spec
@@ -49,19 +50,6 @@ spec = do
 
 emptyState' :: AgentState
 emptyState' = emptyState noSources noFacts True
-
-noSources :: Sources
-noSources =
-  Sources
-    { sourceFiles = const Nothing
-    , sourceFile = \_ _ -> pure Nothing
-    , sourceSearch = \_ _ -> pure []
-    , sourcePage = \_ -> pure (Left "not read")
-    , sourceVersions = \_ _ -> pure (Right [])
-    , sourceReleases = \_ -> pure (Right [])
-    , sourceScan = \_ -> pure (Left "not read")
-    , sourceLog = \_ -> pure Nothing
-    }
 
 noFacts :: Facts
 noFacts =

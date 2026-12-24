@@ -4,15 +4,15 @@
 -- chain would hold after each command.
 module Dfreview.Host.Admin.EgressSpec (spec) where
 
-import Control.Exception (bracket)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
+import Dfreview.Environment (withVariables)
 import Dfreview.Host.Admin.Egress
 import Dfreview.Host.Admin.Iptables (egressRules, inputDropRule)
 import Dfreview.Sandbox.Names (defaultResolvers)
 import System.Directory (doesFileExist, getPermissions, setOwnerExecutable, setPermissions)
-import System.Environment (getEnv, setEnv)
+import System.Environment (getEnv)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
@@ -82,10 +82,8 @@ withStandIns body =
   withSystemTempDirectory "dfreview-egress" $ \dir -> do
     install (dir </> "iptables") iptablesStandIn
     install (dir </> "docker") dockerStandIn
-    bracket (getEnv "PATH") (setEnv "PATH") $ \path -> do
-      setEnv "PATH" (dir <> ":" <> path)
-      setEnv "FAKE_STATE" dir
-      body dir
+    path <- getEnv "PATH"
+    withVariables [("PATH", dir <> ":" <> path), ("FAKE_STATE", dir)] (body dir)
   where
     install path text = do
       TIO.writeFile path text

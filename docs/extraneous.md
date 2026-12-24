@@ -24,7 +24,7 @@ The same reasoning recurs, so it is stated once here:
 
 - **What it did:** `held.ts` (1,525), `page.ts` (825), `pages.ts`, the page recorder and watcher (485) and an emoji table. For every text the model reads, the bot fetched GitHub's HTML of it, aligned its own reading word by word with the page, and removed words the page does not show.
 - **Why extraneous:** this was a check of the hand-written parser against the real renderer. With GitHub's own parser there is nothing left to check against. It also cost a rendering request per text and depended on the exact HTML GitHub emits, which changes without notice: the recorder and watcher existed to detect that.
-- **What covers the risk:** REF-HIDDEN still reports hidden text, now from the source (`Checks.Hidden`): HTML comments, unused link definitions, invisible characters. Text reaches the model with those removed.
+- **What covers the risk:** REF-HIDDEN still reports hidden text, now from the source (`Checks.Hidden`): HTML comments and invisible characters. Text reaches the model with those removed.
 - **What would change this:** the same evidence as entry 1.
 
 ## 3. Deferred runs, gates-only refreshes and merging cancelled runs
@@ -38,7 +38,7 @@ The same reasoning recurs, so it is stated once here:
 
 - **What it did:** a report author who was not otherwise known as a grantee was accepted if they had committed to a repository the merged proposal links (`grantees.ts`, about 200 lines with contributor paging).
 - **Why extraneous:** it is a guess about identity made from data the team controls. Commit author fields are free text, and a linked repository may have many outside contributors. The proposal names three sources of authority: the grantee, listed reviewers, and lists in the Fund's repository.
-- **What covers the risk:** the proposal PR's author and commit authors, `grantees.yml`, and `/verify @login` by a listed reviewer. A report from an unknown account gets a status line telling the team what to do.
+- **What covers the risk:** the proposal PR's author and commit authors, `grantees.yml`, and `/verify @login` by a listed reviewer. A report from an unknown account gets a status line telling the team what to do while the grantee set has no report on the issue and the bot comment shows no review running and has room for the line.
 - **What would change this:** many first reports arriving from accounts that are none of these, so that reviewers spend real time linking them. Question 13 asks the committee.
 
 ## 5. MS-DEADLINE, REF-QUOTE, RULES-STALE, the coverage report and the local Markdown report

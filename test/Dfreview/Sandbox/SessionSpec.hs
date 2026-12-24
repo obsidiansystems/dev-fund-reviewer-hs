@@ -106,7 +106,7 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
             then answer 1 "Error response from daemon: container is not running"
             else tryPutMVar gone () >> answer 0 ""
     (records, calls) <- inTime (sessionWith ending dir [hang, kill] [planned "a1" Nothing])
-    map recordDetail records `shouldBe` ["the fetch of the dependencies reached its time limit"]
+    map recordDetail records `shouldBe` ["the fetch reached its time limit before it ended"]
     killed calls `shouldBe` ["a1-fetch", "a1-fetch"]
     leftOver calls `shouldBe` []
 
@@ -156,6 +156,26 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     ran <- calls
     started ran `shouldBe` ["a1-fetch", "a1-test"]
     leftOver ran `shouldBe` []
+
+  it "asks Docker nothing about a container whose command and build step ended with 0, or that reached its time limit" $ \dir -> do
+    (_, calls) <- session dir [container "-a1-test" (answer 0 "[dfreview] build exited 0\n# pass 3\n# fail 0\n"), container "-a2-test" (answer 124 "")] [planned "a1" Nothing, planned "a2" Nothing]
+    filter (["docker", "container", "inspect"] `isPrefixOf`) calls `shouldBe` []
+
+  it "says that a run used all its memory when Docker killed a process of it for that, also when the run ended with 0 and when an unfinished colour code stands before the line on its build" $ \dir -> do
+    let buildKilled = "[dfreview] build exited 137\n# pass 3\n# fail 0\n"
+    (records, _) <- session dir [inspected "-test" (answer 0 "2026-12-12T17:21:40.505771366Z true"), container "-a1-test" (answer 137 ""), container "-a2-test" (answer 0 buildKilled), container "-a3-test" (answer 0 ("\ESC[" <> buildKilled))] [planned "a1" Nothing, planned "a2" Nothing, planned "a3" Nothing]
+    map recordDetail records `shouldBe` replicate 3 "the run was stopped when it used all the memory one container has"
+
+  it "does not blame the memory for a run that failed when Docker killed no process of its container, or does not answer about it" $ \dir -> do
+    (records, _) <- session dir [container "-test" (answer 1 "error: boom"), inspected "-a2-test" (answer 1 "")] [planned "a1" Nothing, planned "a2" Nothing]
+    map recordDetail records `shouldBe` replicate 2 "the run's command did not end cleanly, for a reason the log does not show: error: boom"
+
+  it "says why Docker did not create a run's container, and goes on with the next run" $ \dir -> do
+    let refused = "docker: Error response from daemon: pull access denied for sha256, repository does not exist."
+    (records, calls) <- session dir [container "-a1-fetch" (answer 125 refused), inspected "-a1-fetch" (answer 1 "")] [planned "a1" Nothing, planned "a2" Nothing]
+    unstarted records `shouldBe` [("a1", "not run: docker could not start its container: " <> refused)]
+    started calls `shouldBe` ["a1-fetch", "a2-fetch", "a2-test"]
+    leftOver calls `shouldBe` []
 
   describe "with a LocalNet" $ do
     let runs = [planned "a1" Nothing, planned "a2" (Just "0.9.3")]
@@ -390,6 +410,13 @@ container suffix reply = \case
   "docker" : "run" : "--name" : name : _ | suffix `isSuffixOf` name -> Just reply
   _ -> Nothing
 
+-- | Answer @docker container inspect@ of each container whose name ends
+-- with this.
+inspected :: String -> IO Answer -> Rule
+inspected suffix reply = \case
+  ["docker", "container", "inspect", "--format", _, name] | suffix `isSuffixOf` name -> Just reply
+  _ -> Nothing
+
 -- | Answer @docker compose up@.
 composeUp :: IO Answer -> Rule
 composeUp reply = \case
@@ -436,7 +463,7 @@ healthy :: [Rule]
 healthy =
   [ on ["docker", "start"] (proxyWrote "cache.log" squidStarted (answer 0 ""))
   , on ["docker", "wait"] (threadDelay 60_000_000 >> answer 0 "0")
-  , on ["docker", "container", "inspect"] (answer 0 "2026-12-12T17:21:40.505771366Z")
+  , on ["docker", "container", "inspect"] (answer 0 "2026-12-12T17:21:40.505771366Z false")
   , on ["docker", "network", "inspect"] (answer 0 "true true")
   , on ["docker", "ps", "-q"] (answer 0 "3f2a1b0c9d8e")
   , on ["docker", "inspect", "-f"] (answer 0 "10.232.129.6")

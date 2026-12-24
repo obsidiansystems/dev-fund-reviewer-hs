@@ -41,7 +41,27 @@ spec = describe "Dfreview.Evidence.Signals" $ do
   describe "the signal that each delivered repository has a fixed version" $ do
     it "misses a repository whose commit was guessed" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]) [])
-        `shouldBe` No "No fixed version is named for acme/sdk."
+        `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
+
+    it "names every repository whose commit was guessed in one sentence" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk and https://github.com/acme/cli" [guessed, guessed{targetRepo = "acme/cli"}]) [])
+        `shouldBe` No "The report names no tag or full commit that acme/sdk and acme/cli had by the time of the report."
+
+    it "gives the words of the failed MS-REF check of a repository that does not have the tag the report cites, also one linked at a branch" $ do
+      let absentTag = check mempty "MS-REF" Fail "acme/cli" "The delivery report names tag v1.0.0, which acme/cli does not have."
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk and https://github.com/acme/cli" [guessed, guessed{targetRepo = "acme/cli"}]) [absentTag])
+        `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report. The delivery report names tag v1.0.0, which acme/cli does not have."
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/cli/tree/main" [guessed{targetRepo = "acme/cli"}]) [absentTag])
+        `shouldBe` No "The delivery report names tag v1.0.0, which acme/cli does not have."
+
+    it "gives the words of a failed MS-REF check alone when no other repository was guessed, and never those of a check that did not fail" $ do
+      let answer status = signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]) [check mempty "MS-REF" status "acme/sdk" "The delivery report names tag v1.0.0, which acme/sdk does not have."])
+      answer Fail `shouldBe` No "The delivery report names tag v1.0.0, which acme/sdk does not have."
+      answer Unverified `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
+
+    it "leaves out the failed MS-REF check of a repository a later comment gives a version for" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk and https://github.com/acme/cli" [guessed, guessed{targetRepo = "acme/cli"}]){contextLater = [commentOf 2 "acme/sdk is delivered as v1.2.0."]} [check mempty "MS-REF" Fail "acme/sdk" "The delivery report names tag v1.0.0, which acme/sdk does not have."])
+        `shouldBe` No "The report names no tag or full commit that acme/cli had by the time of the report."
 
     it "credits a full commit hash in the same paragraph as the repository" $
       signal SignalNamedVersion (factsOf (reviewOf [] "acme/sdk is delivered at 0123456789abcdef0123456789abcdef01234567." [guessed]) [])
@@ -57,17 +77,17 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "misses a guessed repository linked at a tag or a full commit, which is no branch" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/v1.2.0" [guessed]) [])
-        `shouldBe` No "No fixed version is named for acme/sdk."
+        `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/blob/0123456789abcdef0123456789abcdef01234567/src/Lib.daml" [guessed]) [])
-        `shouldBe` No "No fixed version is named for acme/sdk."
+        `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
 
     it "misses only the repositories that are not linked at a branch" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/main and https://github.com/acme/cli" [guessed, guessed{targetRepo = "acme/cli"}]) [])
-        `shouldBe` No "No fixed version is named for acme/cli."
+        `shouldBe` No "The report names no tag or full commit that acme/cli had by the time of the report."
 
     it "misses a guessed repository linked at a commit hash as short as seven hex digits, but not at six" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/abc1234" [guessed]) [])
-        `shouldBe` No "No fixed version is named for acme/sdk."
+        `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/abc123" [guessed]) [])
         `shouldBe` CannotTell
 
@@ -103,7 +123,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "misses a guessed repository whose address at a branch stands inside a link to another site" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://example.com/?to=https://github.com/acme/sdk/tree/main" [guessed]) [])
-        `shouldBe` No "No fixed version is named for acme/sdk."
+        `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
 
     it "neither credits nor misses a repository that a later comment of the grantee links at a branch" $
       signal SignalNamedVersion (factsOf ((reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [ReportComment{reportId = 2, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "", reportBody = "It is on https://github.com/acme/sdk/tree/dev"}]}) [])
@@ -111,17 +131,17 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "credits a later comment's link to a release of the repository, not of another one" $ do
       afterLater "Delivered: https://github.com/acme/sdk/releases/tag/v1.2.0" `shouldSatisfy` isYes
-      afterLater "Delivered: https://github.com/acme/sdk-cli/releases/tag/v1.2.0" `shouldBe` No "No fixed version is named for acme/sdk."
+      afterLater "Delivered: https://github.com/acme/sdk-cli/releases/tag/v1.2.0" `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
 
     it "credits a version that ends a sentence of a later comment, not one given for a longer name" $ do
       afterLater "acme/sdk is delivered as v1.2.0." `shouldSatisfy` isYes
       afterLater "Tagged v1.2.0, clone https://github.com/acme/sdk.git" `shouldSatisfy` isYes
-      afterLater "acme/sdk-cli is delivered as v1.2.0." `shouldBe` No "No fixed version is named for acme/sdk."
+      afterLater "acme/sdk-cli is delivered as v1.2.0." `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
 
     it "credits a pull request written as owner/name#N on a line that speaks of a merge, into the repository or with no repository resolved" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "The SDK is merged in acme/sdk#12." [guessed]) []) `shouldSatisfy` isYes
       signal SignalNamedVersion (factsOf (reviewOf [] "The fix is merged in acme/sdk#12." []) []) `shouldSatisfy` isYes
-      signal SignalNamedVersion (factsOf (reviewOf [] "See acme/sdk#3 for the design discussion." [guessed]) []) `shouldBe` No "No fixed version is named for acme/sdk."
+      signal SignalNamedVersion (factsOf (reviewOf [] "See acme/sdk#3 for the design discussion." [guessed]) []) `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
 
   describe "the signal that the report gives steps to build and test" $ do
     it "finds a pnpm command run across a workspace" $
@@ -133,24 +153,258 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       steps "The tests:\n\n```\n$ make test\n```" `shouldSatisfy` isYes
 
     it "takes no words of a sentence for a command" $
-      steps "We make test vectors for each case." `shouldBe` No "No build or test command is given, in the report or the README."
+      steps "We make test vectors for each case." `shouldBe` No "No build or test command is given in the report."
 
-    it "cannot tell when the README of a delivered repository could not be read" $
+    it "counts a link to a README section of steps" $
+      steps "To run it, see https://github.com/acme/sdk/blob/main/README.md#quick-start." `shouldBe` Yes "a link to a README section of steps"
+
+    it "names the README in its reason only when a README was read" $
+      signal SignalTestSteps (factsOf (reviewOf [] "We make test vectors for each case." []) []){factsReadmes = Map.fromList [("acme/sdk", "Test vectors for each case.")]}
+        `shouldBe` No "No build or test command is given, in the report or the README."
+
+    it "cannot tell when the report names a README and none was read, or when a README could not be read" $ do
+      steps "The steps are in the README." `shouldBe` CannotTell
       signal SignalTestSteps (factsOf (reviewOf [] "The SDK is delivered." [guessed]) []){factsUnreadReadmes = ["acme/sdk"]} `shouldBe` CannotTell
 
     it "cannot tell when the report links a docs site" $ do
       steps "Guide: https://docs.acme.io/quickstart" `shouldBe` CannotTell
+      signal SignalTestSteps (factsOf (reviewOf [] "Guide: https://docs.acme.io/quickstart" []) []){factsReadmes = Map.fromList [("acme/sdk", "An SDK for the ledger.")]} `shouldBe` CannotTell
       steps "The docs are published at https://acme.github.io/sdk/" `shouldBe` CannotTell
+      steps "The docs are at https://acme.io/docs." `shouldBe` CannotTell
 
   describe "the signal that the report states the Daml, Canton and toolchain versions" $ do
     it "finds the Daml SDK and Canton versions a sentence of the report states" $
-      signal SignalVersionsStated (factsOf (reviewOf [] "Built with Daml SDK 3.4.9 and tested against Canton 3.5.7." []) [])
+      versions "Built with Daml SDK 3.4.9 and tested against Canton 3.5.7."
         `shouldBe` Yes "versions (Daml SDK 3.4.9 and Canton 3.5.7)"
+
+    it "takes a toolchain only by its own name, not a participant node or a speed" $ do
+      versions "The participant node 12 restarted, and we go 1.5 times faster on Canton 3.5.7."
+        `shouldBe` Yes "versions (Canton 3.5.7)"
+      versions "Node 1 and Node 2 restarted."
+        `shouldBe` No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
+
+    it "finds the Rust, Go and Node versions it states, a Rust version in bold too, and takes no rust-version key for one" $
+      versions "Cargo.toml sets the rust-version, Rust **1.88**, and the CLI needs Go 1.22 and Node.js 22+."
+        `shouldBe` Yes "versions (Rust 1.88, Go 1.22 and Node.js 22)"
+
+    it "finds the Java and Python versions it states, a JDK's and NodeJS in one word too" $ do
+      versions "The bindings need JDK 17 and Python >= 3.11, the codegen Java 21.0.2."
+        `shouldBe` Yes "versions (JDK 17, Python >= 3.11 and Java 21.0.2)"
+      versions "The CLI needs OpenJDK 21 and NodeJS v24."
+        `shouldBe` Yes "versions (OpenJDK 21 and NodeJS v24)"
+
+    it "reads the version of each toolchain in bold, after the word version, >= or a v, without a blank and down to its patch" $ do
+      versions "**Node.js** >= 22.14.0, Go **v1.22.3** and **Rust 1.88+**."
+        `shouldBe` Yes "versions (Node.js >= 22.14.0, Go v1.22.3 and Rust 1.88)"
+      versions "Node version 22, Go >= 1.22 and Rust v1.88.1."
+        `shouldBe` Yes "versions (Node version 22, Go >= 1.22 and Rust v1.88.1)"
+      versions "Node v22.14, Go1.22 and Rust version 1.88."
+        `shouldBe` Yes "versions (Node v22.14, Go1.22 and Rust version 1.88)"
+
+    it "reads the version of Daml, Canton and Daml-LF in bold and after the word version, >= or a v, and none of a package whose name ends in daml or daml-lf" $ do
+      versions "Built with **Daml SDK** 3.4.9 and tested against Canton **3.5.7**."
+        `shouldBe` Yes "versions (Daml SDK 3.4.9 and Canton 3.5.7)"
+      versions "The DARs need Daml SDK >= 3.4.9, Canton version 3.5.7, Daml-LF v2.1 and Node 24."
+        `shouldBe` Yes "versions (Daml SDK >= 3.4.9, Canton version 3.5.7 and Daml-LF v2.1)"
+      versions "Built with Daml 3.4.9 and daml-sdk 3.4.11 on Node 24."
+        `shouldBe` Yes "versions (Daml 3.4.9 and daml-sdk 3.4.11)"
+      versions "Release acme-daml v1.0 to npm on Node 24."
+        `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node 24."
+      versions "Release acme-daml-lf v2.1 to npm on Node 24."
+        `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node 24."
+
+    it "reads a version after a colon, inside the marks of bold or after them, and the sdk-version key of a daml.yaml" $ do
+      versions "- **Daml SDK:** 3.4.9\n- **Canton**: 3.5.7"
+        `shouldBe` Yes "versions (Daml SDK: 3.4.9 and Canton: 3.5.7)"
+      versions "Node.js: 24, Go: 1.22 and **Rust:** 1.88."
+        `shouldBe` Yes "versions (Node.js: 24, Go: 1.22 and Rust: 1.88)"
+      versions "`daml.yaml` sets `sdk-version: 3.4.9`."
+        `shouldBe` Yes "versions (sdk-version: 3.4.9)"
+
+    it "reads a version in backticks and in the row of a table, and takes the version of a scoped package for none" $ do
+      versions "Built with `Daml SDK` 3.4.9 and Canton `3.5.7`."
+        `shouldBe` Yes "versions (Daml SDK 3.4.9 and Canton 3.5.7)"
+      versionsWithReadme "| Tool | Version |\n| --- | --- |\n| Daml SDK | 3.4.9 |\n| Node.js | `22` |" "The CLI is delivered."
+        `shouldBe` Yes "versions (Daml SDK 3.4.9 and Node.js 22)"
+      map versions ["Published as @acme/sdk 0.4.0.", "| `@acme/sdk` | 0.4.0 |"]
+        `shouldSatisfy` all (== No "The report states no Daml SDK, Canton, Daml-LF or toolchain version.")
+
+    it "reads the version of Splice, dpm and the SDK too, in two parts or three, and the words Ledger API v2 and MSRV" $ do
+      versions "Needs Splice v0.5.1, dpm version 1.0.2 and SDK > 3.4."
+        `shouldBe` Yes "versions (Splice v0.5.1, dpm version 1.0.2 and SDK > 3.4)"
+      versions "Speaks the Ledger API v2 and LF 2.1, with an MSRV of 1.88."
+        `shouldBe` Yes "versions (Ledger API v2, LF 2.1 and MSRV)"
+
+    it "cannot tell when the versions may be in docs it did not read: a README the report names, one that could not be read, or a docs site" $ do
+      versions "Install it as the README says." `shouldBe` CannotTell
+      versions "Install them as the packages' READMEs say." `shouldBe` CannotTell
+      signal SignalVersionsStated (factsOf (reviewOf [] "The SDK is delivered." [guessed]) []){factsUnreadReadmes = ["acme/sdk"]} `shouldBe` CannotTell
+      versions "The docs are at https://acme.github.io/sdk/." `shouldBe` CannotTell
+      versions "The docs are at https://acme.io/docs." `shouldBe` CannotTell
+      versions "Compatibility: https://acme.github.io/sdk/compatibility" `shouldBe` CannotTell
+      versionsWithReadme "A Rust SDK for the ledger." "The docs are at https://docs.acme.io." `shouldBe` CannotTell
+
+    it "cannot tell when one README was read and another could not be read" $
+      signal SignalVersionsStated (factsOf (reviewOf [] "The SDK is delivered." [guessed]) []){factsReadmes = Map.fromList [("acme/cli", "A CLI for the ledger.")], factsUnreadReadmes = ["acme/sdk"]} `shouldBe` CannotTell
+
+    it "takes a version the report states, though a README and a docs site it names were not read" $
+      versions "Built with Daml SDK 3.4.9, as the README and https://docs.acme.io say." `shouldBe` Yes "versions (Daml SDK 3.4.9)"
+
+    it "names the README in its reason only when a README was read" $ do
+      versions "The SDK is delivered."
+        `shouldBe` No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
+      versionsWithReadme "A Rust SDK for the ledger." "The SDK is delivered."
+        `shouldBe` No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
+
+    it "does not take a README the report names for unread when one was read" $
+      versionsWithReadme "A Rust SDK for the ledger." "Install it as the README says."
+        `shouldBe` No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
+
+    it "counts a toolchain's version, in the README too, where the report names no Daml code" $ do
+      versionsWithReadme "Requires Node 24." "The CLI is delivered." `shouldBe` Yes "versions (Node 24)"
+      versionsWithReadme "The Daml models build on Node 24." "The CLI is delivered." `shouldBe` Yes "versions (Node 24)"
+      versions "Tested against Canton 3.5.7 with Rust 1.88." `shouldBe` Yes "versions (Canton 3.5.7 and Rust 1.88)"
+
+    it "gives a version that the report and the README both state once, also when one of them wraps it over lines" $ do
+      versionsWithReadme "Tested against Canton 3.5.7 on Node 24." "Built for Canton 3.5.7 on Node 24."
+        `shouldBe` Yes "versions (Canton 3.5.7 and Node 24)"
+      versionsWithReadme "Tested against Canton\n3.5.7 on Node\n24." "Built for Canton 3.5.7 on Node 24."
+        `shouldBe` Yes "versions (Canton 3.5.7 and Node 24)"
+
+    it "asks a report on Daml code for a Daml SDK, Canton or Daml-LF version, which a toolchain's alone does not give, even where the report links a docs site" $ do
+      versionsWithReadme "Requires Node 24." "Install it as a dpm component; the reference docs are at https://docs.acme.io."
+        `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node 24."
+      versionsWithReadme "Requires Node.js 22+." "Install it as a dpm component on Node.js 22+."
+        `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node.js 22."
+      map versions ["The Daml models build on Node 24.", "The DAR builds on Node 24.", "The DARs build on Node 24."]
+        `shouldSatisfy` all (== No "No Daml SDK, Canton or Daml-LF version is stated, only Node 24.")
+      versions "The DAR builds with an MSRV of 1.88."
+        `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only MSRV."
+      versions "The script builds the DAR with Daml SDK 3.4.11 and needs Node.js 22+."
+        `shouldBe` Yes "versions (Daml SDK 3.4.11)"
+
+    it "names the first three versions of a report that states more" $ do
+      versions "The dpm component runs on Node 20, Node 22, Node 24 and Go 1.22."
+        `shouldBe` No "No Daml SDK, Canton or Daml-LF version is stated, only Node 20, Node 22 and Node 24."
+      versions "Runs on Daml SDK 3.4.9, Canton 3.5.7, Splice 0.5.1 and dpm 1.0.2."
+        `shouldBe` Yes "versions (Daml SDK 3.4.9, Canton 3.5.7 and Splice 0.5.1)"
+
+    it "takes a site of the network's own for no docs that can hold the versions, though it may hold the steps" $ do
+      versions "Built on https://docs.digitalasset.com/build/3.4/index.html."
+        `shouldBe` No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
+      steps "Built on https://docs.digitalasset.com/build/3.4/index.html." `shouldBe` CannotTell
+
+    it "cannot tell when the report names a compatibility document, unless it is the network's own" $ do
+      versions "See `docs/tokens.md#v2-release-compatibility` for what each release supports."
+        `shouldBe` CannotTell
+      versions "See `COMPATIBILITY.md` for what each release supports."
+        `shouldBe` CannotTell
+      versions "See `compatibility-matrix.md` for what each release supports."
+        `shouldBe` CannotTell
+      versions "See https://acme.io/compatibility for what each release supports."
+        `shouldBe` CannotTell
+      versions "Canton's matrix: https://docs.digitalasset.com/overview/3.4/compatibility.html"
+        `shouldBe` No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
+
+    it "takes the word compatibility alone for no document" $
+      versions "Compatibility with other wallets is tested."
+        `shouldBe` No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
+
+    it "cannot tell on Daml code that states only a toolchain version when a compatibility document or a README it did not read may hold the rest" $ do
+      versionsWithReadme "Requires Node 24." "Install it as a dpm component; `docs/compatibility.md` lists what it supports."
+        `shouldBe` CannotTell
+      versions "Install it as a dpm component on Node 24, as the README says." `shouldBe` CannotTell
+
+  describe "the signal that the README agrees with the delivery" $ do
+    it "reads a sentence on work still to come as stale only when it names a release or a milestone" $ do
+      readme "The V1 lane is for assets that have not yet published V2 interfaces." `shouldBe` Yes "a README with no stale status line"
+      readme "The crates.io release is not yet out." `shouldBe` No "The README still says the work is to come, on line 1: \"The crates.io release is not yet out.\"."
+      readme "The wallet is not yet on DevNet." `shouldBe` No "The README still says the work is to come, on line 1: \"The wallet is not yet on DevNet.\"."
+
+    it "reads each word for a release, a milestone or where a release goes" $
+      map readme ["The npm package is coming soon.", "TODO: publish on PyPI.", "The crate is not yet on crates.io.", "The SDK is not yet released.", "Milestone 1 is work in progress.", "The wallet is not yet on MainNet.", "The faucet is not yet on TestNet."]
+        `shouldSatisfy` all (noWith "The README still says the work is to come, on line 1")
+
+    it "takes no sentence on another milestone than the one under review for stale" $
+      readme "Milestone 2 is not yet started." `shouldBe` Yes "a README with no stale status line"
+
+    it "quotes the sentence of a long line that says the release is still to come" $ do
+      readme "> **Status: Milestone 1 code-complete.** Every deliverable is verified. The remaining step before the submission is the first crates.io release."
+        `shouldBe` No "The README still says the work is to come, on line 1: \"The remaining step before the submission is the first crates.io release.\"."
+      readme "The npm package, e.g. for Node 22, is not yet out." `shouldSatisfy` noWith "on line 1: \"The npm package, e.g. for Node 22, is not yet out.\""
+      readme "**Remaining work.** The guides cover the whole milestone." `shouldBe` Yes "a README with no stale status line"
+
+    it "reads a sentence wrapped over lines, also in a quote or a list item, whole and from the line it starts on, and no heading, code fence or list item into another" $ do
+      readme "The SDK is ready.\nThe crates.io release is\nnot yet out." `shouldSatisfy` noWith "on line 2: \"The crates.io release is not yet out.\""
+      readme "## Status\nThe crates.io release is not yet out.\n```\nnpm test\n```\nThe npm release is not yet out." `shouldSatisfy` noWith "on line 2: \"The crates.io release is not yet out.\"; on line 6: \"The npm release is not yet out.\""
+      readme "> **Status:** the npm release\n> is not yet out." `shouldSatisfy` noWith "on line 1: \"Status: the npm release is not yet out.\""
+      readme "- The npm release\n  is not yet out." `shouldSatisfy` noWith "on line 1: \"The npm release is not yet out.\""
+      readme "- Publish to npm\n- TODO: write the guide" `shouldBe` Yes "a README with no stale status line"
+
+    it "reads no fenced code and no hidden comment, and a wrapped line that starts with an issue's number as part of its sentence" $ do
+      map readme ["Run it:\n\n```\nnpm run todo\n```", "<!-- TODO: add the npm badge -->\n# Acme SDK"] `shouldSatisfy` all isYes
+      readme "The npm release waits on\n#12 and is not yet out." `shouldSatisfy` noWith "on line 1: \"The npm release waits on #12 and is not yet out.\""
+
+    it "takes no word of a link's address for one of the sentence" $
+      readme "TODO: describe the [crate](https://crates.io/crates/acme)." `shouldBe` Yes "a README with no stale status line"
+
+    it "gives the line as the README has it, below a hidden comment or an underlined heading, in a quote too" $
+      map readme ["<!-- the\nbadges -->\nThe npm release is not yet out.", "Status\n------\nThe npm release is not yet out.", "> Status\n> ===\n> The npm release is not yet out."]
+        `shouldSatisfy` all (noWith "on line 3: \"The npm release is not yet out.\"")
+
+    it "keeps apart what a list item, a table row, a heading, a code fence or a blank line divides" $ do
+      [readme (mark <> "Publish to npm\n" <> mark <> "TODO: write the guide") | mark <- ["* ", "+ ", "1. ", "1) ", "| ", "## "]]
+        `shouldSatisfy` all isYes
+      map readme ["Publish to npm\n## TODO", "Package | State\n--- | ---\nnpm client | released\nGuide | TODO", "Publish to npm\n~~~\nTODO\n~~~", "- Publish to npm\n  ```\n  TODO\n  ```", "- Publish to npm\n  - TODO: write the guide", "Publish to npm\n\nTODO: write the guide", "Publish to npm\r\n\r\nTODO: write the guide", "> Publish to npm\n>\n> TODO: write the guide"]
+        `shouldSatisfy` all isYes
+
+    it "marks where it cuts a long sentence it quotes" $ do
+      let sentence = "The crates.io release is not yet out, " <> T.replicate 20 "and more words " <> "follow."
+      readme sentence `shouldBe` No ("The README still says the work is to come, on line 1: \"" <> T.take 159 sentence <> "…\".")
+
+    it "finds nothing stale in an empty README" $
+      readme "" `shouldBe` Yes "a README with no stale status line"
+
+    it "cannot tell when no README was read, unless the setting names were checked" $ do
+      docsMatch [] [] `shouldBe` CannotTell
+      docsMatch [] [check mempty "MS-NAMES" Pass "acme/sdk" "The README's settings are read by the code: A_B."] `shouldBe` Yes "a README with no stale status line"
+
+    it "agrees when a README was read and its setting names passed too" $
+      docsMatch [("acme/sdk", "The SDK is ready.")] [check mempty "MS-NAMES" Pass "acme/sdk" "The README's settings are read by the code: A_B."]
+        `shouldBe` Yes "a README with no stale status line"
+
+    it "cannot tell when the setting names failed only at a guessed commit, unless the README says the release is still to come" $ do
+      let atGuess = check mempty "MS-NAMES" Unverified "acme/sdk" "The README tells users to set PARTY, which the delivered code does not read."
+      docsMatch [("acme/sdk", "The SDK is ready.")] [atGuess] `shouldBe` CannotTell
+      docsMatch [("acme/sdk", "The crates.io release is not yet out.")] [atGuess] `shouldSatisfy` noWith "on line 1: \"The crates.io release is not yet out.\""
+
+    it "quotes the README's sentence first, then points to the finding on the setting names the code does not read" $ do
+      let unread = check mempty "MS-NAMES" Fail "acme/sdk" "The README tells users to set PARTY, which the delivered code does not read."
+      docsMatch [("acme/sdk", "The crates.io release is not yet out.")] [unread]
+        `shouldBe` No "The README still says the work is to come, on line 1: \"The crates.io release is not yet out.\". The docs and the code do not agree on environment variable names; see 1 MS-NAMES finding."
+
+    it "points to the failed MS-NAMES checks by their rule and count, not to a passing one, and leaves their words to their findings" $
+      docsMatch [] [check mempty "MS-NAMES" Pass "acme/sdk" "The README's settings are read by the code: A_B.", check mempty "MS-NAMES" Fail "acme/cli" "The README tells users to set PARTY, which the delivered code does not read.", check mempty "MS-NAMES" Fail "acme/sdk" "The README tells users to set TOKEN, which the delivered code does not read."]
+        `shouldBe` No "The docs and the code do not agree on environment variable names; see 2 MS-NAMES findings."
 
   describe "the signal that a paragraph on security has something a reader can open" $ do
     it "credits a paragraph on the security review that holds a link" $
       signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
         `shouldBe` Yes "a paragraph on security, with a link"
+
+  describe "the condition that the criteria ask for steps a reviewer can reproduce" $
+    it "holds for work that can be reproduced or followed from its docs, and not for a guide, the CN Quickstart or defects" $ do
+      filter (not . saysReproducible) ["Reproducible build from a clean clone", "Step-by-step commands from a clean clone", "A quick start from a clean clone", "The example runs from the docs alone", "A new developer can run the example from the docs alone", "A reviewer can build the project"]
+        `shouldBe` []
+      filter saysReproducible ["Getting started guide for the API is published", "CN Quick Start", "Runs on the cn-quickstart", "reproducible defects"]
+        `shouldBe` []
+
+  describe "the condition that the milestone publishes a package" $
+    it "holds for a package on a registry, and not where npm or Maven is the tool that builds or tests" $ do
+      filter (not . publishesPackage) ["Publish the SDK to npm, tested on Node 22.14", "The package is on npm", "Publish the SDK to npm v1.0.0", "Published on Maven Central", "A Maven Central release of the bindings", "Publish the bindings to Maven", "Publish the Maven artifacts", "Helm charts in a helm registry", "Publish v1.0 of the SDK", "Publish it on npm" <> T.replicate 5_000 " " <> "today"]
+        `shouldBe` []
+      filter publishesPackage ["npm ci && npm test passes", "npm ci && npm run build && npm test passes on Node.js 22", "CI runs npm audit", "Works with npm 10", "Works with npm version 10", "Works with npm >= 10", "Works with npm ≥ 10", "The project builds with Maven"]
+        `shouldBe` []
 
   describe "the signals that ask for a link beside an audit, a performance run and an amount of CC" $
     it "count a link, in any letter case, in the paragraph of the first two and on the line of an amount, and none further on" $ do
@@ -172,6 +426,12 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
       promisesVersion "Publish v2.0 of the SDK for Canton 3.4." `shouldBe` True
 
+    it "does not hold for the version of a tool or a standard or for a line of versions, and holds for the delivery's own" $ do
+      filter promisesVersion ["Publish the SDK to npm, tested on Node 22.14", "Publish the SDK to npm for Node >= 22.14", "Publish the DARs built with dpm ≥ 3.4.9", "Publish the OpenAPI 3.1 specification", "passes against every Canton release live at M3 acceptance - 3.4.x today"]
+        `shouldBe` []
+      filter (not . promisesVersion) ["Release tagged v0.2.0 with a CHANGELOG entry", "Release 1.0 of the CLI", "The .NET SDK is published to NuGet, version 1.0.0", "Publish the SDK to npm v1.0.0"]
+        `shouldBe` []
+
     it "holds for a package whose name ends in the platform's, and for one named with its version" $
       filter (not . promisesVersion) ["Release acme-daml v1.0 to npm.", "Deliver `acme-core@1.2.3` with tests."] `shouldBe` []
 
@@ -187,7 +447,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` Yes "the deployment at https://demo.acme.org"
 
     it "takes no video, docs, guide or code host for the deployment" $
-      filter (isYes . deploymentUrl "The dApp is deployed.") ["Demo video: https://youtu.be/abc123", "Live docs: https://acme.github.io/sdk", "Live docs: https://acme.mintlify.app", "[Demo notes](https://docs.google.com/document/d/1)", "Live demo: [quick start](https://acme.io/start)", "Deployed code: https://github.com/acme/dapp", "Deployed code: https://gitlab.com/acme/dapp"]
+      filter (isYes . deploymentUrl "The dApp is deployed.") ["Demo video: https://youtu.be/abc123", "Live docs: https://acme.github.io/sdk", "Live docs: https://acme.mintlify.app", "[Demo notes](https://docs.google.com/document/d/1)", "Live demo: [quick start](https://acme.io/start)", "Live: [the packages' READMEs](https://acme.io/packages)", "Live: [the portal](https://acme.io/docs)", "Deployed code: https://github.com/acme/dapp", "Deployed code: https://gitlab.com/acme/dapp"]
         `shouldBe` []
 
     it "takes no registry, no site of the Fund or the network, no relative link and no link its line does not call live" $
@@ -233,6 +493,16 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter saysLive ["At least 5 Featured Apps use the SDK in production on MainNet.", "At least 3 Featured Apps in production on MainNet."] `shouldBe` []
       saysLive "The indexer runs in production on MainNet." `shouldBe` True
 
+    it "does not hold for docs, a video, a workshop, an image, a release or a repository, and holds for a service, alone or beside them" $ do
+      filter saysLive ["Documentation site is live", "Docs hosted at docs.acme.example", "The API docs are live", "Tutorial videos hosted on YouTube", "The demo video is hosted on YouTube", "Two workshops hosted on Zoom", "Publicly accessible docker image and helm chart", "every Canton release live at M3 acceptance", "The repository is publicly available", "The dashboard gets filters; its docs are live"]
+        `shouldBe` []
+      filter (not . saysLive) ["The dashboard is live", "The explorer is hosted at explorer.acme.example", "Deployed to TestNet", "The dashboard and its docs are live", "The product is deployed at acme.example with its docs", "Open-source release and a reference instance live on MainNet", "The first release, and its public deployment", "The indexer is live on MainNet; its docs are published", "The indexer is live on MainNet. Its docs are published."]
+        `shouldBe` []
+
+    it "does not hold for code used in production, ready for it or tried in production-like scenarios" $
+      filter saysLive ["The SDK is ready for use in production", "a .dar that is used in production", "in production-like scenarios", "Tested in production conditions"]
+        `shouldBe` []
+
   describe "the condition that the criteria name a network, an end-to-end flow or an on-ledger step for the delivery's own steps" $ do
     it "does not hold for a network named only where other teams use the work" $ do
       filter namesNetwork ["At least 5 Featured Apps use the SDK in production on MainNet.", "At least 3 Featured Apps in production on MainNet.", "Three teams already use the SDK in production on MainNet.", "Three apps/teams run the SDK on MainNet.", "Other teams run the SDK on MainNet."]
@@ -245,12 +515,19 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter namesNetwork ["The SDK is adopted by partner teams on MainNet.", "The SDK is used by at least three teams on MainNet.", "The SDK is used by external teams on MainNet.", "The SDK is used in production by partners on MainNet.", "The SDK is used in production on MainNet by partners.", "Adopters confirm the flow on TestNet.", "MainNet adoption by partners.", "Two MainNet adoptions.", "Usage on Canton MainNet is reported monthly.", "At least four production adoptions on Canton MainNet."]
         `shouldBe` []
 
-    it "holds for end-to-end examples of the delivery's own, and not for those other teams run" $ do
-      namesNetwork "Add at least 2 end-to-end reference examples using generated types." `shouldBe` True
-      namesNetwork "At least 3 partner teams run the e2e examples." `shouldBe` False
+    it "holds for work on a network or in a sandbox, and not for one that is only named, nor for the Ledger API" $ do
+      filter (not . namesNetwork) ["Integration tests pass on LocalNet", "TestNet deployment", "The bridge settles on Canton DevNet", "The rewards are live on the Global Synchronizer MainNet", "Integration tests against a local cn-quickstart deployment", "Tests in a sandbox", "Daml script and sandbox integration tests for both slices", "Integration testing on staging environments (DevNet, TestNet)", "Regression tests and MainNet validation", "Upgrade MainNet to a new version of Canton", "Tests pass on a fresh Splice LocalNet", "It runs the code, including LocalNet and browser steps", "2 validators run the bridge on TestNet"]
+        `shouldBe` []
+      filter namesNetwork ["Localnet initial release", "Security audit completed before MainNet launch", "Load tested on three machines before MainNet launch", "Agents run in a sandboxed browser", "Active set fetcher design against JSON Ledger API", "The Ledger API was independently reviewed in 2025"]
+        `shouldBe` []
+
+    it "holds for a flow of the delivery's own run end to end, and not for examples, other end-to-end work or what other teams run" $ do
+      filter (not . namesNetwork) ["An end-to-end transfer between two parties", "End-to-end demonstration of both flows", "The payment flow is tested end-to-end", "At least one end-to-end OTC / RFQ settlement flow"] `shouldBe` []
+      filter namesNetwork ["Add at least 2 end-to-end reference examples using generated types.", "5-10 developers complete the modules end-to-end", "End-to-end encryption", "At least 3 partner teams run the e2e examples.", "End-to-end " <> T.replicate 5_000 "-"] `shouldBe` []
 
     it "holds for a step on the ledger of the delivery's own, and not for a verb alone" $ do
       namesNetwork "Demonstrate codegen -> submit command -> observe transaction -> query ACS on both gRPC and JSON paths." `shouldBe` True
+      namesNetwork "Submit a command and read back the transaction" `shouldBe` True
       namesNetwork "Initial SDK surface for create/query/withdraw/cancel." `shouldBe` False
 
   describe "the signal that the steps that need a node ran" $ do
@@ -297,6 +574,89 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (isYes . nodeSteps) ["The steps are on the docs site: https://acme.github.io/streams", "Live demo: https://streams.acme.org"]
         `shouldBe` []
 
+  describe "the signal that the report gives one docs entry point" $ do
+    it "finds a site's docs page, a Mintlify site, a docs folder of a delivered repository or its index page" $
+      map (docsEntry []) ["API docs: https://app.acme.io/docs", "Docs: https://acme.io/docs-v2/start", "Guides: https://github.com/acme/sdk/tree/main/docs/dev", "Start at `docs/README.md`.", "Start at ./docs/README.md.", "Docs: https://acme.mintlify.app"]
+        `shouldSatisfy` all isYes
+
+    it "finds a docs site by its host, and the docs folder or its index page by each of their addresses" $ do
+      map (docsEntry []) ["https://docs.acme.io/start", "https://acme.github.io/sdk", "https://acme.gitbook.io/sdk", "http://acme.readthedocs.io", "http://acme.io/docs", "https://acme.io/documentation"]
+        `shouldSatisfy` all isYes
+      map (docsEntry []) ["https://github.com/acme/sdk/tree/main/docs/", "https://github.com/acme/sdk/blob/main/docs", "github.com/acme/sdk/tree/main/docs"]
+        `shouldSatisfy` all isYes
+      [docsEntry [] (folder <> page) | folder <- ["https://github.com/acme/sdk/blob/main/docs/", "docs/"], page <- ["README.md", "index.md", "SUMMARY.md"]]
+        `shouldSatisfy` all isYes
+
+    it "takes a docs folder whose address a full stop, a comma or a bracket ends" $
+      map (docsEntry []) ["The docs are in https://github.com/acme/sdk/tree/main/docs.", "See https://github.com/acme/sdk/tree/main/docs, with the guides.", "Docs: <https://github.com/acme/sdk/tree/main/docs>"]
+        `shouldSatisfy` all isYes
+
+    it "takes a folder deeper in the docs folder, and neither docs-old, old-docs or docsite nor a path from ../" $ do
+      docsEntry [] "Guides: https://github.com/acme/sdk/tree/main/docs/dev/api/" `shouldBe` Yes "the docs entry point (https://github.com/acme/sdk/tree/main/docs/dev/api/)"
+      map (docsEntry []) ["https://github.com/acme/sdk/tree/main/docs-old", "https://github.com/acme/sdk/tree/main/docs.old", "See old-docs/README.md.", "https://acme.io/docsite", "See ../docs/README.md."]
+        `shouldSatisfy` all (== No "No docs URL or index page is given.")
+
+    it "finds a portal by a first path segment that ends in docs" $
+      docsEntry [] "API documentation portal: [`/api-docs`](https://acme.io/api-docs)." `shouldBe` Yes "the docs entry point (https://acme.io/api-docs)"
+
+    it "takes the docs folder by an address with www, and its index page by a path from the root of the repository" $ do
+      docsEntry [] "Docs: https://www.github.com/acme/sdk/tree/main/docs"
+        `shouldBe` Yes "the docs entry point (https://www.github.com/acme/sdk/tree/main/docs)"
+      docsEntry [] "Start at `/docs/README.md`." `shouldBe` Yes "the docs entry point (/docs/README.md)"
+
+    it "takes no owner on GitHub or GitLab whose name ends in docs for a site's docs page, with www or without, or in a raw file's address" $ do
+      docsEntry [] "The code: https://github.com/acme-docs/sdk" `shouldBe` No "No docs URL or index page is given."
+      docsEntry [] "The code: https://gitlab.com/acme-docs/sdk" `shouldBe` No "No docs URL or index page is given."
+      docsEntry [] "The code: https://www.github.com/acme-docs/sdk" `shouldBe` No "No docs URL or index page is given."
+      docsEntry [] "Its README: https://raw.githubusercontent.com/acme-docs/sdk/main/README.md" `shouldBe` No "No docs URL or index page is given."
+
+    it "takes no file of the docs folder for the entry point, by a tree link either" $
+      docsEntry [] "Guide: https://github.com/acme/sdk/tree/main/docs/guide.md"
+        `shouldBe` No "No docs URL or index page is given."
+
+    it "takes the docs of no other project's repository, and no docs page of the network's own sites" $ do
+      docsEntry [] "The design follows https://github.com/other/spec/tree/main/docs"
+        `shouldBe` No "No docs URL or index page is given."
+      docsEntry [] "Its index is https://github.com/other/spec/blob/main/docs/README.md"
+        `shouldBe` No "No docs URL or index page is given."
+      docsEntry [] "See https://canton.network/docs/intro and https://docs.digitalasset.com/build/3.4/index.html"
+        `shouldBe` No "No docs URL or index page is given."
+      docsEntry [] "See https://canton.foundation/docs, https://docs.sync.global and http://Docs.Daml.com/app-dev"
+        `shouldBe` No "No docs URL or index page is given."
+
+    it "takes no repository's docs folder when no delivered repository is known" $
+      signal SignalDocsEntry (factsOf (reviewOf [] "Guides: https://github.com/acme/sdk/tree/main/docs/dev" []) [])
+        `shouldBe` No "No docs URL or index page is given."
+
+    it "gives the hosted docs of the delivery, not the network's named before them or the folder in the repository" $
+      docsEntry ["A README documents each flow."] "Built on https://docs.digitalasset.com. The docs are in https://github.com/acme/sdk/tree/main/docs and at https://docs.acme.io."
+        `shouldBe` Yes "the docs entry point (https://docs.acme.io)"
+
+    it "takes a delivered repository's docs folder whatever the case of its name" $
+      docsEntry [] "Guides: https://github.com/Acme/SDK/tree/main/docs/dev"
+        `shouldBe` Yes "the docs entry point (https://github.com/Acme/SDK/tree/main/docs/dev)"
+
+    it "takes a delivered repository's docs folder only where the criteria place the docs in the repository or a README" $ do
+      docsEntry ["Documentation and guides for integrators."] "Developer docs: https://github.com/acme/sdk/tree/main/docs/dev"
+        `shouldBe` No "The report links docs only in the repository (https://github.com/acme/sdk/tree/main/docs/dev), not hosted docs."
+      docsEntry ["A README documents each flow."] "Developer docs: https://github.com/acme/sdk/tree/main/docs/dev"
+        `shouldBe` Yes "the docs entry point (https://github.com/acme/sdk/tree/main/docs/dev)"
+      docsEntry ["Documentation in the packages' READMEs."] "Developer docs: https://github.com/acme/sdk/tree/main/docs/dev"
+        `shouldBe` Yes "the docs entry point (https://github.com/acme/sdk/tree/main/docs/dev)"
+
+    it "reads where the docs go from each criterion that names docs, and from no other" $ do
+      map (`docsEntry` "Start at `docs/README.md`.") [["Documentation for integrators."], ["Docs for integrators."], ["A tutorial for integrators."], ["A README documents each flow.", "Guides for integrators."]]
+        `shouldSatisfy` all (== No "The report links docs only in the repository (docs/README.md), not hosted docs.")
+      map (`docsEntry` "Start at `docs/README.md`.") [["Documentation in the repository."], ["Docs in both repositories."], ["Docs in both repos."], ["Docs in each repo."], ["A README documents each flow.", "Tests pass in CI."]]
+        `shouldSatisfy` all isYes
+
+    it "takes no Google document for the docs entry point" $
+      docsEntry [] "Design notes: https://docs.google.com/document/d/abc123" `shouldBe` No "No docs URL or index page is given."
+
+    it "takes no single page of another project's docs folder for the entry point" $
+      docsEntry [] "The design follows https://github.com/other/spec/blob/main/docs/guide.md."
+        `shouldBe` No "No docs URL or index page is given."
+
   describe "the signal that the report names the adopters" $ do
     it "credits adopters in a labelled list, or a linked name that uses the work" $
       filter ((/= Yes "the adopters, with links") . adopters []) ["Teams using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)", "[Acme Pay](https://acme.io) uses the SDK.", "[Acme Pay](https://acme.io) is now running the SDK.", "[Acme Pay](https://acme.io), Featured App, runs the SDK.", "[Acme Pay](docs/acme-pay.md) uses the SDK: https://acme.io", "Featured Apps, by name: https://acme.io", "By name, adopters: https://acme.io", "The list (Featured Apps): https://acme.io", "[Acme Pay](https://acme.io) and [Beta Wallet](https://beta.example) integrate the SDK."]
@@ -323,7 +683,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       let linking criterion = adopters [criterion] "Teams using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)"
       filter ((/= noParty) . linking) ["At least 5 Featured Apps use the SDK.", "At least 5 validators use the API.", "Three applications use the API.", "At least 7 apps/teams use the SDK.", "The API is used by at least 5 validators.", "The API is used by three partner apps.", "The SDK is adopted by 5+ teams/apps."]
         `shouldBe` []
-      filter ((/= Yes "the adopters, with links") . linking) ["At least 5 teams use the SDK in their apps.", "At least one Featured App uses the SDK."] `shouldBe` []
+      filter ((/= Yes "the adopters, with links") . linking) ["At least 5 teams use the SDK in their apps.", "At least one Featured App uses the SDK.", "2 validators run the bridge on TestNet.", "Load test with 50 validators using the API."] `shouldBe` []
       adopters ["At least 5 teams use the SDK."] ("It runs as " <> partyOf "acme-pay" <> " and " <> partyOf "beta-wallet") `shouldBe` Yes "party IDs"
       adopters ["At least 5 Featured Apps use the SDK."] ("Featured Apps using the SDK: [Acme Pay](https://acme.io) (" <> partyOf "acme-pay" <> "), [Beta Wallet](https://beta.example) (" <> partyOf "beta-wallet" <> "), confirmed in https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2")
         `shouldBe` Yes "party IDs"
@@ -344,6 +704,20 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (isYes . adopters []) ["The API serves the network surface (validators, Featured Apps, CC price): https://api.acme.io/openapi.json", "The API serves (Featured Apps, CC price): https://api.acme.io/openapi.json", "Users can now sign in at https://acme.io", "Users in the EU sign in at https://acme.io", "The client uses [tonic](https://docs.rs/tonic).", "The API serves (CC price, Featured Apps): https://api.acme.io/openapi.json", "The API serves the network surface (deployments, adopters, CC price): https://api.acme.io/openapi.json"]
         `shouldBe` []
 
+  describe "the condition that the criteria name a pull request or an upstream repository" $
+    it "holds for a pull request the work opens, merges or gets approved and for work given upstream, and not where pull requests are only named or reviewed or an upstream release is followed" $ do
+      filter (not . namesPulls) ["Submit a pull request to acme/sdk", "A merged PR to acme/sdk", "Open a pull request that adds the parser", "Draft Daml PR with the core templates", "The PRs are merged", "Fixes (PRs #541 and #543 in acme/sdk)", "PR to the Splice repository with the new release steps", "Contributions to acme/sdk", "PR merged upstream", "Fixes contributed upstream", "The fix is upstreamed", "Upstream the fix to Splice", "All review comments addressed; PR approved by the maintainers"]
+        `shouldBe` []
+      filter namesPulls ["CI runs on push and pull request", "Open-source repository with CI on every pull request", "external PRs triaged within a reasonable SLA", "Every PR is reviewed by a second engineer", "Every PR to the repository is reviewed", "A bot that comments on pull requests", "PRs reviewed within 2 weeks", "PR validation workflows", "public issue/PR activity", "the support model of the approved grant (PR #262)", "The fork stays compatible with upstream releases", "integrated with the upstream Splice SDK", "For related work, changes must remain upstream-compatible and accompanied by tests."]
+        `shouldBe` []
+
+  describe "the condition that the milestone delivers an audit" $
+    it "holds for an audit that is the delivery, and not for one that is prepared, out of scope or another milestone's, nor for an auditor or a report named for something else" $ do
+      filter (not . deliversAudit) ["Independent security audit completed and report published", "Independent audit report published by M1", "Selected Independent Auditor: RFQ", "Independent security review of the client, codegen, and token crates", "The contracts are audited by a third party", "An audit by a security firm", "The audit report is published", "An independent auditor reviews the contracts. The team prepares a fix for each finding."]
+        `shouldBe` []
+      filter deliversAudit ["Prepare the code for an external audit", "Threat model written; an external audit follows in Milestone 4", "An external audit follows", "The external audit is delivered by M4", "An external audit in Milestone 1.2", "An external audit is planned", "The external audit comes later", "an external audit is out of scope for this milestone", "An external audit is not part of this milestone", "Regulators and auditors can be added as observers", "Use by an independent auditor", "verifies the DAR hash, publisher signature, and auditor signature", "exports an audit report of all transfers"]
+        `shouldBe` []
+
   describe "the condition that the criteria count adopters" $ do
     it "holds for two nouns joined by a slash, and for adopters that demonstrate, evaluate, try or give feedback" $
       filter (not . countsAdopters) ["At least 7 external projects/teams demonstrate a LocalNet workflow.", "Three teams evaluate the SDK.", "Ten users try the wallet.", "Two partners give feedback on the API.", "Two partners gave feedback on the API.", "One external company uses the SDK."]
@@ -356,6 +730,12 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter countsAdopters ["Two sample dApps demonstrate the flows.", "Deliver 2 example projects demonstrating the SDK.", "Two reference apps use the SDK.", "Two demo apps use the SDK.", "The SDK is used by two new sample apps.", "The SDK is used by two of our sample apps.", "Deliver three apps built with the SDK."]
         `shouldBe` []
 
+    it "holds for validators that use the work, and not for the delivery's own on a network for tests or for the users of a load test" $ do
+      filter (not . countsAdopters) ["At least 5 Featured Apps use the SDK.", "3 validators deploy the package on MainNet", "3 external validators run the bridge on TestNet", "At least 5 validators use the API on TestNet", "The API is used by 5 validators on TestNet", "Validator free tier active with at least 5 validators using the API", "Load tests pass; at least 5 Featured Apps use the SDK"]
+        `shouldBe` []
+      filter countsAdopters ["2 validators run the bridge on TestNet", "3 validators have deployed the package on DevNet", "Two validators deploy the package on DevNet", "2 validators run v1.2 of the bridge on a LocalNet", "Load test with 500 users running transfers for one hour", "Stress-tested with 500 users running transfers", "500 concurrent users run transfers for one hour"]
+        `shouldBe` []
+
   describe "the conditions on more than one criterion" $ do
     it "take no word or number that one criterion ends with for a part of the next" $ do
       let bridge = ["Support Canton 3.4", "Validators run the bridge on TestNet"]
@@ -364,6 +744,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       holds CondCriteriaSayLive ["Support Canton 3.4", "Apps run in production on MainNet"] `shouldBe` True
       holds CondCriteriaPromiseVersion ["All code is released under the Apache License", "v1.0 of the SDK is published on npm"] `shouldBe` True
       holds CondPublishesPackage ["The API docs are published", "v1.0 of the SDK has tests"] `shouldBe` False
+      holds CondCriteriaSayReproducible ["Build the SDK step by step", "Docs of the API"] `shouldBe` True
 
     it "take an audit for the delivery unless its own criterion says the work is only prepared for one" $ do
       holds CondAuditMilestone ["Prepare the contracts for the audit", "Publish the audit report"] `shouldBe` True
@@ -373,11 +754,6 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "names the promised version that was not published, beside a claimed one that was" $
       signal SignalPackagePublished (factsOf (reviewOf [] "" []) [check mempty "MS-VERSION" Pass "npm @acme/sdk@0.9.0" "@acme/sdk 0.9.0 was published 2026-07-20, by the day of the delivery report.", check mempty "MS-VERSION" Fail "promised npm @acme/sdk 1.0" "The milestone promises npm @acme/sdk 1.0, but no such version has been published."])
         `shouldBe` No "The milestone promises npm @acme/sdk 1.0, but no such version has been published."
-
-  describe "the signal that the docs agree with the code" $
-    it "gives the failed MS-NAMES check as the reason, not a passing one before it" $
-      signal SignalDocsMatch (factsOf (reviewOf [] "" []) [check Map.empty "MS-NAMES" Pass "acme/sdk" "The README's settings are read by the code: LEDGER_URL in src/config.rs.", check Map.empty "MS-NAMES" Fail "acme/cli" "The README tells users to set LEDGER_TOKEN, which the delivered code does not name."])
-        `shouldBe` No "The README tells users to set LEDGER_TOKEN, which the delivered code does not name."
 
   describe "the signals that the files the report names are delivered and the versions it names are published" $
     it "give the failed check as the reason, not a passing one before it" $
@@ -393,15 +769,28 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       Yes _ -> True
       _ -> False
     holds asked criteria = condition asked (factsOf (reviewOf criteria "" []) [])
+    saysReproducible criterion = holds CondCriteriaSayReproducible [criterion]
+    publishesPackage criterion = holds CondPublishesPackage [criterion]
     promisesVersion criterion = holds CondCriteriaPromiseVersion [criterion]
     saysLive criterion = holds CondCriteriaSayLive [criterion]
     namesNetwork criterion = holds CondCriteriaNameNetwork [criterion]
+    namesPulls criterion = holds CondCriteriaNamePrs [criterion]
+    deliversAudit criterion = holds CondAuditMilestone [criterion]
     countsAdopters criterion = holds CondCriteriaCountAdopters [criterion]
     -- the answer for a guessed acme/sdk, after a later comment that says this
     afterLater body = signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [commentOf 2 body]} [])
     steps body = signal SignalTestSteps (factsOf (reviewOf [] body []) [])
+    versions body = signal SignalVersionsStated (factsOf (reviewOf [] body []) [])
+    versionsWithReadme text body = signal SignalVersionsStated (factsOf (reviewOf [] body []) []){factsReadmes = Map.fromList [("acme/sdk", text)]}
     deploymentUrl criterion body = signal SignalDeploymentUrl (factsOf (reviewOf [criterion] body []) [])
     nodeSteps body = signal SignalNodeSteps (factsOf (reviewOf [] body []) [])
+    docsEntry criteria body = signal SignalDocsEntry (factsOf (reviewOf criteria body [guessed]) [])
+    docsMatch readmes checks = signal SignalDocsMatch (factsOf (reviewOf [] "" []) checks){factsReadmes = Map.fromList readmes}
+    readme body = docsMatch [("acme/sdk", body)] []
+    -- whether the answer is No, with these words in its reason
+    noWith quote = \case
+      No why -> quote `T.isInfixOf` why
+      _ -> False
     adopters criteria body = signal SignalAdopters (factsOf (reviewOf criteria body []) [])
     noParty = No "The criteria count apps or validators, and fewer than two party IDs are given for them."
     -- the adopters of a report that links two Featured Apps, after these later comments

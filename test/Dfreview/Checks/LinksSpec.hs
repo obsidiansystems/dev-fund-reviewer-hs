@@ -8,9 +8,10 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Links (Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullVerdict, webFindings)
+import Dfreview.Checks.Links (Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullCode, pullVerdict, webFindings, wholeRepository)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, linksInto, needsRefNames, splitRef)
 import Dfreview.Config.Limits (ReadLimits (..))
+import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (PullState (..), newGitHub)
 import Dfreview.Http (Response (..), newHttp)
 import Dfreview.Markdown (Link (..))
@@ -59,6 +60,12 @@ spec = do
     it "asks for a path at a ref, or for the ref's commit without one, with every special character escaped" $
       map (placeAddress . Place "acme/tool" "feature/x+y") ["docs/Präzision.md", ""]
         `shouldBe` ["repos/acme/tool/contents/docs/Pr%C3%A4zision.md?ref=feature%2Fx%2By", "repos/acme/tool/commits/feature%2Fx%2By"]
+  describe "wholeRepository" $
+    it "marks the check of a repository that GitHub shows, and leaves any other check as it is" $ do
+      let shown = check Map.empty "MS-EVIDENCE" Pass "https://github.com/acme/tool/tree/release/1.2" "link opens"
+          private = shown{checkStatus = Unverified, checkCode = Just MaybePrivate}
+      map wholeRepository [shown, private] `shouldBe` [shown{checkCode = Just WholeRepository}, private]
+
   describe "linkChecks" $
     it "looks up a link into the delivered code in its files, leaves a link it cannot read unverified, and checks no page of the Fund's own repository" $
       withSystemTempDirectory "dfreview-links" $ \folder -> do
@@ -103,6 +110,10 @@ spec = do
     it "reads each word for a close without merging in any letter case, and only as a whole word" $
       map (\word -> fst (verdictOn ("[#60](https://github.com/acme/tool/pull/60) is " <> word <> ".") PullClosed (Just (onDay 10)))) ["Closed", "unmerged", "NOT MERGED", "superseded", "declined", "rejected", "abandoned", "disclosed"]
         `shouldBe` replicate 7 Pass <> [Fail]
+  describe "pullCode" $
+    it "tells one closed without merging and one merged after the day of the report, and says nothing of one merged later on that day or of any other" $
+      map (uncurry (pullCode (onDay 10))) [(PullClosed, Just (onDay 5)), (PullMerged, Just (onDay 11)), (PullMerged, Just (onDay 10){utctDayTime = 72000}), (PullMerged, Nothing), (PullOpen, Nothing)]
+        `shouldBe` [Just ClosedUnmerged, Just MergedAfterReport, Nothing, Nothing, Nothing]
   describe "issueState" $
     it "says whether a cited issue is open, and when it was closed, after the report was posted where it was" $
       map (uncurry (issueState (onDay 10))) [(True, Nothing), (False, Just (onDay 5)), (False, Just (onDay 10)), (False, Just (onDay 15)), (False, Nothing)]

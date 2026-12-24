@@ -90,6 +90,7 @@ scanSources count =
     , sourcePage = \_ -> pure (Left "not read")
     , sourceVersions = \_ _ -> pure (Right [])
     , sourceReleases = \_ -> pure (Right [])
+    , sourceGitHub = \_ -> pure (Left "not read")
     , sourceScan = \_ -> pure (Right (object ["count" .= count]))
     , sourceLog = \_ -> pure Nothing
     }

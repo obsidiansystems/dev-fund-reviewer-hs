@@ -4,8 +4,9 @@
 -- findings stay at the top.
 module Dfreview.Post.Render.Checks (findingsSection, checkGroup, checkWords) where
 
+import Data.List (partition)
 import Data.Text (Text)
-import Dfreview.Post.Escape (plain)
+import Dfreview.Post.Escape (plain, prose)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
@@ -35,7 +36,8 @@ findingsSection review = heading <> [""] <> failedLines <> folds
     group severity = case [c | c <- failed, checkSeverity c == severity] of
       [] -> []
       group' -> ["**" <> severityWord severity <> "**", ""] <> map line group'
-    folds = fold unverified <> fold passed
+    (guessed, unfinished) = partition checkAtGuess unverified
+    folds = fold guessed <> fold unfinished <> fold passed
     fold [] = []
     fold cs@(c : _) = folded (counted (checkGroup c) cs) (map line cs)
     line check = "- `" <> findingId check <> "` " <> checkWords check
@@ -46,12 +48,16 @@ findingsTitle = "Findings from the code checks"
 
 -- | The group a check's line stands in, in the words of the headings that
 -- name it, without their counts: the section's title and the severity of
--- a finding, or the title of the fold of any other check. The grader's
--- sheet shows them before the line ("Dfreview.Eval.Sheet.Reveal").
+-- a finding, or the title of the fold of any other check. A check that did
+-- not pass at a commit the bot guessed did finish, so its fold's title says
+-- why it is no finding. The grader's sheet shows them before the line
+-- ("Dfreview.Eval.Sheet.Reveal").
 checkGroup :: Check -> Text
 checkGroup check = case checkStatus check of
   Fail -> findingsTitle <> ", " <> severityWord (checkSeverity check)
-  Unverified -> "Checks that could not finish"
+  Unverified
+    | checkAtGuess check -> "Checks that did not pass at the commit the bot took as delivered"
+    | otherwise -> "Checks that could not finish"
   Pass -> "Passed checks"
 
 -- | A check's words after its id, as its line shows them: a finding's
@@ -65,8 +71,15 @@ checkWords check
       "**"
         <> plain 140 (checkSubject check)
         <> ".** "
-        <> sentence (plain foldedDetail (checkDetail check))
+        <> sentence (shown foldedDetail (checkDetail check))
         <> ruleOf check
+  where
+    -- MS-DELIVERY's detail is the bot's own words and the logins GitHub gave,
+    -- so an account in backquotes is code, as in the header. The detail of any
+    -- other rule can hold a submission's words.
+    shown
+      | checkRule check == "MS-DELIVERY" = prose
+      | otherwise = plain
 
 -- | The rule a check failed, as a tool rule.
 ruleOf :: Check -> Text

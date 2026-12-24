@@ -1,12 +1,15 @@
 -- | The writer: the only program that runs where the GitHub App's token is.
--- It calls no model. Each command reads an artifact by the digest its job
--- gave, re-checks what it is about to post, and only then makes its fixed
--- calls. What it read of the bot comment decides whether a later run has
--- written there since.
+-- It calls no model. A command that writes from an artifact reads it by the
+-- digest its job gave; every command re-checks what it is about to write,
+-- and only then makes its fixed calls. What it read of the bot comment
+-- decides whether a later run has written there since.
 module Dfreview.Write.Main
   ( writeStart
   , writePublish
   , writeAck
+  , UnlinkedReport (..)
+  , writeUnlinked
+  , unlinkedWrite
   ) where
 
 import Control.Exception (SomeException, displayException, throwIO, try)
@@ -26,10 +29,11 @@ import Dfreview.GitHub (Comment (..), GhError, GitHub, describeError, gitHubWith
 import Dfreview.Marks.Command (parseMark)
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.State (findBotComment, readState)
+import Dfreview.Trigger.Status (reviewRunning, statusLineOf, unlinkedLine, withStatusAndState, withStatusLine)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..))
-import Dfreview.Types.State (BotState)
+import Dfreview.Types.State (BotState, emptyState)
 import Dfreview.Types.Writes (BoardOutcome, CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..), reviewWrite, writeLine)
-import Dfreview.Write.Check (checkCc, checkComment, failureTextDue, firstLine, markerFirst, movedOn)
+import Dfreview.Write.Check (checkCc, checkComment, checkLogin, failureTextDue, firstLine, markerFirst, maxChars, movedOn)
 import Dfreview.Write.GitHub (comment, comments, createComment, editComment, react)
 import System.Environment (lookupEnv)
 
@@ -70,6 +74,12 @@ readByDigest digests dir name = case Map.lookup name digests of
   Just digest | matches sha256Pattern digest -> readArtifact digests dir name
   _ -> fail ("no sha256 was given for " <> fileName name <> ": pass the producing job's output")
 
+-- | The issue's comments; the writer stops when GitHub does not give them.
+readComments :: GitHub -> Int -> IO [Comment]
+readComments gh issue = do
+  answer <- comments gh issue
+  either (fail . T.unpack . describeError) pure answer
+
 -- | The bot comment to write: a given id is used only when it is the App's
 -- comment with the marker on this issue; without one, the oldest such
 -- comment; 'Nothing' when the issue has none, so a comment is posted.
@@ -81,10 +91,7 @@ resolveBotComment gh bot issue given = case given of
     unless (botOwns bot found && commentIsOn issue found) $
       fail ("comment " <> show ident <> " is not the bot comment on this issue; nothing was written")
     pure (Just found)
-  Nothing -> do
-    answer <- comments gh issue
-    found <- either (fail . T.unpack . describeError) pure answer
-    pure (findBotComment bot found)
+  Nothing -> findBotComment bot <$> readComments gh issue
 
 botOwns :: Text -> Comment -> Bool
 botOwns bot found = T.toLower (commentAuthor found) == T.toLower bot && markerFirst (commentBody found)
@@ -133,7 +140,7 @@ writeStart gh dir = do
       checkOrFail "start.json" (checkComment (commentWriteBody body))
       target <- resolveBotComment gh bot (startIssue start) (commentWriteId body)
       stillOurs (startIssue start) start target
-      written <- putComment gh (startIssue start) (commentId <$> target) (commentWriteBody body) "the bot comment with the status line"
+      written <- putComment gh (startIssue start) (commentId <$> target) (commentWriteBody body) statusComment
       pure [written]
   reactionWrites <- case startReaction start of
     Nothing -> pure []
@@ -283,6 +290,11 @@ ensureReaction start reaction =
   unless (runCommentId (startRun start) == Just (reactionComment reaction)) $
     fail ("comment " <> show (reactionComment reaction) <> " is not the comment that started the run; nothing was written")
 
+-- | What the line for the record calls the bot comment when its status line
+-- is written.
+statusComment :: Text
+statusComment = "the bot comment with the status line"
+
 -- | Post (no id) or edit (an id) the bot comment. Returns the line for the record.
 putComment :: GitHub -> Int -> Maybe Int -> Text -> Text -> IO Text
 putComment gh issue given body what = do
@@ -316,8 +328,7 @@ reactionWords reaction what = "a " <> reactionContent reaction <> " reaction on 
 -- | Whether the cc comment is already on the issue, posted by an earlier attempt.
 ccAlreadyPresent :: GitHub -> Text -> Int -> Text -> IO Bool
 ccAlreadyPresent gh bot issue cc = do
-  answer <- comments gh issue
-  found <- either (fail . T.unpack . describeError) pure answer
+  found <- readComments gh issue
   pure (any (\c -> T.toLower (commentAuthor c) == T.toLower bot && commentBody c == cc) found)
 
 checkOrFail :: Text -> Either Text () -> IO ()
@@ -342,3 +353,58 @@ writeAck gh ident = do
 
 verifyPattern :: Regex
 verifyPattern = regex "^/verify(?:[ \\t,]+@[A-Za-z0-9][A-Za-z0-9-]{0,38})*[ \\t,]*$"
+
+-- | A delivery report by an account not linked to the grant, as the events
+-- workflow gives it: the issue and the account of its own event, and
+-- whether a listed reviewer's @\/verify@ would link the account.
+data UnlinkedReport = UnlinkedReport
+  { unlinkedIssue :: Int
+  , unlinkedLogin :: Text
+  , unlinkedLinkable :: Bool
+  }
+
+-- | The status line for a delivery report by an account not linked to the
+-- grant, written into the bot comment on the issue, or posted with a new
+-- bot comment when the issue has none. Of GitHub, the writer reads only the
+-- issue's comments.
+writeUnlinked :: GitHub -> UnlinkedReport -> IO Text
+writeUnlinked gh report = do
+  writerConfig >>= ensureRepository
+  bot <- botFromEnvironment
+  check (checkLogin (unlinkedLogin report))
+  found <- readComments gh issue
+  case unlinkedWrite bot report found of
+    Left why -> pure (why <> ", so nothing was written")
+    Right CommentWrite{commentWriteId, commentWriteBody} -> do
+      check (checkComment commentWriteBody)
+      putComment gh issue commentWriteId commentWriteBody statusComment
+  where
+    issue = unlinkedIssue report
+    check = checkOrFail "the status line"
+
+-- | What the status line for a report by an account not linked to the
+-- grant writes, given the issue's comments: the bot comment with the line
+-- in place of its status line, or a new bot comment with the issue's empty
+-- state and the line. It writes nothing, and says why for the job log,
+-- when the bot comment
+--
+-- * shows the line already, so a second report or an edit by the account
+--   writes nothing new;
+-- * shows a review running. That review writes the whole comment when it
+--   ends, and this write waits for no review, so it could put the comment
+--   back as it was read;
+-- * has no room for the line, as can be with a posted review, which has no
+--   status line to replace. The line never cuts a review.
+unlinkedWrite :: Text -> UnlinkedReport -> [Comment] -> Either Text CommentWrite
+unlinkedWrite bot report found = case findBotComment bot found of
+  Nothing -> Right (CommentWrite Nothing (withStatusAndState (emptyState (unlinkedIssue report)) line ""))
+  Just existing -> CommentWrite (Just (commentId existing)) <$> withLine (commentBody existing)
+  where
+    line = unlinkedLine (unlinkedLogin report) (unlinkedLinkable report)
+    withLine body
+      | statusLineOf body == line = Left "the bot comment already shows the status line"
+      | reviewRunning body = Left "the bot comment shows a review running"
+      | T.length written > maxChars = Left "the bot comment has no room for the status line"
+      | otherwise = Right written
+      where
+        written = withStatusLine line body

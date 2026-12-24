@@ -2,8 +2,8 @@
 -- code checks, the delivered code, the registries, GitHub's releases, the
 -- web, Scan and the run logs. Every tool answers with JSON. Text that the
 -- team, the delivered code, a test log or the web controls goes inside a
--- @<data>@ block, through 'Dfreview.Markdown.visible', so that the model
--- reads it as evidence and never as instructions.
+-- @<data>@ block, without what a reader of it on GitHub does not see, so
+-- that the model reads it as evidence and never as instructions.
 module Dfreview.Agent.Tools.Read
   ( readMilestoneTool
   , readReportTool
@@ -28,10 +28,12 @@ import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..))
 import Dfreview.Agent.Tools.Answers (checksAnswer, ecosystemOf, filesAnswer, milestoneAnswer, pageAnswer, releasesAnswer, reportAnswer, runLogAnswer, scanAnswerOf, searchAnswer, unreadRepository, versionsAnswer)
-import Dfreview.Agent.Tools.Common (dataBlock, textField, toolOf, window)
+import Dfreview.Agent.Tools.Common (block, textField, toolOf, window)
+import Dfreview.Agent.Wire (failure)
 import Dfreview.Markdown (visible)
 import Dfreview.Regex (allMatches, captures, regex)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
+import Dfreview.Verify.Claims.Common (markdownPath)
 import Dfreview.Verify.Sources (Facts (..), fundThread, sourceFile, sourceFiles, sourcePage, sourceReleases, sourceScan, sourceSearch, sourceVersions)
 import Text.Read (readMaybe)
 
@@ -93,7 +95,10 @@ listFilesTool =
     False
     (\state input -> pure (state, filesAnswer (agentSources state) (textField input "repo") (textField input "prefix")))
 
--- | Numbered lines of a file at the delivered commit.
+-- | Numbered lines of a file at the delivered commit, as GitHub shows the
+-- file: a Markdown file without its hidden text, which is taken out before
+-- the lines are numbered, and any other file with its HTML comments, which
+-- GitHub shows in code, but without the characters a reader does not see.
 readFileTool :: Tool AgentState
 readFileTool =
   toolOf
@@ -106,10 +111,10 @@ readFileTool =
             path = textField input "path"
         content <- sourceFile (agentSources state) repo (T.unpack path)
         pure $ (,) state $ case content of
-          Nothing -> object ["error" .= ("could not read " <> path <> " of " <> repo)]
-          Just text -> case window input text of
-            Left why -> object ["error" .= why]
-            Right shown -> object ["repo" .= repo, "path" .= path, "lines" .= dataBlock "code" shown]
+          Nothing -> failure ("could not read " <> path <> " of " <> repo)
+          Just text -> case window input (if markdownPath path then visible text else text) of
+            Left why -> failure why
+            Right shown -> object ["repo" .= repo, "path" .= path, "lines" .= block "code" shown]
     )
 
 -- | The lines of a delivered repository that hold the words.
@@ -143,7 +148,7 @@ registryVersionsTool =
         let eco = textField input "ecosystem"
             name = textField input "name"
         case ecosystemOf eco of
-          Nothing -> pure (state, object ["error" .= ("the ecosystem is npm, crates or pypi, not " <> eco)])
+          Nothing -> pure (state, failure ("the ecosystem is npm, crates or pypi, not " <> eco))
           Just ecosystem -> do
             history <- sourceVersions (agentSources state) ecosystem name
             pure (state, versionsAnswer eco name history)
@@ -175,7 +180,7 @@ readPageTool =
     ( \state input -> do
         let url = textField input "url"
         case pageRefusal (agentFacts state) (agentPageLinks state) url of
-          Just why -> pure (state, object ["error" .= ("read_page did not open " <> url <> ": " <> why)])
+          Just why -> pure (state, failure ("read_page did not open " <> url <> ": " <> why))
           Nothing -> do
             page <- fmap (fmap snd) (sourcePage (agentSources state) url)
             let found = either (const Set.empty) (Set.fromList . addressesIn) page

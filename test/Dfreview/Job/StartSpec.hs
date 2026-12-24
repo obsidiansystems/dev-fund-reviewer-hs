@@ -1,14 +1,22 @@
 -- | What the start prepares from a decision: the state entry, the comment
--- bodies and the reaction, on pure inputs; and which state and which comment
--- it decides on, and when the daily limits refuse a review.
+-- bodies and the reaction, on pure inputs; which state and which comment it
+-- decides on, and when the daily limits refuse a review; and, on a GitHub in
+-- memory, the bot's daily limit on reviews and the accounts a command links.
 module Dfreview.Job.StartSpec (spec) where
 
+import Data.Aeson (object, (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime, addUTCTime)
-import Dfreview.Config (commentMarker)
+import Dfreview.Config (Root (..), commentMarker)
+import Dfreview.Config.Limits (Limits (..), ReviewLimits (..), loadLimits)
+import Dfreview.Environment (inActions, withVariable)
 import Dfreview.GitHub (Comment (..))
-import Dfreview.Job.Start (StartFacts (..), StartOptions (..), startArtifact, stateWarning, withinDailyLimits)
+import Dfreview.Http (newHttp)
+import Dfreview.Job.Env (Env (..))
+import Dfreview.Job.Start (StartFacts (..), StartOptions (..), startArtifact, startJob, stateWarning, withinDailyLimits)
+import Dfreview.StandIn (Answers, Call (..), answering, issueAnswers, issueComment, withReviewers)
 import Dfreview.State (readState, stateLine)
 import Dfreview.Trigger (Code (..), Decision (..), Refusal (..), StartRequest (..), Who (..))
 import Dfreview.Trigger qualified as Trigger
@@ -20,6 +28,8 @@ import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
 import Dfreview.Types.Writes (CommentWrite (..), Reaction (..), StartArtifact (..))
 import Dfreview.Write.Check (checkComment)
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
 
 at :: UTCTime
@@ -122,6 +132,43 @@ measurementRequest =
 
 bodyOf :: CommentWrite -> Text
 bodyOf write = commentWriteBody write
+
+-- | What GitHub answers when these reviews were dispatched on the day the
+-- start asks about, each by its run id and its time: their list, and the
+-- given answer to every other request.
+withReviews :: [(Int, Text)] -> Answers -> Answers
+withReviews runs others call
+  | "/repos/canton-foundation/canton-dev-fund/actions/workflows/dfreview-review.yml/runs?" `T.isPrefixOf` path =
+      (200, object ["workflow_runs" .= map dispatched runs])
+  | otherwise = others call
+  where
+    path = callPath call
+    day = T.takeWhile (/= '&') (snd (T.breakOnEnd "created=%3E%3D" path))
+    dispatched (run, time) =
+      object ["id" .= run, "created_at" .= (day <> "T" <> time <> "Z"), "display_title" .= ("dfreview #8 · report" :: Text)]
+
+-- | What the start of each of these runs gives, in order, and the job
+-- outputs they all write, with GitHub answering as the function says and two
+-- reviews a day on all milestones.
+startsOn :: Answers -> [StartOptions] -> IO ([StartArtifact], Text)
+startsOn answer runs =
+  withSystemTempDirectory "dfreview-start" $ \dir -> do
+    (gh, _) <- answering answer
+    limits <- loadLimits (Root ".")
+    http <- newHttp 1000
+    let outputFile = dir </> "output"
+        env =
+          Env
+            { envRoot = Root "."
+            , envLimits = limits{limitsReview = (limitsReview limits){reviewReviewsPerDay = 2}}
+            , envGitHub = gh
+            , envHttp = http
+            , envDir = dir
+            , envDigests = mempty
+            }
+    artifacts <- withVariable "GITHUB_OUTPUT" outputFile (inActions (mapM (startJob env) runs))
+    written <- TIO.readFile outputFile
+    pure (artifacts, written)
 
 spec :: Spec
 spec = do
@@ -309,3 +356,21 @@ spec = do
       fmap (checkComment . bodyOf) (startComment refused) `shouldBe` Just (Right ())
       fmap (statusLineOf . bodyOf) (startComment started)
         `shouldBe` Just "Review started by `grantee` (delivery report) at 2026-10-28 12:00 UTC, run [9](https://github.com/canton-foundation/canton-dev-fund/actions/runs/9)."
+
+  describe "startJob" $ do
+    it "says why a review does not go when the day's reviews are used up, and lets go the one dispatched just before it" $ do
+      let start n = options{optTrigger = ByManual, optActor = Just "reviewer-one", optComment = Nothing, optRunId = n}
+      (artifacts, written) <- startsOn (withReviews [(30, "00:00:00"), (40, "00:00:01"), (41, "00:00:01")] (issueAnswers at 7 "" [])) [start 40, start 41]
+      [(startGo artifact, startReason artifact) | artifact <- artifacts]
+        `shouldBe` [ (True, "Manual run by `reviewer-one`")
+                   , (False, "Not run: the bot's limit of 2 reviews a day on all milestones (UTC) is reached. The next daily pass looks at this issue again.")
+                   ]
+      filter ("run=" `T.isPrefixOf`) (T.lines written) `shouldBe` ["run=true", "run=false"]
+
+    it "links to the grant the author of a posted report whom a listed reviewer's /verify names, and says that it does not link one without a report" $ do
+      let posted = issueComment at 7 1 "dev-two" ("Delivered: https://github.com/acme/widget/releases/tag/v2.0.0 " <> T.replicate 300 "a")
+          command = issueComment at 7 2 "reviewer-one" "/verify @dev-two @dev-three"
+          start = options{optTrigger = ByCommand, optActor = Just "reviewer-one", optComment = Just 2}
+      (artifacts, _) <- startsOn (withReviews [] (withReviewers ["reviewer-one"] (issueAnswers at 7 "" [posted, command]))) [start]
+      [(startGo artifact, stateLinked (startState artifact), startReason artifact) | artifact <- artifacts]
+        `shouldBe` [(True, ["dev-two"], "`/verify` by `reviewer-one`. Linked to the grant: `dev-two`. Not linked, as the review would read no delivery report of theirs on this issue: `dev-three`.")]

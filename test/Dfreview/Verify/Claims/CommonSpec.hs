@@ -1,7 +1,8 @@
 -- | Shared pieces of claim checking. They decide which delivered commit a
 -- claim names, the address that opens a file, how many lines a claim
--- reads, which run shows that the code builds, where a quote is on a page,
--- which value a pointer names and which path a file claim checks.
+-- reads, which file is Markdown, which run shows that the code builds,
+-- where a quote is on a page, which value a pointer names and which path a
+-- file claim checks.
 module Dfreview.Verify.Claims.CommonSpec (spec) where
 
 import Data.Aeson (Value (..), object, (.=))
@@ -9,7 +10,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), Spec (..), SpecSource (..), Target (..))
-import Dfreview.Verify.Claims.Common (blobUrl, buildCommand, jsonPointer, lineSlice, normalizePath, quoteSpan, quoteText, targetOf, wholeWordHits)
+import Dfreview.Verify.Claims.Common (blobUrl, buildCommand, jsonPointer, lineSlice, markdownPath, normalizePath, quoteSpan, quoteText, targetOf, wholeWordHits)
 import Dfreview.Verify.Sources (Facts (..))
 import Dfreview.Workspace (Hit (..))
 import Test.Hspec hiding (Spec)
@@ -51,6 +52,11 @@ spec = do
     it "gives no quote for blank text, and cuts a quote at 1,500 characters" $ do
       quoteText " \n " `shouldBe` Nothing
       quoteText (T.replicate 1501 "a") `shouldBe` Just (T.replicate 1500 "a")
+
+  describe "markdownPath" $
+    it "knows a file by each extension GitHub renders as Markdown, in any letter case, and no other file" $ do
+      filter (not . markdownPath) ["README.md", "README.MD", "docs/guide.markdown", "docs/guide.mdown", "docs/guide.mdwn", "docs/guide.mkd", "docs/guide.mkdn", "docs/page.mdx", "src/app.litcoffee"] `shouldBe` []
+      filter markdownPath ["src/main.rs", "docs/notes.txt", "docs/guide.rst", "public/page.html"] `shouldBe` []
 
   describe "wholeWordHits" $ do
     it "reads a dot in the name as a dot, not as any character" $

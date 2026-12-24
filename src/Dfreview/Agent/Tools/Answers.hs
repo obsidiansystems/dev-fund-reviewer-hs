@@ -17,13 +17,13 @@ module Dfreview.Agent.Tools.Answers
   , runLogAnswer
   ) where
 
-import Data.Aeson (Value (..), encode, object, (.=))
-import Data.ByteString.Lazy qualified as BL
+import Data.Aeson (Value (..), object, (.=))
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
-import Dfreview.Agent.Tools.Common (dataBlock, teamText, textField, window)
+import Dfreview.Agent.Tools.Common (block, checksOrigin, teamText, textField, window)
+import Dfreview.Agent.Wire (failure, jsonText)
+import Dfreview.Markdown (visible)
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Claim (Ecosystem (..))
@@ -51,7 +51,7 @@ milestoneAnswer facts =
     ]
   where
     context = factsContext facts
-    criterionOf item = object ["id" .= criterionId item, "text" .= criterionText item, "line" .= criterionLine item]
+    criterionOf item = object ["id" .= criterionId item, "text" .= block "team" (criterionText item), "line" .= criterionLine item]
 
 -- | The report comments, each numbered by line.
 reportAnswer :: Facts -> Value
@@ -61,7 +61,8 @@ reportAnswer facts =
     context = factsContext facts
     commentOf comment = object ["id" .= reportId comment, "body" .= teamText (reportBody comment)]
 
--- | The code checks, each with the finding id a claim cites.
+-- | The code checks, each with the finding id a claim cites. A subject and
+-- a detail can quote the delivery, so each is in a data block.
 checksAnswer :: Facts -> Value
 checksAnswer facts = object ["checks" .= map checkOf (factsChecks facts)]
   where
@@ -70,19 +71,20 @@ checksAnswer facts = object ["checks" .= map checkOf (factsChecks facts)]
         [ "id" .= findingId check
         , "rule" .= checkRule check
         , "status" .= checkStatus check
-        , "subject" .= checkSubject check
-        , "detail" .= checkDetail check
+        , "subject" .= block checksOrigin (checkSubject check)
+        , "detail" .= block checksOrigin (checkDetail check)
         ]
 
--- | The paths of a repository that start with the prefix.
+-- | The paths of a repository that start with the prefix, as a JSON list
+-- in a data block.
 filesAnswer :: Sources -> Text -> Text -> Value
 filesAnswer sources repo prefix = case sourceFiles sources repo of
   Nothing -> unreadRepository repo
-  Just paths -> object ["repo" .= repo, "paths" .= [T.pack path | path <- paths, prefix `T.isPrefixOf` T.pack path]]
+  Just paths -> object ["repo" .= repo, "paths" .= block "code" (jsonText (filter (prefix `T.isPrefixOf`) (map T.pack paths)))]
 
 -- | The answer about a repository whose files the review did not read.
 unreadRepository :: Text -> Value
-unreadRepository repo = object ["error" .= ("the review read no repository named " <> repo)]
+unreadRepository repo = failure ("the review read no repository named " <> repo)
 
 -- | The first 100 hits of a search, as one data block, with the id that names it.
 searchAnswer :: Text -> [Hit] -> Value
@@ -90,54 +92,61 @@ searchAnswer ident hits =
   object
     [ "search_id" .= ident
     , "hit_count" .= length hits
-    , "hits" .= dataBlock "code" (T.unlines [T.pack (hitPath hit) <> ":" <> T.pack (show (hitLine hit)) <> ": " <> hitText hit | hit <- take 100 hits])
+    , "hits" .= block "code" (visible (T.unlines (map hitRow (take 100 hits))))
     ]
+  where
+    hitRow hit = T.pack (hitPath hit) <> ":" <> T.pack (show (hitLine hit)) <> ": " <> hitText hit
 
--- | The versions a registry has, with their publish times.
+-- | The versions a registry has, each in a data block as the team's word,
+-- with their publish times.
 versionsAnswer :: Text -> Text -> Either Text [Published] -> Value
 versionsAnswer eco name history = case history of
-  Left why -> object ["error" .= why]
+  Left why -> failure why
   Right published ->
     object
       [ "ecosystem" .= eco
       , "name" .= name
-      , "versions" .= [object ["version" .= publishedVersion p, "published" .= publishedAt p] | p <- take 100 published]
+      , "versions" .= [object ["version" .= block "team" (publishedVersion p), "published" .= publishedAt p] | p <- take 100 published]
       ]
 
--- | The releases and tags GitHub lists.
+-- | The releases and tags GitHub lists, each tag in a data block as the
+-- team's word.
 releasesAnswer :: Text -> Either Text [Release] -> Value
 releasesAnswer repo history = case history of
-  Left why -> object ["error" .= why]
+  Left why -> failure why
   Right releases ->
     object
       [ "repo" .= repo
-      , "releases" .= [object ["tag" .= releaseTag r, "published" .= releaseAt r, "release" .= releaseIsRelease r] | r <- releases]
+      , "releases" .= [object ["tag" .= block "team" (releaseTag r), "published" .= releaseAt r, "release" .= releaseIsRelease r] | r <- releases]
       ]
 
--- | A page's text, cut at 20,000 characters, in a data block.
+-- | A page's text, cut at 20,000 characters, in a data block. Why a page
+-- could not be read is in one too, since it can repeat the address and the
+-- media type that the page's server gave.
 pageAnswer :: Text -> Either Text Text -> Value
 pageAnswer url page = case page of
-  Left why -> object ["error" .= why]
-  Right text -> object ["url" .= url, "text" .= dataBlock "web" (T.take 20000 text)]
+  Left why -> failure (block "web" why)
+  Right text -> object ["url" .= url, "text" .= block "web" (visible (T.take 20000 text))]
 
--- | A Scan answer as JSON in a data block, or why it could not be read.
+-- | A Scan answer as JSON in a data block, or why it could not be read. A
+-- reader sees JSON as it is written, so what looks like an HTML comment stays.
 scanAnswerOf :: Text -> Either Text Value -> Value
 scanAnswerOf path answer = case answer of
-  Left why -> object ["error" .= why]
-  Right value -> object ["path" .= path, "answer" .= dataBlock "scan" (TE.decodeUtf8Lenient (BL.toStrict (encode value)))]
+  Left why -> failure why
+  Right value -> object ["path" .= path, "answer" .= block "scan" (jsonText value)]
 
--- | The log of a run, numbered, at most 400 lines at a time.
+-- | The log of a run, numbered as it is written, at most 400 lines at a time.
 runLogAnswer :: Facts -> Sources -> Value -> IO Value
 runLogAnswer facts sources input = case find ((== runId) . recordId) (factsRuns facts) of
-  Nothing -> pure (object ["error" .= ("no run " <> runId)])
+  Nothing -> pure (failure ("no run " <> runId))
   Just record -> case recordLog record of
-    Nothing -> pure (object ["error" .= ("run " <> runId <> " has no log")])
+    Nothing -> pure (failure ("run " <> runId <> " has no log"))
     Just logFile -> do
       content <- sourceLog sources (logName logFile)
       pure $ case content of
-        Nothing -> object ["error" .= ("the log of run " <> runId <> " is not there")]
+        Nothing -> failure ("the log of run " <> runId <> " is not there")
         Just text -> case window input text of
-          Left why -> object ["error" .= why]
-          Right shown -> object ["run" .= runId, "lines" .= dataBlock "log" shown]
+          Left why -> failure why
+          Right shown -> object ["run" .= runId, "lines" .= block "log" shown]
   where
     runId = textField input "run_id"

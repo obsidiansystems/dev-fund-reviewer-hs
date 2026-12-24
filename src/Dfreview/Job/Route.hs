@@ -3,14 +3,17 @@
 --
 -- The job reads only: the event's payload, the issue and its comments, the
 -- bot's state in its own comment, the Fund's lists, the milestone's spec
--- and its grantee set. What it starts it leaves as two job outputs for the
--- workflow's other jobs: @runs@, the reviews to dispatch, and @acks@, the
--- comments to react to; the daily pass also leaves @skipped@, whether it
--- skipped an issue it could not read. It writes to GitHub itself never.
+-- and its grantee set. What it starts it leaves as three job outputs for
+-- the workflow's other jobs: @runs@, the reviews to dispatch, @acks@, the
+-- comments to react to, and @unlinked@, the status line to write for a
+-- delivery report by an account not linked to the grant; the daily pass
+-- also leaves @skipped@, whether it skipped an issue it could not read. It
+-- writes to GitHub itself never.
 module Dfreview.Job.Route
   ( routeJob
   , dailyRuns
   , readFailure
+  , unlinkedOf
   , outputJson
   ) where
 
@@ -60,7 +63,7 @@ routeJob root gh = do
   if name == "schedule"
     then routeDaily root gh now botLogin label runsPerDay
     else case eventOf name value of
-      Nothing -> writeOutputs [] []
+      Nothing -> writeOutputs [] [] []
       Just event -> routeEvent root gh now botLogin label runsPerDay event
 
 -- | Decide one event and write what it starts.
@@ -70,7 +73,7 @@ routeEvent root gh now botLogin label runsPerDay event = do
   let who = factsWho facts
       decision = decide who event
       runs = [runValue (whoIssue who) start | Start start <- [decision]]
-  writeOutputs runs (acksOf decision (eventCommentId event))
+  writeOutputs runs (acksOf decision (eventCommentId event)) (unlinkedOf who event decision)
 
 -- | The daily pass: open milestone issues of the Fund's repository that
 -- changed in the last 48 hours, each decided by 'dailyDecision'. An issue
@@ -85,7 +88,7 @@ routeDaily root gh now botLogin label runsPerDay = do
   let candidates = [issue | issue <- issues, isMilestoneIssue issue, issueUpdatedAt issue >= since]
   outcomes <- mapM (readWho lists) candidates
   let (runs, skipped) = dailyRuns outcomes
-  writeOutputs runs []
+  writeOutputs runs [] []
   writeOutput "skipped" (if null skipped then "false" else "true")
   mapM_ (TIO.hPutStrLn stderr) skipped
   where
@@ -144,6 +147,16 @@ eventCommentId = \case
   CommentEdited _ cid _ -> Just cid
   _ -> Nothing
 
+-- | Who wrote the text of an event, the comment or the issue body,
+-- whoever made the event.
+eventAuthor :: Event -> Maybe Text
+eventAuthor = \case
+  CommentCreated _ _ _ author -> Just (senderLogin author)
+  CommentEdited _ _ edit -> Just (editAuthor edit)
+  IssueOpened _ _ author -> Just (senderLogin author)
+  IssueEdited _ edit -> Just (editAuthor edit)
+  _ -> Nothing
+
 -- | The issue an event is on.
 eventIssueNumber :: Event -> Int
 eventIssueNumber = \case
@@ -163,6 +176,20 @@ acksOf decision cid = case (decision, cid) of
   (No refusal, Just comment) -> [ackValue comment (reactionWord reaction) | Just reaction <- [refusalReaction refusal]]
   _ -> []
 
+-- | The status line a decision asks the ack job to write: for a delivery
+-- report by an account not linked to the grant, on an issue where the
+-- grantee set has none, the issue, the account, which is the text's
+-- author, and whether a listed reviewer's @/verify@ would link it. A text
+-- a bot wrote gets none, whoever edited it.
+unlinkedOf :: Who -> Event -> Decision -> [Value]
+unlinkedOf who event decision = case (decision, eventAuthor event) of
+  (No refusal, Just login)
+    | refusalCode refusal == CodeUnlinked
+    , not (whoReported who)
+    , not (whoByBot who (Sender login False)) ->
+        [object ["issue" .= whoIssue who, "login" .= login, "linkable" .= whoPostedReport who login]]
+  _ -> []
+
 -- | One run for the dispatch job, as its JSON object.
 runValue :: Int -> StartRequest -> Value
 runValue n start =
@@ -179,13 +206,14 @@ ackValue :: Int -> Text -> Value
 ackValue cid content =
   object ["comment" .= cid, "content" .= content]
 
--- | Write the job outputs: @runs@, the reviews to dispatch, and @acks@, the
--- comments to react to. An empty list is an output all the same, so the
--- workflow's @if@ sees it.
-writeOutputs :: [Value] -> [Value] -> IO ()
-writeOutputs runs acks = do
+-- | Write the job outputs: @runs@, the reviews to dispatch, @acks@, the
+-- comments to react to, and @unlinked@, the status line to write. An empty
+-- list is an output all the same, so the workflow's @if@ sees it.
+writeOutputs :: [Value] -> [Value] -> [Value] -> IO ()
+writeOutputs runs acks unlinked = do
   writeOutput "runs" (outputJson runs)
   writeOutput "acks" (outputJson acks)
+  writeOutput "unlinked" (outputJson unlinked)
 
 -- | A list as the text of a job output: JSON on one line, because a job
 -- output ends at its first line break.

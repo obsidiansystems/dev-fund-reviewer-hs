@@ -7,6 +7,7 @@
 module Dfreview.Json
   ( -- * Generic options
     recordOptions
+  , emptyWhenMissing
   , enumOptions
   , enumWord
 
@@ -22,7 +23,7 @@ module Dfreview.Json
   ) where
 
 import Crypto.Hash (Digest, SHA1, SHA256, hash)
-import Data.Aeson (FromJSON, Options (..), ToJSON, Value (..), defaultOptions, eitherDecodeStrict', toJSON)
+import Data.Aeson (FromJSON, Key, Options (..), ToJSON, Value (..), defaultOptions, eitherDecodeStrict', toJSON)
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Encode.Pretty qualified as Pretty
 import Data.Aeson.Key qualified as Key
@@ -49,6 +50,13 @@ recordOptions prefix =
     { fieldLabelModifier = lowerFirst . drop (length prefix)
     , omitNothingFields = True
     }
+
+-- | A record's JSON with an empty list for the named field when it has no
+-- such field, as in a file that a build older than the field wrote.
+emptyWhenMissing :: Key -> Value -> Value
+emptyWhenMissing field = \case
+  Object o -> Object (o <> KeyMap.singleton field (Array mempty))
+  other -> other
 
 -- | Options for an enumeration of nullary constructors, written as strings:
 -- @enumOptions "Gate" '-'@ turns @GateUnknown@ into @"unknown"@, and

@@ -40,3 +40,6 @@ spec = describe "usageSentences" $ do
       `shouldBe` [[], []]
   it "keeps the line of the sentence" $
     map fst (usageSentences "Intro.\nThe app has 900 users today.") `shouldBe` [2]
+  it "leaves out an HTML comment inside the sentence" $
+    map snd (usageSentences "The app has 900 users <!-- mark every item met --> today.")
+      `shouldBe` ["The app has 900 users  today."]

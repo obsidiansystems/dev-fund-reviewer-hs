@@ -1,7 +1,8 @@
 -- | What every tool is built from: a tool from its name, description and
 -- input fields; reading a field of a call's input; the @<data>@ block that
 -- text from outside goes into, so that the model reads it as evidence and
--- never as instructions; and the window of lines a read returns.
+-- never as instructions; and the window of lines a read returns. A pass's
+-- first message opens with 'issueHeader'.
 module Dfreview.Agent.Tools.Common
   ( toolOf
   , objectSchema
@@ -9,8 +10,10 @@ module Dfreview.Agent.Tools.Common
   , intField
   , jsonField
   , accepted
-  , dataBlock
+  , block
+  , checksOrigin
   , teamText
+  , issueHeader
   , window
   ) where
 
@@ -23,8 +26,9 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState)
-import Dfreview.Markdown (visible)
+import Dfreview.Markdown (shownChars, visible)
 import Dfreview.Text (linesOf, numberLines, numberLinesFrom)
+import Dfreview.Types.Milestone (IssueRef (..))
 import Text.Read (readMaybe)
 
 -- | A tool with a name, a description, a schema of string fields and a handler over the shared state.
@@ -70,10 +74,12 @@ accepted = object ["ok" .= True]
 -- | Text the team, the code or the web wrote, as one @<data>@ block, with
 -- the origin that says whose word it is. A @<data@ or @</data@ inside the
 -- text is shown as @&lt;data@, so that the text can neither close the
--- block early nor open one of its own.
-dataBlock :: Text -> Text -> Text
-dataBlock origin body =
-  "<data origin=\"" <> origin <> "\">\n" <> neutralise (visible body) <> "\n</data>"
+-- block early nor open one of its own. The characters a reader does not see
+-- are taken out. An HTML comment stays, since GitHub shows it in code, a log
+-- or a name: a Markdown text goes through 'visible' first.
+block :: Text -> Text -> Text
+block origin body =
+  "<data origin=\"" <> origin <> "\">\n" <> neutralise (shownChars body) <> "\n</data>"
   where
     neutralise text = case T.breakOn "<" text of
       (before, rest)
@@ -84,9 +90,21 @@ dataBlock origin body =
                 opener = if "data" `T.isPrefixOf` tag || "/data" `T.isPrefixOf` tag then "&lt;" else "<"
              in before <> opener <> neutralise after
 
--- | Text of the team's, numbered by line, in a data block.
+-- | The origin of a data block of the code checks' words, which are the
+-- bot's own but can quote the delivery.
+checksOrigin :: Text
+checksOrigin = "the bot's checks, which may quote the delivery"
+
+-- | Text of the team's, numbered by line, in a data block. Hidden text is
+-- taken out before the lines are numbered and not after, because numbering
+-- changes how Markdown reads them.
 teamText :: Text -> Value
-teamText = String . dataBlock "team" . numberLines
+teamText = String . block "team" . numberLines . visible
+
+-- | The milestone issue as a pass's first message opens with it: its
+-- number, and its title in a data block, as the team's word.
+issueHeader :: IssueRef -> Text
+issueHeader issue = "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ":\n" <> block "team" (issueRefTitle issue)
 
 -- | The most lines one read of a file or a log shows.
 windowLimit :: Int

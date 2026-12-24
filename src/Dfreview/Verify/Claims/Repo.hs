@@ -105,7 +105,9 @@ verifyName sources facts input repo name present
                     )
                 )
           else case hits of
-            first : _ -> pure (Left (name <> " is in " <> where_ <> " at " <> T.pack (hitPath first) <> ":" <> T.pack (show (hitLine first)) <> ", so it is not absent; present true needs it as a whole word"))
+            -- without the place, whose path is the team's word; search_code shows it in a data block
+            _ : _ ->
+              pure (Left (name <> " is in " <> where_ <> ", so it is not absent; present true needs it as a whole word"))
             [] ->
               pure
                 ( Right

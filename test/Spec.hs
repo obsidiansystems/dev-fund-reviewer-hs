@@ -3,17 +3,22 @@
 module Main (main) where
 
 import Dfreview.Agent.LoopSpec qualified
+import Dfreview.Agent.ModelSpec qualified
 import Dfreview.Agent.PassesSpec qualified
 import Dfreview.Agent.StateSpec qualified
+import Dfreview.Agent.Tools.AnswersSpec qualified
+import Dfreview.Agent.Tools.CommonSpec qualified
 import Dfreview.Agent.Tools.DecideSpec qualified
 import Dfreview.Agent.Tools.ReadSpec qualified
 import Dfreview.Agent.Tools.VerdictsSpec qualified
+import Dfreview.Agent.WireSpec qualified
 import Dfreview.ArtifactSpec qualified
 import Dfreview.AsOfSpec qualified
 import Dfreview.Board.GitHub.AnswersSpec qualified
 import Dfreview.BoardSpec qualified
 import Dfreview.ChampionSpec qualified
 import Dfreview.Checks.AttestationsSpec qualified
+import Dfreview.Checks.CiSpec qualified
 import Dfreview.Checks.DeliveredSpec qualified
 import Dfreview.Checks.FilesSpec qualified
 import Dfreview.Checks.HiddenSpec qualified
@@ -25,6 +30,7 @@ import Dfreview.Checks.ReposSpec qualified
 import Dfreview.Checks.TestReadsSpec qualified
 import Dfreview.Checks.UsageSpec qualified
 import Dfreview.Checks.VersionsSpec qualified
+import Dfreview.EnvironmentSpec qualified
 import Dfreview.Eval.BeaconSpec qualified
 import Dfreview.Eval.CliSpec qualified
 import Dfreview.Eval.CompositionSpec qualified
@@ -105,9 +111,11 @@ import Dfreview.Spec.ReferenceSpec qualified
 import Dfreview.Spec.ScopeSpec qualified
 import Dfreview.Spec.SectionsSpec qualified
 import Dfreview.Spec.SentencesSpec qualified
+import Dfreview.StandInSpec qualified
 import Dfreview.StateSpec qualified
 import Dfreview.TextSpec qualified
 import Dfreview.Trigger.CommandsSpec qualified
+import Dfreview.Trigger.FactsSpec qualified
 import Dfreview.Trigger.HistorySpec qualified
 import Dfreview.Trigger.PayloadSpec qualified
 import Dfreview.Trigger.RedecideSpec qualified
@@ -124,22 +132,28 @@ import Dfreview.Verify.WordingSpec qualified
 import Dfreview.Workspace.ArchiveSpec qualified
 import Dfreview.WorkspaceSpec qualified
 import Dfreview.Write.CheckSpec qualified
+import Dfreview.Write.MainSpec qualified
 import Test.Hspec (hspec)
 
 main :: IO ()
 main = hspec $ do
   Dfreview.Agent.LoopSpec.spec
+  Dfreview.Agent.ModelSpec.spec
   Dfreview.Agent.PassesSpec.spec
   Dfreview.Agent.StateSpec.spec
+  Dfreview.Agent.Tools.AnswersSpec.spec
+  Dfreview.Agent.Tools.CommonSpec.spec
   Dfreview.Agent.Tools.DecideSpec.spec
   Dfreview.Agent.Tools.ReadSpec.spec
   Dfreview.Agent.Tools.VerdictsSpec.spec
+  Dfreview.Agent.WireSpec.spec
   Dfreview.ArtifactSpec.spec
   Dfreview.AsOfSpec.spec
   Dfreview.Board.GitHub.AnswersSpec.spec
   Dfreview.BoardSpec.spec
   Dfreview.ChampionSpec.spec
   Dfreview.Checks.AttestationsSpec.spec
+  Dfreview.Checks.CiSpec.spec
   Dfreview.Checks.DeliveredSpec.spec
   Dfreview.Checks.FilesSpec.spec
   Dfreview.Checks.HiddenSpec.spec
@@ -151,6 +165,7 @@ main = hspec $ do
   Dfreview.Checks.TestReadsSpec.spec
   Dfreview.Checks.UsageSpec.spec
   Dfreview.Checks.VersionsSpec.spec
+  Dfreview.EnvironmentSpec.spec
   Dfreview.Eval.BeaconSpec.spec
   Dfreview.Eval.CliSpec.spec
   Dfreview.Eval.CompositionSpec.spec
@@ -231,9 +246,11 @@ main = hspec $ do
   Dfreview.Spec.ScopeSpec.spec
   Dfreview.Spec.SectionsSpec.spec
   Dfreview.Spec.SentencesSpec.spec
+  Dfreview.StandInSpec.spec
   Dfreview.StateSpec.spec
   Dfreview.TextSpec.spec
   Dfreview.Trigger.CommandsSpec.spec
+  Dfreview.Trigger.FactsSpec.spec
   Dfreview.Trigger.HistorySpec.spec
   Dfreview.Trigger.PayloadSpec.spec
   Dfreview.Trigger.RedecideSpec.spec
@@ -250,3 +267,4 @@ main = hspec $ do
   Dfreview.Workspace.ArchiveSpec.spec
   Dfreview.WorkspaceSpec.spec
   Dfreview.Write.CheckSpec.spec
+  Dfreview.Write.MainSpec.spec

@@ -25,7 +25,9 @@
 -- elsewhere.
 module Dfreview.Sandbox.Output.Counts
   ( testCounts
+  , buildDoneLine
   , saysSkipped
+  , clean
   ) where
 
 import Data.Maybe (catMaybes)
@@ -169,12 +171,13 @@ dpmLine c l = case captures damlScript l of
 damlScript :: Regex
 damlScript = regex "^\\S+\\.daml:\\S+: (ok|failed|FAILED)(?!\\w)"
 
--- | The text without its terminal's colour and cursor sequences, and with
--- each carriage return that ends no line read as a line end.
+-- | The text without its terminal's colour and cursor sequences, one that
+-- a cut left without its end included, and with each carriage return that
+-- ends no line read as a line end.
 clean :: Text -> Text
 clean = replaceAll carriageReturn "\n" . replaceAll escapes ""
   where
-    escapes = regex "\x1b\\[[0-9;?]*[ -/]*[@-~]"
+    escapes = regex "\x1b\\[[0-9;?]*[ -/]*(?:[@-~]|$)"
     carriageReturn = regex "\\r(?!\\n)"
 
 -- | Whether the runners read the line: a summary line is short, so blank
@@ -187,7 +190,8 @@ counted l = T.length l <= 500 && not (T.null (T.strip l))
 withoutRunner :: Text -> Text
 withoutRunner = replaceAll runnerPrefix ""
 
--- | A line that says @[dfreview] build exited <code>@.
+-- | A line that ends with @[dfreview] build exited <code>@. The words stand
+-- after the build's own last line when that has no line end.
 buildDoneLine :: Regex
 buildDoneLine = regex "\\[dfreview\\] build exited ([0-9]+)$"
 

@@ -1,19 +1,19 @@
 -- | The @### Runs@ section: one line per run of the test host's accepted
 -- result, with its command, its commit, the network it had, how it ended
 -- and where its log is.
-module Dfreview.Post.Render.Runs (runsSection, runPage, runLink) where
+module Dfreview.Post.Render.Runs (runsSection, runArtifact) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Config (fundRepo)
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (codeOf, oneLine, plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
-import Dfreview.Types.Run (RunInfo (..))
+import Dfreview.Sandbox.Output.Counts (clean)
+import Dfreview.Types.Check (Status (..), statusWords)
+import Dfreview.Types.Run (RunInfo, runLink)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), SandboxResult (..), networkWords, runText)
 import Dfreview.Types.Writes (StartArtifact (..))
-import Dfreview.Verify.Claims.Common (runUrl)
 
 -- | The section, as lines. A review with no runs has no section.
 runsSection :: Int -> ReviewData -> [Text]
@@ -42,7 +42,7 @@ runLine issue review record =
         ", "
           <> networkWords (recordNetwork record)
           <> ": "
-          <> sentence (runText record)
+          <> sentence (runText record <> whyText record)
           <> logWords review logFile
 
 -- | The repository of a run and its commit, cut short, for the run's line.
@@ -58,6 +58,16 @@ repoOf record
     named = oneLine (recordRepo record)
     sha = recordSha record
 
+-- | Why a run did not pass, after how it ended, in the host's words, which
+-- can quote names the team chose. A build before the tests can fail a run
+-- whose own command exited 0. A run that passed has no such words. The host
+-- quotes a line of the log, whose colour codes would show as text such as
+-- [31m, so they go first.
+whyText :: RunRecord -> Text
+whyText record = case recordStatus record of
+  Pass -> ""
+  status -> "; " <> statusWords status <> ": " <> plain 200 (clean (recordDetail record))
+
 -- | Where a run's log is: by name and digest, and whether the artifact
 -- @dfreview-sandbox@ of the review's own run, whose page is linked, keeps
 -- it. 'reviewLogs' names the logs the run folder holds, which it has from
@@ -69,20 +79,11 @@ logWords review logFile =
   " Log: `" <> name <> "`, sha256 `" <> T.take 12 (logSha256 logFile) <> "`" <> artifactWords <> "."
   where
     name = logName logFile
-    artifactWords = case runLink (startRun (reviewStart review)) of
+    artifactWords = case runArtifact (startRun (reviewStart review)) "dfreview-sandbox" of
       Nothing -> ""
-      Just link -> ", " <> (if name `elem` reviewLogs review then "in" else "not in") <> " the artifact `dfreview-sandbox` of " <> link
+      Just artifact -> ", " <> (if name `elem` reviewLogs review then "in " else "not in ") <> artifact
 
--- | The page of the review's own run in GitHub Actions, whose artifacts
--- keep the test host's logs that the sandbox job could fetch; a run
--- outside GitHub Actions has none. The address is the bot's own, not the
--- team's, so the comment may link it.
-runPage :: RunInfo -> Maybe Text
-runPage run
-  | runLocal run = Nothing
-  | otherwise = Just (runUrl fundRepo (runId run))
-
--- | The review's own run as the comment links it: its number, with its
--- page.
-runLink :: RunInfo -> Maybe Text
-runLink run = (\page -> "run [" <> T.pack (show (runId run)) <> "](" <> page <> ")") <$> runPage run
+-- | An artifact of the review's own run, by its name, with the page of that
+-- run linked; a run outside GitHub Actions has no artifacts.
+runArtifact :: RunInfo -> Text -> Maybe Text
+runArtifact run name = (("the artifact `" <> name <> "` of ") <>) <$> runLink run

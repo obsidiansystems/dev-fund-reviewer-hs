@@ -11,11 +11,12 @@ module Dfreview.Verify.Claims.Texts
   ) where
 
 import Data.Char (isDigit)
-import Data.List (find)
+import Data.List (find, findIndex)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (visible)
+import Dfreview.Text (day)
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), notVerifiable, reasonCode)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
 import Dfreview.Verify.Claims.Common
@@ -29,13 +30,15 @@ verifyUrlText sources facts input url quote
   | otherwise = do
       answer <- sourcePage sources url
       case answer of
-        Left why -> pure (Left ("the page could not be read: " <> why))
-        Right (answered, page) -> pure $ case quoteSpan quote page of
-          Nothing -> Left ("the quote is not on the page " <> url)
-          Just span' ->
-            let trust = pageTrust facts url answered
-                standing = if trust == Independent then Observed else Stated
-             in Right
+        -- without the reason, which can repeat words of the page's server; read_page shows it in a data block
+        Left _ -> pure (Left "the page could not be read")
+        Right (answered, page) -> case quoteSpan quote page of
+          Nothing -> pure (Left ("the quote is not on the page " <> url))
+          Just span' -> do
+            trust <- pageTrust sources facts url answered
+            let standing = if trust == Independent then Observed else Stated
+            pure
+              ( Right
                   ( verified
                       input
                       trust
@@ -44,17 +47,24 @@ verifyUrlText sources facts input url quote
                       (quoteText span')
                       [url]
                   )
+              )
 
--- | Lines of a delivery comment, or of a later comment by the grantee.
+-- | Lines of a delivery comment, or of a later comment by the grantee. The
+-- summary names the comment as a reader knows it: the delivery report, one
+-- of its comments by its place, or a later comment by its day.
 verifyReportText :: Sources -> Facts -> ClaimInput -> Int -> Int -> Int -> IO (Either Text VerifiedClaim)
 verifyReportText _ facts input commentId from to =
   pure $ case find ((== commentId) . reportId) (delivery <> later) of
     Nothing -> Left ("comment " <> T.pack (show commentId) <> " is not one of the grantee's delivery or later comments")
     Just comment -> do
-      (summary, quote) <- quotedLines from to ("comment " <> T.pack (show commentId)) (visible (reportBody comment))
+      (summary, quote) <- quotedLines from to (named comment) (visible (reportBody comment))
       pure (verified input Grantee Stated summary quote [reportUrl comment])
   where
     Context{contextDelivery = delivery, contextLater = later} = factsContext facts
+    named comment = case findIndex ((== commentId) . reportId) delivery of
+      Nothing -> "the grantee's later comment of " <> day (reportCreatedAt comment)
+      Just 0 | length delivery == 1 -> "the delivery report"
+      Just before -> "delivery comment " <> T.pack (show (before + 1))
 
 -- | Lines of the issue body or of the approved proposal.
 verifySpecText :: Sources -> Facts -> ClaimInput -> SpecDoc -> Int -> Int -> IO (Either Text VerifiedClaim)

@@ -96,8 +96,38 @@ spec = do
       checkStatus check `shouldBe` Unverified
       checkAtGuess check `shouldBe` True
 
+    it "softens a failed check of a file the report links in a guessed repository, as it was made at the guessed commit" $
+      checkStatus (atGuess [target "acme/sdk" True, target "acme/docs" False] (failedCheck "MS-EVIDENCE" "https://github.com/acme/sdk/blob/main/docs/guide.md")) `shouldBe` Unverified
+
+    it "softens a failed check of a folder linked in a guessed repository whatever the letter case of its name, but not one of a file in a fixed repository" $ do
+      let linkedAt = checkStatus . atGuess [target "acme/sdk" True, target "acme/docs" False] . failedCheck "MS-EVIDENCE"
+      linkedAt "https://github.com/Acme/SDK/tree/main/docs" `shouldBe` Unverified
+      linkedAt "https://github.com/acme/docs/blob/main/guide.md" `shouldBe` Fail
+
+    it "leaves a failed check of a guessed repository's pull request, release or package alone, as it was not made at the guessed commit" $ do
+      let found = map (atGuess [target "acme/sdk" True] . failedCheck "MS-EVIDENCE") ["https://github.com/acme/sdk/pull/12", "https://github.com/acme/sdk/releases/tag/v1.4.0", "https://www.npmjs.com/package/@acme/sdk"]
+      map checkStatus found `shouldBe` [Fail, Fail, Fail]
+      map checkAtGuess found `shouldBe` [False, False, False]
+
+    it "softens a failed check of a guessed repository's tree, whose subject starts with the repository, though another target is fixed" $ do
+      let check = atGuess [target "acme/sdk" True, target "acme/docs" False] (failedCheck "MS-CI" "acme/sdk CI at 0123456789ab")
+      checkStatus check `shouldBe` Unverified
+      checkAtGuess check `shouldBe` True
+
+    it "softens a failed check of a guessed repository's tree whose subject is the repository alone, or puts a colon after it, though another target is fixed" $
+      map (checkStatus . atGuess [target "acme/sdk" True, target "acme/docs" False] . failedCheck "MS-NAMES") ["acme/sdk", "acme/sdk: environment its tests read"]
+        `shouldBe` [Unverified, Unverified]
+
+    it "leaves a failed check of another repository alone, though its name starts as a guessed repository's does" $
+      checkStatus (atGuess [target "acme/sdk" True, target "acme/sdk-cli" False] (failedCheck "MS-LICENSE" "acme/sdk-cli")) `shouldBe` Fail
+
     it "leaves a failure at a fixed commit alone" $ do
       let check = atGuess [target "acme/sdk" False] (failedCheck "MS-REF" "acme/sdk")
+      checkStatus check `shouldBe` Fail
+      checkAtGuess check `shouldBe` False
+
+    it "leaves the failed MS-REF check of a guessed repository alone, as the report cites what the repository does not have" $ do
+      let check = atGuess [target "acme/sdk" True] (failedCheck "MS-REF" "acme/sdk")
       checkStatus check `shouldBe` Fail
       checkAtGuess check `shouldBe` False
 
@@ -121,16 +151,29 @@ spec = do
 
   describe "deliveryCheck" $ do
     it "says the issue holds none when there is no report" $ do
-      map checkStatus (deliveryCheck []) `shouldBe` [Unverified]
-      map checkDetail (deliveryCheck []) `shouldBe` ["none found"]
-      map checkUrl (deliveryCheck []) `shouldBe` [Nothing]
+      map checkStatus (deliveryCheck [] []) `shouldBe` [Unverified]
+      map checkDetail (deliveryCheck [] []) `shouldBe` ["none found"]
+      map checkUrl (deliveryCheck [] []) `shouldBe` [Nothing]
+
+    it "says that none is from an account linked to the grant, and names as code the accounts outside it that posted one" $ do
+      map checkStatus (deliveryCheck ["outsider", "other"] []) `shouldBe` [Unverified]
+      map checkDetail (deliveryCheck ["outsider", "other"] [])
+        `shouldBe` ["none found from an account linked to the grant; report by `outsider` and `other`, not linked to the grant, not read"]
 
     it "names the author and the day of a report" $ do
-      let checks = deliveryCheck [report "We delivered." (at 5 10)]
+      let checks = deliveryCheck [] [report "We delivered." (at 5 10)]
       map checkStatus checks `shouldBe` [Pass]
       map checkDetail checks `shouldBe` ["1 delivery comment by acme, first on 2026-01-05"]
       map checkUrl checks
         `shouldBe` [Just "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-11"]
+
+    it "names the author of several comments once" $
+      map checkDetail (deliveryCheck [] [report "We delivered." (at 5 10), report "The docs too." (at 6 10)])
+        `shouldBe` ["2 delivery comments by acme, first on 2026-01-05"]
+
+    it "names no account outside the grant beside a report of the grantee set" $
+      map checkDetail (deliveryCheck ["outsider"] [report "We delivered." (at 5 10)])
+        `shouldBe` ["1 delivery comment by acme, first on 2026-01-05"]
 
   describe "specChecks" $ do
     it "says where the lists were read from and how many of each" $ do

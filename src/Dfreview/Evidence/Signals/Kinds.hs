@@ -15,16 +15,16 @@ import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Url (bareUrlPattern)
+import Dfreview.Checks.Url (bareUrlPattern, sameRepo)
 import Dfreview.Evidence.Artifacts (isWeb)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
-import Dfreview.Evidence.Kinds (sharedNetworks)
+import Dfreview.Evidence.Kinds (docsWords, sharedNetworks)
 import Dfreview.Evidence.Signals.Conditions (condition)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Heading (..), Link (..), Outline (..), codeSpans, links, outline, ownText, tableRowLines)
-import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI, replaceAll)
+import Dfreview.Regex (Regex, allMatches, matches, regex, regexI, replaceAll)
 import Dfreview.Text (lineRange, sentenceList)
-import Dfreview.Types.Milestone (ReportComment (..))
+import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 
 -- | The steps that need a node: update IDs, a CI run or log tied to the
 -- network words, or a deployment on a shared network. Without them, the
@@ -36,7 +36,7 @@ nodeSteps facts
   | matches ciRunPattern tied = Yes "a CI run for the steps that need a node"
   | matches runOutputPattern tied = Yes "a log for the steps that need a node"
   | any (matches sharedNetworkPattern . fst) (deploymentLinks text) = Yes "the deployment on the network"
-  | Map.null (factsReadmes facts) && matches readmeWordPattern text && not namesBoth = CannotTell
+  | namesUnreadReadme facts && not namesBoth = CannotTell
   | otherwise = No noProof
   where
     text = allText facts
@@ -150,7 +150,7 @@ deploymentLinks text =
   , Just line <- [lineRange number number text]
   , matches deployedWordPattern line
   , isWeb url
-  , not (any (`matches` url) [notDeployedPattern, privateAddressPattern, videoPattern, docsHostPattern, docsSitePattern])
+  , not (any (`matches` url) [notDeployedPattern, privateAddressPattern, videoPattern, docsSitePattern, docsPathPattern])
   , not (matches guidePattern (linkLabel link))
   ]
 
@@ -158,14 +158,10 @@ deploymentLinks text =
 deployedWordPattern :: Regex
 deployedWordPattern = regexI "\\b(?:live|deployed|hosted|demo)\\b"
 
--- | An address of the delivery's code, a registry, or the Fund's and the
--- network's own sites, as the Featured App board.
+-- | An address of the delivery's code, a registry, a Google document, or the
+-- Fund's and the network's own sites, as the Featured App board.
 notDeployedPattern :: Regex
-notDeployedPattern =
-  regexI
-    ( "^https?://(?:[\\w-]+\\.)*(?:github\\.com|githubusercontent\\.com|gitlab\\.com|npmjs\\.com|crates\\.io|pypi\\.org"
-        <> "|canton\\.foundation|canton\\.network|sync\\.global)\\b"
-    )
+notDeployedPattern = addressOn (codeHosts <> "|npmjs\\.com|crates\\.io|pypi\\.org|docs\\.google\\.com|" <> networkSiteHosts)
 
 -- | An address of one machine or a private network, which no reviewer can
 -- open.
@@ -180,8 +176,9 @@ privateAddressPattern =
 guidePattern :: Regex
 guidePattern =
   regexI
-    ( "\\b(?:guides?|docs?|documentation|tutorials?|instructions?|how[- ]to|setup|walkthrough|readme"
-        <> "|quick[- ]?start|getting[- ]started)\\b"
+    ( "\\b(?:"
+        <> docsWords
+        <> "|doc|instructions?|how[- ]to|setup|walkthrough|quick[- ]?start|getting[- ]started)\\b"
     )
 
 -- | One paragraph that says which wallet the flow was tested with, on
@@ -230,18 +227,59 @@ recording facts
 onRequestPattern :: Regex
 onRequestPattern = regexI "\\bon request\\b|\\bupon request\\b"
 
--- | A docs site, or the docs in the delivered repository.
+-- | The delivery's docs: a docs site or a docs page of a site that is not
+-- the network's own, or the docs folder or index page of a delivered
+-- repository. Code cannot tell another project's docs site from the
+-- delivery's, so a library's docs page counts too. The item asks for
+-- hosted docs: the folder is Markdown in the repository, which counts only
+-- where the criteria ask for docs there alone ('docsInRepository').
 docsEntry :: Facts -> Answer
 docsEntry facts
-  | Just url <- firstMatch docsHostPattern text = Yes ("the docs entry point (" <> url <> ")")
+  | (url : _) <- hosted = entry url
+  | docsInRepository facts, (url : _) <- inRepository = entry url
+  | (url : _) <- inRepository = No ("The report links docs only in the repository (" <> url <> "), not hosted docs.")
   | otherwise = No "No docs URL or index page is given."
   where
     text = allText facts
+    hosted = filter ownDocs (allMatches docsSitePattern text <> allMatches docsPathPattern text)
+    inRepository = [url | [url, repo] <- hits repositoryDocsPattern text, delivered repo] <> allMatches indexPagePattern text
+    delivered repo = any (sameRepo repo . targetRepo) (contextTargets (factsContext facts))
+    entry url = Yes ("the docs entry point (" <> url <> ")")
 
--- | A host that serves a docs site.
-docsHostPattern :: Regex
-docsHostPattern =
-  regexI "https?://(?:docs\\.[\\w.-]+|[\\w.-]+\\.github\\.io|[\\w.-]+\\.gitbook\\.io|[\\w.-]+\\.readthedocs\\.io|docs\\.rs)\\b"
+-- | Whether the criteria ask for docs only in the repository: each one
+-- that names docs names the repository or a README too.
+docsInRepository :: Facts -> Bool
+docsInRepository facts = all (matches repositoryWordPattern) (filter (matches docsWordPattern) (criteriaTexts facts))
+
+-- | A word of a criterion for docs.
+docsWordPattern :: Regex
+docsWordPattern = regexI ("\\b(?:" <> docsWords <> ")\\b")
+
+-- | A word of a criterion that places the docs in the repository.
+repositoryWordPattern :: Regex
+repositoryWordPattern = regexI "\\b(?:readmes?|repos?|repositor(?:y|ies))\\b"
+
+-- | A repository's docs folder, a folder in it, or the index page in it,
+-- with the repository's name. One page of the folder is no entry point,
+-- and a full stop, a comma or a bracket may end the folder's address.
+repositoryDocsPattern :: Regex
+repositoryDocsPattern = regexI ("(" <> repository <> "(?:" <> T.intercalate "|" [folder, folderInIt, indexPage] <> "))")
+  where
+    repository = "(?:https?://)?(?:www\\.)?github\\.com/([\\w.-]+/[\\w.-]+)/"
+    folder = "(?:tree|blob)/[^/\\s]+/docs" <> end
+    folderInIt = "tree/[^/\\s]+/docs(?:/[\\w-]+)+" <> end
+    indexPage = "blob/[^/\\s]+/" <> docsIndexPage
+    -- the address ends here, with no more of a name after it
+    end = "/?(?![\\w/-]|\\.\\w)"
+
+-- | The index page of the docs folder by its path in the delivered
+-- repository, also from @./@ or @/@, not as a part of another address.
+indexPagePattern :: Regex
+indexPagePattern = regexI ("(?<![\\w/.-])(?:\\.?/)?" <> docsIndexPage)
+
+-- | The index page of a docs folder, by its path in the repository.
+docsIndexPage :: Text
+docsIndexPage = "docs/(?:README|index|SUMMARY)\\.md\\b"
 
 -- | A pull request, full or short.
 upstreamPrs :: Facts -> Answer
