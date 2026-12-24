@@ -74,8 +74,9 @@ onlyEvidence :: Facts -> Bool
 onlyEvidence facts = any deadPathsOnly (criteriaIn [NoEvidence] facts)
   where
     deadPathsOnly criterion = case Map.lookup (criterionEvidenceItem criterion) (mappingsOf facts) of
-      Just mapping -> all reportPathsOnly (mappingClaims mapping)
-      Nothing -> False
+      -- a criterion the map cites nothing for has no evidence to lose
+      Just mapping | claims@(_ : _) <- mappingClaims mapping -> all reportPathsOnly claims
+      _ -> False
     reportPathsOnly ident = case Map.lookup ident (claimsOf facts) of
       Just claim -> case claimInput claim of
         ReportText{} -> onlyPaths (citedTextOf facts claim)

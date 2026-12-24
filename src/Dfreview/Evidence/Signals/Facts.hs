@@ -46,20 +46,20 @@ import Control.Applicative ((<|>))
 import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Report (ownWords)
+import Dfreview.Evidence.Artifacts (citedLines)
 import Dfreview.Evidence.Checklist.Words (Kind)
 import Dfreview.Evidence.Kinds (packageAtVersion)
-import Dfreview.Markdown (codeBlocks, codeSpans, ownText)
+import Dfreview.Markdown (codeTexts, visible)
 import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI)
 import Dfreview.Regex qualified as R
-import Dfreview.Text (lineRange)
 import Dfreview.Types.Check (Check (..), Status (..))
-import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
+import Dfreview.Types.Claim (VerifiedClaim (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..), EvidenceMap (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), ReportComment (..), Spec (..))
 
@@ -80,11 +80,12 @@ data Facts = Facts
   }
 
 -- | The facts of a review, before the map's evidence states are read into
--- them: no criterion is decided and no README is given.
+-- them: no criterion is decided and no README is given. The comments and
+-- the issue body are what a reader sees of them.
 factsOf :: Context -> [Check] -> Facts
 factsOf context checks =
   Facts
-    { factsContext = context
+    { factsContext = visibleContext context
     , factsChecks = checks
     , factsReadmes = Map.empty
     , factsUnreadReadmes = []
@@ -92,6 +93,19 @@ factsOf context checks =
     , factsKinds = Set.empty
     , factsMap = Nothing
     }
+
+-- | The context without the hidden text of its comments and of the issue
+-- body, their line numbers kept.
+visibleContext :: Context -> Context
+visibleContext context =
+  context
+    { contextIssue = issue{issueRefBody = visible (issueRefBody issue)}
+    , contextDelivery = map visibleComment (contextDelivery context)
+    , contextLater = map visibleComment (contextLater context)
+    }
+  where
+    issue = contextIssue context
+    visibleComment comment = comment{reportBody = visible (reportBody comment)}
 
 -- | What one signal said.
 data Answer
@@ -130,9 +144,9 @@ criteriaTexts facts = map criterionText (specCriteria (contextSpec (factsContext
 criteriaText :: Facts -> Text
 criteriaText facts = T.intercalate "\n" (criteriaTexts facts)
 
--- | The READMEs, as one text.
+-- | The READMEs, as one text, hidden text left out.
 readmeText :: Facts -> Text
-readmeText facts = T.intercalate "\n\n" (Map.elems (factsReadmes facts))
+readmeText facts = T.intercalate "\n\n" (map visible (Map.elems (factsReadmes facts)))
 
 -- | The checks of one rule.
 checksOf :: Facts -> Text -> [Check]
@@ -182,15 +196,7 @@ claimsOf facts = case factsMap facts of
 
 -- | The lines of the report a claim cites.
 citedTextOf :: Facts -> VerifiedClaim -> Text
-citedTextOf facts claim = case claimInput claim of
-  ReportText commentId from to -> fromMaybe "" (lineRange from to (linesOfComment facts commentId))
-  _ -> ""
-
--- | The lines a reviewer reads of one comment of the report or later.
-linesOfComment :: Facts -> Int -> Text
-linesOfComment facts commentId = case find ((== commentId) . reportId) (allComments facts) of
-  Just comment -> ownText (reportBody comment)
-  Nothing -> ""
+citedTextOf facts claim = citedLines (factsContext facts) (claimInput claim)
 
 -- | The pull request numbers the text names, with their repositories.
 pullGroups :: Text -> [[Text]]
@@ -209,7 +215,7 @@ commandOf = firstMatch commandPattern
 -- | The first command of 'codeCommandPattern' in a code span or a code
 -- block of the text, where its words cannot be those of a sentence.
 codeCommandOf :: Text -> Maybe Text
-codeCommandOf text = firstMaybe (mapMaybe (firstMatch codeCommandPattern . snd) (codeSpans text <> codeBlocks text))
+codeCommandOf text = firstMaybe (mapMaybe (firstMatch codeCommandPattern) (codeTexts text))
 
 -- | The first build or test command of the text: one in its own words, or
 -- else one that only code can hold.

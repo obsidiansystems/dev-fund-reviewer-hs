@@ -19,15 +19,16 @@ import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern)
-import Dfreview.Evidence.Artifacts (saysPrivate)
+import Dfreview.Evidence.Artifacts (isWeb, saysPrivate)
 import Dfreview.Evidence.Signals.Conditions (criteriaCountApps)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Markdown (links)
+import Dfreview.Markdown (Link (..), links)
 import Dfreview.Regex (Regex, allMatches, firstMatch, matches, regex, regexI, replaceAll)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Milestone (Context (..))
 
--- | One paragraph on security with something a reader can open.
+-- | One paragraph on security with a web link, which a reader can open. An
+-- e-mail address, which GitHub links too, shows no review.
 securityReview :: Facts -> Answer
 securityReview facts
   | Just one <- firstMaybe good = Yes one
@@ -37,7 +38,7 @@ securityReview facts
       [ "a paragraph on security, with a link"
       | paragraph <- T.splitOn "\n\n" (allText facts)
       , matches securityWordsPattern paragraph
-      , not (null (links paragraph))
+      , any (isWeb . linkUrl) (links paragraph)
       ]
 
 -- | The words on security.

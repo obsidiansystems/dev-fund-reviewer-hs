@@ -23,6 +23,11 @@ spec = do
       map (lineOfLink sampleLinks) (links sampleLinks) `shouldBe` ["one [label](https://a.example/x) two", "<https://b.example/y>", "https://c.example/z"]
       map (lineOfLink "one line") (links sampleLinks) `shouldBe` ["one line", "", ""]
 
+  describe "withoutEndMarks" $
+    it "drops the marks that end an address in a text, and none inside it" $
+      map withoutEndMarks ["https://a.example/x.**", "https://a.example/a_b?c=1"]
+        `shouldBe` ["https://a.example/x", "https://a.example/a_b?c=1"]
+
   describe "headings" $
     it "gives the level, the inline text and the line" $
       headings "Intro\n\n## The *second* part\n"
@@ -60,6 +65,8 @@ spec = do
     it "finds inline spans and fenced blocks with their lines" $
       (codeSpans sampleCode, codeBlocks sampleCode)
         `shouldBe` ([(1, "one"), (1, "two`three")], [(3, "fn main() {}\n")])
+    it "gives what the code spans hold, then what the code blocks hold, also when a block stands first" $
+      codeTexts "```\nmake test\n```\n\nThen `make run`.\n" `shouldBe` ["make run", "make test\n"]
 
   describe "plain" $ do
     it "drops emphasis marks, keeps code and uses a link's label" $
