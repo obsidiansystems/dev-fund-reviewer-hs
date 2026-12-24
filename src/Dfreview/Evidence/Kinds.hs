@@ -21,6 +21,7 @@ module Dfreview.Evidence.Kinds
   , userNouns
   , verbsOfUse
   , usedByCount
+  , packageAtVersion
   ) where
 
 import Data.Set (Set)
@@ -300,7 +301,12 @@ otherClause =
 namesPackage :: Text -> Bool
 namesPackage = matches packageInBackticks
   where
-    packageInBackticks = regex "`[\\w.-]+@\\d+\\.\\d+\\.\\d+[\\w.-]*`"
+    packageInBackticks = regex packageAtVersion
+
+-- | A package at a version in backticks, its name with an npm scope or
+-- without one: @acme-core\@1.2.3@, @\@acme\/core\@1.2.3@.
+packageAtVersion :: Text
+packageAtVersion = "`(?:@[\\w.-]+/)?[\\w.-]+@\\d+\\.\\d+\\.\\d+[\\w.-]*`"
 
 -- | The groups of every match that captured anything.
 groupsOf :: Regex -> Text -> [[Text]]

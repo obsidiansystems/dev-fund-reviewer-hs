@@ -396,9 +396,11 @@ readmeSentences readme =
       | T.all (`elem` ("=-" :: String)) (T.strip (lineAt page n)) = Blank
       | otherwise = classify page n
 
--- | Words that say the work is still to come.
+-- | Words that say the work is still to come. "Unreleased" does so of the
+-- word before it, as in "0.1.x (unreleased)", and not as the heading of a
+-- changelog, the name of its section or in the address of a link to it.
 staleStatusPattern :: Regex
-staleStatusPattern = regexI "\\b(remaining|todo|not yet|coming soon|wip|work in progress)\\b"
+staleStatusPattern = regexI "\\b(remaining|todo|not yet|coming soon|wip|work in progress)\\b|\\w[^\\w#]+unreleased\\b(?!\\W*section\\b)"
 
 -- | A release or a milestone, or where a release goes. Only a sentence that
 -- names one is read as stale: words on work still to come may be about
@@ -406,4 +408,4 @@ staleStatusPattern = regexI "\\b(remaining|todo|not yet|coming soon|wip|work in 
 -- code cannot tell such a sentence from one about the delivery, as "The
 -- withdraw flow is not yet implemented.", which is not read either.
 releaseWordsPattern :: Regex
-releaseWordsPattern = regexI ("\\b(release\\w*|crates\\.io|npm|pypi|milestone|" <> sharedNetworks <> ")\\b")
+releaseWordsPattern = regexI ("\\b((?:un)?release\\w*|crates\\.io|npm|pypi|milestone|" <> sharedNetworks <> ")\\b")

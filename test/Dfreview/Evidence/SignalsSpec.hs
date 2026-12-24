@@ -147,6 +147,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "finds a pnpm command run across a workspace" $
       steps "Validation: `pnpm -r build` runs clean." `shouldBe` Yes "a build or test command (pnpm -r build)"
 
+    it "finds a task or a test that deno runs" $
+      map steps ["Run `deno task test:unit` before a release.", "Then deno test."]
+        `shouldBe` [Yes "a build or test command (deno task test:unit)", Yes "a build or test command (deno test)"]
+
     it "finds the commands of other tools in a code span or a code block" $ do
       [steps ("Run `" <> command <> "`.") | command <- ["make test", "sbt test", "npx hardhat test", "forge test", "./scripts/test.sh", "bash scripts/run.sh", "docker compose -f docker/compose.yml up -d"]]
         `shouldSatisfy` all isYes
@@ -365,6 +369,12 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "finds nothing stale in an empty README" $
       readme "" `shouldBe` Yes "a README with no stale status line"
 
+    it "takes a version called unreleased for a stale status, and not a changelog's heading, its section or a link to it" $ do
+      readme "| SDK version | Canton version |\n|---|---|\n| 0.1.x (unreleased) | 3.5.7 |"
+        `shouldBe` No "The README still says the work is to come, on line 3: \"| 0.1.x (unreleased) | 3.5.7 |\"."
+      map readme ["## [Unreleased]", "Add a line to the `Unreleased` section.", "See https://github.com/acme/sdk/blob/main/CHANGELOG.md#unreleased."]
+        `shouldBe` replicate 3 (Yes "a README with no stale status line")
+
     it "cannot tell when no README was read, unless the setting names were checked" $ do
       docsMatch [] [] `shouldBe` CannotTell
       docsMatch [] [check mempty "MS-NAMES" Pass "acme/sdk" "The README's settings are read by the code: A_B."] `shouldBe` Yes "a README with no stale status line"
@@ -433,7 +443,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
 
     it "holds for a package whose name ends in the platform's, and for one named with its version" $
-      filter (not . promisesVersion) ["Release acme-daml v1.0 to npm.", "Deliver `acme-core@1.2.3` with tests."] `shouldBe` []
+      filter (not . promisesVersion) ["Release acme-daml v1.0 to npm.", "Deliver `acme-core@1.2.3` with tests.", "Deliver `@acme/core@1.2.3` with tests."] `shouldBe` []
 
     it "does not hold for a licence's version or for a package only the report names" $ do
       filter promisesVersion ["All code is released under the Apache 2.0 licence.", "It is released under the Apache License, Version 2.0.", "It is released under the Apache Software License 2.0.", "It is released under the Business Source License 1.1.", "It is released under AGPL-3.0-or-later.", "It is released under the GNU General Public License v3.0.", "It is released under the Eclipse Public License - v 2.0.", "The docs are released under CC BY-SA 4.0.", "The docs are released under CC BY SA 4.0."]
