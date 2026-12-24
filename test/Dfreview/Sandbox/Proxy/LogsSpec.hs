@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Data.Time (addUTCTime, getCurrentTime)
-import Dfreview.Sandbox.Proxy.Logs (accessLogLines, accessLogSize, downloadedBytes, refusedHosts, sentBytes, waitForTlsCheck)
+import Dfreview.Sandbox.Proxy.Logs (AccessLine (..), accessLine, accessLogLines, accessLogSize, downloadedBytes, refusedHosts, sentBytes, waitForTlsCheck)
 import System.Directory (createFileLink, removeFile, renameFile)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -18,6 +18,21 @@ import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Sandbox.Proxy.Logs" $ do
+  describe "accessLine" $
+    it "reads the words of a line by their places, a dash as no value, and nothing of a line with more or fewer than twelve words" $
+      map
+        accessLine
+        [ "1797968888.383 10.231.77.1 CONNECT registry.npmjs.org:443 200 TCP_TUNNEL 5482 814 238 104.16.5.34 splice registry.npmjs.org"
+        , "1797968888.561 10.231.77.1 GET http://neverssl.example.org/a 403 TCP_DENIED - 141 0 - - -"
+        , "1797968888.561 10.231.77.1 GET http://neverssl.example.org/a 403 TCP_DENIED 3376 141 0 - -"
+        , "1798151204.555 10.231.77.1 GET urn:ab:c d 403 TCP_DENIED 3333 55 0 - - -"
+        ]
+        `shouldBe` [ Just AccessLine{accessTarget = "registry.npmjs.org:443", accessHttpStatus = "200", accessSquidStatus = "TCP_TUNNEL", accessSent = Just 5482, accessTlsStep = Just "splice", accessTlsName = Just "registry.npmjs.org"}
+                   , Just AccessLine{accessTarget = "http://neverssl.example.org/a", accessHttpStatus = "403", accessSquidStatus = "TCP_DENIED", accessSent = Nothing, accessTlsStep = Nothing, accessTlsName = Nothing}
+                   , Nothing
+                   , Nothing
+                   ]
+
   describe "refusedHosts" $ do
     it "names the hosts of denied requests and of tunnels closed for their TLS name, each once" $
       refusedHosts accessLog

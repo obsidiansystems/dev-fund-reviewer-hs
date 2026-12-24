@@ -7,6 +7,8 @@
 module Dfreview.Sandbox.Proxy.Logs
   ( waitForTlsCheck
   , accessLogLines
+  , AccessLine (..)
+  , accessLine
   , refusedHosts
   , accessLogSize
   , sentBytes
@@ -64,20 +66,52 @@ proxyFileFrom from path = either (\(_ :: IOException) -> BS.empty) id <$> try re
           (hSeek handle AbsoluteSeek from >> BS.hGet handle logCapBytes) `finally` hClose handle
         else closeFd fd >> pure BS.empty
 
+-- | What a session reads of one line of the proxy's access log.
+data AccessLine = AccessLine
+  { accessTarget :: Text
+  -- ^ What a run asked for: @host:port@ in a CONNECT, else a whole URL.
+  , accessHttpStatus :: Text
+  , accessSquidStatus :: Text
+  -- ^ What Squid did with the request, such as @TCP_DENIED@.
+  , accessSent :: Maybe Integer
+  -- ^ The bytes the proxy sent to the run.
+  , accessTlsStep :: Maybe Text
+  -- ^ What Squid did with a tunnel, such as @splice@ or @terminate@.
+  , accessTlsName :: Maybe Text
+  -- ^ The TLS name the run gave.
+  }
+  deriving stock (Eq, Show)
+
+-- | Read a line in the @dfr@ format of @sandbox/egress/squid.conf@, where a
+-- @-@ stands for no value. A line with more or fewer than twelve words gives
+-- nothing.
+accessLine :: Text -> Maybe AccessLine
+accessLine line = case T.words line of
+  [_time, _client, _method, target, httpStatus, squidStatus, sent, _received, _milliseconds, _server, tlsStep, tlsName] ->
+    Just
+      AccessLine
+        { accessTarget = target
+        , accessHttpStatus = httpStatus
+        , accessSquidStatus = squidStatus
+        , accessSent = readMaybe (T.unpack sent)
+        , accessTlsStep = given tlsStep
+        , accessTlsName = given tlsName
+        }
+  _ -> Nothing
+  where
+    given word = if word == "-" then Nothing else Just word
+
 -- | The hosts that lines of the access log show refused, each once: a
 -- request Squid denied, or a tunnel it closed because the client's TLS
--- name was not approved. A line is in the @dfr@ format of
--- @sandbox/egress/squid.conf@: time, client, method, host:port, HTTP
--- status, Squid status, two byte counts, milliseconds, server, TLS step
--- and TLS name.
+-- name was not approved.
 refusedHosts :: [Text] -> [Text]
-refusedHosts = Set.toList . Set.fromList . concatMap refused
+refusedHosts = Set.toList . Set.fromList . mapMaybe (\line -> accessLine line >>= refused)
   where
-    refused line = case T.words line of
-      (_ : _ : _ : target : httpStatus : squidStatus : rest)
-        | "DENIED" `T.isInfixOf` squidStatus || httpStatus == "403" -> [hostOf target]
-        | (_ : _ : _ : _ : step : name : _) <- rest, step == "terminate", name /= "-" -> [T.toLower name]
-      _ -> []
+    refused line
+      | "DENIED" `T.isInfixOf` accessSquidStatus line || accessHttpStatus line == "403" =
+          Just (hostOf (accessTarget line))
+      | accessTlsStep line == Just "terminate" = T.toLower <$> accessTlsName line
+      | otherwise = Nothing
     -- a CONNECT names host:port, any other request a whole URL, and an IPv6
     -- address stands in brackets; a plain request keeps its http://, since the
     -- proxy refuses it for an approved host too
@@ -99,14 +133,9 @@ accessLogSize dir = either (\(_ :: IOException) -> 0) sizeOf <$> try (getSymboli
     sizeOf status = if isRegularFile status then toInteger (fileSize status) else 0
 
 -- | The bytes that the proxy sent to the runs, by these lines of its access
--- log: the first of the two byte counts in the format that 'refusedHosts'
--- names. A line without one adds nothing.
+-- log. A line without a count adds nothing.
 sentBytes :: [Text] -> Integer
-sentBytes logged = sum (mapMaybe (sent . T.words) logged)
-  where
-    sent (_time : _client : _method : _target : _httpStatus : _squidStatus : count : _) =
-      readMaybe (T.unpack count)
-    sent _ = Nothing
+sentBytes = sum . mapMaybe (\line -> accessLine line >>= accessSent)
 
 -- | 'sentBytes' of the proxy's whole access log as it reads now, from the
 -- folder where the proxy writes it, however long the log is, or 0 when it
