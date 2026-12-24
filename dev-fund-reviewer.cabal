@@ -121,6 +121,7 @@ library
     Dfreview.Evidence.Signals.Assurances
     Dfreview.Evidence.Signals.Facts
     Dfreview.Evidence.Signals.Kinds
+    Dfreview.Evidence.Signals.Live
     Dfreview.Evidence.Signals.Report
     Dfreview.Fingerprint
     Dfreview.Gates
@@ -323,6 +324,7 @@ test-suite spec
     , QuickCheck
   other-modules:
     Dfreview.Agent.LoopSpec
+    Dfreview.Agent.ModelSpec
     Dfreview.Agent.PassesSpec
     Dfreview.Agent.StateSpec
     Dfreview.Agent.TestModel
@@ -335,6 +337,7 @@ test-suite spec
     Dfreview.BoardSpec
     Dfreview.ChampionSpec
     Dfreview.Checks.AttestationsSpec
+    Dfreview.Checks.CiSpec
     Dfreview.Checks.DeliveredSpec
     Dfreview.Checks.FilesSpec
     Dfreview.Checks.HiddenSpec
@@ -347,6 +350,7 @@ test-suite spec
     Dfreview.Checks.UsageSpec
     Dfreview.Checks.VersionsSpec
     Dfreview.Environment
+    Dfreview.EnvironmentSpec
     Dfreview.Eval.BeaconSpec
     Dfreview.Eval.CliSpec
     Dfreview.Eval.CompositionSpec
@@ -427,9 +431,12 @@ test-suite spec
     Dfreview.Spec.ScopeSpec
     Dfreview.Spec.SectionsSpec
     Dfreview.Spec.SentencesSpec
+    Dfreview.StandIn
+    Dfreview.StandInSpec
     Dfreview.StateSpec
     Dfreview.TextSpec
     Dfreview.Trigger.CommandsSpec
+    Dfreview.Trigger.FactsSpec
     Dfreview.Trigger.HistorySpec
     Dfreview.Trigger.PayloadSpec
     Dfreview.Trigger.RedecideSpec

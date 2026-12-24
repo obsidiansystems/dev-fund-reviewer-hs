@@ -3,6 +3,7 @@
 -- what was checked and what was not.
 module Dfreview.Types.Check
   ( Status (..)
+  , statusWords
   , Severity (..)
   , CheckCode (..)
   , TestCounts (..)
@@ -13,6 +14,7 @@ module Dfreview.Types.Check
   , findingId
   , foldedDetail
   , findingDetail
+  , reportNames
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
@@ -29,6 +31,14 @@ data Status = Pass | Fail | Unverified
 
 instance ToJSON Status where toJSON = genericToJSON (enumOptions "" '-')
 instance FromJSON Status where parseJSON = genericParseJSON (enumOptions "" '-')
+
+-- | How a run or a check ended, in the comment's words. A run's line and
+-- the summary of a claim on a run or a check all use these words.
+statusWords :: Status -> Text
+statusWords = \case
+  Pass -> "passed"
+  Fail -> "failed"
+  Unverified -> "could not be verified"
 
 data Severity = Blocker | Major | Minor | Info
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
@@ -113,8 +123,9 @@ data Check = Check
   -- ^ The line of the delivery report the check is about.
   , checkCode :: Maybe CheckCode
   , checkAtGuess :: Bool
-  -- ^ The check ran at a commit the bot took as delivered because the
-  -- report names none. A failure there says nothing sure of the delivery.
+  -- ^ The check ran at a commit the bot took as delivered because no
+  -- version the report names fixes the code. A failure there says nothing
+  -- sure of the delivery.
   , checkTests :: Maybe TestCounts
   -- ^ For MS-RUN: what the test runner counted.
   }
@@ -140,3 +151,8 @@ foldedDetail = 400
 -- posted comment shows: it cuts a longer detail there.
 findingDetail :: Int
 findingDetail = 900
+
+-- | A sentence of a check's detail that says what the delivery report
+-- names, given the words after its start.
+reportNames :: Text -> Text
+reportNames rest = "The delivery report names " <> rest

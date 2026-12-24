@@ -69,7 +69,7 @@ Every job that runs bot code first checks that `REVIEWER_SHA` is a full commit S
 | `checks` | none | `contents: read`, `issues: read` | no | no | no | `dfreview collect` | `checks.json` |
 | `evidence`, `investigate`, `assess` | `dfreview-model` | read scopes | no | yes | no | `dfreview evidence` etc. | their artifacts |
 | `sandbox` | `dfreview-sandbox` | `id-token: write` | no | no | for the test host, bound to the plan | no (`curl`, `jq`) | `sandbox.json` and the session's logs |
-| `verify` | none | read scopes | no | no | no | `dfreview verify` | `final.json`, `final.md`, `verdicts.json` |
+| `verify` | none | read scopes | no | no | no | `dfreview verify` | `final.json`, `final.md`, `verdicts.json`, and `full.md` when the comment is cut |
 | `publish` | `dfreview-write` | none | `issues: write`, then a board token | no | no | the writer only | the bot comment, at most one cc comment, a reaction, the Status |
 | `manifest` | none | none | no | no | no | `dfreview manifest` | `manifest.json` |
 

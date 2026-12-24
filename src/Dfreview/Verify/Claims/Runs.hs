@@ -14,7 +14,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo)
 import Dfreview.Config (ThirdParties (..))
-import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), TestCounts (..), countedTests, findingId)
+import Dfreview.Sandbox.Output.Counts (clean)
+import Dfreview.Text (cut)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), TestCounts (..), countedTests, findingId, statusWords)
 import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim)
 import Dfreview.Types.Milestone (Target (..), contextRepos, contextTargets)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), networkWords, runText)
@@ -22,7 +24,8 @@ import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
 import Dfreview.Verify.Trust (nameNow, repoOwner)
 
--- | What a run ended with: its exit, its test counts and the network it had.
+-- | What a run ended with: its exit, its test counts and the network it had,
+-- and of a run that did not pass, that it failed or could not be verified.
 verifyRunResult :: Sources -> Facts -> ClaimInput -> Text -> IO (Either Text VerifiedClaim)
 verifyRunResult _ facts input runId = pure $ case runOf facts runId of
   Nothing -> Left ("no run " <> runId <> " in this review")
@@ -51,9 +54,13 @@ verifyRunLines sources facts input runId from to = case runOf facts runId of
         Nothing -> Left ("the log of run " <> runId <> " is not there with the digest the test host signed")
         Just text -> do
           (summary, quote) <- quotedLines from to ("the log of run " <> runId) text
-          pure (verified input Grantee Stated summary quote ["run " <> runId <> " log " <> linesAnchor from to])
+          -- a runner's colour codes would show in the quote as text such as [90m
+          pure (verified input Grantee Stated summary (quoteText . clean =<< quote) ["run " <> runId <> " log " <> linesAnchor from to])
 
--- | One code check, by the id the comment gives it.
+-- | One code check, by the id the comment gives it. Its summary names
+-- what the check is about after its rule and status and before what it
+-- found, so that two checks of one rule read apart where a line names
+-- both, and words cut to fit a link lose what it found first.
 verifyCodeCheck :: Sources -> Facts -> ClaimInput -> Text -> IO (Either Text VerifiedClaim)
 verifyCodeCheck sources facts input ident = case find ((== ident) . findingId) (factsChecks facts) of
   Nothing -> pure (Left ("no code check with id " <> ident))
@@ -65,11 +72,20 @@ verifyCodeCheck sources facts input ident = case find ((== ident) . findingId) (
               input
               trust
               (checkStanding facts trust check)
-              (checkRule check <> " " <> statusWord (checkStatus check) <> ": " <> checkDetail check)
+              (checkRule check <> " " <> statusWords (checkStatus check) <> " (" <> shortSubject (checkSubject check) <> "): " <> checkDetail check)
               Nothing
               (maybe ["code check " <> ident] (: []) (checkUrl check))
           )
       )
+
+-- | A check's subject in at most 44 characters, which is what the 80 of a
+-- link's words leave after the longest rule and status. The addresses of
+-- two files of one repository begin alike and end apart, so a longer
+-- subject loses its middle.
+shortSubject :: Text -> Text
+shortSubject subject
+  | T.length subject <= 44 = subject
+  | otherwise = cut 20 subject <> T.takeEnd 24 subject
 
 runOf :: Facts -> Text -> Maybe RunRecord
 runOf facts runId = find ((== runId) . recordId) (factsRuns facts)
@@ -101,10 +117,21 @@ runTarget facts record =
     (contextTargets (factsContext facts))
 
 -- | One line: the command, its network and how it ended, as the run's line
--- has them.
+-- has them. A run that did not pass says that it failed or could not be
+-- verified right after its id, where words cut to fit a criterion's line
+-- keep it.
 runSummary :: RunRecord -> Text
 runSummary record =
-  T.intercalate ", " ["run " <> recordId record <> " (" <> recordCommand record <> ")", networkWords (recordNetwork record), runText record]
+  T.intercalate
+    ", "
+    [ "run " <> recordId record <> judged <> " (" <> recordCommand record <> ")"
+    , networkWords (recordNetwork record)
+    , runText record
+    ]
+  where
+    judged = case recordStatus record of
+      Pass -> ""
+      status -> " " <> statusWords status
 
 -- | The rules whose pass shows the delivered work itself.
 observingRule :: Text -> Bool
@@ -205,9 +232,3 @@ linkTrust sources facts check = case classifyLink cited of
     knownNow repo = do
       now <- nameNow sources repo
       pure (if maybe False known now then Independent else Web)
-
-statusWord :: Status -> Text
-statusWord = \case
-  Pass -> "passed"
-  Fail -> "failed"
-  Unverified -> "could not be verified"

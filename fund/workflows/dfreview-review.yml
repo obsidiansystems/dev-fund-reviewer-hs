@@ -225,7 +225,8 @@ jobs:
       # The model's key is a secret of the environment dfreview-model. Only
       # the three model jobs use that environment. If DFREVIEW_AGENT is "off"
       # or no key is set, these jobs run without the model: the code decides
-      # what it can, and the comment says that the AI review did not run.
+      # what it can, and the comment says that the AI review did not run. It
+      # says so too when the API refuses the key.
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       DFREVIEW_AGENT: ${{ vars.DFREVIEW_AGENT }}
       DFREVIEW_SCAN_URL: ${{ vars.DFREVIEW_SCAN_URL }}
@@ -526,6 +527,7 @@ jobs:
             run/final.json
             run/final.md
             run/verdicts.json
+            run/full.md
           retention-days: 90
           if-no-files-found: error
 

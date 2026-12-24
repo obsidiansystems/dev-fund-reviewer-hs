@@ -1,5 +1,5 @@
 -- | Who is who on one milestone issue, for the specs of the commands, of the
--- decision and of the start job, which decides again.
+-- decision, of the daily pass and of the start job, which decides again.
 module Dfreview.Trigger.TestWho (baseWho) where
 
 import Data.Maybe (fromMaybe)

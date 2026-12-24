@@ -10,6 +10,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Config (disclaimer)
+import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist (Checklist (..))
 import Dfreview.Markdown (Link (..), links)
 import Dfreview.Post.Input (ReviewData (..))
@@ -242,6 +243,10 @@ withEvidence items criteria = renderComment (review Open []){reviewEvidence = Ju
 withRun :: RunRecord -> Text
 withRun run = renderComment (review Open []){reviewResult = Just result{resultRuns = [run]}} (rechecked [])
 
+-- | A comment just too long to post whole.
+longComment :: Text
+longComment = T.replicate maxChars "x"
+
 spec :: H.Spec
 spec = do
   describe "renderComment" $ do
@@ -264,6 +269,24 @@ spec = do
 
     it "writes a heads-up line with what the review checked and what it found" $
       body `shouldSatisfy` T.isInfixOf "**Heads-up**. Checked: README.md at the delivered commit. Found: The parser reports errors."
+
+    describe "when the assess job made no assessment" $ do
+      let skipped = AssessArtifact{assessAssessment = Nothing, assessAiSkipped = Just "the model's API answered 401", assessSandboxRefused = Nothing, assessSpend = memptySpend}
+          comment checked = renderComment (review Open []){reviewEvidence = Just checked{evidenceStop = False}, reviewAssess = Just skipped} (rechecked [])
+          because why = T.isInfixOf ("The AI review did not run (" <> why <> "), so no criterion has a verdict.")
+
+      it "says why the AI review did not run, and calls no criterion Can't verify" $ do
+        comment evidence `shouldSatisfy` because "the model's API answered 401"
+        T.count "**No verdict**" (comment evidence) `shouldBe` 2
+        comment evidence `shouldSatisfy` (not . T.isInfixOf "Can't verify")
+
+      it "says that the daily pass does not repeat the review and that `/verify` does" $
+        comment evidence `shouldSatisfy` T.isInfixOf "), so no criterion has a verdict. The daily pass starts no new review while the report is unchanged; `/verify` does."
+
+      it "gives the evidence check's reason first, unless that check found no report" $ do
+        let noKey = evidence{evidenceAiSkipped = Just "no model credentials"}
+        comment noKey `shouldSatisfy` because "no model credentials"
+        comment noKey{evidenceCompleteness = (evidenceCompleteness noKey){completenessNoReport = True}} `shouldSatisfy` because "the model's API answered 401"
 
     it "writes the evidence-incomplete section with an ask" $ do
       body `shouldSatisfy` T.isInfixOf "### Evidence check: incomplete"
@@ -338,6 +361,23 @@ spec = do
     it "gives the network, the exit and the log of a run that started" $
       body `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`, with no network: exit 0, 2 passed, 1 failed, 1 skipped, and 1 more passed but only printed that they skipped their work. Log: `a1.log`, sha256 `0123456789ab`, "
 
+    it "says why a run failed after its exit and counts, though its command exited 0" $
+      withRun runRecord{recordStatus = Fail, recordDetail = "the delivered code did not compile: src/a.test.ts(34,7): error TS2722", recordTests = Just TestCounts{testsPassed = 5, testsFailed = 0, testsSkipped = 1, testsPrintedSkip = 0}}
+        `shouldSatisfy` T.isInfixOf "with no network: exit 0, 5 passed, 1 skipped; failed: the delivered code did not compile: src/a.test.ts\\(34,7\\): error TS2722. Log: "
+
+    it "says why a run could not be verified after its exit, in the host's words" $
+      withRun runRecord{recordStatus = Unverified, recordDetail = "the run reached its time limit before it ended", recordExit = Just 124, recordTimedOut = True, recordTests = Nothing}
+        `shouldSatisfy` T.isInfixOf "with no network: exit 124, timed out; could not be verified: the run reached its time limit before it ended. Log: "
+
+    it "says why a run failed without the codes that colour a terminal's output in the log line the host quotes" $
+      -- the host's cut fell inside the last code
+      withRun runRecord{recordStatus = Fail, recordExit = Just 1, recordDetail = "the project's own tests failed: \ESC[1m\ESC[31m2 failed\ESC[39m\ESC[2"}
+        `shouldSatisfy` T.isInfixOf "; failed: the project's own tests failed: 2 failed. Log: "
+
+    it "cuts the reason a run failed at 200 characters, counted without the codes that colour it" $
+      withRun runRecord{recordStatus = Fail, recordExit = Just 101, recordDetail = "\ESC[31m" <> T.replicate 300 "x" <> "\ESC[39m", recordTests = Nothing}
+        `shouldSatisfy` T.isInfixOf ("with no network: exit 101; failed: " <> T.replicate 199 "x" <> "…. Log: ")
+
     it "says why a run did not run, in place of its network, exit and counts" $
       notRunBody "the repository has no readable go.mod at the delivered commit" runRecord
         `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`: not run: the repository has no readable go.mod at the delivered commit."
@@ -384,6 +424,13 @@ spec = do
         `shouldSatisfy` T.isInfixOf " · Linked as code but not read: `other/a`, `other/b`, `other/c`, `other/d` and `other/e` · Started by"
       linkedBody (T.unwords others)
         `shouldSatisfy` T.isInfixOf " · Linked as code but not read: `other/a`, `other/b`, `other/c`, `other/d`, `other/e` and 1 more · Started by"
+
+    it "lists a check that did not pass at the commit the bot took as delivered in a fold of its own, before the checks that could not finish" $ do
+      let ci = (check Map.empty "MS-CI" Unverified "acme/sdk CI at 0123456789ab" "The project's own CI at 0123456789ab has 1 of 2 check runs not passing: build"){checkAtGuess = True}
+          page = check Map.empty "MS-EVIDENCE" Unverified "https://docs.example.org/guide" "the page answered 503"
+          guessedBody = renderComment ((review Open verdicts){reviewChecks = (checks Open){checksChecks = [page, ci]}}) (rechecked verdicts)
+      guessedBody `shouldSatisfy` T.isInfixOf "<details><summary>Checks that did not pass at the commit the bot took as delivered (1)</summary>"
+      guessedBody `shouldSatisfy` T.isInfixOf "not passing: build. MS-CI, a tool rule\n\n</details>\n\n<details><summary>Checks that could not finish (1)</summary>"
 
     it "escapes hostile text but keeps a backquoted span as code" $ do
       let hostile = "@someone #12 <img> [link](https://evil.example)"
@@ -542,7 +589,7 @@ spec = do
               , ""
               , "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"
               ]
-          fitted = fitComment (emptyState 12) body
+          fitted = fitComment (startRun start) body
       fitted `shouldSatisfy` T.isInfixOf "</details>\n\n_Cut to fit a comment."
       fitted `shouldSatisfy` T.isInfixOf "**Counts per verdict:**"
       fitted `shouldSatisfy` T.isInfixOf "To mark a line wrong"
@@ -554,8 +601,21 @@ spec = do
           passed = "- `256042` **A package link.** The package is on crates.io. MS-EVIDENCE, a tool rule"
           -- 750 lines fit without the marker and the state line; 800 do not
           body n = T.intercalate "\n" (replicate n passed <> ["", "**Counts per verdict:** Met 1 · Partly met 0.", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"])
-      checkComment (fitComment state (body 750)) `shouldBe` Right ()
-      checkComment (fitComment state (body 800)) `shouldBe` Right ()
+      checkComment (fitComment (startRun start) (withState state (body 750))) `shouldBe` Right ()
+      checkComment (fitComment (startRun start) (withState state (body 800))) `shouldBe` Right ()
+
+    it "names the file that keeps a cut comment whole, and in GitHub Actions links the run whose artifacts hold it" $ do
+      let outside = (startRun start){runLocal = True}
+      fitComment (startRun start) longComment
+        `shouldSatisfy` T.isInfixOf "_Cut to fit a comment. The full report is `full.md` in the artifact `dfreview-final` of run [3](https://github.com/canton-foundation/canton-dev-fund/actions/runs/3)._"
+      fitComment outside longComment `shouldSatisfy` T.isInfixOf "_Cut to fit a comment. The full report is `full.md` in the run folder._"
+
+  describe "fullComment" $
+    it "keeps a comment whole for full.md only when fitComment cuts it" $ do
+      let short = "The SDK is published."
+      fullComment longComment `shouldBe` Just longComment
+      fitComment (startRun start) short `shouldBe` short
+      fullComment short `shouldBe` Nothing
 
   describe "sourceWords" $ do
     it "links a confirmed https address but shows a run's id, a Scan path and a code check's id as code" $ do
