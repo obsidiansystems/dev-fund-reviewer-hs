@@ -25,7 +25,7 @@ import Dfreview.Sandbox.Images (Images (..))
 import Dfreview.Sandbox.Localnet.Attach (Attached (..), localnetPrelude)
 import Dfreview.Sandbox.Names
 import Dfreview.Sandbox.Output
-import Dfreview.Sandbox.Output.Counts (clean, testCounts)
+import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Sandbox.Proxy (HostGroups, accessLogLines, refusedHosts)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), RunRecord (..))
@@ -184,7 +184,7 @@ onePhase open network run phase = do
     -- it started at all, and whether a process of it was killed for its
     -- memory. An exit of 0 alone does not rule that out: a Node project's
     -- tests run after its build, also after one that was killed.
-    inspected <- if timedOut || cleanExit code (clean logged) then pure Nothing else state
+    inspected <- if timedOut || cleanExit code logged then pure Nothing else state
     refused <- refusedHosts . drop before <$> proxyLog
     let (startedAt, oomKilled) = case T.words <$> inspected of
           Just (started : rest) -> (Just started, rest == ["true"])

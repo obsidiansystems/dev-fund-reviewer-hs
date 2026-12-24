@@ -156,6 +156,9 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 0 "src/a.ts(1,1): error TS1005: ';' expected.\n[dfreview] build exited 2\n# pass 3\n# fail 0"
         `shouldBe` (Fail, "the delivered code did not compile: src/a.ts(1,1): error TS1005: ';' expected.")
 
+    it "fails when a Node build fails, also when its last line has no line end" $
+      fst (ended 0 "src/a.ts(1,1): error TS1005: ';' expected.[dfreview] build exited 2\n# pass 3\n# fail 0") `shouldBe` Fail
+
     it "passes a run whose log has a digit outside ASCII after build exited" $
       fst (ended 0 "[dfreview] build exited \1634\ntest result: ok. 2 passed; 0 failed; 0 ignored") `shouldBe` Pass
 

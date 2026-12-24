@@ -18,14 +18,15 @@ module Dfreview.Sandbox.Output
   ) where
 
 import Control.Monad (guard)
-import Data.Char (digitToInt, isSpace)
+import Data.Char (isSpace)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, captures, matches, regex, regexI)
-import Dfreview.Sandbox.Output.Counts (clean, testCounts)
+import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, testCounts)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
+import Text.Read (readMaybe)
 
 -- | What one phase's container ended with.
 data PhaseOutcome = PhaseOutcome
@@ -134,22 +135,13 @@ warning = matches (regexI "^\\s*(?:\\[?warn(?:ing)?[\\]: ]|npm warn |w: )")
 -- | The exit code of a project's build step, when the planned command
 -- printed it between the build and the tests (see
 -- "Dfreview.Sandbox.Plan.Node"). The tests run whatever the build did, so
--- the command's own exit code does not show a failed build.
+-- the command's own exit code does not show a failed build. The log is read
+-- as the container wrote it: 'clean' would take the words' first bracket for
+-- the end of a colour code that the build left unfinished.
 buildExit :: Text -> Maybe Int
-buildExit logText = case reverse [code | Just [code] <- map (captures buildExitLine) (linesOf logText)] of
-  code : _ -> Just (number code)
+buildExit logText = case reverse [code | Just [code] <- map (captures buildDoneLine) (linesOf logText)] of
+  code : _ -> readMaybe (T.unpack code)
   [] -> Nothing
-
--- | The line that gives the build's exit code, in ASCII digits, the only
--- ones 'number' can read.
-buildExitLine :: Regex
-buildExitLine = regex "^\\[dfreview\\] build exited ([0-9]+)\\s*$"
-
--- | The number that a run of digits names, as the build's exit code.
-number :: Text -> Int
-number t = T.foldl' step 0 t
-  where
-    step total digit = total * 10 + digitToInt digit
 
 -- | Whether a phase ended well: its command exited 0, and so did the
 -- project's build step, when it had one.
@@ -179,7 +171,7 @@ classify fetch test = case test of
     | phaseTimedOut outcome -> (Unverified, "the run reached its time limit before it ended")
     | phaseExit outcome == Just 127 -> (Unverified, "the test environment's image does not have a tool the run needs")
     | failedTests > 0 -> (Fail, "the project's own tests failed: " <> failLine logText <> memoryKill)
-    | cleanExit (phaseExit outcome) logText -> passed
+    | cleanExit (phaseExit outcome) (phaseLog outcome) -> passed
     | killed -> (Unverified, "the run was stopped when it used all the memory one container has")
     | Just line <- toolchainTooOld logText -> (Unverified, needsNewerToolchain line)
     | Just line <- compileError logText -> (Fail, notCompiled line)

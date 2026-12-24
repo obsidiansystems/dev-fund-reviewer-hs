@@ -25,6 +25,7 @@
 -- elsewhere.
 module Dfreview.Sandbox.Output.Counts
   ( testCounts
+  , buildDoneLine
   , saysSkipped
   , clean
   ) where
@@ -188,7 +189,8 @@ counted l = T.length l <= 500 && not (T.null (T.strip l))
 withoutRunner :: Text -> Text
 withoutRunner = replaceAll runnerPrefix ""
 
--- | A line that says @[dfreview] build exited <code>@.
+-- | A line that ends with @[dfreview] build exited <code>@. The words stand
+-- after the build's own last line when that has no line end.
 buildDoneLine :: Regex
 buildDoneLine = regex "\\[dfreview\\] build exited ([0-9]+)$"
 
