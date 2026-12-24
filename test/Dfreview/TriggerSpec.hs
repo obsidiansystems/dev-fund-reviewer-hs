@@ -167,7 +167,7 @@ spec = do
     it "refuses a comment that is not a delivery report" $ do
       let who = baseWho{whoCouldBeReport = const False}
       decide who (comment "grantee" "Just a question." "grantee")
-        `shouldBe` refuse CodeNotReport "The comment is not a delivery report." Nothing
+        `shouldBe` refuse CodeNotReport "The text is not a delivery report." Nothing
 
     it "reads an issue body by the body's report test, and a comment by the comment's" $ do
       decide baseWho{whoCouldBeReport = const False} (IssueOpened 7 "Delivered: repo at v1." (Sender "grantee" False))
@@ -175,9 +175,9 @@ spec = do
       decide baseWho{whoBodyCouldBeReport = const False} (comment "grantee" "Delivered: repo at v1." "grantee")
         `shouldBe` said "Delivery report posted by `grantee`." [] (start ByReport (Just "grantee") True False Nothing)
       decide baseWho{whoBodyCouldBeReport = const False} (IssueEdited 7 (editOf "grantee" "grantee"))
-        `shouldBe` refuse CodeNotReport "The comment is not a delivery report." Nothing
+        `shouldBe` refuse CodeNotReport "The text is not a delivery report." Nothing
       decide baseWho{whoCouldBeReport = const False} (CommentEdited 7 100 (editOf "grantee" "grantee"))
-        `shouldBe` refuse CodeNotReport "The comment is not a delivery report." Nothing
+        `shouldBe` refuse CodeNotReport "The text is not a delivery report." Nothing
 
     it "reads no report on an issue that is no milestone issue" $ do
       let grantee = Sender "grantee" False
@@ -226,7 +226,8 @@ spec = do
         `shouldBe` refuse CodeNoReport "Daily pass: no delivery report on this issue." Nothing
 
     it "starts when no review was posted yet" $
-      dailyDecision baseWho "hash-of-now" `shouldBe` daily
+      dailyDecision baseWho "hash-of-now"
+        `shouldBe` said "Daily pass: no posted review has read the delivery report." [] daily
 
     it "starts when the report changed since the posted review" $ do
       let who = baseWho{whoState = (emptyState 7){stateReportHash = Just "hash-of-posted"}}

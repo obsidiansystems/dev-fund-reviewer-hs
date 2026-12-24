@@ -194,7 +194,11 @@ dailyDecision who hash
           , requestLink = []
           , requestReaction = Nothing
           , requestMode = Review
-          , requestReason = "Daily pass: the delivery report changed."
+          , requestReason = case readHash of
+              Nothing -> "Daily pass: no posted review has read the delivery report."
+              Just _ -> "Daily pass: the delivery report changed."
           }
   where
-    unchanged = stateReportHash (whoState who) == Just hash
+    -- the hash of what the posted review read
+    readHash = stateReportHash (whoState who)
+    unchanged = readHash == Just hash

@@ -41,7 +41,7 @@ import Dfreview.Trigger.Status (unlinkedLine)
 import Dfreview.Types.People (Capacity (..))
 import Dfreview.Types.Run (Mode (..), Trigger (..))
 
--- | The reason code of a decision, as the job log shows it.
+-- | The reason code of a decision.
 data Code
   = -- | A run starts.
     CodeRun
@@ -66,7 +66,8 @@ data Code
     CodeClosed
   | -- | The grantee's charged runs of the day are used up.
     CodeQuota
-  | -- | The bot's reviews of the day, on all issues, are used up.
+  | -- | The bot's reviews of the day, on all issues, or those of one daily
+    -- pass are used up.
     CodeCapped
   | -- | The grantee has no report on the issue yet.
     CodeNoReport
@@ -296,7 +297,7 @@ notEligible what by =
 
 -- | A text that is not a delivery report.
 notReport :: Decision
-notReport = refuse CodeNotReport "The comment is not a delivery report." Nothing
+notReport = refuse CodeNotReport "The text is not a delivery report." Nothing
 
 -- | An edit that changed nothing the review reads.
 nothingChanged :: Decision

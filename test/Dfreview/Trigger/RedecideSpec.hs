@@ -38,9 +38,9 @@ spec = describe "redecide" $ do
     redecide baseWho ByReportEdit (Just "grantee") (Just (100, "Delivered: repo at v1.")) Review
       `shouldBe` start ByReportEdit (Just "grantee") True False Nothing
     redecide baseWho{whoCouldBeReport = const False} ByReport (Just "grantee") (Just (100, "A question.")) Review
-      `shouldBe` refuse CodeNotReport "The comment is not a delivery report." Nothing
+      `shouldBe` refuse CodeNotReport "The text is not a delivery report." Nothing
     redecide baseWho{whoCouldBeReport = const False} ByReportEdit (Just "reviewer") (Just (100, "A question.")) Review
-      `shouldBe` refuse CodeNotReport "The comment is not a delivery report." Nothing
+      `shouldBe` refuse CodeNotReport "The text is not a delivery report." Nothing
 
   it "decides a listed reviewer's edit of the grantee's report again as an uncharged run" $
     redecide baseWho ByReportEdit (Just "reviewer") Nothing Review
@@ -99,7 +99,7 @@ spec = describe "redecide" $ do
           , requestLink = []
           , requestReaction = Nothing
           , requestMode = Review
-          , requestReason = "Daily pass: the delivery report changed."
+          , requestReason = "Daily pass: no posted review has read the delivery report."
           }
     measured trigger starter =
       Start
