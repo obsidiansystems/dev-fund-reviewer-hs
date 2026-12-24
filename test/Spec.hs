@@ -113,6 +113,7 @@ import Dfreview.Spec.ReferenceSpec qualified
 import Dfreview.Spec.ScopeSpec qualified
 import Dfreview.Spec.SectionsSpec qualified
 import Dfreview.Spec.SentencesSpec qualified
+import Dfreview.SpecSpec qualified
 import Dfreview.StandInSpec qualified
 import Dfreview.StateSpec qualified
 import Dfreview.TextSpec qualified
@@ -250,6 +251,7 @@ main = hspec $ do
   Dfreview.Spec.ScopeSpec.spec
   Dfreview.Spec.SectionsSpec.spec
   Dfreview.Spec.SentencesSpec.spec
+  Dfreview.SpecSpec.spec
   Dfreview.StandInSpec.spec
   Dfreview.StateSpec.spec
   Dfreview.TextSpec.spec

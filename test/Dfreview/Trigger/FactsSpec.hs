@@ -1,6 +1,7 @@
 -- | What the route and the start read of an issue before they decide: the
 -- bot's own comment and the state it holds, wherever GitHub lists it, who
--- posted a report, and the Fund's lists.
+-- posted a report, the Fund's lists, and the labels of the proposal's pull
+-- request.
 module Dfreview.Trigger.FactsSpec (spec) where
 
 import Control.Monad (forM_)
@@ -13,11 +14,13 @@ import Data.Time.Calendar (fromGregorian)
 import Dfreview.Config (Root (..))
 import Dfreview.Environment (inActions)
 import Dfreview.GitHub (Comment (..))
-import Dfreview.StandIn (Answers, answering, issueAnswers, issueComment, stateComment, withList, withReviewers)
-import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), Who (..), chargedToday, readFacts, readFactsWithLists)
-import Dfreview.Types.People (FundLists (..), ListsSource (..), People (..), noTagging)
+import Dfreview.StandIn (Answers, answering, issueAnswers, issueComment, pullAnswers, stateComment, unreadable, withList, withReviewers)
+import Dfreview.Trigger.Facts (FactOptions (..), Facts (..), Who (..), chargedToday, proposalAreas, readFacts, readFactsWithLists)
+import Dfreview.Types.Milestone qualified as M
+import Dfreview.Types.People (FundLists (..), ListsSource (..), People (..), Tagging (..), noTagging)
 import Dfreview.Types.Run (Mode (..), Trigger (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
+import Dfreview.Types.TestMilestone (milestone, openProposal)
 import System.IO.Error (isUserError)
 import Test.Hspec
 
@@ -103,3 +106,13 @@ spec = do
       forM_ ["reviewers", "tagging"] $ \list -> do
         (gh, _) <- answering (withList list (500, Null) (fund 404))
         inActions (readFacts (Root ".") gh options) `shouldThrow` isUserError
+
+  describe "proposalAreas" $ do
+    it "gives the labels of the proposal PR that are areas of the tagging list, in any letter case" $ do
+      (gh, _) <- answering (pullAnswers 12 ["Tooling", "draft"] [])
+      proposalAreas gh milestone{M.specProposal = Just openProposal} noTagging{taggingAreas = Map.fromList [("tooling", ["reviewer-one"])]}
+        `shouldReturn` ["Tooling"]
+
+    it "gives no area when the labels of the proposal PR cannot be read" $ do
+      gh <- unreadable
+      proposalAreas gh milestone{M.specProposal = Just openProposal} noTagging `shouldReturn` []

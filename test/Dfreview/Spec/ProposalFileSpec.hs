@@ -10,9 +10,20 @@ import Test.Hspec
 spec :: Spec
 spec = describe "Dfreview.Spec.Proposal.File" $ do
   text <- runIO sampleText
-  it "reads the Champion and Organization fields of this grant's proposal" $ do
-    fieldValue "Champion" text `shouldBe` Just "Shaul Kfir, Digital Asset"
-    fieldValue "Organization" text `shouldBe` Just "Obsidian Systems and FTP"
+  let orgTable = "| Field | Value |\n| :---- | :---- |\n| Org | Acme Labs |\n"
+  it "reads the champion and the organization in the table of fields of this grant's proposal" $ do
+    championLines text `shouldBe` ["Shaul Kfir, Digital Asset"]
+    organizationLine text `shouldBe` Just "Obsidian Systems and FTP"
+
+  it "reads the organization under Org in a table row and under Organisation on a line" $ do
+    organizationLine orgTable `shouldBe` Just "Acme Labs"
+    organizationLine "**Organisation:** Acme Labs" `shouldBe` Just "Acme Labs"
+
+  it "takes the first organization a proposal states, whichever label it has" $
+    organizationLine (orgTable <> "\n**Organization:** Beta Works\n") `shouldBe` Just "Acme Labs"
+
+  it "names no organization for a proposal that names none" $
+    organizationLine "**Champion:** Alice Dev\n\n**Organization:**\n" `shouldBe` Nothing
 
   -- A co-champion who reviews a delivery reviews it as a champion, so both
   -- lines name champions: a proposal that names them apart must not read as
@@ -27,6 +38,9 @@ spec = describe "Dfreview.Spec.Proposal.File" $ do
       `shouldBe` [ "Akshay Sinha, Alpend (@akshaysinha100)"
                  , "Tobias von Vignau, Digital Asset (@VinyoDA)"
                  ]
+
+  it "names the champions in the order of the proposal, whichever label each has" $
+    championLines "**Co-Champion:** Bob Dev\n\n**Champion:** Alice Dev\n" `shouldBe` ["Bob Dev", "Alice Dev"]
 
   it "reads the plural Champions field of the pull request template, and gives one line when two fields agree" $ do
     championLines "**Champions:** Akshay Sinha ([@akshaysinha100](https://github.com/akshaysinha100)), Tobias von Vignau ([@VinyoDA](https://github.com/VinyoDA))\n\n"

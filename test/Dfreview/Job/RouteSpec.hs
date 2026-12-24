@@ -12,9 +12,9 @@ import Data.Time.Calendar (fromGregorian)
 import Dfreview.Artifact (outputLine)
 import Dfreview.Config (Root (..))
 import Dfreview.Environment (inActions, withVariables)
-import Dfreview.Job.Route (dailyRuns, outputJson, readFailure, routeJob, unlinkedOf)
+import Dfreview.Job.Route (dailyDecisions, decisionLine, outputJson, readFailure, routeJob, runsOf, skippedLine, unlinkedOf)
 import Dfreview.StandIn (Answers, Call (..), answering, issueAnswers, milestoneIssue, stateComment, withReviewers)
-import Dfreview.Trigger (Edit (..), Event (..), Sender (..), Who (..), decide)
+import Dfreview.Trigger (Code (..), Decision (..), Edit (..), Event (..), Mark (..), Refusal (..), Sender (..), Who (..), decide)
 import Dfreview.Trigger.TestWho (baseWho)
 import Dfreview.Types.People (Capacity (..))
 import Dfreview.Types.State (BotState (..), emptyState)
@@ -30,14 +30,29 @@ spec = do
     it "writes an empty list too, so the workflow's condition sees it" $
       outputJson [] `shouldBe` "[]"
 
-  describe "dailyRuns" $ do
-    it "skips an issue that could not be read, with an error on one line that names it, and starts the others" $
-      dailyRuns [Right (changed 7), Left (8, "user error (GitHub answered 502: Bad Gateway)\r\n::warning::a second line"), Right (changed 9)]
-        `shouldBe` ([daily 7, daily 9], ["::error::Daily pass: issue 8 is skipped, as it could not be read: user error (GitHub answered 502: Bad Gateway)"])
-
+  describe "runsOf" $
     it "starts no review of an issue without a report, and at most 50 in all" $ do
-      dailyRuns [Right (changed 7){whoReported = False}, Right (changed 9)] `shouldBe` ([daily 9], [])
-      dailyRuns (map (Right . changed) [1 .. 51]) `shouldBe` (map daily [1 .. 50], [])
+      runsOf (dailyDecisions [(changed 7){whoReported = False}, changed 9]) `shouldBe` [daily 9]
+      runsOf (dailyDecisions ((changed 52){whoReported = False} : map changed [1 .. 51])) `shouldBe` map daily [1 .. 50]
+
+  describe "dailyDecisions" $
+    it "says why an issue past the 50 starts no review, and keeps an issue's own reason when it has one" $
+      map (uncurry decisionLine) (drop 50 (dailyDecisions (map changed [1 .. 51] <> [(changed 52){whoReported = False}])))
+        `shouldBe` ["Issue 51: no review starts. The daily pass starts at most 50 reviews.", "Issue 52: no review starts. Daily pass: no delivery report on this issue."]
+
+  describe "skippedLine" $
+    it "names an issue that could not be read in an error on one line" $
+      skippedLine 8 "user error (GitHub answered 502: Bad Gateway)\r\n::warning::a second line"
+        `shouldBe` "::error::Daily pass: issue 8 is skipped, as it could not be read: user error (GitHub answered 502: Bad Gateway)"
+
+  describe "decisionLine" $ do
+    it "says that a review starts, or that none does, and why" $ do
+      decisionLine 12 (decide (changed 12) Daily) `shouldBe` "Issue 12: a review starts. Daily pass: no posted review has read the delivery report."
+      decisionLine 12 (decide (changed 12){whoReported = False} Daily) `shouldBe` "Issue 12: no review starts. Daily pass: no delivery report on this issue."
+      decisionLine 12 (Marked (Mark "a1b2c3" "alice-dev" True)) `shouldBe` "Issue 12: no review starts. The comment is a /wrong mark."
+
+    it "gives the first line of a reason alone, since a second one could start a workflow command" $
+      decisionLine 12 (No (Refusal CodeIgnored "The event starts nothing.\n::warning::x" Nothing)) `shouldBe` "Issue 12: no review starts. The event starts nothing."
 
   describe "readFailure" $
     it "lets an interrupt stop the pass, and takes any other exception for a failed read" $

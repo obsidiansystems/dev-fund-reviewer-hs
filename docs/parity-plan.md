@@ -30,7 +30,7 @@ Phase C is mostly done. `docs/review-notes.md` describes each change:
 - **C3:** done with the `tar` and `zlib` libraries (`Workspace.Archive`), with a limit on the number of entries as well.
 - **C6:** done, and more strictly than planned: after Unicode's compatibility decomposition, a sentence with any letter outside ASCII is refused, so no table of look-alike letters is needed.
 - **C9:** done (`Host.Queue.Store`).
-- **C4:** done. The writer is the package in `writer/`: 20 modules and 15 packages, built alone by the writing jobs (`nix build .#writer`). To get there, the types the writer reads were moved out of `Types.Artifacts` into `Types.Writes`, and the `/wrong` command out of `Marks` into `Marks.Command`.
+- **C4:** done. The writer is the package in `writer/`: 21 modules and 15 packages, built alone by the writing jobs (`nix build .#writer`). To get there, the types the writer reads were moved out of `Types.Artifacts` into `Types.Writes`, and the `/wrong` command out of `Marks` into `Marks.Command`.
 - **C7:** the limits on a session's total CPU time and download volume are done (`Sandbox.Session.Usage`). Both are read before each step, and nothing more starts once one is reached. Of the session's logs, only the proxy's are kept on its disk.
 - **Open:** C5 (model access without a stored key) and C8 (the check that Squid inspects TLS names). Until C8's request through the proxy is made, a session runs nothing unless Squid's start line shows that it checks TLS names (`Sandbox.Proxy.withProxy`).
 

@@ -8,6 +8,8 @@ module Dfreview.GitHub
   , gitHubWithToken
   , GhError (..)
   , describeError
+  , failRead
+  , logUnread
 
     -- * Requests
   , ghGet
@@ -45,7 +47,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime)
-import Dfreview.Text (failureLine, plural)
+import Dfreview.Text (failureLine, firstLine, plural)
 import Network.HTTP.Client qualified as Client
 import Network.HTTP.Client.TLS (newTlsManager)
 import Network.HTTP.Types (Method, statusCode)
@@ -94,6 +96,22 @@ describeError = \case
 -- | The status of an answer, in words.
 answered :: Int -> Text
 answered code = "GitHub answered " <> T.pack (show code)
+
+-- | Stop at a failed read, with an error that says what could not be read
+-- from GitHub, and why.
+failRead :: Text -> GhError -> IO a
+failRead what err = fail (T.unpack (what <> " could not be read: " <> describeError err))
+
+-- | Say in the job's log what could not be read from GitHub, what follows
+-- from that, and why it could not be read.
+logUnread :: Text -> Text -> GhError -> IO ()
+logUnread what consequence err =
+  logLine (TE.encodeUtf8 ("dfreview: " <> what <> " could not be read, so " <> consequence <> ": " <> firstLine (describeError err)))
+
+-- | Write a line to the job's log in one write, so that the lines of two
+-- reads that run at once do not mix.
+logLine :: BS.ByteString -> IO ()
+logLine line = BS.hPutStr stderr (line <> "\n")
 
 ghException :: SomeException -> GhError
 ghException = GhFailed . failureLine
@@ -172,8 +190,7 @@ connectionFailure failure
 httpRetrying :: GitHub -> [Int] -> Client.Request -> IO (Client.Response BL.ByteString)
 httpRetrying gh waits req = retrying report waits (statusCode . Client.responseStatus) (Client.httpLbs req (gitHubManager gh))
   where
-    -- one write, so that the lines of two reads that run at once do not mix
-    report why = BS.hPutStr stderr (Client.method req <> " " <> Client.host req <> Client.path req <> ": " <> TE.encodeUtf8 why <> "\n")
+    report why = logLine (Client.method req <> " " <> Client.host req <> Client.path req <> ": " <> TE.encodeUtf8 why)
 
 -- | One request to @https://api.github.com/<path>@, sent again after each
 -- of the waits as 'retrying' says. A write is given none: GitHub may have

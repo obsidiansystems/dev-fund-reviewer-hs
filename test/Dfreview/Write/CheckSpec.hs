@@ -1,6 +1,6 @@
 -- | Tests of the writer's pure checks: what it accepts, what it refuses, when
--- a later run has written over the bot comment, and when the text for a run
--- that could not finish is due in it.
+-- a later run has written over the bot comment, when the text for a run that
+-- could not finish is due in it, and which reaction acknowledges a comment.
 module Dfreview.Write.CheckSpec (spec) where
 
 import Data.Text (Text)
@@ -117,6 +117,11 @@ spec = do
         `shouldSatisfy` all (== Left "the bot comment shows a review posted since this run started, so nothing was written over it")
     it "says yes when the start had found this run's review there, as after all jobs ran again" $
       failureTextDue refusal (Just (live 7)) start `shouldBe` Right ()
+
+  describe "ackReaction" $
+    it "gives a +1 to a /wrong mark, a confused reaction to a /verify in any letter case, and none to another comment" $
+      map ackReaction ["/wrong a1b2c3 the link is dead", "/verify", "/Verify @alice", "/VERIFY\r\nPlease.", "/verify me", "please /verify", "The report."]
+        `shouldBe` [Just "+1", Just "confused", Just "confused", Just "confused", Nothing, Nothing, Nothing]
 
 live :: Int -> BotState
 live run =

@@ -262,7 +262,7 @@ unlinkedWriteSpec = do
   where
     line =
       "**Status:** A delivery report by `outsider` was found. This account is not linked to the grant. \
-      \A listed reviewer can link it and start the review with `/verify @outsider`."
+      \A listed reviewer or the milestone's champion can link it and start the review with `/verify @outsider`."
     review = "## Milestone review: Milestone 1"
     written = unlinkedWrite bot unlinked
     report = comment 60 "outsider" "Milestone 1 is delivered: https://github.com/acme/widget/releases/tag/v1.0.0"

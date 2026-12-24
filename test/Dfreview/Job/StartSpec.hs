@@ -257,7 +257,7 @@ spec = do
           T.isSuffixOf "\nEarlier report." (bodyOf write) `shouldBe` True
 
   describe "withinDailyLimits" $ do
-    let spent = "Run limit reached: 3 runs a day per milestone (UTC). The daily pass picks up later changes, and a listed reviewer can run `/verify`."
+    let spent = "Run limit reached: 3 runs a day per milestone (UTC). The daily pass picks up later changes, and a listed reviewer or the milestone's champion can run `/verify`."
         -- the state line of 'botComment' cannot be read; this one can, and holds run 4
         held = (emptyState 7){stateRuns = [RunEntry 4 at (Just "grantee") ByReport True False]}
         readable = (factsWith (bodyWith (stateLine held) "Old.")){startFactsWho = baseWho{whoState = held}}

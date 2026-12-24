@@ -30,9 +30,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.Config (fundRepo)
-import Dfreview.GitHub (Comment (..), GhError, GitHub, Issue (..), describeError, ghGraphql)
+import Dfreview.GitHub (Comment (..), GhError, GitHub, Issue (..), describeError, failRead, ghGraphql, logUnread)
 import Dfreview.Text (plural, wasWere)
-import System.IO (hPutStrLn, stderr)
 
 -- | One revision of a comment, as GraphQL lists it. The first is the text
 -- as posted. A revision deleted from the history has no text.
@@ -219,7 +218,8 @@ reviseIssue cutoff issue edits =
 -- | The issue as the review sees it under a cutoff, and a note for each
 -- of its title and body that could not be read as it was then. A body
 -- that cannot be read is left empty. Without a cutoff, the issue as it
--- is. Fails for an issue opened after the cutoff.
+-- is. Fails for an issue opened after the cutoff, and when its edit history
+-- cannot be read.
 issueAsOf :: GitHub -> Maybe UTCTime -> Issue -> IO (Issue, [Text])
 issueAsOf _ Nothing issue = pure (issue, [])
 issueAsOf gh (Just cutoff) issue
@@ -227,12 +227,7 @@ issueAsOf gh (Just cutoff) issue
       fail ("issue #" <> show (issueNumber issue) <> " was opened after the cutoff")
   | otherwise = do
       answer <- issueEdits gh issue
-      pure $ case answer of
-        Left err ->
-          ( issue{issueBody = ""}
-          , ["The issue's body was left out, because its edit history could not be read (" <> describeError err <> ")."]
-          )
-        Right edits -> reviseIssue cutoff issue edits
+      reviseIssue cutoff issue <$> either (failRead (editsOf issue)) pure answer
 
 -- | When the issue's body was last edited, as 'lastEditAt' reads GitHub's
 -- record of its edits. When that cannot be read, the issue's last change
@@ -243,7 +238,7 @@ bodyEditedAt gh cutoff issue = do
   case answer of
     Right edits -> pure (lastEditAt cutoff edits)
     Left err -> do
-      hPutStrLn stderr ("dfreview: the edits of issue #" <> show (issueNumber issue) <> " could not be read (" <> T.unpack (describeError err) <> "), so the issue's last change is taken for the last edit of its body")
+      logUnread (editsOf issue) "the issue's last change is taken for the last edit of its body" err
       pure (Just (maybe id min cutoff (issueUpdatedAt issue)))
 
 -- | What GitHub records of the edits of an issue of the Fund's repository.
@@ -251,6 +246,10 @@ issueEdits :: GitHub -> Issue -> IO (Either GhError IssueEdits)
 issueEdits gh issue = ghGraphql gh issueEditsQuery (object ["owner" .= owner, "name" .= repo, "number" .= issueNumber issue])
   where
     (owner, repo) = splitRepo fundRepo
+
+-- | The edits of an issue, as an error and the log name them.
+editsOf :: Issue -> Text
+editsOf issue = "the edits of issue #" <> T.pack (show (issueNumber issue))
 
 issueEditsQuery :: Text
 issueEditsQuery =

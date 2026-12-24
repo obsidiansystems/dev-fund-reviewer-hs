@@ -168,12 +168,35 @@ ownText = T.intercalate "\n" . map stripQuotedLine . T.splitOn "\n" . T.replace 
 
 fieldsOf :: Node -> [(Text, Text)]
 fieldsOf node = case typeOf node of
-  PARAGRAPH -> maybe [] pure (paragraphField node)
+  PARAGRAPH -> paragraphFields node
   TABLE_ROW -> rowFields node
   _ -> []
 
-paragraphField :: Node -> Maybe (Text, Text)
-paragraphField node = case childrenOf node of
+-- | The fields of a paragraph, one for each line that starts with a label.
+-- Its value goes on over the lines below that start with none.
+paragraphFields :: Node -> [(Text, Text)]
+paragraphFields = snd . foldr above ([], []) . inlineLines . childrenOf
+  where
+    -- from the last line up: the lines without a label go to the value of the label above them
+    above line (unlabelled, found) = case lineField line of
+      Just (name, value) -> ([], (name, T.strip (T.unwords (value : unlabelled))) : found)
+      Nothing -> (inlineText line : unlabelled, found)
+
+-- | Inline content cut into its lines, at each soft and each hard break.
+inlineLines :: [Node] -> [[Node]]
+inlineLines nodes = case break (isLineBreak . typeOf) nodes of
+  (line, _ : below) -> line : inlineLines below
+  (line, []) -> [line]
+  where
+    isLineBreak = \case
+      SOFTBREAK -> True
+      LINEBREAK -> True
+      _ -> False
+
+-- | The label a line starts with, in bold and with a colon in it or right
+-- after it, and the rest of the line.
+lineField :: [Node] -> Maybe (Text, Text)
+lineField = \case
   strong : rest
     | STRONG <- typeOf strong
     , let raw = T.strip (inlineText (childrenOf strong))
@@ -200,7 +223,8 @@ rowFields node = case childrenOf node of
         [(name, value)]
   _ -> []
 
--- | Labelled values: @**Champion:** x@ lines and two-cell table rows @| **Champion** | x |@.
+-- | Labelled values: @**Champion:** x@ lines, of which one paragraph may
+-- hold several, and two-cell table rows @| **Champion** | x |@.
 fields :: Text -> [(Text, Text)]
 fields text = concatMap fieldsOf (everyNode (parse text))
 

@@ -1,8 +1,9 @@
--- | The checks the writer makes on the text it is about to post, and on the
--- bot comment it is about to write over. Nothing here writes: every refusal
--- is a 'Left' in words, and the writer stops before its first call. After
--- an error on the review's comment, 'failureTextDue' says whether the text
--- for a run that could not finish is due instead, or why it is not.
+-- | The checks the writer makes on the text it is about to post, on the bot
+-- comment it is about to write over, and on the comment it acknowledges.
+-- Nothing here writes: every refusal of a text is a 'Left' in words, and the
+-- writer stops before its first call. After an error on the review's
+-- comment, 'failureTextDue' says whether the text for a run that could not
+-- finish is due instead, or why it is not.
 --
 -- The writer runs where the App's token is, so it keeps its own small reader
 -- for the few things it must not trust: a live mention, a command on a line
@@ -14,7 +15,7 @@ module Dfreview.Write.Check
   , checkLogin
   , movedOn
   , failureTextDue
-  , firstLine
+  , ackReaction
   , markerFirst
   , liveMentions
   ) where
@@ -28,16 +29,13 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (commentMarker)
 import Dfreview.GitHub (GhError (..))
+import Dfreview.Marks.Command (parseMark)
 import Dfreview.Regex (Regex, matches, regex)
+import Dfreview.Text (firstLine)
+import Dfreview.Trigger.Verify (isVerifyLine)
 import Dfreview.Types.Run (RunInfo (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..))
 import Dfreview.Types.Writes (StartArtifact (..))
-
--- | The first line of a comment, without a CR a Windows client left.
-firstLine :: Text -> Text
-firstLine body = case T.splitOn "\n" body of
-  [] -> ""
-  line : _ -> T.dropWhileEnd (== '\r') line
 
 -- | Whether a comment starts with the bot's marker, so that no other bot
 -- reads it as a command.
@@ -149,6 +147,15 @@ failureTextDue err live start
       GhNotFound -> True
       GhStatus code _ -> code < 500
       GhFailed _ -> False
+
+-- | The reaction that acknowledges a comment with this body: a +1 for a
+-- @\/wrong@ mark, a confused one for a @\/verify@ that starts no run, and
+-- none for any other comment.
+ackReaction :: Text -> Maybe Text
+ackReaction body
+  | isJust (parseMark body) = Just "+1"
+  | isVerifyLine body = Just "confused"
+  | otherwise = Nothing
 
 -- | The logins mentioned by @\@login@ outside inline and fenced code.
 liveMentions :: Text -> [Text]
