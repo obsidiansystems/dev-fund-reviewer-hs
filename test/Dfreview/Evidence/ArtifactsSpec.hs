@@ -178,6 +178,12 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       judgeMapping theContext [] accepted (Mapping "A1" MapEvidence ["abc123"])
         `shouldSatisfy` refusedWith "hold nothing a reviewer can open"
 
+    it "refuses evidence whose only link an HTML comment hides from a reader" $ do
+      let commented = theContext{contextDelivery = [aComment 0 10 "The SDK is released. <!-- https://github.com/acme/sdk/releases/tag/v1.0.0 -->"]}
+          accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 1 1))
+      judgeMapping commented [] accepted (Mapping "A1" MapEvidence ["abc123"])
+        `shouldSatisfy` refusedWith "hold nothing a reviewer can open"
+
     it "refuses a claim the code did not accept" $ do
       judgeMapping theContext [] Map.empty (Mapping "A1" MapEvidence ["zzz999"])
         `shouldSatisfy` refusedWith "not accepted claims"

@@ -416,6 +416,19 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       asked SignalUsageSources ["Fees of 1,200 CC: HTTPS://acme.io/fees", "Fees of 1,200 CC.\nhttps://acme.io/fees"]
         `shouldBe` [Yes "a link next to each usage number found", No "1 usage numbers have no source, for example: 1,200 CC"]
 
+  describe "the signals that read the report, a later comment, a README or the issue" $
+    it "take an update ID, a CI run, a release, a command and an amendment that a reader sees, and none that an HTML comment hides" $ do
+      let answers written =
+            [ nodeSteps ("It ran on LocalNet. " <> written "1220abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789")
+            , nodeSteps ("It ran on LocalNet. " <> written "https://github.com/acme/kit/actions/runs/7")
+            , afterLater ("Delivered: " <> written "https://github.com/acme/sdk/releases/tag/v1.2.0")
+            , signal SignalTestSteps (factsOf review []){factsReadmes = Map.singleton "acme/sdk" (written "cargo test")}
+            , signal SignalAmendment (factsOf review{contextIssue = (contextIssue review){issueRefBody = written "https://github.com/canton-foundation/canton-dev-fund/pull/99"}} [])
+            ]
+          review = reviewOf [] "" []
+      answers id `shouldSatisfy` all isYes
+      answers (\text -> "<!-- " <> text <> " -->") `shouldSatisfy` (not . any isYes)
+
   describe "the condition that the criteria promise a version" $ do
     it "holds for a version named before or after the word for publishing it, or before a registry" $
       filter (not . promisesVersion) ["Release v2.0.0 of the SDK on npm.", "`@acme/sdk` v1.0 published to npm", "Under the MIT licence, version 1.0 of the SDK is published on npm.", "v1.0 of the SDK is available from crates.io.", "The image, v1.2 on a public container registry."]

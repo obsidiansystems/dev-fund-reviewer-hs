@@ -35,7 +35,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern)
 import Dfreview.Config (fundRepo)
-import Dfreview.Markdown (Link (..), links, ownText)
+import Dfreview.Markdown (Link (..), links, ownText, visible)
 import Dfreview.Regex (Regex, captures, matches, regex, regexI, replaceAll)
 import Dfreview.Regex qualified as R
 import Dfreview.Text (lineRange)
@@ -277,12 +277,12 @@ evidenceChecks :: [Check] -> [Check]
 evidenceChecks = filter ((== "MS-EVIDENCE") . checkRule)
 
 -- | The lines a report claim cites, as the reviewer reads them: what the
--- grantee wrote, without what they quote from someone else.
+-- grantee wrote, without hidden text or what they quote from someone else.
 citedLines :: Context -> ClaimInput -> Text
 citedLines context = \case
   ReportText commentId from to -> case find ((== commentId) . reportId) (contextDelivery context <> contextLater context) of
     Nothing -> ""
-    Just comment -> fromMaybe "" (lineRange from to (ownText (reportBody comment)))
+    Just comment -> fromMaybe "" (lineRange from to (ownText (visible (reportBody comment))))
   _ -> ""
 
 -- | Whether the report says the evidence went to the committee only, or is

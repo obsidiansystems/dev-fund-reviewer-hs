@@ -53,7 +53,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Report (ownWords)
 import Dfreview.Evidence.Checklist.Words (Kind)
-import Dfreview.Markdown (codeBlocks, codeSpans, ownText)
+import Dfreview.Markdown (codeBlocks, codeSpans, ownText, visible)
 import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI)
 import Dfreview.Regex qualified as R
 import Dfreview.Text (lineRange)
@@ -79,11 +79,12 @@ data Facts = Facts
   }
 
 -- | The facts of a review, before the map's evidence states are read into
--- them: no criterion is decided and no README is given.
+-- them: no criterion is decided and no README is given. The comments and
+-- the issue body are what a reader sees of them.
 factsOf :: Context -> [Check] -> Facts
 factsOf context checks =
   Facts
-    { factsContext = context
+    { factsContext = visibleContext context
     , factsChecks = checks
     , factsReadmes = Map.empty
     , factsUnreadReadmes = []
@@ -91,6 +92,19 @@ factsOf context checks =
     , factsKinds = Set.empty
     , factsMap = Nothing
     }
+
+-- | The context without the hidden text of its comments and of the issue
+-- body, their line numbers kept.
+visibleContext :: Context -> Context
+visibleContext context =
+  context
+    { contextIssue = issue{issueRefBody = visible (issueRefBody issue)}
+    , contextDelivery = map visibleComment (contextDelivery context)
+    , contextLater = map visibleComment (contextLater context)
+    }
+  where
+    issue = contextIssue context
+    visibleComment comment = comment{reportBody = visible (reportBody comment)}
 
 -- | What one signal said.
 data Answer
@@ -129,9 +143,9 @@ criteriaTexts facts = map criterionText (specCriteria (contextSpec (factsContext
 criteriaText :: Facts -> Text
 criteriaText facts = T.intercalate "\n" (criteriaTexts facts)
 
--- | The READMEs, as one text.
+-- | The READMEs, as one text, hidden text left out.
 readmeText :: Facts -> Text
-readmeText facts = T.intercalate "\n\n" (Map.elems (factsReadmes facts))
+readmeText facts = T.intercalate "\n\n" (map visible (Map.elems (factsReadmes facts)))
 
 -- | The checks of one rule.
 checksOf :: Facts -> Text -> [Check]
