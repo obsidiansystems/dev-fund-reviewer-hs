@@ -196,9 +196,13 @@ walletShown facts
       , matches (regexI "\\bconnect\\w*|\\bsign\\w*") paragraph || matches videoPattern paragraph
       ]
 
--- | The report says a flow was tested with a wallet.
+-- | The report says a flow was tested with a wallet, or works with one.
+-- A flow that works with any, every, each or all wallets names none.
 walletTestedPattern :: Regex
-walletTestedPattern = regexI "\\b(?:tested|verified|demonstrated|works? with)\\b[^.\\n]{0,80}\\bwallets?\\b"
+walletTestedPattern =
+  regexI ("\\b(?:tested|verified|demonstrated|works? with(?!" <> anyWallet <> "))\\b[^.\\n]{0,80}\\bwallets?\\b")
+  where
+    anyWallet = "[\\s*_]+(?:any|every|each|all)[\\s*_]+(?:[\\w-]+[\\s*_]+){0,2}wallets?\\b"
 
 -- | A word for a wallet.
 walletWordPattern :: Regex

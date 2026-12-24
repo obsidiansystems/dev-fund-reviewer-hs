@@ -388,6 +388,12 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` No "The docs and the code do not agree on environment variable names; see 2 MS-NAMES findings."
 
   describe "the signal that a paragraph on security has something a reader can open" $ do
+    it "takes no e-mail address and no place on the page, which GitHub links too, for a link to the review" $ do
+      map (answerTo SignalSecurityReview) ["Report vulnerabilities to security@acme.io.", "Vulnerabilities: see [the contacts](#contacts)."]
+        `shouldBe` replicate 2 (No "The report does not say how security was reviewed or what was found.")
+      answerTo SignalSecurityReview "Report vulnerabilities to security@acme.io. The review: https://acme.io/threat-model.pdf"
+        `shouldBe` Yes "a paragraph on security, with a link"
+
     it "credits a paragraph on the security review that holds a link" $
       signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
         `shouldBe` Yes "a paragraph on security, with a link"
@@ -428,6 +434,16 @@ spec = describe "Dfreview.Evidence.Signals" $ do
           review = reviewOf [] "" []
       answers id `shouldSatisfy` all isYes
       answers (\text -> "<!-- " <> text <> " -->") `shouldSatisfy` (not . any isYes)
+
+  describe "the signal that the report shows the wallet flow working" $
+    it "takes a wallet the report names, and no flow that only works with any wallet" $ do
+      let onDevNet flow = answerTo SignalWalletShown (flow <> ": Connect and sign on DevNet.")
+      filter (not . isYes . onDevNet) ["Tested with the Acme wallet", "The dApp works with the Acme wallet", "Tested with all three wallets: Acme, Beta and Gamma", "The dApp works with any CIP-0103 wallet (tested with the Acme wallet)"]
+        `shouldBe` []
+      filter ((/= No "A wallet flow is described, but the report does not say which wallet it was tested with.") . onDevNet) ["The dApp works with " <> wallets | wallets <- ["any wallet", "**any** wallet", "every wallet", "each wallet", "all wallets", "any CIP-0103 wallet", "any CIP-0103 compatible wallet", "any wallet (TestNet)"]]
+        `shouldBe` []
+      answerTo SignalWalletShown "Tested with the Acme wallet."
+        `shouldBe` No "The report says which wallet the flow was tested with, but the same paragraph does not say on which network or show connect, sign and the result."
 
   describe "the condition that the criteria promise a version" $ do
     it "holds for a version named before or after the word for publishing it, or before a registry" $
@@ -778,11 +794,17 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       [signal which (factsOf (reviewOf [] "" []) [check Map.empty rule Pass "acme/sdk" "It is there.", check Map.empty rule Fail "acme/cli" "It is not there."]) | (which, rule) <- [(SignalNamedFiles, "MS-FILES"), (SignalPackagePublished, "MS-VERSION")]]
         `shouldBe` [No "It is not there.", No "It is not there."]
 
-  describe "the signal that the report says where the tests run or what they cover" $
+  describe "the signal that the report says where the tests run or what they cover" $ do
+    it "finds a CI run and a test count" $
+      answerTo SignalTestsExplained "CI at the delivered commit: https://github.com/acme/sdk/actions/runs/4242, 42 tests pass."
+        `shouldBe` Yes "a CI run and a test count (42 tests)"
+
     it "finds a test file the report names by its path, also one under __tests__ or named test_*.py, and not a file with only a part of the word in its path" $
       [signal SignalTestsExplained (factsOf (reviewOf [] ("See `" <> path <> "`.") []) []) | path <- ["src/__tests__/env.ts", "src/test_ledger.py", "src/latest/env.ts"]]
         `shouldBe` [Yes "test files by name", Yes "test files by name", No "The report does not say what the tests cover or where they run."]
   where
+    -- what a signal answers of a report that says only this
+    answerTo asked body = signal asked (factsOf (reviewOf [] body []) [])
     isYes = \case
       Yes _ -> True
       _ -> False
