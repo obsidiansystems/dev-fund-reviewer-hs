@@ -2,6 +2,7 @@
 -- counts, printed skips, and the statuses of a run's two phases.
 module Dfreview.Sandbox.OutputSpec (spec) where
 
+import Control.Exception (evaluate)
 import Data.Foldable (forM_)
 import Data.Maybe (isJust)
 import Data.Text (Text)
@@ -9,6 +10,8 @@ import Data.Text qualified as T
 import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
+import Dfreview.Types.Sandbox (Network (..))
+import System.Timeout (timeout)
 import Test.Hspec
 
 spec :: Spec
@@ -64,43 +67,43 @@ spec = describe "Dfreview.Sandbox.Output" $ do
 
   it "does not blame the delivery for a fetch the proxy refused, and names the hosts it refused" $ do
     let refused = (phase 1 ""){phaseRefused = ["registry.example.com"]}
-    classify refused Nothing
+    classify Offline refused Nothing
       `shouldBe` ( Unverified
                  , "the fetch needed registry.example.com, which is not an approved package source"
                  )
 
   it "fails when the delivered code does not compile while a JVM build fetches, and names the hosts the proxy refused" $ do
     let compiled = phase 1 "[INFO] --- compiler:3.13.0:compile (default-compile) @ app ---\n[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol\n[INFO] BUILD FAILURE"
-    classify compiled Nothing
+    classify Offline compiled Nothing
       `shouldBe` (Fail, "the delivered code did not compile: [ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol")
-    classify compiled{phaseRefused = ["telemetry.example.com", "stats.example.com"]} Nothing
+    classify Offline compiled{phaseRefused = ["telemetry.example.com", "stats.example.com"]} Nothing
       `shouldBe` (Fail, "the delivered code did not compile: [ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol; the proxy refused telemetry.example.com, stats.example.com")
     forM_ ["e: file:///w/src/src/main/kotlin/App.kt:12:5 Unresolved reference 'ledger'.", "[error] /w/src/src/main/scala/App.scala:3:8: not found: object ledger"] $ \line ->
-      classify compiled{phaseLog = line} Nothing `shouldBe` (Fail, "the delivered code did not compile: " <> line)
+      classify Offline compiled{phaseLog = line} Nothing `shouldBe` (Fail, "the delivered code did not compile: " <> line)
 
   it "does not blame the delivery for a toolchain the image lacks while a JVM build fetches" $ do
     let tooOld = phase 1 "[error] Unsupported class file major version 69\n[error] /w/src/src/main/scala/App.scala:3:8: not found: object ledger"
-        (status, why) = classify tooOld Nothing
+        (status, why) = classify Offline tooOld Nothing
     status `shouldBe` Unverified
     why `shouldSatisfy` T.isInfixOf "newer toolchain"
-    classify tooOld{phaseRefused = ["repo.example.com"]} Nothing
+    classify Offline tooOld{phaseRefused = ["repo.example.com"]} Nothing
       `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: [error] Unsupported class file major version 69; the proxy refused repo.example.com")
-    classify tooOld{phaseLog = "[error] Unsupported class file major version 69", phaseRefused = ["repo.example.com"]} Nothing
+    classify Offline tooOld{phaseLog = "[error] Unsupported class file major version 69", phaseRefused = ["repo.example.com"]} Nothing
       `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: [error] Unsupported class file major version 69; the proxy refused repo.example.com")
-    classify tooOld{phaseLog = "[ERROR] /w/src/src/main/java/App.java:[3,16] cannot access com.acme.Ledger\n  bad class file: /w/home/.m2/repository/com/acme/ledger/1.0/ledger-1.0.jar(com/acme/Ledger.class)\n    class file has wrong version 65.0, should be 61.0"} Nothing
+    classify Offline tooOld{phaseLog = "[ERROR] /w/src/src/main/java/App.java:[3,16] cannot access com.acme.Ledger\n  bad class file: /w/home/.m2/repository/com/acme/ledger/1.0/ledger-1.0.jar(com/acme/Ledger.class)\n    class file has wrong version 65.0, should be 61.0"} Nothing
       `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: class file has wrong version 65.0, should be 61.0")
 
   it "does not blame the delivery for a fetch that reached its time limit, lacked a tool or was killed for its memory, though a compiler rejected the code before that" $ do
     let compiled = (phase 1 "[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol"){phaseRefused = ["telemetry.example.com"]}
-    classify compiled{phaseExit = Nothing, phaseTimedOut = True} Nothing
+    classify Offline compiled{phaseExit = Nothing, phaseTimedOut = True} Nothing
       `shouldBe` (Unverified, "the fetch reached its time limit before it ended; the proxy refused telemetry.example.com")
-    classify compiled{phaseExit = Just 127} Nothing
+    classify Offline compiled{phaseExit = Just 127} Nothing
       `shouldBe` (Unverified, "the test environment's image does not have a tool the fetch needs; the proxy refused telemetry.example.com")
-    classify compiled{phaseExit = Just 137, phaseOomKilled = True} Nothing
+    classify Offline compiled{phaseExit = Just 137, phaseOomKilled = True} Nothing
       `shouldBe` (Unverified, "the fetch was stopped when it used all the memory one container has; the proxy refused telemetry.example.com")
 
   it "does not take a build tool's warning or a finding of Maven's checkstyle plugin for why a fetch failed" $ do
-    let fetched logText = classify (phase 1 logText) Nothing
+    let fetched logText = classify Offline (phase 1 logText) Nothing
         afterWarning warned failure = fetched (warned <> "\n" <> failure) `shouldBe` (Unverified, "the fetch failed, so its dependencies could not be fetched: " <> T.strip failure)
     afterWarning "w: file:///w/src/src/main/kotlin/App.kt:12:5 Variable 'x' is never used" "> Could not GET 'https://repo.maven.apache.org/maven2/a/b/1.0/b-1.0.pom'. Received status code 502 from server: Bad Gateway"
     afterWarning "[WARNING] /w/src/a/src/main/java/App.java:[12,5] unchecked cast" "[ERROR] Failed to execute goal on project b: Could not resolve dependencies for project com.acme:b:jar:1.0"
@@ -112,18 +115,18 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       `shouldBe` (Fail, "the delivered code did not compile: warnings/App.java:3: error: cannot find symbol")
 
   it "does not take an error of npm's own work for the delivered code's while it fetches, such as a dependency from git that does not compile" $ do
-    let fetched logText = fst (classify (phase 1 logText) Nothing)
+    let fetched logText = fst (classify Offline (phase 1 logText) Nothing)
     fetched "npm error code 2\nnpm error path /w/home/.npm/_cacache/tmp/git-cloneAbCdEf\nnpm error command failed\nnpm error command sh -c tsc\nnpm error src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'." `shouldBe` Unverified
     fetched "SyntaxError: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON\n    at JSON.parse (<anonymous>)" `shouldBe` Unverified
 
   it "passes a fetch that ended well although a host was refused on the way" $ do
     let fetched = (phase 0 ""){phaseRefused = ["telemetry.example.com"]}
-    fst (classify fetched Nothing) `shouldBe` Pass
+    fst (classify Offline fetched Nothing) `shouldBe` Pass
 
   it "passes a run whose tests passed" $ do
     let fetch = phase 0 "ok"
         test = phase 0 "test result: ok. 3 passed; 0 failed; 0 ignored"
-    classify fetch (Just test)
+    classify Offline fetch (Just test)
       `shouldBe` ( Pass
                  , "the project's own tests passed: 3 passed, 0 of them printed that they skipped their work"
                  )
@@ -131,18 +134,19 @@ spec = describe "Dfreview.Sandbox.Output" $ do
   it "fails a run whose tests failed, quoting the failure" $ do
     let fetch = phase 0 "ok"
         test = phase 1 "test result: FAILED. 2 passed; 1 failed; 0 ignored\nerrors: the delivery is wrong"
-    classify fetch (Just test)
+    classify Offline fetch (Just test)
       `shouldBe` (Fail, "the project's own tests failed: errors: the delivery is wrong")
 
   it "cannot verify a run that reached its time limit" $ do
     let fetch = phase 0 "ok"
         test = (phase 0 "still running"){phaseExit = Nothing, phaseTimedOut = True}
-    classify fetch (Just test) `shouldBe` (Unverified, "the run reached its time limit before it ended")
+    classify Offline fetch (Just test) `shouldBe` (Unverified, "the run reached its time limit before it ended")
 
   describe "a run that did not end cleanly" $ do
     let fetched = phase 0 "ok"
-        ended code logText = classify fetched (Just (phase code logText))
-        killed code logText = classify fetched (Just (phase code logText){phaseOomKilled = True})
+        endedOn network code logText = classify network fetched (Just (phase code logText))
+        ended = endedOn Offline
+        killed code logText = classify Offline fetched (Just (phase code logText){phaseOomKilled = True})
 
     it "fails when the delivered code does not compile" $ do
       ended 101 "   Compiling demo v0.1.0\nerror[E0425]: cannot find value `x` in this scope\nerror: could not compile `demo`"
@@ -182,14 +186,14 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       let failure = "error " <> T.replicate 192 "x"
       ended 2 "\ESC[96msrc/client.ts\ESC[0m:\ESC[93m12\ESC[0m:\ESC[93m5\ESC[0m - \ESC[91merror\ESC[0m\ESC[90m TS2322: \ESC[0mType 'string' is not assignable to type 'number'."
         `shouldBe` (Fail, "the delivered code did not compile: src/client.ts:12:5 - error TS2322: Type 'string' is not assignable to type 'number'.")
-      classify fetched{phaseExit = Just 1, phaseLog = "[\ESC[1;33mWARNING\ESC[m] /w/src/src/main/java/App.java:[12,5] unchecked cast\n[\ESC[1;31mERROR\ESC[m] Could not resolve dependencies for project com.acme:b:jar:1.0"} Nothing
+      classify Offline fetched{phaseExit = Just 1, phaseLog = "[\ESC[1;33mWARNING\ESC[m] /w/src/src/main/java/App.java:[12,5] unchecked cast\n[\ESC[1;31mERROR\ESC[m] Could not resolve dependencies for project com.acme:b:jar:1.0"} Nothing
         `shouldBe` (Unverified, "the fetch failed, so its dependencies could not be fetched: [ERROR] Could not resolve dependencies for project com.acme:b:jar:1.0")
       -- the cut at 200 characters would fall inside the code
       killed 1 (failure <> "\ESC[31m!\nTests:       1 failed, 1 total")
         `shouldBe` (Fail, "the project's own tests failed: " <> failure <> "!; docker killed a process of the run for its memory")
 
     it "does not blame the delivery when the log shows no cause" $
-      fst (ended 1 "connecting to localhost:5012\nconnection refused") `shouldBe` Unverified
+      fst (ended 1 "the job ended with status 1") `shouldBe` Unverified
 
     it "says that the build step failed when a Node build shows no cause, though the tests then passed" $
       ended 0 "Build failed: no space left on device\n[dfreview] build exited 1\n# pass 3\n# fail 0"
@@ -208,7 +212,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
 
     it "does not blame the delivery for a run that reached its time limit or lacked a tool, though a test had failed before that" $ do
       let counted = "test result: FAILED. 4 passed; 1 failed; 0 ignored"
-      classify fetched (Just fetched{phaseExit = Just 124, phaseTimedOut = True, phaseLog = counted})
+      classify Offline fetched (Just fetched{phaseExit = Just 124, phaseTimedOut = True, phaseLog = counted})
         `shouldBe` (Unverified, "the run reached its time limit before it ended")
       ended 127 counted
         `shouldBe` (Unverified, "the test environment's image does not have a tool the run needs")
@@ -222,6 +226,348 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       killed 101 "error: could not compile `demo` (lib)" `shouldBe` (Unverified, "the run was stopped when it used all the memory one container has")
       ended 137 "Killed" `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: Killed")
       ended 134 "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory" `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory")
+
+    it "names what a failed run needed when no failed test is counted, though no node where LocalNet serves it" $ do
+      ended 1 "connecting to localhost:5012\nconnection refused"
+        `shouldBe` (Unverified, "the run needs a running Canton node, which the test environment does not provide: connecting to localhost:5012")
+      ended 1 "connection refused\nwhile connecting to localhost:5012"
+        `shouldBe` (Unverified, "the run needs a running Canton node, which the test environment does not provide: while connecting to localhost:5012")
+      let nodes = ["127.0.0.1:" <> node <> port | node <- ["2", "3", "4"], port <- ["901", "902", "903", "961", "975"]]
+      forM_ (["canton/10.233.1.11:3975", "splice:5012", "nginx:2000", "nginx:3000", "nginx:4000", "127.0.0.1:5012", "127.0.0.1:5014", "::1:3975", "[::1]:3975"] <> nodes) $ \address ->
+        snd (endedOn Localnet 1 ("java.net.ConnectException: Connection refused: " <> address)) `shouldSatisfy` T.isPrefixOf "the run's command did not end cleanly, "
+
+    it "names what a failed Node build needed though the tests then passed, and passes a run that ended well whatever its log says it needed" $ do
+      let noFonts = "Error: getaddrinfo EAI_AGAIN fonts.example.org"
+          built exit = ended 0 (noFonts <> "\n[dfreview] build exited " <> exit <> "\n# pass 3\n# fail 0")
+      built "1" `shouldBe` (Unverified, "the run needs the network, which the test environment does not provide: " <> noFonts)
+      fst (built "0") `shouldBe` Pass
+
+    it "fails code that does not compile, though its source names what the test environment does not have" $
+      fst (ended 2 "src/client.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'.\n12     if (err.code === 'ENOTFOUND') {") `shouldBe` Fail
+
+    it "cannot verify cargo tests that each failed where a node did not answer, unless they ran on a LocalNet that serves it" $ do
+      let noScan =
+            T.unlines
+              [ "failures:"
+              , "---- registry_info stdout ----"
+              , "thread 'registry_info' panicked at tests/live.rs:51:9:"
+              , "error sending request for url (http://scan.localhost:4000/registry/metadata/v1/info)"
+              , "---- holdings stdout ----"
+              , "thread 'holdings' panicked at tests/live.rs:70:9:"
+              , "error sending request for url (http://scan.localhost:4000/registry/holdings/v1/list)"
+              , "failures:"
+              , "test result: FAILED. 1 passed; 2 failed; 0 ignored"
+              , "successes:"
+              , "---- rounds_amounts stdout ----"
+              , "rounded 3 amounts"
+              , "test result: ok. 1 passed; 0 failed; 0 ignored"
+              ]
+      ended 101 noScan
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: error sending request for url (http://scan.localhost:4000/registry/metadata/v1/info)")
+      fst (endedOn Localnet 101 noScan) `shouldBe` Fail
+      fst (endedOn Localnet 101 "failures:\n---- holdings stdout ----\nread 2 holdings from http://scan.localhost:4000\nno participant answered at localhost:6865: connection refused\nfailures:\ntest result: FAILED. 0 passed; 1 failed; 0 ignored") `shouldBe` Unverified
+
+    it "cannot verify go packages that each stopped when they found no Docker" $ do
+      let fatal = "{\"level\":\"fatal\",\"error\":\"dial unix /var/run/docker.sock: connect: no such file or directory\",\"message\":\"Could not ping docker\"}"
+          noDocker =
+            T.unlines
+              [ "ok  \texample.com/go-daml/pkg/codec\t0.012s"
+              , fatal
+              , "FAIL\texample.com/go-daml/pkg/service/admin\t0.039s"
+              , fatal
+              , "FAIL\texample.com/go-daml/pkg/service/topology\t0.041s"
+              , "FAIL"
+              ]
+      ended 1 noDocker `shouldBe` (Unverified, "the project's own tests need Docker, which the test environment does not provide: " <> fatal)
+
+    it "fails a go test that failed for a reason of its own, though its package printed a need" $ do
+      let logged =
+            T.unlines
+              [ "2026/12/17 10:00:00 Cannot connect to the Docker daemon at unix:///var/run/docker.sock, using the in-memory ledger"
+              , "--- FAIL: TestParse (0.00s)"
+              , "    parse_test.go:12: got 1, want 2"
+              , "2026/12/17 10:00:01 Cannot connect to the Docker daemon at unix:///var/run/docker.sock, nothing to stop"
+              , "FAIL"
+              , "FAIL\texample.com/go-daml/pkg/codec\t0.031s"
+              ]
+      fst (ended 1 logged) `shouldBe` Fail
+
+    it "fails a go test that failed for a reason of its own before or after a subtest that needed a node" $ do
+      let own = ["    ledger_test.go:31: got 2 parties, want 3"]
+          subtest = ["    --- FAIL: TestLedger/submit (0.00s)", "        ledger_test.go:20: dial tcp 127.0.0.1:3975: connect: connection refused"]
+          logged ls = T.unlines (["--- FAIL: TestLedger (0.01s)"] <> ls <> ["FAIL", "FAIL\texample.com/x/ledger\t0.014s"])
+      fst (ended 1 (logged (own <> subtest))) `shouldBe` Fail
+      fst (ended 1 (logged (subtest <> own))) `shouldBe` Fail
+
+    it "cannot verify a go test that failed only through a subtest that needed a node, nor one after it that needed it too, and fails one before it that printed nothing" $ do
+      let ledger =
+            [ "--- FAIL: TestLedger (0.01s)"
+            , "    --- FAIL: TestLedger/submit (0.00s)"
+            , "        ledger_test.go:20: dial tcp 127.0.0.1:3975: connect: connection refused"
+            , "--- FAIL: TestRounds (0.00s)"
+            , "    rounds_test.go:9: "
+            , "        \tError:      \tReceived unexpected error:"
+            , "        \t            \tdial tcp 127.0.0.1:3975: connect: connection refused"
+            , "FAIL"
+            , "FAIL\texample.com/x/ledger\t0.014s"
+            ]
+      fst (ended 1 (T.unlines ledger)) `shouldBe` Unverified
+      fst (ended 1 (T.unlines ("--- FAIL: TestParse (0.00s)" : ledger))) `shouldBe` Fail
+
+    it "cannot verify go test -v's tests that each printed that a LocalNet port refused them" $ do
+      let verbose =
+            T.unlines
+              [ "=== RUN   TestSubmit"
+              , "    ledger_test.go:20: dial tcp 127.0.0.1:3975: connect: connection refused"
+              , "--- FAIL: TestSubmit (0.00s)"
+              , "=== RUN   TestParties"
+              , "=== RUN   TestParties/list"
+              , "=== RUN   TestParties/list/all"
+              , "    ledger_test.go:41: dial tcp 127.0.0.1:3975: connect: connection refused"
+              , "--- FAIL: TestParties (0.00s)"
+              , "    --- FAIL: TestParties/list (0.00s)"
+              , "        --- FAIL: TestParties/list/all (0.00s)"
+              , "=== RUN   TestRounds"
+              , "--- PASS: TestRounds (0.00s)"
+              , "FAIL"
+              , "FAIL\texample.com/sdk/ledger\t0.014s"
+              ]
+      ended 1 verbose
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: ledger_test.go:20: dial tcp 127.0.0.1:3975: connect: connection refused")
+
+    it "fails a go test -v test that failed for a reason of its own, or that printed nothing, whatever a passing subtest or another goroutine while it was paused said" $ do
+      let own =
+            T.unlines
+              [ "=== RUN   TestParties"
+              , "=== RUN   TestParties/list"
+              , "    ledger_test.go:41: dial tcp 127.0.0.1:3975: connect: connection refused"
+              , "=== NAME  TestParties"
+              , "    ledger_test.go:52: got 2 parties, want 3"
+              , "--- FAIL: TestParties (0.01s)"
+              , "    --- FAIL: TestParties/list (0.00s)"
+              , "teardown: Cannot connect to the Docker daemon at unix:///var/run/docker.sock"
+              , "FAIL\texample.com/sdk/ledger\t0.014s"
+              ]
+          silent =
+            T.unlines
+              [ "=== RUN   TestParties"
+              , "=== PAUSE TestParties"
+              , "watcher: dial tcp 127.0.0.1:3975: connect: connection refused"
+              , "=== CONT  TestParties"
+              , "=== RUN   TestParties/probe"
+              , "    ledger_test.go:41: dial tcp 127.0.0.1:3975: connect: connection refused, so the stub answers"
+              , "--- FAIL: TestParties (0.01s)"
+              , "    --- PASS: TestParties/probe (0.00s)"
+              , "FAIL\texample.com/sdk/ledger\t0.014s"
+              ]
+      fst (ended 1 own) `shouldBe` Fail
+      fst (ended 1 silent) `shouldBe` Fail
+
+    it "cannot verify a workspace's vitest tests that each could not reach a LocalNet port, in vitest's colours" $ do
+      let failedTest name = "packages/ledger test: \ESC[31m\ESC[1m\ESC[7m FAIL \ESC[27m\ESC[22m\ESC[39m test/ledger.test.ts\ESC[2m > \ESC[22mledger\ESC[2m > \ESC[22m" <> name
+          workspace =
+            T.unlines
+              [ "packages/ledger test: \ESC[31m⎯⎯⎯⎯⎯⎯⎯\ESC[1m\ESC[7m Failed Tests 2 \ESC[27m\ESC[22m⎯⎯⎯⎯⎯⎯⎯\ESC[39m"
+              , failedTest "submits"
+              , "packages/codec test:  Test Files  1 passed (1)"
+              , failedTest "closes"
+              , "packages/ledger test: \ESC[31m\ESC[1mError\ESC[22m: connect ECONNREFUSED 127.0.0.1:3975\ESC[39m"
+              , "packages/codec test:       Tests  3 passed (3)"
+              , "packages/ledger test: \ESC[31m\ESC[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\ESC[22m\ESC[39m"
+              , "packages/ledger test:       Tests  2 failed | 1 passed (3)"
+              ]
+      ended 1 workspace
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: Error: connect ECONNREFUSED 127.0.0.1:3975")
+
+    it "cannot verify jest tests that each could not reach a LocalNet port, whatever jest warned of and a file's console printed" $ do
+      let jest =
+            T.unlines
+              [ "● Validation Warning:"
+              , "  Unknown option \"testTimeouts\" with value 10000 was found."
+              , "● Deprecation Warning:"
+              , "  Option \"testURL\" was replaced by passing the URL via \"testEnvironmentOptions.url\"."
+              , "FAIL test/ledger.test.ts"
+              , "  ● Console"
+              , "    console.warn"
+              , "      CANTON_TOKEN not set; the live ledger test returns early"
+              , "  ● ledger › submits"
+              , ""
+              , "    connect ECONNREFUSED 127.0.0.1:3975"
+              , ""
+              , "  ● Console › closes"
+              , ""
+              , "    connect ECONNREFUSED 127.0.0.1:3975"
+              , ""
+              , "Tests:       2 failed, 1 passed, 3 total"
+              ]
+      ended 1 jest
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: connect ECONNREFUSED 127.0.0.1:3975")
+
+    it "fails a mocha test that failed for a reason of its own beside jest tests that each lacked a node, though jest repeated their reports" $ do
+      let repeated =
+            T.unlines
+              [ "FAIL test/ledger.test.ts"
+              , "  ● ledger › submits"
+              , "    connect ECONNREFUSED 127.0.0.1:3975"
+              , "Summary of all failing tests"
+              , "FAIL test/ledger.test.ts"
+              , "  ● ledger › submits"
+              , "    connect ECONNREFUSED 127.0.0.1:3975"
+              , "Test Suites: 1 failed, 24 passed, 25 total"
+              , "Tests:       1 failed, 80 passed, 81 total"
+              , "  12 passing"
+              , "  1 failing"
+              , "  1) amount"
+              , "       rounds:"
+              , "     AssertionError: expected '1.0' to equal '1.0000000000'"
+              ]
+      fst (ended 1 repeated) `shouldBe` Fail
+
+    it "fails a test for its own check, though its name, its source or its stack trace holds the words of a need" $ do
+      let cargo =
+            [ "failures:"
+            , "---- canton::participant_unavailable stdout ----"
+            , "thread 'canton::participant_unavailable' (8123) panicked at src/canton.rs:40:9:"
+            , "assertion failed: tries == 2"
+            , "test result: FAILED. 4 passed; 1 failed; 0 ignored"
+            ]
+          go =
+            [ "--- FAIL: TestSubmit (0.00s)"
+            , "    --- FAIL: TestSubmit/participant-unavailable (0.00s)"
+            , "        unreachable_test.go:40: "
+            , "            \tError Trace:\t/w/src/participant/unreachable_test.go:40"
+            , "            \tError:      \tNot equal: "
+            , "            \t            \texpected: 2"
+            , "            \t            \tactual  : 3"
+            , "            \tTest:       \tTestSubmit/participant-unavailable"
+            , "FAIL\texample.com/x/client\t0.014s"
+            ]
+          pytest =
+            [ "=================================== FAILURES ==================================="
+            , "_____________________ test_submit[participant-unavailable] _____________________"
+            , "    server.refuse('connect ECONNREFUSED 127.0.0.1:3975')"
+            , ">       assert tries == 2  # the participant stays unavailable"
+            , "E       assert 3 == 2"
+            , "============================== 1 failed in 0.12s ==============================="
+            ]
+          vitest =
+            [ " FAIL  test/participant-unavailable.test.ts > client > gives up when the participant is unavailable"
+            , "AssertionError: expected 3 to be 2 // Object.is equality"
+            , " ❯ test/participant-unavailable.test.ts:9:17"
+            , "      8|   server.refuse('connect ECONNREFUSED 127.0.0.1:3975')"
+            , "      9|   expect(tries).toBe(2)"
+            , "      Tests  1 failed (1)"
+            ]
+          jest =
+            [ "  ● client › gives up when the participant is unavailable"
+            , "    expect(received).toBe(expected) // Object.is equality"
+            , "       8 |   server.refuse('connect ECONNREFUSED 127.0.0.1:3975')"
+            , "    >  9 |   expect(tries).toBe(2) // the participant stays unavailable"
+            , "      at Object.<anonymous> (test/participant-unavailable.test.ts:9:17)"
+            , "PASS test/participant/unavailable.test.ts"
+            , "Tests:       1 failed, 1 passed, 2 total"
+            ]
+      map (fst . ended 1 . T.unlines) [cargo, go, pytest, vitest, jest] `shouldBe` replicate 5 Fail
+
+    it "fails a vitest or jest test file that failed outside its tests for a reason of its own, beside a test that lacked a node, and cannot verify one that lacked a node too" $ do
+      let vitest =
+            T.unlines
+              [ " FAIL  test/codec.test.ts [ test/codec.test.ts ]"
+              , "ReferenceError: amount is not defined"
+              , "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯"
+              , " FAIL  test/ledger.test.ts > ledger > submits"
+              , "Error: connect ECONNREFUSED 127.0.0.1:3975"
+              , "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯"
+              , " Test Files  2 failed (2)"
+              , "      Tests  1 failed | 4 passed (5)"
+              ]
+          jest =
+            T.unlines
+              [ "FAIL test/codec.test.ts"
+              , "  ● Test suite failed to run"
+              , "    Cannot find module './amount' from 'test/codec.test.ts'"
+              , "FAIL test/participant/unavailable.test.ts"
+              , "  ● participant › comes back"
+              , "    connect ECONNREFUSED 127.0.0.1:3975"
+              , "Tests:       1 failed, 4 passed, 5 total"
+              ]
+      fst (ended 1 vitest) `shouldBe` Fail
+      fst (ended 1 jest) `shouldBe` Fail
+      fst (ended 1 (T.replace "ReferenceError: amount is not defined" "Error: connect ECONNREFUSED 127.0.0.1:3975" vitest)) `shouldBe` Unverified
+
+    it "cannot verify pytest tests that each could not reach a LocalNet port, though a long name left its line one underscore on each side" $ do
+      let refused = "E       aiohttp.client_exceptions.ClientConnectorError: Cannot connect to host localhost:3975 ssl:default [Connect call failed ('127.0.0.1', 3975)]"
+          live =
+            T.unlines
+              [ "==================================== ERRORS ===================================="
+              , "_________________________ ERROR at setup of test_rounds _________________________"
+              , refused
+              , "tests/test_live.py:5: ClientConnectorError"
+              , "=================================== FAILURES ==================================="
+              , "_________________________________ test_submit __________________________________"
+              , ">       await ledger.submit(command)"
+              , refused
+              , "tests/test_live.py:9: ClientConnectorError"
+              , "_ TestTransfer.test_closes[alice-app_provider_localnet-localparty-1-0.0000000001] _"
+              , ">       await ledger.close()"
+              , "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _"
+              , refused
+              , "tests/test_live.py:13: ClientConnectorError"
+              , "_________________________________ test_balance _________________________________"
+              , ">       assert balance is not None"
+              , "E       assert None is not None"
+              , "tests/test_live.py:17: AssertionError"
+              , "------------------------------ Captured log call -------------------------------"
+              , "WARNING  ledger:client.py:12 Cannot connect to host localhost:3975 ssl:default"
+              , "_________________________________ test_parties _________________________________"
+              , "  + Exception Group Traceback (most recent call last):"
+              , "    | aiohttp.client_exceptions.ClientConnectorError: Cannot connect to host localhost:3975 ssl:default"
+              , "==================================== PASSES ===================================="
+              , "_________________________________ test_amount __________________________________"
+              , "----------------------------- Captured stdout call -----------------------------"
+              , "parsed 3 amounts"
+              , "==================== 4 failed, 1 passed, 1 error in 0.12s ======================"
+              ]
+      ended 1 live
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: " <> refused)
+
+    let rejected = "src/client.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'."
+        lackedNode = "⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  test/ledger.test.ts > ledger > submits\nError: connect ECONNREFUSED 127.0.0.1:3975\n      Tests  1 failed | 4 passed (5)"
+
+    it "fails a Node build that does not compile, though the tests after it each lacked a node" $
+      ended 1 ("[dfreview] build exited 0\n" <> rejected <> "\n[dfreview] build exited 2\n" <> lackedNode)
+        `shouldBe` (Fail, "the delivered code did not compile: " <> rejected)
+
+    it "cannot verify tests that each lacked a node after a Node build that failed without a compiler's error, or that ended well in spite of one, and says when docker killed a process of the run" $ do
+      fst (ended 1 ("Error: getaddrinfo EAI_AGAIN fonts.example.org\n[dfreview] build exited 1\nstdout | test/config.test.ts > config > rejects a broken file\nSyntaxError: Unexpected end of JSON input\n" <> lackedNode)) `shouldBe` Unverified
+      fst (ended 1 (rejected <> "\n[dfreview] build exited 0\n" <> lackedNode)) `shouldBe` Unverified
+      killed 1 (rejected <> "\n[dfreview] build exited 0\n" <> lackedNode)
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: Error: connect ECONNREFUSED 127.0.0.1:3975; docker killed a process of the run for its memory")
+      killed 1 ("Killed\n[dfreview] build exited 137\n" <> lackedNode)
+        `shouldBe` (Unverified, "the run was stopped when it used all the memory one container has")
+
+    it "cannot verify the failed tests of two runners in one log when each lacked a node" $ do
+      let cargo = "failures:\n---- holdings stdout ----\nerror sending request for url (http://scan.localhost:4000/registry/holdings/v1/list)\nfailures:\ntest result: FAILED. 0 passed; 1 failed; 0 ignored\n"
+          jest = "FAIL test/ledger.test.ts\n  ● ledger › submits\n    connect ECONNREFUSED 127.0.0.1:3975\nTests:       1 failed, 1 total\n"
+      fst (ended 1 (cargo <> jest)) `shouldBe` Unverified
+
+    it "fails tests that a summary counts with no report of their own, whatever the log says they needed" $
+      fst (ended 1 "Cannot connect to the Docker daemon at unix:///var/run/docker.sock\nTests:       2 failed, 2 total") `shouldBe` Fail
+
+    -- Ten seconds is far above what reading these three logs takes, and far
+    -- below what reading a shared line again for each failed test takes.
+    it "reads once the lines that many failed tests share, so that a log takes a time that grows with its length" $ do
+      let shared = replicate 5000 "x" <> ["connect ECONNREFUSED 127.0.0.1:3975"]
+          vitest = T.unlines (replicate 5000 " FAIL  a.test.ts > t" <> shared <> ["      Tests  5000 failed (5000)"])
+          go = T.unlines ("=== RUN   T" : shared <> replicate 5000 "--- FAIL: T (0.00s)" <> ["FAIL\texample.com/x\t0.1s"])
+          nested = T.unlines ([T.replicate n " " <> "--- FAIL: T (0.00s)" | n <- [0 .. 3999]] <> [T.replicate 4000 " " <> "connect ECONNREFUSED 127.0.0.1:3975", "FAIL\texample.com/x\t0.1s"])
+      timeout 10_000_000 (evaluate (all ((== Unverified) . fst . ended 1) [vitest, go, nested])) `shouldReturn` Just True
+
+    it "cannot verify a test that LocalNet refused for want of credentials, or one whose assertion holds the refusal it met, and fails one that names a LocalNet port for a reason of its own" $ do
+      let failing failure = " FAIL  test/ledger.test.ts > ledger > submits\n" <> failure <> "\n      Tests  1 failed (1)"
+      fst (endedOn Localnet 1 (failing "Error: 401 Unauthorized at http://localhost:3975/v2/state/ledger-end")) `shouldBe` Unverified
+      fst (ended 1 (failing "AssertionError: expected Error: connect ECONNREFUSED 127.0.0.1:3975 to be null")) `shouldBe` Unverified
+      fst (ended 1 (failing "AssertionError: expected 'http://localhost:3975' to be 'http://localhost:2975'")) `shouldBe` Fail
 
   describe "a container docker did not start" $ do
     let refusal = "Unable to find image 'sha256:0123' locally\ndocker: Error response from daemon: pull access denied for sha256, repository does not exist.\nSee 'docker run --help'.\n"
