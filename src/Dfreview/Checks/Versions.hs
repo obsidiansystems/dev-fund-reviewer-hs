@@ -18,7 +18,6 @@ import Data.Char (isDigit)
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (find, sortOn)
 import Data.Maybe (listToMaybe, mapMaybe)
-import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), diffDays)
@@ -28,7 +27,7 @@ import Dfreview.Checks.Url (decodeSegment)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
 import Dfreview.Regex (Regex, allCaptures, captures, matches, regex, regexI)
-import Dfreview.Registry (Published (..), npmPage, versionHistory, versionPage)
+import Dfreview.Registry (Published (..), newestFirst, npmPage, versionHistory, versionPage)
 import Dfreview.Text (day, plural)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), reportNames)
 import Dfreview.Types.Claim (Ecosystem (..), ecosystemName)
@@ -244,7 +243,7 @@ promisedVerdict rules reportAt released package = \case
           (Nothing, Just today) -> noVersion <> ", and today the latest is " <> today
           (_, Nothing) -> noVersion
         noVersion = "npm had no version of it"
-    newest = fmap publishedVersion . listToMaybe . sortOn (Down . publishedAt)
+    newest = fmap publishedVersion . listToMaybe . newestFirst
 
 -- | Whether a version meets a promised one: the same major version, and
 -- the promised release or a later one in it, so that 2.0.3 and 2.1.0 meet

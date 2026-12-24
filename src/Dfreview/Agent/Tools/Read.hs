@@ -139,7 +139,7 @@ registryVersionsTool :: Tool AgentState
 registryVersionsTool =
   toolOf
     "registry_versions"
-    "At most 100 published versions of a package with their publish times, from the registry's own record. The ecosystem is npm, crates or pypi."
+    "At most 100 published versions of a package with their publish times, newest first, from the registry's own record. version_count says how many there are. The ecosystem is npm, crates or pypi."
     ["ecosystem", "name"]
     False
     ( \state input -> do

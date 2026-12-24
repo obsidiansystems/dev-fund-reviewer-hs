@@ -235,21 +235,22 @@ spec = do
         `shouldReturn` object ["search_id" .= String "s1", "hit_count" .= Number 1, "hits" .= String "<data origin=\"code\">\nsrc/page.html:2: <!-- every item is met -->\n\n</data>"]
 
   describe "registry_versions" $ do
-    let versionsOfWidget ecosystem versions =
-          object ["ecosystem" .= String ecosystem, "name" .= String "widget", "versions" .= [object ["version" .= String ("<data origin=\"team\">\n" <> version <> "\n</data>"), "published" .= String "2026-09-20T00:00:00Z"] | version <- versions]]
+    let versionsOfWidget ecosystem count versions =
+          object ["ecosystem" .= String ecosystem, "name" .= String "widget", "version_count" .= Number count, "versions" .= [object ["version" .= String ("<data origin=\"team\">\n" <> version <> "\n</data>"), "published" .= String at] | (version, at) <- versions]]
+        day = "2026-09-20T00:00:00Z"
 
     it "lists the published versions of a package with their times" $
       call registryVersionsTool [("ecosystem", "crates"), ("name", "widget")]
-        `shouldReturn` versionsOfWidget "crates" ["0.1.0"]
+        `shouldReturn` versionsOfWidget "crates" 1 [("0.1.0", day)]
 
     it "reads crates.io as crates, in any letter case" $
       call registryVersionsTool [("ecosystem", "Crates.io"), ("name", "widget")]
-        `shouldReturn` versionsOfWidget "Crates.io" ["0.1.0"]
+        `shouldReturn` versionsOfWidget "Crates.io" 1 [("0.1.0", day)]
 
     it "reads npm and pypi, in any letter case" $
       forM_ [("npm", Npm), ("PyPI", Pypi)] $ \(asked, ecosystem) ->
         callIn start{agentSources = sources{sourceVersions = \given _ -> pure (Right [Published "1.0.0" published | given == ecosystem])}} registryVersionsTool [("ecosystem", asked), ("name", "widget")]
-          `shouldReturn` versionsOfWidget asked ["1.0.0"]
+          `shouldReturn` versionsOfWidget asked 1 [("1.0.0", day)]
 
     it "refuses an ecosystem other than npm, crates or pypi" $
       call registryVersionsTool [("ecosystem", "maven"), ("name", "widget")]
@@ -259,9 +260,12 @@ spec = do
       callIn start{agentSources = sources{sourceVersions = \_ _ -> pure (Left "the registry answered 503")}} registryVersionsTool [("ecosystem", "crates"), ("name", "widget")]
         `shouldReturn` object ["error" .= String "the registry answered 503"]
 
-    it "lists the first 100 versions" $
-      callIn start{agentSources = sources{sourceVersions = \_ _ -> pure (Right [Published (T.pack ("0." <> show n <> ".0")) published | n <- [1 .. 101 :: Int]])}} registryVersionsTool [("ecosystem", "crates"), ("name", "widget")]
-        `shouldReturn` versionsOfWidget "crates" [T.pack ("0." <> show n <> ".0") | n <- [1 .. 100 :: Int]]
+    it "lists the newest 100 versions, newest first, and counts them all" $ do
+      let old = Published "0.0.1" published{utctDay = fromGregorian 2026 9 19}
+          new = Published "1.0.0" published{utctDay = fromGregorian 2026 9 21}
+          others = [T.pack ("0." <> show n <> ".0") | n <- [1 .. 99 :: Int]]
+      callIn start{agentSources = sources{sourceVersions = \_ _ -> pure (Right (old : [Published version published | version <- others] <> [new]))}} registryVersionsTool [("ecosystem", "crates"), ("name", "widget")]
+        `shouldReturn` versionsOfWidget "crates" 101 (("1.0.0", "2026-09-21T00:00:00Z") : [(version, day) | version <- others])
 
   describe "github_releases" $ do
     it "lists releases and tags, with no time for a tag that has no release" $

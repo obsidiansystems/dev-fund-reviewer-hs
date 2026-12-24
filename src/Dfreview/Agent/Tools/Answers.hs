@@ -24,7 +24,7 @@ import Data.Text qualified as T
 import Dfreview.Agent.Tools.Common (block, checksOrigin, teamText, textField, window)
 import Dfreview.Agent.Wire (failure, jsonText)
 import Dfreview.Markdown (visible)
-import Dfreview.Registry (Published (..))
+import Dfreview.Registry (Published (..), newestFirst)
 import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
@@ -97,8 +97,9 @@ searchAnswer ident hits =
   where
     hitRow hit = T.pack (hitPath hit) <> ":" <> T.pack (show (hitLine hit)) <> ": " <> hitText hit
 
--- | The versions a registry has, each in a data block as the team's word,
--- with their publish times.
+-- | The newest 100 versions of a package, newest first, with their publish
+-- times and the count of all its versions. Each version is in a data block,
+-- as the team's word.
 versionsAnswer :: Text -> Text -> Either Text [Published] -> Value
 versionsAnswer eco name history = case history of
   Left why -> failure why
@@ -106,8 +107,11 @@ versionsAnswer eco name history = case history of
     object
       [ "ecosystem" .= eco
       , "name" .= name
-      , "versions" .= [object ["version" .= block "team" (publishedVersion p), "published" .= publishedAt p] | p <- take 100 published]
+      , "version_count" .= length published
+      , "versions" .= map versionRow (take 100 (newestFirst published))
       ]
+  where
+    versionRow p = object ["version" .= block "team" (publishedVersion p), "published" .= publishedAt p]
 
 -- | The releases and tags GitHub lists, each tag in a data block as the
 -- team's word.
