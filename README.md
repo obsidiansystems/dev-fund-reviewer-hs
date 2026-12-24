@@ -18,7 +18,7 @@ This repository is a Haskell rewrite of FTP's TypeScript prototype. `docs/design
 
 ## Status
 
-This is a prototype. The code builds, the tests pass, and reviews have been run from start to finish on a single machine. The review workflow has also run in a test repository, with the model switched off and nothing posted, and a test host built and tested the delivered code. Nothing has been run in the Fund's repository or on Obsidian's test host.
+This is a prototype. The code builds, the tests pass, and reviews have been run from start to finish on a single machine, with the model switched off and on. Both workflows have also run in a test repository, with the model switched off. There the bot posted its comment and set the Status on a test board. In other runs there a test host built and tested the delivered code. Nothing has been run in the Fund's repository or on Obsidian's test host.
 
 ## Building
 

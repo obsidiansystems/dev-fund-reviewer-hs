@@ -4,7 +4,7 @@ Milestone 1 of the proposal says: "The Security SIG has reviewed the workflow." 
 
 FTP wrote the threat model of the prototype. This one follows its structure and its numbering of attack paths (T1 to T30), checked against the Haskell code. Where this version does less than the prototype did, the path says so.
 
-**Nothing here has run in the Fund's repository or on Obsidian's test host yet.** The GitHub App, its environments, the Fund's installation of the workflows and Obsidian's test host are not set up. In a test repository the review workflow has run in the mode `measure`, which skips the jobs that write, and a test host on a test machine has run its builds and tests in the sandbox, without a LocalNet. Where this page describes the rest, it describes what the code and templates do. `TODO.md` lists what is known to be missing.
+**Nothing here has run in the Fund's repository or on Obsidian's test host yet.** The GitHub App, its environments, the Fund's installation of the workflows and Obsidian's test host are not set up. In a test repository, with the model off, both workflows have run with a GitHub App and a board made for the test, and a test host on a test machine has run builds and tests in the sandbox. On a test machine there have also been dry runs with the model and with a LocalNet. Where this page describes the rest, it describes what the code and templates do. `TODO.md` lists what is known to be missing.
 
 ## In short
 
@@ -209,7 +209,7 @@ From the outside in:
 **T24. LocalNet runs under runc, and a run talks to it.**
 - Mitigation: one fresh LocalNet per review, at one pinned Splice version, from a compose tree checked against pinned SHA-256 sums, with images by digest. A run is never on LocalNet's own network. It joins the session's run network, which is internal and gives the host no address, and which only LocalNet's canton, splice and nginx containers join, at fixed addresses. Postgres and the web UIs are not on it. Before any code of a delivery runs there, a probe in a gVisor container on that network must show that the three services answer and that Postgres, the network's gateway, the host and the internet do not; a failed check means no run uses the LocalNet. The session also reads both networks' options back from Docker. A run's own variables can be given only values of `localnet.env`, by name, and LocalNet's tokens are made from its public development secret and protect nothing.
 - Where: `Sandbox.Localnet`, `Sandbox.Localnet.Tree`, `Sandbox.Localnet.Attach`, `Sandbox.Localnet.Provision`; `Sandbox.Templates.localnetExports`; `sandbox/localnet/`.
-- Left: **never run.** LocalNet's containers run under runc and parse what a run sends them, so a bug in Canton, Splice or nginx that a run can reach is a way from a team's code to the host's kernel without gVisor in between. Nothing limits what LocalNet's containers write into their own layers. The settings of LocalNet's own containers (no published port, the cgroup parent) come from the compose override and are not read back. See `TODO.md`.
+- Left: LocalNet's containers run under runc and parse what a run sends them, so a bug in Canton, Splice or nginx that a run can reach is a way from a team's code to the host's kernel without gVisor in between. Nothing limits what LocalNet's containers write into their own layers. The settings of LocalNet's own containers (no published port, the cgroup parent) come from the compose override and are not read back. See `TODO.md`.
 
 **T25. A run exhausts the host.**
 - Mitigation: per container, 4 CPUs, 8 GiB of memory, 4,096 processes, a 2 GiB `/tmp`, 15 minutes a step and a 50 MiB log, cut while it is written. Per session, 60 minutes or the review's deadline, whichever comes first, 240 minutes of CPU time over all its containers, 15 GiB of downloads, and a disk of its own. All runs together sit in one systemd slice with CPU, memory and task limits. Before each step the session reads its CPU time from the slice's `cpu.stat` and its downloads from the proxy's access log, and it starts no step once one of the limits is reached. A reaper removes whatever sessions past their deadline left behind.
@@ -293,7 +293,7 @@ The test host:
 18. `DFREVIEW_RUNTIME` names a gVisor runtime whose binary is gVisor's `runsc` (T21).
 19. The egress firewall, the slice and the reaper are installed (`dfreview-host check`) (T23, T25).
 20. Who can log in as root (T26), and where the signing key is kept (T27).
-21. The approved hosts (T22), and LocalNet's isolation on its first run: the probe's output in `localnet-probe.log` (T24).
+21. The approved hosts (T22), and LocalNet's isolation on its first run there: the probe's output in `localnet-probe.log` (T24).
 
 ## Versions under review
 
