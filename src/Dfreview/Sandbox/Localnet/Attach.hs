@@ -23,6 +23,7 @@ module Dfreview.Sandbox.Localnet.Attach
   , Attached (..)
   , attachLocalnet
   , runHosts
+  , loopbackNames
   , connectArgs
   , helperArgs
   , probeProblem
@@ -90,9 +91,13 @@ runHosts subnet = do
   pure
     ( [("canton", base <> ".11"), ("splice", base <> ".12"), ("nginx", base <> ".13")]
         <> [ (name <> ".localhost", "127.0.0.1")
-           | name <- ["wallet", "scan", "sv", "ans", "json-ledger-api", "grpc-ledger-api", "canton"]
+           | name <- loopbackNames
            ]
     )
+
+-- | The names of 'runHosts' on loopback, each without its @.localhost@.
+loopbackNames :: [Text]
+loopbackNames = ["wallet", "scan", "sv", "ans", "json-ledger-api", "grpc-ledger-api", "canton"]
 
 -- | The services that join the run network.
 runServices :: [Text]

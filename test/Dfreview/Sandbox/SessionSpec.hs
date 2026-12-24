@@ -214,6 +214,10 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
       started calls `shouldBe` ["ln-probe", "ln-provision", "a1-fetch", "a1-test", "a2-fetch", "a2-test"]
       leftOver calls `shouldBe` []
 
+    it "fails a test that failed at a name of the LocalNet it ran on, and cannot verify it with no network" $ \dir -> do
+      (records, _) <- session dir [container "-test" (answer 101 "failures:\n---- holdings stdout ----\nerror sending request for url (http://scan.localhost:4000/registry/holdings/v1/list)\nfailures:\ntest result: FAILED. 0 passed; 1 failed; 0 ignored")] runs
+      map recordStatus records `shouldBe` [Unverified, Fail]
+
     it "starts no LocalNet from a compose tree that differs from its pins, and runs the other runs" $ \dir -> do
       TIO.writeFile (treeDir (dir </> "bundle") "0.9.3" </> "compose.yaml") "services: {evil: {}}\n"
       (records, calls) <- session dir [] runs

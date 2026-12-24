@@ -92,6 +92,7 @@ oneRun open localnet run
   | otherwise = do
       let network = networkPlanOf open localnet run
           hasTest = not (T.null (plannedTest run))
+          reach = if T.null (networkTest network) then Offline else Localnet
       fetched <- onePhase open network run Fetch
       case fetched of
         Left why -> pure (notRun run why)
@@ -100,7 +101,7 @@ oneRun open localnet run
           case sequence tested of
             Left why -> pure (notRun run ("its dependencies were fetched, but " <> why))
             Right test -> do
-              let (status, detail) = classify fetch test
+              let (status, detail) = classify reach fetch test
                   name = plannedId run <> ".log"
                   bytes = combinedLog fetch test
                   final = fromMaybe fetch test
@@ -115,7 +116,7 @@ oneRun open localnet run
                   , recordDetail = detail
                   , recordExit = phaseExit final
                   , recordTimedOut = phaseTimedOut final
-                  , recordNetwork = if T.null (networkTest network) then Offline else Localnet
+                  , recordNetwork = reach
                   , recordTests = testCounts (phaseLog final)
                   , recordLog = Just LogFile{logName = name, logBytes = T.length bytes, logSha256 = sha256Hex (TE.encodeUtf8 bytes)}
                   }

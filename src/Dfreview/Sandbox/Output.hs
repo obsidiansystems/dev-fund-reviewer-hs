@@ -6,8 +6,10 @@
 -- delivered code itself is at fault: its tests failed, or it did not
 -- compile. A run is unverified when the test environment is at fault or
 -- the cause cannot be told: a download that failed, a time or a memory
--- limit, a tool or a toolchain version the image lacks. What the review
--- could not run is never held against the delivery.
+-- limit, a tool or a toolchain version the image lacks, or a node, Docker,
+-- a browser, credentials, the network or another service that the run or
+-- each of its failed tests needed ("Dfreview.Sandbox.Output.Needs"). What
+-- the review could not run is never held against the delivery.
 module Dfreview.Sandbox.Output
   ( PhaseOutcome (..)
   , failLine
@@ -20,13 +22,15 @@ module Dfreview.Sandbox.Output
 import Control.Applicative ((<|>))
 import Control.Monad (guard)
 import Data.Char (isSpace)
-import Data.List (find)
+import Data.List (dropWhileEnd, find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, captures, matches, regex, regexI)
 import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, testCounts)
+import Dfreview.Sandbox.Output.Needs (Need (..), logNeed, testsNeed)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
+import Dfreview.Types.Sandbox (Network)
 import Text.Read (readMaybe)
 
 -- | What one phase's container ended with.
@@ -156,12 +160,14 @@ buildFailed logText = maybe False (/= 0) (buildExit logText)
 -- | The status of one run, from its two phases, and one sentence that
 -- says why. The module's header states the rule.
 classify
-  :: PhaseOutcome
+  :: Network
+  -- ^ What the test phase could reach.
+  -> PhaseOutcome
   -- ^ The fetch phase.
   -> Maybe PhaseOutcome
   -- ^ The test phase, when the fetch got as far as one.
   -> (Status, Text)
-classify fetch test = case test of
+classify network fetch test = case test of
   Nothing
     -- phase 1 worked and the plan has no phase 2; a host refused along the
     -- way did not stop it
@@ -170,9 +176,11 @@ classify fetch test = case test of
     | otherwise -> fetchFailed fetch
   Just outcome
     | Just result <- timeOrTool "the run" outcome -> result
-    | failedTests > 0 -> (Fail, "the project's own tests failed: " <> failLine logText <> memoryKill)
+    | failedTests > 0 -> failed
     | cleanExit (phaseExit outcome) (phaseLog outcome) -> passed
     | Just result <- memoryOrCompiler "the run" compileError outcome -> result
+    | Just need <- logNeed network logText ->
+        (Unverified, "the run needs " <> notProvided need)
     | phaseExit outcome == Just 0 ->
         (Unverified, "the project's build step did not end cleanly, for a reason the log does not show: " <> failLine logText)
     | otherwise ->
@@ -181,6 +189,15 @@ classify fetch test = case test of
       logText = shownLog outcome
       counts = testCounts logText
       failedTests = maybe 0 testsFailed counts
+      failed = case testsNeed network failedTests logText of
+        Nothing ->
+          (Fail, "the project's own tests failed: " <> failLine logText <> memoryKill)
+        Just need
+          -- what stopped the build comes before what the tests that ran
+          -- after it lacked
+          | Just result <- buildStopped outcome -> result
+          | otherwise ->
+              (Unverified, "the project's own tests need " <> notProvided need <> memoryKill)
       memoryKill = if phaseOomKilled outcome then "; docker killed a process of the run for its memory" else ""
       passed = case counts of
         Just c ->
@@ -266,12 +283,28 @@ memoryOrCompiler phase compilerError outcome
   where
     logText = shownLog outcome
 
+-- | What stopped the project's build step, when it failed, as its own part
+-- of the log shows: the lines up to its exit code, without what the tests
+-- after it printed.
+buildStopped :: PhaseOutcome -> Maybe (Status, Text)
+buildStopped outcome = do
+  guard (buildFailed logText)
+  memoryOrCompiler "the run" compileError outcome{phaseLog = buildLog}
+  where
+    logText = phaseLog outcome
+    buildLog = T.unlines (dropWhileEnd (not . matches buildDoneLine) (linesOf logText))
+
 -- | A phase's log without the codes that colour it, as its tests are
 -- counted: a code hides a compiler's error or a tool's warning, and the cut
 -- of a quoted line could leave one without its end before the words that
 -- follow.
 shownLog :: PhaseOutcome -> Text
 shownLog = clean . phaseLog
+
+-- | The words for a need that the test environment does not meet, and the
+-- line that shows it.
+notProvided :: Need -> Text
+notProvided need = needWhat need <> ", which the test environment does not provide: " <> quoted (needLine need)
 
 -- | A line of a log as a run's reason quotes it: without the blanks around
 -- it, and at most its first 200 characters.
