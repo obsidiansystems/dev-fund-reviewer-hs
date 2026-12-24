@@ -11,11 +11,11 @@ import Data.Time (UTCTime (..))
 import Data.Time.Calendar (fromGregorian)
 import Dfreview.GitHub (Issue (..))
 import Dfreview.Grantees (CommitAuthor (..), grantOrganizations, granteeSet, resolveGrantees)
-import Dfreview.StandIn (Answers, Call (..), answering)
-import Dfreview.Types.Milestone (SpecSource (..))
+import Dfreview.StandIn (Answers, Call (..), answering, errorStarting, unreadable)
 import Dfreview.Types.Milestone qualified as M
 import Dfreview.Types.People (FundLists (..), Grant (..), ListsSource (..), People (..), Person (..), Role (..), noTagging)
 import Dfreview.Types.State (emptyState)
+import Dfreview.Types.TestMilestone (milestone, openProposal)
 import Test.Hspec
 
 -- | Two listed reviewers: one from Acme and Beta Labs, one from another
@@ -30,35 +30,6 @@ lists =
     }
   where
     reviewer login orgs = (login, Person{personLogin = login, personName = Nothing, personRoles = [Sig], personOrgs = orgs, personTeam = Nothing})
-
--- | A milestone of a proposal whose Organization field names Acme Labs.
-milestone :: M.Spec
-milestone =
-  M.Spec
-    { M.specSource = FromProposal
-    , M.specMilestone = Just "2"
-    , M.specCriteria = []
-    , M.specNotJudged = []
-    , M.specProposal = Nothing
-    , M.specChampionLines = []
-    , M.specOrganization = Just "Acme Labs"
-    , M.specNotes = []
-    }
-
--- | The proposal of a pull request that is not merged.
-openProposal :: M.Proposal
-openProposal =
-  M.Proposal
-    { M.proposalPr = 12
-    , M.proposalPath = "proposals/acme.md"
-    , M.proposalCommit = "abc123"
-    , M.proposalText = ""
-    , M.proposalAuthor = "alice-dev"
-    , M.proposalMergedAt = Nothing
-    , M.proposalSection = Nothing
-    , M.proposalParts = []
-    , M.proposalOutside = Nothing
-    }
 
 -- | The milestone's issue, opened by this login.
 issueBy :: Text -> Issue
@@ -111,12 +82,19 @@ spec = do
           organizations pr = grantOrganizations milestone{M.specProposal = Just openProposal, M.specOrganization = Nothing} lists{listsGrants = [entry pr]}
       map organizations [12, 13] `shouldBe` [["Acme"], []]
 
-  describe "resolveGrantees" $
+  describe "resolveGrantees" $ do
     it "makes the authors of a merged proposal's commits grantees, those on the second page of commits too, and nobody for a proposal not merged" $ do
       (gh, _) <- answering commitPages
       let grantees mergedAt = resolveGrantees gh lists (emptyState 7) milestone{M.specProposal = Just openProposal{M.proposalMergedAt = mergedAt}} (issueBy "grantee-one") []
       grantees (Just (UTCTime (fromGregorian 2026 9 1) 0)) `shouldReturn` ["alice-dev", "grantee-one", "grantee-two"]
       grantees Nothing `shouldReturn` []
+
+    it "fails when the commits of a merged proposal cannot be read" $ do
+      gh <- unreadable
+      let issue = issueBy "grantee-one"
+          merged = openProposal{M.proposalMergedAt = Just (issueCreatedAt issue)}
+      resolveGrantees gh lists (emptyState 7) milestone{M.specProposal = Just merged} issue []
+        `shouldThrow` errorStarting "the commits of the proposal PR could not be read"
   where
     -- A page of GitHub's list of a pull request's commits, each commit cut to
     -- its sha and the account GitHub links to its author.

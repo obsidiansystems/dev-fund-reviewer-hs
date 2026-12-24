@@ -14,7 +14,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
-import Dfreview.GitHub (Comment (..), GitHub (..), Issue (..), ghGet, isBotLogin)
+import Dfreview.GitHub (Comment (..), GitHub (..), Issue (..), failRead, ghGetAll, isBotLogin)
 import Dfreview.People (isReviewerFrom)
 import Dfreview.People.Org (splitOrgs)
 import Dfreview.Types.Milestone (Proposal (..), Spec (..))
@@ -38,28 +38,13 @@ resolveGrantees gh lists state spec issue comments =
   where
     granteesWith merged = granteeSet state lists (grantOrganizations spec lists) merged issue comments
 
--- | The authors of a proposal PR's commits, at most three pages of 100.
+-- | The authors of a proposal PR's commits. GitHub lists at most 250 commits
+-- of a pull request, so three pages are all of them. Fails when they cannot
+-- be read, since a grantee left out would be refused.
 commitAuthors :: GitHub -> Int -> IO [Text]
-commitAuthors gh pr = mapMaybe commitAuthorLogin <$> go (1 :: Int) []
-  where
-    go page acc
-      | page > 3 = pure (concat acc)
-      | otherwise = do
-          answer <-
-            ghGet
-              gh
-              ( "repos/"
-                  <> fundRepo
-                  <> "/pulls/"
-                  <> T.pack (show pr)
-                  <> "/commits?per_page=100&page="
-                  <> T.pack (show page)
-              )
-          case answer of
-            Right page1
-              | length page1 == 100 -> go (page + 1) (page1 : acc)
-              | otherwise -> pure (concat (page1 : acc))
-            Left _ -> pure (concat acc)
+commitAuthors gh pr = do
+  answer <- ghGetAll gh 3 ("repos/" <> fundRepo <> "/pulls/" <> T.pack (show pr) <> "/commits")
+  mapMaybe commitAuthorLogin <$> either (failRead "the commits of the proposal PR") pure answer
 
 -- | The author of a commit, as GitHub lists the commits of a pull request:
 -- the login of the author's account, or nothing when the commit's e-mail

@@ -1,10 +1,12 @@
 module Dfreview.AsOfSpec (spec) where
 
+import Data.Aeson (Value, object, (.=))
 import Data.Maybe (isJust)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.AsOf (IssueEdits (..), Rename (..), Revision (..), bodyAt, bodyEditedAt, lastEditAt, revisionAt, splitAtCutoff, titleAt)
+import Dfreview.AsOf (IssueEdits (..), Rename (..), Revision (..), bodyAt, bodyEditedAt, issueAsOf, lastEditAt, revisionAt, splitAtCutoff, titleAt)
 import Dfreview.GitHub (Comment (..), Issue (..))
+import Dfreview.StandIn (answering, errorStarting, unreadable)
 import Test.Hspec
 
 -- | A test time on a fixed day.
@@ -96,9 +98,21 @@ spec = describe "Dfreview.AsOf" $ do
 
   describe "bodyEditedAt" $
     it "takes the issue's last change, cut at the cutoff, when GitHub's record of the edits cannot be read" $ do
-      let unreadable = error "no GitHub in this example"
-      bodyEditedAt unreadable Nothing issue `shouldReturn` Just (at 9 10)
-      bodyEditedAt unreadable (Just (at 5 12)) issue `shouldReturn` Just (at 5 12)
+      gh <- unreadable
+      bodyEditedAt gh Nothing issue `shouldReturn` Just (at 9 10)
+      bodyEditedAt gh (Just (at 5 12)) issue `shouldReturn` Just (at 5 12)
+
+  describe "issueAsOf" $ do
+    it "gives the title and the body the issue had at the cutoff, and the issue as it is without one" $ do
+      (gh, _) <- answering (const (200, history))
+      issueAsOf gh (Just (at 5 12)) issue `shouldReturn` (issue{issueTitle = "Milestone 1", issueBody = "As opened."}, [])
+      issueAsOf gh Nothing issue `shouldReturn` (issue, [])
+    it "fails for an issue opened after the cutoff" $ do
+      gh <- unreadable
+      issueAsOf gh (Just (at 3 12)) issue `shouldThrow` errorStarting "issue #1 was opened after the cutoff"
+    it "fails when the issue's edit history cannot be read" $ do
+      gh <- unreadable
+      issueAsOf gh (Just (at 5 12)) issue `shouldThrow` errorStarting "the edits of issue #1 could not be read"
 
 -- | An issue that was never edited or renamed.
 edits :: IssueEdits
@@ -110,6 +124,19 @@ edits =
     , editsRenames = []
     , editsMoreRenames = False
     }
+
+-- | What GitHub answers about the edits of an issue whose body and title
+-- were changed on the seventh.
+history :: Value
+history = object ["data" .= object ["repository" .= object ["issue" .= changed]]]
+  where
+    changed =
+      object
+        [ "lastEditedAt" .= at 7 10
+        , "userContentEdits" .= page [object ["editedAt" .= at 4 10, "diff" .= ("As opened." :: T.Text)]]
+        , "timelineItems" .= page [object ["createdAt" .= at 7 10, "previousTitle" .= ("Milestone 1" :: T.Text)]]
+        ]
+    page nodes = object ["pageInfo" .= object ["hasNextPage" .= False], "nodes" .= (nodes :: [Value])]
 
 -- | An issue opened on the fourth and last changed on the ninth.
 issue :: Issue

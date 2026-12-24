@@ -6,10 +6,13 @@ module Dfreview.StandIn
   , Answers
   , answering
   , answeringAfter
+  , unreadable
+  , errorStarting
   , asking
   , webReader
   , recorded
   , issueAnswers
+  , pullAnswers
   , withList
   , withReviewers
   , milestoneIssue
@@ -21,6 +24,7 @@ module Dfreview.StandIn
   , commentAddress
   ) where
 
+import Control.Exception (IOException)
 import Data.Aeson (Value (..), decodeStrict', eitherDecode, encode, object, toJSON, (.=))
 import Data.Aeson.Types (Pair)
 import Data.ByteString (ByteString)
@@ -28,6 +32,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef)
+import Data.List (isPrefixOf)
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -39,6 +44,7 @@ import Dfreview.State (withState)
 import Dfreview.Types.State (BotState (..))
 import Network.HTTP.Client (Manager, defaultManagerSettings, managerSetProxy, newManager, noProxy)
 import Network.HTTP.Client.Internal (Connection, ManagerSettings (..), makeConnection)
+import System.IO.Error (ioeGetErrorString)
 
 -- | One request a test's GitHub was sent.
 data Call = Call
@@ -136,6 +142,15 @@ reply (status, value) =
       String address | status >= 300, status < 400 -> "Location: " <> TE.encodeUtf8 address <> "\r\n"
       _ -> ""
 
+-- | A GitHub that answers every request with an error.
+unreadable :: IO GitHub
+unreadable = fst <$> answering (const (500, Null))
+
+-- | Whether the message of an error starts with these words, for an example
+-- of a function that stops at a failed read.
+errorStarting :: String -> IOException -> Bool
+errorStarting start problem = start `isPrefixOf` ioeGetErrorString problem
+
 -- | What GitHub answers about an open milestone issue with this body: the
 -- issue, these comments, a hundred on the first page of their list and the
 -- others on the second, and a 404 to every other request.
@@ -145,6 +160,20 @@ issueAnswers time number body comments call = case T.stripPrefix (issuesPath <> 
   Just "/comments?per_page=100&page=1" -> (200, toJSON (take 100 comments))
   Just "/comments?per_page=100&page=2" -> (200, toJSON (drop 100 comments))
   _ -> (404, Null)
+
+-- | What GitHub answers about an open pull request of the Fund's repository
+-- with these labels and these assignees, and a 404 to every other request.
+pullAnswers :: Int -> [Text] -> [Text] -> Answers
+pullAnswers number labels assignees call
+  | callPath call == "/repos/canton-foundation/canton-dev-fund/pulls/" <> T.pack (show number) = (200, pull)
+  | otherwise = (404, Null)
+  where
+    pull =
+      proposalPull
+        number
+        [ "labels" .= [object ["name" .= label] | label <- labels]
+        , "assignees" .= [object ["login" .= login] | login <- assignees]
+        ]
 
 -- | What GitHub answers when a read of the Fund's list of this name, such as
 -- reviewers, gets this answer, and every other request the given one.

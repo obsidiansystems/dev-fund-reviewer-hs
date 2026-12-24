@@ -4,9 +4,10 @@ module Dfreview.ChampionSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Dfreview.Champion
-import Dfreview.Types.Milestone (SpecSource (..))
+import Dfreview.StandIn (answering, errorStarting, pullAnswers, unreadable)
 import Dfreview.Types.Milestone qualified as M
 import Dfreview.Types.People
+import Dfreview.Types.TestMilestone (milestone, openProposal)
 import Test.Hspec
 
 -- | Two listed reviewers: a committee member whose name the line may use,
@@ -93,15 +94,19 @@ spec = do
     it "never takes a bot or someone with no role for its champion" $ do
       assigneeChampions people [] "alice-dev" ["a-bot[bot]"] `shouldBe` []
       assigneeChampions people [] "alice-dev" ["dave-other"] `shouldBe` []
+
+  describe "findChampions" $ do
+    it "takes the proposal PR's assignees who are committee or foundation when the proposal names no champion" $ do
+      (gh, _) <- answering (pullAnswers 12 [] ["alice-dev", "bob-foundation", "dave-other"])
+      findChampions gh people [] emptyMilestone{M.specProposal = Just openProposal} `shouldReturn` ["bob-foundation"]
+
+    it "reads no assignees when the proposal names its champion" $ do
+      gh <- unreadable
+      findChampions gh people [] emptyMilestone{M.specChampionLines = ["@alice-dev"], M.specProposal = Just openProposal} `shouldReturn` ["alice-dev"]
+
+    it "fails when the assignees of the proposal PR cannot be read" $ do
+      gh <- unreadable
+      findChampions gh people [] emptyMilestone{M.specProposal = Just openProposal}
+        `shouldThrow` errorStarting "the assignees of the proposal PR could not be read"
   where
-    emptyMilestone =
-      M.Spec
-        { M.specSource = FromProposal
-        , M.specMilestone = Nothing
-        , M.specCriteria = []
-        , M.specNotJudged = []
-        , M.specProposal = Nothing
-        , M.specChampionLines = []
-        , M.specOrganization = Nothing
-        , M.specNotes = []
-        }
+    emptyMilestone = milestone{M.specMilestone = Nothing, M.specOrganization = Nothing}

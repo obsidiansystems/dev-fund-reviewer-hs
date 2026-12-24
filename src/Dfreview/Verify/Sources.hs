@@ -29,10 +29,9 @@ import Data.Maybe (isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime)
 import Dfreview.Config (ThirdParties)
-import Dfreview.GitHub (GhError (..), GitHub, describeError, ghGet, ghGetAll)
+import Dfreview.GitHub (GhError (..), GitHub, describeError, ghGet, ghGetAll, logUnread)
 import Dfreview.Http (Http, Response (..), httpGet)
 import Dfreview.Json (sha256Hex)
 import Dfreview.Page (pageText)
@@ -45,7 +44,6 @@ import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..))
 import Dfreview.Workspace (Hit, openWorkspace, workspaceFiles, workspaceRead, workspaceSearch)
 import System.Environment (lookupEnv)
 import System.FilePath (takeFileName, (</>))
-import System.IO (stderr)
 
 -- | A release or a tag of a repository, as GitHub lists it.
 data Release = Release
@@ -184,8 +182,7 @@ gitHubAnswer gh path = do
   case answer of
     Left err
       | err /= GhNotFound ->
-          TIO.hPutStrLn stderr $
-            "dfreview: GitHub's answer to " <> path <> " could not be read, so a claim that needs it is only stated: " <> describeError err
+          logUnread ("GitHub's answer to " <> path) "a claim that needs it is only stated" err
     _ -> pure ()
   pure (first describeError answer)
 
