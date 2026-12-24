@@ -138,6 +138,11 @@ spec = do
     it "blanks a comment that holds a NUL character, which Markdown replaces, and not the code span before it" $
       visible "Write `<!--` first. <!-- a\0b --> Tests pass.\n" `shouldBe` "Write `<!--` first.  Tests pass.\n"
 
+  describe "markdownPath" $
+    it "knows a file by each extension GitHub renders as Markdown, in any letter case, and no other file" $ do
+      filter (not . markdownPath) ["README.md", "README.MD", "docs/guide.markdown", "docs/guide.mdown", "docs/guide.mdwn", "docs/guide.mkd", "docs/guide.mkdn", "docs/page.mdx", "src/app.litcoffee"] `shouldBe` []
+      filter markdownPath ["src/main.rs", "docs/notes.txt", "docs/guide.rst", "public/page.html"] `shouldBe` []
+
   describe "ownText" $
     it "drops quoted lines and keeps the line count" $ do
       let text = "keep\n> quoted\n\n> more\nlast\n"

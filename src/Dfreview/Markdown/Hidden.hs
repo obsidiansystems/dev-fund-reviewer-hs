@@ -4,12 +4,16 @@
 -- its line, never with the words it hides. The model is shown 'visible':
 -- the same text with each CRLF made LF, those spans blanked and the line
 -- numbers kept. Code and logs, where GitHub shows an HTML comment, go
--- through 'shownChars' only.
+-- through 'shownChars' only. 'shownFile' picks one of the two by the path
+-- of a file.
 module Dfreview.Markdown.Hidden
   ( Hidden (..)
   , hidden
   , visible
   , shownChars
+  , shownFile
+  , renderedPath
+  , markdownPath
   ) where
 
 import CMarkGFM (NodeType (..))
@@ -58,6 +62,36 @@ isHiddenChar = isJust . invisibleWhat
 -- show them in another order than the checks read them.
 shownChars :: Text -> Text
 shownChars = T.filter (not . isHiddenChar)
+
+-- | A file of a repository, by its path, as GitHub shows it: a Markdown file
+-- without its hidden text, and any other file with its HTML comments, which
+-- GitHub shows in code, but without the characters a reader does not see.
+shownFile :: Text -> Text -> Text
+shownFile path = if markdownPath path then visible else shownChars
+
+-- | Whether a path names a file that GitHub renders as a page.
+renderedPath :: Text -> Bool
+renderedPath = endsIn renderedEndings
+
+-- | The endings, in lower case, of the files GitHub renders as a page, as
+-- its github/markup lists them: Markdown first, then the other formats.
+renderedEndings :: [Text]
+renderedEndings =
+  markdownEndings
+    <> [".rst", ".adoc", ".asciidoc", ".asc", ".org", ".textile", ".rdoc", ".creole", ".mediawiki", ".wiki", ".pod"]
+
+-- | The endings of the files GitHub renders as Markdown.
+markdownEndings :: [Text]
+markdownEndings = [".md", ".markdown", ".mdown", ".mdwn", ".mkd", ".mkdn", ".mdx", ".litcoffee"]
+
+-- | Whether a path names a file that GitHub renders as Markdown, which it
+-- shows without its HTML comments.
+markdownPath :: Text -> Bool
+markdownPath = endsIn markdownEndings
+
+-- | Whether a path ends in one of these, in any letter case.
+endsIn :: [Text] -> Text -> Bool
+endsIn endings path = any (`T.isSuffixOf` T.toLower path) endings
 
 invisibleWhat :: Char -> Maybe Text
 invisibleWhat c

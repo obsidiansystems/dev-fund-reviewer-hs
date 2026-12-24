@@ -18,7 +18,6 @@ module Dfreview.Verify.Claims.Common
   , standingAt
   , runStarted
   , buildCommand
-  , markdownPath
   , wholeWordHits
   , quoteSpan
   , jsonPointer
@@ -36,6 +35,7 @@ import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector qualified as V
+import Dfreview.Markdown (renderedPath)
 import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Text (lineRange)
 import Dfreview.Types.Claim (ClaimInput, Standing (..), Trust (..), VerifiedClaim (..), claimIdOf)
@@ -76,29 +76,9 @@ blobUrl repo sha path range =
     <> encoded
     <> maybe "" (\(from, to) -> plainView <> "#" <> linesAnchor from to) range
   where
-    plainView = if endsIn renderedEndings path then "?plain=1" else ""
+    plainView = if renderedPath path then "?plain=1" else ""
     encoded = T.intercalate "/" (map encodePart (T.splitOn "/" path))
     encodePart part = T.replace "#" "%23" (T.replace "?" "%3F" (T.replace " " "%20" part))
-
--- | The endings, in lower case, of the files GitHub renders as a page, as
--- its github/markup lists them: Markdown first, then the other formats.
-renderedEndings :: [Text]
-renderedEndings =
-  markdownEndings
-    <> [".rst", ".adoc", ".asciidoc", ".asc", ".org", ".textile", ".rdoc", ".creole", ".mediawiki", ".wiki", ".pod"]
-
--- | The endings of the files GitHub renders as Markdown.
-markdownEndings :: [Text]
-markdownEndings = [".md", ".markdown", ".mdown", ".mdwn", ".mkd", ".mkdn", ".mdx", ".litcoffee"]
-
--- | Whether a path names a file that GitHub renders as Markdown, which it
--- shows without its HTML comments.
-markdownPath :: Text -> Bool
-markdownPath = endsIn markdownEndings
-
--- | Whether a path ends in one of these, in any letter case.
-endsIn :: [Text] -> Text -> Bool
-endsIn endings path = any (`T.isSuffixOf` T.toLower path) endings
 
 -- | GitHub's page of a folder at a commit.
 treeUrl :: Text -> Text -> Text

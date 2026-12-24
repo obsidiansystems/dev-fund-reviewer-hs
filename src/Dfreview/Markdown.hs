@@ -31,6 +31,9 @@ module Dfreview.Markdown
   , hidden
   , visible
   , shownChars
+  , shownFile
+  , renderedPath
+  , markdownPath
   , fields
   , mentions
   ) where
@@ -54,7 +57,7 @@ import Dfreview.Markdown.Blocks
   , tableRowLines
   , tablesIn
   )
-import Dfreview.Markdown.Hidden (Hidden (..), hidden, shownChars, visible)
+import Dfreview.Markdown.Hidden (Hidden (..), hidden, markdownPath, renderedPath, shownChars, shownFile, visible)
 import Dfreview.Markdown.Node (Node, childrenOf, everyNode, inlineText, lineOf, parse, typeOf)
 import Dfreview.Regex (Regex, allCaptures, regex)
 import Dfreview.Text (lineRange)

@@ -30,10 +30,9 @@ import Dfreview.Agent.State (AgentState (..))
 import Dfreview.Agent.Tools.Answers (checksAnswer, ecosystemOf, filesAnswer, milestoneAnswer, pageAnswer, releasesAnswer, reportAnswer, runLogAnswer, scanAnswerOf, searchAnswer, unreadRepository, versionsAnswer)
 import Dfreview.Agent.Tools.Common (block, textField, toolOf, window)
 import Dfreview.Agent.Wire (failure)
-import Dfreview.Markdown (visible, withoutEndMarks)
+import Dfreview.Markdown (shownFile, visible, withoutEndMarks)
 import Dfreview.Regex (allMatches, captures, regex)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
-import Dfreview.Verify.Claims.Common (markdownPath)
 import Dfreview.Verify.Sources (Facts (..), fundThread, sourceFile, sourceFiles, sourcePage, sourceReleases, sourceScan, sourceSearch, sourceVersions)
 import Text.Read (readMaybe)
 
@@ -96,9 +95,7 @@ listFilesTool =
     (\state input -> pure (state, filesAnswer (agentSources state) (textField input "repo") (textField input "prefix")))
 
 -- | Numbered lines of a file at the delivered commit, as GitHub shows the
--- file: a Markdown file without its hidden text, which is taken out before
--- the lines are numbered, and any other file with its HTML comments, which
--- GitHub shows in code, but without the characters a reader does not see.
+-- file ('shownFile').
 readFileTool :: Tool AgentState
 readFileTool =
   toolOf
@@ -112,7 +109,7 @@ readFileTool =
         content <- sourceFile (agentSources state) repo (T.unpack path)
         pure $ (,) state $ case content of
           Nothing -> failure ("could not read " <> path <> " of " <> repo)
-          Just text -> case window input (if markdownPath path then visible text else text) of
+          Just text -> case window input (shownFile path text) of
             Left why -> failure why
             Right shown -> object ["repo" .= repo, "path" .= path, "lines" .= block "code" shown]
     )
