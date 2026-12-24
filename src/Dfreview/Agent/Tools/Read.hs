@@ -33,6 +33,7 @@ import Dfreview.Agent.Wire (failure)
 import Dfreview.Markdown (shownFile, visible, withoutEndMarks)
 import Dfreview.Regex (allMatches, captures, regex)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
+import Dfreview.Verify.Claims.Common (treePath)
 import Dfreview.Verify.Sources (Facts (..), fundThread, sourceFile, sourceFiles, sourcePage, sourceReleases, sourceScan, sourceSearch, sourceVersions)
 import Dfreview.Workspace (searchCap)
 import Text.Read (readMaybe)
@@ -105,12 +106,14 @@ readFileTool =
     ["repo", "path", "start_line", "end_line"]
     False
     ( \state input -> do
-        let repo = textField input "repo"
+        let sources = agentSources state
+            repo = textField input "repo"
             path = textField input "path"
-        content <- sourceFile (agentSources state) repo (T.unpack path)
+            own = treePath sources repo (T.unpack path)
+        content <- sourceFile sources repo own
         pure $ (,) state $ case content of
           Nothing -> failure ("could not read " <> path <> " of " <> repo)
-          Just text -> case window input (shownFile path text) of
+          Just text -> case window input (shownFile (T.pack own) text) of
             Left why -> failure why
             Right shown -> object ["repo" .= repo, "path" .= path, "lines" .= block "code" shown]
     )

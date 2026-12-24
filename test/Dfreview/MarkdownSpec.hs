@@ -137,6 +137,11 @@ spec = do
       visible "Write `<!--` first. <!-- a | b \\| c --> Tests pass.\n| A | B |\n|---|---|\n" `shouldBe` "Write `<!--` first.  Tests pass.\n| A | B |\n|---|---|\n"
     it "blanks a comment that holds a NUL character, which Markdown replaces, and not the code span before it" $
       visible "Write `<!--` first. <!-- a\0b --> Tests pass.\n" `shouldBe` "Write `<!--` first.  Tests pass.\n"
+    it "leaves out every character that shows nothing, also one that is not reported, and keeps blanks, line separators and accents" $ do
+      visible "app\x1F\x7F\x80\x9F\x034F\x115F\x1160\x17B4\x17B5\x180B\x180F\x2065\x206A\x3164\xFE00\xFE0F\xFFA0\xFFF0\xFFF8\xFFF9\xE0080\xE0FFFrove\n" `shouldBe` "approve\n"
+      let kept = "Cafe\x0301\tis\xA0open.\x2028It has\x2029tables.\n"
+      visible kept `shouldBe` kept
+      hidden "Ready \x2764\xFE0F\n" `shouldBe` []
 
   describe "markdownPath" $
     it "knows a file by each extension GitHub renders as Markdown, in any letter case, and no other file" $ do

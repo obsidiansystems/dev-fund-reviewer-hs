@@ -7,10 +7,11 @@ module Dfreview.Verify.Claims.CommonSpec (spec) where
 import Data.Aeson (Value (..), object, (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Agent.Canned (noSources)
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), Spec (..), SpecSource (..), Target (..))
-import Dfreview.Verify.Claims.Common (blobUrl, buildCommand, jsonPointer, lineSlice, normalizePath, quoteSpan, quoteText, targetOf, wholeWordHits)
-import Dfreview.Verify.Sources (Facts (..))
+import Dfreview.Verify.Claims.Common (blobUrl, buildCommand, jsonPointer, lineSlice, normalizePath, ownPath, quoteSpan, quoteText, targetOf, treePath, wholeWordHits)
+import Dfreview.Verify.Sources (Facts (..), Sources (..))
 import Dfreview.Workspace (Hit (..))
 import Test.Hspec hiding (Spec)
 import Test.Hspec qualified as H
@@ -128,6 +129,18 @@ spec = do
       normalizePath "../README.md" `shouldBe` Nothing
       normalizePath "docs/../../README.md" `shouldBe` Nothing
       normalizePath "/README.md" `shouldBe` Nothing
+
+  describe "ownPath" $
+    it "finds a file or folder by its path as a reader sees it, the one of that very path first" $ do
+      let files = ["docs/\x2699\xFE0F.md", "docs/\x2699.md", "src/a\x200B/main.rs"]
+      map (ownPath files) ["docs/\x2699.md", "src/a", "src/a/main.rs", "src/b"]
+        `shouldBe` [Just "docs/\x2699.md", Just "src/a\x200B", Just "src/a\x200B/main.rs", Nothing]
+
+  describe "treePath" $
+    it "keeps a path that nothing in the tree looks like, and any path when the code was not read" $ do
+      let tree = noSources{sourceFiles = const (Just ["src/a\x200B/main.rs"])}
+      map (treePath tree "acme/widget") ["src/a/main.rs", "src/b.rs"] `shouldBe` ["src/a\x200B/main.rs", "src/b.rs"]
+      treePath noSources "acme/widget" "src/b.rs" `shouldBe` "src/b.rs"
 
 -- A review whose only delivered repository is acme/widget.
 facts :: Facts

@@ -7,8 +7,7 @@ module Dfreview.Verify.Claims.Repo
   , verifyName
   ) where
 
-import Data.List (isPrefixOf)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown (shownChars)
@@ -23,7 +22,8 @@ verifyText :: Sources -> Facts -> ClaimInput -> Text -> FilePath -> Int -> Int -
 verifyText sources facts input repo path from to = case targetOf facts repo of
   Nothing -> pure (Left (repo <> " is not a delivered repository in this review"))
   Just target -> do
-    content <- sourceFile sources (targetRepo target) path
+    let own = treePath sources (targetRepo target) path
+    content <- sourceFile sources (targetRepo target) own
     pure $ case content of
       Nothing -> Left (T.pack path <> " is not readable in " <> targetRepo target <> " at " <> shortSha target)
       Just text -> do
@@ -35,7 +35,7 @@ verifyText sources facts input repo path from to = case targetOf facts repo of
               (standingAt target)
               (T.pack path <> " " <> linesWords from to <> " at " <> targetRepo target <> "@" <> shortSha target)
               (quoteText sliced)
-              [blobUrl (targetRepo target) (targetSha target) (T.pack path) (Just (from, to))]
+              [blobUrl (targetRepo target) (targetSha target) (T.pack own) (Just (from, to))]
           )
 
 -- | Whether a path is in the delivered tree. A folder counts when a file of
@@ -50,11 +50,10 @@ verifyFile sources facts input repo given present = case targetOf facts repo of
     Just path -> case sourceFiles sources (targetRepo target) of
       Nothing -> pure (Left ("the delivered code of " <> targetRepo target <> " could not be read"))
       Just files ->
-        let there = any ((\file -> path == file || (path <> "/") `isPrefixOf` file) . normalize) files
-            exact = path `elem` map normalize files
+        let own = ownPath files path
             where_ = targetRepo target <> "@" <> shortSha target
-         in if there /= present
-              then pure (Left (T.pack path <> (if there then " is in the tree" else " is not in the tree")))
+         in if isJust own /= present
+              then pure (Left (T.pack path <> (if present then " is not in the tree" else " is in the tree")))
               else
                 pure
                   ( Right
@@ -64,14 +63,12 @@ verifyFile sources facts input repo given present = case targetOf facts repo of
                           (standingAt target)
                           (T.pack path <> (if present then " is in " else " is not in ") <> where_)
                           Nothing
-                          [ if present && exact
-                              then blobUrl (targetRepo target) (targetSha target) (T.pack path) Nothing
-                              else treeUrl (targetRepo target) (targetSha target)
+                          [ case own of
+                              Just file | file `elem` files -> blobUrl (targetRepo target) (targetSha target) (T.pack file) Nothing
+                              _ -> treeUrl (targetRepo target) (targetSha target)
                           ]
                       )
                   )
-  where
-    normalize file = fromMaybe file (normalizePath file)
 
 -- | Whether a name occurs in the delivered code. A present name must occur
 -- as a whole word; an absent one must occur nowhere. A list of files cannot

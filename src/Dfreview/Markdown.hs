@@ -30,6 +30,7 @@ module Dfreview.Markdown
   , Hidden (..)
   , hidden
   , visible
+  , isHiddenChar
   , shownChars
   , shownFile
   , renderedPath
@@ -57,7 +58,7 @@ import Dfreview.Markdown.Blocks
   , tableRowLines
   , tablesIn
   )
-import Dfreview.Markdown.Hidden (Hidden (..), hidden, markdownPath, renderedPath, shownChars, shownFile, visible)
+import Dfreview.Markdown.Hidden (Hidden (..), hidden, isHiddenChar, markdownPath, renderedPath, shownChars, shownFile, visible)
 import Dfreview.Markdown.Node (Node, childrenOf, everyNode, inlineText, lineOf, parse, typeOf)
 import Dfreview.Regex (Regex, allCaptures, regex)
 import Dfreview.Text (lineRange)

@@ -25,7 +25,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Tools.Common (block, checksOrigin, teamText, textField, window)
 import Dfreview.Agent.Wire (failure, jsonText)
-import Dfreview.Markdown (visible)
+import Dfreview.Markdown (shownChars, visible)
 import Dfreview.Registry (Published (..), newestFirst)
 import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Claim (Ecosystem (..))
@@ -77,12 +77,14 @@ checksAnswer facts = object ["checks" .= map checkOf (factsChecks facts)]
         , "detail" .= block checksOrigin (checkDetail check)
         ]
 
--- | The paths of a repository that start with the prefix, as a JSON list
--- in a data block.
+-- | The paths of a repository that start with the prefix, both as a reader
+-- sees them, as a JSON list in a data block.
 filesAnswer :: Sources -> Text -> Text -> Value
 filesAnswer sources repo prefix = case sourceFiles sources repo of
   Nothing -> unreadRepository repo
-  Just paths -> object ["repo" .= repo, "paths" .= block "code" (jsonText (filter (prefix `T.isPrefixOf`) (map T.pack paths)))]
+  Just paths -> object ["repo" .= repo, "paths" .= block "code" (jsonText (listed paths))]
+  where
+    listed = filter (shownChars prefix `T.isPrefixOf`) . map (shownChars . T.pack)
 
 -- | The answer about a repository whose files the review did not read.
 unreadRepository :: Text -> Value

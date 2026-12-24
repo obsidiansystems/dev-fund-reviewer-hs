@@ -1,15 +1,16 @@
 -- | What a text holds that a reader does not see, and the view without it.
 --
--- REF-HIDDEN reports each HTML comment and each invisible character with
--- its line, never with the words it hides. The model is shown 'visible':
--- the same text with each CRLF made LF, those spans blanked and the line
--- numbers kept. Code and logs, where GitHub shows an HTML comment, go
--- through 'shownChars' only. 'shownFile' picks one of the two by the path
--- of a file.
+-- REF-HIDDEN reports each HTML comment and the invisible characters that
+-- 'invisibleWhat' names, with their lines, never with the words they hide.
+-- The model is shown 'visible': the same text with each CRLF made LF, the
+-- comments and every invisible character taken out and the line numbers
+-- kept. Code and logs, where GitHub shows an HTML comment, go through
+-- 'shownChars' only. 'shownFile' picks one of the two by the path of a file.
 module Dfreview.Markdown.Hidden
   ( Hidden (..)
   , hidden
   , visible
+  , isHiddenChar
   , shownChars
   , shownFile
   , renderedPath
@@ -17,6 +18,8 @@ module Dfreview.Markdown.Hidden
   ) where
 
 import CMarkGFM (NodeType (..))
+import Data.Char (GeneralCategory (..), generalCategory)
+import Data.Ix (inRange)
 import Data.List (find, intercalate, isPrefixOf, mapAccumL, sortOn)
 import Data.Maybe (isJust)
 import Data.Text (Text)
@@ -45,7 +48,9 @@ hidden text = sortOn hiddenLine (commentHiddens <> characterHiddens)
       ]
     inside offset (from, to) = offset >= from && offset < to
 
--- | The text with each CRLF made LF and what 'hidden' finds blanked out, keeping line numbers. The model reads Markdown only through this.
+-- | The text with each CRLF made LF, without its HTML comments and the
+-- characters 'shownChars' leaves out, keeping line numbers. The model reads
+-- Markdown only through this.
 visible :: Text -> Text
 visible text = shownChars (T.concat (outside 0 lfText (concatMap commentLines (allComments lfText))))
   where
@@ -53,9 +58,33 @@ visible text = shownChars (T.concat (outside 0 lfText (concatMap commentLines (a
     outside _ rest [] = [rest]
     outside at rest ((from, to) : more) = T.take (from - at) rest : outside to (T.drop (to - at) rest) more
 
--- | Whether a character is one a reader does not see. Line endings and tabs stay.
+-- | Whether a character is one a reader does not see: one that REF-HIDDEN
+-- names, any other format character, or one of 'unseenRanges'. Line endings
+-- and tabs stay.
 isHiddenChar :: Char -> Bool
-isHiddenChar = isJust . invisibleWhat
+isHiddenChar c
+  -- printable ASCII first, since a search asks this of every character of the code
+  | c >= ' ' && c <= '~' = False
+  | otherwise = isJust (invisibleWhat c) || generalCategory c == Format || any (`inRange` c) unseenRanges
+
+-- | The other characters that show nothing: the C1 control characters, and
+-- what Unicode calls default-ignorable, such as variation selectors and
+-- Hangul fillers. REF-HIDDEN names no variation selector, since an ordinary
+-- emoji holds one.
+unseenRanges :: [(Char, Char)]
+unseenRanges =
+  [ ('\x0080', '\x009F')
+  , ('\x034F', '\x034F')
+  , ('\x115F', '\x1160')
+  , ('\x17B4', '\x17B5')
+  , ('\x180B', '\x180F')
+  , ('\x2065', '\x2065')
+  , ('\x3164', '\x3164')
+  , ('\xFE00', '\xFE0F')
+  , ('\xFFA0', '\xFFA0')
+  , ('\xFFF0', '\xFFF8')
+  , ('\xE0000', '\xE0FFF')
+  ]
 
 -- | A text without the characters a reader does not see, such as a
 -- zero-width space or a right-to-left override, which could hide words or
@@ -93,6 +122,7 @@ markdownPath = endsIn markdownEndings
 endsIn :: [Text] -> Text -> Bool
 endsIn endings path = any (`T.isSuffixOf` T.toLower path) endings
 
+-- | What REF-HIDDEN calls an invisible character that it reports.
 invisibleWhat :: Char -> Maybe Text
 invisibleWhat c
   | c == '\x00AD' = Just "a soft hyphen"
