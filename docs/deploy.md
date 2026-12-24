@@ -87,6 +87,8 @@ A change to the bot's instructions (`prompts/`, `knowledge/`, `criteria/`) or to
 
 Each job builds what it runs with `nix build` at the pinned commit. The three jobs that hold the App's key build only the writer (`#writer`), a package of its own of 20 modules; the other jobs build the whole bot. If a binary cache contains a build, the job starts quickly. Without a cache, every job compiles first, which takes several minutes for the whole bot.
 
+With everything it needs at run time, a build of the whole bot takes about 110 MiB and one of the writer about 80 MiB.
+
 ## Reading the marks
 
 A reviewer can mark a line of the bot's report as wrong by commenting `/wrong <id> [reason]` on the issue.
