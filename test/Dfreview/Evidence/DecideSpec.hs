@@ -260,6 +260,14 @@ spec = describe "Dfreview.Evidence.Decide" $ do
     evidenceOfD1 list [firstLine] ("The fix is in " <> theFix <> ", and the client in `src/client.rs`.") `shouldBe` [(HasEvidence, Nothing)]
     evidenceOfD1 list [firstLine] ("The fixes are in " <> theFix <> " and " <> theOtherFix) `shouldBe` [(HasEvidence, Nothing)]
 
+  it "blocks on EC-03 where a file the delivered commit lacks was a criterion's only evidence, and not for a criterion the map cites nothing for" $ do
+    list <- theChecklist
+    let missingFiles cited body = [(checkedState item, checkedBlocks item) | item <- completenessItems (decideCiting list cited body), checkedId item == "EC-03"]
+    missingFiles [firstLine] "The guide is in `docs/guide.md`." `shouldBe` [(Missing, True)]
+    missingFiles [firstLine] "The guide is in `docs/guide.md`. <!-- https://acme.example/guide -->" `shouldBe` [(Missing, True)]
+    missingFiles [firstLine] "The guide is in `docs/guide.md` and at https://acme.example/guide" `shouldBe` [(Missing, False)]
+    missingFiles [firstLine, ReportText 0 2 2] ("The guide is in `docs/guide.md`.\nThe fix is in " <> theFix) `shouldBe` [(Missing, False)]
+
   it "decides a criterion that only says how the Fund decides, which the map leaves out: nothing blocks" $ do
     list <- theChecklist
     let accepts = Criterion{criterionId = "A1", criterionKind = Acceptance, criterionText = "The committee accepts the milestone.", criterionLine = 2}
