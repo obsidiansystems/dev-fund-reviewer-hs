@@ -172,6 +172,20 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
         `shouldBe` Yes "a paragraph on security, with a link"
 
+  describe "the condition that the criteria ask for steps a reviewer can reproduce" $
+    it "holds for work that can be reproduced or followed from its docs, and not for a guide, the CN Quickstart or defects" $ do
+      filter (not . saysReproducible) ["Reproducible build from a clean clone", "Step-by-step commands from a clean clone", "A quick start from a clean clone", "The example runs from the docs alone", "A new developer can run the example from the docs alone", "A reviewer can build the project"]
+        `shouldBe` []
+      filter saysReproducible ["Getting started guide for the API is published", "CN Quick Start", "Runs on the cn-quickstart", "reproducible defects"]
+        `shouldBe` []
+
+  describe "the condition that the milestone publishes a package" $
+    it "holds for a package on a registry, and not where npm or Maven is the tool that builds or tests" $ do
+      filter (not . publishesPackage) ["Publish the SDK to npm, tested on Node 22.14", "The package is on npm", "Publish the SDK to npm v1.0.0", "Published on Maven Central", "A Maven Central release of the bindings", "Publish the bindings to Maven", "Publish the Maven artifacts", "Helm charts in a helm registry", "Publish v1.0 of the SDK", "Publish it on npm" <> T.replicate 5_000 " " <> "today"]
+        `shouldBe` []
+      filter publishesPackage ["npm ci && npm test passes", "npm ci && npm run build && npm test passes on Node.js 22", "CI runs npm audit", "Works with npm 10", "Works with npm version 10", "Works with npm >= 10", "Works with npm ≥ 10", "The project builds with Maven"]
+        `shouldBe` []
+
   describe "the signals that ask for a link beside an audit, a performance run and an amount of CC" $
     it "count a link, in any letter case, in the paragraph of the first two and on the line of an amount, and none further on" $ do
       let asked signalled bodies = [signal signalled (factsOf (reviewOf [] body []) []) | body <- bodies]
@@ -191,6 +205,12 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter promisesVersion ["Publish the SDK to npm with support for Canton 3.4.", "Release the bindings for Daml SDK 3.4.9, Daml-LF 2.1, Splice 0.5.1 and protocol version 34.", "Publish the DARs built with dpm 3.4.9 for LF 2.1.", "Publish the SDK for Canton version 3.4."]
         `shouldBe` []
       promisesVersion "Publish v2.0 of the SDK for Canton 3.4." `shouldBe` True
+
+    it "does not hold for the version of a tool or a standard or for a line of versions, and holds for the delivery's own" $ do
+      filter promisesVersion ["Publish the SDK to npm, tested on Node 22.14", "Publish the SDK to npm for Node >= 22.14", "Publish the DARs built with dpm ≥ 3.4.9", "Publish the OpenAPI 3.1 specification", "passes against every Canton release live at M3 acceptance - 3.4.x today"]
+        `shouldBe` []
+      filter (not . promisesVersion) ["Release tagged v0.2.0 with a CHANGELOG entry", "Release 1.0 of the CLI", "The .NET SDK is published to NuGet, version 1.0.0", "Publish the SDK to npm v1.0.0"]
+        `shouldBe` []
 
     it "holds for a package whose name ends in the platform's, and for one named with its version" $
       filter (not . promisesVersion) ["Release acme-daml v1.0 to npm.", "Deliver `acme-core@1.2.3` with tests."] `shouldBe` []
@@ -253,6 +273,16 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter saysLive ["At least 5 Featured Apps use the SDK in production on MainNet.", "At least 3 Featured Apps in production on MainNet."] `shouldBe` []
       saysLive "The indexer runs in production on MainNet." `shouldBe` True
 
+    it "does not hold for docs, a video, a workshop, an image, a release or a repository, and holds for a service, alone or beside them" $ do
+      filter saysLive ["Documentation site is live", "Docs hosted at docs.acme.example", "The API docs are live", "Tutorial videos hosted on YouTube", "The demo video is hosted on YouTube", "Two workshops hosted on Zoom", "Publicly accessible docker image and helm chart", "every Canton release live at M3 acceptance", "The repository is publicly available", "The dashboard gets filters; its docs are live"]
+        `shouldBe` []
+      filter (not . saysLive) ["The dashboard is live", "The explorer is hosted at explorer.acme.example", "Deployed to TestNet", "The dashboard and its docs are live", "The product is deployed at acme.example with its docs", "Open-source release and a reference instance live on MainNet", "The first release, and its public deployment", "The indexer is live on MainNet; its docs are published", "The indexer is live on MainNet. Its docs are published."]
+        `shouldBe` []
+
+    it "does not hold for code used in production, ready for it or tried in production-like scenarios" $
+      filter saysLive ["The SDK is ready for use in production", "a .dar that is used in production", "in production-like scenarios", "Tested in production conditions"]
+        `shouldBe` []
+
   describe "the condition that the criteria name a network, an end-to-end flow or an on-ledger step for the delivery's own steps" $ do
     it "does not hold for a network named only where other teams use the work" $ do
       filter namesNetwork ["At least 5 Featured Apps use the SDK in production on MainNet.", "At least 3 Featured Apps in production on MainNet.", "Three teams already use the SDK in production on MainNet.", "Three apps/teams run the SDK on MainNet.", "Other teams run the SDK on MainNet."]
@@ -265,12 +295,19 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter namesNetwork ["The SDK is adopted by partner teams on MainNet.", "The SDK is used by at least three teams on MainNet.", "The SDK is used by external teams on MainNet.", "The SDK is used in production by partners on MainNet.", "The SDK is used in production on MainNet by partners.", "Adopters confirm the flow on TestNet.", "MainNet adoption by partners.", "Two MainNet adoptions.", "Usage on Canton MainNet is reported monthly.", "At least four production adoptions on Canton MainNet."]
         `shouldBe` []
 
-    it "holds for end-to-end examples of the delivery's own, and not for those other teams run" $ do
-      namesNetwork "Add at least 2 end-to-end reference examples using generated types." `shouldBe` True
-      namesNetwork "At least 3 partner teams run the e2e examples." `shouldBe` False
+    it "holds for work on a network or in a sandbox, and not for one that is only named, nor for the Ledger API" $ do
+      filter (not . namesNetwork) ["Integration tests pass on LocalNet", "TestNet deployment", "The bridge settles on Canton DevNet", "The rewards are live on the Global Synchronizer MainNet", "Integration tests against a local cn-quickstart deployment", "Tests in a sandbox", "Daml script and sandbox integration tests for both slices", "Integration testing on staging environments (DevNet, TestNet)", "Regression tests and MainNet validation", "Upgrade MainNet to a new version of Canton", "Tests pass on a fresh Splice LocalNet", "It runs the code, including LocalNet and browser steps", "2 validators run the bridge on TestNet"]
+        `shouldBe` []
+      filter namesNetwork ["Localnet initial release", "Security audit completed before MainNet launch", "Load tested on three machines before MainNet launch", "Agents run in a sandboxed browser", "Active set fetcher design against JSON Ledger API", "The Ledger API was independently reviewed in 2025"]
+        `shouldBe` []
+
+    it "holds for a flow of the delivery's own run end to end, and not for examples, other end-to-end work or what other teams run" $ do
+      filter (not . namesNetwork) ["An end-to-end transfer between two parties", "End-to-end demonstration of both flows", "The payment flow is tested end-to-end", "At least one end-to-end OTC / RFQ settlement flow"] `shouldBe` []
+      filter namesNetwork ["Add at least 2 end-to-end reference examples using generated types.", "5-10 developers complete the modules end-to-end", "End-to-end encryption", "At least 3 partner teams run the e2e examples.", "End-to-end " <> T.replicate 5_000 "-"] `shouldBe` []
 
     it "holds for a step on the ledger of the delivery's own, and not for a verb alone" $ do
       namesNetwork "Demonstrate codegen -> submit command -> observe transaction -> query ACS on both gRPC and JSON paths." `shouldBe` True
+      namesNetwork "Submit a command and read back the transaction" `shouldBe` True
       namesNetwork "Initial SDK surface for create/query/withdraw/cancel." `shouldBe` False
 
   describe "the signal that the steps that need a node ran" $ do
@@ -343,7 +380,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       let linking criterion = adopters [criterion] "Teams using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)"
       filter ((/= noParty) . linking) ["At least 5 Featured Apps use the SDK.", "At least 5 validators use the API.", "Three applications use the API.", "At least 7 apps/teams use the SDK.", "The API is used by at least 5 validators.", "The API is used by three partner apps.", "The SDK is adopted by 5+ teams/apps."]
         `shouldBe` []
-      filter ((/= Yes "the adopters, with links") . linking) ["At least 5 teams use the SDK in their apps.", "At least one Featured App uses the SDK."] `shouldBe` []
+      filter ((/= Yes "the adopters, with links") . linking) ["At least 5 teams use the SDK in their apps.", "At least one Featured App uses the SDK.", "2 validators run the bridge on TestNet.", "Load test with 50 validators using the API."] `shouldBe` []
       adopters ["At least 5 teams use the SDK."] ("It runs as " <> partyOf "acme-pay" <> " and " <> partyOf "beta-wallet") `shouldBe` Yes "party IDs"
       adopters ["At least 5 Featured Apps use the SDK."] ("Featured Apps using the SDK: [Acme Pay](https://acme.io) (" <> partyOf "acme-pay" <> "), [Beta Wallet](https://beta.example) (" <> partyOf "beta-wallet" <> "), confirmed in https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2")
         `shouldBe` Yes "party IDs"
@@ -364,6 +401,20 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (isYes . adopters []) ["The API serves the network surface (validators, Featured Apps, CC price): https://api.acme.io/openapi.json", "The API serves (Featured Apps, CC price): https://api.acme.io/openapi.json", "Users can now sign in at https://acme.io", "Users in the EU sign in at https://acme.io", "The client uses [tonic](https://docs.rs/tonic).", "The API serves (CC price, Featured Apps): https://api.acme.io/openapi.json", "The API serves the network surface (deployments, adopters, CC price): https://api.acme.io/openapi.json"]
         `shouldBe` []
 
+  describe "the condition that the criteria name a pull request or an upstream repository" $
+    it "holds for a pull request the work opens, merges or gets approved and for work given upstream, and not where pull requests are only named or reviewed or an upstream release is followed" $ do
+      filter (not . namesPulls) ["Submit a pull request to acme/sdk", "A merged PR to acme/sdk", "Open a pull request that adds the parser", "Draft Daml PR with the core templates", "The PRs are merged", "Fixes (PRs #541 and #543 in acme/sdk)", "PR to the Splice repository with the new release steps", "Contributions to acme/sdk", "PR merged upstream", "Fixes contributed upstream", "The fix is upstreamed", "Upstream the fix to Splice", "All review comments addressed; PR approved by the maintainers"]
+        `shouldBe` []
+      filter namesPulls ["CI runs on push and pull request", "Open-source repository with CI on every pull request", "external PRs triaged within a reasonable SLA", "Every PR is reviewed by a second engineer", "Every PR to the repository is reviewed", "A bot that comments on pull requests", "PRs reviewed within 2 weeks", "PR validation workflows", "public issue/PR activity", "the support model of the approved grant (PR #262)", "The fork stays compatible with upstream releases", "integrated with the upstream Splice SDK", "For related work, changes must remain upstream-compatible and accompanied by tests."]
+        `shouldBe` []
+
+  describe "the condition that the milestone delivers an audit" $
+    it "holds for an audit that is the delivery, and not for one that is prepared, out of scope or another milestone's, nor for an auditor or a report named for something else" $ do
+      filter (not . deliversAudit) ["Independent security audit completed and report published", "Independent audit report published by M1", "Selected Independent Auditor: RFQ", "Independent security review of the client, codegen, and token crates", "The contracts are audited by a third party", "An audit by a security firm", "The audit report is published", "An independent auditor reviews the contracts. The team prepares a fix for each finding."]
+        `shouldBe` []
+      filter deliversAudit ["Prepare the code for an external audit", "Threat model written; an external audit follows in Milestone 4", "An external audit follows", "The external audit is delivered by M4", "An external audit in Milestone 1.2", "An external audit is planned", "The external audit comes later", "an external audit is out of scope for this milestone", "An external audit is not part of this milestone", "Regulators and auditors can be added as observers", "Use by an independent auditor", "verifies the DAR hash, publisher signature, and auditor signature", "exports an audit report of all transfers"]
+        `shouldBe` []
+
   describe "the condition that the criteria count adopters" $ do
     it "holds for two nouns joined by a slash, and for adopters that demonstrate, evaluate, try or give feedback" $
       filter (not . countsAdopters) ["At least 7 external projects/teams demonstrate a LocalNet workflow.", "Three teams evaluate the SDK.", "Ten users try the wallet.", "Two partners give feedback on the API.", "Two partners gave feedback on the API.", "One external company uses the SDK."]
@@ -376,6 +427,12 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter countsAdopters ["Two sample dApps demonstrate the flows.", "Deliver 2 example projects demonstrating the SDK.", "Two reference apps use the SDK.", "Two demo apps use the SDK.", "The SDK is used by two new sample apps.", "The SDK is used by two of our sample apps.", "Deliver three apps built with the SDK."]
         `shouldBe` []
 
+    it "holds for validators that use the work, and not for the delivery's own on a network for tests or for the users of a load test" $ do
+      filter (not . countsAdopters) ["At least 5 Featured Apps use the SDK.", "3 validators deploy the package on MainNet", "3 external validators run the bridge on TestNet", "At least 5 validators use the API on TestNet", "The API is used by 5 validators on TestNet", "Validator free tier active with at least 5 validators using the API", "Load tests pass; at least 5 Featured Apps use the SDK"]
+        `shouldBe` []
+      filter countsAdopters ["2 validators run the bridge on TestNet", "3 validators have deployed the package on DevNet", "Two validators deploy the package on DevNet", "2 validators run v1.2 of the bridge on a LocalNet", "Load test with 500 users running transfers for one hour", "Stress-tested with 500 users running transfers", "500 concurrent users run transfers for one hour"]
+        `shouldBe` []
+
   describe "the conditions on more than one criterion" $ do
     it "take no word or number that one criterion ends with for a part of the next" $ do
       let bridge = ["Support Canton 3.4", "Validators run the bridge on TestNet"]
@@ -384,6 +441,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       holds CondCriteriaSayLive ["Support Canton 3.4", "Apps run in production on MainNet"] `shouldBe` True
       holds CondCriteriaPromiseVersion ["All code is released under the Apache License", "v1.0 of the SDK is published on npm"] `shouldBe` True
       holds CondPublishesPackage ["The API docs are published", "v1.0 of the SDK has tests"] `shouldBe` False
+      holds CondCriteriaSayReproducible ["Build the SDK step by step", "Docs of the API"] `shouldBe` True
 
     it "take an audit for the delivery unless its own criterion says the work is only prepared for one" $ do
       holds CondAuditMilestone ["Prepare the contracts for the audit", "Publish the audit report"] `shouldBe` True
@@ -413,9 +471,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       Yes _ -> True
       _ -> False
     holds asked criteria = condition asked (factsOf (reviewOf criteria "" []) [])
+    saysReproducible criterion = holds CondCriteriaSayReproducible [criterion]
+    publishesPackage criterion = holds CondPublishesPackage [criterion]
     promisesVersion criterion = holds CondCriteriaPromiseVersion [criterion]
     saysLive criterion = holds CondCriteriaSayLive [criterion]
     namesNetwork criterion = holds CondCriteriaNameNetwork [criterion]
+    namesPulls criterion = holds CondCriteriaNamePrs [criterion]
+    deliversAudit criterion = holds CondAuditMilestone [criterion]
     countsAdopters criterion = holds CondCriteriaCountAdopters [criterion]
     -- the answer for a guessed acme/sdk, after a later comment that says this
     afterLater body = signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [commentOf 2 body]} [])

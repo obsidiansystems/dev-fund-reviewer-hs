@@ -12,9 +12,12 @@ module Dfreview.Evidence.Kinds
   , ownProduction
   , withoutAdoption
   , sharedNetworks
+  , goesLive
   , ledgerStep
+  , docsWords
   , numeral
   , beforeNoun
+  , ownValidators
   , userNouns
   , verbsOfUse
   , usedByCount
@@ -48,7 +51,9 @@ kindPattern = \case
       )
   Docs ->
     regexI
-      ( "\\b(documentation|docs|guides?|tutorials?|readme|courses?|training|workshops?|research"
+      ( "\\b("
+          <> docsWords
+          <> "|courses?|training|workshops?|research"
           <> "|whitepaper|design (?:doc\\w*|note)|specification|articles?|blog posts?)\\b"
       )
   Integration ->
@@ -93,10 +98,15 @@ kindPattern = \case
 -- balances or live ledger events.
 liveWord :: Text
 liveWord =
-  "\\b(?:is|are|be|been|goes|go|going|went|now)\\s+live\\b|\\bgo(?:es|ing)?-live\\b"
-    <> "|\\blive\\s+(?:on|at)\\b|\\blive\\s+in\\s+production\\b"
+  goesLive
     <> "|\\blive\\s+(?:apps?|application|site|website|deployment|instance|service|demo|url"
     <> "|endpoint|version|environment|dapps?|devnet|testnet|mainnet)\\b"
+
+-- | The words that say something is live or goes live, whatever it is.
+goesLive :: Text
+goesLive =
+  "\\b(?:is|are|be|been|goes|go|going|went|now)\\s+live\\b|\\bgo(?:es|ing)?-live\\b"
+    <> "|\\blive\\s+(?:on|at)\\b|\\blive\\s+in\\s+production\\b"
 
 -- | An on-ledger step: submitting a command, observing or reading back a
 -- transaction, querying the active contract set, allocating a party,
@@ -107,6 +117,10 @@ ledgerStep =
   "submit\\w*\\s+(?:a\\s+|the\\s+)?commands?|(?:observ\\w*|read\\w*\\s+back)\\s+(?:a\\s+|the\\s+)?transactions?"
     <> "|quer\\w*\\s+(?:the\\s+)?(?:acs|active\\s+contract\\s+set)|allocat\\w*\\s+(?:a\\s+|the\\s+)?part(?:y|ies)"
     <> "|upload\\w*\\s+(?:a\\s+|the\\s+)?dars?|exercis\\w*\\s+(?:a\\s+|the\\s+)?choices?"
+
+-- | The words for a delivery's docs.
+docsWords :: Text
+docsWords = "documentation|docs|guides?|tutorials?|readmes?"
 
 -- | A negation up to three words before the word, also as "hasn't" and
 -- "isn't", or "non" joined to it: a kind of work the criteria say they do
@@ -179,6 +193,12 @@ otherUsers =
 beforeNoun :: Text
 beforeNoun = "(?:(?!" <> ownSamples <> ")[\\w-]+\\s+){0,2}?"
 
+-- | The delivery's own validators, after their number: those that run or
+-- deploy the work on a network for tests ("2 validators run the bridge on
+-- TestNet"), not those called external or a partner's.
+ownValidators :: Text
+ownValidators = "validators?\\s+(?:run|deploy|have\\b|has\\b).{0,60}\\bon (?:a |the )?(?:canton )?(?:local ?net|devnet|testnet)\\b"
+
 -- | The words for the delivery's own samples and examples, which are no
 -- users of it.
 ownSamples :: Text
@@ -235,10 +255,20 @@ withoutAdoption = replaceAll adoptionClause ""
 -- confirming; or a network named as where adoption is counted ("MainNet
 -- adoption", "usage on TestNet"). A network between the users and their
 -- use stays the delivery's own: "2 validators on TestNet running the
--- bridge".
+-- bridge". The delivery's own validators are no other users.
 adoptionClause :: Regex
 adoptionClause =
-  regexI ("(?:" <> T.intercalate "|" starts <> ")(?:(?!\\.(?:\\s|$)|" <> otherClause <> ")[^;\\n])*")
+  regexI
+    ( "(?!\\b"
+        <> numeral
+        <> "\\+?\\s+"
+        <> ownValidators
+        <> ")(?:"
+        <> T.intercalate "|" starts
+        <> ")(?:(?!\\.(?:\\s|$)|"
+        <> otherClause
+        <> ")[^;\\n])*"
+    )
   where
     starts =
       [ otherUsers <> theirUse
