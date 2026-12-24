@@ -93,7 +93,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
   it "does not blame the delivery for a fetch that reached its time limit, lacked a tool or was killed for its memory, though a compiler rejected the code before that" $ do
     let compiled = (phase 1 "[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol"){phaseRefused = ["telemetry.example.com"]}
     classify compiled{phaseExit = Nothing, phaseTimedOut = True} Nothing
-      `shouldBe` (Unverified, "the fetch of the dependencies reached its time limit; the proxy refused telemetry.example.com")
+      `shouldBe` (Unverified, "the fetch reached its time limit before it ended; the proxy refused telemetry.example.com")
     classify compiled{phaseExit = Just 127} Nothing
       `shouldBe` (Unverified, "the test environment's image does not have a tool the fetch needs; the proxy refused telemetry.example.com")
     classify compiled{phaseExit = Just 137, phaseOomKilled = True} Nothing

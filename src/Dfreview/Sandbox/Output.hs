@@ -17,6 +17,7 @@ module Dfreview.Sandbox.Output
   , notStarted
   ) where
 
+import Control.Applicative ((<|>))
 import Control.Monad (guard)
 import Data.Char (isSpace)
 import Data.List (find)
@@ -168,26 +169,19 @@ classify fetch test = case test of
         (Pass, "the dependencies were downloaded; the project has no build or test command that the review runs")
     | otherwise -> fetchFailed fetch
   Just outcome
-    | phaseTimedOut outcome -> (Unverified, "the run reached its time limit before it ended")
-    | phaseExit outcome == Just 127 -> (Unverified, "the test environment's image does not have a tool the run needs")
+    | Just result <- timeOrTool "the run" outcome -> result
     | failedTests > 0 -> (Fail, "the project's own tests failed: " <> failLine logText <> memoryKill)
     | cleanExit (phaseExit outcome) (phaseLog outcome) -> passed
-    | killed -> (Unverified, "the run was stopped when it used all the memory one container has")
-    | Just line <- toolchainTooOld logText -> (Unverified, needsNewerToolchain line)
-    | Just line <- compileError logText -> (Fail, notCompiled line)
+    | Just result <- memoryOrCompiler "the run" compileError outcome -> result
     | phaseExit outcome == Just 0 ->
         (Unverified, "the project's build step did not end cleanly, for a reason the log does not show: " <> failLine logText)
     | otherwise ->
         (Unverified, "the run's command did not end cleanly, for a reason the log does not show: " <> failLine logText)
     where
-      -- without the codes that colour it, as its tests are counted: a code
-      -- hides a compiler's error or a tool's warning, and the cut of a quoted
-      -- line could leave one without its end before the words that follow
-      logText = clean (phaseLog outcome)
+      logText = shownLog outcome
       counts = testCounts logText
       failedTests = maybe 0 testsFailed counts
-      killed = phaseOomKilled outcome
-      memoryKill = if killed then "; docker killed a process of the run for its memory" else ""
+      memoryKill = if phaseOomKilled outcome then "; docker killed a process of the run for its memory" else ""
       passed = case counts of
         Just c ->
           ( Pass
@@ -232,33 +226,52 @@ notStarted exit startedAt logText = do
 -- compiler's error is read.
 fetchFailed :: PhaseOutcome -> (Status, Text)
 fetchFailed fetch
-  | Just (status, cause) <- stopped = (status, cause <> maybe "" ("; the proxy refused " <>) hosts)
-  | Just names <- hosts = (Unverified, "the fetch needed " <> names <> ", which is not an approved package source")
-  | otherwise = (Unverified, "the fetch failed, so its dependencies could not be fetched: " <> failLine logText)
+  | Just (status, cause) <- stopped =
+      (status, cause <> maybe "" ("; the proxy refused " <>) hosts)
+  | Just names <- hosts =
+      (Unverified, "the fetch needed " <> names <> ", which is not an approved package source")
+  | otherwise =
+      (Unverified, "the fetch failed, so its dependencies could not be fetched: " <> failLine (shownLog fetch))
   where
-    logText = clean (phaseLog fetch)
+    -- what stopped the fetch, when it was more than a failed download
+    stopped = timeOrTool "the fetch" fetch <|> memoryOrCompiler "the fetch" (firstError jvmErrors . linesOf) fetch
     -- the hosts the proxy refused, if it refused any
     hosts = case phaseRefused fetch of
       [] -> Nothing
       names -> Just (T.intercalate ", " names)
-    -- what stopped the fetch, when it was more than a failed download
-    stopped
-      | phaseTimedOut fetch = Just (Unverified, "the fetch of the dependencies reached its time limit")
-      | phaseExit fetch == Just 127 = Just (Unverified, "the test environment's image does not have a tool the fetch needs")
-      | phaseOomKilled fetch = Just (Unverified, "the fetch was stopped when it used all the memory one container has")
-      | Just line <- toolchainTooOld logText = Just (Unverified, needsNewerToolchain line)
-      | Just line <- firstError jvmErrors (linesOf logText) = Just (Fail, notCompiled line)
-      | otherwise = Nothing
 
--- | The words for delivered code that does not compile, from the
--- compiler's line.
-notCompiled :: Text -> Text
-notCompiled line = "the delivered code did not compile: " <> quoted line
+-- | The result of a phase that ended before its command could do its work,
+-- at its time limit or without a tool it needs. The words call the phase by
+-- the given name.
+timeOrTool :: Text -> PhaseOutcome -> Maybe (Status, Text)
+timeOrTool phase outcome
+  | phaseTimedOut outcome =
+      Just (Unverified, phase <> " reached its time limit before it ended")
+  | phaseExit outcome == Just 127 =
+      Just (Unverified, "the test environment's image does not have a tool " <> phase <> " needs")
+  | otherwise = Nothing
 
--- | The words for a project that needs a newer toolchain, from the line
--- that says so.
-needsNewerToolchain :: Text -> Text
-needsNewerToolchain line = "the project needs a newer toolchain than the test environment has: " <> quoted line
+-- | The result of a phase that failed for its memory, for a toolchain older
+-- than the project needs, or for delivered code that does not compile, by
+-- the line of the compiler's error that the given function finds in the log.
+memoryOrCompiler :: Text -> (Text -> Maybe Text) -> PhaseOutcome -> Maybe (Status, Text)
+memoryOrCompiler phase compilerError outcome
+  | phaseOomKilled outcome =
+      Just (Unverified, phase <> " was stopped when it used all the memory one container has")
+  | Just line <- toolchainTooOld logText =
+      Just (Unverified, "the project needs a newer toolchain than the test environment has: " <> quoted line)
+  | Just line <- compilerError logText =
+      Just (Fail, "the delivered code did not compile: " <> quoted line)
+  | otherwise = Nothing
+  where
+    logText = shownLog outcome
+
+-- | A phase's log without the codes that colour it, as its tests are
+-- counted: a code hides a compiler's error or a tool's warning, and the cut
+-- of a quoted line could leave one without its end before the words that
+-- follow.
+shownLog :: PhaseOutcome -> Text
+shownLog = clean . phaseLog
 
 -- | A line of a log as a run's reason quotes it: without the blanks around
 -- it, and at most its first 200 characters.
