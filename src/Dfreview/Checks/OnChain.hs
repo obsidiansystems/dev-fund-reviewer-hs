@@ -3,7 +3,7 @@
 -- not an update, so it is not looked up.
 module Dfreview.Checks.OnChain (updateIds, onChainChecks, verdict, noScan) where
 
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -17,7 +17,7 @@ import Dfreview.Types.Check (Check (..), Status (..))
 -- | The update IDs a text cites: @1220@ and 64 hex characters, unless the
 -- same characters are the update part of a party ID (@name::1220...@).
 updateIds :: Text -> [Text]
-updateIds text = nub [ident | ident <- allMatches updateRe text, Set.notMember ident parties]
+updateIds text = nubOrd [ident | ident <- allMatches updateRe text, Set.notMember ident parties]
   where
     parties = Set.fromList [ident | (ident : _) <- allCaptures partyRe text]
 
@@ -31,13 +31,13 @@ partyRe = regex "\\b[A-Za-z0-9_.:-]{1,185}::(1220[0-9a-f]{64})\\b"
 -- address. With no Scan configured, one unverified check says so; with no
 -- IDs cited, no check.
 onChainChecks :: CheckInput -> Maybe Text -> IO [Check]
-onChainChecks input configured = do
-  let ids = updateIds (reportText (inputContext input))
-  if null ids
-    then pure []
-    else case configured of
+onChainChecks input configured
+  | null ids = pure []
+  | otherwise = case configured of
       Nothing -> pure [noScan (inputRules input) (length ids)]
       Just base -> lookUp input base ids
+  where
+    ids = updateIds (reportText (inputContext input))
 
 -- | The most update IDs of one report that are looked up.
 lookedUpAtMost :: Int
@@ -68,52 +68,35 @@ lookUpOne input base ident = do
 -- which of those looked up the Scan does not have or could not be read for.
 -- It passes only when all were looked up.
 verdict :: Rules -> Int -> [Text] -> [Text] -> Check
-verdict rules cited missing unreadIds
-  | not (null missing) =
-      check
-        rules
-        "MS-ONCHAIN"
-        Fail
-        "Update IDs"
-        ( "The configured Scan does not have "
-            <> countOf missing
-            <> " that the delivery report cites: "
-            <> T.intercalate ", " missing
-            <> "."
-        )
-  | not (null unreadIds) =
-      check
-        rules
-        "MS-ONCHAIN"
-        Unverified
-        "Update IDs"
-        (countOf unreadIds <> " that the delivery report cites could not be read from the configured Scan.")
-  | onlySome =
-      check
-        rules
-        "MS-ONCHAIN"
-        Unverified
-        "Update IDs"
-        ("The configured Scan has " <> lookedUp <> " that the delivery report cites, and only these were looked up.")
-  | otherwise =
-      check
-        rules
-        "MS-ONCHAIN"
-        Pass
-        "Update IDs"
-        ("The configured Scan has " <> lookedUp <> " that the delivery report cites.")
+verdict rules cited missing unreadIds = idsCheck rules status detail
   where
+    (status, detail)
+      | not (null missing) =
+          (Fail, "The configured Scan does not have " <> countOf missing <> ": " <> T.intercalate ", " missing <> ".")
+      | not (null unreadIds) =
+          (Unverified, "The configured Scan could not be read for " <> countOf unreadIds <> ".")
+      | onlySome =
+          (Unverified, present <> ", and only these were looked up.")
+      | otherwise =
+          (Pass, present <> ".")
+    present = "The configured Scan has " <> lookedUp
     onlySome = cited > lookedUpAtMost
-    lookedUp = (if onlySome then "the first " <> T.pack (show lookedUpAtMost) <> " of the " else "the ") <> plural cited "update ID"
-    countOf ids = T.pack (show (length ids)) <> " of " <> lookedUp
+    lookedUp = (if onlySome then "the first " <> T.pack (show lookedUpAtMost) <> " of the " else "the ") <> citedIds cited
+    countOf ids
+      | count == min cited lookedUpAtMost = lookedUp
+      | otherwise = T.pack (show count) <> " of " <> lookedUp
+      where
+        count = length ids
 
 -- | The check when no Scan is configured, from how many update IDs the
 -- report cites.
 noScan :: Rules -> Int -> Check
-noScan rules count =
-  check
-    rules
-    "MS-ONCHAIN"
-    Unverified
-    "Update IDs"
-    ("No Scan is configured to check the " <> plural count "update ID" <> " that the delivery report cites.")
+noScan rules count = idsCheck rules Unverified ("No Scan is configured to check the " <> citedIds count <> ".")
+
+-- | A check of the update IDs a report cites, with this status and sentence.
+idsCheck :: Rules -> Status -> Text -> Check
+idsCheck rules status = check rules "MS-ONCHAIN" status "Update IDs"
+
+-- | The words for this many update IDs of the report.
+citedIds :: Int -> Text
+citedIds count = plural count "update ID" <> " that the delivery report cites"
