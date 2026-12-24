@@ -435,6 +435,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       answers id `shouldSatisfy` all isYes
       answers (\text -> "<!-- " <> text <> " -->") `shouldSatisfy` (not . any isYes)
 
+  describe "the signal that the report shows a sample run or its output" $
+    it "takes a screenshot, and no sentence that only says what the program prints" $ do
+      answerTo SignalSampleOutput "Output of `acme balance`: ![The balance and owner](https://acme.io/balance.png)"
+        `shouldBe` Yes "a screenshot"
+      answerTo SignalSampleOutput "The CLI prints the balance and owner of each holding."
+        `shouldBe` No "No sample run, output or screenshot is given."
+
   describe "the signal that the report shows the wallet flow working" $
     it "takes a wallet the report names, and no flow that only works with any wallet" $ do
       let onDevNet flow = answerTo SignalWalletShown (flow <> ": Connect and sign on DevNet.")
@@ -444,6 +451,43 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
       answerTo SignalWalletShown "Tested with the Acme wallet."
         `shouldBe` No "The report says which wallet the flow was tested with, but the same paragraph does not say on which network or show connect, sign and the result."
+
+  describe "the signal that the report gives a video or screenshots of the flows" $
+    it "takes a video attached to a GitHub comment, and no sentence that only says what the app does" $ do
+      answerTo SignalRecording "Demo of the install flow: https://github.com/user-attachments/assets/7d9c1e52-1a2b-4c3d-9e8f-0a1b2c3d4e5f"
+        `shouldBe` Yes "a recording"
+      answerTo SignalRecording "The app installs on iOS and Android and sends push notifications."
+        `shouldBe` No "No video or screenshot of the flows is given."
+
+  describe "the signal that the report links the upstream pull requests" $
+    it "takes pull requests given as short references, and no sentence that only says the work went upstream" $ do
+      answerTo SignalUpstreamPrs "Upstream: digital-asset/daml#21034, and the CIP in canton-foundation/cips#120."
+        `shouldBe` Yes "the pull requests"
+      answerTo SignalUpstreamPrs "The fix was contributed upstream to the Daml SDK."
+        `shouldBe` No "No pull request is linked."
+
+  describe "the signal that the report says which part, period or tier is claimed" $
+    it "takes the tier and the amount claimed, and not the word first alone" $ do
+      answerTo SignalPartClaimed "This report claims the first tier: 50,000 CC for two teams."
+        `shouldBe` Yes "an amount (50,000 CC) and a part named (first tier)"
+      answerTo SignalPartClaimed "This is the first release of the client, and two teams use it."
+        `shouldBe` No "The report does not say which part, period or tier is claimed."
+
+  describe "the signal that the report links what was done in the maintenance period" $
+    it "takes pull requests on a line that names the dependency updates, and no counts without a link" $ do
+      answerTo SignalMaintenanceLines "Dependency updates this quarter: https://github.com/acme/sdk/pull/41 and https://github.com/acme/sdk/pull/43"
+        `shouldBe` Yes "a pull request, linked where maintenance or a fix is named"
+      answerTo SignalMaintenanceLines "Uptime was 99.9% this quarter, and 14 issues were closed."
+        `shouldBe` No "No release, pull request, CI run or advisory is linked for the maintenance period."
+
+  describe "the conditions on security claims, a wallet flow and a payment in tiers" $
+    it "hold for criteria that name one, and not for criteria on something else" $ do
+      holds CondSecurityClaims ["The bridge is secure against replay attacks."] `shouldBe` True
+      holds CondSecurityClaims ["The dashboard shows each party's holdings."] `shouldBe` False
+      holds CondCriteriaNameWallet ["The dApp connects a CIP-0103 wallet and signs transfers."] `shouldBe` True
+      holds CondCriteriaNameWallet ["The indexer serves ledger events over a REST API."] `shouldBe` False
+      holds CondTieredPayment ["Adoption: paid per validator onboarded, up to 20 validators."] `shouldBe` True
+      holds CondTieredPayment ["The milestone is paid in one payment of 100,000 CC."] `shouldBe` False
 
   describe "the condition that the criteria promise a version" $ do
     it "holds for a version named before or after the word for publishing it, or before a registry" $
@@ -819,11 +863,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     countsAdopters criterion = holds CondCriteriaCountAdopters [criterion]
     -- the answer for a guessed acme/sdk, after a later comment that says this
     afterLater body = signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [commentOf 2 body]} [])
-    steps body = signal SignalTestSteps (factsOf (reviewOf [] body []) [])
-    versions body = signal SignalVersionsStated (factsOf (reviewOf [] body []) [])
+    steps = answerTo SignalTestSteps
+    versions = answerTo SignalVersionsStated
     versionsWithReadme text body = signal SignalVersionsStated (factsOf (reviewOf [] body []) []){factsReadmes = Map.fromList [("acme/sdk", text)]}
     deploymentUrl criterion body = signal SignalDeploymentUrl (factsOf (reviewOf [criterion] body []) [])
-    nodeSteps body = signal SignalNodeSteps (factsOf (reviewOf [] body []) [])
+    nodeSteps = answerTo SignalNodeSteps
     docsEntry criteria body = signal SignalDocsEntry (factsOf (reviewOf criteria body [guessed]) [])
     docsMatch readmes checks = signal SignalDocsMatch (factsOf (reviewOf [] "" []) checks){factsReadmes = Map.fromList readmes}
     readme body = docsMatch [("acme/sdk", body)] []
