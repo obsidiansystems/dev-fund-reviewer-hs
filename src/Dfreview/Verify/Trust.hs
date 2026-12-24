@@ -4,14 +4,14 @@
 -- just a page.
 module Dfreview.Verify.Trust (trustOfUrl, repoOwner, FileRef (..), fileRef, holdsRef, nameNow) where
 
-import Data.Aeson (Key, withObject, (.:))
+import Data.Aeson (FromJSON, Key, withObject, (.:))
 import Data.Aeson.Types (parseMaybe)
 import Data.Char (isAlphaNum, isAscii)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (hasDotPart, isHash, pathParts, sameRepo, stripWww)
 import Dfreview.Config (ThirdParties (..), fundRepo)
-import Dfreview.GitHub (comparisonPath)
+import Dfreview.GitHub (ComparisonStatus (..), comparisonPath)
 import Dfreview.Http (escapedPart)
 import Dfreview.Types.Claim (Trust (..))
 import Dfreview.Verify.Sources (Sources (..))
@@ -138,16 +138,16 @@ onDefaultBranch sources repo sha = askGitHub sources "default_branch" ("repos/" 
   where
     holds branch = do
       status <- askGitHub sources "status" (comparisonPath repo (escapedPart branch) sha)
-      pure (status == Just "identical" || status == Just "behind")
+      pure (status == Just Identical || status == Just Behind)
 
 -- | The name a repository has now, when GitHub could be asked: its API
 -- answers a repository that moved at its old name.
 nameNow :: Sources -> Text -> IO (Maybe Text)
 nameNow sources repo = askGitHub sources "full_name" ("repos/" <> repo)
 
--- | The text in a field of what GitHub's API answers to a path, or
--- 'Nothing' when the answer could not be read or has no such text.
-askGitHub :: Sources -> Key -> Text -> IO (Maybe Text)
+-- | The value of a field in what GitHub's API answers to a path, or
+-- 'Nothing' when the answer could not be read or has no such value.
+askGitHub :: FromJSON a => Sources -> Key -> Text -> IO (Maybe a)
 askGitHub sources field path =
   either (const Nothing) (parseMaybe (withObject "answer" (.: field))) <$> sourceGitHub sources path
 

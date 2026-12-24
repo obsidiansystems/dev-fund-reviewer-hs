@@ -6,12 +6,12 @@ module Dfreview.GitHubSpec (spec) where
 
 import Control.Exception (AsyncException (..), SomeException, throwIO, toException)
 import Control.Monad (forM_)
-import Data.Aeson (Value (..), encode, object, (.=))
+import Data.Aeson (Value (..), decode, encode, object, (.=))
 import Data.ByteString.Lazy (ByteString)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.GitHub (GhError, GitHub (..), GraphqlAnswer (..), describeError, ghGet, graphqlWaits, readAnswer, retrying)
+import Dfreview.GitHub (ComparisonStatus (..), GhError, GitHub (..), GraphqlAnswer (..), describeError, ghGet, graphqlWaits, readAnswer, retrying)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec
 
@@ -158,6 +158,11 @@ spec = do
     it "gives the data of an answer without errors, whether their list is left out or empty" $
       forM_ ["{\"data\": {\"organization\": null}}", "{\"data\": {\"organization\": null}, \"errors\": []}"] $ \body ->
         graphqlOf body `shouldBe` Right (object ["organization" .= Null])
+
+  describe "ComparisonStatus" $
+    it "reads the four words of GitHub's comparison, and no other" $
+      map decode ["\"ahead\"", "\"behind\"", "\"identical\"", "\"diverged\"", "\"unrelated\""]
+        `shouldBe` [Just Ahead, Just Behind, Just Identical, Just Diverged, Nothing]
 
 -- | The words for the error an answer gives, 'Nothing' when it gives none.
 wordsOf :: Either GhError Value -> Maybe Text

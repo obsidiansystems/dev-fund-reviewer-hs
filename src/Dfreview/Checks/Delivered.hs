@@ -51,7 +51,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime)
 import Dfreview.Checks.Url (isHash, linksInto, repoOf)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.GitHub (GhError (..), GitHub (..), comparisonPath, describeError, ghGet, logUnread)
+import Dfreview.GitHub (ComparisonStatus (..), GhError (..), GitHub (..), comparisonPath, describeError, ghGet, logUnread)
 import Dfreview.Markdown (Heading (..), Link (..), headings, links)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
@@ -470,7 +470,7 @@ pushShows gh repo sha reportAt = do
     aheadOfIt tip = do
       answer <- ghGet gh (comparisonPath repo sha tip)
       case answer of
-        Right (Comparison status) -> pure (status == "ahead")
+        Right (Comparison status) -> pure (status == Ahead)
         Left err -> False <$ logUnread question "the commit does not count as there by then" err
     question = "whether the last push to " <> repo <> " before the report holds commit " <> T.take 12 sha
 
@@ -505,9 +505,8 @@ data PushAnswer = PushAnswer
 instance FromJSON PushAnswer where
   parseJSON = withObject "push" $ \o -> PushAnswer <$> o .: "after" <*> o .:? "timestamp"
 
--- | How the second of two commits stands to the first, in GitHub's word:
--- ahead, behind, identical or diverged.
-newtype Comparison = Comparison Text
+-- | GitHub's comparison of two commits: how the second stands to the first.
+newtype Comparison = Comparison ComparisonStatus
 
 instance FromJSON Comparison where
   parseJSON = withObject "comparison" $ \o -> Comparison <$> o .: "status"
