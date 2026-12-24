@@ -58,7 +58,7 @@ The jobs in `dfreview-write` run only the writer program, `dfreview-write`. The 
 | `DFREVIEW_LABEL` | The name of the label that starts a review. |
 | `DFREVIEW_AGENT` | Set to `off` to run every review without the model. The comment then contains the gates and the code checks, and says that the AI review did not run. |
 | `DFREVIEW_SANDBOX` | Set to `off` to skip the test host. The review then uses no build or test results, and says so. |
-| `DFREVIEW_SCAN_URL` | The address of a Scan service that the jobs can reach. It is used to look up update IDs. Without it, on-chain checks are reported as not verified. |
+| `DFREVIEW_SCAN_URL` | The public address of a Scan service that the jobs can reach. It is used to look up update IDs. Without it, on-chain checks are reported as not verified. |
 
 ## The GitHub App
 
@@ -86,6 +86,8 @@ To update the bot, the Fund changes `REVIEWER_SHA` in both workflow files by pul
 A change to the bot's instructions (`prompts/`, `knowledge/`, `criteria/`) or to its model can be merged into the bot's `main` branch only if it comes with a score from the held-out evaluation that is within the allowed tolerance. The CI workflow of the bot's repository enforces this. See `eval/METHOD.md`.
 
 Each job builds what it runs with `nix build` at the pinned commit. The three jobs that hold the App's key build only the writer (`#writer`), a package of its own of 20 modules; the other jobs build the whole bot. If a binary cache contains a build, the job starts quickly. Without a cache, every job compiles first, which takes several minutes for the whole bot.
+
+With everything it needs at run time, a build of the whole bot takes about 110 MiB and one of the writer about 80 MiB.
 
 ## Reading the marks
 

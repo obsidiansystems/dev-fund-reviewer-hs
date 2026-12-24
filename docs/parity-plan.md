@@ -31,7 +31,7 @@ Phase C is mostly done. `docs/review-notes.md` describes each change:
 - **C6:** done, and more strictly than planned: after Unicode's compatibility decomposition, a sentence with any letter outside ASCII is refused, so no table of look-alike letters is needed.
 - **C9:** done (`Host.Queue.Store`).
 - **C4:** done. The writer is the package in `writer/`: 20 modules and 15 packages, built alone by the writing jobs (`nix build .#writer`). To get there, the types the writer reads were moved out of `Types.Artifacts` into `Types.Writes`, and the `/wrong` command out of `Marks` into `Marks.Command`.
-- **Open:** C5 (model access without a stored key), C7 (session-wide limits) and C8 (the check that Squid inspects TLS names).
+- **Open:** C5 (model access without a stored key), C7 (session-wide limits) and C8 (the check that Squid inspects TLS names). Until C8's request through the proxy is made, a session runs nothing unless Squid's start line shows that it checks TLS names (`Sandbox.Proxy.withProxy`).
 
 Of Phase B, what can be checked without keys was checked: the GraphQL texts against GitHub's schema, the workflows with `actionlint`, the model loop against the prototype's loop and the SDK's types, and the reading of event payloads on the prototype's ten payload fixtures. Of B4, the review workflow has run in a test repository, in the mode `measure` and with the model switched off. A test host on a test machine took its plan with GitHub's own token and built and tested a delivery of two repositories, one in Python and one in Go, two of the languages of B3.
 
@@ -80,7 +80,7 @@ Phase E is done for four parts, each by recording what the prototype does on the
 - **Requirement:** REQ-4.
 - **Now:** the check reads only the log text the team posted.
 - **To do:** when the report links a GitHub Actions run or job, read its `head_sha` from the API and use it as the commit the log belongs to. The posted text then only has to supply the test names.
-- **Proof:** `Checks.TraceSpec` with a recorded run answer.
+- **Proof:** `Checks.AttestationsSpec` with a recorded run answer.
 
 ### A6. Reading the proposal's criteria as the prototype does (M)
 

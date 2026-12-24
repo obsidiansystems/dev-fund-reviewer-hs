@@ -233,6 +233,7 @@ library
     Dfreview.Sandbox.Plan.Rust
     Dfreview.Sandbox.Project
     Dfreview.Sandbox.Proxy
+    Dfreview.Sandbox.Proxy.Logs
     Dfreview.Sandbox.Session
     Dfreview.Sandbox.Session.Run
     Dfreview.Sandbox.Shell
@@ -321,6 +322,8 @@ test-suite spec
     , dev-fund-reviewer
     , hspec
     , QuickCheck
+  -- as the programs are: without it no time limit ends a wait for a process
+  ghc-options:     -threaded
   other-modules:
     Dfreview.Agent.Canned
     Dfreview.Agent.LoopSpec
@@ -349,6 +352,7 @@ test-suite spec
     Dfreview.Checks.OnChainSpec
     Dfreview.Checks.ReportSpec
     Dfreview.Checks.ReposSpec
+    Dfreview.Checks.TestInput
     Dfreview.Checks.TestReadsSpec
     Dfreview.Checks.UsageSpec
     Dfreview.Checks.VersionsSpec
@@ -423,6 +427,7 @@ test-suite spec
     Dfreview.Sandbox.Output.CountsSpec
     Dfreview.Sandbox.OutputSpec
     Dfreview.Sandbox.PlanSpec
+    Dfreview.Sandbox.Proxy.LogsSpec
     Dfreview.Sandbox.ProxySpec
     Dfreview.Sandbox.SessionSpec
     Dfreview.Sandbox.SigningSpec

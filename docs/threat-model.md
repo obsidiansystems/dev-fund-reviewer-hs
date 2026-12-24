@@ -172,7 +172,7 @@ From the outside in:
 **T17. A link check reaches an internal address.**
 - Mitigation: HTTP and HTTPS only. Redirects are followed by hand, and before each hop every address the host name resolves to is checked: loopback, private, link-local, carrier-grade NAT and multicast addresses are refused. Bodies are read up to `bodyBytes`. A document asked of a deployment that the report links is read the same way.
 - Where: `Http`.
-- Left: the name is resolved again when the request connects (DNS rebinding). The Scan URL may be private by configuration.
+- Left: the name is resolved again when the request connects (DNS rebinding). The configured Scan is read under the same rule, so one at a private address cannot be read.
 
 **T18. A hostile archive or file.**
 - Mitigation: delivered code comes from GitHub's archive of the delivered commit, read up to 150 MB. The archive is unpacked by the `tar` and `zlib` libraries: only regular files and folders are written, a path that is absolute or holds `..` refuses the archive, and so does an archive that unpacks to more than 2 GB or holds more than 200,000 entries. Files over 1 MB are not read, and paths are resolved inside the tree.
@@ -198,7 +198,7 @@ From the outside in:
 
 **T22. Code from a delivery reaches the network.**
 - Mitigation: phase 1 runs on an internal network whose only exit is the session's proxy. The proxy allows CONNECT only to port 443 of approved hosts, checks the TLS name, never decrypts, and refuses bare IP addresses and private addresses. The egress firewall allows only DNS to the resolvers and TCP 443 to public addresses. Phase 2 has no network, or only the review's LocalNet. The run's result names the hosts the proxy refused.
-- Where: `sandbox/egress/squid.conf`, `sandbox/egress/approved-hosts.json`; `Sandbox.Proxy`; `Host.Admin.Egress`.
+- Where: `sandbox/egress/squid.conf`, `sandbox/egress/approved-hosts.json`; `Sandbox.Proxy`, `Sandbox.Proxy.Logs`; `Host.Admin.Egress`.
 - Left: `github.com` serves and accepts anyone's files, so code in phase 1 can fetch or send through it; the container holds nothing secret. Download volume per session is not limited.
 
 **T23. The proxy is taken over.**
@@ -213,12 +213,12 @@ From the outside in:
 
 **T25. A run exhausts the host.**
 - Mitigation: per container, 4 CPUs, 8 GiB of memory, 4,096 processes, a 2 GiB `/tmp`, 15 minutes a step and a 50 MiB log, cut while it is written. Per session, 60 minutes or the review's deadline, whichever comes first, and a disk of its own. All runs together sit in one systemd slice with CPU, memory and task limits. A reaper removes whatever sessions past their deadline left behind.
-- Where: `config/limits.json`; `Sandbox.Docker`; `Sandbox.Disk`; `Host.Admin.Slice`, `Host.Admin.Reap`.
-- Left: the session's total CPU time and download volume are not limited. Logs are kept outside the session's disk.
+- Where: `config/limits.json`; `Sandbox.Docker`, `Sandbox.Session`; `Sandbox.Disk`; `Host.Admin.Slice`, `Host.Admin.Reap`.
+- Left: the session's total CPU time and download volume are not limited. Logs other than the proxy's are kept outside the session's disk.
 
 **T26. The orchestrator is attacked through its input.**
-- Mitigation: the orchestrator calls `docker` with argument lists and never uses a shell on the host. The plan sent to the host holds no commands: only delivered commits and runs named by template and arguments, which the host checks and quotes itself.
-- Where: `Sandbox.Plan`, `Sandbox.Templates`, `Sandbox.Shell`; `Dfreview.Process`.
+- Mitigation: the orchestrator calls `docker` with argument lists and never uses a shell on the host. The plan sent to the host holds no commands: only delivered commits and runs named by template and arguments, which the host checks and quotes itself. A log that the proxy wrote is read only when it is a plain file, without following a link, and at most 16 MiB of it at a time.
+- Where: `Sandbox.Plan`, `Sandbox.Templates`, `Sandbox.Shell`; `Sandbox.Proxy.Logs`; `Dfreview.Process`.
 - Left: the orchestrator runs as root and parses container output and proxy logs; a bug there has root's reach.
 
 **T27. Someone sends the host a plan, or the host forges a result.**
@@ -247,6 +247,7 @@ From the outside in:
 - The board writes nothing when a name does not resolve, a read fails or is incomplete, or the issue has more than one item on the board.
 - A model without a price is never called.
 - A session does not open when the runtime is not gVisor's.
+- A session runs nothing unless Squid's cache log shows that it started with the check of TLS names.
 - A claim that does not check is dropped, and a verdict without an accepted claim becomes Can't verify.
 - A gate error becomes unknown, and gates never stop a review.
 - Without model access, the report has the code checks and gates and says that the AI review did not run. A run whose AI review did not happen through no fault of the team is not charged (`Post.Input.wasRefunded`).

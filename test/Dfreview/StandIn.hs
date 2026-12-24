@@ -5,15 +5,20 @@ module Dfreview.StandIn
   ( Call (..)
   , Answers
   , answering
+  , asking
+  , webReader
+  , recorded
   , issueAnswers
   , withList
   , withReviewers
   , milestoneIssue
   , issueComment
   , stateComment
+  , issueAddress
+  , commentAddress
   ) where
 
-import Data.Aeson (Value (..), decodeStrict', encode, object, toJSON, (.=))
+import Data.Aeson (Value (..), decodeStrict', eitherDecode, encode, object, toJSON, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
@@ -25,6 +30,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime)
 import Dfreview.GitHub (GitHub (..))
+import Dfreview.Http (Http (..))
 import Dfreview.State (withState)
 import Dfreview.Types.State (BotState (..))
 import Network.HTTP.Client (Manager, defaultManagerSettings, managerSetProxy, newManager, noProxy)
@@ -41,7 +47,7 @@ data Call = Call
   deriving stock (Eq, Show)
 
 -- | What a test's GitHub answers to each request: the status, and the JSON
--- of the answer's body.
+-- of the answer's body, which for a redirect is the address it leads to.
 type Answers = Call -> (Int, Value)
 
 -- | A client that answers each request with the status and the JSON the
@@ -69,6 +75,25 @@ answering answer = do
                 pure (reply (answer call))
       makeConnection receive (\bytes -> modifyIORef' written (<> bytes)) (pure ()) :: IO Connection
 
+-- | What an action gives when GitHub answers so, and the paths it asked
+-- for, in order.
+asking :: Answers -> (GitHub -> IO a) -> IO (a, [Text])
+asking answer act = do
+  (gh, calls) <- answering answer
+  result <- act gh
+  paths <- map callPath <$> calls
+  pure (result, paths)
+
+-- | The web reader on a GitHub in memory, which answers its reads too. It
+-- looks a named host up before it reads, so a test reads a page only at a
+-- literal public address.
+webReader :: GitHub -> Http
+webReader gh = Http{httpManager = gitHubManager gh, httpMaxBytes = 100_000, httpSeconds = 10}
+
+-- | An answer recorded as JSON text.
+recorded :: BL.ByteString -> Value
+recorded = either error id . eitherDecode
+
 -- | The request that stands in the bytes a client wrote.
 callOf :: ByteString -> Call
 callOf bytes = case BC.words (BC.takeWhile (/= '\r') bytes) of
@@ -85,9 +110,12 @@ callOf bytes = case BC.words (BC.takeWhile (/= '\r') bytes) of
 -- | An answer as it stands on the wire.
 reply :: (Int, Value) -> ByteString
 reply (status, value) =
-  "HTTP/1.1 " <> BC.pack (show status) <> " Answer\r\nConnection: close\r\nContent-Length: " <> BC.pack (show (BS.length body)) <> "\r\n\r\n" <> body
+  "HTTP/1.1 " <> BC.pack (show status) <> " Answer\r\nConnection: close\r\n" <> location <> "Content-Length: " <> BC.pack (show (BS.length body)) <> "\r\n\r\n" <> body
   where
     body = BL.toStrict (encode value)
+    location = case value of
+      String address | status >= 300, status < 400 -> "Location: " <> TE.encodeUtf8 address <> "\r\n"
+      _ -> ""
 
 -- | What GitHub answers about an open milestone issue with this body: the
 -- issue, these comments, a hundred on the first page of their list and the
@@ -143,7 +171,7 @@ issueComment time issue ident author body =
     , "body" .= body
     , "created_at" .= time
     , "updated_at" .= time
-    , "html_url" .= (issueAddress issue <> "#issuecomment-" <> T.pack (show ident))
+    , "html_url" .= commentAddress issue ident
     ]
 
 -- | The bot's own comment with this id, whose second line holds this state,
@@ -155,3 +183,8 @@ stateComment time ident state =
 -- | The address of an issue of the Fund's repository.
 issueAddress :: Int -> Text
 issueAddress number = "https://github.com/canton-foundation/canton-dev-fund/issues/" <> T.pack (show number)
+
+-- | The address of a comment, by its id, on an issue of the Fund's
+-- repository.
+commentAddress :: Int -> Int -> Text
+commentAddress issue ident = issueAddress issue <> "#issuecomment-" <> T.pack (show ident)

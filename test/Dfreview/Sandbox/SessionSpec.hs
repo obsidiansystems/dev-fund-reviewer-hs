@@ -1,15 +1,18 @@
 -- | What a session does on a stand-in for Docker: which runs it starts,
--- on which LocalNet, why a run does not start, which hosts a failed
--- fetch names, and that it removes every container, network and LocalNet
--- it made, also when a step fails or throws. The stand-in answers in
--- the forms of Docker and of LocalNet's probe and provisioning scripts,
--- unless a rule of the example says otherwise.
+-- on which LocalNet, why a run does not start, how it kills a container
+-- that outlives its time limit, which hosts its proxy refused, and that it
+-- removes every container, network and LocalNet it made, also when a step
+-- fails or throws. The stand-in answers in the forms of Docker, Squid and
+-- LocalNet's probe and provisioning scripts, unless a rule of the example
+-- says otherwise.
 module Dfreview.Sandbox.SessionSpec (spec) where
 
-import Control.Monad (forM_)
+import Control.Concurrent (threadDelay)
+import Control.Concurrent.MVar (newEmptyMVar, readMVar, tryPutMVar)
+import Control.Monad (forM_, when)
 import Data.ByteString qualified as BS
 import Data.Containers.ListUtils (nubOrd)
-import Data.IORef (modifyIORef', newIORef, readIORef)
+import Data.IORef (atomicModifyIORef', newIORef, readIORef, writeIORef)
 import Data.List (isPrefixOf, isSuffixOf, (\\))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing, listToMaybe, mapMaybe)
@@ -24,7 +27,7 @@ import Dfreview.Process (Cmd (..))
 import Dfreview.Sandbox.Docker (Commands (..))
 import Dfreview.Sandbox.Images (Images (..))
 import Dfreview.Sandbox.Localnet.Tree (imagesFile, pinsDir, sumsFile, treeDir, treeSums)
-import Dfreview.Sandbox.Names (sessionNetwork, sessionTag)
+import Dfreview.Sandbox.Names (localnetProject, localnetRunNetwork, sessionNetwork, sessionTag)
 import Dfreview.Sandbox.Proxy (HostGroups (..))
 import Dfreview.Sandbox.Session (SessionConfig (..), runSession)
 import Dfreview.Types.Check (Status (..))
@@ -33,7 +36,8 @@ import System.Directory (createDirectoryIfMissing)
 import System.Environment (getEnv)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
-import System.Posix.Files (setFileMode)
+import System.Posix.Files (fileMode, getFileStatus, intersectFileModes, otherWriteMode, setFileMode)
+import System.Timeout (timeout)
 import Test.Hspec
 
 spec :: Spec
@@ -60,14 +64,90 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     started calls `shouldBe` ["a1-fetch", "a2-fetch", "a2-test"]
     leftOver calls `shouldBe` []
 
+  it "runs nothing under a container runtime that is not gVisor's, and says so for each run" $ \dir -> do
+    (records, calls) <- withVariable "DFREVIEW_RUNTIME" "runc" (session dir [] [planned "a1" Nothing, planned "a2" Nothing])
+    let why = "not run: the container runtime runc is not gVisor's, and only gVisor may run delivered code"
+    unstarted records `shouldBe` [("a1", why), ("a2", why)]
+    calls `shouldBe` []
+
+  it "does not start a run that the plan skips, gives the plan's reason, and goes on with the next run" $ \dir -> do
+    (records, calls) <- session dir [] [(planned "a1" Nothing){plannedSkip = Just "at most 4 runs per review"}, planned "a2" Nothing]
+    unstarted records `shouldBe` [("a1", "not run: at most 4 runs per review")]
+    started calls `shouldBe` ["a2-fetch", "a2-test"]
+
+  it "starts no run after the test environment's minutes for the review, and says so for each run" $ \dir -> do
+    let over config = config{sessionLimits = limits{testMinutesPerReview = 0}}
+        why = "not run: time limit: the review's run window ended before the run could start"
+    (records, calls) <- sessionWith over dir [] [planned "a1" Nothing, planned "a2" Nothing]
+    unstarted records `shouldBe` [("a1", why), ("a2", why)]
+    started calls `shouldBe` []
+    leftOver calls `shouldBe` []
+
+  it "starts no test step and no run after the review's deadline, though its minutes are not over" $ \dir -> do
+    deadline <- addUTCTime 1.5 <$> getCurrentTime
+    let ending config = config{sessionDeadline = deadline}
+        fetchPastDeadline = do
+          now <- getCurrentTime
+          if now < deadline then threadDelay 10_000 >> fetchPastDeadline else answer 0 ""
+    (records, calls) <- sessionWith ending dir [container "-a1-fetch" fetchPastDeadline] [planned "a1" Nothing, planned "a2" Nothing]
+    unstarted records `shouldBe` [("a1", "not run: its dependencies were fetched, but the review's run window ended before its command could run"), ("a2", "not run: time limit: the review's run window ended before the run could start")]
+    started calls `shouldBe` ["a1-fetch"]
+    leftOver calls `shouldBe` []
+
+  it "kills a container that still runs at the review's deadline, and again each second until the kill takes" $ \dir -> do
+    deadline <- addUTCTime 1 <$> getCurrentTime
+    gone <- newEmptyMVar
+    kills <- newIORef (0 :: Int)
+    let ending config = config{sessionDeadline = deadline}
+        hang = container "-a1-fetch" (readMVar gone >> answer 137 "")
+        kill = on ["docker", "kill"] $ do
+          tries <- atomicModifyIORef' kills (\n -> (n + 1, n + 1))
+          if tries < 2
+            then answer 1 "Error response from daemon: container is not running"
+            else tryPutMVar gone () >> answer 0 ""
+    (records, calls) <- inTime (sessionWith ending dir [hang, kill] [planned "a1" Nothing])
+    map recordDetail records `shouldBe` ["the fetch reached its time limit before it ended"]
+    killed calls `shouldBe` ["a1-fetch", "a1-fetch"]
+    leftOver calls `shouldBe` []
+
+  it "runs nothing when Squid stops instead of starting, and quotes its error for each run" $ \dir -> do
+    let stopped = [on ["docker", "start"] (answer 0 ""), on ["docker", "wait"] (answer 0 "1"), on ["docker", "logs"] (answer 0 squidStopped)]
+        why = "not run: the proxy did not start with the check of TLS names: 2026/12/22 19:47:41| FATAL: HTTP_port 10.231.78.2:3128 initialization error"
+    (records, calls) <- inTime (session dir stopped [planned "a1" Nothing, planned "a2" Nothing])
+    unstarted records `shouldBe` [("a1", why), ("a2", why)]
+    started calls `shouldBe` []
+    leftOver calls `shouldBe` []
+
+  it "runs nothing when Squid has run for 30 seconds without the check of TLS names, and says so for each run" $ \dir -> do
+    let withoutCheck = T.replace "SSL bumped " "" squidStarted
+        runsOn = [on ["docker", "start"] (proxyWrote "cache.log" withoutCheck (answer 0 "")), on ["docker", "wait"] (answer 124 "")]
+        why = "not run: the proxy did not start with the check of TLS names within 30 seconds: no output"
+    (records, calls) <- inTime (session dir runsOn [planned "a1" Nothing, planned "a2" Nothing])
+    unstarted records `shouldBe` [("a1", why), ("a2", why)]
+    started calls `shouldBe` []
+    leftOver calls `shouldBe` []
+
+  it "runs nothing when docker does not start the proxy's container, and quotes docker's error for each run" $ \dir -> do
+    let refused = "Error response from daemon: network dfr-sbx-egress not found"
+        why = "not run: docker could not start the proxy: " <> refused
+    (records, calls) <- session dir [on ["docker", "start"] (answer 1 refused)] [planned "a1" Nothing, planned "a2" Nothing]
+    unstarted records `shouldBe` [("a1", why), ("a2", why)]
+    started calls `shouldBe` []
+    leftOver calls `shouldBe` []
+
+  it "does not start the proxy's container when docker cannot connect it to the session's network, and quotes docker's error" $ \dir -> do
+    let refused = "Error response from daemon: Address already in use"
+    (records, calls) <- session dir [on ["docker", "network", "connect"] (answer 1 refused)] [planned "a1" Nothing]
+    unstarted records `shouldBe` [("a1", "not run: docker could not start the proxy: " <> refused)]
+    filter (["docker", "start"] `isPrefixOf`) calls `shouldBe` []
+    leftOver calls `shouldBe` []
+
   it "names in each failed fetch only the hosts the proxy refused during it" $ \dir -> do
-    accessLog <- newIORef ""
-    let denied host = "1766432861.007 10.231.129.3 CONNECT " <> host <> ":443 403 TCP_DENIED 3851 118 0 - - -\n"
-        failing suffix host = container suffix (modifyIORef' accessLog (<> denied host) *> answer 1 cargoFetchFailed)
+    let denied host = "1797968888.508 10.231.77.1 CONNECT " <> host <> ":443 200 TCP_DENIED 0 131 28 - bump " <> host <> "\n"
+        failing suffix host = container suffix (proxyWrote "access.log" (denied host) (answer 1 cargoFetchFailed))
         needed host = "the fetch needed " <> host <> ", which is not an approved package source"
-        rules = [on ["docker", "exec"] (answer 0 =<< readIORef accessLog), failing "-a1-fetch" "evil.example.com", failing "-a2-fetch" "other.example.net"]
-    (records, _) <- session dir rules [planned "a1" Nothing, planned "a2" Nothing]
-    map recordDetail records `shouldBe` [needed "evil.example.com", needed "other.example.net"]
+    (records, _) <- session dir [failing "-a1-fetch" "other.example.org", failing "-a2-fetch" "registry.example.org"] [planned "a1" Nothing, planned "a2" Nothing]
+    map recordDetail records `shouldBe` [needed "other.example.org", needed "registry.example.org"]
 
   it "removes the run's container, the proxy and the network when a run throws" $ \dir -> do
     (commands, calls) <- standIn (container "-a1-test" (ioError (userError "the host's disk is full")) : healthy)
@@ -147,6 +227,27 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
       started calls `shouldBe` ["ln-probe", "ln-provision", "a1-fetch", "a1-test"]
       leftOver calls `shouldBe` []
 
+    it "runs nothing on a LocalNet whose provisioning made every party but did not end cleanly" $ \dir -> do
+      (records, calls) <- session dir [container "-ln-provision" (answer 1 provisioned)] runs
+      unstarted records `shouldBe` withoutLocalnet "provisioning did not end cleanly"
+      started calls `shouldBe` ["ln-probe", "ln-provision", "a1-fetch", "a1-test"]
+      leftOver calls `shouldBe` []
+
+    it "takes LocalNet down before it removes the run network that LocalNet's containers are on" $ \dir -> do
+      (_, calls) <- session dir [] runs
+      let tag = sessionTag sessionName
+          down = ["docker", "compose", "-p", T.unpack (localnetProject tag), "down", "-v"]
+          runNetworkGone = ["docker", "network", "rm", "-f", T.unpack (localnetRunNetwork tag)]
+      filter (`elem` [down, runNetworkGone]) calls `shouldBe` [down, runNetworkGone]
+
+    it "takes LocalNet down and removes every network when a run on it throws" $ \dir -> do
+      (commands, calls) <- standIn (container "-a2-test" (ioError (userError "the host's disk is full")) : healthy)
+      config <- sessionIn dir
+      runSession commands config runs `shouldThrow` anyIOException
+      ran <- calls
+      started ran `shouldBe` ["ln-probe", "ln-provision", "a1-fetch", "a1-test", "a2-fetch", "a2-test"]
+      leftOver ran `shouldBe` []
+
 -- | Run an example in a folder of its own, which holds the bot's pins of
 -- LocalNet 0.9.3 in @repo@ and a pulled compose tree that matches them in
 -- @bundle@, where the session looks for LocalNet's trees. The session runs
@@ -177,10 +278,14 @@ inFolder body =
 -- before those of a healthy host: the runs' records, and every command
 -- the session ran.
 session :: FilePath -> [Rule] -> [PlannedRun] -> IO ([RunRecord], [[String]])
-session dir rules runs = do
+session = sessionWith id
+
+-- | 'session' with a change to the session's settings.
+sessionWith :: (SessionConfig -> SessionConfig) -> FilePath -> [Rule] -> [PlannedRun] -> IO ([RunRecord], [[String]])
+sessionWith change dir rules runs = do
   (commands, calls) <- standIn (rules <> healthy)
   config <- sessionIn dir
-  records <- runSession commands config runs
+  records <- runSession commands (change config) runs
   ran <- calls
   pure (records, ran)
 
@@ -239,9 +344,20 @@ unstarted records = [(recordId record, recordDetail record) | record <- records,
 -- | The containers the session ran with @docker run@, in order, by the
 -- part of their names after the session's own: @a1-fetch@, @ln-probe@.
 started :: [[String]] -> [String]
-started calls = [drop (length prefix) name | "docker" : "run" : "--name" : name : _ <- calls]
-  where
-    prefix = T.unpack (sessionNetwork (sessionTag sessionName)) <> "-"
+started calls = [ownPart name | "docker" : "run" : "--name" : name : _ <- calls]
+
+-- | The containers the session killed, in order, named as in 'started'.
+killed :: [[String]] -> [String]
+killed calls = [ownPart name | ["docker", "kill", name] <- calls]
+
+-- | The part of a container's name after the session's own.
+ownPart :: String -> String
+ownPart = drop (length (T.unpack (sessionNetwork (sessionTag sessionName)) <> "-"))
+
+-- | The action's result, or a failure when it has not ended within ten
+-- seconds: a session that waits for a container nobody kills never ends.
+inTime :: IO a -> IO a
+inTime action = timeout 10_000_000 action >>= maybe (fail "the session did not end within ten seconds") pure
 
 -- | What the session made, or tried to make, and did not remove: each
 -- network, container and LocalNet, by kind and name.
@@ -266,11 +382,17 @@ data Answer = Answer
   { answerExit :: Int
   , answerOut :: Text
   -- ^ What it printed.
+  , answerProxyLogs :: [(FilePath, Text)]
+  -- ^ What the proxy wrote to its logs meanwhile, by the log's name.
   }
 
 -- | A command that exited with this code after printing this.
 answer :: Int -> Text -> IO Answer
-answer code out = pure Answer{answerExit = code, answerOut = out}
+answer code out = pure Answer{answerExit = code, answerOut = out, answerProxyLogs = []}
+
+-- | The answer, while the proxy wrote this text to its log of this name.
+proxyWrote :: FilePath -> Text -> IO Answer -> IO Answer
+proxyWrote file text reply = (\said -> said{answerProxyLogs = (file, text) : answerProxyLogs said}) <$> reply
 
 -- | The answer to a command, by the words of its command line, when the
 -- rule knows the command.
@@ -303,16 +425,24 @@ composeUp reply = \case
 
 -- | Docker and the host's other commands, played by rules: the first rule
 -- that knows a command answers it, and a command that no rule knows exits
--- 0 and prints nothing. The second result gives every command so far,
--- oldest first.
+-- 0 and prints nothing. What an answer says the proxy wrote goes into the
+-- folder that the proxy's container mounts for its logs, when every user
+-- may write there, since Squid runs as @nobody@. The second result gives
+-- every command so far, oldest first.
 standIn :: [Rule] -> IO (Commands, IO [[String]])
 standIn rules = do
   calls <- newIORef []
+  proxyLogs <- newIORef Nothing
   let reply command = do
-        modifyIORef' calls (command :)
+        atomicModifyIORef' calls (\done -> (command : done, ()))
         fromMaybe (answer 0 "") (listToMaybe (mapMaybe ($ command) rules))
       docker _ _ args _ logFile = do
+        forM_ (squidLogs args) $ \folder -> do
+          mode <- fileMode <$> getFileStatus folder
+          when (mode `intersectFileModes` otherWriteMode == otherWriteMode) (writeIORef proxyLogs (Just folder))
         said <- reply ("docker" : args)
+        logs <- readIORef proxyLogs
+        sequence_ [BS.appendFile (folder </> file) (TE.encodeUtf8 text) | Just folder <- [logs], (file, text) <- answerProxyLogs said]
         BS.writeFile logFile (TE.encodeUtf8 (answerOut said))
         -- 124 is what a docker command that its time limit ended gives
         pure (Just (answerExit said), answerExit said == 124)
@@ -321,12 +451,19 @@ standIn rules = do
         pure (if answerExit said == 0 then Just (T.strip (answerOut said)) else Nothing)
   pure (Commands{commandsDocker = docker, commandsOutput = printed}, reverse <$> readIORef calls)
 
--- | A host where everything works: Docker answers in its own form, and
--- LocalNet's probe and provisioning print what they print when every
--- step passes.
+-- | The folder that a container's arguments mount where Squid writes its
+-- logs.
+squidLogs :: [String] -> Maybe FilePath
+squidLogs args = listToMaybe [T.unpack folder | arg <- args, Just folder <- [T.stripSuffix ":/var/log/squid" (T.pack arg)]]
+
+-- | A host where everything works: Docker answers in its own form, Squid
+-- starts with the check of TLS names and runs on, and LocalNet's probe and
+-- provisioning print what they print when every step passes.
 healthy :: [Rule]
 healthy =
-  [ on ["docker", "container", "inspect"] (answer 0 "2026-12-12T17:21:40.505771366Z false")
+  [ on ["docker", "start"] (proxyWrote "cache.log" squidStarted (answer 0 ""))
+  , on ["docker", "wait"] (threadDelay 60_000_000 >> answer 0 "0")
+  , on ["docker", "container", "inspect"] (answer 0 "2026-12-12T17:21:40.505771366Z false")
   , on ["docker", "network", "inspect"] (answer 0 "true true")
   , on ["docker", "ps", "-q"] (answer 0 "3f2a1b0c9d8e")
   , on ["docker", "inspect", "-f"] (answer 0 "10.232.129.6")
@@ -336,6 +473,23 @@ healthy =
   , container "-fetch" (answer 0 "SHA=0123456789abcdef0123456789abcdef01234567\n")
   , container "-test" (answer 0 cargoPassed)
   ]
+
+-- | What Squid writes to its cache log when it starts and checks the TLS
+-- names of its tunnels.
+squidStarted :: Text
+squidStarted =
+  T.unlines
+    [ "2026/12/22 19:48:08| Accepting SSL bumped HTTP Socket connections at conn3 local=10.231.77.2:3128 remote=[::] FD 13 flags=9"
+    , "    listening port: 10.231.77.2:3128"
+    ]
+
+-- | What Squid prints when its certificate does not load.
+squidStopped :: Text
+squidStopped =
+  T.unlines
+    [ "2026/12/22 19:47:41| FATAL: HTTP_port 10.231.78.2:3128 initialization error"
+    , "2026/12/22 19:47:41| Squid Cache (Version 7.6): Terminated abnormally."
+    ]
 
 -- | Lines of what LocalNet's probe prints when every check passes.
 probed :: Text

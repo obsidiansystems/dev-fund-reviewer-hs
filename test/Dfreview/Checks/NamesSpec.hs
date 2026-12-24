@@ -8,16 +8,11 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Names (Readme (..), assignedNames, firstReads, holdsWord, nameChecks, namesVerdict, reportVerdict, settingNames, undocumented, unreadVerdict)
-import Dfreview.Config.Limits (ReadLimits (..))
+import Dfreview.Checks.TestInput (inputOnDisk, outcome, sdk)
 import Dfreview.Config.Rules (Rule (..))
-import Dfreview.GitHub (newGitHub)
-import Dfreview.Http (newHttp)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
-import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), ReportComment (..), SpecSource (..), Target (..))
-import Dfreview.Types.Milestone qualified as M
-import Dfreview.Workspace (localWorkspace)
+import Dfreview.Types.Milestone (ReportComment (..), Target (..))
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -176,25 +171,7 @@ checksOf delivered asked = withSystemTempDirectory "dfreview-names" $ \dir -> do
   forM_ delivered $ \(target, files) -> do
     createDirectoryIfMissing True (folderOf target)
     forM_ files $ \(path, text) -> TIO.writeFile (folderOf target </> path) text
-  workspace <- localWorkspace dir [(targetRepo target, folderOf target) | (target, _) <- delivered]
-  gitHub <- newGitHub
-  http <- newHttp 0
-  checks <-
-    nameChecks
-      CheckInput
-        { inputRules = Map.empty
-        , inputLimits = ReadLimits{readLinksPerReport = 0, readReposPerReport = 0, readBodyBytes = 0}
-        , inputGitHub = gitHub
-        , inputHttp = http
-        , inputContext = Context{contextIssue = issue, contextSpec = milestone, contextDelivery = [comment asked], contextLater = [], contextOthers = [], contextTargets = map fst delivered}
-        , inputWorkspace = workspace
-        , inputGrantees = []
-        , inputUnresolved = []
-        }
-  pure [(checkStatus c, checkDetail c) | c <- checks]
-  where
-    issue = IssueRef{issueRefNumber = 7, issueRefTitle = "Milestone 1", issueRefUrl = "", issueRefState = Open, issueRefBody = ""}
-    milestone = M.Spec{M.specSource = FromProposal, M.specMilestone = Nothing, M.specCriteria = [], M.specNotJudged = [], M.specProposal = Nothing, M.specChampionLines = [], M.specOrganization = Nothing, M.specNotes = []}
+  map outcome <$> (nameChecks =<< inputOnDisk [reportBody (comment asked)] [(target, folderOf target) | (target, _) <- delivered])
 
 -- | A comment of the delivery report that gives this setting a value.
 comment :: Text -> ReportComment
@@ -207,9 +184,6 @@ configFile = ("config.ts", "export const url = process.env.LEDGER_URL;\n")
 -- | A test that skips without a setting.
 payTest :: (FilePath, Text)
 payTest = ("pay.test.ts", "test('pays', () => {\n  if (!process.env.CANTON_TEST_PARTY) return;\n});\n")
-
-sdk :: Target
-sdk = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
 
 settingNamesSpec :: Spec
 settingNamesSpec = do

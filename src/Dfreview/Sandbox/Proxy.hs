@@ -1,7 +1,7 @@
 -- | The egress proxy of one session: the hosts its runs may fetch from,
--- the Squid configuration that lets nothing else through, the thin IO
--- that starts and stops the proxy container on the session's network, and
--- the reading of its access log for the hosts it refused.
+-- the Squid configuration that lets nothing else through, and the thin IO
+-- that starts and stops the proxy container on the session's network.
+-- "Dfreview.Sandbox.Proxy.Logs" reads what the proxy logs.
 module Dfreview.Sandbox.Proxy
   ( HostGroups (..)
   , loadHostGroups
@@ -9,10 +9,9 @@ module Dfreview.Sandbox.Proxy
   , squidConf
   , ProxyConfig (..)
   , withProxy
-  , accessLogLines
-  , refusedHosts
   ) where
 
+import Control.Concurrent.Async (race)
 import Control.Exception (IOException, bracket, try)
 import Control.Monad (forM_)
 import Data.Aeson (FromJSON (..), eitherDecodeStrict', withObject, (.:))
@@ -25,8 +24,11 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
 import Dfreview.Process (cmd)
-import Dfreview.Sandbox.Docker (Commands (..), containerRemoveArgs, readLog, runDocker)
+import Dfreview.Sandbox.Docker (Commands (..), containerRemoveArgs, createWritableFolder, readLog, runDocker)
 import Dfreview.Sandbox.Names (Labels, egressNetwork, labelArgs, resolvers, sliceName)
+import Dfreview.Sandbox.Output (dockerError)
+import Dfreview.Sandbox.Proxy.Logs (waitForTlsCheck)
+import Dfreview.Text (plural)
 import System.Directory (createDirectoryIfMissing, removeFile, removePathForcibly)
 import System.Environment (lookupEnv)
 import System.FilePath ((</>))
@@ -100,6 +102,9 @@ data ProxyConfig = ProxyConfig
   , proxyRuntime :: Text
   -- ^ The container runtime, gVisor's, which the proxy runs under too:
   -- it parses traffic from containers that run delivered code.
+  , proxyLogDir :: FilePath
+  -- ^ The folder where the proxy writes its logs, on the session's disk,
+  -- whose size limits them.
   }
   deriving stock (Eq, Show)
 
@@ -107,22 +112,41 @@ data ProxyConfig = ProxyConfig
 -- before the action and removed after it, whether or not the action
 -- fails. The action is given the proxy's URL.
 --
--- A proxy that fails to start is not reported here: the first fetch then
--- fails to connect, and the run's own result says so.
-withProxy :: Commands -> ProxyConfig -> (Text -> IO a) -> IO a
-withProxy commands config = bracket start stop
+-- The action runs only once Squid has started with the check of TLS names.
+-- When the container ends first, or 'startSeconds' pass, 'Left' says so and
+-- quotes the error in the container's output, since a Squid whose
+-- certificate does not load stops at once and writes no cache log. It
+-- quotes docker's own error when docker does not start the container.
+withProxy :: Commands -> ProxyConfig -> (Text -> IO a) -> IO (Either Text a)
+withProxy commands config action = bracket start stop $ \case
+  Just refusal -> pure (Left ("docker could not start the proxy: " <> refusal))
+  Nothing -> do
+    started <- race (waitForTlsCheck (proxyLogDir config)) (runDocker commands ["wait", name] startSeconds "/dev/null")
+    case started of
+      Left () -> Right <$> action ("http://" <> proxyAddress config <> ":3128")
+      Right (_, atLimit) -> do
+        _ <- runDocker commands ["logs", name] 30 output
+        said <- dockerError <$> readLog output
+        let within = if atLimit then " within " <> plural startSeconds "second" else ""
+        pure (Left ("the proxy did not start with the check of TLS names" <> within <> ": " <> said))
   where
+    name = T.unpack (proxyName config)
+    output = proxyOutput config
     start = do
       createDirectoryIfMissing True confDir
+      createWritableFolder (proxyLogDir config)
       writeSquidConf config
       TIO.writeFile (confDir </> "approved-hosts.txt") (T.unlines (filter validHost (proxyHosts config)))
       makeCertificate commands confDir
       startProxy commands config
-      pure ("http://" <> proxyAddress config <> ":3128")
     stop _ = do
       _ <- runDocker commands (containerRemoveArgs (proxyName config)) 30 "/dev/null"
       removePathForcibly confDir
     confDir = proxyConfDir config
+
+-- | How many seconds Squid has to start with the check of TLS names.
+startSeconds :: Int
+startSeconds = 30
 
 -- | The folder mounted into the proxy container as its configuration.
 proxyConfDir :: ProxyConfig -> FilePath
@@ -190,7 +214,7 @@ proxyCreateArgs config =
     , ["--cgroup-parent", T.unpack sliceName]
     , ["--network", T.unpack egressNetwork]
     , ["--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m"]
-    , ["--tmpfs", "/var/log/squid:rw,nosuid,nodev,size=256m"]
+    , ["-v", proxyLogDir config <> ":/var/log/squid"]
     , ["--tmpfs", "/var/cache/squid:rw,nosuid,nodev,size=64m"]
     , ["--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "65534:65534"]
     , ["--cpus", "1", "--memory", "512m", "--memory-swap", "512m", "--pids-limit", "256"]
@@ -201,33 +225,18 @@ proxyCreateArgs config =
 -- | Create the proxy on the egress network, connect it to the session's
 -- network at its fixed address, and start it. Squid listens on that
 -- address only, so the container must be on both networks before it
--- starts.
-startProxy :: Commands -> ProxyConfig -> IO ()
-startProxy commands config = do
-  let name = T.unpack (proxyName config)
-      connect = ["network", "connect", "--ip", T.unpack (proxyAddress config), T.unpack (proxyNetwork config), name]
-  forM_ [proxyCreateArgs config, connect, ["start", name]] $ \args ->
-    runDocker commands args 30 "/dev/null"
-
--- | The proxy's access log as it reads now, one request per line, copied
--- out through @scratch@; empty when the copy is not there.
-accessLogLines :: Commands -> Text -> FilePath -> IO [Text]
-accessLogLines commands container scratch = do
-  _ <- runDocker commands ["exec", T.unpack container, "cat", "/var/log/squid/access.log"] 30 scratch
-  filter (not . T.null) . T.lines <$> readLog scratch
-
--- | The hosts that lines of the access log show refused, each once: a
--- request Squid denied, or a tunnel it closed because the client's TLS
--- name was not approved. A line is in the @dfr@ format of
--- @sandbox/egress/squid.conf@: time, client, method, host:port, HTTP
--- status, Squid status, two byte counts, milliseconds, server, TLS step
--- and TLS name.
-refusedHosts :: [Text] -> [Text]
-refusedHosts = Set.toList . Set.fromList . concatMap refused
+-- starts. The first of these commands that fails ends the start, and the
+-- result is then docker's error.
+startProxy :: Commands -> ProxyConfig -> IO (Maybe Text)
+startProxy commands config = go [proxyCreateArgs config, connect, ["start", name]]
   where
-    refused line = case T.words line of
-      (_ : _ : _ : target : httpStatus : squidStatus : rest)
-        | "DENIED" `T.isInfixOf` squidStatus || httpStatus == "403" -> [hostOf target]
-        | (_ : _ : _ : _ : step : name : _) <- rest, step == "terminate", name /= "-" -> [name]
-      _ -> []
-    hostOf target = T.takeWhile (/= ':') (fromMaybe target (T.stripPrefix "https://" target))
+    name = T.unpack (proxyName config)
+    connect = ["network", "connect", "--ip", T.unpack (proxyAddress config), T.unpack (proxyNetwork config), name]
+    go [] = pure Nothing
+    go (args : rest) = do
+      (code, _) <- runDocker commands args 30 (proxyOutput config)
+      if code == Just 0 then go rest else Just . dockerError <$> readLog (proxyOutput config)
+
+-- | The file that holds what docker last printed about the proxy.
+proxyOutput :: ProxyConfig -> FilePath
+proxyOutput config = proxyDir config </> "proxy-output.log"
