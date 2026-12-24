@@ -23,6 +23,11 @@ spec = do
       map (lineOfLink sampleLinks) (links sampleLinks) `shouldBe` ["one [label](https://a.example/x) two", "<https://b.example/y>", "https://c.example/z"]
       map (lineOfLink "one line") (links sampleLinks) `shouldBe` ["one line", "", ""]
 
+  describe "withoutEndMarks" $
+    it "drops the marks that end an address in a text, and none inside it" $
+      map withoutEndMarks ["https://a.example/x.**", "https://a.example/a_b?c=1"]
+        `shouldBe` ["https://a.example/x", "https://a.example/a_b?c=1"]
+
   describe "headings" $
     it "gives the level, the inline text and the line" $
       headings "Intro\n\n## The *second* part\n"

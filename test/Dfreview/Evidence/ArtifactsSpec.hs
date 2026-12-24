@@ -104,9 +104,20 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
     it "finds a link" $
       artifactsIn (line 2) `shouldBe` [Artifact KindUrl "https://github.com/acme/sdk/releases/tag/v1.0.0"]
 
+    it "finds a link once, without the mark that ends it, in a code span and in a table too" $ do
+      let findsGuide = (== [Artifact KindUrl "https://acme.example/guide"]) . artifactsIn
+      filter (not . findsGuide) ["The guide is at https://acme.example/guide" <> mark | mark <- [".", ",", ":", ";", "!", "?", "**", "_", "~~"]]
+        `shouldBe` []
+      filter (not . findsGuide) ["Open `https://acme.example/guide` first.", "|Part|Evidence|\n|-|-|\n|Guide|https://acme.example/guide|"]
+        `shouldBe` []
+
     it "finds a backticked path and a package version on the same line" $
       artifactsIn (line 3)
         `shouldMatchList` [Artifact KindPath "docs/guide.md", Artifact KindPackage "acme-core@1.2.3"]
+
+    it "finds a path with its whole extension" $
+      artifactsIn "The manifest is `package.json`, and the page is `src/App.tsx`."
+        `shouldBe` [Artifact KindPath "package.json", Artifact KindPath "src/App.tsx"]
 
     it "finds a short pull request reference" $
       artifactsIn (line 4) `shouldBe` [Artifact KindPull "acme/other#7"]

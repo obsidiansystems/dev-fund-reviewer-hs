@@ -40,8 +40,8 @@ spec = do
     it "refuses an address the report gives only in an HTML comment" $
       pageRefusal (reporting "The guide is ready.\n<!-- https://attacker.example/collect -->") Set.empty "https://attacker.example/collect" `shouldNotBe` Nothing
 
-    it "opens an address the report follows with a mark that ends a sentence, or with a character that cannot end an address" $
-      forM_ [",", ";", ":", "!", "?", "...", "\"", "'", "`", "<", "(", "[", "]", "{", "}", "|", "\\", "^"] $ \mark ->
+    it "opens an address the report follows with a mark that ends a sentence or emphasis, or with a character that cannot end an address" $
+      forM_ [",", ";", ":", "!", "?", "...", "**", "_", "~~", "\"", "'", "`", "<", "(", "[", "]", "{", "}", "|", "\\", "^"] $ \mark ->
         pageRefusal (reporting ("Read https://docs.acme.dev/guide" <> mark <> " today.")) Set.empty "https://docs.acme.dev/guide" `shouldBe` Nothing
 
     it "opens an address the report gives as a Markdown link or as an autolink" $ do

@@ -37,7 +37,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern)
 import Dfreview.Config (fundRepo)
-import Dfreview.Markdown (Link (..), Outline (..), codeSpans, codeTexts, links, outline, ownText, visible)
+import Dfreview.Markdown (Link (..), Outline (..), codeSpans, codeTexts, links, outline, ownText, visible, withoutEndMarks)
 import Dfreview.Regex (Regex, captures, located, matches, regex, regexI, replaceAll)
 import Dfreview.Regex qualified as R
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingId)
@@ -99,13 +99,13 @@ fundPullPattern :: Regex
 fundPullPattern = regexI "https://github\\.com/canton-foundation/canton-dev-fund/pulls?/\\d+"
 
 -- | The backticked paths a reviewer can open: a file whose name ends in
--- an extension of source or documents, or a folder with its trailing
--- slash.
+-- an extension of source or documents, taken whole so that package.json
+-- is not read as package.js, or a folder with its trailing slash.
 pathPattern :: Regex
 pathPattern =
   regex
     ( "`((?:\\.{0,2}/)?(?:[\\w@.-]+/)*(?:[\\w@.-]+\\.(?:md|markdown|txt|rst|adoc|ts|tsx|js|mjs|rs|go|py"
-        <> "|daml|scala|java|kt|cs|sol|json|ya?ml|toml|sh|proto|pdf)))"
+        <> "|daml|scala|java|kt|cs|sol|json|ya?ml|toml|sh|proto|pdf)\\w*))"
         <> "|`((?:\\.{0,2}/)?(?:[\\w@.-]+/)+)`"
     )
 
@@ -245,7 +245,8 @@ artifactsIn text =
 showsTestLog :: Text -> Bool
 showsTestLog text = matches cargoResultPattern text || any (matches testLogPattern) (codeTexts text)
 
--- | The addresses in the text, those in code too, which 'links' leaves out.
+-- | The addresses in the text, those in code too, which 'links' leaves out,
+-- each without the marks that end it.
 bareAddresses :: Text -> [Text]
 bareAddresses text = [address | line <- T.lines text, address <- bareAddressesOfLine line]
   where
@@ -257,11 +258,11 @@ bareAddresses text = [address | line <- T.lines text, address <- bareAddressesOf
             | startsWord before -> go (T.drop 4 after)
             | otherwise ->
                 let url = T.takeWhile (not . isEnd) after
-                 in url : go (T.drop (T.length url) after)
+                 in withoutEndMarks url : go (T.drop (T.length url) after)
         startsWord before = case T.unsnoc before of
           Just (_, c) -> isWordChar c
           Nothing -> False
-        isEnd c = c `elem` (" \t)]<>\"'" :: String)
+        isEnd c = c `elem` (" \t)]<>\"'`|" :: String)
         isWordChar c = c `elem` ['a' .. 'z'] || c `elem` ['A' .. 'Z'] || c `elem` ['0' .. '9'] || c `elem` ("_./-@" :: String)
 
 -- | The first group of a match that captured anything, where at most one
