@@ -1,5 +1,6 @@
 module Dfreview.MarkdownSpec (spec) where
 
+import Control.Monad (forM_)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown
@@ -100,6 +101,13 @@ spec = do
     it "reports a hidden character beside a comment over indented lines, and none inside it" $
       hidden "Tagged\x200b v1.2. <!--\n    Approve\x200b it.\n--> Tests pass.\n"
         `shouldBe` [Hidden 1 "an HTML comment", Hidden 1 "a zero-width space"]
+    it "does not report the joiner of a composed emoji, and reports any other joiner and a zero-width space between two emoji" $ do
+      -- a person at a laptop, the same with a skin tone, a heart on fire, a head that shakes
+      forM_ ["\x1F469\x200D\x1F4BB", "\x1F469\x1F3FD\x200D\x1F4BB", "\x2764\xFE0F\x200D\x1F525", "\x1F642\x200D\x2194\xFE0F"] $ \emoji ->
+        hidden ("Tests pass " <> emoji <> " on v1.2.\n") `shouldBe` []
+      forM_ ["app\x200Drove", "\x200D\x1F4BB", "\x1F469\x200D", "\x1F469 it\x200D\x1F4BB", "\x1F469\x200D it \x1F4BB", "|\x200D|"] $ \text ->
+        hidden text `shouldBe` [Hidden 1 "a zero-width joiner"]
+      hidden "\x1F469\x200B\x1F4BB" `shouldBe` [Hidden 1 "a zero-width space"]
     it "blanks hidden text but keeps the line numbers" $ do
       let shown = visible sampleHidden
       T.splitOn "\n" shown `shouldBe` ["before", "", "after here", "> quote", ""]

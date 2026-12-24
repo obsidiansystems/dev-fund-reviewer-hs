@@ -18,7 +18,7 @@ module Dfreview.Markdown.Hidden
   ) where
 
 import CMarkGFM (NodeType (..))
-import Data.Char (GeneralCategory (..), generalCategory)
+import Data.Char (GeneralCategory (..), generalCategory, isAscii, isSymbol)
 import Data.Ix (inRange)
 import Data.List (find, intercalate, isPrefixOf, mapAccumL, sortOn)
 import Data.Maybe (isJust)
@@ -31,7 +31,8 @@ data Hidden = Hidden {hiddenLine :: Int, hiddenWhat :: Text}
   deriving stock (Eq, Show)
 
 -- | HTML comments, and zero-width, bidirectional-control and Unicode tag
--- characters, in a text without CRLF.
+-- characters, in a text without CRLF. The joiner of a composed emoji is a
+-- part of what a reader sees, and is left out.
 hidden :: Text -> [Hidden]
 hidden text = sortOn hiddenLine (commentHiddens <> characterHiddens)
   where
@@ -45,8 +46,17 @@ hidden text = sortOn hiddenLine (commentHiddens <> characterHiddens)
       | (offset, c) <- zip [0 ..] (T.unpack text)
       , Just what <- [invisibleWhat c]
       , not (any (any (inside offset) . commentLines) comments)
+      , not (c == '\x200D' && joinsPictographs (T.take offset text) (T.drop (offset + 1) text))
       ]
     inside offset (from, to) = offset >= from && offset < to
+
+-- | Whether a joiner between two texts composes an emoji: a pictograph, a
+-- symbol outside ASCII, stands on both sides of it. The one before can be a
+-- skin tone, or have a variation selector after it.
+joinsPictographs :: Text -> Text -> Bool
+joinsPictographs before after = pictograph (T.takeEnd 1 (T.dropWhileEnd (== '\xFE0F') before)) && pictograph (T.take 1 after)
+  where
+    pictograph = T.any (\c -> isSymbol c && not (isAscii c))
 
 -- | The text with each CRLF made LF, without its HTML comments and the
 -- characters 'shownChars' leaves out, keeping line numbers. The model reads
