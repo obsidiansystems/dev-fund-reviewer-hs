@@ -16,7 +16,7 @@ module Dfreview.Evidence.Signals.Report
   ) where
 
 import Data.Containers.ListUtils (nubOrd)
-import Data.List (groupBy)
+import Data.List (groupBy, partition)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
@@ -314,7 +314,7 @@ sampleOutput facts
 testsExplained :: Facts -> Answer
 testsExplained facts
   | not (null said) = Yes (sentenceList said)
-  | otherwise = No "The report does not say what the tests cover or where they run."
+  | otherwise = No "The report links no CI run, gives no count of its tests and names no test file."
   where
     text = allText facts
     said =
@@ -334,11 +334,12 @@ testFilePattern = regexI ("`[^`]*(?:" <> regexSource testPath <> ")[^`]*`")
 
 -- | The README agrees with the code: no sentence of a README that says a
 -- release or a milestone is still to come, and no failed MS-NAMES
--- check. The reason gives both when both are wrong: first the README's
--- sentence, with its line and quote, then a pointer to the failed checks,
--- which the comment lists as findings of their own. Code cannot tell when
--- a check of the names is unverified, or when it read no README and checked
--- no names.
+-- check. The reason gives all that is wrong: first the README's sentence,
+-- with its line and quote, then a pointer to the failed checks, which the
+-- comment lists as findings of their own. Names the docs give and the code
+-- does not read are told apart from names the tests need and the docs
+-- leave out. Code cannot tell when a check of the names is unverified, or
+-- when it read no README and checked no names.
 docsMatch :: Facts -> Answer
 docsMatch facts
   | not (null wrong) = No (T.unwords wrong)
@@ -346,14 +347,14 @@ docsMatch facts
   | noReadmeRead facts && null names = CannotTell
   | otherwise = Yes "a README with no stale status line"
   where
-    wrong = [staleSaid | not (null stale)] <> [namesSaid | not (null failedNames)]
+    wrong =
+      [staleSaid | not (null stale)]
+        <> ["The docs and the code do not agree on environment variable names; " <> see unlike | not (null unlike)]
+        <> ["The README and the report leave out environment variables the tests need; " <> see leftOut | not (null leftOut)]
     staleSaid = "The README still says the work is to come, on line " <> T.intercalate "; on line " stale <> "."
-    namesSaid =
-      "The docs and the code do not agree on environment variable names; see "
-        <> plural (length failedNames) "MS-NAMES finding"
-        <> "."
+    see failed = "see " <> plural (length failed) "MS-NAMES finding" <> "."
     names = checksOf facts "MS-NAMES"
-    failedNames = filter ((== Fail) . checkStatus) names
+    (leftOut, unlike) = partition ((== Just Undocumented) . checkCode) (filter ((== Fail) . checkStatus) names)
     stale = concatMap staleLines (Map.elems (factsReadmes facts))
     unverified = (== Unverified) . checkStatus
     staleLines readme =
@@ -396,9 +397,11 @@ readmeSentences readme =
       | T.all (`elem` ("=-" :: String)) (T.strip (lineAt page n)) = Blank
       | otherwise = classify page n
 
--- | Words that say the work is still to come.
+-- | Words that say the work is still to come. "Unreleased" does so of the
+-- word before it, as in "0.1.x (unreleased)", and not as the heading of a
+-- changelog, the name of its section or in the address of a link to it.
 staleStatusPattern :: Regex
-staleStatusPattern = regexI "\\b(remaining|todo|not yet|coming soon|wip|work in progress)\\b"
+staleStatusPattern = regexI "\\b(remaining|todo|not yet|coming soon|wip|work in progress)\\b|\\w[^\\w#]+unreleased\\b(?!\\W*section\\b)"
 
 -- | A release or a milestone, or where a release goes. Only a sentence that
 -- names one is read as stale: words on work still to come may be about
@@ -406,4 +409,4 @@ staleStatusPattern = regexI "\\b(remaining|todo|not yet|coming soon|wip|work in 
 -- code cannot tell such a sentence from one about the delivery, as "The
 -- withdraw flow is not yet implemented.", which is not read either.
 releaseWordsPattern :: Regex
-releaseWordsPattern = regexI ("\\b(release\\w*|crates\\.io|npm|pypi|milestone|" <> sharedNetworks <> ")\\b")
+releaseWordsPattern = regexI ("\\b((?:un)?release\\w*|crates\\.io|npm|pypi|milestone|" <> sharedNetworks <> ")\\b")

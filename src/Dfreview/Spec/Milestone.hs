@@ -5,7 +5,9 @@
 -- names. One that the proposal says holds for every milestone is judged at
 -- each. Any other is the whole grant's, and is judged with the proposal's
 -- last milestone. A proposal with one milestone sets all of them for it.
--- Sentences about how the Fund decides are listed and never judged.
+-- Sentences about how the Fund decides are listed and never judged. What
+-- the proposal says of the milestone in paragraphs outside its lists is
+-- shown and not judged.
 module Dfreview.Spec.Milestone
   ( Reading (..)
   , NotJudged (..)
@@ -16,6 +18,7 @@ module Dfreview.Spec.Milestone
   ) where
 
 import Control.Applicative ((<|>))
+import Data.Containers.ListUtils (nubOrd)
 import Data.List (partition, sortOn, unsnoc)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing)
@@ -23,7 +26,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, allCaptures, regexI)
-import Dfreview.Spec.Criteria (bodyDrafts, sectionDrafts)
+import Dfreview.Spec.Criteria (bodyDrafts, outsideLists, sectionDrafts)
 import Dfreview.Spec.Draft (Draft (..), firstOver, kept, numbered, ranges)
 import Dfreview.Spec.Find (Found (..), Matched (..))
 import Dfreview.Spec.Leads (leadScopes)
@@ -32,7 +35,7 @@ import Dfreview.Spec.Page (Page)
 import Dfreview.Spec.Plan (Plan (..), planOf)
 import Dfreview.Spec.Process (isProcess)
 import Dfreview.Spec.Reference (milestoneWord, numKey, numberPattern, severalNamed)
-import Dfreview.Spec.Scope (Scope (..), scopeIn)
+import Dfreview.Spec.Scope (Scope (..), milestonesIn, scopeIn)
 import Dfreview.Spec.Sections (Block (..), Layout (..), Section (..), within)
 import Dfreview.Spec.Wide (Entry (..), wideEntries, wideRest)
 import Dfreview.Text (isAre)
@@ -52,6 +55,9 @@ data Reading = Reading
   -- milestone that is not the last.
   , readingProcess :: [Criterion]
   -- ^ The sentences about how the Fund decides, as @P1@, @P2@, ...
+  , readingOutside :: Maybe Text
+  -- ^ What the proposal says of the milestone in paragraphs that gave no
+  -- criterion, as one text. An issue body has none.
   , readingParts :: [(Int, Int)]
   -- ^ The lines outside the section that the milestone's own criteria
   -- and the grant's came from, as ranges in line order. They are part of
@@ -74,6 +80,7 @@ bodyReading page =
     , readingGrant = []
     , readingNotJudged = []
     , readingProcess = []
+    , readingOutside = Nothing
     , readingParts = []
     , readingNotes = maybe [] (\d -> [overNote (draftLine d) "the issue body"]) over
     }
@@ -94,6 +101,7 @@ milestoneReading page layout found
         , readingGrant = numbered Nothing (ownAcceptance + length general) grant
         , readingNotJudged = notJudged
         , readingProcess = marked
+        , readingOutside = outside
         , readingParts = sortOn fst (entryParts <> sharedParts <> ranges (kept Nothing ((if replacement then [] else named) <> grant)))
         , readingNotes = map snd notes <> processNote marked sharedBlocks sharedAt (layoutWide layout)
         }
@@ -104,6 +112,7 @@ milestoneReading page layout found
         , readingGrant = []
         , readingNotJudged = []
         , readingProcess = marked
+        , readingOutside = outside
         , readingParts = []
         , -- the notes on where the criteria come from do not stay with a milestone that has none
           readingNotes = [note | (False, note) <- notes] <> processNote marked sharedBlocks sharedAt (layoutWide layout) <> [noneNote]
@@ -124,12 +133,11 @@ milestoneReading page layout found
     plan = planOf page layout
     final = fmap snd (unsnoc (planOrder plan))
 
+    withEntries = [(block, wideEntries page layout block) | block <- layoutWide layout]
     -- for each proposal-wide section: this milestone's own entries, and the rest with the scope over each line
     wide =
-      [ (block, [e | e <- entries, mine (entryNumber e), entryStart e /= sectionStart section], rest)
-      | block <- layoutWide layout
-      , let entries = wideEntries page layout block
-      , let rest = wideRest page block entries
+      [ (block, [e | e <- entries, mine (entryNumber e), entryStart e /= sectionStart section], wideRest page block entries)
+      | (block, entries) <- withEntries
       ]
     entryNotes =
       [ note
@@ -184,6 +192,25 @@ milestoneReading page layout found
     general = numbered Nothing ownAcceptance every
     marked = [c{criterionId = "P" <> T.pack (show i)} | (i, c) <- zip [1 :: Int ..] (numbered Nothing 0 process)]
     over = firstOver (kept title drafts <> kept Nothing shared)
+
+    -- A milestone's section can stand in a proposal-wide one, and is then
+    -- read as both, so each paragraph counts once.
+    outside = case nubOrd (outsideOf (sectionStart section + 1, sectionEnd section) <> outsideWide) of
+      [] -> Nothing
+      said -> Just (T.unwords (map snd said))
+    outsideOf = outsideLists page (Set.fromList [n | d <- drafts <> allShared, n <- [draftLine d .. draftEnd d]])
+    outsideWide =
+      [ paragraph
+      | not replacement
+      , (block, entries) <- withEntries
+      , paragraph <- outsideOf (blockStart block + 1, blockEnd block)
+      , any mine (milestonesOf entries paragraph)
+      ]
+    -- in a proposal-wide section a paragraph is of the milestone whose
+    -- entry it stands in, or else of those it names
+    milestonesOf entries (line, text) = case [entryNumber e | e <- entries, entryStart e <= line, line <= entryEnd e] of
+      [] -> milestonesIn plan text
+      around -> around
 
     -- each note with whether it says where criteria come from
     notes =

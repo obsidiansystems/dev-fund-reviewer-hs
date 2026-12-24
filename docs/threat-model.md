@@ -170,7 +170,7 @@ From the outside in:
 - Left: a confirmed link can still point at a page the team controls.
 
 **T17. A link check reaches an internal address.**
-- Mitigation: HTTP and HTTPS only. Redirects are followed by hand, and before each hop every address the host name resolves to is checked: loopback, private, link-local, carrier-grade NAT and multicast addresses are refused. Bodies are read up to `bodyBytes`.
+- Mitigation: HTTP and HTTPS only. Redirects are followed by hand, and before each hop every address the host name resolves to is checked: loopback, private, link-local, carrier-grade NAT and multicast addresses are refused. Bodies are read up to `bodyBytes`. A document asked of a deployment that the report links is read the same way.
 - Where: `Http`.
 - Left: the name is resolved again when the request connects (DNS rebinding). The configured Scan is read under the same rule, so one at a private address cannot be read.
 

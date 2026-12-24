@@ -1,7 +1,8 @@
 -- | The @### Criteria@ section: one line per criterion of the spec, with
 -- its verdict, its reason and the sources the verdict cites; then a
--- heads-up line for a criterion the review checked but did not judge, and
--- the criteria of the proposal that this milestone is not judged by.
+-- heads-up line for a criterion the review checked but did not judge, what
+-- the proposal says of the milestone outside its lists, and the criteria of
+-- the proposal that this milestone is not judged by.
 module Dfreview.Post.Render.Criteria (criteriaSection, judgedCriteria, verdictWords) where
 
 import Data.Map.Strict qualified as Map
@@ -14,20 +15,28 @@ import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Post.Render.Sources (numberedSources, sourcesEnd)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
-import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
+import Dfreview.Types.Milestone (Criterion (..), Proposal (..), Spec (..), contextSpec)
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..), notReached, verdictLabel)
 
 -- | The section, as lines. A criterion with no verdict says the review
 -- did not reach it.
 criteriaSection :: Int -> ReviewData -> Rechecked -> [Text]
-criteriaSection issue review rechecked = ["### Criteria", ""] <> map (uncurry (criterionTextLine issue rechecked)) (judgedCriteria review rechecked) <> notJudged
+criteriaSection issue review rechecked =
+  ["### Criteria", ""]
+    <> map (uncurry (criterionTextLine issue rechecked)) (judgedCriteria review rechecked)
+    <> outside
+    <> notJudged
   where
+    spec = contextSpec (checksContext (reviewChecks review))
+    outside = case proposalOutside =<< specProposal spec of
+      Nothing -> []
+      Just text -> ["", "The proposal says this outside its lists of criteria, so it is not judged here: " <> plain 600 text]
     notJudged
       | null others = []
       | otherwise =
           ["", "The proposal sets these criteria for another milestone or for the whole grant, so they are not judged here:", ""]
             <> ["- " <> plain 300 other | other <- others]
-    others = specNotJudged (contextSpec (checksContext (reviewChecks review)))
+    others = specNotJudged spec
 
 -- | The milestone's criteria in the order of its spec, each with the
 -- verdict the review gave it, if it reached it.

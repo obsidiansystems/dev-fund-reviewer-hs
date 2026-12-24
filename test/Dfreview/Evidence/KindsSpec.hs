@@ -1,7 +1,8 @@
 -- | The kinds of a milestone, read from the words of its criteria: a word
 -- a negation stands before types nothing, and neither does a word cut
 -- from a longer one or other teams' use in production; a step on the
--- ledger types a node.
+-- ledger types a node. A package version the report names, with a scope
+-- or without, types code.
 module Dfreview.Evidence.KindsSpec (spec) where
 
 import Data.Set (Set)
@@ -33,6 +34,11 @@ spec = describe "Dfreview.Evidence.Kinds" $ do
 
   it "reads a node from LocalNet written in two words" $
     Set.member Node (kindsOf "The flow runs on a Canton Local Net") `shouldBe` True
+
+  it "reads code from a package version the report names, with a scope or without one" $ do
+    let kindsWith report = milestoneKinds ["Localnet initial release"] report []
+    map (Set.member Code . kindsWith) ["Published as `network-manager@0.1.0`.", "Published as `@acme/network-manager@0.1.0-beta.1`.", "Published on npm."]
+      `shouldBe` [True, True, False]
 
 -- | The kinds of a milestone with this one criterion and an empty report.
 kindsOf :: Text -> Set Kind

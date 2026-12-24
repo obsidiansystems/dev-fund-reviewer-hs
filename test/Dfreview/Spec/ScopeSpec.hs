@@ -49,6 +49,12 @@ spec = describe "Dfreview.Spec.Scope" $ do
   it "takes all milestones after their completion for the end of the grant" $
     scopeOf "Upon completion of all milestones, the final report is published." `shouldBe` Nothing
 
+  it "reads every milestone that a text names, in passing or after an \"or\" too" $ do
+    let page = pageOf threeMilestones
+        named = milestonesIn (planOf page (layoutOf page))
+    named "Before Milestone 2 or 3, the crates built in M1 are documented." `shouldBe` ["2", "3", "1"]
+    named "The audit is public." `shouldBe` []
+
   it "tells sentences about how the Fund decides from criteria" $ do
     isProcess "The Tech & Ops Committee accepts each milestone against the criteria above." `shouldBe` True
     isProcess "Payment is released upon acceptance." `shouldBe` True

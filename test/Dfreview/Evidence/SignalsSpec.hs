@@ -13,7 +13,7 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Signal (..))
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
-import Dfreview.Types.Check (Status (..))
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone
   ( Context (..)
   , Criterion (..)
@@ -146,6 +146,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
   describe "the signal that the report gives steps to build and test" $ do
     it "finds a pnpm command run across a workspace" $
       steps "Validation: `pnpm -r build` runs clean." `shouldBe` Yes "a build or test command (pnpm -r build)"
+
+    it "finds a task or a test that deno runs" $
+      map steps ["Run `deno task test:unit` before a release.", "Then deno test."]
+        `shouldBe` [Yes "a build or test command (deno task test:unit)", Yes "a build or test command (deno test)"]
 
     it "finds the commands of other tools in a code span or a code block" $ do
       [steps ("Run `" <> command <> "`.") | command <- ["make test", "sbt test", "npx hardhat test", "forge test", "./scripts/test.sh", "bash scripts/run.sh", "docker compose -f docker/compose.yml up -d"]]
@@ -365,6 +369,12 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "finds nothing stale in an empty README" $
       readme "" `shouldBe` Yes "a README with no stale status line"
 
+    it "takes a version called unreleased for a stale status, and not a changelog's heading, its section or a link to it" $ do
+      readme "| SDK version | Canton version |\n|---|---|\n| 0.1.x (unreleased) | 3.5.7 |"
+        `shouldBe` No "The README still says the work is to come, on line 3: \"| 0.1.x (unreleased) | 3.5.7 |\"."
+      map readme ["## [Unreleased]", "Add a line to the `Unreleased` section.", "See https://github.com/acme/sdk/blob/main/CHANGELOG.md#unreleased."]
+        `shouldBe` replicate 3 (Yes "a README with no stale status line")
+
     it "cannot tell when no README was read, unless the setting names were checked" $ do
       docsMatch [] [] `shouldBe` CannotTell
       docsMatch [] [check mempty "MS-NAMES" Pass "acme/sdk" "The README's settings are read by the code: A_B."] `shouldBe` Yes "a README with no stale status line"
@@ -386,6 +396,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "points to the failed MS-NAMES checks by their rule and count, not to a passing one, and leaves their words to their findings" $
       docsMatch [] [check mempty "MS-NAMES" Pass "acme/sdk" "The README's settings are read by the code: A_B.", check mempty "MS-NAMES" Fail "acme/cli" "The README tells users to set PARTY, which the delivered code does not read.", check mempty "MS-NAMES" Fail "acme/sdk" "The README tells users to set TOKEN, which the delivered code does not read."]
         `shouldBe` No "The docs and the code do not agree on environment variable names; see 2 MS-NAMES findings."
+
+    it "says apart that the docs leave out what the delivered tests need" $ do
+      let unread = check mempty "MS-NAMES" Fail "acme/sdk" "The README tells users to set PARTY, which the delivered code does not read."
+          needed = (check mempty "MS-NAMES" Fail "acme/sdk: environment its tests read" "SANDBOX_DAR is needed by 1 test of tests/live.rs, and neither the README nor the delivery report names it."){checkCode = Just Undocumented}
+      docsMatch [] [needed] `shouldBe` No "The README and the report leave out environment variables the tests need; see 1 MS-NAMES finding."
+      docsMatch [] [needed, unread]
+        `shouldBe` No "The docs and the code do not agree on environment variable names; see 1 MS-NAMES finding. The README and the report leave out environment variables the tests need; see 1 MS-NAMES finding."
 
   describe "the signal that a paragraph on security has something a reader can open" $ do
     it "takes no e-mail address and no place on the page, which GitHub links too, for a link to the review" $ do
@@ -506,7 +523,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
 
     it "holds for a package whose name ends in the platform's, and for one named with its version" $
-      filter (not . promisesVersion) ["Release acme-daml v1.0 to npm.", "Deliver `acme-core@1.2.3` with tests."] `shouldBe` []
+      filter (not . promisesVersion) ["Release acme-daml v1.0 to npm.", "Deliver `acme-core@1.2.3` with tests.", "Deliver `@acme/core@1.2.3` with tests."] `shouldBe` []
 
     it "does not hold for a licence's version or for a package only the report names" $ do
       filter promisesVersion ["All code is released under the Apache 2.0 licence.", "It is released under the Apache License, Version 2.0.", "It is released under the Apache Software License 2.0.", "It is released under the Business Source License 1.1.", "It is released under AGPL-3.0-or-later.", "It is released under the GNU General Public License v3.0.", "It is released under the Eclipse Public License - v 2.0.", "The docs are released under CC BY-SA 4.0.", "The docs are released under CC BY SA 4.0."]
@@ -766,6 +783,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       adopters ["At least 5 Featured Apps use the SDK."] ("Featured Apps using the SDK: [Acme Pay](https://acme.io) (" <> partyOf "acme-pay" <> "), [Beta Wallet](https://beta.example) (" <> partyOf "beta-wallet" <> "), confirmed in https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-2")
         `shouldBe` Yes "party IDs"
 
+    it "says beside the missing party IDs whether the adopters are named with links" $ do
+      let counted = adopters ["At least 5 Featured Apps use the SDK."]
+      counted "Five apps use the SDK." `shouldBe` No "The criteria count apps or validators, and the report does not give a party ID for each."
+      counted "Partner feedback: https://acme.io" `shouldBe` noParty
+
     it "takes no party ID given for a payout, and takes two on one line about payments" $ do
       let afterApp later = appsAfterLater ["The app runs as " <> partyOf "acme-pay", later]
       filter ((/= noParty) . afterApp) ["This is the party for the payout:\n\n" <> partyOf "acme", "From now on the payouts go to " <> partyOf "acme-treasury", "The payment goes to " <> partyOf "acme", "Paid to " <> partyOf "acme", "Payable to " <> partyOf "acme"]
@@ -845,7 +867,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 
     it "finds a test file the report names by its path, also one under __tests__ or named test_*.py, and not a file with only a part of the word in its path" $
       [signal SignalTestsExplained (factsOf (reviewOf [] ("See `" <> path <> "`.") []) []) | path <- ["src/__tests__/env.ts", "src/test_ledger.py", "src/latest/env.ts"]]
-        `shouldBe` [Yes "test files by name", Yes "test files by name", No "The report does not say what the tests cover or where they run."]
+        `shouldBe` [Yes "test files by name", Yes "test files by name", No "The report links no CI run, gives no count of its tests and names no test file."]
   where
     -- what a signal answers of a report that says only this
     answerTo asked body = signal asked (factsOf (reviewOf [] body []) [])
@@ -876,7 +898,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       No why -> quote `T.isInfixOf` why
       _ -> False
     adopters criteria body = signal SignalAdopters (factsOf (reviewOf criteria body []) [])
-    noParty = No "The criteria count apps or validators, and fewer than two party IDs are given for them."
+    noParty = No "The criteria count apps or validators, and the report does not give a party ID for each. The review found the adopters, with links."
     -- the adopters of a report that links two Featured Apps, after these later comments
     appsAfterLater bodies = signal SignalAdopters (factsOf (reviewOf ["At least 5 Featured Apps use the SDK."] "Featured Apps using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []){contextLater = zipWith commentOf [2 ..] bodies} [])
 

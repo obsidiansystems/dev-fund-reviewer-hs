@@ -71,6 +71,9 @@ data Proposal = Proposal
   -- milestone: its entries in the proposal-wide acceptance section, the
   -- criteria there that name it, and at the last milestone those of the
   -- whole grant.
+  , proposalOutside :: Maybe Text
+  -- ^ What it says of this milestone in paragraphs outside its lists. They
+  -- gave no criterion, so the comment shows them as not judged.
   }
   deriving stock (Eq, Show, Generic)
 

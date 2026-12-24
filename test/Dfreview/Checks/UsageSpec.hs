@@ -1,6 +1,7 @@
 -- | Tests of the usage sentences listed for a person.
 module Dfreview.Checks.UsageSpec (spec) where
 
+import Data.Text qualified as T
 import Dfreview.Checks.Usage (usageSentences)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
@@ -15,7 +16,7 @@ spec = describe "usageSentences" $ do
   it "does not read a date" $
     usageSentences "The launch was on 2026-10-01 and the audit is done." `shouldBe` []
   it "does not read a test count" $
-    usageSentences "The suite has 59 Docker-backed integration tests." `shouldBe` []
+    concatMap usageSentences ["The suite has 59 Docker-backed integration tests.", "Integration tests: 42 passed", "| Contract tests | 118 |"] `shouldBe` []
   it "does not read an amount of CC" $
     usageSentences "The team paid 2,000 CC for the audit." `shouldBe` []
   it "does not read a version" $
@@ -35,9 +36,17 @@ spec = describe "usageSentences" $ do
   it "does not read a year before a single project, partner, team or integration as a count" $
     map usageSentences ["The SDK grew out of a 2025 project and is in use.", "The 2025 partner program has ended.", "The 2024 team wrote the first version.", "The 2025 integration guide is out."]
       `shouldBe` [[], [], [], []]
-  it "takes no count of a workspace's projects, as a package manager prints it" $
-    map usageSentences ["Scope: 2 of 3 workspace projects", "The 3 workspace projects build wallets."]
-      `shouldBe` [[], []]
+  it "takes no count of a workspace's projects, as a package manager prints it or after a label" $
+    map usageSentences ["Scope: 2 of 3 workspace projects", "The 3 workspace projects build wallets.", "Workspace projects: 3"]
+      `shouldBe` [[], [], []]
+  it "reads a count after its label or in the table cell after it, at the head of a line" $
+    filter (null . usageSentences) (["Registered users: 20,000", "Users: 20,000", "| Users | 20,000 |", "TVL: 4 million", "Volume: 900", "Traffic: 2k", "| teams using the library | 7 |", "- **Active wallets:** ~1.2k+ on MainNet", "2) **Projects in the directory**: **493**"] <> [noun <> " count: 7" | noun <- ["User", "Team", "Project", "Partner", "Integration"]])
+      `shouldBe` []
+  it "takes no number in words, no party or update ID, no row of hyphens, and no word in the singular, within a line or far from the colon for a label" $
+    concatMap usageSentences ["The library is used by seven teams.", "Teams using the library: seven", "wallets::12 is the app's own party", "Transactions: 1220ab34cd56ef78", "|" <> T.replicate 10000 "-" <> "|", "| Contract coverage | 92% |", "The guide explains how to add wallets: 2 pages", "Users sign in on their own device and then wait for the answer: 3 steps"]
+      `shouldBe` []
+  it "reads no count in a sentence of under twenty characters that is no label" $
+    map usageSentences ["It has 5 new users.", "It has 50 new users."] `shouldBe` [[], [(1, "It has 50 new users.")]]
   it "keeps the line of the sentence" $
     map fst (usageSentences "Intro.\nThe app has 900 users today.") `shouldBe` [2]
   it "leaves out an HTML comment inside the sentence" $

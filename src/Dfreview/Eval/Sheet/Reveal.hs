@@ -30,7 +30,7 @@ import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Checks (checkGroup, checkWords)
 import Dfreview.Post.Render.Criteria (verdictWords)
-import Dfreview.Post.Render.Evidence (alsoAskedTitle)
+import Dfreview.Post.Render.Evidence (alsoAskedTitle, askWords, itemWhy)
 import Dfreview.Post.Render.Gates (gateWords)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
@@ -227,7 +227,7 @@ botLines rec =
     missingLines completeness item =
       evidenceLine
         (checkedId item)
-        (plain 160 (checkedTitle item) <> ": missing." <> maybe "" (\w -> " " <> sentence (plain 400 w)) (checkedWhy item) <> " " <> sentence (plain 300 (checkedAsk item)))
+        (itemText item "missing" <> " " <> askWords item)
         : [ evidenceLine
               ("EC-G2|" <> criterionId criterion)
               (criterionId criterion <> ", \"" <> plain 120 (criterionText criterion) <> "\": " <> sentence (plain 200 (fromMaybe "" (criterionEvidenceWhy found))))
@@ -237,7 +237,8 @@ botLines rec =
           , criterionEvidenceItem found == criterionId criterion
           , criterionEvidenceState found == NoEvidence
           ]
-    itemLine heading item state = evidenceLine (checkedId item) (heading <> plain 160 (checkedTitle item) <> ": " <> state <> "." <> maybe "" (\w -> " " <> sentence (plain 300 w)) (checkedWhy item))
+    itemLine heading item state = evidenceLine (checkedId item) (heading <> itemText item state)
+    itemText item state = T.stripEnd (plain 160 (checkedTitle item) <> ": " <> state <> ". " <> itemWhy item)
     evidenceLine ident text = BotLine{botLineId = "evidence:" <> ident, botLineKind = EvidenceLine, botLineItem = Just ident, botLineText = text}
     gateLines =
       [ BotLine
