@@ -30,7 +30,7 @@ import Dfreview.Agent.State (AgentState (..))
 import Dfreview.Agent.Tools.Answers (checksAnswer, ecosystemOf, filesAnswer, milestoneAnswer, pageAnswer, releasesAnswer, reportAnswer, runLogAnswer, scanAnswerOf, searchAnswer, unreadRepository, versionsAnswer)
 import Dfreview.Agent.Tools.Common (block, textField, toolOf, window)
 import Dfreview.Agent.Wire (failure)
-import Dfreview.Markdown (visible)
+import Dfreview.Markdown (visible, withoutEndMarks)
 import Dfreview.Regex (allMatches, captures, regex)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
 import Dfreview.Verify.Claims.Common (markdownPath)
@@ -213,10 +213,10 @@ pageRefusal facts seen url
       _ -> "api.github.com/repos/canton-foundation/canton-dev-fund/" `T.isInfixOf` T.toLower url
 
 -- | The https addresses a text holds, each whole: up to white space or a
--- character that cannot end an address, without a closing full stop or
--- comma that belongs to the sentence.
+-- character that cannot end an address, without a closing full stop,
+-- comma or mark of emphasis that belongs to the sentence.
 addressesIn :: Text -> [Text]
-addressesIn text = [T.dropWhileEnd (`elem` (".,;:!?" :: String)) address | address <- allMatches addressPattern (visible text)]
+addressesIn = map withoutEndMarks . allMatches addressPattern . visible
   where
     addressPattern = regex "https://[^\\s<>\"'`()\\[\\]{}|\\\\^]+"
 

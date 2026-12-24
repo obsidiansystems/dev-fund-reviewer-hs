@@ -5,12 +5,16 @@ module Dfreview.Evidence.DecideSpec (spec) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist (Checklist (..), loadChecklist)
 import Dfreview.Evidence.Decide (decide, stopsReview)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence
   ( CheckedItem (..)
   , Completeness (..)
+  , CriterionEvidence (..)
+  , CriterionState (..)
   , EvidenceMap (..)
   , ItemState (..)
   , MapStatus (..)
@@ -149,6 +153,42 @@ aFinishedMap =
 anUnfinishedMap :: EvidenceMap
 anUnfinishedMap = aFinishedMap{evidenceMapFinished = False}
 
+-- | The decision on a report that says only this, where the map cites
+-- these claims for D1 and nothing for A1. The checks found the fix, its
+-- release and @docs/guide.md@ gone, and the other fix in a repository that
+-- may be private.
+decideCiting :: Checklist -> [ClaimInput] -> Text -> Completeness
+decideCiting list cited body =
+  decide list theContext{contextDelivery = [aComment{reportBody = body}]} [gone theFix, gone theRelease, missing, notShown] (Just mapped)
+  where
+    gone url = (check mempty "MS-EVIDENCE" Fail url "The delivery report cites it, but GitHub does not have it."){checkCode = Just Absent}
+    missing = (check mempty "MS-FILES" Fail "1 path" "The delivery report names docs/guide.md, which is not in acme/sdk at abc1234def56."){checkCode = Just Absent}
+    notShown = (check mempty "MS-EVIDENCE" Unverified theOtherFix "GitHub does not show this repository; it may be private."){checkCode = Just MaybePrivate}
+    claims = zipWith aClaim ["d1e001", "d1e002"] cited
+    mapped =
+      aFinishedMap
+        { evidenceMapMappings =
+            [ Mapping{mappingItem = "D1", mappingStatus = MapEvidence, mappingClaims = map claimId claims}
+            , Mapping{mappingItem = "A1", mappingStatus = MapNone, mappingClaims = []}
+            ]
+        , evidenceMapClaims = claims
+        }
+
+-- | The links that the reports for 'decideCiting' give.
+theFix, theRelease, theOtherFix :: Text
+theFix = "https://github.com/acme/sdk/commit/abc1234"
+theRelease = "https://github.com/acme/sdk/releases/tag/v1.0.0"
+theOtherFix = "https://github.com/acme/internal/commit/abc1234"
+
+-- | The first line of the report.
+firstLine :: ClaimInput
+firstLine = ReportText 0 1 1
+
+-- | What 'decideCiting' says of D1's evidence, and why.
+evidenceOfD1 :: Checklist -> [ClaimInput] -> Text -> [(CriterionState, Maybe Text)]
+evidenceOfD1 list cited body =
+  [(criterionEvidenceState found, criterionEvidenceWhy found) | found <- completenessCriteria (decideCiting list cited body), criterionEvidenceItem found == "D1"]
+
 -- | The shipped checklist, loaded once.
 theChecklist :: IO Checklist
 theChecklist = do
@@ -204,6 +244,29 @@ spec = describe "Dfreview.Evidence.Decide" $ do
         checkedState item `shouldBe` Missing
         checkedBlocks item `shouldBe` True
       [] -> expectationFailure "no EC-G2"
+
+  it "decides that a criterion has no evidence when every link and path it cites is gone, and names the first and counts the rest" $ do
+    list <- theChecklist
+    let allGone why = [(NoEvidence, Just ("the only evidence given does not exist: " <> why))]
+    evidenceOfD1 list [firstLine] "The guide is in `docs/guide.md`." `shouldBe` allGone "docs/guide.md is not in the delivered commit"
+    evidenceOfD1 list [firstLine, firstLine] ("The fix is in " <> theFix) `shouldBe` allGone (theFix <> " does not open")
+    evidenceOfD1 list [firstLine] ("The fix is in " <> theFix <> ", released as " <> theRelease) `shouldBe` allGone (theFix <> " does not open and 1 more is gone")
+    evidenceOfD1 list [firstLine] ("The fix is in " <> theFix <> ", released as " <> theRelease <> ", and the guide in `docs/guide.md`.") `shouldBe` allGone (theFix <> " does not open and 2 more are gone")
+
+  it "keeps the evidence of a criterion that cites, beside a link that is gone, a quote on a page, a code check, a path no check found gone or a link that may be private" $ do
+    list <- theChecklist
+    evidenceOfD1 list [firstLine, UrlText "https://acme.example/guide" "Run the tests."] ("The fix is in " <> theFix) `shouldBe` [(HasEvidence, Nothing)]
+    evidenceOfD1 list [firstLine, CodeCheck "abc123"] ("The fix is in " <> theFix) `shouldBe` [(HasEvidence, Nothing)]
+    evidenceOfD1 list [firstLine] ("The fix is in " <> theFix <> ", and the client in `src/client.rs`.") `shouldBe` [(HasEvidence, Nothing)]
+    evidenceOfD1 list [firstLine] ("The fixes are in " <> theFix <> " and " <> theOtherFix) `shouldBe` [(HasEvidence, Nothing)]
+
+  it "blocks on EC-03 where a file the delivered commit lacks was a criterion's only evidence, and not for a criterion the map cites nothing for" $ do
+    list <- theChecklist
+    let missingFiles cited body = [(checkedState item, checkedBlocks item) | item <- completenessItems (decideCiting list cited body), checkedId item == "EC-03"]
+    missingFiles [firstLine] "The guide is in `docs/guide.md`." `shouldBe` [(Missing, True)]
+    missingFiles [firstLine] "The guide is in `docs/guide.md`. <!-- https://acme.example/guide -->" `shouldBe` [(Missing, True)]
+    missingFiles [firstLine] "The guide is in `docs/guide.md` and at https://acme.example/guide" `shouldBe` [(Missing, False)]
+    missingFiles [firstLine, ReportText 0 2 2] ("The guide is in `docs/guide.md`.\nThe fix is in " <> theFix) `shouldBe` [(Missing, False)]
 
   it "decides a criterion that only says how the Fund decides, which the map leaves out: nothing blocks" $ do
     list <- theChecklist

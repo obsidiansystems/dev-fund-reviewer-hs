@@ -6,7 +6,9 @@ module Dfreview.Evidence.ArtifactsSpec (spec) where
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Artifacts
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone
@@ -49,7 +51,7 @@ reportLines =
   , "See acme/other#7 for the upstream change."
   , "The parties on the ledger are alice::1220abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456, and the update 1220abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789 was posted."
   , "The commit is `acme/sdk` | `abc1234`."
-  , "The tests pass: 42 passed, 0 failed."
+  , "The tests pass: `42 passed, 0 failed`."
   , "This line holds nothing a reviewer can open."
   , "The evidence went to the committee only."
   , "A7 was deferred to the next milestone."
@@ -100,13 +102,46 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       fst (stateOf theContext [] Artifact{artifactKind = KindUrl, artifactRef = "https://github.com/canton-foundation/canton-dev-fund/issues/42"})
         `shouldBe` ArtifactOk
 
+    it "calls a link dead where a check found it gone, and not where it may open all the same" $ do
+      let linkState url = fst (stateOf theContext{contextTargets = map aTarget ["acme/sdk", "acme/cli"]} [goneLink url] (Artifact KindUrl url))
+      filter ((/= ArtifactDead) . linkState) ["https://acme.example/guide", "https://www.npmjs.com/package/@acme/sdk", "https://github.com/acme/api/commit/abc1234", "https://github.com/acme/sdk/releases/tag/v2", "https://github.com/acme/sdk/commit/abc1234", "https://github.com/acme/sdk/releases/tag/v1.0.0", "https://github.com/acme/other/blob/main/docs/new.md", "https://github.com/acme/other/tree/main/docs"]
+        `shouldBe` []
+      filter ((/= ArtifactUnreachable) . linkState) ["https://github.com/acme/sdk/blob/main/docs/new.md", "https://github.com/Acme/SDK/blob/main/docs/new.md", "https://github.com/acme/sdk/tree/main/docs", "https://raw.githubusercontent.com/acme/sdk/main/README.md", "https://acme.example", "https://acme.example/#install"]
+        `shouldBe` []
+      filter ((/= ArtifactOk) . linkState) ["https://api.acme.example/health", "https://acme.example/api", "https://acme.example/api/status", "https://acme.example/v1", "https://acme.example/v1?page=2", "https://acme.example/v1#auth"]
+        `shouldBe` []
+
+    it "reads what a check found of the same link, with a trailing slash or without, and nothing of another link" $ do
+      let guideState found = fst (stateOf theContext [found] (Artifact KindUrl "https://acme.example/guide"))
+          walled url = (check mempty "MS-EVIDENCE" Unverified url "the page asks for a sign-in"){checkCode = Just SignIn}
+      map guideState [goneLink "https://acme.example/guide/", walled "https://acme.example/guide/"] `shouldBe` [ArtifactDead, ArtifactUnreachable]
+      map guideState [goneLink "https://acme.example/other", walled "https://acme.example/other"] `shouldBe` [ArtifactOk, ArtifactOk]
+
+    it "calls a path dead only where a failed files check names it whole, a folder and a path that starts with ./ too" $ do
+      let missing = (check mempty "MS-FILES" Fail "3 paths" "The delivery report names docs, src/lib.rs and ci/test.yml, which are not in acme/sdk at abc1234def56."){checkCode = Just Absent}
+          pathState found path = fst (stateOf theContext [found] (Artifact KindPath path))
+      filter ((/= ArtifactDead) . pathState missing) ["docs/", "./src/lib.rs", "ci/test.yml"] `shouldBe` []
+      filter ((/= ArtifactOk) . pathState missing) ["src/", "lib.rs", ".ci/test.yml", "report/", "../src/"] `shouldBe` []
+      pathState missing{checkStatus = Unverified, checkCode = Nothing} "src/lib.rs" `shouldBe` ArtifactOk
+
   describe "artifactsIn" $ do
     it "finds a link" $
       artifactsIn (line 2) `shouldBe` [Artifact KindUrl "https://github.com/acme/sdk/releases/tag/v1.0.0"]
 
+    it "finds a link once, without the mark that ends it, in a code span and in a table too" $ do
+      let findsGuide = (== [Artifact KindUrl "https://acme.example/guide"]) . artifactsIn
+      filter (not . findsGuide) ["The guide is at https://acme.example/guide" <> mark | mark <- [".", ",", ":", ";", "!", "?", "**", "_", "~~"]]
+        `shouldBe` []
+      filter (not . findsGuide) ["Open `https://acme.example/guide` first.", "|Part|Evidence|\n|-|-|\n|Guide|https://acme.example/guide|"]
+        `shouldBe` []
+
     it "finds a backticked path and a package version on the same line" $
       artifactsIn (line 3)
         `shouldMatchList` [Artifact KindPath "docs/guide.md", Artifact KindPackage "acme-core@1.2.3"]
+
+    it "finds a path with its whole extension" $
+      artifactsIn "The manifest is `package.json`, and the page is `src/App.tsx`."
+        `shouldBe` [Artifact KindPath "package.json", Artifact KindPath "src/App.tsx"]
 
     it "finds a short pull request reference" $
       artifactsIn (line 4) `shouldBe` [Artifact KindPull "acme/other#7"]
@@ -129,9 +164,35 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
         `shouldBe` []
 
     it "reads a bare number as an issue of the Fund, and not one inside an address, whatever the case of its scheme" $ do
-      let issue12 = Artifact KindUrl "https://github.com/canton-foundation/canton-dev-fund/issues/12"
       artifactsIn "The flow is described in #12." `shouldBe` [issue12]
       artifactsIn "The flow: HTTPS://acme.io/flow?#12" `shouldNotContain` [issue12]
+
+    it "takes no number after a word such as milestone for an issue, on any line, late in one, in brackets or beside emphasis" $ do
+      filter (not . null . artifactsIn) ["Delivery report.\nThis closes milestone #12.", "We delivered everything promised for milestone #12 of the grant.", "This closes milestone (#12).", "**Milestone** #12 is delivered.", "_Milestone_ #12 is delivered.", "_Milestone #12 is delivered._"]
+        `shouldBe` []
+      filter ((/= [issue12]) . artifactsIn) ["We closed the last phase\n- #12 is the follow-up.", "Milestone #12 is done, and the follow-up is #12.", "Shared with our counterparts #12.", "The fix for next_steps #12 is in."]
+        `shouldBe` []
+
+    it "takes no number in code for an issue, which GitHub does not link there" $ do
+      filter (not . null . artifactsIn) ["Run `gh issue view #12` to see the log.", "The log:\n\n```\n$ gh issue view #12\n```", "- The log:\n\n  ```\n  $ gh issue view #12\n  The issue is open.\n  ```", "The log:\n\n    $ gh issue view #12"]
+        `shouldBe` []
+      filter ((/= [issue12]) . artifactsIn) ["Run `make test`, as #12 asks.", "As #12 asks:\n\n```\n$ gh issue view #7\n```", "```\n$ gh issue view #7\n```\n\nThe follow-up is #12."]
+        `shouldBe` []
+
+  describe "showsTestLog" $
+    it "takes a runner's count for a test log only in code, and cargo's summary line wherever it stands" $ do
+      let logs = ["The tests pass with `42 passed, 0 failed`.", "The run:\n\n```\n42 passed, 0 failed\n```", "test result: ok. 12 passed; 0 failed"]
+      filter showsTestLog ("All 42 tests pass." : logs) `shouldBe` logs
+
+  describe "citedLines" $
+    it "gives the lines a claim cites, and with a line in a code block the fences of that block and of no other" $ do
+      let pasted = ["The run:", "```", "$ npm test", "~~~", "42 passed, 0 failed", "```", "The lint:", "```", "$ npm run lint", "```"]
+          cited from to = T.lines (citedLines theContext{contextDelivery = [aComment 0 10 (T.unlines pasted)]} (comment0 from to))
+      cited 1 1 `shouldBe` ["The run:"]
+      cited 5 5 `shouldBe` ["```", "42 passed, 0 failed", "```"]
+      cited 1 2 `shouldBe` ["The run:", "```", "```"]
+      cited 6 7 `shouldBe` ["```", "```", "The lint:"]
+      cited 5 9 `shouldBe` ["```", "42 passed, 0 failed", "```", "The lint:", "```", "$ npm run lint", "```"]
 
   describe "judgeMapping" $ do
     it "accepts none with no claims" $
@@ -178,6 +239,24 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       judgeMapping theContext [] accepted (Mapping "A1" MapEvidence ["abc123"])
         `shouldSatisfy` refusedWith "hold nothing a reviewer can open"
 
+    it "refuses evidence whose only link an HTML comment hides from a reader" $ do
+      let commented = theContext{contextDelivery = [aComment 0 10 "The SDK is released. <!-- https://github.com/acme/sdk/releases/tag/v1.0.0 -->"]}
+          accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 1 1))
+      judgeMapping commented [] accepted (Mapping "A1" MapEvidence ["abc123"])
+        `shouldSatisfy` refusedWith "hold nothing a reviewer can open"
+
+    it "accepts evidence whose line stands inside a pasted test log" $ do
+      let pasted = theContext{contextDelivery = [aComment 0 10 "The run:\n\n```\n$ npm test\n42 passed, 0 failed\n```"]}
+          accepted = Map.singleton "abc123" (aClaim "abc123" (comment0 5 5))
+      judgeMapping pasted [] accepted (Mapping "A1" MapEvidence ["abc123"]) `shouldBe` Right ()
+
+    it "reads a nested list item that a claim cites alone as prose, and a line of an indented code block as code" $ do
+      let evidenceAt n body = judgeMapping theContext{contextDelivery = [aComment 0 10 body]} [] (Map.singleton "abc123" (aClaim "abc123" (comment0 n n))) (Mapping "A1" MapEvidence ["abc123"])
+          nested = "- Done:\n    - On LocalNet, 42 passed.\n    - The fix is #12."
+      evidenceAt 2 nested `shouldSatisfy` refusedWith "hold nothing a reviewer can open"
+      evidenceAt 3 nested `shouldBe` Right ()
+      evidenceAt 3 "The run:\n\n    42 passed" `shouldBe` Right ()
+
     it "refuses a claim the code did not accept" $ do
       judgeMapping theContext [] Map.empty (Mapping "A1" MapEvidence ["zzz999"])
         `shouldSatisfy` refusedWith "not accepted claims"
@@ -195,6 +274,14 @@ line n = T.lines (reportCommentBody 0) !! (n - 1)
 reportCommentBody :: Int -> Text
 reportCommentBody ident =
   T.concat [reportBody comment | comment <- contextDelivery theContext, reportId comment == ident]
+
+-- | A check that found nothing at a link of the report.
+goneLink :: Text -> Check
+goneLink url = (check mempty "MS-EVIDENCE" Fail url "The delivery report cites it, but the page is gone."){checkCode = Just Absent}
+
+-- | The link that a bare #12 names.
+issue12 :: Artifact
+issue12 = Artifact KindUrl "https://github.com/canton-foundation/canton-dev-fund/issues/12"
 
 -- | One claim code accepted, with its id and input.
 aClaim :: Text -> ClaimInput -> VerifiedClaim

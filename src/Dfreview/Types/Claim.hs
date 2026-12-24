@@ -16,6 +16,7 @@ module Dfreview.Types.Claim
   , Trust (..)
   , Standing (..)
   , VerifiedClaim (..)
+  , isReportText
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), Value, genericParseJSON, genericToJSON, object, withObject, withText, (.!=), (.:), (.:?), (.=))
@@ -268,3 +269,10 @@ data VerifiedClaim = VerifiedClaim
 
 instance ToJSON VerifiedClaim where toJSON = genericToJSON (recordOptions "claim")
 instance FromJSON VerifiedClaim where parseJSON = genericParseJSON (recordOptions "claim")
+
+-- | Whether a claim cites lines of the delivery report or of a later
+-- comment.
+isReportText :: VerifiedClaim -> Bool
+isReportText claim = case claimInput claim of
+  ReportText{} -> True
+  _ -> False

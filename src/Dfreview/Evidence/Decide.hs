@@ -21,6 +21,8 @@ module Dfreview.Evidence.Decide
 
 import Data.List (find)
 import Data.Map.Strict qualified as Map
+import Data.Text qualified as T
+import Dfreview.Evidence.Artifacts (citedClaims, deadEvidence)
 import Dfreview.Evidence.Checklist
   ( Checklist (..)
   , ChecklistItem (..)
@@ -30,8 +32,9 @@ import Dfreview.Evidence.Checklist
 import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (milestoneKinds)
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
-import Dfreview.Evidence.Signals.Facts (allText, criteriaTexts, mappingsOf)
+import Dfreview.Evidence.Signals.Facts (allText, claimsOf, criteriaTexts, mappingsOf)
 import Dfreview.Spec.Process (isProcess)
+import Dfreview.Text (isAre, upTo)
 import Dfreview.Types.Check (Check)
 import Dfreview.Types.Evidence
   ( CheckedItem (..)
@@ -103,10 +106,14 @@ missingReport checklist =
 -- | The evidence state of each criterion, from the model's map. A
 -- criterion that only says how the Fund decides needs no evidence,
 -- whatever the map says; without a finished map every other criterion is
--- undecided.
+-- undecided. A criterion has no evidence when the code checks show that
+-- all it cites is gone, and its reason names the first link or path that
+-- is gone and counts the rest.
 criterionStates :: Facts -> [CriterionEvidence]
 criterionStates facts = map stateOf (specCriteria (contextSpec (factsContext facts)))
   where
+    mappings = mappingsOf facts
+    claims = claimsOf facts
     stateOf criterion
       | isProcess (criterionText criterion) = state Process (Just "it says how the Fund decides, not what is delivered") criterion
       | otherwise = case factsMap facts of
@@ -116,13 +123,21 @@ criterionStates facts = map stateOf (specCriteria (contextSpec (factsContext fac
             | otherwise -> decided criterion
     state found why criterion =
       CriterionEvidence{criterionEvidenceItem = criterionId criterion, criterionEvidenceState = found, criterionEvidenceWhy = why}
-    decided criterion = case mappingStatus <$> Map.lookup (criterionId criterion) (mappingsOf facts) of
+    decided criterion = case mappingStatus <$> mapping of
       Nothing -> state NoEvidence (Just "no evidence for it was found in the report") criterion
       Just MapNone -> state NoEvidence (Just "the report gives no link, file, package version, pull request or test log that shows it") criterion
       Just MapStatement -> state NoEvidence (Just "the report gives only a statement for it, with nothing a reviewer can open") criterion
       Just MapNotDelivered -> state NotDelivered (Just "the report says it was deferred, changed or not delivered") criterion
       Just MapPrivate -> state PrivateEvidence (Just "the report says its evidence went to the committee only or is private") criterion
-      Just MapEvidence -> state HasEvidence Nothing criterion
+      Just MapEvidence
+        | null gone -> state HasEvidence Nothing criterion
+        | otherwise -> state NoEvidence (Just ("the only evidence given does not exist: " <> upTo 1 moreGone gone)) criterion
+      where
+        mapping = Map.lookup (criterionId criterion) mappings
+        gone = foldMap (deadEvidence (factsContext facts) (factsChecks facts) . citedClaims claims) mapping
+    -- the rest by their count only, since the criterion's line in the
+    -- comment holds 200 characters of the reason
+    moreGone n = T.pack (show n) <> " more " <> isAre n <> " gone"
 
 -- | One checklist item, decided. An item that does not apply to the
 -- milestone's kinds, or whose trigger does not hold, is not applicable.

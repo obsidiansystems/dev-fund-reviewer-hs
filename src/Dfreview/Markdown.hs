@@ -10,6 +10,7 @@ module Dfreview.Markdown
   ( Link (..)
   , links
   , lineOfLink
+  , withoutEndMarks
   , Heading (..)
   , headings
   , Row (..)
@@ -23,6 +24,7 @@ module Dfreview.Markdown
   , outline
   , codeSpans
   , codeBlocks
+  , codeTexts
   , plain
   , ownText
   , Hidden (..)
@@ -82,6 +84,12 @@ followable node = case typeOf node of
   LINK _ _ -> node : concatMap followable (childrenOf node)
   _ -> concatMap followable (childrenOf node)
 
+-- | An address without the full stops, commas, colons, semicolons,
+-- question marks, exclamation marks and marks of emphasis that end one in
+-- a text, which GitHub leaves out when it links a bare address.
+withoutEndMarks :: Text -> Text
+withoutEndMarks = T.dropWhileEnd (`elem` (".,:;!?*_~" :: String))
+
 -- | Every heading, in document order.
 headings :: Text -> [Heading]
 headings = headingsIn . parse
@@ -138,6 +146,12 @@ codeSpans text =
 codeBlocks :: Text -> [(Int, Text)]
 codeBlocks text =
   [(lineOf node, content) | node <- everyNode (parse text), CODE_BLOCK _ content <- [typeOf node]]
+
+-- | What the code spans and then the code blocks of a text hold.
+codeTexts :: Text -> [Text]
+codeTexts text = [content | CODE content <- kinds] <> [content | CODE_BLOCK _ content <- kinds]
+  where
+    kinds = map typeOf (everyNode (parse text))
 
 -- | What a reader sees of a piece of Markdown: no emphasis marks, a link's label for the link.
 plain :: Text -> Text
