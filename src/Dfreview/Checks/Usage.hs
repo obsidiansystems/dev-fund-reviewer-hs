@@ -8,7 +8,7 @@ import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Url (bareUrlPattern)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.Markdown (ownText)
+import Dfreview.Markdown (ownText, visible)
 import Dfreview.Regex (Regex, matches, regex, regexI, replaceAll)
 import Dfreview.Text (cut)
 import Dfreview.Types.Check (Check (..), Status (..))
@@ -18,9 +18,9 @@ import Dfreview.Types.Milestone (Context (..), ReportComment (..))
 -- two words of users, transactions, validators, wallets, teams and the
 -- like. Dates, versions, CIP numbers, test counts, amounts of CC and the
 -- projects of a workspace are removed first, because a number beside those
--- words is not a usage claim.
+-- words is not a usage claim. Text a reader does not see is left out.
 usageSentences :: Text -> [(Int, Text)]
-usageSentences text = concatMap perLine (zip [1 ..] (T.splitOn "\n" text))
+usageSentences text = concatMap perLine (zip [1 ..] (T.splitOn "\n" (visible text)))
   where
     perLine (number, line) =
       [ (number, T.strip sentence)

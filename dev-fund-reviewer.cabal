@@ -322,14 +322,18 @@ test-suite spec
     , hspec
     , QuickCheck
   other-modules:
+    Dfreview.Agent.Canned
     Dfreview.Agent.LoopSpec
     Dfreview.Agent.ModelSpec
     Dfreview.Agent.PassesSpec
     Dfreview.Agent.StateSpec
     Dfreview.Agent.TestModel
+    Dfreview.Agent.Tools.AnswersSpec
+    Dfreview.Agent.Tools.CommonSpec
     Dfreview.Agent.Tools.DecideSpec
     Dfreview.Agent.Tools.ReadSpec
     Dfreview.Agent.Tools.VerdictsSpec
+    Dfreview.Agent.WireSpec
     Dfreview.ArtifactSpec
     Dfreview.AsOfSpec
     Dfreview.Board.GitHub.AnswersSpec

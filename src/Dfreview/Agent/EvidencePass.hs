@@ -3,7 +3,7 @@
 -- the report and the code checks, records claims for the lines it cites
 -- and maps each item with @set_evidence@; the map counts as finished only
 -- when the pass ended by its own @finish@ and no limit stopped it.
-module Dfreview.Agent.EvidencePass (runEvidencePass, evidenceTools) where
+module Dfreview.Agent.EvidencePass (runEvidencePass, firstMessage, evidenceTools) where
 
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
@@ -14,8 +14,9 @@ import Dfreview.Agent.Instructions (instructionsOf)
 import Dfreview.Agent.Loop (runPass)
 import Dfreview.Agent.Model (Model)
 import Dfreview.Agent.Pass (Budget (..), Pass (..), PassResult (..), Tool (..))
-import Dfreview.Agent.Passes (issueLine, sourceOf)
+import Dfreview.Agent.Passes (sourceOf)
 import Dfreview.Agent.State (AgentState (..), emptyState)
+import Dfreview.Agent.Tools.Common (issueHeader)
 import Dfreview.Agent.Tools.Decide (finishMapTool, recordClaimTool, setEvidenceTool)
 import Dfreview.Agent.Tools.Read (codeChecksTool, readMilestoneTool, readPageTool, readReportTool)
 import Dfreview.Config (Root)
@@ -75,7 +76,7 @@ specsOf = contextSpec . factsContext
 firstMessage :: Facts -> [Criterion] -> Text
 firstMessage facts items =
   T.unlines
-    ( [ issueLine (contextIssue (factsContext facts))
+    ( [ issueHeader (contextIssue (factsContext facts))
       , "Items to map: " <> T.intercalate ", " (map criterionId items) <> "."
       ]
         <> [ "The criteria come from " <> sourceOf (specsOf facts) <> "."

@@ -6,10 +6,11 @@
 -- the claims a verdict cites.
 module Dfreview.Agent.Passes
   ( investigatePass
+  , investigateFirst
   , runsPass
   , runsFirst
   , refutePass
-  , issueLine
+  , refuteFirst
   , sourceOf
   , investigateTools
   , runsTools
@@ -31,7 +32,7 @@ import Dfreview.Agent.Model (Model)
 import Dfreview.Agent.Pass (Budget, Pass (..), PassResult (..), Tool)
 import Dfreview.Agent.Pass qualified as Pass
 import Dfreview.Agent.State (AgentState (..))
-import Dfreview.Agent.Tools.Common (dataBlock)
+import Dfreview.Agent.Tools.Common (block, checksOrigin, issueHeader)
 import Dfreview.Agent.Tools.Decide (finishTool, recordClaimTool, requestRunTool)
 import Dfreview.Agent.Tools.Read (readTools)
 import Dfreview.Agent.Tools.Verdicts (confirmVerdictTool, reviseVerdictTool, setVerdictTool)
@@ -42,7 +43,7 @@ import Dfreview.Sandbox.Templates (templateCommand)
 import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Check qualified as Check
 import Dfreview.Types.Claim (VerifiedClaim (..), claimInput, claimType)
-import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Spec (..), SpecSource (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), SpecSource (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunRecord (..), networkWords)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..), notReached, notRefuted)
 import Dfreview.Verify.Claims.Common (runStarted)
@@ -120,7 +121,7 @@ refutePass root model budget caps transcript state
 investigateFirst :: Dfreview.Verify.Sources.Facts -> Text
 investigateFirst facts =
   T.unlines
-    [ issueLine issue
+    [ issueHeader issue
     , "Items to judge: " <> T.intercalate ", " (map criterionId items) <> "."
     , "The criteria come from " <> sourceOf (contextSpec context) <> "."
     , "Start with read_milestone and get_code_checks."
@@ -129,10 +130,6 @@ investigateFirst facts =
     context = factsContext facts
     issue = contextIssue context
     items = specCriteria (contextSpec context)
-
--- | The first line of a pass's first message: the milestone issue's number and title.
-issueLine :: IssueRef -> Text
-issueLine issue = "Milestone issue #" <> T.pack (show (issueRefNumber issue)) <> ": " <> issueRefTitle issue <> "."
 
 -- | Where the criteria come from, as a pass's first message names it.
 sourceOf :: Spec -> Text
@@ -156,12 +153,10 @@ runsFirst
 runsFirst _ _ [] [] _ = Nothing
 runsFirst facts checks queued runs standing =
   Just . T.unlines $
-    ( [issueLine issue]
+    ( [issueHeader issue]
         <> ["The test environment has run " <> (if null unstarted && null unrecorded then "" else "some of ") <> "this review's builds and tests." | not (null started)]
         <> ["The code checks (get_code_checks; cite them as CODE_CHECK):"]
-        <> [ "  " <> findingId check <> " " <> checkSubject check <> ": " <> enumWord (checkStatus check)
-           | check <- checks
-           ]
+        <> [block checksOrigin (T.intercalate "\n" (map checkRow checks))]
         <> section "The runs, this review's own and the ones you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):" (map recordLine started)
         <> section ("The runs that did not start" <> noResult) (map recordLine unstarted)
         <> section ("The runs you asked for that came back with no record" <> noResult) (map queuedLine unrecorded)
@@ -173,6 +168,7 @@ runsFirst facts checks queued runs standing =
     issue = contextIssue context
     (started, unstarted) = partition runStarted runs
     unrecorded = [run | run <- queued, queuedId run `notElem` map recordId runs]
+    checkRow check = findingId check <> " " <> checkSubject check <> ": " <> enumWord (checkStatus check)
     -- how the heading of runs with nothing to cite ends
     noResult = ", so with no result or log (for an item that rests on one, cite a NOT_VERIFIABLE claim RUN_NOT_AVAILABLE):"
 
@@ -194,9 +190,10 @@ recordLine run =
     <> recordRepo run
     <> ended
   where
+    why = recordDetail run
     ended = case recordLog run of
       -- the host's own words, which can quote names the team chose
-      Nothing -> ", not run: " <> dataBlock "test-host" (fromMaybe (recordDetail run) (T.stripPrefix "not run: " (recordDetail run)))
+      Nothing -> ", not run: " <> block "test-host" (fromMaybe why (T.stripPrefix "not run: " why))
       Just _ ->
         ", exit "
           <> maybe "unknown" (T.pack . show) (recordExit run)
@@ -206,7 +203,7 @@ recordLine run =
           <> judged
     judged = case recordStatus run of
       Check.Pass -> ""
-      status -> ", " <> enumWord status <> ": " <> dataBlock "test-host" (recordDetail run)
+      status -> ", " <> enumWord status <> ": " <> block "test-host" why
 
 -- | A run the earlier pass asked for: its id, its command, or why its
 -- template refuses its arguments, and the repository.
@@ -227,7 +224,7 @@ refuteFirst
   -> Text
 refuteFirst facts claims verdicts =
   T.unlines
-    ( [ issueLine issue
+    ( [ issueHeader issue
       , "The verdicts to check, with the claims they cite. Confirm the ones that stand with confirm_verdict, and revise the rest with revise_verdict. Then call finish."
       ]
         <> [verdictLine claims v | v <- Map.elems verdicts]

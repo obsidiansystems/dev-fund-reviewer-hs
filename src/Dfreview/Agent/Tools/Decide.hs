@@ -20,7 +20,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..), nextRunId, queueRun, setEvidence)
-import Dfreview.Agent.Tools.Common (accepted, jsonField, textField, toolOf)
+import Dfreview.Agent.Tools.Common (accepted, block, jsonField, textField, toolOf)
 import Dfreview.Agent.Tools.Read (pageRefusal)
 import Dfreview.Agent.Tools.Verdicts (criteriaOf)
 import Dfreview.Agent.Wire (failure, refusal)
@@ -28,7 +28,7 @@ import Dfreview.Evidence.Artifacts (judgeMapping)
 import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
 import Dfreview.Spec.Process (isProcess)
 import Dfreview.Text (sentenceList)
-import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..), claimType)
+import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), claimType)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Criterion (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
@@ -80,9 +80,9 @@ recordClaimTool =
               , object
                   [ "claim" .= claimId verified
                   , "type" .= claimType (claimInput verified)
-                  , "trust" .= trustWord (claimTrust verified)
-                  , "standing" .= standingWord (claimStanding verified)
-                  , "summary" .= claimSummary verified
+                  , "trust" .= claimTrust verified
+                  , "standing" .= claimStanding verified
+                  , "summary" .= block "the bot's reading of the source, which may quote it" (claimSummary verified)
                   ]
               )
     )
@@ -94,20 +94,6 @@ unopenedPage state = \case
     why <- pageRefusal (agentFacts state) (agentPageLinks state) url
     pure ("a URL_TEXT claim quotes a page that read_page opens, and it does not open " <> url <> ": " <> why)
   _ -> Nothing
-
-trustWord :: Trust -> Text
-trustWord = \case
-  Independent -> "independent"
-  Harness -> "harness"
-  Grantee -> "grantee"
-  Web -> "web"
-
-standingWord :: Standing -> Text
-standingWord = \case
-  Observed -> "observed"
-  Failed -> "failed"
-  Stated -> "stated"
-  Unverifiable -> "unverifiable"
 
 -- The run ------------------------------------------------------------
 

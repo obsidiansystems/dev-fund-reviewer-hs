@@ -11,14 +11,13 @@ module Dfreview.Agent.TestModel
   , caps
   ) where
 
-import Data.Aeson (ToJSON, Value, encode, object, (.=))
-import Data.ByteString.Lazy qualified as BL
+import Data.Aeson (ToJSON, Value, object, (.=))
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Text (Text)
-import Data.Text.Encoding qualified as TE
 import Data.Time (Day (..), UTCTime (..), addUTCTime)
 import Dfreview.Agent.Model (Model (..))
 import Dfreview.Agent.Pass (Budget (..))
+import Dfreview.Agent.Wire (jsonText)
 import Dfreview.Config.Limits (PassCaps (..))
 import Dfreview.Config.Prices (Price (..))
 
@@ -64,7 +63,7 @@ ask ident name = object ["type" .= ("tool_use" :: Text), "id" .= ident, "name" .
 
 -- | The text of a value's JSON.
 said :: ToJSON value => value -> Text
-said = TE.decodeUtf8Lenient . BL.toStrict . encode
+said = jsonText
 
 -- | A budget of so many US dollars, with a deadline that is far away.
 budget :: Double -> Budget
