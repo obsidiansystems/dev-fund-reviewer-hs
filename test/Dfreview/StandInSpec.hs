@@ -5,7 +5,7 @@ import Data.Aeson (Value (..), object, toJSON, (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.GitHub (GhError (..), GitHub (..), ghGet, ghGetAll, ghPost)
-import Dfreview.StandIn (Call (..), answering)
+import Dfreview.StandIn (Call (..), answering, answeringAfter)
 import Network.HTTP.Client (httpLbs, parseRequest)
 import Test.Hspec
 
@@ -18,14 +18,19 @@ spec = describe "a GitHub in memory" $ do
     (gone, _) <- answering (const (404, Null))
     (ghGet gone "repos/acme/sdk" :: IO (Either GhError Value)) `shouldReturn` Left GhNotFound
 
-  it "keeps the body of a request that writes" $ do
+  it "keeps the body and the token of a request that writes" $ do
     (gh, calls) <- answering (const (201, object ["id" .= (5 :: Int)]))
     let body = object ["body" .= ("hello" :: Text)]
-    _ <- ghPost gh "repos/acme/sdk/issues/7/comments" body :: IO (Either GhError Value)
-    calls `shouldReturn` [Call{callMethod = "POST", callPath = "/repos/acme/sdk/issues/7/comments", callBody = body}]
+    _ <- ghPost gh{gitHubToken = Just "a-token"} "repos/acme/sdk/issues/7/comments" body :: IO (Either GhError Value)
+    calls `shouldReturn` [Call{callMethod = "POST", callPath = "/repos/acme/sdk/issues/7/comments", callBody = body, callToken = Just "a-token"}]
 
   it "answers a request without TLS too, in place of the network, and keeps no body where the request has none" $ do
     (gh, calls) <- answering (const (200, Null))
     request <- parseRequest "http://localhost/repos/acme/sdk"
     _ <- httpLbs request (gitHubManager gh)
-    calls `shouldReturn` [Call{callMethod = "GET", callPath = "/repos/acme/sdk", callBody = Null}]
+    calls `shouldReturn` [Call{callMethod = "GET", callPath = "/repos/acme/sdk", callBody = Null, callToken = Nothing}]
+
+  it "answers a request by the requests before it, in order" $ do
+    (gh, _) <- answeringAfter (\earlier _ -> (200, toJSON (map callPath earlier)))
+    let ask path = ghGet gh path :: IO (Either GhError [Text])
+    mapM ask ["repos/acme/sdk", "repos/acme/app", "repos/acme/sdk"] `shouldReturn` [Right [], Right ["/repos/acme/sdk"], Right ["/repos/acme/sdk", "/repos/acme/app"]]

@@ -340,6 +340,8 @@ test-suite spec
     Dfreview.ArtifactSpec
     Dfreview.AsOfSpec
     Dfreview.Board.GitHub.AnswersSpec
+    Dfreview.Board.GitHubSpec
+    Dfreview.Board.TestAnswers
     Dfreview.BoardSpec
     Dfreview.ChampionSpec
     Dfreview.Checks.AttestationsSpec

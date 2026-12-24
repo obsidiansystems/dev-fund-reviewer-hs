@@ -13,26 +13,26 @@ module Dfreview.Write.Main
   ) where
 
 import Control.Exception (SomeException, displayException, throwIO, try)
-import Control.Monad (unless, when)
+import Control.Monad (mfilter, unless, when)
 import Data.Aeson (FromJSON)
+import Data.Either (isLeft)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time (UTCTime)
 import Dfreview.Artifact (Digests, Name (..), digestsFromEnv, fileName, inGitHubActions, readArtifact, writeArtifact)
 import Dfreview.Board (BoardDecision (..), BoardView (..), decideStatus, describeReason)
 import Dfreview.Board.GitHub (readBoard, setStatus)
 import Dfreview.Config (BoardConfig (..), findRoot, loadBoardConfig)
-import Dfreview.GitHub (Comment (..), GhError, GitHub, describeError, gitHubWithToken)
+import Dfreview.GitHub (Comment (..), GhError, GitHub (..), describeError)
 import Dfreview.Marks.Command (parseMark)
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.State (findBotComment, readState)
 import Dfreview.Trigger.Status (reviewRunning, statusLineOf, unlinkedLine, withStatusAndState, withStatusLine)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..))
 import Dfreview.Types.State (BotState, emptyState)
-import Dfreview.Types.Writes (BoardOutcome, CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..), reviewWrite, writeLine)
+import Dfreview.Types.Writes (CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..), reviewWrite, writeLine)
 import Dfreview.Write.Check (checkCc, checkComment, checkLogin, failureTextDue, firstLine, markerFirst, maxChars, movedOn)
 import Dfreview.Write.GitHub (comment, comments, createComment, editComment, react)
 import System.Environment (lookupEnv)
@@ -151,7 +151,9 @@ writeStart gh dir = do
 
 -- | Write what @final.json@ holds, or @start.json@'s body for a failed run
 -- when GitHub refuses the review's comment (and the job then fails) or
--- when verify did not finish. Always writes @publish.json@.
+-- when verify did not finish. After an error of the cc comment the job goes
+-- on to the reaction and the Status, and then fails. Always writes
+-- @publish.json@.
 writePublish :: GitHub -> FilePath -> IO PublishRecord
 writePublish gh dir = do
   config <- writerConfig
@@ -208,12 +210,7 @@ publishFinal gh config bot start dir digests record = do
       case ccToWrite of
         Nothing -> pure ()
         Just cc -> checkOrFail "the cc comment" (checkCc (finalAllowTags final) cc)
-      case finalBoard final of
-        Nothing -> pure ()
-        Just _ -> do
-          token <- lookupEnv "DFREVIEW_BOARD_TOKEN"
-          when (maybe True null token) $
-            fail "the run asks for a Status, and DFREVIEW_BOARD_TOKEN was not given; nothing was written"
+      mapM_ (ensureReaction start) (finalReaction final)
       target <- resolveBotComment gh bot (finalIssue final) (commentWriteId (finalComment final))
       stillOurs (finalIssue final) start target
       answer <- tryComment gh (finalIssue final) (finalComment final){commentWriteId = commentId <$> target} reviewWrite
@@ -223,19 +220,16 @@ publishFinal gh config bot start dir digests record = do
           Right () -> publishRefused err (publishFailure gh bot start record)
           Left why -> fail (T.unpack ("the write of the review's comment failed: " <> describeError err <> "; " <> why))
       record bodyWrite
-      ccWrites <- case ccToWrite of
-        Nothing -> pure []
-        Just cc -> do
-          present <- ccAlreadyPresent gh bot (finalIssue final) cc
-          if present then pure [] else (: []) <$> putComment gh (finalIssue final) Nothing cc "the cc comment"
+      ccAnswer <- maybe (pure (Right [])) (writeCc gh bot (finalIssue final)) ccToWrite
+      -- an error is listed with the writes too, so that a later one does not hide it
+      let ccWrites = either (\err -> ["the write of the cc comment failed: " <> describeError err]) id ccAnswer
       mapM_ record ccWrites
       reactionWrites <- case finalReaction final of
         Nothing -> pure []
-        Just reaction -> do
-          ensureReaction start reaction
-          addReaction gh (finalIssue final) reaction "the comment that started the run"
+        Just reaction -> addReaction gh (finalIssue final) reaction "the comment that started the run"
       mapM_ record reactionWrites
-      boardText <- writeBoard config (finalIssue final) (finalReportChangedAt final) (finalBoard final)
+      boardText <- writeBoard gh config final
+      when (isLeft ccAnswer) $ fail (T.unpack (T.intercalate "; " (ccWrites <> [boardText])))
       pure (bodyWrite : ccWrites <> reactionWrites, boardText)
 
 publishFailure :: GitHub -> Text -> StartArtifact -> (Text -> IO ()) -> IO ([Text], Text)
@@ -263,20 +257,22 @@ publishRefused err writeFailure = do
   fail (T.unpack (T.intercalate "; " (("the review's comment was refused: " <> describeError err) : instead)))
 
 -- | The board write, with its own token. What it answered is recorded in words.
-writeBoard :: BoardConfig -> Int -> Maybe UTCTime -> Maybe BoardOutcome -> IO Text
-writeBoard config issue reportChangedAt outcome = case outcome of
+-- It comes last: without that token a run that asks for a Status stops here,
+-- with its review on the issue.
+writeBoard :: GitHub -> BoardConfig -> FinalArtifact -> IO Text
+writeBoard gh config final = case finalBoard final of
   Nothing -> pure "The run leaves the Status as it is."
   Just wanted -> do
-    token <- lookupEnv "DFREVIEW_BOARD_TOKEN"
+    token <- mfilter (not . null) <$> lookupEnv "DFREVIEW_BOARD_TOKEN"
     case token of
       Nothing -> fail "the run asks for a Status, and DFREVIEW_BOARD_TOKEN was not given"
       Just value -> do
-        boardGh <- gitHubWithToken (T.pack value)
-        answer <- readBoard boardGh config issue
+        let boardGh = gh{gitHubToken = Just (T.pack value)}
+        answer <- readBoard boardGh config (finalIssue final)
         case answer of
           Left why -> pure ("The board was not written: " <> why <> ".")
           -- a person's move of the Status stands until the report changes after it
-          Right (ids, seen) -> case decideStatus config seen{viewReportChangedAt = reportChangedAt} (Just wanted) of
+          Right (ids, seen) -> case decideStatus config seen{viewReportChangedAt = finalReportChangedAt final} (Just wanted) of
             Leave reason -> pure ("The Status was left as it is: " <> describeReason reason <> ".")
             SetStatus target -> do
               result <- setStatus boardGh config ids target
@@ -325,11 +321,17 @@ addReaction gh issue reaction what = do
 reactionWords :: Reaction -> Text -> Text
 reactionWords reaction what = "a " <> reactionContent reaction <> " reaction on " <> what
 
--- | Whether the cc comment is already on the issue, posted by an earlier attempt.
-ccAlreadyPresent :: GitHub -> Text -> Int -> Text -> IO Bool
-ccAlreadyPresent gh bot issue cc = do
-  found <- readComments gh issue
-  pure (any (\c -> T.toLower (commentAuthor c) == T.toLower bot && commentBody c == cc) found)
+-- | Post the cc comment, unless it is already on the issue, posted by an
+-- earlier attempt. The answer is the line for the record when it was posted
+-- now, or GitHub's error, which does not stop the job.
+writeCc :: GitHub -> Text -> Int -> Text -> IO (Either GhError [Text])
+writeCc gh bot issue cc = do
+  answer <- comments gh issue
+  case answer of
+    Left err -> pure (Left err)
+    Right found
+      | any (\c -> T.toLower (commentAuthor c) == T.toLower bot && commentBody c == cc) found -> pure (Right [])
+      | otherwise -> fmap (: []) <$> tryComment gh issue CommentWrite{commentWriteId = Nothing, commentWriteBody = cc} "the cc comment"
 
 checkOrFail :: Text -> Either Text () -> IO ()
 checkOrFail label result = either (fail . T.unpack . ((label <> ": ") <>)) pure result
