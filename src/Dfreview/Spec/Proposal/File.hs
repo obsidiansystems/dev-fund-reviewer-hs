@@ -6,8 +6,7 @@ module Dfreview.Spec.Proposal.File
   , CommitFile (..)
   , CommitFiles (..)
   , renamedTo
-  , fieldValue
-  , fieldValues
+  , organizationLine
   , championLines
   ) where
 
@@ -92,24 +91,32 @@ renamedTo files path =
     , T.toLower (commitFileStatus file) == "renamed"
     ]
 
--- | The value of a labelled field of a proposal, such as @Champion@: a line
--- @**Champion:** name@ or a two-cell table row. The label is read without case
--- or Markdown marks. The first of them, when the proposal states the field more
--- than once: the table of fields comes first, and it is what the field means.
-fieldValue :: Text -> Text -> Maybe Text
-fieldValue name = listToMaybe . fieldValues name
+-- | The organization a proposal names, under one of 'organizationLabels'. The
+-- first of them, when the proposal states the field more than once: the table
+-- of fields comes first, and it is what the field means.
+organizationLine :: Text -> Maybe Text
+organizationLine = listToMaybe . fieldValues organizationLabels
+
+-- | The labels under which a proposal may name its organization.
+organizationLabels :: [Text]
+organizationLabels = ["Organization", "Organisation", "Org"]
 
 -- | Every value of a labelled field, in document order. A proposal that states
 -- a field twice, once in its table of fields and once in its prose, states it
 -- twice: the first is what a field means, but a champion named only in the
 -- other place is still a champion.
-fieldValues :: Text -> Text -> [Text]
-fieldValues name text =
-  [ T.strip value
+--
+-- The field is a line @**Champion:** name@ or a two-cell table row, under any
+-- of the given labels. A label is read without case or Markdown marks.
+fieldValues :: [Text] -> Text -> [Text]
+fieldValues labels text =
+  [ value
   | (label, value) <- fields text
-  , cleanLabel label == cleanLabel name
-  , not (T.null (T.strip value))
+  , cleanLabel label `elem` wanted
+  , not (T.null value)
   ]
+  where
+    wanted = map cleanLabel labels
 
 -- | Every value naming a milestone's champions: the @Champion@ field, and any
 -- field that names co-champions, such as @Co-Champions@ or the plural
@@ -124,9 +131,8 @@ fieldValues name text =
 -- the roster has, and a proposal that states its champion twice loses the
 -- champion it had.
 championLines :: Text -> [Text]
-championLines text = nubOrd named
+championLines = nubOrd . fieldValues championFields
   where
-    named = concatMap (`fieldValues` text) championFields
     championFields = ["Champion", "Champions", "Co-Champion", "Co-Champions"]
 
 cleanLabel :: Text -> Text

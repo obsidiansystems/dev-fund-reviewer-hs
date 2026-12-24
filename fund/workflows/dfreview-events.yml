@@ -52,16 +52,19 @@ jobs:
       contents: read # the Fund-side lists and the proposal
       issues: read # the issue, its comments and the bot's state
     # A group holds one running and one waiting job, and a newer job cancels
-    # the waiting one. So that no later event cancels them, the start label
-    # routes in a group of its own, and a new /verify waits only behind its
-    # author's own. Other events of an issue route one at a time.
+    # the waiting one. So that no later event cancels them, the start label and
+    # each new comment route in a group of their own, and a new /verify waits
+    # only behind its author's own. An issue's opening and the edits on it route
+    # one at a time.
     concurrency:
       group: >-
         ${{ github.event_name == 'schedule' && 'dfreview/events/daily'
         || github.event_name == 'issues' && github.event.action == 'labeled'
         && format('dfreview/events/run-{0}', github.run_id)
-        || github.event_name == 'issue_comment' && github.event.action == 'created' && startsWith(github.event.comment.body, '/verify')
+        || github.event_name == 'issue_comment' && github.event.action == 'created'
+        && (startsWith(github.event.comment.body, '/verify')
         && format('dfreview/events/{0}/verify/{1}', github.event.issue.number, github.event.comment.user.login)
+        || format('dfreview/events/{0}/comment/{1}', github.event.issue.number, github.event.comment.id))
         || format('dfreview/events/{0}', github.event.issue.number) }}
       cancel-in-progress: false
     outputs:

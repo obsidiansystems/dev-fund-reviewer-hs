@@ -38,9 +38,9 @@ spec = describe "redecide" $ do
     redecide baseWho ByReportEdit (Just "grantee") (Just (100, "Delivered: repo at v1.")) Review
       `shouldBe` start ByReportEdit (Just "grantee") True False Nothing
     redecide baseWho{whoCouldBeReport = const False} ByReport (Just "grantee") (Just (100, "A question.")) Review
-      `shouldBe` refuse CodeNotReport "The comment is not a delivery report." Nothing
+      `shouldBe` refuse CodeNotReport "The text is not a delivery report." Nothing
     redecide baseWho{whoCouldBeReport = const False} ByReportEdit (Just "reviewer") (Just (100, "A question.")) Review
-      `shouldBe` refuse CodeNotReport "The comment is not a delivery report." Nothing
+      `shouldBe` refuse CodeNotReport "The text is not a delivery report." Nothing
 
   it "decides a listed reviewer's edit of the grantee's report again as an uncharged run" $
     redecide baseWho ByReportEdit (Just "reviewer") Nothing Review
@@ -48,11 +48,11 @@ spec = describe "redecide" $ do
 
   it "refuses a report edit by an account outside the grant, as the route does" $
     redecide baseWho ByReportEdit (Just "other") Nothing Review
-      `shouldBe` refuse CodeNotEligible "An edit by `other`, who is neither the grantee nor a listed reviewer, starts nothing." Nothing
+      `shouldBe` refuse CodeNotEligible "An edit by `other`, who is neither the grantee nor a listed reviewer or the milestone's champion, starts nothing." Nothing
 
   it "refuses a listed reviewer's report edit that names their own comment, with the route's reason" $
     redecide baseWho ByReportEdit (Just "reviewer") (Just (100, "Delivered: repo at v1.")) Review
-      `shouldBe` refuse CodeIgnored "An edit by `reviewer`, who is a listed reviewer, of a comment outside the grantee set starts no review." Nothing
+      `shouldBe` refuse CodeIgnored "An edit by `reviewer`, who is a listed reviewer or the milestone's champion, of a comment outside the grantee set starts no review." Nothing
 
   it "decides the daily pass by the report hash" $
     redecide baseWho ByDaily Nothing Nothing Review `shouldBe` daily
@@ -99,7 +99,7 @@ spec = describe "redecide" $ do
           , requestLink = []
           , requestReaction = Nothing
           , requestMode = Review
-          , requestReason = "Daily pass: the delivery report changed."
+          , requestReason = "Daily pass: no posted review has read the delivery report."
           }
     measured trigger starter =
       Start

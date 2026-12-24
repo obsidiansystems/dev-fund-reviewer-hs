@@ -19,7 +19,7 @@ import Dfreview.Spec.Milestone (Reading (..), bodyReading, milestoneReading, rea
 import Dfreview.Spec.Notes (NotJudged (..), linesText)
 import Dfreview.Spec.Page (Page, pageOf)
 import Dfreview.Spec.Proposal (Loaded (..), ReadResult (..), readProposal)
-import Dfreview.Spec.Proposal.File (championLines, fieldValue)
+import Dfreview.Spec.Proposal.File (championLines, organizationLine)
 import Dfreview.Spec.Reference (proposalPrs)
 import Dfreview.Spec.Sections (Layout, Section (..), layoutOf)
 import Dfreview.Spec.Title (MilestoneRef (..), milestoneOf)
@@ -147,7 +147,7 @@ fromProposal pr tie notes number =
     criteria = readingCriteria reading
     merged = isMerged proposal0
     champion = if merged then championLines text else []
-    organization = if merged then fieldValue "Organization" text else Nothing
+    organization = if merged then organizationLine text else Nothing
 
     path = T.pack (proposalPath proposal0)
     commit = proposalCommit proposal0

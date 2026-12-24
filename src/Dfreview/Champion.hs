@@ -15,7 +15,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
-import Dfreview.GitHub (GitHub (..), Pull (..), getPull, isBotLogin)
+import Dfreview.GitHub (GitHub (..), Pull (..), failRead, getPull, isBotLogin)
 import Dfreview.Markdown (mentions)
 import Dfreview.Types.Milestone (Proposal (..), Spec (..))
 import Dfreview.Types.People (People (..), Person (..), Role (..))
@@ -26,6 +26,9 @@ import Dfreview.Types.People (People (..), Person (..), Role (..))
 --  * (b) the line's name, when exactly one listed reviewer has it;
 --  * (c) the assignees of the proposal PR, other than its author and the
 --    grantees, who are listed reviewers with role committee or foundation.
+--
+-- Fails when those assignees cannot be read, since the champion gate would
+-- otherwise say that no source names a champion.
 findChampions :: GitHub -> People -> [Text] -> Spec -> IO [Text]
 findChampions gh people grantees spec =
   case championOf people grantees spec of
@@ -34,7 +37,8 @@ findChampions gh people grantees spec =
       Nothing -> pure []
       Just proposal -> do
         answer <- getPull gh fundRepo (proposalPr proposal)
-        pure (assigneeChampions people grantees (proposalAuthor proposal) (either (const []) pullAssignees answer))
+        pull <- either (failRead "the assignees of the proposal PR") pure answer
+        pure (assigneeChampions people grantees (proposalAuthor proposal) (pullAssignees pull))
 
 -- | The rule, without the read of the proposal PR's assignees. Each statement
 -- of the champion field is read on its own and the logins they give are

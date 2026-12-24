@@ -6,13 +6,17 @@ module Dfreview.StandIn
   , Answers
   , answering
   , answeringAfter
+  , unreadable
+  , errorStarting
   , asking
   , webReader
   , recorded
   , issueAnswers
+  , pullAnswers
   , withList
   , withReviewers
   , milestoneIssue
+  , proposalPull
   , issueComment
   , stateComment
   , issueAddress
@@ -20,12 +24,15 @@ module Dfreview.StandIn
   , commentAddress
   ) where
 
+import Control.Exception (IOException)
 import Data.Aeson (Value (..), decodeStrict', eitherDecode, encode, object, toJSON, (.=))
+import Data.Aeson.Types (Pair)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.ByteString.Lazy qualified as BL
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef)
+import Data.List (isPrefixOf)
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -37,6 +44,7 @@ import Dfreview.State (withState)
 import Dfreview.Types.State (BotState (..))
 import Network.HTTP.Client (Manager, defaultManagerSettings, managerSetProxy, newManager, noProxy)
 import Network.HTTP.Client.Internal (Connection, ManagerSettings (..), makeConnection)
+import System.IO.Error (ioeGetErrorString)
 
 -- | One request a test's GitHub was sent.
 data Call = Call
@@ -51,7 +59,8 @@ data Call = Call
   deriving stock (Eq, Show)
 
 -- | What a test's GitHub answers to each request: the status, and the JSON
--- of the answer's body, which for a redirect is the address it leads to.
+-- of the answer's body, or a 'String' with a file's text, which for a
+-- redirect is the address it leads to.
 type Answers = Call -> (Int, Value)
 
 -- | A client that answers each request with the status and the JSON the
@@ -120,15 +129,27 @@ callOf bytes = case BC.words (BC.takeWhile (/= '\r') bytes) of
     body = BS.drop 4 rest
     token = listToMaybe (mapMaybe (T.stripPrefix "Authorization: Bearer ") (T.splitOn "\r\n" (TE.decodeUtf8Lenient headers)))
 
--- | An answer as it stands on the wire.
+-- | An answer as it stands on the wire. A text alone is a file's or, for a
+-- redirect, the address it leads to, since no answer of GitHub's API is one.
 reply :: (Int, Value) -> ByteString
 reply (status, value) =
   "HTTP/1.1 " <> BC.pack (show status) <> " Answer\r\nConnection: close\r\n" <> location <> "Content-Length: " <> BC.pack (show (BS.length body)) <> "\r\n\r\n" <> body
   where
-    body = BL.toStrict (encode value)
+    body = case value of
+      String text -> TE.encodeUtf8 text
+      _ -> BL.toStrict (encode value)
     location = case value of
       String address | status >= 300, status < 400 -> "Location: " <> TE.encodeUtf8 address <> "\r\n"
       _ -> ""
+
+-- | A GitHub that answers every request with an error.
+unreadable :: IO GitHub
+unreadable = fst <$> answering (const (500, Null))
+
+-- | Whether the message of an error starts with these words, for an example
+-- of a function that stops at a failed read.
+errorStarting :: String -> IOException -> Bool
+errorStarting start problem = start `isPrefixOf` ioeGetErrorString problem
 
 -- | What GitHub answers about an open milestone issue with this body: the
 -- issue, these comments, a hundred on the first page of their list and the
@@ -139,6 +160,20 @@ issueAnswers time number body comments call = case T.stripPrefix (issuesPath <> 
   Just "/comments?per_page=100&page=1" -> (200, toJSON (take 100 comments))
   Just "/comments?per_page=100&page=2" -> (200, toJSON (drop 100 comments))
   _ -> (404, Null)
+
+-- | What GitHub answers about an open pull request of the Fund's repository
+-- with these labels and these assignees, and a 404 to every other request.
+pullAnswers :: Int -> [Text] -> [Text] -> Answers
+pullAnswers number labels assignees call
+  | callPath call == "/repos/canton-foundation/canton-dev-fund/pulls/" <> T.pack (show number) = (200, pull)
+  | otherwise = (404, Null)
+  where
+    pull =
+      proposalPull
+        number
+        [ "labels" .= [object ["name" .= label] | label <- labels]
+        , "assignees" .= [object ["login" .= login] | login <- assignees]
+        ]
 
 -- | What GitHub answers when a read of the Fund's list of this name, such as
 -- reviewers, gets this answer, and every other request the given one.
@@ -173,6 +208,23 @@ milestoneIssue time number body =
     , "updated_at" .= time
     , "html_url" .= issueAddress number
     ]
+
+-- | An open pull request of the Fund's repository by alice-dev, titled
+-- Proposal, as GitHub's REST API gives it, cut to the fields the bot needs.
+-- The given fields are added to these, or take their place.
+proposalPull :: Int -> [Pair] -> Value
+proposalPull number given =
+  object $
+    [ "number" .= number
+    , "title" .= ("Proposal" :: Text)
+    , "state" .= ("open" :: Text)
+    , "user" .= object ["login" .= ("alice-dev" :: Text)]
+    , "created_at" .= ("2026-10-28T00:00:00Z" :: Text)
+    , "head" .= object ["sha" .= ("abc123" :: Text)]
+    , "base" .= object ["ref" .= ("main" :: Text)]
+    , "html_url" .= ("https://github.com/canton-foundation/canton-dev-fund/pull/" <> T.pack (show number))
+    ]
+      <> given
 
 -- | A comment on an issue of the Fund's repository, as GitHub's REST API
 -- gives it, cut to some of the fields the bot reads.

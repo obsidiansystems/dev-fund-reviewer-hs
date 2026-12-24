@@ -58,6 +58,19 @@ spec = do
                    , ("Champion", "bob")
                    , ("Organization", "Org")
                    ]
+    it "reads each labelled line of one paragraph, after a hard line break and after a soft one" $ do
+      let header = "**Organization:** Acme Labs  \n**Author:** Alice Dev  \n**Champion:** Bob Dev, Beta Works"
+          three = [("Organization", "Acme Labs"), ("Author", "Alice Dev"), ("Champion", "Bob Dev, Beta Works")]
+      fields header `shouldBe` three
+      fields (T.replace "  \n" "\n" header) `shouldBe` three
+    it "goes on with a value over the lines below it that start with no label" $ do
+      fields "**Champion:** Alice Dev,\nBeta Works\n**Status:** Submitted"
+        `shouldBe` [("Champion", "Alice Dev, Beta Works"), ("Status", "Submitted")]
+      fields "**Champion**:\nAlice Dev" `shouldBe` [("Champion", "Alice Dev")]
+      fields "**Champion:** Alice Dev,\nBob Dev,\n**Beta Works** as reviewer" `shouldBe` [("Champion", "Alice Dev, Bob Dev, Beta Works as reviewer")]
+    it "takes a label at the start of a line only, and no value from the lines above it" $ do
+      fields "The **Champion:** is named below" `shouldBe` []
+      fields "The header\n**Champion:** Alice Dev" `shouldBe` [("Champion", "Alice Dev")]
     it "does not take a bold lead-in without a colon for a field" $
       fields "**Note** something happened\n" `shouldBe` []
 

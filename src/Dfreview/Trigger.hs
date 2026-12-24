@@ -50,11 +50,12 @@ module Dfreview.Trigger
 
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Trigger.Commands (isMarkLine, isVerifyLine, markLine, verifyNamed)
+import Dfreview.Trigger.Commands (isMarkLine, markLine)
 import Dfreview.Trigger.Decision
 import Dfreview.Trigger.Event
 import Dfreview.Trigger.Facts (Who (..), chargedToday, whoStartable)
 import Dfreview.Trigger.Status (statusLine, statusLineOf, withStatusLine)
+import Dfreview.Trigger.Verify (isVerifyLine, verifyNamed)
 import Dfreview.Types.Run (Mode (..), Trigger (..))
 import Dfreview.Types.State (BotState (..))
 
@@ -194,7 +195,11 @@ dailyDecision who hash
           , requestLink = []
           , requestReaction = Nothing
           , requestMode = Review
-          , requestReason = "Daily pass: the delivery report changed."
+          , requestReason = case readHash of
+              Nothing -> "Daily pass: no posted review has read the delivery report."
+              Just _ -> "Daily pass: the delivery report changed."
           }
   where
-    unchanged = stateReportHash (whoState who) == Just hash
+    -- the hash of what the posted review read
+    readHash = stateReportHash (whoState who)
+    unchanged = readHash == Just hash

@@ -35,20 +35,19 @@ import System.FilePath ((</>))
 reviewChain :: FilePath -> Bool -> StartOptions -> IO ()
 reviewChain dir withTestEnvironment options = do
   env <- newEnv dir mempty
+  -- the start itself says why a review does not start
   start <- startJob env options
-  if not (startGo start)
-    then TIO.putStrLn ("The review does not start: " <> startReason start)
-    else do
-      checks <- staticAnalysisJob env
-      unless (checksUnchanged checks) $ do
-        evidence <- evidenceJob env
-        unless (evidenceStop evidence) $ do
-          void (investigateJob env)
-          when withTestEnvironment (void (sandboxJob env Nothing))
-          void (assessJob env allowUnsigned)
-        void (verifyJob env allowUnsigned)
-        void (publishDryRun env)
-        TIO.putStrLn ("The comment is in " <> T.pack (envDir env </> "final.md"))
-      void (manifestJob env)
+  when (startGo start) $ do
+    checks <- staticAnalysisJob env
+    unless (checksUnchanged checks) $ do
+      evidence <- evidenceJob env
+      unless (evidenceStop evidence) $ do
+        void (investigateJob env)
+        when withTestEnvironment (void (sandboxJob env Nothing))
+        void (assessJob env allowUnsigned)
+      void (verifyJob env allowUnsigned)
+      void (publishDryRun env)
+      TIO.putStrLn ("The comment is in " <> T.pack (envDir env </> "final.md"))
+    void (manifestJob env)
   where
     allowUnsigned = True

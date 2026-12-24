@@ -51,13 +51,12 @@ import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime)
 import Dfreview.Checks.Url (isHash, linksInto, repoOf)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.GitHub (GhError (..), GitHub (..), comparisonPath, describeError, ghGet)
+import Dfreview.GitHub (GhError (..), GitHub (..), comparisonPath, describeError, ghGet, logUnread)
 import Dfreview.Markdown (Heading (..), Link (..), headings, links)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (ReportComment (..), Target (..))
-import System.IO (hPutStrLn, stderr)
 
 -- | A tag or commit the report names, and how the report says it:
 -- @release v1.2.0@, @commit abc012345678@, @tag v1.2.0@, or @version 1.2.0@
@@ -487,12 +486,6 @@ branchPushes gh repo = do
       [] <$ logUnread ("GitHub's record of pushes to " <> repo) "the review does without it" err
   where
     pushesTo name = ghGet gh ("repos/" <> repo <> "/activity?ref=refs%2Fheads%2F" <> name <> "&per_page=100")
-
--- | Say in the job's log what could not be read from GitHub, what follows
--- from that, and why it could not be read.
-logUnread :: Text -> Text -> GhError -> IO ()
-logUnread what consequence err =
-  hPutStrLn stderr (T.unpack ("dfreview: " <> what <> " could not be read, so " <> consequence <> ": " <> describeError err))
 
 defaultBranch :: GitHub -> Text -> IO (Either GhError Text)
 defaultBranch gh repo = fmap repoDefaultBranch <$> ghGet gh ("repos/" <> repo)

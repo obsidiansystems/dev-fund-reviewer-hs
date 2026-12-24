@@ -50,7 +50,7 @@ spec = do
   describe "unlinkedLine" $ do
     it "says that a report by the account was found and is not linked, and how a listed reviewer links it, with the login and the command in code" $
       unlinkedLine "outsider" True
-        `shouldBe` "A delivery report by `outsider` was found. This account is not linked to the grant. A listed reviewer can link it and start the review with `/verify @outsider`."
+        `shouldBe` "A delivery report by `outsider` was found. This account is not linked to the grant. A listed reviewer or the milestone's champion can link it and start the review with `/verify @outsider`."
 
     it "names no /verify when one would not link the account" $
       unlinkedLine "outsider" False

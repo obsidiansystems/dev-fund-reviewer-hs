@@ -63,7 +63,7 @@ Everything here was written in one sitting and has only unit tests of its pure p
 - **`build.sbt` was not among the files read** (`Sandbox.Project.wantedFiles`), so no sbt project ever got a run.
 - **A cargo flag that takes a value, given last without one,** used to be passed on without its value; it is now refused.
 - **The measurement's composition** (`Eval.Composition`, `Eval.Commands.runScore`). The summary gained `composition`. `teamIssues` is every number the ledger's `team` and `teamAffiliated` categories exclude. A milestone counts as having a LocalNet run when `sandbox.json` holds a run on LocalNet that started and did not end unverified, and `assess.json` does not say the result was refused.
-- **The issue under a cutoff** (`AsOf.issueAsOf`). The title is the one the first rename after the cutoff replaced. The body is read at its last revision by the cutoff, and left empty with a note when that cannot be read or when GitHub lists more than 100 revisions. The start job finds the milestone by the title the issue had then.
+- **The issue under a cutoff** (`AsOf.issueAsOf`). The title is the one the first rename after the cutoff replaced. The body is read at its last revision by the cutoff, and left empty with a note when that cannot be read or when GitHub lists more than 100 revisions. The run fails when the edit history itself cannot be read. The start job finds the milestone by the title the issue had then.
 - **AT-TRACE and CI runs** (`Checks.Attestations`). Each linked Actions run gives a check of its own: pass when GitHub records a delivered commit and the conclusion `success`. The first ten linked runs of a comment are read.
 - **`Sandbox.Session` was split**: the session's opening and closing stay, and one run's two phases moved to `Sandbox.Session.Run`.
 
@@ -218,6 +218,14 @@ From the same list the start rebuilds an issue's own run count when the bot comm
 - The prototype's host ran from a git checkout, and checked that the checkout was clean and at the commit the Fund's workflow file pins. This host is a Nix build, which cannot be edited in place, so the check that is left to make is the one above. It does not read the Fund's workflow file.
 - `Host.Server` was split: the routes are now `Host.Routes`.
 
+## A session's total CPU time and downloads are limited (T25)
+
+`cpuMinutes` and `downloadGiB` in `config/limits.json` hold for a whole session. The session reads both before each phase (`Sandbox.Session.Usage`). Once one is used up, nothing more starts, and each run that is left says which limit it was. A run that has finished keeps its result. When one of the two cannot be read, the session goes on without that limit.
+
+- **CPU time** is what the `cpu.stat` of `dfreview.slice` has grown by since the session's proxy started. Every container of a session is in that slice, and the host runs one session at a time, so this one number holds the CPU time of the runs, the proxy and LocalNet, also of containers that are already removed. The limit is 240 minutes: what one container at its 4 CPUs uses in the session's 60 minutes. The runs go one at a time, so in practice only a session with LocalNet can reach it.
+- **Downloads** are the sizes in the proxy's access log, added up. The whole log is read each time, since Squid writes a tunnel's line only when the tunnel closes, which can be after its fetch has ended. The limit is 15 GiB, half of the session's disk, since what a run downloads takes about twice its size once it is unpacked: with the prototype, a Daml SDK that the image does not have was a download of 1.03 GB and took 2.2 GB. A review can have twelve runs, and if each downloads such an SDK, they stay within the limit. Six of them would have reached the prototype's limit of 5 GiB.
+- The prototype also stopped a container that was running when a limit was reached. Here the check is between phases, so one phase can take a session past a limit, by what it uses in its 15 minutes.
+
 ## Test counts, compared with the prototype's (Phase E)
 
 `Sandbox.Output.testCounts` reads how many tests passed, failed and were skipped from the log of a test run. Every log that the prototype's tests give to its own function of that name was recorded, with the counts the prototype reads: 330 logs (`test/fixtures/output/`, whose README says how they are made).
@@ -246,7 +254,7 @@ The three jobs that hold the GitHub App's token built the whole bot before they 
 
 The writer and the modules it imports are now a package of their own, `writer/`, with its own cabal file and its own output of the flake (`nix build .#writer`), and the writing jobs of both workflow templates build only that. The rest of the bot depends on the package for the modules the two share.
 
-- **What is in it:** 20 modules, about 3,100 lines: the writer itself (`Write.*`), the board (`Board`, `Board.GitHub`), the GitHub client, the bot's state and status line in its comment, the reading and writing of a run folder's files by digest, and the types of what the writer reads.
+- **What is in it:** 21 modules, about 3,200 lines: the writer itself (`Write.*`), the board (`Board`, `Board.GitHub`), the GitHub client, the bot's state and status line in its comment, the reading and writing of a run folder's files by digest, the readers of `/wrong` and `/verify`, and the types of what the writer reads.
 - **What it depends on:** 15 packages (`aeson`, `aeson-pretty`, `crypton`, `http-client`, `http-client-tls`, `http-types`, `pcre2`, `optparse-applicative`, `text`, `bytestring`, `containers`, `vector`, `time`, `directory`, `filepath`). It needs none of `cmark-gfm`, `jose`, `yaml`, `toml-parser`, `tar`, `zlib`, `tagsoup`, `warp` or the Unicode tables.
 - **Two moves made it this small.** The writer imported `Types.Artifacts`, which names the type of every file of a run folder and so imported the types of claims, verdicts, evidence and sandbox runs. The six types the writer reads are now `Types.Writes`. And the writer imported `Marks` to know a `/wrong` command when it sees one; that parser is now `Marks.Command`.
 - **What to keep in mind when changing it:** a module under `writer/` must not import a package that `writer/dev-fund-reviewer-writer.cabal` does not list. The build fails if it does, which is the point.

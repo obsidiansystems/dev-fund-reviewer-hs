@@ -21,6 +21,7 @@ import Dfreview.GitHub
   , GitHub
   , Pull (..)
   , describeError
+  , failRead
   , getPull
   , ghGet
   , ghGetAll
@@ -272,6 +273,3 @@ nobodyApproved n commit =
 
 number :: Int -> Text
 number = T.pack . show
-
-failRead :: Text -> GhError -> IO a
-failRead what err = fail (T.unpack (what <> ": " <> describeError err))

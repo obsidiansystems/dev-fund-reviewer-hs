@@ -30,7 +30,7 @@ import Dfreview.Champion (findChampions, isChampion)
 import Dfreview.Checks.Report (commentLooksLikeReport, looksLikeReport, pickReport, postedReport)
 import Dfreview.Config (Root, fundRepo)
 import Dfreview.Fingerprint (reportHash)
-import Dfreview.GitHub (Comment (..), GitHub, Issue (..), Pull (..), describeError, getComments, getIssue, getPull)
+import Dfreview.GitHub (Comment (..), GitHub, Issue (..), Pull (..), describeError, getComments, getIssue, getPull, logUnread)
 import Dfreview.Grantees (grantOrganizations, resolveGrantees)
 import Dfreview.Kind (isAmendment, isMilestoneIssue)
 import Dfreview.People (capacity, isTeamStaff, loadFundLists)
@@ -237,14 +237,17 @@ loadLists root gh = do
   lists <- loadFundLists root gh
   either (fail . T.unpack) pure lists
 
--- | The labels of the proposal PR that are keys of the tagging list.
+-- | The labels of the proposal PR that are keys of the tagging list. When
+-- they cannot be read, the log says so and there are none: whom a comment
+-- tags is no reason to stop a review.
 proposalAreas :: GitHub -> Spec -> Tagging -> IO [Text]
 proposalAreas gh spec tagging = case specProposal spec of
   Nothing -> pure []
   Just proposal -> do
     answer <- getPull gh fundRepo (proposalPr proposal)
     case answer of
-      Left why -> fail ("the proposal PR could not be read: " <> T.unpack (describeError why))
+      Left why ->
+        [] <$ logUnread "the labels of the proposal PR" "no area's reviewers are tagged" why
       Right pull ->
         pure [label | label <- pullLabels pull, isArea label]
   where

@@ -297,7 +297,7 @@ spec = do
     it "writes the evidence-incomplete section with an ask" $ do
       body `shouldSatisfy` T.isInfixOf "### Evidence check: incomplete"
       body `shouldSatisfy` T.isInfixOf "` **A public link.** The report does not link it. Add a link to the delivered work."
-      body `shouldSatisfy` T.isInfixOf "The review stopped before checking the acceptance criteria.\nEdit the delivery report and the check runs again. The grantee has 3 runs a day, edits included. A listed reviewer can continue the review without these with `/verify`."
+      body `shouldSatisfy` T.isInfixOf "The review stopped before checking the acceptance criteria.\nEdit the delivery report and the check runs again. The grantee has 3 runs a day, edits included. A listed reviewer or the milestone's champion can continue the review without these with `/verify`."
 
     it "gives the one reason the review went on past missing evidence" $ do
       let goneOn run = renderComment (review Open []){reviewStart = start{startRun = run, startChampions = ["Champ-One"]}, reviewEvidence = Just evidence{evidenceStop = False}} (rechecked [])
@@ -490,7 +490,7 @@ spec = do
       unlinkedBody
         `shouldSatisfy` T.isInfixOf
           "### Evidence check: report not linked to the grant\n\nA delivery report by `outsider` was found. This account is not linked to the grant. \
-          \A listed reviewer can link it and start the review with `/verify @outsider`.\n"
+          \A listed reviewer or the milestone's champion can link it and start the review with `/verify @outsider`.\n"
       unlinkedBody
         `shouldSatisfy` T.isInfixOf
           "**Delivery report.** none found from an account linked to the grant; report by `outsider`, not linked to the grant, not read. MS-DELIVERY, a tool rule"

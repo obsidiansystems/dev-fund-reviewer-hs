@@ -7,6 +7,7 @@
 module Dfreview.Trigger.Status
   ( statusLine
   , unlinkedLine
+  , reviewerOrChampion
   , statusLineOf
   , reviewRunning
   , withStatusLine
@@ -45,14 +46,21 @@ statusLine run =
     place = fromMaybe ("run " <> T.pack (show (runId run)) <> ", a local run outside GitHub Actions") (runLink run)
 
 -- | The status line for a delivery report by an account not linked to the
--- grant, with how a listed reviewer links it when a @/verify@ that names
--- the account would. The login and the command are code, so that nobody is
--- tagged.
+-- grant, with who can link it when a @/verify@ that names the account
+-- would. The login and the command are code, so that nobody is tagged.
 unlinkedLine :: Text -> Bool -> Text
 unlinkedLine login linkable = T.unwords (found : advice)
   where
     found = "A delivery report by " <> code login <> " was found. This account is not linked to the grant."
-    advice = ["A listed reviewer can link it and start the review with " <> code ("/verify @" <> login) <> "." | linkable]
+    advice =
+      [ "A " <> reviewerOrChampion <> " can link it and start the review with " <> code ("/verify @" <> login) <> "."
+      | linkable
+      ]
+
+-- | Who besides the grantee can use @/verify@, as the bot's texts and its
+-- refusals name them, without the article.
+reviewerOrChampion :: Text
+reviewerOrChampion = "listed reviewer or the milestone's champion"
 
 -- | The status line the bot comment shows, or empty when the body has none
 -- where one stands.
