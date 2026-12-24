@@ -16,7 +16,7 @@ module Dfreview.Evidence.Signals.Report
   ) where
 
 import Data.Containers.ListUtils (nubOrd)
-import Data.List (groupBy)
+import Data.List (groupBy, partition)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
@@ -334,11 +334,12 @@ testFilePattern = regexI ("`[^`]*(?:" <> regexSource testPath <> ")[^`]*`")
 
 -- | The README agrees with the code: no sentence of a README that says a
 -- release or a milestone is still to come, and no failed MS-NAMES
--- check. The reason gives both when both are wrong: first the README's
--- sentence, with its line and quote, then a pointer to the failed checks,
--- which the comment lists as findings of their own. Code cannot tell when
--- a check of the names is unverified, or when it read no README and checked
--- no names.
+-- check. The reason gives all that is wrong: first the README's sentence,
+-- with its line and quote, then a pointer to the failed checks, which the
+-- comment lists as findings of their own. Names the docs give and the code
+-- does not read are told apart from names the tests need and the docs
+-- leave out. Code cannot tell when a check of the names is unverified, or
+-- when it read no README and checked no names.
 docsMatch :: Facts -> Answer
 docsMatch facts
   | not (null wrong) = No (T.unwords wrong)
@@ -346,14 +347,14 @@ docsMatch facts
   | noReadmeRead facts && null names = CannotTell
   | otherwise = Yes "a README with no stale status line"
   where
-    wrong = [staleSaid | not (null stale)] <> [namesSaid | not (null failedNames)]
+    wrong =
+      [staleSaid | not (null stale)]
+        <> ["The docs and the code do not agree on environment variable names; " <> see unlike | not (null unlike)]
+        <> ["The README and the report leave out environment variables the tests need; " <> see leftOut | not (null leftOut)]
     staleSaid = "The README still says the work is to come, on line " <> T.intercalate "; on line " stale <> "."
-    namesSaid =
-      "The docs and the code do not agree on environment variable names; see "
-        <> plural (length failedNames) "MS-NAMES finding"
-        <> "."
+    see failed = "see " <> plural (length failed) "MS-NAMES finding" <> "."
     names = checksOf facts "MS-NAMES"
-    failedNames = filter ((== Fail) . checkStatus) names
+    (leftOut, unlike) = partition ((== Just Undocumented) . checkCode) (filter ((== Fail) . checkStatus) names)
     stale = concatMap staleLines (Map.elems (factsReadmes facts))
     unverified = (== Unverified) . checkStatus
     staleLines readme =

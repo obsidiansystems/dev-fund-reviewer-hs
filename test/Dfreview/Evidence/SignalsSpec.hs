@@ -13,7 +13,7 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Signal (..))
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
-import Dfreview.Types.Check (Status (..))
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone
   ( Context (..)
   , Criterion (..)
@@ -396,6 +396,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "points to the failed MS-NAMES checks by their rule and count, not to a passing one, and leaves their words to their findings" $
       docsMatch [] [check mempty "MS-NAMES" Pass "acme/sdk" "The README's settings are read by the code: A_B.", check mempty "MS-NAMES" Fail "acme/cli" "The README tells users to set PARTY, which the delivered code does not read.", check mempty "MS-NAMES" Fail "acme/sdk" "The README tells users to set TOKEN, which the delivered code does not read."]
         `shouldBe` No "The docs and the code do not agree on environment variable names; see 2 MS-NAMES findings."
+
+    it "says apart that the docs leave out what the delivered tests need" $ do
+      let unread = check mempty "MS-NAMES" Fail "acme/sdk" "The README tells users to set PARTY, which the delivered code does not read."
+          needed = (check mempty "MS-NAMES" Fail "acme/sdk: environment its tests read" "SANDBOX_DAR is needed by 1 test of tests/live.rs, and neither the README nor the delivery report names it."){checkCode = Just Undocumented}
+      docsMatch [] [needed] `shouldBe` No "The README and the report leave out environment variables the tests need; see 1 MS-NAMES finding."
+      docsMatch [] [needed, unread]
+        `shouldBe` No "The docs and the code do not agree on environment variable names; see 1 MS-NAMES finding. The README and the report leave out environment variables the tests need; see 1 MS-NAMES finding."
 
   describe "the signal that a paragraph on security has something a reader can open" $ do
     it "credits a paragraph on the security review that holds a link" $
