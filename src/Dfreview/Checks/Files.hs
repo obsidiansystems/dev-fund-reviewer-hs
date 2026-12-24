@@ -7,6 +7,7 @@ module Dfreview.Checks.Files (fileChecks, pathChecks, servedDocuments, servedAt,
 
 import Data.Containers.ListUtils (nubOrdOn)
 import Data.List (find, partition)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Attestations (isDelivered)
@@ -24,6 +25,7 @@ import Dfreview.Text (isAre, mentioned, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 import Dfreview.Verify.Claims.Common (treeUrl)
+import Network.URI (URI (..), escapeURIString, isAllowedInURI, nullURI, parseURI, relativeTo)
 
 -- | The file, license and CI checks of the delivery.
 fileChecks :: CheckInput -> IO [Check]
@@ -121,13 +123,16 @@ askedAtMost = 3
 
 -- | The address of each document at the root of each deployment the report
 -- links, once whatever the case of the host and the scheme: the first ones,
--- up to 'askedAtMost', and how many addresses there are.
+-- up to 'askedAtMost', and how many addresses there are. A link that cannot
+-- be read as an address is left out.
 servedAt :: Text -> [Text] -> ([Text], Int)
 servedAt report documents = (take askedAtMost addresses, length addresses)
   where
-    addresses = [root <> "/" <> escapedPart document | root <- roots, document <- documents]
-    roots = nubOrdOn dropScheme (map (rootOf . snd) (deploymentLinks report))
-    rootOf = T.intercalate "/" . take 3 . T.splitOn "/" . T.toLower . T.takeWhile (`notElem` ("?#" :: String))
+    addresses = [T.pack (show (atRoot document `relativeTo` site)) | site <- sites, document <- documents]
+    atRoot document = nullURI{uriPath = "/" <> T.unpack (escapedPart document)}
+    sites = nubOrdOn uriAuthority (mapMaybe (readAddress . snd) (deploymentLinks report))
+    -- in lower case, since nothing after the host and its port is used
+    readAddress = parseURI . escapeURIString isAllowedInURI . T.unpack . T.toLower
 
 -- | What an address answered for a document, in one sentence, and whether
 -- the commit it gives is one of the delivered commits. A web page is no such

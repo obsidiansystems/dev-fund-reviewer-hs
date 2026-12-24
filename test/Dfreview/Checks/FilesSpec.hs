@@ -120,8 +120,8 @@ spec = do
       servedDocuments named ["acme/cli"] [(delivered "acme/sdk", Just [])] `shouldBe` ([], named)
       servedDocuments named [] [] `shouldBe` ([], named)
   describe "servedAt" $
-    it "gives each document once at the root of each deployment, whatever its scheme and letter case, and gives the first three with how many there are" $
-      servedAt "Live at https://App.acme.io/demo and http://app.acme.io?x=1 and https://pay.acme.io:8443#demo with the code at https://github.com/acme/app" ["version.txt", "über.md"]
+    it "gives each document once at the root of each deployment, whatever its scheme and letter case, gives the first three with how many there are, and leaves out an address that cannot be read" $
+      servedAt "Live at https://App.acme.io/démo and http://app.acme.io?x=1 and https://old.acme.io:port/ and https://pay.acme.io:8443#demo with the code at https://github.com/acme/app" ["version.txt", "über.md"]
         `shouldBe` (["https://app.acme.io/version.txt", "https://app.acme.io/%C3%BCber.md", "https://pay.acme.io:8443/version.txt"], 4)
   describe "servedAnswer" $
     it "gives the commit, short or full, and whether it is a delivered one, or says that none was found or that the document could not be read, as where a web page answers" $ do
