@@ -37,7 +37,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Text (code)
 import Dfreview.Trigger.Facts (Who (..), chargedToday, whoStartable)
-import Dfreview.Trigger.Status (unlinkedLine)
+import Dfreview.Trigger.Status (reviewerOrChampion, unlinkedLine)
 import Dfreview.Types.People (Capacity (..))
 import Dfreview.Types.Run (Mode (..), Trigger (..))
 
@@ -57,8 +57,8 @@ data Code
     CodeNotReport
   | -- | The edit changed nothing the review reads.
     CodeNoChange
-  | -- | Someone neither grantee nor listed reviewer asked for the run, or
-    -- edited the grantee set's report.
+  | -- | Someone who is neither a grantee, a listed reviewer nor the champion
+    -- asked for the run, or edited the grantee set's report.
     CodeNotEligible
   | -- | A report by an account not linked to the grant.
     CodeUnlinked
@@ -201,7 +201,8 @@ reportChange who trigger by commentId = case role of
     | otherwise -> admit who run
   AsReviewer
     | edited -> admit who run
-    | otherwise -> refuse CodeIgnored ("A delivery report by `" <> by <> "`, who is a listed reviewer, starts no review.") Nothing
+    | otherwise ->
+        refuse CodeIgnored ("A delivery report by `" <> by <> "`, who is a " <> reviewerOrChampion <> ", starts no review.") Nothing
   AsOther
     | edited -> notEligible "An edit" by
     | otherwise -> refuse CodeUnlinked (unlinkedLine by (whoPostedReport who by)) Nothing
@@ -231,10 +232,10 @@ reportEdit :: Who -> Text -> Text -> Maybe Int -> Decision
 reportEdit who editor author commentId
   | whoCapacity who author == AsGrantee = reportChange who ByReportEdit editor commentId
   | whoCapacity who editor == AsReviewer =
-      refuse CodeIgnored ("An edit by `" <> editor <> "`, who is a listed reviewer, of " <> what <> " outside the grantee set starts no review.") Nothing
+      refuse CodeIgnored ("An edit by `" <> editor <> "`, who is a " <> reviewerOrChampion <> ", of " <> what <> " starts no review.") Nothing
   | otherwise = reportChange who ByReport author commentId
   where
-    what = maybe "an issue body" (const "a comment") commentId
+    what = maybe "an issue body" (const "a comment") commentId <> " outside the grantee set"
 
 -- | A manual dispatch (@workflow_dispatch@) of the review workflow. The
 -- run counts against the daily limit when the person who dispatched it
@@ -271,7 +272,9 @@ admit who start
         CodeQuota
         ( "Run limit reached: "
             <> T.pack (show (whoRunsPerDay who))
-            <> " runs a day per milestone (UTC). The daily pass picks up later changes, and a listed reviewer can run `/verify`."
+            <> " runs a day per milestone (UTC). The daily pass picks up later changes, and a "
+            <> reviewerOrChampion
+            <> " can run `/verify`."
         )
         (if requestTrigger start == ByCommand then Just Confused else Nothing)
   | otherwise = Start start
@@ -289,11 +292,12 @@ notMilestone = refuse CodeNotMilestone "Not a milestone issue." Nothing
 closed :: Decision
 closed = refuse CodeClosed "The issue is closed. The grantee can start a review only on an open issue." Nothing
 
--- | Someone neither grantee nor listed reviewer asked for a run, or edited
--- the grantee set's report: what they did, and their login.
+-- | Someone who is neither a grantee, a listed reviewer nor the champion
+-- asked for a run, or edited the grantee set's report: what they did, and
+-- their login.
 notEligible :: Text -> Text -> Decision
 notEligible what by =
-  refuse CodeNotEligible (what <> " by `" <> by <> "`, who is neither the grantee nor a listed reviewer, starts nothing.") Nothing
+  refuse CodeNotEligible (what <> " by `" <> by <> "`, who is neither the grantee nor a " <> reviewerOrChampion <> ", starts nothing.") Nothing
 
 -- | A text that is not a delivery report.
 notReport :: Decision

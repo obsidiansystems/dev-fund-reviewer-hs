@@ -15,7 +15,7 @@ import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (code, plural)
-import Dfreview.Trigger.Status (unlinkedLine)
+import Dfreview.Trigger.Status (reviewerOrChampion, unlinkedLine)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), missingItems, noReportFound)
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
@@ -71,8 +71,7 @@ leftToReview evidence
 
 -- | The lines of a review that found no report of the grantee set: for each
 -- account not linked to the grant that posted one, the words of its status
--- line, with how a listed reviewer links it; else that the issue holds no
--- report.
+-- line, with who can link it and how; else that the issue holds no report.
 noReportLines :: [Text] -> [Text]
 noReportLines = \case
   [] -> [noReportFound]
@@ -156,7 +155,9 @@ stopLines review evidence
       [ "The review stopped before checking the acceptance criteria."
       , "Edit the delivery report and the check runs again. The grantee has "
           <> plural (reviewDailyRuns review) "run"
-          <> " a day, edits included. A listed reviewer can continue the review without these with `/verify`."
+          <> " a day, edits included. A "
+          <> reviewerOrChampion
+          <> " can continue the review without these with `/verify`."
       ]
   where
     start = reviewStart review

@@ -45,7 +45,7 @@ spec = do
 
     it "takes a /verify by an outsider as not eligible" $
       decide baseWho (comment "other" "/verify" "other")
-        `shouldBe` refuse CodeNotEligible "`/verify` by `other`, who is neither the grantee nor a listed reviewer, starts nothing." Nothing
+        `shouldBe` refuse CodeNotEligible "`/verify` by `other`, who is neither the grantee nor a listed reviewer or the milestone's champion, starts nothing." Nothing
 
     it "refuses a grantee's /verify on a closed issue" $ do
       let who = baseWho{whoOpen = False}
@@ -86,7 +86,7 @@ spec = do
       decide baseWho (comment "grantee" "/verify @other" "grantee")
         `shouldBe` start ByCommand (Just "grantee") True False (Just Eyes)
 
-    it "refuses the third charged run of the day with the quota sentence, and a refunded run does not count" $ do
+    it "refuses a fourth charged run of the day with the quota sentence, and a refunded run does not count" $ do
       let charged = RunEntry 1 (at 9 0) (Just "grantee") ByCommand True False
           refunded = RunEntry 2 (at 10 0) (Just "grantee") ByReport True True
           who = baseWho{whoState = (emptyState 7){stateRuns = [charged, refunded]}}
@@ -96,8 +96,6 @@ spec = do
           full = who{whoState = (emptyState 7){stateRuns = [charged, refunded, third, fourth]}}
       decide full (comment "grantee" "/verify" "grantee")
         `shouldBe` refuse CodeQuota quota (Just Confused)
-      quota
-        `shouldBe` "Run limit reached: 3 runs a day per milestone (UTC). The daily pass picks up later changes, and a listed reviewer can run `/verify`."
 
     it "counts no run of another day against the limit" $ do
       let yesterday = RunEntry 1 (UTCTime (fromGregorian 2026 10 27) 0) (Just "grantee") ByCommand True False
@@ -138,15 +136,15 @@ spec = do
 
     it "starts nothing for a reviewer's edit of their own comment, for a reviewer answers a report" $
       decide baseWho (CommentEdited 7 100 (editOf "reviewer" "reviewer"))
-        `shouldBe` refuse CodeIgnored "An edit by `reviewer`, who is a listed reviewer, of a comment outside the grantee set starts no review." Nothing
+        `shouldBe` refuse CodeIgnored "An edit by `reviewer`, who is a listed reviewer or the milestone's champion, of a comment outside the grantee set starts no review." Nothing
 
     it "starts nothing for a reviewer's edit of an issue body that someone outside the grantee set wrote" $
       decide baseWho (IssueEdited 7 (editOf "reviewer" "other"))
-        `shouldBe` refuse CodeIgnored "An edit by `reviewer`, who is a listed reviewer, of an issue body outside the grantee set starts no review." Nothing
+        `shouldBe` refuse CodeIgnored "An edit by `reviewer`, who is a listed reviewer or the milestone's champion, of an issue body outside the grantee set starts no review." Nothing
 
     it "starts nothing for an edit of the grantee's report by an account outside the grant, and names who made it" $
       decide baseWho (CommentEdited 7 100 (editOf "other" "grantee"))
-        `shouldBe` refuse CodeNotEligible "An edit by `other`, who is neither the grantee nor a listed reviewer, starts nothing." Nothing
+        `shouldBe` refuse CodeNotEligible "An edit by `other`, who is neither the grantee nor a listed reviewer or the milestone's champion, starts nothing." Nothing
 
     it "refuses any other edit of a text outside the grantee set as that text, naming who wrote it" $ do
       decide baseWho (CommentEdited 7 100 (editOf "grantee" "other"))
@@ -154,7 +152,7 @@ spec = do
       decide baseWho (CommentEdited 7 100 (editOf "stranger" "other"))
         `shouldBe` refuse CodeUnlinked unlinked Nothing
       decide baseWho (IssueEdited 7 (editOf "grantee" "reviewer"))
-        `shouldBe` refuse CodeIgnored "A delivery report by `reviewer`, who is a listed reviewer, starts no review." Nothing
+        `shouldBe` refuse CodeIgnored "A delivery report by `reviewer`, who is a listed reviewer or the milestone's champion, starts no review." Nothing
 
     it "takes a report the issue body carries when the issue is opened" $
       decide baseWho (IssueOpened 7 "Delivered: repo at v1." (Sender "grantee" False))
@@ -162,7 +160,7 @@ spec = do
 
     it "starts nothing for a reviewer's report, for a reviewer answers a report" $
       decide baseWho (comment "reviewer" "Delivered: repo at v1." "reviewer")
-        `shouldBe` refuse CodeIgnored "A delivery report by `reviewer`, who is a listed reviewer, starts no review." Nothing
+        `shouldBe` refuse CodeIgnored "A delivery report by `reviewer`, who is a listed reviewer or the milestone's champion, starts no review." Nothing
 
     it "refuses a comment that is not a delivery report" $ do
       let who = baseWho{whoCouldBeReport = const False}
@@ -240,7 +238,7 @@ spec = do
   where
     unlinked =
       "A delivery report by `other` was found. This account is not linked to the grant. \
-      \A listed reviewer can link it and start the review with `/verify @other`."
+      \A listed reviewer or the milestone's champion can link it and start the review with `/verify @other`."
     refuse code reason reaction = No (Refusal code reason reaction)
     withoutComment base = case base of
       Start request -> Start request{requestCommentId = Nothing}
@@ -284,4 +282,4 @@ spec = do
           , requestMode = Review
           , requestReason = "Daily pass: the delivery report changed."
           }
-    quota = "Run limit reached: 3 runs a day per milestone (UTC). The daily pass picks up later changes, and a listed reviewer can run `/verify`."
+    quota = "Run limit reached: 3 runs a day per milestone (UTC). The daily pass picks up later changes, and a listed reviewer or the milestone's champion can run `/verify`."
