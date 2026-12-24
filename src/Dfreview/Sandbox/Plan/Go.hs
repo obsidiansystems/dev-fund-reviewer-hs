@@ -23,14 +23,17 @@ goMinor files = fromMaybe 0 $ do
 
 -- | The plan for a Go module. In phase 2, @GOPROXY=off@ makes any download
 -- an error instead of a hang, and @-mod=mod@ lets Go use the modules that
--- phase 1 put into its cache.
+-- phase 1 put into its cache. By itself @go test@ fails a package after ten
+-- minutes. With @-timeout=0@ only the step's own limit ends tests that take
+-- long, which leaves the run unverified instead of failed. A @-timeout@ on
+-- a command line of the project still counts.
 goPlan :: ProjectFiles -> LangPlan
 goPlan files =
   emptyPlan
     { langEnv = goToolchain (goMinor files)
     , langSources = ["go"]
     , langFetch = ["go mod download"]
-    , langSetup = ["export GOFLAGS=-mod=mod GOPROXY=off"]
+    , langSetup = ["export GOFLAGS='-mod=mod -timeout=0' GOPROXY=off"]
     , langTest = ["go test ./..."]
     , langCommand = "go test"
     }

@@ -17,7 +17,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime, getCurrentTime)
-import Dfreview.Config.Limits (ContainerLimits (..), TestLimits (..))
+import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Json (sha256Hex)
 import Dfreview.Process (cmd)
 import Dfreview.Sandbox.Docker
@@ -26,12 +26,11 @@ import Dfreview.Sandbox.Localnet.Attach (Attached (..), localnetPrelude)
 import Dfreview.Sandbox.Names
 import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
-import Dfreview.Sandbox.Proxy (HostGroups, accessLogLines, refusedHosts)
+import Dfreview.Sandbox.Proxy (HostGroups)
+import Dfreview.Sandbox.Proxy.Logs (accessLogLines, accessLogSize, refusedHosts)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), RunRecord (..))
-import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
-import System.Posix.Files (setFileMode)
 
 -- | What a session is given: its identity, its folder, its limits, the
 -- images it runs, and the hosts its proxy may reach.
@@ -62,6 +61,11 @@ data Open = Open
   , openNumber :: Int
   -- ^ Which of the session subnets this session got.
   , openProxyUrl :: Text
+  , openProxyLog :: FilePath
+  -- ^ The folder where the proxy writes its logs.
+  , openEnd :: UTCTime
+  -- ^ When the session ends: 'testMinutesPerReview' after it opened, or at
+  -- the review's deadline when that comes first.
   }
 
 -- | The session's short name, which is part of every name it gives.
@@ -74,17 +78,14 @@ labelsOf config = Labels{labelsSession = tagOf config, labelsDeadline = sessionD
 
 -- | One run: its two phases in two containers, its result classified, and
 -- its log kept under the run's id with its digest. A run that the plan
--- skips is not started, and one whose container docker did not start is
--- not run. A run with no test command stops after phase 1. A run that
--- asked for a LocalNet runs its phase 2 on the LocalNet given, and any
--- other run with no network.
+-- skips is not started, and one whose container docker did not start, or
+-- that the session's end left no time for, is not run. A run with no test
+-- command stops after phase 1. A run that asked for a LocalNet runs its
+-- phase 2 on the LocalNet given, and any other run with no network.
 oneRun :: Open -> Maybe Attached -> PlannedRun -> IO RunRecord
-oneRun open localnet run = do
-  now <- getCurrentTime
-  case plannedSkip run of
-    Just why -> pure (notRun run why)
-    Nothing | now > sessionDeadline config -> pure (notRun run "time limit: the review's run window ended before the run could start")
-    Nothing -> do
+oneRun open localnet run
+  | Just why <- plannedSkip run = pure (notRun run why)
+  | otherwise = do
       let network = networkPlanOf open localnet run
           hasTest = not (T.null (plannedTest run))
       fetched <- onePhase open network run Fetch
@@ -131,15 +132,27 @@ networkPlanOf open localnet run =
   where
     used = if isNothing (plannedLocalnet run) then Nothing else localnet
 
--- | One phase of one run, in its own container, within the time limit of
--- a step. The container is removed afterwards whatever became of it, which
--- also ends one that outlived its time limit. 'Left' says why docker did
--- not start the container.
+-- | One phase of one run, when the session's end leaves time to start it,
+-- with the time limit of a step cut to the time left. 'Left' says why it
+-- did not start.
 onePhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> IO (Either Text PhaseOutcome)
 onePhase open network run phase = do
+  now <- getCurrentTime
+  case stepSeconds (openEnd open) now (testMinutesPerStep (sessionLimits (openConfig open)) * 60) of
+    Just seconds -> startPhase open network run phase seconds
+    Nothing -> pure (Left (late phase))
+  where
+    late Fetch = "time limit: the review's run window ended before the run could start"
+    late Test = "the review's run window ended before its command could run"
+
+-- | One phase of one run, in its own container, which is killed when it
+-- outlives a time limit in seconds ('runOrKill'). The container is removed
+-- afterwards whatever became of it. 'Left' says why docker did not start
+-- the container.
+startPhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> Int -> IO (Either Text PhaseOutcome)
+startPhase open network run phase seconds = do
   let config = openConfig open
       commands = openCommands open
-      limits = sessionLimits config
       dir = openWork open </> T.unpack (plannedId run)
       logFile = sessionLogDir config </> T.unpack (plannedId run <> "-" <> phaseName phase <> ".log")
       container =
@@ -162,22 +175,12 @@ onePhase open network run phase = do
         commandsOutput commands $
           cmd "docker" ["container", "inspect", "--format", "{{.State.StartedAt}} {{.State.OOMKilled}}", T.unpack (containerName container)]
       remove = runDocker commands (containerRemoveArgs (containerName container)) 60 "/dev/null"
-  -- the container's unprivileged user must be able to write to the folder
-  createDirectoryIfMissing True dir
-  setFileMode dir 0o777
-  -- Runs go one at a time, so the lines the proxy logs during a fetch are
-  -- that fetch's own.
-  let proxyLog = if phase == Fetch then accessLogLines commands (proxyContainer (tagOf config)) (sessionDir config </> "proxy-access.log") else pure []
-  before <- length <$> proxyLog
+  createWritableFolder dir
+  -- Runs go one at a time, so the lines the proxy logs during a phase are
+  -- that phase's own: those after what its access log held before.
+  before <- accessLogSize (openProxyLog open)
   (`finally` remove) $ do
-    (code, timedOut) <-
-      commandsDocker
-        commands
-        (containerLogMiB (testContainer limits) * 1024 * 1024)
-        []
-        (containerArgs (testContainer limits) container)
-        (testMinutesPerStep limits * 60)
-        logFile
+    (code, timedOut) <- runOrKill commands (testContainer (sessionLimits config)) container seconds logFile
     logged <- readLog logFile
     -- asked before the container is removed, and not after a phase that ended
     -- well or reached its time limit, where the answer is not used: whether
@@ -185,7 +188,7 @@ onePhase open network run phase = do
     -- memory. An exit of 0 alone does not rule that out: a Node project's
     -- tests run after its build, also after one that was killed.
     inspected <- if timedOut || cleanExit code logged then pure Nothing else state
-    refused <- refusedHosts . drop before <$> proxyLog
+    refused <- refusedHosts <$> accessLogLines (openProxyLog open) before
     let (startedAt, oomKilled) = case T.words <$> inspected of
           Just (started : rest) -> (Just started, rest == ["true"])
           _ -> (Nothing, False)

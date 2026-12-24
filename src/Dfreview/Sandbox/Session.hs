@@ -17,6 +17,7 @@ import Control.Monad (join)
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time (UTCTime, addUTCTime, getCurrentTime)
 import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Sandbox.Disk (Workspace (..), withWorkspace)
 import Dfreview.Sandbox.Docker
@@ -37,19 +38,23 @@ import System.FilePath ((</>))
 -- proxy, and then builds and tests with no network, or on the session's one
 -- LocalNet when the run asked for it. A run that cannot start gets a record
 -- that says why, and the other runs go on. No session opens on a runtime
--- that is not gVisor's.
+-- that is not gVisor's, and none runs anything when its proxy did not start
+-- with the check of TLS names. The session ends at 'sessionEnd': no step
+-- starts after that, and a step still running then reaches its time limit.
 runSession :: Commands -> SessionConfig -> [PlannedRun] -> IO [RunRecord]
 runSession commands config runs = do
   runtime <- runtimeName
   case runtimeRefusal runtime of
-    Just why -> pure (map (`notRun` why) runs)
+    Just why -> pure (noneRun why)
     Nothing -> do
+      opened <- getCurrentTime
       createDirectoryIfMissing True (sessionLogDir config)
       finished <- withWorkspace (sessionDir config) (testDiskGiB (sessionLimits config)) $ \workspace ->
         bracket (openNetwork commands config) (\_ -> removeNetwork commands (sessionNetwork (tagOf config))) $ \case
-          Nothing -> pure (map (`notRun` "the session's network could not be created") runs)
-          Just number ->
-            withProxy commands (proxyOf config runtime number runs) $ \proxyUrl ->
+          Nothing -> pure (noneRun "the session's network could not be created")
+          Just number -> do
+            let proxy = proxyOf config runtime number (workspaceDir workspace) runs
+            proxied <- withProxy commands proxy $ \proxyUrl ->
               runWithLocalnet
                 Open
                   { openConfig = config
@@ -58,16 +63,30 @@ runSession commands config runs = do
                   , openWork = workspaceDir workspace
                   , openNumber = number
                   , openProxyUrl = proxyUrl
+                  , openProxyLog = proxyLogDir proxy
+                  , openEnd = sessionEnd config opened
                   }
                 runs
+            pure (either noneRun id proxied)
       pure $ case finished of
         Right records -> records
-        Left problem -> map (`notRun` ("the session's disk could not be made: " <> problem)) runs
+        Left problem -> noneRun ("the session's disk could not be made: " <> problem)
+  where
+    -- the records of a session that runs nothing, with the reason in each
+    noneRun why = map (`notRun` why) runs
+
+-- | When a session that opened at the given time ends: when the test
+-- environment's minutes for a review are over, or at the review's deadline
+-- when that comes first. Its total CPU time and download volume are not
+-- limited.
+sessionEnd :: SessionConfig -> UTCTime -> UTCTime
+sessionEnd config opened = min (sessionDeadline config) (addUTCTime (fromIntegral (testMinutesPerReview (sessionLimits config) * 60)) opened)
 
 -- | The session's proxy: on the session's network at its fixed address,
--- allowing the package sources that the runs' fetch commands use.
-proxyOf :: SessionConfig -> Text -> Int -> [PlannedRun] -> ProxyConfig
-proxyOf config runtime number runs =
+-- allowing the package sources that the runs' fetch commands use, with its
+-- logs on the session's disk.
+proxyOf :: SessionConfig -> Text -> Int -> FilePath -> [PlannedRun] -> ProxyConfig
+proxyOf config runtime number work runs =
   ProxyConfig
     { proxyDir = sessionDir config
     , proxyName = proxyContainer (tagOf config)
@@ -78,6 +97,7 @@ proxyOf config runtime number runs =
     , proxyHosts = approvedHosts (sessionHostGroups config) (concatMap plannedSources runs)
     , proxyImage = imagesProxy (sessionImages config)
     , proxyRuntime = runtime
+    , proxyLogDir = work </> "proxy-log"
     }
 
 -- | Run the runs, with the LocalNet that the first of them asked for.

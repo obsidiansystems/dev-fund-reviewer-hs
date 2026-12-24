@@ -13,33 +13,42 @@ module Dfreview.Sandbox.Docker
   , networkCreateArgs
   , networkRemoveArgs
   , containerRemoveArgs
+  , createWritableFolder
   , runtimeName
   , runtimeRefusal
   , Commands (..)
+  , stepSeconds
   , runDocker
   , runDockerWithEnv
   , logCapBytes
   , runDockerCapped
+  , endOrKill
+  , runOrKill
   , copyCapped
   , readLog
   ) where
 
 import Control.Concurrent.Async (wait, withAsync)
 import Control.Exception (SomeException, try)
-import Control.Monad (when)
+import Control.Monad (void, when)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
+import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Data.Time (UTCTime, diffUTCTime)
 import Dfreview.Config.Limits (ContainerLimits (..))
 import Dfreview.Process (Cmd)
 import Dfreview.Sandbox.Names (Labels, labelArgs, sliceName)
-import System.Directory (doesFileExist)
+import Dfreview.Text (plural)
+import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.Environment (getEnvironment, lookupEnv)
 import System.Exit (ExitCode (..))
-import System.IO (Handle, IOMode (..), hClose, withFile)
-import System.Process (CreateProcess (..), StdStream (..), createPipe, proc, terminateProcess, waitForProcess, withCreateProcess)
+import System.IO (Handle, IOMode (..), hClose, hPutStrLn, stderr, withFile)
+import System.Posix.Files (setFileMode)
+import System.Posix.Signals (sigKILL, signalProcess)
+import System.Process (CreateProcess (..), ProcessHandle, StdStream (..), createPipe, getPid, proc, terminateProcess, waitForProcess, withCreateProcess)
 import System.Timeout (timeout)
 
 -- | The two containers of one run.
@@ -236,6 +245,12 @@ networkRemoveArgs name = ["network", "rm", "-f", T.unpack name]
 containerRemoveArgs :: Text -> [String]
 containerRemoveArgs name = ["rm", "--force", "--volumes", T.unpack name]
 
+-- | Make a folder that a container's unprivileged user can write to.
+createWritableFolder :: FilePath -> IO ()
+createWritableFolder path = do
+  createDirectoryIfMissing True path
+  setFileMode path 0o777
+
 -- | The commands a session runs on its host, apart from those of its disk,
 -- which "Dfreview.Sandbox.Disk" runs itself. Tests give a stand-in for them.
 data Commands = Commands
@@ -244,6 +259,14 @@ data Commands = Commands
   , commandsOutput :: Cmd -> IO (Maybe Text)
   -- ^ What a short command printed, when it exited 0.
   }
+
+-- | The time limit in seconds of a step that starts at @now@: its own
+-- limit, cut to the time left before the session's @end@. 'Nothing' once
+-- the session has ended, since no step starts after that.
+stepSeconds :: UTCTime -> UTCTime -> Int -> Maybe Int
+stepSeconds end now seconds
+  | now >= end = Nothing
+  | otherwise = Just (min seconds (ceiling (diffUTCTime end now)))
 
 -- | Run one docker command with a time limit in seconds. Its output and
 -- errors are written to the log file, at most 'logCapBytes' of them. The
@@ -263,13 +286,19 @@ logCapBytes = 16 * 1024 * 1024
 runDockerWithEnv :: Commands -> [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
 runDockerWithEnv commands = commandsDocker commands logCapBytes
 
+-- | The result of a command that its time limit ended: exit code 124, as in
+-- 'Dfreview.Process.run', and that the limit ended it.
+atTimeLimit :: (Maybe Int, Bool)
+atTimeLimit = (Just 124, True)
+
 -- | 'runDockerWithEnv' with the most bytes of output its log keeps.
 --
 -- The command's output and errors share one pipe, which a second thread
 -- copies into the log file up to the cap, so they never collect in this
 -- program's memory and a build that prints without end cannot fill the
 -- disk before its time limit. A command that is still running at the
--- time limit is ended; the caller removes its container.
+-- time limit is asked to end, and killed when it has not ended 30 seconds
+-- later ('endOrKill'). The caller removes the container.
 runDockerCapped :: Int -> [(Text, Text)] -> [String] -> Int -> FilePath -> IO (Maybe Int, Bool)
 runDockerCapped cap environment args seconds logFile = do
   outcome <- try (withFile logFile WriteMode run)
@@ -297,14 +326,50 @@ runDockerCapped cap environment args seconds logFile = do
           case finished of
             Just code -> pure (exitOf code, False)
             Nothing -> do
-              terminateProcess process
-              _ <- waitForProcess process
-              pure (Just 124, True)
+              endOrKill 30 (unwords (take 1 args)) process
+              pure atTimeLimit
         wait copier
         pure result
     exitOf = \case
       ExitSuccess -> Just 0
       ExitFailure n -> Just n
+
+-- | Ask a docker command that reached its time limit to end, and kill it
+-- when it has not ended after this many seconds: a @docker run@ waits for
+-- its container, which may not stop. A kill is said on stderr with the
+-- command's name.
+endOrKill :: Int -> String -> ProcessHandle -> IO ()
+endOrKill grace command process = do
+  terminateProcess process
+  ended <- timeout (grace * 1_000_000) (waitForProcess process)
+  when (isNothing ended) $ do
+    hPutStrLn stderr ("dfreview: docker " <> command <> " has not ended " <> T.unpack (plural grace "second") <> " after its time limit and is killed")
+    getPid process >>= mapM_ (signalProcess sigKILL)
+    void (waitForProcess process)
+
+-- | Run a container in the foreground, as 'commandsDocker' does, and kill
+-- it once it outlives its time limit in seconds. Docker cannot kill a
+-- container that it has not started yet, so the kill is sent again each
+-- second until the container's @docker run@ has ended, which
+-- 'runDockerCapped' makes sure of within 30 seconds of the limit. The
+-- result is the exit code, 124 when the time limit ended the container,
+-- and whether it did.
+runOrKill :: Commands -> ContainerLimits -> Container -> Int -> FilePath -> IO (Maybe Int, Bool)
+runOrKill commands limits container seconds logFile =
+  withAsync (commandsDocker commands logCap [] (containerArgs limits container) seconds logFile) $ \running -> do
+    finished <- timeout (seconds * 1_000_000) (wait running)
+    case finished of
+      Just result -> pure result
+      Nothing -> killUntilEnded running >> pure atTimeLimit
+  where
+    logCap = containerLogMiB limits * 1024 * 1024
+    name = T.unpack (containerName container)
+    killUntilEnded running = do
+      _ <- runDocker commands ["kill", name] 30 "/dev/null"
+      ended <- timeout 1_000_000 (wait running)
+      when (isNothing ended) $ do
+        hPutStrLn stderr ("dfreview: " <> name <> " has not ended after docker kill, which is sent again")
+        killUntilEnded running
 
 -- | Copy a pipe into a file until the pipe ends, keeping the first @cap@
 -- bytes and a line that says the rest was dropped.
