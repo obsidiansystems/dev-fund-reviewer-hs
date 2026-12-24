@@ -11,7 +11,7 @@ import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Types.Check (Status (..))
-import Dfreview.Types.Claim (ClaimInput (..), Reason (..), Standing (..), VerifiedClaim (..), isRunLimit)
+import Dfreview.Types.Claim (ClaimInput (..), Reason (..), Standing (..), VerifiedClaim (..), isReportText, isRunLimit)
 import Dfreview.Types.Milestone (Criterion (..))
 import Dfreview.Types.Sandbox (Network (..), RunRecord (..))
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..))
@@ -100,11 +100,6 @@ reasonOf :: VerifiedClaim -> Maybe Reason
 reasonOf claim = case claimInput claim of
   NotVerifiable reason _ -> Just reason
   _ -> Nothing
-
-isReportText :: VerifiedClaim -> Bool
-isReportText claim = case claimInput claim of
-  ReportText{} -> True
-  _ -> False
 
 isSpecText :: VerifiedClaim -> Bool
 isSpecText claim = case claimInput claim of

@@ -6,7 +6,9 @@ module Dfreview.Evidence.ArtifactsSpec (spec) where
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Artifacts
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone
@@ -99,6 +101,28 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
     it "reads a link to the milestone's own issue like any other" $
       fst (stateOf theContext [] Artifact{artifactKind = KindUrl, artifactRef = "https://github.com/canton-foundation/canton-dev-fund/issues/42"})
         `shouldBe` ArtifactOk
+
+    it "calls a link dead where a check found it gone, and not where it may open all the same" $ do
+      let linkState url = fst (stateOf theContext{contextTargets = map aTarget ["acme/sdk", "acme/cli"]} [goneLink url] (Artifact KindUrl url))
+      filter ((/= ArtifactDead) . linkState) ["https://acme.example/guide", "https://www.npmjs.com/package/@acme/sdk", "https://github.com/acme/api/commit/abc1234", "https://github.com/acme/sdk/releases/tag/v2", "https://github.com/acme/sdk/commit/abc1234", "https://github.com/acme/sdk/releases/tag/v1.0.0", "https://github.com/acme/other/blob/main/docs/new.md", "https://github.com/acme/other/tree/main/docs"]
+        `shouldBe` []
+      filter ((/= ArtifactUnreachable) . linkState) ["https://github.com/acme/sdk/blob/main/docs/new.md", "https://github.com/Acme/SDK/blob/main/docs/new.md", "https://github.com/acme/sdk/tree/main/docs", "https://raw.githubusercontent.com/acme/sdk/main/README.md", "https://acme.example", "https://acme.example/#install"]
+        `shouldBe` []
+      filter ((/= ArtifactOk) . linkState) ["https://api.acme.example/health", "https://acme.example/api", "https://acme.example/api/status", "https://acme.example/v1", "https://acme.example/v1?page=2", "https://acme.example/v1#auth"]
+        `shouldBe` []
+
+    it "reads what a check found of the same link, with a trailing slash or without, and nothing of another link" $ do
+      let guideState found = fst (stateOf theContext [found] (Artifact KindUrl "https://acme.example/guide"))
+          walled url = (check mempty "MS-EVIDENCE" Unverified url "the page asks for a sign-in"){checkCode = Just SignIn}
+      map guideState [goneLink "https://acme.example/guide/", walled "https://acme.example/guide/"] `shouldBe` [ArtifactDead, ArtifactUnreachable]
+      map guideState [goneLink "https://acme.example/other", walled "https://acme.example/other"] `shouldBe` [ArtifactOk, ArtifactOk]
+
+    it "calls a path dead only where a failed files check names it whole, a folder and a path that starts with ./ too" $ do
+      let missing = (check mempty "MS-FILES" Fail "3 paths" "The delivery report names docs, src/lib.rs and ci/test.yml, which are not in acme/sdk at abc1234def56."){checkCode = Just Absent}
+          pathState found path = fst (stateOf theContext [found] (Artifact KindPath path))
+      filter ((/= ArtifactDead) . pathState missing) ["docs/", "./src/lib.rs", "ci/test.yml"] `shouldBe` []
+      filter ((/= ArtifactOk) . pathState missing) ["src/", "lib.rs", ".ci/test.yml", "report/", "../src/"] `shouldBe` []
+      pathState missing{checkStatus = Unverified, checkCode = Nothing} "src/lib.rs" `shouldBe` ArtifactOk
 
   describe "artifactsIn" $ do
     it "finds a link" $
@@ -250,6 +274,10 @@ line n = T.lines (reportCommentBody 0) !! (n - 1)
 reportCommentBody :: Int -> Text
 reportCommentBody ident =
   T.concat [reportBody comment | comment <- contextDelivery theContext, reportId comment == ident]
+
+-- | A check that found nothing at a link of the report.
+goneLink :: Text -> Check
+goneLink url = (check mempty "MS-EVIDENCE" Fail url "The delivery report cites it, but the page is gone."){checkCode = Just Absent}
 
 -- | The link that a bare #12 names.
 issue12 :: Artifact

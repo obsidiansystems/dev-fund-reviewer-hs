@@ -19,6 +19,8 @@ module Dfreview.Evidence.Artifacts
     -- * The code's reading of the model's map
   , judgeMapping
   , citedLines
+  , citedClaims
+  , deadEvidence
 
     -- * What the report's words say
   , saysPrivate
@@ -29,21 +31,23 @@ module Dfreview.Evidence.Artifacts
   , isWeb
   ) where
 
-import Data.List (find, nub)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Url (bareUrlPattern)
+import Dfreview.Checks.Paths (candidatePaths)
+import Dfreview.Checks.Url (LinkKind (..), bareUrlPattern, classifyLink, sameRepo)
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (Link (..), Outline (..), codeSpans, codeTexts, links, outline, ownText, visible, withoutEndMarks)
-import Dfreview.Regex (Regex, captures, located, matches, regex, regexI, replaceAll)
+import Dfreview.Regex (Regex, captures, literal, located, matches, regex, regexI, replaceAll)
 import Dfreview.Regex qualified as R
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingId)
-import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), claimType)
+import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), claimType, isReportText)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
-import Dfreview.Types.Milestone (Context (..), IssueRef (..), ReportComment (..))
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), ReportComment (..), contextRepos)
 import Text.Read (readMaybe)
 
 -- | What a reviewer can open.
@@ -194,7 +198,7 @@ wordsBefore text at = T.filter notEmphasis (T.dropWhileEnd isWordChar (T.takeWhi
 -- | One of each, by kind and what it names: a link read twice names once.
 artifactsIn :: Text -> [Artifact]
 artifactsIn text =
-  nub
+  nubOrd
     ( urlArtifacts
         <> pathArtifacts
         <> packageArtifacts
@@ -277,14 +281,16 @@ groupsOf :: Regex -> Text -> [[Text]]
 groupsOf pattern text = filter (any (not . T.null)) (R.allCaptures pattern text)
 
 -- | What the checks found about one artifact: it opens, the thing is not
--- there, or it may exist but cannot be opened from outside.
+-- there, or it may exist, though no check opened it.
 data ArtifactState
   = -- | The checks opened it, or found nothing against it.
     ArtifactOk
   | -- | A check shows the thing does not exist.
     ArtifactDead
-  | -- | It may exist, but the bot cannot open it: a private repository, a
-    -- sign-in, another Fund issue, an update another network holds.
+  | -- | It may exist, but the bot cannot open it, or its failed check does
+    -- not show that it is gone: a private repository, a sign-in, another
+    -- Fund issue, an update another network holds, a path looked up at the
+    -- delivered commit and not where its link points.
     ArtifactUnreachable
   deriving stock (Eq, Ord, Show, Enum, Bounded)
 
@@ -362,10 +368,18 @@ showsAbsence :: Check -> Bool
 showsAbsence check
   | checkStatus check /= Fail || checkCode check /= Just Absent = False
   | checkRule check `elem` ["MS-FILES", "MS-REF"] = True
-  | checkRule check == "MS-EVIDENCE" = not (apiPath (checkSubject check))
+  | checkRule check == "MS-EVIDENCE" = not (isApi (checkSubject check))
   | otherwise = False
-  where
-    apiPath subject = matches (regexI "/api/|/v\\d+/") subject
+
+-- | Whether an address is one of an API. A page of GitHub or of a registry
+-- is none, whatever its repository, tag or package is called.
+isApi :: Text -> Bool
+isApi url = classifyLink url == LinkWeb && matches apiPattern url
+
+-- | An address of an API: a host whose name starts with @api.@, or a path
+-- with @/api@ or a version in it, its base path too.
+apiPattern :: Regex
+apiPattern = regexI "^https?://api\\.|/(?:api|v\\d+)(?:[/?#]|$)"
 
 -- | Whether a failed check found the thing may exist, but cannot be opened
 -- from outside: a private repository, a sign-in, an update another network
@@ -396,25 +410,66 @@ stateOf context checks artifact = case artifactKind artifact of
       _ -> False
     fundIssueOf = regexI "^https://github\\.com/canton-foundation/canton-dev-fund/issues/(\\d+)$"
     ofCheck check
-      | normaliseUrl (checkSubject check) == ref && cannotOpen check = Just (ArtifactUnreachable, checkDetail check)
-      | normaliseUrl (checkSubject check) == ref && showsAbsence check = Just (ArtifactDead, checkDetail check)
+      | sameUrl && cannotOpen check = Just (ArtifactUnreachable, checkDetail check)
+      | sameUrl && showsAbsence check = Just (if mayOpen then ArtifactUnreachable else ArtifactDead, checkDetail check)
       | artifactKind artifact == KindPath
-          && checkStatus check == Fail
           && showsAbsence check
-          && subjectNames check =
+          && namesPath check =
           Just (ArtifactDead, checkDetail check)
       | artifactKind artifact == KindUpdate
           && checkStatus check == Fail
           && T.isInfixOf ref (checkDetail check) =
           Just (ArtifactUnreachable, checkDetail check)
       | otherwise = Nothing
-    subjectNames check = ref `T.isInfixOf` checkSubject check || ref `T.isInfixOf` checkDetail check
+      where
+        sameUrl = normaliseUrl (checkSubject check) == ref
+    -- whether the link may open though its check found nothing there: a
+    -- path in a delivered repository is looked up at the delivered commit,
+    -- not where the link points; GitHub answers 404 for a raw file of a
+    -- repository it does not show; and a host with no page at its root
+    -- answers 404 there while it is up
+    mayOpen = case classifyLink ref of
+      LinkBlob repo _ _ -> delivered repo
+      LinkTree repo _ _ -> delivered repo
+      LinkWeb -> matches rawOrRootPattern ref
+      _ -> False
+    delivered repo = any (sameRepo repo) (contextRepos context)
+    -- the path as the files check writes it, whole in the list of its
+    -- sentence, so that a.md is not read in docs/a.md, nor report/ in the
+    -- sentence's own words
+    namesPath check = any (listedIn (checkDetail check)) (candidatePaths [ref])
+    listedIn sentence path = matches (regex ("(?:names |, | and )" <> literal path <> "(?=, | and )")) sentence
+
+-- | A raw file of a GitHub repository, or a host's root, which an address
+-- may name with a fragment.
+rawOrRootPattern :: Regex
+rawOrRootPattern = regexI "^https?://(?:raw\\.githubusercontent\\.com/|[^/?#]+/?(?:#|$))"
 
 -- | The first finding, in the checks' order.
 firstFound :: [Maybe (ArtifactState, Text)] -> (ArtifactState, Maybe Text)
 firstFound findings = case catMaybes findings of
   (state, why) : _ -> (state, Just why)
   [] -> (ArtifactOk, Nothing)
+
+-- | The accepted claims a mapping cites.
+citedClaims :: Map Text VerifiedClaim -> Mapping -> [VerifiedClaim]
+citedClaims accepted mapping = mapMaybe (`Map.lookup` accepted) (mappingClaims mapping)
+
+-- | The dead links and paths, in words, when the code checks show that
+-- all the evidence the claims cite is gone. Empty when a claim is a quote
+-- on a page or a code check, or when anything in the cited lines opens,
+-- could not be opened or was not checked.
+deadEvidence :: Context -> [Check] -> [VerifiedClaim] -> [Text]
+deadEvidence context checks cited
+  | all isReportText cited && all gone held = map deadWords held
+  | otherwise = []
+  where
+    held = nubOrd (concatMap (artifactsIn . citedLines context . claimInput) cited)
+    gone artifact = fst (stateOf context checks artifact) == ArtifactDead
+    deadWords artifact =
+      artifactRef artifact <> case artifactKind artifact of
+        KindPath -> " is not in the delivered commit"
+        _ -> " does not open"
 
 -- | The claims the map may cite: report lines, a quote on a page it read,
 -- and a code check. Every other kind names a place no one re-reads.
@@ -449,7 +504,7 @@ judgeMapping context checks accepted mapping
       _ -> Right ()
   where
     claims = mappingClaims mapping
-    cited = mapMaybe (`Map.lookup` accepted) claims
+    cited = citedClaims accepted mapping
     firstUnknown = find (`Map.notMember` accepted) claims
     firstWrongKind = find (`notElem` mapClaimKinds) (map (claimType . claimInput) cited)
     citedWords claim = citedLines context (claimInput claim)
@@ -461,14 +516,11 @@ judgeMapping context checks accepted mapping
       | saysDeferred (T.unlines (map citedWords cited)) = Left statementDeferredRefusal
       | otherwise = Right ()
     held =
-      nub
+      nubOrd
         [ artifactKindWord (artifactKind artifact)
         | claim <- cited
         , artifact <- artifactsIn (citedWords claim)
         ]
-    isReportText claim = case claimInput claim of
-      ReportText{} -> True
-      _ -> False
     saysPrivateOrWalled claim = case claimInput claim of
       ReportText{} -> saysPrivate (citedWords claim)
       CodeCheck ident -> case find ((== ident) . findingId) checks of
