@@ -22,7 +22,7 @@ import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime, defaultTimeLocale, diffUTCTime, formatTime)
 import Dfreview.Config (commentMarker)
 import Dfreview.GitHub (Comment (..))
-import Dfreview.Text (linesOf)
+import Dfreview.Text (firstLine, linesOf)
 import Dfreview.Types.State
 import Numeric (showHex)
 
@@ -84,20 +84,20 @@ readState issue body = case linesOf body of
           if stateIssue state == issue then Just state else Nothing
   _ -> Nothing
 
--- | The bot's comment on an issue: the oldest one by the bot's login that starts with the marker.
+-- | The bot's comment on an issue: the oldest one by the bot's login that
+-- starts with the marker. An edit in a browser can end its lines in CRLF, so
+-- it comes back with line feeds alone, as the bot writes it.
 findBotComment :: Text -> [Comment] -> Maybe Comment
 findBotComment botLogin comments =
   case filter isBotComment comments of
     [] -> Nothing
-    botComments -> Just (foldr1 older botComments)
+    botComments -> Just (withLineFeeds (foldr1 older botComments))
   where
     older a b = if commentId a <= commentId b then a else b
+    withLineFeeds comment = comment{commentBody = T.replace "\r\n" "\n" (commentBody comment)}
     isBotComment comment =
       T.toLower (commentAuthor comment) == T.toLower botLogin
-        && firstLineOf (commentBody comment) == commentMarker
-
-firstLineOf :: Text -> Text
-firstLineOf text = T.takeWhile (/= '\n') text
+        && firstLine (commentBody comment) == commentMarker
 
 -- | Charged runs of this UTC day that were not refunded.
 chargedToday :: UTCTime -> BotState -> Int

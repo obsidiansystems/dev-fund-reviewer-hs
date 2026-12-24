@@ -27,6 +27,21 @@ chargedRun run at' by =
     , entryRefunded = False
     }
 
+-- | A comment on an issue: its id, its author and its body.
+comment :: Int -> Text -> Text -> Comment
+comment n author body =
+  Comment
+    { commentId = n
+    , commentAuthor = author
+    , commentBody = body
+    , commentCreatedAt = time
+    , commentUpdatedAt = time
+    , commentUrl = ""
+    , commentNodeId = ""
+    }
+  where
+    time = at "2026-10-28T10:00:00Z"
+
 spec :: Spec
 spec = do
   describe "Dfreview.State" $ do
@@ -57,23 +72,20 @@ spec = do
       readState 7 again `shouldBe` Just (state{stateLastRun = Just 3})
 
     it "finds the oldest comment by the bot that starts with the marker" $ do
-      let time = at "2026-10-28T10:00:00Z"
-          comment n author body =
-            Comment
-              { commentId = n
-              , commentAuthor = author
-              , commentBody = body
-              , commentCreatedAt = time
-              , commentUpdatedAt = time
-              , commentUrl = ""
-              , commentNodeId = ""
-              }
-          first = comment 1 "dev-fund-reviewer[bot]" (commentMarker <> "\n<!-- dfreview:state {} -->")
+      let first = comment 1 "dev-fund-reviewer[bot]" (commentMarker <> "\n<!-- dfreview:state {} -->")
           second = comment 2 "dev-fund-reviewer[bot]" (commentMarker <> "\n<!-- dfreview:state {} -->")
           other = comment 3 "someone-else" (commentMarker <> "\n<!-- dfreview:state {} -->")
           late = comment 4 "dev-fund-reviewer[bot]" "not the marker"
       findBotComment "dev-fund-reviewer[bot]" [other, second, first, late] `shouldBe` Just first
       findBotComment "dev-fund-reviewer[bot]" [other] `shouldBe` Nothing
+
+    it "finds a bot comment whose lines end in CRLF, and gives it back with line feeds alone" $ do
+      let body = withState (emptyState 7) "The status."
+          edited author = comment 1 author (T.replace "\n" "\r\n" body)
+          found = findBotComment "dev-fund-reviewer[bot]" [edited "dev-fund-reviewer[bot]"]
+      fmap commentBody found `shouldBe` Just body
+      (readState 7 . commentBody =<< found) `shouldBe` Just (emptyState 7)
+      findBotComment "dev-fund-reviewer[bot]" [edited "someone-else"] `shouldBe` Nothing
 
     it "counts the charged runs of the UTC day, a refunded one not" $ do
       let state =

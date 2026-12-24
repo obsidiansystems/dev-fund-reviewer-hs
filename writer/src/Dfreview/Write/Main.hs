@@ -26,14 +26,13 @@ import Dfreview.Board (BoardDecision (..), BoardView (..), decideStatus, describ
 import Dfreview.Board.GitHub (readBoard, setStatus)
 import Dfreview.Config (BoardConfig (..), findRoot, loadBoardConfig)
 import Dfreview.GitHub (Comment (..), GhError, GitHub (..), describeError)
-import Dfreview.Marks.Command (parseMark)
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.State (findBotComment, readState)
 import Dfreview.Trigger.Status (reviewRunning, statusLineOf, unlinkedLine, withStatusAndState, withStatusLine)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..))
 import Dfreview.Types.State (BotState, emptyState)
 import Dfreview.Types.Writes (CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..), reviewWrite, writeLine)
-import Dfreview.Write.Check (checkCc, checkComment, checkLogin, failureTextDue, firstLine, markerFirst, maxChars, movedOn)
+import Dfreview.Write.Check (ackReaction, checkCc, checkComment, checkLogin, failureTextDue, markerFirst, maxChars, movedOn)
 import Dfreview.Write.GitHub (comment, comments, createComment, editComment, react)
 import System.Environment (lookupEnv)
 
@@ -342,19 +341,12 @@ writeAck :: GitHub -> Int -> IO Text
 writeAck gh ident = do
   answer <- comment gh ident
   found <- either (fail . T.unpack . describeError) pure answer
-  content <-
-    if isJust (parseMark (commentBody found))
-      then pure "+1"
-      else
-        if matches verifyPattern (firstLine (commentBody found))
-          then pure "confused"
-          else fail ("comment " <> show ident <> " is neither a \"/wrong\" mark nor a \"/verify\" command")
+  content <- case ackReaction (commentBody found) of
+    Just reaction -> pure reaction
+    Nothing -> fail ("comment " <> show ident <> " is neither a \"/wrong\" mark nor a \"/verify\" command")
   result <- react gh ident content
   either (fail . T.unpack . describeError) pure result
   pure ("added a " <> content <> " reaction to comment " <> T.pack (show ident))
-
-verifyPattern :: Regex
-verifyPattern = regex "^/verify(?:[ \\t,]+@[A-Za-z0-9][A-Za-z0-9-]{0,38})*[ \\t,]*$"
 
 -- | A delivery report by an account not linked to the grant, as the events
 -- workflow gives it: the issue and the account of its own event, and
