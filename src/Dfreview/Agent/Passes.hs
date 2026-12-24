@@ -41,6 +41,7 @@ import Dfreview.Config.Limits (PassCaps)
 import Dfreview.Json (enumWord)
 import Dfreview.Sandbox.Templates (templateCommand)
 import Dfreview.Types.Check (Check (..), findingId)
+import Dfreview.Types.Check qualified as Check
 import Dfreview.Types.Claim (VerifiedClaim (..), claimInput, claimType)
 import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), SpecSource (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunRecord (..), networkWords)
@@ -177,7 +178,9 @@ section _ [] = []
 section heading rows = heading : map ("  " <>) rows
 
 -- | One run as the runs pass's message lists it: how it ended, or why it
--- never started.
+-- never started. A run that did not pass says why, as the test host
+-- judged it: a build before the tests can fail a run whose own command
+-- exited 0.
 recordLine :: RunRecord -> Text
 recordLine run =
   recordId run
@@ -197,6 +200,10 @@ recordLine run =
           <> (if recordTimedOut run then ", timed out" else "")
           <> ", "
           <> networkWords (recordNetwork run)
+          <> judged
+    judged = case recordStatus run of
+      Check.Pass -> ""
+      status -> ", " <> enumWord status <> ": " <> block "test-host" why
 
 -- | A run the earlier pass asked for: its id, its command, or why its
 -- template refuses its arguments, and the repository.

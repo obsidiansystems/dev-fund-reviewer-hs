@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Report (bodyIsReport, commentLooksLikeReport, laterComments, looksLikeReport, othersBefore, pickReport, postedReport)
+import Dfreview.Checks.Report (bodyIsReport, commentLooksLikeReport, laterComments, looksLikeReport, othersBefore, ownWords, pickReport, postedReport, unlinkedAuthors)
 import Dfreview.GitHub (Comment (..), Issue (..))
 import Dfreview.Types.Milestone (OtherComment (..), ReportComment (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -165,6 +165,33 @@ spec = do
     it "refuses a bot, which is never in the grantee set" $
       postedReport isGrantee (issue "tracker[bot]" sampleReport) [] "tracker[bot]" `shouldBe` False
 
+  describe "unlinkedAuthors" $ do
+    let isGrantee login = login `elem` ["acme", "alice"]
+        unlinked issue' comments = unlinkedAuthors ["reviewer", "champion"] (pickReport isGrantee Nothing issue' comments) issue' comments
+
+    it "takes each account outside the grant that posted a report, once and oldest report first, and no bot, and no listed reviewer or champion in any letter case" $ do
+      let bob = comment 11 "bob" "2026-01-05T10:00:00Z" sampleReport
+          carol = comment 12 "Carol" "2026-01-06T10:00:00Z" sampleReport
+          bobAgain = comment 13 "bob" "2026-01-07T10:00:00Z" sampleReport
+          reviewer = comment 14 "Reviewer" "2026-01-04T10:00:00Z" sampleReport
+          bot = comment 15 "github-actions" "2026-01-03T10:00:00Z" sampleReport
+          champion = comment 16 "champion" "2026-01-02T10:00:00Z" sampleReport
+      unlinked (issue "someone" "Nothing here.") [carol, bobAgain, reviewer, bot, champion, bob] `shouldBe` ["bob", "carol"]
+      unlinked (issue "bob" sampleReport) [] `shouldBe` ["bob"]
+
+    it "takes only the issue's author when the body reads as a report, as the review would then read no comment" $ do
+      let bob = comment 11 "bob" "2026-01-05T10:00:00Z" sampleReport
+      unlinked (issue "carol" sampleReport) [bob] `shouldBe` ["carol"]
+
+    it "takes none when the grantee set has a report" $ do
+      let acme = comment 11 "acme" "2026-01-05T10:00:00Z" sampleReport
+          bob = comment 12 "bob" "2026-01-06T10:00:00Z" sampleReport
+      unlinked (issue "someone" "Nothing here.") [acme, bob] `shouldBe` []
+
+    it "takes no bot whose issue body reads as a report, and nobody when no account posted one" $ do
+      unlinked (issue "milestone-tracker[bot]" sampleReport) [] `shouldBe` []
+      unlinked (issue "someone" "Nothing here.") [] `shouldBe` []
+
   describe "reportEditedAt" $ do
     it "takes the body's last edit as given, not the issue's last change, which any comment moves" $ do
       let commented = (issue "acme" sampleReport){issueUpdatedAt = at "2026-01-09T00:00:00Z"}
@@ -210,3 +237,9 @@ spec = do
 
     it "holds none when there is no report" $
       othersBefore (== "acme") [] [comment 10 "bob" "2026-01-04T10:00:00Z" "We run the SDK in our wallet."] `shouldBe` []
+
+  describe "ownWords" $
+    it "joins what the comments say, with an empty line for each line they quote from someone else" $ do
+      let said ident = ReportComment ident "acme" (at "2026-01-05T10:00:00Z") Nothing ""
+      ownWords [said 11 "> Where is the code?\nIn acme/sdk.", said 12 "Released today."]
+        `shouldBe` "\nIn acme/sdk.\n\nReleased today."

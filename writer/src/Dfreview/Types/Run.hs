@@ -1,15 +1,21 @@
--- | One run of the review workflow: what started it and how it is counted.
+-- | One run of the review workflow: what started it, how it is counted and
+-- where its page is.
 module Dfreview.Types.Run
   ( Trigger (..)
   , triggerWords
   , Mode (..)
   , RunInfo (..)
+  , runUrl
+  , runPage
+  , runLink
   , BotInfo (..)
   ) where
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Time (UTCTime)
+import Dfreview.Config (fundRepo)
 import Dfreview.Json (enumOptions, recordOptions)
 import GHC.Generics (Generic)
 
@@ -82,6 +88,24 @@ data RunInfo = RunInfo
 
 instance ToJSON RunInfo where toJSON = genericToJSON (recordOptions "run")
 instance FromJSON RunInfo where parseJSON = genericParseJSON (recordOptions "run")
+
+-- | GitHub's page of a GitHub Actions run.
+runUrl :: Text -> Int -> Text
+runUrl repo run = "https://github.com/" <> repo <> "/actions/runs/" <> T.pack (show run)
+
+-- | The page of the review's own run in GitHub Actions, whose artifacts
+-- keep the test host's logs that the sandbox job could fetch; a run
+-- outside GitHub Actions has none. The address is the bot's own, not the
+-- team's, so the comment may link it.
+runPage :: RunInfo -> Maybe Text
+runPage run
+  | runLocal run = Nothing
+  | otherwise = Just (runUrl fundRepo (runId run))
+
+-- | The review's own run as the comment links it: its number, with its
+-- page.
+runLink :: RunInfo -> Maybe Text
+runLink run = (\page -> "run [" <> T.pack (show (runId run)) <> "](" <> page <> ")") <$> runPage run
 
 -- | The bot as it ran: the GitHub App's login and the code's version.
 data BotInfo = BotInfo

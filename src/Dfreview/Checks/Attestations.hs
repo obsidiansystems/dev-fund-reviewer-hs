@@ -28,7 +28,7 @@ import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (isAre, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
-import Dfreview.Verify.Claims.Common (runUrl)
+import Dfreview.Types.Run (runUrl)
 import Dfreview.Workspace (workspaceSearch)
 
 -- | A link the report presents as an attestation, with the account it names.

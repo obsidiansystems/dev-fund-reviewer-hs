@@ -5,7 +5,7 @@
 -- credential.
 module Dfreview.Job.Verify (verifyJob) where
 
-import Control.Monad (unless)
+import Control.Monad (forM_, unless)
 import Data.List (find, nub)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, isNothing)
@@ -20,9 +20,9 @@ import Dfreview.Job.Sandbox (planOf)
 import Dfreview.Post.Input (ReviewData (..), outcomeOf, wasRefunded)
 import Dfreview.Post.Policy (TagPlan (..), allowedLinks, allowedTags, ccComment, checkPublish, chooseTags, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..), recheck)
-import Dfreview.Post.Render (fitComment, renderComment)
+import Dfreview.Post.Render (fitComment, fullComment, renderComment)
 import Dfreview.Sandbox.Signing (acceptResult)
-import Dfreview.State (refundRun)
+import Dfreview.State (refundRun, withState)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , InvestigateArtifact (..)
@@ -44,8 +44,9 @@ import System.FilePath ((</>))
 
 -- | The comment of one review, checked once more and written as
 -- @final.json@ and @final.md@, and its verdicts as @verdicts.json@. A
--- comment that breaks the posting policy fails the job, so nothing of
--- this run is written past its inputs.
+-- comment cut to fit is written whole as @full.md@ too, which its note
+-- names. A comment that breaks the posting policy fails the job, so
+-- nothing of this run is written past its inputs.
 verifyJob :: Env -> Bool -> IO FinalArtifact
 verifyJob env allowUnsigned = do
   start <- readInput env Start
@@ -79,7 +80,8 @@ verifyJob env allowUnsigned = do
       cc = ccComment plan
       allowTags = allowedTags (startTagging start) (startChampions start) (startGrantees start)
       state = nextState review (tagPlanFresh plan)
-      body = fitComment state (renderComment review rechecked)
+      whole = withState state (renderComment review rechecked)
+      body = fitComment (startRun start) whole
       post = not (isMeasurement review)
       board = if retrospective review then Nothing else reviewBoard review
       problems =
@@ -106,6 +108,7 @@ verifyJob env allowUnsigned = do
   _ <- writeResult env Final final
   _ <- writeResult env Verdicts (postedAssessment review rechecked)
   TIO.writeFile (envDir env </> "final.md") (body <> "\n")
+  forM_ (fullComment whole) $ \full -> TIO.writeFile (envDir env </> "full.md") (full <> "\n")
   writeOutput "post" (if post then "true" else "false")
   pure final
 

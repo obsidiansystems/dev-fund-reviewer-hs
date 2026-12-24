@@ -14,6 +14,8 @@ module Dfreview.Text
   , day
   , minute
   , sentenceList
+  , upTo
+  , mentioned
   , failureLine
   ) where
 
@@ -99,6 +101,17 @@ sentenceList = \case
   [] -> ""
   [x] -> x
   xs -> T.intercalate ", " (init xs) <> " and " <> last xs
+
+-- | Names as one sentence lists them: the first @n@, and the rest counted
+-- in the words given for their number.
+upTo :: Int -> (Int -> Text) -> [Text] -> Text
+upTo n counted names = sentenceList (take n names <> [counted left | left > 0])
+  where
+    left = length names - n
+
+-- | Names as one sentence lists them: the first eight, and how many more.
+mentioned :: [Text] -> Text
+mentioned = upTo 8 (\left -> T.pack (show left) <> " more")
 
 -- | The first line of what a failure shows. The HTTP client shows the
 -- request before the reason, over many lines, so of a request that failed

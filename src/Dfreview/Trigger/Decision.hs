@@ -37,6 +37,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Text (code)
 import Dfreview.Trigger.Facts (Who (..), chargedToday, whoStartable)
+import Dfreview.Trigger.Status (unlinkedLine)
 import Dfreview.Types.People (Capacity (..))
 import Dfreview.Types.Run (Mode (..), Trigger (..))
 
@@ -202,12 +203,11 @@ reportChange who trigger by commentId = case role of
     | otherwise -> refuse CodeIgnored ("A delivery report by `" <> by <> "`, who is a listed reviewer, starts no review.") Nothing
   AsOther
     | edited -> notEligible "An edit" by
-    | otherwise -> refuse CodeUnlinked (T.unwords (["A delivery report by `" <> by <> "` was found. This account is not linked to the grant."] <> advice)) Nothing
+    | otherwise -> refuse CodeUnlinked (unlinkedLine by (whoPostedReport who by)) Nothing
   where
     role = whoCapacity who by
     edited = trigger == ByReportEdit
     what = if edited then "edited" else "posted"
-    advice = ["A listed reviewer can link it and start the review with `/verify @" <> by <> "`." | whoPostedReport who by]
     run =
       StartRequest
         { requestTrigger = trigger

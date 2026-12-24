@@ -1,7 +1,7 @@
 -- | MS-CLAIM: sentences of the delivery report that put a number to usage.
 -- Usage is listed for a person to judge; the bot never assesses it, so each
 -- sentence becomes an unverified check that quotes it.
-module Dfreview.Checks.Usage (usageSentences, usageChecks) where
+module Dfreview.Checks.Usage (usageSentences, splitSentences, usageChecks) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -29,6 +29,7 @@ usageSentences text = concatMap perLine (zip [1 ..] (T.splitOn "\n" (visible tex
       , matches usageClaim (clean sentence)
       ]
 
+-- | The sentences of one line.
 splitSentences :: Text -> [Text]
 splitSentences line = filter (not . T.null) (map T.strip (T.splitOn "\n" (replaceAll sentenceEnd "\n" line)))
 

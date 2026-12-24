@@ -403,6 +403,7 @@ sources =
         _ -> Left "not found"
     , sourceVersions = \ecosystem name -> pure (Right [Published "0.1.0" published | (ecosystem, name) == (Crates, "widget")])
     , sourceReleases = \repo -> pure (if repo == "acme/widget" then Right [Release{releaseTag = "v0.1.0", releaseAt = Just published, releaseIsRelease = True}, Release{releaseTag = "nightly", releaseAt = Nothing, releaseIsRelease = False}] else Left "not found")
+    , sourceGitHub = \_ -> pure (Left "not read")
     , sourceScan = \path -> pure (if path == "/v0/dso-party-id" then Right (object ["dso_party_id" .= String "DSO::1220abcd"]) else Left "not found")
     , sourceLog = \name -> pure (if name == "a1.log" then Just "running 1 test\ntest widget_runs ... ok\ntest result: ok. 1 passed; 0 failed" else Nothing)
     }

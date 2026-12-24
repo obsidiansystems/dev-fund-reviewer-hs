@@ -5,7 +5,17 @@
 -- for links has passed, become one check that says how many were not read
 -- and why. Links into the Fund's own repository are not checked: they
 -- point at the issue and the proposal, not at evidence.
-module Dfreview.Checks.Links (linkChecks, webFindings, notCheckedDetail, Place (..), placeAddress, pullVerdict, issueState) where
+module Dfreview.Checks.Links
+  ( linkChecks
+  , webFindings
+  , notCheckedDetail
+  , Place (..)
+  , placeAddress
+  , wholeRepository
+  , pullVerdict
+  , pullCode
+  , issueState
+  ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.List (find)
@@ -126,12 +136,21 @@ instance FromJSON RefAnswer where
 deliveredPath :: CheckInput -> Link -> Target -> Text -> Maybe [FilePath] -> IO [Check]
 deliveredPath input link target path files
   | T.null path =
-      existsCheck input link (LinkRepo (targetRepo target)) ("repos/" <> targetRepo target)
+      map wholeRepository <$> existsCheck input link (LinkRepo repo) ("repos/" <> repo)
   | otherwise =
       maybe
         (pure [unread input link "the delivered code could not be read"])
         (pathCheck input link target path)
         files
+  where
+    repo = targetRepo target
+
+-- | The check of a link to a delivered repository itself, marked as one
+-- when GitHub shows the repository.
+wholeRepository :: Check -> Check
+wholeRepository c
+  | checkStatus c == Pass = c{checkCode = Just WholeRepository}
+  | otherwise = c
 
 pathCheck :: CheckInput -> Link -> Target -> Text -> [FilePath] -> IO [Check]
 pathCheck input link target path files
@@ -159,7 +178,7 @@ pullCheck input comment link repo number = do
     Left err -> [unread input link (describeError err)]
     Right pull ->
       let (status, detail) = pullVerdict (reportTime comment) said (pullState pull) (pullClosedAt pull)
-       in [finding input link status detail Nothing]
+       in [finding input link status detail (pullCode (reportTime comment) (pullState pull) (pullClosedAt pull))]
   where
     said = lineOfLink (ownText (reportBody comment)) link
 
@@ -183,6 +202,14 @@ pullVerdict posted said state closedAt = case state of
         Just closed
           | closed <= posted -> (Fail, "The delivery report cites a pull request that was closed without being merged on " <> day closed <> ", before the report was posted.")
           | otherwise -> (Unverified, "closed without merging on " <> day closed <> ", after the report was posted")
+
+-- | What code reads of a cited pull request beside its status: that it was
+-- closed without being merged, or merged only after the day of the report.
+pullCode :: UTCTime -> PullState -> Maybe UTCTime -> Maybe CheckCode
+pullCode posted state closedAt = case state of
+  PullClosed -> Just ClosedUnmerged
+  PullMerged | maybe False (\merged -> day merged > day posted) closedAt -> Just MergedAfterReport
+  _ -> Nothing
 
 -- | The words with which a report says that a pull request it cites was
 -- not merged, as in "closed unmerged" and "superseded by".
