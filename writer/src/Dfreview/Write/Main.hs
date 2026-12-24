@@ -20,19 +20,18 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time (UTCTime)
 import Dfreview.Artifact (Digests, Name (..), digestsFromEnv, fileName, inGitHubActions, readArtifact, writeArtifact)
 import Dfreview.Board (BoardDecision (..), BoardView (..), decideStatus, describeReason)
 import Dfreview.Board.GitHub (readBoard, setStatus)
 import Dfreview.Config (BoardConfig (..), findRoot, loadBoardConfig)
-import Dfreview.GitHub (Comment (..), GhError, GitHub, describeError, gitHubWithToken)
+import Dfreview.GitHub (Comment (..), GhError, GitHub (..), describeError)
 import Dfreview.Marks.Command (parseMark)
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.State (findBotComment, readState)
 import Dfreview.Trigger.Status (reviewRunning, statusLineOf, unlinkedLine, withStatusAndState, withStatusLine)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..))
 import Dfreview.Types.State (BotState, emptyState)
-import Dfreview.Types.Writes (BoardOutcome, CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..), reviewWrite, writeLine)
+import Dfreview.Types.Writes (CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..), reviewWrite, writeLine)
 import Dfreview.Write.Check (checkCc, checkComment, checkLogin, failureTextDue, firstLine, markerFirst, maxChars, movedOn)
 import Dfreview.Write.GitHub (comment, comments, createComment, editComment, react)
 import System.Environment (lookupEnv)
@@ -235,7 +234,7 @@ publishFinal gh config bot start dir digests record = do
           ensureReaction start reaction
           addReaction gh (finalIssue final) reaction "the comment that started the run"
       mapM_ record reactionWrites
-      boardText <- writeBoard config (finalIssue final) (finalReportChangedAt final) (finalBoard final)
+      boardText <- writeBoard gh config final
       pure (bodyWrite : ccWrites <> reactionWrites, boardText)
 
 publishFailure :: GitHub -> Text -> StartArtifact -> (Text -> IO ()) -> IO ([Text], Text)
@@ -263,20 +262,20 @@ publishRefused err writeFailure = do
   fail (T.unpack (T.intercalate "; " (("the review's comment was refused: " <> describeError err) : instead)))
 
 -- | The board write, with its own token. What it answered is recorded in words.
-writeBoard :: BoardConfig -> Int -> Maybe UTCTime -> Maybe BoardOutcome -> IO Text
-writeBoard config issue reportChangedAt outcome = case outcome of
+writeBoard :: GitHub -> BoardConfig -> FinalArtifact -> IO Text
+writeBoard gh config final = case finalBoard final of
   Nothing -> pure "The run leaves the Status as it is."
   Just wanted -> do
     token <- lookupEnv "DFREVIEW_BOARD_TOKEN"
     case token of
       Nothing -> fail "the run asks for a Status, and DFREVIEW_BOARD_TOKEN was not given"
       Just value -> do
-        boardGh <- gitHubWithToken (T.pack value)
-        answer <- readBoard boardGh config issue
+        let boardGh = gh{gitHubToken = Just (T.pack value)}
+        answer <- readBoard boardGh config (finalIssue final)
         case answer of
           Left why -> pure ("The board was not written: " <> why <> ".")
           -- a person's move of the Status stands until the report changes after it
-          Right (ids, seen) -> case decideStatus config seen{viewReportChangedAt = reportChangedAt} (Just wanted) of
+          Right (ids, seen) -> case decideStatus config seen{viewReportChangedAt = finalReportChangedAt final} (Just wanted) of
             Leave reason -> pure ("The Status was left as it is: " <> describeReason reason <> ".")
             SetStatus target -> do
               result <- setStatus boardGh config ids target
