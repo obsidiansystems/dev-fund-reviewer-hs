@@ -129,9 +129,20 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
         `shouldBe` []
 
     it "reads a bare number as an issue of the Fund, and not one inside an address, whatever the case of its scheme" $ do
-      let issue12 = Artifact KindUrl "https://github.com/canton-foundation/canton-dev-fund/issues/12"
       artifactsIn "The flow is described in #12." `shouldBe` [issue12]
       artifactsIn "The flow: HTTPS://acme.io/flow?#12" `shouldNotContain` [issue12]
+
+    it "takes no number after a word such as milestone for an issue, on any line, late in one, in brackets or beside emphasis" $ do
+      filter (not . null . artifactsIn) ["Delivery report.\nThis closes milestone #12.", "We delivered everything promised for milestone #12 of the grant.", "This closes milestone (#12).", "**Milestone** #12 is delivered.", "_Milestone_ #12 is delivered.", "_Milestone #12 is delivered._"]
+        `shouldBe` []
+      filter ((/= [issue12]) . artifactsIn) ["We closed the last phase\n- #12 is the follow-up.", "Milestone #12 is done, and the follow-up is #12.", "Shared with our counterparts #12.", "The fix for next_steps #12 is in."]
+        `shouldBe` []
+
+    it "takes no number in code for an issue, which GitHub does not link there" $ do
+      filter (not . null . artifactsIn) ["Run `gh issue view #12` to see the log.", "The log:\n\n```\n$ gh issue view #12\n```", "- The log:\n\n  ```\n  $ gh issue view #12\n  The issue is open.\n  ```", "The log:\n\n    $ gh issue view #12"]
+        `shouldBe` []
+      filter ((/= [issue12]) . artifactsIn) ["Run `make test`, as #12 asks.", "As #12 asks:\n\n```\n$ gh issue view #7\n```", "```\n$ gh issue view #7\n```\n\nThe follow-up is #12."]
+        `shouldBe` []
 
   describe "showsTestLog" $
     it "takes a runner's count for a test log only in code, and cargo's summary line wherever it stands" $ do
@@ -228,6 +239,10 @@ line n = T.lines (reportCommentBody 0) !! (n - 1)
 reportCommentBody :: Int -> Text
 reportCommentBody ident =
   T.concat [reportBody comment | comment <- contextDelivery theContext, reportId comment == ident]
+
+-- | The link that a bare #12 names.
+issue12 :: Artifact
+issue12 = Artifact KindUrl "https://github.com/canton-foundation/canton-dev-fund/issues/12"
 
 -- | One claim code accepted, with its id and input.
 aClaim :: Text -> ClaimInput -> VerifiedClaim

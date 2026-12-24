@@ -37,8 +37,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern)
 import Dfreview.Config (fundRepo)
-import Dfreview.Markdown (Link (..), Outline (..), codeTexts, links, outline, ownText, visible)
-import Dfreview.Regex (Regex, captures, matches, regex, regexI, replaceAll)
+import Dfreview.Markdown (Link (..), Outline (..), codeSpans, codeTexts, links, outline, ownText, visible)
+import Dfreview.Regex (Regex, captures, located, matches, regex, regexI, replaceAll)
 import Dfreview.Regex qualified as R
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..), claimType)
@@ -135,7 +135,7 @@ bareRefPattern = regex "(?<![\\w/&#])#(\\d{1,5})\\b"
 notAnIssue :: Regex
 notAnIssue =
   regexI
-    "(?:milestones?|phases?|steps?|items?|criteri(?:on|a)|deliverables?|parts?|tiers?|sections?|no\\.?|number)\\s*$"
+    "\\b(?:milestones?|phases?|steps?|items?|criteri(?:on|a)|deliverables?|parts?|tiers?|sections?|no\\.?|number)\\s*$"
 
 -- | A party ID: a name, then the fingerprint of its key.
 partyPattern :: Regex
@@ -174,18 +174,22 @@ withoutLinks = replaceAll bareUrlPattern " " . replaceAll markdownLink " "
   where
     markdownLink = regex "\\[[^\\]]*\\]\\([^)]*\\)"
 
--- | The words right before a bare issue number, on its own line, cut to
--- the length the 'notAnIssue' window reads.
-wordsBefore :: Text -> Text -> Text
-wordsBefore text number = case map before (T.lines text) of
-  (found : _) -> found
-  [] -> ""
+-- | The text without the code spans and code blocks the parser finds in
+-- it, where GitHub links no issue number.
+withoutCode :: Text -> Text
+withoutCode text = foldr (\(_, content) -> T.replace ("`" <> content <> "`") " ") prose (codeSpans text)
   where
-    needle = "#" <> number
-    before line
-      | T.isInfixOf needle line = T.take 24 (T.dropWhileEnd isWordChar (fst (T.breakOn needle line)))
-      | otherwise = ""
+    prose = T.unlines [line | (n, line) <- zip [1 ..] (T.lines text), not (any (holds n) blocks)]
+    blocks = outlineCodeBlocks (outline text)
+    holds n (from, to) = from <= n && n <= to
+
+-- | The words right before the bare issue number at a place of the text, on
+-- the number's own line and without marks of emphasis.
+wordsBefore :: Text -> Int -> Text
+wordsBefore text at = T.filter notEmphasis (T.dropWhileEnd isWordChar (T.takeWhileEnd (/= '\n') (T.take at text)))
+  where
     isWordChar c = c /= ' ' && c /= '\t'
+    notEmphasis c = c /= '*' && c /= '_'
 
 -- | One of each, by kind and what it names: a link read twice names once.
 artifactsIn :: Text -> [Artifact]
@@ -219,9 +223,9 @@ artifactsIn text =
       ]
     bareRefArtifacts =
       [ Artifact KindUrl ("https://github.com/" <> fundRepo <> "/issues/" <> number)
-      | prose <- [withoutLinks text]
-      , [number] <- groupsOf bareRefPattern prose
-      , not (matches notAnIssue (wordsBefore prose number))
+      | prose <- [withoutLinks (withoutCode text)]
+      , (at, _, [number]) <- located bareRefPattern prose
+      , not (matches notAnIssue (wordsBefore prose at))
       ]
     partyArtifacts =
       [ Artifact KindParty (name <> "::" <> ident)
