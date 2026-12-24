@@ -11,8 +11,8 @@ import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, fileUrl, unreadRe
 import Dfreview.Checks.Paths (candidatePaths, licenseFile, mayBeServed, pathInFiles)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (codeSpans, ownText)
-import Dfreview.Text (isAre, plural, sentenceList)
-import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
+import Dfreview.Text (isAre, mentioned, plural, sentenceList)
+import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 import Dfreview.Verify.Claims.Common (treeUrl)
 
@@ -88,7 +88,7 @@ pathChecks rules named unresolved trees
             <> ", which no delivered tree holds; such a document may be one a deployment serves or a build writes."
       | not (null served)
       ]
-    theReportNames paths = "The delivery report names " <> mentioned paths
+    theReportNames = reportNames . mentioned
 
 deliveredAt :: [(Target, [FilePath])] -> Text
 deliveredAt trees =
@@ -131,9 +131,3 @@ licenseChecks rules trees = concatMap one trees
                   , checkUrl = Just (treeUrl repo (targetSha target))
                   }
               ]
-
--- | A list of paths as one sentence names them.
-mentioned :: [Text] -> Text
-mentioned paths
-  | length paths <= 8 = sentenceList paths
-  | otherwise = sentenceList (take 8 paths) <> " and " <> T.pack (show (length paths - 8)) <> " more"

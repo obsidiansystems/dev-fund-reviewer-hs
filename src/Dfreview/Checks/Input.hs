@@ -3,12 +3,12 @@ module Dfreview.Checks.Input (CheckInput (..), reportText, deliveredTrees, unrea
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Checks.Report (ownWords)
 import Dfreview.Config.Limits (ReadLimits)
 import Dfreview.Config.Rules (Rules)
 import Dfreview.GitHub (GitHub)
 import Dfreview.Http (Http)
-import Dfreview.Markdown (ownText)
-import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
+import Dfreview.Types.Milestone (Context (..), Target (..))
 import Dfreview.Verify.Claims.Common (blobUrl)
 import Dfreview.Workspace (Workspace, workspaceFiles)
 
@@ -30,7 +30,7 @@ data CheckInput = CheckInput
 
 -- | The delivery report as the checks read it: the comments' own text.
 reportText :: Context -> Text
-reportText context = T.intercalate "\n\n" [ownText (reportBody comment) | comment <- contextDelivery context]
+reportText = ownWords . contextDelivery
 
 -- | The delivered repositories, each with its files, or 'Nothing' when
 -- its code could not be read.

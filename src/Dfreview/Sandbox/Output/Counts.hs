@@ -26,6 +26,7 @@
 module Dfreview.Sandbox.Output.Counts
   ( testCounts
   , saysSkipped
+  , clean
   ) where
 
 import Data.Maybe (catMaybes)
@@ -169,12 +170,13 @@ dpmLine c l = case captures damlScript l of
 damlScript :: Regex
 damlScript = regex "^\\S+\\.daml:\\S+: (ok|failed|FAILED)(?!\\w)"
 
--- | The text without its terminal's colour and cursor sequences, and with
--- each carriage return that ends no line read as a line end.
+-- | The text without its terminal's colour and cursor sequences, one that
+-- a cut left without its end included, and with each carriage return that
+-- ends no line read as a line end.
 clean :: Text -> Text
 clean = replaceAll carriageReturn "\n" . replaceAll escapes ""
   where
-    escapes = regex "\x1b\\[[0-9;?]*[ -/]*[@-~]"
+    escapes = regex "\x1b\\[[0-9;?]*[ -/]*(?:[@-~]|$)"
     carriageReturn = regex "\\r(?!\\n)"
 
 -- | Whether the runners read the line: a summary line is short, so blank
