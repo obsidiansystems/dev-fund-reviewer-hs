@@ -441,6 +441,7 @@ test-suite spec
     Dfreview.Spec.ScopeSpec
     Dfreview.Spec.SectionsSpec
     Dfreview.Spec.SentencesSpec
+    Dfreview.SpecSpec
     Dfreview.StandIn
     Dfreview.StandInSpec
     Dfreview.StateSpec

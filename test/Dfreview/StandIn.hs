@@ -13,6 +13,7 @@ module Dfreview.StandIn
   , withList
   , withReviewers
   , milestoneIssue
+  , proposalPull
   , issueComment
   , stateComment
   , issueAddress
@@ -21,6 +22,7 @@ module Dfreview.StandIn
   ) where
 
 import Data.Aeson (Value (..), decodeStrict', eitherDecode, encode, object, toJSON, (.=))
+import Data.Aeson.Types (Pair)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
@@ -51,7 +53,8 @@ data Call = Call
   deriving stock (Eq, Show)
 
 -- | What a test's GitHub answers to each request: the status, and the JSON
--- of the answer's body, which for a redirect is the address it leads to.
+-- of the answer's body, or a 'String' with a file's text, which for a
+-- redirect is the address it leads to.
 type Answers = Call -> (Int, Value)
 
 -- | A client that answers each request with the status and the JSON the
@@ -120,12 +123,15 @@ callOf bytes = case BC.words (BC.takeWhile (/= '\r') bytes) of
     body = BS.drop 4 rest
     token = listToMaybe (mapMaybe (T.stripPrefix "Authorization: Bearer ") (T.splitOn "\r\n" (TE.decodeUtf8Lenient headers)))
 
--- | An answer as it stands on the wire.
+-- | An answer as it stands on the wire. A text alone is a file's or, for a
+-- redirect, the address it leads to, since no answer of GitHub's API is one.
 reply :: (Int, Value) -> ByteString
 reply (status, value) =
   "HTTP/1.1 " <> BC.pack (show status) <> " Answer\r\nConnection: close\r\n" <> location <> "Content-Length: " <> BC.pack (show (BS.length body)) <> "\r\n\r\n" <> body
   where
-    body = BL.toStrict (encode value)
+    body = case value of
+      String text -> TE.encodeUtf8 text
+      _ -> BL.toStrict (encode value)
     location = case value of
       String address | status >= 300, status < 400 -> "Location: " <> TE.encodeUtf8 address <> "\r\n"
       _ -> ""
@@ -173,6 +179,23 @@ milestoneIssue time number body =
     , "updated_at" .= time
     , "html_url" .= issueAddress number
     ]
+
+-- | An open pull request of the Fund's repository by alice-dev, titled
+-- Proposal, as GitHub's REST API gives it, cut to the fields the bot needs.
+-- The given fields are added to these, or take their place.
+proposalPull :: Int -> [Pair] -> Value
+proposalPull number given =
+  object $
+    [ "number" .= number
+    , "title" .= ("Proposal" :: Text)
+    , "state" .= ("open" :: Text)
+    , "user" .= object ["login" .= ("alice-dev" :: Text)]
+    , "created_at" .= ("2026-10-28T00:00:00Z" :: Text)
+    , "head" .= object ["sha" .= ("abc123" :: Text)]
+    , "base" .= object ["ref" .= ("main" :: Text)]
+    , "html_url" .= ("https://github.com/canton-foundation/canton-dev-fund/pull/" <> T.pack (show number))
+    ]
+      <> given
 
 -- | A comment on an issue of the Fund's repository, as GitHub's REST API
 -- gives it, cut to some of the fields the bot reads.

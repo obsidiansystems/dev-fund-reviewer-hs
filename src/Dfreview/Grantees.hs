@@ -111,9 +111,9 @@ grantOrgsFor :: FundLists -> Int -> [Text]
 grantOrgsFor lists pr =
   concatMap grantOrgs [grant | grant <- listsGrants lists, grantPr grant == pr]
 
--- | The grant's organizations, for the conflict rule: the proposal's
--- @Organization@ field, split into the names it gives, and the entry of the
--- grant in @grantees.yml@.
+-- | The grant's organizations, for the conflict rule: the organization the
+-- proposal names, split into the names it gives, and the entry of the grant
+-- in @grantees.yml@.
 grantOrganizations :: Spec -> FundLists -> [Text]
 grantOrganizations spec lists = specOrgs <> grantFileOrgs
   where
