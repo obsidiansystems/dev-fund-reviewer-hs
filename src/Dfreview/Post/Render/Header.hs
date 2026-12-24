@@ -1,19 +1,22 @@
--- | The header of the bot's comment: what the review is of, what was
--- delivered and which linked code was not read, who started it, and the
--- fixed disclaimer with the model and the bot's commit.
+-- | The header of the bot's comment: what the review is of, whose report
+-- it read when a @/verify@ linked its author to the grant, or left unread
+-- when its author is not linked to it, what was delivered and which linked
+-- code was not read, who started it, and the fixed disclaimer with the
+-- model and the bot's commit.
 module Dfreview.Post.Render.Header (header) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Report (linksOfReport)
+import Dfreview.Checks.Report (linksOfReport, unlinkedWords)
 import Dfreview.Checks.Repos (codeRepos, sameRepo)
 import Dfreview.Config (disclaimer)
 import Dfreview.Post.Escape (codeOf, plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Text (code, cut, sentenceList)
 import Dfreview.Types.Artifacts (AssessArtifact (..), StaticAnalysisArtifact (..))
-import Dfreview.Types.Milestone (IssueRef (..), Spec (..), Target (..), contextDelivery, contextIssue, contextSpec, contextTargets)
+import Dfreview.Types.Milestone (IssueRef (..), Spec (..), Target (..), contextDelivery, contextIssue, contextSpec, contextTargets, reportAuthors)
 import Dfreview.Types.Run (BotInfo (..), RunInfo (..), triggerWords)
+import Dfreview.Types.State (BotState (..))
 import Dfreview.Types.Verdict (Assessment (..))
 import Dfreview.Types.Writes (StartArtifact (..))
 
@@ -31,7 +34,9 @@ header review =
   , ""
   ]
   where
-    meta = T.intercalate " · " (issueLine : milestoneLine : deliveredLine review : notReadLine review <> [startLine review])
+    meta =
+      T.intercalate " · " $
+        [issueLine, milestoneLine] <> reportLine review <> [deliveredLine review] <> notReadLine review <> [startLine review]
     start = reviewStart review
     issue = contextIssue context
     context = checksContext (reviewChecks review)
@@ -41,6 +46,24 @@ header review =
     commitWords = case T.take 12 (botCommit (startBot start)) of
       "" -> ""
       short -> " Bot commit: `" <> short <> "`."
+
+-- | Whose report the review read, when every comment of it is by an
+-- account that a listed reviewer or the milestone's champion linked to the
+-- grant with @/verify \@login@; or whose report it did not read, when only
+-- accounts not linked to the grant posted one. Any other review has no
+-- such part.
+reportLine :: ReviewData -> [Text]
+reportLine review
+  | not (null unlinked) = reportBy (unlinkedWords unlinked)
+  | not (null authors) && all (`elem` linked) authors =
+      reportBy (sentenceList (map code authors) <> ", linked to the grant with `/verify`")
+  | otherwise = []
+  where
+    reportBy accounts = ["Report by " <> accounts]
+    checks = reviewChecks review
+    unlinked = checksUnlinked checks
+    authors = reportAuthors (contextDelivery (checksContext checks))
+    linked = map T.toLower (stateLinked (startState (reviewStart review)))
 
 -- | What was delivered: each delivered repository at its commit, in the
 -- header's words. A commit the report named by no version of its own is

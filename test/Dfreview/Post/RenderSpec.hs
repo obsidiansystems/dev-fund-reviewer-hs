@@ -12,6 +12,7 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Config (disclaimer)
 import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist (Checklist (..))
+import Dfreview.Job.Checks (deliveryCheck)
 import Dfreview.Markdown (Link (..), links)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
@@ -113,6 +114,7 @@ checks :: IssueState -> StaticAnalysisArtifact
 checks state =
   StaticAnalysisArtifact
     { checksContext = Context{contextIssue = issueRef state, contextSpec = specification, contextDelivery = [], contextLater = [], contextOthers = [], contextTargets = []}
+    , checksUnlinked = []
     , checksChecklist = Checklist{checklistVersion = "", checklistNote = "", checklistItems = []}
     , checksChecks = []
     , checksGates = [GateResult{gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}]
@@ -254,6 +256,9 @@ spec = do
         body = renderComment (review Open verdicts) (rechecked verdicts)
         -- the comment of a review whose one run the host did not start, for the reason given
         notRunBody why run = withRun run{recordStatus = Unverified, recordDetail = "not run: " <> why, recordExit = Nothing, recordTests = Nothing, recordLog = Nothing}
+        noReport = evidence{evidenceCompleteness = (evidenceCompleteness evidence){completenessNoReport = True}}
+        -- the whole comment of a review that read no report, when these accounts outside the grant posted one
+        unread accounts = withState (emptyState 12) (renderComment (review Open verdicts){reviewChecks = (checks Open){checksUnlinked = accounts, checksChecks = deliveryCheck accounts []}, reviewEvidence = Just noReport} (rechecked verdicts))
 
     it "writes a criterion line with its id, verdict and sources" $ do
       body `shouldSatisfy` T.isInfixOf "**A1**"
@@ -450,6 +455,50 @@ spec = do
       hostileBody `shouldSatisfy` T.isInfixOf "&lt;img&gt;"
       hostileBody `shouldSatisfy` (not . T.isInfixOf "](https://evil.example)")
       hostileBody `shouldSatisfy` T.isInfixOf "`foo`"
+
+    it "names the authors of a report that a /verify linked to the grant, in any letter case, when the review reads only theirs" $ do
+      let byOutsider =
+            ReportComment
+              { reportId = 5
+              , reportAuthor = "outsider"
+              , reportCreatedAt = at
+              , reportEditedAt = Nothing
+              , reportUrl = "https://example.test/issues/12#issuecomment-5"
+              , reportBody = "Delivered."
+              }
+          linked = start{startState = (emptyState 12){stateLinked = ["Outsider"]}}
+          reading delivery = renderComment (review Open verdicts){reviewStart = linked, reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = delivery}}} (rechecked verdicts)
+      reading [byOutsider] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Report by `outsider`, linked to the grant with `/verify` · Delivered: "
+      reading [byOutsider{reportAuthor = "grantee-one"}, byOutsider] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Delivered: "
+      reading [] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Delivered: "
+
+    it "says that a report by an account not linked to the grant was not read, and how a listed reviewer links it, with no mention" $ do
+      let unlinkedBody = unread ["outsider"]
+      unlinkedBody `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Report by `outsider`, not linked to the grant, not read · Delivered: "
+      unlinkedBody
+        `shouldSatisfy` T.isInfixOf
+          "### Evidence check: report not linked to the grant\n\nA delivery report by `outsider` was found. This account is not linked to the grant. \
+          \A listed reviewer can link it and start the review with `/verify @outsider`.\n"
+      unlinkedBody
+        `shouldSatisfy` T.isInfixOf
+          "**Delivery report.** none found from an account linked to the grant; report by `outsider`, not linked to the grant, not read. MS-DELIVERY, a tool rule"
+      checkPublish 12 [] unlinkedBody Nothing `shouldBe` []
+
+    it "gives each account not linked to the grant its own line in the evidence check" $
+      unread ["outsider", "other"]
+        `shouldSatisfy` T.isInfixOf "with `/verify @outsider`.\nA delivery report by `other` was found. "
+
+    it "says that no report was found, and names no account, when nobody posted one" $ do
+      unread [] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Delivered: "
+      unread []
+        `shouldSatisfy` T.isInfixOf
+          "### Evidence check: no delivery report\n\nNo delivery report was found on this issue, so there is no evidence to check yet.\n"
+      unread [] `shouldSatisfy` T.isInfixOf "**Delivery report.** none found. MS-DELIVERY, a tool rule"
+
+    it "shows a backquote in the detail of any check but the delivery check as text" $ do
+      let named = map (\c -> c{checkRule = "MS-NAMES", checkSubject = "Settings", checkDetail = "The README tells users to set `TOKEN`"}) (deliveryCheck [] [])
+          namedBody = renderComment (review Open verdicts){reviewChecks = (checks Open){checksChecks = named}} (rechecked verdicts)
+      namedBody `shouldSatisfy` T.isInfixOf "**Settings.** The README tells users to set \\`TOKEN\\`. MS-NAMES, a tool rule"
 
     it "says a closed issue is retrospective, and tags nobody" $ do
       let closedBody = renderComment (review Closed [verdict "A1" Met "The README shows the command."]) (rechecked [verdict "A1" Met "The README shows the command."])

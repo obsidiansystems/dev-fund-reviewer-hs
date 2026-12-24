@@ -21,7 +21,7 @@ import Data.Map.Strict (Map)
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Dfreview.Evidence.Checklist (Checklist)
-import Dfreview.Json (recordOptions)
+import Dfreview.Json (emptyWhenMissing, recordOptions)
 import Dfreview.Types.Check (Check)
 import Dfreview.Types.Claim (VerifiedClaim)
 import Dfreview.Types.Evidence (Completeness, EvidenceMap)
@@ -64,6 +64,10 @@ addPass pass (Spend passes) = Spend (passes <> [pass])
 -- | @checks.json@: everything decided without a model.
 data StaticAnalysisArtifact = StaticAnalysisArtifact
   { checksContext :: Context
+  , checksUnlinked :: [Text]
+  -- ^ With no delivery report of the grantee set, the accounts outside the
+  -- grant that posted one, which a listed reviewer can link. The review
+  -- reads none of it.
   , checksChecklist :: Checklist
   -- ^ The evidence checklist policy, loaded from @criteria/evidence-checklist.json@.
   , checksChecks :: [Check]
@@ -77,7 +81,10 @@ data StaticAnalysisArtifact = StaticAnalysisArtifact
   deriving stock (Eq, Show, Generic)
 
 instance ToJSON StaticAnalysisArtifact where toJSON = genericToJSON (recordOptions "checks")
-instance FromJSON StaticAnalysisArtifact where parseJSON = genericParseJSON (recordOptions "checks")
+
+-- | A file written by an older build, which the eval may read from a past
+-- run folder, has no @unlinked@; it reads as one with none.
+instance FromJSON StaticAnalysisArtifact where parseJSON = genericParseJSON (recordOptions "checks") . emptyWhenMissing "unlinked"
 
 -- | @evidence.json@
 data EvidenceArtifact = EvidenceArtifact

@@ -151,16 +151,29 @@ spec = do
 
   describe "deliveryCheck" $ do
     it "says the issue holds none when there is no report" $ do
-      map checkStatus (deliveryCheck []) `shouldBe` [Unverified]
-      map checkDetail (deliveryCheck []) `shouldBe` ["none found"]
-      map checkUrl (deliveryCheck []) `shouldBe` [Nothing]
+      map checkStatus (deliveryCheck [] []) `shouldBe` [Unverified]
+      map checkDetail (deliveryCheck [] []) `shouldBe` ["none found"]
+      map checkUrl (deliveryCheck [] []) `shouldBe` [Nothing]
+
+    it "says that none is from an account linked to the grant, and names as code the accounts outside it that posted one" $ do
+      map checkStatus (deliveryCheck ["outsider", "other"] []) `shouldBe` [Unverified]
+      map checkDetail (deliveryCheck ["outsider", "other"] [])
+        `shouldBe` ["none found from an account linked to the grant; report by `outsider` and `other`, not linked to the grant, not read"]
 
     it "names the author and the day of a report" $ do
-      let checks = deliveryCheck [report "We delivered." (at 5 10)]
+      let checks = deliveryCheck [] [report "We delivered." (at 5 10)]
       map checkStatus checks `shouldBe` [Pass]
       map checkDetail checks `shouldBe` ["1 delivery comment by acme, first on 2026-01-05"]
       map checkUrl checks
         `shouldBe` [Just "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-11"]
+
+    it "names the author of several comments once" $
+      map checkDetail (deliveryCheck [] [report "We delivered." (at 5 10), report "The docs too." (at 6 10)])
+        `shouldBe` ["2 delivery comments by acme, first on 2026-01-05"]
+
+    it "names no account outside the grant beside a report of the grantee set" $
+      map checkDetail (deliveryCheck ["outsider"] [report "We delivered." (at 5 10)])
+        `shouldBe` ["1 delivery comment by acme, first on 2026-01-05"]
 
   describe "specChecks" $ do
     it "says where the lists were read from and how many of each" $ do

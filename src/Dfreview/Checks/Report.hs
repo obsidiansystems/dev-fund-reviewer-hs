@@ -11,6 +11,8 @@ module Dfreview.Checks.Report
   , bodyIsReport
   , pickReport
   , postedReport
+  , unlinkedAuthors
+  , unlinkedWords
   , laterComments
   , othersBefore
   , toReport
@@ -25,7 +27,8 @@ import Data.Time.Clock (UTCTime, diffUTCTime)
 import Dfreview.GitHub (Comment (..), Issue (..), isBotLogin)
 import Dfreview.Markdown (linkUrl, links, ownText)
 import Dfreview.Regex (Regex, matches, regexI)
-import Dfreview.Types.Milestone (OtherComment (..), ReportComment (..))
+import Dfreview.Text (code, sentenceList)
+import Dfreview.Types.Milestone (OtherComment (..), ReportComment (..), reportAuthors)
 
 -- | A bot account besides a GitHub App: the vote bot and the workflow's.
 isBotAuthor :: Text -> Bool
@@ -165,6 +168,25 @@ postedReport isGrantee issue comments login =
     && account `elem` map reportAuthor (pickReport (\author -> author == account || isGrantee author) Nothing issue comments)
   where
     account = T.toLower login
+
+-- | The accounts outside the grant that posted a delivery report on an
+-- issue where the grantee set posted none: whom a listed reviewer's
+-- @/verify \@login@ would link. By login in lower case, each once, the
+-- oldest report first, and never a bot nor one of the given reviewers and
+-- champions. The given reports are the grantee set's, as 'pickReport'
+-- finds them.
+unlinkedAuthors :: [Text] -> [ReportComment] -> Issue -> [Comment] -> [Text]
+unlinkedAuthors reviewers reports issue comments
+  | null reports = reportAuthors (pickReport outside Nothing issue comments)
+  | otherwise = []
+  where
+    outside login = login `notElem` reviewers && not (isBotAuthor login)
+
+-- | What the review's header and its delivery check both say of the
+-- accounts 'unlinkedAuthors' gives: their logins, as code, so that nobody
+-- is tagged, and that their report was not read.
+unlinkedWords :: [Text] -> Text
+unlinkedWords accounts = sentenceList (map code accounts) <> ", not linked to the grant, not read"
 
 -- | The grantee's comments after the report: a change of plan the team
 -- says when the report no longer holds.

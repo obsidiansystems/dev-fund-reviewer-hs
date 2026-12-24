@@ -6,7 +6,7 @@ module Dfreview.Post.Render.Checks (findingsSection, checkGroup, checkWords) whe
 
 import Data.List (partition)
 import Data.Text (Text)
-import Dfreview.Post.Escape (plain)
+import Dfreview.Post.Escape (plain, prose)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
@@ -71,8 +71,15 @@ checkWords check
       "**"
         <> plain 140 (checkSubject check)
         <> ".** "
-        <> sentence (plain foldedDetail (checkDetail check))
+        <> sentence (shown foldedDetail (checkDetail check))
         <> ruleOf check
+  where
+    -- MS-DELIVERY's detail is the bot's own words and the logins GitHub gave,
+    -- so an account in backquotes is code, as in the header. The detail of any
+    -- other rule can hold a submission's words.
+    shown
+      | checkRule check == "MS-DELIVERY" = prose
+      | otherwise = plain
 
 -- | The rule a check failed, as a tool rule.
 ruleOf :: Check -> Text

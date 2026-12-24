@@ -12,10 +12,11 @@ import Data.Time.Calendar (fromGregorian)
 import Dfreview.Artifact (outputLine)
 import Dfreview.Config (Root (..))
 import Dfreview.Environment (inActions, withVariables)
-import Dfreview.Job.Route (dailyRuns, outputJson, readFailure, routeJob)
+import Dfreview.Job.Route (dailyRuns, outputJson, readFailure, routeJob, unlinkedOf)
 import Dfreview.StandIn (Answers, Call (..), answering, issueAnswers, milestoneIssue, stateComment, withReviewers)
-import Dfreview.Trigger (Who (..))
+import Dfreview.Trigger (Edit (..), Event (..), Sender (..), Who (..), decide)
 import Dfreview.Trigger.TestWho (baseWho)
+import Dfreview.Types.People (Capacity (..))
 import Dfreview.Types.State (BotState (..), emptyState)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -43,17 +44,47 @@ spec = do
       map (isJust . readFailure) [toException UserInterrupt, toException (userError "GitHub answered 502")]
         `shouldBe` [False, True]
 
+  describe "unlinkedOf" $ do
+    let unreported = (changed 7){whoReported = False}
+        posted = CommentCreated 7 100 "Milestone 1 is delivered." (Sender "outsider" False)
+        asked who event = unlinkedOf who event (decide who event)
+
+    it "names the issue and the account of a report not linked to the grant, and whether a /verify would link it" $ do
+      let readable = unreported{whoPostedReport = (== "outsider")}
+      asked readable posted `shouldBe` [unlinked "outsider" True]
+      asked unreported posted `shouldBe` [unlinked "outsider" False]
+
+    it "names the author of an issue opened with a report in its body" $
+      asked unreported (IssueOpened 7 "Milestone 1 is delivered." (Sender "outsider" False)) `shouldBe` [unlinked "outsider" False]
+
+    it "names the author of an edited text, not its editor" $ do
+      asked unreported (CommentEdited 7 100 (editOf "outsider")) `shouldBe` [unlinked "outsider" False]
+      asked unreported (IssueEdited 7 (editOf "outsider")) `shouldBe` [unlinked "outsider" False]
+
+    it "asks for no line for a comment that does not read as a report, nor for a label" $ do
+      asked unreported{whoCouldBeReport = const False} posted `shouldBe` []
+      asked unreported (IssueLabeled 7 "outsider" "other") `shouldBe` []
+
+    it "asks for no line where the grantee set has a report, as another account's text is then a reply" $
+      asked (changed 7) posted `shouldBe` []
+
+    it "asks for no line for a text a bot wrote, whoever edited it, nor for a report that starts a run" $ do
+      let granteeWho = (changed 7){whoCapacity = const AsGrantee}
+          report = IssueOpened 7 "Milestone 1 is delivered." (Sender "acme" False)
+      asked unreported (CommentEdited 7 100 (editOf "dev-fund-reviewer[bot]")) `shouldBe` []
+      asked granteeWho report `shouldBe` []
+
   describe "routeJob" $ do
     it "dispatches the review a listed reviewer's /verify asks for, with its comment and its author, and none for someone neither grantee nor listed reviewer" $ do
       let verifying listed = routed "issue_comment" "issue_comment.created.verify.json" (listing listed)
       verifying ["carol-sig"] `shouldReturn` outputs [review 90001 "command" "carol-sig" (Just 7000000005)] []
       verifying [] `shouldReturn` outputs [] []
 
-    it "dispatches the review a delivery report by the grantee set starts, posted or edited, and none for a report by an account not linked to the grant" $ do
+    it "dispatches the review a delivery report by the grantee set starts, posted or edited, and only a status line for a report by an account not linked to the grant" $ do
       let reporting file linked = routed "issue_comment" file (linking 90001 linked)
       reporting "issue_comment.created.report.json" ["bob-dev"] `shouldReturn` outputs [review 90001 "report" "bob-dev" (Just 7000000003)] []
       reporting "issue_comment.edited.report.json" ["bob-dev"] `shouldReturn` outputs [review 90001 "report-edit" "bob-dev" (Just 7000000003)] []
-      reporting "issue_comment.created.report.json" [] `shouldReturn` outputs [] []
+      reporting "issue_comment.created.report.json" [] `shouldReturn` outputsWith [] [] [unlinkedOn 90001 "bob-dev" False]
 
     it "dispatches the review a listed reviewer's start label asks for, and none for one added by someone neither grantee nor listed reviewer" $ do
       let labelling listed = routed "issues" "issues.labeled.json" (listing listed)
@@ -108,7 +139,13 @@ routed name file answer =
 
 -- | The job outputs that name these runs and these acks.
 outputs :: [Value] -> [Value] -> Text
-outputs runs acks = "runs=" <> outputJson runs <> "\nacks=" <> outputJson acks <> "\n"
+outputs runs acks = outputsWith runs acks []
+
+-- | The same with the status lines on reports by accounts not linked to the
+-- grant.
+outputsWith :: [Value] -> [Value] -> [Value] -> Text
+outputsWith runs acks notices =
+  "runs=" <> outputJson runs <> "\nacks=" <> outputJson acks <> "\nunlinked=" <> outputJson notices <> "\n"
 
 -- | The time of the examples that do not read the clock.
 at :: UTCTime
@@ -162,6 +199,17 @@ ack comment content = object ["comment" .= comment, "content" .= content]
 
 run :: Value
 run = review 554 "report" "a-grantee" (Just 5052988455)
+
+-- | An edit by another account of a report that this account wrote.
+editOf :: Text -> Edit
+editOf author = Edit{editBody = "Milestone 1 is delivered.", editBy = Sender "editor" False, editAuthor = author, editChanged = True}
+
+-- | The status line the ack job writes for issue 7.
+unlinked :: Text -> Bool -> Value
+unlinked = unlinkedOn 7
+
+unlinkedOn :: Int -> Text -> Bool -> Value
+unlinkedOn issue login linkable = object ["issue" .= issue, "login" .= login, "linkable" .= linkable]
 
 -- | The run the daily pass dispatches for an issue.
 daily :: Int -> Value

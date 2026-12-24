@@ -16,7 +16,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.AsOf (asOfCutoff, bodyEditedAt, issueAsOf)
-import Dfreview.Checks.Report (bodyIsReport, laterComments, linksOfReport, othersBefore, ownWords, pickReport)
+import Dfreview.Checks.Report (bodyIsReport, laterComments, linksOfReport, othersBefore, ownWords, pickReport, unlinkedAuthors)
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, upstreamOwners)
 import Dfreview.Config (fundRepo, rootFile)
 import Dfreview.Config.Limits (ReadLimits, limitsReads)
@@ -61,6 +61,9 @@ data CollectedRequirements = CollectedRequirements
   , reqsOthers :: [OtherComment]
   -- ^ Comments posted before the delivery report by accounts other than a
   -- bot, a grantee, the champion or a listed reviewer.
+  , reqsUnlinked :: [Text]
+  -- ^ With no delivery report of the grantee set, the accounts outside the
+  -- grant that posted one, which a listed reviewer can link.
   , reqsRepos :: [Text]
   -- ^ Repositories whose delivered commits the checks step resolves.
   , reqsReportAt :: UTCTime
@@ -78,7 +81,7 @@ data CollectedRequirements = CollectedRequirements
 collectRequirements :: Env -> StartArtifact -> IO CollectedRequirements
 collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startIssue} = do
   let grantees = map T.toLower startGrantees
-  (checklist, gd@GatesData{gdIssue = issue, gdNotes, gdAllComments, gdSpec}) <-
+  (checklist, gd@GatesData{gdIssue = issue, gdNotes, gdAllComments, gdFilteredComments, gdReviewers, gdSpec}) <-
     concurrently (collectForEvidence env) (collectForGates env grantees start)
   let ChecksData
         { cdReports
@@ -104,6 +107,7 @@ collectRequirements env@Env{envLimits} start@StartArtifact{startGrantees, startI
       , reqsReports = cdReports
       , reqsLaterComments = cdLaterComments
       , reqsOthers = cdOthers
+      , reqsUnlinked = unlinkedAuthors gdReviewers cdReports issue gdFilteredComments
       , reqsRepos = cdRepos
       , reqsReportAt = cdReportAt
       , reqsReportLinks = cdReportLinks
@@ -149,7 +153,8 @@ data GatesData = GatesData
   -- ^ Comments after any as-of cutoff is applied; used to find the report.
   , gdReviewers :: [Text]
   -- ^ The champion and the listed reviewers, by login in lower case: their
-  -- comments confirm no adoption.
+  -- comments confirm no adoption, and are never taken for a delivery report
+  -- by an account outside the grant.
   , gdSpec :: Spec
   -- ^ The acceptance criteria the grant was approved against.
   , gdNotes :: [Text]

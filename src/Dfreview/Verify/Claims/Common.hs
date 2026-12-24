@@ -8,7 +8,6 @@ module Dfreview.Verify.Claims.Common
   , targetOf
   , blobUrl
   , treeUrl
-  , runUrl
   , lineSlice
   , linesWords
   , linesAnchor
@@ -90,10 +89,6 @@ renderedEndings =
 -- | GitHub's page of a folder at a commit.
 treeUrl :: Text -> Text -> Text
 treeUrl repo sha = "https://github.com/" <> repo <> "/tree/" <> sha
-
--- | GitHub's page of a GitHub Actions run.
-runUrl :: Text -> Int -> Text
-runUrl repo run = "https://github.com/" <> repo <> "/actions/runs/" <> T.pack (show run)
 
 -- | The lines a claim cites, in words.
 linesWords :: Int -> Int -> Text

@@ -1,21 +1,19 @@
 -- | The @### Runs@ section: one line per run of the test host's accepted
 -- result, with its command, its commit, the network it had, how it ended
 -- and where its log is.
-module Dfreview.Post.Render.Runs (runsSection, runArtifact, runPage, runLink) where
+module Dfreview.Post.Render.Runs (runsSection, runArtifact) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Config (fundRepo)
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (codeOf, oneLine, plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Sandbox.Output.Counts (clean)
 import Dfreview.Types.Check (Status (..), statusWords)
-import Dfreview.Types.Run (RunInfo (..))
+import Dfreview.Types.Run (RunInfo, runLink)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), SandboxResult (..), networkWords, runText)
 import Dfreview.Types.Writes (StartArtifact (..))
-import Dfreview.Verify.Claims.Common (runUrl)
 
 -- | The section, as lines. A review with no runs has no section.
 runsSection :: Int -> ReviewData -> [Text]
@@ -89,17 +87,3 @@ logWords review logFile =
 -- run linked; a run outside GitHub Actions has no artifacts.
 runArtifact :: RunInfo -> Text -> Maybe Text
 runArtifact run name = (("the artifact `" <> name <> "` of ") <>) <$> runLink run
-
--- | The page of the review's own run in GitHub Actions, whose artifacts
--- keep the test host's logs that the sandbox job could fetch; a run
--- outside GitHub Actions has none. The address is the bot's own, not the
--- team's, so the comment may link it.
-runPage :: RunInfo -> Maybe Text
-runPage run
-  | runLocal run = Nothing
-  | otherwise = Just (runUrl fundRepo (runId run))
-
--- | The review's own run as the comment links it: its number, with its
--- page.
-runLink :: RunInfo -> Maybe Text
-runLink run = (\page -> "run [" <> T.pack (show (runId run)) <> "](" <> page <> ")") <$> runPage run

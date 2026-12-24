@@ -38,7 +38,7 @@ The same reasoning recurs, so it is stated once here:
 
 - **What it did:** a report author who was not otherwise known as a grantee was accepted if they had committed to a repository the merged proposal links (`grantees.ts`, about 200 lines with contributor paging).
 - **Why extraneous:** it is a guess about identity made from data the team controls. Commit author fields are free text, and a linked repository may have many outside contributors. The proposal names three sources of authority: the grantee, listed reviewers, and lists in the Fund's repository.
-- **What covers the risk:** the proposal PR's author and commit authors, `grantees.yml`, and `/verify @login` by a listed reviewer. A report from an unknown account gets a status line telling the team what to do.
+- **What covers the risk:** the proposal PR's author and commit authors, `grantees.yml`, and `/verify @login` by a listed reviewer. A report from an unknown account gets a status line telling the team what to do while the grantee set has no report on the issue and the bot comment shows no review running and has room for the line.
 - **What would change this:** many first reports arriving from accounts that are none of these, so that reviewers spend real time linking them. Question 13 asks the committee.
 
 ## 5. MS-DEADLINE, REF-QUOTE, RULES-STALE, the coverage report and the local Markdown report

@@ -18,7 +18,7 @@ A review is a sequence of jobs. All the jobs of one review share a folder, calle
 
 | Job | Output | What it does |
 |---|---|---|
-| route | (none) | Looks at an event in the Fund's repository and decides whether it starts a review. |
+| route | (none) | Looks at an event in the Fund's repository and decides whether it starts a review, and whether a delivery report in it gets a status line saying that its author is not linked to the grant. |
 | start | `start.json` | Works out who started the run, whether the run limit allows it, who the grantees and the champion are, and when the review must finish. |
 | write start | (a GitHub comment) | The writer posts a status line saying that a review has started. |
 | checks | `checks.json` | Runs the committee's gates and then the code checks. No model is involved. |
@@ -33,7 +33,7 @@ A review is a sequence of jobs. All the jobs of one review share a folder, calle
 The bot is split into three programs because each one is trusted with something different:
 
 - **`dfreview`** runs every job above except the two that write to GitHub. It never holds a write credential.
-- **`dfreview-write`** is the writer. It is the only program that runs with the GitHub App's token. It calls no model. It posts the contents of `start.json` and `final.json` after checking them again.
+- **`dfreview-write`** is the writer. It is the only program that runs with the GitHub App's token. It calls no model. It posts the contents of `start.json` and `final.json` after checking them again. For a delivery report by an account not linked to the grant, it writes the status line itself, from the issue and the account that the events workflow takes from its event, and whether a listed reviewer's `/verify` would link the account.
 - **`dfreview-host`** is the service that runs on the test host. It holds the key that signs test results and no GitHub credential. The same program sets up and checks the host it runs on; those commands run as root, as the service does.
 
 ### Terms
@@ -163,7 +163,7 @@ The verdict rules look only at standing and, for the outcome of a run, at whethe
 
 The design is meant to guarantee the following.
 
-- **No job holds both model access and a write credential.** The writer is a separate program. It posts what `start.json` and `final.json` contain, after checking them again.
+- **No job holds both model access and a write credential.** The writer is a separate program. It posts what `start.json` and `final.json` contain, after checking them again, and in the `ack` job a reaction or the status line for a delivery report by an account not linked to the grant.
 - **A job cannot silently alter another job's output.** A job reads another job's file only if the file matches the digest that the other job published as its output.
 - **The model cannot assert a fact.** It can only name a location. Code opens the location to confirm the fact, and the verify job opens it a second time before anything is posted.
 - **Text from a submission or from the model cannot inject content into the comment.** All such text is escaped. The comment begins with an HTML comment marker, so it cannot trigger a command in another bot. The main comment mentions nobody. Only the short "cc" comment tags people, and only the champion or people on the tagging list.

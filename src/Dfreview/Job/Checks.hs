@@ -28,6 +28,7 @@ import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Links (linkChecks)
 import Dfreview.Checks.Names (nameChecks)
 import Dfreview.Checks.OnChain (onChainChecks)
+import Dfreview.Checks.Report (unlinkedWords)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, sameRepo)
 import Dfreview.Checks.Usage (usageChecks)
 import Dfreview.Checks.Versions (versionChecks)
@@ -47,6 +48,7 @@ import Dfreview.Types.Milestone
   , Spec (..)
   , SpecSource (..)
   , Target (..)
+  , reportAuthors
   )
 import Dfreview.Workspace (openWorkspace, workspaceProblems)
 import System.FilePath ((</>))
@@ -63,6 +65,7 @@ data ChecksInput = ChecksInput
   , ciIssueRef :: IssueRef
   , ciSpec :: Spec
   , ciReports :: [ReportComment]
+  , ciUnlinked :: [Text]
   , ciLaterComments :: [ReportComment]
   , ciOthers :: [OtherComment]
   , ciRepos :: [Text]
@@ -112,7 +115,7 @@ collectChecks input = do
   ioChecks <- readChecks checkInput
   let allChecks =
         msRefChecks
-          <> deliveryCheck (ciReports input)
+          <> deliveryCheck (ciUnlinked input) (ciReports input)
           <> specChecks (ciSpec input)
           <> hiddenChecks checkInput
           <> usageChecks checkInput
@@ -165,14 +168,17 @@ readChecks input =
               "These checks could not be run: " <> failureLine problem
           ]
 
--- | MS-DELIVERY: the delivery report is posted on the milestone issue.
-deliveryCheck :: [ReportComment] -> [Check]
-deliveryCheck [] =
+-- | MS-DELIVERY: the delivery report is posted on the milestone issue. Only
+-- a report of the grantee set counts. Without one, the check names, as
+-- code, the accounts not linked to the grant that posted a report, in the
+-- words of the review's header.
+deliveryCheck :: [Text] -> [ReportComment] -> [Check]
+deliveryCheck unlinked [] =
   [ Check
       { checkRule = "MS-DELIVERY"
       , checkStatus = Unverified
       , checkSubject = "Delivery report"
-      , checkDetail = "none found"
+      , checkDetail = noneFound
       , checkSeverity = Major
       , checkUrl = Nothing
       , checkLine = Nothing
@@ -181,7 +187,11 @@ deliveryCheck [] =
       , checkTests = Nothing
       }
   ]
-deliveryCheck reports@(first : _) =
+  where
+    noneFound
+      | null unlinked = "none found"
+      | otherwise = "none found from an account linked to the grant; report by " <> unlinkedWords unlinked
+deliveryCheck _ reports@(first : _) =
   [ Check
       { checkRule = "MS-DELIVERY"
       , checkStatus = Pass
@@ -189,7 +199,7 @@ deliveryCheck reports@(first : _) =
       , checkDetail =
           plural (length reports) "delivery comment"
             <> " by "
-            <> sentenceList (map reportAuthor reports)
+            <> sentenceList (reportAuthors reports)
             <> ", first on "
             <> day (reportCreatedAt first)
       , checkSeverity = Major

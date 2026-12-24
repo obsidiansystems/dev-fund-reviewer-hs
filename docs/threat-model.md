@@ -55,7 +55,7 @@ FTP wrote the threat model of the prototype. This one follows its structure and 
 
 ### Jobs on GitHub
 
-Both templates set `permissions: {}` at the top, so a job gets only what it lists. The bot uses no `pull_request` or `pull_request_target` events. `dfreview-events.yml` routes events, runs the daily pass and acknowledges marks. `dfreview-review.yml` runs one review, and only one at a time per issue (concurrency group `dfreview-<issue>`).
+Both templates set `permissions: {}` at the top, so a job gets only what it lists. The bot uses no `pull_request` or `pull_request_target` events. `dfreview-events.yml` routes events, runs the daily pass, acknowledges marks and writes the status line for a report by an account not linked to the grant. `dfreview-review.yml` runs one review, and only one at a time per issue (concurrency group `dfreview-<issue>`).
 
 Every job that runs bot code first checks that `REVIEWER_SHA` is a full commit SHA and not the template's zero placeholder, then builds the bot with `nix build github:<repository>/<sha>`. The build step names no secret.
 
@@ -63,7 +63,7 @@ Every job that runs bot code first checks that `REVIEWER_SHA` is a full commit S
 |---|---|---|---|---|---|---|---|
 | `classify` | none | `contents: read`, `issues: read` | no | no | no | `dfreview route` | a decision as job outputs |
 | `dispatch` | none | `actions: write` | no | no | no | no (`gh`, `jq`) | dispatches of `dfreview-review.yml` |
-| `ack` | `dfreview-write` | none | `issues: write` | no | no | the writer only | one reaction |
+| `ack` | `dfreview-write` | none | `issues: write` | no | no | the writer only | one reaction, or the status line for a report by an account not linked to the grant |
 | `start` | none | `contents: read`, `issues: read`, `actions: read` | no | no | no | `dfreview start` | `start.json` |
 | `start-write` | `dfreview-write` | none | `issues: write` | no | no | the writer only | the status line and reaction from `start.json` |
 | `checks` | none | `contents: read`, `issues: read` | no | no | no | `dfreview collect` | `checks.json` |
@@ -91,9 +91,9 @@ From the outside in:
 ### GitHub, credentials and the board
 
 **T1. A stranger starts paid runs, or takes the place of the grantee's report.**
-- Mitigation: a run starts only for someone in the milestone's grantee set or a listed reviewer. A report by anyone else starts nothing and gets a status line saying the account is not linked to the grant. `/verify` and the label start nothing when anyone else uses them. The lists are read from the Fund repository's default branch only. The author of the proposal PR and its commit authors become grantees only once the PR is merged.
-- Where: `Trigger.decide`, `Trigger.Decision`; `Checks.Report.pickReport`; `Grantees.granteeSet`; `People.loadFundLists`.
-- Left: a listed reviewer can link any account that is neither a listed reviewer, the champion nor a grantee, and whose report on the issue the review would then read (`/verify @login`); two accounts named in one command, each tested alone, can both be linked while the review reads the report of only one.
+- Mitigation: a run starts only for someone in the milestone's grantee set or a listed reviewer. A report by anyone else starts nothing and, while the grantee set has no report on the issue and the bot comment shows no review running, gets a status line saying the account is not linked to the grant. `/verify` and the label start nothing when anyone else uses them. The lists are read from the Fund repository's default branch only. The author of the proposal PR and its commit authors become grantees only once the PR is merged.
+- Where: `Trigger.decide`, `Trigger.Decision`; `Checks.Report.pickReport`; `Grantees.granteeSet`; `People.loadFundLists`; the status line: `Job.Route.unlinkedOf`, `ack` in `dfreview-events.yml`, `Write.Main.writeUnlinked`.
+- Left: a listed reviewer can link any account that is neither a listed reviewer, the champion nor a grantee, and whose report on the issue the review would then read (`/verify @login`); two accounts named in one command, each tested alone, can both be linked while the review reads the report of only one. Any account can put the line for its own report in place of the bot comment's status line once while that line stands. A report gets no line when the line would make the bot comment longer than GitHub takes, since the writer does not cut a posted review for it. The `ack` job is in no concurrency group: when a review's start writes after the job has read the bot comment and before it writes, the job puts back the comment as it read it, with its line. Until that review ends, the comment shows no review running, so another line can undo the review it posts, state included, and the route reads a state without the run and the accounts its `/verify` linked; the review's end writes them back from `start.json`, and if it never writes, they stay lost. The end of a run whose start could not write can be undone the same way. Two writers that find no bot comment at once, two lines or a line and a start, post two bot comments, of which only the oldest is read. A report posted while a review runs, after that review's `checks` job read the issue, gets no line and is named by no review until its author posts another report or edits it, or another review runs. A report also gets no line when a newer event of the issue cancels the waiting `classify` job that would route it, since the daily pass asks for no line.
 
 **T2. A grantee runs up cost or uses up a milestone's runs.**
 - Mitigation: three charged runs per milestone issue per UTC day, report edits included, and thirty reviews per UTC day on all issues together (`config/limits.json`). The start of a review counts the reviews dispatched before it today from GitHub's list of the workflow's runs, and does not go on past the limit; when the list cannot be read, the limit is taken as reached. Each review has a 120-minute deadline and a USD 15 model cap. Only one review runs per issue at a time.
@@ -101,8 +101,8 @@ From the outside in:
 - Left: every dispatched run counts against the daily limit, also one that its start then refused, so someone who can make the router dispatch runs can use the day's reviews up. The router dispatches only for the grantee set and listed reviewers. A measurement counts too, but is not held to the limit. No monthly limit stops a review (question 24).
 
 **T3. The bot triggers itself or another workflow.**
-- Mitigation: events from bot accounts start nothing, in the `if:` of `classify` and again in `Trigger.decide`. The bot comment's first line is always the marker `<!-- dev-fund-reviewer -->`, so it never starts with a command another bot reads. The cc comment starts with "cc". The posting policy and the writer both check this.
-- Where: `Trigger.decide`; `State.withState`; `Post.Policy.checkPublish`; `Write.Check.checkComment`, `checkCc`.
+- Mitigation: events from bot accounts start nothing and write nothing, in the `if:` of `classify` and again in `Trigger.decide`, and a text a bot wrote gets no status line, whoever edits it. The bot comment's first line is always the marker `<!-- dev-fund-reviewer -->`, so it never starts with a command another bot reads. The cc comment starts with "cc". The posting policy and the writer both check this.
+- Where: `Trigger.decide`; `Job.Route.unlinkedOf`; `State.withState`; `Post.Policy.checkPublish`; `Write.Check.checkComment`, `checkCc`.
 
 **T4. Someone forges or edits the bot's state.**
 - Mitigation: the state is read only from the oldest comment by the App's login that starts with the marker, and only when its line parses and names the issue. When the state cannot be used, the start rebuilds the issue's run count from the run history; when that cannot be read either, no review starts.
@@ -128,7 +128,7 @@ From the outside in:
 - Left: the job that makes an artifact runs bot code on what the grantee wrote, and can still put wrong data in it (T28, T30).
 
 **T9. The App key or an App token is stolen or misused.**
-- Mitigation: the key is a secret of `dfreview-write`. Only `start-write`, `publish` and `ack` name that environment, and they run only `dfreview-write`, which calls no model and checks each artifact against its digest before writing from it. The writer is a package of its own (`writer/`): those three jobs build only it, which is 19 modules and 15 packages, and none of the code that reads what a grantee wrote. The token is minted after the writer is built, by a pinned `actions/create-github-app-token`, with only `issues: write` (and, in `publish`, a second token for the board).
+- Mitigation: the key is a secret of `dfreview-write`. Only `start-write`, `publish` and `ack` name that environment, and they run only `dfreview-write`, which calls no model and checks each artifact against its digest before writing from it. The writer is a package of its own (`writer/`): those three jobs build only it, which is 20 modules and 15 packages, and none of the code that reads a delivery report, a delivered repository, a linked page or a log. Of what others wrote it reads the issue's comments, to find the bot's own, and the first line of the comment it acknowledges. The token is minted after the writer is built, by a pinned `actions/create-github-app-token`, with only `issues: write` (and, in `publish`, a second token for the board).
 - Where: `Write.Main`, `Write.Check`, `Write.GitHub`; `writer/dev-fund-reviewer-writer.cabal`; the flake's `writer` output; the writing jobs in both templates.
 - Left: the writer's own packages and nixpkgs (T28) and the pinned commit (T30) are trusted as much as the writer itself. The prototype ran its writer from a sparse checkout of five files with no packages installed. The `issues: write` permission also allows editing and deleting comments, changing labels and closing issues.
 
