@@ -112,14 +112,19 @@ spec = do
       let links' = ["https://github.com/acme/sdk/tree/v1.0.0", "https://github.com/other/tool/issues/7", "https://github.com/other/tool/pull/9"]
       deliveredRepos upstreamOwners noProposal noIssue links' [] `shouldBe` ["acme/sdk"]
 
-    it "never takes the Fund's own repository as delivered" $ do
+    it "never takes the Fund's own repository as delivered, whatever the case of its name" $ do
       let links' = ["https://github.com/acme/sdk", "https://github.com/canton-foundation/canton-dev-fund/blob/main/proposals/acme.md"]
           proposal = "Tracked in https://github.com/canton-foundation/canton-dev-fund."
       deliveredRepos upstreamOwners proposal noIssue links' ["acme"] `shouldBe` ["acme/sdk"]
+      deliveredRepos upstreamOwners proposal noIssue ["https://github.com/acme/sdk", "https://github.com/Canton-Foundation/Canton-Dev-Fund"] ["acme"]
+        `shouldBe` ["acme/sdk"]
 
-  describe "capRepos" $
+  describe "capRepos" $ do
     it "keeps at most the limit, first linked first" $
       capRepos limits ["a/one", "b/two", "c/three", "d/four"] `shouldBe` ["a/one", "b/two", "c/three"]
+
+    it "counts a repository given twice once" $
+      capRepos limits ["a/one", "a/one", "b/two", "c/three"] `shouldBe` ["a/one", "b/two", "c/three"]
   where
     linksOf text = filter isWebLink (T.words (T.replace "(" " " (T.replace ")" " " text)))
     isWebLink = T.isPrefixOf "https://"

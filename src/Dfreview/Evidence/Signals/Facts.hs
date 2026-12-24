@@ -26,8 +26,14 @@ module Dfreview.Evidence.Signals.Facts
   , hits
   , stepsIn
   , readmeStepsPattern
-  , readmeWordPattern
+  , noReadmeRead
+  , namesUnreadReadme
   , docsSitePattern
+  , ownDocs
+  , networkSiteHosts
+  , codeHosts
+  , addressOn
+  , docsPathPattern
   , videoPattern
   , picturePattern
   , ciRunPattern
@@ -48,7 +54,7 @@ import Data.Text qualified as T
 import Dfreview.Checks.Report (ownWords)
 import Dfreview.Evidence.Checklist.Words (Kind)
 import Dfreview.Markdown (codeBlocks, codeSpans, ownText)
-import Dfreview.Regex (Regex, firstMatch, regex, regexI)
+import Dfreview.Regex (Regex, firstMatch, matches, regex, regexI)
 import Dfreview.Regex qualified as R
 import Dfreview.Text (lineRange)
 import Dfreview.Types.Check (Check (..), Status (..))
@@ -238,13 +244,54 @@ codeCommandPattern =
 readmeStepsPattern :: Regex
 readmeStepsPattern = regexI "README(?:\\.md)?#[\\w-]*(?:run|quick-?start|getting-started|test|verif|usage|install|build)"
 
+-- | Whether the review read no README.
+noReadmeRead :: Facts -> Bool
+noReadmeRead = Map.null . factsReadmes
+
+-- | Whether the report names a README where the review read none.
+namesUnreadReadme :: Facts -> Bool
+namesUnreadReadme facts = noReadmeRead facts && matches readmeWordPattern (allText facts)
+
 -- | The word README in the text.
 readmeWordPattern :: Regex
-readmeWordPattern = regexI "\\bREADME\\b"
+readmeWordPattern = regexI "\\bREADMEs?\\b"
 
--- | A docs site, whose pages may hold the steps.
+-- | A docs site's address, up to its path, wherever it stands in a text. A
+-- Google document is no docs site.
 docsSitePattern :: Regex
-docsSitePattern = regexI "^https?://(?!docs\\.google\\.com)(?:docs\\.[\\w.-]+|[\\w.-]+\\.(?:github\\.io|gitbook\\.io|readthedocs\\.io|mintlify\\.\\w+))\\b"
+docsSitePattern =
+  regexI
+    ( "https?://(?!docs\\.google\\.com)(?:docs\\.[\\w.-]+"
+        <> "|[\\w.-]+\\.(?:github\\.io|gitbook\\.io|readthedocs\\.io|mintlify\\.\\w+))\\b"
+    )
+
+-- | Whether an address of docs may be the delivery's: it is on none of the
+-- network's own sites.
+ownDocs :: Text -> Bool
+ownDocs = not . matches networkSitePattern
+
+-- | An address on a site of the Fund's or the network's own, Digital
+-- Asset's and Daml's among them, whose docs are never a delivery's.
+networkSitePattern :: Regex
+networkSitePattern = addressOn (networkSiteHosts <> "|digitalasset\\.com|daml\\.com")
+
+-- | The hosts of the Fund's and the network's own sites.
+networkSiteHosts :: Text
+networkSiteHosts = "canton\\.foundation|canton\\.network|sync\\.global"
+
+-- | The hosts of code, the one GitHub serves raw files from among them.
+codeHosts :: Text
+codeHosts = "github\\.com|githubusercontent\\.com|gitlab\\.com"
+
+-- | A web address on one of these hosts, or on a host below one of them.
+addressOn :: Text -> Regex
+addressOn hosts = regexI ("^https?://(?:[\\w-]+\\.)*(?:" <> hosts <> ")\\b")
+
+-- | A site's docs page by its path: the site's first path segment holds
+-- docs or documentation at the end of a word, as @/docs@, @/api-docs@ or
+-- @/docs-v2@. On a host of code that segment is an owner's name.
+docsPathPattern :: Regex
+docsPathPattern = regexI ("https?://(?!(?:[\\w-]+\\.)*(?:" <> codeHosts <> ")\\b)[\\w.-]+/[\\w-]*(?:docs|documentation)\\b")
 
 -- | A video link, or a screenshot.
 videoPattern :: Regex

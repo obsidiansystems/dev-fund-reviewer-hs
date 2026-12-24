@@ -16,19 +16,25 @@ module Dfreview.Evidence.Signals.Report
   ) where
 
 import Data.Containers.ListUtils (nubOrd)
+import Data.List (groupBy)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (linkCitations)
 import Dfreview.Checks.Paths (testPath)
+import Dfreview.Evidence.Kinds (sharedNetworks)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Link (..), links)
 import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI, regexSource)
-import Dfreview.Text (sentenceList)
+import Dfreview.Spec.Draft (Draft (..), proseDrafts)
+import Dfreview.Spec.Page (Line (..), classify, lineAt, lineCount, pageOf)
+import Dfreview.Spec.Reference (numKey)
+import Dfreview.Spec.Title (MilestoneRef (..), milestoneOf)
+import Dfreview.Text (cut, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Evidence (CriterionEvidence (..), CriterionState (..))
-import Dfreview.Types.Milestone (Context (..), Proposal (..), Spec (..), Target (..))
+import Dfreview.Types.Milestone (Context (..), CriterionKind (..), Proposal (..), Spec (..), Target (..))
 
 -- | Every delivered repository has a fixed version. A repository whose
 -- commit the review had to guess, because no version the report names
@@ -168,39 +174,100 @@ proposalPrText facts = case specProposal (contextSpec (factsContext facts)) of
 -- | A build or test command, in the report or the README, or a link to a
 -- README section of steps. A command is one in the text's own words, or
 -- one that only code can hold. Code cannot tell when the steps may be in
--- docs it did not read: a README the report names when none was read, a
--- README that could not be read, or a docs site the report links.
+-- docs it did not read: a README ('unreadReadme') or a docs site the
+-- report links. The reason names the README only when one was read.
 testSteps :: Facts -> Answer
 testSteps facts
-  | Just command <- stepsIn (allText facts) = Yes ("a build or test command (" <> command <> ")")
+  | Just command <- stepsIn text = Yes ("a build or test command (" <> command <> ")")
   | Just command <- stepsIn (readmeText facts) = Yes ("a build or test command in the README (" <> command <> ")")
-  | matches readmeStepsPattern (allText facts) = Yes "a link to a README section of steps"
-  | Map.null (factsReadmes facts) && hasReadmeLink facts = CannotTell
-  | not (null (factsUnreadReadmes facts)) = CannotTell
-  | any (matches docsSitePattern . linkUrl) (links (allText facts)) = CannotTell
+  | matches readmeStepsPattern text = Yes "a link to a README section of steps"
+  | unreadReadme facts || not (null (docsSites facts)) = CannotTell
+  | noReadmeRead facts = No "No build or test command is given in the report."
   | otherwise = No "No build or test command is given, in the report or the README."
   where
-    hasReadmeLink = matches readmeWordPattern . allText
+    text = allText facts
+
+-- | Whether what a signal looks for may be in a README the review did not
+-- read: one the report names when none was read, or one that could not be
+-- read.
+unreadReadme :: Facts -> Bool
+unreadReadme facts = namesUnreadReadme facts || not (null (factsUnreadReadmes facts))
+
+-- | The docs sites and the docs pages of other sites that the report
+-- links, by their addresses.
+docsSites :: Facts -> [Text]
+docsSites facts = filter isDocs (map linkUrl (links (allText facts)))
+  where
+    isDocs url = any (`matches` url) [docsSitePattern, docsPathPattern]
 
 -- | The versions of Daml, Canton, Daml-LF and the toolchains the report
--- and the README state.
+-- and the README state. Daml code, which a report names by Daml, a DAR or
+-- dpm, needs a Daml SDK, Canton or Daml-LF version, so a toolchain's alone
+-- does not answer for it, even where the report links a docs site. Code
+-- cannot tell when they may be in docs it did not read that can hold the
+-- delivery's versions, which no site of the network's own does: a README
+-- ('unreadReadme'), a docs site the report links, or a compatibility
+-- document it names. The reason names the README only when one was read.
 versionsStated :: Facts -> Answer
 versionsStated facts
-  | null said = No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
-  | otherwise = Yes ("versions (" <> sentenceList said <> ")")
+  | not (null said) = Yes ("versions (" <> sentenceList said <> ")")
+  | unreadReadme facts || any ownDocs (allMatches compatibilityPattern text) = CannotTell
+  | not (null tools) = No ("No Daml SDK, Canton or Daml-LF version is stated, only " <> sentenceList tools <> ".")
+  | any ownDocs (docsSites facts) = CannotTell
+  | noReadmeRead facts = No "The report states no Daml SDK, Canton, Daml-LF or toolchain version."
+  | otherwise = No "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
   where
-    said = take 3 (statedVersions (allText facts) <> statedVersions (readmeText facts))
+    text = allText facts
+    -- a version in bold, in backticks or in the cells of a table reads as
+    -- one without the marks: "Rust **1.88**" and "| Rust | 1.88 |" are Rust 1.88
+    texts = map (T.replace "|" " " . T.filter (`notElem` ("*`" :: String))) [text, readmeText facts]
+    -- each version once, on one line where the text wraps it
+    versionsBy pattern = nubOrd [T.unwords (T.words version) | source <- texts, version <- allMatches pattern source]
+    tools = take 3 (versionsBy toolchainPattern)
+    said = take 3 (versionsBy platformVersionPattern <> [tool | not (matches damlCodePattern text), tool <- tools])
 
--- | The versions the text states, each once.
-statedVersions :: Text -> [Text]
-statedVersions text = nubOrd [T.strip v | v <- allMatches versionPattern text]
+-- | The address or path of a compatibility document, as
+-- @docs/compatibility.md@ or @COMPATIBILITY.md@, or of a section such as
+-- @#v2-release-compatibility@.
+compatibilityPattern :: Regex
+compatibilityPattern = regexI "[\\w.:/#-]*[/#][\\w.-]*compatibility[\\w.-]*|\\b[\\w-]*compatibility[\\w-]*\\.md\\b"
+
+-- | The words by which a report names Daml code: Daml, a DAR or dpm.
+damlCodePattern :: Regex
+damlCodePattern = regexI "\\b(?:Daml|DARs?|dpm)\\b"
+
+-- | A version of the Daml SDK, dpm, Canton, Splice or Daml-LF, or the words
+-- Ledger API v2. A package whose name ends in one of theirs after a
+-- hyphen, as "acme-daml v1.0", or in SDK after its scope, as
+-- @\@acme\/sdk 0.4.0@, states none.
+platformVersionPattern :: Regex
+platformVersionPattern =
+  regexI
+    ( "(?<![\\w.@-])(?:(?:Daml(?:[\\s-]+SDK)?|dpm|(?<!/)SDK(?:-version)?|Canton|Splice)"
+        <> beforeNumber
+        <> "\\d+\\.\\d+(?:\\.\\d+)?|(?:Daml-)?LF"
+        <> beforeNumber
+        <> "[12]\\.\\d+)\\b|\\bLedger API v2\\b"
+    )
+
+-- | A version of Node, Java, Python, Go or Rust, or the word MSRV, which is
+-- the least Rust version. The case of the tool's name counts, so
+-- "the participant node 12" and "we go 1.5 times faster" state none.
+toolchainPattern :: Regex
+toolchainPattern = regex ("\\b(?:" <> T.intercalate "|" ("MSRV" : versioned) <> ")\\b")
   where
-    versionPattern =
-      regexI
-        ( "\\b(?:Daml\\s+SDK|dpm|SDK)\\s*(?:version\\s*)?v?\\d+\\.\\d+(?:\\.\\d+)?\\b"
-            <> "|\\b(?:Canton|Splice)\\s+v?\\d+\\.\\d+(?:\\.\\d+)?\\b"
-            <> "|\\b(?:Daml-)?LF\\s*[12]\\.\\d+\\b|\\bLedger API v2\\b|\\bMSRV\\b"
-        )
+    versioned = [name <> beforeNumber <> number | (name, number) <- tools]
+    tools =
+      [ ("Node(?:\\.js|JS)?", "\\d{2}(?:\\.\\d+){0,2}")
+      , ("(?:Java|(?:Open)?JDK)", "[12]\\d(?:\\.\\d+){0,2}")
+      , ("Python", "3(?:\\.\\d+){1,2}")
+      , ("(?:Go|Rust)", "1(?:\\.\\d+){1,2}")
+      ]
+
+-- | What may stand between a name and the number of its version: the word
+-- version, a colon, @>@ or @>=@, and a v.
+beforeNumber :: Text
+beforeNumber = "\\s*(?:version\\s*)?(?::\\s*)?(?:>=?\\s*)?v?"
 
 -- | The files the report names are in the delivered commit: an MS-FILES
 -- failure says which are not.
@@ -265,23 +332,78 @@ testCountPattern = regexI "\\b\\d+\\s+(?:tests?|test cases|scenarios|specs)\\b"
 testFilePattern :: Regex
 testFilePattern = regexI ("`[^`]*(?:" <> regexSource testPath <> ")[^`]*`")
 
--- | The docs agree with the code: no failed MS-NAMES check, and no
--- line of a README that says the work is still to come.
+-- | The README agrees with the code: no sentence of a README that says a
+-- release or a milestone is still to come, and no failed MS-NAMES
+-- check. The reason gives both when both are wrong: first the README's
+-- sentence, with its line and quote, then a pointer to the failed checks,
+-- which the comment lists as findings of their own. Code cannot tell when
+-- a check of the names is unverified, or when it read no README and checked
+-- no names.
 docsMatch :: Facts -> Answer
 docsMatch facts
-  | Just why <- failureOf facts "MS-NAMES" = No why
-  | not (null stale) = No ("The README says, on line " <> T.intercalate "; on line " stale <> ", that the work is still to come.")
-  | any unverified (checksOf facts "MS-NAMES") = CannotTell
+  | not (null wrong) = No (T.unwords wrong)
+  | any unverified names = CannotTell
+  | noReadmeRead facts && null names = CannotTell
   | otherwise = Yes "a README with no stale status line"
   where
-    stale = concatMap staleLines (Map.toList (factsReadmes facts))
-    unverified check = checkStatus check == Unverified
-    staleLines (_, readme) =
-      [ T.pack (show line) <> ": \"" <> T.take 160 lineText <> "\""
-      | (line, lineText) <- zip [1 :: Int ..] (T.lines readme)
-      , matches staleStatusPattern lineText
+    wrong = [staleSaid | not (null stale)] <> [namesSaid | not (null failedNames)]
+    staleSaid = "The README still says the work is to come, on line " <> T.intercalate "; on line " stale <> "."
+    namesSaid =
+      "The docs and the code do not agree on environment variable names; see "
+        <> plural (length failedNames) "MS-NAMES finding"
+        <> "."
+    names = checksOf facts "MS-NAMES"
+    failedNames = filter ((== Fail) . checkStatus) names
+    stale = concatMap staleLines (Map.elems (factsReadmes facts))
+    unverified = (== Unverified) . checkStatus
+    staleLines readme =
+      [ T.pack (show line) <> ": \"" <> cut 160 sentence <> "\""
+      | (line, sentence) <- readmeSentences readme
+      , matches staleStatusPattern sentence
+      , matches releaseWordsPattern sentence
+      , not (onOtherMilestone sentence)
       ]
+    -- "Milestone 2 is not yet started." is right in a review of milestone 1
+    onOtherMilestone sentence = case (refNumber (milestoneOf sentence), specMilestone (contextSpec (factsContext facts))) of
+      (Just named, Just reviewed) -> numKey named /= numKey reviewed
+      _ -> False
 
--- | A line that says the work is still to come.
+-- | Each sentence of a README as a reader sees it, with the line it starts
+-- on, its lines told apart by "Dfreview.Spec.Page" and its sentences by
+-- 'proseDrafts'. A paragraph or a list item is read with the lines it
+-- wraps onto as one text, without the marks of a quote, so that a sentence
+-- wrapped over lines is read whole. A heading and a line of a table are
+-- each read alone. Fenced code and what a reader does not see are not
+-- read.
+readmeSentences :: Text -> [(Int, Text)]
+readmeSentences readme =
+  -- no criterion is made of these drafts, so nothing reads their kind
+  [ (draftLine sentence, draftText sentence)
+  | block <- groupBy goesOn [1 .. lineCount page]
+  , sentence <- proseDrafts Acceptance [(n, lineAt page n) | n <- block]
+  ]
+  where
+    page = pageOf (T.unlines (map unquote (T.lines readme)))
+    unquote line = maybe line T.stripStart (T.stripPrefix ">" (T.stripStart line))
+    -- whether a line goes on with the paragraph or the list item that the
+    -- first line starts
+    goesOn first n = case (lineKind first, lineKind n) of
+      (Bullet _, Words) -> True
+      (Words, Words) -> True
+      _ -> False
+    -- a heading's underline, for which 'classify' has no kind, holds no words
+    lineKind n
+      | T.all (`elem` ("=-" :: String)) (T.strip (lineAt page n)) = Blank
+      | otherwise = classify page n
+
+-- | Words that say the work is still to come.
 staleStatusPattern :: Regex
 staleStatusPattern = regexI "\\b(remaining|todo|not yet|coming soon|wip|work in progress)\\b"
+
+-- | A release or a milestone, or where a release goes. Only a sentence that
+-- names one is read as stale: words on work still to come may be about
+-- other work, as "assets that have not yet published V2 interfaces", and
+-- code cannot tell such a sentence from one about the delivery, as "The
+-- withdraw flow is not yet implemented.", which is not read either.
+releaseWordsPattern :: Regex
+releaseWordsPattern = regexI ("\\b(release\\w*|crates\\.io|npm|pypi|milestone|" <> sharedNetworks <> ")\\b")

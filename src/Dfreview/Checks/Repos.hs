@@ -19,7 +19,7 @@ module Dfreview.Checks.Repos
   ) where
 
 import Data.Char (isPunctuation, isSpace)
-import Data.List (nub, nubBy)
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -73,7 +73,7 @@ unmarked = T.replace "(" " " . T.replace ")" " "
 -- | The repositories a text links, as @owner/repo@. Each is listed once,
 -- in the spelling of its first mention.
 reposOf :: Text -> [Text]
-reposOf = nubBy (\a b -> T.toLower a == T.toLower b) . mapMaybe repoOf . T.words . unmarked
+reposOf = nubOrdOn T.toLower . mapMaybe repoOf . T.words . unmarked
 
 -- | Whether a repository belongs to an upstream owner, without case.
 isUpstream :: Upstreams -> Text -> Bool
@@ -170,4 +170,4 @@ deliveredRepos upstreams proposal issueBody reportLinks grantees = filter isDeli
 -- | The repositories a review reads, at most the limit; the rest are not
 -- checked. The first linked are kept, so the report's order decides.
 capRepos :: ReadLimits -> [Text] -> [Text]
-capRepos ReadLimits{readReposPerReport} = take readReposPerReport . nub
+capRepos ReadLimits{readReposPerReport} = take readReposPerReport . nubOrd
