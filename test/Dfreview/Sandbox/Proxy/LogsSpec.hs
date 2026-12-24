@@ -42,16 +42,18 @@ spec = describe "Dfreview.Sandbox.Proxy.Logs" $ do
           renameFile (dir </> "next.log") (dir </> "cache.log")
           timeout 10_000_000 (wait waiting) `shouldReturn` Just ()
 
+    describe "accessLogSize" $
+      it "is the log's size in bytes, and 0 when there is no log or a link or a pipe stands in its place" $ \dir -> do
+        accessLogSize dir `shouldReturn` 0
+        withLinkThenPipe dir (accessLogSize dir `shouldReturn` 0)
+        TIO.writeFile (dir </> "access.log") "a line\n"
+        accessLogSize dir `shouldReturn` 7
+
     describe "accessLogLines" $ do
-      it "reads the proxy's access log, and neither what a link in its place points to nor a pipe" $ \dir -> do
-        let logFile = dir </> "access.log"
-        TIO.writeFile (dir </> "elsewhere") (T.unlines accessLog)
-        forM_ [createFileLink (dir </> "elsewhere") logFile, createNamedPipe logFile 0o600] $ \putInPlace -> do
-          putInPlace
-          accessLogSize dir `shouldReturn` 0
-          accessLogLines dir 0 `shouldReturn` []
-          removeFile logFile
-        renameFile (dir </> "elsewhere") logFile
+      it "reads the proxy's access log, and gives no lines when there is no log or a link or a pipe stands in its place" $ \dir -> do
+        accessLogLines dir 0 `shouldReturn` []
+        withLinkThenPipe dir (accessLogLines dir 0 `shouldReturn` [])
+        TIO.writeFile (dir </> "access.log") (T.unlines accessLog)
         accessLogLines dir 0 `shouldReturn` accessLog
 
       it "reads at most 16 MiB of the log, from the given byte on" $ \dir -> do
@@ -65,6 +67,17 @@ spec = describe "Dfreview.Sandbox.Proxy.Logs" $ do
         BS.writeFile (dir </> "access.log") "1797968888.524 10.231.77.1 CONNECT registry.npmjs.org:443 200 NONE_NONE 0 127 3 - terminate \xff\n"
         accessLogLines dir 0
           `shouldReturn` ["1797968888.524 10.231.77.1 CONNECT registry.npmjs.org:443 200 NONE_NONE 0 127 3 - terminate \xfffd"]
+
+-- | Make the check twice: with a link to another log in the place of the
+-- access log of this folder, and with a pipe there.
+withLinkThenPipe :: FilePath -> IO () -> IO ()
+withLinkThenPipe dir check = do
+  TIO.writeFile elsewhere (T.unlines accessLog)
+  forM_ [createFileLink elsewhere logFile, createNamedPipe logFile 0o600] $ \putInPlace ->
+    putInPlace >> check >> removeFile logFile
+  where
+    elsewhere = dir </> "elsewhere"
+    logFile = dir </> "access.log"
 
 -- | What the Squid of the proxy's image wrote to its access log for two
 -- fetches that it let through, a CONNECT to a host that is not approved, one
