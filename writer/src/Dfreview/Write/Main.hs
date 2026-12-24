@@ -210,6 +210,7 @@ publishFinal gh config bot start dir digests record = do
       case ccToWrite of
         Nothing -> pure ()
         Just cc -> checkOrFail "the cc comment" (checkCc (finalAllowTags final) cc)
+      mapM_ (ensureReaction start) (finalReaction final)
       target <- resolveBotComment gh bot (finalIssue final) (commentWriteId (finalComment final))
       stillOurs (finalIssue final) start target
       answer <- tryComment gh (finalIssue final) (finalComment final){commentWriteId = commentId <$> target} reviewWrite
@@ -225,9 +226,7 @@ publishFinal gh config bot start dir digests record = do
       mapM_ record ccWrites
       reactionWrites <- case finalReaction final of
         Nothing -> pure []
-        Just reaction -> do
-          ensureReaction start reaction
-          addReaction gh (finalIssue final) reaction "the comment that started the run"
+        Just reaction -> addReaction gh (finalIssue final) reaction "the comment that started the run"
       mapM_ record reactionWrites
       boardText <- writeBoard gh config final
       when (isLeft ccAnswer) $ fail (T.unpack (T.intercalate "; " (ccWrites <> [boardText])))

@@ -100,6 +100,7 @@ spec = do
       published gh start (Just final{finalComment = (finalComment final){commentWriteId = Just 101}}) `shouldWriteNothing` "final.json names another bot comment than start.json"
       published gh start (Just final{finalComment = mentioning}) `shouldWriteNothing` "final.json: the comment mentions @grantee-one"
       published gh start (Just final{finalAllowTags = ["grantee-one"]}) `shouldWriteNothing` "the cc comment tags reviewer-one, which the verify job did not allow"
+      published gh start (Just final{finalReaction = Just (Reaction 101 "rocket")}) `shouldWriteNothing` "comment 101 is not the comment that started the run"
       published gh start{startOnFailure = Just mentioning} Nothing `shouldWriteNothing` "start.json's onFailure: the comment mentions @grantee-one"
       requests calls `shouldReturn` []
 
