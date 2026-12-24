@@ -31,12 +31,13 @@ verifyUrlText sources facts input url quote
       answer <- sourcePage sources url
       case answer of
         Left why -> pure (Left ("the page could not be read: " <> why))
-        Right (answered, page) -> pure $ case quoteSpan quote page of
-          Nothing -> Left ("the quote is not on the page " <> url)
-          Just span' ->
-            let trust = pageTrust facts url answered
-                standing = if trust == Independent then Observed else Stated
-             in Right
+        Right (answered, page) -> case quoteSpan quote page of
+          Nothing -> pure (Left ("the quote is not on the page " <> url))
+          Just span' -> do
+            trust <- pageTrust sources facts url answered
+            let standing = if trust == Independent then Observed else Stated
+            pure
+              ( Right
                   ( verified
                       input
                       trust
@@ -45,6 +46,7 @@ verifyUrlText sources facts input url quote
                       (quoteText span')
                       [url]
                   )
+              )
 
 -- | Lines of a delivery comment, or of a later comment by the grantee. The
 -- summary names the comment as a reader knows it: the delivery report, one
