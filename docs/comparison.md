@@ -217,7 +217,7 @@ The last two rows are the most important difference. The prototype is large and 
 
 - **Prototype** (`stats.ts` 1,604): mark parsing, Milestone 3 counting, cost tables, a calibration export, a renderer.
 - **Haskell** (`Marks` 234, `Marks.Issue` 141, `MonthlyTotals` 113): mark parsing, counting with the exclusions the proposal sets, and acknowledgement by reaction. `dfreview marks` prints the counts and lists each mark with who made it and the line it names; with `--jsonl` it prints the marks in the prototype's `marks.jsonl` format. `dfreview costs` holds each month to its limits, for the re-scope rule (P: "Builds or monthly runs above the limits … trigger a re-scope").
-- **Worth having, missing:** the fields of the `marks.jsonl` export that this version has no value for, and the prototype's check that the model's prices are still the ones its cost limit was set at. A change of price triggers a re-scope too (P: "So does a change in the model provider's price or terms").
+- **Worth having, missing:** the fields of the `marks.jsonl` export that this version has no value for, and the prototype's check that the model's prices are still the ones its cost limit was set at. A change of price triggers a re-scope too (P: "So does a change in the model provider's price or terms"), so a person compares the prices each month (`docs/deploy.md`).
 
 **Quality.** Small and clear. **Reviewability: Haskell better.**
 

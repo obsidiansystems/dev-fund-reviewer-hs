@@ -110,3 +110,5 @@ dfreview costs manifests --month 2026-11
 The options `-b main -e workflow_dispatch` take only the runs dispatched on `main`, since the run of a pull request could upload any manifest. A run that its start refused has no manifest, and `gh` reports an error for it. It reports the same for a review whose `manifest` job failed, and the totals lack that review. GitHub deletes a manifest after 90 days, so keep the `manifests` folder.
 
 `dfreview costs` prints the month's reviews, builds and model spend, each beside its limit, and then the same three by how the reviews ended. Measurement runs have a line of their own and are in no total. A manifest that cannot be read is named with the reason, and the totals lack it. Without `--month`, every month is printed.
+
+A change in the model provider's price or terms triggers a re-scope too. On the same day, compare the provider's pricing page with `config/prices.json`, which names the page and the day it was last read.
