@@ -93,4 +93,6 @@ Before any run on it, two containers of the run image run on the run network und
 
 A run on LocalNet then gets a read-only folder at `/dfr/localnet` with `localnet.env` (the endpoints, the party ids and the tokens) and `forwarders.sh`. Its command starts the forwarders and exports the variables first. gVisor keeps loopback inside each sandbox, so `localhost:3901` reaches LocalNet only because a forwarder in the run's own container listens there.
 
+LocalNet has no identity provider. `forwarders.sh` also answers on port 3980 as a token endpoint: a client that fetches its token with client credentials gets the token of LocalNet's admin user, whatever id and secret it sends. `localnet.env` names the address, an id, a secret and the audience (`LOCALNET_TOKEN_URL` and the variables beside it), so that a requested run can give them to the names the project's tests read. A step that needs a login in a browser, or a token signed by a key the project checks itself, still lacks what it needs.
+
 Sessions with LocalNet 0.9.3 have run on a test machine as this section describes. The pure parts have unit tests: the pins, the reading of what `probe.sh` and `provision.sh` print, and every Docker command line. The LocalNet commands of `dfreview-host` still need a first run on a test machine. See `TODO.md` in the repository root.
