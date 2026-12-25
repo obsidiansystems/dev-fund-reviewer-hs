@@ -10,6 +10,7 @@ module Dfreview.Checks.Paths
   , isCodePath
   , containerFile
   , testPath
+  , examplePath
   , mayBeServed
   ) where
 
@@ -176,11 +177,12 @@ readmeNames :: [Text]
 readmeNames = ["readme", "readme.md", "readme.markdown", "readme.txt", "readme.rst"]
 
 -- | A file of a delivered repository that may read a setting. READMEs and
--- other documents, changelogs, @.env@ files, and examples, samples and
--- templates such as @env.sample@ only tell a reader about the setting or
--- give it a value, and the folders of dependencies and build output hold
--- no code of the delivery's own, so a name found there alone is not read
--- by the code.
+-- other documents, changelogs, @.env@ files, and samples and templates
+-- such as @env.sample@ only tell a reader about the setting or give it a
+-- value, and so does what a folder of examples holds beside its programs
+-- ('programFile'), which a reader runs. The folders of dependencies and
+-- build output hold no code of the delivery's own, so a name found there
+-- alone is not read by the code.
 isCodePath :: FilePath -> Bool
 isCodePath path =
   let parts = map T.toLower (T.splitOn "/" (T.pack path))
@@ -191,6 +193,7 @@ isCodePath path =
         && not ("changelog" `T.isPrefixOf` base || ".env" `T.isPrefixOf` base || ".env" `T.isSuffixOf` base)
         && not (any (`elem` sampleWords) (drop 1 (T.splitOn "." base)))
         && all (`notElem` noCodeFolders) parts
+        && (matches programFile base || not (matches examplePath (T.pack path)))
 
 -- | How the name of a document ends.
 documentEndings :: [Text]
@@ -202,9 +205,17 @@ sampleWords :: [Text]
 sampleWords = ["example", "sample", "template", "tmpl", "tpl", "dist"]
 
 -- | The folders that hold no code of the delivery's own: documentation,
--- examples, and those a search of the delivered code skips.
+-- and those a search of the delivered code skips.
 noCodeFolders :: [Text]
-noCodeFolders = ["docs", "doc", "example", "examples"] <> map T.pack skipFolders
+noCodeFolders = ["docs", "doc"] <> map T.pack skipFolders
+
+-- | The name of a program's source file.
+programFile :: Regex
+programFile = regexI "\\.(rs|go|py|[cm]?[jt]sx?|java|kt|scala|cs|hs|sh)$"
+
+-- | The path of a file in a folder of examples.
+examplePath :: Regex
+examplePath = regexI "(^|/)examples?/"
 
 -- | The path of a compose file or a Dockerfile, which sets a setting or
 -- passes it on rather than reads it.

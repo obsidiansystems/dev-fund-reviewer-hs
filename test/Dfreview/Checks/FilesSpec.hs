@@ -4,7 +4,7 @@ module Dfreview.Checks.FilesSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Dfreview.Checks.Files (licenseChecks, notAsked, pathChecks, servedAnswer, servedAt, servedChecks, servedDocuments)
-import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, isCodePath, isReadme, licenseFile, pathInFiles, testPath)
+import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, licenseFile, pathInFiles, testPath)
 import Dfreview.Http (Response (..))
 import Dfreview.Regex (matches)
 import Dfreview.Types.Check (Check (..), Status (..))
@@ -58,10 +58,15 @@ spec = do
       licenseFile ["vendor/dep/LICENSE"] `shouldBe` Nothing
     it "finds a licence spelled with a c" $
       licenseFile ["LICENCE.md"] `shouldBe` Just "LICENCE.md"
-  describe "isCodePath" $
-    it "leaves out a changelog, a README or another document, a .env file, a sample, and what lies in a folder of documentation, examples or dependencies, where a setting is only named" $
-      filter isCodePath ["src/config.rs", "CHANGELOG", "packages/cli/README", "CONTRIBUTING.md", ".env.local", "config/prod.env", "env.sample", "config.example.json", "docs/setup.sh", "Examples/live.ts", "node_modules/pkg/index.js"]
+  describe "isCodePath" $ do
+    it "leaves out a changelog, a README or another document, a .env file, a sample, and what lies in a folder of documentation or dependencies, where a setting is only named" $
+      filter isCodePath ["src/config.rs", "CHANGELOG", "packages/cli/README", "CONTRIBUTING.md", ".env.local", "config/prod.env", "env.sample", "config.example.json", "docs/setup.sh", "node_modules/pkg/index.js"]
         `shouldBe` ["src/config.rs"]
+    it "takes of a folder of examples only the programs, which a reader sets the settings to run" $ do
+      filter isCodePath ["crates/token/examples/transfer.rs", "Examples/live.ts", "example/run.sh", "examples/config.yaml", "examples/pay/.env.local", "examples/README.md", "docs/examples/live.ts"]
+        `shouldBe` ["crates/token/examples/transfer.rs", "Examples/live.ts", "example/run.sh"]
+      let programs = ["pay.go", "pay.py", "pay.js", "pay.mjs", "pay.cts", "pay.jsx", "pay.tsx", "Pay.java", "Pay.kt", "Pay.scala", "Pay.cs", "Pay.hs"]
+      filter (isCodePath . ("examples/" <>)) (programs <> ["pay.json", "pay.toml", "pay.css"]) `shouldBe` programs
   describe "containerFile" $
     it "takes a compose file and a Dockerfile, bare or with a suffix, which set a setting or pass it on, and not the code that reads it, even in a file or folder named compose or docker" $
       map (matches containerFile) ["docker/docker-compose.yml", "docker-compose.prod.yml", "compose.yaml", "Dockerfile", "docker/Dockerfile.dashboard", "app.Dockerfile", "packages/dashboard/src/config.ts", "scripts/start-localnet.sh", "src/compose.js", "src/docker/run.ts"]
@@ -70,6 +75,10 @@ spec = do
     it "takes a file in a tests folder and one named as a test, and not one with only a part of the word in its path" $
       map (matches testPath) ["crates/ledger/tests/live.rs", "integration_tests/live.rs", "src/__tests__/setup.ts", "src/env.test.ts", "src/env.spec.ts", "ledger_test.go", "test_ledger.py", "src/attest_ledger.py", "src/latest/env.ts"]
         `shouldBe` [True, True, True, True, True, True, True, False, False]
+  describe "examplePath" $
+    it "takes a file in a folder named example or examples at any depth, whatever its case, and not one where a folder or the file only holds the word in its name" $
+      map (matches examplePath) ["examples/pay.ts", "crates/token/example/pay.rs", "Examples/live.ts", "src/counterexamples/pay.ts", "src/examples.ts"]
+        `shouldBe` [True, True, True, False, False]
   describe "isReadme" $
     it "takes the README at the root under any case, and none in a folder or in another language" $
       map isReadme ["README.md", "Readme.rst", "readme", "docs/README.md", "README.zh-CN.md"]

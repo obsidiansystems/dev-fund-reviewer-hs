@@ -14,7 +14,7 @@ import Dfreview.Config.Rules (Rule (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone (ReportComment (..), Target (..))
 import System.Directory (createDirectoryIfMissing)
-import System.FilePath ((</>))
+import System.FilePath (takeDirectory, (</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
@@ -50,6 +50,15 @@ spec = do
         `shouldReturn` [ (Fail, "CANTON_TEST_PARTY is needed by 1 test of pay.test.ts (pays), and neither the README nor the delivery report names it. Without it the test skips or stops early, so a reader who follows those docs does not run it.")
                        , (Pass, "The delivery report's settings are read by the code: LEDGER_URL in config.ts of acme/cli.")
                        ]
+    it "counts a folder of examples for the settings its programs read, not for what its tests skip without or for a longer name in place of an unread setting" $ do
+      checksOf [(sdk, [("README.md", "Set `PAY_AMOUNT`.\n"), ("examples/pay.ts", "const amount = process.env.PAY_AMOUNT;\n"), ("examples/pay.test.ts", snd payTest)])] "PAY_AMOUNT"
+        `shouldReturn` [ (Pass, "The README's settings are read by the code: PAY_AMOUNT in examples/pay.ts.")
+                       , (Pass, "The delivery report's settings are read by the code: PAY_AMOUNT in examples/pay.ts of acme/sdk.")
+                       ]
+      checksOf [(sdk, [("README.md", "Set `TEST_PARTY`.\n"), ("examples/pay.ts", "const party = process.env.PAY_TEST_PARTY;\n"), payTest])] "CANTON_TEST_PARTY"
+        `shouldReturn` [ (Fail, "README.md line 1 tells users to set TEST_PARTY, which the delivered code reads with the prefix CANTON_ that the README leaves out.")
+                       , (Pass, "The delivery report's settings are read by the code: CANTON_TEST_PARTY in pay.test.ts of acme/sdk.")
+                       ]
     it "leaves out a name the report sets for a toolchain" $
       checksOf [(sdk, [configFile])] "CARGO_TARGET_DIR" `shouldReturn` []
   describe "settingNames" settingNamesSpec
@@ -69,6 +78,15 @@ spec = do
     it "names a source file that holds a name before a workflow that holds it in a comment" $
       firstReads sdkFiles ["CANTON_TEST_ENDPOINT"]
         `shouldBe` [("CANTON_TEST_ENDPOINT", Just "crates/canton-admin/tests/live.rs")]
+
+    it "names a test that reads a name before a program in a folder of examples that reads it too, and such a program before a compose file that sets the name" $ do
+      let payFiles =
+            [ ("docker-compose.yml", "      PAY_AMOUNT: 5\n")
+            , ("examples/pay.ts", "const url = process.env.LEDGER_URL;\nconst amount = process.env.PAY_AMOUNT;\n")
+            , ("test/live.test.ts", "const url = process.env.LEDGER_URL;\n")
+            ]
+      firstReads payFiles ["LEDGER_URL", "PAY_AMOUNT"]
+        `shouldBe` [("LEDGER_URL", Just "test/live.test.ts"), ("PAY_AMOUNT", Just "examples/pay.ts")]
 
     it "names a test that reads a name before a compose file that sets it" $
       firstReads [("docker-compose.yml", "      LEDGER_URL: http://ledger:5011\n"), ("test/live.test.ts", "const url = process.env.LEDGER_URL;\n")] ["LEDGER_URL"]
@@ -168,9 +186,9 @@ checksWith readmeWords = checksOf [(sdk, [("README.md", readmeWords), configFile
 checksOf :: [(Target, [(FilePath, Text)])] -> Text -> IO [(Status, Text)]
 checksOf delivered asked = withSystemTempDirectory "dfreview-names" $ \dir -> do
   let folderOf target = dir </> T.unpack (targetRepo target)
-  forM_ delivered $ \(target, files) -> do
-    createDirectoryIfMissing True (folderOf target)
-    forM_ files $ \(path, text) -> TIO.writeFile (folderOf target </> path) text
+  forM_ [(folderOf target </> path, text) | (target, files) <- delivered, (path, text) <- files] $ \(file, text) -> do
+    createDirectoryIfMissing True (takeDirectory file)
+    TIO.writeFile file text
   map outcome <$> (nameChecks =<< inputOnDisk [reportBody (comment asked)] [(target, folderOf target) | (target, _) <- delivered])
 
 -- | A comment of the delivery report that gives this setting a value.
