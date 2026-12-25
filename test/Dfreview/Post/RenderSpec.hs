@@ -363,11 +363,11 @@ spec = do
       withEvidence [item] [statement]
         `shouldSatisfy` T.isInfixOf "A2, \"Errors are explained.\": the report gives only a statement for it, with nothing a reviewer can open."
 
-    it "lists the missing items that do not stop the review in a fold of their own" $ do
+    it "lists the missing items that do not stop the review in a fold of their own, each with what to add" $ do
       let versions = CheckedItem{checkedId = "EC-02", checkedTitle = "Required and supported versions", checkedState = Missing, checkedBlocks = False, checkedWhy = Just "The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version.", checkedAsk = "State the Daml SDK, Canton and toolchain versions"}
           comment = withEvidence [versions] []
       comment `shouldSatisfy` T.isInfixOf "Reviewers have also asked for these on this kind of milestone (1). They do not stop the review."
-      comment `shouldSatisfy` T.isInfixOf "**Required and supported versions.** The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version."
+      comment `shouldSatisfy` T.isInfixOf "**Required and supported versions.** The report and the README state no Daml SDK, Canton, Daml-LF or toolchain version. State the Daml SDK, Canton and toolchain versions."
 
     it "cuts why an item is missing at 400 characters, in the fold too" $ do
       let long blocks = CheckedItem{checkedId = "EC-07", checkedTitle = "Docs agree with the delivery", checkedState = Missing, checkedBlocks = blocks, checkedWhy = Just (T.replicate 401 "a"), checkedAsk = "Make the names match"}

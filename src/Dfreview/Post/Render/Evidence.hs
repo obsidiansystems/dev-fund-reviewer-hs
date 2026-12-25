@@ -17,7 +17,7 @@ import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (code, plural)
 import Dfreview.Trigger.Status (reviewerOrChampion, unlinkedLine)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), missingItems, noReportFound)
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), alsoAskedItems, missingItems, noReportFound)
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 import Dfreview.Types.Run (Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.Writes (StartArtifact (..))
@@ -118,11 +118,11 @@ cantVerifyLines issue completeness
     held = [item | item <- completenessItems completeness, checkedState item == CantVerify]
 
 -- | The missing items that do not stop the review, in a fold: each with
--- its title and why it is missing.
+-- its title, why it is missing, and the ask.
 alsoAsked :: Int -> Completeness -> [Text]
-alsoAsked issue completeness = folded (counted alsoAskedTitle others <> ". They do not stop the review.") (map (itemLine issue) others)
+alsoAsked issue completeness = folded (counted alsoAskedTitle others <> ". They do not stop the review.") (map (missingLine issue) others)
   where
-    others = [item | item <- completenessItems completeness, checkedState item == Missing, not (checkedBlocks item)]
+    others = alsoAskedItems completeness
 
 -- | The title of the fold of missing items that do not stop the review,
 -- before its count. The grader's sheet shows it before such an item's
