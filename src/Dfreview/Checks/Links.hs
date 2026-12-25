@@ -35,7 +35,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.Checks.Delivered (branchAt, noSuchRef, pushesTo)
-import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Input (CheckInput (..), packageHistory)
 import Dfreview.Checks.Paths (exactPathInFiles, isReadme)
 import Dfreview.Checks.Trace (ciRunPath)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, isHash, linkRepo, needsRefNames, normaliseUrl, pathParts, sameRepo, sectionOf, splitRef)
@@ -46,7 +46,6 @@ import Dfreview.GitHub (Comment (..), GhError (..), GitHub, Issue (..), Pull (..
 import Dfreview.Http (Response (..), escapedPart, httpGet)
 import Dfreview.Markdown (Link (..), hasSection, lineOfLink, links, markdownPath, ownText)
 import Dfreview.Regex (Regex, matches, regexI)
-import Dfreview.Registry (versionHistory)
 import Dfreview.Text (day, plural, wasWere)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
 import Dfreview.Types.Claim (Ecosystem (..))
@@ -420,7 +419,7 @@ notShown input link = finding input link Unverified "GitHub does not show this r
 
 registryCheck :: CheckInput -> Link -> Text -> Ecosystem -> Text -> IO [Check]
 registryCheck input link registry ecosystem name = do
-  answer <- versionHistory (inputHttp input) ecosystem name
+  answer <- packageHistory input ecosystem name
   pure $ case answer of
     Left why -> [unread input link ("the " <> registry <> " could not be read: " <> why)]
     Right [] ->

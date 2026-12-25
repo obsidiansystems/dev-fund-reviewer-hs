@@ -1,6 +1,6 @@
 -- | The logs of the test runs that a run folder keeps: those it holds with
--- the sha256 the host signed. Which pages a review with a cutoff reads,
--- which Scan a setting names, and which paths the bot may ask it for.
+-- the sha256 the host signed. What a review with a cutoff reads, which Scan
+-- a setting names, and which paths the bot may ask it for.
 module Dfreview.Verify.SourcesSpec (spec) where
 
 import Data.ByteString (ByteString)
@@ -10,9 +10,11 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Environment (withVariable)
 import Dfreview.Json (sha256Hex)
+import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Status (..))
+import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..))
-import Dfreview.Verify.Sources (Sources (..), configuredScan, isScanPath, keptLogs, sourcesAsOf)
+import Dfreview.Verify.Sources (Release (..), Sources (..), configuredScan, isScanPath, keptLogs, sourcesAsOf)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -73,16 +75,30 @@ spec = do
         keptLogs dir [(run "a1" ""){recordLog = Just LogFile{logName = "../final.json", logBytes = BS.length logged, logSha256 = sha256Hex logged}}]
           `shouldReturn` []
 
-  describe "sourcesAsOf" $
+  describe "sourcesAsOf" $ do
+    let on dayOfMonth = UTCTime (fromGregorian 2026 1 dayOfMonth) 0
+        cutoff = Just (on 6)
     it "reads no issue, pull request or discussion of the Fund under a cutoff, and every other page as without one" $ do
       let pages asOf = traverse (sourcePage (sourcesAsOf asOf sources))
-          cutoff = Just (UTCTime (fromGregorian 2026 1 6) 0)
           threads = map ("https://github.com/canton-foundation/canton-dev-fund/" <>) ["issues/42", "pull/7", "discussions/9"]
           other = "https://github.com/acme/sdk/issues/42"
       pages cutoff threads
         `shouldReturn` replicate 3 (Left "it is a page of the Fund's repository, which shows what was written after the cutoff")
       pages cutoff [other] `shouldReturn` [Left "not read"]
       pages Nothing (other : threads) `shouldReturn` replicate 4 (Left "not read")
+    it "leaves out a package version published after the cutoff, and reads every version without a cutoff" $ do
+      let early = Published "1.0.0" (on 5)
+          late = Published "1.1.0" (on 7)
+          versions asOf = sourceVersions (sourcesAsOf asOf sources{sourceVersions = \_ _ -> pure (Right [early, late])}) Npm "@acme/sdk"
+      versions cutoff `shouldReturn` Right [early]
+      versions Nothing `shouldReturn` Right [early, late]
+    it "leaves out a release published after the cutoff but keeps its tag, which has no time, and reads every release without a cutoff" $ do
+      let early = Release{releaseTag = "v1.0.0", releaseAt = Just (on 5), releaseIsRelease = True}
+          late = early{releaseTag = "v1.1.0", releaseAt = Just (on 7)}
+          tag = Release{releaseTag = "v1.1.0", releaseAt = Nothing, releaseIsRelease = False}
+          releases asOf = sourceReleases (sourcesAsOf asOf sources{sourceReleases = \_ -> pure (Right [early, late, tag])}) "acme/sdk"
+      releases cutoff `shouldReturn` Right [early, tag]
+      releases Nothing `shouldReturn` Right [early, late, tag]
 
   describe "configuredScan" $
     it "takes an empty or blank setting, or a slash alone, for no Scan, and an address without the blanks around it and its closing slash" $

@@ -1,14 +1,18 @@
 -- | What every code check is given, and what several of them read from it.
-module Dfreview.Checks.Input (CheckInput (..), reportText, deliveredTrees, unreadRepos, allTreesRead, markGuess, fileUrl) where
+module Dfreview.Checks.Input (CheckInput (..), reportText, packageHistory, deliveredTrees, unreadRepos, allTreesRead, markGuess, fileUrl) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time (UTCTime)
+import Dfreview.AsOf (itemsAt)
 import Dfreview.Checks.Report (ownWords)
 import Dfreview.Config.Limits (ReadLimits)
 import Dfreview.Config.Rules (Rules)
 import Dfreview.GitHub (GitHub)
 import Dfreview.Http (Http)
+import Dfreview.Registry (Published (..), versionHistory)
 import Dfreview.Types.Check (Check (..))
+import Dfreview.Types.Claim (Ecosystem)
 import Dfreview.Types.Milestone (Context (..), Target (..))
 import Dfreview.Verify.Claims.Common (blobUrl)
 import Dfreview.Workspace (Workspace, workspaceFiles)
@@ -27,11 +31,20 @@ data CheckInput = CheckInput
   -- ^ The delivered repositories whose delivered commit is not known: a
   -- cited tag or commit could not be looked up, or no branch head before
   -- the report could be read. None of their code was read.
+  , inputAsOf :: Maybe UTCTime
+  -- ^ For a measurement of a past milestone: no package version published
+  -- after this time is read.
   }
 
 -- | The delivery report as the checks read it: the comments' own text.
 reportText :: Context -> Text
 reportText = ownWords . contextDelivery
+
+-- | The versions of a package on its registry, as 'versionHistory' gives
+-- them, up to the review's cutoff if it has one.
+packageHistory :: CheckInput -> Ecosystem -> Text -> IO (Either Text [Published])
+packageHistory input ecosystem name =
+  fmap (itemsAt (inputAsOf input) (Just . publishedAt)) <$> versionHistory (inputHttp input) ecosystem name
 
 -- | The delivered repositories, each with its files, or 'Nothing' when
 -- its code could not be read.

@@ -30,13 +30,14 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime)
+import Dfreview.AsOf (itemsAt)
 import Dfreview.Config (ThirdParties)
 import Dfreview.GitHub (GhError (..), GitHub, describeError, ghGet, ghGetAll, logUnread)
 import Dfreview.Http (Http, Response (..), httpGet)
 import Dfreview.Json (sha256Hex)
 import Dfreview.Page (pageText)
 import Dfreview.Regex (Regex, matches, regex, regexI)
-import Dfreview.Registry (Published, versionHistory)
+import Dfreview.Registry (Published (..), versionHistory)
 import Dfreview.Types.Check (Check)
 import Dfreview.Types.Claim (Ecosystem)
 import Dfreview.Types.Milestone (Context, contextTargets)
@@ -112,8 +113,15 @@ liveSources gh http runFolder facts = do
 
 -- | The sources of a review with this cutoff, if it has one. Under a
 -- cutoff no thread of the Fund's is read: its page shows what came later.
+-- Neither is a package version or a release that was published after it. A
+-- tag stays, as GitHub's list of tags gives no time.
 sourcesAsOf :: Maybe UTCTime -> Sources -> Sources
-sourcesAsOf cutoff sources = sources{sourcePage = page}
+sourcesAsOf cutoff sources =
+  sources
+    { sourcePage = page
+    , sourceVersions = \ecosystem name -> fmap (itemsAt cutoff (Just . publishedAt)) <$> sourceVersions sources ecosystem name
+    , sourceReleases = fmap (fmap (itemsAt cutoff releaseAt)) . sourceReleases sources
+    }
   where
     page url
       | isJust cutoff && matches fundThread url = pure (Left "it is a page of the Fund's repository, which shows what was written after the cutoff")

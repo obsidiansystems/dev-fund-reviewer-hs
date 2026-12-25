@@ -59,6 +59,9 @@ spec = do
     it "says when no release of the promised version was published, with the latest version on the day of the report and today" $
       checkDetail (verdict [] (npm "@acme/sdk" "2.0") (Right [Published "1.4.0" (onDay 2026 7 20), Published "1.5.0" (onDay 2026 8 19)]))
         `shouldBe` "The milestone promises npm @acme/sdk 2.0, but no such version has been published; on the delivery date the latest was 1.4.0, and today it is 1.5.0."
+    it "gives the latest version once when none came after the day of the report" $
+      checkDetail (verdict [] (npm "@acme/sdk" "2.0") (Right [Published "1.4.0" (onDay 2026 7 20)]))
+        `shouldBe` "The milestone promises npm @acme/sdk 2.0, but no such version has been published; on the delivery date the latest was 1.4.0."
     it "says that npm had no version of the package by the day of the report, for a release one day late and for one never published" $
       map checkDetail [verdict [] (npm "@acme/sdk" "1.0") (Right [Published "1.0.0" (onDay 2026 8 1)]), verdict [] (npm "@acme/sdk" "2.0") (Right [Published "1.0.0" (onDay 2026 8 19)])]
         `shouldBe` ["The milestone promises npm @acme/sdk 1.0; 1.0.0 was published 1 day after the delivery report, when npm had no version of it.", "The milestone promises npm @acme/sdk 2.0, but no such version has been published; on the delivery date npm had no version of it, and today the latest is 1.0.0."]

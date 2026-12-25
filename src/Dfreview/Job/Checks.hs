@@ -75,6 +75,8 @@ data ChecksInput = ChecksInput
   , ciReportAt :: UTCTime
   , ciReportLinks :: [Text]
   , ciReportText :: Text
+  , ciAsOf :: Maybe UTCTime
+  -- ^ The cutoff, for a measurement of a past milestone.
   }
 
 -- | What the checks step returns: the assembled context (with resolved
@@ -114,6 +116,7 @@ collectChecks input = do
           , inputWorkspace = workspace
           , inputGrantees = ciGrantees input
           , inputUnresolved = unresolved
+          , inputAsOf = ciAsOf input
           }
   ioChecks <- readChecks checkInput
   let allChecks =
