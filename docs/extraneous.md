@@ -81,7 +81,7 @@ The same reasoning recurs, so it is stated once here:
 ## 10. The test host rebuilding and comparing every command
 
 - **What it did:** the jobs on GitHub sent the host a plan containing shell commands. The host planned the same runs again from the same inputs and ran a step only if its own command was identical (`host/rebuild.ts`, 293 lines, plus the plan's command fields).
-- **Why extraneous:** it defended against a design choice. In the Haskell bot the plan carries no commands: only delivered commits and runs named by template and arguments. The host builds every command itself, so there is nothing to compare, and the property holds by construction: "the test host is never sent a command".
+- **Why extraneous:** it defended against a design choice. In the Haskell bot the plan carries no commands: only delivered commits, claimed package versions and runs named by template and arguments. The host builds every command itself, so there is nothing to compare, and the property holds by construction: "the test host is never sent a command".
 - **What would change this:** nothing; this is strictly simpler and at least as strong.
 
 ## 11. The refused-variable table, the hand-built certificate and the YAML-subset checker

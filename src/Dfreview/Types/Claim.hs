@@ -4,6 +4,7 @@
 module Dfreview.Types.Claim
   ( Ecosystem (..)
   , ecosystemName
+  , PackageVersion (..)
   , SpecDoc (..)
   , Reason (..)
   , reasonCode
@@ -40,6 +41,18 @@ ecosystemName = \case
   Npm -> "npm"
   Crates -> "crates.io"
   Pypi -> "PyPI"
+
+-- | One version of a package on its registry, as the report claims it or
+-- the milestone promises it.
+data PackageVersion = PackageVersion
+  { packageEcosystem :: Ecosystem
+  , packageName :: Text
+  , packageVersion :: Text
+  }
+  deriving stock (Eq, Ord, Show, Generic)
+
+instance ToJSON PackageVersion where toJSON = genericToJSON (recordOptions "package")
+instance FromJSON PackageVersion where parseJSON = genericParseJSON (recordOptions "package")
 
 -- | The two texts that say what the milestone promised.
 data SpecDoc = IssueBody | ProposalText

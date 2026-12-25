@@ -148,6 +148,7 @@ library
     Dfreview.Host.Admin.EnvFile
     Dfreview.Host.Admin.Images
     Dfreview.Host.Admin.Iptables
+    Dfreview.Host.Admin.LocalnetOpen
     Dfreview.Host.Admin.LocalnetPull
     Dfreview.Host.Admin.Reap
     Dfreview.Host.Admin.Setup
@@ -236,6 +237,7 @@ library
     Dfreview.Sandbox.Plan.Go
     Dfreview.Sandbox.Plan.Jvm
     Dfreview.Sandbox.Plan.Node
+    Dfreview.Sandbox.Plan.Packages
     Dfreview.Sandbox.Plan.Python
     Dfreview.Sandbox.Plan.Rust
     Dfreview.Sandbox.Project
@@ -414,6 +416,7 @@ test-suite spec
     Dfreview.Job.ManifestSpec
     Dfreview.Job.RequirementsCollectionSpec
     Dfreview.Job.RouteSpec
+    Dfreview.Job.SandboxSpec
     Dfreview.Job.StartSpec
     Dfreview.JsonSpec
     Dfreview.KindSpec
@@ -451,6 +454,7 @@ test-suite spec
     Dfreview.Sandbox.Session.RunSpec
     Dfreview.Sandbox.Session.UsageSpec
     Dfreview.Sandbox.SessionSpec
+    Dfreview.Sandbox.ShellSpec
     Dfreview.Sandbox.SigningSpec
     Dfreview.Sandbox.TemplatesSpec
     Dfreview.Spec.CriteriaSpec
@@ -477,6 +481,7 @@ test-suite spec
     Dfreview.Types.EvidenceSpec
     Dfreview.Types.FindingsSpec
     Dfreview.Types.MilestoneSpec
+    Dfreview.Types.SandboxSpec
     Dfreview.Types.TestMilestone
     Dfreview.Verify.Claims.CommonSpec
     Dfreview.Verify.ClaimsSpec

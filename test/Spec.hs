@@ -77,6 +77,7 @@ import Dfreview.Job.ChecksSpec qualified
 import Dfreview.Job.ManifestSpec qualified
 import Dfreview.Job.RequirementsCollectionSpec qualified
 import Dfreview.Job.RouteSpec qualified
+import Dfreview.Job.SandboxSpec qualified
 import Dfreview.Job.StartSpec qualified
 import Dfreview.JsonSpec qualified
 import Dfreview.KindSpec qualified
@@ -114,6 +115,7 @@ import Dfreview.Sandbox.ProxySpec qualified
 import Dfreview.Sandbox.Session.RunSpec qualified
 import Dfreview.Sandbox.Session.UsageSpec qualified
 import Dfreview.Sandbox.SessionSpec qualified
+import Dfreview.Sandbox.ShellSpec qualified
 import Dfreview.Sandbox.SigningSpec qualified
 import Dfreview.Sandbox.TemplatesSpec qualified
 import Dfreview.Spec.CriteriaSpec qualified
@@ -138,6 +140,7 @@ import Dfreview.Types.ArtifactsSpec qualified
 import Dfreview.Types.EvidenceSpec qualified
 import Dfreview.Types.FindingsSpec qualified
 import Dfreview.Types.MilestoneSpec qualified
+import Dfreview.Types.SandboxSpec qualified
 import Dfreview.Verify.Claims.CommonSpec qualified
 import Dfreview.Verify.ClaimsSpec qualified
 import Dfreview.Verify.SourcesSpec qualified
@@ -227,6 +230,7 @@ main = hspec $ do
   Dfreview.Job.ManifestSpec.spec
   Dfreview.Job.RequirementsCollectionSpec.spec
   Dfreview.Job.RouteSpec.spec
+  Dfreview.Job.SandboxSpec.spec
   Dfreview.Job.StartSpec.spec
   Dfreview.JsonSpec.spec
   Dfreview.KindSpec.spec
@@ -264,6 +268,7 @@ main = hspec $ do
   Dfreview.Sandbox.Session.RunSpec.spec
   Dfreview.Sandbox.Session.UsageSpec.spec
   Dfreview.Sandbox.SessionSpec.spec
+  Dfreview.Sandbox.ShellSpec.spec
   Dfreview.Sandbox.SigningSpec.spec
   Dfreview.Sandbox.TemplatesSpec.spec
   Dfreview.Spec.CriteriaSpec.spec
@@ -288,6 +293,7 @@ main = hspec $ do
   Dfreview.Types.EvidenceSpec.spec
   Dfreview.Types.FindingsSpec.spec
   Dfreview.Types.MilestoneSpec.spec
+  Dfreview.Types.SandboxSpec.spec
   Dfreview.Verify.Claims.CommonSpec.spec
   Dfreview.Verify.ClaimsSpec.spec
   Dfreview.Verify.SourcesSpec.spec

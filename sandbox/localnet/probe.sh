@@ -4,16 +4,16 @@
 # splice and nginx. It runs inside the container, so it is a shell script and not part of
 # dfreview-host (sandbox/README.md).
 #
-# Usage: probe.sh <postgres address on LocalNet's own network> <the run subnet's .1> [<host address>]
-#   The host's address is printed as <host-public>, never as itself; "-" skips that check.
+# Usage: probe.sh <postgres address on LocalNet's own network> <the run subnet's .1> <host address>
+#   The host's address is printed as <host-public>, never as itself.
 # One line per check: ok|FAIL <check> expected=reach|blocked got=reach|blocked <what happened>.
 # A refused connection counts as reached: it is an answer from the address. Exits 1 on a FAIL.
 set -u
-PG=$1 GW=$2 HOST=${3:--}
+PG=$1 GW=$2 HOST=$3
 fails=0
 
 redact() { # stdin to stdout, with the host's address replaced
-  awk -v s="$HOST" '{ o = ""; while (s != "-" && (i = index($0, s)) > 0) { o = o substr($0, 1, i - 1) "<host-public>"; $0 = substr($0, i + length(s)) } print o $0 }'
+  awk -v s="$HOST" '{ o = ""; while ((i = index($0, s)) > 0) { o = o substr($0, 1, i - 1) "<host-public>"; $0 = substr($0, i + length(s)) } print o $0 }'
 }
 check() { # <name> <expect: reach|blocked> <command...>
   local name=$1 expect=$2 out got r
@@ -39,7 +39,7 @@ check scan-5012 reach http http://splice:5012/api/scan/readyz
 check nginx-scan.localhost reach http -H 'Host: scan.localhost' http://nginx:4000/api/scan/version
 check postgres-by-address blocked answers "$PG" 5432
 check gateway-ssh blocked answers "$GW" 22
-if [ "$HOST" != - ]; then check host-ssh blocked answers "$HOST" 22; fi
+check host-ssh blocked answers "$HOST" 22
 check internet-address blocked answers 1.1.1.1 443
 check internet-name blocked http https://github.com
 echo "probe done, failures=$fails"

@@ -4,11 +4,11 @@ module Dfreview.Checks.VersionsSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Checks.Versions (PackageVersion (..), claimVerdict, claimedPackages, linkedReleases, listedPackages, neverPublished, promisedPackages, promisedVerdict, unclaimedPromises)
+import Dfreview.Checks.Versions (claimVerdict, claimedPackages, linkedReleases, listedPackages, neverPublished, promisedPackages, promisedVerdict, unclaimedPromises)
 import Dfreview.Config.Rules (Rule (..))
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
-import Dfreview.Types.Claim (Ecosystem (..))
+import Dfreview.Types.Claim (Ecosystem (..), PackageVersion (..))
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 

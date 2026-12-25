@@ -16,6 +16,7 @@ module Dfreview.Sandbox.Names
     -- * Labels
   , Labels (..)
   , labelArgs
+  , unixSeconds
   , sessionLabel
   , deadlineLabel
   , roleLabel
@@ -57,7 +58,7 @@ import System.Environment (lookupEnv)
 
 -- | A short name for a session that Docker accepts in the name of a
 -- container or a network: @s@ and 12 hexadecimal characters, made from the
--- review's own id.
+-- session's id.
 sessionTag :: Text -> Text
 sessionTag sessionId = "s" <> T.take 12 (sha1Hex (TE.encodeUtf8 sessionId))
 
@@ -123,10 +124,14 @@ labelArgs labels role =
     [ ["--label", T.unpack (name <> "=" <> value)]
     | (name, value) <-
         [ (sessionLabel, labelsSession labels)
-        , (deadlineLabel, T.pack (show (floor (utcTimeToPOSIXSeconds (labelsDeadline labels)) :: Integer)))
+        , (deadlineLabel, unixSeconds (labelsDeadline labels))
         , (roleLabel, role)
         ]
     ]
+
+-- | A time in whole seconds since 1970, as a label or a name holds it.
+unixSeconds :: UTCTime -> Text
+unixSeconds time = T.pack (show (floor (utcTimeToPOSIXSeconds time) :: Integer))
 
 -- | The one network with a route to the internet. Only session proxies
 -- join it, and the firewall rules confine it.

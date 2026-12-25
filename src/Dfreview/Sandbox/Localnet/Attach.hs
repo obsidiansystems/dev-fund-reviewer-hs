@@ -35,7 +35,6 @@ module Dfreview.Sandbox.Localnet.Attach
 import Control.Exception (finally)
 import Control.Monad (forM_)
 import Data.Char (isDigit)
-import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.IO qualified as TIO
@@ -240,12 +239,17 @@ attachLocalnet commands end config = case runHosts (internalSubnet network) of
         setFileMode (binDir config </> script) 0o755
       setFileMode (binDir config) 0o755
 
+    -- The probe checks that the host cannot be reached at its own address,
+    -- so that address must be known too.
     runProbe hosts postgres = do
       route <- commandsOutput commands (cmd "ip" ["-4", "route", "get", "1.1.1.1"])
-      let gateway = maybe "-" (<> ".1") (T.stripSuffix ".0/24" (internalSubnet network))
-          hostAddress = fromMaybe "-" (route >>= routeSource)
-      helper hosts "probe" ["/dfr/bin/probe.sh", postgres, gateway, hostAddress] 120 `andThen` \(code, out) ->
-        pure (maybe (Right ()) Left (probeProblem code out))
+      -- a /24, since runHosts takes no other
+      let gateway = T.replace ".0/24" ".1" (internalSubnet network)
+      case route >>= routeSource of
+        Nothing -> pure (Left "the host's own address could not be read")
+        Just hostAddress ->
+          helper hosts "probe" ["/dfr/bin/probe.sh", postgres, gateway, hostAddress] 120 `andThen` \(code, out) ->
+            pure (maybe (Right ()) Left (probeProblem code out))
 
     runProvision hosts =
       helper hosts "provision" ["/dfr/bin/provision.sh"] 360 `andThen` \(code, out) ->

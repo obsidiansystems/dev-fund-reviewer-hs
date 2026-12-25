@@ -343,6 +343,12 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
       started calls `shouldBe` ["a1-fetch", "a1-test"]
       leftOver calls `shouldBe` []
 
+    it "runs nothing on a LocalNet when the host's own address cannot be read for the probe to check, and takes it down" $ \dir -> do
+      (records, calls) <- session dir [on ["ip", "-4", "route", "get"] (answer 2 "")] runs
+      unstarted records `shouldBe` withoutLocalnet "the host's own address could not be read"
+      started calls `shouldBe` ["a1-fetch", "a1-test"]
+      leftOver calls `shouldBe` []
+
     it "runs nothing on a LocalNet whose probe failed a check, and takes it down" $ \dir -> do
       (records, calls) <- session dir [container "-ln-probe" (answer 1 probeFailed)] runs
       unstarted records `shouldBe` withoutLocalnet "the probe from the run network failed: postgres-by-address expected=blocked got=reach tcp 10.232.129.6:5432 rc=0"

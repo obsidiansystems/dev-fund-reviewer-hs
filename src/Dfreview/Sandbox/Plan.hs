@@ -1,14 +1,16 @@
 -- | The plan of a review's runs.
 --
 -- Each run is two shell commands for two containers. Phase 1 clones the
--- delivered commit and downloads dependencies through the session's proxy.
--- Phase 2 builds and tests with no network. This module writes both
+-- delivered commit, or makes an empty project for the package versions the
+-- delivery report claims, and downloads dependencies through the session's
+-- proxy. Phase 2 builds and tests with no network. This module writes both
 -- commands, from three kinds of pieces:
 --
--- * the clone, which is the same for every run;
+-- * the clone, which is the same for every run of a repository;
 -- * a 'LangPlan' from the planner of the repository's language
---   ("Dfreview.Sandbox.Plan.Common"), which says what to download and how
---   to build and test;
+--   ("Dfreview.Sandbox.Plan.Common"), or of the registry
+--   ("Dfreview.Sandbox.Plan.Packages"), which says what to download and
+--   how to build and test;
 -- * for a run the model asked for, the command of its template
 --   ("Dfreview.Sandbox.Templates") in place of the project's own test.
 --
@@ -31,22 +33,23 @@ import Data.List (find)
 import Data.Maybe (isNothing, mapMaybe, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
 import Dfreview.Config.Limits (TestLimits (..))
-import Dfreview.Json (sha1Hex)
 import Dfreview.Sandbox.Localnet (Versions, versionToRun)
 import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, exports)
 import Dfreview.Sandbox.Plan.Daml (damlPlan)
 import Dfreview.Sandbox.Plan.Go (goPlan)
 import Dfreview.Sandbox.Plan.Jvm (gradlePlan, mavenPlan, sbtPlan)
 import Dfreview.Sandbox.Plan.Node (nodePlan)
+import Dfreview.Sandbox.Plan.Packages (packagePlans)
 import Dfreview.Sandbox.Plan.Python (pythonPlan)
 import Dfreview.Sandbox.Plan.Rust (rustPlan)
 import Dfreview.Sandbox.Project (ProjectFiles, filesOf, hasFile)
 import Dfreview.Sandbox.Shell (shellQuote, validRef, validRepo, validSha)
 import Dfreview.Sandbox.Templates (definesTarget, localnetExports, templateCommand)
+import Dfreview.Types.Claim (PackageVersion)
 import Dfreview.Types.Milestone (Target (..))
-import Dfreview.Types.Sandbox (PlannedRun (..), QueuedRun (..), Rerun (..), RunTemplate (..), queuedIdOf)
+import Dfreview.Types.Sandbox (Plan (planPackages, planTargets), PlannedRun (..), QueuedRun (..), Rerun (..), RunTemplate (..), ownIdOf, queuedIdOf, subjectOf)
+import Dfreview.Types.Sandbox qualified as Sandbox
 
 -- | Configuration files that a repository may contain and that tell a
 -- package manager where to download from, or make it run code of the
@@ -93,14 +96,19 @@ cloneCommand repo ref = chain (["exec 2>&1"] <> fetchRef <> [holdConfig])
         <> T.unwords heldFiles
         <> "; do if [ -e \"$f\" ]; then mkdir -p \"/w/held/$(dirname \"$f\")\" && mv \"$f\" \"/w/held/$f\"; fi; done"
 
--- | The whole command of phase 1: the clone, then the language's
--- toolchain and its downloads.
-fetchCommand :: Text -> LangPlan -> Text
-fetchCommand clone plan = chain ([clone] <> exports (langEnv plan) <> langFetch plan)
+-- | The start of phase 1 of a run that clones nothing: an empty
+-- @\/w\/src@. It leaves the shell there, as 'cloneCommand' does.
+emptyFolder :: Text
+emptyFolder = chain ["exec 2>&1", "mkdir -p /w/src", "cd /w/src"]
 
--- | The whole command of phase 2: go to the repository, put the held
--- configuration files back, set up the toolchain and what phase 1
--- downloaded, and run the given commands.
+-- | The whole command of phase 1: the clone or the empty folder, then the
+-- language's toolchain and its downloads.
+fetchCommand :: Text -> LangPlan -> Text
+fetchCommand start plan = chain ([start] <> exports (langEnv plan) <> langFetch plan)
+
+-- | The whole command of phase 2: go to the repository or the empty
+-- project, put the held configuration files back, set up the toolchain and
+-- what phase 1 downloaded, and run the given commands.
 testCommand :: LangPlan -> [Text] -> Text
 testCommand plan own =
   chain (["cd /w/src", "if [ -d /w/held ]; then cp -a /w/held/. /w/src/; fi"] <> exports (langEnv plan) <> langSetup plan <> own)
@@ -129,12 +137,10 @@ planRepo :: [Text] -> Target -> ProjectFiles -> [PlannedRun]
 planRepo imageSdks target files
   | not (cloneable target) = []
   | otherwise =
-      [ run{plannedId = "repo-" <> T.take 8 (sha1Hex (TE.encodeUtf8 (plannedRepo run)))}
+      [ run{plannedId = ownIdOf "repo" (plannedRepo run)}
       | (label, plan) <- ownPlans imageSdks target files
-      , let run = plannedRun target (subject <> label) plan (langCommand plan) (langTest plan)
+      , let run = plannedRun target (subjectOf target <> label) plan (langCommand plan) (langTest plan)
       ]
-  where
-    subject = targetRepo target <> " at " <> targetSha target
 
 cloneable :: Target -> Bool
 cloneable target = validRepo (targetRepo target) && validRef (targetSha target)
@@ -220,25 +226,50 @@ planQueued versions imageSdks target files queued
       variables <- localnetExports (queuedEnv queued)
       localnet <- if queuedLocalnet queued then Just <$> versionToRun files versions else Right Nothing
       pure
-        (plannedRun target (targetRepo target <> " at " <> targetSha target) plan command (variables <> [command]))
+        (plannedRun target (subjectOf target) plan command (variables <> [command]))
           { plannedId = queuedId queued
           , plannedLocalnet = localnet
           }
 
--- | All runs of a review, in order: each delivered repository's own runs,
--- up to their limit, then the runs the model asked for. A repository whose
--- build files could not be read gets no run. A run the model asked for that
--- is past its limit or cannot be planned is not started, and says why.
--- Each own run names the LocalNet version it may run once more on, or says
--- why there is none.
-planAll :: TestLimits -> Versions -> [Text] -> (Target -> Maybe ProjectFiles) -> [Target] -> [QueuedRun] -> [PlannedRun]
-planAll limits versions imageSdks filesAt targets queued =
-  take (testPlannedRuns limits) own <> zipWith queuedPlan [1 ..] queued
+-- | The runs that install the package versions the delivery report claims
+-- ('packagePlans'). Such a run names the registry and the versions in place
+-- of a repository, and has no commit.
+packageRuns :: [PackageVersion] -> [PlannedRun]
+packageRuns claimed =
+  [ PlannedRun
+      { plannedId = ownIdOf "package" subject
+      , plannedRepo = subject
+      , plannedSha = ""
+      , plannedCommand = langCommand plan
+      , plannedFetch = fetchCommand emptyFolder plan
+      , plannedTest = testCommand plan (langTest plan)
+      , plannedSources = langSources plan
+      , plannedLocalnet = Nothing
+      , plannedRerun = Just (NoRerun "it runs no tests")
+      , plannedSkip = Nothing
+      }
+  | (subject, plan) <- packagePlans claimed
+  ]
+
+-- | All runs of a review, in order: the first delivered repository's own
+-- runs, the runs that install the package versions the report claims, and
+-- the other repositories' own runs, up to their limit, then the runs the
+-- model asked for. The installs come second, so that a delivery of many
+-- repositories leaves room for them. A repository whose build files could
+-- not be read gets no run. A run the model asked for that is past its
+-- limit or cannot be planned is not started, and says why. Each own run
+-- names the LocalNet version it may run once more on, or says why there is
+-- none.
+planAll :: TestLimits -> Versions -> [Text] -> (Target -> Maybe ProjectFiles) -> Plan -> [PlannedRun]
+planAll limits versions imageSdks filesAt plan =
+  take (testPlannedRuns limits) (concatMap own first <> packageRuns (planPackages plan) <> concatMap own others)
+    <> zipWith queuedPlan [1 ..] (Sandbox.planQueued plan)
   where
-    own =
+    targets = planTargets plan
+    (first, others) = splitAt 1 targets
+    own target =
       [ run{plannedRerun = Just rerun}
-      | target <- targets
-      , files <- maybeToList (filesAt target)
+      | files <- maybeToList (filesAt target)
       , let rerun = either NoRerun RerunOn (versionToRun files versions)
       , run <- planRepo imageSdks target files
       ]
@@ -263,7 +294,8 @@ planAll limits versions imageSdks filesAt targets queued =
             }
 
 -- | How many of the delivery's own runs may run once more on LocalNet: the
--- places that their limit leaves after them. Of the runs that 'planAll'
--- planned, only they have a 'plannedRerun'.
+-- places that their limit leaves after them and the runs that install the
+-- claimed package versions. Of the runs that 'planAll' planned, only these
+-- have a 'plannedRerun'.
 rerunPlaces :: TestLimits -> [PlannedRun] -> Int
 rerunPlaces limits planned = testPlannedRuns limits - length (mapMaybe plannedRerun planned)
