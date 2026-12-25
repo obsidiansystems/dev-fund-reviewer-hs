@@ -2,6 +2,7 @@
 -- here and to the test suite of the cabal file.
 module Main (main) where
 
+import Dfreview.Agent.BudgetSpec qualified
 import Dfreview.Agent.LoopSpec qualified
 import Dfreview.Agent.ModelSpec qualified
 import Dfreview.Agent.PassesSpec qualified
@@ -82,6 +83,7 @@ import Dfreview.KindSpec qualified
 import Dfreview.MarkdownSpec qualified
 import Dfreview.Marks.IssueSpec qualified
 import Dfreview.MarksSpec qualified
+import Dfreview.MonthlyTotalsSpec qualified
 import Dfreview.PageSpec qualified
 import Dfreview.PeopleSpec qualified
 import Dfreview.Post.EscapeSpec qualified
@@ -132,6 +134,7 @@ import Dfreview.Trigger.PayloadSpec qualified
 import Dfreview.Trigger.RedecideSpec qualified
 import Dfreview.Trigger.StatusSpec qualified
 import Dfreview.TriggerSpec qualified
+import Dfreview.Types.ArtifactsSpec qualified
 import Dfreview.Types.FindingsSpec qualified
 import Dfreview.Types.MilestoneSpec qualified
 import Dfreview.Verify.Claims.CommonSpec qualified
@@ -148,6 +151,7 @@ import Test.Hspec (hspec)
 
 main :: IO ()
 main = hspec $ do
+  Dfreview.Agent.BudgetSpec.spec
   Dfreview.Agent.LoopSpec.spec
   Dfreview.Agent.ModelSpec.spec
   Dfreview.Agent.PassesSpec.spec
@@ -228,6 +232,7 @@ main = hspec $ do
   Dfreview.MarkdownSpec.spec
   Dfreview.Marks.IssueSpec.spec
   Dfreview.MarksSpec.spec
+  Dfreview.MonthlyTotalsSpec.spec
   Dfreview.PageSpec.spec
   Dfreview.PeopleSpec.spec
   Dfreview.Post.EscapeSpec.spec
@@ -278,6 +283,7 @@ main = hspec $ do
   Dfreview.Trigger.RedecideSpec.spec
   Dfreview.Trigger.StatusSpec.spec
   Dfreview.TriggerSpec.spec
+  Dfreview.Types.ArtifactsSpec.spec
   Dfreview.Types.FindingsSpec.spec
   Dfreview.Types.MilestoneSpec.spec
   Dfreview.Verify.Claims.CommonSpec.spec

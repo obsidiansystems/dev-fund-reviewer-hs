@@ -83,7 +83,6 @@ Decided (not yet started):
 - **The plan for all of this** is `docs/parity-plan.md`. `docs/extraneous.md` argues why the dropped features stay dropped, and marks two as arguable: the gates-only refresh and the comparison with the code at grant approval. The cheap form of a third, the cited line of a requested run, is back.
 - **Phase A of the plan is written and tested as pure code, and a part of it waits for its first runs:** four run templates for demo steps (`daml_build`, `sbt_task`, `make_target`, `repo_script`), the measurement's composition check, and the issue's title and body under a cutoff. The LocalNet wiring, the template `cargo_run`, variables of a project's own set from `localnet.env`, and AT-TRACE from the commit GitHub records for a linked Actions run have been used in dry runs. Reading the proposal's criteria (A6) is done (`docs/parity-plan.md`).
 - **`pr_state`.** Give the agent a pull request's state at the cutoff again, through a GitHub reader among its sources.
-- **Cost reports.** The proposal's re-scope rule needs monthly totals of model spend and builds; the prototype produced them (`stats.ts`, `limits.ts`), this version does not.
 
 ## Below the standard of docs/design.md
 

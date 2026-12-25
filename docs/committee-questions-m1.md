@@ -54,7 +54,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## Monthly limits
 
-24. **Monthly limits.** Default (`docs/design.md`, section 7): a month above 35 reviews, 420 builds or USD 525 of model spend triggers a re-scope with the committee. Are these numbers right? This version tracks each review's spend (`Agent.Budget`) and each review's time, but keeps no monthly total. Should it, and should measurement runs and eval reruns count?
+24. **Monthly limits.** Default (`docs/design.md`, section 7): a month above 35 reviews, 420 builds or USD 525 of model spend triggers a re-scope with the committee. Are these numbers right? `dfreview costs` adds a month up from the manifests of its runs, with measurement runs on a line of their own, outside the totals. Should measurement runs and eval reruns count?
 
 ## Milestone issues opened by hand
 

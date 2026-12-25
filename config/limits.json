@@ -1,5 +1,5 @@
 {
-  "comment": "The limits that apply to one review. All values are provisional and will be replaced by measured values before the Milestone 1 measurement. Once a limit is reached, no further model turn or build is started. The verify and publish jobs still run, so the result is still posted.",
+  "comment": "The limits that apply to one review. Those of a month are in month and are explained there. All other values are provisional and will be replaced by measured values before the Milestone 1 measurement. Once a limit of a review is reached, no further model turn or build is started. The verify and publish jobs still run, so the result is still posted.",
   "review": {
     "minutes": 120,
     "runsPerDay": 3,
@@ -66,5 +66,11 @@
     "agreementPoints": 5,
     "fewerCaught": 2,
     "comment": "The evaluation gate rejects a change to the instructions or the model if agreement per criterion falls more than agreementPoints percentage points below the baseline, or if the number of sent-back milestones the bot catches falls by fewerCaught or more."
+  },
+  "month": {
+    "reviews": 35,
+    "builds": 420,
+    "modelUsd": 525,
+    "comment": "What the reviews of one UTC month may add up to before a re-scope with the committee is due. builds: their runs on the test host. modelUsd: their model spend. The bot itself stops at none of these limits. They are provisional until the committee answers question 24 of docs/committee-questions-m1.md."
   }
 }

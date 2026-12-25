@@ -144,3 +144,19 @@ Anyone can mark a line of the bot's report as wrong by commenting `/wrong <id> [
 `dfreview marks <issue>` counts the marks on an issue's report. For each kind of line, it prints how many lines were posted and how many were marked wrong. Only marks by listed reviewers who belong to neither team and are not grantees are counted. Milestone 3 of the grant counts a report only if fewer than 20% of its verdicts and findings were marked wrong.
 
 Under the counts it lists every mark: its link, who made it and who they are on the issue, and the line it names. `dfreview marks <issue> --jsonl` prints the marks that name a line of the report as JSON lines instead, in the prototype's `marks.jsonl` format (`docs/calibration.md`).
+
+## Counting a month
+
+A month with more reviews, builds or model spend than the limits under `month` in `config/limits.json` triggers a re-scope with the committee (`docs/design.md`, section 7). At the start of each month, someone from either team downloads the run manifests of the month before and adds them up. For November 2026:
+
+```bash
+gh run list -R canton-foundation/canton-dev-fund -w dfreview-review.yml -b main -e workflow_dispatch --created '>=2026-11-01' -L 1000 --json databaseId --jq '.[].databaseId' |
+  xargs -I{} gh run download {} -R canton-foundation/canton-dev-fund -n dfreview-manifest -D manifests/{}
+dfreview costs manifests --month 2026-11
+```
+
+The options `-b main -e workflow_dispatch` take only the runs dispatched on `main`, since the run of a pull request could upload any manifest. A run that its start refused has no manifest, and `gh` reports an error for it. It reports the same for a review whose `manifest` job failed, and the totals lack that review. GitHub deletes a manifest after 90 days, so keep the `manifests` folder.
+
+`dfreview costs` prints the month's reviews, builds and model spend, each beside its limit, and then the same three by how the reviews ended. Measurement runs have a line of their own and are in no total. A manifest that cannot be read is named with the reason, and the totals lack it. Without `--month`, every month is printed.
+
+A change in the model provider's price or terms triggers a re-scope too. On the same day, compare the provider's pricing page with `config/prices.json`, which names the page and the day it was last read.

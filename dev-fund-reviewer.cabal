@@ -185,6 +185,7 @@ library
     Dfreview.Markdown.Node
     Dfreview.Marks
     Dfreview.Marks.Issue
+    Dfreview.MonthlyTotals
     Dfreview.Page
     Dfreview.People
     Dfreview.People.Lists
@@ -332,6 +333,7 @@ test-suite spec
   -- as the programs are: without it no time limit ends a wait for a process
   ghc-options:     -threaded
   other-modules:
+    Dfreview.Agent.BudgetSpec
     Dfreview.Agent.Canned
     Dfreview.Agent.LoopSpec
     Dfreview.Agent.ModelSpec
@@ -418,6 +420,7 @@ test-suite spec
     Dfreview.MarkdownSpec
     Dfreview.Marks.IssueSpec
     Dfreview.MarksSpec
+    Dfreview.MonthlyTotalsSpec
     Dfreview.PageSpec
     Dfreview.PeopleSpec
     Dfreview.Post.EscapeSpec
@@ -470,6 +473,7 @@ test-suite spec
     Dfreview.Trigger.StatusSpec
     Dfreview.Trigger.TestWho
     Dfreview.TriggerSpec
+    Dfreview.Types.ArtifactsSpec
     Dfreview.Types.FindingsSpec
     Dfreview.Types.MilestoneSpec
     Dfreview.Types.TestMilestone
