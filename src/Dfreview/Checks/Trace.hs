@@ -7,11 +7,14 @@ module Dfreview.Checks.Trace
   , logCommits
   , logTests
   , testIdent
+  , definedBy
+  , testSource
   , ciRunOf
   , ciRunPath
   ) where
 
 import Data.Containers.ListUtils (nubOrd)
+import Data.List (isSuffixOf)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, allCaptures, filledGroups, matches, regex)
@@ -59,7 +62,7 @@ testLine =
 -- | Whether a block reads as test output at all.
 looksLikeTestLog :: Text -> Bool
 looksLikeTestLog text =
-  not (null (logTests text)) || matches summaryLine text
+  matches testLine text || matches summaryLine text
 
 summaryLine :: Regex
 summaryLine = regex "(?m)(test result:|--- PASS:|\\bPASSED\\b|\\bpassed\\b.*\\bin [0-9.]+s)"
@@ -67,8 +70,19 @@ summaryLine = regex "(?m)(test result:|--- PASS:|\\bPASSED\\b|\\bpassed\\b.*\\bi
 -- | The name a search for a test should look for: the last part of a path or
 -- class name, without pytest's parameters.
 testIdent :: Text -> Text
-testIdent name = T.takeWhile (/= '[') lastPart
-  where
-    lastPart = case reverse (T.splitOn "::" name) of
-      (part : _) -> part
-      [] -> name
+testIdent = snd . T.breakOnEnd "::" . T.takeWhile (/= '[')
+
+-- | What the code that defines a test holds, as whole words: the test's own
+-- name or, for a generated Rust case such as @tests::add::case_1@, the
+-- function that the case comes from.
+definedBy :: Text -> [Text]
+definedBy name = testIdent name : map ("fn " <>) (filledGroups generatedCase name)
+
+-- | The name of a generated case, right after its function's.
+generatedCase :: Regex
+generatedCase = regex "(\\w+)::case_[0-9]+(?:_\\w+)?$"
+
+-- | Whether a file can define a test 'logTests' reads: any Rust or Python
+-- file, and a Go file named as a test, the only one that Go takes tests from.
+testSource :: FilePath -> Bool
+testSource path = any (`isSuffixOf` path) [".rs", "_test.go", ".py"]

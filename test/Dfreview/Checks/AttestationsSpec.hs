@@ -8,8 +8,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Attestations (Attestation (..), CiRun (..), LinkedRun (..), attestationChecks, commitVerdict, findAttestations, linkedRuns, missingCheck, runVerdict)
-import Dfreview.Checks.TestInput (checking, outcome)
-import Dfreview.Checks.Trace (ciRunOf, ciRunPath, logCommits, logTests, testIdent)
+import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.TestInput (checking, checkingCode, outcome)
+import Dfreview.Checks.Trace (ciRunOf, ciRunPath, definedBy, logCommits, logTests, testIdent)
 import Dfreview.GitHub (GhError (..))
 import Dfreview.Markdown (Link (..))
 import Dfreview.StandIn (issueComment, milestoneIssue, recorded)
@@ -61,11 +62,12 @@ spec = do
       (checks, paths) <- said "An attestation from @grantee-one: [the issue](https://github.com/canton-foundation/canton-dev-fund/issues/12)." [] (200, milestoneIssue (UTCTime (fromGregorian 2026 1 4) 0) 12 "The release runs on our node.")
       map fst checks `shouldBe` [Pass]
       paths `shouldBe` ["/repos/canton-foundation/canton-dev-fund/issues/12"]
-    it "reads from GitHub the commit a linked Actions run ran at, and holds a test log that names no commit to it" $ do
+    it "reads from GitHub the commit a linked Actions run ran at, holds a test log that names no commit to it, and says that the log names no test" $ do
       (checks, paths) <- said "The tests pass in [CI](https://github.com/acme/tool/actions/runs/7).\n\n```\ntest result: ok. 2 passed; 0 failed\n```" [delivered] (200, actionsRun)
       checks
         `shouldBe` [ (Pass, "GitHub records that the linked CI run ran at commit 0123456789ab, a delivered commit, and succeeded.")
                    , (Pass, "The posted test log names no commit. The CI run linked beside it ran at commit 0123456789ab, which is a delivered commit.")
+                   , (Unverified, "No test name could be read in the posted test log.")
                    ]
       paths `shouldBe` ["/repos/acme/tool/actions/runs/7"]
     it "reads the first ten runs that a comment links, each once, and names the commit they share once" $ do
@@ -73,7 +75,35 @@ spec = do
           report = T.unlines (map (("https://github.com" <>) . ciRun) (1 : [1 .. 11])) <> "\n```\ntest result: ok. 2 passed; 0 failed\n```"
       (checks, paths) <- said report [delivered{targetSha = "fedcba9876543210fedcba9876543210fedcba98"}] (200, actionsRun)
       paths `shouldBe` map (("/repos" <>) . ciRun) [1 .. 10]
-      drop 10 checks `shouldBe` [(Fail, "The posted test log names no commit. The CI run linked beside it ran at 0123456789ab, which is not a delivered commit.")]
+      drop 10 checks
+        `shouldBe` [ (Fail, "The posted test log names no commit. The CI run linked beside it ran at 0123456789ab, which is not a delivered commit.")
+                   , (Unverified, "No test name could be read in the posted test log.")
+                   ]
+    it "looks for each test that a posted log lists, or for the function of a generated case, as a whole word in every Rust and Python file and every Go test file, also beside a log that lists none" $ do
+      let cargo = ["test tests::add::case_1 ... ok", "test tests::pays ... ok"]
+          others = ["--- PASS: TestAdd (0.00s)", "--- PASS: TestPlan (0.00s)", "tests/test_pay.py::test_pay PASSED"]
+          tool = (delivered, [("CHANGELOG.rst", "TestAdd"), ("internal/build/plan.go", "// see TestAdd"), ("internal/build/plan_test.go", "func TestPlan(t *testing.T) {}"), ("src/lib.rs", "fn add(x: u8) {}\nfn pays_twice() {}")])
+          cli = (delivered{targetRepo = "acme/cli"}, [("tests/test_pay.py", "def test_pay():")])
+      ofTests attestationChecks [cargo, others, ["test result: ok. 2 passed; 0 failed"]] [tool, cli]
+        `shouldReturn` [ (Fail, "The test log names tests that the delivered code does not define: tests::pays.")
+                       , (Fail, "The test log names tests that the delivered code does not define: TestAdd.")
+                       , (Unverified, "No test name could be read in the posted test log.")
+                       ]
+    it "looks up the first 50 tests of a posted log, and says how many it lists when there are more" $ do
+      let names = ["Test" <> T.pack (show n) | n <- [1 .. 51 :: Int]]
+          listed count defined = ofTests attestationChecks [["--- PASS: " <> name <> " (0.00s)" | name <- take count names]] [(delivered, [("tool_test.go", T.unlines (take defined names))])]
+          onlyFirst = (Unverified, "The test log lists 51 tests, and only the first 50 were looked up in the delivered code.")
+      listed 50 50 `shouldReturn` []
+      listed 51 50 `shouldReturn` [onlyFirst]
+      listed 51 49 `shouldReturn` [(Fail, "The test log names tests that the delivered code does not define: Test50."), onlyFirst]
+    it "leaves a test that the code read does not define unverified while the code of a repository is not known, and says nothing of a log's tests while no delivered commit is known" $ do
+      let logs = [["--- PASS: TestAdd (0.00s)"]]
+      ofTests (\input -> attestationChecks input{inputUnresolved = ["acme/cli"]}) logs [(delivered, [])]
+        `shouldReturn` [(Unverified, "The test log names tests that the delivered code that was read does not define: TestAdd; the delivered code of acme/cli could not be read whole.")]
+      ofTests attestationChecks logs [] `shouldReturn` []
+    it "leaves a test unverified while files that may define it could not be read, and names their repository once" $
+      ofTests attestationChecks [["test tests::pays ... ok"]] [(delivered, [("src/lib.rs", "fn pays() {}\0"), ("src/pay.rs", "\0")])]
+        `shouldReturn` [(Unverified, "The test log names tests that the delivered code that was read does not define: tests::pays; the delivered code of acme/tool could not be read whole.")]
   describe "logCommits" $ do
     it "reads the commit a rebuild names" $
       logCommits "HEAD is now at 1234abc Build the client"
@@ -97,10 +127,14 @@ spec = do
   describe "testIdent" $ do
     it "searches for the test function, not its module path" $
       testIdent "tests::adds" `shouldBe` "adds"
-    it "drops pytest's parameters" $
-      testIdent "tests/test_tool.py::test_sub[1]" `shouldBe` "test_sub"
+    it "drops pytest's parameters, also one with two colons in it" $
+      map testIdent ["tests/test_tool.py::test_sub[1]", "tests/test_tool.py::test_sub[fe80::1]"] `shouldBe` ["test_sub", "test_sub"]
     it "keeps a Go test name whole" $
       testIdent "TestAdd" `shouldBe` "TestAdd"
+  describe "definedBy" $
+    it "takes for a generated case the function it comes from too, and for another test, also in a module named like a case, its name alone" $
+      map definedBy ["tests::add::case_1", "tests::add::case_01_zero", "tests::case_1::pays"]
+        `shouldBe` [["case_1", "fn add"], ["case_01_zero", "fn add"], ["pays"]]
   describe "ciRunOf" $ do
     it "reads a link to an Actions run, or to one of its jobs" $ do
       ciRunOf "https://github.com/acme/tool/actions/runs/123456" `shouldBe` Just ("acme/tool", 123456)
@@ -152,6 +186,13 @@ spec = do
   describe "missingCheck" $
     it "leaves tests unverified, not undefined, while a delivered tree could not be read" $
       map checkStatus (missingCheck Map.empty 5 ["acme/cli"] ["test_pay"]) `shouldBe` [Unverified]
+
+-- | What these checks say of the tests that the posted logs of a report list,
+-- each log given by its lines, when this code is delivered.
+ofTests :: (CheckInput -> IO [Check]) -> [[Text]] -> [(Target, [(FilePath, Text)])] -> IO [(Status, Text)]
+ofTests checks logs code = do
+  (found, _) <- checkingCode checks [T.intercalate "\n" ["```\n" <> T.unlines rows <> "```\n" | rows <- logs]] code (const (404, Null))
+  pure [outcome c | c <- found, checkSubject c /= "Test log"]
 
 commentLink :: Text -> Link
 commentLink url = Link url "attestation from @alice" 1

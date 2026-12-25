@@ -18,22 +18,24 @@ module Dfreview.Checks.Attestations
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
 
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
+import Data.Either (partitionEithers)
 import Data.List (nub)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, unreadRepos)
+import Dfreview.Checks.Names (holdsWord)
 import Dfreview.Checks.Repos (sameRepo)
-import Dfreview.Checks.Trace (ciRunOf, ciRunPath, logCommits, logTests, looksLikeTestLog, testIdent)
+import Dfreview.Checks.Trace (ciRunOf, ciRunPath, definedBy, logCommits, logTests, looksLikeTestLog, testSource)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (Comment (..), GhError (..), Issue (..), Pull (..), describeError, getComment, getIssue, getPull, ghGet)
 import Dfreview.Markdown (Link (..), codeBlocks, lineOfLink, links, ownText)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
-import Dfreview.Text (isAre, sentenceList)
+import Dfreview.Text (isAre, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 import Dfreview.Types.Run (runUrl)
-import Dfreview.Workspace (workspaceSearch)
+import Dfreview.Workspace (workspaceRead)
 
 -- | A link the report presents as an attestation, with the account it names.
 data Attestation = Attestation
@@ -147,20 +149,22 @@ authorOf input kind = case kind of
 -- the one GitHub records for it, so a posted log that names no commit is
 -- held to the commits of the runs its comment links.
 traceChecks :: CheckInput -> IO [Check]
-traceChecks input = concat <$> mapM commentTrace (contextDelivery (inputContext input))
+traceChecks input = do
+  commits <- concat <$> mapM commentTrace comments
+  tests <- testChecks input (concatMap snd comments)
+  pure (commits <> tests)
   where
     rules = inputRules input
     targets = contextTargets (inputContext input)
-    commentTrace comment = do
-      let text = ownText (reportBody comment)
-          linked = take 10 (linkedRuns text)
+    unresolved = inputUnresolved input
+    -- the text of each comment, with the test logs in it
+    comments = [(text, logBlocks text) | comment <- contextDelivery (inputContext input), let text = ownText (reportBody comment)]
+    commentTrace (text, blocks) = do
+      let linked = take 10 (linkedRuns text)
       answers <- mapM (readRun input) linked
       let runCommits = nubOrd [T.toLower (ciHeadSha run) | Right run <- answers]
-      logs <-
-        mapM
-          (traceCheck input runCommits)
-          [block | block <- codeBlocks text, looksLikeTestLog (snd block)]
-      pure (zipWith (runVerdict rules targets (inputUnresolved input)) linked answers <> concat logs)
+          logs = [commitVerdict rules line targets unresolved (logCommits block) runCommits | (line, block) <- blocks]
+      pure (zipWith (runVerdict rules targets unresolved) linked answers <> logs)
 
 -- | An Actions run that a comment links.
 data LinkedRun = LinkedRun
@@ -181,6 +185,11 @@ linkedRuns text =
     | link <- links text
     , Just (repo, ident) <- [ciRunOf (linkUrl link)]
     ]
+
+-- | The code blocks of a comment that read as test output, each with its
+-- first line.
+logBlocks :: Text -> [(Int, Text)]
+logBlocks = filter (looksLikeTestLog . snd) . codeBlocks
 
 -- | What GitHub records of an Actions run: the commit it ran at, and how
 -- it ended (@success@, @failure@ and so on; nothing while it runs).
@@ -234,15 +243,6 @@ runVerdict rules targets unresolved linked answer =
             )
     short = T.take 12 . ciHeadSha
 
-traceCheck :: CheckInput -> [Text] -> (Int, Text) -> IO [Check]
-traceCheck input runCommits (blockLine, blockText) = do
-  let targets = contextTargets (inputContext input)
-      commitCheck = commitVerdict (inputRules input) blockLine targets (inputUnresolved input) (logCommits blockText) runCommits
-      testNames = take 50 (logTests blockText)
-      unread = unreadRepos (deliveredTrees input) (inputUnresolved input)
-  missing <- missingTests input targets testNames
-  pure (commitCheck : missingCheck (inputRules input) blockLine unread missing)
-
 -- | Whether a test log belongs to a delivered commit: one of the commits
 -- it names or, when it names none, one of the commits GitHub records for
 -- the CI runs linked beside it. While a repository is unresolved, another
@@ -268,21 +268,62 @@ commitVerdict rules line targets unresolved named runCommits =
             <> " not a delivered commit."
         )
 
-missingTests :: CheckInput -> [Target] -> [Text] -> IO [Text]
-missingTests input targets names = fmap concat (mapM missingOne names)
+-- | The tests that these posted logs ('logBlocks') list, held to the
+-- delivered files that can define one ('testSource'). Each file is read once
+-- for all logs, and none when no log lists a test. With no delivered commit
+-- there is no code to hold a test to, so nothing is said.
+testChecks :: CheckInput -> [(Int, Text)] -> IO [Check]
+testChecks input blocks
+  | null (contextTargets (inputContext input)) = pure []
+  | otherwise = do
+      (partlyRead, sources) <-
+        partitionEithers
+          <$> sequence
+            [ maybe (Left repo) Right <$> workspaceRead (inputWorkspace input) repo path
+            | not (all (null . snd) logs)
+            , (target, Just files) <- trees
+            , let repo = targetRepo target
+            , path <- files
+            , testSource path
+            ]
+      -- a file that could not be read may define a test too
+      let unread = nubOrd (unreadRepos trees (inputUnresolved input) <> partlyRead)
+      pure (concatMap (ofLog unread sources) logs)
   where
-    workspace = inputWorkspace input
-    missingOne name = do
-      let ident = testIdent name
-      if T.null ident || null targets
-        then pure []
-        else do
-          found <- fmap or (mapM (\target -> fmap (not . null) (workspaceSearch workspace (targetRepo target) ident)) targets)
-          pure [name | not found]
+    rules = inputRules input
+    trees = deliveredTrees input
+    logs = [(line, logTests block) | (line, block) <- blocks]
+    ofLog unread sources (line, names) =
+      missingCheck rules line unread (undefinedTests sources (take testsLookedUp names))
+        <> unreadTests rules line names
+
+-- | The most tests of one posted log that are looked up in the delivered
+-- code.
+testsLookedUp :: Int
+testsLookedUp = 50
+
+-- | The tests that none of these files defines ('definedBy').
+undefinedTests :: [Text] -> [Text] -> [Text]
+undefinedTests sources = filter (not . any held . definedBy)
+  where
+    held word = any (holdsWord word) sources
+
+-- | The check of a log's tests that were not looked up, given the names it
+-- lists: those after the first 'testsLookedUp', or all tests when no name
+-- could be read.
+unreadTests :: Rules -> Int -> [Text] -> [Check]
+unreadTests rules line names
+  | null names = [unread "No test name could be read in the posted test log."]
+  | count > testsLookedUp = [unread ("The test log lists " <> plural count "test" <> onlyFirst)]
+  | otherwise = []
+  where
+    count = length names
+    onlyFirst = ", and only the first " <> T.pack (show testsLookedUp) <> " were looked up in the delivered code."
+    unread detail = (check rules "AT-TRACE" Unverified "Tests not looked up" detail){checkLine = Just line}
 
 -- | The tests a log lists that the delivered code does not define. While a
--- delivered tree could not be read, such a test may be defined there, so
--- the check is unverified.
+-- delivered tree, or a file of one, could not be read, such a test may be
+-- defined there, so the check is unverified.
 missingCheck :: Rules -> Int -> [Text] -> [Text] -> [Check]
 missingCheck _ _ _ [] = []
 missingCheck rules line unread missing =
@@ -303,4 +344,5 @@ missingCheck rules line unread missing =
   where
     (status, notDefined, ending)
       | null unread = (Fail, "does not define: ", ".")
-      | otherwise = (Unverified, "that was read does not define: ", "; the delivered code of " <> sentenceList unread <> " could not be read.")
+      | otherwise =
+          (Unverified, "that was read does not define: ", "; the delivered code of " <> sentenceList unread <> " could not be read whole.")
