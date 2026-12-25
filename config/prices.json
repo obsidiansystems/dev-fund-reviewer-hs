@@ -1,5 +1,5 @@
 {
-  "comment": "Model prices in US dollars per million tokens. Each entry names its source and the day it was read. Re-check every price at filing against the provider's pricing page (https://platform.claude.com/docs/en/about-claude/pricing.md). cacheWrite is the 5-minute rate: the bot writes only 5-minute cache entries (src/agent/loop.ts). A model without an entry is never called.",
+  "comment": "Model prices in US dollars per million tokens. Each entry names its source and the day it was read. Re-check every price at filing against the provider's pricing page (https://platform.claude.com/docs/en/about-claude/pricing.md). cacheWrite is the 5-minute rate: the bot writes only 5-minute cache entries (src/Dfreview/Agent/Wire.hs). A model without an entry is never called.",
   "currency": "USD",
   "unit": "per million tokens",
   "models": {

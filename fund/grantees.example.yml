@@ -5,10 +5,10 @@
 # change it by pull request, and CODEOWNERS (@canton-foundation/admins) reviews
 # every change. The bot reads it from the default branch only.
 #
-# The bot finds most grantees itself: the proposal PR's author and the authors
-# of its commits, and a report author with a commit in a repository the merged
-# proposal links. List here the team members it cannot find that way, such as a
-# colleague who posts the delivery reports from an account with no commits.
+# The bot finds most grantees itself: the author of the merged proposal PR and
+# the authors of its commits. A listed reviewer can also link the author of a
+# delivery report with /verify @login. List here the other team members, such as
+# a colleague who posts the delivery reports and has no commit in that PR.
 # A grantee may start reviews on the grant's open milestone issues. All
 # grantees of a milestone share its 3 runs a day.
 #
