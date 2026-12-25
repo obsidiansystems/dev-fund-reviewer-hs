@@ -81,6 +81,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/blob/0123456789abcdef0123456789abcdef01234567/src/Lib.daml" [guessed]) [])
         `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
 
+    it "neither credits nor misses a guessed repository linked at a version of two numbers, which may be a branch" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/v1.2" [guessed]) [])
+        `shouldBe` CannotTell
+
     it "misses only the repositories that are not linked at a branch" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/main and https://github.com/acme/cli" [guessed, guessed{targetRepo = "acme/cli"}]) [])
         `shouldBe` No "The report names no tag or full commit that acme/cli had by the time of the report."
@@ -133,6 +137,15 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       afterLater "Delivered: https://github.com/acme/sdk/releases/tag/v1.2.0" `shouldSatisfy` isYes
       afterLater "Delivered: https://github.com/acme/sdk-cli/releases/tag/v1.2.0" `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
 
+    it "credits a later comment's link to a tree at a version of two numbers, but not at a branch such as 1.12.x" $ do
+      afterLater "Delivered: https://github.com/acme/sdk/tree/v1.2" `shouldSatisfy` isYes
+      afterLater "Delivered: https://github.com/acme/sdk/tree/1.12.x" `shouldBe` CannotTell
+
+    it "credits a later comment's version of two numbers or name in code after release or tagged, and its link to a release's file, but neither the version of a tool nor a release of another repository" $ do
+      map afterLater ["Release 1.2 of https://github.com/acme/sdk is out.", "acme/sdk is tagged `sdk-2026-11`.", "Delivered: https://github.com/acme/sdk/releases/download/v1.2.0/sdk.tgz"] `shouldSatisfy` all isYes
+      map afterLater ["acme/sdk runs on Node 22.14.", "Release 1.2 of https://github.com/acme/sdk-cli is out."]
+        `shouldBe` replicate 2 (No "The report names no tag or full commit that acme/sdk had by the time of the report.")
+
     it "credits a version that ends a sentence of a later comment, not one given for a longer name" $ do
       afterLater "acme/sdk is delivered as v1.2.0." `shouldSatisfy` isYes
       afterLater "Tagged v1.2.0, clone https://github.com/acme/sdk.git" `shouldSatisfy` isYes
@@ -155,6 +168,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       [steps ("Run `" <> command <> "`.") | command <- ["make test", "sbt test", "npx hardhat test", "forge test", "./scripts/test.sh", "bash scripts/run.sh", "docker compose -f docker/compose.yml up -d"]]
         `shouldSatisfy` all isYes
       steps "The tests:\n\n```\n$ make test\n```" `shouldSatisfy` isYes
+
+    it "finds the commands of .NET, Cabal, CMake and Nix that build or test, but takes none that installs, nor the words of a sentence on a Nix build" $ do
+      map steps ["`dotnet test`", "`cabal build all`", "`cmake --build build`", "`ctest`", "`nix build .#sdk`", "`nix-build`", "`nix run .#test`", "`nix flake check`"] `shouldSatisfy` all isYes
+      map steps ["`dotnet add package Acme.Sdk`", "`cabal install acme`", "The nix build is reproducible."] `shouldBe` replicate 3 (No "No build or test command is given in the report.")
 
     it "takes no words of a sentence for a command" $
       steps "We make test vectors for each case." `shouldBe` No "No build or test command is given in the report."
@@ -541,7 +558,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
 
     it "takes no registry, no site of the Fund or the network, no relative link and no link its line does not call live" $
-      filter (isYes . deploymentUrl "The dApp is deployed.") ["Demo package: https://www.npmjs.com/package/@acme/sdk", "Live apps: https://canton.foundation/featured-apps", "Live: https://explorer.canton.network/tx", "Live: https://sync.global/apps", "Live demo: [steps](docs/demo.md)", "The dApp: https://app.acme.org"]
+      filter (isYes . deploymentUrl "The dApp is deployed.") ["Demo package: https://www.npmjs.com/package/@acme/sdk", "Live packages: https://www.nuget.org/profiles/acme", "Demo package: https://central.sonatype.com/artifact/com.acme/sdk", "Live apps: https://canton.foundation/featured-apps", "Live: https://explorer.canton.network/tx", "Live: https://sync.global/apps", "Live demo: [steps](docs/demo.md)", "The dApp: https://app.acme.org"]
         `shouldBe` []
 
     it "takes no address of one machine or a private network for the public URL, and a public one in any letter case or in code marks" $ do
@@ -636,9 +653,9 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (/= No "No log, CI run or update IDs show that steps that need a node ran.") [followed ("All green: " <> run) "It ran on LocalNet.", followed "## LocalNet" ("All green: " <> run)] `shouldBe` []
 
     it "takes a pasted run only where its block, its heading or the paragraph before it names the node" $ do
-      filter ((/= Yes "a log for the steps that need a node") . nodeSteps) ["The live suite against LocalNet:\n\n```\ntest result: ok. 12 passed; 0 failed\n```", "The output:\n\n```\n$ kit --network localnet\n12 passed\n```", "## LocalNet\n\n```\n12 passed\n```", "The live suite against LocalNet:\n\n```\n$ kit start\n```\n\n```\n12 passed\n```"]
+      filter ((/= Yes "a log for the steps that need a node") . nodeSteps) ["The live suite against LocalNet:\n\n```\ntest result: ok. 12 passed; 0 failed\n```", "The output:\n\n```\n$ kit --network localnet\n12 passed\n```", "## LocalNet\n\n```\n12 passed\n```", "The live suite against LocalNet:\n\n```\n$ kit start\n```\n\n```\n12 passed\n```", "## LocalNet\n\n```\nok  \tgithub.com/acme/sdk\t0.012s\n```"]
         `shouldBe` []
-      filter (isYes . nodeSteps) ["The unit tests:\n\n```\ntest result: ok. 12 passed; 0 failed\n```\n\nBring up LocalNet, then run `cargo test --test live`.", "Bring up LocalNet.\n\n## Unit tests\n\n```\n12 passed\n```", "From https://github.com/acme/localnet-kit:\n\n```\n12 passed\n```"]
+      filter (isYes . nodeSteps) ["The unit tests:\n\n```\ntest result: ok. 12 passed; 0 failed\n```\n\nBring up LocalNet, then run `cargo test --test live`.", "Bring up LocalNet.\n\n## Unit tests\n\n```\n12 passed\n```", "Bring up LocalNet.\n\n## Unit tests\n\n```\nok  \tgithub.com/acme/sdk\t0.012s\n```", "From https://github.com/acme/localnet-kit:\n\n```\n12 passed\n```"]
         `shouldBe` []
 
     it "takes a count of passed tests for a log only in code" $ do
@@ -850,14 +867,29 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       holds CondAuditMilestone ["Prepare the contracts for the audit", "Publish the audit report"] `shouldBe` True
       holds CondAuditMilestone ["Prepare the audit report"] `shouldBe` False
 
-  describe "the signal that the promised package versions were published by the day of the report" $
+  describe "the signal that the promised package versions were published by the day of the report" $ do
+    it "takes the tree of a tag, a file of a release, and a page on NuGet or Maven Central, which also says in any letter case that a package is published, but no branch's tree and no other page there" $ do
+      let given = isYes . answerTo SignalPackagePublished
+      ["https://github.com/acme/sdk/tree/v1.2", "https://github.com/acme/sdk/releases/download/v1.2.0/sdk.tgz", "https://www.nuget.org/packages/Acme.Sdk/1.0.0", "https://central.sonatype.com/artifact/com.acme/sdk/1.0.0", "https://repo1.maven.org/maven2/com/acme/sdk/1.0.0/", "https://repo.maven.apache.org/maven2/com/acme/sdk/1.0.0/"] `shouldSatisfy` all given
+      condition CondPublishesPackage (factsOf (reviewOf [] "The SDK is at https://www.NuGet.org/packages/Acme.Sdk." []) []) `shouldBe` True
+      filter given ["https://github.com/acme/sdk/tree/main", "https://www.nuget.org/profiles/acme"] `shouldBe` []
+
+    it "counts the failure of a package the criteria do not name only when they name none, no other version passed and no release is linked" $ do
+      let published criterion body checked = signal SignalPackagePublished (factsOf (reviewOf [criterion] body []) [versionOf package status "It was never published." | (status, package) <- checked])
+          failed = (Fail, "@acme/cli")
+      published "Publish `@acme/cli-react` 1.0.0 on npm." "" [(Pass, "@acme/cli-react"), failed] `shouldBe` Yes "the published package versions"
+      published "Publish `@acme/sdk` on npm." "" [(Unverified, "@acme/sdk"), failed] `shouldBe` CannotTell
+      published "Publish it on npm." "" [(Pass, "@acme/sdk"), failed] `shouldBe` Yes "the published package versions"
+      published "Publish it on npm." "https://github.com/acme/cli/releases/tag/v1.0.0" [failed] `shouldBe` Yes "a registry page or release"
+      published "Publish it on npm." "https://www.npmjs.com/package/@acme/cli" [failed] `shouldBe` No "It was never published."
+
     it "names the promised version that was not published, beside a claimed one that was" $
-      signal SignalPackagePublished (factsOf (reviewOf [] "" []) [check mempty "MS-VERSION" Pass "npm @acme/sdk@0.9.0" "@acme/sdk 0.9.0 was published 2026-07-20, by the day of the delivery report.", check mempty "MS-VERSION" Fail "promised npm @acme/sdk 1.0" "The milestone promises npm @acme/sdk 1.0, but no such version has been published."])
+      signal SignalPackagePublished (factsOf (reviewOf ["Publish @acme/sdk 1.0 on npm."] "" []) [versionOf "@acme/sdk" Pass "@acme/sdk 0.9.0 was published 2026-07-20, by the day of the delivery report.", versionOf "@acme/sdk" Fail "The milestone promises npm @acme/sdk 1.0, but no such version has been published."])
         `shouldBe` No "The milestone promises npm @acme/sdk 1.0, but no such version has been published."
 
   describe "the signals that the files the report names are delivered and the versions it names are published" $
     it "give the failed check as the reason, not a passing one before it" $
-      [signal which (factsOf (reviewOf [] "" []) [check Map.empty rule Pass "acme/sdk" "It is there.", check Map.empty rule Fail "acme/cli" "It is not there."]) | (which, rule) <- [(SignalNamedFiles, "MS-FILES"), (SignalPackagePublished, "MS-VERSION")]]
+      [signal which (factsOf (reviewOf ["Publish `@acme/cli` on npm."] "" []) [check Map.empty rule Pass "acme/sdk" "It is there.", (check Map.empty rule Fail "acme/cli" "It is not there."){checkPackage = Just "@acme/cli"}]) | (which, rule) <- [(SignalNamedFiles, "MS-FILES"), (SignalPackagePublished, "MS-VERSION")]]
         `shouldBe` [No "It is not there.", No "It is not there."]
 
   describe "the signal that the report says where the tests run or what they cover" $ do
@@ -930,6 +962,11 @@ reviewOf criteria body targets =
 -- | A comment of the grantee's, with its id and text.
 commentOf :: Int -> Text -> ReportComment
 commentOf ident body = ReportComment{reportId = ident, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "", reportBody = body}
+
+-- | An MS-VERSION check of the given npm package, with its status and its
+-- sentence.
+versionOf :: Text -> Status -> Text -> Check
+versionOf package status detail = (check mempty "MS-VERSION" status ("npm " <> package <> "@1.0.0") detail){checkPackage = Just package}
 
 -- | A party ID with the given name.
 partyOf :: Text -> Text

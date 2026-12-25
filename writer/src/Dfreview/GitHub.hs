@@ -19,6 +19,8 @@ module Dfreview.GitHub
   , ghGraphql
   , ghRaw
   , ghExists
+  , comparisonPath
+  , ComparisonStatus (..)
   , graphqlWaits
   , retrying
   , readAnswer
@@ -40,7 +42,7 @@ module Dfreview.GitHub
 import Control.Applicative (optional)
 import Control.Concurrent (threadDelay)
 import Control.Exception (IOException, SomeException, fromException, throwIO, try)
-import Data.Aeson (FromJSON (..), ToJSON, Value, decode', eitherDecode', encode, object, withObject, (.!=), (.:), (.:?), (.=))
+import Data.Aeson (FromJSON (..), ToJSON, Value, decode', eitherDecode', encode, genericParseJSON, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, parseMaybe)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as BL
@@ -49,7 +51,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime)
+import Dfreview.Json (enumOptions)
 import Dfreview.Text (failureLine, firstLine, plural)
+import GHC.Generics (Generic)
 import Network.HTTP.Client qualified as Client
 import Network.HTTP.Client.TLS (newTlsManager)
 import Network.HTTP.Types (Method, statusCode)
@@ -309,6 +313,20 @@ ghExists gh path = do
     Right _ -> Right True
     Left GhNotFound -> Right False
     Left err -> Left err
+
+-- | The path of GitHub's comparison of two commits or branches, which says
+-- how the second stands to the first. A branch is given by its name with
+-- the escapes of an address. The second page of a comparison one commit a
+-- page long has no list of files, so the answer stays small.
+comparisonPath :: Text -> Text -> Text -> Text
+comparisonPath repo first second = "repos/" <> repo <> "/compare/" <> first <> "..." <> second <> "?per_page=1&page=2"
+
+-- | How the second of two commits stands to the first, in the words of
+-- @status@ in GitHub's comparison of them.
+data ComparisonStatus = Ahead | Behind | Identical | Diverged
+  deriving stock (Eq, Show, Generic)
+
+instance FromJSON ComparisonStatus where parseJSON = genericParseJSON (enumOptions "" '-')
 
 -- Records ----------------------------------------------------------------
 

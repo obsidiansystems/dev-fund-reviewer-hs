@@ -495,6 +495,7 @@ filesCheck =
     , checkCode = Nothing
     , checkAtGuess = False
     , checkTests = Nothing
+    , checkPackage = Nothing
     }
 
 testRun :: RunRecord

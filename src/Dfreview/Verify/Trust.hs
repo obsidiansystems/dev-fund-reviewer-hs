@@ -4,13 +4,14 @@
 -- just a page.
 module Dfreview.Verify.Trust (trustOfUrl, repoOwner, FileRef (..), fileRef, holdsRef, nameNow) where
 
-import Data.Aeson (Key, withObject, (.:))
+import Data.Aeson (FromJSON, Key, withObject, (.:))
 import Data.Aeson.Types (parseMaybe)
 import Data.Char (isAlphaNum, isAscii)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (hasDotPart, isHash, pathParts, sameRepo, stripWww)
 import Dfreview.Config (ThirdParties (..), fundRepo)
+import Dfreview.GitHub (ComparisonStatus (..), comparisonPath)
 import Dfreview.Http (escapedPart)
 import Dfreview.Types.Claim (Trust (..))
 import Dfreview.Verify.Sources (Sources (..))
@@ -131,25 +132,22 @@ holdsRef sources = \case
       if found == Just ("refs/" <> ref) then pure True else anyHeld repo refs
 
 -- | Whether a repository's default branch holds a commit: compared with the
--- branch, the commit is its head or behind it. The second page of a
--- comparison one commit a page long has no list of files, so the answer
--- stays small.
+-- branch, the commit is its head or behind it.
 onDefaultBranch :: Sources -> Text -> Text -> IO Bool
 onDefaultBranch sources repo sha = askGitHub sources "default_branch" ("repos/" <> repo) >>= maybe (pure False) holds
   where
     holds branch = do
-      let compared = escapedPart branch <> "..." <> sha
-      status <- askGitHub sources "status" ("repos/" <> repo <> "/compare/" <> compared <> "?per_page=1&page=2")
-      pure (status == Just "identical" || status == Just "behind")
+      status <- askGitHub sources "status" (comparisonPath repo (escapedPart branch) sha)
+      pure (status == Just Identical || status == Just Behind)
 
 -- | The name a repository has now, when GitHub could be asked: its API
 -- answers a repository that moved at its old name.
 nameNow :: Sources -> Text -> IO (Maybe Text)
 nameNow sources repo = askGitHub sources "full_name" ("repos/" <> repo)
 
--- | The text in a field of what GitHub's API answers to a path, or
--- 'Nothing' when the answer could not be read or has no such text.
-askGitHub :: Sources -> Key -> Text -> IO (Maybe Text)
+-- | The value of a field in what GitHub's API answers to a path, or
+-- 'Nothing' when the answer could not be read or has no such value.
+askGitHub :: FromJSON a => Sources -> Key -> Text -> IO (Maybe a)
 askGitHub sources field path =
   either (const Nothing) (parseMaybe (withObject "answer" (.: field))) <$> sourceGitHub sources path
 
