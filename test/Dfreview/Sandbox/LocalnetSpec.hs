@@ -1,6 +1,6 @@
 -- | Which Splice version a delivery asks a LocalNet to run, and the compose
 -- invocation that starts it.
-module Dfreview.Sandbox.LocalnetSpec (spec) where
+module Dfreview.Sandbox.LocalnetSpec (spec, config) where
 
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -46,6 +46,13 @@ spec = describe "Dfreview.Sandbox.Localnet" $ do
     let readme = ("README.md", "Install LocalNet from `0.6.11_splice-node.tar.gz`.\n")
     pickVersion (filesWith [readme]) versions `shouldBe` Just "0.6.11"
     pickVersion (filesWith [readme, (".env", "SPLICE_VERSION=0.9.4\n")]) versions `shouldBe` Just "0.9.4"
+
+  describe "versionToRun" $
+    it "takes the version that the repository pins, or else MainNet's, and says why it takes none when the bot does not pin it or nothing names one" $ do
+      let pinning version = filesWith [(".env", "SPLICE_VERSION=" <> version <> "\n")]
+      map (`versionToRun` versions) [pinning "0.6.11", filesWith [], pinning "0.7.0"]
+        `shouldBe` [Right "0.6.11", Right "0.9.3", Left "the bot pins no images and compose tree for LocalNet 0.7.0"]
+      versionToRun (filesWith []) versions{versionsMainnet = ""} `shouldBe` Left "the test environment names no LocalNet version to run"
 
   describe "composeArgs" $ do
     let args = composeArgs config True 300

@@ -428,6 +428,7 @@ test-suite spec
     Dfreview.Sandbox.ImagesSpec
     Dfreview.Sandbox.LocalnetSpec
     Dfreview.Sandbox.Localnet.AttachSpec
+    Dfreview.Sandbox.Localnet.HealthSpec
     Dfreview.Sandbox.Localnet.ProvisionSpec
     Dfreview.Sandbox.Localnet.TreeSpec
     Dfreview.Sandbox.NamesSpec
@@ -438,6 +439,7 @@ test-suite spec
     Dfreview.Sandbox.PlanSpec
     Dfreview.Sandbox.Proxy.LogsSpec
     Dfreview.Sandbox.ProxySpec
+    Dfreview.Sandbox.Session.RunSpec
     Dfreview.Sandbox.Session.UsageSpec
     Dfreview.Sandbox.SessionSpec
     Dfreview.Sandbox.SigningSpec

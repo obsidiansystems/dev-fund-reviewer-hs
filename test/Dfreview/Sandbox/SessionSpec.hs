@@ -5,7 +5,7 @@
 -- fails or throws. The stand-in answers in the forms of Docker, Squid and
 -- LocalNet's probe and provisioning scripts, unless a rule of the example
 -- says otherwise.
-module Dfreview.Sandbox.SessionSpec (spec) where
+module Dfreview.Sandbox.SessionSpec (spec, cantonWas, planned, sessionIn, standIn) where
 
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.MVar (newEmptyMVar, readMVar, tryPutMVar)
