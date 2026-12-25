@@ -1,11 +1,18 @@
--- | The pure parts of attaching a LocalNet to a session's run network: the
--- addresses, the docker command lines, and the reading of the probe.
+-- | Attaching a LocalNet to a session's run network: the addresses, the
+-- docker command lines, the reading of the probe, and that no step takes
+-- longer than the session has left.
 module Dfreview.Sandbox.Localnet.AttachSpec (spec) where
 
+import Control.Monad (forM_, unless)
+import Data.IORef (modifyIORef, newIORef, readIORef)
+import Data.Time (addUTCTime, getCurrentTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Dfreview.Sandbox.Docker (InternalNetwork (..))
+import Dfreview.Process (Cmd (..))
+import Dfreview.Sandbox.Docker (Commands (..), InternalNetwork (..))
 import Dfreview.Sandbox.Localnet.Attach
 import Dfreview.Sandbox.Names (Labels (..))
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
 
 config :: AttachConfig
@@ -98,3 +105,26 @@ spec = describe "Dfreview.Sandbox.Localnet.Attach" $ do
     it "puts a container on the network at a fixed address" $
       connectArgs "dfr-sbx-s0123456789ab-ln" "10.233.4.11" "abc123"
         `shouldBe` ["network", "connect", "--ip", "10.233.4.11", "dfr-sbx-s0123456789ab-ln", "abc123"]
+
+  describe "attachLocalnet" $ do
+    let printed (Cmd _ args) = pure . Just $ case args of
+          "network" : _ -> "true true"
+          "inspect" : _ -> "10.232.4.5"
+          _ -> "3f2a1b0c9d8e"
+
+    it "puts no service on the run network after the session's end" $ do
+      let docker _ _ args _ _ = fail ("docker " <> unwords args <> " ran after the session's end")
+      attachLocalnet Commands{commandsDocker = docker, commandsOutput = printed} (posixSecondsToUTCTime 0) config
+        `shouldReturn` Left "the review's run window ended before it was ready"
+
+    it "gives joining the run network, the probe and provisioning no longer than the session has left" $
+      withSystemTempDirectory "dfreview-attach" $ \dir -> do
+        forM_ ["probe.sh", "provision.sh"] $ \script -> writeFile (dir </> script) ""
+        limits <- newIORef []
+        let docker _ _ args seconds logFile = do
+              unless ("rm" `elem` args) (modifyIORef limits (seconds :))
+              writeFile logFile "ok canton"
+              pure (Just 0, False)
+        end <- addUTCTime 30 <$> getCurrentTime
+        _ <- attachLocalnet Commands{commandsDocker = docker, commandsOutput = printed} end config{attachScripts = dir, attachWork = dir </> "work", attachLogDir = dir}
+        map (<= 30) <$> readIORef limits `shouldReturn` replicate 5 True

@@ -16,6 +16,7 @@ module Dfreview.Sandbox.Output
   , dockerError
   , cleanExit
   , classify
+  , localnetNeedOf
   , notStarted
   ) where
 
@@ -27,7 +28,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, captures, matches, regex, regexI)
 import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, testCounts)
-import Dfreview.Sandbox.Output.Needs (Need (..), logNeed, testsNeed)
+import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, testsNeed)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Sandbox (Network)
@@ -197,7 +198,7 @@ classify network fetch test = case test of
           -- after it lacked
           | Just result <- buildStopped outcome -> result
           | otherwise ->
-              (Unverified, "the project's own tests need " <> notProvided need <> memoryKill)
+              (Unverified, testsNeedWords <> notProvided need <> memoryKill)
       memoryKill = if phaseOomKilled outcome then "; docker killed a process of the run for its memory" else ""
       passed = case counts of
         Just c ->
@@ -209,6 +210,16 @@ classify network fetch test = case test of
               <> " of them printed that they skipped their work"
           )
         Nothing -> (Pass, "the project's own command exited 0")
+
+-- | How 'classify' begins the detail of a run each of whose failed tests
+-- needed what the test environment does not provide.
+testsNeedWords :: Text
+testsNeedWords = "the project's own tests need "
+
+-- | Which of 'localnetNeeds' a run's first failed test had, by the run's
+-- detail as 'classify' writes it. A LocalNet can decide such a run.
+localnetNeedOf :: Text -> Maybe Text
+localnetNeedOf detail = find (\need -> (testsNeedWords <> need) `T.isPrefixOf` detail) localnetNeeds
 
 -- | The exits of @docker run@ that can mean the container never started:
 -- 125 when docker could not create or start it, and 126 or 127 when the

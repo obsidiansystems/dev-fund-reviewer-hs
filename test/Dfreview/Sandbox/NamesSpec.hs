@@ -29,6 +29,13 @@ spec = describe "Dfreview.Sandbox.Names" $ do
     [sessionNetwork tag, proxyContainer tag, runContainer tag "repo-0a1b2c3d" "fetch", localnetProject tag]
       `shouldSatisfy` all (T.isPrefixOf ownedPrefix)
 
+  describe "projectFilter" $
+    it "asks Docker for the containers that compose labelled with the project's name, so that a session finds only its own LocalNet" $
+      map projectFilter ["dfr-ln-s0123456789ab", "dfr-ln-sba9876543210"]
+        `shouldBe` [ ["--filter", "label=com.docker.compose.project=dfr-ln-s0123456789ab"]
+                   , ["--filter", "label=com.docker.compose.project=dfr-ln-sba9876543210"]
+                   ]
+
   it "keeps bridge names within the 15 characters Linux allows" $
     map T.length [sessionBridge 250, localnetBridge 250, egressBridge] `shouldSatisfy` all (<= 15)
 

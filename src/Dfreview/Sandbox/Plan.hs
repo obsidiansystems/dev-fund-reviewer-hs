@@ -17,6 +17,7 @@
 -- ("Dfreview.Sandbox.Shell").
 module Dfreview.Sandbox.Plan
   ( planAll
+  , rerunPlaces
   , planRepo
   , planQueued
   , cloneCommand
@@ -25,16 +26,15 @@ module Dfreview.Sandbox.Plan
   , testCommand
   ) where
 
-import Control.Applicative ((<|>))
 import Data.Either (fromRight)
 import Data.List (find)
-import Data.Maybe (isNothing, maybeToList)
+import Data.Maybe (isNothing, mapMaybe, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Json (sha1Hex)
-import Dfreview.Sandbox.Localnet (Versions (..), pickVersion)
+import Dfreview.Sandbox.Localnet (Versions, versionToRun)
 import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, exports)
 import Dfreview.Sandbox.Plan.Daml (damlPlan)
 import Dfreview.Sandbox.Plan.Go (goPlan)
@@ -46,7 +46,7 @@ import Dfreview.Sandbox.Project (ProjectFiles, filesOf, hasFile)
 import Dfreview.Sandbox.Shell (shellQuote, validRef, validRepo, validSha)
 import Dfreview.Sandbox.Templates (definesTarget, localnetExports, templateCommand)
 import Dfreview.Types.Milestone (Target (..))
-import Dfreview.Types.Sandbox (PlannedRun (..), QueuedRun (..), RunTemplate (..), queuedIdOf)
+import Dfreview.Types.Sandbox (PlannedRun (..), QueuedRun (..), Rerun (..), RunTemplate (..), queuedIdOf)
 
 -- | Configuration files that a repository may contain and that tell a
 -- package manager where to download from, or make it run code of the
@@ -154,6 +154,7 @@ plannedRun target subject plan shown own =
     , plannedTest = if null own then "" else testCommand plan own
     , plannedSources = "source" : langSources plan
     , plannedLocalnet = Nothing
+    , plannedRerun = Nothing
     , plannedSkip = langSkip plan
     }
 
@@ -204,7 +205,7 @@ queuedIds = map queuedIdOf [1 .. 99]
 -- says why the run is refused.
 --
 -- A run on LocalNet uses the Splice version the delivery asks for, or the
--- one MainNet runs when the delivery names none.
+-- one MainNet runs when the delivery names none, and only one the bot pins.
 --
 -- The run's id names its folder and its log on the test host, so no id
 -- but one of 'queuedIds' is taken.
@@ -217,27 +218,30 @@ planQueued versions imageSdks target files queued
       command <- templateCommand (queuedTemplate queued) (queuedArgs queued)
       plan <- planFor imageSdks target files (queuedTemplate queued) (queuedArgs queued)
       variables <- localnetExports (queuedEnv queued)
-      localnet <-
-        if queuedLocalnet queued
-          then maybe (Left "the test environment names no LocalNet version to run") (Right . Just) (pickVersion files versions <|> mainnet)
-          else Right Nothing
+      localnet <- if queuedLocalnet queued then Just <$> versionToRun files versions else Right Nothing
       pure
         (plannedRun target (targetRepo target <> " at " <> targetSha target) plan command (variables <> [command]))
           { plannedId = queuedId queued
           , plannedLocalnet = localnet
           }
-  where
-    mainnet = if T.null (versionsMainnet versions) then Nothing else Just (versionsMainnet versions)
 
 -- | All runs of a review, in order: each delivered repository's own runs,
 -- up to their limit, then the runs the model asked for. A repository whose
 -- build files could not be read gets no run. A run the model asked for that
 -- is past its limit or cannot be planned is not started, and says why.
+-- Each own run names the LocalNet version it may run once more on, or says
+-- why there is none.
 planAll :: TestLimits -> Versions -> [Text] -> (Target -> Maybe ProjectFiles) -> [Target] -> [QueuedRun] -> [PlannedRun]
 planAll limits versions imageSdks filesAt targets queued =
-  take (testPlannedRuns limits) (concat [planRepo imageSdks target files | target <- targets, files <- maybeToList (filesAt target)])
-    <> zipWith queuedPlan [1 ..] queued
+  take (testPlannedRuns limits) own <> zipWith queuedPlan [1 ..] queued
   where
+    own =
+      [ run{plannedRerun = Just rerun}
+      | target <- targets
+      , files <- maybeToList (filesAt target)
+      , let rerun = either NoRerun RerunOn (versionToRun files versions)
+      , run <- planRepo imageSdks target files
+      ]
     queuedPlan number run = either notPlanned id $ do
       target <- maybe (Left "the repository is not one this review delivered") Right delivered
       files <- maybe (Left "the build files of the repository could not be read") Right (filesAt target)
@@ -254,5 +258,12 @@ planAll limits versions imageSdks filesAt targets queued =
             , plannedTest = ""
             , plannedSources = []
             , plannedLocalnet = Nothing
+            , plannedRerun = Nothing
             , plannedSkip = Just why
             }
+
+-- | How many of the delivery's own runs may run once more on LocalNet: the
+-- places that their limit leaves after them. Of the runs that 'planAll'
+-- planned, only they have a 'plannedRerun'.
+rerunPlaces :: TestLimits -> [PlannedRun] -> Int
+rerunPlaces limits planned = testPlannedRuns limits - length (mapMaybe plannedRerun planned)

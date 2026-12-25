@@ -1,6 +1,6 @@
 -- | Which Splice version a delivery asks a LocalNet to run, and the compose
 -- invocation that starts it.
-module Dfreview.Sandbox.LocalnetSpec (spec) where
+module Dfreview.Sandbox.LocalnetSpec (spec, config) where
 
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -21,16 +21,37 @@ spec = describe "Dfreview.Sandbox.Localnet" $ do
     let files = filesWith [(".env", "SPLICE_VERSION=0.7.0\n"), ("Makefile", "SPLICE_VERSION := 0.9.3\n")]
     pickVersion files versions `shouldBe` Just "0.9.3"
 
-  it "takes the MainNet version when a README names the LocalNet endpoints" $ do
-    let files = filesWith [("README.md", "The wallet is at wallet.localhost and the ledger at localhost:3901.")]
-    pickVersion files versions `shouldBe` Just "0.9.3"
+  it "gives none when a README names the LocalNet endpoints but pins no version, or when there is no README" $ do
+    pickVersion (filesWith [("README.md", "The wallet is at wallet.localhost and the ledger at localhost:3901.")]) versions `shouldBe` Nothing
+    pickVersion (filesWith []) versions `shouldBe` Nothing
 
-  it "says nothing when the delivery does not name a LocalNet" $ do
-    let files = filesWith [("README.md", "A library with no node of its own.")]
-    pickVersion files versions `shouldBe` Nothing
+  it "reads no pin in a comment of a .env file, a Makefile, a compose file or a README" $ do
+    pickVersion (filesWith [(".env", "# SPLICE_VERSION=0.6.11\nSPLICE_VERSION=0.9.4\n")]) versions `shouldBe` Just "0.9.4"
+    pickVersion (filesWith [("Makefile", "SPLICE_VERSION ?= 0.9.4 # moved from 0.6.11_splice-node.tar.gz\n")]) versions `shouldBe` Just "0.9.4"
+    pickVersion (filesWith [("compose.yaml", "services:\n  # SPLICE_VERSION: 0.6.11\n  app: {environment: {SPLICE_VERSION: 0.9.4}}\n")]) versions `shouldBe` Just "0.9.4"
+    pickVersion (filesWith [("README.md", "<!-- was 0.6.11_splice-node.tar.gz -->\nInstall LocalNet from `0.9.3_splice-node.tar.gz`.\n")]) versions `shouldBe` Just "0.9.3"
+
+  it "reads a pin after a # that starts no comment, in JSON or inside a word" $ do
+    pickVersion (filesWith [("scripts/src/lib/version-config.json", "{\"note\": \"see #12\", \"spliceVersion\": \"0.9.4\"}")]) versions `shouldBe` Just "0.9.4"
+    pickVersion (filesWith [(".env", "BUNDLE=https://example.org/releases#0.9.4_splice-node.tar.gz\n")]) versions `shouldBe` Just "0.9.4"
+
+  it "reads every pin of a file, so that a later one the bot has pinned counts" $
+    pickVersion (filesWith [("Makefile", "SPLICE_VERSION ?= 0.7.0\nnext: SPLICE_VERSION := 0.9.3\n")]) versions `shouldBe` Just "0.9.3"
+
+  it "takes a README's pin only when no version file pins one" $ do
+    let readme = ("README.md", "Install LocalNet from `0.6.11_splice-node.tar.gz`.\n")
+    pickVersion (filesWith [readme]) versions `shouldBe` Just "0.6.11"
+    pickVersion (filesWith [readme, (".env", "SPLICE_VERSION=0.9.4\n")]) versions `shouldBe` Just "0.9.4"
+
+  describe "versionToRun" $
+    it "takes the version that the repository pins, or else MainNet's, and says why it takes none when the bot does not pin it or nothing names one" $ do
+      let pinning version = filesWith [(".env", "SPLICE_VERSION=" <> version <> "\n")]
+      map (`versionToRun` versions) [pinning "0.6.11", filesWith [], pinning "0.7.0"]
+        `shouldBe` [Right "0.6.11", Right "0.9.3", Left "the bot pins no images and compose tree for LocalNet 0.7.0"]
+      versionToRun (filesWith []) versions{versionsMainnet = ""} `shouldBe` Left "the test environment names no LocalNet version to run"
 
   describe "composeArgs" $ do
-    let args = composeArgs config True
+    let args = composeArgs config True 300
 
     it "starts the release's own compose files from the pulled tree" $ do
       args `shouldSatisfy` containsInOrder ["compose", "-p", "dfr-ln-s0123456789ab", "--project-directory", tree]
@@ -50,7 +71,7 @@ spec = describe "Dfreview.Sandbox.Localnet" $ do
       args `shouldSatisfy` elem "--no-build"
 
     it "leaves out the constraints file when the release has none" $
-      composeArgs config False `shouldSatisfy` notElem (tree <> "/resource-constraints.yaml")
+      composeArgs config False 300 `shouldSatisfy` notElem (tree <> "/resource-constraints.yaml")
 
   it "gives compose the session's labels and the slice" $ do
     let env = composeEnv config
