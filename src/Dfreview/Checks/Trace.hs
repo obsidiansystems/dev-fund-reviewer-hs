@@ -32,14 +32,19 @@ ciRunPath :: Text -> Int -> Text
 ciRunPath repo number = "repos/" <> repo <> "/actions/runs/" <> T.pack (show number)
 
 -- | The commit hashes a log names after @commit@, @HEAD is now at@ or
--- @checkout@.
+-- @checkout@. Where GitHub checks out a pull request as merged, as in
+-- @HEAD is now at 3f2a1b0 Merge 9c8d7e6f into 1a2b3c4d@, the merged one.
 logCommits :: Text -> [Text]
 logCommits text = nubOrd (map T.toLower (filledGroups commitLine text))
 
 commitLine :: Regex
 commitLine =
   regex
-    "(?m)(?:\\bcommit\\s+([0-9a-f]{7,40})\\b|HEAD is now at\\s+([0-9a-f]{7,40})\\b|\\bcheckout\\s+(?:-b\\s+\\S+\\s+)?([0-9a-f]{7,40})\\b)"
+    ( "(?m)(?:\\bcommit\\s+([0-9a-f]{7,40})\\b"
+        <> "|HEAD is now at\\s+[0-9a-f]{7,40} Merge ([0-9a-f]{7,40}) into "
+        <> "|HEAD is now at\\s+([0-9a-f]{7,40})\\b"
+        <> "|\\bcheckout\\s+(?:-b\\s+\\S+\\s+)?([0-9a-f]{7,40})\\b)"
+    )
 
 -- | The names of the tests a log says passed, in the forms cargo, Go and
 -- pytest print them. Other runners' check-mark lines are not read.

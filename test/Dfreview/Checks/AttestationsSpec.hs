@@ -81,6 +81,9 @@ spec = do
     it "reads a checkout and a commit line" $
       logCommits "git checkout deadbeef\ncommit 0123456789abcdef0123456789abcdef01234567"
         `shouldBe` ["deadbeef", "0123456789abcdef0123456789abcdef01234567"]
+    it "reads the commit merged, not the merge that GitHub checks out for a pull request" $
+      logCommits "HEAD is now at 3f2a1b0 Merge 9c8d7e6f into 1a2b3c4d\nHEAD is now at 5e4f3a2 Merge branch 'main' into work"
+        `shouldBe` ["9c8d7e6f", "5e4f3a2"]
     it "reads no commit from a log that names none" $
       logCommits "running 2 tests\ntest result: ok. 2 passed"
         `shouldBe` []
