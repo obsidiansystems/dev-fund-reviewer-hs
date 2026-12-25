@@ -7,11 +7,13 @@ import Dfreview.Config (Root (..))
 import Dfreview.Config.Limits (Limits (..), TestLimits (..), loadLimits)
 import Dfreview.Process (cmd)
 import Dfreview.Sandbox.Docker (Commands (..))
-import Dfreview.Sandbox.Session.Usage (cpuUsage, diskUsage, limitReached, sliceCpu)
+import Dfreview.Sandbox.Session.Usage (cpuUsage, diskUsage, diskUsed, limitReached, sliceCpu)
 import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Sandbox.Session.Usage" $ do
+  let host printed = Commands{commandsDocker = \_ _ _ _ _ -> pure (Nothing, False), commandsOutput = \command -> pure (lookup command printed)}
+
   describe "cpuUsage" $ do
     it "reads the CPU time of a cgroup from the kernel's cpu.stat" $
       cpuUsage (T.unlines ["usage_usec 6176114323", "user_usec 5261734112", "system_usec 914380211", "nr_periods 0", "nr_throttled 0", "throttled_usec 0"])
@@ -23,7 +25,6 @@ spec = describe "Dfreview.Sandbox.Session.Usage" $ do
 
   describe "sliceCpu" $
     it "reads the cpu.stat of dfreview.slice, and gives none when the host does not show it" $ do
-      let host printed = Commands{commandsDocker = \_ _ _ _ _ -> pure (Nothing, False), commandsOutput = \command -> pure (lookup command printed)}
       sliceCpu (host [(cmd "cat" ["/sys/fs/cgroup/dfreview.slice/cpu.stat"], "usage_usec 6176114323\nuser_usec 5261734112")]) `shouldReturn` Just 6176114323
       sliceCpu (host []) `shouldReturn` Nothing
 
@@ -45,3 +46,8 @@ spec = describe "Dfreview.Sandbox.Session.Usage" $ do
       diskUsage "Use%\n 100%" `shouldBe` Just 100
       diskUsage "Use%\n   7%" `shouldBe` Just 7
       mapMaybe diskUsage ["", "Use%", "Use%\n   -", "Use%\n  1x%", "Use%\n 100"] `shouldBe` []
+
+  describe "diskUsed" $
+    it "asks df about the disk that the folder is on, and gives none when df fails or prints no number" $ do
+      let df printed = host [(cmd "df" ["--output=pcent", "/w/a1"], printed)]
+      mapM (`diskUsed` "/w/a1") [df "Use%\n 100%", df "Use%\n   -", host []] `shouldReturn` [Just 100, Nothing, Nothing]

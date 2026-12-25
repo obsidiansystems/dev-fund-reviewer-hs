@@ -94,6 +94,7 @@ import Dfreview.Post.RecheckSpec qualified
 import Dfreview.Post.RenderSpec qualified
 import Dfreview.RegexSpec qualified
 import Dfreview.RegistrySpec qualified
+import Dfreview.Sandbox.DiskSpec qualified
 import Dfreview.Sandbox.DockerSpec qualified
 import Dfreview.Sandbox.ImagesSpec qualified
 import Dfreview.Sandbox.Localnet.AttachSpec qualified
@@ -140,6 +141,7 @@ import Dfreview.Types.ArtifactsSpec qualified
 import Dfreview.Types.FindingsSpec qualified
 import Dfreview.Types.MilestoneSpec qualified
 import Dfreview.Verify.Claims.CommonSpec qualified
+import Dfreview.Verify.Claims.RunsSpec qualified
 import Dfreview.Verify.ClaimsSpec qualified
 import Dfreview.Verify.SourcesSpec qualified
 import Dfreview.Verify.TrustSpec qualified
@@ -245,6 +247,7 @@ main = hspec $ do
   Dfreview.Post.RenderSpec.spec
   Dfreview.RegexSpec.spec
   Dfreview.RegistrySpec.spec
+  Dfreview.Sandbox.DiskSpec.spec
   Dfreview.Sandbox.DockerSpec.spec
   Dfreview.Sandbox.ImagesSpec.spec
   Dfreview.Sandbox.LocalnetSpec.spec
@@ -291,6 +294,7 @@ main = hspec $ do
   Dfreview.Types.FindingsSpec.spec
   Dfreview.Types.MilestoneSpec.spec
   Dfreview.Verify.Claims.CommonSpec.spec
+  Dfreview.Verify.Claims.RunsSpec.spec
   Dfreview.Verify.ClaimsSpec.spec
   Dfreview.Verify.SourcesSpec.spec
   Dfreview.Verify.TrustSpec.spec

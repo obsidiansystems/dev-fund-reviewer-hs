@@ -432,6 +432,7 @@ test-suite spec
     Dfreview.Post.RenderSpec
     Dfreview.RegexSpec
     Dfreview.RegistrySpec
+    Dfreview.Sandbox.DiskSpec
     Dfreview.Sandbox.DockerSpec
     Dfreview.Sandbox.ImagesSpec
     Dfreview.Sandbox.LocalnetSpec
@@ -481,6 +482,7 @@ test-suite spec
     Dfreview.Types.MilestoneSpec
     Dfreview.Types.TestMilestone
     Dfreview.Verify.Claims.CommonSpec
+    Dfreview.Verify.Claims.RunsSpec
     Dfreview.Verify.ClaimsSpec
     Dfreview.Verify.SourcesSpec
     Dfreview.Verify.TrustSpec
