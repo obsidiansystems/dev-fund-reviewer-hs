@@ -4,8 +4,8 @@
 -- The Fund keeps no record called "endorsement", so the gate reads two
 -- signs. The stronger one is that a champion moved the milestone into the
 -- board column for endorsed milestones, or into a later column. The weaker
--- one is that a champion commented after the latest delivery report. The
--- gate does not read what such a comment says.
+-- one is that a champion commented after the delivery report was posted or
+-- last edited. The gate does not read what such a comment says.
 --
 -- The gate passes on either sign. It raises a flag when someone else moved
 -- the milestone into an endorsed column and no champion has commented, and
@@ -119,7 +119,7 @@ entryMove columns = listToMaybe . stayMoves columns
 --   1. No champion is known: unknown.
 --   2. A champion moved the milestone into an endorsed column, or on from it:
 --      pass.
---   3. A champion commented after the latest delivery report: pass.
+--   3. A champion commented after the delivery report's last change: pass.
 --   4. The milestone is in an endorsed column, but not through a
 --      champion's move: flag.
 --   5. There is no delivery report to compare comments with: unknown.
@@ -139,7 +139,7 @@ decide settings facts
         ( who
             <> ", the champion, commented on "
             <> day at
-            <> ", after the delivery report of "
+            <> ", after the delivery report's last change on "
             <> maybe "" day (champLatestReport facts)
             <> ". The bot does not judge what the comment says."
             <> alsoGrantee who
@@ -157,7 +157,7 @@ decide settings facts
           GateFlag
           ( "No sign that the champion ("
               <> sentenceList champions
-              <> ") reviewed the delivery report of "
+              <> ") reviewed the delivery report since its last change on "
               <> day reportAt
               <> "."
               <> maybe "" (\why -> " The bot could not read the board, so it checked comments only: " <> why <> ".") boardUnread
@@ -214,7 +214,7 @@ decide settings facts
       Nothing ->
         "The board shows " <> status <> ", and the bot found no record of who set it. The champion is " <> sentenceList champions <> "." <> noComment
     noComment = case champLatestReport facts of
-      Just _ -> " No champion has commented since the delivery report."
+      Just _ -> " No champion has commented since the delivery report's last change."
       Nothing -> ""
 
     boardSays = case (boardUnread, readableBoard >>= boardStatus) of

@@ -78,11 +78,11 @@ spec = do
       gateLevel result `shouldBe` GateFlag
       gateSummary result `shouldSatisfy` T.isInfixOf "The gitvote labels say open, but the vote comments say passed."
 
-    it "flags a vote that was opened before the latest delivery report" $ do
+    it "flags a vote that was opened before the delivery report's last change" $ do
       let facts = (factsOf ["gitvote", "gitvote/passed"] [created, closedPassed]){voteFactsLatestReport = Just t1}
           result = decide settings facts
       gateLevel result `shouldBe` GateFlag
-      gateSummary result `shouldSatisfy` T.isInfixOf "The vote was opened on 2026-11-01, before the latest delivery report of 2026-11-08."
+      gateSummary result `shouldSatisfy` T.isInfixOf "The vote was opened on 2026-11-01, before the delivery report's last change on 2026-11-08."
 
     it "flags an open vote on the proposal's pull request" $ do
       let facts = (factsOf [] []){voteFactsProposalPr = Just ("https://github.com/canton-foundation/canton-dev-fund/pull/9", ["gitvote/open"])}
