@@ -3,6 +3,7 @@
 -- rule refuses cannot become an address of another record.
 module Dfreview.Registry
   ( Published (..)
+  , newestFirst
   , versionHistory
   , parseHistory
   , packagePath
@@ -15,7 +16,8 @@ import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as BS
 import Data.Char (isDigit)
-
+import Data.List (sortOn)
+import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
@@ -28,6 +30,10 @@ import Dfreview.Types.Claim (Ecosystem (..), ecosystemName)
 -- its publication.
 data Published = Published {publishedVersion :: Text, publishedAt :: UTCTime}
   deriving stock (Eq, Show)
+
+-- | The versions by the time of their publication, the last one first.
+newestFirst :: [Published] -> [Published]
+newestFirst = sortOn (Down . publishedAt)
 
 -- | A package name as its registry's address holds it, each part encoded;
 -- 'Nothing' for a name no package of the registry can have.
@@ -89,7 +95,7 @@ validPypi name =
     endsAlnum text = maybe False (\(_, last') -> isAlnum last') (T.unsnoc text)
     isAlnum c = c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || isDigit c
 
--- | Every version of a package with when it was published, oldest first;
+-- | Every version of a package, in any order, with when it was published;
 -- @Right []@ when the registry has no such package, @Left@ with why when
 -- the registry could not be read or the name is not one it takes.
 versionHistory :: Http -> Ecosystem -> Text -> IO (Either Text [Published])
