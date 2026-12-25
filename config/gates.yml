@@ -81,7 +81,11 @@ gates:
   #   open-amendments: an open PR of the Fund repository changes the
   #     proposal's file, so this milestone's words may change with it.
   #   prior-milestones: the milestone names a prior milestone that shows no
-  #     sign of acceptance: an accepted label, or the issue closed.
+  #     sign of acceptance: an accepted label, or the issue closed. One that
+  #     is named by its number is looked for among the milestone issues of
+  #     the same proposal. Each issue found must show a sign, and the check
+  #     is unknown when none is found. The issue's own milestones and later
+  #     ones are left out. At most 20 are looked up.
   #   blocked-by: GitHub "blocked by" links to open issues.
   #   linked-prs: a PR the milestone's criteria or the report's lines about
   #     merging link is not merged, but for a closed one when only the report

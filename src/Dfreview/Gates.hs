@@ -23,8 +23,8 @@ import Dfreview.Gates.Config (GateEntry (..), GateList (..), knownGateIds, known
 import Dfreview.Gates.Deps (depsGate)
 import Dfreview.Gates.Deps.Find (findLinkedPrs, findPriorRefs)
 import Dfreview.Gates.Deps.Settings (compileDepsSettings)
-import Dfreview.Gates.Deps.Types (DepsFacts (..), DepsSettings (..), PriorIssue (..), PriorRef (..))
-import Dfreview.Gates.Facts (readBlockers, readIssueFor, readLinkedPrs, readOpenPulls, sectionTextOf)
+import Dfreview.Gates.Deps.Types (DepsFacts (..), DepsSettings (..), PriorRef)
+import Dfreview.Gates.Facts (readBlockers, readLinkedPrs, readOpenPulls, readPriors, sectionTextOf)
 import Dfreview.Gates.Vote (voteGate)
 import Dfreview.Gates.Vote.Types (VoteFacts (..))
 import Dfreview.GitHub (Comment, GitHub, Issue (..), Pull (..), getPull)
@@ -165,7 +165,7 @@ depsFactsOf env = do
     Just settings -> do
       openPulls <- readOpenPulls (gateGitHub env)
       blockers <- readBlockers (gateGitHub env) (issueNumber (gateIssue env))
-      priors <- mapM (priorRead env) (priorRefsOf env settings)
+      priors <- readPriors (gateGitHub env) (gateIssue env) (priorRefsOf env settings)
       let spec = gateSpec env
           found = findLinkedPrs settings (specProposal spec) (map criterionText (specCriteria spec)) (gateDelivery env)
       linked <- readLinkedPrs (gateGitHub env) (depsMaxPrLinks settings) found
@@ -205,7 +205,7 @@ latestReport reports = Just (maximum (map reportTime reports))
 -- | The prior milestones the proposal's section and the issue body name.
 priorRefsOf :: GateEnv -> DepsSettings -> [PriorRef]
 priorRefsOf env settings =
-  findPriorRefs settings (texts ++ [issueText])
+  findPriorRefs settings (gateIssue env) (texts ++ [issueText])
   where
     sectionTexts =
       [ text
@@ -214,21 +214,3 @@ priorRefsOf env settings =
       ]
     texts = map ("proposal",) sectionTexts
     issueText = ("issue", issueBody (gateIssue env))
-
--- | One prior milestone reference, with the issue GitHub names for it.
-priorRead :: GateEnv -> PriorRef -> IO (Either Text (PriorRef, [PriorIssue]))
-priorRead env ref = case priorIssueNumber ref of
-  Just number -> do
-    answer <- readIssueFor (gateGitHub env) number
-    pure (fmap (\issue -> (ref, [toPriorIssue issue])) answer)
-  Nothing -> pure (Right (ref, []))
-
--- | The issue of a prior milestone, as the check reads it.
-toPriorIssue :: Issue -> PriorIssue
-toPriorIssue issue =
-  PriorIssue
-    { priorIssueNum = issueNumber issue
-    , priorIssueUrl = issueUrl issue
-    , priorIssueState = if issueOpen issue then "open" else "closed"
-    , priorIssueLabels = issueLabels issue
-    }

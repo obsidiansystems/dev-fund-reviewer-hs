@@ -8,8 +8,8 @@ module Dfreview.Gates.Deps.Types
   ( DepsSettings (..)
   , DepsFacts (..)
   , PriorRef (..)
+  , Prior (..)
   , OpenPull (..)
-  , PriorIssue (..)
   , Blocker (..)
   , LinkedPr (..)
   , CheckOutcome (..)
@@ -43,7 +43,7 @@ data DepsFacts = DepsFacts
   { depsFactIssue :: Issue
   , depsFactProposal :: Maybe Proposal
   , depsFactOpenPulls :: Either Text [OpenPull]
-  , depsFactPriors :: [Either Text (PriorRef, [PriorIssue])]
+  , depsFactPriors :: [Prior]
   , depsFactBlockers :: Either Text [Blocker]
   , depsFactLinked :: [LinkedPr]
   -- ^ Every linked PR found, with GitHub's answer for it, if any.
@@ -65,21 +65,20 @@ data PriorRef = PriorRef
   }
   deriving (Eq, Show)
 
+-- | A prior milestone, with the issues found for it or why the bot could not
+-- look them up.
+data Prior = Prior
+  { priorRef :: PriorRef
+  , priorIssues :: Either Text [Issue]
+  }
+  deriving (Eq, Show)
+
 -- | An open PR of the Fund repository, with the paths it changes.
 data OpenPull = OpenPull
   { openPullNumber :: Int
   , openPullTitle :: Text
   , openPullUrl :: Text
   , openPullFiles :: [Text]
-  }
-  deriving (Eq, Show)
-
--- | The issue of a prior milestone, as GitHub answered it.
-data PriorIssue = PriorIssue
-  { priorIssueNum :: Int
-  , priorIssueUrl :: Text
-  , priorIssueState :: Text
-  , priorIssueLabels :: [Text]
   }
   deriving (Eq, Show)
 

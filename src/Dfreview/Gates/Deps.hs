@@ -24,8 +24,8 @@ module Dfreview.Gates.Deps
   , depsGate
   ) where
 
-import Data.Either (lefts)
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (partition)
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -40,10 +40,10 @@ import Dfreview.Gates.Deps.Types
   , DepsSettings (..)
   , LinkedPr (..)
   , OpenPull (..)
-  , PriorIssue (..)
+  , Prior (..)
   , PriorRef (..)
   )
-import Dfreview.GitHub (PullState (..))
+import Dfreview.GitHub (Issue (..), PullState (..))
 import Dfreview.Text (day, plural, sentenceList)
 import Dfreview.Types.Gate (GateLink (..), GateResult (..), Level (..), unknownGate)
 import Dfreview.Types.Milestone (Proposal (..), ReportComment)
@@ -52,16 +52,26 @@ import Dfreview.Types.Milestone (Proposal (..), ReportComment)
 
 -- | The level a prior issue's signs give: an accepted label, or a closed
 -- issue, accepts it; an open issue with neither flags.
-priorAccepted :: DepsSettings -> PriorIssue -> Bool
+priorAccepted :: DepsSettings -> Issue -> Bool
 priorAccepted settings issue
-  | any (\label -> label `elem` map T.toLower (priorIssueLabels issue)) acceptedLower = True
-  | otherwise = priorIssueState issue == "closed"
+  | any (\label -> label `elem` map T.toLower (issueLabels issue)) acceptedLower = True
+  | otherwise = not (issueOpen issue)
   where
     acceptedLower = map T.toLower (depsAcceptedLabels settings)
 
 -- | A check's outcome, from its level, its sentences and its links.
 checkOutcome :: Level -> [Text] -> [GateLink] -> CheckOutcome
 checkOutcome level sentences links = CheckOutcome{checkLevel = level, checkSentences = sentences, checkLinks = links}
+
+-- | The level of several outcomes together: a flag when one flags, unknown
+-- when one is unknown, else a pass.
+levelOf :: [CheckOutcome] -> Level
+levelOf outcomes
+  | GateFlag `elem` levels = GateFlag
+  | GateUnknown `elem` levels = GateUnknown
+  | otherwise = GatePass
+  where
+    levels = map checkLevel outcomes
 
 -- | A check the bot could not decide, with the one sentence that says why.
 unknown :: Text -> CheckOutcome
@@ -111,30 +121,34 @@ checkOpenAmendments (Just proposal) pulls = case pulls of
   where
     describe p = "#" <> T.pack (show (openPullNumber p)) <> ", " <> openPullTitle p
 
--- | Prior milestones: a named one is accepted when its issue carries an
--- accepted label or is closed; an open one flags, and a read that failed
--- leaves the check unknown.
-checkPriorMilestones :: DepsSettings -> [Either Text (PriorRef, [PriorIssue])] -> CheckOutcome
+-- | Prior milestones: each has an answer of its own ('checkPrior'). When all
+-- are accepted, one sentence names them.
+checkPriorMilestones :: DepsSettings -> [Prior] -> CheckOutcome
 checkPriorMilestones settings priors
   | null priors = checkOutcome GatePass ["This milestone names no prior milestone it depends on."] []
-  | otherwise =
-      let answered = [(ref, issues) | Right (ref, issues) <- priors]
-          unread = lefts priors
-          refused = [ref | (ref, issues) <- answered, not (null issues), not (all (priorAccepted settings) issues)]
-          level
-            | not (null refused) = GateFlag
-            | not (null unread) = GateUnknown
-            | otherwise = GatePass
-          sentences
-            | not (null refused) =
-                [ "This milestone depends on " <> priorKey ref <> ", which shows no sign of acceptance."
-                | ref <- refused
-                ]
-            | not (null unread) = ["A prior milestone could not be read: " <> sentenceList unread <> "."]
-            | otherwise = ["The prior milestones this one names show signs of acceptance."]
-          links =
-            [gateLink (priorIssueUrl issue) "prior milestone" | (_, issues) <- answered, issue <- issues]
-       in checkOutcome level sentences links
+  | null notAccepted = checkOutcome GatePass [accepted] links
+  | otherwise = checkOutcome (levelOf outcomes) notAccepted links
+  where
+    outcomes = map (checkPrior settings) priors
+    notAccepted = concatMap checkSentences outcomes
+    accepted = "The prior milestones this one names show signs of acceptance: " <> sentenceList (map (priorKey . priorRef) priors) <> "."
+    links = concatMap checkLinks outcomes
+
+-- | One prior milestone: accepted, without a sentence, when each of its issues
+-- carries an accepted label or is closed. An open one without such a label
+-- flags and is linked. A milestone without an issue, or that could not be
+-- looked up, leaves the check unknown.
+checkPrior :: DepsSettings -> Prior -> CheckOutcome
+checkPrior settings prior = case partition (priorAccepted settings) <$> priorIssues prior of
+  Left why -> unknown (dependsOnIt <> ", which could not be looked up: " <> why <> ".")
+  Right ([], []) -> unknown (dependsOnIt <> ", and the bot found no issue for it.")
+  Right (accepted, []) -> checkOutcome GatePass [] (map link accepted)
+  Right ([], open) -> flag ", which shows no sign of acceptance." open
+  Right (_, open) -> flag ", and not every issue of it shows a sign of acceptance." open
+  where
+    dependsOnIt = "This milestone depends on " <> priorKey (priorRef prior)
+    flag rest open = checkOutcome GateFlag [dependsOnIt <> rest] (map link open)
+    link issue = gateLink (issueUrl issue) "prior milestone"
 
 -- | GitHub @blocked by@ links: open blockers flag.
 checkBlockedBy :: Either Text [Blocker] -> CheckOutcome
@@ -183,7 +197,7 @@ checkLinkedPrs reports proposal linked
 
 -- | Run the listed checks, in the file's order, once each.
 runChecks :: DepsSettings -> DepsFacts -> [CheckOutcome]
-runChecks settings facts = map outcome (dedupe (depsChecks settings))
+runChecks settings facts = map outcome (nubOrd (depsChecks settings))
   where
     outcome name = fromMaybe (unknown ("The bot has no check named " <> name <> ".")) (outcomeOf name)
     outcomeOf = \case
@@ -195,7 +209,6 @@ runChecks settings facts = map outcome (dedupe (depsChecks settings))
       "linked-prs" ->
         Just (checkLinkedPrs (depsFactReports facts) (depsFactProposal facts) (depsFactLinked facts))
       _ -> Nothing
-    dedupe = nub
 
 -- | The gate: flags when any check flags, unknown when one is unknown,
 -- else passes; the summary joins what the checks say.
@@ -204,16 +217,12 @@ decide settings facts =
   GateResult
     { gateId = "unmerged-dependencies"
     , gateTitle = "Unmerged or unaccepted dependencies"
-    , gateLevel = level
+    , gateLevel = levelOf outcomes
     , gateSummary = T.unwords (concatMap checkSentences outcomes)
     , gateLinks = concatMap checkLinks outcomes
     }
   where
     outcomes = runChecks settings facts
-    level
-      | GateFlag `elem` map checkLevel outcomes = GateFlag
-      | GateUnknown `elem` map checkLevel outcomes = GateUnknown
-      | otherwise = GatePass
 
 -- | The gate, with the settings read from its entry.
 depsGate :: GateEntry -> DepsFacts -> IO GateResult
