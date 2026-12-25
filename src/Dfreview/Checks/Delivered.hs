@@ -7,12 +7,15 @@ module Dfreview.Checks.Delivered
     CitedRef (..)
   , linkCitations
   , pathCitations
-  , SectionVersion
-  , sectionVersions
+  , treeVersion
+  , Section
+  , sectionsOf
   , citedRefs
   , versionsWithoutV
   , unlinkedVersions
   , publishedVersions
+  , taggedNames
+  , taggedName
   , statedRefs
 
     -- * The choice among the ones GitHub has
@@ -32,10 +35,12 @@ module Dfreview.Checks.Delivered
   , SuitePage
   , suiteBeforeReport
   , PushAnswer
+  , pushShows
   , pushedHead
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
+import Data.Char (isAlpha)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (partitionEithers)
 import Data.List (sortOn)
@@ -44,9 +49,9 @@ import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime)
-import Dfreview.Checks.Url (linksInto, repoOf)
+import Dfreview.Checks.Url (isHash, linksInto, repoOf)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.GitHub (GhError (..), GitHub (..), describeError, ghGet, logUnread)
+import Dfreview.GitHub (ComparisonStatus (..), GhError (..), GitHub (..), comparisonPath, describeError, ghGet, logUnread)
 import Dfreview.Markdown (Heading (..), Link (..), headings, links)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (day, sentenceList)
@@ -73,6 +78,10 @@ releaseCitation tag = citation tag ("release " <> tag)
 -- | Whether a citation is one of a link to a release.
 isRelease :: CitedRef -> Bool
 isRelease ref = ref == releaseCitation (citedRefName ref)
+
+-- | The citation of a tag by its name.
+tagCitation :: Text -> CitedRef
+tagCitation tag = citation tag ("tag " <> tag)
 
 -- | The citation of a commit by its hash, short or full, of which the words
 -- give the first twelve characters.
@@ -102,7 +111,7 @@ pathCitations path = concat [tagOf, commitOf, treeOf, versionOf]
     tagOf = map releaseCitation (firstGroup releaseTag)
     commitOf = map commitCitation (firstGroup commitSha)
     treeOf = map commitCitation (firstGroup treeSha)
-    versionOf = [citation v ("tag " <> v) | v <- firstGroup treeTag]
+    versionOf = map tagCitation (firstGroup treeTag)
     firstGroup pattern = case allCaptures pattern path of
       ((value : _) : _) -> [value]
       _ -> []
@@ -117,7 +126,13 @@ treeSha :: Regex
 treeSha = regex "^[^/]+/[^/]+/(?:tree|blob)/([0-9a-f]{7,40})(?:[/#?]|$)"
 
 treeTag :: Regex
-treeTag = regex "^[^/]+/[^/]+/(?:tree|blob)/(v?[0-9]+\\.[0-9]+\\.[0-9]+[^/#?]*)"
+treeTag = regex ("^[^/]+/[^/]+/(?:tree|blob)/(" <> treeVersion <> "[^/#?]*)")
+
+-- | The version in the address of a tag's tree: two numbers or more, as in
+-- @v1.2@ and @1.2.0@. A name such as @1.12.x@ is a branch's, and the @++@
+-- keeps its @1.1@ from counting.
+treeVersion :: Text
+treeVersion = "v?[0-9]+\\.[0-9]++(?!\\.[xX])"
 
 -- | The versions written in the report's own words, as @v1.2.3@, at a
 -- sentence's end too. One after a product's name ('productName'), as in
@@ -142,51 +157,67 @@ versionsOf pattern text = [version | [named, version] <- allCaptures pattern tex
 linksRepo :: Text -> [Text] -> Bool
 linksRepo repo = not . null . linksInto repo
 
--- | A version in the report's words, and the addresses of the links in its
--- section, from a heading to the next.
-data SectionVersion = SectionVersion
-  { sectionVersion :: Text
+-- | What a report names in one of its sections, from a heading to the next.
+data Section = Section
+  { sectionVersions :: [Text]
+  -- ^ The versions in its words ('textVersions').
+  , sectionTagged :: [CitedRef]
+  -- ^ What it names right after a word such as release ('taggedIn').
   , sectionLinks :: [Text]
+  -- ^ The addresses of the links in it.
   }
 
--- | The versions in the report's words.
-sectionVersions :: Text -> [SectionVersion]
-sectionVersions reportText =
-  [ SectionVersion{sectionVersion = version, sectionLinks = linked}
+-- | The sections of a report, cut before each heading.
+sectionsOf :: Text -> [Section]
+sectionsOf reportText =
+  [ Section{sectionVersions = textVersions section, sectionTagged = taggedIn section, sectionLinks = linked}
   | (section, linked) <- cutBefore (map headingLine (headings reportText)) reportText
-  , version <- textVersions section
   ]
+
+-- | The sections with a link into the repository.
+sectionsLinking :: Text -> [Section] -> [Section]
+sectionsLinking repo = filter (linksRepo repo . sectionLinks)
+
+-- | The tags a version of the report's words may be, with a leading v and
+-- without.
+versionTags :: Text -> [CitedRef]
+versionTags version = case T.stripPrefix "v" version of
+  Just bare -> spelled "tag " bare
+  Nothing -> spelled "version " version
+  where
+    spelled kind bare = [citation name (kind <> version) | name <- ["v" <> bare, bare]]
 
 -- | The tags and commits a report names for a repository: the ones its
 -- links into the repository give first (a link fixes the code; a name in
 -- the words may be another repository's), then the versions of the text
 -- in each section that links the repository, from a heading to the next.
 -- Each once, first spelling kept.
-citedRefs :: Text -> [Text] -> [SectionVersion] -> [CitedRef]
-citedRefs repo reportLinks versions = nubOrdOn citedRefName (linkCitationsOf <> textCitationsOf)
+citedRefs :: Text -> [Text] -> [Section] -> [CitedRef]
+citedRefs repo reportLinks sections = nubOrdOn citedRefName (linkCitationsOf <> textCitationsOf)
   where
     linkCitationsOf = concatMap linkCitations (linksInto repo reportLinks)
-    textCitationsOf = [citation v ("tag " <> v) | SectionVersion v linked <- versions, linksRepo repo linked]
+    textCitationsOf = map tagCitation (concatMap sectionVersions (sectionsLinking repo sections))
 
 -- | The tags the versions that the report's words cite for a repository
 -- may also be, given what the report cites for it ('citedRefs'): each
 -- without its leading v, with the citation's words. A version a release
 -- link cites too is the tag the link names, so it is left out.
-versionsWithoutV :: Text -> [SectionVersion] -> [CitedRef] -> [CitedRef]
-versionsWithoutV repo versions cited =
-  [citation (T.drop 1 (citedRefName ref)) (citedRefHow ref) | ref <- citedRefs repo [] versions, ref `elem` cited]
+versionsWithoutV :: Text -> [Section] -> [CitedRef] -> [CitedRef]
+versionsWithoutV repo sections cited =
+  [citation (T.drop 1 (citedRefName ref)) (citedRefHow ref) | ref <- citedRefs repo [] sections, ref `elem` cited]
 
 -- | The tags a version of the report's words may be, with the v and
 -- without, in each section that links no repository, from a heading to
 -- the next: such a version, as in "all repositories are tagged v1.0.0",
 -- may be any repository's.
-unlinkedVersions :: [SectionVersion] -> [CitedRef]
-unlinkedVersions versions =
+unlinkedVersions :: [Section] -> [CitedRef]
+unlinkedVersions sections =
   nubOrd
-    [ citation name ("tag " <> version)
-    | SectionVersion version linked <- versions
-    , all (isNothing . repoOf) linked
-    , name <- [version, T.drop 1 version]
+    [ ref
+    | section <- sections
+    , all (isNothing . repoOf) (sectionLinks section)
+    , version <- sectionVersions section
+    , ref <- versionTags version
     ]
 
 -- | The tags a version the report states for a repository may be, with a
@@ -199,30 +230,31 @@ unlinkedVersions versions =
 publishedVersions :: Text -> Text -> [CitedRef]
 publishedVersions repo reportText =
   nubOrd
-    [ citation name ("version " <> version)
+    [ ref
     | (paragraph, linked) <- cutBefore blankLines reportText
     , linksRepo repo linked
     , matches statedWord paragraph
     , version <- versionsOf bareVersion paragraph
-    , name <- ["v" <> version, version]
+    , ref <- versionTags version
     ]
   where
     blankLines = [n | (n, line) <- zip [1 ..] (T.lines reportText), T.null (T.strip line)]
 
 -- | The tags to look up besides the ones the report cites for a
 -- repository, each name once: a cited version without its leading v, then a
--- version the report states for the repository, then one that may be any
--- repository's. The first comes before the others, so that a tag they give
--- too keeps the citation's words, which 'foundCited' goes by.
-statedRefs :: Text -> Text -> [SectionVersion] -> [CitedRef] -> [CitedRef]
-statedRefs repo reportText versions cited = nubOrdOn citedRefName (filter notCited stated)
+-- version or a name the report states for the repository, then a version
+-- that may be any repository's. The first comes before the others, so that a
+-- tag they give too keeps the citation's words, which 'foundCited' goes by.
+statedRefs :: Text -> Text -> [Section] -> [CitedRef] -> [CitedRef]
+statedRefs repo reportText sections cited = nubOrdOn citedRefName (filter notCited stated)
   where
     notCited ref = citedRefName ref `notElem` citedNames
     citedNames = map citedRefName cited
     stated =
-      versionsWithoutV repo versions cited
+      versionsWithoutV repo sections cited
         <> publishedVersions repo reportText
-        <> unlinkedVersions versions
+        <> taggedNames repo sections
+        <> unlinkedVersions sections
 
 -- | A word that says a version is out: published, released or tagged.
 statedWord :: Regex
@@ -235,10 +267,49 @@ bareVersion = regex (versionPattern "[0-9]+\\.[0-9]+\\.[0-9]+")
 
 -- | The pattern of a version in the report's words. Its groups are the
 -- product's name the version follows, if any ('productName'), and the
--- version. What stands around the version keeps an address, a package
--- version, a file name or a longer number from counting.
+-- version.
 versionPattern :: Text -> Text
-versionPattern version = productName <> "?(?<![\\w.@/-])(" <> version <> ")(?![\\w-]|\\.[0-9a-zA-Z])"
+versionPattern version = productName <> "?" <> versionAlone version
+
+-- | A version, in a group. What stands around it keeps an address, a
+-- package version, a file name or a longer number from counting.
+versionAlone :: Text -> Text
+versionAlone version = "(?<![\\w.@/-])(" <> version <> ")(?![\\w-]|\\.[0-9a-zA-Z])"
+
+-- | The tags a report may name for a repository right after a form of the
+-- words tag and release ('taggedIn'), in each section that links it.
+taggedNames :: Text -> [Section] -> [CitedRef]
+taggedNames repo = concatMap sectionTagged . sectionsLinking repo
+
+-- | The tags a text may name right after a form of the words tag and
+-- release: a version of two numbers, as in "Release 1.2", or of three with
+-- no leading v ('textVersions' takes those with one), and a name in code
+-- that holds a digit, as @sdk-2026-11@. A name with none, as @main@, is
+-- more often a branch's.
+taggedIn :: Text -> [CitedRef]
+taggedIn text =
+  [ ref
+  | [version, name] <- allCaptures taggedName text
+  , ref <- if T.null name then versionTags version else [inCode name]
+  ]
+  where
+    -- a hash with no letter may be a date
+    inCode name
+      | isHash 7 name && T.any isAlpha name = commitCitation name
+      | otherwise = tagCitation name
+
+-- | A form of the words tag and release, also with "as" or "version" after
+-- it, and what it names, whatever marks and blanks stand between: a version
+-- or a name in code, each in its group. Each of a list is named, until a
+-- word other than "and" comes: @\\G@ is where the last match ended.
+taggedName :: Regex
+taggedName =
+  regex ("(?:" <> tagWord <> "|" <> nextInList <> ")[^\\w`]*(?:`?" <> version <> "|" <> nameInCode <> ")")
+  where
+    tagWord = "(?i:\\b(?:tag(?:s|ged)?|release[sd]?)\\b(?:[^\\w`]+(?:as|version)\\b)*)"
+    nextInList = "\\G(?!\\A)`?(?:[^\\w`]+and\\b)?"
+    version = versionAlone "(?:v?[0-9]+|[0-9]+\\.[0-9]+)\\.[0-9]+"
+    nameInCode = "`(?=[^`]*[0-9])(@?[A-Za-z0-9]+(?:[._@/+-][A-Za-z0-9]+)*)`"
 
 -- | The word right before a version, with the blanks after it, in a group
 -- when it is a product's name: a word that starts with a capital inside a
@@ -392,10 +463,22 @@ suiteBeforeReport reportAt (SuitePage suites) = any (madeBy reportAt . suiteCrea
 madeBy :: UTCTime -> Maybe UTCTime -> Bool
 madeBy reportAt = maybe False (<= reportAt)
 
--- | Whether GitHub's record of pushes to the default branch holds a push
--- of the commit before the report: one that made it the head.
+-- | Whether GitHub's record of pushes to the default branch shows the
+-- commit there before the report: a push made it the head, or what the
+-- last push by then left there ('pushedHead') is ahead of it.
 pushShows :: GitHub -> Text -> Text -> UTCTime -> IO Bool
-pushShows gh repo sha reportAt = any (\p -> pushAfter p == sha && madeBy reportAt (pushAt p)) <$> branchPushes gh repo
+pushShows gh repo sha reportAt = do
+  pushes <- branchPushes gh repo
+  if any (\p -> pushAfter p == sha && madeBy reportAt (pushAt p)) pushes
+    then pure True
+    else maybe (pure False) aheadOfIt (pushedHead reportAt pushes)
+  where
+    aheadOfIt tip = do
+      answer <- ghGet gh (comparisonPath repo sha tip)
+      case answer of
+        Right (Comparison status) -> pure (status == Ahead)
+        Left err -> False <$ logUnread question "the commit does not count as there by then" err
+    question = "whether the last push to " <> repo <> " before the report holds commit " <> T.take 12 sha
 
 -- | GitHub's record of the newest pushes to the default branch, at most
 -- 100; none when it could not be read, and then the log says why.
@@ -428,6 +511,12 @@ data PushAnswer = PushAnswer
 instance FromJSON PushAnswer where
   parseJSON = withObject "push" $ \o -> PushAnswer <$> o .: "after" <*> o .:? "timestamp"
 
+-- | GitHub's comparison of two commits: how the second stands to the first.
+newtype Comparison = Comparison ComparisonStatus
+
+instance FromJSON Comparison where
+  parseJSON = withObject "comparison" $ \o -> Comparison <$> o .: "status"
+
 data SuiteAnswer = SuiteAnswer {suiteCreatedAt :: Maybe UTCTime}
 
 instance FromJSON SuiteAnswer where
@@ -456,7 +545,8 @@ instance FromJSON SuitePage where
 -- A version the report states with no leading v ('publishedVersions') is
 -- looked up as a tag too, and fixes the code as a citation does. It names
 -- no tag, so the check does not fail when the repository has none for it.
--- The same holds for a version of a section that links no repository
+-- The same holds for what the report names after a word such as tagged
+-- ('taggedNames'), and for a version of a section that links no repository
 -- ('unlinkedVersions'), which is looked up for every repository, as it
 -- may be any one's.
 -- A version the report's words cite is looked up without its leading v
@@ -468,9 +558,9 @@ instance FromJSON SuitePage where
 -- its place.
 deliveredTarget :: Rules -> GitHub -> UTCTime -> Text -> [Text] -> Text -> [ReportComment] -> IO (Target, Check)
 deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
-  let versions = sectionVersions reportText
-      cited = citedRefs repo reportLinks versions
-      stated = statedRefs repo reportText versions cited
+  let sections = sectionsOf reportText
+      cited = citedRefs repo reportLinks sections
+      stated = statedRefs repo reportText sections cited
   (unread, found) <- partitionEithers <$> mapM (lookupRef gh repo) (cited <> stated)
   let resolved = catMaybes found
   case chooseRef reportAt resolved of
@@ -483,8 +573,8 @@ deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
       | otherwise -> pure (unreadTarget rules repo unread)
 
 -- | The citations the repository has. A tag found without its leading v has
--- the citation's words and stands for it, and a version the report only
--- states ('publishedVersions') does not count.
+-- the citation's words and stands for it, and what the report only states
+-- ('publishedVersions', 'taggedNames') does not count.
 foundCited :: [CitedRef] -> [ResolvedRef] -> [ResolvedRef]
 foundCited cited = filter ((`elem` map citedRefHow cited) . citedRefHow . resolvedCited)
 
@@ -611,7 +701,7 @@ guessedTarget rules repo cited resolved = \case
 whyGuessed :: Text -> [CitedRef] -> [ResolvedRef] -> Text
 whyGuessed repo cited resolved
   | null cited =
-      reportNames ("no tag or commit for " <> repo <> ", so the delivered version is not fixed.")
+      reportNames ("no tag or commit that " <> repo <> " had by the time of the report, so the delivered version is not fixed.")
   | null resolved =
       reportNames (namedOnce cited <> ", which " <> repo <> " does not have.")
   | otherwise =

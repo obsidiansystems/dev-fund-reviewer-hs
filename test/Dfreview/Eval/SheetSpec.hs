@@ -258,7 +258,7 @@ spec = describe "Dfreview.Eval.Sheet" $ do
     it "shows a gate and a check in the words of the comment's line after its id, escaped as the comment shows them, and a check after the headings it stands under" $ do
       rec <- fixtureRecord
       let vote = GateResult{gateId = "open-vote", gateTitle = "Vote", gateLevel = GatePass, gateSummary = "The vote passed (60.00% in favor).", gateLinks = [GateLink{gateLinkUrl = "https://example.test/vote", gateLinkLabel = "vote result"}]}
-          check status subject = Check{checkRule = "MS-REF", checkStatus = status, checkSubject = subject, checkDetail = "tag v1 is at a_b", checkSeverity = Minor, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing}
+          check status subject = Check{checkRule = "MS-REF", checkStatus = status, checkSubject = subject, checkDetail = "tag v1 is at a_b", checkSeverity = Minor, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing, checkPackage = Nothing}
           gated = rec{recordChecks = (\c -> c{checksGates = [vote], checksChecks = [check Fail "acme/tool", check Unverified "acme/app", check Pass "acme/lib"]}) <$> recordChecks rec}
       [botLineText l | l <- botLines gated, botLineKind l `elem` [GateLine, CheckLine]]
         `shouldBe` [ "**Vote**: Pass. The vote passed \\(60.00% in favor\\). Sources: vote result `https://example.test/vote`."
@@ -271,7 +271,7 @@ spec = describe "Dfreview.Eval.Sheet" $ do
       page <- TIO.readFile "eval/GRADER.md"
       rec <- fixtureRecord
       let gate = GateResult{gateId = "G1", gateTitle = "Gate one", gateLevel = GatePass, gateSummary = "The committee accepted the proposal.", gateLinks = []}
-          passed = Check{checkRule = "MS-LICENSE", checkStatus = Pass, checkSubject = "acme/widget", checkDetail = "LICENSE is in acme/widget at a1b2c3d4e5f6.", checkSeverity = Info, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing}
+          passed = Check{checkRule = "MS-LICENSE", checkStatus = Pass, checkSubject = "acme/widget", checkDetail = "LICENSE is in acme/widget at a1b2c3d4e5f6.", checkSeverity = Info, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing, checkPackage = Nothing}
           gated = rec{recordChecks = (\c -> c{checksGates = [gate], checksChecks = [passed]}) <$> recordChecks rec}
           -- the verdict, the heads-up and the first evidence item of 'shown',
           -- a gate and a code check; of a Can't verify the page gives only a

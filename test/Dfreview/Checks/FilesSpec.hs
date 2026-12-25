@@ -15,7 +15,7 @@ spec :: Spec
 spec = do
   describe "candidatePaths" $ do
     it "keeps source and document paths with a known extension" $
-      candidatePaths ["src/Main.hs", "README.md", "docs/"] `shouldBe` ["src/Main.hs", "README.md", "docs"]
+      candidatePaths ["src/Main.hs", "README.md", "guide.rst", "docs/index.adoc", "flake.nix", "kit.cabal", "docs/"] `shouldBe` ["src/Main.hs", "README.md", "guide.rst", "docs/index.adoc", "flake.nix", "kit.cabal", "docs"]
     it "finds the path in a command span" $
       candidatePaths ["cargo test --manifest-path services/a/Cargo.toml"]
         `shouldBe` ["services/a/Cargo.toml"]
@@ -112,10 +112,10 @@ spec = do
       map checkDetail (pathChecks Map.empty ["proto/version.go", "src/main.rs"] [] [(delivered "acme/sdk", Just ["proto/version.go"]), (delivered "acme/cli", Just ["src/main.rs"]), (delivered "acme/docs", Just ["README.md"])])
         `shouldBe` ["proto/version.go and src/main.rs found in acme/sdk at 0123456789ab and acme/cli at 0123456789ab."]
   describe "servedDocuments" $
-    it "gives the documents named in lower case with no folder that no tree holds, also one ending in .markdown or .TXT, and the other paths, and no document while a tree could not be read or where no repository was identified" $ do
-      let named = ["scheme.md", "setup.md", "version.txt", "guide.markdown", "notes.TXT", "README.md", "Änderungen.md", "docs/guide.md", "main.rs"]
+    it "gives the documents named in lower case with no folder that no tree holds, also one ending in .markdown, .TXT or .rst, and the other paths, and no document while a tree could not be read or where no repository was identified" $ do
+      let named = ["scheme.md", "setup.md", "version.txt", "guide.markdown", "notes.TXT", "guide.rst", "README.md", "Änderungen.md", "docs/guide.md", "main.rs"]
       servedDocuments named [] [(delivered "acme/sdk", Just ["docs/scheme.md"]), (delivered "acme/web", Just ["README.md"])]
-        `shouldBe` (["setup.md", "version.txt", "guide.markdown", "notes.TXT"], ["scheme.md", "README.md", "Änderungen.md", "docs/guide.md", "main.rs"])
+        `shouldBe` (["setup.md", "version.txt", "guide.markdown", "notes.TXT", "guide.rst"], ["scheme.md", "README.md", "Änderungen.md", "docs/guide.md", "main.rs"])
       servedDocuments named [] [(delivered "acme/sdk", Just []), (delivered "acme/cli", Nothing)] `shouldBe` ([], named)
       servedDocuments named ["acme/cli"] [(delivered "acme/sdk", Just [])] `shouldBe` ([], named)
       servedDocuments named [] [] `shouldBe` ([], named)

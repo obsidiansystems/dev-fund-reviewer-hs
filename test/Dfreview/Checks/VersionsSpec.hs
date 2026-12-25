@@ -4,7 +4,7 @@ module Dfreview.Checks.VersionsSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Checks.Versions (PackageVersion (..), claimedPackages, linkedReleases, listedPackages, neverPublished, promisedPackages, promisedVerdict, unclaimedPromises)
+import Dfreview.Checks.Versions (PackageVersion (..), claimVerdict, claimedPackages, linkedReleases, listedPackages, neverPublished, promisedPackages, promisedVerdict, unclaimedPromises)
 import Dfreview.Config.Rules (Rule (..))
 import Dfreview.Registry (Published (..))
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
@@ -88,6 +88,15 @@ spec = do
       checkStatus unread `shouldBe` Unverified
       checkDetail unread `shouldBe` "the npm registry could not be read for @acme/sdk: the registry answered 503"
       checkUrl unread `shouldBe` Just "https://www.npmjs.com/package/@acme/sdk?activeTab=versions"
+    it "holds the package that the milestone promises" $
+      checkPackage (verdict [] (npm "@acme/sdk" "1.0") (Right [])) `shouldBe` Just "@acme/sdk"
+  describe "claimVerdict" $
+    it "names the version with its registry, links its page there and holds the package" $ do
+      let about claim = (checkSubject claim, checkUrl claim, checkPackage claim)
+      about (claimVerdict Map.empty (npm "@acme/sdk" "1.0.0") Pass "It is there.")
+        `shouldBe` ("npm @acme/sdk@1.0.0", Just "https://www.npmjs.com/package/@acme/sdk/v/1.0.0", Just "@acme/sdk")
+      about (claimVerdict Map.empty (PackageVersion Pypi "acme-tool" "0.4.1") Pass "It is there.")
+        `shouldBe` ("PyPI package acme-tool@0.4.1", Just "https://pypi.org/project/acme-tool/0.4.1/", Just "acme-tool")
   where
     npm = PackageVersion Npm
     criterion ident text = Criterion{criterionId = ident, criterionKind = Acceptance, criterionText = text, criterionLine = 1}
