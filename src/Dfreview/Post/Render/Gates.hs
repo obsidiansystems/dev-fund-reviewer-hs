@@ -4,6 +4,7 @@
 -- only a report or the model gave.
 module Dfreview.Post.Render.Gates (gates, gateWords, gateSources) where
 
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Fingerprint (lineId)
@@ -12,13 +13,16 @@ import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Post.Render.Sources (Source, sourcesEnd)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
-import Dfreview.Types.Gate (GateLink (..), GateResult (..), levelWord)
+import Dfreview.Types.Gate (GateLink (..), GateResult (..), gatesNotRun, levelWord)
+import Dfreview.Types.Writes (StartArtifact (..))
 
--- | The section, as lines.
+-- | The section, as lines: one for each gate, or why none was run.
 gates :: Int -> ReviewData -> [Text]
 gates issue review = ["### Gates", "", lead, ""] <> gateLines
   where
-    lead = "These are the committee's gates. Each gate reports a result. No gate stops the review."
+    lead
+      | isJust (startAsOf (reviewStart review)) = gatesNotRun
+      | otherwise = "These are the committee's gates. Each gate reports a result. No gate stops the review."
     gateLines = ["- `" <> lineId issue "gate" (gateId gate) <> "` " <> gateWords gate | gate <- checksGates (reviewChecks review)]
 
 -- | A gate's words after its id, as its line shows them: its title, its
