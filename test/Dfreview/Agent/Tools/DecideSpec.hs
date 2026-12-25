@@ -14,7 +14,7 @@ import Dfreview.Agent.State (emptyState)
 import Dfreview.Agent.Tools.Decide (citedStep, claimForms, recordClaimTool)
 import Dfreview.Agent.Wire (jsonText)
 import Dfreview.Types.Check (findingId)
-import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), claimIdOf, claimType)
+import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), claimIdOf, claimType, reasonCode)
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Test.Hspec
 
@@ -22,7 +22,7 @@ spec :: Spec
 spec = do
   describe "claimForms" $ do
     it "shows the model, for every kind of claim, a form that code reads as that claim" $
-      fmap (sort . map claimType) (traverse claimOf claimForms)
+      typesOf claimForms
         `shouldBe` Right
           [ "CODE_CHECK"
           , "FILE_AT_REF"
@@ -38,6 +38,10 @@ spec = do
           , "TEXT_AT_REF"
           , "URL_TEXT"
           ]
+
+    it "names every reason that code reads in the form for an item that cannot be verified, and in no other" $
+      forM_ [minBound .. maxBound] $ \reason ->
+        typesOf (filter (T.isInfixOf (reasonCode reason) . fst) claimForms) `shouldBe` Right ["NOT_VERIFIABLE"]
 
   describe "record_claim" $
     it "shows a claim's summary in a data block, which a check's detail it repeats cannot close" $ do
@@ -105,4 +109,6 @@ spec = do
     it "takes a line that runs a shell script by its path, and needs no other name on it" $
       citedStep (run RepoScript ["./demo.sh", "devnet"]) (onReadme 1) (Just "./demo.sh devnet") `shouldBe` Right (onReadme 1)
   where
+    -- the types of the claims that code reads from these forms
+    typesOf forms = sort . map claimType <$> traverse claimOf forms
     claimOf (_, form) = eitherDecodeStrict' (encodeUtf8 form) :: Either String ClaimInput
