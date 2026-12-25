@@ -1,9 +1,12 @@
 -- | The conditions of the evidence checklist: whether an item applies to
 -- this milestone at all. Most read the words of the criteria, as does
 -- whether they count apps or validators, which the adopters signal asks.
+-- The signal of a published package finds a version in the report as the
+-- promise of one is found in a criterion ('namesPublishedVersion').
 module Dfreview.Evidence.Signals.Conditions
   ( condition
   , criteriaCountApps
+  , namesPublishedVersion
   ) where
 
 import Data.Map.Strict qualified as Map
@@ -149,18 +152,25 @@ publishedPattern =
 criteriaPromiseVersion :: Facts -> Bool
 criteriaPromiseVersion facts = any namesPackage (criteriaMarkdown facts) || anyCriterion versioned facts
   where
-    versioned criterion =
-      matches packageClaimPattern criterion
-        || matches promiseVersionPattern (replaceAll platformPattern "the platform" (replaceAll licencePattern "the licence" criterion))
+    versioned criterion = matches packageClaimPattern criterion || namesPublishedVersion criterion
+
+-- | Whether the text names the delivery's version beside the words for
+-- publishing or releasing it, a licence's and the platform's left out.
+namesPublishedVersion :: Text -> Bool
+namesPublishedVersion =
+  matches promiseVersionPattern
+    . replaceAll platformPattern "the platform"
+    . replaceAll licencePattern "the licence"
 
 -- | A version named beside the words for publishing or releasing it,
--- after them or before, or before the registry it is taken from. A line
--- of versions ("3.4.x") promises no one version.
+-- after them or before, or before the registry it is taken from. That of a
+-- pre-release ("v1.0.0-rc.1") counts, and a line of versions ("3.4.x")
+-- promises no one version.
 promiseVersionPattern :: Regex
 promiseVersionPattern =
   regexI
     ( "\\b(?:publish\\w*|releas\\w*)\\b[^.\\n]{0,60}\\bv?\\d+\\.\\d+(?:\\.\\d+)?\\b(?!\\.x)"
-        <> "|\\b(?:v|version\\s+)\\d+\\.\\d+(?:\\.\\d+)?\\b[^.\\n]{0,40}\\b(?:publish\\w*|releas\\w*|"
+        <> "|\\b(?:v|version\\s+)\\d+\\.\\d+(?:\\.\\d+)?(?:-[\\w.]*\\w)?\\b[^.\\n]{0,40}\\b(?:publish\\w*|releas\\w*|"
         <> takenFrom
         <> article
         <> "(?:"

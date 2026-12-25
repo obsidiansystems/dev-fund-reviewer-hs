@@ -11,6 +11,7 @@ module Dfreview.Checks.Versions
   , unclaimedPromises
   , linkedReleases
   , releaseLink
+  , semver
   , promisedVerdict
   , versionChecks
   , claimVerdict
