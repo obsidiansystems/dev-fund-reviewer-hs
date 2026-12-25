@@ -536,6 +536,8 @@ jobs:
     # succeed, the writer posts the text that the start job prepared for a
     # failure, which says that the run could not finish. It posts the same
     # text when GitHub refuses the review's comment, and then this job fails.
+    # The job also fails, with the review posted, when the writer cannot set
+    # the Status. Running it again retries that and posts nothing twice.
     needs: [start, checks, verify]
     if: ${{ always() && needs.start.outputs.run == 'true' && needs.start.outputs.mode != 'measure' && needs.checks.outputs.unchanged != 'true' }}
     runs-on: ubuntu-latest
