@@ -15,6 +15,7 @@ module Dfreview.Gates.Board
   , boardProjectUrl
   ) where
 
+import Control.Monad (mfilter)
 import Data.Aeson (FromJSON (..), Value, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser)
 import Data.List (sortOn)
@@ -26,12 +27,13 @@ import Dfreview.Config (BoardConfig (..), boardRepository)
 import Dfreview.GitHub (GhError (..), GitHub (..), describeError, ghGraphql)
 
 -- | One change of the board Status: from which column to which, when, by
--- whom. GitHub gives the changes newest first; 'readBoard' returns them
--- oldest first, so that a reader follows the milestone's story.
+-- whom. 'readBoard' gives the changes oldest first, so that a reader
+-- follows the milestone's story.
 data BoardMove = BoardMove
   { boardMoveAt :: UTCTime
   , boardMoveBy :: Maybe Text
   , boardMoveFrom :: Maybe Text
+  -- ^ 'Nothing' for an item that had no Status before.
   , boardMoveTo :: Text
   }
   deriving (Eq, Show)
@@ -221,7 +223,8 @@ instance FromJSON MoveNode where
   parseJSON = withObject "move" $ \o -> do
     at <- o .:? "createdAt"
     by <- o .:? "actor" >>= maybe (pure Nothing) (withObject "actor" (.:? "login"))
-    from <- o .:? "previousStatus"
+    -- GitHub gives an empty text for an item that had no Status before.
+    from <- mfilter (not . T.null) <$> o .:? "previousStatus"
     to <- o .:? "status"
     project <- o .:? "project" >>= maybe (pure Nothing) (withObject "project" (.:? "id"))
     pure MoveNode{moveAt = at, moveBy = by, moveFrom = from, moveTo = to, moveProject = project}

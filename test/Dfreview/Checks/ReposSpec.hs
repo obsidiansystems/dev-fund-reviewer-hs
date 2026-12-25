@@ -84,12 +84,13 @@ spec = do
       let links' =
             [ "https://github.com/acme/sdk/releases/tag/v1.0.0"
             , "https://github.com/beta/cli/tree/v2.1.0"
+            , "https://github.com/sigma/kit/tree/v1.2"
             , "https://github.com/gamma/lib/commit/0123456789abcdef"
             , "https://github.com/reviewer/sdk/tree/review/fixes"
             , "https://github.com/delta/dars/releases/download/v1.0.0/delta.dar"
             , "http://www.github.com/omega/app/blob/0123456789abcdef/src/Main.hs"
             ]
-      deliveredRepos upstreamOwners noProposal noIssue links' [] `shouldBe` ["acme/sdk", "beta/cli", "gamma/lib", "delta/dars", "omega/app"]
+      deliveredRepos upstreamOwners noProposal noIssue links' [] `shouldBe` ["acme/sdk", "beta/cli", "sigma/kit", "gamma/lib", "delta/dars", "omega/app"]
 
     it "reads a repository's name without case, and gives it as it was first linked" $
       deliveredRepos upstreamOwners noProposal noIssue ["https://github.com/Acme/SDK", "https://github.com/acme/sdk/releases/tag/v1.0.0"] []

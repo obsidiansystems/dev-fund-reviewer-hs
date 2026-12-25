@@ -112,7 +112,7 @@ The same reasoning recurs, so it is stated once here:
 
 The prototype has 222,000 lines of tests, 2.4 times its source. Most of them pin the features above: exact wording of notes, the parser against recorded pages, each refusal string. They do not transfer, because the code they pin is gone. The Haskell tests (8,200 lines) cover pure functions whose behaviour a caller would notice.
 
-That is not an argument that the Haskell bot is tested enough; it is not. The missing tests are of a different kind: parsers against answers GitHub really sends, and the sandbox against real logs. Phases B and E of the parity plan produce them.
+That is not an argument that the Haskell bot is tested enough; it is not. The missing tests are of a different kind: more parsers against answers GitHub really sends, and the sandbox against real logs. Phases B and E of the parity plan produce them.
 
 ## 16. The cited line of a requested run — arguable
 

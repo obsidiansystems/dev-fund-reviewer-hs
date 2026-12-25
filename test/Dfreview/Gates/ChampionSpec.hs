@@ -1,5 +1,5 @@
 -- | Tests of the champion gate's pure decision.
-module Dfreview.Gates.ChampionSpec (spec) where
+module Dfreview.Gates.ChampionSpec (spec, move, unreadableBoard) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -224,6 +224,7 @@ readableBoard =
     , boardMoves = []
     }
 
+-- | What the board read gives for a token without Projects read access.
 unreadableBoard :: BoardRead
 unreadableBoard =
   BoardRead
@@ -234,6 +235,8 @@ unreadableBoard =
     , boardMoves = []
     }
 
+-- | A change of the board Status at this time, from this column to this one,
+-- by this account.
 move :: Text -> Text -> Text -> Text -> BoardMove
 move at_ from to by =
   BoardMove{boardMoveAt = at at_, boardMoveBy = Just by, boardMoveFrom = Just from, boardMoveTo = to}

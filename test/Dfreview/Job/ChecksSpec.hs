@@ -41,6 +41,7 @@ criterion ident text =
     { criterionId = ident
     , criterionKind = if T.take 1 (T.toUpper ident) == "D" then Deliverable else Acceptance
     , criterionText = text
+    , criterionRaw = Nothing
     , criterionLine = 1
     }
 
@@ -70,6 +71,7 @@ failedCheck rule subject =
     , checkCode = Nothing
     , checkAtGuess = False
     , checkTests = Nothing
+    , checkPackage = Nothing
     }
 
 target :: Text -> Bool -> Target
