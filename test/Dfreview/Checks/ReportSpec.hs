@@ -77,6 +77,8 @@ spec = do
       looksLikeReport sampleReport `shouldBe` True
     it "refuses a text with one link" $
       looksLikeReport "We delivered the work. See https://acme.example/report." `shouldBe` False
+    it "counts a link whose scheme is in capitals" $
+      looksLikeReport "We delivered the work. See https://acme.example/report and [the letters](HTTPS://acme.example/letters)." `shouldBe` True
     it "refuses a text that quotes someone else" $
       looksLikeReport ("Originally posted by @someone\n" <> sampleReport) `shouldBe` False
     it "refuses a delivery word with no links" $

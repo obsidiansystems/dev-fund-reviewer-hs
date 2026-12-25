@@ -24,6 +24,7 @@ import Data.List (sortOn)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock (UTCTime, diffUTCTime)
+import Dfreview.Checks.Url (isWeb)
 import Dfreview.GitHub (Comment (..), Issue (..), isBotLogin)
 import Dfreview.Markdown (linkUrl, links, ownText)
 import Dfreview.Regex (Regex, matches, regexI)
@@ -61,10 +62,6 @@ quotesOtherPattern = regexI "originally posted by"
 
 quotesOther :: Text -> Bool
 quotesOther = matches quotesOtherPattern
-
--- | Whether a URL leads to a web page, as opposed to a local or relative path.
-isWeb :: Text -> Bool
-isWeb url = "http://" `T.isPrefixOf` url || "https://" `T.isPrefixOf` url
 
 -- | Whether a text reads as a delivery report: it says something was
 -- delivered, holds at least two links, and is nobody else's words quoted.

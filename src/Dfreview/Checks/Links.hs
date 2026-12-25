@@ -1,12 +1,19 @@
 -- | MS-EVIDENCE: every link the delivery report cites is opened. A link
 -- into the delivered code is looked up in the delivered commit rather than
--- on the branch, whatever branch or tag the link itself names. There is one
--- check per link. Links past the read limit, and links left when the time
+-- on the branch, whatever branch or tag the link itself names, and so is
+-- the section of a Markdown file that a link names. Only a path that this
+-- commit lacks is looked up on the link's branch too, as it stood when the
+-- report was posted. There is one check for each address, however often the
+-- report cites it. Links past the read limit, and links left when the time
 -- for links has passed, become one check that says how many were not read
--- and why. Links into the Fund's own repository are not checked: they
--- point at the issue and the proposal, not at evidence.
+-- and why. Links into the Fund's own repository are not checked, except for
+-- its comments: the others point at the issue and the proposal, not at
+-- evidence.
 module Dfreview.Checks.Links
   ( linkChecks
+  , Cited (..)
+  , reportLinks
+  , untilDeadline
   , webFindings
   , notCheckedDetail
   , Place (..)
@@ -19,28 +26,32 @@ module Dfreview.Checks.Links
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:))
+import Data.Containers.ListUtils (nubOrd)
+import Data.Either (partitionEithers)
 import Data.List (find)
-import Data.Maybe (mapMaybe)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime)
-import Dfreview.Checks.Delivered (noSuchRef)
+import Dfreview.Checks.Delivered (branchAt, noSuchRef, pushesTo)
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Paths (exactPathInFiles)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, needsRefNames, pathParts, sameRepo, splitRef)
+import Dfreview.Checks.Paths (exactPathInFiles, isReadme)
+import Dfreview.Checks.Trace (ciRunPath)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, isHash, linkRepo, needsRefNames, normaliseUrl, pathParts, sameRepo, sectionOf, splitRef)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..))
 import Dfreview.Config.Rules (check)
-import Dfreview.GitHub (GhError (..), GitHub, Issue (..), Pull (..), PullState (..), describeError, getIssue, getPull, ghExists, ghGet)
+import Dfreview.GitHub (Comment (..), GhError (..), GitHub, Issue (..), Pull (..), PullState (..), describeError, getComment, getIssue, getPull, ghExists, ghGet)
 import Dfreview.Http (Response (..), escapedPart, httpGet)
-import Dfreview.Markdown (Link (..), lineOfLink, links, ownText)
+import Dfreview.Markdown (Link (..), hasSection, lineOfLink, links, markdownPath, ownText)
 import Dfreview.Regex (Regex, matches, regexI)
 import Dfreview.Registry (versionHistory)
 import Dfreview.Text (day, plural, wasWere)
-import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), reportTime)
-import Dfreview.Workspace (workspaceFiles)
+import Dfreview.Workspace (workspaceFiles, workspaceRead)
 import GHC.Clock (getMonotonicTime)
 
 -- | The longest the links of one report are opened: ten minutes, so that
@@ -49,54 +60,83 @@ import GHC.Clock (getMonotonicTime)
 linkSeconds :: Double
 linkSeconds = 600
 
+-- | A link of the delivery report, and where the report cites it.
+data Cited = Cited
+  { citedLink :: Link
+  -- ^ The link where the report cites it first.
+  , citedText :: Text
+  -- ^ Every line of the report that cites it.
+  , citedAt :: UTCTime
+  -- ^ When the last comment that cites it was posted or last changed.
+  }
+  deriving stock (Eq, Show)
+
+-- | The links of the delivery report in the order it cites them, each
+-- address once, with or without a slash at its end.
+reportLinks :: [ReportComment] -> [Cited]
+reportLinks comments = mapMaybe (`Map.lookup` byAddress) (nubOrd (map address cited))
+  where
+    byAddress = Map.fromListWith (flip joined) [(address place, place) | place <- cited]
+    joined first later = first{citedText = citedText first <> citedText later, citedAt = max (citedAt first) (citedAt later)}
+    address = normaliseUrl . linkUrl . citedLink
+    cited =
+      [ Cited{citedLink = link, citedText = lineOfLink text link <> "\n", citedAt = reportTime comment}
+      | comment <- comments
+      , let text = ownText (reportBody comment)
+      , link <- links text
+      ]
+
 -- | The link checks of the delivery report: each link up to the read limit
 -- while 'linkSeconds' last, then a note for the links left out.
 linkChecks :: CheckInput -> IO [Check]
 linkChecks input = do
-  let context = inputContext input
-      cited =
-        [ (comment, link)
-        | comment <- contextDelivery context
-        , link <- links (ownText (reportBody comment))
-        ]
+  let cited = reportLinks (contextDelivery (inputContext input))
       limit = readLinksPerReport (inputLimits input)
       (readNow, leftOut) = splitAt limit cited
   started <- getMonotonicTime
-  (checks, late) <- openUntil (started + linkSeconds) readNow
-  pure (checks <> notChecked input (length leftOut) late)
-  where
-    openUntil _ [] = pure ([], 0)
-    openUntil deadline (next@(comment, link) : rest) = do
-      now <- getMonotonicTime
-      if now >= deadline
-        then pure ([], length (next : rest))
-        else do
-          found <- linkCheck input comment (link, classifyLink (linkUrl link))
-          (more, late) <- openUntil deadline rest
-          pure (found <> more, late)
+  (late, checks) <- untilDeadline getMonotonicTime (started + linkSeconds) (linkCheck input) readNow
+  pure (concat checks <> notChecked input (length leftOut) (length late))
 
--- | The checks of one link, which the comment cites.
-linkCheck :: CheckInput -> ReportComment -> (Link, LinkKind) -> IO [Check]
-linkCheck input comment (link, kind)
-  | maybe False (sameRepo fundRepo) (linkRepo kind) = pure []
+-- | Act on each item in turn while the clock is before the deadline: the items
+-- left at the deadline, and what the action gave for the others.
+untilDeadline :: IO Double -> Double -> (a -> IO b) -> [a] -> IO ([a], [b])
+untilDeadline clock deadline act = fmap partitionEithers . mapM beforeDeadline
+  where
+    beforeDeadline item = do
+      now <- clock
+      if now < deadline then Right <$> act item else pure (Left item)
+
+-- | The checks of one link of the report.
+linkCheck :: CheckInput -> Cited -> IO [Check]
+linkCheck input cited
+  | fundPage kind = pure []
   | otherwise = case kind of
       LinkSkip _ -> pure []
-      LinkBlob repo ref path -> fileCheck input link False Place{placeRepo = repo, placeRef = ref, placePath = path}
-      LinkTree repo ref path -> fileCheck input link True Place{placeRepo = repo, placeRef = ref, placePath = path}
-      LinkPull repo number -> pullCheck input comment link repo number
-      LinkRepo repo -> existsCheck input link kind ("repos/" <> repo)
+      LinkBlob repo ref path -> fileCheck input cited False Place{placeRepo = repo, placeRef = ref, placePath = path}
+      LinkTree repo ref path -> fileCheck input cited True Place{placeRepo = repo, placeRef = ref, placePath = path}
+      LinkPull repo number -> pullCheck input cited repo number
+      LinkRepo repo -> repositoryCheck input link repo
       LinkCommit repo sha -> existsCheck input link kind ("repos/" <> repo <> "/commits/" <> sha)
       LinkRelease repo tag -> existsCheck input link kind ("repos/" <> repo <> "/releases/tags/" <> tag)
-      LinkIssue repo number -> issueCheck input comment link repo number
-      LinkIssueComment repo ident ->
-        existsCheck input link kind ("repos/" <> repo <> "/issues/comments/" <> T.pack (show ident))
-      LinkActionRun repo ident ->
-        existsCheck input link kind ("repos/" <> repo <> "/actions/runs/" <> T.pack (show ident))
+      LinkIssue repo number -> issueCheck input cited repo number
+      LinkIssueComment repo ident -> commentCheck input link repo ident
+      LinkActionRun repo ident -> existsCheck input link kind (ciRunPath repo ident)
       LinkPage repo -> pageCheck input link repo
       LinkNpm name -> registryCheck input link "npm" Npm name
       LinkCrates name -> registryCheck input link "crates.io" Crates name
       LinkPypi name -> registryCheck input link "PyPI" Pypi name
       LinkWeb -> webCheck input link
+  where
+    link = citedLink cited
+    kind = classifyLink (linkUrl link)
+
+-- | Whether an address is a page of the Fund's repository that is no
+-- evidence, such as the issue or the proposal. A comment there can be
+-- evidence, as the word of an adopter or an evaluator.
+fundPage :: LinkKind -> Bool
+fundPage = \case
+  LinkIssueComment _ _ -> False
+  kind -> maybe False (sameRepo fundRepo) (linkRepo kind)
 
 -- | Where a file or folder is: its repository, the branch, tag or commit,
 -- and its path there, which is empty for the whole repository.
@@ -105,17 +145,20 @@ data Place = Place {placeRepo :: Text, placeRef :: Text, placePath :: Text}
 -- | A link to a file or folder, its place as the address alone splits it. A
 -- ref may hold slashes, so the repository's branches and tags tell where it
 -- ends, and until they do the link is not read.
-fileCheck :: CheckInput -> Link -> Bool -> Place -> IO [Check]
-fileCheck input link folder place = do
+fileCheck :: CheckInput -> Cited -> Bool -> Place -> IO [Check]
+fileCheck input cited folder place = do
   names <- if needsRefNames folder parts then refNames (inputGitHub input) repo (placeRef place) else pure (Right [])
   case splitRef folder parts <$> names of
     Left GhNotFound -> pure [notShown input link]
     Left err -> pure [unread input link ("the branches and tags of " <> repo <> " could not be read: " <> describeError err)]
     Right (Left why) -> pure [unread input link why]
-    Right (Right (ref, path)) -> case targetOf (inputContext input) repo of
-      Just target -> deliveredPath input link target path (workspaceFiles (inputWorkspace input) (targetRepo target))
-      Nothing -> otherPath input link place{placeRef = ref, placePath = path}
+    Right (Right (ref, path)) -> do
+      let linked = place{placeRef = ref, placePath = path}
+      case targetOf (inputContext input) repo of
+        Just target -> deliveredPath input cited target linked (workspaceFiles (inputWorkspace input) (targetRepo target))
+        Nothing -> otherPath input link linked
   where
+    link = citedLink cited
     repo = placeRepo place
     parts = placeRef place : pathParts (placePath place)
 
@@ -134,17 +177,17 @@ instance FromJSON RefAnswer where
 
 -- | A link to a file or folder of a delivered repository. A link with no
 -- path is a link to the repository itself.
-deliveredPath :: CheckInput -> Link -> Target -> Text -> Maybe [FilePath] -> IO [Check]
-deliveredPath input link target path files
-  | T.null path =
-      map wholeRepository <$> existsCheck input link (LinkRepo repo) ("repos/" <> repo)
+deliveredPath :: CheckInput -> Cited -> Target -> Place -> Maybe [FilePath] -> IO [Check]
+deliveredPath input cited target place files
+  | T.null (placePath place) =
+      map wholeRepository <$> repositoryCheck input link (targetRepo target)
   | otherwise =
       maybe
         (pure [unread input link "the delivered code could not be read"])
-        (pathCheck input link target path)
+        (pathCheck input cited target place)
         files
   where
-    repo = targetRepo target
+    link = citedLink cited
 
 -- | The check of a link to a delivered repository itself, marked as one
 -- when GitHub shows the repository.
@@ -153,41 +196,86 @@ wholeRepository c
   | checkStatus c == Pass = c{checkCode = Just WholeRepository}
   | otherwise = c
 
-pathCheck :: CheckInput -> Link -> Target -> Text -> [FilePath] -> IO [Check]
-pathCheck input link target path files
-  | exactPathInFiles files path = pure [finding input link Pass ("the path is in " <> commitOf target) Nothing]
-  | otherwise =
-      pure
-        [ finding
-            input
-            link
-            Fail
-            ("The delivery report names this path, which is not in " <> commitOf target <> ".")
-            (Just Absent)
-        ]
+-- | A path of a delivered repository, looked up in the delivered commit. One
+-- that is not there is a finding, unless the link's own branch had it when
+-- the report was posted, as the team may have added it after the delivered
+-- commit, or GitHub did not say what the branch held then.
+pathCheck :: CheckInput -> Cited -> Target -> Place -> [FilePath] -> IO [Check]
+pathCheck input cited target place files
+  | exactPathInFiles files (placePath place) = do
+      missing <- missingSection input link target (placePath place)
+      pure [fromMaybe (finding input link Pass ("the path is in " <> commitOf target) Nothing) missing]
+  | otherwise = do
+      held <- heldAtReport input cited target place
+      pure $ case held of
+        Right Nothing ->
+          [finding input link Fail (reportNames ("this path, which is not in " <> commitOf target <> ".")) (Just Absent)]
+        Right (Just sha) ->
+          [finding input link Unverified (notDelivered <> ", but " <> onBranch <> ", at commit " <> T.take 12 sha) Nothing]
+        Left why ->
+          [unread input link (notDelivered <> "; whether " <> onBranch <> " could not be read: " <> why)]
+  where
+    link = citedLink cited
+    notDelivered = "the path is not in " <> commitOf target
+    onBranch = placeRef place <> " had it when the report was posted"
+
+-- | The commit at which the link's own branch had the path when the report
+-- was posted, or why that is not known. 'Nothing' when it did not have the
+-- path, which is so where it held the delivered commit.
+heldAtReport :: CheckInput -> Cited -> Target -> Place -> IO (Either Text (Maybe Text))
+heldAtReport input cited target place
+  -- a full commit hash is no branch
+  | isHash 40 (placeRef place) = pure (Right Nothing)
+  | otherwise = do
+      held <- branchAt (citedAt cited) <$> pushesTo (inputGitHub input) (placeRepo place) (placeRef place)
+      case held of
+        Right (Just sha) | sha /= targetSha target -> do
+          shown <- ghExists (inputGitHub input) (placeAddress place{placeRef = sha})
+          pure $ case shown of
+            Right True -> Right (Just sha)
+            Right False -> Right Nothing
+            Left err -> Left (describeError err)
+        Right _ -> pure (Right Nothing)
+        Left why -> pure (Left why)
+
+-- | The check of a link that names a section which a delivered Markdown file
+-- does not have in the delivered commit. It is no finding, since the file
+-- is there. 'Nothing' for any other link into the file, and for a file that
+-- is no Markdown or could not be read.
+missingSection :: CheckInput -> Link -> Target -> Text -> IO (Maybe Check)
+missingSection input link target path = case sectionOf (linkUrl link) of
+  Just section | markdownPath path -> do
+    text <- workspaceRead (inputWorkspace input) (targetRepo target) (T.unpack path)
+    pure (if maybe True (`hasSection` section) text then Nothing else Just notThere)
+  _ -> pure Nothing
+  where
+    notThere = finding input link Unverified ("the section is not in " <> path <> " of " <> commitOf target) Nothing
 
 commitOf :: Target -> Text
 commitOf target = targetRepo target <> " at " <> T.take 12 (targetSha target)
 
--- | A pull request a comment of the report cites, judged by the line it
--- stands on and by whether it was closed before the comment was posted or
--- last changed.
-pullCheck :: CheckInput -> ReportComment -> Link -> Text -> Int -> IO [Check]
-pullCheck input comment link repo number = do
+-- | A pull request the report cites, judged by the lines it stands on and
+-- by whether it was closed before the last comment that cites it was posted
+-- or last changed.
+pullCheck :: CheckInput -> Cited -> Text -> Int -> IO [Check]
+pullCheck input cited repo number = do
   answer <- getPull (inputGitHub input) repo number
   pure $ case answer of
+    -- a missing one is no finding, as GitHub answers so for an issue's number too
     Left err -> [unread input link (describeError err)]
-    Right pull ->
-      let (status, detail) = pullVerdict (reportTime comment) said (pullState pull) (pullClosedAt pull)
-       in [finding input link status detail (pullCode (reportTime comment) (pullState pull) (pullClosedAt pull))]
+    Right pull -> [judged (pullState pull) (pullClosedAt pull)]
   where
-    said = lineOfLink (ownText (reportBody comment)) link
+    link = citedLink cited
+    posted = citedAt cited
+    judged state closedAt =
+      let (status, detail) = pullVerdict posted (citedText cited) state closedAt
+       in finding input link status detail (pullCode posted state closedAt)
 
--- | What a cited pull request shows, from when the comment that cites it
--- was posted or last changed, the line it stands on, its state and when it
+-- | What a cited pull request shows, from when the last comment that cites it
+-- was posted or last changed, the lines it stands on, its state and when it
 -- was closed, which for a merged one is when it was merged. Merged passes,
 -- and says so when the merge came after that time; open is not merged yet.
--- Closed without merging passes where the line says so, as a report may
+-- Closed without merging passes where a line says so, as a report may
 -- cite one on purpose, and is a finding only when it was closed before
 -- that time: one closed later may have been open then.
 pullVerdict :: UTCTime -> Text -> PullState -> Maybe UTCTime -> (Status, Text)
@@ -218,19 +306,19 @@ pullCode posted state closedAt = case state of
 closedWords :: Regex
 closedWords = regexI "\\b(closed|unmerged|not merged|superseded|declined|rejected|abandoned)\\b"
 
--- | An issue a comment of the report cites, read as its pull request when
--- it is one.
-issueCheck :: CheckInput -> ReportComment -> Link -> Text -> Int -> IO [Check]
-issueCheck input comment link repo number = do
+-- | An issue the report cites, read as its pull request when it is one.
+issueCheck :: CheckInput -> Cited -> Text -> Int -> IO [Check]
+issueCheck input cited repo number = do
   answer <- getIssue (inputGitHub input) repo number
   case answer of
     Right issue
-      | issueIsPull issue -> pullCheck input comment link repo number
-      | otherwise -> pure [finding input link Pass (issueState (reportTime comment) (issueOpen issue) (issueClosedAt issue)) Nothing]
-    Left GhNotFound -> gone input link repo
-    Left err -> pure [unread input link (describeError err)]
+      | issueIsPull issue -> pullCheck input cited repo number
+      | otherwise -> pure [finding input link Pass (issueState (citedAt cited) (issueOpen issue) (issueClosedAt issue)) Nothing]
+    Left err -> notGiven input link repo err
+  where
+    link = citedLink cited
 
--- | What a cited issue shows, from when the comment that cites it was
+-- | What a cited issue shows, from when the last comment that cites it was
 -- posted or last changed: whether it is open, and when it was closed. An
 -- open one is no finding, as a report may cite one as a known limitation.
 issueState :: UTCTime -> Bool -> Maybe UTCTime -> Text
@@ -241,6 +329,34 @@ issueState posted open closedAt
       Just closed
         | closed > posted -> "the issue was closed on " <> day closed <> ", after the report was posted"
         | otherwise -> "the issue was closed on " <> day closed
+
+-- | A comment the report cites, with who posted it and when.
+commentCheck :: CheckInput -> Link -> Text -> Int -> IO [Check]
+commentCheck input link repo ident =
+  getComment (inputGitHub input) repo ident >>= either (notGiven input link repo) (pure . posted)
+  where
+    posted comment =
+      [finding input link Pass ("the comment is by @" <> commentAuthor comment <> ", posted on " <> day (commentCreatedAt comment)) Nothing]
+
+-- | The checks of an issue or a comment that GitHub did not give.
+notGiven :: CheckInput -> Link -> Text -> GhError -> IO [Check]
+notGiven input link repo = \case
+  GhNotFound -> gone input link repo
+  err -> pure [unread input link (describeError err)]
+
+-- | A link to a repository's own page. That of a delivered one shows its
+-- README, in which a section the link names is looked up first.
+repositoryCheck :: CheckInput -> Link -> Text -> IO [Check]
+repositoryCheck input link repo = do
+  missing <- maybe (pure Nothing) (uncurry (missingSection input link)) readme
+  case missing of
+    Just lacking -> pure [lacking]
+    Nothing -> existsCheck input link (LinkRepo repo) ("repos/" <> repo)
+  where
+    readme = do
+      target <- targetOf (inputContext input) repo
+      files <- workspaceFiles (inputWorkspace input) (targetRepo target)
+      (target,) . T.pack <$> find isReadme files
 
 existsCheck :: CheckInput -> Link -> LinkKind -> Text -> IO [Check]
 existsCheck input link kind path = do
@@ -329,8 +445,10 @@ webFindings input link answer =
     Right response -> map (answeredAt (responseUrl response)) $ case responseStatus response of
       status
         | status >= 200 && status < 300 -> [finding input link Pass "link opens" Nothing]
-        | status == 401 || status == 403 ->
+        | status == 401 ->
             [finding input link Unverified "the page asks for a sign-in" (Just SignIn)]
+        | status == 403 ->
+            [unread input link "the page refused the read (403); a browser may still open it"]
         | status == 404 || status == 410 ->
             [finding input link Fail "The delivery report cites it, but the page is gone." (Just Absent)]
         | otherwise ->

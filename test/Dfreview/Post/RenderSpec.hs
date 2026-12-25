@@ -19,6 +19,7 @@ import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render
+import Dfreview.Post.Render.Checks (checkWords)
 import Dfreview.Post.Render.Notices (notices)
 import Dfreview.Post.Render.Sources (confirmedUrls, numberedSources, sourceWords)
 import Dfreview.State (withState)
@@ -475,6 +476,11 @@ spec = do
       guessedBody `shouldSatisfy` T.isInfixOf "<details><summary>Checks that did not pass at the commit the bot took as delivered (1)</summary>"
       guessedBody `shouldSatisfy` T.isInfixOf "not passing: build. MS-CI, a tool rule\n\n</details>\n\n<details><summary>Checks that neither passed nor failed (1)</summary>"
 
+    it "ends each group of findings with a blank line, which keeps the next group's heading out of the list above it" $ do
+      let finding severity repo = (check Map.empty "MS-REF" Fail repo (repo <> " has no tag v1")){checkSeverity = severity}
+          foundBody = renderComment ((review Open verdicts){reviewChecks = (checks Open){checksChecks = [finding Minor "acme/cli", finding Major "acme/sdk"]}}) (rechecked verdicts)
+      foundBody `shouldSatisfy` T.isInfixOf " acme/sdk has no tag v1. MS-REF, a tool rule\n\n**Minor**\n\n- `"
+
     it "escapes hostile text but keeps a backquoted span as code" $ do
       let hostile = "@someone #12 <img> [link](https://evil.example)"
           hostileCriterion = criterion "A1" hostile
@@ -563,6 +569,18 @@ spec = do
       closedBody `shouldSatisfy` T.isInfixOf note
       T.count "@champ-one" closedBody `shouldBe` 0
       notices (review Closed []) `shouldSatisfy` elem note
+
+  describe "checkWords" $ do
+    it "names the address a check is about as code, in a finding as in a fold, on one line and at most 300 characters long" $ do
+      let line status address = checkWords (check Map.empty "MS-EVIDENCE" status address "the page answered 404")
+          named address = "**`" <> address <> "`.** the page answered 404. MS-EVIDENCE, a tool rule"
+      forM_ [Fail, Unverified, Pass] $ \status -> line status "HTTP://acme.example/a_b" `shouldBe` named "HTTP://acme.example/a_b"
+      line Fail "https://acme.example/\n\n# a" `shouldBe` named "https://acme.example/ # a"
+      line Fail ("https://acme.example/" <> T.replicate 300 "a") `shouldBe` named ("https://acme.example/" <> T.replicate 278 "a" <> "…")
+
+    it "names the repository of a finding on its CI or on the settings its README names, whose words leave it out, and of no other finding" $
+      [checkWords (check Map.empty rule Fail "acme/sdk" "The words of the finding.") | rule <- ["MS-CI", "MS-NAMES", "MS-REF"]]
+        `shouldBe` ["**acme/sdk.** The words of the finding. MS-CI, a tool rule", "**acme/sdk.** The words of the finding. MS-NAMES, a tool rule", "The words of the finding. MS-REF, a tool rule"]
 
   describe "a link to a confirmed source" $ do
     it "writes the letter after an @ of an npm address in its percent form, so that the posting checks read no mention" $ do

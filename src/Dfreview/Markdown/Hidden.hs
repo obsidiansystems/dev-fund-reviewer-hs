@@ -15,6 +15,7 @@ module Dfreview.Markdown.Hidden
   , shownFile
   , renderedPath
   , markdownPath
+  , htmlTextOf
   ) where
 
 import CMarkGFM (NodeType (..))
@@ -154,6 +155,8 @@ invisibleWhat c
   where
     isControl value = (value < '\x20' || value == '\x7F') && value `notElem` ['\t', '\n', '\r']
 
+-- | The HTML a node holds, as the text writes it: a block, or one tag or
+-- comment inside a line.
 htmlTextOf :: Node -> Maybe Text
 htmlTextOf node = case typeOf node of
   HTML_BLOCK value -> Just value

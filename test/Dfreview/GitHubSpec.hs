@@ -11,7 +11,7 @@ import Data.ByteString.Lazy (ByteString)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.GitHub (ComparisonStatus (..), GhError, GitHub (..), GraphqlAnswer (..), describeError, ghGet, graphqlWaits, readAnswer, retrying)
+import Dfreview.GitHub (ComparisonStatus (..), GhError, GitHub (..), GraphqlAnswer (..), describeError, ghGet, graphqlWaits, issueCommentPath, readAnswer, retrying)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec
 
@@ -163,6 +163,11 @@ spec = do
     it "reads the four words of GitHub's comparison, and no other" $
       map decode ["\"ahead\"", "\"behind\"", "\"identical\"", "\"diverged\"", "\"unrelated\""]
         `shouldBe` [Just Ahead, Just Behind, Just Identical, Just Diverged, Nothing]
+
+  describe "issueCommentPath" $
+    it "gives GitHub's path for a comment from its repository and its id, without the number of its issue" $
+      map (uncurry issueCommentPath) [("acme/sdk", 42), ("acme/cli", 7)]
+        `shouldBe` ["repos/acme/sdk/issues/comments/42", "repos/acme/cli/issues/comments/7"]
 
 -- | The words for the error an answer gives, 'Nothing' when it gives none.
 wordsOf :: Either GhError Value -> Maybe Text

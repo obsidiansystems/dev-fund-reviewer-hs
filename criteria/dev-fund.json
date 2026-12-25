@@ -20,7 +20,7 @@
     {
       "id": "MS-EVIDENCE",
       "severity": "major",
-      "title": "Every artifact the delivery report links opens, up to a set number of links a report; files in the grantee repository are in the delivered commit; a cited pull request was merged"
+      "title": "Every artifact the delivery report links opens, up to a set number of links a report; files in the grantee repository are in the delivered commit; a cited pull request was merged, or the report says that it was closed without merging"
     },
     {
       "id": "MS-VERSION",

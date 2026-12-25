@@ -1,9 +1,12 @@
 module Dfreview.MarkdownSpec (spec) where
 
 import Control.Monad (forM_)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown
+import Dfreview.Markdown.Hidden (htmlTextOf)
+import Dfreview.Markdown.Node (everyNode, parse)
 import Test.Hspec
 
 spec :: Spec
@@ -33,6 +36,17 @@ spec = do
     it "gives the level, the inline text and the line" $
       headings "Intro\n\n## The *second* part\n"
         `shouldBe` [Heading 2 "The second part" 3]
+
+  describe "hasSection" $ do
+    it "finds a heading by the name GitHub makes from its text, and by no part of that name" $ do
+      let file = "# :rocket: Go SDK\n\n## [0.2.0] — 2026-08-24\n\n## The `daml` *Codegen*, [again](https://a.example/x)\n\n## Area in m²\n\nÜber uns\n---\n"
+      filter (hasSection file) ["rocket-go-sdk", "go-sdk", "020--2026-08-24", "the-daml-codegen-again", "area-in-m", "über-uns", "uns"]
+        `shouldBe` ["rocket-go-sdk", "020--2026-08-24", "the-daml-codegen-again", "area-in-m", "über-uns"]
+    it "numbers a repeated heading from -1 on" $
+      filter (hasSection "## Testing\n\n### Testing\n") ["testing", "testing-1", "testing-2"] `shouldBe` ["testing", "testing-1"]
+    it "finds an HTML heading and the id or the name of a tag, in any letter case, and none that code shows" $ do
+      let file = "<H2 align=\"center\">Quick\n  start</H2>\nRun it.\n\n<a NAME=\"Set_up\"></a>First, <b id=\"faq\">read</b> `<a id=\"code\">`.\n"
+      filter (hasSection file) ["quick--start", "set_up", "faq", "code", "run-it", "center"] `shouldBe` ["quick--start", "set_up", "faq"]
 
   describe "tables" $ do
     it "reads the header and the rows, each with its line" $
@@ -171,6 +185,11 @@ spec = do
     it "knows a file by each extension GitHub renders as Markdown, in any letter case, and no other file" $ do
       filter (not . markdownPath) ["README.md", "README.MD", "docs/guide.markdown", "docs/guide.mdown", "docs/guide.mdwn", "docs/guide.mkd", "docs/guide.mkdn", "docs/page.mdx", "src/app.litcoffee"] `shouldBe` []
       filter markdownPath ["src/main.rs", "docs/notes.txt", "docs/guide.rst", "public/page.html"] `shouldBe` []
+
+  describe "htmlTextOf" $
+    it "gives an HTML block whole and each tag or comment inside a line by itself, and nothing for a tag that code shows" $
+      mapMaybe htmlTextOf (everyNode (parse "<h2>Quick\nstart</h2>\n\nRun it <!-- x -->, <b id=\"faq\">read</b> `<i>`.\n"))
+        `shouldBe` ["<h2>Quick\nstart</h2>\n", "<!-- x -->", "<b id=\"faq\">", "</b>"]
 
   describe "ownText" $
     it "drops quoted lines and keeps the line count" $ do

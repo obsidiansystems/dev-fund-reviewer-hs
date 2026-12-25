@@ -5,10 +5,11 @@ module Dfreview.Checks.AttestationsSpec (spec) where
 import Data.Aeson (Value (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Checks.Attestations (Attestation (..), CiRun (..), attestationChecks, commitVerdict, findAttestations, missingCheck, runVerdict)
+import Dfreview.Checks.Attestations (Attestation (..), CiRun (..), LinkedRun (..), attestationChecks, commitVerdict, findAttestations, linkedRuns, missingCheck, runVerdict)
 import Dfreview.Checks.TestInput (checking, outcome)
-import Dfreview.Checks.Trace (ciRunOf, logCommits, logTests, testIdent)
+import Dfreview.Checks.Trace (ciRunOf, ciRunPath, logCommits, logTests, testIdent)
 import Dfreview.GitHub (GhError (..))
 import Dfreview.Markdown (Link (..))
 import Dfreview.StandIn (issueComment, milestoneIssue, recorded)
@@ -67,6 +68,12 @@ spec = do
                    , (Pass, "The posted test log names no commit. The CI run linked beside it ran at commit 0123456789ab, which is a delivered commit.")
                    ]
       paths `shouldBe` ["/repos/acme/tool/actions/runs/7"]
+    it "reads the first ten runs that a comment links, each once, and names the commit they share once" $ do
+      let ciRun number = "/acme/tool/actions/runs/" <> T.pack (show (number :: Int))
+          report = T.unlines (map (("https://github.com" <>) . ciRun) (1 : [1 .. 11])) <> "\n```\ntest result: ok. 2 passed; 0 failed\n```"
+      (checks, paths) <- said report [delivered{targetSha = "fedcba9876543210fedcba9876543210fedcba98"}] (200, actionsRun)
+      paths `shouldBe` map (("/repos" <>) . ciRun) [1 .. 10]
+      drop 10 checks `shouldBe` [(Fail, "The posted test log names no commit. The CI run linked beside it ran at 0123456789ab, which is not a delivered commit.")]
   describe "logCommits" $ do
     it "reads the commit a rebuild names" $
       logCommits "HEAD is now at 1234abc Build the client"
@@ -98,8 +105,16 @@ spec = do
     it "reads nothing from another link" $ do
       ciRunOf "https://github.com/acme/tool/actions/workflows/ci.yml" `shouldBe` Nothing
       ciRunOf "https://example.com/acme/tool/actions/runs/1" `shouldBe` Nothing
+  describe "ciRunPath" $
+    it "gives GitHub's path for a run from its repository and its number" $
+      map (uncurry ciRunPath) [("acme/tool", 123456), ("acme/cli", 7)]
+        `shouldBe` ["repos/acme/tool/actions/runs/123456", "repos/acme/cli/actions/runs/7"]
+  describe "linkedRuns" $
+    it "gives a run that a comment links twice, by one of its jobs or in another letter case, once, with the line that links it first" $
+      linkedRuns "See [CI](https://github.com/acme/tool/actions/runs/7).\n\nhttps://github.com/acme/tool/actions/runs/8 and https://github.com/Acme/Tool/actions/runs/7/job/99"
+        `shouldBe` [LinkedRun "acme/tool" 7 1, LinkedRun "acme/tool" 8 3]
   describe "runVerdict" $ do
-    let verdict = checkStatus . runVerdict Map.empty [delivered] [] ("acme/tool", 7) 3
+    let verdict = checkStatus . runVerdict Map.empty [delivered] [] (LinkedRun "acme/tool" 7 3)
     it "passes a run that GitHub records at a delivered commit and as a success" $
       verdict (Right CiRun{ciHeadSha = targetSha delivered, ciConclusion = Just "success"}) `shouldBe` Pass
     it "fails a run at another commit" $
@@ -108,11 +123,14 @@ spec = do
       verdict (Right CiRun{ciHeadSha = targetSha delivered, ciConclusion = Just "failure"}) `shouldBe` Fail
     it "leaves a run that cannot be read unverified" $
       verdict (Left GhNotFound) `shouldBe` Unverified
+    it "is about the address of the run, which its line in the comment shows, and gives the line of the report that links it" $ do
+      let about = runVerdict Map.empty [delivered] [] (LinkedRun "acme/tool" 7 3) (Left GhNotFound)
+      (checkSubject about, checkLine about) `shouldBe` ("https://github.com/acme/tool/actions/runs/7", Just 3)
     it "leaves a run unverified when no delivered commit is known" $
-      checkStatus (runVerdict Map.empty [] [] ("acme/tool", 7) 3 (Right CiRun{ciHeadSha = targetSha delivered, ciConclusion = Just "success"}))
+      checkStatus (runVerdict Map.empty [] [] (LinkedRun "acme/tool" 7 3) (Right CiRun{ciHeadSha = targetSha delivered, ciConclusion = Just "success"}))
         `shouldBe` Unverified
     it "leaves a run unverified when the delivered commit of its own repository is not known" $ do
-      let elsewhere repo = checkStatus (runVerdict Map.empty [delivered] ["Acme/cli"] (repo, 7) 3 (Right CiRun{ciHeadSha = "ffffffffffffffffffffffffffffffffffffffff", ciConclusion = Just "success"}))
+      let elsewhere repo = checkStatus (runVerdict Map.empty [delivered] ["Acme/cli"] (LinkedRun repo 7 3) (Right CiRun{ciHeadSha = "ffffffffffffffffffffffffffffffffffffffff", ciConclusion = Just "success"}))
       elsewhere "acme/cli" `shouldBe` Unverified
       elsewhere "acme/tool" `shouldBe` Fail
   describe "commitVerdict" $ do

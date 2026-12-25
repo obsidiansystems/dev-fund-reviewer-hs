@@ -27,9 +27,6 @@ module Dfreview.Evidence.Artifacts
   , saysPrivate
   , saysDeferred
   , saysChanged
-
-    -- * Web addresses
-  , isWeb
   ) where
 
 import Data.Containers.ListUtils (nubOrd)
@@ -40,7 +37,7 @@ import Data.Maybe (catMaybes, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Paths (candidatePaths, knownExtensions)
-import Dfreview.Checks.Url (LinkKind (..), bareUrlPattern, classifyLink, sameRepo)
+import Dfreview.Checks.Url (LinkKind (..), bareUrlPattern, classifyLink, isWeb, normaliseUrl, sameRepo)
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (Link (..), Outline (..), codeSpans, codeTexts, links, outline, ownText, visible, withoutEndMarks)
 import Dfreview.Regex (Regex, captures, literal, located, matches, regex, regexI, replaceAll)
@@ -90,14 +87,6 @@ data Artifact = Artifact
   , artifactRef :: Text
   }
   deriving stock (Eq, Ord, Show)
-
--- | An address without its trailing slashes, as the checks key it.
-normaliseUrl :: Text -> Text
-normaliseUrl = T.dropWhileEnd (== '/')
-
--- | Whether an address is one of the web, whatever the case of its scheme.
-isWeb :: Text -> Bool
-isWeb = matches (regexI "^https?://")
 
 -- | A link to a pull request of the Fund: the proposal or an amendment,
 -- not evidence of the delivery.
@@ -324,8 +313,8 @@ data ArtifactState
     ArtifactDead
   | -- | It may exist, but the bot cannot open it, or its failed check does
     -- not show that it is gone: a private repository, a sign-in, another
-    -- Fund issue, an update another network holds, a path looked up at the
-    -- delivered commit and not where its link points.
+    -- Fund issue, an update another network holds, a path whose link names a
+    -- tag or a commit, where the check does not look it up.
     ArtifactUnreachable
   deriving stock (Eq, Ord, Show, Enum, Bounded)
 
@@ -459,10 +448,11 @@ stateOf context checks artifact = case artifactKind artifact of
       where
         sameUrl = normaliseUrl (checkSubject check) == ref
     -- whether the link may open though its check found nothing there: a
-    -- path in a delivered repository is looked up at the delivered commit,
-    -- not where the link points; GitHub answers 404 for a raw file of a
-    -- repository it does not show; and a host with no page at its root
-    -- answers 404 there while it is up
+    -- path in a delivered repository is looked up at the delivered commit
+    -- and on the link's branch, but not at a tag or a commit the link
+    -- names; GitHub answers 404 for a raw file of a repository it does not
+    -- show; and a host with no page at its root answers 404 there while it
+    -- is up
     mayOpen = case classifyLink ref of
       LinkBlob repo _ _ -> delivered repo
       LinkTree repo _ _ -> delivered repo

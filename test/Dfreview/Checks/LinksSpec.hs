@@ -2,23 +2,26 @@
 module Dfreview.Checks.LinksSpec (spec) where
 
 import Control.Monad (forM_)
-import Data.Aeson (Value (..), object)
+import Data.Aeson (Value (..), object, toJSON, (.=))
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Either (isLeft)
+import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Checks.Input (CheckInput)
-import Dfreview.Checks.Links (Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullCode, pullVerdict, webFindings, wholeRepository)
+import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Links (Cited (..), Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
 import Dfreview.Checks.TestInput (checking, inputOnDisk, outcome)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, linksInto, needsRefNames, splitRef)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkRepo, linksInto, needsRefNames, normaliseUrl, sectionOf, splitRef)
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Http (Response (..))
 import Dfreview.Markdown (Link (..))
-import Dfreview.StandIn (Call (..), recorded)
+import Dfreview.StandIn (Answers, Call (..), asking, commentAddress, issueAddress, issueComment, milestoneIssue, recorded)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
-import Dfreview.Types.Milestone (Target (..))
+import Dfreview.Types.Milestone (ReportComment (..), Target (..))
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -27,6 +30,19 @@ import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
 spec :: Spec
 spec = do
   describe "classifyLink" classifyLinkSpec
+  describe "sectionOf" $
+    it "gives the name after the # with its percent escapes decoded, and none for a whole file, for lines of the source or for words that a browser marks" $ do
+      let page = "https://github.com/acme/tool/blob/main/README.md"
+      map (sectionOf . (page <>)) ["#%C3%BCber-uns", "?plain=1#l2-fees", "#quick-start:~:text=npm", "", "#", "#readme", "#README", "#readme-ov-file", "#Apache-2.0-1-ov-file", "#L10", "#L10-L20", "#L10C3-L12C5", "#:~:text=Quick%20start"]
+        `shouldBe` [Just "über-uns", Just "l2-fees", Just "quick-start"] <> replicate 10 Nothing
+  describe "normaliseUrl" $
+    it "drops every slash at the end of an address, and none inside it" $
+      map normaliseUrl ["https://acme.example/docs", "https://acme.example/docs/", "https://acme.example/docs//", "https://acme.example/docs/#fees"]
+        `shouldBe` replicate 3 "https://acme.example/docs" <> ["https://acme.example/docs/#fees"]
+  describe "isWeb" $
+    it "takes an address that starts with http or https, in any letter case, and no mail address, path or text that only holds one" $
+      filter isWeb ["https://acme.example/docs", "HTTP://acme.example", "mailto:alice@acme.example", "docs/https.md", "see https://acme.example"]
+        `shouldBe` ["https://acme.example/docs", "HTTP://acme.example"]
   describe "linkRepo" $
     it "names the repository of an address on GitHub, and none for a file attached to a comment or a package page" $
       map (linkRepo . classifyLink) ["https://github.com/acme/widget/actions/runs/7", "https://github.com/acme/widget/wiki/Setup", "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f", "https://www.npmjs.com/package/@acme/widget"]
@@ -69,6 +85,16 @@ spec = do
       let shown = check Map.empty "MS-EVIDENCE" Pass "https://github.com/acme/tool/tree/release/1.2" "link opens"
           private = shown{checkStatus = Unverified, checkCode = Just MaybePrivate}
       map wholeRepository [shown, private] `shouldBe` [shown{checkCode = Just WholeRepository}, private]
+  describe "reportLinks" $ do
+    it "gives each address once, with or without a slash at its end, where the report cites it first" $
+      map citedLink (reportLinks [postedOn 5 "The [tool](https://github.com/acme/tool) and the\n[docs](https://acme.example/docs/), see https://github.com/acme/tool/", postedOn 6 "https://acme.example/docs"])
+        `shouldBe` [Link "https://github.com/acme/tool" "tool" 1, Link "https://acme.example/docs/" "docs" 2]
+    it "keeps every line that cites an address, and when the last comment that cites it was posted or last changed" $
+      [(citedText cited, citedAt cited) | cited <- reportLinks [(postedOn 5 "one https://acme.example/a"){reportEditedAt = Just (onDay 9)}, postedOn 7 "https://acme.example/b\n\ntwo https://acme.example/a", postedOn 8 "see https://acme.example/b"]]
+        `shouldBe` [("one https://acme.example/a\ntwo https://acme.example/a\n", onDay 9), ("https://acme.example/b\nsee https://acme.example/b\n", onDay 8)]
+    it "leaves out an address that the report only quotes" $
+      map (linkUrl . citedLink) (reportLinks [postedOn 5 "> See https://acme.example/old\n\nIt is at https://acme.example/new"])
+        `shouldBe` ["https://acme.example/new"]
 
   describe "linkChecks" $ do
     let opening report = checking linkChecks [report] []
@@ -82,6 +108,7 @@ spec = do
         let expected =
               [ ("https://github.com/acme/tool/blob/main/README.md", [Pass])
               , ("https://github.com/acme/tool/tree/HEAD/docs", [Pass])
+              , ("https://github.com/acme/tool/tree/main/docs", [Unverified])
               , ("https://github.com/acme/tool/blob/main/SETUP.md", [Fail])
               , ("https://github.com/acme/tool/blob/main/../README.md", [Unverified])
               , ("https://127.0.0.1/status", [Unverified])
@@ -89,6 +116,15 @@ spec = do
               ]
         checks <- linkChecks =<< inputOf folder (map fst expected)
         [(url, [checkStatus c | c <- checks, checkSubject c == url]) | (url, _) <- expected] `shouldBe` expected
+    it "says of a cited issue that it is open, and judges one that GitHub gives as a pull request as that" $ do
+      let issue = milestoneIssue (UTCTime (fromGregorian 2026 1 4) 0) 60 "The widget fails."
+          cited answer = do
+            (checks, paths) <- opening "See https://github.com/acme/widget/issues/60." $ \call ->
+              (200, if callPath call == "/repos/acme/widget/pulls/60" then mergedPull else answer)
+            pure (map outcome checks, paths)
+      cited issue `shouldReturn` ([(Pass, "the issue is open")], ["/repos/acme/widget/issues/60"])
+      cited (withField "pull_request" (object []) issue)
+        `shouldReturn` ([(Pass, "the pull request is merged")], ["/repos/acme/widget/issues/60", "/repos/acme/widget/pulls/60"])
     it "fails a cited issue GitHub does not have, and leaves it unverified when its repository does not show or GitHub answers 500" $ do
       let opened answer = do
             (checks, paths) <- opening "Fixed in [issue 3](https://github.com/acme/widget/issues/3)." answer
@@ -97,10 +133,40 @@ spec = do
       opened (onlyAt "/repos/acme/widget") `shouldReturn` ([(Fail, Just Absent)], [issue, "/repos/acme/widget"])
       opened (const (404, Null)) `shouldReturn` ([(Unverified, Just MaybePrivate)], [issue, "/repos/acme/widget"])
       opened (const (500, Null)) `shouldReturn` ([(Unverified, Nothing)], [issue])
+    it "says who posted a cited comment and when, on the Fund's repository too, and opens no issue or pull request there" $ do
+      let posted = issueComment (UTCTime (fromGregorian 2026 1 4) 0) 7 99 "adopter-one" "We use it."
+      (checks, paths) <- opening (T.unlines [commentAddress 7 99, "https://github.com/acme/widget/pull/3#issuecomment-98", issueAddress 7, "https://github.com/canton-foundation/canton-dev-fund/pull/8"]) (const (200, posted))
+      map outcome checks `shouldBe` replicate 2 (Pass, "the comment is by @adopter-one, posted on 2026-01-04")
+      paths `shouldBe` ["/repos/canton-foundation/canton-dev-fund/issues/comments/99", "/repos/acme/widget/issues/comments/98"]
+    it "fails a cited comment GitHub does not have in a repository it shows, and leaves a pull request it does not have unverified" $ do
+      (checks, paths) <- opening "See https://github.com/acme/widget/issues/3#issuecomment-99 and https://github.com/acme/widget/pull/60" (onlyAt "/repos/acme/widget")
+      [(checkStatus c, checkCode c) | c <- checks] `shouldBe` [(Fail, Just Absent), (Unverified, Nothing)]
+      paths `shouldBe` ["/repos/acme/widget/issues/comments/99", "/repos/acme/widget", "/repos/acme/widget/pulls/60"]
+    it "leaves a link to a repository that GitHub does not show unverified, as it may be private" $ do
+      (checks, paths) <- opening "The code is at https://github.com/acme/widget" (const (404, Null))
+      [(checkStatus c, checkCode c) | c <- checks] `shouldBe` [(Unverified, Just MaybePrivate)]
+      paths `shouldBe` ["/repos/acme/widget"]
     it "passes a cited pull request that was merged, which GitHub gives as closed" $ do
       (checks, paths) <- opening "Fixed in [#60](https://github.com/acme/widget/pull/60)." (const (200, mergedPull))
       map outcome checks `shouldBe` [(Pass, "the pull request is merged")]
       paths `shouldBe` ["/repos/acme/widget/pulls/60"]
+    it "reads a pull request the report cites on two lines once, and passes one closed without merging where either line says so" $ do
+      let citations = ["Fixed in https://github.com/acme/widget/pull/60", "https://github.com/acme/widget/pull/60 was closed unmerged."]
+      forM_ [citations, reverse citations] $ \cited -> do
+        (checks, paths) <- opening (T.unlines cited) (const (200, closedPull))
+        [(checkStatus c, checkLine c) | c <- checks] `shouldBe` [(Pass, Just 1)]
+        paths `shouldBe` ["/repos/acme/widget/pulls/60"]
+    it "counts an address once towards the read limit, however often the report cites it" $ do
+      (checks, _) <- opening (T.unlines (replicate 81 "https://github.com/acme/widget/pull/60")) (const (200, mergedPull))
+      map checkStatus checks `shouldBe` [Pass]
+    it "opens the first 80 addresses of a report that links more, and says how many it left out" $ do
+      let numbers = map (T.pack . show) [1 .. 82 :: Int]
+      (checks, paths) <- opening (T.unlines (map ("https://github.com/acme/widget/pull/" <>) numbers)) (const (200, mergedPull))
+      paths `shouldBe` map ("/repos/acme/widget/pulls/" <>) (take 80 numbers)
+      map outcome (drop 80 checks) `shouldBe` [(Unverified, "2 links of the delivery report were not checked, past the read limit.")]
+    it "passes a link to a CI run that GitHub has" $ do
+      (checks, paths) <- opening "The tests pass in [CI](https://github.com/acme/widget/actions/runs/7)." (onlyAt "/repos/acme/widget/actions/runs/7")
+      (map outcome checks, paths) `shouldBe` ([(Pass, "link opens")], ["/repos/acme/widget/actions/runs/7"])
     it "passes a link to a tag that has no release, whose page GitHub shows all the same" $ do
       (checks, paths) <- opening "Released as [v1.2.0](https://github.com/acme/widget/releases/tag/v1.2.0)." (onlyAt "/repos/acme/widget/git/ref/tags/v1.2.0")
       map checkStatus checks `shouldBe` [Pass]
@@ -118,6 +184,58 @@ spec = do
       map outcome checks
         `shouldBe` [(Fail, "The delivery report cites it, but the page is gone."), (Unverified, "the address is not a public one: https://169.254.169.254/latest/meta-data")]
       paths `shouldBe` ["/guide"]
+    it "looks a path that the delivered commit lacks up on the link's own branch, as the last push before the report left it" $ do
+      let pushes = toJSON [push "ffff111122223333444455556666777788889999" 6, push pushedSha 4]
+          answer status call = if "/activity?" `T.isInfixOf` callPath call then (200, pushes) else (status, Null)
+          onBranch status = do
+            (checks, paths) <- checksWith [] (answer status) ["https://github.com/acme/tool/blob/main/audit.pdf"]
+            paths `shouldBe` ["/repos/acme/tool/activity?ref=refs%2Fheads%2Fmain&per_page=100", "/repos/acme/tool/contents/audit.pdf?ref=" <> pushedSha]
+            pure [(checkStatus c, checkCode c, checkDetail c) | c <- checks]
+      onBranch 200 `shouldReturn` [(Unverified, Nothing, "the path is not in acme/tool at 0123456789ab, but main had it when the report was posted, at commit aaaabbbbcccc")]
+      onBranch 404 `shouldReturn` [(Fail, Just Absent, "The delivery report names this path, which is not in acme/tool at 0123456789ab.")]
+      onBranch 500 `shouldReturn` [(Unverified, Nothing, "the path is not in acme/tool at 0123456789ab; whether main had it when the report was posted could not be read: GitHub answered 500")]
+    it "looks such a path up on a branch whose name holds a slash" $ do
+      let answer call = (200, if "/git/matching-refs/" `T.isInfixOf` callPath call then recorded "[{\"ref\": \"refs/heads/release/1.2\"}]" else toJSON [push (targetSha tool) 4])
+      (_, paths) <- checksWith [] answer ["https://github.com/acme/tool/blob/release/1.2/audit.pdf"]
+      paths `shouldBe` ["/repos/acme/tool/git/matching-refs/heads/release", "/repos/acme/tool/git/matching-refs/tags/release", "/repos/acme/tool/activity?ref=refs%2Fheads%2Frelease%2F1.2&per_page=100"]
+    it "looks such a path up on the default branch for HEAD, and leaves it unverified where GitHub does not say which branch that is" $ do
+      let atHead answer = checksWith [] answer ["https://github.com/acme/tool/blob/HEAD/audit.pdf"]
+      (_, paths) <- atHead (\call -> (200, if callPath call == "/repos/acme/tool" then object ["default_branch" .= ("trunk" :: Text)] else recorded "[]"))
+      paths `shouldBe` ["/repos/acme/tool", "/repos/acme/tool/activity?ref=refs%2Fheads%2Ftrunk&per_page=100"]
+      (checks, _) <- atHead (const (500, Null))
+      map outcome checks `shouldBe` [(Unverified, "the path is not in acme/tool at 0123456789ab; whether HEAD had it when the report was posted could not be read: GitHub answered 500")]
+    it "asks GitHub nothing for such a path whose link names a whole commit hash" $ do
+      (checks, paths) <- checksWith [] (const (200, toJSON [push pushedSha 4])) ["https://github.com/acme/tool/blob/" <> pushedSha <> "/audit.pdf"]
+      (map checkStatus checks, paths) `shouldBe` ([Fail], [])
+    it "fails such a path where the branch held the delivered commit or GitHub records no push to it, and leaves it unverified where GitHub does not say what the branch held" $ do
+      let lacking = (Fail, "The delivery report names this path, which is not in acme/tool at 0123456789ab.")
+          unknown why = (Unverified, "the path is not in acme/tool at 0123456789ab; whether main had it when the report was posted could not be read: " <> why)
+      forM_
+        [ (200, toJSON [push (targetSha tool) 4], lacking)
+        , (200, recorded "[]", lacking)
+        , (404, Null, lacking)
+        , (500, Null, unknown "GitHub answered 500")
+        , (200, toJSON [push pushedSha 6], unknown "GitHub's record of pushes does not reach back that far")
+        ]
+        $ \(status, pushes, expected) -> do
+          (checks, paths) <- checksWith [] (const (status, pushes)) ["https://github.com/acme/tool/blob/main/audit.pdf"]
+          (status, pushes, map outcome checks, length paths) `shouldBe` (status, pushes, [expected], 1)
+    it "leaves a link unverified when the delivered README, or the Markdown file it names, has no such section, and asks GitHub nothing for it" $
+      forM_ ["https://github.com/acme/tool", "https://github.com/acme/tool/tree/main", "https://github.com/acme/tool/blob/main/README.md"] $ \page -> do
+        let sections = checksWith [("README.md", "# Tool\n\n## Quick start\n")] (const (200, Null)) . map (page <>)
+        (missing, paths) <- sections ["#upgrade"]
+        (page, [(checkStatus c, checkCode c, checkDetail c) | c <- missing], paths) `shouldBe` (page, [(Unverified, Nothing, "the section is not in README.md of acme/tool at 0123456789ab")], [])
+        (others, _) <- sections ["#quick-start", "#readme", ""]
+        (page, map checkStatus others) `shouldBe` (page, [Pass, Pass, Pass])
+    it "passes a link to a section where the file could not be read, is no Markdown or is not in a delivered commit" $ do
+      let pages = ["acme/tool/blob/main/guide.md", "acme/tool/blob/main/notes.txt", "acme/tool", "acme/cli"]
+      (checks, _) <- checksWith [("guide.md", "\0"), ("notes.txt", "Notes")] (const (200, Null)) ["https://github.com/" <> page <> "#upgrade" | page <- pages]
+      map checkStatus checks `shouldBe` [Pass, Pass, Pass, Pass]
+  describe "untilDeadline" $
+    it "acts on each item before the deadline, and leaves those it comes to at the deadline or later" $ do
+      ticks <- newIORef 0
+      let clock = atomicModifyIORef' ticks (\now -> (now + 1, now))
+      untilDeadline clock 2 (pure . T.toUpper) ["a", "b", "c", "d"] `shouldReturn` (["c", "d"], ["A", "B"])
   describe "notCheckedDetail" $
     it "says whether the read limit, the time for links or both left links out" $ do
       notCheckedDetail 3 0 `shouldBe` "3 links of the delivery report were not checked, past the read limit."
@@ -163,9 +281,13 @@ spec = do
         `shouldBe` [("https://example.org/moved", Just "https://elsewhere.example/page")]
     it "passes a page that opens, fails one that is gone and leaves any other unverified, each at the address that answered" $ do
       input <- checkInput
-      forM_ [(200, Pass, Nothing), (401, Unverified, Just SignIn), (403, Unverified, Just SignIn), (404, Fail, Just Absent), (410, Fail, Just Absent), (500, Unverified, Nothing)] $ \(status, verdict, code) ->
+      forM_ [(200, Pass, Nothing), (401, Unverified, Just SignIn), (403, Unverified, Nothing), (404, Fail, Just Absent), (410, Fail, Just Absent), (500, Unverified, Nothing)] $ \(status, verdict, code) ->
         [(status, checkStatus c, checkCode c, checkUrl c) | c <- webFindings input link (Right moved{responseStatus = status})]
           `shouldBe` [(status, verdict, code, Just "https://elsewhere.example/page")]
+    it "says of a page that answered 403 that a browser may still open it, and of one that answered 401 that it asks for a sign-in" $ do
+      input <- checkInput
+      [checkDetail c | status <- [401, 403], c <- webFindings input link (Right moved{responseStatus = status})]
+        `shouldBe` ["the page asks for a sign-in", "the page refused the read (403); a browser may still open it"]
     it "leaves a page that could not be read unverified, at the address the report cites" $ do
       input <- checkInput
       [(checkStatus c, checkDetail c, checkUrl c) | c <- webFindings input link (Left "the connection timed out")]
@@ -271,13 +393,48 @@ checkInput = inputOnDisk [] []
 -- have nothing here.
 inputOf :: FilePath -> [Text] -> IO CheckInput
 inputOf folder cited =
-  inputOnDisk [T.unlines cited] [(Target{targetRepo = "acme/tool", targetSha = "0123456789abcdef0123456789abcdef01234567", targetHow = "", targetGuessed = False, targetBeforeReport = True}, folder)]
+  inputOnDisk [T.unlines cited] [(tool, folder)]
+
+-- | The checks of the links in these lines of a report that delivers acme/tool
+-- with these files, when GitHub answers so, and the paths it was asked for.
+checksWith :: [(FilePath, Text)] -> Answers -> [Text] -> IO ([Check], [Text])
+checksWith files answer cited = withSystemTempDirectory "dfreview-links" $ \folder -> do
+  forM_ files $ \(path, text) -> TIO.writeFile (folder </> path) text
+  input <- inputOf folder cited
+  asking answer $ \gh -> linkChecks input{inputGitHub = gh}
+
+-- | The delivered commit of acme/tool.
+tool :: Target
+tool = Target{targetRepo = "acme/tool", targetSha = "0123456789abcdef0123456789abcdef01234567", targetHow = "", targetGuessed = False, targetBeforeReport = True}
+
+-- | Another commit of acme/tool.
+pushedSha :: Text
+pushedSha = "aaaabbbbccccddddeeeeffff0000111122223333"
+
+-- | A push that left a branch at this commit on a day of January 2026, as
+-- GitHub records it.
+push :: Text -> Int -> Value
+push sha d = object ["after" .= sha, "timestamp" .= UTCTime (fromGregorian 2026 1 d) 0]
 
 -- | GitHub's answer for pull request 60 of acme/widget, merged the day
 -- before the delivery report.
 mergedPull :: Value
 mergedPull =
   recorded "{\"number\": 60, \"title\": \"Fix the widget\", \"state\": \"closed\", \"user\": {\"login\": \"grantee-one\"}, \"created_at\": \"2026-01-03T00:00:00Z\", \"closed_at\": \"2026-01-04T00:00:00Z\", \"merged_at\": \"2026-01-04T00:00:00Z\", \"head\": {\"ref\": \"fix\", \"sha\": \"abc0123456789abcdef0123456789abcdef01234\"}, \"base\": {\"ref\": \"main\"}, \"html_url\": \"https://github.com/acme/widget/pull/60\"}"
+
+-- | That pull request, closed without merging.
+closedPull :: Value
+closedPull = withField "merged_at" Null mergedPull
+
+-- | A JSON object with this value in this field.
+withField :: KeyMap.Key -> Value -> Value -> Value
+withField name value = \case
+  Object fields -> Object (KeyMap.insert name value fields)
+  other -> other
+
+-- | A comment of the delivery report, posted on a day of October 2026.
+postedOn :: Int -> Text -> ReportComment
+postedOn d body = ReportComment{reportId = 0, reportAuthor = "acme", reportCreatedAt = onDay d, reportEditedAt = Nothing, reportUrl = "", reportBody = body}
 
 -- | Midnight of a day of October 2026.
 onDay :: Int -> UTCTime

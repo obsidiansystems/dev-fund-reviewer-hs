@@ -37,6 +37,8 @@ module Dfreview.Checks.Delivered
   , PushAnswer
   , pushShows
   , pushedHead
+  , pushesTo
+  , branchAt
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
@@ -52,6 +54,7 @@ import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime)
 import Dfreview.Checks.Url (isHash, linksInto, repoOf)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (ComparisonStatus (..), GhError (..), GitHub (..), comparisonPath, describeError, ghGet, logUnread)
+import Dfreview.Http (escapedPart)
 import Dfreview.Markdown (Heading (..), Link (..), headings, links)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (day, sentenceList)
@@ -430,11 +433,23 @@ headAtReport gh repo reportAt = do
         Left err ->
           Nothing <$ logUnread ("the commits of " <> repo <> " up to the report") "none is taken as delivered" err
 
--- | What the default branch held at the report, by GitHub's record of
--- pushes to it: what the last push by then left there. 'Nothing' when the
--- record holds no push made by then.
+-- | What a branch held at the report, by GitHub's record of pushes to it:
+-- what the last push by then left there. 'Nothing' when the record holds no
+-- push made by then.
 pushedHead :: UTCTime -> [PushAnswer] -> Maybe Text
 pushedHead reportAt = fmap pushAfter . newestBy reportAt pushAt
+
+-- | What a branch held at a time, by GitHub's record of pushes to it
+-- ('pushesTo'), or why that is not known. 'Nothing' when GitHub records no
+-- push to a branch of this name, as for a tag.
+branchAt :: UTCTime -> Either GhError [PushAnswer] -> Either Text (Maybe Text)
+branchAt time = \case
+  Right [] -> Right Nothing
+  Right pushes ->
+    maybe (Left "GitHub's record of pushes does not reach back that far") (Right . Just) (pushedHead time pushes)
+  Left err
+    | noSuchRef err -> Right Nothing
+    | otherwise -> Left (describeError err)
 
 -- | Whether a time the team cannot set shows the commit was in the
 -- repository when the report was posted: a check suite GitHub created for
@@ -480,18 +495,24 @@ pushShows gh repo sha reportAt = do
         Left err -> False <$ logUnread question "the commit does not count as there by then" err
     question = "whether the last push to " <> repo <> " before the report holds commit " <> T.take 12 sha
 
+-- | GitHub's record of the newest pushes to a branch, or to the default
+-- branch for @HEAD@, at most 100.
+pushesTo :: GitHub -> Text -> Text -> IO (Either GhError [PushAnswer])
+pushesTo gh repo branch = do
+  named <- if branch == "HEAD" then defaultBranch gh repo else pure (Right branch)
+  either (pure . Left) recordOf named
+  where
+    recordOf name = ghGet gh ("repos/" <> repo <> "/activity?ref=" <> escapedPart ("refs/heads/" <> name) <> "&per_page=100")
+
 -- | GitHub's record of the newest pushes to the default branch, at most
 -- 100; none when it could not be read, and then the log says why.
 branchPushes :: GitHub -> Text -> IO [PushAnswer]
 branchPushes gh repo = do
-  branch <- defaultBranch gh repo
-  answer <- either (pure . Left) pushesTo branch
+  answer <- pushesTo gh repo "HEAD"
   case answer of
     Right pushes -> pure pushes
     Left err ->
       [] <$ logUnread ("GitHub's record of pushes to " <> repo) "the review does without it" err
-  where
-    pushesTo name = ghGet gh ("repos/" <> repo <> "/activity?ref=refs%2Fheads%2F" <> name <> "&per_page=100")
 
 defaultBranch :: GitHub -> Text -> IO (Either GhError Text)
 defaultBranch gh repo = fmap repoDefaultBranch <$> ghGet gh ("repos/" <> repo)

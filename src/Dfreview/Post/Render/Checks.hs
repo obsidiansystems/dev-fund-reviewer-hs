@@ -6,10 +6,12 @@ module Dfreview.Post.Render.Checks (findingsSection, checkGroup, checkWords) whe
 
 import Data.List (partition)
 import Data.Text (Text)
-import Dfreview.Post.Escape (plain, prose)
+import Dfreview.Checks.Url (isWeb)
+import Dfreview.Post.Escape (codeOf, oneLine, plain, prose)
 import Dfreview.Post.Input (ReviewData (..), reportRead)
 import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
+import Dfreview.Text (cut)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingDetail, findingId, foldedDetail)
 
@@ -36,10 +38,10 @@ findingsSection review = heading <> [""] <> failedLines <> folds
     failedLines
       | unchecked = ["The delivery was not checked, because no delivery report was read.", ""]
       | null failed = [if null unverified then "No failed checks." else "No findings.", ""]
-      | otherwise = concatMap group [Blocker, Major, Minor, Info] <> [""]
+      | otherwise = concatMap group [Blocker, Major, Minor, Info]
     group severity = case [c | c <- failed, checkSeverity c == severity] of
       [] -> []
-      group' -> ["**" <> severityWord severity <> "**", ""] <> map line group'
+      group' -> ["**" <> severityWord severity <> "**", ""] <> map line group' <> [""]
     (guessed, undecided) = partition checkAtGuess unverified
     folds = fold guessed <> fold undecided <> fold passed
     fold [] = []
@@ -66,24 +68,41 @@ checkGroup check = case checkStatus check of
 
 -- | A check's words after its id, as its line shows them: a finding's
 -- detail and the rule it failed; in a fold, the check's subject, its
--- detail and its rule. The grader's sheet shows a check in these words
--- ("Dfreview.Eval.Sheet.Reveal").
+-- detail and its rule. A finding on an address, such as a link or a CI run,
+-- or by one of the 'repositoryRules' shows its subject too, since its
+-- detail does not name it. An address is shown as code, whole up to 300
+-- characters, so that a reader can copy it. The grader's sheet shows a
+-- check in these words ("Dfreview.Eval.Sheet.Reveal").
 checkWords :: Check -> Text
 checkWords check
-  | checkStatus check == Fail = sentence (plain findingDetail (checkDetail check)) <> ruleOf check
+  | checkStatus check == Fail =
+      (if showsSubject then subject else "")
+        <> sentence (plain findingDetail (checkDetail check))
+        <> ruleOf check
   | otherwise =
-      "**"
-        <> plain 140 (checkSubject check)
-        <> ".** "
+      subject
         <> sentence (shown foldedDetail (checkDetail check))
         <> ruleOf check
   where
+    showsSubject = isAddress || checkRule check `elem` repositoryRules
+    subject = "**" <> named (checkSubject check) <> ".** "
+    named
+      | isAddress = codeOf . cut 300 . oneLine
+      | otherwise = plain 140
+    isAddress = isWeb (checkSubject check)
     -- MS-DELIVERY's detail is the bot's own words and the logins GitHub gave,
     -- so an account in backquotes is code, as in the header. The detail of any
     -- other rule can hold a submission's words.
     shown
       | checkRule check == "MS-DELIVERY" = prose
       | otherwise = plain
+
+-- | The rules whose findings name the delivered repository in their subject
+-- alone: its own CI, and the settings its README and its tests name. One on
+-- the settings the delivery report names starts with @Delivery report@, as
+-- its pass does in a fold.
+repositoryRules :: [Text]
+repositoryRules = ["MS-CI", "MS-NAMES"]
 
 -- | The rule a check failed, as a tool rule.
 ruleOf :: Check -> Text

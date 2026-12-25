@@ -12,6 +12,9 @@ module Dfreview.Checks.Url
   , hasDotPart
   , isHash
   , pathParts
+  , sectionOf
+  , normaliseUrl
+  , isWeb
 
     -- * The repository of an address
   , stripWww
@@ -31,7 +34,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Dfreview.Regex (Regex, regexI)
+import Dfreview.Regex (Regex, matches, regexI)
 import Network.HTTP.Types.URI (urlDecode)
 import Text.Read (readMaybe)
 
@@ -151,6 +154,23 @@ classifyLink raw
   where
     url = T.strip raw
     isScheme prefix = T.toLower prefix `T.isPrefixOf` T.toLower url
+
+-- | The section of a file that the address of its page names after the
+-- @#@, with its percent escapes decoded. What follows @:~:@ there marks
+-- words for the browser and names no section.
+sectionOf :: Text -> Maybe Text
+sectionOf url = case schemeOf url of
+  Just (_, _, fragment)
+    | let name = fst (T.breakOn ":~:" fragment)
+    , not (T.null name || matches noSection name) ->
+        Just (percentDecoded name)
+  _ -> Nothing
+
+-- | What GitHub writes after the @#@ that is no section of the file: a file
+-- as a whole, such as the README or the license, and lines of the file's
+-- source.
+noSection :: Regex
+noSection = regexI "^([\\w.-]+-ov-file|readme|L\\d+(C\\d+)?(-L\\d+(C\\d+)?)?)$"
 
 -- | The host, the path without its first slash and without the query, and
 -- the fragment.
@@ -279,6 +299,14 @@ joinPath = T.intercalate "/"
 pathParts :: Text -> [Text]
 pathParts = filter (not . T.null) . T.splitOn "/"
 
+-- | An address without its trailing slashes, as the checks key it.
+normaliseUrl :: Text -> Text
+normaliseUrl = T.dropWhileEnd (== '/')
+
+-- | Whether an address is one of the web, whatever the case of its scheme.
+isWeb :: Text -> Bool
+isWeb = matches (regexI "^https?://")
+
 readSome :: Text -> Maybe Int
 readSome = readMaybe . T.unpack
 
@@ -299,7 +327,8 @@ decodeSegment =
     . T.replace "%2F" "/"
     . T.replace "%2f" "/"
 
--- | A part of a file's path with the rest of its percent escapes decoded,
--- each once; a part that does not decode to UTF-8 is kept as written.
+-- | A part of a file's path, or the name of a section, with the rest of its
+-- percent escapes decoded, each once; one that does not decode to UTF-8 is
+-- kept as written.
 percentDecoded :: Text -> Text
 percentDecoded part = fromRight part (TE.decodeUtf8' (urlDecode False (TE.encodeUtf8 part)))

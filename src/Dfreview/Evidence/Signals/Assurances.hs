@@ -18,9 +18,9 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Url (bareUrlPattern)
+import Dfreview.Checks.Url (bareUrlPattern, isWeb)
 import Dfreview.Checks.Usage (CountPatterns, countOf, sentencesCounting, splitSentences)
-import Dfreview.Evidence.Artifacts (isWeb, saysPrivate, updatePattern)
+import Dfreview.Evidence.Artifacts (saysPrivate, updatePattern)
 import Dfreview.Evidence.Signals.Conditions (criteriaCountApps)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Link (..), links, plain)
