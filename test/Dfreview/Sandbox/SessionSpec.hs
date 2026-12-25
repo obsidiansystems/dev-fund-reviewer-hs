@@ -84,7 +84,14 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     leftOver calls `shouldBe` []
 
   it "starts no test step and no run after the review's deadline, though its minutes are not over" $ \dir -> do
-    (records, calls) <- sessionToDeadline dir (\deadline -> [container "-a1-fetch" (waitUntil deadline >> answer 0 "")]) [planned "a1" Nothing, planned "a2" Nothing]
+    fetched <- newIORef False
+    -- the CPU time is read before each step, so its reading after the fetch
+    -- holds the test step until the deadline is over
+    let rules deadline =
+          [ container "-a1-fetch" (writeIORef fetched True >> answer 0 "")
+          , cpuUsed (readIORef fetched >>= (`when` waitUntil deadline) >> pure 0)
+          ]
+    (records, calls) <- sessionToDeadline dir rules [planned "a1" Nothing, planned "a2" Nothing]
     unstarted records `shouldBe` [("a1", "not run: its dependencies were fetched, but the review's run window ended before its command could run"), ("a2", "not run: time limit: the review's run window ended before the run could start")]
     started calls `shouldBe` ["a1-fetch"]
     leftOver calls `shouldBe` []
@@ -415,15 +422,12 @@ lasting :: Int -> SessionConfig -> SessionConfig
 lasting minutes config = config{sessionLimits = limits{testMinutesPerReview = minutes}}
 
 -- | 'session' with a deadline three seconds from now, which the rules are
--- given. However long the session takes to open, its first fetch starts 1.5
--- seconds before the deadline, since the CPU time is read before it and that
--- waits until then. A step gets whole seconds, here two, so a fetch that
--- ends at the deadline is not killed first.
+-- given. No fetch is to end near the deadline: a step gets whole seconds, so
+-- on a slow machine its own time limit could end it first.
 sessionToDeadline :: FilePath -> (UTCTime -> [Rule]) -> [PlannedRun] -> IO ([RunRecord], [[String]])
 sessionToDeadline dir rules runs = do
   deadline <- addUTCTime 3 <$> getCurrentTime
-  let held = cpuUsed (waitUntil (addUTCTime (-1.5) deadline) >> pure 0)
-  sessionWith (\config -> config{sessionDeadline = deadline}) dir (held : rules deadline) runs
+  sessionWith (\config -> config{sessionDeadline = deadline}) dir (rules deadline) runs
 
 -- | Wait until the clock shows this moment.
 waitUntil :: UTCTime -> IO ()
