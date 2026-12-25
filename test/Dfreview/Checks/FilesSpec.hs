@@ -2,15 +2,17 @@
 -- and of checking them in the delivered trees.
 module Dfreview.Checks.FilesSpec (spec) where
 
+import Data.Aeson (Value (..))
 import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict qualified as Map
-import Dfreview.Checks.Files (licenseChecks, notAsked, pathChecks, servedAnswer, servedAt, servedChecks, servedDocuments)
+import Dfreview.Checks.Files (fileChecks, licenseChecks, notAsked, pathChecks, servedAnswer, servedAt, servedChecks, servedDocuments)
 import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, licenseFile, pathInFiles, testPath)
+import Dfreview.Checks.TestInput (checkingCode, outcome, sdk)
 import Dfreview.Http (Response (..))
 import Dfreview.Regex (matches)
 import Dfreview.Types.Check (Check (..), Status (..), findingId)
 import Dfreview.Types.Milestone (Target (..))
-import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
 spec = do
@@ -124,6 +126,11 @@ spec = do
     it "gives the missing paths a check with an id of its own, also when as many paths were found" $
       length (nubOrd (map findingId (pathChecks Map.empty ["README.md", "src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"])])))
         `shouldBe` 2
+    it "leaves a file in a folder that a build or an install writes, and such a folder, unverified rather than missing" $
+      map (\c -> (checkStatus c, checkSubject c, checkDetail c)) (pathChecks Map.empty ["dist/index.js", "node_modules/pkg/index.js", "apps/web/Out", "build.rs"] [] [(delivered "acme/sdk", Just ["README.md"])])
+        `shouldBe` [ (Fail, "1 path missing", "The delivery report names build.rs, which is not in acme/sdk at 0123456789ab.")
+                   , (Unverified, "3 paths not known", "The delivery report names dist/index.js, node_modules/pkg/index.js and apps/web/Out, which are not in acme/sdk at 0123456789ab; such a file may be one a build or an install writes.")
+                   ]
   describe "servedDocuments" $
     it "gives the documents named in lower case with no folder that no tree holds, also one ending in .markdown, .TXT or .rst, and the other paths, and no document while a tree could not be read or where no repository was identified" $ do
       let named = ["scheme.md", "setup.md", "version.txt", "guide.markdown", "notes.TXT", "guide.rst", "README.md", "Änderungen.md", "docs/guide.md", "main.rs"]
@@ -160,6 +167,14 @@ spec = do
       map checkDetail (checked False ["version.txt"] []) `shouldBe` ["The delivery report names version.txt, which no delivered tree holds; such a document may be one a deployment serves or a build writes."]
       [checkAtGuess c | guessed <- [False, True], c <- checked guessed ["version.txt"] []] `shouldBe` [False, True]
       map checkDetail (checked False [] []) `shouldBe` []
+  describe "fileChecks" $ do
+    -- the MS-FILES checks of a report with these words
+    let said report archive answers = do
+          (checks, _) <- checkingCode fileChecks [report] [(sdk, [(path, "") | path <- archive])] answers
+          pure [outcome c | c <- checks, checkRule c == "MS-FILES"]
+    it "counts a script named like a library, such as Node.js, only where a tree holds it" $
+      said "It runs on `Node.js` and `Vue.JS`, and `App.js` is its page." ["src/App.js"] (const (404, Null))
+        `shouldReturn` [(Pass, "App.js found in acme/sdk at 0123456789ab.")]
   describe "licenseChecks" $
     it "links the license file at the delivered commit, also one with a space in its name, and leaves the license of a delivered tree that could not be read unverified" $
       map (\c -> (checkStatus c, checkUrl c)) (licenseChecks Map.empty [(delivered "acme/sdk", Just ["LICENSE"]), (delivered "acme/web", Just ["LICENSE-Apache 2.0"]), (delivered "acme/cli", Nothing)])

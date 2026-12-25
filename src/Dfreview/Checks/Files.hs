@@ -13,14 +13,14 @@ import Data.Text qualified as T
 import Dfreview.Checks.Attestations (isDelivered)
 import Dfreview.Checks.Ci (ciChecks)
 import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, fileUrl, markGuess, reportText, unreadRepos)
-import Dfreview.Checks.Paths (candidatePaths, licenseFile, mayBeServed, pathInFiles)
+import Dfreview.Checks.Paths (candidatePaths, libraryName, licenseFile, mayBeBuilt, mayBeServed, pathInFiles)
 import Dfreview.Checks.Url (dropScheme)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Evidence.Signals.Kinds (deploymentLinks)
 import Dfreview.Http (Response (..), escapedPart, httpGet)
 import Dfreview.Markdown (codeSpans, ownText)
 import Dfreview.Page (answeredPage)
-import Dfreview.Regex (Regex, firstMatch, regex)
+import Dfreview.Regex (Regex, firstMatch, matches, regex)
 import Dfreview.Text (isAre, mentioned, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
@@ -33,7 +33,9 @@ fileChecks input = do
   let rules = inputRules input
       unresolved = inputUnresolved input
       trees = deliveredTrees input
-      (served, paths) = servedDocuments (reportPaths input) unresolved trees
+      -- a library's name, such as Node.js, is a path only where a tree holds it
+      named = [path | path <- reportPaths input, not (matches libraryName path) || heldBy trees path]
+      (served, paths) = servedDocuments named unresolved trees
       (asked, total) = servedAt (reportText (inputContext input)) served
   answers <- mapM (\url -> servedAnswer (map fst trees) url <$> httpGet (inputHttp input) url) asked
   ci <- ciChecks input
@@ -58,23 +60,19 @@ reportPaths input =
 -- tree could not be read, or the delivered commit of a repository is not
 -- known, a path the others do not hold may be in it, so it is unverified
 -- rather than missing. So is every path when no delivered repository was
--- identified.
+-- identified, and a file that a build or an install may write ('mayBeBuilt').
 pathChecks :: Rules -> [Text] -> [Text] -> [(Target, Maybe [FilePath])] -> [Check]
 pathChecks rules named unresolved trees
   | null named = []
-  | allTreesRead trees unresolved = passChecks <> failChecks
+  | allTreesRead trees unresolved = passChecks <> failChecks <> builtChecks
   | otherwise = passChecks <> unreadChecks
   where
-    readable = [(target, files) | (target, Just files) <- trees]
     unread = unreadRepos trees unresolved
-    (found, missing) = partition holds named
-    holds path = any (\(_, files) -> inTree files path) readable
-    inTree files path = pathInFiles files (stripRepoPrefix path readable)
-    at = deliveredAt readable
+    (found, notFound) = partition (heldBy trees) named
+    (built, missing) = partition mayBeBuilt notFound
     -- the pass names the trees that hold a found path, not every tree
-    holding = [tree | tree@(_, files) <- readable, any (inTree files) found]
     passChecks =
-      [ check rules "MS-FILES" Pass (plural (length found) "path") (mentioned found <> " found in " <> deliveredAt holding <> ".")
+      [ check rules "MS-FILES" Pass (plural (length found) "path") (mentioned found <> " found in " <> deliveredAt (holding trees found) <> ".")
       | not (null found)
       ]
     failChecks =
@@ -83,27 +81,33 @@ pathChecks rules named unresolved trees
             "MS-FILES"
             Fail
             (plural (length missing) "path" <> " missing")
-            (theReportNames missing <> ", which " <> isAre (length missing) <> " not in " <> at <> ".")
+            (notIn trees missing <> ".")
         )
           { checkCode = Just Absent
           }
       | not (null missing)
       ]
-    unreadChecks =
-      [ check rules "MS-FILES" Unverified (plural (length missing) "path" <> " not known") (theReportNames missing <> whyNotKnown)
-      | not (null missing)
+    builtChecks = notKnown built "; such a file may be one a build or an install writes."
+    unreadChecks = notKnown notFound whyNotKnown
+    notKnown paths why =
+      [ check rules "MS-FILES" Unverified (plural (length paths) "path" <> " not known") (notIn trees paths <> why)
+      | not (null paths)
       ]
     whyNotKnown
       | null unread = ", and no delivered repository was identified, so nothing was looked up."
-      | otherwise =
-          (if null readable then "" else ", which " <> isAre (length missing) <> " not in " <> at)
-            <> "; the delivered code of "
-            <> sentenceList unread
-            <> " could not be read."
+      | otherwise = "; the delivered code of " <> sentenceList unread <> " could not be read."
 
 -- | The start of a sentence on paths of the report.
 theReportNames :: [Text] -> Text
 theReportNames = reportNames . mentioned
+
+-- | The start of a sentence on paths of the report that none of these trees
+-- holds. It names the trees that were read.
+notIn :: [(Target, Maybe [FilePath])] -> [Text] -> Text
+notIn trees paths =
+  theReportNames paths <> case readTrees trees of
+    [] -> ""
+    readable -> ", which " <> isAre (length paths) <> " not in " <> deliveredAt readable
 
 -- | The named documents that a deployment may serve ('mayBeServed') and that
 -- no tree holds, and the other paths. While a tree that may hold such a
@@ -113,8 +117,7 @@ servedDocuments named unresolved trees
   | allTreesRead trees unresolved = partition served named
   | otherwise = ([], named)
   where
-    served path = mayBeServed path && not (any (`pathInFiles` path) files)
-    files = [held | (_, Just held) <- trees]
+    served path = mayBeServed path && not (heldBy trees path)
 
 -- | The most addresses that are asked for the documents of one report: as
 -- many answers as the comment's line has room for.
@@ -189,6 +192,21 @@ stripRepoPrefix path trees =
     Nothing -> path
   where
     prefixOf prefix text = (prefix <> "/") `T.isPrefixOf` text
+
+-- | The trees that were read, each with its files.
+readTrees :: [(Target, Maybe [FilePath])] -> [(Target, [FilePath])]
+readTrees trees = [(target, files) | (target, Just files) <- trees]
+
+-- | The trees that hold one of these paths of the report.
+holding :: [(Target, Maybe [FilePath])] -> [Text] -> [(Target, [FilePath])]
+holding trees paths = [tree | tree@(_, files) <- readable, any (pathInFiles files) stripped]
+  where
+    readable = readTrees trees
+    stripped = [stripRepoPrefix path readable | path <- paths]
+
+-- | Whether one of these trees holds a path of the report.
+heldBy :: [(Target, Maybe [FilePath])] -> Text -> Bool
+heldBy trees path = not (null (holding trees [path]))
 
 -- | The root license file of each delivered tree; unverified for a tree
 -- that could not be read.
