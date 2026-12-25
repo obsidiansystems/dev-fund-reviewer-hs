@@ -20,7 +20,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
-import Data.Time (addUTCTime, getCurrentTime)
+import Data.Time (UTCTime, addUTCTime, getCurrentTime)
 import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Environment (withVariable)
 import Dfreview.Process (Cmd (..))
@@ -85,12 +85,7 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     leftOver calls `shouldBe` []
 
   it "starts no test step and no run after the review's deadline, though its minutes are not over" $ \dir -> do
-    deadline <- addUTCTime 1.5 <$> getCurrentTime
-    let ending config = config{sessionDeadline = deadline}
-        fetchPastDeadline = do
-          now <- getCurrentTime
-          if now < deadline then threadDelay 10_000 >> fetchPastDeadline else answer 0 ""
-    (records, calls) <- sessionWith ending dir [container "-a1-fetch" fetchPastDeadline] [planned "a1" Nothing, planned "a2" Nothing]
+    (records, calls) <- sessionToDeadline dir (\deadline -> [container "-a1-fetch" (waitUntil deadline >> answer 0 "")]) [planned "a1" Nothing, planned "a2" Nothing]
     unstarted records `shouldBe` [("a1", "not run: its dependencies were fetched, but the review's run window ended before its command could run"), ("a2", "not run: time limit: the review's run window ended before the run could start")]
     started calls `shouldBe` ["a1-fetch"]
     leftOver calls `shouldBe` []
@@ -121,17 +116,15 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     passesWithReadings dir (answer 1 "") (answer 0 "usage_usec 0\n")
 
   it "kills a container that still runs at the review's deadline, and again each second until the kill takes" $ \dir -> do
-    deadline <- addUTCTime 1 <$> getCurrentTime
     gone <- newEmptyMVar
     kills <- newIORef (0 :: Int)
-    let ending config = config{sessionDeadline = deadline}
-        hang = container "-a1-fetch" (readMVar gone >> answer 137 "")
+    let hang = container "-a1-fetch" (readMVar gone >> answer 137 "")
         kill = on ["docker", "kill"] $ do
           tries <- atomicModifyIORef' kills (\n -> (n + 1, n + 1))
           if tries < 2
             then answer 1 "Error response from daemon: container is not running"
             else tryPutMVar gone () >> answer 0 ""
-    (records, calls) <- inTime (sessionWith ending dir [hang, kill] [planned "a1" Nothing])
+    (records, calls) <- inTime (sessionToDeadline dir (const [hang, kill]) [planned "a1" Nothing])
     map recordDetail records `shouldBe` ["the fetch reached its time limit before it ended"]
     killed calls `shouldBe` ["a1-fetch", "a1-fetch"]
     leftOver calls `shouldBe` []
@@ -318,6 +311,23 @@ sessionWith change dir rules runs = do
   records <- runSession commands (change config) runs
   ran <- calls
   pure (records, ran)
+
+-- | 'session' with a deadline three seconds from now, which the rules are
+-- given. However long the session takes to open, its first fetch starts 1.5
+-- seconds before the deadline, since the CPU time is read before it and that
+-- waits until then. A step gets whole seconds, here two, so a fetch that
+-- ends at the deadline is not killed first.
+sessionToDeadline :: FilePath -> (UTCTime -> [Rule]) -> [PlannedRun] -> IO ([RunRecord], [[String]])
+sessionToDeadline dir rules runs = do
+  deadline <- addUTCTime 3 <$> getCurrentTime
+  let held = cpuUsed (waitUntil (addUTCTime (-1.5) deadline) >> pure 0)
+  sessionWith (\config -> config{sessionDeadline = deadline}) dir (held : rules deadline) runs
+
+-- | Wait until the clock shows this moment.
+waitUntil :: UTCTime -> IO ()
+waitUntil moment = do
+  now <- getCurrentTime
+  when (now < moment) (threadDelay 10_000 >> waitUntil moment)
 
 -- | A session of review 554, in a folder of its own, with an hour left
 -- before the review's deadline.
