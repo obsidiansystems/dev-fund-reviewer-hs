@@ -16,11 +16,10 @@
 -- "Dfreview.Gates.Vote.Types" holds the types.
 module Dfreview.Gates.Vote
   ( decide
-  , conditionHolds
   , voteGate
   ) where
 
-import Data.Either (lefts, rights)
+import Data.Either (partitionEithers)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe)
 import Data.Text (Text)
@@ -45,34 +44,45 @@ import Dfreview.Types.Gate (GateLink (..), GateResult (..), Level (..), unknownG
 -- extra condition holds, which makes it a flag. A condition the gate list
 -- names but this code does not know makes the gate unknown, and the
 -- summary names it, so that a typing mistake in the gate list cannot
--- silently switch a condition off.
+-- silently switch a condition off. One that could not be read makes it
+-- unknown too, with the reason, unless the gate flags already.
 decide :: VoteSettings -> VoteFacts -> GateResult
 decide settings facts =
   GateResult
     { gateId = "open-vote"
     , gateTitle = knownGateTitle "open-vote"
     , gateLevel = level
-    , gateSummary = T.unwords (stateSentences view <> held <> unknownSentence)
+    , gateSummary = T.unwords (stateSentences view <> held <> unread <> unknownSentence)
     , gateLinks = linksOf view
     }
   where
     view = readVote settings (voteFactsLabels facts) (voteFactsComments facts)
-    conditions = map (conditionHolds settings facts view) (voteAlsoFlag settings)
-    held = catMaybes (rights conditions)
-    unknownNames = lefts conditions
+    (undecided, decided) = partitionEithers (map (conditionHolds settings facts view) (voteAlsoFlag settings))
+    held = catMaybes decided
+    unread = [sentence | NotRead sentence <- undecided]
+    unknownNames = [name | NotKnown name <- undecided]
     unknownSentence =
       [ "The gate list names " <> sentenceList unknownNames <> " under also_flag, which the bot does not know."
       | not (null unknownNames)
       ]
+    stateLevel = fromMaybe GateUnknown (Map.lookup (voteStateName (voteViewState view)) (voteLevels settings))
     level
       | not (null unknownNames) = GateUnknown
-      | not (null held) = GateFlag
-      | otherwise = fromMaybe GateUnknown (Map.lookup (voteStateName (voteViewState view)) (voteLevels settings))
+      | not (null held) || stateLevel == GateFlag = GateFlag
+      | not (null unread) = GateUnknown
+      | otherwise = stateLevel
+
+-- | Why the bot cannot tell whether an extra condition holds.
+data Undecided
+  = -- | The gate list names a condition this code does not know.
+    NotKnown Text
+  | -- | What it asks could not be read, in a sentence that says why.
+    NotRead Text
 
 -- | Whether one extra condition of the gate list holds. 'Right' with a
 -- sentence when it does, 'Right' with nothing when it does not, and 'Left'
--- with the name when the name is not a condition this code knows.
-conditionHolds :: VoteSettings -> VoteFacts -> VoteView -> Text -> Either Text (Maybe Text)
+-- when the bot cannot tell.
+conditionHolds :: VoteSettings -> VoteFacts -> VoteView -> Text -> Either Undecided (Maybe Text)
 conditionHolds settings facts view name = case name of
   "labels_disagree_with_comments" ->
     Right $
@@ -97,14 +107,15 @@ conditionHolds settings facts view name = case name of
                 <> day reportAt
                 <> "."
       _ -> Nothing
-  "open_on_proposal_pr" ->
-    Right $ case voteFactsProposalPr facts of
-      Just (_, labels)
-        | Just openLabel <- Map.lookup "open" (voteLabels settings)
-        , T.toLower openLabel `elem` map T.toLower labels ->
-            Just "A vote is open on the proposal's pull request."
-      _ -> Nothing
-  other -> Left other
+  "open_on_proposal_pr" -> case voteFactsProposalLabels facts of
+    Left why ->
+      Left (NotRead ("The bot could not read whether a vote is open on the proposal's pull request: " <> why <> "."))
+    Right labels
+      | Just openLabel <- Map.lookup "open" (voteLabels settings)
+      , T.toLower openLabel `elem` map T.toLower labels ->
+          Right (Just "A vote is open on the proposal's pull request.")
+      | otherwise -> Right Nothing
+  other -> Left (NotKnown other)
 
 -- | The sentences that say the state of the vote, with what the comments
 -- gave of its dates, its terms and its result.

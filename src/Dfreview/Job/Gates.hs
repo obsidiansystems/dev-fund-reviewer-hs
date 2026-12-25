@@ -12,7 +12,7 @@ import Dfreview.Config (Root)
 import Dfreview.Gates (GateEnv (..), runGates)
 import Dfreview.GitHub (Comment, GitHub, Issue)
 import Dfreview.People (loadFundLists)
-import Dfreview.Types.Gate (GateResult)
+import Dfreview.Types.Gate (GateResult, gatesNotRun)
 import Dfreview.Types.Milestone (ReportComment, Spec)
 import Dfreview.Types.People (FundLists (..), People (..), describeListsSource)
 import Dfreview.Types.Writes (StartArtifact (..))
@@ -33,11 +33,7 @@ data GatesInput = GatesInput
 -- read the live issue, so they have no meaningful answer for a past-dated
 -- review.
 collectGates :: GatesInput -> IO ([GateResult], [Text])
-collectGates (giStart -> startAsOf -> Just _) =
-  pure
-    ( []
-    , ["The gates are not run for a measurement with a cutoff, since they read the issue as it is now."]
-    )
+collectGates (giStart -> startAsOf -> Just _) = pure ([], [gatesNotRun])
 collectGates GatesInput{giRoot, giGitHub, giStart, giIssue, giComments, giSpec, giReports} = do
   (people, peopleNotes) <- readPeople giRoot giGitHub
   results <-

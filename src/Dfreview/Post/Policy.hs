@@ -6,8 +6,8 @@
 --
 -- The bot posts one comment, edited on reruns, and a short cc comment
 -- when a run tags someone for the first time. It tags at most three
--- people, and the comment links only what the second read confirmed and
--- the page of the review's own run.
+-- people, and the comment links only what the second read confirmed, what
+-- the gates read and the page of the review's own run.
 module Dfreview.Post.Policy
   ( -- * Tags
     maxTags
@@ -33,6 +33,7 @@ import Dfreview.Markdown (Link (..), links)
 import Dfreview.People (tagsFor)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Recheck (Rechecked (..))
+import Dfreview.Post.Render.Gates (gateSources)
 import Dfreview.Post.Render.Sources (confirmedUrls, linkAddress)
 import Dfreview.State (readState)
 import Dfreview.Text (sentenceList)
@@ -116,24 +117,26 @@ allowedTags tagging champions grantees = nubOrd [login | login <- map T.toLower 
 
 -- | The addresses a comment may link, as Markdown reads them back from
 -- its links: the web addresses among the sources of the claims the second
--- read confirmed, the comments of the delivery report itself, and the page
--- of the review's own run, whose artifacts keep the logs of the test
--- host's runs that the sandbox job could fetch.
+-- read confirmed, what the gates read, the comments of the delivery report
+-- itself, and the page of the review's own run, whose artifacts keep the
+-- logs of the test host's runs that the sandbox job could fetch.
 allowedLinks :: ReviewData -> Rechecked -> Set Text
-allowedLinks review rechecked = Set.fromList (mapMaybe linkAddress (confirmedUrls rechecked <> map reportUrl reportComments) <> ownRun)
+allowedLinks review rechecked = Set.fromList (mapMaybe linkAddress (confirmedUrls rechecked <> gateUrls <> reportUrls) <> ownRun)
   where
-    context = checksContext (reviewChecks review)
-    reportComments = contextDelivery context <> contextLater context
+    checks = reviewChecks review
+    context = checksContext checks
+    gateUrls = concatMap (mapMaybe snd . gateSources) (checksGates checks)
+    reportUrls = map reportUrl (contextDelivery context <> contextLater context)
     ownRun = maybeToList (runPage (startRun (reviewStart review)))
 
 -- | One problem for each address the comment would link, as GitHub reads
 -- it (Markdown links, autolinks and bare addresses), that is not allowed.
 --
--- The renderer writes a link only for a confirmed source or the review's
--- own run and shows every other address as code or as text that GitHub
--- does not link, so this finds nothing unless the renderer, or an escape
--- in it, is wrong. It is the check that holds the renderer to the rule; it
--- rewrites nothing.
+-- The renderer writes a link only for a confirmed source, what a gate read
+-- or the review's own run and shows every other address as code or as text
+-- that GitHub does not link, so this finds nothing unless the renderer, or
+-- an escape in it, is wrong. It is the check that holds the renderer to the
+-- rule; it rewrites nothing.
 linkProblems :: Set Text -> Text -> [Text]
 linkProblems allowed body =
   [ "line " <> T.pack (show (linkLine link)) <> " links " <> linkUrl link <> ", which is not a source the final check confirmed"

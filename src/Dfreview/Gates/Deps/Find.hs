@@ -13,50 +13,53 @@ module Dfreview.Gates.Deps.Find
 import Data.Containers.ListUtils (nubOrdOn)
 import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, maybeToList)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Links (closedWords)
 import Dfreview.Gates.Deps.Types (DepsSettings (..), LinkedPr (..), PriorRef (..))
-import Dfreview.Regex (allNamedCaptures, matches, namedCaptures)
+import Dfreview.GitHub (Issue (..))
+import Dfreview.Regex (allNamedCaptures, matches)
+import Dfreview.Spec.Reference (compareNumbers, numKey)
+import Dfreview.Spec.Title (milestoneNumbers)
 import Dfreview.Types.Milestone (Proposal (..), ReportComment (..))
 
 -- | Every prior milestone the given texts name, deduplicated in order of
 -- appearance, skipping lines about payment. Each text comes with its
--- source, @proposal@ or @issue@.
-findPriorRefs :: DepsSettings -> [(Text, Text)] -> [PriorRef]
-findPriorRefs settings texts = go [] (concatMap fromText texts)
+-- source, @proposal@ or @issue@. Left out are the issue itself, its own
+-- milestones and later ones, which a text can name too.
+findPriorRefs :: DepsSettings -> Issue -> [(Text, Text)] -> [PriorRef]
+findPriorRefs settings issue texts = nubOrdOn priorKey (concatMap (filter isPrior . fromText) texts)
   where
+    isPrior ref = priorIssueNumber ref /= Just (issueNumber issue) && all beforeOwn (priorMilestone ref)
+    beforeOwn number = all ((== LT) . compareNumbers number) own
+    own = milestoneNumbers (issueTitle issue)
     fromText (source, text) =
       [ ref
-      | (_, line) <- zip [1 :: Int ..] (T.lines text)
+      | line <- T.lines text
       , not (matches (depsIgnoreLine settings) line)
       , pattern <- depsPriorPatterns settings
-      , caps <- maybeToList (namedCaptures pattern line)
+      , caps <- allNamedCaptures pattern line
       , Just ref <- [refOf source line caps]
       ]
     refOf source line caps
-      | Just issueNumber <- readNumber =<< Map.lookup "issue" caps =
-          Just (refOfKey source line ("#" <> T.pack (show issueNumber)) (Just issueNumber) Nothing)
-      | Just milestone <- Map.lookup "num" caps =
+      | Just number <- readNumber =<< Map.lookup "issue" caps =
+          Just (refOfKey source line ("#" <> T.pack (show number)) (Just number) Nothing)
+      | Just milestone <- numKey <$> Map.lookup "num" caps =
           Just (refOfKey source line ("Milestone " <> milestone) Nothing (Just milestone))
       | otherwise = Nothing
-    refOfKey source line key issueNumber milestone =
+    refOfKey source line key number milestone =
       PriorRef
         { priorKey = key
         , priorQuote = T.strip line
         , priorSource = source
-        , priorIssueNumber = issueNumber
+        , priorIssueNumber = number
         , priorMilestone = milestone
         }
     readNumber text = case reads (T.unpack (T.filter isDigit' text)) of
       (n, "") : _ -> Just n
       _ -> Nothing
     isDigit' c = c >= '0' && c <= '9'
-    go _ [] = []
-    go seen (x : xs)
-      | any (\y -> priorKey y == priorKey x) seen = go seen xs
-      | otherwise = x : go (x : seen) xs
 
 -- | The PRs that the milestone may depend on, not read yet: each PR address
 -- in a criterion or a line of the delivery report about merging, or in any of

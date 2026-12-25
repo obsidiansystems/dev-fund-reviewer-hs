@@ -75,7 +75,7 @@ criterionWords = plain 300
 -- there are any. The grader's sheet shows a verdict in these words
 -- ("Dfreview.Eval.Sheet.Reveal").
 verdictWords :: Rechecked -> ItemVerdict -> Text
-verdictWords rechecked v = checked <> sentence (prose 200 (verdictReason v)) <> sourcesEnd rechecked (numberedSources rechecked (verdictClaims v))
+verdictWords rechecked v = checked <> sentence (prose 200 (verdictReason v)) <> sourcesEnd (numberedSources rechecked (verdictClaims v))
   where
     checked
       | verdictVerdict v == HeadsUp = "Checked: " <> sentence (prose 200 (fromMaybe "" (verdictChecked v))) <> " Found: "
