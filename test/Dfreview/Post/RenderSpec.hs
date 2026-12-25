@@ -20,6 +20,7 @@ import Dfreview.Post.Policy (allowedLinks, checkPublish, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render
 import Dfreview.Post.Render.Checks (checkWords)
+import Dfreview.Post.Render.Gates (gateSources)
 import Dfreview.Post.Render.Notices (notices)
 import Dfreview.Post.Render.Sources (confirmedUrls, numberedSources, sourceWords)
 import Dfreview.State (withState)
@@ -34,7 +35,7 @@ import Dfreview.Types.Artifacts
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..))
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), EvidenceMap (..), ItemState (..))
-import Dfreview.Types.Gate (GateResult (..), Level (..))
+import Dfreview.Types.Gate (GateLink (..), GateResult (..), Level (..))
 import Dfreview.Types.Milestone
   ( Context (..)
   , Criterion (..)
@@ -648,6 +649,22 @@ spec = do
         links body `shouldBe` []
         body `shouldSatisfy` T.isInfixOf ("`" <> address <> "`")
 
+  describe "gateSources" $ do
+    let page = "https://github.com/canton-foundation/canton-dev-fund/pull/9"
+        pages = [GateLink{gateLinkUrl = page, gateLinkLabel = "proposal PR"}, GateLink{gateLinkUrl = "", gateLinkLabel = "board"}]
+        gated = [gate{gateLinks = pages} | gate <- checksGates (checks Open)]
+
+    it "gives the address of a page that a gate read, and names the board, which has none, in words" $
+      concatMap gateSources gated `shouldBe` [("proposal PR", Just page), ("board", Nothing)]
+
+    it "are what the gate's line links, and the posting policy allows them only when a gate of the review read them" $ do
+      let unread = review Open []
+          reviewed = unread{reviewChecks = (checks Open){checksGates = gated}}
+          body = wholeComment reviewed (rechecked [])
+      body `shouldSatisfy` T.isInfixOf ("The committee accepted the proposal. Sources: [proposal PR](<" <> page <> ">); board.\n")
+      linkProblems (allowedLinks reviewed (rechecked [])) body `shouldBe` []
+      linkProblems (allowedLinks unread (rechecked [])) body `shouldSatisfy` (not . null)
+
   describe "a claim that the review could not verify" $
     it "names its reason in words, without the reason's code or the searches" $ do
       let lacking = claim{claimId = "c0ffee", claimInput = NotVerifiable LocalnetLacks ["s2"], claimStanding = Unverifiable, claimSummary = "not verifiable: LOCALNET_LACKS after s2", claimSources = []}
@@ -774,14 +791,14 @@ spec = do
             , cited "bead01" (CodeCheck "1e4bb1") "MS-NAMES passed" "code check 1e4bb1"
             ]
           confirmed = confirming claims []
-      sourceWords confirmed (numberedSources confirmed (map claimId claims))
+      sourceWords (numberedSources confirmed (map claimId claims))
         `shouldBe` "[README says it runs](<https://source.example/readme>); run a1, exit 0 `run a1`; the DSO party `Scan GET /v0/dso`; MS-NAMES passed `code check 1e4bb1`"
       confirmedUrls confirmed `shouldBe` ["https://source.example/readme"]
 
     it "gives a run's summary whole, its counts after a long command included" $ do
       let ran = claim{claimInput = RunResult "a1", claimSummary = "run a1 (cargo test --offline --workspace --all-features -- --show-output), on the review's LocalNet, exit 101, 12 passed, 3 failed, and 1 more passed but only printed that they skipped their work", claimSources = ["run a1"]}
           confirmed = confirming [ran] []
-      sourceWords confirmed (numberedSources confirmed [claimId ran])
+      sourceWords (numberedSources confirmed [claimId ran])
         `shouldBe` "run a1 \\(cargo test --offline --workspace --all-features -- --show-output\\), on the review's LocalNet, exit 101, 12 passed, 3 failed, and 1 more passed but only printed that they skipped their work `run a1`"
 
   describe "numberedSources" $
