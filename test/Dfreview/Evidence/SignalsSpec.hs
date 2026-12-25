@@ -741,7 +741,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
   describe "the signal that the steps that need a node ran" $ do
     it "takes no CI run whose paragraph says nothing of the node" $
       nodeSteps "Bring up LocalNet, then run `cargo test --test live`.\n\nThe unit tests need no node: https://github.com/acme/streams/actions/runs/90612"
-        `shouldBe` No "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
+        `shouldBe` No "The report names the network and a command (cargo test), but no log, CI run or update IDs show that steps that need a node ran."
 
     it "takes a CI run that its own words, its heading or a later comment's own words tie to the node, and no other" $ do
       let run = "https://github.com/acme/kit/actions/runs/7"
@@ -764,6 +764,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
       nodeSteps "On LocalNet, `42 passed`." `shouldBe` Yes "a log for the steps that need a node"
 
+    it "quotes the command of the steps that need a node rather than one of the tests that need none" $
+      nodeSteps "The unit tests need no node: `npm test`.\n\nBring up LocalNet, then run `cargo test --test live`."
+        `shouldBe` No "The report names the network and a command (cargo test), but no log, CI run or update IDs show that steps that need a node ran."
+
     it "ties a table row to the node by its own words, not by another row's" $
       nodeSteps "| Part | Evidence |\n| --- | --- |\n| Validator count | `localnet.yaml` |\n| Smoke test | `cargo test --test smoke`, https://github.com/acme/kit/actions/runs/7 |"
         `shouldBe` No "No log, CI run or update IDs show that steps that need a node ran."
@@ -772,7 +776,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       nodeSteps "Featured Apps run the SDK on MainNet.\n\nTo upgrade the bindings, run `cargo test`, as in the README."
         `shouldBe` No "No log, CI run or update IDs show that steps that need a node ran."
       nodeSteps "Bring up LocalNet, then run `make e2e`, as in the README."
-        `shouldBe` No "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
+        `shouldBe` No "The report names the network and a command (make e2e), but no log, CI run or update IDs show that steps that need a node ran."
       nodeSteps "The live suite: `cargo test --test live`."
         `shouldBe` No "No network, steps, log or update IDs are given for the steps that need a node."
       filter ((/= CannotTell) . nodeSteps) ["LocalNet is set up as in the README.", "The README runs `cargo test`."] `shouldBe` []

@@ -30,7 +30,7 @@ import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 -- | The steps that need a node: update IDs, a CI run or log tied to the
 -- network words, or a deployment on a shared network. Without them, the
 -- answer says the report names the network and a command only where a
--- command stands in a part tied to the node.
+-- command stands in a part tied to the node, and quotes that command.
 nodeSteps :: Facts -> Answer
 nodeSteps facts
   | matches updatePattern text = Yes "update IDs for the steps that need a node"
@@ -48,8 +48,8 @@ nodeSteps facts
     noProof
       | not namesNetwork =
           "No network, steps, log or update IDs are given for the steps that need a node."
-      | isJust (stepsIn tied) =
-          "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
+      | Just command <- stepsIn tied =
+          "The report names the network and a command (" <> command <> "), but no log, CI run or update IDs show that steps that need a node ran."
       | otherwise =
           "No log, CI run or update IDs show that steps that need a node ran."
 
