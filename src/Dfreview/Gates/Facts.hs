@@ -14,9 +14,11 @@ module Dfreview.Gates.Facts
   , readPriors
   , readBlockers
   , readLinkedPrs
+  , readProposalLabels
   , sectionTextOf
   ) where
 
+import Control.Applicative ((<|>))
 import Data.Aeson (FromJSON (..), object, withObject, (.:), (.:?), (.=))
 import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Text (Text)
@@ -206,6 +208,14 @@ readLinkedPr gh found = do
   case answer of
     Left err -> found <$ logUnread (linkedPrUrl found) "the dependencies gate cannot tell whether it is merged" err
     Right pull -> pure found{linkedPrUrl = pullUrl pull, linkedPrState = Just (pullState pull)}
+
+-- | The labels of the proposal PR, for the open-vote gate. When no proposal is
+-- known, it is the PR that the issue names, and there are none when it names
+-- none.
+readProposalLabels :: GitHub -> Issue -> Maybe Proposal -> IO (Either Text [Text])
+readProposalLabels gh issue proposal = case proposalPr <$> proposal <|> namedPr issue of
+  Nothing -> pure (Right [])
+  Just pr -> fmap pullLabels <$> around (getPull gh fundRepo pr)
 
 -- | The milestone's text in the proposal, when the spec loader found its
 -- section: the section, then the lines outside it that hold criteria of

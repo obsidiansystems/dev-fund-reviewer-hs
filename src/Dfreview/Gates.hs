@@ -24,13 +24,13 @@ import Dfreview.Gates.Deps (depsGate)
 import Dfreview.Gates.Deps.Find (findLinkedPrs, findPriorRefs)
 import Dfreview.Gates.Deps.Settings (compileDepsSettings)
 import Dfreview.Gates.Deps.Types (DepsFacts (..), DepsSettings (..), PriorRef)
-import Dfreview.Gates.Facts (readBlockers, readLinkedPrs, readOpenPulls, readPriors, sectionTextOf)
+import Dfreview.Gates.Facts (readBlockers, readLinkedPrs, readOpenPulls, readPriors, readProposalLabels, sectionTextOf)
 import Dfreview.Gates.Vote (voteGate)
 import Dfreview.Gates.Vote.Types (VoteFacts (..))
-import Dfreview.GitHub (Comment, GitHub, Issue (..), Pull (..), getPull)
+import Dfreview.GitHub (Comment, GitHub, Issue (..))
 import Dfreview.Text (failureLine)
 import Dfreview.Types.Gate (GateResult (..), unknownGate)
-import Dfreview.Types.Milestone (Criterion (..), Proposal (..), ReportComment, Spec (..), reportTime)
+import Dfreview.Types.Milestone (Criterion (..), ReportComment, Spec (..), reportTime)
 import Dfreview.Types.People (People)
 import System.Directory (doesFileExist)
 
@@ -132,16 +132,12 @@ championFacts env =
 -- proposal PR's labels.
 voteFactsOf :: GateEnv -> IO VoteFacts
 voteFactsOf env = do
-  pr <- case specProposal (gateSpec env) of
-    Nothing -> pure Nothing
-    Just proposal -> do
-      answer <- getPull (gateGitHub env) fundRepoName (proposalPr proposal)
-      pure (either (const Nothing) Just answer)
+  proposalLabels <- readProposalLabels (gateGitHub env) (gateIssue env) (specProposal (gateSpec env))
   pure
     VoteFacts
       { voteFactsLabels = issueLabels (gateIssue env)
       , voteFactsComments = Just (gateComments env)
-      , voteFactsProposalPr = (\p -> (pullUrl p, pullLabels p)) <$> pr
+      , voteFactsProposalLabels = proposalLabels
       , voteFactsLatestReport = latestReport (gateDelivery env)
       }
 
@@ -194,9 +190,6 @@ compiledDeps env = do
       [] -> pure Nothing
 
 -- Small helpers over the environment ------------------------------------
-
-fundRepoName :: Text
-fundRepoName = "canton-foundation/canton-dev-fund"
 
 latestReport :: [ReportComment] -> Maybe UTCTime
 latestReport [] = Nothing

@@ -98,8 +98,9 @@ data VoteView = VoteView
 data VoteFacts = VoteFacts
   { voteFactsLabels :: [Text]
   , voteFactsComments :: Maybe [Comment]
-  , voteFactsProposalPr :: Maybe (Text, [Text])
-  -- ^ The proposal PR's address and its labels, when it was read.
+  , voteFactsProposalLabels :: Either Text [Text]
+  -- ^ The labels of the proposal PR, none when the issue names no PR, or why
+  -- they could not be read.
   , voteFactsLatestReport :: Maybe UTCTime
   -- ^ When the delivery report was posted or last changed.
   }

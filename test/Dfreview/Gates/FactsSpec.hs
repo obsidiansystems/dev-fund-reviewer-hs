@@ -8,9 +8,10 @@ import Data.Text (Text)
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Board.TestAnswers (graphql)
 import Dfreview.Gates.Deps.Types (OpenPull (..), Prior (..), PriorRef (..))
-import Dfreview.Gates.Facts (readOpenPulls, readPriors)
+import Dfreview.Gates.Facts (readOpenPulls, readPriors, readProposalLabels)
 import Dfreview.GitHub (Issue (..))
-import Dfreview.StandIn (Call (..), answering, asking, issuesPath, milestoneIssue, proposalPull, recordedAnswer, unreadable)
+import Dfreview.StandIn (Call (..), answering, asking, issuesPath, milestoneIssue, proposalPull, pullAnswers, recordedAnswer, unreadable)
+import Dfreview.Types.TestMilestone (openProposal)
 import Test.Hspec
 import Text.Read (readMaybe)
 
@@ -18,6 +19,18 @@ spec :: Spec
 spec = do
   describe "readOpenPulls" readOpenPullsSpec
   describe "readPriors" readPriorsSpec
+  describe "readProposalLabels" $ do
+    noPr <- runIO plainIssue
+    let named = noPr{issueTitle = "Some grant #912"}
+    it "gives the labels of the known proposal's PR, or why they could not be read" $ do
+      (gh, _) <- answering (pullAnswers 12 ["gitvote/open"] [])
+      readProposalLabels gh named (Just openProposal) `shouldReturn` Right ["gitvote/open"]
+      failing <- unreadable
+      readProposalLabels failing named (Just openProposal) `shouldReturn` Left "GitHub answered 500"
+    it "gives those of the PR that the issue names when no proposal is known, and none when it names none" $ do
+      (gh, _) <- answering (pullAnswers 912 ["gitvote/open"] [])
+      readProposalLabels gh named Nothing `shouldReturn` Right ["gitvote/open"]
+      readProposalLabels gh noPr Nothing `shouldReturn` Right []
 
 readOpenPullsSpec :: Spec
 readOpenPullsSpec = do
@@ -43,7 +56,7 @@ readOpenPullsSpec = do
 
 readPriorsSpec :: Spec
 readPriorsSpec = do
-  noPr <- runIO (either fail pure (parseEither parseJSON (milestoneIssue time 940 "")))
+  noPr <- runIO plainIssue
   let issue = noPr{issueTitle = "Some grant #912 - Milestone 3"}
       looking under refs gh = map (fmap (map issueNumber) . priorIssues) <$> readPriors gh under refs
 
@@ -81,6 +94,10 @@ readPriorsSpec = do
     (priors, paths) <- asking (const (200, milestoneIssue time 5 "")) (looking issue (map byIssue [1 .. 21]))
     length paths `shouldBe` 20
     drop 19 priors `shouldBe` [Right [5], Left "the bot looks up at most 20"]
+
+-- | An open issue titled Milestone 2, which names no proposal PR.
+plainIssue :: IO Issue
+plainIssue = either fail pure (parseEither parseJSON (milestoneIssue time 940 ""))
 
 -- | A prior milestone that a text names by its number.
 byNumber :: Text -> PriorRef

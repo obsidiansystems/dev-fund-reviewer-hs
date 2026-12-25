@@ -67,7 +67,8 @@ gates:
     levels: {none: pass, open: flag, passed: pass, failed: flag, closed: unknown, cancelled: pass}
     # Each of these makes the gate flag, whatever the state's level. A
     # condition the bot does not know makes the gate unknown, and is named
-    # in its sentence.
+    # in its sentence. So does one it could not read, unless the gate flags
+    # already.
     also_flag:
       - opened_before_delivery_report
       - labels_disagree_with_comments
