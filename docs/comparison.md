@@ -17,7 +17,7 @@ Two pages follow from this one: `docs/parity-plan.md` plans the work on everythi
 | Run against real systems | Backtests on 12 closed milestones (`docs/history/backtest.md`); the sandbox and host scripts ran on FTP's host (`docs/history/test-host-measurements.md`) | Dry runs with the model off and on (`dfreview review 554 --dry-run`), and sessions with a LocalNet on a test machine. Both workflows of a test repository with a GitHub App and a board, also with the model on, and in other runs the review workflow there with a test host under Docker and gVisor |
 | How it was written | By FTP, over many revisions, with an AI assistant | First written by fast language models from fixed types and interfaces, then reviewed by hand; the review found defects in every part it covered (`TODO.md`) |
 
-The last two rows are the most important difference. The prototype is large and over-defended, but it has met real data. The Haskell version is about a third of the size and much easier to read, but it has written only to a test repository, it has reviewed only three past milestones with the model, and it is only as good as the hand review that followed the fast models.
+The last two rows are the most important difference. The prototype is large and over-defended, but it has met real data. The Haskell version is about a third of the size and much easier to read, but it has written only to a test repository, it has reviewed only five past milestones with the model, and it is only as good as the hand review that followed the fast models.
 
 ## Classification
 
