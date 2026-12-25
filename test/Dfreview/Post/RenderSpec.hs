@@ -354,7 +354,7 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "Pass"
 
     it "counts the failed checks in their heading, and folds the others under their own counts" $ do
-      let checked status subject = Check{checkRule = "MS-LICENSE", checkStatus = status, checkSubject = subject, checkDetail = "the check ran", checkSeverity = Minor, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing}
+      let checked status subject = Check{checkRule = "MS-LICENSE", checkStatus = status, checkSubject = subject, checkDetail = "the check ran", checkSeverity = Minor, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing, checkPackage = Nothing}
           withChecks found = renderComment (review Open []){reviewChecks = (checks Open){checksChecks = found}} (rechecked [])
           shown = withChecks [checked Fail "acme/cli", checked Unverified "acme/app", checked Pass "acme/lib", checked Pass "acme/sdk"]
       shown `shouldSatisfy` T.isInfixOf "### Findings from the code checks (1)\n"
