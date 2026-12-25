@@ -2,12 +2,13 @@
 -- and of checking them in the delivered trees.
 module Dfreview.Checks.FilesSpec (spec) where
 
+import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict qualified as Map
 import Dfreview.Checks.Files (licenseChecks, notAsked, pathChecks, servedAnswer, servedAt, servedChecks, servedDocuments)
 import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, licenseFile, pathInFiles, testPath)
 import Dfreview.Http (Response (..))
 import Dfreview.Regex (matches)
-import Dfreview.Types.Check (Check (..), Status (..))
+import Dfreview.Types.Check (Check (..), Status (..), findingId)
 import Dfreview.Types.Milestone (Target (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
@@ -120,6 +121,9 @@ spec = do
     it "names with the found paths each tree that holds any of them, and no other" $
       map checkDetail (pathChecks Map.empty ["proto/version.go", "src/main.rs"] [] [(delivered "acme/sdk", Just ["proto/version.go"]), (delivered "acme/cli", Just ["src/main.rs"]), (delivered "acme/docs", Just ["README.md"])])
         `shouldBe` ["proto/version.go and src/main.rs found in acme/sdk at 0123456789ab and acme/cli at 0123456789ab."]
+    it "gives the missing paths a check with an id of its own, also when as many paths were found" $
+      length (nubOrd (map findingId (pathChecks Map.empty ["README.md", "src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"])])))
+        `shouldBe` 2
   describe "servedDocuments" $
     it "gives the documents named in lower case with no folder that no tree holds, also one ending in .markdown, .TXT or .rst, and the other paths, and no document while a tree could not be read or where no repository was identified" $ do
       let named = ["scheme.md", "setup.md", "version.txt", "guide.markdown", "notes.TXT", "guide.rst", "README.md", "Änderungen.md", "docs/guide.md", "main.rs"]

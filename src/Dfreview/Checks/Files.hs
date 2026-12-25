@@ -82,7 +82,7 @@ pathChecks rules named unresolved trees
             rules
             "MS-FILES"
             Fail
-            (plural (length missing) "path")
+            (plural (length missing) "path" <> " missing")
             (theReportNames missing <> ", which " <> isAre (length missing) <> " not in " <> at <> ".")
         )
           { checkCode = Just Absent
