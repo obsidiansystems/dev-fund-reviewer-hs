@@ -35,8 +35,8 @@ hasFile path files = isJust (filesOf path files)
 
 -- | Every file the bot reads of a repository root at its commit, to plan
 -- its runs: build files, the version files that may pin a Splice version,
--- and the READMEs that name LocalNet endpoints or a Canton version. A path
--- that is not in the repository simply comes back as missing.
+-- and the READMEs, which may pin one too. A path that is not in the
+-- repository simply comes back as missing.
 wantedFiles :: [FilePath]
 wantedFiles = builds <> versions <> readmes
   where

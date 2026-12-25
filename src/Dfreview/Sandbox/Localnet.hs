@@ -27,7 +27,7 @@ import Data.Text qualified as T
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Dfreview.Json (readJsonFile)
 import Dfreview.Markdown (visible)
-import Dfreview.Regex (Regex, filledGroups, matches, regex, replaceAll)
+import Dfreview.Regex (Regex, filledGroups, regex, replaceAll)
 import Dfreview.Sandbox.Docker (Commands, InternalNetwork (..), networkCreateArgs, networkRemoveArgs, readLog, runDocker, runDockerWithEnv)
 import Dfreview.Sandbox.Localnet.Tree (imagesFile, notPinned, pinsDir, treeDir, treeProblem)
 import Dfreview.Sandbox.Names (Labels (..), sliceName)
@@ -76,16 +76,11 @@ loadVersions root = do
   loaded <- readJsonFile (pinsDir root </> "versions.json")
   either (fail . T.unpack) pure loaded
 
--- | The Splice version a LocalNet for this repository should run.
---
--- It is the version the repository's version files pin outside their
+-- | The Splice version the repository's version files pin outside their
 -- comments, or else one a README pins where a reader sees it, preferring
--- one the bot has pinned too. When nothing pins one but a README names
--- LocalNet's ports, hosts or variables, it is the version MainNet runs.
--- 'Nothing' means the delivery says nothing about a LocalNet.
+-- one the bot has pinned too. 'Nothing' means that nothing pins one.
 pickVersion :: ProjectFiles -> Versions -> Maybe Text
 pickVersion files versions = case pins of
-  [] | any namesLocalnet readmeTexts -> mainnetVersion versions
   [] -> Nothing
   first : _ -> case filter (`Map.member` versionsPinned versions) pins of
     known : _ -> Just known
@@ -120,8 +115,7 @@ versionFilePaths =
   , "scripts/src/lib/version-config.json"
   ]
 
--- | The files whose text may name the LocalNet endpoints a test uses, and
--- which are read for a Splice pin when no version file has one.
+-- | The files that are read for a Splice pin when no version file has one.
 readmePaths :: [FilePath]
 readmePaths = ["README.md", "README.rst", "README.adoc", "readme.md", "Readme.md"]
 
@@ -147,14 +141,6 @@ splicePins text = concatMap (`filledGroups` text) pinPatterns
       , regex "\\bspliceVersion[\"']?\\s*[:=]\\s*[\"']v?(\\d+\\.\\d+\\.\\d+)[\"']"
       , regex "\\b(\\d+\\.\\d+\\.\\d+)_splice-node\\.tar\\.gz\\b"
       ]
-
--- | Whether a README names the LocalNet ports, hosts or variables a test
--- would use.
-namesLocalnet :: Text -> Bool
-namesLocalnet text =
-  matches (regex "\\b(?:localhost|127\\.0\\.0\\.1):(?:2901|2902|2903|2961|2975|3901|5012|5014)\\b") text
-    || matches (regex "\\b(?:wallet|scan|sv|ans|json-ledger-api|grpc-ledger-api)\\.localhost\\b") text
-    || matches (regex "\\b(?:CANTON_TEST_ENDPOINT|CANTON_JSON_LEDGER_API_URL|LOCALNET_[A-Z0-9_]+)\\b") text
 
 -- | Where one session's LocalNet runs and how it is labelled.
 data LocalnetConfig = LocalnetConfig

@@ -21,12 +21,8 @@ spec = describe "Dfreview.Sandbox.Localnet" $ do
     let files = filesWith [(".env", "SPLICE_VERSION=0.7.0\n"), ("Makefile", "SPLICE_VERSION := 0.9.3\n")]
     pickVersion files versions `shouldBe` Just "0.9.3"
 
-  it "takes the MainNet version when a README names the LocalNet endpoints" $ do
-    let files = filesWith [("README.md", "The wallet is at wallet.localhost and the ledger at localhost:3901.")]
-    pickVersion files versions `shouldBe` Just "0.9.3"
-
-  it "says nothing when the delivery does not name a LocalNet, or has no README" $ do
-    pickVersion (filesWith [("README.md", "A library with no node of its own.")]) versions `shouldBe` Nothing
+  it "gives none when a README names the LocalNet endpoints but pins no version, or when there is no README" $ do
+    pickVersion (filesWith [("README.md", "The wallet is at wallet.localhost and the ledger at localhost:3901.")]) versions `shouldBe` Nothing
     pickVersion (filesWith []) versions `shouldBe` Nothing
 
   it "reads no pin in a comment of a .env file, a Makefile, a compose file or a README" $ do
