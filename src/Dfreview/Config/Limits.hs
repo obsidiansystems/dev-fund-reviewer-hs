@@ -14,6 +14,7 @@ module Dfreview.Config.Limits
   , loadLimits
   , minutesAfter
   , testsEndBy
+  , hostDeadline
   ) where
 
 import Data.Aeson (FromJSON (..), genericParseJSON)
@@ -146,3 +147,9 @@ minutesAfter minutes = addUTCTime (fromIntegral (minutes * 60))
 -- | When the tests of a review with this deadline end at the latest.
 testsEndBy :: TestLimits -> UTCTime -> UTCTime
 testsEndBy limits = minutesAfter (negate (testMinutesForVerdicts limits))
+
+-- | Until when a review with this deadline waits for the test host: five
+-- minutes after its tests end at the latest, in which the host removes the
+-- session and signs the result.
+hostDeadline :: TestLimits -> UTCTime -> UTCTime
+hostDeadline limits = minutesAfter 5 . testsEndBy limits

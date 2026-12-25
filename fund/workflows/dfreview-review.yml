@@ -87,7 +87,7 @@ jobs:
       start_sha256: ${{ steps.start.outputs.start_sha256 }}
       run: ${{ steps.start.outputs.run }}
       mode: ${{ steps.start.outputs.mode }}
-      deadline: ${{ steps.start.outputs.deadline }}
+      host_deadline: ${{ steps.start.outputs.host_deadline }}
     steps:
       - &nix
         name: Install Nix
@@ -347,7 +347,7 @@ jobs:
         id: host
         env:
           ISSUE: ${{ inputs.issue }}
-          DEADLINE: ${{ needs.start.outputs.deadline }}
+          DEADLINE: ${{ needs.start.outputs.host_deadline }}
           HOST_URL: ${{ vars.DFREVIEW_HOST_URL }}
           HOST_AUDIENCE: ${{ vars.DFREVIEW_HOST_AUDIENCE }}
         run: |
@@ -385,7 +385,8 @@ jobs:
           # Anyone who knows the plan id can read the plan's result and logs from the host, so keep it out of the job's log.
           echo "::add-mask::$id"
 
-          # The host runs all of the review's builds and tests in one session. Poll every 30 seconds until it finishes.
+          # The host runs all of the review's builds and tests in one session. Poll every 30 seconds until it finishes,
+          # but give up a few minutes after the tests have to end, since the verdicts need the rest of the review's time.
           while :; do
             code=$(curl -sS --max-time 60 -o state.json -w '%{http_code}' "$host/v1/plans/$id") || code=000
             if [ "$code" = 200 ]; then
@@ -398,7 +399,7 @@ jobs:
             elif [ "$code" = 404 ]; then
               fail 'The test host does not know the plan.'
             fi
-            [ "$(date +%s)" -lt "$end" ] || fail 'The time for this review is over, and the test host has not finished.'
+            [ "$(date +%s)" -lt "$end" ] || fail 'The time for the tests of this review is over, and the test host has not finished.'
             sleep 30
           done
           jq -e '.sandbox | type == "string"' state.json > /dev/null || fail 'The test host gave no result.'
