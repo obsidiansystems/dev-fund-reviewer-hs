@@ -1,6 +1,6 @@
 {
   "version": "2026-12-04",
-  "note": "The rules for the code checks. Every check that the bot posts names the rule it belongs to. The severity given here is the severity of a failed check of that rule. To change a rule, open a pull request against this file.",
+  "note": "The rules for the code checks. Every check that the bot posts names the rule it belongs to. The severity given here is the severity of a failed check of that rule, unless the check gives a lesser fault a lower one. To change a rule, open a pull request against this file.",
   "rules": [
     {
       "id": "REF-HIDDEN",
@@ -10,7 +10,7 @@
     {
       "id": "MS-DELIVERY",
       "severity": "major",
-      "title": "A delivery report is posted on the milestone issue"
+      "title": "A delivery report is posted on the milestone issue, and no line of it is still to be filled in"
     },
     {
       "id": "MS-SPEC",

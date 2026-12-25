@@ -86,7 +86,7 @@ Parse-time errors — a misspelled signal name, a duplicate item id — are caug
 
 **`criteria/dev-fund.json` → `Dfreview.Config.Rules`**
 
-Every named check in the system — MS-DELIVERY, MS-EVIDENCE, AT-ATTEST, MS-FILES, and so on — is registered here. A rule carries its id, severity, and title. `loadRules` reads the file and indexes rules by id; `check` builds a `Check` from that index, filling in severity from the rule so no call site hardcodes policy. When a rule id is not in the index, `check` falls back to `Minor` severity rather than failing the run, so a check that references an unregistered rule produces a result rather than stopping the pipeline.
+Every named check in the system — MS-DELIVERY, MS-EVIDENCE, AT-ATTEST, MS-FILES, and so on — is registered here. A rule carries its id, severity, and title. `loadRules` reads the file and indexes rules by id; `check` builds a `Check` from that index, filling in severity from the rule. A check may give a lesser fault a lower one, as `Checks.Unfinished` does. When a rule id is not in the index, `check` falls back to `Minor` severity rather than failing the run, so a check that references an unregistered rule produces a result rather than stopping the pipeline.
 
 `loadRules` is called by `Dfreview.Job.Checks.collectChecks` at the start of each code-checks run, so only the step that uses rules pays the cost of reading the file.
 
@@ -192,7 +192,7 @@ The intuition: a full AI review is expensive, and some submissions arrive withou
 
 ## How the layers interact
 
-The check rules underpin everything: every static check in the system calls `check` from `Dfreview.Config.Rules`, which fills in severity from the rule so no call site hardcodes policy.
+The check rules underpin everything: every static check in the system calls `check` from `Dfreview.Config.Rules`, which fills in severity from the rule.
 
 The proposal criteria feed the evidence checklist: `milestoneKinds` reads both the criteria text and the report to classify the milestone, and that classification filters which checklist items apply. A milestone's promises shape which evidence is required.
 
@@ -238,6 +238,7 @@ A delivery that clears all four layers has met its procedural requirements, is c
 | `src/Dfreview/Checks/OnChain.hs` | On-chain references |
 | `src/Dfreview/Checks/Attestations.hs` | Attestation comments |
 | `src/Dfreview/Checks/Hidden.hs` | Hidden or obfuscated content |
+| `src/Dfreview/Checks/Unfinished.hs` | Lines of the report still to be filled in |
 | `src/Dfreview/Checks/Usage.hs` | Usage evidence |
 | `src/Dfreview/Checks/Input.hs` | `CheckInput` — the per-check input record |
 

@@ -87,6 +87,7 @@ library
     Dfreview.Checks.Repos
     Dfreview.Checks.TestReads
     Dfreview.Checks.Trace
+    Dfreview.Checks.Unfinished
     Dfreview.Checks.Url
     Dfreview.Checks.Usage
     Dfreview.Checks.Versions
@@ -367,6 +368,7 @@ test-suite spec
     Dfreview.Checks.ReposSpec
     Dfreview.Checks.TestInput
     Dfreview.Checks.TestReadsSpec
+    Dfreview.Checks.UnfinishedSpec
     Dfreview.Checks.UsageSpec
     Dfreview.Checks.VersionsSpec
     Dfreview.Environment

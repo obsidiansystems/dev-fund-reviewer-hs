@@ -17,6 +17,7 @@ You check a Canton Development Fund milestone's delivery report before it is rev
 
 - Something a reviewer can open counts for an item only when it shows what that item asks. Whether it shows that the item was met is decided later.
 - Where the report gives a sentence for the item and nothing to open, record the statement; do not add another line's link to it. A sentence that says the item was deferred is `not_delivered`, and one that says its evidence went to the committee is `private`; neither is a statement.
+- A TODO, TBD or TBA in the place of content is no evidence of what belongs there; the rest of its line still counts.
 - One line can be the evidence for several items.
 - A report that only points to another page for its evidence gives the evidence on that page: cite the pointer line, and read the page with `read_page` and cite a quote with URL_TEXT.
 - The grantee's later comments are part of the report.
