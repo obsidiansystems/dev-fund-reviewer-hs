@@ -23,7 +23,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## People and tags
 
-11. **Listed reviewers.** The proposal names SIG members and Foundation and Digital Asset staff, listed in the Fund's `reviewers.yml`. Committee members who are not in a SIG are not on the list. Should they be added?
+11. **Listed reviewers.** The proposal names SIG members and Foundation and Digital Asset staff, listed in the Fund's `reviewers.yml`. Default (`fund/reviewers.example.yml`): the draft of that list also holds the committee's binding voters and alternates, in a SIG or not. Agreed, and is anyone missing?
 12. **Tagging list.** Default (`Post.Policy.chooseTags`): the bot tags the milestone's champion, plus people from `tagging.yml` for the criterion's area or topic, at most `max_tags` (three) in all, and only when a criterion needs their attention. Who should be on the list for each area?
 13. **Grantee.** Default (`Grantees`): the grantee set is the merged proposal PR's author and commit authors, the people `grantees.yml` lists for the grant, and any account that a listed reviewer links with `/verify @login` and whose report on the issue the review would then read. A listed reviewer from the grant's own organization counts as a grantee, not as a reviewer. Unlike in the prototype, a report author who committed to a linked repository is not a grantee unless a reviewer links them. Is anyone else a grantee for the purpose of the run limit?
 
