@@ -158,6 +158,16 @@ spec = do
       verdict (Right CiRun{ciHeadSha = "ffffffffffffffffffffffffffffffffffffffff", ciConclusion = Just "success"}) `shouldBe` Fail
     it "fails a run at the delivered commit that did not succeed" $
       verdict (Right CiRun{ciHeadSha = targetSha delivered, ciConclusion = Just "failure"}) `shouldBe` Fail
+    it "says at which commit a run ran and why it does not pass, and leaves one at the delivered commit that has not finished unverified" $ do
+      let said targets unresolved sha how = outcome (runVerdict Map.empty targets unresolved (LinkedRun "acme/tool" 7 3) (Right CiRun{ciHeadSha = sha, ciConclusion = how}))
+          other = "ffffffffffffffffffffffffffffffffffffffff"
+      [said [delivered] [] (targetSha delivered) Nothing, said [delivered] [] (targetSha delivered) (Just "timed_out"), said [delivered] [] other Nothing, said [delivered] ["acme/tool"] other Nothing, said [] [] other Nothing]
+        `shouldBe` [ (Unverified, "GitHub records that the linked CI run ran at commit 0123456789ab, a delivered commit, but it has not finished.")
+                   , (Fail, "GitHub records that the linked CI run ran at commit 0123456789ab, a delivered commit, but it ended as \"timed_out\".")
+                   , (Fail, "GitHub records that the linked CI run ran at commit ffffffffffff, which is not a delivered commit.")
+                   , (Unverified, "GitHub records that the linked CI run ran at commit ffffffffffff, and the delivered commit of acme/tool is not known.")
+                   , (Unverified, "GitHub records that the linked CI run ran at commit ffffffffffff, and no delivered commit is known.")
+                   ]
     it "leaves a run that cannot be read unverified" $
       verdict (Left GhNotFound) `shouldBe` Unverified
     it "is about the address of the run, which its line in the comment shows, and gives the line of the report that links it" $ do

@@ -214,7 +214,7 @@ isDelivered targets sha = any (\target -> T.toLower sha `T.isPrefixOf` T.toLower
 
 -- | Whether a linked Actions run ran at a delivered commit and succeeded. A
 -- run of a repository whose delivered commit is not known may have run at
--- that commit, so it does not fail.
+-- that commit, so it does not fail, nor does an unfinished run at a known one.
 runVerdict :: Rules -> [Target] -> [Text] -> LinkedRun -> Either GhError CiRun -> Check
 runVerdict rules targets unresolved linked answer =
   (check rules "AT-TRACE" status url detail){checkLine = Just (linkedLine linked), checkUrl = Just url}
@@ -226,22 +226,18 @@ runVerdict rules targets unresolved linked answer =
       Left err -> (Unverified, "The linked CI run could not be read: " <> describeError err)
       Right run
         | null targets ->
-            (Unverified, "GitHub records that the linked CI run ran at commit " <> short run <> ", and no delivered commit is known.")
-        | not (isDelivered targets (ciHeadSha run))
-        , any (sameRepo repo) unresolved ->
-            (Unverified, "GitHub records that the linked CI run ran at commit " <> short run <> ", and the delivered commit of " <> repo <> " is not known.")
-        | not (isDelivered targets (ciHeadSha run)) ->
-            (Fail, "GitHub records that the linked CI run ran at commit " <> short run <> ", which is not a delivered commit.")
-        | ciConclusion run == Just "success" ->
-            (Pass, "GitHub records that the linked CI run ran at commit " <> short run <> ", a delivered commit, and succeeded.")
+            (Unverified, ranAt run <> ", and no delivered commit is known.")
+        | isDelivered targets (ciHeadSha run) -> ended run
+        | any (sameRepo repo) unresolved ->
+            (Unverified, ranAt run <> ", and the delivered commit of " <> repo <> " is not known.")
         | otherwise ->
-            ( Fail
-            , "GitHub records that the linked CI run ran at commit "
-                <> short run
-                <> ", a delivered commit, but "
-                <> maybe "it has not finished." (\c -> "it ended as \"" <> c <> "\".") (ciConclusion run)
-            )
-    short = T.take 12 . ciHeadSha
+            (Fail, ranAt run <> ", which is not a delivered commit.")
+    -- a run at a delivered commit, by how it ended
+    ended run = case ciConclusion run of
+      Just "success" -> (Pass, ranAt run <> ", a delivered commit, and succeeded.")
+      Just how -> (Fail, ranAt run <> ", a delivered commit, but it ended as \"" <> how <> "\".")
+      Nothing -> (Unverified, ranAt run <> ", a delivered commit, but it has not finished.")
+    ranAt run = "GitHub records that the linked CI run ran at commit " <> T.take 12 (ciHeadSha run)
 
 -- | Whether a test log belongs to a delivered commit: one of the commits
 -- it names or, when it names none, one of the commits GitHub records for
