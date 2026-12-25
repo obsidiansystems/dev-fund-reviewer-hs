@@ -9,7 +9,8 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Dfreview.Evidence.Checklist.Words (Kind (..))
-import Dfreview.Evidence.Kinds (milestoneKinds)
+import Dfreview.Evidence.Kinds (milestoneKinds, saidIn)
+import Dfreview.Regex (regexI)
 import Test.Hspec
 
 spec :: Spec
@@ -39,6 +40,11 @@ spec = describe "Dfreview.Evidence.Kinds" $ do
     let kindsWith report = milestoneKinds ["Localnet initial release"] report []
     map (Set.member Code . kindsWith) ["Published as `network-manager@0.1.0`.", "Published as `@acme/network-manager@0.1.0-beta.1`.", "Published on npm."]
       `shouldBe` [True, True, False]
+
+  describe "saidIn" $
+    it "finds a word of the pattern, but not one that a negation stands before on its line" $
+      map (saidIn (regexI "\\baudit\\w*")) ["The wallet was audited.", "The wallet was not yet audited.", "The scope is not final\nThe wallet was audited.", "No audit, but the adapter was audited.", "The wallet was tested."]
+        `shouldBe` [True, False, True, True, False]
 
 -- | The kinds of a milestone with this one criterion and an empty report.
 kindsOf :: Text -> Set Kind

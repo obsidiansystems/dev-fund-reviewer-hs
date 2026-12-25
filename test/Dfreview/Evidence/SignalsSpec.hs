@@ -14,6 +14,7 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..), Signal (..))
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
+import Dfreview.Evidence.Signals.Conditions (namesPublishedVersion)
 import Dfreview.Spec.Draft (draft, numbered)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone
@@ -490,6 +491,11 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
       filter reportsPackage ["Published steps for every library in the README.", "- The docs are published\n- The library is released under the MIT licence\n- The tests run with npm", "Before a release run `npm test`.", "The library is **released** under the MIT licence. Its tests run with npm.", "The library is released under the MIT licence and is built with pnpm.", "All packages are published as open source.", "The library is released under MIT. Components are listed in the README."]
         `shouldBe` []
+
+  describe "namesPublishedVersion" $
+    it "is true for the delivery's own version beside a word for publishing it, and not for a licence's, the platform's or a line of versions" $
+      map namesPublishedVersion ["Version 1.2.0 is published on npm.", "The SDK was released as v0.4.", "v1.0.0-rc.1 is published on npm.", "Released under Apache 2.0.", "Published with support for Canton 3.4.", "Released for the 3.4.x line."]
+        `shouldBe` [True, True, True, False, False, False]
 
   describe "the signals that ask for a link beside an audit, a performance run and a usage number" $
     it "count a link, in any letter case, in the paragraph of the first two and on the line of a usage number, and none further on" $ do
