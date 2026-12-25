@@ -49,14 +49,23 @@ data PhaseOutcome = PhaseOutcome
   }
   deriving stock (Eq, Show)
 
--- | The lines a run's harness printed, and docker's hint to its help, which
--- never count as a failure.
+-- | The lines a run's harness printed, docker's hint to its help and those
+-- of 'mavenPointer', which never count as a failure.
 noise :: Text -> Bool
 noise line =
   T.isPrefixOf "[dfreview]" line
     || T.isPrefixOf "SHA=" line
     || T.isInfixOf "'docker run --help'" line
+    || matches mavenPointer line
     || T.all isSpace line
+
+-- | A line that Maven prints after its errors to say where to read more or
+-- how to resume the build, or an empty one between them.
+mavenPointer :: Regex
+mavenPointer =
+  regex
+    "^\\[ERROR\\]\\s*(?:$|(?:-> )?\\[Help \\d+\\]|mvn .* -rf \
+    \|(?:See|To see|Please refer to|Re-run Maven|For more information|After correcting the problems,) )"
 
 -- | A failed log's 'errorLine', as a run's reason quotes it.
 failLine :: Text -> Text

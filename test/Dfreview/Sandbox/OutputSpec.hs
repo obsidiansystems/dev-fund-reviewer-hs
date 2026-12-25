@@ -91,6 +91,24 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     failLine (T.unlines ["[dfreview] setup done", "npm ERR! Test failed. See above.", "exit 1"])
       `shouldSatisfy` T.isInfixOf "Test failed"
 
+  it "quotes the last error of a failed Maven log, not the lines after it that say where to read more or how to resume" $ do
+    let quotes failure pointers = failLine (T.unlines (failure : pointers)) `shouldBe` failure
+        surefire version = "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:" <> version <> ":test (default-test) on project b: There are test failures."
+        readMore =
+          [ "[ERROR] "
+          , "[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch."
+          , "[ERROR] Re-run Maven using the -X switch to enable full debug logging."
+          , "[ERROR] "
+          , "[ERROR] For more information about the errors and possible solutions, please read the following articles:"
+          , "[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException"
+          ]
+    quotes (checkstyleViolation <> " -> [Help 1]") readMore
+    quotes (surefire "3.5.2") (["[ERROR] ", "[ERROR] See /w/repo/b/target/surefire-reports for the individual test results.", "[ERROR] -> [Help 1]"] <> readMore)
+    quotes (surefire "2.22.2") $
+      ["[ERROR] ", "[ERROR] Please refer to /w/repo/b/target/surefire-reports for the individual test results.", "[ERROR] -> [Help 1]"]
+        <> readMore
+        <> ["[ERROR] ", "[ERROR] After correcting the problems, you can resume the build with the command", "[ERROR]   mvn <args> -rf :b"]
+
   it "does not blame the delivery for a fetch the proxy refused, and names the hosts it refused" $ do
     let refused = (phase 1 ""){phaseRefused = ["registry.example.com"]}
     classify Offline refused Nothing
