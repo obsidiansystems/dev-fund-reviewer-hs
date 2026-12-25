@@ -11,6 +11,7 @@ module Dfreview.Sandbox.Plan.Jvm
   , gradlePlan
   , sbtPlan
   , jdkFor
+  , jdks
   ) where
 
 import Data.Char (digitToInt, isDigit)

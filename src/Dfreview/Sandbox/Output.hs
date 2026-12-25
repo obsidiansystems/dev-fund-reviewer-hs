@@ -26,9 +26,10 @@ import Data.Char (isSpace)
 import Data.List (dropWhileEnd, find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (Regex, captures, matches, regex, regexI)
+import Dfreview.Regex (Regex, captures, matches, regex, regexI, replaceAll)
 import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, testCounts)
 import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, testsNeed)
+import Dfreview.Sandbox.Plan.Jvm (jdks)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Sandbox (Network)
@@ -122,11 +123,11 @@ jvmErrors =
   , regex "\\.(?:java|kt|scala):\\d+:(?: error:|\\d+:? )(?!.* \\[\\w+\\]$)"
   ]
 
--- | A line that says the project needs a newer compiler or runtime than
--- the test environment's image has. The errors that follow are then the
--- image's shortfall, not the delivery's.
+-- | A line that says the project needs a newer compiler, runtime or build
+-- tool than the test environment's image has. The errors that follow are
+-- then the image's shortfall, not the delivery's.
 toolchainTooOld :: Text -> Maybe Text
-toolchainTooOld logText = firstError patterns (linesOf logText)
+toolchainTooOld logText = firstError (javaTooOld <> patterns) (linesOf logText)
   where
     patterns =
       [ regex "requires rustc \\d|rustc [\\d.]+ is not supported"
@@ -135,6 +136,24 @@ toolchainTooOld logText = firstError patterns (linesOf logText)
       , regex "The engine \"node\" is incompatible|Unsupported engine"
       , regex "(?i)sdk version \\S+ is not installed"
       ]
+
+-- | The lines in which a Java build asks for a newer Java or Maven than the
+-- image has. Maven's enforcer names the range that the project allows. The
+-- run may be on an older JDK than the image's newest, so a range of JDKs
+-- counts only when it starts with a 'newerJava'. The image has one Maven, so
+-- a range of Mavens counts when it has no upper end. A rule that only warns
+-- prints its line without @[ERROR]@. Gradle names the version that it did
+-- not find among the image's.
+javaTooOld :: [Regex]
+javaTooOld =
+  [ regex ("^\\[ERROR\\] Detected JDK .* not in the allowed range [\\[(]" <> newerJava)
+  , regex "^\\[ERROR\\] Detected Maven Version: .* not in the allowed range [\\[(][\\w.-]+,\\)"
+  , regex ("\\{languageVersion=" <> newerJava)
+  ]
+
+-- | The number of a Java newer than each of the image's 'jdks'.
+newerJava :: Text
+newerJava = "(?:" <> T.intercalate "|" [T.pack (show java) | java <- [maximum jdks + 1 .. 99]] <> ")"
 
 -- | The first of some lines that one of the patterns matches and that no
 -- build tool printed as a warning.
@@ -327,6 +346,12 @@ notProvided :: Need -> Text
 notProvided need = needWhat need <> ", which the test environment does not provide: " <> quoted (needLine need)
 
 -- | A line of a log as a run's reason quotes it: without the blanks around
--- it, and at most its first 200 characters.
+-- it and the path in 'refusedJdk', and at most its first 200 characters.
 quoted :: Text -> Text
-quoted = T.take 200 . T.strip
+quoted = T.take 200 . replaceAll refusedJdk "$1" . T.strip
+
+-- | How the line starts in which Maven's enforcer refuses a JDK: its words,
+-- and the JDK's path in the image's store, which is so long that the cut
+-- could take the versions after it.
+refusedJdk :: Regex
+refusedJdk = regex "^(\\[ERROR\\] Detected JDK) \\S+(?= is version )"

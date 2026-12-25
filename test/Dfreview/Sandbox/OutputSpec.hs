@@ -137,6 +137,34 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     classify Offline tooOld{phaseLog = "[ERROR] /w/src/src/main/java/App.java:[3,16] cannot access com.acme.Ledger\n  bad class file: /w/home/.m2/repository/com/acme/ledger/1.0/ledger-1.0.jar(com/acme/Ledger.class)\n    class file has wrong version 65.0, should be 61.0"} Nothing
       `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: class file has wrong version 65.0, should be 61.0")
 
+  it "says that a Java project needs a newer toolchain where Maven's enforcer or Gradle does, without the path of the JDK that the enforcer refused" $ do
+    let needsNewer logText line =
+          classify Offline (phase 1 logText) Nothing
+            `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: " <> line)
+        newerMaven = "[ERROR] Detected Maven Version: 3.9.12 is not in the allowed range [3.9.16,)."
+        quotedWhole =
+          [ "[ERROR] Detected JDK Version: 17.0.20 is not in the allowed range (30,)."
+          , "[ERROR] Detected Maven Version: 3.9.12 is not in the allowed range (3.9.12,)."
+          , "> No matching toolchains found for requested specification: {languageVersion=26, vendor=any, implementation=vendor-specific} for LINUX on x86_64."
+          ]
+    needsNewer (refusedJdk "[21,22),[25,26),[26,27)" <> "\n" <> newerMaven) newerMaven
+    needsNewer (refusedJdk "[26,27)") "[ERROR] Detected JDK is version 17.0.20-1 which is not in the allowed range [26,27)."
+    forM_ quotedWhole $ \line -> needsNewer line line
+
+  it "does not say so when the image has the Java asked for, when its Maven is too new, or when Maven's enforcer only warned" $ do
+    let fetchFailed logText line =
+          classify Offline (phase 1 logText) Nothing
+            `shouldBe` (Unverified, "the fetch failed, so its dependencies could not be fetched: " <> line)
+        quotedWhole =
+          [ "[ERROR] Detected JDK Version: 17.0.20 is not in the allowed range [25,)."
+          , "[ERROR] Detected Maven Version: 3.9.12 is not in the allowed range [3.6.0,3.9.0)."
+          , "Detected JDK Version: 17.0.20 is not in the allowed range [26,)."
+          , "Detected Maven Version: 3.9.12 is not in the allowed range [3.9.16,)."
+          , "> No matching toolchains found for requested specification: {languageVersion=25, vendor=any, implementation=vendor-specific} for LINUX on x86_64."
+          ]
+    fetchFailed (refusedJdk "[21,22)") "[ERROR] Detected JDK is version 17.0.20-1 which is not in the allowed range [21,22)."
+    forM_ quotedWhole $ \line -> fetchFailed line line
+
   it "does not blame the delivery for a fetch that reached its time limit, lacked a tool or was killed for its memory, though a compiler rejected the code before that" $ do
     let compiled = (phase 1 "[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol"){phaseRefused = ["telemetry.example.com"]}
     classify Offline compiled{phaseExit = Nothing, phaseTimedOut = True} Nothing
@@ -797,6 +825,12 @@ checkstyleFindings =
 -- | The error that Maven ends with after findings of that plugin.
 checkstyleViolation :: Text
 checkstyleViolation = "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check (validate) on project app: You have 1 Checkstyle violation."
+
+-- | The line in which Maven's enforcer refuses the JDK of a run, for the range
+-- of versions that a project allows.
+refusedJdk :: Text -> Text
+refusedJdk range =
+  "[ERROR] Detected JDK /nix/store/gg0wn4a2sg7l0s2jd9jh8haqrgn4avnh-openjdk-headless-17.0.20.1+1/lib/openjdk is version 17.0.20-1 which is not in the allowed range " <> range <> "."
 
 -- | What a Java client says when nothing answers at the port of a node.
 nodeRefused :: Text
