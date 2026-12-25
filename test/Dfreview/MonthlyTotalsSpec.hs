@@ -1,6 +1,6 @@
 -- | Tests of the monthly totals: the month of a run, the lines that hold a
 -- month to its limits, and the manifests below a folder.
-module Dfreview.MonthlyTotalsSpec (spec) where
+module Dfreview.MonthlyTotalsSpec (spec, costing) where
 
 import Data.ByteString qualified as BS
 import Data.Map.Strict qualified as Map
