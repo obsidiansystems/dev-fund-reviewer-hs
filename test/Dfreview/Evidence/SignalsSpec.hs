@@ -188,9 +188,9 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "finds a pnpm command run across a workspace" $
       steps "Validation: `pnpm -r build` runs clean." `shouldBe` Yes "a build or test command (pnpm -r build)"
 
-    it "finds a task or a test that deno runs" $
-      map steps ["Run `deno task test:unit` before a release.", "Then deno test."]
-        `shouldBe` [Yes "a build or test command (deno task test:unit)", Yes "a build or test command (deno test)"]
+    it "finds a task, a test or a program that deno runs" $
+      map steps ["Run `deno task test:unit` before a release.", "Then deno test.", "Then deno run main.ts."]
+        `shouldBe` [Yes "a build or test command (deno task test:unit)", Yes "a build or test command (deno test)", Yes "a build or test command (deno run)"]
 
     it "finds the commands of other tools in a code span or a code block" $ do
       [steps ("Run `" <> command <> "`.") | command <- ["make test", "sbt test", "npx hardhat test", "forge test", "./scripts/test.sh", "bash scripts/run.sh", "docker compose -f docker/compose.yml up -d"]]
