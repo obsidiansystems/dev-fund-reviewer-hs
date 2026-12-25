@@ -19,7 +19,7 @@ import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
 
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (partitionEithers)
-import Data.List (nub)
+import Data.List (find, nub)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, unreadRepos)
@@ -28,11 +28,11 @@ import Dfreview.Checks.Repos (sameRepo)
 import Dfreview.Checks.Trace (ciRunOf, ciRunPath, definedBy, logCommits, logTests, looksLikeTestLog, testSource)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.GitHub (Comment (..), GhError (..), Issue (..), Pull (..), describeError, getComment, getIssue, getPull, ghGet)
+import Dfreview.GitHub (Comment (..), GhError (..), GitHub, Issue (..), Pull (..), describeError, getComment, getComments, getIssue, getPull, ghGet)
 import Dfreview.Markdown (Link (..), codeBlocks, lineOfLink, links, ownText)
-import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
+import Dfreview.Regex (Regex, allCaptures, filledGroups, matches, regex, regexI)
 import Dfreview.Text (isAre, plural, sentenceList)
-import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 import Dfreview.Types.Run (runUrl)
 import Dfreview.Workspace (workspaceRead)
@@ -101,33 +101,43 @@ attestationsOf input =
 
 attestationCheck :: CheckInput -> Attestation -> IO Check
 attestationCheck input attestation = do
-  author <- authorOf input (classifyLink (attestationUrl attestation))
-  pure $ case author of
-    Left GhNotFound ->
-      (finding input "AT-ATTEST" attestation Unverified "the comment could not be read: GitHub does not have it")
-        { checkCode = Just Absent
-        }
-    Left err -> finding input "AT-ATTEST" attestation Unverified ("the comment could not be read: " <> describeError err)
-    Right actual
-      | T.toLower actual == T.toLower (attestationLogin attestation) ->
-          finding
-            input
-            "AT-ATTEST"
-            attestation
-            Pass
-            ("The comment is by @" <> actual <> ", the account the delivery report names.")
-      | otherwise ->
-          finding
-            input
-            "AT-ATTEST"
-            attestation
-            Fail
-            ( "The delivery report names @"
-                <> attestationLogin attestation
-                <> ", but the comment is by @"
-                <> actual
-                <> "."
-            )
+  answer <- postedBy (inputGitHub input) attestation
+  pure $ case answer of
+    Left GhNotFound -> (unread "GitHub does not have it"){checkCode = Just Absent}
+    Left err -> unread (describeError err)
+    Right posted -> uncurry verdict (attestationVerdict (inputGrantees input) attestation posted)
+  where
+    verdict = finding input "AT-ATTEST" attestation
+    unread why = verdict Unverified ("the linked comment or thread could not be read: " <> why)
+
+-- | Whether the account the report names posted what an attestation links,
+-- given the grantee's logins. One comment by another account fails. A thread
+-- without that account is unverified, since not all of a thread is read,
+-- such as the reviews of a pull request. An account of the grantee's own is
+-- no third party.
+attestationVerdict :: [Text] -> Attestation -> Posted -> (Status, Text)
+attestationVerdict grantees attestation = \case
+  OneComment author
+    | isNamed attestation author -> byNamed ("The comment is by @" <> author)
+    | otherwise -> (Fail, reportNames (named <> ", but the comment is by @" <> author <> "."))
+  WholeThread opener commenters
+    | isNamed attestation opener -> byNamed ("The linked thread was opened by @" <> opener)
+    | Just commenter <- find (isNamed attestation) commenters ->
+        byNamed ("A comment in the linked thread is by @" <> commenter)
+    | otherwise ->
+        (Unverified, reportNames (named <> ", but the linked thread was opened by @" <> opener <> ", and no comment by " <> named <> " was found in it."))
+  where
+    named = "@" <> attestationLogin attestation
+    byNamed posted
+      | any (isNamed attestation) grantees =
+          (Unverified, sentence <> ", but that account is one of the grantee's own.")
+      | otherwise = (Pass, sentence <> ".")
+      where
+        sentence = posted <> ", the account the delivery report names"
+
+-- | Whether a login is the account the report names, in any letter case.
+isNamed :: Attestation -> Text -> Bool
+isNamed attestation login = T.toLower login == T.toLower (attestationLogin attestation)
 
 finding :: CheckInput -> Text -> Attestation -> Status -> Text -> Check
 finding input rule attestation status detail =
@@ -136,12 +146,37 @@ finding input rule attestation status detail =
     , checkLine = Just (attestationLine attestation)
     }
 
-authorOf :: CheckInput -> LinkKind -> IO (Either GhError Text)
-authorOf input kind = case kind of
-  LinkIssue repo number -> fmap issueAuthor <$> getIssue (inputGitHub input) repo number
-  LinkPull repo number -> fmap pullAuthor <$> getPull (inputGitHub input) repo number
-  LinkIssueComment repo ident -> fmap commentAuthor <$> getComment (inputGitHub input) repo ident
+-- | Who posted what an attestation links.
+data Posted
+  = -- | The author of the one comment it links.
+    OneComment Text
+  | -- | Who opened the issue or the pull request it links, and who commented
+    -- there.
+    WholeThread Text [Text]
+
+-- | Read from GitHub who posted what an attestation links. The comments of a
+-- thread are read only when another account than the report names opened it.
+postedBy :: GitHub -> Attestation -> IO (Either GhError Posted)
+postedBy gh attestation = case classifyLink url of
+  LinkIssue repo number -> getIssue gh repo number >>= thread repo number . fmap issueAuthor
+  LinkPull repo number -> case filledGroups reviewComment url of
+    [ident] -> oneComment (ghGet gh ("repos/" <> repo <> "/pulls/comments/" <> ident))
+    _ -> getPull gh repo number >>= thread repo number . fmap pullAuthor
+  LinkIssueComment repo ident -> oneComment (getComment gh repo ident)
   _ -> pure (Left (GhFailed "the link is not a comment this check reads"))
+  where
+    url = attestationUrl attestation
+    oneComment answer = fmap (OneComment . commentAuthor) <$> answer
+    thread repo number = \case
+      Right opener
+        | not (isNamed attestation opener) ->
+            fmap (WholeThread opener . map commentAuthor) <$> getComments gh repo number
+      answer -> pure ((`WholeThread` []) <$> answer)
+
+-- | The id of a comment on a line of a pull request, at the end of its link
+-- from the conversation or from the changed files.
+reviewComment :: Regex
+reviewComment = regex "#(?:discussion_)?r([0-9]+)$"
 
 -- | The test runs of the delivery report, held to the delivered commits
 -- and to the delivered test code: each fenced block that reads as test

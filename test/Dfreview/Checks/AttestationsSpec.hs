@@ -2,7 +2,7 @@
 -- reading a posted test log.
 module Dfreview.Checks.AttestationsSpec (spec) where
 
-import Data.Aeson (Value (..))
+import Data.Aeson (Value (..), toJSON)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -13,7 +13,7 @@ import Dfreview.Checks.TestInput (checking, checkingCode, outcome)
 import Dfreview.Checks.Trace (ciRunOf, ciRunPath, definedBy, logCommits, logTests, testIdent)
 import Dfreview.GitHub (GhError (..))
 import Dfreview.Markdown (Link (..))
-import Dfreview.StandIn (issueComment, milestoneIssue, recorded)
+import Dfreview.StandIn (Call (..), commentAddress, issueAddress, issueAnswers, issueComment, issuesPath, milestoneIssue, proposalPull, recorded)
 import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Milestone (Target (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
@@ -47,8 +47,13 @@ spec = do
     let said report targets answer = checking (fmap (map outcome) . attestationChecks) [report] targets (const answer)
         -- the same of a report that gives a comment as reviewer-one's attestation
         attested = said "An attestation from @reviewer-one: [the comment](https://github.com/canton-foundation/canton-dev-fund/issues/12#issuecomment-345)." []
-        postedBy author = (200, issueComment (UTCTime (fromGregorian 2026 1 4) 0) 12 345 author "I ran the release on our node.")
+        postedBy author = (200, issueComment dayBefore 12 345 author "I ran the release on our node.")
         asked = ["/repos/canton-foundation/canton-dev-fund/issues/comments/345"]
+        -- the same, with these grantees, of a report that gives this address as this account's attestation
+        attesting grantees login url =
+          checking (\input -> map outcome <$> attestationChecks input{inputGrantees = grantees}) ["An attestation from @" <> login <> ": [the comment](" <> url <> ")."] []
+        issue = issuesPath <> "12"
+        firstComments = issue <> "/comments?per_page=100&page=1"
     it "passes an attestation whose comment GitHub records as posted by the account the report names, in other letter case" $
       attested (postedBy "Reviewer-One")
         `shouldReturn` ([(Pass, "The comment is by @Reviewer-One, the account the delivery report names.")], asked)
@@ -57,11 +62,39 @@ spec = do
         `shouldReturn` ([(Fail, "The delivery report names @reviewer-one, but the comment is by @grantee-one.")], asked)
     it "leaves an attestation unverified when GitHub does not have its comment" $
       attested (404, Null)
-        `shouldReturn` ([(Unverified, "the comment could not be read: GitHub does not have it")], asked)
-    it "holds an attestation given as an issue to the account that opened it" $ do
-      (checks, paths) <- said "An attestation from @grantee-one: [the issue](https://github.com/canton-foundation/canton-dev-fund/issues/12)." [] (200, milestoneIssue (UTCTime (fromGregorian 2026 1 4) 0) 12 "The release runs on our node.")
-      map fst checks `shouldBe` [Pass]
-      paths `shouldBe` ["/repos/canton-foundation/canton-dev-fund/issues/12"]
+        `shouldReturn` ([(Unverified, "the linked comment or thread could not be read: GitHub does not have it")], asked)
+    it "leaves an attestation by one of the grantee's own accounts unverified, also one that opened the linked issue or commented there" $ do
+      let ofGrantee = attesting ["grantee-one", "Grantee-Two"]
+          thread = issueAnswers dayBefore 12 "" [issueComment dayBefore 12 1 "grantee-two" ""]
+      ofGrantee "grantee-two" (commentAddress 12 345) (const (postedBy "grantee-two"))
+        `shouldReturn` ([(Unverified, "The comment is by @grantee-two, the account the delivery report names, but that account is one of the grantee's own.")], asked)
+      ofGrantee "grantee-one" (issueAddress 12) thread
+        `shouldReturn` ([(Unverified, "The linked thread was opened by @grantee-one, the account the delivery report names, but that account is one of the grantee's own.")], [issue])
+      ofGrantee "grantee-two" (issueAddress 12) thread
+        `shouldReturn` ([(Unverified, "A comment in the linked thread is by @grantee-two, the account the delivery report names, but that account is one of the grantee's own.")], [issue, firstComments])
+    it "holds an attestation given as an issue to the account that opened it, or else to those that commented there" $ do
+      let attestedBy login commenters = attesting [] login (issueAddress 12) (issueAnswers dayBefore 12 "" [issueComment dayBefore 12 ident author "" | (ident, author) <- zip [1 ..] commenters])
+      attestedBy "Grantee-One" [] `shouldReturn` ([(Pass, "The linked thread was opened by @grantee-one, the account the delivery report names.")], [issue])
+      attestedBy "reviewer-one" ["reviewer-two", "Reviewer-One"]
+        `shouldReturn` ([(Pass, "A comment in the linked thread is by @Reviewer-One, the account the delivery report names.")], [issue, firstComments])
+      attestedBy "reviewer-one" ["reviewer-two"]
+        `shouldReturn` ([(Unverified, "The delivery report names @reviewer-one, but the linked thread was opened by @grantee-one, and no comment by @reviewer-one was found in it.")], [issue, firstComments])
+    it "leaves an attestation given as an issue unverified when the issue, or the comments of one that another account opened, could not be read" $ do
+      attesting [] "reviewer-one" (issueAddress 12) (const (404, Null))
+        `shouldReturn` ([(Unverified, "the linked comment or thread could not be read: GitHub does not have it")], [issue])
+      attesting [] "reviewer-one" (issueAddress 12) (\call -> if callPath call == issue then (200, milestoneIssue dayBefore 12 "") else (500, Null))
+        `shouldReturn` ([(Unverified, "the linked comment or thread could not be read: GitHub answered 500")], [issue, firstComments])
+    it "reads a comment on a line of a pull request by its own id, and a whole pull request as an issue" $ do
+      let pull = "https://github.com/acme/widget/pull/60"
+          answers call = case callPath call of
+            "/repos/acme/widget/pulls/60" -> (200, proposalPull 60 [])
+            "/repos/acme/widget/pulls/comments/123" -> (200, issueComment dayBefore 60 123 "reviewer-two" "")
+            "/repos/acme/widget/issues/60/comments?per_page=100&page=1" -> (200, toJSON [issueComment dayBefore 60 124 "reviewer-one" ""])
+            _ -> (404, Null)
+      mapM (\end -> attesting [] "reviewer-one" (pull <> end) answers) ["#discussion_r123", "/files#r123"]
+        `shouldReturn` replicate 2 ([(Fail, "The delivery report names @reviewer-one, but the comment is by @reviewer-two.")], ["/repos/acme/widget/pulls/comments/123"])
+      attesting [] "reviewer-one" pull answers
+        `shouldReturn` ([(Pass, "A comment in the linked thread is by @reviewer-one, the account the delivery report names.")], ["/repos/acme/widget/pulls/60", "/repos/acme/widget/issues/60/comments?per_page=100&page=1"])
     it "reads from GitHub the commit a linked Actions run ran at, holds a test log that names no commit to it, and says that the log names no test" $ do
       (checks, paths) <- said "The tests pass in [CI](https://github.com/acme/tool/actions/runs/7).\n\n```\ntest result: ok. 2 passed; 0 failed\n```" [delivered] (200, actionsRun)
       checks
@@ -216,6 +249,10 @@ delivered =
     , targetGuessed = False
     , targetBeforeReport = True
     }
+
+-- | The day before the report, on which these issues and comments were posted.
+dayBefore :: UTCTime
+dayBefore = UTCTime (fromGregorian 2026 1 4) 0
 
 -- | GitHub's answer for Actions run 7 of acme/tool, which succeeded at the
 -- delivered commit.
