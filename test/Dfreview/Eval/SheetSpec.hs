@@ -261,7 +261,7 @@ spec = describe "Dfreview.Eval.Sheet" $ do
           check status subject = Check{checkRule = "MS-REF", checkStatus = status, checkSubject = subject, checkDetail = "tag v1 is at a_b", checkSeverity = Minor, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing, checkPackage = Nothing}
           gated = rec{recordChecks = (\c -> c{checksGates = [vote], checksChecks = [check Fail "acme/tool", check Unverified "acme/app", check Pass "acme/lib"]}) <$> recordChecks rec}
       [botLineText l | l <- botLines gated, botLineKind l `elem` [GateLine, CheckLine]]
-        `shouldBe` [ "**Vote**: Pass. The vote passed \\(60.00% in favor\\). Sources: vote result `https://example.test/vote`."
+        `shouldBe` [ "**Vote**: Pass. The vote passed \\(60.00% in favor\\). Sources: [vote result](<https://example.test/vote>)."
                    , "Findings from the code checks, Minor. tag v1 is at a\\_b. MS-REF, a tool rule"
                    , "Checks that neither passed nor failed. **acme/app.** tag v1 is at a\\_b. MS-REF, a tool rule"
                    , "Passed checks. **acme/lib.** tag v1 is at a\\_b. MS-REF, a tool rule"

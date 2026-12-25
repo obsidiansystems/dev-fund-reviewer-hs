@@ -25,13 +25,13 @@ import Dfreview.Gates.Deps.Types
   , DepsSettings (..)
   , LinkedPr (..)
   , OpenPull (..)
-  , PriorIssue (..)
+  , Prior (..)
   , PriorRef (..)
   )
 import Dfreview.Gates.Facts (readLinkedPrs)
 import Dfreview.GitHub (Issue (..), PullState (..))
 import Dfreview.Regex (Regex, compileRegex)
-import Dfreview.StandIn (Answers, Call (..), asking, proposalPull)
+import Dfreview.StandIn (Answers, Call (..), asking, issueAddress, proposalPull)
 import Dfreview.Types.Gate (GateLink (..), GateResult (..), Level (..))
 import Dfreview.Types.Milestone (Proposal (..), ReportComment (..))
 import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldReturn)
@@ -42,10 +42,14 @@ spec = do
   describe "checkProposalPr" $ do
     it "passes when the proposal PR is merged" $ do
       checkLevel (checkProposalPr (Just mergedProposal)) `shouldBe` GatePass
-    it "flags when the proposal PR is open" $ do
-      checkLevel (checkProposalPr (Just openProposal)) `shouldBe` GateFlag
-    it "is unknown when the issue names no proposal PR" $ do
-      checkLevel (checkProposalPr Nothing) `shouldBe` GateUnknown
+    it "flags a proposal PR that is not merged, and does not say whether it is open" $ do
+      let outcome = checkProposalPr (Just openProposal)
+      checkLevel outcome `shouldBe` GateFlag
+      checkSentences outcome `shouldBe` ["Proposal PR #12 is not merged."]
+    it "is unknown when the proposal is not known, and does not say that the issue names none" $ do
+      let outcome = checkProposalPr Nothing
+      checkLevel outcome `shouldBe` GateUnknown
+      checkSentences outcome `shouldBe` ["The proposal is not known, so the bot could not check that its PR is merged."]
 
   describe "checkOpenAmendments" $ do
     it "flags an open PR that changes the proposal's file" $ do
@@ -61,16 +65,31 @@ spec = do
   describe "checkPriorMilestones" $ do
     it "passes when the milestone names no prior milestone" $ do
       checkLevel (checkPriorMilestones settings []) `shouldBe` GatePass
-    it "accepts a prior milestone whose issue carries an accepted label" $ do
-      let outcome = checkPriorMilestones settings [Right (issueRef "#5", [acceptedIssue])]
-       in checkLevel outcome `shouldBe` GatePass
-    it "flags a prior milestone whose issue is open with no accepted label" $ do
-      let outcome = checkPriorMilestones settings [Right (issueRef "#5", [openIssue])]
-       in do
-            checkLevel outcome `shouldBe` GateFlag
-            "shows no sign of acceptance" `T.isInfixOf` T.unwords (checkSentences outcome) `shouldBe` True
-    it "is unknown when the prior issue could not be read" $ do
-      checkLevel (checkPriorMilestones settings [Left "GitHub answered 500"]) `shouldBe` GateUnknown
+    it "accepts a prior milestone whose issue carries an accepted label or is closed, and names and links each" $ do
+      let labelled = Prior (issueRef "#5") (Right [openIssue{issueLabels = ["GitVote/Passed"]}])
+          outcome = checkPriorMilestones settings [labelled, Prior (issueRef "Milestone 1") (Right [closedIssue])]
+      checkLevel outcome `shouldBe` GatePass
+      checkSentences outcome `shouldBe` ["The prior milestones this one names show signs of acceptance: #5 and Milestone 1."]
+      map gateLinkUrl (checkLinks outcome) `shouldBe` [issueUrl openIssue, issueUrl closedIssue]
+    it "flags a prior milestone when one of its issues is open with no accepted label, though another is closed" $ do
+      let outcome = checkPriorMilestones settings [Prior (issueRef "Milestone 1") (Right [closedIssue, openIssue])]
+      checkLevel outcome `shouldBe` GateFlag
+      checkSentences outcome `shouldBe` ["This milestone depends on Milestone 1, and not every issue of it shows a sign of acceptance."]
+      map gateLinkUrl (checkLinks outcome) `shouldBe` [issueUrl openIssue]
+    it "is unknown when no issue was found or it could not be looked up, and says so" $ do
+      let outcome = checkPriorMilestones settings [Prior (issueRef "Milestone 1") (Right []), unreadPrior]
+      checkLevel outcome `shouldBe` GateUnknown
+      checkSentences outcome
+        `shouldBe` [ "This milestone depends on Milestone 1, and the bot found no issue for it."
+                   , "This milestone depends on #5, which could not be looked up: GitHub answered 500."
+                   ]
+    it "flags when one prior milestone is not accepted and another one could not be looked up, and says both" $ do
+      let outcome = checkPriorMilestones settings [unreadPrior, Prior (issueRef "Milestone 1") (Right [openIssue])]
+      checkLevel outcome `shouldBe` GateFlag
+      checkSentences outcome
+        `shouldBe` [ "This milestone depends on #5, which could not be looked up: GitHub answered 500."
+                   , "This milestone depends on Milestone 1, which shows no sign of acceptance."
+                   ]
 
   describe "checkBlockedBy" $ do
     it "passes with no blockers" $ do
@@ -162,10 +181,21 @@ spec = do
             T.unlines
               [ "Prior milestone: #5 must be accepted."
               , "We are paid for milestone 1." -- skipped: a payment line
-              , "After successful acceptance of M2, this milestone starts."
+              , "After successful acceptance of M1, this milestone starts."
               ]
-          refs = Find.findPriorRefs settings [("issue", text)]
-       in map priorKey refs `shouldBe` ["#5", "Milestone 2"]
+          refs = Find.findPriorRefs settings milestoneIssue [("issue", text)]
+       in map priorKey refs `shouldBe` ["#5", "Milestone 1"]
+    it "finds each of two milestones that one line names, and a milestone once that two lines name" $ do
+      let lines' = ["Starts after delivery of Milestone 1 and after acceptance of M2.", "Due a month after delivery of milestone 01."]
+          refs = Find.findPriorRefs settings milestoneIssue{issueTitle = "Milestone 3"} [("proposal", T.unlines lines')]
+       in map priorKey refs `shouldBe` ["Milestone 1", "Milestone 2"]
+    it "leaves out the issue itself, its own milestones and later ones" $ do
+      let numbered = ["Support starts after delivery of Milestone " <> number <> "." | number <- ["1", "2", "3", "4"]]
+          refs = Find.findPriorRefs settings milestoneIssue{issueTitle = "Milestones 2-3"} [("issue", T.unlines ("Prior milestone: #1" : numbered))]
+       in map priorKey refs `shouldBe` ["Milestone 1"]
+    it "keeps every milestone that a text names when the issue's title names none" $ do
+      let refs = Find.findPriorRefs settings milestoneIssue{issueTitle = "Some grant"} [("issue", "Starts after delivery of Milestone 2.")]
+       in map priorKey refs `shouldBe` ["Milestone 2"]
 
   describe "runChecks" $ do
     it "runs the listed checks in order and combines their levels" $ do
@@ -182,7 +212,7 @@ spec = do
 
 factsWithFlag, factsWithUnknown, factsAllPass :: DepsFacts
 factsWithFlag = baseFacts{depsFactOpenPulls = Right [amendment]}
-factsWithUnknown = baseFacts{depsFactPriors = [Left "GitHub answered 500"]}
+factsWithUnknown = baseFacts{depsFactPriors = [unreadPrior]}
 factsAllPass = baseFacts
 
 baseFacts :: DepsFacts
@@ -191,7 +221,7 @@ baseFacts =
     { depsFactIssue = milestoneIssue
     , depsFactProposal = Just mergedProposal
     , depsFactOpenPulls = Right []
-    , depsFactPriors = [Right (issueRef "#5", [acceptedIssue])]
+    , depsFactPriors = [Prior (issueRef "#5") (Right [closedIssue])]
     , depsFactBlockers = Right []
     , depsFactLinked = [mergedLinked]
     , depsFactCriteria = []
@@ -245,9 +275,12 @@ issueRef key =
     , priorMilestone = Nothing
     }
 
-acceptedIssue, openIssue :: PriorIssue
-acceptedIssue = PriorIssue 5 "https://github.com/canton-foundation/canton-dev-fund/issues/5" "closed" ["gitvote/passed"]
-openIssue = PriorIssue 5 "https://github.com/canton-foundation/canton-dev-fund/issues/5" "open" []
+unreadPrior :: Prior
+unreadPrior = Prior (issueRef "#5") (Left "GitHub answered 500")
+
+openIssue, closedIssue :: Issue
+openIssue = milestoneIssue{issueNumber = 5, issueUrl = issueAddress 5}
+closedIssue = openIssue{issueNumber = 6, issueOpen = False, issueUrl = issueAddress 6}
 
 openBlocker :: Blocker
 openBlocker =

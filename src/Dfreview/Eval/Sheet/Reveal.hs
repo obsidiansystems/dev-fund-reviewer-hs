@@ -243,7 +243,7 @@ botLines rec =
           { botLineId = "gate:" <> gateId g
           , botLineKind = GateLine
           , botLineItem = Just (gateId g)
-          , botLineText = gateWords posted g
+          , botLineText = gateWords g
           }
       | g <- maybe [] checksGates (recordChecks rec)
       ]

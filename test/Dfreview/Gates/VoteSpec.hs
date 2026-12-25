@@ -60,7 +60,8 @@ spec = do
       labelState (voteLabels settings) [] `shouldBe` VoteNone
 
   describe "decide" $ do
-    let factsOf labels given = VoteFacts{voteFactsLabels = labels, voteFactsComments = Just given, voteFactsProposalPr = Nothing, voteFactsLatestReport = Nothing}
+    let factsOf labels given = VoteFacts{voteFactsLabels = labels, voteFactsComments = Just given, voteFactsProposalLabels = Right [], voteFactsLatestReport = Nothing}
+        unreadProposal facts = facts{voteFactsProposalLabels = Left "GitHub answered 500"}
 
     it "gives an open vote the level of the gate list, and says its terms in whole sentences" $ do
       let result = decide settings (factsOf ["gitvote", "gitvote/open"] [created, status])
@@ -85,8 +86,21 @@ spec = do
       gateSummary result `shouldSatisfy` T.isInfixOf "The vote was opened on 2026-11-01, before the delivery report's last change on 2026-11-08."
 
     it "flags an open vote on the proposal's pull request" $ do
-      let facts = (factsOf [] []){voteFactsProposalPr = Just ("https://github.com/canton-foundation/canton-dev-fund/pull/9", ["gitvote/open"])}
+      let facts = (factsOf [] []){voteFactsProposalLabels = Right ["gitvote/open"]}
       gateLevel (decide settings facts) `shouldBe` GateFlag
+
+    it "is unknown, and says why, when the gate list asks for the proposal's pull request and it could not be read" $ do
+      let facts = unreadProposal (factsOf [] [])
+          result = decide settings facts
+      gateLevel result `shouldBe` GateUnknown
+      gateSummary result
+        `shouldBe` "No GitVote vote on this issue. The bot could not read whether a vote is open on the proposal's pull request: GitHub answered 500."
+      gateLevel (decide settings{voteAlsoFlag = []} facts) `shouldBe` GatePass
+
+    it "flags an open vote on the issue, or labels that disagree, though the proposal's pull request could not be read" $ do
+      let levelWith = gateLevel . decide settings . unreadProposal . factsOf ["gitvote", "gitvote/open"]
+      levelWith [created, status] `shouldBe` GateFlag
+      levelWith [created, closedPassed] `shouldBe` GateFlag
 
     it "is unknown when the gate list names a condition it does not know" $ do
       let result = decide settings{voteAlsoFlag = ["opened_on_a_tuesday"]} (factsOf [] [])
