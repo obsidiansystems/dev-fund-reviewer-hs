@@ -387,6 +387,7 @@ test-suite spec
     Dfreview.Gates.ChampionSpec
     Dfreview.Gates.ConfigSpec
     Dfreview.Gates.DepsSpec
+    Dfreview.Gates.FactsSpec
     Dfreview.Gates.VoteSpec
     Dfreview.GitHubSpec
     Dfreview.GranteesSpec

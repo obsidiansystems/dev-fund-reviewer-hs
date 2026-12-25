@@ -41,6 +41,11 @@ spec = describe "Dfreview.Spec.Criteria" $ do
                  , "The wallet signs a transfer to another account.; It does so in under two seconds."
                  ]
 
+  it "keeps each criterion's Markdown beside what a reader sees of it" $ do
+    let criteria = criteriaOf "## Milestone 1: CLI\n- The CLI prints `balance` and `owner` for each holding.\n" "1"
+    map criterionText criteria `shouldBe` ["The CLI prints balance and owner for each holding."]
+    map criterionRaw criteria `shouldBe` [Just "The CLI prints `balance` and `owner` for each holding."]
+
   it "reads unlabelled bullets as deliverables" $ do
     let criteria = criteriaOf unlabelled "1"
     map criterionId criteria `shouldBe` ["D1", "D2"]

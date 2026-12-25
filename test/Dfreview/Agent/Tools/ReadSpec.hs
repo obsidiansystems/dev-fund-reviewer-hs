@@ -444,7 +444,7 @@ milestone =
         Spec
           { specSource = FromProposal
           , specMilestone = Just "1"
-          , specCriteria = [Criterion{criterionId = "D1", criterionKind = Deliverable, criterionText = "The widget works.", criterionLine = 2}]
+          , specCriteria = [Criterion{criterionId = "D1", criterionKind = Deliverable, criterionText = "The widget works.", criterionRaw = Nothing, criterionLine = 2}]
           , specNotJudged = []
           , specProposal = Just proposal
           , specChampionLines = []
@@ -495,6 +495,7 @@ filesCheck =
     , checkCode = Nothing
     , checkAtGuess = False
     , checkTests = Nothing
+    , checkPackage = Nothing
     }
 
 testRun :: RunRecord

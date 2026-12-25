@@ -3,6 +3,7 @@
 -- decisions can be read without the network.
 module Dfreview.Checks.Paths
   ( candidatePaths
+  , knownExtensions
   , pathInFiles
   , exactPathInFiles
   , licenseFile
@@ -73,8 +74,9 @@ mayBeServed path =
     && extensionOf path `elem` documentExtensions
 
 -- | The endings of a document: a page of Markdown or plain text.
+-- reStructuredText and AsciiDoc count as plain text.
 documentExtensions :: [Text]
-documentExtensions = ["md", "markdown", "txt"]
+documentExtensions = ["md", "markdown", "txt", "rst", "adoc"]
 
 -- | A path's ending in lower case, without the dot before it.
 extensionOf :: Text -> Text
@@ -118,6 +120,8 @@ sourceExtensions =
   , "yml"
   , "toml"
   , "sh"
+  , "nix"
+  , "cabal"
   , "proto"
   , "pdf"
   ]
