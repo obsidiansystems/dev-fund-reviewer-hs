@@ -121,6 +121,12 @@ spec =
           cd = collectForChecks limits ["grantee-one"] (gatesData (issue "") [c])
       cdReports cd `shouldBe` []
 
+    it "takes a repository the report links by its page alone as delivered when the issue's title names it" $ do
+      let c = comment 10 "grantee-one" "2026-01-10T00:00:00Z" (T.replace "acme/sdk/tree/v1.2.0" "acme-labs/acme-devkit" sampleReport)
+          delivered title = cdRepos (collectForChecks limits ["grantee-one"] (gatesData (issue ""){issueTitle = title} [c]))
+      delivered "Acme DevKit #18 Milestone 2" `shouldBe` ["acme-labs/acme-devkit"]
+      delivered "Milestone 2" `shouldBe` []
+
     it "puts a grantee comment posted after the report into laterComments" $ do
       let report' = comment 10 "grantee-one" "2026-01-10T00:00:00Z" sampleReport
           followUp = comment 11 "grantee-one" "2026-01-11T00:00:00Z" "Here is an update."

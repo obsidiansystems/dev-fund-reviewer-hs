@@ -15,7 +15,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, fileUrl, markGuess, reportText)
-import Dfreview.Checks.Paths (containerFile, isCodePath, isReadme, testPath)
+import Dfreview.Checks.Paths (containerFile, examplePath, isCodePath, isReadme, testPath)
 import Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, skippingTests, testsVerdict)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (codeSpans, tableRowLines, tables)
@@ -236,7 +236,9 @@ docWords =
 -- names, and the names its tests skip or stop early without that neither
 -- the README nor the delivery report gives; unverified where the README
 -- could not be read. Then the settings the report gives a value, against
--- the code of every delivered repository. Each file is read once.
+-- the code of every delivered repository. A folder of examples counts only
+-- for whether a setting is read, not for what its tests need or for the
+-- longer names given in place of an unread setting. Each file is read once.
 nameChecks :: CheckInput -> IO [Check]
 nameChecks input = do
   (checks, hits) <- unzip <$> sequence [oneTarget target files | (target, Just files) <- trees]
@@ -254,6 +256,8 @@ nameChecks input = do
       readme <- mapM withText (find isReadme files)
       codeFiles <- mapM withText (filter isCodePath files)
       let code = [(path, text) | (path, Just text) <- codeFiles]
+          -- the code outside the folders of examples
+          ownCode = filter (not . matches examplePath . T.pack . fst) code
           settings = firstReads code (maybe [] settingNames (snd =<< readme))
           hits = firstReads code asked
           readmeChecks = case readme of
@@ -264,26 +268,26 @@ nameChecks input = do
               ]
             Just (path, Just text)
               | not (null (unheld settings)) ->
-                  unreadVerdict rules target (Readme path text) (concatMap (projectNames . envNames . snd) code) settings
+                  unreadVerdict rules target (Readme path text) (concatMap (projectNames . envNames . snd) ownCode) settings
             _ -> namesVerdict rules repo "README" [(name, T.pack <$> path) | (name, path) <- settings]
           needed = undocumented (Just report : map snd (maybeToList readme)) (unheld settings <> unheld hits) . skipName
-          skips = concatMap (filter needed . uncurry skippingTests) code
+          skips = concatMap (filter needed . uncurry skippingTests) ownCode
       pure (readmeChecks <> testsVerdict rules target skips, [(name, (\path -> T.pack path <> " of " <> repo) <$> found) | (name, found) <- hits])
 
 -- | Each name with the first of the files that holds it as a whole word,
 -- a file that is no test before a test, which may hold it only to check it,
--- with a compose file or a Dockerfile after the others and a file under
--- @.github@ last of all: these name a setting to set it, to pass it on or
--- in a comment, not to read it, and a workflow often names it only in a
--- comment. A file that reads a longer name ending in an underscore and
--- the name, as @CANTON_TEST_CLIENT_ID@ ends in @CLIENT_ID@, and not the
--- name itself, writes the name short, as a test's skip message does, and
--- is passed over.
+-- and both before a program in a folder of examples. A compose file or a
+-- Dockerfile comes after these and a file under @.github@ last of all: they
+-- name a setting to set it, to pass it on or in a comment, not to read it,
+-- and a workflow often names it only in a comment. A file that reads a
+-- longer name ending in an underscore and the name, as
+-- @CANTON_TEST_CLIENT_ID@ ends in @CLIENT_ID@, and not the name itself,
+-- writes the name short, as a test's skip message does, and is passed over.
 firstReads :: [(FilePath, Text)] -> [Text] -> [(Text, Maybe FilePath)]
 firstReads files names = [(name, listToMaybe (holding name)) | name <- names]
   where
     ranked = [(path, text, envNames text) | (path, text) <- sortOn (rank . T.pack . fst) files]
-    rank file = (".github/" `T.isPrefixOf` file, matches containerFile file, matches testPath file)
+    rank file = (".github/" `T.isPrefixOf` file, matches containerFile file, matches examplePath file, matches testPath file)
     holding name = [path | (path, text, fileReads) <- ranked, holds text, not (writesShort fileReads name)]
       where
         holds = holdsWord name
