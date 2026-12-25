@@ -9,6 +9,7 @@ import Data.Set (Set)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
+import Dfreview.Checks.Delivered (BranchHead (..), guessedTarget)
 import Dfreview.Config (disclaimer)
 import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist (Checklist (..))
@@ -369,7 +370,7 @@ spec = do
           withChecks found = renderComment (review Open []){reviewChecks = (checks Open){checksChecks = found}} (rechecked [])
           shown = withChecks [checked Fail "acme/cli", checked Unverified "acme/app", checked Pass "acme/lib", checked Pass "acme/sdk"]
       shown `shouldSatisfy` T.isInfixOf "### Findings from the code checks (1)\n"
-      shown `shouldSatisfy` T.isInfixOf "<details><summary>Checks that could not finish (1)</summary>\n"
+      shown `shouldSatisfy` T.isInfixOf "<details><summary>Checks that neither passed nor failed (1)</summary>\n"
       shown `shouldSatisfy` T.isInfixOf "<details><summary>Passed checks (2)</summary>\n"
       withChecks [] `shouldSatisfy` (not . T.isInfixOf "<details>")
 
@@ -431,6 +432,15 @@ spec = do
     it "lists the criteria not judged at this milestone" $
       body `shouldSatisfy` T.isInfixOf "so they are not judged here:\n\n- D9"
 
+    it "shows a criterion of 200 characters whole and cuts a longer one at 300, whether it is judged here or not" $ do
+      let whole = T.replicate 200 "a"
+          longer = T.replicate 301 "b"
+          longSpec = specification{specCriteria = [criterion "A1" whole, criterion "A2" longer], specNotJudged = [longer]}
+          longBody = renderComment (review Open []){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = longSpec}}} (rechecked [])
+      longBody `shouldSatisfy` T.isInfixOf ("**A1** " <> whole <> ": **No verdict**")
+      longBody `shouldSatisfy` T.isInfixOf ("**A2** " <> T.replicate 299 "b" <> "…: **No verdict**")
+      longBody `shouldSatisfy` T.isInfixOf ("\n- " <> T.replicate 299 "b" <> "…")
+
     it "names the repositories the report links as code that the review did not read, at most five" $ do
       let report said =
             ReportComment
@@ -446,19 +456,24 @@ spec = do
           linkedBody said = renderComment ((review Open verdicts){reviewChecks = linked said}) (rechecked verdicts)
           others = ["https://github.com/other/" <> name | name <- ["a", "b", "c", "d", "e", "f"]]
       linkedBody "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0, used by https://github.com/other/toolkit/tree/main."
-        `shouldSatisfy` T.isInfixOf " · Linked as code but not read: `other/toolkit` · Started by"
-      linkedBody "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0." `shouldSatisfy` (not . T.isInfixOf "Linked as code")
+        `shouldSatisfy` T.isInfixOf " · Also linked, not read: `other/toolkit` · Started by"
+      linkedBody "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0." `shouldSatisfy` (not . T.isInfixOf "Also linked")
       linkedBody (T.unwords (take 5 others))
-        `shouldSatisfy` T.isInfixOf " · Linked as code but not read: `other/a`, `other/b`, `other/c`, `other/d` and `other/e` · Started by"
+        `shouldSatisfy` T.isInfixOf " · Also linked, not read: `other/a`, `other/b`, `other/c`, `other/d` and `other/e` · Started by"
       linkedBody (T.unwords others)
-        `shouldSatisfy` T.isInfixOf " · Linked as code but not read: `other/a`, `other/b`, `other/c`, `other/d`, `other/e` and 1 more · Started by"
+        `shouldSatisfy` T.isInfixOf " · Also linked, not read: `other/a`, `other/b`, `other/c`, `other/d`, `other/e` and 1 more · Started by"
 
-    it "lists a check that did not pass at the commit the bot took as delivered in a fold of its own, before the checks that could not finish" $ do
+    it "gives in the header the day of the report that a guessed commit was taken by" $ do
+      let (target, _) = guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "0123456789abcdef" True at))
+          guessedHeader = renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextTargets = [target]}}} (rechecked verdicts)
+      guessedHeader `shouldSatisfy` T.isInfixOf " · Delivered: `acme/sdk` at `0123456789ab` (head of the default branch at the latest delivery report of 2026-01-01, a guess) · Started by"
+
+    it "lists a check that did not pass at the commit the bot took as delivered in a fold of its own, before the checks that neither passed nor failed" $ do
       let ci = (check Map.empty "MS-CI" Unverified "acme/sdk CI at 0123456789ab" "The project's own CI at 0123456789ab has 1 of 2 check runs not passing: build"){checkAtGuess = True}
           page = check Map.empty "MS-EVIDENCE" Unverified "https://docs.example.org/guide" "the page answered 503"
           guessedBody = renderComment ((review Open verdicts){reviewChecks = (checks Open){checksChecks = [page, ci]}}) (rechecked verdicts)
       guessedBody `shouldSatisfy` T.isInfixOf "<details><summary>Checks that did not pass at the commit the bot took as delivered (1)</summary>"
-      guessedBody `shouldSatisfy` T.isInfixOf "not passing: build. MS-CI, a tool rule\n\n</details>\n\n<details><summary>Checks that could not finish (1)</summary>"
+      guessedBody `shouldSatisfy` T.isInfixOf "not passing: build. MS-CI, a tool rule\n\n</details>\n\n<details><summary>Checks that neither passed nor failed (1)</summary>"
 
     it "escapes hostile text but keeps a backquoted span as code" $ do
       let hostile = "@someone #12 <img> [link](https://evil.example)"
@@ -517,6 +532,25 @@ spec = do
         `shouldSatisfy` T.isInfixOf
           "### Evidence check: no delivery report\n\nNo delivery report was found on this issue, so there is no evidence to check yet.\n"
       unread [] `shouldSatisfy` T.isInfixOf "**Delivery report.** none found. MS-DELIVERY, a tool rule"
+
+    it "says that what was delivered is not known and was not checked, with no count of findings, when there is no report or only one by an account not linked to the grant" $
+      forM_ [unread [], unread ["outsider"]] $ \unreadBody -> do
+        unreadBody `shouldSatisfy` T.isInfixOf " · Delivered: not known · Started by"
+        unreadBody `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks\n\nThe delivery was not checked, because no delivery report was read.\n"
+
+    it "says that no repository was identified, and counts no finding, when a report was read that links no code" $ do
+      let report = ReportComment{reportId = 5, reportAuthor = "grantee-one", reportCreatedAt = at, reportEditedAt = Nothing, reportUrl = "https://example.test/issues/12#issuecomment-5", reportBody = "Delivered."}
+          readWith found = renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = [report]}, checksChecks = found}} (rechecked verdicts)
+          page = check Map.empty "MS-EVIDENCE" Unverified "https://docs.example.org/guide" "the page answered 503"
+      readWith [page] `shouldSatisfy` T.isInfixOf " · Delivered: no repository was identified · Started by"
+      readWith [page] `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (0)\n\nNo findings.\n"
+      readWith [] `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (0)\n\nNo failed checks.\n"
+
+    it "counts and lists a failed check though no report was read" $ do
+      let failed = check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."
+          failedBody = renderComment (review Open verdicts){reviewChecks = (checks Open){checksChecks = [failed]}} (rechecked verdicts)
+      failedBody `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (1)\n"
+      failedBody `shouldSatisfy` T.isInfixOf "` The proposal lists none. MS-SPEC, a tool rule"
 
     it "shows a backquote in the detail of any check but the delivery check as text" $ do
       let named = map (\c -> c{checkRule = "MS-NAMES", checkSubject = "Settings", checkDetail = "The README tells users to set `TOKEN`"}) (deliveryCheck [] [])

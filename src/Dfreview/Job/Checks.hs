@@ -172,7 +172,8 @@ readChecks input =
 -- | MS-DELIVERY: the delivery report is posted on the milestone issue. Only
 -- a report of the grantee set counts. Without one, the check names, as
 -- code, the accounts not linked to the grant that posted a report, in the
--- words of the review's header.
+-- words of the review's header. A report of several comments gives the day
+-- of the first, and of the last when it is another.
 deliveryCheck :: [Text] -> [ReportComment] -> [Check]
 deliveryCheck unlinked [] =
   [ Check
@@ -203,7 +204,8 @@ deliveryCheck _ reports@(first : _) =
             <> " by "
             <> sentenceList (reportAuthors reports)
             <> ", first on "
-            <> day (reportCreatedAt first)
+            <> firstDay
+            <> (if lastDay == firstDay then "" else " and last on " <> lastDay)
       , checkSeverity = Major
       , checkUrl = Just (reportUrl first)
       , checkLine = Nothing
@@ -213,6 +215,9 @@ deliveryCheck _ reports@(first : _) =
       , checkPackage = Nothing
       }
   ]
+  where
+    firstDay = day (reportCreatedAt first)
+    lastDay = day (maximum (map reportCreatedAt reports))
 
 -- | MS-SPEC: the milestone's deliverables and acceptance criteria can be
 -- read, with how many of each and where they were read from.
@@ -230,7 +235,7 @@ specChecks spec
                 <> T.pack (show nAcceptance)
                 <> " acceptance "
                 <> (if nAcceptance == 1 then "criterion" else "criteria")
-                <> " of its own, read from "
+                <> ", read from "
                 <> source
           , checkSeverity = Minor
           , checkUrl = Nothing

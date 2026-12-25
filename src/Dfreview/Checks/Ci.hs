@@ -10,14 +10,14 @@ module Dfreview.Checks.Ci
   ) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
-import Data.Containers.ListUtils (nubOrd)
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (describeError, ghGet)
-import Dfreview.Text (mentioned, plural, upTo)
+import Dfreview.Text (mentioned, more, plural, upTo)
 import Dfreview.Types.Check (Check (..), Status (..))
 import Dfreview.Types.Milestone (Context (..), Target (..))
 
@@ -71,7 +71,9 @@ oneTarget input target = do
 -- out run is a finding, and a commit with no completed run is unverified.
 -- So is a commit with more runs than GitHub's answer holds, when none in
 -- the answer failed: a run that was not read could have failed. The
--- sentence says how many were not read.
+-- sentence says how many were not read. It counts checks by name, one as not
+-- passing when any of its runs did not pass, since a nightly job has a run
+-- for each night.
 decideCi :: Rules -> Target -> CheckRuns -> Check
 decideCi rules target runs =
   (check rules "MS-CI" status subject (detail <> "."))
@@ -84,7 +86,8 @@ decideCi rules target runs =
     subject = repo <> " CI at " <> short
     projectCi = "project's own CI at " <> short
     completed = mapMaybe withConclusion (ciRuns runs)
-    completedRuns = plural (length completed) "completed check run"
+    checks = checksOf completed
+    completedChecks = plural (length checks) "completed check"
     failures = filter ((`notElem` allowed) . snd) completed
     allowed = ["success", "skipped", "neutral"]
     successes = [run | (run, conclusion) <- completed, conclusion == "success"]
@@ -98,9 +101,9 @@ decideCi rules target runs =
           "The "
             <> projectCi
             <> " has "
-            <> T.pack (show (length failures))
+            <> T.pack (show (length failedChecks))
             <> " of "
-            <> completedRuns
+            <> completedChecks
             <> " not passing"
             <> notRead
             <> ": "
@@ -113,20 +116,19 @@ decideCi rules target runs =
             <> " has no check run that passed"
             <> notRead
             <> ": "
-            <> described completed
+            <> described checks
       | otherwise =
           "the "
             <> projectCi
             <> " has "
-            <> completedRuns
+            <> completedChecks
             <> notRead
             <> ": "
-            <> described completed
-    -- each name with its conclusion once, as one name can stand for
-    -- several runs; the ones left out are counted as names
-    failedNames = upTo 4 (`plural` "more name") (nubOrd (map runText failures))
+            <> described checks
+    failedNames = upTo 4 more (map runText failedChecks)
+    failedChecks = checksOf failures
     notRead
-      | unread > 0 = " (" <> T.pack (show unread) <> " more not read)"
+      | unread > 0 = " (" <> plural unread "more run" <> " not read)"
       | otherwise = ""
 
 withConclusion :: CheckRun -> Maybe (CheckRun, Text)
@@ -134,14 +136,21 @@ withConclusion run = case ciRunConclusion run of
   Just conclusion -> Just (run, conclusion)
   Nothing -> Nothing
 
--- | The completed runs as one sentence names them: the first eight, and
--- how many more.
+-- | These checks as one sentence names them: the first eight, and how many
+-- more.
 described :: [(CheckRun, Text)] -> Text
 described = mentioned . map runText
 
--- | A completed run as a sentence names it, as @build (failure)@.
+-- | A check as a sentence names it, as @build (failure)@.
 runText :: (CheckRun, Text) -> Text
 runText (run, conclusion) = ciRunName run <> " (" <> conclusion <> ")"
+
+-- | The checks these runs are of, each once: the first run of each name, with
+-- every way the runs of that name ended.
+checksOf :: [(CheckRun, Text)] -> [(CheckRun, Text)]
+checksOf runs = [(run, waysOf (ciRunName run)) | run <- nubOrdOn ciRunName (map fst runs)]
+  where
+    waysOf name = T.intercalate ", " (nubOrd [conclusion | (run, conclusion) <- runs, ciRunName run == name])
 
 unreadCi :: Rules -> Target -> Text -> Check
 unreadCi rules target why =

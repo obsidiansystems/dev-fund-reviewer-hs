@@ -35,7 +35,7 @@ criteriaSection issue review rechecked =
       | null others = []
       | otherwise =
           ["", "The proposal sets these criteria for another milestone or for the whole grant, so they are not judged here:", ""]
-            <> ["- " <> plain 300 other | other <- others]
+            <> ["- " <> criterionWords other | other <- others]
     others = specNotJudged spec
 
 -- | The milestone's criteria in the order of its spec, each with the
@@ -61,9 +61,14 @@ criterionTextLine issue rechecked criterion verdict = case verdict of
         <> "` **"
         <> criterionId criterion
         <> "** "
-        <> plain 120 (criterionText criterion)
+        <> criterionWords (criterionText criterion)
     kindOf (Just v) = if verdictVerdict v == HeadsUp then "heads-up" else "verdict"
     kindOf Nothing = "verdict"
+
+-- | A criterion's words as its line shows them, whether it is judged here
+-- or not. A condition often stands at the end, so a long one is cut late.
+criterionWords :: Text -> Text
+criterionWords = plain 300
 
 -- | A verdict's words after its label, as its line shows them: what a
 -- heads-up checked, the reason, and the sources its claims name, when

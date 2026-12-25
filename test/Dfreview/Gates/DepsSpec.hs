@@ -1,6 +1,8 @@
 -- | Tests of the dependencies gate's checks and how they combine.
 module Dfreview.Gates.DepsSpec (spec) where
 
+import Control.Monad (forM_)
+import Data.Aeson (Value (..), (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock (UTCTime)
@@ -11,6 +13,7 @@ import Dfreview.Gates.Deps
   , checkOpenAmendments
   , checkPriorMilestones
   , checkProposalPr
+  , decide
   , runChecks
   )
 import Dfreview.Gates.Deps.Find qualified as Find
@@ -25,11 +28,13 @@ import Dfreview.Gates.Deps.Types
   , PriorIssue (..)
   , PriorRef (..)
   )
-import Dfreview.GitHub (Issue (..))
+import Dfreview.Gates.Facts (readLinkedPrs)
+import Dfreview.GitHub (Issue (..), PullState (..))
 import Dfreview.Regex (Regex, compileRegex)
-import Dfreview.Types.Gate (Level (..))
-import Dfreview.Types.Milestone (Proposal (..))
-import Test.Hspec (Spec, describe, it, runIO, shouldBe)
+import Dfreview.StandIn (Answers, Call (..), asking, proposalPull)
+import Dfreview.Types.Gate (GateResult (..), Level (..))
+import Dfreview.Types.Milestone (Proposal (..), ReportComment (..))
+import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldReturn)
 
 spec :: Spec
 spec = do
@@ -77,13 +82,67 @@ spec = do
 
   describe "checkLinkedPrs" $ do
     it "flags an unmerged PR the criteria link" $ do
-      checkLevel (checkLinkedPrs settings True (Right [openLinked True])) `shouldBe` GateFlag
+      checkLevel (checkLinkedPrs [] (Just mergedProposal) [openLinked]) `shouldBe` GateFlag
     it "passes when every linked dependency is merged" $ do
-      checkLevel (checkLinkedPrs settings True (Right [mergedLinked True])) `shouldBe` GatePass
+      checkLevel (checkLinkedPrs [] (Just mergedProposal) [mergedLinked]) `shouldBe` GatePass
     it "is unknown when a dependency could not be read" $ do
-      checkLevel (checkLinkedPrs settings True (Right [unreadLinked True])) `shouldBe` GateUnknown
-    it "counts a PR the report cites as a dependency when no section was read" $ do
-      checkLevel (checkLinkedPrs settings False (Right [mergedLinked False])) `shouldBe` GatePass
+      checkLevel (checkLinkedPrs [] (Just mergedProposal) [unreadLinked]) `shouldBe` GateUnknown
+    it "counts a PR on any line when there is no proposal or its section was not read, and says that no line links one when there is none" $
+      forM_ [Nothing, Just mergedProposal{proposalSection = Nothing}] $ \proposal -> do
+        linkedGate settings proposal [] ["The plan is in " <> pull 4 <> "."]
+          `shouldReturn` (GateFlag, "A PR this milestone depends on is not merged: other/repo#4.")
+        linkedGate settings proposal [] ["The plan is ready."]
+          `shouldReturn` (GatePass, "No line of the criteria or the delivery report links a PR this milestone depends on.")
+    it "passes a PR that is linked on no line about merging, and says which lines it went by" $ do
+      gateOnLinked settings [] ["The plan is in " <> pull 4 <> "."]
+        `shouldReturn` (GatePass, "No line about merging in the criteria or the delivery report links a PR this milestone depends on.")
+    it "says that it looked only at the criteria when no report was read" $ do
+      checkSentences (checkLinkedPrs [] (Just mergedProposal) [])
+        `shouldBe` ["No line about merging in the criteria links a PR this milestone depends on, and no delivery report was read."]
+    it "names a PR once that a criterion and a line of the report link" $ do
+      gateOnLinked settings [pull 4 <> " is merged upstream"] ["Merged upstream: " <> pull 4 <> "."]
+        `shouldReturn` (GateFlag, "A PR this milestone depends on is not merged: other/repo#4.")
+    it "flags the second of two PRs that one line about merging links, when only that one is not merged" $ do
+      gateOnLinked settings [] ["Merged upstream: " <> pull 5 <> " and " <> pull 4 <> "."]
+        `shouldReturn` (GateFlag, "A PR this milestone depends on is not merged: other/repo#4.")
+    it "flags a PR that is not merged, also when another one could not be read" $ do
+      gateOnLinked settings [] ["Merged upstream: " <> pull 6 <> " and " <> pull 4 <> "."]
+        `shouldReturn` (GateFlag, "A PR this milestone depends on is not merged: other/repo#4.")
+    it "passes a line that calls one PR closed and names the merged one, and flags the closed one when only the next line has that word" $ do
+      let asked = "On " <> pull 3 <> " we were asked for another source. "
+      gateOnLinked settings [] [asked <> "That PR was closed. " <> pull 5 <> " was merged."]
+        `shouldReturn` (GatePass, "Every PR this milestone depends on is merged.")
+      gateOnLinked settings [] [asked <> pull 5 <> " was merged.", "The first PR was closed."]
+        `shouldReturn` (GateFlag, "A PR this milestone depends on is not merged: other/repo#3.")
+    it "still counts an open PR, and one it could not read, on a line that calls another one closed" $ do
+      let line other = pull 3 <> " was closed, and " <> pull other <> " waits to be merged."
+      gateOnLinked settings [] [line 4]
+        `shouldReturn` (GateFlag, "A PR this milestone depends on is not merged: other/repo#4.")
+      gateOnLinked settings [] [line 6]
+        `shouldReturn` (GateUnknown, "A PR this milestone depends on was not read: other/repo#6.")
+    it "is unknown when the lines link more PRs than the gate may read" $ do
+      gateOnLinked settings{depsMaxPrLinks = 1} [] ["Merged upstream: " <> pull 5 <> " and " <> pull 4 <> "."]
+        `shouldReturn` (GateUnknown, "A PR this milestone depends on was not read: other/repo#4.")
+    it "leaves out a closed PR that its own line calls closed, also when no section was read" $ do
+      gateOnLinked settings [] [pull 3 <> " was closed unmerged."]
+        `shouldReturn` (GatePass, "No line about merging in the criteria or the delivery report links a PR this milestone depends on.")
+      linkedGate settings Nothing [] [pull 3 <> " was closed."]
+        `shouldReturn` (GatePass, "No line of the criteria or the delivery report links a PR this milestone depends on.")
+    it "still flags a closed PR that a criterion links when the report calls it closed" $ do
+      gateOnLinked settings [pull 3 <> " is merged upstream"] [pull 3 <> " was closed unmerged."]
+        `shouldReturn` (GateFlag, "A PR this milestone depends on is not merged: other/repo#3.")
+    it "still flags a closed PR that one line of the report calls closed and another one calls merged" $ do
+      gateOnLinked settings [] [pull 3 <> " was closed unmerged.", "Merged upstream: " <> pull 3 <> "."]
+        `shouldReturn` (GateFlag, "A PR this milestone depends on is not merged: other/repo#3.")
+    it "still flags a closed PR that a criterion links, also when the criterion says rejected" $ do
+      gateOnLinked settings [pull 3 <> " is merged upstream, or rejected with a reason"] []
+        `shouldReturn` (GateFlag, "A PR this milestone depends on is not merged: other/repo#3.")
+
+  describe "findLinkedPrs" $ do
+    it "finds a PR once that two lines link, and one whose link shows its own address in another letter case" $ do
+      let lines' = ["Upstream: [https://github.com/Other/Repo/pull/3](https://github.com/other/repo/pull/3), www.github.com/other/repo/pull/4", "Merged: " <> pull 4]
+          found = Find.findLinkedPrs settings (Just mergedProposal) [] [report{reportBody = T.unlines lines'}]
+       in map linkedPrUrl found `shouldBe` ["https://github.com/Other/Repo/pull/3", "https://github.com/other/repo/pull/4"]
 
   describe "findPriorRefs" $ do
     it "finds an issue reference and a milestone number, skipping payment lines" $ do
@@ -122,7 +181,7 @@ baseFacts =
     , depsFactOpenPulls = Right []
     , depsFactPriors = [Right (issueRef "#5", [acceptedIssue])]
     , depsFactBlockers = Right []
-    , depsFactLinked = [("other/repo#3", Right [mergedLinked True])]
+    , depsFactLinked = [mergedLinked]
     , depsFactCriteria = []
     , depsFactReports = []
     }
@@ -187,21 +246,60 @@ openBlocker =
     , blockerTitle = "The blocker"
     }
 
-openLinked, mergedLinked, unreadLinked :: Bool -> LinkedPr
-openLinked onLine = linked "open" (Just False) onLine
-mergedLinked onLine = linked "merged" (Just True) onLine
-unreadLinked onLine = linked "unread" Nothing onLine
+openLinked, mergedLinked, unreadLinked :: LinkedPr
+openLinked = linked (Just PullOpen)
+mergedLinked = linked (Just PullMerged)
+unreadLinked = linked Nothing
 
-linked :: Text -> Maybe Bool -> Bool -> LinkedPr
-linked state merged onLine =
+linked :: Maybe PullState -> LinkedPr
+linked state =
   LinkedPr
     { linkedPrRepo = "other/repo"
     , linkedPrNumber = 3
     , linkedPrUrl = "https://github.com/other/repo/pull/3"
     , linkedPrState = state
-    , linkedPrMerged = merged
-    , linkedPrInCriteria = onLine
-    , linkedPrOnCriterionLine = onLine
+    , linkedPrCalledClosed = False
+    }
+
+-- What the gate says when it runs the linked-prs check alone, on the PRs that
+-- these criteria and these lines of the report link, as GitHub answers them.
+gateOnLinked :: DepsSettings -> [Text] -> [Text] -> IO (Level, Text)
+gateOnLinked settings = linkedGate settings (Just mergedProposal)
+
+-- The same with this proposal, or with none.
+linkedGate :: DepsSettings -> Maybe Proposal -> [Text] -> [Text] -> IO (Level, Text)
+linkedGate settings proposal criteria lines' = do
+  (prs, _) <- asking otherRepo $ \gh ->
+    readLinkedPrs gh (depsMaxPrLinks settings) (Find.findLinkedPrs settings proposal criteria reports)
+  let gate = decide settings{depsChecks = ["linked-prs"]} baseFacts{depsFactProposal = proposal, depsFactLinked = prs, depsFactReports = reports}
+  pure (gateLevel gate, gateSummary gate)
+  where
+    reports = [report{reportBody = T.unlines lines'}]
+
+-- The address of a PR of other/repo.
+pull :: Int -> Text
+pull number = "https://github.com/other/repo/pull/" <> T.pack (show number)
+
+-- What GitHub answers for the PRs of other/repo: 3 is closed, 4 is open, 5
+-- is merged, and the repository has no other.
+otherRepo :: Answers
+otherRepo call = case callPath call of
+  "/repos/other/repo/pulls/3" -> (200, answer 3 ["state" .= String "closed"])
+  "/repos/other/repo/pulls/4" -> (200, answer 4 [])
+  "/repos/other/repo/pulls/5" -> (200, answer 5 ["state" .= String "closed", "merged_at" .= String "2026-09-30T10:00:00Z"])
+  _ -> (404, Null)
+  where
+    answer number given = proposalPull number (("html_url" .= pull number) : given)
+
+report :: ReportComment
+report =
+  ReportComment
+    { reportId = 7
+    , reportAuthor = "someone"
+    , reportCreatedAt = at "2026-10-01T10:00:00Z"
+    , reportEditedAt = Nothing
+    , reportUrl = "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-7"
+    , reportBody = "Delivered."
     }
 
 -- The combined level the gate reports, as decide does.

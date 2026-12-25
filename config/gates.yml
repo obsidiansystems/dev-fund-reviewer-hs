@@ -75,8 +75,7 @@ gates:
 
   # Gate 3. Five forms of dependency found in real milestone issues. Each is
   # a check; the gate flags when any check flags, is unknown when one could
-  # not be read, and otherwise passes. Its summary joins what the checks
-  # that did not pass say.
+  # not be read, and otherwise passes. Its summary joins what the checks say.
   #   proposal-pr: the proposal PR is not merged. Seen while a vote on one of
   #     its milestone issues was open.
   #   open-amendments: an open PR of the Fund repository changes the
@@ -85,8 +84,9 @@ gates:
   #     sign of acceptance: an accepted label, or the issue closed.
   #   blocked-by: GitHub "blocked by" links to open issues.
   #   linked-prs: a PR the milestone's criteria or the report's lines about
-  #     merging link is not merged. At most max_pr_links links are read;
-  #     more than that leave the check unknown.
+  #     merging link is not merged, but for a closed one when only the report
+  #     has such lines and each of them calls it closed. At most max_pr_links
+  #     PRs are read; with more, the check flags or is unknown.
   - id: unmerged-dependencies
     title: "Unmerged or unaccepted dependencies"
     checks: [proposal-pr, open-amendments, prior-milestones, blocked-by, linked-prs]
@@ -101,8 +101,10 @@ gates:
     # A PR's address in every form GitHub links: https or http, with or
     # without www.
     pr_link_regex: '(?:https?://(?:www\.)?|\bwww\.)github\.com/(?<owner>[\w.-]+)/(?<repo>[\w.-]+)/pull/(?<n>\d+)'
-    # A PR is a dependency when its line, or a line it sits under, is about
-    # merging or upstream work. Both words count in every form, such as
-    # unmerged, mergeable, upstreamed and upstreaming.
+    # A PR is a dependency when its criterion, or its own line of the report,
+    # is about merging or upstream work, but for the exception of linked-prs
+    # above. Both words count in every form, such as unmerged, mergeable,
+    # upstreamed and upstreaming. When the milestone's section of the proposal
+    # was not read, every criterion and every line of the report counts.
     criterion_line_regex: '\b(un)?merg(e[ds]?|ing|eable)\b|\bupstream(ed|ing|s)?\b'
     max_pr_links: 30
