@@ -15,7 +15,7 @@ import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (code, plural)
-import Dfreview.Trigger.Status (reviewerOrChampion, unlinkedLine)
+import Dfreview.Trigger.Status (unlinkedLine, whoCanVerify)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), alsoAskedItems, missingItems, noReportFound)
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
@@ -35,7 +35,7 @@ evidenceSection issue review = case reviewEvidence review of
       unmapped = leftToReview evidence
       heading = ["### Evidence check: " <> stateWord completeness unlinked (isJust unmapped)]
       body
-        | completenessNoReport completeness = noReportLines unlinked <> [""]
+        | completenessNoReport completeness = noReportLines review <> [""]
         | otherwise =
             maybe [] (\why -> [why, ""]) unmapped
               <> missingLines issue criteria completeness
@@ -72,10 +72,12 @@ leftToReview evidence
 -- | The lines of a review that found no report of the grantee set: for each
 -- account not linked to the grant that posted one, the words of its status
 -- line, with who can link it and how; else that the issue holds no report.
-noReportLines :: [Text] -> [Text]
-noReportLines = \case
+noReportLines :: ReviewData -> [Text]
+noReportLines review = case checksUnlinked (reviewChecks review) of
   [] -> [noReportFound]
-  unlinked -> map (`unlinkedLine` True) unlinked
+  unlinked -> map (`unlinkedLine` Just linker) unlinked
+  where
+    linker = whoCanVerify (startChampions (reviewStart review))
 
 -- | One line per missing item, with what the grantee is asked to add, and
 -- under EC-G2 the criteria that have no evidence.
@@ -156,7 +158,7 @@ stopLines review evidence
       , "Edit the delivery report and the check runs again. The grantee has "
           <> plural (reviewDailyRuns review) "run"
           <> " a day, edits included. A "
-          <> reviewerOrChampion
+          <> whoCanVerify (startChampions start)
           <> " can continue the review without these with `/verify`."
       ]
   where

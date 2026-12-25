@@ -297,8 +297,9 @@ spec = do
         -- the comment of a review that read these reports, took these repositories as delivered and made these checks
         delivering reports targets found =
           renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = reports, contextTargets = targets}, checksChecks = found}} (rechecked verdicts)
-        -- the whole comment of a review that read no report, when these accounts outside the grant posted one
-        unread accounts = withState (emptyState 12) (renderComment (review Open verdicts){reviewChecks = (checks Open){checksUnlinked = accounts, checksChecks = deliveryCheck accounts []}, reviewEvidence = Just noReport} (rechecked verdicts))
+        -- a review that read no report, when these accounts outside the grant posted one, and its whole comment
+        unreadReview accounts = (review Open verdicts){reviewChecks = (checks Open){checksUnlinked = accounts, checksChecks = deliveryCheck accounts []}, reviewEvidence = Just noReport}
+        unread accounts = wholeComment (unreadReview accounts) (rechecked verdicts)
 
     it "writes a criterion line with its id, verdict and sources" $ do
       body `shouldSatisfy` T.isInfixOf "**A1**"
@@ -555,6 +556,13 @@ spec = do
     it "gives each account not linked to the grant its own line in the evidence check" $
       unread ["outsider", "other"]
         `shouldSatisfy` T.isInfixOf "with `/verify @outsider`.\nA delivery report by `other` was found. "
+
+    it "names a listed reviewer alone as the one who can use /verify when the bot knows no champion" $ do
+      let championless reviewed = renderComment reviewed{reviewStart = start{startChampions = []}} (rechecked verdicts)
+      championless (unreadReview ["outsider"])
+        `shouldSatisfy` T.isInfixOf " A listed reviewer can link it and start the review with `/verify @outsider`.\n"
+      championless (review Open verdicts)
+        `shouldSatisfy` T.isInfixOf " A listed reviewer can continue the review without these with `/verify`.\n"
 
     it "says that no report was found, and names no account, when nobody posted one" $ do
       unread [] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Delivered: "
