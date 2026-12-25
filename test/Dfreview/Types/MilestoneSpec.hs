@@ -1,12 +1,12 @@
 -- | "Dfreview.Types.Milestone": the context, as later jobs read it back
--- from @checks.json@.
+-- from @checks.json@, and how the review finds a comment in it and names it.
 module Dfreview.Types.MilestoneSpec (spec) where
 
 import Data.Aeson (Value (..), eitherDecode, encode, toJSON)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Text (Text)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), OtherComment (..), ReportComment (..), SpecSource (..))
+import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), OtherComment (..), ReportComment (..), SpecSource (..), commentName, commentWithId)
 import Dfreview.Types.Milestone qualified as M
 import Test.Hspec
 
@@ -23,6 +23,18 @@ spec = describe "Dfreview.Types.Milestone" $ do
   it "reads a criterion an older build wrote, with no raw, as one with none" $
     eitherDecode "{\"id\": \"A1\", \"kind\": \"acceptance\", \"line\": 1, \"text\": \"The tool runs.\"}"
       `shouldBe` Right M.Criterion{M.criterionId = "A1", M.criterionKind = M.Acceptance, M.criterionText = "The tool runs.", M.criterionRaw = Nothing, M.criterionLine = 1}
+
+  describe "commentWithId" $
+    it "finds a comment of the report or a later one by its id, and none for an id that neither has" $
+      map (fmap reportBody . commentWithId aContext) [1, 2, 3]
+        `shouldBe` [Just "The SDK is delivered.", Just "It is tagged v1.0.0.", Nothing]
+
+  describe "commentName" $
+    it "names the only comment of a report as the delivery report, each of two by its place, and a later comment by its day" $ do
+      let names ctx = map (commentName ctx) (contextDelivery ctx <> contextLater ctx)
+      names aContext `shouldBe` ["the delivery report", "the grantee's later comment of 1970-01-01"]
+      names aContext{contextDelivery = [aComment 1 "The SDK is delivered.", aComment 3 "The guide is delivered."]}
+        `shouldBe` ["delivery comment 1", "delivery comment 2", "the grantee's later comment of 1970-01-01"]
 
 -- | A context with a report, a later comment and one comment by another
 -- account, and no criteria or targets.

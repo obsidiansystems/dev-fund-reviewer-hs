@@ -17,7 +17,7 @@ Sizes are rough: **S** is about a day and up to 150 lines, **M** is a few days a
 Phase A is written. A1 to A5 are in the code with unit tests of their pure parts. A1, A5 and one template of A2 (`cargo_run`) have been used in dry runs. A3, A4 and the other templates of A2 have not run yet. A6 is tested against the output of the prototype's own reader. The list below says how each item was done, where that differs from the plan:
 
 - **A1:** done as planned in `Sandbox.Localnet.Attach` and `Sandbox.Localnet.Provision`, apart from the limit on LocalNet's own writable layers, which is still open. Added: a requested run on LocalNet can give variables of the project's own the values of `localnet.env`. A1 has run on a test machine for one delivery, written in Rust. The Daml, TypeScript and JVM deliveries of its proof are still to run.
-- **A2:** the five templates are in. A requested run is not held to a cited line (`docs/extraneous.md`, entry 16).
+- **A2:** the five templates are in. A requested run with arguments is held to a cited line by its words only (`docs/extraneous.md`, entry 16).
 - **A3:** `Eval.Composition`. Whether LocalNet steps ran is read from the run folder, not asked of the grader.
 - **A4:** done. The gates are still not run under a cutoff, since they read the issue as it is now.
 - **A5:** done, for the run as a whole: the commit and result GitHub records for a linked Actions run.

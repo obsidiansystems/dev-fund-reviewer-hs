@@ -26,12 +26,13 @@ import Dfreview.State (withState)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , EvidenceArtifact (..)
+  , InvestigateArtifact (..)
   , Spend
   , StaticAnalysisArtifact (..)
   , noSpend
   )
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..))
-import Dfreview.Types.Claim (ClaimInput (..), Reason (..), Standing (..), Trust (..), VerifiedClaim (..))
+import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), EvidenceMap (..), ItemState (..))
 import Dfreview.Types.Gate (GateResult (..), Level (..))
 import Dfreview.Types.Milestone
@@ -205,6 +206,18 @@ runRecord =
 
 result :: SandboxResult
 result = SandboxResult{resultPlanSha256 = "plan", resultIssue = 12, resultRun = 3, resultRuns = [runRecord], resultNotes = []}
+
+-- | The first pass's artifact, with the line of the team's that run a1 follows.
+investigated :: ClaimInput -> InvestigateArtifact
+investigated step =
+  InvestigateArtifact
+    { investigateVerdicts = []
+    , investigateClaims = []
+    , investigateQueued = []
+    , investigateSteps = Map.fromList [("a1", step)]
+    , investigateAiSkipped = Nothing
+    , investigateSpend = memptySpend
+    }
 
 review :: IssueState -> [ItemVerdict] -> ReviewData
 review state verdicts =
@@ -416,6 +429,16 @@ spec = do
     it "names no command for a repository whose runs could not be planned" $
       notRunBody "its build files could not be read" runRecord{recordId = "repo-1a2b3c4d", recordCommand = ""}
         `shouldSatisfy` T.isInfixOf "Run repo-1a2b3c4d on `example/repo` at `0123456789ab`: not run: its build files could not be read."
+
+    it "names what a requested run's step cites: a file's line with its path as code, the report, a later comment by its day, or the proposal" $ do
+      let comment ident = ReportComment{reportId = ident, reportAuthor = "grantee-one", reportCreatedAt = at, reportEditedAt = Nothing, reportUrl = "", reportBody = "Run make demo."}
+          reported = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = [comment 0], contextLater = [comment 7]}}
+          followed step = renderComment (review Open verdicts){reviewChecks = reported, reviewInvestigate = Just (investigated step)} (rechecked verdicts)
+      followed (TextAtRef "example/repo" "docs/`run`\n.md" 12 12)
+        `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing `docs/'run' .md` line 12, with no network:"
+      followed (ReportText 0 3 3) `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing the delivery report, with no network:"
+      followed (ReportText 7 1 1) `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing the grantee's later comment of 2026-01-01, with no network:"
+      followed (SpecText ProposalText 2 2) `shouldSatisfy` T.isInfixOf "at `0123456789ab`, citing the proposal, with no network:"
 
     it "keeps the counts line, the disclaimer and the footer, and gives no overall label" $ do
       body `shouldSatisfy` T.isInfixOf "**Counts per verdict:**"

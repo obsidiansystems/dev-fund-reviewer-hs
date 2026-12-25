@@ -46,7 +46,7 @@ spec = do
       nextRunId [runOf "a1"] `shouldBe` "a2"
 
     it "appends the run to the queue" $
-      map queuedId (agentQueued (queueRun (runOf "a1") emptyState')) `shouldBe` ["a1"]
+      map queuedId (agentQueued (queueRun (runOf "a1") Nothing emptyState')) `shouldBe` ["a1"]
 
 emptyState' :: AgentState
 emptyState' = emptyState noSources noFacts True

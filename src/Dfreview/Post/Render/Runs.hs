@@ -1,8 +1,9 @@
 -- | The @### Runs@ section: one line per run of the test host's accepted
--- result, with its command, its commit, the network it had, how it ended
--- and where its log is.
+-- result, with its command, its commit, the line of the team's it follows,
+-- the network it had, how it ended and where its log is.
 module Dfreview.Post.Render.Runs (runsSection, runArtifact) where
 
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Fingerprint (lineId)
@@ -10,7 +11,10 @@ import Dfreview.Post.Escape (codeOf, oneLine, plain)
 import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Sandbox.Output.Counts (clean)
+import Dfreview.Types.Artifacts (InvestigateArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Check (Status (..), statusWords)
+import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..))
+import Dfreview.Types.Milestone (commentName, commentWithId)
 import Dfreview.Types.Run (RunInfo, runLink)
 import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..), SandboxResult (..), networkWords, runText)
 import Dfreview.Types.Writes (StartArtifact (..))
@@ -22,8 +26,9 @@ runsSection issue review = case maybe [] resultRuns (reviewResult review) of
   runs -> ["### Runs", ""] <> map (runLine issue review) runs <> [""]
 
 -- | One run's line: its id, its command and its commit when it has them,
--- the network it had, how it ended, its counts, and where its log is. A
--- run that never started says why in place of the network and the rest.
+-- the line its step cites, the network it had, how it ended, its counts,
+-- and where its log is. A run that never started says why in place of the
+-- network and the rest.
 runLine :: Int -> ReviewData -> RunRecord -> Text
 runLine issue review record =
   "- `"
@@ -33,6 +38,7 @@ runLine issue review record =
     <> (if T.null (recordCommand record) then "" else ", " <> codeOf (recordCommand record))
     <> " on "
     <> repoOf record
+    <> stepWords review record
     <> ended
   where
     ended = case recordLog record of
@@ -57,6 +63,19 @@ repoOf record
   where
     named = oneLine (recordRepo record)
     sha = recordSha record
+
+-- | The line of the team's that a run follows, after its commit, or nothing
+-- for a run that cites none: the bot's own, and one without arguments.
+stepWords :: ReviewData -> RunRecord -> Text
+stepWords review record = maybe "" (", citing " <>) (named =<< step)
+  where
+    step = Map.lookup (recordId record) . investigateSteps =<< reviewInvestigate review
+    context = checksContext (reviewChecks review)
+    named = \case
+      TextAtRef _ path line _ -> Just (codeOf (oneLine (T.pack path)) <> " line " <> T.pack (show line))
+      ReportText ident _ _ -> commentName context <$> commentWithId context ident
+      SpecText ProposalText _ _ -> Just "the proposal"
+      _ -> Nothing
 
 -- | Why a run did not pass, after how it ended, in the host's words, which
 -- can quote names the team chose. A build before the tests can fail a run

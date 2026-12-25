@@ -23,7 +23,7 @@ import Data.Time (UTCTime)
 import Dfreview.Evidence.Checklist (Checklist)
 import Dfreview.Json (emptyWhenMissing, recordOptions)
 import Dfreview.Types.Check (Check)
-import Dfreview.Types.Claim (VerifiedClaim)
+import Dfreview.Types.Claim (ClaimInput, VerifiedClaim)
 import Dfreview.Types.Evidence (Completeness, EvidenceMap)
 import Dfreview.Types.Gate (GateResult)
 import Dfreview.Types.Milestone (Context)
@@ -109,6 +109,10 @@ data InvestigateArtifact = InvestigateArtifact
   { investigateVerdicts :: [ItemVerdict]
   , investigateClaims :: [VerifiedClaim]
   , investigateQueued :: [QueuedRun]
+  , investigateSteps :: Map Text ClaimInput
+  -- ^ The line of the team's that each run follows, by the run's id. It
+  -- stays out of 'QueuedRun', so that the plan the test host signs its
+  -- result for is the same with it as without it.
   , investigateAiSkipped :: Maybe Text
   , investigateSpend :: Spend
   }

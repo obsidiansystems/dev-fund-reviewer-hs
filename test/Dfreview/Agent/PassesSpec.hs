@@ -9,7 +9,8 @@
 -- as not yet checked, and only the runs pass refuses a change that cites
 -- no run; no pass takes a Not met on a run that could show nothing; the
 -- evidence pass maps the milestone's criteria and nothing else, and ends
--- only once each that needs evidence has a status.
+-- only once each that needs evidence has a status; a run is queued with
+-- the line that its step cites.
 module Dfreview.Agent.PassesSpec (spec) where
 
 import Control.Monad (forM_)
@@ -19,6 +20,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Agent.Canned (noSources)
 import Dfreview.Agent.EvidencePass (evidenceTools, firstMessage)
 import Dfreview.Agent.Pass (Tool (..))
@@ -26,18 +28,20 @@ import Dfreview.Agent.Passes (finishAssessment, investigateFirst, investigateToo
 import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Agent.TestModel (answer, ask, budget, caps, said, scripted)
 import Dfreview.Agent.Tools.Common (accepted)
+import Dfreview.Agent.Tools.Decide (requestRunTool)
 import Dfreview.Agent.Tools.Verdicts (reviseVerdictTool, runsRefusal, setVerdictTool)
 import Dfreview.Agent.Wire (refusal)
 import Dfreview.Config (Root (..), ThirdParties (..))
 import Dfreview.Job.Checks (deliveryCheck)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId)
-import Dfreview.Types.Claim (ClaimInput (..), Standing (..), Trust (..), VerifiedClaim (..))
+import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
-import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), IssueState (..), SpecSource (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), IssueState (..), Proposal (..), ReportComment (..), SpecSource (..))
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), QueuedRun (..), RunRecord (..), RunTemplate (..))
+import Dfreview.Types.TestMilestone (openProposal)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
-import Dfreview.Verify.Sources (Facts (..))
+import Dfreview.Verify.Sources (Facts (..), Sources (..))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
@@ -236,6 +240,23 @@ spec = do
         `shouldReturn` [(False, refusal "no status yet for A1: call set_evidence for each, with status none where the report gives nothing")]
       finished ["D1", "A1"] `shouldReturn` [(True, accepted)]
 
+  describe "request_run" $ do
+    it "queues a run with the line that its step cites, of a file, the report, a later comment or the proposal" $
+      forM_ [("file", TextAtRef "Acme/Widget" "README.md" 1 1), ("report", ReportText 1 1 1), ("later", ReportText 2 1 1), ("proposal", SpecText ProposalText 1 1)] $ \(target, step) -> do
+        state <- request [("template", "make_target"), ("args", target), ("step", said step)]
+        map queuedArgs (agentQueued state) `shouldBe` [[target]]
+        agentSteps state `shouldBe` Map.fromList [("a1", step)]
+
+    it "queues a run without arguments, which is the toolchain's own command, with no line" $ do
+      state <- request [("template", "cargo_test")]
+      map queuedId (agentQueued state) `shouldBe` ["a1"]
+      agentSteps state `shouldBe` Map.empty
+
+    it "queues no run whose step is no claim, cites the issue's body, or cites a comment that is not one of the delivery's" $
+      forM_ ["", "make report", said (SpecText IssueBody 1 1), said (ReportText 3 1 1)] $ \step -> do
+        state <- request [("template", "make_target"), ("args", "report"), ("step", step)]
+        agentQueued state `shouldBe` []
+
 criteria :: [Criterion]
 criteria =
   [ Criterion{criterionId = "D1", criterionKind = Deliverable, criterionText = "The widget works.", criterionRaw = Nothing, criterionLine = 1}
@@ -330,6 +351,16 @@ callVerdictTool tool state verdict = fst <$> toolRun tool state (object ["verdic
 callEvidenceTool :: Text -> AgentState -> [(Key, Text)] -> IO [(Bool, Value)]
 callEvidenceTool name state fields =
   sequence [first agentFinished <$> toolRun tool state (object [key .= value | (key, value) <- fields]) | tool <- evidenceTools, toolName tool == name]
+
+-- | The state after the model asks for a run of acme/widget with these
+-- fields, in a review whose README, report, later comment and proposal name
+-- one make target each.
+request :: [(Key, Text)] -> IO AgentState
+request fields = fst <$> toolRun requestRunTool state (object [key .= value | (key, value) <- ("repo", "acme/widget") : fields])
+  where
+    state = emptyState noSources{sourceFile = \repo path -> pure (lookup (repo, path) [(("acme/widget", "README.md"), "make file")])} facts{factsContext = delivered} True
+    delivered = (factsContext facts){contextSpec = milestone{Milestone.specProposal = Just openProposal{proposalText = "make proposal"}}, contextDelivery = [comment 1 "make report"], contextLater = [comment 2 "make later"]}
+    comment ident body = ReportComment{reportId = ident, reportAuthor = "acme", reportCreatedAt = UTCTime (fromGregorian 2026 1 5) 0, reportEditedAt = Nothing, reportUrl = "https://example.org", reportBody = body}
 
 -- | A pass's state: the criteria and claims above, and these verdicts.
 stateWith :: Map.Map Text ItemVerdict -> AgentState
