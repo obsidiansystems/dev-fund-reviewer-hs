@@ -32,7 +32,7 @@ import Dfreview.Evidence.Checklist
 import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (milestoneKinds)
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
-import Dfreview.Evidence.Signals.Facts (allText, claimsOf, criteriaTexts, mappingsOf)
+import Dfreview.Evidence.Signals.Facts (allText, claimsOf, criteriaOf, criteriaTexts, mappingsOf)
 import Dfreview.Spec.Process (isProcess)
 import Dfreview.Text (isAre, upTo)
 import Dfreview.Types.Check (Check)
@@ -110,7 +110,7 @@ missingReport checklist =
 -- all it cites is gone, and its reason names the first link or path that
 -- is gone and counts the rest.
 criterionStates :: Facts -> [CriterionEvidence]
-criterionStates facts = map stateOf (specCriteria (contextSpec (factsContext facts)))
+criterionStates facts = map stateOf (criteriaOf facts)
   where
     mappings = mappingsOf facts
     claims = claimsOf facts
@@ -145,11 +145,14 @@ criterionStates facts = map stateOf (specCriteria (contextSpec (factsContext fac
 -- that, the first that finds it missing; failing that, code cannot tell.
 -- Only a missing or undecided item can block the review. A missing item
 -- that would block only for criteria whose evidence went to the committee
--- is Can't verify, and blocks nothing.
+-- is Can't verify, and blocks nothing. The item that asks the report to
+-- declare such evidence is never missing: with none declared, it does not
+-- apply.
 checkedItem :: Facts -> ChecklistItem -> CheckedItem
 checkedItem facts item
   | not applies = result NotApplicable Nothing False
   | (_ : _) <- [found | Yes found <- answers] = result Present Nothing False
+  | itemBlocks item == CondCantVerify = result NotApplicable Nothing False
   | why : _ <- [why | No why <- answers] = missing why
   | otherwise = result NotDecided Nothing blocks
   where
@@ -165,7 +168,7 @@ checkedItem facts item
     blockingStates =
       [ criterionEvidenceState evidence
       | itemBlocks item /= CondAlways
-      , criterion <- specCriteria (contextSpec context)
+      , criterion <- criteriaOf facts
       , condition (itemBlocks item) (alone criterion)
       , evidence <- factsCriteria facts
       , criterionEvidenceItem evidence == criterionId criterion

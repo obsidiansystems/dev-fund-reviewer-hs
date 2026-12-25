@@ -8,12 +8,15 @@ module Dfreview.Evidence.Signals.Facts
   , laterText
   , allText
   , allComments
+  , criteriaOf
   , criteriaTexts
+  , criteriaMarkdown
   , criteriaText
   , readmeText
   , issueText
   , checksOf
   , failureOf
+  , failureAmong
   , passedOf
   , kindsOfFacts
   , criteriaStates
@@ -22,6 +25,8 @@ module Dfreview.Evidence.Signals.Facts
   , claimsOf
   , citedTextOf
   , packageClaimPattern
+  , registryHosts
+  , registryPages
   , pullGroups
   , hits
   , stepsIn
@@ -38,6 +43,7 @@ module Dfreview.Evidence.Signals.Facts
   , picturePattern
   , ciRunPattern
   , pullPattern
+  , withoutMarks
   , firstOf
   , firstMaybe
   ) where
@@ -136,9 +142,18 @@ allComments facts = contextDelivery context <> contextLater context
   where
     context = factsContext facts
 
+-- | The milestone's criteria.
+criteriaOf :: Facts -> [Criterion]
+criteriaOf = specCriteria . contextSpec . factsContext
+
 -- | Each criterion's own words.
 criteriaTexts :: Facts -> [Text]
-criteriaTexts facts = map criterionText (specCriteria (contextSpec (factsContext facts)))
+criteriaTexts = map criterionText . criteriaOf
+
+-- | Each criterion's Markdown, where code keeps its backticks and a link
+-- its address.
+criteriaMarkdown :: Facts -> [Text]
+criteriaMarkdown = mapMaybe criterionRaw . criteriaOf
 
 -- | The criteria's own words, as one text.
 criteriaText :: Facts -> Text
@@ -155,7 +170,11 @@ checksOf facts rule = filter ((== rule) . checkRule) (factsChecks facts)
 -- | Why a rule failed, in the words of its first failed check. A check that
 -- passed may stand before it.
 failureOf :: Facts -> Text -> Maybe Text
-failureOf facts rule = checkDetail <$> find ((== Fail) . checkStatus) (checksOf facts rule)
+failureOf facts rule = failureAmong (checksOf facts rule)
+
+-- | The words of the first of these checks that failed, if one did.
+failureAmong :: [Check] -> Maybe Text
+failureAmong checks = checkDetail <$> find ((== Fail) . checkStatus) checks
 
 -- | Whether a rule has a check that passed.
 passedOf :: Facts -> Text -> Bool
@@ -180,7 +199,17 @@ issueText facts = issueRefBody (contextIssue (factsContext facts))
 
 -- | A package version the report claims, in backticks or a registry page.
 packageClaimPattern :: Regex
-packageClaimPattern = regex (packageAtVersion <> "|npmjs\\.com/package/|crates\\.io/crates/|pypi\\.org/project/")
+packageClaimPattern = regexI (packageAtVersion <> "|" <> registryPages)
+
+-- | The hosts of npm, crates.io, PyPI, NuGet and Maven Central.
+registryHosts :: Text
+registryHosts =
+  "npmjs\\.com|crates\\.io|pypi\\.org|nuget\\.org|central\\.sonatype\\.com"
+    <> "|repo1\\.maven\\.org|repo\\.maven\\.apache\\.org"
+
+-- | A package's page on one of these registries.
+registryPages :: Text
+registryPages = "(?:" <> registryHosts <> ")/(?:package|crates|project|packages|artifact|maven2)/"
 
 -- | The map's mappings, by the criterion they answer.
 mappingsOf :: Facts -> Map Text Mapping
@@ -233,18 +262,20 @@ commandPattern =
         <> "|\\bpython3?\\s+(?:-m\\s+pytest|[\\w/.-]+\\.py)\\b|\\bpytest\\b"
         <> "|\\b(?:mvn|\\./mvnw)\\s+(?:test|verify|package)\\b"
         <> "|\\b(?:gradle|\\./gradlew)\\s+(?:test|build|check)\\b"
+        <> "|\\b(?:dotnet|cabal)\\s+(?:build|test|run)\\b|\\bcmake\\s+--build\\b|\\bctest\\b"
     )
 
 -- | A make or sbt target, a tool that npx runs to build or test, forge
 -- test, a shell script, or docker compose starting the services. Docker
 -- compose counts only where a line of code starts with it, so that a line
 -- naming it many times is read once; "cd app && docker compose up" does
--- not count.
+-- not count. Nix counts where it builds, runs or checks a flake.
 codeCommandPattern :: Regex
 codeCommandPattern =
   regexI
     ( "\\bmake\\s+(?:test|build|check|run|e2e)\\b|\\bsbt\\s+(?:test|run|compile|assembly)\\b"
         <> "|\\bnpx\\s+[\\w@/.-]+\\s+(?:test|build|run|compile)\\b|\\bforge\\s+test\\b|\\./scripts?/[\\w.-]+\\.sh\\b|\\bbash\\s+[\\w/.-]+\\.sh\\b"
+        <> "|\\bnix(?:-build|\\s+(?:build|run|flake\\s+check))\\b"
         <> "|^[ \\t]*(?:\\$[ \\t]*)?docker[- ]compose\\b.*?\\bup\\b"
     )
 
@@ -320,6 +351,11 @@ ciRunPattern = regexI "github\\.com/[\\w.-]+/[\\w.-]+/actions/runs/\\d+"
 -- | A pull request into a repository, full.
 pullPattern :: Regex
 pullPattern = regexI "github\\.com/[\\w.-]+/[\\w.-]+/pull/\\d+"
+
+-- | The text without the marks of bold and of code, so that a number in
+-- them reads as one without: "Rust **1.88**" is Rust 1.88.
+withoutMarks :: Text -> Text
+withoutMarks = T.filter (\c -> c /= '*' && c /= '`')
 
 -- | The first of a list of texts, or @""@ when there is none: every
 -- caller that reads it has just found one.

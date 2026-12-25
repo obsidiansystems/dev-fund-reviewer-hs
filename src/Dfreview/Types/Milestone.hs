@@ -44,6 +44,10 @@ data Criterion = Criterion
   { criterionId :: Text
   , criterionKind :: CriterionKind
   , criterionText :: Text
+  , criterionRaw :: Maybe Text
+  -- ^ Its Markdown as written, where code keeps its backticks. For a
+  -- sentence cut from prose or a table's cell, the same as
+  -- 'criterionText'. 'Nothing' in a run folder that an older build wrote.
   , criterionLine :: Int
   -- ^ Its first line in the document it was read from.
   }

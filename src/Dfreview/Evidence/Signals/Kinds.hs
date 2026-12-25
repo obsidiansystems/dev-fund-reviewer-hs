@@ -17,7 +17,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern, sameRepo)
-import Dfreview.Evidence.Artifacts (isWeb, showsTestLog)
+import Dfreview.Evidence.Artifacts (isWeb, showsTestLog, updatePattern)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (docsWords, sharedNetworks)
 import Dfreview.Evidence.Signals.Conditions (condition)
@@ -33,7 +33,7 @@ import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 -- command stands in a part tied to the node.
 nodeSteps :: Facts -> Answer
 nodeSteps facts
-  | matches updateIdPattern text = Yes "update IDs for the steps that need a node"
+  | matches updatePattern text = Yes "update IDs for the steps that need a node"
   | matches ciRunPattern tied = Yes "a CI run for the steps that need a node"
   | showsTestLog tied = Yes "a log for the steps that need a node"
   | any (matches sharedNetworkPattern . fst) (deploymentLinks text) = Yes "the deployment on the network"
@@ -98,10 +98,6 @@ nodePlacePattern =
 sharedNetworkPattern :: Regex
 sharedNetworkPattern = regexI ("\\b" <> sharedNetworks <> "\\b")
 
--- | An update ID, or the fingerprint of a party ID.
-updateIdPattern :: Regex
-updateIdPattern = regex "(?<!::)\\b1220[0-9a-f]{64}\\b"
-
 -- | A network the steps can run on.
 nodeWordPattern :: Regex
 nodeWordPattern = regexI ("\\b(" <> nodeWords <> ")\\b")
@@ -159,7 +155,7 @@ deployedWordPattern = regexI "\\b(?:live|deployed|hosted|demo)\\b"
 -- | An address of the delivery's code, a registry, a Google document, or the
 -- Fund's and the network's own sites, as the Featured App board.
 notDeployedPattern :: Regex
-notDeployedPattern = addressOn (codeHosts <> "|npmjs\\.com|crates\\.io|pypi\\.org|docs\\.google\\.com|" <> networkSiteHosts)
+notDeployedPattern = addressOn (codeHosts <> "|" <> registryHosts <> "|docs\\.google\\.com|" <> networkSiteHosts)
 
 -- | An address of one machine or a private network, which no reviewer can
 -- open.

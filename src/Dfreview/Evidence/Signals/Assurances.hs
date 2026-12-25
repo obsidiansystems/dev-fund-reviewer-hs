@@ -19,12 +19,13 @@ import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Url (bareUrlPattern)
-import Dfreview.Evidence.Artifacts (isWeb, saysPrivate)
+import Dfreview.Checks.Usage (CountPatterns, countOf, sentencesCounting, splitSentences)
+import Dfreview.Evidence.Artifacts (isWeb, saysPrivate, updatePattern)
 import Dfreview.Evidence.Signals.Conditions (criteriaCountApps)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Markdown (Link (..), links)
+import Dfreview.Markdown (Link (..), links, plain)
 import Dfreview.Regex (Regex, allMatches, firstMatch, matches, regex, regexI, replaceAll)
-import Dfreview.Text (sentenceList)
+import Dfreview.Text (cut, plural, sentenceList)
 import Dfreview.Types.Milestone (Context (..))
 
 -- | One paragraph on security with a web link, which a reader can open. An
@@ -187,19 +188,38 @@ partyIdPattern = regex "\\b[A-Za-z0-9_.:-]{1,185}::1220[0-9a-f]{64}\\b"
 payoutPattern :: Regex
 payoutPattern = regexI "\\b(?:payments?|payouts?|paid|payable)\\b"
 
--- | Every amount of Canton Coin that the report states has a link on the
--- same line. The bot does not judge the numbers; this only asks whether a
--- reader can find where each one comes from.
+-- | Every sentence of the report that gives a usage number has a source
+-- on its line: a link, or an update or party ID. A link to a video, or to
+-- a file uploaded to GitHub or Google Drive ('videoPattern'), is none,
+-- since EC-17 asks for a source a reviewer can query. The bot does not
+-- judge the numbers; this only asks whether a reader can find where each
+-- one comes from.
 usageSources :: Facts -> Answer
 usageSources facts
   | null claims = CannotTell
-  | not (null unsourced) = No (T.pack (show (length unsourced)) <> " usage numbers have no source, for example: " <> T.take 120 (firstOf unsourced))
-  | otherwise = Yes "a link next to each usage number found"
+  | not (null unsourced) =
+      No ("No source is given for " <> plural (length unsourced) "sentence" <> " with a usage number, for example: " <> example)
+  | otherwise = Yes "a source next to each usage number found"
   where
-    text = allText facts
-    claims = map T.strip (allMatches ccAmountPattern text)
-    unsourced = [claim | claim <- claims, not (any (lineHasSource claim) (T.lines text))]
-    lineHasSource claim line = claim `T.isInfixOf` line && matches bareUrlPattern line
+    -- the sentences with a usage number, each with whether its line has a source
+    claims =
+      [ (claim, hasSource line)
+      | line <- T.lines (withoutMarks (allText facts))
+      , claim <- sentencesCounting usageNumbers line
+      ]
+    unsourced = [claim | (claim, False) <- claims]
+    hasSource line =
+      any (not . matches videoPattern) (allMatches bareUrlPattern line)
+        || any (`matches` line) [partyIdPattern, updatePattern]
+    -- without the colon of a sentence that leads into a list
+    example = cut 120 (T.dropWhileEnd (== ':') (plain (firstOf unsourced)))
+
+-- | A usage number, as EC-17 names what one counts: users or accounts,
+-- Canton parties or transactions, not teams, and no amount of Canton Coin,
+-- which is a payment. A singular describes another word, as in "3 user
+-- guides", unless the word count follows it, as in "User count: 20,000".
+usageNumbers :: CountPatterns
+usageNumbers = countOf "users|accounts|parties|transactions|(?:user|account|party|transaction)(?=\\s+count\\b)"
 
 -- | An amount in CC, or a part of a tiered payment named.
 partClaimed :: Facts -> Answer
@@ -231,11 +251,39 @@ partNamedPattern =
         <> "|\\bmonthly\\s+(?:payments?|tranches?|claims?)\\b|\\bpartial(?:ly)?\\b"
     )
 
--- | The report says evidence went to the committee only, or is private.
+-- | The report says some evidence went to the committee only, or sits
+-- where the public cannot read it: a sentence has the words of
+-- 'privateOnlyPattern', or its words for private evidence ('saysPrivate')
+-- say how something was given to the committee, the Foundation, the
+-- reviewers or the champion. An e-mail about a payout or a complaint, and
+-- tests an outside reviewer shared in private, declare no evidence.
 privateDeclared :: Facts -> Answer
 privateDeclared facts
-  | saysPrivate (allText facts) = Yes "a note on evidence given in private"
+  | any declares (splitSentences (allText facts)) = Yes "a note on evidence given in private"
   | otherwise = CannotTell
+  where
+    declares sentence =
+      matches privateOnlyPattern sentence
+        || (saysPrivate sentence && all (`matches` sentence) [givenPattern, toCommitteePattern])
+
+-- | The words that say evidence went to the committee only, is under an
+-- NDA or under confidentiality, is available on request or is in a private
+-- repository.
+privateOnlyPattern :: Regex
+privateOnlyPattern =
+  regexI
+    ( "\\bcommittee[- ]only\\b|\\bonly (?:to|with) the committee\\b|\\bunder (?:[\\w-]+ ){0,2}(?:NDA|confidentiality)\\b"
+        <> "|\\b(?:available|provided|shared) (?:up)?on request\\b|\\bprivate repo(?:s|sitory|sitories)?\\b"
+    )
+
+-- | A verb that says something was given or went to someone.
+givenPattern :: Regex
+givenPattern = regexI "\\b(?:went|sent|shared|supplied|provided|given|submitted|disclosed|forwarded|e-?mailed)\\b"
+
+-- | The committee, the Foundation, the reviewers or the champion, as the
+-- ones something is given to, with at most four words before the name.
+toCommitteePattern :: Regex
+toCommitteePattern = regexI "\\b(?:to|with)\\s+(?:[\\w'-]+\\s+){0,4}(?:committee|foundation|reviewers?|champion|T&O|tech (?:&|and) ops)\\b"
 
 -- | A release, pull request, CI run or advisory, linked where maintenance
 -- or a fix is named.
