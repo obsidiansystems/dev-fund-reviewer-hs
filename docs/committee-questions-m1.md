@@ -14,7 +14,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 5. **Human moves.** Default (`Board.decideStatus`): when a person moved the item after the bot's last write, the bot leaves it alone until the report changes again. If a person set Ready for evidence and the team then fixed the report, the bot may move the item to Ready for Milestone Review. Agreed?
 6. **Failed gates.** Default: a gate reports and never stops a review or holds the board. Should a failed gate hold the item at Ready for evidence instead?
 7. **Not met.** Default: a "Not met" verdict never changes the board. People decide. Agreed?
-8. **Items missing from the board.** Default: the bot says so and does not add them. Agreed?
+8. **Items missing from the board.** Default (`Write.Main.writeBoard`): the bot posts its review and does not add the item. The run then shows as failed in the Actions tab and says why. The issue says nothing of it. Agreed?
 
 ## Evidence and stops
 

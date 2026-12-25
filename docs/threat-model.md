@@ -244,7 +244,7 @@ From the outside in:
 
 ## Fails closed
 
-- The board writes nothing when a name does not resolve, a read fails or is incomplete, or the issue has more than one item on the board.
+- The board writes nothing when a name does not resolve, a read fails or is incomplete, or the issue has no item on the board or more than one. The `publish` job then fails, with the review posted.
 - A model without a price is never called.
 - A session does not open when the runtime is not gVisor's.
 - A session runs nothing unless Squid's cache log shows that it started with the check of TLS names.

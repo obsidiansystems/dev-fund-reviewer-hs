@@ -13,7 +13,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Artifact (Name (..), readArtifact, writeArtifact)
-import Dfreview.Board.TestAnswers (boardWith, fundBoardId, graphql, isStatusWrite, onBoard, person, projectData, statusChange)
+import Dfreview.Board.TestAnswers (boardWith, fundBoardId, graphql, isStatusWrite, onBoard, person, projectData, statusChange, statusWrites)
 import Dfreview.Config (commentMarker)
 import Dfreview.Environment (inActions, withVariable, withVariables)
 import Dfreview.GitHub (Comment (..), GitHub (..))
@@ -184,10 +184,23 @@ spec = do
         publishWrites record `shouldBe` [reviewEdited, ccFailed, rocket]
         record `shouldSatisfy` stoppedWith why
 
-    it "says in publish.json that the Status was not confirmed when it does not read back as set" $ do
-      (gh, _) <- answering (withBoard (boardWith [onBoard "In Progress"] []))
-      publishBoard <$> publishedStatus "board-token" gh reviewAlone
-        `shouldReturn` "The Status was not confirmed: the Status reads \"In Progress\" after the write."
+    it "writes everything else, and then stops with an error that says why, when it cannot set the Status" $ do
+      let unset =
+            [ (const (200, graphql (projectData Null)), 0, "the board was not written: project 5 of canton-foundation was not found")
+            , (boardWith [] [], 0, "the Status was not set: the issue has no item on the board, and the bot does not add items")
+            , (boardWith [onBoard "In Progress"] [], 1, "the Status was not confirmed: the Status reads \"In Progress\" after the write")
+            ]
+      forM_ unset $ \(board, sent, why) -> do
+        (gh, calls) <- answering (withBoard board afterRun6)
+        record <- publishedStatus "board-token" gh final
+        publishWrites record `shouldBe` [reviewEdited, ccPosted, rocket]
+        record `shouldSatisfy` stoppedWith why
+        length . statusWrites <$> calls `shouldReturn` sent
+
+    it "edits the review that an earlier attempt of the job wrote, posts no second cc comment and sets the Status" $ do
+      let afterAttempt = issueWith (commentsAfter 7 <> [comment 103 bot cc])
+      (gh, _) <- answeringAfter (\earlier -> withBoard (onFundBoard [] earlier) afterAttempt)
+      publishedStatus "board-token" gh final `shouldReturn` wrote [reviewEdited, rocket] statusSet
 
     it "leaves a person's move of the Status as it is until the delivery report changes after it" $ do
       let boardText reportChangedAt = do
@@ -195,12 +208,6 @@ spec = do
             publishBoard <$> publishedStatus "board-token" gh reviewAlone{finalReportChangedAt = reportChangedAt}
       boardText Nothing `shouldReturn` "The Status was left as it is: a person changed the Status after the bot last wrote, and the report has not changed since."
       boardText (Just time) `shouldReturn` statusSet
-
-    it "writes no Status when the board is not there, and says so in publish.json beside the review it wrote" $ do
-      (gh, calls) <- answering (withBoard (const (200, graphql (projectData Null))))
-      publishedStatus "board-token" gh reviewAlone
-        `shouldReturn` wrote [reviewEdited] "The board was not written: project 5 of canton-foundation was not found."
-      requests calls `shouldReturn` ["GET comments/102", "PATCH comments/102", "POST /graphql"]
 
   describe "writeAck" $
     it "adds +1 to a /wrong mark and confused to a /verify, and no reaction to another comment" $ do
@@ -433,16 +440,17 @@ issueWith stored call = case (callMethod call, T.stripPrefix issuesPath (callPat
 afterRun6 :: Answers
 afterRun6 = issueWith (commentsAfter 6)
 
--- | As 'afterRun6', with this function for the board's queries.
-withBoard :: Answers -> Answers
-withBoard boardAnswers call
+-- | The first of these answers for the board's queries, and the second for
+-- every other request.
+withBoard :: Answers -> Answers -> Answers
+withBoard boardAnswers otherAnswers call
   | callPath call == "/graphql" = boardAnswers call
-  | otherwise = afterRun6 call
+  | otherwise = otherAnswers call
 
 -- | Issue 7 on the Fund's board, with these changes of its Status: it reads
 -- "In Progress" until a request has set it to "Ready for Milestone Review".
 onFundBoard :: [Value] -> [Call] -> Answers
-onFundBoard changes earlier = withBoard (boardWith [onBoard current] changes)
+onFundBoard changes earlier = withBoard (boardWith [onBoard current] changes) afterRun6
   where
     current = if any isStatusWrite earlier then "Ready for Milestone Review" else "In Progress"
 
