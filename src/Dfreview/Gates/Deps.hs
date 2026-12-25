@@ -81,16 +81,16 @@ unknown why = checkOutcome GateUnknown [why] []
 gateLink :: Text -> Text -> GateLink
 gateLink url label = GateLink{gateLinkUrl = url, gateLinkLabel = label}
 
--- | The proposal PR: merged passes, open flags.
+-- | The proposal PR: merged passes, and one that is not, open or closed, flags.
 checkProposalPr :: Maybe Proposal -> CheckOutcome
-checkProposalPr Nothing = unknown "The issue names no proposal PR, so the bot could not check it."
+checkProposalPr Nothing = unknown "The proposal is not known, so the bot could not check that its PR is merged."
 checkProposalPr (Just proposal) =
   CheckOutcome
     { checkLevel = if isMerged then GatePass else GateFlag
     , checkSentences =
         [ if isMerged
             then "Proposal PR #" <> pr <> " was merged" <> mergedOn <> "."
-            else "Proposal PR #" <> pr <> " is open and not merged."
+            else "Proposal PR #" <> pr <> " is not merged."
         ]
     , checkLinks = [gateLink (pullAddress pr) "proposal PR"]
     }

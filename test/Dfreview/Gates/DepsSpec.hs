@@ -42,10 +42,14 @@ spec = do
   describe "checkProposalPr" $ do
     it "passes when the proposal PR is merged" $ do
       checkLevel (checkProposalPr (Just mergedProposal)) `shouldBe` GatePass
-    it "flags when the proposal PR is open" $ do
-      checkLevel (checkProposalPr (Just openProposal)) `shouldBe` GateFlag
-    it "is unknown when the issue names no proposal PR" $ do
-      checkLevel (checkProposalPr Nothing) `shouldBe` GateUnknown
+    it "flags a proposal PR that is not merged, and does not say whether it is open" $ do
+      let outcome = checkProposalPr (Just openProposal)
+      checkLevel outcome `shouldBe` GateFlag
+      checkSentences outcome `shouldBe` ["Proposal PR #12 is not merged."]
+    it "is unknown when the proposal is not known, and does not say that the issue names none" $ do
+      let outcome = checkProposalPr Nothing
+      checkLevel outcome `shouldBe` GateUnknown
+      checkSentences outcome `shouldBe` ["The proposal is not known, so the bot could not check that its PR is merged."]
 
   describe "checkOpenAmendments" $ do
     it "flags an open PR that changes the proposal's file" $ do
