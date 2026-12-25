@@ -1,6 +1,6 @@
 -- | The recorded logs of real test runs, each with the counts that its
 -- summary lines state, and the lines that say a test skipped its work or
--- that a Gradle test failed.
+-- that a Gradle test failed, or that start a cargo test's output.
 --
 -- @test\/fixtures\/output\/cases.json@ holds one object for each log: its
 -- name, the log, and the counts, or @null@ when the log states no summary
@@ -12,6 +12,7 @@ import Data.Aeson (FromJSON (..), eitherDecodeFileStrict', withObject, (.!=), (.
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Sandbox.Output.Counts (saysSkipped, testCounts)
+import Dfreview.Sandbox.Output.Counts.Cargo (outputTest)
 import Dfreview.Sandbox.Output.Counts.Jvm (failedGradleTest)
 import Dfreview.Types.Check (TestCounts (..))
 import Test.Hspec
@@ -74,6 +75,10 @@ spec = do
       saysSkipped "skip_serializing" `shouldBe` False
     it "reads a test's logged line without the place that go test put before it" $
       saysSkipped "main_test.go:12: skipping: no ledger is reachable" `shouldBe` True
+  describe "outputTest" $
+    it "names the test in the line that starts its output, also a test in the docs, whose name holds blanks, and none in the line that starts what it wrote to stderr or in the line of its result" $
+      map outputTest ["---- tests::submits stdout ----", "---- src/lib.rs - pay (line 12) stdout ----", "---- tests::submits stderr ----", "test tests::submits ... FAILED"]
+        `shouldBe` [Just "tests::submits", Just "src/lib.rs - pay (line 12)", Nothing, Nothing]
   describe "failedGradleTest" $
     it "names the test in the line of a failed one, and none in that of a test that passed or in what a test printed" $
       map failedGradleTest ["LedgerTest > submits() FAILED", "LedgerTest > adds() PASSED", "    ledger > submit FAILED"]
