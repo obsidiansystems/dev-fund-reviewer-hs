@@ -253,17 +253,14 @@ workspaceSearch ws repo words' = case workspaceFiles ws repo of
       | length hits >= searchCap = pure hits
       | otherwise = take searchCap . (hits <>) <$> hitsIn relative
     wanted = T.toLower (shownChars words')
-    holds part = wanted `T.isInfixOf` T.toLower part
     hitsIn relative = do
       text <- workspaceRead ws repo relative
       pure $ case text of
         Nothing -> []
         Just content ->
-          -- the whole text first, since 'shownFile' parses a Markdown file, so words split by an HTML comment are not found
           [ Hit relative n line
-          | holds (shownChars content)
-          , (n, line) <- zip [1 :: Int ..] (linesOf (shownFile (T.pack relative) content))
-          , holds line
+          | (n, line) <- zip [1 :: Int ..] (linesOf (shownFile (T.pack relative) content))
+          , wanted `T.isInfixOf` T.toLower line
           ]
 
 -- | Repositories that could not be read, each with why.

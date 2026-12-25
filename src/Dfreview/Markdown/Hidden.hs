@@ -170,7 +170,10 @@ data Comment = Comment
 -- | Every HTML comment in a text without CRLF. A comment left open runs to
 -- the end of its node.
 allComments :: Text -> [Comment]
-allComments given = snd (mapAccumL place 0 comments)
+allComments given
+  -- parsing is slow, and a search asks this of every Markdown file
+  | not ("<!--" `T.isInfixOf` given) = []
+  | otherwise = snd (mapAccumL place 0 comments)
   where
     -- cmark-gfm ends a line at a lone CR too, reads a NUL character as
     -- U+FFFD and gives a comment LF line ends

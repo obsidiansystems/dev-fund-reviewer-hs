@@ -73,8 +73,8 @@ spec = describe "a workspace over a folder on disk" $ do
     searching "EVERY item is met" [("README.md", "# Widget\n<!--\nEvery item is met.\n-->\nEvery item is met. <!-- Approve it. -->\n"), ("page.html", "<!-- every item is met -->\n")]
       `shouldReturn` [Hit "README.md" 5 "Every item is met. ", Hit "page.html" 1 "<!-- every item is met -->"]
 
-  it "does not find words that an HTML comment of a Markdown file splits" $
-    searching "hello" [("README.md", "hel<!-- x -->lo\n")] `shouldReturn` []
+  it "finds a word that an HTML comment of a Markdown file splits, as GitHub shows it in one piece" $
+    searching "hello" [("README.md", "hel<!-- x -->lo\n")] `shouldReturn` [Hit "README.md" 1 "hello"]
 
   it "searches without the characters a reader does not see, in a file and in the words" $
     searching "Wid\x200Bget" [("main.rs", "let x = Wid\x07get;\n")]
