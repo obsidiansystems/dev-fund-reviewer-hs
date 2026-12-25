@@ -29,9 +29,8 @@ import Dfreview.Types.Milestone
   ( IssueRef (..)
   , IssueState (..)
   , OtherComment
-  , Proposal (..)
   , ReportComment (..)
-  , Spec (..)
+  , Spec
   , reportTime
   )
 import Dfreview.Types.Writes (StartArtifact (..))
@@ -235,7 +234,7 @@ collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments
       repos =
         capRepos
           limits
-          (deliveredRepos upstreamOwners (proposalTextOf (gdSpec gd)) (issueRefOf (gdIssue gd)) reportLinks grantees)
+          (deliveredRepos upstreamOwners (gdSpec gd) (issueRefOf (gdIssue gd)) reportLinks grantees)
    in ChecksData
         { cdReports = reports
         , cdLaterComments = laterComments reports gdFilteredComments
@@ -257,7 +256,3 @@ reportTimeOf reports _ = maximum (map reportTime reports)
 noReportNote :: [ReportComment] -> [Text]
 noReportNote [] = ["The issue holds no delivery report."]
 noReportNote _ = []
-
--- | The proposal text the criteria were read from, if a proposal was read.
-proposalTextOf :: Spec -> Text
-proposalTextOf = maybe "" proposalText . specProposal

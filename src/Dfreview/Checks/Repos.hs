@@ -2,7 +2,7 @@
 -- code, the ones that something ties to the grant ('deliveredRepos'),
 -- except the Fund's own repository and, in most cases, repositories of the
 -- ecosystem's own organizations. Everything here is pure: the caller passes
--- the texts and the links.
+-- the proposal, the issue and the links.
 module Dfreview.Checks.Repos
   ( -- * Repositories a text links
     reposOf
@@ -28,12 +28,13 @@ import Dfreview.Checks.Url (afterHost, linksInto, pathParts, repoOf, sameRepo)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..), readReposPerReport)
 import Dfreview.Markdown (codeSpans, linkUrl, links)
+import Dfreview.People.Org (sameOrg)
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.Spec.Reference (sameTitle)
-import Dfreview.Types.Milestone (IssueRef (..))
+import Dfreview.Types.Milestone (IssueRef (..), Proposal (..), Spec (..))
 
 -- | The organizations the ecosystem itself delivers through. A repository
--- of one is upstream code, not the grantee's delivery.
+-- of one is upstream code, in most reports not the grantee's delivery.
 upstreamOwners :: [Text]
 upstreamOwners = ["digital-asset", "canton-network", "canton-foundation", "hyperledger-labs", "daml"]
 
@@ -146,7 +147,10 @@ namedIn title repo = T.any (\c -> c == '-' || c == '_') name && sameTitle (Just 
 --  * The Fund's own repository is never the delivery.
 --  * A repository of an upstream organization is the delivery only when
 --    the proposal or the issue body also names it, its owner is a grantee,
---    or it is the only repository the report links.
+--    or it is the only repository the report links. When the grant is an
+--    upstream organization's own, one whose files the report links or that
+--    it pins to a version is the delivery too, unless the report also links
+--    a repository outside those organizations.
 --  * Any other repository is the delivery only when its owner is a grantee
 --    or owns a repository the proposal links or names in a code span,
 --    when the report pins it to a version ('pinsVersion'), or when it is
@@ -159,8 +163,8 @@ namedIn title repo = T.any (\c -> c == '-' || c == '_') name && sameTitle (Just 
 -- The caller caps the list with 'capRepos'; this returns all of them.
 deliveredRepos
   :: Upstreams
-  -> Text
-  -- ^ The proposal text (the repositories it names say whose code the grant delivers).
+  -> Spec
+  -- ^ The proposal (its organization and the repositories it names say whose code the grant delivers).
   -> IssueRef
   -- ^ The issue (its title names the grant, and a grantee who opens it writes its body).
   -> [Text]
@@ -168,20 +172,27 @@ deliveredRepos
   -> [Text]
   -- ^ The logins of the grantee set.
   -> [Text]
-deliveredRepos upstreams proposal issue reportLinks grantees = filter isDelivered linked
+deliveredRepos upstreams spec issue reportLinks grantees = filter isDelivered linked
   where
     linked = codeRepos reportLinks
     outsideUpstream = filter (not . isUpstream upstreams) linked
+    proposal = maybe "" proposalText (specProposal spec)
     owners = grantees <> proposalOwners proposal
+    upstreamGrant = maybe False (\org -> any (sameOrg org) upstreams) (specOrganization spec)
     isDelivered repo
       | isUpstream upstreams repo =
-          inProposal proposal (issueRefBody issue) repo || ownerIn grantees repo || linked == [repo]
+          inProposal proposal (issueRefBody issue) repo
+            || ownerIn grantees repo
+            || linked == [repo]
+            || (upstreamGrant && null outsideUpstream && (filesLinked || pinned))
       | otherwise =
           ownerIn owners repo
-            || any pinsVersion intoRepo
-            || (outsideUpstream == [repo] && (any linksFile intoRepo || namedIn (issueRefTitle issue) repo))
+            || pinned
+            || (outsideUpstream == [repo] && (filesLinked || namedIn (issueRefTitle issue) repo))
       where
         intoRepo = linksInto repo reportLinks
+        filesLinked = any linksFile intoRepo
+        pinned = any pinsVersion intoRepo
 
 -- | The repositories a review reads, at most the limit; the rest are not
 -- checked. The first linked are kept, so the report's order decides.
