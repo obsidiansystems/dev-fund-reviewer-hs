@@ -148,6 +148,7 @@ library
     Dfreview.Host.Admin.EnvFile
     Dfreview.Host.Admin.Images
     Dfreview.Host.Admin.Iptables
+    Dfreview.Host.Admin.LocalnetOpen
     Dfreview.Host.Admin.LocalnetPull
     Dfreview.Host.Admin.Reap
     Dfreview.Host.Admin.Setup

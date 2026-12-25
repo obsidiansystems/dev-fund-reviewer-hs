@@ -130,7 +130,7 @@ All modules are under `src/Dfreview/`.
 | `Verify/` | Confirms the model's claims and applies the rules that a verdict must satisfy. | `Verify.Claims.verifyClaim`, `Verify.Verdicts.checkVerdict` |
 | `Sandbox/` | Plans builds and tests, and runs them in Docker containers under gVisor. `Sandbox.Names` holds the names, labels and addresses that the session and the host commands share. | `Sandbox.Plan.planAll`, `Sandbox.Session.runSession` |
 | `Host/` | The service that runs on the test host. | `Host.Server` |
-| `Host/Admin/` | The commands that set up, check and clean the test host: the firewall, the slice, the images, the reaper, the LocalNet pins. Pure functions decide; a thin layer runs `docker`, `iptables` and `systemctl`, never through a shell. | `Host.Admin.Setup.setup`, `Host.Admin.Check.checkHost` |
+| `Host/Admin/` | The commands that set up, check and clean the test host: the firewall, the slice, the images, the reaper, the LocalNet pins. Another starts a LocalNet like a review's for a person to enter. Pure functions decide; a thin layer runs `docker`, `iptables` and `systemctl`, never through a shell. | `Host.Admin.Setup.setup`, `Host.Admin.Check.checkHost` |
 | `Post/` | Re-checks every cited source, writes the comment, and applies the posting policy. | `Job.Verify.verifyJob` |
 | `Write/`, `Board` (in `writer/`) | The writer, and the code that sets the Status on the project board. | `Write.Main` |
 | `Marks` | Counts the `/wrong` marks that reviewers leave on a report. | `Marks.summarize` |

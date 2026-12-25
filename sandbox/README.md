@@ -25,7 +25,7 @@ Every container is in the systemd slice `dfreview.slice`, whose limits cap what 
 
 ## The commands
 
-The same program that runs the service also sets up, checks and cleans the host. These commands replace the shell scripts of the prototype, so that the code that runs as root is typed, tested and reviewed like the rest of the bot.
+The same program that runs the service also sets up, checks and cleans the host, and starts a LocalNet like a review's for a person to enter. These commands replace the shell scripts of the prototype, so that the code that runs as root is typed, tested and reviewed like the rest of the bot.
 
 | Command | What it does |
 |---|---|
@@ -37,6 +37,7 @@ The same program that runs the service also sets up, checks and cleans the host.
 | `dfreview-host cleanup sessions\|all` | Removes every session's resources now; `all` also removes the units, the egress network and the images. |
 | `dfreview-host localnet pull <version>` | Downloads a pinned LocalNet version and checks it against its pins. |
 | `dfreview-host localnet pin <version> --checkout <dir>` | For maintainers: writes the pins of a new version into a checkout, for review. |
+| `dfreview-host localnet open <version> [--minutes <n>]` | Starts a pulled version as a review does, for a person to enter, and prints how to enter it. It goes after `<n>` minutes, 60 by default, or on Ctrl-C. |
 | `dfreview-host keygen <file>` | Makes a signing key, or reads an existing one, and prints its public entry. |
 
 Every command except `check` and `keygen` must be run as root. None of them restarts Docker. A change to Docker's settings is backed up, validated, and applied with a reload; afterwards the command checks that Docker is the same process and that no other container on the host was restarted.
@@ -94,5 +95,7 @@ Before any run on it, two containers of the run image run on the run network und
 A run on LocalNet then gets a read-only folder at `/dfr/localnet` with `localnet.env` (the endpoints, the party ids and the tokens) and `forwarders.sh`. Its command starts the forwarders and exports the variables first. gVisor keeps loopback inside each sandbox, so `localhost:3901` reaches LocalNet only because a forwarder in the run's own container listens there.
 
 LocalNet has no identity provider. `forwarders.sh` also answers on port 3980 as a token endpoint: a client that fetches its token with client credentials gets the token of LocalNet's admin user, whatever id and secret it sends. `localnet.env` names the address, an id, a secret and the audience (`LOCALNET_TOKEN_URL` and the variables beside it), so that a requested run can give them to the names the project's tests read. A step that needs a login in a browser, or a token signed by a key the project checks itself, still lacks what it needs.
+
+No port of a review's LocalNet is open outside its session, and the session is deleted at its end. To look at one, start the same on a host that is set up, with `dfreview-host localnet open 0.9.4`. It prints the command that enters the container where a run's commands run, with the same tools, addresses, parties and tokens. It goes after an hour, or on Ctrl-C. Until then its CPU time counts towards the limit of a review that the host runs.
 
 Sessions with LocalNet 0.9.3 have run on a test machine as this section describes. The pure parts have unit tests: the pins, the reading of what `probe.sh` and `provision.sh` print, and every Docker command line. The LocalNet commands of `dfreview-host` still need a first run on a test machine. See `TODO.md` in the repository root.

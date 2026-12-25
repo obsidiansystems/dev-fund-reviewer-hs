@@ -34,7 +34,7 @@ Alternatively, `nix build` builds all three programs and runs the tests. The pro
 |---|---|
 | `dfreview` | Runs every job of a review except the ones that write to GitHub. It can also run a whole review on one machine, and it contains the evaluation tools. It never holds a write credential. |
 | `dfreview-write` | The writer. This is the only program that runs with the GitHub App's token. It posts what the other jobs prepared, after checking it again. |
-| `dfreview-host` | The service that runs on the test host. It accepts a plan authenticated by a GitHub OIDC token, runs the builds and tests, and signs the result. The same program has the commands that set up, check and clean the host (`dfreview-host --help`). |
+| `dfreview-host` | The service that runs on the test host. It accepts a plan authenticated by a GitHub OIDC token, runs the builds and tests, and signs the result. The same program has the commands that set up, check and clean the host, and one that starts a LocalNet for a person to enter (`dfreview-host --help`). |
 
 ## Running a review on one machine
 

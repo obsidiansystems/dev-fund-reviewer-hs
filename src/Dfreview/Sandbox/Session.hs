@@ -1,4 +1,5 @@
--- | One session of the test environment. A session serves one review. It
+-- | One session of the test environment. A session serves one review, or a
+-- person who looks at a LocalNet ("Dfreview.Host.Admin.LocalnetOpen"). It
 -- opens a disk of a fixed size, an internal network and a proxy, runs every
 -- planned run in two containers each ("Dfreview.Sandbox.Session.Run"),
 -- and removes all of it again. When a run needs a node, the session also

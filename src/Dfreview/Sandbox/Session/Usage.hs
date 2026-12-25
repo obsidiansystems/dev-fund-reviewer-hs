@@ -26,10 +26,12 @@ cpuUsage :: Text -> Maybe Integer
 cpuUsage text = listToMaybe (mapMaybe (T.stripPrefix "usage_usec ") (T.lines text)) >>= readMaybe . T.unpack
 
 -- | 'cpuUsage' of the slice that every container of a session runs in: its
--- runs', its proxy's and its LocalNet's. The host runs one session at a
--- time, so what this grows by while a session is open is that session's.
--- 'Nothing' when the host does not show it. It is read with @cat@, as one of
--- the session's 'Commands', so that the specs can answer for the kernel.
+-- runs', its proxy's and its LocalNet's. The host runs one review at a
+-- time, so what this grows by while its session is open is that session's,
+-- and that of a LocalNet that @dfreview-host localnet open@ holds up
+-- meanwhile. 'Nothing' when the host does not show it. It is read with
+-- @cat@, as one of the session's 'Commands', so that the specs can answer
+-- for the kernel.
 sliceCpu :: Commands -> IO (Maybe Integer)
 sliceCpu commands = (>>= cpuUsage) <$> commandsOutput commands (cmd "cat" ["/sys/fs/cgroup/" <> T.unpack sliceName <> "/cpu.stat"])
 
