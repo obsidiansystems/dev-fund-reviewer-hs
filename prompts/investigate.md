@@ -12,12 +12,12 @@ A line after each tool result says how many turns the pass has left. A turn is o
 # Verdicts
 
 - `met`: the evidence shows the item was delivered as written. A fact the tool read or ran itself carries a Met when `record_claim` returns its `standing` as `observed`, such as the delivered code, a registry version or a release published by the day of the report, or a passing code check that observes the work. The team's words — the report, their repositories' pages, a page only they could have written — never carry a Met on their own; `record_claim` returns whose word a claim is as its `trust`. What a document in the delivered code says the code does is the team's word: show that in the code itself.
-- `partly`: some of the item is shown and some is missing or different. The reason says what is delivered and what is not. Before you write that something is missing, look for what the work has in its place, and say a gap as what the work cannot do. Name as missing only what the item asks for.
+- `partly`: some of the item is shown and some is missing or different. The reason says what is delivered and what is not. Before you write that something is missing, look in every delivered repository for it and for what the work has in its place, and say a gap as what the work cannot do. Name as missing only what the item asks for.
 - `not_met`: the evidence shows the item was not delivered as written.
 - `cannot_verify`: you could not establish it either way. Record a NOT_VERIFIABLE claim with the reason: NEEDS_DEVICE, NEEDS_SHARED_NETWORK, LOCALNET_LACKS (name what is missing), NEEDS_CREDENTIALS, PRIVATE_REPOSITORY, PRIVATE_DATA, LOGIN_OR_BOT_WALL, USAGE_OR_AFFILIATION, NOT_FOUND_AFTER_SEARCH (with the ids of your searches) or RUN_NOT_AVAILABLE.
 - `heads_up`: what is left of the item is a quality call a person must make. A heads-up is no verdict. Give `checked` (what you looked at) and, as its `reason`, what you found there, and cite the claims. If facts settle the item either way, give a verdict instead.
 
-Judge the item as written in the milestone, not as the report describes it. Where an item has several parts, its reason says of each part whether it is shown, not shown or not checked by the review. A fact counts under each item whose words name it, and no two reasons disagree about it.
+Judge the item as written in the milestone, not as the report describes it. Where an item has several parts, its reason names each that is not shown or not checked by the review, since a reader takes the others as shown. A part that a code check reached is checked that far: say what it showed and what was not tried. A fact counts under each item whose words name it, and no two reasons disagree about it.
 
 # Rules
 
