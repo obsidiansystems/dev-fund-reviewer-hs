@@ -14,6 +14,7 @@ import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (cut)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingDetail, findingId, foldedDetail)
+import Dfreview.Types.Milestone (contextTargets)
 
 -- | The severity of a finding, as the section names it.
 severityWord :: Severity -> Text
@@ -23,22 +24,20 @@ severityWord = \case
   Minor -> "Minor"
   Info -> "Note"
 
--- | The section, as lines. With no report read and no failed check it says
--- that the delivery was not checked, as a count of 0 would read as a clean
--- result.
+-- | The section, as lines. With no failed check it says what was not checked
+-- ('notChecked'), as a count of 0 would read as a clean result.
 findingsSection :: ReviewData -> [Text]
-findingsSection review = heading <> [""] <> failedLines <> folds
+findingsSection review = ["### " <> title, ""] <> failedLines <> folds
   where
     checks = checksChecks (reviewChecks review)
     failed = [c | c <- checks, checkStatus c == Fail]
     unverified = [c | c <- checks, checkStatus c == Unverified]
     passed = [c | c <- checks, checkStatus c == Pass]
-    unchecked = null failed && not (reportRead review)
-    heading = ["### " <> (if unchecked then findingsTitle else counted findingsTitle failed)]
-    failedLines
-      | unchecked = ["The delivery was not checked, because no delivery report was read.", ""]
-      | null failed = [if null unverified then "No failed checks." else "No findings.", ""]
-      | otherwise = concatMap group [Blocker, Major, Minor, Info]
+    counts = counted findingsTitle failed
+    (title, failedLines) = case (failed, notChecked review) of
+      ([], Just why) -> (findingsTitle, [why, ""])
+      ([], Nothing) -> (counts, [if null unverified then "No failed checks." else "No findings.", ""])
+      _ -> (counts, concatMap group [Blocker, Major, Minor, Info])
     group severity = case [c | c <- failed, checkSeverity c == severity] of
       [] -> []
       group' -> ["**" <> severityWord severity <> "**", ""] <> map line group' <> [""]
@@ -47,6 +46,17 @@ findingsSection review = heading <> [""] <> failedLines <> folds
     fold [] = []
     fold cs@(c : _) = folded (counted (checkGroup c) cs) (map line cs)
     line check = "- `" <> findingId check <> "` " <> checkWords check
+
+-- | What the code checks did not look at, and why: the delivery when no report
+-- was read, and what a repository holds when none was read.
+notChecked :: ReviewData -> Maybe Text
+notChecked review
+  | not (reportRead review) = Just "The delivery was not checked, because no delivery report was read."
+  | null (contextTargets (checksContext (reviewChecks review))) =
+      Just $
+        "The files, license, CI and settings were not checked, because no delivered repository was read."
+          <> " They are checked when the report links the delivered repository and the bot can read it."
+  | otherwise = Nothing
 
 -- | The section's title, before its count of findings.
 findingsTitle :: Text

@@ -9,6 +9,7 @@
 module Dfreview.Post.Input
   ( ReviewData (..)
   , reportRead
+  , assessmentOf
   , outcomeOf
   , wasRefunded
   ) where
@@ -26,6 +27,7 @@ import Dfreview.Types.Evidence (Completeness (..))
 import Dfreview.Types.Milestone (contextDelivery)
 import Dfreview.Types.Run (Mode (..))
 import Dfreview.Types.Sandbox (SandboxResult)
+import Dfreview.Types.Verdict (Assessment)
 import Dfreview.Types.Writes (BoardOutcome (..), StartArtifact (..))
 
 -- | Everything the comment is made from. The accepted result is the test
@@ -56,6 +58,10 @@ data ReviewData = ReviewData
 -- at the delivery, and the comment says so.
 reportRead :: ReviewData -> Bool
 reportRead = not . null . contextDelivery . checksContext . reviewChecks
+
+-- | The assessment the model passes made, when one was made.
+assessmentOf :: ReviewData -> Maybe Assessment
+assessmentOf review = reviewAssess review >>= assessAssessment
 
 -- | The board outcome of a run: a measurement moves nothing, a review the
 -- evidence check stopped for wants the evidence-incomplete column, and a

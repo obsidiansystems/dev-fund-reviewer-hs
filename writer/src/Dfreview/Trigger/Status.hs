@@ -8,6 +8,7 @@ module Dfreview.Trigger.Status
   ( statusLine
   , unlinkedLine
   , reviewerOrChampion
+  , whoCanVerify
   , statusLineOf
   , reviewRunning
   , withStatusLine
@@ -48,19 +49,26 @@ statusLine run =
 -- | The status line for a delivery report by an account not linked to the
 -- grant, with who can link it when a @/verify@ that names the account
 -- would. The login and the command are code, so that nobody is tagged.
-unlinkedLine :: Text -> Bool -> Text
-unlinkedLine login linkable = T.unwords (found : advice)
+unlinkedLine :: Text -> Maybe Text -> Text
+unlinkedLine login linker = T.unwords (found : advice)
   where
     found = "A delivery report by " <> code login <> " was found. This account is not linked to the grant."
     advice =
-      [ "A " <> reviewerOrChampion <> " can link it and start the review with " <> code ("/verify @" <> login) <> "."
-      | linkable
+      [ "A " <> who <> " can link it and start the review with " <> code ("/verify @" <> login) <> "."
+      | Just who <- [linker]
       ]
 
--- | Who besides the grantee can use @/verify@, as the bot's texts and its
--- refusals name them, without the article.
+-- | Who besides the grantee can use @/verify@, without the article, in a
+-- text that does not go by the milestone's champions: a refusal, or the
+-- status line that the writer posts.
 reviewerOrChampion :: Text
 reviewerOrChampion = "listed reviewer or the milestone's champion"
+
+-- | The same on a milestone with these champions. With none known it names
+-- a listed reviewer alone, as the bot starts nothing for an account that it
+-- does not know as the champion.
+whoCanVerify :: [Text] -> Text
+whoCanVerify champions = if null champions then "listed reviewer" else reviewerOrChampion
 
 -- | The status line the bot comment shows, or empty when the body has none
 -- where one stands.

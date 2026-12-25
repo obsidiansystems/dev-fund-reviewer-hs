@@ -867,6 +867,7 @@ proposal =
     , proposalSection = Nothing
     , proposalParts = []
     , proposalOutside = Nothing
+    , proposalGrant = []
     }
 
 filesCheck :: Check

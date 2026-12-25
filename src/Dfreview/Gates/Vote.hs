@@ -103,7 +103,7 @@ conditionHolds settings facts view name = case name of
             Just $
               "The vote was opened on "
                 <> day (voteRoundOpenedAt votingRound)
-                <> ", before the latest delivery report of "
+                <> ", before the delivery report's last change on "
                 <> day reportAt
                 <> "."
       _ -> Nothing

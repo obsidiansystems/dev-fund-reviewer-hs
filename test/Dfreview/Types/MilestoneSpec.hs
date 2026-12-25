@@ -2,12 +2,14 @@
 -- from @checks.json@, and how the review finds a comment in it and names it.
 module Dfreview.Types.MilestoneSpec (spec) where
 
-import Data.Aeson (Value (..), eitherDecode, encode, toJSON)
+import Data.Aeson (Key, ToJSON (..), Value (..), eitherDecode, encode)
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString.Lazy (ByteString)
 import Data.Text (Text)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), OtherComment (..), ReportComment (..), SpecSource (..), commentName, commentWithId)
 import Dfreview.Types.Milestone qualified as M
+import Dfreview.Types.TestMilestone (openProposal)
 import Test.Hspec
 
 spec :: Spec
@@ -16,9 +18,10 @@ spec = describe "Dfreview.Types.Milestone" $ do
     eitherDecode (encode aContext) `shouldBe` Right aContext
 
   it "reads a context an older build wrote, with no others, as one with none" $
-    case toJSON aContext of
-      Object written -> eitherDecode (encode (Object (KeyMap.delete "others" written))) `shouldBe` Right aContext{contextOthers = []}
-      _ -> expectationFailure "a context is not written as an object"
+    eitherDecode (withoutField "others" aContext) `shouldBe` Right aContext{contextOthers = []}
+
+  it "reads a proposal an older build wrote, with no grant, as one with none" $
+    eitherDecode (withoutField "grant" openProposal) `shouldBe` Right openProposal
 
   it "reads a criterion an older build wrote, with no raw, as one with none" $
     eitherDecode "{\"id\": \"A1\", \"kind\": \"acceptance\", \"line\": 1, \"text\": \"The tool runs.\"}"
@@ -35,6 +38,12 @@ spec = describe "Dfreview.Types.Milestone" $ do
       names aContext `shouldBe` ["the delivery report", "the grantee's later comment of 1970-01-01"]
       names aContext{contextDelivery = [aComment 1 "The SDK is delivered.", aComment 3 "The guide is delivered."]}
         `shouldBe` ["delivery comment 1", "delivery comment 2", "the grantee's later comment of 1970-01-01"]
+
+-- | A record as a build older than this field wrote it.
+withoutField :: ToJSON a => Key -> a -> ByteString
+withoutField field record = encode $ case toJSON record of
+  Object written -> Object (KeyMap.delete field written)
+  other -> other
 
 -- | A context with a report, a later comment and one comment by another
 -- account, and no criteria or targets.

@@ -177,6 +177,16 @@ spec = do
       map checkDetail (deliveryCheck [] [report "We delivered." (at 5 10), report "The docs too." (at 5 12)])
         `shouldBe` ["2 delivery comments by acme, first on 2026-01-05"]
 
+    it "gives the day of the last edit when it is later than that of the last comment" $ do
+      let edited time = (report "We delivered." (at 5 10)){reportEditedAt = Just time}
+          details = map checkDetail . deliveryCheck []
+      details [edited (at 5 12)] `shouldBe` ["1 delivery comment by acme, first on 2026-01-05"]
+      details [edited (at 8 9)] `shouldBe` ["1 delivery comment by acme, first on 2026-01-05 and last edited on 2026-01-08"]
+      details [edited (at 8 9), report "The docs too." (at 6 10)]
+        `shouldBe` ["2 delivery comments by acme, first on 2026-01-05, last on 2026-01-06 and last edited on 2026-01-08"]
+      details [edited (at 8 9), report "The docs too." (at 9 10)]
+        `shouldBe` ["2 delivery comments by acme, first on 2026-01-05 and last on 2026-01-09"]
+
     it "names no account outside the grant beside a report of the grantee set" $
       map checkDetail (deliveryCheck ["outsider"] [report "We delivered." (at 5 10)])
         `shouldBe` ["1 delivery comment by acme, first on 2026-01-05"]

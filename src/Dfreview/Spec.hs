@@ -142,6 +142,7 @@ fromProposal pr tie notes number =
         { proposalSection = Just sectionSpan
         , proposalParts = readingParts reading
         , proposalOutside = readingOutside reading
+        , proposalGrant = map criterionId (readingGrant reading)
         }
     reading = milestoneReading (tiePage tie) (tieLayout tie) (tieFound tie)
     criteria = readingCriteria reading

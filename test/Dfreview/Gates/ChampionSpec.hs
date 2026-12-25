@@ -75,7 +75,7 @@ spec = do
           result = decide settings facts
        in do
             gateLevel result `shouldBe` GatePass
-            "after the delivery report of 2026-11-04" `T.isInfixOf` gateSummary result `shouldBe` True
+            "after the delivery report's last change on 2026-11-04" `T.isInfixOf` gateSummary result `shouldBe` True
             "does not judge what the comment says" `T.isInfixOf` gateSummary result `shouldBe` True
 
     it "flags when someone else set the endorsed status and no champion commented" $ do
@@ -92,7 +92,7 @@ spec = do
        in do
             gateLevel result `shouldBe` GateFlag
             "someone-else moved the milestone to Ready for Vote on 2026-11-01 and is not the champion" `T.isInfixOf` gateSummary result `shouldBe` True
-            "No champion has commented since the delivery report." `T.isInfixOf` gateSummary result `shouldBe` True
+            "No champion has commented since the delivery report's last change." `T.isInfixOf` gateSummary result `shouldBe` True
 
     it "passes on a champion's comment even when someone else moved the milestone" $ do
       let facts =
@@ -167,7 +167,7 @@ spec = do
       let result = decide settings factsWith
        in do
             gateLevel result `shouldBe` GateFlag
-            "No sign that the champion (champion)" `T.isInfixOf` gateSummary result `shouldBe` True
+            "No sign that the champion (champion) reviewed the delivery report since its last change on 2026-11-04." `T.isInfixOf` gateSummary result `shouldBe` True
 
   describe "entryMove" $ do
     let columns = ["Ready for Vote", "Milestone Approved"]

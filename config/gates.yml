@@ -22,12 +22,12 @@ gates:
   # and ready for voting members". Nothing else records the champion's review.
   #
   # pass: the champion moved the milestone into the endorsed column or past
-  #   it, or commented after the latest delivery report. The bot does not
-  #   judge what the comment says, and only a move on the board is called an
-  #   endorsement.
+  #   it, or commented after the delivery report's last change. The bot does
+  #   not judge what the comment says, and only a move on the board is called
+  #   an endorsement.
   # flag: the board shows the endorsed column or a later one, set by someone
-  #   else, and the champion has not commented since the report; or there is
-  #   no sign of the champion at all.
+  #   else, and the champion has not commented since the report's last
+  #   change; or there is no sign of the champion at all.
   # unknown: no champion is known, or no delivery report was found to
   #   compare the champion's comments with. The sentence says when a
   #   champion is in the grantee set.

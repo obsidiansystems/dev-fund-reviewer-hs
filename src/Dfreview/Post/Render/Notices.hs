@@ -6,8 +6,10 @@ module Dfreview.Post.Render.Notices (notices) where
 
 import Data.Maybe (isJust, maybeToList)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Dfreview.Post.Escape (plain)
-import Dfreview.Post.Input (ReviewData (..))
+import Dfreview.Post.Input (ReviewData (..), assessmentOf, reportRead)
+import Dfreview.Trigger.Status (whoCanVerify)
 import Dfreview.Types.Artifacts (AssessArtifact (..), EvidenceArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Evidence (Completeness (..))
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..))
@@ -20,14 +22,18 @@ notices :: ReviewData -> [Text]
 notices review = concatMap withBlank (concat [measure, closed, aiSkipped, stopped, sandbox])
   where
     withBlank notice = [notice, ""]
-    measure = [measureLine | runMode (startRun (reviewStart review)) == Measure]
-    closed = [closedLine | issueRefState (contextIssue (checksContext (reviewChecks review))) == Closed]
+    start = reviewStart review
+    state = issueRefState (contextIssue (checksContext (reviewChecks review)))
+    measure = [measureLine | runMode (startRun start) == Measure]
+    closed = [closedLine | state == Closed]
     aiSkipped
-      | isJust (reviewAssess review >>= assessAssessment) = []
+      | isJust (assessmentOf review) = []
       | otherwise = case aiSkippedWhy review of
-          Just why -> ["The AI review did not run (" <> plain 200 why <> "), so no criterion has a verdict. " <> repeatLine]
+          Just why -> [T.unwords ("The AI review did not run (" <> plain 200 why <> "), so no criterion has a verdict." : again)]
           Nothing -> []
-    stopped = case reviewAssess review >>= assessAssessment >>= assessmentStopped of
+    -- without a report there is no review to repeat
+    again = [repeatLine state (startChampions start) | reportRead review]
+    stopped = case assessmentOf review >>= assessmentStopped of
       Just why ->
         ["The AI review stopped early (" <> plain 200 why <> "). A criterion it did not reach is Can't verify."]
       Nothing -> []
@@ -43,10 +49,14 @@ aiSkippedWhy review = case reviewEvidence review of
         Just why
   _ -> reviewAssess review >>= assessAiSkipped
 
--- | How a review without its AI part is started again. Its state holds the
--- report's hash, so the daily pass finds the report unchanged.
-repeatLine :: Text
-repeatLine = "The daily pass starts no new review while the report is unchanged; `/verify` does."
+-- | How a review without its AI part is started again, on an issue in this
+-- state whose milestone has these champions. The review's state holds the
+-- report's hash, so on an open issue the daily pass finds the report
+-- unchanged.
+repeatLine :: IssueState -> [Text] -> Text
+repeatLine state champions = case state of
+  Open -> "The daily pass starts no new review while the report is unchanged; `/verify` does."
+  Closed -> "The daily pass skips closed issues; a " <> whoCanVerify champions <> " can start a review with `/verify`."
 
 -- | What a measurement run says of itself.
 measureLine :: Text

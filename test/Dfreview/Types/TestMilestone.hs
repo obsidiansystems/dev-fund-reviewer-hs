@@ -32,4 +32,5 @@ openProposal =
     , M.proposalSection = Nothing
     , M.proposalParts = []
     , M.proposalOutside = Nothing
+    , M.proposalGrant = []
     }

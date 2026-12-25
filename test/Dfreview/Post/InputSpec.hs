@@ -1,16 +1,21 @@
 -- | Whether a run is refunded: no delivery report found, or the AI review
--- did not run for a chargeable reason. And what a run without an
--- assessment asks of the board.
+-- did not run for a chargeable reason. And whether a run made an
+-- assessment, what one without it asks of the board, and whether the
+-- review read a report.
 module Dfreview.Post.InputSpec (spec) where
 
+import Data.Aeson (eitherDecodeFileStrict')
+import Data.Maybe (isJust)
 import Data.Text (Text)
-import Dfreview.Post.Input (ReviewData (..), outcomeOf, wasRefunded)
+import Dfreview.Post.Input (ReviewData (..), assessmentOf, outcomeOf, reportRead, wasRefunded)
 import Dfreview.Types.Artifacts
   ( AssessArtifact (..)
   , EvidenceArtifact (..)
+  , StaticAnalysisArtifact (..)
   , noSpend
   )
 import Dfreview.Types.Evidence (Completeness (..))
+import Dfreview.Types.Milestone (Context (..))
 import Dfreview.Types.Run (Mode (..))
 import Test.Hspec
 
@@ -59,8 +64,22 @@ goneOn = (skipped False ""){evidenceAiSkipped = Nothing}
 noAssessment :: AssessArtifact
 noAssessment = AssessArtifact{assessAssessment = Nothing, assessAiSkipped = Nothing, assessSandboxRefused = Nothing, assessSpend = noSpend}
 
+-- | The artifact of an assess job that made an assessment.
+someAssessment :: AssessArtifact
+someAssessment = noAssessment{assessAssessment = Just (error "assessment value")}
+
 spec :: Spec
 spec = do
+  describe "assessmentOf" $
+    it "is Nothing when the assess job did not run or made no assessment" $
+      map (isJust . assessmentOf . review Nothing) [Nothing, Just noAssessment, Just someAssessment] `shouldBe` [False, False, True]
+
+  describe "reportRead" $
+    it "holds when the review read a comment of the delivery report, and not when it read none" $ do
+      checks <- eitherDecodeFileStrict' "test/fixtures/eval-run/checks.json" >>= either fail pure
+      let readWith report = reportRead (review Nothing Nothing){reviewChecks = checks{checksContext = (checksContext checks){contextDelivery = report}}}
+      map readWith [[error "a comment of the report"], []] `shouldBe` [True, False]
+
   describe "wasRefunded" $ do
     it "is False with no evidence and no assess" $
       wasRefunded (review Nothing Nothing) `shouldBe` False
@@ -84,7 +103,7 @@ spec = do
       wasRefunded (review (Just goneOn) (Just noAssessment)) `shouldBe` True
 
     it "is False with no evidence and an assess that produced an assessment" $
-      wasRefunded (review Nothing (Just noAssessment{assessAssessment = Just (error "assessment value")})) `shouldBe` False
+      wasRefunded (review Nothing (Just someAssessment)) `shouldBe` False
 
   describe "outcomeOf" $
     it "leaves the board as it is when the review went on and no assessment was made" $
