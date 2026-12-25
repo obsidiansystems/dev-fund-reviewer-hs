@@ -17,6 +17,7 @@ module Dfreview.Sandbox.Docker
   , runtimeName
   , runtimeRefusal
   , Commands (..)
+  , hostCommands
   , stepSeconds
   , inTime
   , windowEnded
@@ -41,7 +42,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime, diffUTCTime, getCurrentTime)
 import Dfreview.Config.Limits (ContainerLimits (..))
-import Dfreview.Process (Cmd)
+import Dfreview.Process (Cmd, output)
 import Dfreview.Sandbox.Names (Labels, labelArgs, sliceName)
 import Dfreview.Text (plural)
 import System.Directory (createDirectoryIfMissing, doesFileExist)
@@ -261,6 +262,10 @@ data Commands = Commands
   , commandsOutput :: Cmd -> IO (Maybe Text)
   -- ^ What a short command printed, when it exited 0.
   }
+
+-- | The commands as a session outside the tests runs them.
+hostCommands :: Commands
+hostCommands = Commands{commandsDocker = runDockerCapped, commandsOutput = output}
 
 -- | The time limit in seconds of a step that starts at @now@: its own
 -- limit, cut to the time left before the session's @end@. 'Nothing' once

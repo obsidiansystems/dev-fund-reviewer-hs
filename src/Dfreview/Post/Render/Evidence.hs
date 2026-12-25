@@ -11,13 +11,13 @@ import Data.Text (Text)
 import Dfreview.Champion (isChampion)
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (plain)
-import Dfreview.Post.Input (ReviewData (..))
+import Dfreview.Post.Input (ReviewData (..), assessmentOf)
 import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (code, plural)
-import Dfreview.Trigger.Status (reviewerOrChampion, unlinkedLine)
+import Dfreview.Trigger.Status (unlinkedLine, whoCanVerify)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), missingItems, noReportFound)
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), alsoAskedItems, missingItems, noReportFound)
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 import Dfreview.Types.Run (Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.Writes (StartArtifact (..))
@@ -32,10 +32,10 @@ evidenceSection issue review = case reviewEvidence review of
       checks = reviewChecks review
       criteria = specCriteria (contextSpec (checksContext checks))
       unlinked = checksUnlinked checks
-      unmapped = leftToReview evidence
+      unmapped = leftToReview review evidence
       heading = ["### Evidence check: " <> stateWord completeness unlinked (isJust unmapped)]
       body
-        | completenessNoReport completeness = noReportLines unlinked <> [""]
+        | completenessNoReport completeness = noReportLines review <> [""]
         | otherwise =
             maybe [] (\why -> [why, ""]) unmapped
               <> missingLines issue criteria completeness
@@ -60,10 +60,13 @@ stateWord completeness unlinked undecided
     missing = missingItems completeness
 
 -- | Why the evidence of some criteria is left to the review: the evidence
--- map was not made in this run, or did not finish.
-leftToReview :: EvidenceArtifact -> Maybe Text
-leftToReview evidence
+-- map was not made in this run, or did not finish. Without an AI review it
+-- is left to a reviewer, unless the evidence check stopped the review.
+leftToReview :: ReviewData -> EvidenceArtifact -> Maybe Text
+leftToReview review evidence
   | all decided (completenessCriteria (evidenceCompleteness evidence)) = Nothing
+  | isNothing (assessmentOf review) =
+      Just ("The bot did not check which criteria have evidence" <> if evidenceStop evidence then "." else ", so a reviewer has to.")
   | isNothing (evidenceMap evidence) = Just "The evidence map was not made in this run; the evidence for each criterion is left to the review."
   | otherwise = Just "The evidence map did not finish; criteria without a decision are left to the review."
   where
@@ -72,10 +75,12 @@ leftToReview evidence
 -- | The lines of a review that found no report of the grantee set: for each
 -- account not linked to the grant that posted one, the words of its status
 -- line, with who can link it and how; else that the issue holds no report.
-noReportLines :: [Text] -> [Text]
-noReportLines = \case
+noReportLines :: ReviewData -> [Text]
+noReportLines review = case checksUnlinked (reviewChecks review) of
   [] -> [noReportFound]
-  unlinked -> map (`unlinkedLine` True) unlinked
+  unlinked -> map (`unlinkedLine` Just linker) unlinked
+  where
+    linker = whoCanVerify (startChampions (reviewStart review))
 
 -- | One line per missing item, with what the grantee is asked to add, and
 -- under EC-G2 the criteria that have no evidence.
@@ -118,11 +123,11 @@ cantVerifyLines issue completeness
     held = [item | item <- completenessItems completeness, checkedState item == CantVerify]
 
 -- | The missing items that do not stop the review, in a fold: each with
--- its title and why it is missing.
+-- its title, why it is missing, and the ask.
 alsoAsked :: Int -> Completeness -> [Text]
-alsoAsked issue completeness = folded (counted alsoAskedTitle others <> ". They do not stop the review.") (map (itemLine issue) others)
+alsoAsked issue completeness = folded (counted alsoAskedTitle others <> ". They do not stop the review.") (map (missingLine issue) others)
   where
-    others = [item | item <- completenessItems completeness, checkedState item == Missing, not (checkedBlocks item)]
+    others = alsoAskedItems completeness
 
 -- | The title of the fold of missing items that do not stop the review,
 -- before its count. The grader's sheet shows it before such an item's
@@ -156,7 +161,7 @@ stopLines review evidence
       , "Edit the delivery report and the check runs again. The grantee has "
           <> plural (reviewDailyRuns review) "run"
           <> " a day, edits included. A "
-          <> reviewerOrChampion
+          <> whoCanVerify (startChampions start)
           <> " can continue the review without these with `/verify`."
       ]
   where

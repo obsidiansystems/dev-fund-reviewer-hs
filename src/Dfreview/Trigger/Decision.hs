@@ -31,6 +31,7 @@ module Dfreview.Trigger.Decision
   , nothingChanged
   ) where
 
+import Control.Monad (guard)
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (partition)
 import Data.Text (Text)
@@ -205,7 +206,7 @@ reportChange who trigger by commentId = case role of
         refuse CodeIgnored ("A delivery report by `" <> by <> "`, who is a " <> reviewerOrChampion <> ", starts no review.") Nothing
   AsOther
     | edited -> notEligible "An edit" by
-    | otherwise -> refuse CodeUnlinked (unlinkedLine by (whoPostedReport who by)) Nothing
+    | otherwise -> refuse CodeUnlinked (unlinkedLine by (reviewerOrChampion <$ guard (whoPostedReport who by))) Nothing
   where
     role = whoCapacity who by
     edited = trigger == ByReportEdit

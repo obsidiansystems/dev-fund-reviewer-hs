@@ -334,7 +334,7 @@ spec = do
       ((later, refCheck), _) <- delivering (commitAt "2026-01-06T00:00:00Z") "2026-01-05T00:00:00Z"
       ((missing, _), _) <- delivering (404, Null) "2026-01-05T00:00:00Z"
       ((failed, _), paths) <- delivering (500, Null) "2026-01-05T00:00:00Z"
-      checkDetail refCheck `shouldBe` "The delivery report names release v1.2.0, but the commit there was made after the report. Checks use the head of the default branch at the latest delivery report of 2026-01-05, bbb012345678."
+      checkDetail refCheck `shouldBe` "The delivery report names release v1.2.0, but the commit there was made after the report. Checks use the head of the default branch at the delivery report's last change on 2026-01-05, bbb012345678."
       map targetSha [later, missing, failed] `shouldBe` [pushedSha, pushedSha, ""]
       paths `shouldBe` ["/repos/acme/widget/commits/v1.2.0"]
 
@@ -345,7 +345,7 @@ spec = do
             | otherwise = widget (404, Null) call
       ((target, _), _) <- linking listed [] "2026-01-01T12:00:00Z"
       (targetSha target, targetHow target, targetBeforeReport target)
-        `shouldBe` ("aaa0123456789abcdef0123456789abcdef01234", "last commit its committer dated before the latest delivery report of 2026-01-01", False)
+        `shouldBe` ("aaa0123456789abcdef0123456789abcdef01234", "last commit its committer dated before the delivery report's last change on 2026-01-01", False)
 
     it "delivers the commit of a version the report says is published, and fails nothing when the repository has no tag for it" $ do
       (target, _) <- stating "" (commitAt "2026-01-02T00:00:00Z")
@@ -370,11 +370,11 @@ spec = do
   describe "guessedTarget" $ do
     it "takes a branch head GitHub's record of pushes shows at the report as there by the report, and not the last commit its committer dated before it" $
       map ((\target -> (targetHow target, targetBeforeReport target)) . fst . guessedTarget Map.empty "acme/sdk" [] [] . Just) [BranchHead "bbb0123456789abcdef0123456789abcdef01234" True posted, BranchHead "aaa0123456789abcdef0123456789abcdef01234" False posted]
-        `shouldBe` [("head of the default branch at the latest delivery report of 2026-01-05", True), ("last commit its committer dated before the latest delivery report of 2026-01-05", False)]
+        `shouldBe` [("head of the default branch at the delivery report's last change on 2026-01-05", True), ("last commit its committer dated before the delivery report's last change on 2026-01-05", False)]
 
     it "says in the check why the version is not fixed and which commit the checks use, with the day of the report" $
       checkDetail (snd (guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "aaa0123456789abcdef0123456789abcdef01234" False posted))))
-        `shouldBe` "The delivery report names no tag or commit that acme/sdk had by the time of the report, so the delivered version is not fixed. Checks use the last commit its committer dated before the latest delivery report of 2026-01-05, aaa012345678."
+        `shouldBe` "The delivery report names no tag or commit that acme/sdk had by the time of the report, so the delivered version is not fixed. Checks use the last commit its committer dated before the delivery report's last change on 2026-01-05, aaa012345678."
 
     it "fails the check when the repository has none of the tags and commits the report cites, and still takes the branch head, but not when no commit of it could be read" $ do
       let cited = [CitedRef "v1.4.0" "tag v1.4.0"]
@@ -387,7 +387,7 @@ spec = do
       let cited = [CitedRef "v1.4.0" "tag v1.4.0", CitedRef "v1.3.0" "tag v1.3.0"]
           after = pick "v1.4.0" "ccc" (at "2026-01-10T00:00:00Z")
           refCheck = snd (guessedTarget Map.empty "acme/sdk" cited [after] (Just (BranchHead "bbb0123456789abcdef0123456789abcdef01234" True posted)))
-      outcome refCheck `shouldBe` (Unverified, "The delivery report names tag v1.4.0, but the commit there was made after the report. Checks use the head of the default branch at the latest delivery report of 2026-01-05, bbb012345678.")
+      outcome refCheck `shouldBe` (Unverified, "The delivery report names tag v1.4.0, but the commit there was made after the report. Checks use the head of the default branch at the delivery report's last change on 2026-01-05, bbb012345678.")
 
     it "neither fails the check on a release link to a tag the repository lacks, which MS-EVIDENCE fails as a link that does not open, nor names it when the check fails on another citation" $ do
       let release = CitedRef "v1.4.0" "release v1.4.0"

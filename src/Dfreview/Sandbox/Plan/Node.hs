@@ -9,6 +9,8 @@ module Dfreview.Sandbox.Plan.Node
   ( nodePlan
   , Manager (..)
   , managerOf
+  , nodeMajor
+  , npmFetch
   , buildExited
   ) where
 
@@ -120,11 +122,16 @@ install :: Manager -> ProjectFiles -> Text
 install manager files = case manager of
   Npm ->
     let locked = hasFile "package-lock.json" files || hasFile "npm-shrinkwrap.json" files
-     in "npm " <> (if locked then "ci" else "install") <> " --ignore-scripts --no-audit --no-fund"
+     in npmFetch (if locked then "ci" else "install")
   Pnpm ->
     T.unwords (["corepack pnpm install"] <> ["--frozen-lockfile" | hasFile "pnpm-lock.yaml" files] <> ["--ignore-scripts", "--ignore-pnpmfile"])
   Yarn major ->
     T.unwords ["corepack yarn install", yarnLock files, if major == 2 then "--skip-builds" else "--mode=skip-build"]
+
+-- | npm's @ci@ or @install@ as phase 1 runs it, without any package's
+-- scripts.
+npmFetch :: Text -> Text
+npmFetch command = "npm " <> command <> " --ignore-scripts --no-audit --no-fund"
 
 yarnLock :: ProjectFiles -> Text
 yarnLock files = if hasFile "yarn.lock" files then "--immutable" else "--no-immutable"

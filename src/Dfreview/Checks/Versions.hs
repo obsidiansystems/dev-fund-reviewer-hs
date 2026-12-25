@@ -3,8 +3,7 @@
 -- registry and to have been published by the day of the report; a version
 -- published later is a minor finding.
 module Dfreview.Checks.Versions
-  ( PackageVersion (..)
-  , claimedPackages
+  ( claimedPackages
   , listedPackages
   , neverPublished
   , promisedPackages
@@ -34,18 +33,9 @@ import Dfreview.Regex (Regex, allCaptures, captures, matches, regex, regexI)
 import Dfreview.Registry (Published (..), newestFirst, npmPage, versionHistory, versionPage)
 import Dfreview.Text (day, plural)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), reportNames)
-import Dfreview.Types.Claim (Ecosystem (..), ecosystemName)
+import Dfreview.Types.Claim (Ecosystem (..), PackageVersion (..), ecosystemName)
 import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), Target (..), contextReportTime)
 import Text.Read (readMaybe)
-
--- | One version of a package on its registry, as the report claims it or
--- the milestone promises it.
-data PackageVersion = PackageVersion
-  { packageEcosystem :: Ecosystem
-  , packageName :: Text
-  , packageVersion :: Text
-  }
-  deriving stock (Eq, Ord, Show)
 
 -- | The package versions a text claims. A pair in backticks, such as
 -- @`name\@1.2.3`@, is read as an npm package, since that is npm's own way

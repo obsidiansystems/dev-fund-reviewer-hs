@@ -63,6 +63,7 @@ spec = describe "Dfreview.Sandbox.Localnet.Provision" $ do
           rows `shouldSatisfy` elem "LOCALNET_ALICE_PARTY=alice::1220abcd"
           rows `shouldSatisfy` elem "CANTON_APP_PROVIDER_PARTY=app_provider::1220abcd"
           rows `shouldSatisfy` elem "LOCALNET_APP_PROVIDER_JSON_API_URL=http://localhost:3975"
+          rows `shouldSatisfy` elem "LOCALNET_TOKEN_URL=http://localhost:3980/token"
           rows `shouldSatisfy` elem ("LOCALNET_ALICE_TOKEN=" <> jwt "alice")
           -- nothing a shell would read as more than an assignment
           filter (not . T.isPrefixOf "#") rows `shouldSatisfy` all (T.all (`notElem` (" $`;&|<>()'\"" :: String)))

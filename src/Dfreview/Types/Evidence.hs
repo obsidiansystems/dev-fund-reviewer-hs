@@ -13,6 +13,7 @@ module Dfreview.Types.Evidence
   , CriterionEvidence (..)
   , Completeness (..)
   , missingItems
+  , alsoAskedItems
   , noReportFound
   ) where
 
@@ -134,6 +135,10 @@ instance FromJSON Completeness where parseJSON = genericParseJSON (recordOptions
 -- complete when there are none.
 missingItems :: Completeness -> [CheckedItem]
 missingItems c = [item | item <- completenessItems c, checkedState item == Missing, checkedBlocks item]
+
+-- | The missing items that do not stop the review.
+alsoAskedItems :: Completeness -> [CheckedItem]
+alsoAskedItems c = [item | item <- completenessItems c, checkedState item == Missing, not (checkedBlocks item)]
 
 -- | What the evidence check says of an issue on which nobody posted a
 -- delivery report.

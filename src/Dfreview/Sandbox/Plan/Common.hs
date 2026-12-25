@@ -1,10 +1,11 @@
 -- | What a language planner decides, and the toolchains of the run image.
 --
--- A planner reads a repository's build files and answers with a
--- 'LangPlan'. It does not write whole shell command lines.
--- "Dfreview.Sandbox.Plan" puts the pieces together in one place, so every
--- run starts in the cloned repository with its toolchain on the @PATH@,
--- whichever language it is.
+-- A planner reads a repository's build files, or the package versions that
+-- the delivery report claims, and answers with a 'LangPlan'. It does not
+-- write whole shell command lines. "Dfreview.Sandbox.Plan" puts the pieces
+-- together in one place, so every run starts in the cloned repository, or
+-- in the empty project of the claimed package versions, with its toolchain
+-- on the @PATH@, whichever language it is.
 module Dfreview.Sandbox.Plan.Common
   ( LangPlan (..)
   , emptyPlan
@@ -21,7 +22,8 @@ module Dfreview.Sandbox.Plan.Common
 import Data.Text (Text)
 import Data.Text qualified as T
 
--- | One language's plan for a repository.
+-- | One language's plan for a repository, or for the package versions that
+-- the delivery report claims on its registry.
 data LangPlan = LangPlan
   { langEnv :: [(Text, Text)]
   -- ^ Variables exported in both phases. A value is written into the shell
@@ -31,8 +33,8 @@ data LangPlan = LangPlan
   -- ^ The groups of approved hosts that phase 1 needs, besides the source
   -- host that every clone needs.
   , langFetch :: [Text]
-  -- ^ Phase 1, after the clone, in the repository's folder and through the
-  -- proxy: the commands that download dependencies.
+  -- ^ Phase 1, in the cloned repository or the empty project, and through
+  -- the proxy: the commands that download dependencies.
   , langSetup :: [Text]
   -- ^ Phase 2, offline, before the project's own commands: for example the
   -- install of what phase 1 downloaded.

@@ -17,7 +17,7 @@ import Dfreview.Config (ThirdParties, loadHostKeys, loadThirdParties)
 import Dfreview.Config.Limits (Limits (..), ReviewLimits (..))
 import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, unsignedAllowed, writeResult)
 import Dfreview.Job.Sandbox (planOf)
-import Dfreview.Post.Input (ReviewData (..), outcomeOf, wasRefunded)
+import Dfreview.Post.Input (ReviewData (..), assessmentOf, outcomeOf, wasRefunded)
 import Dfreview.Post.Policy (TagPlan (..), allowedLinks, allowedTags, ccComment, checkPublish, chooseTags, linkProblems)
 import Dfreview.Post.Recheck (Rechecked (..), recheck)
 import Dfreview.Post.Render (fitComment, fullComment, renderComment)
@@ -156,10 +156,6 @@ factsOf review thirdParties =
 -- | The criteria this milestone is judged by.
 criteriaOf :: ReviewData -> [Criterion]
 criteriaOf = specCriteria . contextSpec . checksContext . reviewChecks
-
--- | The assessment the model passes made, when one was made.
-assessmentOf :: ReviewData -> Maybe Assessment
-assessmentOf review = reviewAssess review >>= assessAssessment
 
 -- | The test host's result, when one of the host's keys signed it for
 -- this run's plan. An unsigned one is taken only where a run outside

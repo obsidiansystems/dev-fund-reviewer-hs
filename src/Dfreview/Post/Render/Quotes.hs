@@ -29,5 +29,5 @@ quotesSection review rechecked = folded "What the sources say" (mapMaybe quoteLi
   where
     citing = [(criterionId c, verdictClaims v) | (c, Just v) <- judgedCriteria review rechecked]
     quoteLine ident = line ident <$> (claimQuote =<< Map.lookup ident (recheckedClaims rechecked))
-    line ident quote = "- " <> citedBy ident <> " " <> sourceWords rechecked (numberedSources rechecked [ident]) <> ": \"" <> plain 400 quote <> "\""
+    line ident quote = "- " <> citedBy ident <> " " <> sourceWords (numberedSources rechecked [ident]) <> ": \"" <> plain 400 quote <> "\""
     citedBy ident = T.intercalate ", " ["**" <> item <> "**" | (item, ids) <- citing, ident `elem` ids]

@@ -675,7 +675,7 @@ notLookedUp repo unread consequence =
 -- whether GitHub's record of pushes shows it was the head then. A push is a
 -- time GitHub records, so it shows the commit was there by the report; the
 -- date its committer set shows nothing. The words on the commit give the day
--- of the report, the last one of a report posted in parts or edited.
+-- the report was last changed.
 --
 -- The check fails when the report cites tags or commits and the
 -- repository has none of them, which no guess changes; its words then say
@@ -691,11 +691,11 @@ guessedTarget rules repo cited resolved = \case
     , check rules "MS-REF" Unverified repo "No commit of the repository before the delivery report could be read."
     )
   Just BranchHead{headSha = sha, headPushed = pushed, headReportAt = reportAt} ->
-    let report = "the latest delivery report of " <> day reportAt
+    let lastChange = "the delivery report's last change on " <> day reportAt
         how =
           if pushed
-            then "head of the default branch at " <> report
-            else "last commit its committer dated before " <> report
+            then "head of the default branch at " <> lastChange
+            else "last commit its committer dated before " <> lastChange
      in ( guess sha how pushed
         , if absent
             then (check rules "MS-REF" Fail repo (whyGuessed repo answered resolved)){checkCode = Just Absent}
