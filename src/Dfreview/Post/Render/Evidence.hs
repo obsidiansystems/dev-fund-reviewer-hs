@@ -11,7 +11,7 @@ import Data.Text (Text)
 import Dfreview.Champion (isChampion)
 import Dfreview.Fingerprint (lineId)
 import Dfreview.Post.Escape (plain)
-import Dfreview.Post.Input (ReviewData (..))
+import Dfreview.Post.Input (ReviewData (..), assessmentOf)
 import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (code, plural)
@@ -32,7 +32,7 @@ evidenceSection issue review = case reviewEvidence review of
       checks = reviewChecks review
       criteria = specCriteria (contextSpec (checksContext checks))
       unlinked = checksUnlinked checks
-      unmapped = leftToReview evidence
+      unmapped = leftToReview review evidence
       heading = ["### Evidence check: " <> stateWord completeness unlinked (isJust unmapped)]
       body
         | completenessNoReport completeness = noReportLines review <> [""]
@@ -60,10 +60,13 @@ stateWord completeness unlinked undecided
     missing = missingItems completeness
 
 -- | Why the evidence of some criteria is left to the review: the evidence
--- map was not made in this run, or did not finish.
-leftToReview :: EvidenceArtifact -> Maybe Text
-leftToReview evidence
+-- map was not made in this run, or did not finish. Without an AI review it
+-- is left to a reviewer, unless the evidence check stopped the review.
+leftToReview :: ReviewData -> EvidenceArtifact -> Maybe Text
+leftToReview review evidence
   | all decided (completenessCriteria (evidenceCompleteness evidence)) = Nothing
+  | isNothing (assessmentOf review) =
+      Just ("The bot did not check which criteria have evidence" <> if evidenceStop evidence then "." else ", so a reviewer has to.")
   | isNothing (evidenceMap evidence) = Just "The evidence map was not made in this run; the evidence for each criterion is left to the review."
   | otherwise = Just "The evidence map did not finish; criteria without a decision are left to the review."
   where

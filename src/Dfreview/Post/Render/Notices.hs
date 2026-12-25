@@ -8,7 +8,7 @@ import Data.Maybe (isJust, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Post.Escape (plain)
-import Dfreview.Post.Input (ReviewData (..), reportRead)
+import Dfreview.Post.Input (ReviewData (..), assessmentOf, reportRead)
 import Dfreview.Trigger.Status (whoCanVerify)
 import Dfreview.Types.Artifacts (AssessArtifact (..), EvidenceArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Evidence (Completeness (..))
@@ -27,13 +27,13 @@ notices review = concatMap withBlank (concat [measure, closed, aiSkipped, stoppe
     measure = [measureLine | runMode (startRun start) == Measure]
     closed = [closedLine | state == Closed]
     aiSkipped
-      | isJust (reviewAssess review >>= assessAssessment) = []
+      | isJust (assessmentOf review) = []
       | otherwise = case aiSkippedWhy review of
           Just why -> [T.unwords ("The AI review did not run (" <> plain 200 why <> "), so no criterion has a verdict." : again)]
           Nothing -> []
     -- without a report there is no review to repeat
     again = [repeatLine state (startChampions start) | reportRead review]
-    stopped = case reviewAssess review >>= assessAssessment >>= assessmentStopped of
+    stopped = case assessmentOf review >>= assessmentStopped of
       Just why ->
         ["The AI review stopped early (" <> plain 200 why <> "). A criterion it did not reach is Can't verify."]
       Nothing -> []

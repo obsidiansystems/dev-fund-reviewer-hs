@@ -260,9 +260,20 @@ withEvidence = withMap Nothing
 -- | The comment of a review whose evidence check made this evidence map and
 -- decided these items and criteria.
 withMap :: Maybe EvidenceMap -> [CheckedItem] -> [CriterionEvidence] -> Text
-withMap made items criteria = renderComment (review Open []){reviewEvidence = Just decided} (rechecked [])
-  where
-    decided = evidence{evidenceMap = made, evidenceCompleteness = (evidenceCompleteness evidence){completenessItems = items, completenessCriteria = criteria}}
+withMap made items criteria = renderComment (review Open []){reviewEvidence = Just (deciding made items criteria)} (rechecked [])
+
+-- | An evidence check that made this evidence map and decided these items
+-- and criteria.
+deciding :: Maybe EvidenceMap -> [CheckedItem] -> [CriterionEvidence] -> EvidenceArtifact
+deciding made items criteria = evidence{evidenceMap = made, evidenceCompleteness = (evidenceCompleteness evidence){completenessItems = items, completenessCriteria = criteria}}
+
+-- | An evidence map that did not finish.
+unfinished :: EvidenceMap
+unfinished = EvidenceMap{evidenceMapFinished = False, evidenceMapMappings = [], evidenceMapClaims = []}
+
+-- | A criterion whose evidence no evidence map decided.
+undecided :: Text -> CriterionEvidence
+undecided ident = CriterionEvidence{criterionEvidenceItem = ident, criterionEvidenceState = Undecided, criterionEvidenceWhy = Nothing}
 
 -- | A delivery report of the grantee with this text.
 report :: Text -> ReportComment
@@ -352,6 +363,12 @@ spec = do
       it "says nothing of another review when no report was read" $
         [afterwards state [] [] | state <- [Open, Closed]] `shouldBe` [[""], [""]]
 
+      it "says that a reviewer has to check which criteria have evidence, when no evidence map finished" $ do
+        forM_ [Nothing, Just unfinished] $ \made ->
+          comment (deciding made [] [undecided "A1"])
+            `shouldSatisfy` T.isInfixOf "### Evidence check: partly checked\n\nThe bot did not check which criteria have evidence, so a reviewer has to.\n"
+        comment (deciding Nothing [] []) `shouldSatisfy` (not . T.isInfixOf "so a reviewer has to")
+
       it "gives the evidence check's reason first, unless that check found no report" $ do
         let noKey = evidence{evidenceAiSkipped = Just "no model credentials"}
         comment noKey `shouldSatisfy` because "no model credentials"
@@ -361,6 +378,11 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "### Evidence check: incomplete"
       body `shouldSatisfy` T.isInfixOf "` **A public link.** The report does not link it. Add a link to the delivered work."
       body `shouldSatisfy` T.isInfixOf "The review stopped before checking the acceptance criteria.\nEdit the delivery report and the check runs again. The grantee has 3 runs a day, edits included. A listed reviewer or the milestone's champion can continue the review without these with `/verify`."
+
+    it "says only that the bot did not check which criteria have evidence, when the evidence check stopped the review" $ do
+      let stopped = deciding (Just unfinished) (completenessItems (evidenceCompleteness evidence)) [undecided "A1"]
+      renderComment (review Open []){reviewEvidence = Just stopped, reviewAssess = Nothing} (rechecked [])
+        `shouldSatisfy` T.isInfixOf "### Evidence check: incomplete\n\nThe bot did not check which criteria have evidence.\n\n- `"
 
     it "gives the one reason the review went on past missing evidence" $ do
       let goneOn run = renderComment (review Open []){reviewStart = start{startRun = run, startChampions = ["Champ-One"]}, reviewEvidence = Just evidence{evidenceStop = False}} (rechecked [])
@@ -407,15 +429,12 @@ spec = do
       held `shouldSatisfy` T.isInfixOf "so they are Can't verify and do not stop the review:"
       held `shouldSatisfy` T.isInfixOf "**Steps that need a node, and proof they ran.** No network, steps, log or update IDs are given for the steps that need a node."
 
-    it "says the evidence check is partly done when the evidence map was not made" $ do
-      let undecided ident = CriterionEvidence{criterionEvidenceItem = ident, criterionEvidenceState = Undecided, criterionEvidenceWhy = Just "the evidence map was not made in this run"}
+    it "says the evidence check is partly done when the evidence map was not made" $
       withEvidence [] [undecided "A1", undecided "A2"]
         `shouldSatisfy` T.isInfixOf "### Evidence check: partly checked\n\nThe evidence map was not made in this run; the evidence for each criterion is left to the review."
 
-    it "says the evidence check is partly done when the evidence map did not finish" $ do
-      let unfinished = EvidenceMap{evidenceMapFinished = False, evidenceMapMappings = [], evidenceMapClaims = []}
-          undecided = CriterionEvidence{criterionEvidenceItem = "A1", criterionEvidenceState = Undecided, criterionEvidenceWhy = Just "the evidence map did not finish"}
-      withMap (Just unfinished) [] [undecided]
+    it "says the evidence check is partly done when the evidence map did not finish" $
+      withMap (Just unfinished) [] [undecided "A1"]
         `shouldSatisfy` T.isInfixOf "### Evidence check: partly checked\n\nThe evidence map did not finish; criteria without a decision are left to the review."
 
     it "writes a gate line" $ do
