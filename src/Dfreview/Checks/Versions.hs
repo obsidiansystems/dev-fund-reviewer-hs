@@ -13,6 +13,7 @@ module Dfreview.Checks.Versions
   , releaseLink
   , semver
   , promisedVerdict
+  , registryVerdict
   , versionChecks
   , claimVerdict
   ) where
@@ -89,10 +90,9 @@ claimedPackages text =
       ]
 
 -- | The scoped packages in backticks that take the one version their
--- paragraph writes right after npm, as 'claimedPackages' reads them. A
--- line of spaces ends a paragraph, as an empty line does.
+-- paragraph writes right after npm, as 'claimedPackages' reads them.
 listedPackages :: Text -> [PackageVersion]
-listedPackages text = concatMap inParagraph (T.splitOn "\n\n" (T.unlines (map T.stripEnd (T.lines text))))
+listedPackages text = concatMap inParagraph (paragraphsOf text)
   where
     inParagraph paragraph = case (nubOrd versions, nubOrd scopes) of
       ([version], [_]) -> [written Npm name version | name <- names]
@@ -101,6 +101,11 @@ listedPackages text = concatMap inParagraph (T.splitOn "\n\n" (T.unlines (map T.
         versions = [found | (found : _) <- allCaptures npmVersion paragraph]
         names = filter (matches scopedPackage) (map snd (codeSpans paragraph))
         scopes = map (T.takeWhile (/= '/')) names
+
+-- | The paragraphs of a text. A line of spaces ends one, as an empty line
+-- does.
+paragraphsOf :: Text -> [Text]
+paragraphsOf = T.splitOn "\n\n" . T.unlines . map T.stripEnd . T.lines
 
 -- | A version of a package, from its name and version as a text writes them.
 written :: Ecosystem -> Text -> Text -> PackageVersion
@@ -184,6 +189,10 @@ promisedPackage = regexI "(@[a-z0-9][\\w.-]*/[a-z0-9][\\w.-]*)(?:@|\\s+(?:versio
 -- | The word npm, or npmjs as in npmjs.com.
 npmWord :: Regex
 npmWord = regexI "\\bnpm(?:js)?\\b"
+
+-- | A word for Rust's packages, also as in crates.io.
+crateWord :: Regex
+crateWord = regexI "\\b(?:crates?|cargo)\\b"
 
 -- | The tag of each release of the given repositories that a text links, by
 -- the release's page or one of its files.
@@ -292,29 +301,54 @@ versionChecks input = do
     reportedAt = contextReportTime context
     report = reportText context
     claimed = claimedPackages report
-    listed = listedPackages report
     released = linkedReleases (map targetRepo (contextTargets context)) report
     history package = versionHistory (inputHttp input) (packageEcosystem package) (packageName package)
     promise reportAt package = promisedVerdict (inputRules input) reportAt released package <$> history package
-    reportDay = day <$> reportedAt
-    one claim = do
-      answer <- history claim
-      pure $ case answer of
-        Left why -> finding claim Unverified (registryUnread claim why)
-        Right published -> decision claim (lookupVersion (packageVersion claim) published)
-    decision claim Nothing = (finding claim Fail (neverPublished listed claim)){checkCode = Just Absent}
-    decision claim (Just found) =
-      case reportDay of
+    one claim = registryVerdict input report claim <$> history claim
+
+-- | What the registry's record of its package says of a version that the
+-- report claims, given the report's text. A version that was never published
+-- fails only where the report says which registry it means ('saysRegistry').
+registryVerdict :: CheckInput -> Text -> PackageVersion -> Either Text [Published] -> Check
+registryVerdict input report claim = \case
+  Left why -> finding Unverified (registryUnread claim why)
+  Right published -> decision (lookupVersion (packageVersion claim) published)
+  where
+    context = inputContext input
+    finding = claimVerdict (inputRules input) claim
+    decision Nothing
+      | saysRegistry report claim =
+          (finding Fail (neverPublished (listedPackages report) claim)){checkCode = Just Absent}
+      | otherwise = finding Unverified registryNotSaid
+    decision (Just found) =
+      case day <$> contextReportTime context of
         Nothing ->
-          finding claim Unverified "the day of the delivery report is not known, so whether the version was out by then is not known"
+          finding Unverified "the day of the delivery report is not known, so whether the version was out by then is not known"
         Just dayOfReport
           | publishedOn <= dayOfReport ->
-              finding claim Pass (publishedInTime (packageName claim) found <> ".")
+              finding Pass (publishedInTime (packageName claim) found <> ".")
           | otherwise ->
-              (finding claim Fail (label claim <> " was published " <> publishedOn <> ", after the delivery report.")){checkSeverity = Minor}
+              (finding Fail (label claim <> " was published " <> publishedOn <> ", after the delivery report.")){checkSeverity = Minor}
       where
         publishedOn = day (publishedAt found)
-    finding = claimVerdict (inputRules input)
+    registryNotSaid =
+      label claim <> " was never published, and this check could not tell whether the delivery report means npm or another registry."
+
+-- | Whether a report says which registry it means for a version it claims.
+-- An address or a scope says so. A name in backticks with no scope may be a
+-- crate's, so the report has to link its page on npm, or to name npm, and no
+-- crate, in a paragraph that claims it.
+saysRegistry :: Text -> PackageVersion -> Bool
+saysRegistry report claim@(PackageVersion ecosystem name _) =
+  ecosystem /= Npm
+    || "@" `T.isPrefixOf` name
+    || name `elem` [clean linked | (linked : _) <- allCaptures npmClaim report]
+    || any ofNpm (paragraphsOf report)
+  where
+    ofNpm paragraph =
+      matches npmWord paragraph
+        && not (matches crateWord paragraph)
+        && claim `elem` claimedPackages paragraph
 
 -- | The check of a version the report claims, which links the version's page
 -- on its registry.
