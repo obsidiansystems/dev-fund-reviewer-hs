@@ -15,6 +15,7 @@ import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..), Signal (..))
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
 import Dfreview.Evidence.Signals.Conditions (namesPublishedVersion)
+import Dfreview.Evidence.Signals.Facts (criteriaMarkdown, withoutMarks)
 import Dfreview.Spec.Draft (draft, numbered)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone
@@ -33,6 +34,18 @@ import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Evidence.Signals" $ do
+  describe "criteriaMarkdown" $
+    it "gives the Markdown of each criterion, where code keeps its backticks and a link its address, and nothing for a criterion that an older build wrote without it" $ do
+      let written = ["The CLI prints `balance`.", "The SDK is at [acme/sdk](https://github.com/acme/sdk)."]
+          review = reviewOf written "" []
+          older = review{contextSpec = (contextSpec review){M.specCriteria = [criterion{M.criterionRaw = Nothing} | criterion <- M.specCriteria (contextSpec review)]}}
+      [criteriaMarkdown (factsOf given []) | given <- [review, older]] `shouldBe` [written, []]
+
+  describe "withoutMarks" $
+    it "takes off the marks of bold and of code alone, so that a number reads as one without them and a link keeps its address" $
+      map withoutMarks ["Rust **1.88**", "It settled `1.2 million` transactions.", "[1,200 users](https://acme.io/active_users)"]
+        `shouldBe` ["Rust 1.88", "It settled 1.2 million transactions.", "[1,200 users](https://acme.io/active_users)"]
+
   describe "the condition that a criterion names what a program prints" $ do
     it "holds when a criterion names an output field" $
       condition CondCriteriaNameOutputs (factsOf (reviewOf ["The CLI prints the `balance` and `owner` fields."] "" []) [])
