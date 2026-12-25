@@ -262,6 +262,22 @@ withMap made items criteria = renderComment (review Open []){reviewEvidence = Ju
   where
     decided = evidence{evidenceMap = made, evidenceCompleteness = (evidenceCompleteness evidence){completenessItems = items, completenessCriteria = criteria}}
 
+-- | A delivery report of the grantee with this text.
+report :: Text -> ReportComment
+report said =
+  ReportComment
+    { reportId = 5
+    , reportAuthor = "grantee-one"
+    , reportCreatedAt = at
+    , reportEditedAt = Nothing
+    , reportUrl = "https://example.test/issues/12#issuecomment-5"
+    , reportBody = said
+    }
+
+-- | A delivered repository at a commit that the report names.
+target :: Target
+target = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
+
 -- | The comment of a review whose one run this is.
 withRun :: RunRecord -> Text
 withRun run = renderComment (review Open []){reviewResult = Just result{resultRuns = [run]}} (rechecked [])
@@ -278,6 +294,9 @@ spec = do
         -- the comment of a review whose one run the host did not start, for the reason given
         notRunBody why run = withRun run{recordStatus = Unverified, recordDetail = "not run: " <> why, recordExit = Nothing, recordTests = Nothing, recordLog = Nothing}
         noReport = evidence{evidenceCompleteness = (evidenceCompleteness evidence){completenessNoReport = True}}
+        -- the comment of a review that read these reports, took these repositories as delivered and made these checks
+        delivering reports targets found =
+          renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = reports, contextTargets = targets}, checksChecks = found}} (rechecked verdicts)
         -- the whole comment of a review that read no report, when these accounts outside the grant posted one
         unread accounts = withState (emptyState 12) (renderComment (review Open verdicts){reviewChecks = (checks Open){checksUnlinked = accounts, checksChecks = deliveryCheck accounts []}, reviewEvidence = Just noReport} (rechecked verdicts))
 
@@ -466,17 +485,7 @@ spec = do
       longBody `shouldSatisfy` T.isInfixOf ("\n- " <> T.replicate 299 "b" <> "…")
 
     it "names the repositories the report links as code that the review did not read, at most five" $ do
-      let report said =
-            ReportComment
-              { reportId = 0
-              , reportAuthor = "grantee-one"
-              , reportCreatedAt = at
-              , reportEditedAt = Nothing
-              , reportUrl = "https://example.test/issues/12"
-              , reportBody = said
-              }
-          target = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
-          linked said = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = [report said], contextTargets = [target, target{targetRepo = "acme/docs"}]}}
+      let linked said = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = [report said], contextTargets = [target, target{targetRepo = "acme/docs"}]}}
           linkedBody said = renderComment ((review Open verdicts){reviewChecks = linked said}) (rechecked verdicts)
           others = ["https://github.com/other/" <> name | name <- ["a", "b", "c", "d", "e", "f"]]
       linkedBody "Delivered as https://github.com/acme/sdk/releases/tag/v1.0.0, used by https://github.com/other/toolkit/tree/main."
@@ -488,8 +497,8 @@ spec = do
         `shouldSatisfy` T.isInfixOf " · Also linked, not read: `other/a`, `other/b`, `other/c`, `other/d`, `other/e` and 1 more · Started by"
 
     it "gives in the header the day of the report that a guessed commit was taken by" $ do
-      let (target, _) = guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "0123456789abcdef" True at))
-          guessedHeader = renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextTargets = [target]}}} (rechecked verdicts)
+      let (guessed, _) = guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "0123456789abcdef" True at))
+          guessedHeader = renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextTargets = [guessed]}}} (rechecked verdicts)
       guessedHeader `shouldSatisfy` T.isInfixOf " · Delivered: `acme/sdk` at `0123456789ab` (head of the default branch at the latest delivery report of 2026-01-01, a guess) · Started by"
 
     it "lists a check that did not pass at the commit the bot took as delivered in a fold of its own, before the checks that neither passed nor failed" $ do
@@ -524,15 +533,7 @@ spec = do
       hostileBody `shouldSatisfy` T.isInfixOf "`foo`"
 
     it "names the authors of a report that a /verify linked to the grant, in any letter case, when the review reads only theirs" $ do
-      let byOutsider =
-            ReportComment
-              { reportId = 5
-              , reportAuthor = "outsider"
-              , reportCreatedAt = at
-              , reportEditedAt = Nothing
-              , reportUrl = "https://example.test/issues/12#issuecomment-5"
-              , reportBody = "Delivered."
-              }
+      let byOutsider = (report "Delivered."){reportAuthor = "outsider"}
           linked = start{startState = (emptyState 12){stateLinked = ["Outsider"]}}
           reading delivery = renderComment (review Open verdicts){reviewStart = linked, reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = delivery}}} (rechecked verdicts)
       reading [byOutsider] `shouldSatisfy` T.isInfixOf "Issue 12 · Milestone 1 · Report by `outsider`, linked to the grant with `/verify` · Delivered: "
@@ -567,19 +568,25 @@ spec = do
         unreadBody `shouldSatisfy` T.isInfixOf " · Delivered: not known · Started by"
         unreadBody `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks\n\nThe delivery was not checked, because no delivery report was read.\n"
 
-    it "says that no repository was identified, and counts no finding, when a report was read that links no code" $ do
-      let report = ReportComment{reportId = 5, reportAuthor = "grantee-one", reportCreatedAt = at, reportEditedAt = Nothing, reportUrl = "https://example.test/issues/12#issuecomment-5", reportBody = "Delivered."}
-          readWith found = renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = [report]}, checksChecks = found}} (rechecked verdicts)
-          page = check Map.empty "MS-EVIDENCE" Unverified "https://docs.example.org/guide" "the page answered 503"
-      readWith [page] `shouldSatisfy` T.isInfixOf " · Delivered: no repository was identified · Started by"
-      readWith [page] `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (0)\n\nNo findings.\n"
-      readWith [] `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (0)\n\nNo failed checks.\n"
+    it "says that no repository was identified and what was not checked, with no count of findings, when a report was read that links no code" $ do
+      let noCode = delivering [report "Delivered."] [] []
+      noCode `shouldSatisfy` T.isInfixOf " · Delivered: no repository was identified · Started by"
+      noCode
+        `shouldSatisfy` T.isInfixOf
+          "\n### Findings from the code checks\n\nThe files, license, CI and settings were not checked, because no delivered repository was read. \
+          \They are checked when the report links the delivered repository and the bot can read it.\n"
 
-    it "counts and lists a failed check though no report was read" $ do
-      let failed = check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."
-          failedBody = renderComment (review Open verdicts){reviewChecks = (checks Open){checksChecks = [failed]}} (rechecked verdicts)
-      failedBody `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (1)\n"
-      failedBody `shouldSatisfy` T.isInfixOf "` The proposal lists none. MS-SPEC, a tool rule"
+    it "counts 0 findings when a repository was identified and no check failed" $ do
+      let page = check Map.empty "MS-EVIDENCE" Unverified "https://docs.example.org/guide" "the page answered 503"
+          found = delivering [report "Delivered."] [target]
+      found [page] `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (0)\n\nNo findings.\n"
+      found [] `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (0)\n\nNo failed checks.\n"
+
+    it "counts and lists a failed check though no report was read or no repository was identified" $
+      forM_ [[], [report "Delivered."]] $ \reports -> do
+        let failedBody = delivering reports [] [check Map.empty "MS-SPEC" Fail "Deliverables" "The proposal lists none."]
+        failedBody `shouldSatisfy` T.isInfixOf "\n### Findings from the code checks (1)\n"
+        failedBody `shouldSatisfy` T.isInfixOf "` The proposal lists none. MS-SPEC, a tool rule"
 
     it "shows a backquote in the detail of any check but the delivery check as text" $ do
       let named = map (\c -> c{checkRule = "MS-NAMES", checkSubject = "Settings", checkDetail = "The README tells users to set `TOKEN`"}) (deliveryCheck [] [])
