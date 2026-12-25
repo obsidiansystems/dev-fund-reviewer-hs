@@ -121,9 +121,10 @@ proxyOf config runtime number work runs =
 --
 -- A run that asked for a LocalNet joins the session's run network, where
 -- only three of LocalNet's services are ("Dfreview.Sandbox.Localnet.Attach").
--- When the LocalNet does not start, or the checks of its run network
--- fail, the runs that asked for one are not run, and the others run as
--- usual. A run that asked for another version is not run.
+-- When the LocalNet does not start, its folders or files cannot be written,
+-- or the checks of its run network fail, the runs that asked for one are not
+-- run, and the others run as usual. A run that asked for another version is
+-- not run.
 --
 -- The run network is created before the LocalNet and removed after it,
 -- since a network cannot be removed while LocalNet's containers are on it.

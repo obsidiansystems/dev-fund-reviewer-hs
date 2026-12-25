@@ -44,7 +44,7 @@ import Dfreview.Process (cmd)
 import Dfreview.Sandbox.Docker (Commands (..), InternalNetwork (..), containerRemoveArgs, inTime, readLog, runDocker, windowEnded)
 import Dfreview.Sandbox.Localnet.Provision (Provisioned, localnetEnv, parseProvision, provisionEnv)
 import Dfreview.Sandbox.Names (Labels, labelArgs, projectFilter, sliceName)
-import Dfreview.Steps (andThen)
+import Dfreview.Steps (andThen, orWhy)
 import System.Directory (copyFile, createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.Posix.Files (setFileMode)
@@ -187,12 +187,12 @@ attachLocalnet commands end config = case runHosts (internalSubnet network) of
   Just hosts ->
     internalProblem [attachProject config, internalName network] `andThen` \() ->
       connectServices hosts `andThen` \() ->
-        postgresAddress `andThen` \postgres -> do
-          prepareScripts
-          runProbe hosts postgres `andThen` \() ->
-            runProvision hosts `andThen` \provisioned -> do
-              writeRunDir provisioned
-              pure (Right Attached{attachedNetwork = internalName network, attachedHosts = hosts, attachedDir = runDir config})
+        postgresAddress `andThen` \postgres ->
+          orWhy "the scripts that check it could not be copied" prepareScripts `andThen` \() ->
+            runProbe hosts postgres `andThen` \() ->
+              runProvision hosts `andThen` \provisioned ->
+                orWhy "the files that a run on it reads could not be written" (writeRunDir provisioned) `andThen` \() ->
+                  pure (Right Attached{attachedNetwork = internalName network, attachedHosts = hosts, attachedDir = runDir config})
   where
     network = attachRunNetwork config
 

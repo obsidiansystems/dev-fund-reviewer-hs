@@ -351,6 +351,19 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
       filter (["docker", "compose"] `isPrefixOf`) calls `shouldBe` []
       leftOver calls `shouldBe` []
 
+    it "runs nothing on a LocalNet whose folders or files cannot be written, says which, takes it down and runs the other runs" $ \dir ->
+      forM_
+        [ (blockFolder dir "localnet-pg", "its data folder could not be made: File exists")
+        , (blockFolder dir "localnet", "the scripts that check it could not be copied: Not a directory")
+        , (createDirectoryIfMissing True (sessionDisk dir </> "localnet/run/localnet.env"), "the files that a run on it reads could not be written: Is a directory")
+        ]
+        $ \(block, why) -> do
+          block
+          (records, calls) <- session dir [] runs
+          map recordStatus records `shouldBe` [Pass, Unverified]
+          unstarted records `shouldBe` withoutLocalnet why
+          leftOver calls `shouldBe` []
+
     it "starts no LocalNet and makes no network for it when the session has no time left, and says so for a run that asked for one" $ \dir -> do
       (records, calls) <- sessionWith (lasting 0) dir [] [planned "a2" (Just "0.9.3")]
       unstarted records `shouldBe` withoutLocalnet "the review's run window ended before it could start"
