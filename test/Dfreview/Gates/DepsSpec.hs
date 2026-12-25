@@ -151,6 +151,11 @@ spec = do
           found = Find.findLinkedPrs settings (Just mergedProposal) [] [report{reportBody = T.unlines lines'}]
        in map linkedPrUrl found `shouldBe` ["https://github.com/Other/Repo/pull/3", "https://github.com/other/repo/pull/4"]
 
+  describe "sectionRead" $
+    it "holds only for a proposal whose section on the milestone was read, not for one without it nor where there is no proposal" $
+      map Find.sectionRead [Just mergedProposal, Just mergedProposal{proposalSection = Nothing}, Nothing]
+        `shouldBe` [True, False, False]
+
   describe "findPriorRefs" $ do
     it "finds an issue reference and a milestone number, skipping payment lines" $ do
       let text =
