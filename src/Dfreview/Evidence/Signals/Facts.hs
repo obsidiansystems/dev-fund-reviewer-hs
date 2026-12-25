@@ -8,7 +8,9 @@ module Dfreview.Evidence.Signals.Facts
   , laterText
   , allText
   , allComments
+  , criteriaOf
   , criteriaTexts
+  , criteriaMarkdown
   , criteriaText
   , readmeText
   , issueText
@@ -41,6 +43,7 @@ module Dfreview.Evidence.Signals.Facts
   , picturePattern
   , ciRunPattern
   , pullPattern
+  , withoutMarks
   , firstOf
   , firstMaybe
   ) where
@@ -139,9 +142,18 @@ allComments facts = contextDelivery context <> contextLater context
   where
     context = factsContext facts
 
+-- | The milestone's criteria.
+criteriaOf :: Facts -> [Criterion]
+criteriaOf = specCriteria . contextSpec . factsContext
+
 -- | Each criterion's own words.
 criteriaTexts :: Facts -> [Text]
-criteriaTexts facts = map criterionText (specCriteria (contextSpec (factsContext facts)))
+criteriaTexts = map criterionText . criteriaOf
+
+-- | Each criterion's Markdown, where code keeps its backticks and a link
+-- its address.
+criteriaMarkdown :: Facts -> [Text]
+criteriaMarkdown = mapMaybe criterionRaw . criteriaOf
 
 -- | The criteria's own words, as one text.
 criteriaText :: Facts -> Text
@@ -339,6 +351,11 @@ ciRunPattern = regexI "github\\.com/[\\w.-]+/[\\w.-]+/actions/runs/\\d+"
 -- | A pull request into a repository, full.
 pullPattern :: Regex
 pullPattern = regexI "github\\.com/[\\w.-]+/[\\w.-]+/pull/\\d+"
+
+-- | The text without the marks of bold and of code, so that a number in
+-- them reads as one without: "Rust **1.88**" is Rust 1.88.
+withoutMarks :: Text -> Text
+withoutMarks = T.filter (\c -> c /= '*' && c /= '`')
 
 -- | The first of a list of texts, or @""@ when there is none: every
 -- caller that reads it has just found one.
