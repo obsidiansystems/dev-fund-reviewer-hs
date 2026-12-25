@@ -63,7 +63,7 @@ The last two rows are the most important difference. The prototype is large and 
 | BLS check of the beacon | Worth having (proof of the draw) | Yes, 600 lines | No; two relays and a hash |
 | Importing runs from Actions artifacts | Worth having (provenance of measured runs) | Yes | No |
 | `/wrong` marks and acknowledgement | Required | Yes | Yes |
-| Marks export (`marks.jsonl`) and cost reports | Worth having (calibration, re-scope) | Yes | The export without some fields; no cost reports |
+| Marks export (`marks.jsonl`) and cost reports | Worth having (calibration, re-scope) | Yes | Yes; the export without some fields, the reports without the price check |
 | Measurement under a cutoff | Required (P: "sees the issue only up to the team's delivery comment") | Body, title, comments | Body, title, comments |
 | Model credentials by federation | Worth having (no stored key) | Yes | No; stored key |
 | Headless browser, code and security review | Milestone 2 | Step contract only (`steps/`) | Step contract only (`docs/steps.md`) |
@@ -216,8 +216,8 @@ The last two rows are the most important difference. The prototype is large and 
 **Required.** P: "Anyone can mark a wrong verdict or finding with a command in the issue, and the teams answer every mark. Marks by listed reviewers count toward Milestone 3."
 
 - **Prototype** (`stats.ts` 1,604): mark parsing, Milestone 3 counting, cost tables, a calibration export, a renderer.
-- **Haskell** (`Marks` 234, `Marks.Issue` 141): mark parsing, counting with the exclusions the proposal sets, and acknowledgement by reaction. `dfreview marks` prints the counts and lists each mark with who made it and the line it names; with `--jsonl` it prints the marks in the prototype's `marks.jsonl` format.
-- **Worth having, missing:** the fields of the `marks.jsonl` export that this version has no value for, and cost reports. Someone needs the cost reports to apply the re-scope rule (P: "Builds or monthly runs above the limits … trigger a re-scope").
+- **Haskell** (`Marks` 234, `Marks.Issue` 141, `MonthlyTotals` 113): mark parsing, counting with the exclusions the proposal sets, and acknowledgement by reaction. `dfreview marks` prints the counts and lists each mark with who made it and the line it names; with `--jsonl` it prints the marks in the prototype's `marks.jsonl` format. `dfreview costs` holds each month to its limits, for the re-scope rule (P: "Builds or monthly runs above the limits … trigger a re-scope").
+- **Worth having, missing:** the fields of the `marks.jsonl` export that this version has no value for, and the prototype's check that the model's prices are still the ones its cost limit was set at. A change of price triggers a re-scope too (P: "So does a change in the model provider's price or terms").
 
 **Quality.** Small and clear. **Reviewability: Haskell better.**
 

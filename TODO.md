@@ -84,7 +84,6 @@ Decided (not yet started):
 - **Phase A of the plan is written and tested as pure code, and waits for its first runs:** the LocalNet wiring, five more run templates for demo steps (`cargo_run`, `daml_build`, `sbt_task`, `make_target`, `repo_script`), variables of a project's own set from `localnet.env`, the measurement's composition check, the issue's title and body under a cutoff, and AT-TRACE from the commit GitHub records for a linked Actions run. Reading the proposal's criteria (A6) is the planned move to model calls above.
 - **First end-to-end runs,** each worth more than further reading of the code: the writer and the board with an App token on a test repository, a session with a LocalNet, and the events workflow in a test repository. Record the GitHub GraphQL answers seen there as test fixtures for `Board.GitHub`, `Gates.Board` and `Gates.Facts`.
 - **`pr_state`.** Give the agent a pull request's state at the cutoff again, through a GitHub reader among its sources.
-- **Cost reports.** The proposal's re-scope rule needs monthly totals of model spend and builds; the prototype produced them (`stats.ts`, `limits.ts`), this version does not.
 - **Provenance of measured runs.** The prototype imported each measured run from the Fund workflows' artifacts and checked their digests and the test host's signature, so the grader could trust that a run happened as recorded. Decide with the grader whether the Milestone 1 measurement needs this.
 
 ## Below the standard of docs/design.md

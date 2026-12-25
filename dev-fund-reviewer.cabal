@@ -185,6 +185,7 @@ library
     Dfreview.Markdown.Node
     Dfreview.Marks
     Dfreview.Marks.Issue
+    Dfreview.MonthlyTotals
     Dfreview.Page
     Dfreview.People
     Dfreview.People.Lists
@@ -413,6 +414,7 @@ test-suite spec
     Dfreview.MarkdownSpec
     Dfreview.Marks.IssueSpec
     Dfreview.MarksSpec
+    Dfreview.MonthlyTotalsSpec
     Dfreview.PageSpec
     Dfreview.PeopleSpec
     Dfreview.Post.EscapeSpec

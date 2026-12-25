@@ -36,6 +36,8 @@ Phase C is mostly done. `docs/review-notes.md` describes each change:
 
 Of Phase B, what can be checked without keys was checked: the GraphQL texts against GitHub's schema, the workflows with `actionlint`, the model loop against the prototype's loop and the SDK's types, and the reading of event payloads on the prototype's ten payload fixtures. Of B4, the review workflow has run in a test repository, in the mode `measure` and with the model switched off. A test host on a test machine took its plan with GitHub's own token and built and tested a delivery of two repositories, one in Python and one in Go, two of the languages of B3.
 
+Of Phase D, D2 is done but for the fields that `docs/calibration.md` lists, and D3 is done with the download left to a person: `dfreview costs` adds up the manifests that `gh` has downloaded (`docs/deploy.md`).
+
 Phase E is done for four parts, each by recording what the prototype does on the inputs its own tests use: the reader of proposals (553 cases, 541 agree and 12 are listed), the model loop (read side by side), the reader of test counts (330 logs, all agree after a rewrite that started from 173) and the event payloads (10). Still to compare, in the order in which a difference would matter most: the code checks (AT-ATTEST and AT-TRACE first), the evidence signals, the planners of the test environment, what a failed log means (`Sandbox.Output.classify`), the gates, the tools the model calls, and the hidden-text check.
 
 ## Phase A: required by the proposal

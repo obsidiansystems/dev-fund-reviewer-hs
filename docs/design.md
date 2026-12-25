@@ -134,6 +134,7 @@ All modules are under `src/Dfreview/`.
 | `Post/` | Re-checks every cited source, writes the comment, and applies the posting policy. | `Job.Verify.verifyJob` |
 | `Write/`, `Board` (in `writer/`) | The writer, and the code that sets the Status on the project board. | `Write.Main` |
 | `Marks` | Counts the `/wrong` marks that reviewers leave on a report. | `Marks.summarize` |
+| `MonthlyTotals` | Adds up the reviews, builds and model spend of each month from the run manifests. | `MonthlyTotals.costLines` |
 | `Eval/` | The held-out evaluation. | `eval/METHOD.md` |
 
 ## 5. Design decisions that differ from the prototype
@@ -182,4 +183,4 @@ The approved proposal leaves the agent framework, the tolerance and the monthly 
 
 **The provisional monthly limits are 35 reviews, 420 builds and USD 525 of model spend.** They stand under `month` in `config/limits.json`. A month with more reviews (the proposal calls them runs), builds or model spend triggers a re-scope with the committee. The proposal names only runs and builds, and the limit on model spend is the prototype's addition. The numbers come from the prototype's design: 35 is the top of its estimate of 20 to 35 reviews a month, and the other two are 35 times the 12 runs and the USD 15 of one review, where each run counts as one build. They stay provisional until the committee answers question 24 of `docs/committee-questions-m1.md`, which also asks whether measurement runs and reruns of the evaluation count.
 
-**A month is counted from the run manifests.** Each review leaves a `manifest.json` with its number of builds, its model spend and how it ended, and the review workflow keeps it for 90 days. Its number of builds also counts the runs that the test host recorded as not run. No report adds the manifests up yet (`TODO.md`), and the bot does not stop at the monthly limits.
+**A month is counted from the run manifests.** Each review leaves a `manifest.json` with its number of builds, its model spend and how it ended, and the review workflow keeps it for 90 days. Its number of builds also counts the runs that the test host recorded as not run. `dfreview costs` adds the manifests up by the UTC month in which each run started, and says when a total is above its limit (`docs/deploy.md`). Every run counts as a review, however it ended, except a measurement, which has a line of its own. The bot does not stop at the monthly limits.
