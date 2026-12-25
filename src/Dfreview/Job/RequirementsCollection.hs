@@ -235,7 +235,7 @@ collectForChecks limits grantees gd@GatesData{gdBodyEditedAt, gdFilteredComments
       repos =
         capRepos
           limits
-          (deliveredRepos upstreamOwners (proposalTextOf (gdSpec gd)) (issueBody (gdIssue gd)) reportLinks grantees)
+          (deliveredRepos upstreamOwners (proposalTextOf (gdSpec gd)) (issueRefOf (gdIssue gd)) reportLinks grantees)
    in ChecksData
         { cdReports = reports
         , cdLaterComments = laterComments reports gdFilteredComments

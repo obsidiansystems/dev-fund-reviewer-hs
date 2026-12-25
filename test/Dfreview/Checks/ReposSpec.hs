@@ -6,6 +6,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Repos (capRepos, deliveredRepos, isCodeLink, upstreamOwners)
 import Dfreview.Config.Limits (ReadLimits (..))
+import Dfreview.Types.Milestone qualified as M
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 limits :: ReadLimits
@@ -19,6 +20,17 @@ sample =
     , "https://github.com/canton-network/ledger. The release is"
     , "https://github.com/acme/sdk/releases/tag/v1.2.0."
     ]
+
+-- | An issue with this title and an empty body.
+titled :: Text -> M.IssueRef
+titled title =
+  M.IssueRef
+    { M.issueRefNumber = 12
+    , M.issueRefTitle = title
+    , M.issueRefUrl = "https://example.test/issues/12"
+    , M.issueRefState = M.Open
+    , M.issueRefBody = ""
+    }
 
 spec :: Spec
 spec = do
@@ -46,7 +58,9 @@ spec = do
 
   describe "deliveredRepos" $ do
     let noProposal = ""
-        noIssue = ""
+        noIssue = titled "Milestone 1"
+        fromPages title repos =
+          deliveredRepos upstreamOwners noProposal (titled title) (map ("https://github.com/" <>) repos) []
 
     it "keeps the repositories of the report's own links, in order of first appearance" $ do
       deliveredRepos upstreamOwners noProposal noIssue (linksOf sample) ["acme"] `shouldBe` ["acme/sdk", "acme/docs"]
@@ -107,6 +121,20 @@ spec = do
 
     it "leaves out a repository nothing ties to the grant, when the report links only its page" $
       deliveredRepos upstreamOwners noProposal noIssue ["https://github.com/aggregator/adapters"] ["acme"] `shouldBe` []
+
+    it "keeps the only repository outside the upstream organizations, linked by its page alone, when the issue's title names it" $ do
+      let devkit = fromPages "Acme DevKit #18 Milestone 1: The CLI"
+      devkit ["acme-labs/acme-devkit"] `shouldBe` ["acme-labs/acme-devkit"]
+      devkit ["canton-network/ledger", "acme-labs/acme_devkit"] `shouldBe` ["acme-labs/acme_devkit"]
+      devkit ["acme-labs/acme-devkit", "aggregator/adapters"] `shouldBe` []
+
+    it "leaves out a repository linked by its page alone when the title holds only a part of its name, or its name is one word" $ do
+      fromPages "Acme DevKit #18 Milestone 1: The CLI" ["acme-labs/acme-devkit-cli"] `shouldBe` []
+      fromPages "Acme Wallet #18 Milestone 1: The CLI" ["acme-labs/wallet"] `shouldBe` []
+
+    it "leaves out a repository linked by its page alone when only the proposal's words name it" $ do
+      let proposal = "The token is not listed in the Aggregator Adapters yet."
+      deliveredRepos upstreamOwners proposal noIssue ["https://github.com/aggregator/aggregator-adapters"] [] `shouldBe` []
 
     it "does not take a repository as delivered because the report links one of its issues" $ do
       let links' = ["https://github.com/acme/sdk/tree/v1.0.0", "https://github.com/other/tool/issues/7", "https://github.com/other/tool/pull/9"]

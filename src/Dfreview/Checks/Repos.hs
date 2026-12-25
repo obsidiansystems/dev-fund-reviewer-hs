@@ -29,6 +29,8 @@ import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..), readReposPerReport)
 import Dfreview.Markdown (codeSpans, linkUrl, links)
 import Dfreview.Regex (Regex, matches, regex)
+import Dfreview.Spec.Reference (sameTitle)
+import Dfreview.Types.Milestone (IssueRef (..))
 
 -- | The organizations the ecosystem itself delivers through. A repository
 -- of one is upstream code, not the grantee's delivery.
@@ -126,6 +128,16 @@ linksFile = matches fileView . githubPath
 fileView :: Regex
 fileView = regex "^[^/]+/[^/]+/(?:blob|tree|raw|blame)/"
 
+-- | Whether a title names a repository by its own name, read as titles are
+-- compared ('sameTitle'): @Acme DevKit@ names @acme-labs/acme-devkit@. Only
+-- a name whose words a hyphen or an underscore joins counts, since a title
+-- can hold a single word, such as wallet or sdk, without meaning the
+-- repository.
+namedIn :: Text -> Text -> Bool
+namedIn title repo = T.any (\c -> c == '-' || c == '_') name && sameTitle (Just name) (Just title)
+  where
+    name = T.takeWhileEnd (/= '/') repo
+
 -- | The delivered repositories of a report, in order of first appearance.
 --
 --  * Only a link into a repository's code counts ('isCodeLink'). A link to
@@ -137,33 +149,37 @@ fileView = regex "^[^/]+/[^/]+/(?:blob|tree|raw|blame)/"
 --    or it is the only repository the report links.
 --  * Any other repository is the delivery only when its owner is a grantee
 --    or owns a repository the proposal links or names in a code span,
---    when the report pins it to a version ('pinsVersion'), or when the
---    report links files of it and no other repository outside the upstream
---    organizations. A link to its page alone is not enough: a report also
---    links other parties' code as its evidence.
+--    when the report pins it to a version ('pinsVersion'), or when it is
+--    the only one outside the upstream organizations that the report links
+--    and the report links files of it or the issue's title names it
+--    ('namedIn'). A link to its page alone is not enough: a report also
+--    links other parties' code as its evidence, and the proposal's text
+--    names such code too, so only the title's words count.
 --
 -- The caller caps the list with 'capRepos'; this returns all of them.
 deliveredRepos
   :: Upstreams
   -> Text
   -- ^ The proposal text (the repositories it names say whose code the grant delivers).
-  -> Text
-  -- ^ The issue body (a grantee who opens the issue writes it).
+  -> IssueRef
+  -- ^ The issue (its title names the grant, and a grantee who opens it writes its body).
   -> [Text]
   -- ^ The links of the report.
   -> [Text]
   -- ^ The logins of the grantee set.
   -> [Text]
-deliveredRepos upstreams proposal issueBody reportLinks grantees = filter isDelivered linked
+deliveredRepos upstreams proposal issue reportLinks grantees = filter isDelivered linked
   where
     linked = codeRepos reportLinks
     outsideUpstream = filter (not . isUpstream upstreams) linked
     owners = grantees <> proposalOwners proposal
     isDelivered repo
       | isUpstream upstreams repo =
-          inProposal proposal issueBody repo || ownerIn grantees repo || linked == [repo]
+          inProposal proposal (issueRefBody issue) repo || ownerIn grantees repo || linked == [repo]
       | otherwise =
-          ownerIn owners repo || any pinsVersion intoRepo || (outsideUpstream == [repo] && any linksFile intoRepo)
+          ownerIn owners repo
+            || any pinsVersion intoRepo
+            || (outsideUpstream == [repo] && (any linksFile intoRepo || namedIn (issueRefTitle issue) repo))
       where
         intoRepo = linksInto repo reportLinks
 
