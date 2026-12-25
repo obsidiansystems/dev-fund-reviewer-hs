@@ -2,11 +2,13 @@
 -- this milestone at all. Most read the words of the criteria, as does
 -- whether they count apps or validators, which the adopters signal asks.
 -- The signal of a published package finds a version in the report as the
--- promise of one is found in a criterion ('namesPublishedVersion').
+-- promise of one is found in a criterion ('namesPublishedVersion'), and
+-- that of the wallet flow takes no tool for a wallet ('toolNames').
 module Dfreview.Evidence.Signals.Conditions
   ( condition
   , criteriaCountApps
   , namesPublishedVersion
+  , toolNames
   ) where
 
 import Data.Map.Strict qualified as Map
@@ -202,10 +204,10 @@ platformPattern =
         <> "[\\s>=≥-]*v?\\d+(?:\\.\\d+)*\\b"
     )
 
--- | The tools, languages and standards a delivery is built with or
--- follows. Their versions are not its own.
+-- | The tools, languages and standards a delivery is built or tested with
+-- or follows. Their versions are not its own.
 toolNames :: Text
-toolNames = "Node(?:\\.?js)?|Java|JDK|Kotlin|Scala|Go|Rust|Python|TypeScript|\\.NET|Docker|OpenAPI|JSON-RPC|OAuth|TLS"
+toolNames = "Node(?:\\.?js)?|Java|JDK|Kotlin|Scala|Go|Rust|Python|TypeScript|\\.NET|Docker|Playwright|OpenAPI|JSON-RPC|OAuth|TLS"
 
 -- | A sentence names an audit as the delivery, with no word that says the
 -- audit is only being prepared for or is no part of this milestone, and

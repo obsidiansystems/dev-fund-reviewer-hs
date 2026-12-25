@@ -521,15 +521,41 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       answerTo SignalSampleOutput "The CLI prints the balance and owner of each holding."
         `shouldBe` No "No sample run, output or screenshot is given."
 
-  describe "the signal that the report shows the wallet flow working" $
-    it "takes a wallet the report names, and no flow that only works with any wallet" $ do
-      let onDevNet flow = answerTo SignalWalletShown (flow <> ": Connect and sign on DevNet.")
+  describe "the signal that the report shows the wallet flow working" $ do
+    let onDevNet flow = answerTo SignalWalletShown (flow <> ": Connect and sign on DevNet.")
+        namesNone flow = onDevNet flow == No "A wallet flow is described, but the report does not say which wallet it was tested with."
+
+    it "takes a wallet the report names, and no flow that only works or was only tested with any wallet" $ do
       filter (not . isYes . onDevNet) ["Tested with the Acme wallet", "The dApp works with the Acme wallet", "Tested with all three wallets: Acme, Beta and Gamma", "The dApp works with any CIP-0103 wallet (tested with the Acme wallet)"]
         `shouldBe` []
-      filter ((/= No "A wallet flow is described, but the report does not say which wallet it was tested with.") . onDevNet) ["The dApp works with " <> wallets | wallets <- ["any wallet", "**any** wallet", "every wallet", "each wallet", "all wallets", "any CIP-0103 wallet", "any CIP-0103 compatible wallet", "any wallet (TestNet)"]]
+      filter (not . namesNone) [flow <> wallets | flow <- ["The dApp works with ", "Tested with "], wallets <- ["any wallet", "**any** wallet", "every wallet", "each wallet", "all wallets", "any CIP-0103 wallet", "any CIP-0103 compatible wallet", "any wallet (TestNet)"]]
         `shouldBe` []
       answerTo SignalWalletShown "Tested with the Acme wallet."
         `shouldBe` No "The report says which wallet the flow was tested with, but the same paragraph does not say on which network or show connect, sign and the result."
+
+    it "takes the wallets listed after the word for one, and what a wallet or its flow was tested with" $ do
+      filter (not . isYes . onDevNet) ["The dApp writes through a CIP-0103 wallet (Loop, Console, WalletConnect)", "It connects a wallet (`acme-gateway`, `Loop`, `beta-gateway`, `Console`)", "Wallets: [Acme-Pay Mobile](https://acme.io) and **Éclair**", "- DevNet\n    - Wallets: Cipher & Loop", "The wallet, verified with Loop", "Wallets tested: Loop, Console", "**Wallets Demonstrated With**: Loop"]
+        `shouldBe` []
+      filter (not . isYes . onDevNet) ["The wallet " <> between <> " tested with Loop" | between <- ["flow is", "flows are", "integration was", "integrations were", "support has been", "connection was", "signatures have been"]]
+        `shouldBe` []
+
+    it "takes no network, CIP, tool, step of the flow, hook, list of examples or single name for a wallet, and nothing that other work was tested with" $ do
+      filter (not . namesNone) ["Any CIP-0103 wallet (e.g. Loop, Console)", "The wallet hook useWallet (React, Vue)", "Any wallet (CIP-0103, WalletConnect)", "Any wallet (CIP0103, WalletConnect)", "The wallet (Phase 2)", "The wallet: Connect, Send, Settle", "The wallet: Signing, Settling", "The wallet was tested with DevNet", "The wallet page was tested with Node 22", "The wallet flow was tested with Node 22", "The wallet flow was tested with Playwright", "It works with any wallet. Tested with Node 22", "It works with any wallet. Integration was tested with Node 22", "- Connect a wallet\n- Tested with Node 22"]
+        `shouldBe` []
+      filter (not . namesNone) ["Any wallet: " <> opening <> " Loop, Console" | opening <- ["For example", "such as", "Like", "Including"]]
+        `shouldBe` []
+
+    it "asks for the network, and for connect, sign or a recording, in the paragraph that names the wallet" $ do
+      let shown = answerTo SignalWalletShown
+          withAcme = map ("Tested with the Acme wallet" <>)
+      filter (not . isYes . shown) (withAcme [" on DevNet: connect.", " on DevNet: sign.", " on DevNet: https://www.loom.com/share/abc123"])
+        `shouldBe` []
+      filter ((/= No "The report says which wallet the flow was tested with, but the same paragraph does not say on which network or show connect, sign and the result.") . shown) ("It connects a wallet (Loop, Console)." : withAcme [": connect and sign.", " on DevNet by design.", ".\n\nConnect and sign on DevNet."])
+        `shouldBe` []
+
+    it "says that no wallet is named where the report has no word for one" $
+      answerTo SignalWalletShown "The SDK is published."
+        `shouldBe` No "The report does not say which wallet the flow was tested with, or show it."
 
   describe "the signal that the report gives a video or screenshots of the flows" $
     it "takes a video attached to a GitHub comment, and no sentence that only says what the app does" $ do
