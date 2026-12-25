@@ -67,3 +67,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 ## Staff notes
 
 27. **Foundation staff without reviewers.yml.** The vote gate reads only the vote app's comments and labels. It does not read notes that Foundation staff post after a vote opens, such as a payment note. Should it, once `reviewers.yml` lists Foundation staff?
+
+## Reports that a reviewer posts
+
+28. **A report that a listed reviewer posts.** The proposal says that a review starts when the grantee or a listed reviewer posts or edits a delivery report. Default (`Trigger.Decision.reportChange`): a listed reviewer's edit of the grantee's report starts one. A report that a listed reviewer posts starts none and is not read as the delivery, since its words do not tell it from a reviewer's remark on the evidence with two links. A reviewer from the grantee's own organization, or one that `grantees.yml` lists for the grant, counts as a grantee, so their report is read. Is that enough? If not, which first line should mark a report that a reviewer posts for the grantee?
