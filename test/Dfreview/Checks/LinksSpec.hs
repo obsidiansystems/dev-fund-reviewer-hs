@@ -14,7 +14,7 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Links (Cited (..), Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
 import Dfreview.Checks.TestInput (checking, inputOnDisk, outcome)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, linkRepo, linksInto, needsRefNames, sectionOf, splitRef)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkRepo, linksInto, needsRefNames, normaliseUrl, sectionOf, splitRef)
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Http (Response (..))
@@ -35,6 +35,14 @@ spec = do
       let page = "https://github.com/acme/tool/blob/main/README.md"
       map (sectionOf . (page <>)) ["#%C3%BCber-uns", "?plain=1#l2-fees", "#quick-start:~:text=npm", "", "#", "#readme", "#README", "#readme-ov-file", "#Apache-2.0-1-ov-file", "#L10", "#L10-L20", "#L10C3-L12C5", "#:~:text=Quick%20start"]
         `shouldBe` [Just "über-uns", Just "l2-fees", Just "quick-start"] <> replicate 10 Nothing
+  describe "normaliseUrl" $
+    it "drops every slash at the end of an address, and none inside it" $
+      map normaliseUrl ["https://acme.example/docs", "https://acme.example/docs/", "https://acme.example/docs//", "https://acme.example/docs/#fees"]
+        `shouldBe` replicate 3 "https://acme.example/docs" <> ["https://acme.example/docs/#fees"]
+  describe "isWeb" $
+    it "takes an address that starts with http or https, in any letter case, and no mail address, path or text that only holds one" $
+      filter isWeb ["https://acme.example/docs", "HTTP://acme.example", "mailto:alice@acme.example", "docs/https.md", "see https://acme.example"]
+        `shouldBe` ["https://acme.example/docs", "HTTP://acme.example"]
   describe "linkRepo" $
     it "names the repository of an address on GitHub, and none for a file attached to a comment or a package page" $
       map (linkRepo . classifyLink) ["https://github.com/acme/widget/actions/runs/7", "https://github.com/acme/widget/wiki/Setup", "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f", "https://www.npmjs.com/package/@acme/widget"]

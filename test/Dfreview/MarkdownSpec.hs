@@ -1,9 +1,12 @@
 module Dfreview.MarkdownSpec (spec) where
 
 import Control.Monad (forM_)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown
+import Dfreview.Markdown.Hidden (htmlTextOf)
+import Dfreview.Markdown.Node (everyNode, parse)
 import Test.Hspec
 
 spec :: Spec
@@ -182,6 +185,11 @@ spec = do
     it "knows a file by each extension GitHub renders as Markdown, in any letter case, and no other file" $ do
       filter (not . markdownPath) ["README.md", "README.MD", "docs/guide.markdown", "docs/guide.mdown", "docs/guide.mdwn", "docs/guide.mkd", "docs/guide.mkdn", "docs/page.mdx", "src/app.litcoffee"] `shouldBe` []
       filter markdownPath ["src/main.rs", "docs/notes.txt", "docs/guide.rst", "public/page.html"] `shouldBe` []
+
+  describe "htmlTextOf" $
+    it "gives an HTML block whole and each tag or comment inside a line by itself, and nothing for a tag that code shows" $
+      mapMaybe htmlTextOf (everyNode (parse "<h2>Quick\nstart</h2>\n\nRun it <!-- x -->, <b id=\"faq\">read</b> `<i>`.\n"))
+        `shouldBe` ["<h2>Quick\nstart</h2>\n", "<!-- x -->", "<b id=\"faq\">", "</b>"]
 
   describe "ownText" $
     it "drops quoted lines and keeps the line count" $ do

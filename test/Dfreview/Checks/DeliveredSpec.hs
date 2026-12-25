@@ -12,9 +12,9 @@ import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Delivered (BranchHead (..), CitedRef (..), ResolvedRef (..), chooseRef, citedRefs, citedTarget, deliveredTarget, foundCited, guessedTarget, noSuchRef, publishedVersions, pushShows, pushedHead, sectionsOf, statedRefs, suiteBeforeReport, taggedNames, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
+import Dfreview.Checks.Delivered (BranchHead (..), CitedRef (..), ResolvedRef (..), branchAt, chooseRef, citedRefs, citedTarget, deliveredTarget, foundCited, guessedTarget, noSuchRef, publishedVersions, pushShows, pushedHead, pushesTo, sectionsOf, statedRefs, suiteBeforeReport, taggedNames, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
 import Dfreview.Checks.TestInput (outcome)
-import Dfreview.GitHub (GhError (..))
+import Dfreview.GitHub (GhError (..), readAnswer)
 import Dfreview.StandIn (Call (..), answering, asking, recorded)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (ReportComment (..), Target (..))
@@ -289,6 +289,13 @@ spec = do
       fmap (pushedHead (at "2026-01-03T00:00:00Z")) (eitherDecode pushes) `shouldBe` Right (Just "bbb0123456789abcdef0123456789abcdef01234")
       fmap (pushedHead (at "2026-01-05T00:00:00Z")) (eitherDecode "[{\"after\": \"bbb0123456789abcdef0123456789abcdef01234\", \"timestamp\": null}]") `shouldBe` Right Nothing
 
+  describe "branchAt" $
+    it "gives what a branch held at a time, nothing where GitHub records no push or has no such branch, and the reason where its record starts later or was not read" $ do
+      let held time = branchAt (at time) . uncurry readAnswer
+      map (held "2026-01-05T00:00:00Z") [(200, pushes), (200, "[]"), (404, ""), (500, "")]
+        `shouldBe` [Right (Just pushedSha), Right Nothing, Right Nothing, Left "GitHub answered 500"]
+      held "2026-01-01T00:00:00Z" (200, pushes) `shouldBe` Left "GitHub's record of pushes does not reach back that far"
+
   describe "deliveredTarget" $ do
     it "delivers the commit of the release the report links, and passes on a check suite GitHub created for it before the report, without reading the pushes" $ do
       ((target, refCheck), paths) <- delivering (commitAt "2026-01-02T00:00:00Z") "2026-01-05T00:00:00Z"
@@ -384,6 +391,14 @@ spec = do
       let shown day sha = pushShows gh "acme/widget" (whole sha) (at (day <> "T00:00:00Z"))
       mapM (shown "2026-01-05") ["bbb", "ddd", "ccc", "eee", "fff"] `shouldReturn` [True, True, False, False, False]
       shown "2026-01-01" "ddd" `shouldReturn` False
+
+  describe "pushesTo" $
+    it "gives the pushes to a branch, for HEAD those to the one that GitHub names as the default, and the error when it names none" $ do
+      let pushed answer branch = asking answer (\gh -> fmap (pushedHead (at "2026-01-05T00:00:00Z")) <$> pushesTo gh "acme/widget" branch)
+          record = "/repos/acme/widget/activity?ref=refs%2Fheads%2Fmain&per_page=100"
+      pushed (widget (404, Null)) "main" `shouldReturn` (Right (Just pushedSha), [record])
+      pushed (widget (404, Null)) "HEAD" `shouldReturn` (Right (Just pushedSha), ["/repos/acme/widget", record])
+      pushed (const (404, Null)) "HEAD" `shouldReturn` (Left GhNotFound, ["/repos/acme/widget"])
   where
     cites repo reportLinks = citedRefs repo reportLinks . sectionsOf
     pick name sha when' =

@@ -9,7 +9,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Attestations (Attestation (..), CiRun (..), LinkedRun (..), attestationChecks, commitVerdict, findAttestations, linkedRuns, missingCheck, runVerdict)
 import Dfreview.Checks.TestInput (checking, outcome)
-import Dfreview.Checks.Trace (ciRunOf, logCommits, logTests, testIdent)
+import Dfreview.Checks.Trace (ciRunOf, ciRunPath, logCommits, logTests, testIdent)
 import Dfreview.GitHub (GhError (..))
 import Dfreview.Markdown (Link (..))
 import Dfreview.StandIn (issueComment, milestoneIssue, recorded)
@@ -105,6 +105,10 @@ spec = do
     it "reads nothing from another link" $ do
       ciRunOf "https://github.com/acme/tool/actions/workflows/ci.yml" `shouldBe` Nothing
       ciRunOf "https://example.com/acme/tool/actions/runs/1" `shouldBe` Nothing
+  describe "ciRunPath" $
+    it "gives GitHub's path for a run from its repository and its number" $
+      map (uncurry ciRunPath) [("acme/tool", 123456), ("acme/cli", 7)]
+        `shouldBe` ["repos/acme/tool/actions/runs/123456", "repos/acme/cli/actions/runs/7"]
   describe "linkedRuns" $
     it "gives a run that a comment links twice, by one of its jobs or in another letter case, once, with the line that links it first" $
       linkedRuns "See [CI](https://github.com/acme/tool/actions/runs/7).\n\nhttps://github.com/acme/tool/actions/runs/8 and https://github.com/Acme/Tool/actions/runs/7/job/99"
