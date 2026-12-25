@@ -1,6 +1,7 @@
 -- | What a failed run needed that the test environment does not give, and
 -- the line of its log that shows it: a running Canton node, Docker, a
--- browser, credentials, the network or any other service.
+-- browser, credentials, the network or any other service. Also the first
+-- failed test that needed none of these, and its error.
 --
 -- Once tests are counted as failed, a need is read in each failed test's
 -- own report ("Dfreview.Sandbox.Output.Reports"), and it stands only when
@@ -10,7 +11,9 @@
 -- not read, shows no need, and its failed tests stand.
 module Dfreview.Sandbox.Output.Needs
   ( Need (..)
+  , withNeeds
   , testsNeed
+  , ownFailure
   , logNeed
   , localnetNeeds
   ) where
@@ -22,8 +25,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Sandbox.Localnet.Attach (loopbackNames)
-import Dfreview.Sandbox.Output.Reports (Report (..), failedReports)
-import Dfreview.Text (linesOf)
+import Dfreview.Sandbox.Output.Reports (Report (..))
+import Dfreview.Sandbox.Output.Reports.Error (reportError, whereItFailed)
+import Dfreview.Text (cut, linesOf)
 import Dfreview.Types.Sandbox (Network (..))
 
 -- | What a failed run needed that the test environment does not give.
@@ -35,17 +39,33 @@ data Need = Need
   }
   deriving stock (Eq, Show)
 
--- | The need that the first failed test's report shows, when the report of
--- every failed test shows one, given the network, how many tests failed and
--- the log without its colour codes. A report that several failed tests
--- share is read once, so that a log takes a time that grows with its
+-- | The reports in a log, each with the need that it shows on this network,
+-- which 'testsNeed' and 'ownFailure' both go by. A report that several failed
+-- tests share is read once, so that a log takes a time that grows with its
 -- length.
-testsNeed :: Network -> Int -> Text -> Maybe Need
-testsNeed network failed logText = do
-  guard (sum (map reportTests reports) >= failed)
-  listToMaybe =<< traverse (reportNeed network) reports
-  where
-    reports = failedReports (linesOf logText)
+withNeeds :: Network -> [Report] -> [(Report, Maybe Need)]
+withNeeds network reports = [(report, reportNeed network report) | report <- reports]
+
+-- | The need that the first failed test's report shows, when the report of
+-- every failed test shows one, given how many tests failed and the reports in
+-- the log with their needs.
+testsNeed :: Int -> [(Report, Maybe Need)] -> Maybe Need
+testsNeed failed reports = do
+  guard (sum (map (reportTests . fst) reports) >= failed)
+  listToMaybe =<< traverse snd reports
+
+-- | The name and the error of the first failed test whose report gives both
+-- and shows no need, given the reports in the log with their needs. A go test
+-- that panicked, for one, has no error in its report. A long name is cut, so
+-- that the error stays in sight.
+ownFailure :: [(Report, Maybe Need)] -> Maybe Text
+ownFailure reports =
+  listToMaybe
+    [ cut 120 name <> ": " <> line
+    | (report, Nothing) <- reports
+    , Just name <- [reportName report]
+    , Just line <- [reportError (reportLines report)]
+    ]
 
 -- | The need that a failed test's report shows. The line that names the
 -- test is not in its report, and those of 'whereItFailed' are not read: a
@@ -53,14 +73,6 @@ testsNeed network failed logText = do
 -- need there, whatever made it fail.
 reportNeed :: Network -> Report -> Maybe Need
 reportNeed network = needIn network . filter (not . matches whereItFailed) . reportLines
-
--- | A line that shows where a test failed: one of its source, after its
--- number, as vitest and jest print them, one of a stack trace, testify's
--- line of the place or of the test's name, or a Rust panic's place alone,
--- which names the test again. Rust before 1.73 puts the panic's message on
--- that line, which is then read.
-whereItFailed :: Regex
-whereItFailed = regex "^\\s*(?:(?:> *)?\\d+ ?\\||at |❯ |(?:Error Trace|Test): *\\t|thread '.*panicked at \\S+:$)"
 
 -- | The need that a whole log shows, given the network and the log without
 -- its colour codes. Of several, 'needIn' says which.

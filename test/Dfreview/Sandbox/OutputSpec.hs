@@ -764,6 +764,18 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "fails tests that a summary counts with no report of their own, whatever the log says they needed" $
       fst (ended 1 "Cannot connect to the Docker daemon at unix:///var/run/docker.sock\nTests:       2 failed, 2 total") `shouldBe` Fail
 
+    it "quotes the first failed test that failed for a reason of its own, its name and its error, cut to 200 characters" $ do
+      let vitest failure = " FAIL  test/ledger.test.ts > submits\nError: connect ECONNREFUSED 127.0.0.1:3975\n⎯⎯⎯⎯[1/2]⎯\n FAIL  test/ledger.test.ts > counts\n" <> failure <> "\n⎯⎯⎯⎯[2/2]⎯\n      Tests  2 failed (2)"
+      ended 1 (vitest "AssertionError: 2 == 3") `shouldBe` (Fail, "the project's own tests failed: test/ledger.test.ts > counts: AssertionError: 2 == 3")
+      ended 1 (vitest (T.replicate 300 "x")) `shouldBe` (Fail, "the project's own tests failed: test/ledger.test.ts > counts: " <> T.replicate 170 "x")
+
+    it "quotes the log's last error when no report gives a failed test with its error, as of MUnit or of a go test that panicked" $ do
+      let logs =
+            [ "==> X FeeSuite.counts  0.039s munit.ComparisonFailException: src/test/scala/FeeSuite.scala:3\n[error] Failed: Total 1, Failed 1, Errors 0, Passed 0"
+            , "--- FAIL: TestCounts (0.00s)\npanic: runtime error: index out of range [3] with length 3\nFAIL\texample.com/x/ledger\t0.039s"
+            ]
+      forM_ logs $ \logText -> ended 1 logText `shouldBe` (Fail, "the project's own tests failed: " <> failLine logText)
+
     -- Ten seconds is far above what reading these three logs takes, and far
     -- below what reading a shared line again for each failed test takes.
     it "reads once the lines that many failed tests share, so that a log takes a time that grows with its length" $ do

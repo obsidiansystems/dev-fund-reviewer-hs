@@ -1,6 +1,6 @@
--- | What one run's output means: the counts of its test runner, the one
--- line of a failed log worth quoting, and the status the run's two phases
--- give.
+-- | What one run's output means: the counts of its test runner, the failed
+-- test or the one line of a failed log worth quoting, and the status the
+-- run's two phases give.
 --
 -- The rule for the status is this. A run fails when the log shows that the
 -- delivered code itself is at fault: its tests failed, or it did not
@@ -28,7 +28,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, captures, matches, regex, regexI, replaceAll)
 import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, testCounts)
-import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, testsNeed)
+import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, ownFailure, testsNeed, withNeeds)
+import Dfreview.Sandbox.Output.Reports (failedReports)
 import Dfreview.Sandbox.Plan.Jvm (jdks)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
@@ -218,15 +219,17 @@ classify network fetch test = case test of
       logText = shownLog outcome
       counts = testCounts logText
       failedTests = maybe 0 testsFailed counts
-      failed = case testsNeed network failedTests logText of
+      reports = withNeeds network (failedReports (linesOf logText))
+      failed = case testsNeed failedTests reports of
         Nothing ->
-          (Fail, "the project's own tests failed: " <> failLine logText <> memoryKill)
+          (Fail, "the project's own tests failed: " <> failure <> memoryKill)
         Just need
           -- what stopped the build comes before what the tests that ran
           -- after it lacked
           | Just result <- buildStopped outcome -> result
           | otherwise ->
               (Unverified, testsNeedWords <> notProvided need <> memoryKill)
+      failure = maybe (failLine logText) quoted (ownFailure reports)
       memoryKill = if phaseOomKilled outcome then "; docker killed a process of the run for its memory" else ""
       passed = case counts of
         Just c ->

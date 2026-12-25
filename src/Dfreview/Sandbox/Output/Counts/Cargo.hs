@@ -19,9 +19,10 @@ module Dfreview.Sandbox.Output.Counts.Cargo
   ( Cargo (cargoTally, cargoSaidTotal, cargoSeen)
   , cargoStart
   , cargoLine
-  , startsTestOutput
+  , outputTest
   ) where
 
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, allCaptures, matches, regex)
@@ -71,7 +72,7 @@ cargoLine c l
         , cargoShown = Nothing
         , cargoBinarySaid = if l == "failures:" then cargoBinarySaid results else 0
         }
-  | cargoSuccesses results && startsTestOutput l =
+  | cargoSuccesses results && isJust (outputTest l) =
       results{cargoShown = Just False}
   | cargoShown results == Just False && saysSkipped l =
       results{cargoShown = Just True, cargoBinarySaid = cargoBinarySaid results + 1}
@@ -79,10 +80,9 @@ cargoLine c l
   where
     results = foldl' cargoResult c (allCaptures cargoResultLine l)
 
--- | Whether a line starts one test's output, as @---- <test> stdout ----@
--- does.
-startsTestOutput :: Text -> Bool
-startsTestOutput l = "---- " `T.isPrefixOf` l && " stdout ----" `T.isSuffixOf` l
+-- | The test whose output a line starts, as @---- <test> stdout ----@ does.
+outputTest :: Text -> Maybe Text
+outputTest l = T.stripPrefix "---- " l >>= T.stripSuffix " stdout ----"
 
 -- | One @test result@ line of cargo added to its count.
 cargoResult :: Cargo -> [Text] -> Cargo

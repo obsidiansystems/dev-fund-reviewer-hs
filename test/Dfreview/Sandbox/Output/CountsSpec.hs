@@ -75,6 +75,6 @@ spec = do
     it "reads a test's logged line without the place that go test put before it" $
       saysSkipped "main_test.go:12: skipping: no ledger is reachable" `shouldBe` True
   describe "failedGradleTest" $
-    it "knows the line of a failed test from that of a test that passed and from what a test printed" $
+    it "names the test in the line of a failed one, and none in that of a test that passed or in what a test printed" $
       map failedGradleTest ["LedgerTest > submits() FAILED", "LedgerTest > adds() PASSED", "    ledger > submit FAILED"]
-        `shouldBe` [True, False, False]
+        `shouldBe` [Just "LedgerTest > submits()", Nothing, Nothing]
