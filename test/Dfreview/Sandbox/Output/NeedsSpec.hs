@@ -104,6 +104,16 @@ spec = do
       shown Offline "8080" `shouldBe` replicate 5 (Just "a running service")
       shown Localnet "8080" `shouldBe` replicate 5 (Just "a running service")
 
+    it "names no need where LocalNet refused a client, though other lines say the refusal again without the address, unless one names another port" $ do
+      let refused = "finishConnect(..) failed: Connection refused"
+          again = "AnnotatedConnectException: " <> refused <> ": /127.0.0.1:3975\nCaused by: java.net.ConnectException: " <> refused
+          database = "connect ECONNREFUSED 127.0.0.1:5432"
+      logNeed Localnet again `shouldBe` Nothing
+      logNeed Localnet ("com.acme.canton.LedgerException: could not connect\nCaused by: " <> again) `shouldBe` Nothing
+      logNeed Localnet ("could not connect (LedgerSpec.scala:22)\n" <> again) `shouldBe` Nothing
+      logNeed Localnet (again <> "\n" <> database) `shouldBe` Just Need{needWhat = "a running service", needLine = database}
+      logNeed Localnet refused `shouldBe` Just Need{needWhat = "a running service", needLine = refused}
+
   describe "testsNeed" $ do
     it "reads what a failed cargo test wrote to stderr as a part of its one report" $ do
       let refused = "thread 'main' panicked at 'error sending request for url (http://scan.localhost:4000/registry/holdings/v1/list)', tests/live.rs:70:9"

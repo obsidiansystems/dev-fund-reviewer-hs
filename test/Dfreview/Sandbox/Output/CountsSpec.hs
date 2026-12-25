@@ -1,5 +1,6 @@
 -- | The recorded logs of real test runs, each with the counts that its
--- summary lines state, and the lines that say a test skipped its work.
+-- summary lines state, and the lines that say a test skipped its work or
+-- that a Gradle test failed.
 --
 -- @test\/fixtures\/output\/cases.json@ holds one object for each log: its
 -- name, the log, and the counts, or @null@ when the log states no summary
@@ -11,6 +12,7 @@ import Data.Aeson (FromJSON (..), eitherDecodeFileStrict', withObject, (.!=), (.
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Sandbox.Output.Counts (saysSkipped, testCounts)
+import Dfreview.Sandbox.Output.Counts.Jvm (failedGradleTest)
 import Dfreview.Types.Check (TestCounts (..))
 import Test.Hspec
 
@@ -72,3 +74,7 @@ spec = do
       saysSkipped "skip_serializing" `shouldBe` False
     it "reads a test's logged line without the place that go test put before it" $
       saysSkipped "main_test.go:12: skipping: no ledger is reachable" `shouldBe` True
+  describe "failedGradleTest" $
+    it "knows the line of a failed test from that of a test that passed and from what a test printed" $
+      map failedGradleTest ["LedgerTest > submits() FAILED", "LedgerTest > adds() PASSED", "    ledger > submit FAILED"]
+        `shouldBe` [True, False, False]

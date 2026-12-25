@@ -46,6 +46,32 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     testCounts "Tests: 1 failed, 2 skipped, 5 passed, 8 total"
       `shouldBe` Just TestCounts{testsPassed = 5, testsFailed = 1, testsSkipped = 2, testsPrintedSkip = 0}
 
+  it "counts ScalaTest's own totals of each sbt project, a suite that stopped as a failed test" $
+    testCounts
+      ( T.unlines
+          [ "[info] Suites: completed 1, aborted 0"
+          , "[info] Tests: succeeded 3, failed 0, canceled 1, ignored 2, pending 4"
+          , "[info] All tests passed."
+          , "[info] Suites: completed 3, aborted 1"
+          , "[info] Tests: succeeded 1, failed 5, canceled 0, ignored 0, pending 0"
+          , "[info] *** 1 SUITE ABORTED ***"
+          , "[info] *** 5 TESTS FAILED ***"
+          ]
+      )
+      `shouldBe` Just TestCounts{testsPassed = 4, testsFailed = 6, testsSkipped = 7, testsPrintedSkip = 0}
+
+  it "counts sbt's own total in place of ScalaTest's totals of the same project, and beside those of another one" $ do
+    let passing = "[info] Suites: completed 1, aborted 0\n[info] Tests: succeeded 3, failed 0, canceled 0, ignored 0, pending 0\n"
+        failing = "[info] Suites: completed 3, aborted 1\n[info] Tests: succeeded 1, failed 5, canceled 0, ignored 0, pending 0\n"
+        both = "[info] ScalaTest\n" <> failing <> "[error] Error: Total 9, Failed 6, Errors 1, Passed 2\n"
+        another = "[info] Passed: Total 5, Failed 0, Errors 0, Passed 5"
+        counts passed failed = Just TestCounts{testsPassed = passed, testsFailed = failed, testsSkipped = 0, testsPrintedSkip = 0}
+    testCounts both `shouldBe` counts 2 7
+    testCounts (passing <> another) `shouldBe` counts 8 0
+    testCounts (passing <> "[info] Passed: Total 3, Failed 0, Errors 0, Passed 3") `shouldBe` counts 3 0
+    testCounts (both <> passing <> another) `shouldBe` counts 10 7
+    testCounts (failing <> "[error] Failed tests:\n[error] \tcom.acme.LedgerSpec\n[error] Error: Total 7, Failed 5, Errors 1, Passed 1") `shouldBe` counts 2 12
+
   it "counts a passing test that printed it skipped its work" $
     testCounts
       ( T.unlines
@@ -233,7 +259,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 1 "connection refused\nwhile connecting to localhost:5012"
         `shouldBe` (Unverified, "the run needs a running Canton node, which the test environment does not provide: while connecting to localhost:5012")
       let nodes = ["127.0.0.1:" <> node <> port | node <- ["2", "3", "4"], port <- ["901", "902", "903", "961", "975"]]
-      forM_ (["canton/10.233.1.11:3975", "splice:5012", "nginx:2000", "nginx:3000", "nginx:4000", "127.0.0.1:5012", "127.0.0.1:5014", "::1:3975", "[::1]:3975"] <> nodes) $ \address ->
+      forM_ (["canton/10.233.1.11:3975", "splice:5012", "nginx:2000", "nginx:3000", "nginx:4000", "127.0.0.1:5012", "127.0.0.1:5014", "::1:3975", "[::1]:3975", "localhost/[0:0:0:0:0:0:0:1]:3975", "localhost/<unresolved>:3975"] <> nodes) $ \address ->
         snd (endedOn Localnet 1 ("java.net.ConnectException: Connection refused: " <> address)) `shouldSatisfy` T.isPrefixOf "the run's command did not end cleanly, "
 
     it "names what a failed Node build needed though the tests then passed, and passes a run that ended well whatever its log says it needed" $ do
@@ -403,7 +429,7 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 1 jest
         `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: connect ECONNREFUSED 127.0.0.1:3975")
 
-    it "fails a mocha test that failed for a reason of its own beside jest tests that each lacked a node, though jest repeated their reports" $ do
+    it "fails a Daml script that failed for a reason of its own beside jest tests that each lacked a node, though jest repeated their reports" $ do
       let repeated =
             T.unlines
               [ "FAIL test/ledger.test.ts"
@@ -415,11 +441,10 @@ spec = describe "Dfreview.Sandbox.Output" $ do
               , "    connect ECONNREFUSED 127.0.0.1:3975"
               , "Test Suites: 1 failed, 24 passed, 25 total"
               , "Tests:       1 failed, 80 passed, 81 total"
-              , "  12 passing"
-              , "  1 failing"
-              , "  1) amount"
-              , "       rounds:"
-              , "     AssertionError: expected '1.0' to equal '1.0000000000'"
+              , "daml/Main.daml:setup: ok, 2 active contracts, 3 transactions."
+              , "daml/Main.daml:transfer: failed"
+              , "  Script execution failed on commit at Main:42:5:"
+              , "    Aborted:  expected 3 holdings, got 2"
               ]
       fst (ended 1 repeated) `shouldBe` Fail
 
@@ -531,6 +556,111 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 1 live
         `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: " <> refused)
 
+    it "cannot verify mocha tests that each lacked a node, a failed hook among them" $ do
+      let mocha =
+            T.unlines
+              [ "  1 passing (25ms)"
+              , "  2 failing"
+              , ""
+              , "  1) ledger"
+              , "       submits through the client:"
+              , "     Error: could not submit the command"
+              , "      at Context.submit (test/ledger.spec.js:4:77)"
+              , "     Caused by: Error: connect ECONNREFUSED 127.0.0.1:3975"
+              , ""
+              , "  2) wallet"
+              , "       \"before all\" hook for \"opens\":"
+              , "     Error: connect ECONNREFUSED 127.0.0.1:3975"
+              ]
+      ended 1 mocha
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: Caused by: Error: connect ECONNREFUSED 127.0.0.1:3975")
+
+    it "cannot verify node --test tests that each lacked a node, one of them cancelled when its suite's hook failed" $ do
+      let node =
+            T.unlines
+              [ "✖ submits through the client (6.982147ms)"
+              , "▶ wallet"
+              , "  ✖ opens"
+              , "✖ wallet (13.349628ms)"
+              , "ℹ pass 0"
+              , "ℹ fail 1"
+              , "ℹ cancelled 1"
+              , ""
+              , "✖ failing tests:"
+              , ""
+              , "test at test/ledger.test.js:8:1"
+              , "✖ submits through the client (6.982147ms)"
+              , "  Error: could not submit the command"
+              , "      at TestContext.submit (file:///w/repo/test/ledger.test.js:4:77) {"
+              , "    [cause]: Error: connect ECONNREFUSED 127.0.0.1:3975"
+              , "  }"
+              , ""
+              , "test at test/ledger.test.js:13:3"
+              , "✖ opens"
+              , "  'test did not finish before its parent and was cancelled'"
+              , ""
+              , "test at test/ledger.test.js:11:1"
+              , "✖ wallet (13.349628ms)"
+              , "  Error: connect ECONNREFUSED 127.0.0.1:3975"
+              ]
+      ended 1 node
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: [cause]: Error: connect ECONNREFUSED 127.0.0.1:3975")
+
+    it "cannot verify Maven tests that each lacked a node or credentials, one of them an error and one a failure" $ do
+      let maven =
+            T.unlines
+              [ "[ERROR] com.acme.LedgerTest.submitsThroughTheClient -- Time elapsed: 0.006 s <<< ERROR!"
+              , "java.lang.IllegalStateException: could not submit the command"
+              , "\tat com.acme.LedgerTest.submitsThroughTheClient(LedgerTest.java:18)"
+              , "Caused by: " <> nodeRefused
+              , ""
+              , "[ERROR] com.acme.LedgerTest.closes -- Time elapsed: 0.004 s <<< FAILURE!"
+              , "org.opentest4j.AssertionFailedError: CANTON_TOKEN is not set ==> expected: not <null>"
+              , ""
+              , "[ERROR] Tests run: 3, Failures: 1, Errors: 1, Skipped: 0"
+              ]
+      ended 1 maven
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: Caused by: " <> nodeRefused)
+
+    it "cannot verify Gradle tests that each lacked a node, a class that failed before its tests among them" $ do
+      let gradle =
+            T.unlines
+              [ "LedgerTest > submitsThroughTheClient() FAILED"
+              , "    java.lang.IllegalStateException: could not submit the command"
+              , "        at com.acme.LedgerTest.submitsThroughTheClient(LedgerTest.java:18)"
+              , ""
+              , "        Caused by:"
+              , "        " <> nodeRefused
+              , ""
+              , "WalletTest > initializationError FAILED"
+              , "    io.grpc.StatusRuntimeException: UNAVAILABLE: io exception"
+              , ""
+              , "        Caused by:"
+              , "        " <> nodeRefused
+              , ""
+              , "2 tests completed, 2 failed"
+              ]
+      ended 1 gradle
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: " <> nodeRefused)
+
+    it "cannot verify ScalaTest tests that each lacked a node or the network, a suite that stopped among them" $ do
+      let scala =
+            T.unlines
+              [ "[info] LedgerSpec:"
+              , "[info] - should submit through the client *** FAILED ***"
+              , "[info]   java.lang.IllegalStateException: could not submit the command"
+              , "[info]   ..."
+              , "[info]   Cause: " <> nodeRefused
+              , "[info]   ..."
+              , "[info] com.acme.RegistrySpec *** ABORTED ***"
+              , "[info]   java.net.UnknownHostException: registry.example.com: Name or service not known"
+              , "[info]   ..."
+              , "[info] Suites: completed 1, aborted 1"
+              , "[info] Tests: succeeded 1, failed 1, canceled 0, ignored 0, pending 0"
+              ]
+      ended 1 scala
+        `shouldBe` (Unverified, "the project's own tests need a running Canton node, which the test environment does not provide: Cause: " <> nodeRefused)
+
     let rejected = "src/client.ts(12,5): error TS2322: Type 'string' is not assignable to type 'number'."
         lackedNode = "⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  test/ledger.test.ts > ledger > submits\nError: connect ECONNREFUSED 127.0.0.1:3975\n      Tests  1 failed | 4 passed (5)"
 
@@ -615,6 +745,10 @@ checkstyleFindings =
 -- | The error that Maven ends with after findings of that plugin.
 checkstyleViolation :: Text
 checkstyleViolation = "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check (validate) on project app: You have 1 Checkstyle violation."
+
+-- | What a Java client says when nothing answers at the port of a node.
+nodeRefused :: Text
+nodeRefused = "io.grpc.netty.shaded.io.netty.channel.AbstractChannel$AnnotatedConnectException: finishConnect(..) failed: Connection refused: /127.0.0.1:3975"
 
 -- | A phase that ended by itself with this exit and this log, within its
 -- time and its memory, and that asked for no host the proxy refused.

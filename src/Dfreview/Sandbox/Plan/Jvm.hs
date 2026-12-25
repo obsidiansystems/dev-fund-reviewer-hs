@@ -118,7 +118,9 @@ mavenPlan files =
 -- file makes the image's JDKs the only toolchains and forbids Gradle to
 -- download another. The init script lets a test task succeed when its
 -- filter matches no test, which is how phase 1 runs the build without
--- running the tests.
+-- running the tests, and makes phase 2 print a failed test's exception in
+-- full: its message and causes say what the test lacked, and by default
+-- Gradle prints only its class and place.
 gradlePlan :: ProjectFiles -> LangPlan
 gradlePlan files =
   emptyPlan
@@ -133,7 +135,7 @@ gradlePlan files =
           <> [ proxyForJvm
              , "mkdir -p /w/gradle/init.d"
              , "printf '%s\\n' 'org.gradle.java.installations.paths=/opt/toolchains/jdk17,/opt/toolchains/jdk21,/opt/toolchains/jdk25' 'org.gradle.java.installations.auto-download=false' > /w/gradle/gradle.properties"
-             , "printf '%s\\n' 'allprojects { tasks.withType(Test).configureEach { filter.failOnNoMatchingTests = false } }' > /w/gradle/init.d/dfreview.gradle"
+             , "printf '%s\\n' 'allprojects { tasks.withType(Test).configureEach { filter.failOnNoMatchingTests = false; testLogging.exceptionFormat = \"full\" } }' > /w/gradle/init.d/dfreview.gradle"
              , "gradle --no-daemon --console=plain test --tests dfreview.FetchOnly"
              ]
     , langTest = ["gradle --offline --no-daemon --console=plain test"]
