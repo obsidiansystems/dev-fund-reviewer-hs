@@ -39,6 +39,10 @@ spec = do
           , "URL_TEXT"
           ]
 
+    it "says in the form of every claim on lines, and in no other, how many it may cite" $
+      typesOf (filter (T.isInfixOf "At most 60 lines" . fst) claimForms)
+        `shouldBe` Right ["REPORT_TEXT", "RUN_LINES", "SPEC_TEXT", "TEXT_AT_REF"]
+
     it "names every reason that code reads in the form for an item that cannot be verified, and in no other" $
       forM_ [minBound .. maxBound] $ \reason ->
         typesOf (filter (T.isInfixOf (reasonCode reason) . fst) claimForms) `shouldBe` Right ["NOT_VERIFIABLE"]
