@@ -263,3 +263,49 @@ The writer and the modules it imports are now a package of their own, `writer/`,
 ## Modules brought under 250 lines
 
 Eight modules were split by moving declarations, with no change to any of them: `Config` (into `Config.Limits`, `Config.Prices`, `Config.Rules`), `Eval.Score` (`Eval.Outcome`, `Eval.Score.M1`), `Eval.Draw` (`Eval.Draw.Plan`, `Eval.Draw.Pool`), `Agent.Tools.Read` and `Agent.Tools.Decide` (`Agent.Tools.Common`, `Agent.Tools.Answers`, `Agent.Tools.Verdicts`), `Board.GitHub` (`Board.GitHub.Answers`), `Evidence.Checklist` (`Evidence.Checklist.Words`) and `Evidence.Signals.Kinds` (`Evidence.Signals.Assurances`). `Agent.Loop` and `People.Org` came under the limit through the changes described above.
+
+## Reviews of twelve past milestones, compared with the prototype's
+
+Both bots reviewed the twelve milestones that `eval/exclusions.json` lists under `backtest`, in dry runs with the model off and no test environment. A script paired their checks by rule and subject, and their gates, delivered commits and missing evidence items by name. A check whose subject they word differently counts once on each side. Of the 216 differences, 169 are in checks, 13 in gates and 27 in missing evidence items, and 7 are milestones whose delivered commits differ.
+
+| What the bot does | Causes | Differences |
+|---|---|---|
+| Follows a written choice | 13 | 109 |
+| Repairs a fault of the prototype | 8 | 58 |
+| Says the same in other words | 3 | 49 |
+| In all | 24 | 216 |
+
+The number after a cause is its count.
+
+### Where the bot follows a written choice
+
+- **The vote gate (11).** The prototype leaves it unknown, as it also asks whether the vote opened before the champion's endorsement, and no champion is known. The bot keeps to question 3 of `docs/committee-questions-m1.md`. The prototype also tells of an issue closed before its vote ended and of earlier rounds with no binding vote. The bot leaves both out, as a review normally runs before the vote ends.
+- **A vote opened before an edit of the report (1).** The bot dates the report by its last change (`Gates.Vote.Types`) and flags the vote. The prototype dates it by its posting.
+- **A pull request that the report calls closed (1).** The prototype flags it as not merged. The bot passes it by question 2, as only the report names it.
+- **A report from outside the grantee set (40).** The bot does not read it until a listed reviewer or the milestone's champion links its author (question 13). A review started by hand names the account and says how to link it. The prototype reads it when the grantee set posted none, as on two milestones.
+- **Builds and tests (17).** The prototype lists each planned build or test as not run, and names the repositories it could plan none for. The bot says in one notice that the review built and tested nothing (`Post.Render.Notices`), as `docs/deploy.md` asks.
+- **The branch head at the report's last change (6).** Where no version is fixed, the bot takes the branch as it was then (`Job.RequirementsCollection.reportTimeOf`), and the prototype as it was when the report's first comment was posted.
+- **A release behind its branch (5).** The bot takes the cited release (`Checks.Delivered.deliveredTarget`). It leaves unverified a file and a README section that only the branch has (`Checks.Links`). The prototype reads the branch that the links name.
+- **MS-REF with no version fixed (4).** The prototype fails it as Minor. The bot leaves it unverified (`Checks.Delivered.guessedTarget`), which `Types.Check` calls no finding.
+- **Checks left out as extraneous (19).** `docs/extraneous.md` drops MS-DEADLINE, REF-QUOTE and the part of REF-HIDDEN that reads GitHub's page. Its README check (entry 9) needs no list of settings that only the code names. The prototype never posts MS-DEADLINE or that list.
+- **Linked CI runs (2).** The bot judges them by the commit and result that GitHub records, as REQ-4 of `docs/requirements-m1.md` asks, and fails one that ran at another commit. The prototype could not read their logs.
+- **A confirmation with no account named (1).** The report names no account to compare (REQ-3). The prototype lists the comment as unverified. The bot shows it among the other links, with its author and day.
+- **A network that is only named (1).** The bot asks for proof of a run where a criterion asks for steps on a network (`Evidence.Signals.Conditions`), and the prototype wherever one names a network.
+- **Settings read only with a prefix (1).** The prototype leaves two README settings unverified, as two files write them without the prefix. The bot passes over such files (entry 9 of `docs/extraneous.md`) and puts both in a finding.
+
+### Where the bot repairs a fault of the prototype
+
+- **Repositories at cited releases (12).** On one milestone the prototype finds no delivered repository, though the report links releases of two that the proposal names. The bot takes both at those releases (`Checks.Repos.deliveredRepos`).
+- **Folders, patterns and bare file names (11).** The prototype passes over a folder with no slash at its end, a pattern, and some bare names such as `install.sh`. The bot looks them up (`Checks.Paths`). It also lists the paths of a report that links no repository, and asks the linked sites for a document that no tree holds (`Checks.Files`).
+- **A third party's repository (9).** On one milestone the prototype takes as the delivery a third party's repository that uses the team's API. The bot names it as linked and not read, so only the prototype confirms the two files that the report names there.
+- **The checklist's words (7).** Both bots share the checklist. Only the bot keeps to its words on branch links, party IDs, hosted docs, published packages and proof that steps on a node ran.
+- **Usage counts (6).** Only the bot lists a count that stands after its label or counts projects (`Checks.Usage`).
+- **A version stated for a list (4).** Only the bot reads one version given for three packages (`Checks.Versions.listedPackages`). It takes the commit of that version's tag as the delivered one (`Checks.Delivered.publishedVersions`).
+- **Settings that only the bot finds (4).** The prototype checks a README setting alone in a code span only where its line speaks of the environment or of setting it. The bot needs no such words (`Checks.Names.spanNames`). It also reads the names that a test hands to a function of its file (`Checks.TestReads`).
+- **Attached files and commits with no CI run (5).** Neither bot opens the pictures and videos attached to a report. Only the bot counts them and gives their lines (`Checks.Links`). Only the bot says that two delivered commits have no completed check run (`Checks.Ci`).
+
+### Where the two say the same in other words
+
+- **A closing slash (22).** The prototype drops the slash that ends a linked address, and the bot keeps it.
+- **Subjects of MS-NAMES (14).** The same names have the same results under other subjects. Two findings are Major, as in `criteria/dev-fund.json`, and Minor in the prototype.
+- **Items that do not block (13).** Both bots list them. The script read only the prototype's blocking items, so it missed eight that only the prototype lists.
