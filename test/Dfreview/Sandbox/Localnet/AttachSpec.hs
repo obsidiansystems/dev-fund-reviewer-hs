@@ -59,7 +59,7 @@ spec = describe "Dfreview.Sandbox.Localnet.Attach" $ do
       runHosts "10.233.0.0/16" `shouldBe` Nothing
 
   describe "helperArgs" $ do
-    let args = helperArgs config [("canton", "10.233.4.11")] "probe" ["/dfr/bin/probe.sh", "10.232.4.5", "10.233.4.1", "-"]
+    let args = helperArgs config [("canton", "10.233.4.11")] "probe" ["/dfr/bin/probe.sh", "10.232.4.5", "10.233.4.1", "192.0.2.10"]
 
     it "runs the probe under gVisor on the run network, isolated like a run" $ do
       args `shouldSatisfy` hasPair "--runtime" "runsc"
@@ -76,7 +76,7 @@ spec = describe "Dfreview.Sandbox.Localnet.Attach" $ do
 
     it "mounts the scripts read-only and ends with the script and its arguments" $ do
       args `shouldSatisfy` hasPair "-v" "/s/w/localnet/bin:/dfr/bin:ro"
-      drop (length args - 6) args `shouldBe` ["sha256:run", "bash", "/dfr/bin/probe.sh", "10.232.4.5", "10.233.4.1", "-"]
+      drop (length args - 6) args `shouldBe` ["sha256:run", "bash", "/dfr/bin/probe.sh", "10.232.4.5", "10.233.4.1", "192.0.2.10"]
 
   describe "probeProblem" $ do
     let passing = "ok json-api-3975 expected=reach got=reach 200\nok postgres-by-address expected=blocked got=blocked tcp\nprobe done, failures=0\n"
@@ -110,6 +110,7 @@ spec = describe "Dfreview.Sandbox.Localnet.Attach" $ do
     let printed (Cmd _ args) = pure . Just $ case args of
           "network" : _ -> "true true"
           "inspect" : _ -> "10.232.4.5"
+          "-4" : "route" : _ -> "1.1.1.1 via 192.0.2.1 dev eth0 src 192.0.2.10 uid 0"
           _ -> "3f2a1b0c9d8e"
 
     it "puts no service on the run network after the session's end" $ do
