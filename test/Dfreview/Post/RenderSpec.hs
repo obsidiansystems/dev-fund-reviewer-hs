@@ -765,6 +765,16 @@ spec = do
       filter (T.isPrefixOf "- **") (T.lines (renderComment (review Open verdicts) confirmed))
         `shouldBe` ["- **A1**, **A2** [the guide](<https://source.example/readme>): \"Run make demo.\"", "- **A2** [the FAQ](<https://source.example/readme>): \"It needs Java 17.\""]
 
+    it "puts a claim that a verdict other than Met cites before one that only a Met verdict does" $ do
+      let quoted = claim{claimQuote = Just "Run make demo."}
+          shared = quoted{claimId = "c2", claimSummary = "the FAQ"}
+          verdicts =
+            [ (verdict "A1" Met "The README shows the command."){verdictClaims = [claimId quoted, claimId shared]}
+            , (verdict "A2" Partly "The FAQ explains one error."){verdictClaims = [claimId shared]}
+            ]
+      filter (T.isPrefixOf "- **") (T.lines (renderComment (review Open verdicts) (confirming [quoted, shared] verdicts)))
+        `shouldBe` ["- **A1**, **A2** [the FAQ](<https://source.example/readme>): \"Run make demo.\"", "- **A1** [README says it runs](<https://source.example/readme>): \"Run make demo.\""]
+
     it "cuts a quote at 400 characters" $ do
       let verdicts = [verdict "A1" Met "The README shows the command."]
           confirmed = confirming [claim{claimQuote = Just (T.replicate 401 "a")}] verdicts
