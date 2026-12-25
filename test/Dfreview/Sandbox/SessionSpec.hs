@@ -20,8 +20,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
-import Data.Time (UTCTime, addUTCTime, getCurrentTime)
-import Dfreview.Config.Limits (TestLimits (..))
+import Data.Time (UTCTime, addUTCTime, diffUTCTime, getCurrentTime)
+import Dfreview.Config.Limits (TestLimits (..), minutesAfter)
 import Dfreview.Environment (withVariable)
 import Dfreview.Process (Cmd (..))
 import Dfreview.Sandbox.Disk (mountPoint)
@@ -31,7 +31,7 @@ import Dfreview.Sandbox.Localnet.Tree (imagesFile, pinsDir, sumsFile, treeDir, t
 import Dfreview.Sandbox.Names (localnetProject, localnetRunNetwork, sessionNetwork, sessionTag)
 import Dfreview.Sandbox.PlanSpec (limits)
 import Dfreview.Sandbox.Proxy (HostGroups (..))
-import Dfreview.Sandbox.Session (SessionConfig (..), runSession)
+import Dfreview.Sandbox.Session (SessionConfig (..), runSession, sessionEnd)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Sandbox (Network (..), PlannedRun (..), Rerun (..), RunRecord (..))
 import System.Directory (createDirectoryIfMissing, doesPathExist)
@@ -84,13 +84,19 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     started calls `shouldBe` []
     leftOver calls `shouldBe` []
 
-  it "starts no test step and no run after the review's deadline, though its minutes are not over" $ \dir -> do
+  it "lasts its whole hour when it opens 90 minutes or more before the review's deadline, and otherwise until half an hour before that deadline" $ \dir -> do
+    config <- sessionIn dir
+    let minutesBefore left = minutesAfter (negate left) (sessionDeadline config)
+        lasts opened = diffUTCTime (sessionEnd config opened) opened / 60
+    map (lasts . minutesBefore) [120, 90, 75, 30] `shouldBe` [60, 60, 45, 0]
+
+  it "starts no test step and no run in the half hour before the review's deadline, though its minutes are not over" $ \dir -> do
     fetched <- newIORef False
     -- the CPU time is read before each step, so its reading after the fetch
-    -- holds the test step until the deadline is over
-    let rules deadline =
+    -- holds the test step until the session's end is over
+    let rules end =
           [ container "-a1-fetch" (writeIORef fetched True >> answer 0 "")
-          , cpuUsed (readIORef fetched >>= (`when` waitUntil deadline) >> pure 0)
+          , cpuUsed (readIORef fetched >>= (`when` waitUntil end) >> pure 0)
           ]
     (records, calls) <- sessionToDeadline dir rules [planned "a1" Nothing, planned "a2" Nothing]
     unstarted records `shouldBe` [("a1", "not run: its dependencies were fetched, but the review's run window ended before its command could run"), ("a2", "not run: time limit: the review's run window ended before the run could start")]
@@ -122,7 +128,7 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
   it "runs a run whose CPU time can be read before its steps and could not be when the session opened" $ \dir ->
     passesWithReadings dir (answer 1 "") (answer 0 "usage_usec 0\n")
 
-  it "kills a container that still runs at the review's deadline, and again each second until the kill takes" $ \dir -> do
+  it "kills a container that still runs half an hour before the review's deadline, and again each second until the kill takes" $ \dir -> do
     gone <- newEmptyMVar
     kills <- newIORef (0 :: Int)
     let hang = container "-a1-fetch" (readMVar gone >> answer 137 "")
@@ -447,13 +453,14 @@ sessionWith change dir rules runs = do
 lasting :: Int -> SessionConfig -> SessionConfig
 lasting minutes config = config{sessionLimits = limits{testMinutesPerReview = minutes}}
 
--- | 'session' with a deadline three seconds from now, which the rules are
--- given. No fetch is to end near the deadline: a step gets whole seconds, so
--- on a slow machine its own time limit could end it first.
+-- | 'session' that has to end three seconds from now, half an hour before
+-- the review's deadline. The rules are given its end. No fetch is to end
+-- near it: a step gets whole seconds, so on a slow machine its own time
+-- limit could end it first.
 sessionToDeadline :: FilePath -> (UTCTime -> [Rule]) -> [PlannedRun] -> IO ([RunRecord], [[String]])
 sessionToDeadline dir rules runs = do
-  deadline <- addUTCTime 3 <$> getCurrentTime
-  sessionWith (\config -> config{sessionDeadline = deadline}) dir (rules deadline) runs
+  end <- addUTCTime 3 <$> getCurrentTime
+  sessionWith (\config -> config{sessionDeadline = minutesAfter (testMinutesForVerdicts limits) end}) dir (rules end) runs
 
 -- | Wait until the clock shows this moment.
 waitUntil :: UTCTime -> IO ()

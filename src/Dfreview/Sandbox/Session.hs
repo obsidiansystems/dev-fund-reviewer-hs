@@ -10,6 +10,7 @@
 module Dfreview.Sandbox.Session
   ( SessionConfig (..)
   , runSession
+  , sessionEnd
   ) where
 
 import Control.Exception (bracket)
@@ -17,8 +18,8 @@ import Control.Monad (forM_, join, when)
 import Data.Maybe (catMaybes, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time (UTCTime, addUTCTime, getCurrentTime)
-import Dfreview.Config.Limits (TestLimits (..))
+import Data.Time (UTCTime, getCurrentTime)
+import Dfreview.Config.Limits (TestLimits (..), minutesAfter, testsEndBy)
 import Dfreview.Sandbox.Disk (Workspace (..), withWorkspace)
 import Dfreview.Sandbox.Docker
 import Dfreview.Sandbox.Images (Images (..))
@@ -86,10 +87,13 @@ runSession commands config runs = do
     noneRun why = map (`notRun` why) runs
 
 -- | When a session that opened at the given time ends: when the test
--- environment's minutes for a review are over, or at the review's deadline
--- when that comes first.
+-- environment's minutes for a review are over, or as long before the
+-- review's deadline as the verdicts need ('testsEndBy') when that comes
+-- first.
 sessionEnd :: SessionConfig -> UTCTime -> UTCTime
-sessionEnd config opened = min (sessionDeadline config) (addUTCTime (fromIntegral (testMinutesPerReview (sessionLimits config) * 60)) opened)
+sessionEnd config opened = min (testsEndBy limits (sessionDeadline config)) (minutesAfter (testMinutesPerReview limits) opened)
+  where
+    limits = sessionLimits config
 
 -- | The session's proxy: on the session's network at its fixed address,
 -- allowing the package sources that the runs' fetch commands use, with its

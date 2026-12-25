@@ -45,6 +45,8 @@ data SessionConfig = SessionConfig
   -- ^ The session's own folder, under the host's folder of sessions.
   , sessionLimits :: TestLimits
   , sessionDeadline :: UTCTime
+  -- ^ The review's deadline. The session ends before it
+  -- ('Dfreview.Sandbox.Session.sessionEnd').
   , sessionImages :: Images
   , sessionLogDir :: FilePath
   -- ^ Where each run's log is kept: the @logs@ folder of the run folder,
@@ -70,8 +72,7 @@ data Open = Open
   , openProxyLog :: FilePath
   -- ^ The folder where the proxy writes its logs.
   , openEnd :: UTCTime
-  -- ^ When the session ends: 'testMinutesPerReview' after it opened, or at
-  -- the review's deadline when that comes first.
+  -- ^ When the session ends ('Dfreview.Sandbox.Session.sessionEnd').
   , openCpuBefore :: Maybe Integer
   -- ^ What 'sliceCpu' gave once the session's proxy ran: the CPU time of
   -- earlier sessions, which this one is not held to.
