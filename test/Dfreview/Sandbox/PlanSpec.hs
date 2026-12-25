@@ -2,6 +2,7 @@
 -- repositories: what phase 1 downloads, and what phase 2 runs and where.
 module Dfreview.Sandbox.PlanSpec (spec, limits) where
 
+import Data.Aeson (object, (.=))
 import Data.Either (isRight)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -9,8 +10,10 @@ import Data.Text qualified as T
 import Dfreview.Config.Limits (ContainerLimits (..), TestLimits (..))
 import Dfreview.Sandbox.Localnet (Bundle (..), Versions (..))
 import Dfreview.Sandbox.Plan
+import Dfreview.Sandbox.Plan.Common (LangPlan (..))
 import Dfreview.Sandbox.Plan.Daml (damlPackages)
-import Dfreview.Sandbox.Plan.Python (declaredRequirements, requirementLines)
+import Dfreview.Sandbox.Plan.Node (nodeMajor, npmFetch)
+import Dfreview.Sandbox.Plan.Python (declaredRequirements, requirementLines, wheelPlan)
 import Dfreview.Sandbox.Plan.Rust (ToolchainPin (..), toolchainPin)
 import Dfreview.Sandbox.Project
 import Dfreview.Sandbox.SigningSpec (samplePlan)
@@ -277,6 +280,23 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedTest run `shouldSatisfy` T.isSuffixOf " && . /w/venv/bin/activate && pip install --no-index --find-links /w/wheels 'acme-tool==0.4.1'"
       plannedSources run `shouldBe` ["python"]
       plannedCommand run `shouldBe` "pip install --no-index"
+
+  describe "nodeMajor" $
+    it "reads the major version of Node that the engines field names first, and gives 22 when it names no number or is not there" $ do
+      let engines range = [("engines", object ["node" .= (range :: Text)])]
+      map nodeMajor [engines ">=24.1.0", engines "^20 || ^22", engines "lts/*", []] `shouldBe` [24, 20, 22, 22]
+
+  describe "npmFetch" $
+    it "runs the npm command it is given without any package's scripts" $
+      map npmFetch ["ci", "install"]
+        `shouldBe` ["npm ci --ignore-scripts --no-audit --no-fund", "npm install --ignore-scripts --no-audit --no-fund"]
+
+  describe "wheelPlan" $
+    it "downloads the requirements as wheels outside the repository and installs them offline from those alone, with the Python of the given minor version" $ do
+      let plan minor = wheelPlan minor ["acme-sdk==1.2.0", "pytest>=8"]
+      langFetch (plan 13) `shouldBe` ["cd /w", "python -m pip download --only-binary=:all: --dest /w/wheels 'acme-sdk==1.2.0' 'pytest>=8'"]
+      langSetup (plan 13) `shouldBe` ["python -m venv /w/venv", ". /w/venv/bin/activate", "pip install --no-index --find-links /w/wheels 'acme-sdk==1.2.0' 'pytest>=8'"]
+      map (lookup "PATH" . langEnv . plan) [12, 13] `shouldBe` [Just "/opt/toolchains/python312/bin:$PATH", Just "/opt/toolchains/python313/bin:$PATH"]
 
   describe "reading build files" $ do
     it "reads a plain toolchain pin, old style and new" $ do

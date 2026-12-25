@@ -454,6 +454,7 @@ test-suite spec
     Dfreview.Sandbox.Session.RunSpec
     Dfreview.Sandbox.Session.UsageSpec
     Dfreview.Sandbox.SessionSpec
+    Dfreview.Sandbox.ShellSpec
     Dfreview.Sandbox.SigningSpec
     Dfreview.Sandbox.TemplatesSpec
     Dfreview.Spec.CriteriaSpec
@@ -479,6 +480,7 @@ test-suite spec
     Dfreview.Types.ArtifactsSpec
     Dfreview.Types.FindingsSpec
     Dfreview.Types.MilestoneSpec
+    Dfreview.Types.SandboxSpec
     Dfreview.Types.TestMilestone
     Dfreview.Verify.Claims.CommonSpec
     Dfreview.Verify.ClaimsSpec
