@@ -12,6 +12,7 @@ module Dfreview.Agent.Tools.Common
   , accepted
   , block
   , checksOrigin
+  , readingOrigin
   , teamText
   , issueHeader
   , window
@@ -94,6 +95,11 @@ block origin body =
 -- bot's own but can quote the delivery.
 checksOrigin :: Text
 checksOrigin = "the bot's checks, which may quote the delivery"
+
+-- | The origin of a data block of what code read for a claim: its summary,
+-- which is the bot's own but can quote the source, and its quote.
+readingOrigin :: Text
+readingOrigin = "the bot's reading of the source, which may quote it"
 
 -- | Text of the team's, numbered by line, in a data block. Hidden text is
 -- taken out before the lines are numbered and not after, because numbering

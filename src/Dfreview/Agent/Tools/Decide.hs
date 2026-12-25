@@ -22,7 +22,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..), nextRunId, queueRun, setEvidence)
-import Dfreview.Agent.Tools.Common (accepted, block, jsonField, textField, toolOf)
+import Dfreview.Agent.Tools.Common (accepted, block, jsonField, readingOrigin, textField, toolOf)
 import Dfreview.Agent.Tools.Read (pageRefusal)
 import Dfreview.Agent.Tools.Verdicts (criteriaOf)
 import Dfreview.Agent.Wire (failure, refusal)
@@ -88,7 +88,7 @@ recordClaimTool =
                   , "type" .= claimType (claimInput verified)
                   , "trust" .= claimTrust verified
                   , "standing" .= claimStanding verified
-                  , "summary" .= block "the bot's reading of the source, which may quote it" (claimSummary verified)
+                  , "summary" .= block readingOrigin (claimSummary verified)
                   ]
               )
     )
