@@ -83,7 +83,7 @@ The host runs `dfreview-host`. This service holds an Ed25519 signing key. It hol
 
 To update the bot, the Fund changes `REVIEWER_SHA` in both workflow files by pull request, after reading the diff between the old commit and the new one. The new commit must be on the bot's protected `main` branch, and the same pull request copies both workflow files from it again. The test host is then installed at the new commit (`sandbox/README.md`, step 2) and its service restarted. Until then it refuses every plan, and reviews use no build or test results.
 
-A change to the bot's instructions (`prompts/`, `knowledge/`, `criteria/`) or to its model can be merged into the bot's `main` branch only if it comes with a score from the held-out evaluation that is within the allowed tolerance. The CI workflow of the bot's repository enforces this. See `eval/METHOD.md`.
+A change to the bot's instructions (`prompts/`, `knowledge/`, `criteria/`) or to its model needs a score from the held-out evaluation that is within the allowed tolerance (`eval/METHOD.md`, section 8). The bot's CI holds back a change without one once `eval/baseline.json` holds the score of the first graded run. Until then it passes every such change, so read these folders in the diff.
 
 Each job builds what it runs with `nix build` at the pinned commit. The three jobs that hold the App's key build only the writer (`#writer`), a package of its own of 21 modules; the other jobs build the whole bot. If a binary cache contains a build, the job starts quickly. Without a cache, every job compiles first, which takes several minutes for the whole bot.
 
@@ -91,7 +91,7 @@ With everything it needs at run time, a build of the whole bot takes about 110 M
 
 ## Reading the marks
 
-A reviewer can mark a line of the bot's report as wrong by commenting `/wrong <id> [reason]` on the issue.
+Anyone can mark a line of the bot's report as wrong by commenting `/wrong <id> [reason]` on the issue. FTP answers every mark there (`docs/calibration.md`).
 
 `dfreview marks <issue>` counts the marks on an issue's report. For each kind of line, it prints how many lines were posted and how many were marked wrong. Only marks by listed reviewers who belong to neither team and are not grantees are counted. Milestone 3 of the grant counts a report only if fewer than 20% of its verdicts and findings were marked wrong.
 

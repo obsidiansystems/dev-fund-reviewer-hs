@@ -152,6 +152,8 @@ The gate refuses to compare a score that was computed on different milestones or
 
 A change needs a fresh score if it touches `prompts/`, `knowledge/`, `criteria/`, `src/Dfreview/Agent/`, or `config/` (other than `config/test-host.json`, `config/board.json` and `config/gates.yml`).
 
+While `eval/baseline.json` holds no score, the gate passes every change. The score of the first graded run is written there by hand, in a pull request of its own.
+
 ## 9. The guard
 
 The guard makes sure that no held-out milestone leaks into what the bot learns from. It reads `knowledge/`, `criteria/`, `prompts/`, `config/` and `docs/calibration.md`, and it fails if any held-out issue or twin is referred to. It recognises `#N`, `.../issues/N`, `.../pull/N`, "issue N", lists such as "issues N, M and K", ranges, and bare numbers.
