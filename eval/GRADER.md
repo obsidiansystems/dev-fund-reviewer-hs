@@ -6,10 +6,11 @@ For each milestone you first record your own verdicts, on a sheet that shows not
 
 ## What you need
 
-- A Linux machine on x86-64 with Nix. The bot builds only there (`flake.nix`).
-- A GitHub account, and a token for it that can read public repositories.
-- An Anthropic API key for the model. One run may spend up to USD 15 on the model and may take up to 120 minutes (`config/limits.json`).
-- For a milestone whose LocalNet steps the bot must run: a machine set up as `sandbox/README.md` describes. Such a run builds and runs the team's code on it.
+- A GitHub account.
+- A Linux machine on x86-64 with Nix, to make the sheets and the score with the bot's program. It builds only there (`flake.nix`). If you have none, ask the teams for one that only you can log in to, since nobody else may see your step 1 before the reveal.
+- Write access to the Fund's repository, or somebody from outside both teams who has it and starts the runs for you, such as Foundation staff.
+
+The runs use the teams' model key and Obsidian's test host, so you need no key and no test host of your own.
 
 ## What you get
 
@@ -29,7 +30,7 @@ Before the bot runs on a milestone, the ledger must list it, so that the draw ne
 
 ## 1. Build the bot
 
-Use the bot's repository at the commit that the teams give you for the measurement:
+Use the bot's repository at the commit that the runs use, `REVIEWER_SHA` in the Fund's `.github/workflows/dfreview-review.yml`:
 
 ```
 git clone <the bot's repository> bot
@@ -42,14 +43,7 @@ The build runs the tests. It takes four to six minutes (`TODO.md`). The program 
 
 ## 2. Run the bot on a milestone
 
-The examples use issue 554. Give the run your token and the model key:
-
-```
-export GITHUB_TOKEN=<your token>
-export ANTHROPIC_API_KEY=<the model key>
-```
-
-The run needs a cutoff: the time of the issue's first delivery comment. The bot sees the issue only up to it. Find it in `eval/labels.json`:
+The examples use issue 554. The run needs a cutoff: the time of the issue's first delivery comment. The bot sees the issue only up to it. Find it in `eval/labels.json`:
 
 ```
 grep '"number": 554,' eval/labels.json
@@ -61,15 +55,34 @@ The cutoff is the `at` inside `delivery` on the line that `grep` prints, here `2
 curl -s https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/comments/<id> | grep -o '"created_at": *"[^"]*"'
 ```
 
-Start the run with your own GitHub login:
+You, or somebody from outside both teams whom you name, start the run in the Fund's repository. In its Actions tab choose "Dev Fund Reviewer (review)", then "Run workflow", and fill in three fields:
+
+- "The milestone issue's number" (`issue`): `554`
+- "review, or measure" (`mode`): `measure`
+- "an ISO time" (`as_of`): the cutoff
+
+The run posts nothing and may take up to 120 minutes (`config/limits.json`). It does not count when staff of either team started it, or when the Fund's list of reviewers, `.github/dev-fund-reviewer/reviewers.yml`, is not there or names nobody, as nothing then shows who is staff.
+
+When it has ended, download from its page the artifacts `dfreview-start`, `dfreview-checks`, `dfreview-evidence`, `dfreview-sandbox`, `dfreview-assess` and `dfreview-final`. There is no `dfreview-sandbox` when the test host gave no result. GitHub keeps them for 90 days (`fund/workflows/dfreview-review.yml`). Put the archives in the folder `bot` and unpack them all into the run folder. The archives of every run have the same names, so the loop removes each one once it is unpacked:
 
 ```
+mkdir -p runs/554
+for name in start checks evidence sandbox assess final; do unzip dfreview-$name.zip -d runs/554 && rm dfreview-$name.zip; done
+```
+
+The run folder `runs/554` holds the bot's verdicts, and `final.md` there is the comment it would post. Do not open these files. Steps 3 and 5 show you what you need, in the right order.
+
+### On a machine of your own
+
+You can run the bot yourself instead, with a GitHub token that can read public repositories and an Anthropic API key of your own. One run may spend up to USD 15 on the model.
+
+```
+export GITHUB_TOKEN=<your token>
+export ANTHROPIC_API_KEY=<the model key>
 result/bin/dfreview review 554 --dry-run --mode measure --as-of 2026-07-23T00:24:53Z --actor <your login> --dir runs/554
 ```
 
-Add `--sandbox` where the bot must run the milestone's LocalNet steps. The run posts nothing. It does not count without `--actor`, when staff of either team started it, or when the Fund's list of reviewers, `.github/dev-fund-reviewer/reviewers.yml`, is not there or names nobody, as nothing then shows who is staff.
-
-The run folder `runs/554` holds the bot's verdicts, and `final.md` there is the comment it would post. Do not open these files. Steps 3 and 5 show you what you need, in the right order.
+Without `--actor` the run does not count. Add `--sandbox` where the bot must run the milestone's LocalNet steps. The bot then builds and runs the team's code, so the machine must be set up as `sandbox/README.md` describes.
 
 ## 3. Fill in step 1
 
@@ -162,20 +175,14 @@ What it prints:
 
 ## This grant's own milestone
 
-This is issue 1141, Milestone 1 of pull request 912. It is graded from the review that the bot posted on the issue, not from a run of yours. That review has no cutoff: judge the delivery as it stood when the bot reviewed it. Do not read the review before you finish step 1. Find the run that wrote it:
+This is issue 1141, Milestone 1 of pull request 912. It is graded from the review that the bot posted on the issue, not from a measurement run. That review has no cutoff: judge the delivery as it stood when the bot reviewed it. Do not read the review before you finish step 1. Find the run that wrote it:
 
 ```
 curl -s 'https://api.github.com/repos/canton-foundation/canton-dev-fund/issues/1141/comments?per_page=100' | grep -o 'lastRun\\":[0-9]*'
 ```
 
-The number it prints is the run's id. On the run's page, `https://github.com/canton-foundation/canton-dev-fund/actions/runs/<run id>`, download the artifacts `dfreview-start`, `dfreview-checks`, `dfreview-evidence` and `dfreview-final`. GitHub keeps them for 90 days (`fund/workflows/dfreview-review.yml`). Unpack all four into the run folder:
+The number it prints is the run's id. Open the run's page, `https://github.com/canton-foundation/canton-dev-fund/actions/runs/<run id>`.
 
-```
-mkdir -p runs/1141
-unzip dfreview-start.zip -d runs/1141
-unzip dfreview-checks.zip -d runs/1141
-unzip dfreview-evidence.zip -d runs/1141
-unzip dfreview-final.zip -d runs/1141
-```
+If the page shows the jobs `investigate` and `assess` as skipped, the review stopped because evidence was missing. It has no verdicts, and each criterion would count as one wrong verdict line. Ask a listed reviewer from outside both teams to comment `/verify` on the issue. That review goes past the stop. When it has ended, find its run in the same way.
 
-Then go on from step 3.
+Then download the run's artifacts, unpack them into `runs/1141` as in step 2, and go on from step 3.
