@@ -99,7 +99,7 @@ spec = do
         `shouldBe` ("PyPI package acme-tool@0.4.1", Just "https://pypi.org/project/acme-tool/0.4.1/", Just "acme-tool")
   where
     npm = PackageVersion Npm
-    criterion ident text = Criterion{criterionId = ident, criterionKind = Acceptance, criterionText = text, criterionLine = 1}
+    criterion ident text = Criterion{criterionId = ident, criterionKind = Acceptance, criterionText = text, criterionRaw = Nothing, criterionLine = 1}
     onDay year month dayOfMonth = UTCTime (fromGregorian year month dayOfMonth) 0
     -- the verdict on a promise, in a report of 31 July
     verdict = promisedVerdict Map.empty (onDay 2026 7 31)

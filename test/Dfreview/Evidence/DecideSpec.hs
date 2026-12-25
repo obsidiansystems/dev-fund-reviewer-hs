@@ -35,11 +35,15 @@ import Dfreview.Types.Milestone qualified as M
 import Dfreview.Types.Run (Mode (..), RunInfo (..), Trigger (..))
 import Test.Hspec hiding (context)
 
+-- | A criterion, with its id, kind and text.
+criterion :: Text -> CriterionKind -> Text -> Criterion
+criterion ident kind text = Criterion{criterionId = ident, criterionKind = kind, criterionText = text, criterionRaw = Nothing, criterionLine = 1}
+
 -- | Two criteria: D1 delivers code, A1 asks for reproducible steps.
 theCriteria :: [Criterion]
 theCriteria =
-  [ Criterion{criterionId = "D1", criterionKind = Deliverable, criterionText = "Deliver an SDK, a library of Daml code, with tests.", criterionLine = 1}
-  , Criterion{criterionId = "A1", criterionKind = Acceptance, criterionText = "The system processes transactions correctly.", criterionLine = 2}
+  [ criterion "D1" Deliverable "Deliver an SDK, a library of Daml code, with tests."
+  , criterion "A1" Acceptance "The system processes transactions correctly."
   ]
 
 -- | A spec read from the proposal.
@@ -184,10 +188,14 @@ theOtherFix = "https://github.com/acme/internal/commit/abc1234"
 firstLine :: ClaimInput
 firstLine = ReportText 0 1 1
 
+-- | What a decision says of a criterion's evidence, and why.
+evidenceFor :: Text -> Completeness -> [(CriterionState, Maybe Text)]
+evidenceFor ident complete =
+  [(criterionEvidenceState found, criterionEvidenceWhy found) | found <- completenessCriteria complete, criterionEvidenceItem found == ident]
+
 -- | What 'decideCiting' says of D1's evidence, and why.
 evidenceOfD1 :: Checklist -> [ClaimInput] -> Text -> [(CriterionState, Maybe Text)]
-evidenceOfD1 list cited body =
-  [(criterionEvidenceState found, criterionEvidenceWhy found) | found <- completenessCriteria (decideCiting list cited body), criterionEvidenceItem found == "D1"]
+evidenceOfD1 list cited body = evidenceFor "D1" (decideCiting list cited body)
 
 -- | The shipped checklist, loaded once.
 theChecklist :: IO Checklist
@@ -268,16 +276,28 @@ spec = describe "Dfreview.Evidence.Decide" $ do
     missingFiles [firstLine] "The guide is in `docs/guide.md` and at https://acme.example/guide" `shouldBe` [(Missing, False)]
     missingFiles [firstLine, ReportText 0 2 2] ("The guide is in `docs/guide.md`.\nThe fix is in " <> theFix) `shouldBe` [(Missing, False)]
 
+  it "decides a criterion by the evidence map, each time with the reason: undecided when the map was not made or did not finish, and else as the map says" $ do
+    list <- theChecklist
+    let decidedBy = evidenceFor "D1" . decide list theContext []
+        mapped status = Just aFinishedMap{evidenceMapMappings = [Mapping{mappingItem = "D1", mappingStatus = status, mappingClaims = []}]}
+    decidedBy Nothing `shouldBe` [(Undecided, Just "the evidence map was not made in this run")]
+    decidedBy (Just anUnfinishedMap) `shouldBe` [(Undecided, Just "the evidence map did not finish")]
+    decidedBy (Just aFinishedMap{evidenceMapMappings = []}) `shouldBe` [(NoEvidence, Just "no evidence for it was found in the report")]
+    decidedBy (mapped MapNone) `shouldBe` [(NoEvidence, Just "the report gives no link, file, package version, pull request or test log that shows it")]
+    decidedBy (mapped MapStatement) `shouldBe` [(NoEvidence, Just "the report gives only a statement for it, with nothing a reviewer can open")]
+    decidedBy (mapped MapNotDelivered) `shouldBe` [(NotDelivered, Just "the report says it was deferred, changed or not delivered")]
+    decidedBy (mapped MapPrivate) `shouldBe` [(PrivateEvidence, Just "the report says its evidence went to the committee only or is private")]
+
   it "decides a criterion that only says how the Fund decides, which the map leaves out: nothing blocks" $ do
     list <- theChecklist
-    let accepts = Criterion{criterionId = "A1", criterionKind = Acceptance, criterionText = "The committee accepts the milestone.", criterionLine = 2}
+    let accepts = criterion "A1" Acceptance "The committee accepts the milestone."
         context = theContext{contextSpec = theSpec{M.specCriteria = take 1 theCriteria <> [accepts]}}
         mapped = aFinishedMap{evidenceMapMappings = [Mapping{mappingItem = "D1", mappingStatus = MapEvidence, mappingClaims = ["d1e001"]}]}
     missingItems (decide list context [] (Just mapped)) `shouldBe` []
 
   it "decides node steps asked only for a criterion whose evidence went to the committee: EC-08 is CantVerify and nothing blocks" $ do
     list <- theChecklist
-    let onTestNet = Criterion{criterionId = "A1", criterionKind = Acceptance, criterionText = "The demo runs on TestNet.", criterionLine = 1}
+    let onTestNet = criterion "A1" Acceptance "The demo runs on TestNet."
         context =
           theContext
             { contextSpec = theSpec{M.specCriteria = [onTestNet]}
@@ -290,8 +310,8 @@ spec = describe "Dfreview.Evidence.Decide" $ do
 
   it "decides node steps asked for a criterion whose evidence went to the committee and for one that says how the Fund decides: EC-08 is CantVerify" $ do
     list <- theChecklist
-    let onTestNet = Criterion{criterionId = "A1", criterionKind = Acceptance, criterionText = "The demo runs on TestNet.", criterionLine = 1}
-        accepts = Criterion{criterionId = "A2", criterionKind = Acceptance, criterionText = "The committee accepts the milestone on LocalNet.", criterionLine = 2}
+    let onTestNet = criterion "A1" Acceptance "The demo runs on TestNet."
+        accepts = criterion "A2" Acceptance "The committee accepts the milestone on LocalNet."
         context =
           theContext
             { contextSpec = theSpec{M.specCriteria = [onTestNet, accepts]}
@@ -308,7 +328,7 @@ spec = describe "Dfreview.Evidence.Decide" $ do
 
   it "counts in EC-G2's reason no criterion that only says how the Fund decides" $ do
     list <- theChecklist
-    let accepts = Criterion{criterionId = "A2", criterionKind = Acceptance, criterionText = "The committee accepts the milestone.", criterionLine = 3}
+    let accepts = criterion "A2" Acceptance "The committee accepts the milestone."
         context = theContext{contextSpec = theSpec{M.specCriteria = theCriteria <> [accepts]}}
     [checkedWhy item | item <- completenessItems (decide list context [] (Just aFinishedMap)), checkedId item == "EC-G2"]
       `shouldBe` [Just "No evidence is given for 1 of 2 criteria."]
@@ -335,6 +355,12 @@ spec = describe "Dfreview.Evidence.Decide" $ do
     list <- theChecklist
     -- EC-12 asks for a docs entry, and this milestone delivers no docs.
     stateOfId list "EC-12" >>= (`shouldBe` NotApplicable)
+
+  it "decides EC-19, evidence that went to the committee, as present when the report declares some and as not applicable when it declares none, and blocks nothing for it" $ do
+    list <- theChecklist
+    let decided context = [(checkedState item, checkedBlocks item) | item <- completenessItems (decide list context [] (Just aFinishedMap)), checkedId item == "EC-19"]
+    decided theContext `shouldBe` [(NotApplicable, False)]
+    decided theContext{contextDelivery = [aComment{reportBody = "The TestNet run and its logs went to the committee only."}]} `shouldBe` [(Present, False)]
 
   it "decides an item that is present: EC-G3, whose links all open" $ do
     list <- theChecklist

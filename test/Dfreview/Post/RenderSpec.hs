@@ -30,7 +30,7 @@ import Dfreview.Types.Artifacts
   )
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), TestCounts (..))
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), Standing (..), Trust (..), VerifiedClaim (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..))
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), EvidenceMap (..), ItemState (..))
 import Dfreview.Types.Gate (GateResult (..), Level (..))
 import Dfreview.Types.Milestone
   ( Context (..)
@@ -59,7 +59,7 @@ at :: UTCTime
 at = UTCTime (fromGregorian 2026 1 1) 0
 
 criterion :: Text -> Text -> Criterion
-criterion ident text = Criterion{criterionId = ident, criterionKind = Acceptance, criterionText = text, criterionLine = 1}
+criterion ident text = Criterion{criterionId = ident, criterionKind = Acceptance, criterionText = text, criterionRaw = Nothing, criterionLine = 1}
 
 issueRef :: IssueState -> IssueRef
 issueRef state = IssueRef{issueRefNumber = 12, issueRefTitle = "Milestone 1", issueRefUrl = "https://example.test/issues/12", issueRefState = state, issueRefBody = ""}
@@ -236,11 +236,16 @@ citing address = (wholeComment reviewed confirmed, allowedLinks reviewed confirm
     confirmed = confirming [source] verdicts
 
 -- | The comment of a review whose evidence check decided these items and
--- criteria.
+-- criteria, with no evidence map.
 withEvidence :: [CheckedItem] -> [CriterionEvidence] -> Text
-withEvidence items criteria = renderComment (review Open []){reviewEvidence = Just decided} (rechecked [])
+withEvidence = withMap Nothing
+
+-- | The comment of a review whose evidence check made this evidence map and
+-- decided these items and criteria.
+withMap :: Maybe EvidenceMap -> [CheckedItem] -> [CriterionEvidence] -> Text
+withMap made items criteria = renderComment (review Open []){reviewEvidence = Just decided} (rechecked [])
   where
-    decided = evidence{evidenceCompleteness = (evidenceCompleteness evidence){completenessItems = items, completenessCriteria = criteria}}
+    decided = evidence{evidenceMap = made, evidenceCompleteness = (evidenceCompleteness evidence){completenessItems = items, completenessCriteria = criteria}}
 
 -- | The comment of a review whose one run this is.
 withRun :: RunRecord -> Text
@@ -348,6 +353,12 @@ spec = do
       let undecided ident = CriterionEvidence{criterionEvidenceItem = ident, criterionEvidenceState = Undecided, criterionEvidenceWhy = Just "the evidence map was not made in this run"}
       withEvidence [] [undecided "A1", undecided "A2"]
         `shouldSatisfy` T.isInfixOf "### Evidence check: partly checked\n\nThe evidence map was not made in this run; the evidence for each criterion is left to the review."
+
+    it "says the evidence check is partly done when the evidence map did not finish" $ do
+      let unfinished = EvidenceMap{evidenceMapFinished = False, evidenceMapMappings = [], evidenceMapClaims = []}
+          undecided = CriterionEvidence{criterionEvidenceItem = "A1", criterionEvidenceState = Undecided, criterionEvidenceWhy = Just "the evidence map did not finish"}
+      withMap (Just unfinished) [] [undecided]
+        `shouldSatisfy` T.isInfixOf "### Evidence check: partly checked\n\nThe evidence map did not finish; criteria without a decision are left to the review."
 
     it "writes a gate line" $ do
       body `shouldSatisfy` T.isInfixOf "**Gate one**"

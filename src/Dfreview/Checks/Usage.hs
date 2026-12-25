@@ -1,7 +1,7 @@
 -- | MS-CLAIM: sentences of the delivery report that put a number to usage.
 -- Usage is listed for a person to judge; the bot never assesses it, so each
 -- sentence becomes an unverified check that quotes it.
-module Dfreview.Checks.Usage (usageSentences, splitSentences, usageChecks) where
+module Dfreview.Checks.Usage (usageSentences, sentencesCounting, CountPatterns, countOf, splitSentences, usageChecks) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -21,18 +21,26 @@ import Dfreview.Types.Milestone (Context (..), ReportComment (..))
 -- projects of a workspace are removed first, because a number beside those
 -- words is not a usage claim. Text a reader does not see is left out.
 usageSentences :: Text -> [(Int, Text)]
-usageSentences text = concatMap perLine (zip [1 ..] (T.splitOn "\n" (visible text)))
-  where
-    perLine (number, line) =
-      [ (number, T.strip sentence)
-      | sentence <- splitSentences line
-      , let counts = clean sentence
-      , matches labelledCount counts || (T.length (T.strip sentence) >= 20 && matches usageClaim counts)
-      ]
+usageSentences text =
+  [ (number, sentence)
+  | (number, line) <- zip [1 ..] (T.splitOn "\n" (visible text))
+  , sentence <- sentencesCounting usageCounts line
+  ]
 
--- | The sentences of one line.
+-- | The sentences of a line that hold a count, once the numbers that
+-- 'usageSentences' leaves out are removed. Only one with a label may have
+-- fewer than 20 characters.
+sentencesCounting :: CountPatterns -> Text -> [Text]
+sentencesCounting patterns line =
+  [ sentence
+  | sentence <- splitSentences line
+  , let counts = clean sentence
+  , matches (countAfter patterns) counts || (T.length sentence >= 20 && matches (countBefore patterns) counts)
+  ]
+
+-- | The sentences of a text. The end of a line ends one too.
 splitSentences :: Text -> [Text]
-splitSentences line = filter (not . T.null) (map T.strip (T.splitOn "\n" (replaceAll sentenceEnd "\n" line)))
+splitSentences text = filter (not . T.null) (map T.strip (T.splitOn "\n" (replaceAll sentenceEnd "\n" text)))
 
 sentenceEnd :: Regex
 sentenceEnd = regex "(?<=[.!?])\\s+"
@@ -77,41 +85,55 @@ cipPattern = regexI "\\bCIP[- ]?\\d+"
 workspacePattern :: Regex
 workspacePattern = regexI "\\b(?:\\d[\\d,.]*\\s+(?:[A-Za-z-]+\\s+)?)?workspace projects\\b"
 
--- | A count of usage: a number, at most two words, and what is counted.
--- Teams, projects, partners and integrations are counted only in the
--- plural, since a year may stand before one, as in "a 2025 project".
-usageClaim :: Regex
-usageClaim =
-  regexI
-    ( "\\b"
-        <> usageNumber
-        <> "\\s+(?:[A-Za-z-]+\\s+){0,2}(?!(?:team|project|partner|integration)\\b)"
-        <> usageNouns
-    )
+-- | The two ways to write a count.
+data CountPatterns = CountPatterns
+  { countBefore :: Regex
+  -- ^ A number, at most two words, and what is counted. Teams, projects,
+  -- partners and integrations are counted only in the plural, since a year
+  -- may stand before one, as in "a 2025 project".
+  , countAfter :: Regex
+  -- ^ A count after its label: at the head of a sentence what is counted,
+  -- as a label or a table's cell, and its number after it, as in
+  -- "Registered users: 20,000" or "User count: 20,000". A singular
+  -- describes another word, as in "Contract coverage: 92%", and is no such
+  -- label.
+  }
 
--- | A count of usage after its label: at the head of a sentence what is
--- counted, as a label or a table's cell, and its number after it, as in
--- "Registered users: 20,000" or "User count: 20,000". A singular describes
--- another word, as in "Contract coverage: 92%", and is no such label.
-labelledCount :: Regex
-labelledCount =
-  regexI
-    ( "^(?:\\W|\\d+[.)])*+(?:[A-Za-z-]+\\s+){0,2}"
-        <> usageNouns
-        <> "(?:(?<=s|tvl|volume|traffic)|\\s+count\\b)[^:|]{0,40}(?::(?!:)|\\|)\\W*"
-        <> usageNumber
-        <> "(?!\\w)"
-    )
+-- | The patterns for a count of some nouns, which are given as the
+-- alternatives of a pattern.
+countOf :: Text -> CountPatterns
+countOf nouns =
+  CountPatterns
+    { countBefore =
+        regexI
+          ( "\\b"
+              <> countNumber
+              <> "\\s+(?:[A-Za-z-]+\\s+){0,2}(?!(?:team|project|partner|integration)\\b)"
+              <> counted
+          )
+    , countAfter =
+        regexI
+          ( "^(?:\\W|\\d+[.)])*+(?:[A-Za-z-]+\\s+){0,2}"
+              <> counted
+              <> "(?:(?<=s|tvl|volume|traffic)|\\s+count\\b)[^:|]{0,40}(?::(?!:)|\\|)\\W*"
+              <> countNumber
+              <> "(?!\\w)"
+          )
+    }
+  where
+    counted = "(?:" <> nouns <> ")\\b"
 
 -- | The number of a count, as in "20,000", "1.2k+" or "3 million".
-usageNumber :: Text
-usageNumber = "\\d[\\d,.]*(?:\\s*(?:k|m|million|thousand)\\+?|\\+)?"
+countNumber :: Text
+countNumber = "\\d[\\d,.]*(?:\\s*(?:k|m|million|thousand)\\+?|\\+)?"
 
--- | What is counted.
-usageNouns :: Text
-usageNouns =
-  "(?:users?|transactions?|validators?|wallets?|downloads?|installs?|dapps?|teams?|projects?|partners?"
-    <> "|integrations?|tvl|contracts?|payments?|customers?|transfers?|volume|traffic)\\b"
+-- | A count of usage.
+usageCounts :: CountPatterns
+usageCounts =
+  countOf
+    ( "users?|transactions?|validators?|wallets?|downloads?|installs?|dapps?|teams?|projects?|partners?"
+        <> "|integrations?|tvl|contracts?|payments?|customers?|transfers?|volume|traffic"
+    )
 
 -- | Up to ten usage claims of the delivery, each an unverified check.
 usageChecks :: CheckInput -> [Check]

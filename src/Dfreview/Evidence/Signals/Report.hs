@@ -23,7 +23,9 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (CitedRef (..), linkCitations, taggedName, treeVersion)
 import Dfreview.Checks.Paths (testPath)
+import Dfreview.Checks.Url (sameRepo)
 import Dfreview.Checks.Versions (releaseLink)
+import Dfreview.Config (fundRepo)
 import Dfreview.Evidence.Kinds (sharedNetworks)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Link (..), links)
@@ -177,7 +179,7 @@ amendment facts
   | otherwise = No "The report says the scope changed, but links no amendment to the proposal."
   where
     text = allText facts <> "\n" <> issueText facts
-    pulls = [n | [_, n] <- pullGroups text]
+    pulls = [n | [repo, n] <- pullGroups text, sameRepo repo fundRepo]
     hasAmendmentPull = any (/= proposalPrText facts) pulls
 
 -- | The proposal PR's number, as the text writes it, or @""@ when the
@@ -236,7 +238,7 @@ versionsStated facts
     text = allText facts
     -- a version in bold, in backticks or in the cells of a table reads as
     -- one without the marks: "Rust **1.88**" and "| Rust | 1.88 |" are Rust 1.88
-    texts = map (T.replace "|" " " . T.filter (`notElem` ("*`" :: String))) [text, readmeText facts]
+    texts = map (T.replace "|" " " . withoutMarks) [text, readmeText facts]
     -- each version once, on one line where the text wraps it
     versionsBy pattern = nubOrd [T.unwords (T.words version) | source <- texts, version <- allMatches pattern source]
     tools = take 3 (versionsBy toolchainPattern)

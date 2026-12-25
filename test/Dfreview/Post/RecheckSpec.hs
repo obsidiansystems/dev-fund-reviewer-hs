@@ -27,7 +27,7 @@ import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
 
 criterion :: Criterion
-criterion = Criterion{criterionId = "A1", criterionKind = Acceptance, criterionText = "The tool runs.", criterionLine = 1}
+criterion = Criterion{criterionId = "A1", criterionKind = Acceptance, criterionText = "The tool runs.", criterionRaw = Nothing, criterionLine = 1}
 
 claim :: VerifiedClaim
 claim =
