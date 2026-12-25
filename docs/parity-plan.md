@@ -7,16 +7,16 @@ Sizes are rough: **S** is about a day and up to 150 lines, **M** is a few days a
 ## Order of work
 
 1. Phase A, the requirements of Milestone 1 that are missing. Nothing else matters if these are not done.
-2. Phase B, the first runs against real systems. These can start as soon as A1 is under way, and they will find more defects than any further reading.
+2. Phase B, the first runs against real systems. These have begun in a test repository and on a test machine (see Status), and they find more defects than any further reading.
 3. Phase C, protections the prototype had. C1 to C4 should be done before the Security SIG reads `docs/threat-model.md`.
-4. Phase D, measurement and reporting. D1 is wanted before the Milestone 1 measurement; the rest before Milestone 3.
+4. Phase D, measurement and reporting. The Milestone 1 measurement does not need D1. The rest is wanted before Milestone 3.
 5. Phase E, a differential test against the prototype. It runs alongside everything else.
 
 ## Status
 
-Phase A is written. A1 to A5 are in the code with unit tests of their pure parts, and none of them has run against a real system. A6 is tested against the output of the prototype's own reader. The list below says how each item was done, where that differs from the plan:
+Phase A is written. A1 to A5 are in the code with unit tests of their pure parts. A1, A5 and one template of A2 (`cargo_run`) have been used in dry runs. A3, A4 and the other templates of A2 have not run yet. A6 is tested against the output of the prototype's own reader. The list below says how each item was done, where that differs from the plan:
 
-- **A1:** done as planned in `Sandbox.Localnet.Attach` and `Sandbox.Localnet.Provision`, apart from the limit on LocalNet's own writable layers, which is still open. Added: a requested run on LocalNet can give variables of the project's own the values of `localnet.env`.
+- **A1:** done as planned in `Sandbox.Localnet.Attach` and `Sandbox.Localnet.Provision`, apart from the limit on LocalNet's own writable layers, which is still open. Added: a requested run on LocalNet can give variables of the project's own the values of `localnet.env`. A1 has run on a test machine for one delivery, written in Rust. The Daml, TypeScript and JVM deliveries of its proof are still to run.
 - **A2:** the five templates are in. A requested run is not held to a cited line (`docs/extraneous.md`, entry 16).
 - **A3:** `Eval.Composition`. Whether LocalNet steps ran is read from the run folder, not asked of the grader.
 - **A4:** done. The gates are still not run under a cutoff, since they read the issue as it is now.
@@ -34,7 +34,7 @@ Phase C is mostly done. `docs/review-notes.md` describes each change:
 - **C7:** the limits on a session's total CPU time and download volume are done (`Sandbox.Session.Usage`). Both are read before each step, and nothing more starts once one is reached. Of the session's logs, only the proxy's are kept on its disk.
 - **Open:** C5 (model access without a stored key) and C8 (the check that Squid inspects TLS names). Until C8's request through the proxy is made, a session runs nothing unless Squid's start line shows that it checks TLS names (`Sandbox.Proxy.withProxy`).
 
-Of Phase B, what can be checked without keys was checked: the GraphQL texts against GitHub's schema, the workflows with `actionlint`, the model loop against the prototype's loop and the SDK's types, and the reading of event payloads on the prototype's ten payload fixtures. Of B4, the review workflow has run in a test repository, in the mode `measure` and with the model switched off. A test host on a test machine took its plan with GitHub's own token and built and tested a delivery of two repositories, one in Python and one in Go, two of the languages of B3.
+Of Phase B, what can be checked without keys was checked: the GraphQL texts against GitHub's schema, the workflows with `actionlint`, the model loop against the prototype's loop and the SDK's types, and the reading of event payloads on the prototype's ten payload fixtures. B1 was done in dry runs on three past milestones, issues 554, 478 and 468. Of B2, the writer has posted and edited its comment, posted the cc comment and set the Status in a test repository with a board of its own (`TODO.md`, the writer). Of B3, sessions have run for every language on a test machine. Of B4, both workflows have run in a test repository, with the model off and on, and without a binary cache. A test host on a test machine took its plan with GitHub's own token and built and tested a delivery of two repositories, one in Python and one in Go.
 
 Phase E is done for four parts, each by recording what the prototype does on the inputs its own tests use: the reader of proposals (553 cases, 541 agree and 12 are listed), the model loop (read side by side), the reader of test counts (330 logs, all agree after a rewrite that started from 173) and the event payloads (10). Still to compare, in the order in which a difference would matter most: the code checks (AT-ATTEST and AT-TRACE first), the evidence signals, the planners of the test environment, what a failed log means (`Sandbox.Output.classify`), the gates, the tools the model calls, and the hidden-text check.
 
@@ -120,7 +120,7 @@ The prototype's advantage is that it has met real data. These four runs close mo
 
 | | Item | Size | What to do |
 |---|---|---|---|
-| D1 | Provenance of measured runs | M | `dfreview eval import`: download a run's artifacts from the Fund's workflow, check each against the digest in the job's outputs and the sandbox result against the test host's key, and record the run id. Use a ZIP library. Ask the grader first whether they want this for Milestone 1. |
+| D1 | Provenance of measured runs | M | `dfreview eval import`: download a run's artifacts from the Fund's workflow, check each against the digest in the job's outputs and the sandbox result against the test host's key, and record the run id. Use a ZIP library. Milestone 1 does not need the import, because the grader, or someone outside both teams whom the grader names, starts the runs on other grants' milestones (`eval/METHOD.md`). |
 | D2 | Marks export | S | `dfreview marks --jsonl`, one line per mark, in the prototype's `marks.jsonl` format so that existing calibration notes still apply. |
 | D3 | Cost and run reports | M | `dfreview costs --month`: totals of runs, builds and model spend from the manifests of that month's runs (the same artifact reader as D1). The proposal's re-scope rule needs these numbers. Question 24 decides the limits. |
 | D4 | `pr_state` for the agent | S | A GitHub reader among the agent's sources, and a tool that answers a pull request's state at the cutoff. |
