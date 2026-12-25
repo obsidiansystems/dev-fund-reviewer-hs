@@ -61,7 +61,10 @@ newestJava pattern text =
 pomJava :: Regex
 pomJava =
   regex
-    "(?:<maven\\.compiler\\.(?:release|source|target)>[ \\t]*(?:1\\.)?(\\d{1,2})[ \\t]*<|<java\\.version>[ \\t]*(?:1\\.)?(\\d{1,2})[ \\t]*<|<release>[ \\t]*(\\d{1,2})[ \\t]*</release)"
+    "(?:<maven\\.compiler\\.(?:release|source|target)>[ \\t]*(?:1\\.)?(\\d{1,2})[ \\t]*<\
+    \|<java\\.version>[ \\t]*(?:1\\.)?(\\d{1,2})[ \\t]*<\
+    \|<release>[ \\t]*(\\d{1,2})[ \\t]*</release\
+    \|<requireJavaVersion>\\s*<version>[ \\t]*[\\[(]?(?:1\\.)?(\\d{1,2}))"
 
 -- | And a Gradle build: the toolchain, Kotlin's, the source and target
 -- compatibility, and the compiler's release.

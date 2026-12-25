@@ -3,6 +3,7 @@
 module Dfreview.Sandbox.PlanSpec (spec, limits) where
 
 import Data.Either (isRight)
+import Data.Foldable (forM_)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -112,6 +113,11 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedFetch run `shouldSatisfy` T.isInfixOf "<host>$proxy_host</host><port>$proxy_port</port>"
       plannedFetch run `shouldSatisfy` T.isInfixOf "mvn -B -ntp test dependency:resolve-plugins"
       plannedTest run `shouldSatisfy` T.isSuffixOf "export JAVA_HOME=/opt/toolchains/jdk21 PATH=/opt/toolchains/jdk21/bin:$PATH && mvn -B -ntp -o test"
+
+    it "runs Maven on the newest Java its pom.xml names, the version its enforcer requires included, as a range or alone" $
+      forM_ ["[21,)", "21"] $ \required -> do
+        [run] <- pure (planned [("pom.xml", "<project><maven.compiler.release>17</maven.compiler.release>\n<requireJavaVersion>\n  <version>" <> required <> "</version>\n</requireJavaVersion></project>")])
+        plannedTest run `shouldSatisfy` T.isInfixOf "JAVA_HOME=/opt/toolchains/jdk21"
 
     it "has Gradle print a failed test's exception in full" $ do
       [run] <- pure (planned [("build.gradle", "plugins { id 'java' }\n")])
