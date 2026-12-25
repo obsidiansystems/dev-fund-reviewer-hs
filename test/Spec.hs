@@ -2,6 +2,7 @@
 -- here and to the test suite of the cabal file.
 module Main (main) where
 
+import Dfreview.Agent.BudgetSpec qualified
 import Dfreview.Agent.LoopSpec qualified
 import Dfreview.Agent.ModelSpec qualified
 import Dfreview.Agent.PassesSpec qualified
@@ -145,6 +146,7 @@ import Test.Hspec (hspec)
 
 main :: IO ()
 main = hspec $ do
+  Dfreview.Agent.BudgetSpec.spec
   Dfreview.Agent.LoopSpec.spec
   Dfreview.Agent.ModelSpec.spec
   Dfreview.Agent.PassesSpec.spec
