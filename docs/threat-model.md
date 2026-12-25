@@ -107,7 +107,7 @@ From the outside in:
 **T4. Someone forges or edits the bot's state.**
 - Mitigation: the state is read only from the oldest comment by the App's login that starts with the marker, and only when its line parses and names the issue. When the state cannot be used, the start rebuilds the issue's run count from the run history; when that cannot be read either, no review starts.
 - Where: `State.findBotComment`, `State.readState`; `Trigger.History.rebuiltState`, `Job.Start.withinDailyLimits`.
-- Left: people with write access can edit the bot comment and keep the line valid, or delete the comment, for example to reset the run count. They can already start uncharged manual runs. A rebuilt state holds only the runs: a listed reviewer has to link accounts again, the daily pass can review an unchanged report once more, and the bot can tag the same people again.
+- Left: people with write access can edit the bot comment and keep the line valid, or delete the comment, for example to reset the run count. They can already start uncharged manual runs. A rebuilt state holds only the runs: a listed reviewer or the milestone's champion has to link accounts again, the daily pass can review an unchanged report once more, and the bot can tag the same people again.
 
 **T5. Text from an event reaches a shell.**
 - Mitigation: event text reaches scripts only through environment variables, never through a `${{ }}` expression in a `run:` script. The review workflow checks every input's shape before using it (issue and comment ids are numbers, the cutoff is an ISO time, the starter is a GitHub login), and takes the trigger and starter from the inputs only when `github-actions[bot]` dispatched the run.

@@ -6,9 +6,10 @@
 # every change. The bot reads it from the default branch only.
 #
 # The bot finds most grantees itself: the author of the merged proposal PR and
-# the authors of its commits. A listed reviewer can also link the author of a
-# delivery report with /verify @login. List here the other team members, such as
-# a colleague who posts the delivery reports and has no commit in that PR.
+# the authors of its commits. A listed reviewer or the milestone's champion can
+# also link the author of a delivery report with /verify @login. List here the
+# other team members, such as a colleague who posts the delivery reports and has
+# no commit in that PR.
 # A grantee may start reviews on the grant's open milestone issues. All
 # grantees of a milestone share its 3 runs a day.
 #

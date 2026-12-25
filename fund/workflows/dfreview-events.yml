@@ -176,7 +176,8 @@ jobs:
         run: |
           # Write the line only on the issue of this event and for the author of
           # its comment or issue body, whatever the list says. Only whether a
-          # listed reviewer's /verify would link the account is taken from it.
+          # /verify by a listed reviewer or the milestone's champion would link
+          # the account is taken from it.
           issue=$(jq '.issue.number' "$GITHUB_EVENT_PATH")
           login=$(jq -r '(.comment // .issue).user.login' "$GITHUB_EVENT_PATH")
           check='
