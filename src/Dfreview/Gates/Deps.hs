@@ -25,7 +25,7 @@ module Dfreview.Gates.Deps
   ) where
 
 import Data.Either (lefts)
-import Data.List (nub)
+import Data.List (nub, partition)
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -157,24 +157,27 @@ checkBlockedBy answer = case answer of
 
 -- | Linked PRs: one that is not merged flags, but for a closed one that the
 -- report's own lines call closed, as they say themselves that it did not land.
--- One that was not read leaves the check unknown. With no dependency the
--- sentence says where one was looked for.
+-- One that was not read leaves the check unknown. A pass names and links each
+-- PR it read, with a closed one it did not count in a sentence of its own.
+-- With no dependency the sentence says where one was looked for.
 checkLinkedPrs :: [ReportComment] -> Maybe Proposal -> [LinkedPr] -> CheckOutcome
 checkLinkedPrs reports proposal linked
   | not (null unmerged) =
       checkOutcome
         GateFlag
         ["A PR this milestone depends on is not merged: " <> namesOf unmerged <> "."]
-        [gateLink (linkedPrUrl p) "linked PR" | p <- unmerged]
+        (linksOf unmerged)
   | not (null unread) = unknown ("A PR this milestone depends on was not read: " <> namesOf unread <> ".")
-  | null dependencies = checkOutcome GatePass [noDependency] []
-  | otherwise = checkOutcome GatePass ["Every PR this milestone depends on is merged."] []
+  | otherwise = checkOutcome GatePass (passed : notCounted) (linksOf linked)
   where
-    dependencies = [p | p <- linked, not (linkedPrState p == Just PullClosed && linkedPrCalledClosed p)]
+    (closed, dependencies) = partition (\p -> linkedPrState p == Just PullClosed && linkedPrCalledClosed p) linked
     unmerged = [p | p <- dependencies, maybe False (/= PullMerged) (linkedPrState p)]
     unread = [p | p <- dependencies, isNothing (linkedPrState p)]
     namesOf prs = sentenceList [linkedPrRepo p <> "#" <> T.pack (show (linkedPrNumber p)) | p <- prs]
-    noDependency
+    linksOf prs = [gateLink (linkedPrUrl p) "linked PR" | p <- prs]
+    notCounted = ["A PR that the delivery report calls closed was not counted: " <> namesOf closed <> "." | not (null closed)]
+    passed
+      | not (null dependencies) = "Every PR this milestone depends on is merged: " <> namesOf dependencies <> "."
       | null reports = noLine <> "the criteria links a PR this milestone depends on, and no delivery report was read."
       | otherwise = noLine <> "the criteria or the delivery report links a PR this milestone depends on."
     noLine = if sectionRead proposal then "No line about merging in " else "No line of "
