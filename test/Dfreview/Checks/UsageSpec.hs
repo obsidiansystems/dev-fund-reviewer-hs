@@ -2,11 +2,19 @@
 module Dfreview.Checks.UsageSpec (spec) where
 
 import Data.Text qualified as T
-import Dfreview.Checks.Usage (usageSentences)
+import Dfreview.Checks.Usage (countOf, sentencesCounting, usageSentences)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
-spec = describe "usageSentences" $ do
+spec = do
+  describe "usageSentences" usageSentencesSpec
+  describe "sentencesCounting" $
+    it "keeps the sentences that count a noun given to countOf, with the number before it or after it as a label, and a short one only with a label" $
+      sentencesCounting (countOf "accounts|parties") "It has 1,200 active accounts. Parties: 40. It has 5 accounts. It has 1,200 active wallets."
+        `shouldBe` ["It has 1,200 active accounts.", "Parties: 40."]
+
+usageSentencesSpec :: Spec
+usageSentencesSpec = do
   it "reads a count of wallets" $
     map snd (usageSentences "The network has 1,200 active wallets this month.")
       `shouldBe` ["The network has 1,200 active wallets this month."]

@@ -7,16 +7,17 @@
 module Dfreview.Evidence.SignalsSpec (spec) where
 
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Config.Rules (check)
-import Dfreview.Evidence.Checklist.Words (Condition (..), Signal (..))
+import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..), Signal (..))
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
+import Dfreview.Spec.Draft (draft, numbered)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone
   ( Context (..)
-  , Criterion (..)
   , CriterionKind (..)
   , IssueRef (..)
   , IssueState (..)
@@ -26,6 +27,7 @@ import Dfreview.Types.Milestone
   , Target (..)
   )
 import Dfreview.Types.Milestone qualified as M
+import Dfreview.Types.TestMilestone (openProposal)
 import Test.Hspec
 
 spec :: Spec
@@ -35,8 +37,24 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       condition CondCriteriaNameOutputs (factsOf (reviewOf ["The CLI prints the `balance` and `owner` fields."] "" []) [])
         `shouldBe` True
 
+    it "holds when a criterion names the fields in code, which its text shows without backticks, in words with a link between them, or before the word for printing" $
+      filter (not . namesOutputs) ["The CLI prints `balance` and `owner`.", "The CLI prints the [balance](https://acme.io/balance) and owner fields.", "The columns of the report are balance and owner."]
+        `shouldBe` []
+
     it "does not hold for a criterion about something else" $
       condition CondCriteriaNameOutputs (factsOf (reviewOf ["Deliver a Daml library with tests."] "" []) []) `shouldBe` False
+
+    it "does not hold for a name in code, or the word fields, in another list item than the word for printing" $
+      filter namesOutputs ["`<PartyAvatar />`: a party's identity display; `<NetworkSwitcher />`: a dialog to select the network", "A form with five fields; weekly reports on the pilot"]
+        `shouldBe` []
+
+  describe "the condition that the delivery has a version to name" $
+    it "holds for a delivered repository, a kind of work that is code or a package the report links, and not for a report with none of them" $ do
+      let hasVersion body targets kinds = condition CondVersionedDelivery (factsOf (reviewOf [] body targets) []){factsKinds = Set.fromList kinds}
+      hasVersion "The SDK is delivered." [guessed] [] `shouldBe` True
+      filter (not . hasVersion "The SDK is delivered." [] . pure) [Code, Deployed, Integration] `shouldBe` []
+      hasVersion "The SDK is at https://crates.io/crates/acme-core." [] [] `shouldBe` True
+      hasVersion "The workshop took place." [] [Docs] `shouldBe` False
 
   describe "the signal that each delivered repository has a fixed version" $ do
     it "misses a repository whose commit was guessed" $
@@ -80,6 +98,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/blob/0123456789abcdef0123456789abcdef01234567/src/Lib.daml" [guessed]) [])
         `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
+
+    it "neither credits nor misses a guessed repository linked at a version of two numbers, which may be a branch" $
+      signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/v1.2" [guessed]) [])
+        `shouldBe` CannotTell
 
     it "misses only the repositories that are not linked at a branch" $
       signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk/tree/main and https://github.com/acme/cli" [guessed, guessed{targetRepo = "acme/cli"}]) [])
@@ -133,6 +155,15 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       afterLater "Delivered: https://github.com/acme/sdk/releases/tag/v1.2.0" `shouldSatisfy` isYes
       afterLater "Delivered: https://github.com/acme/sdk-cli/releases/tag/v1.2.0" `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
 
+    it "credits a later comment's link to a tree at a version of two numbers, but not at a branch such as 1.12.x" $ do
+      afterLater "Delivered: https://github.com/acme/sdk/tree/v1.2" `shouldSatisfy` isYes
+      afterLater "Delivered: https://github.com/acme/sdk/tree/1.12.x" `shouldBe` CannotTell
+
+    it "credits a later comment's version of two numbers or name in code after release or tagged, and its link to a release's file, but neither the version of a tool nor a release of another repository" $ do
+      map afterLater ["Release 1.2 of https://github.com/acme/sdk is out.", "acme/sdk is tagged `sdk-2026-11`.", "Delivered: https://github.com/acme/sdk/releases/download/v1.2.0/sdk.tgz"] `shouldSatisfy` all isYes
+      map afterLater ["acme/sdk runs on Node 22.14.", "Release 1.2 of https://github.com/acme/sdk-cli is out."]
+        `shouldBe` replicate 2 (No "The report names no tag or full commit that acme/sdk had by the time of the report.")
+
     it "credits a version that ends a sentence of a later comment, not one given for a longer name" $ do
       afterLater "acme/sdk is delivered as v1.2.0." `shouldSatisfy` isYes
       afterLater "Tagged v1.2.0, clone https://github.com/acme/sdk.git" `shouldSatisfy` isYes
@@ -142,6 +173,16 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalNamedVersion (factsOf (reviewOf [] "The SDK is merged in acme/sdk#12." [guessed]) []) `shouldSatisfy` isYes
       signal SignalNamedVersion (factsOf (reviewOf [] "The fix is merged in acme/sdk#12." []) []) `shouldSatisfy` isYes
       signal SignalNamedVersion (factsOf (reviewOf [] "See acme/sdk#3 for the design discussion." [guessed]) []) `shouldBe` No "The report names no tag or full commit that acme/sdk had by the time of the report."
+
+  describe "the signal that the report's links open" $
+    it "names a link that is gone or asks for a sign-in, and passes over one that could not be read" $ do
+      let linkFound status detail = check mempty "MS-EVIDENCE" status "https://acme.io/guide" detail
+          linksOpen found = signal SignalLinksOpen (factsOf (reviewOf [] "" []) [found])
+      linksOpen (linkFound Fail "The delivery report cites it, but the page is gone.")
+        `shouldBe` No "https://acme.io/guide: The delivery report cites it, but the page is gone."
+      linksOpen (linkFound Unverified "the page asks for a sign-in"){checkCode = Just SignIn}
+        `shouldBe` No "https://acme.io/guide asks for a sign-in"
+      linksOpen (linkFound Unverified "the page answered 503") `shouldBe` Yes "links that open"
 
   describe "the signal that the report gives steps to build and test" $ do
     it "finds a pnpm command run across a workspace" $
@@ -155,6 +196,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       [steps ("Run `" <> command <> "`.") | command <- ["make test", "sbt test", "npx hardhat test", "forge test", "./scripts/test.sh", "bash scripts/run.sh", "docker compose -f docker/compose.yml up -d"]]
         `shouldSatisfy` all isYes
       steps "The tests:\n\n```\n$ make test\n```" `shouldSatisfy` isYes
+
+    it "finds the commands of .NET, Cabal, CMake and Nix that build or test, but takes none that installs, nor the words of a sentence on a Nix build" $ do
+      map steps ["`dotnet test`", "`cabal build all`", "`cmake --build build`", "`ctest`", "`nix build .#sdk`", "`nix-build`", "`nix run .#test`", "`nix flake check`"] `shouldSatisfy` all isYes
+      map steps ["`dotnet add package Acme.Sdk`", "`cabal install acme`", "The nix build is reproducible."] `shouldBe` replicate 3 (No "No build or test command is given in the report.")
 
     it "takes no words of a sentence for a command" $
       steps "We make test vectors for each case." `shouldBe` No "No build or test command is given in the report."
@@ -415,6 +460,10 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       signal SignalSecurityReview (factsOf (reviewOf [] "Security review: https://acme.io/threat-model.pdf; two medium findings fixed." []) [])
         `shouldBe` Yes "a paragraph on security, with a link"
 
+    it "takes no address inside code for a link to the review" $
+      answerTo SignalSecurityReview "Security review: the scanner posts its findings to `https://acme.io/api/findings`."
+        `shouldBe` No "The report does not say how security was reviewed or what was found."
+
   describe "the condition that the criteria ask for steps a reviewer can reproduce" $
     it "holds for work that can be reproduced or followed from its docs, and not for a guide, the CN Quickstart or defects" $ do
       filter (not . saysReproducible) ["Reproducible build from a clean clone", "Step-by-step commands from a clean clone", "A quick start from a clean clone", "The example runs from the docs alone", "A new developer can run the example from the docs alone", "A reviewer can build the project"]
@@ -429,15 +478,15 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter publishesPackage ["npm ci && npm test passes", "npm ci && npm run build && npm test passes on Node.js 22", "CI runs npm audit", "Works with npm 10", "Works with npm version 10", "Works with npm >= 10", "Works with npm ≥ 10", "The project builds with Maven"]
         `shouldBe` []
 
-  describe "the signals that ask for a link beside an audit, a performance run and an amount of CC" $
-    it "count a link, in any letter case, in the paragraph of the first two and on the line of an amount, and none further on" $ do
-      let asked signalled bodies = [signal signalled (factsOf (reviewOf [] body []) []) | body <- bodies]
+  describe "the signals that ask for a link beside an audit, a performance run and a usage number" $
+    it "count a link, in any letter case, in the paragraph of the first two and on the line of a usage number, and none further on" $ do
+      let asked signalled = map (answerTo signalled)
       asked SignalAuditReport ["Audited by Acme Security.\nHTTPS://acme.io/summary", "Audited by Acme Security.\n\nhttps://acme.io/summary"]
         `shouldBe` [Yes "a paragraph on the audit, with a link", No "No auditor, scope, audited commit or audit report is given."]
       asked SignalPerformanceRun ["Throughput of 40 a second.\nHTTPS://acme.io/run", "Throughput of 40 a second.\n\nhttps://acme.io/run"]
         `shouldBe` [Yes "a measure of performance (Throughput), with a link", No "No metric, duration, environment or log is given for the performance run."]
-      asked SignalUsageSources ["Fees of 1,200 CC: HTTPS://acme.io/fees", "Fees of 1,200 CC.\nhttps://acme.io/fees"]
-        `shouldBe` [Yes "a link next to each usage number found", No "1 usage numbers have no source, for example: 1,200 CC"]
+      asked SignalUsageSources ["It has 1,200 active users: HTTPS://acme.io/stats", "It has 1,200 active users.\nhttps://acme.io/stats"]
+        `shouldBe` [Yes "a source next to each usage number found", No "No source is given for 1 sentence with a usage number, for example: It has 1,200 active users."]
 
   describe "the signals that read the report, a later comment, a README or the issue" $
     it "take an update ID, a CI run, a release, a command and an amendment that a reader sees, and none that an HTML comment hides" $ do
@@ -506,6 +555,29 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       holds CondTieredPayment ["Adoption: paid per validator onboarded, up to 20 validators."] `shouldBe` True
       holds CondTieredPayment ["The milestone is paid in one payment of 100,000 CC."] `shouldBe` False
 
+  describe "the condition that the report says the scope changed" $ do
+    it "holds for deferred work, also after a negation in an earlier clause or cell, and for a part of the milestone's work out of scope" $ do
+      let clauses = ["Criterion A3 is deferred to Milestone 3.", "The export was not ready so D2 is postponed.", "There is no export yet because D2 is descoped.", "D2 was not ready and is deprioritized.", "D2 was not dropped but moved to Milestone 3.", "No item (D1 to D4) was dropped but D5 moved to M3 (as agreed).", "No item was dropped (see below\nD2 is deferred (as agreed).", "D2 is not ready, deferred to M3 or later.", "D2 (not ready) is deferred to Milestone 3.", "| D2 | not ready | deferred to Milestone 3 |", "D2 is not ready (deferred to Milestone 3)."]
+          ends = ["D2 is not ready" <> end <> "deferred to Milestone 3." | end <- [". It is ", "! It is ", "? It is ", "; it is ", ": it is ", ", ", " - ", " – ", "—"]]
+          leftOut = [work <> " is out of scope." | work <- ["D4", "A12", "The export deliverable", "The last criterion", "One of the criteria", "One item"]]
+          changed = ["The export is left out by the " <> change <> "." | change <- ["scope change", "scope adjustment", "scope flexibility", "amendment", "amended scope"]]
+      filter (not . saysChanged) (clauses <> ends <> leftOut <> changed) `shouldBe` []
+
+    it "does not hold for a change word after a negation, for findings that were deferred, or for a limit that is out of scope" $
+      filter saysChanged ["D2 was not deferred.", "No items were deferred or descoped.", "Nothing was changed, deferred, descoped or postponed.", "No deliverable was changed, de-prioritized, or deferred.", "None of the deliverables (D1 to D5) was deferred.", "No item of v1.2 was deferred.", "Neither deliverable was deferred.", "D2 wasn't deferred", "Two review findings were deferred to the next release.", "The last finding was postponed.", "Two review findings (both deferred) are listed.", "D2 covers the Ledger API v2; v1 is out of scope.", "ACS cleanup is out of scope for this milestone."]
+        `shouldBe` []
+
+  describe "the signal that the report links the amendment to the proposal" $
+    it "takes a pull request of the Fund's repository other than the proposal's own, and none into the delivered code" $ do
+      answerTo SignalAmendment "A3 is deferred to Milestone 3, as amended in https://github.com/canton-foundation/canton-dev-fund/pull/385."
+        `shouldBe` Yes "the amendment"
+      answerTo SignalAmendment "A3 is deferred to Milestone 3; the work so far is in https://github.com/acme/sdk/pull/12."
+        `shouldBe` No "The report says the scope changed, but links no amendment to the proposal."
+      let review = reviewOf [] "A3 of https://github.com/canton-foundation/canton-dev-fund/pull/262 is deferred to Milestone 3." []
+          own = openProposal{M.proposalPr = 262}
+      signal SignalAmendment (factsOf review{contextSpec = (contextSpec review){M.specProposal = Just own}} [])
+        `shouldBe` No "The report says the scope changed, but links no amendment to the proposal."
+
   describe "the condition that the criteria promise a version" $ do
     it "holds for a version named before or after the word for publishing it, or before a registry" $
       filter (not . promisesVersion) ["Release v2.0.0 of the SDK on npm.", "`@acme/sdk` v1.0 published to npm", "Under the MIT licence, version 1.0 of the SDK is published on npm.", "v1.0 of the SDK is available from crates.io.", "The image, v1.2 on a public container registry."]
@@ -525,6 +597,13 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "holds for a package whose name ends in the platform's, and for one named with its version" $
       filter (not . promisesVersion) ["Release acme-daml v1.0 to npm.", "Deliver `acme-core@1.2.3` with tests.", "Deliver `@acme/core@1.2.3` with tests."] `shouldBe` []
 
+    it "holds when only one of the criteria names a package with its version" $
+      holds CondCriteriaPromiseVersion ["Deliver the docs.", "Deliver `acme-core@1.2.3` with tests."] `shouldBe` True
+
+    it "holds for a package whose registry page a criterion gives, and not for one that it only links its words to" $ do
+      promisesVersion "The flow ships on https://www.npmjs.com/package/@beta/wallet-gateway." `shouldBe` True
+      promisesVersion "The flow ships on [`wallet-gateway`](https://www.npmjs.com/package/@beta/wallet-gateway)." `shouldBe` False
+
     it "does not hold for a licence's version or for a package only the report names" $ do
       filter promisesVersion ["All code is released under the Apache 2.0 licence.", "It is released under the Apache License, Version 2.0.", "It is released under the Apache Software License 2.0.", "It is released under the Business Source License 1.1.", "It is released under AGPL-3.0-or-later.", "It is released under the GNU General Public License v3.0.", "It is released under the Eclipse Public License - v 2.0.", "The docs are released under CC BY-SA 4.0.", "The docs are released under CC BY SA 4.0."]
         `shouldBe` []
@@ -541,7 +620,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
 
     it "takes no registry, no site of the Fund or the network, no relative link and no link its line does not call live" $
-      filter (isYes . deploymentUrl "The dApp is deployed.") ["Demo package: https://www.npmjs.com/package/@acme/sdk", "Live apps: https://canton.foundation/featured-apps", "Live: https://explorer.canton.network/tx", "Live: https://sync.global/apps", "Live demo: [steps](docs/demo.md)", "The dApp: https://app.acme.org"]
+      filter (isYes . deploymentUrl "The dApp is deployed.") ["Demo package: https://www.npmjs.com/package/@acme/sdk", "Live packages: https://www.nuget.org/profiles/acme", "Demo package: https://central.sonatype.com/artifact/com.acme/sdk", "Live apps: https://canton.foundation/featured-apps", "Live: https://explorer.canton.network/tx", "Live: https://sync.global/apps", "Live demo: [steps](docs/demo.md)", "The dApp: https://app.acme.org"]
         `shouldBe` []
 
     it "takes no address of one machine or a private network for the public URL, and a public one in any letter case or in code marks" $ do
@@ -636,9 +715,9 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (/= No "No log, CI run or update IDs show that steps that need a node ran.") [followed ("All green: " <> run) "It ran on LocalNet.", followed "## LocalNet" ("All green: " <> run)] `shouldBe` []
 
     it "takes a pasted run only where its block, its heading or the paragraph before it names the node" $ do
-      filter ((/= Yes "a log for the steps that need a node") . nodeSteps) ["The live suite against LocalNet:\n\n```\ntest result: ok. 12 passed; 0 failed\n```", "The output:\n\n```\n$ kit --network localnet\n12 passed\n```", "## LocalNet\n\n```\n12 passed\n```", "The live suite against LocalNet:\n\n```\n$ kit start\n```\n\n```\n12 passed\n```"]
+      filter ((/= Yes "a log for the steps that need a node") . nodeSteps) ["The live suite against LocalNet:\n\n```\ntest result: ok. 12 passed; 0 failed\n```", "The output:\n\n```\n$ kit --network localnet\n12 passed\n```", "## LocalNet\n\n```\n12 passed\n```", "The live suite against LocalNet:\n\n```\n$ kit start\n```\n\n```\n12 passed\n```", "## LocalNet\n\n```\nok  \tgithub.com/acme/sdk\t0.012s\n```"]
         `shouldBe` []
-      filter (isYes . nodeSteps) ["The unit tests:\n\n```\ntest result: ok. 12 passed; 0 failed\n```\n\nBring up LocalNet, then run `cargo test --test live`.", "Bring up LocalNet.\n\n## Unit tests\n\n```\n12 passed\n```", "From https://github.com/acme/localnet-kit:\n\n```\n12 passed\n```"]
+      filter (isYes . nodeSteps) ["The unit tests:\n\n```\ntest result: ok. 12 passed; 0 failed\n```\n\nBring up LocalNet, then run `cargo test --test live`.", "Bring up LocalNet.\n\n## Unit tests\n\n```\n12 passed\n```", "Bring up LocalNet.\n\n## Unit tests\n\n```\nok  \tgithub.com/acme/sdk\t0.012s\n```", "From https://github.com/acme/localnet-kit:\n\n```\n12 passed\n```"]
         `shouldBe` []
 
     it "takes a count of passed tests for a log only in code" $ do
@@ -752,6 +831,27 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       docsEntry [] "The design follows https://github.com/other/spec/blob/main/docs/guide.md."
         `shouldBe` No "No docs URL or index page is given."
 
+  describe "the signal that each usage number has a source" $ do
+    it "reads counts of users, accounts, Canton parties and transactions as usage numbers, in bold, in code or after a label too, and no amount of Canton Coin, count of teams or user guides, or unlabelled count in a sentence of under twenty characters" $ do
+      filter ((== CannotTell) . usage) ["The explorer has **1,200** active users.", "The wallet holds 3k+ funded accounts.", "The wallet created 340 different Canton parties.", "The bridge settled `1.2 million` transactions.", "It has 50 new users.", "**Registered users:** 20,000", "User count: 20,000"]
+        `shouldBe` []
+      filter ((/= CannotTell) . usage) ["We claim 50,000 CC for this milestone.", "Nearly 20 applicant teams planned to build on the SDK.", "The docs hold 3 user guides.", "It has 5 new users."]
+        `shouldBe` []
+
+    it "takes a link, a party ID or an update ID on the number's line for its source, also beside a video, but no video alone" $ do
+      filter ((/= Yes "a source next to each usage number found") . usage) ["The dashboard counts 1,200 active users: https://acme.io/stats", "The wallet created 340 Canton parties, among them " <> partyOf "acme" <> ".", "The bridge settled 12,000 transactions, the last in update 1220" <> T.replicate 64 "b" <> ".", "Talk: https://youtu.be/abc123. The explorer has 1,200 active users: https://acme.io/stats", "The explorer has 1,200 active users. See https://acme.io/stats."]
+        `shouldBe` []
+      usage "Talk: https://youtu.be/abc123. The explorer has 1,200 active users."
+        `shouldBe` No "No source is given for 1 sentence with a usage number, for example: The explorer has 1,200 active users."
+
+    it "counts the sentences whose line has no source and quotes the first without its Markdown or a colon at its end, cut at 120 characters" $ do
+      usage "The explorer has 1,200 active users: https://acme.io/stats\n- The bridge settled 12,000 transactions.\n- The wallet holds 3,400 funded accounts."
+        `shouldBe` No "No source is given for 2 sentences with a usage number, for example: The bridge settled 12,000 transactions."
+      usage "At least 1,200 users signed up in the first week:"
+        `shouldBe` No "No source is given for 1 sentence with a usage number, for example: At least 1,200 users signed up in the first week"
+      usage ("The explorer has 1,200 users " <> T.replicate 200 "x")
+        `shouldBe` No ("No source is given for 1 sentence with a usage number, for example: The explorer has 1,200 users " <> T.replicate 90 "x" <> "…")
+
   describe "the signal that the report names the adopters" $ do
     it "credits adopters in a labelled list, or a linked name that uses the work" $
       filter ((/= Yes "the adopters, with links") . adopters []) ["Teams using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)", "[Acme Pay](https://acme.io) uses the SDK.", "[Acme Pay](https://acme.io) is now running the SDK.", "[Acme Pay](https://acme.io), Featured App, runs the SDK.", "[Acme Pay](docs/acme-pay.md) uses the SDK: https://acme.io", "Featured Apps, by name: https://acme.io", "By name, adopters: https://acme.io", "The list (Featured Apps): https://acme.io", "[Acme Pay](https://acme.io) and [Beta Wallet](https://beta.example) integrate the SDK."]
@@ -836,6 +936,18 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter countsAdopters ["2 validators run the bridge on TestNet", "3 validators have deployed the package on DevNet", "Two validators deploy the package on DevNet", "2 validators run v1.2 of the bridge on a LocalNet", "Load test with 500 users running transfers for one hour", "Stress-tested with 500 users running transfers", "500 concurrent users run transfers for one hour"]
         `shouldBe` []
 
+  describe "the signal that the report declares evidence given in private" $ do
+    it "takes evidence given privately, by e-mail or only to the committee, under an NDA or under confidentiality, available on request or in a private repository" $ do
+      let given = ["The signed contracts were shared privately with the members of the committee.", "The pilot's logs were given to the reviewers in a private channel.", "The partner list went to Tech & Ops by e-mail.", "The customer contracts were e-mailed to the committee.", "The test report was emailed to the champion.", "The code is in a public repository. Its usage logs went to the committee only."]
+          byMail = ["The contracts were " <> sent <> " by e-mail." | sent <- ["sent to the grant's champion", "supplied to the Foundation", "provided to our third-party reviewers", "submitted to tech and ops", "disclosed to T&O", "forwarded to a reviewer"]]
+          kept = ["The pilot's figures are " <> how <> "." | how <- ["committee-only", "for the committee only", "shared only with the committee", "given only to the committee", "under NDA", "under a mutual NDA", "under confidentiality", "under strict third-party confidentiality", "available on request", "provided upon request", "shared on request", "in a private repo", "in private repos", "in a private repository", "in private repositories"]]
+      filter ((/= Yes "a note on evidence given in private") . answerTo SignalPrivateDeclared) (given <> byMail <> kept)
+        `shouldBe` []
+
+    it "takes no e-mail about a payout or a complaint, no tests an outside reviewer shared in private, and nothing submitted in the open, also with a sentence on an e-mail after it" $
+      filter ((/= CannotTell) . answerTo SignalPrivateDeclared) ["I have also e-mailed the party for the payout.", "I raised this by e-mail to the Foundation and had no reply.", "The outside review's three tests, shared privately with a partner outside of the committee, pass.", "The milestone was submitted to the committee.", "The milestone was submitted to the committee. The partners were told by e-mail."]
+        `shouldBe` []
+
   describe "the conditions on more than one criterion" $ do
     it "take no word or number that one criterion ends with for a part of the next" $ do
       let bridge = ["Support Canton 3.4", "Validators run the bridge on TestNet"]
@@ -850,14 +962,29 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       holds CondAuditMilestone ["Prepare the contracts for the audit", "Publish the audit report"] `shouldBe` True
       holds CondAuditMilestone ["Prepare the audit report"] `shouldBe` False
 
-  describe "the signal that the promised package versions were published by the day of the report" $
+  describe "the signal that the promised package versions were published by the day of the report" $ do
+    it "takes the tree of a tag, a file of a release, and a page on NuGet or Maven Central, which also says in any letter case that a package is published, but no branch's tree and no other page there" $ do
+      let given = isYes . answerTo SignalPackagePublished
+      ["https://github.com/acme/sdk/tree/v1.2", "https://github.com/acme/sdk/releases/download/v1.2.0/sdk.tgz", "https://www.nuget.org/packages/Acme.Sdk/1.0.0", "https://central.sonatype.com/artifact/com.acme/sdk/1.0.0", "https://repo1.maven.org/maven2/com/acme/sdk/1.0.0/", "https://repo.maven.apache.org/maven2/com/acme/sdk/1.0.0/"] `shouldSatisfy` all given
+      condition CondPublishesPackage (factsOf (reviewOf [] "The SDK is at https://www.NuGet.org/packages/Acme.Sdk." []) []) `shouldBe` True
+      filter given ["https://github.com/acme/sdk/tree/main", "https://www.nuget.org/profiles/acme"] `shouldBe` []
+
+    it "counts the failure of a package the criteria do not name only when they name none, no other version passed and no release is linked" $ do
+      let published criterion body checked = signal SignalPackagePublished (factsOf (reviewOf [criterion] body []) [versionOf package status "It was never published." | (status, package) <- checked])
+          failed = (Fail, "@acme/cli")
+      published "Publish `@acme/cli-react` 1.0.0 on npm." "" [(Pass, "@acme/cli-react"), failed] `shouldBe` Yes "the published package versions"
+      published "Publish `@acme/sdk` on npm." "" [(Unverified, "@acme/sdk"), failed] `shouldBe` CannotTell
+      published "Publish it on npm." "" [(Pass, "@acme/sdk"), failed] `shouldBe` Yes "the published package versions"
+      published "Publish it on npm." "https://github.com/acme/cli/releases/tag/v1.0.0" [failed] `shouldBe` Yes "a registry page or release"
+      published "Publish it on npm." "https://www.npmjs.com/package/@acme/cli" [failed] `shouldBe` No "It was never published."
+
     it "names the promised version that was not published, beside a claimed one that was" $
-      signal SignalPackagePublished (factsOf (reviewOf [] "" []) [check mempty "MS-VERSION" Pass "npm @acme/sdk@0.9.0" "@acme/sdk 0.9.0 was published 2026-07-20, by the day of the delivery report.", check mempty "MS-VERSION" Fail "promised npm @acme/sdk 1.0" "The milestone promises npm @acme/sdk 1.0, but no such version has been published."])
+      signal SignalPackagePublished (factsOf (reviewOf ["Publish @acme/sdk 1.0 on npm."] "" []) [versionOf "@acme/sdk" Pass "@acme/sdk 0.9.0 was published 2026-07-20, by the day of the delivery report.", versionOf "@acme/sdk" Fail "The milestone promises npm @acme/sdk 1.0, but no such version has been published."])
         `shouldBe` No "The milestone promises npm @acme/sdk 1.0, but no such version has been published."
 
   describe "the signals that the files the report names are delivered and the versions it names are published" $
     it "give the failed check as the reason, not a passing one before it" $
-      [signal which (factsOf (reviewOf [] "" []) [check Map.empty rule Pass "acme/sdk" "It is there.", check Map.empty rule Fail "acme/cli" "It is not there."]) | (which, rule) <- [(SignalNamedFiles, "MS-FILES"), (SignalPackagePublished, "MS-VERSION")]]
+      [signal which (factsOf (reviewOf ["Publish `@acme/cli` on npm."] "" []) [check Map.empty rule Pass "acme/sdk" "It is there.", (check Map.empty rule Fail "acme/cli" "It is not there."){checkPackage = Just "@acme/cli"}]) | (which, rule) <- [(SignalNamedFiles, "MS-FILES"), (SignalPackagePublished, "MS-VERSION")]]
         `shouldBe` [No "It is not there.", No "It is not there."]
 
   describe "the signal that the report says where the tests run or what they cover" $ do
@@ -875,6 +1002,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       Yes _ -> True
       _ -> False
     holds asked criteria = condition asked (factsOf (reviewOf criteria "" []) [])
+    namesOutputs criterion = holds CondCriteriaNameOutputs [criterion]
     saysReproducible criterion = holds CondCriteriaSayReproducible [criterion]
     publishesPackage criterion = holds CondPublishesPackage [criterion]
     promisesVersion criterion = holds CondCriteriaPromiseVersion [criterion]
@@ -883,6 +1011,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     namesPulls criterion = holds CondCriteriaNamePrs [criterion]
     deliversAudit criterion = holds CondAuditMilestone [criterion]
     countsAdopters criterion = holds CondCriteriaCountAdopters [criterion]
+    saysChanged body = condition CondChangeWords (factsOf (reviewOf [] body []) [])
     -- the answer for a guessed acme/sdk, after a later comment that says this
     afterLater body = signal SignalNamedVersion (factsOf (reviewOf [] "Work is in https://github.com/acme/sdk" [guessed]){contextLater = [commentOf 2 body]} [])
     steps = answerTo SignalTestSteps
@@ -890,6 +1019,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     versionsWithReadme text body = signal SignalVersionsStated (factsOf (reviewOf [] body []) []){factsReadmes = Map.fromList [("acme/sdk", text)]}
     deploymentUrl criterion body = signal SignalDeploymentUrl (factsOf (reviewOf [criterion] body []) [])
     nodeSteps = answerTo SignalNodeSteps
+    usage = answerTo SignalUsageSources
     docsEntry criteria body = signal SignalDocsEntry (factsOf (reviewOf criteria body [guessed]) [])
     docsMatch readmes checks = signal SignalDocsMatch (factsOf (reviewOf [] "" []) checks){factsReadmes = Map.fromList readmes}
     readme body = docsMatch [("acme/sdk", body)] []
@@ -905,7 +1035,9 @@ spec = describe "Dfreview.Evidence.Signals" $ do
 guessed :: Target
 guessed = Target{targetRepo = "acme/sdk", targetSha = "fedcba9876543210fedcba9876543210fedcba98", targetHow = "guessed", targetGuessed = True, targetBeforeReport = False}
 
--- | A context with the given criteria, report text and targets.
+-- | A context with the given criteria, report text and targets. The
+-- criteria are given as Markdown, and the text of each is what a reader
+-- sees of it.
 reviewOf :: [Text] -> Text -> [Target] -> Context
 reviewOf criteria body targets =
   Context
@@ -914,7 +1046,7 @@ reviewOf criteria body targets =
         M.Spec
           { M.specSource = FromProposal
           , M.specMilestone = Just "1"
-          , M.specCriteria = [Criterion{criterionId = "A" <> T.pack (show n), criterionKind = Acceptance, criterionText = text, criterionLine = n} | (n, text) <- zip [1 ..] criteria]
+          , M.specCriteria = numbered Nothing 0 (zipWith (draft Acceptance) criteria [1 ..])
           , M.specNotJudged = []
           , M.specProposal = Nothing
           , M.specChampionLines = []
@@ -930,6 +1062,11 @@ reviewOf criteria body targets =
 -- | A comment of the grantee's, with its id and text.
 commentOf :: Int -> Text -> ReportComment
 commentOf ident body = ReportComment{reportId = ident, reportAuthor = "grantee", reportCreatedAt = posixSecondsToUTCTime 0, reportEditedAt = Nothing, reportUrl = "", reportBody = body}
+
+-- | An MS-VERSION check of the given npm package, with its status and its
+-- sentence.
+versionOf :: Text -> Status -> Text -> Check
+versionOf package status detail = (check mempty "MS-VERSION" status ("npm " <> package <> "@1.0.0") detail){checkPackage = Just package}
 
 -- | A party ID with the given name.
 partyOf :: Text -> Text
