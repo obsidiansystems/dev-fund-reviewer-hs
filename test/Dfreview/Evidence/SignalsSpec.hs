@@ -751,7 +751,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (isYes . nodeSteps) ["## LocalNet\n\nBring it up.\n\n## Unit tests\n\nAll green: " <> run, "- LocalNet: `make e2e`\n- Unit tests: " <> run, "> The live suite: " <> run, "All green: https://github.com/acme/localnet-kit/actions/runs/7", "All green: Https://github.com/acme/localnet-kit/actions/runs/7", "Bring up LocalNet.\n## Unit tests\nAll green: " <> run, "Bring up LocalNet:\n```\nmake up\n```\nUnit tests: " <> run]
         `shouldBe` []
       followed "The SDK is delivered." ("The live suite: " <> run) `shouldBe` Yes "a CI run for the steps that need a node"
-      filter (/= No "No log, CI run or update IDs show that steps that need a node ran.") [followed ("All green: " <> run) "It ran on LocalNet.", followed "## LocalNet" ("All green: " <> run)] `shouldBe` []
+      filter (/= noNodeCommand) [followed ("All green: " <> run) "It ran on LocalNet.", followed "## LocalNet" ("All green: " <> run)] `shouldBe` []
 
     it "takes a pasted run only where its block, its heading or the paragraph before it names the node" $ do
       filter ((/= Yes "a log for the steps that need a node") . nodeSteps) ["The live suite against LocalNet:\n\n```\ntest result: ok. 12 passed; 0 failed\n```", "The output:\n\n```\n$ kit --network localnet\n12 passed\n```", "## LocalNet\n\n```\n12 passed\n```", "The live suite against LocalNet:\n\n```\n$ kit start\n```\n\n```\n12 passed\n```", "## LocalNet\n\n```\nok  \tgithub.com/acme/sdk\t0.012s\n```"]
@@ -760,13 +760,17 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
 
     it "takes a count of passed tests for a log only in code" $ do
-      filter ((/= No "No log, CI run or update IDs show that steps that need a node ran.") . nodeSteps) ["On LocalNet, 42 passed.", "- Suites:\n    - On LocalNet, 42 passed."]
+      filter ((/= noNodeCommand) . nodeSteps) ["On LocalNet, 42 passed.", "- Suites:\n    - On LocalNet, 42 passed."]
         `shouldBe` []
       nodeSteps "On LocalNet, `42 passed`." `shouldBe` Yes "a log for the steps that need a node"
 
     it "quotes the command of the steps that need a node rather than one of the tests that need none" $
       nodeSteps "The unit tests need no node: `npm test`.\n\nBring up LocalNet, then run `cargo test --test live`."
         `shouldBe` No "The report names the network and a command (cargo test), but no log, CI run or update IDs show that steps that need a node ran."
+
+    it "says that no build or test command is given where the report names a network and none, or only a command of the delivery's own tool" $
+      filter ((/= noNodeCommand) . nodeSteps) ["The release brings up a LocalNet.", "Run `dpm localnet token create` on the LocalNet."]
+        `shouldBe` []
 
     it "ties a table row to the node by its own words, not by another row's" $
       nodeSteps "| Part | Evidence |\n| --- | --- |\n| Validator count | `localnet.yaml` |\n| Smoke test | `cargo test --test smoke`, https://github.com/acme/kit/actions/runs/7 |"
@@ -781,7 +785,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` No "No network, steps, log or update IDs are given for the steps that need a node."
       filter ((/= CannotTell) . nodeSteps) ["LocalNet is set up as in the README.", "The README runs `cargo test`."] `shouldBe` []
       signal SignalNodeSteps (factsOf (reviewOf [] "LocalNet is set up as in the README." []) []){factsReadmes = Map.singleton "acme/sdk" "Run `make e2e`."}
-        `shouldBe` No "No log, CI run or update IDs show that steps that need a node ran."
+        `shouldBe` noNodeCommand
 
     it "takes a deployment that a DevNet line links" $
       nodeSteps "Bring up LocalNet, then run `cargo test --test live`.\n\n[streams.acme.org](https://streams.acme.org) - Live on DevNet"
@@ -1085,6 +1089,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     versionsWithReadme text body = signal SignalVersionsStated (factsOf (reviewOf [] body []) []){factsReadmes = Map.fromList [("acme/sdk", text)]}
     deploymentUrl criterion body = signal SignalDeploymentUrl (factsOf (reviewOf [criterion] body []) [])
     nodeSteps = answerTo SignalNodeSteps
+    noNodeCommand = No "The report gives no build or test command, log, CI run or update IDs for the steps that need a node."
     usage = answerTo SignalUsageSources
     docsEntry criteria body = signal SignalDocsEntry (factsOf (reviewOf criteria body [guessed]) [])
     docsMatch readmes checks = signal SignalDocsMatch (factsOf (reviewOf [] "" []) checks){factsReadmes = Map.fromList readmes}

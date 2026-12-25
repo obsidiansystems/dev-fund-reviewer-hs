@@ -31,6 +31,7 @@ import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 -- network words, or a deployment on a shared network. Without them, the
 -- answer says the report names the network and a command only where a
 -- command stands in a part tied to the node, and quotes that command.
+-- Where the report names a network and no command at all, it says so.
 nodeSteps :: Facts -> Answer
 nodeSteps facts
   | matches updatePattern text = Yes "update IDs for the steps that need a node"
@@ -50,6 +51,8 @@ nodeSteps facts
           "No network, steps, log or update IDs are given for the steps that need a node."
       | Just command <- stepsIn tied =
           "The report names the network and a command (" <> command <> "), but no log, CI run or update IDs show that steps that need a node ran."
+      | not namesBoth =
+          "The report gives no build or test command, log, CI run or update IDs for the steps that need a node."
       | otherwise =
           "No log, CI run or update IDs show that steps that need a node ran."
 
