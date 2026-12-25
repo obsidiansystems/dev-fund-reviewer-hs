@@ -4,7 +4,7 @@ Milestone 1 of the proposal says: "The Security SIG has reviewed the workflow." 
 
 FTP wrote the threat model of the prototype. This one follows its structure and its numbering of attack paths (T1 to T30), checked against the Haskell code. Where this version does less than the prototype did, the path says so.
 
-**Nothing here has run in the Fund's repository or on Obsidian's test host yet.** The GitHub App, its environments, the Fund's installation of the workflows and Obsidian's test host are not set up. In a test repository, with the model off, both workflows have run with a GitHub App and a board made for the test, and a test host on a test machine has run builds and tests in the sandbox. On a test machine there have also been dry runs with the model and with a LocalNet. Where this page describes the rest, it describes what the code and templates do. `TODO.md` lists what is known to be missing.
+**Nothing here has run in the Fund's repository or on Obsidian's test host yet.** The GitHub App, its environments, the Fund's installation of the workflows and Obsidian's test host are not set up. In a test repository both workflows have run with a GitHub App and a board made for the test, with the model off and on. A test host on a test machine has run builds and tests there in the sandbox, with the model off. On a test machine there have also been dry runs with the model and with a LocalNet. Where this page describes the rest, it describes what the code and templates do. `TODO.md` lists what is known to be missing.
 
 ## In short
 
