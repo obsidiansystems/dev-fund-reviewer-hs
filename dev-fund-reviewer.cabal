@@ -467,6 +467,7 @@ test-suite spec
     Dfreview.Trigger.StatusSpec
     Dfreview.Trigger.TestWho
     Dfreview.TriggerSpec
+    Dfreview.Types.EvidenceSpec
     Dfreview.Types.FindingsSpec
     Dfreview.Types.MilestoneSpec
     Dfreview.Types.TestMilestone
