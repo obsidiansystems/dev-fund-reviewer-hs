@@ -7,10 +7,17 @@ import Data.Foldable (forM_)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.IO qualified as TIO
+import Dfreview.Sandbox.Docker (Phase (..), phaseCommand)
 import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Sandbox (Network (..))
+import System.Exit (ExitCode (..))
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
+import System.Posix.Files (setFileMode)
+import System.Process (readProcessWithExitCode)
 import System.Timeout (timeout)
 import Test.Hspec
 
@@ -186,6 +193,10 @@ spec = describe "Dfreview.Sandbox.Output" $ do
         onDisk used code logText = classify Offline fetched (Just (phase code logText){phaseDiskUsed = Just used})
         diskFull = (Unverified, "the run used all the disk space the test environment gives one review")
         twoFailed = "assertion failed: tries == 2\ntest result: FAILED. 4 passed; 2 failed; 0 ignored"
+        -- a log and the line that phase 2 prints last
+        lastly free logText = logText <> "\n[dfreview] /tmp has " <> free <> " free\n"
+        emptied = lastly "524288 of 524288 blocks"
+        tmpFull = (Unverified, "the run used all the space of its /tmp")
         killed code logText = classify Offline fetched (Just (phase code logText){phaseOomKilled = True})
 
     it "fails when the delivered code does not compile" $ do
@@ -250,6 +261,43 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "passes a run that ended well on a full disk, but not one whose build step failed there" $ do
       fst (onDisk 100 0 "test result: ok. 3 passed; 0 failed; 0 ignored") `shouldBe` Pass
       onDisk 100 0 "[dfreview] build exited 2\n# pass 3\n# fail 0" `shouldBe` diskFull
+
+    it "cannot verify a run that filled its /tmp, as the last line of its log says, unless it ended well, and names the disk first when it is full too" $ do
+      let notBuilt = "error: could not compile `demo` (lib) due to 1 previous error"
+          rejected = (Fail, "the delivered code did not compile: " <> notBuilt)
+      ended 101 (lastly "31457 of 524288 blocks" notBuilt) `shouldBe` tmpFull
+      forM_ [0, 101] $ \code -> ended code (lastly "12 of 524288 blocks" twoFailed) `shouldBe` tmpFull
+      fst (ended 0 (lastly "12 of 524288 blocks" "test result: ok. 3 passed; 0 failed; 0 ignored")) `shouldBe` Pass
+      onDisk 95 101 (lastly "12 of 524288 blocks" notBuilt) `shouldBe` diskFull
+      -- the first of the two lines is the project's own
+      ended 101 (emptied (lastly "12 of 524288 blocks" notBuilt)) `shouldBe` rejected
+      -- 94 percent, what stat gives when it fails, and numbers that only the project can have printed
+      forM_ ["31458 of 524288 blocks", "", "0 of 0 blocks", "1 of 18446744073709551616 blocks"] $ \free ->
+        ended 101 (lastly free notBuilt) `shouldBe` rejected
+
+    it "reads how full /tmp was from what phase 2 prints after its command, and phase 2 ends with the command's own exit code" $
+      withSystemTempDirectory "dfreview-output" $ \dir -> do
+        -- in place of the image's stat, for a /tmp with 12 of 524288 blocks free
+        let stat = dir </> "stat"
+            command = T.replace "/bin/stat" (T.pack stat) (phaseCommand "echo 'error: could not compile `demo`'; false" Test)
+        TIO.writeFile stat "#!/bin/sh\necho \"$3\" | sed 's/%a/12/; s/%b/524288/'\n"
+        setFileMode stat 0o755
+        (code, printed, _) <- readProcessWithExitCode "sh" ["-c", T.unpack command] ""
+        code `shouldBe` ExitFailure 1
+        ended 1 (T.pack printed) `shouldBe` tmpFull
+
+    it "cannot verify a run whose tool found no space under /tmp, though the last line says that /tmp is free, unless it ended well or a failed test is counted" $ do
+      -- go's compiler, vet and linker
+      forM_ ["compile: writing output: write $WORK/b009/_pkg_.a", "net/http: write /tmp/go-build344620426/b174/vet.cfg", "/go/pkg/tool/linux_amd64/link: mapping output file failed"] $ \what ->
+        ended 1 (emptied ("# runtime\n" <> what <> ": no space left on device\nFAIL\tgithub.com/x/pkg\t[build failed]")) `shouldBe` tmpFull
+      ended 1 "ERROR: Could not install packages due to an OSError: [Errno 28] No space left on device: '/tmp/pip-unpack-x1'" `shouldBe` tmpFull
+      fst (ended 1 (emptied "--- FAIL: TestWAL (0.01s)\n    wal_test.go:88: write /tmp/TestWAL1234/001/seg-3: no space left on device\nFAIL\nFAIL\texample.com/indexer/wal\t0.031s")) `shouldBe` Fail
+      fst (ended 0 (emptied "write /tmp/cache-1: no space left on device\ntest result: ok. 3 passed; 0 failed; 0 ignored")) `shouldBe` Pass
+
+    it "takes neither the word ENOSPC nor another folder named tmp for a full /tmp" $ do
+      fst (ended 1 (emptied "not ok 1 - writeFile retries on ENOSPC\n# pass 3\n# fail 1")) `shouldBe` Fail
+      forM_ ["System limit for number of file watchers reached, watch '/tmp/app/src'", "no space left on device, write '/w/home/.npm/_cacache/tmp/3b5e'", "no space left on device, open './tmp/report.json'"] $ \what ->
+        ended 1 (emptied ("Error: ENOSPC: " <> what)) `shouldBe` (Unverified, "the run's command did not end cleanly, for a reason the log does not show: Error: ENOSPC: " <> what)
 
     it "does not blame the delivery when the log shows no cause" $
       fst (ended 1 "the job ended with status 1") `shouldBe` Unverified

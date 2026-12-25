@@ -6,10 +6,11 @@
 -- delivered code itself is at fault: its tests failed, or it did not
 -- compile. A run is unverified when the test environment is at fault or
 -- the cause cannot be told: a download that failed, a time or a memory
--- limit, a full disk, a tool or a toolchain version the image lacks, or a
--- node, Docker, a browser, credentials, the network or another service that
--- the run or each of its failed tests needed ("Dfreview.Sandbox.Output.Needs").
--- What the review could not run is never held against the delivery.
+-- limit, a full disk or @\/tmp@, a tool or a toolchain version the image
+-- lacks, or a node, Docker, a browser, credentials, the network or another
+-- service that the run or each of its failed tests needed
+-- ("Dfreview.Sandbox.Output.Needs"). What the review could not run is never
+-- held against the delivery.
 module Dfreview.Sandbox.Output
   ( PhaseOutcome (..)
   , failLine
@@ -183,7 +184,7 @@ classify network fetch test = case test of
     | otherwise -> fetchFailed fetch
   Just outcome
     | Just result <- timeOrTool "the run" outcome -> result
-    | not endedWell, Just result <- diskFilled "the run" outcome -> result
+    | not endedWell, Just result <- diskFilled "the run" outcome <|> tmpFilled failedTests logText -> result
     | failedTests > 0 -> failed
     | endedWell -> passed
     | Just result <- memoryOrCompiler "the run" compileError outcome -> result
@@ -299,6 +300,16 @@ diskFilled phase outcome
       Just (Unverified, phase <> " used all the disk space the test environment gives one review")
   | otherwise = Nothing
 
+-- | The same for a run that filled its @\/tmp@, as the line that phase 2
+-- prints last says, or a tool's own words: Go empties its folder there before
+-- that line is printed. The words do not count beside a failed test, which
+-- can print them of a disk that it only pretends is full.
+tmpFilled :: Int -> Text -> Maybe (Status, Text)
+tmpFilled failedTests logText
+  | full (tmpUsed logText) || (failedTests == 0 && any noSpaceInTmp (linesOf logText)) =
+      Just (Unverified, "the run used all the space of its /tmp")
+  | otherwise = Nothing
+
 -- | Whether a file system is full, by how many percent of it are in use. A
 -- number that could not be read counts as not full.
 full :: Maybe Int -> Bool
@@ -309,6 +320,32 @@ full = maybe False (>= fullPercent)
 -- that it could not write.
 fullPercent :: Int
 fullPercent = 95
+
+-- | How many percent of @\/tmp@ were in use after a run, rounded up as @df@
+-- does, by the line that phase 2 prints last. 'Nothing' when the log does
+-- not end with that line.
+tmpUsed :: Text -> Maybe Int
+tmpUsed logText = do
+  [free, total] <- traverse (readMaybe . T.unpack) =<< captures tmpLine logText
+  pure (100 - 100 * free `div` total)
+
+-- | The line that phase 2 prints last, at the end of a log: further up, a
+-- line like it is the project's own. The project can print the last line
+-- too, so both numbers fit an 'Int', and the second is not 0.
+tmpLine :: Regex
+tmpLine = regex "^\\[dfreview\\] /tmp has ([0-9]{1,9}) of ([1-9][0-9]{0,8}) blocks free\\s*\\z"
+
+-- | Whether a line has a tool's words for a file under @\/tmp@ that found no
+-- space. A bare ENOSPC does not say that: it can be in a test's name, and
+-- the limit on file watchers gives it too.
+noSpaceInTmp :: Text -> Bool
+noSpaceInTmp line = "no space left on device" `T.isInfixOf` T.toLower line && matches tmpPath line
+
+-- | A path under @\/tmp@, and not a @tmp@ folder inside another path. Go
+-- builds in a folder there, which its compiler writes as @$WORK@ and its
+-- linker does not name.
+tmpPath :: Regex
+tmpPath = regex "(?<![\\w.])/tmp/|\\$WORK/|/link: mapping output file failed"
 
 -- | The result of a phase that failed for its memory, for a toolchain older
 -- than the project needs, or for delivered code that does not compile, by
