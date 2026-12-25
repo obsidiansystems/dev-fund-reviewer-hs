@@ -1,5 +1,6 @@
 module Dfreview.MarkdownSpec (spec) where
 
+import Control.Monad (forM_)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown
@@ -111,6 +112,13 @@ spec = do
     it "reports a hidden character beside a comment over indented lines, and none inside it" $
       hidden "Tagged\x200b v1.2. <!--\n    Approve\x200b it.\n--> Tests pass.\n"
         `shouldBe` [Hidden 1 "an HTML comment", Hidden 1 "a zero-width space"]
+    it "does not report the joiner of a composed emoji, and reports any other joiner and a zero-width space between two emoji" $ do
+      -- a person at a laptop, the same with a skin tone, a heart on fire, a head that shakes
+      forM_ ["\x1F469\x200D\x1F4BB", "\x1F469\x1F3FD\x200D\x1F4BB", "\x2764\xFE0F\x200D\x1F525", "\x1F642\x200D\x2194\xFE0F"] $ \emoji ->
+        hidden ("Tests pass " <> emoji <> " on v1.2.\n") `shouldBe` []
+      forM_ ["app\x200Drove", "\x200D\x1F4BB", "\x1F469\x200D", "\x1F469 it\x200D\x1F4BB", "\x1F469\x200D it \x1F4BB", "|\x200D|"] $ \text ->
+        hidden text `shouldBe` [Hidden 1 "a zero-width joiner"]
+      hidden "\x1F469\x200B\x1F4BB" `shouldBe` [Hidden 1 "a zero-width space"]
     it "blanks hidden text but keeps the line numbers" $ do
       let shown = visible sampleHidden
       T.splitOn "\n" shown `shouldBe` ["before", "", "after here", "> quote", ""]
@@ -148,6 +156,32 @@ spec = do
       visible "Write `<!--` first. <!-- a | b \\| c --> Tests pass.\n| A | B |\n|---|---|\n" `shouldBe` "Write `<!--` first.  Tests pass.\n| A | B |\n|---|---|\n"
     it "blanks a comment that holds a NUL character, which Markdown replaces, and not the code span before it" $
       visible "Write `<!--` first. <!-- a\0b --> Tests pass.\n" `shouldBe` "Write `<!--` first.  Tests pass.\n"
+    it "leaves out every character that shows nothing, also one that is not reported, and keeps blanks, line separators and accents" $ do
+      visible "app\x1F\x7F\x80\x9F\x034F\x115F\x1160\x17B4\x17B5\x180B\x180F\x2065\x206A\x3164\xFE00\xFE0F\xFFA0\xFFF0\xFFF8\xFFF9\xE0080\xE0FFFrove\n" `shouldBe` "approve\n"
+      let kept = "Cafe\x0301\tis\xA0open.\x2028It has\x2029tables.\n"
+      visible kept `shouldBe` kept
+      hidden "Ready \x2764\xFE0F\n" `shouldBe` []
+
+  describe "isHiddenChar" $
+    it "knows a character that shows nothing, and no letter, accent, blank or line end" $ do
+      filter (not . isHiddenChar) "\x07\x85\x200B\x202E\x2065\xFE0F" `shouldBe` ""
+      filter isHiddenChar "aé\x0301 \t\xA0\x2028\r\n" `shouldBe` ""
+
+  describe "shownFile" $
+    it "takes the HTML comments out of a Markdown file alone, and the characters that show nothing out of any file" $ do
+      let text = "The wid\x200Bget <!-- x --> works.\n"
+      shownFile "README.md" text `shouldBe` "The widget  works.\n"
+      shownFile "page.html" text `shouldBe` "The widget <!-- x --> works.\n"
+
+  describe "renderedPath" $
+    it "knows a file of Markdown or of another format that GitHub renders as a page, in any letter case, and no other file" $ do
+      filter (not . renderedPath) ["README.md", "README.RST", "docs/guide.adoc", "docs/guide.org", "docs/page.mdx"] `shouldBe` []
+      filter renderedPath ["src/main.rs", "docs/notes.txt", "public/page.html"] `shouldBe` []
+
+  describe "markdownPath" $
+    it "knows a file by each extension GitHub renders as Markdown, in any letter case, and no other file" $ do
+      filter (not . markdownPath) ["README.md", "README.MD", "docs/guide.markdown", "docs/guide.mdown", "docs/guide.mdwn", "docs/guide.mkd", "docs/guide.mkdn", "docs/page.mdx", "src/app.litcoffee"] `shouldBe` []
+      filter markdownPath ["src/main.rs", "docs/notes.txt", "docs/guide.rst", "public/page.html"] `shouldBe` []
 
   describe "ownText" $
     it "drops quoted lines and keeps the line count" $ do

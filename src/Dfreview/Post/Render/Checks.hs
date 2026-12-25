@@ -8,7 +8,7 @@ import Data.List (partition)
 import Data.Text (Text)
 import Dfreview.Checks.Url (isWeb)
 import Dfreview.Post.Escape (codeOf, oneLine, plain, prose)
-import Dfreview.Post.Input (ReviewData (..))
+import Dfreview.Post.Input (ReviewData (..), reportRead)
 import Dfreview.Post.Render.Fold (counted, folded)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Text (cut)
@@ -23,7 +23,9 @@ severityWord = \case
   Minor -> "Minor"
   Info -> "Note"
 
--- | The section, as lines.
+-- | The section, as lines. With no report read and no failed check it says
+-- that the delivery was not checked, as a count of 0 would read as a clean
+-- result.
 findingsSection :: ReviewData -> [Text]
 findingsSection review = heading <> [""] <> failedLines <> folds
   where
@@ -31,15 +33,17 @@ findingsSection review = heading <> [""] <> failedLines <> folds
     failed = [c | c <- checks, checkStatus c == Fail]
     unverified = [c | c <- checks, checkStatus c == Unverified]
     passed = [c | c <- checks, checkStatus c == Pass]
-    heading = ["### " <> counted findingsTitle failed]
+    unchecked = null failed && not (reportRead review)
+    heading = ["### " <> (if unchecked then findingsTitle else counted findingsTitle failed)]
     failedLines
+      | unchecked = ["The delivery was not checked, because no delivery report was read.", ""]
       | null failed = [if null unverified then "No failed checks." else "No findings.", ""]
       | otherwise = concatMap group [Blocker, Major, Minor, Info]
     group severity = case [c | c <- failed, checkSeverity c == severity] of
       [] -> []
       group' -> ["**" <> severityWord severity <> "**", ""] <> map line group' <> [""]
-    (guessed, unfinished) = partition checkAtGuess unverified
-    folds = fold guessed <> fold unfinished <> fold passed
+    (guessed, undecided) = partition checkAtGuess unverified
+    folds = fold guessed <> fold undecided <> fold passed
     fold [] = []
     fold cs@(c : _) = folded (counted (checkGroup c) cs) (map line cs)
     line check = "- `" <> findingId check <> "` " <> checkWords check
@@ -51,15 +55,15 @@ findingsTitle = "Findings from the code checks"
 -- | The group a check's line stands in, in the words of the headings that
 -- name it, without their counts: the section's title and the severity of
 -- a finding, or the title of the fold of any other check. A check that did
--- not pass at a commit the bot guessed did finish, so its fold's title says
--- why it is no finding. The grader's sheet shows them before the line
+-- not pass at a commit the bot guessed has a fold of its own, whose title
+-- says why it is no finding. The grader's sheet shows them before the line
 -- ("Dfreview.Eval.Sheet.Reveal").
 checkGroup :: Check -> Text
 checkGroup check = case checkStatus check of
   Fail -> findingsTitle <> ", " <> severityWord (checkSeverity check)
   Unverified
     | checkAtGuess check -> "Checks that did not pass at the commit the bot took as delivered"
-    | otherwise -> "Checks that could not finish"
+    | otherwise -> "Checks that neither passed nor failed"
   Pass -> "Passed checks"
 
 -- | A check's words after its id, as its line shows them: a finding's

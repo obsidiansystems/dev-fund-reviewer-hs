@@ -23,14 +23,14 @@ import Dfreview.Gates.Config (GateEntry (..), GateList (..), knownGateIds, known
 import Dfreview.Gates.Deps (depsGate)
 import Dfreview.Gates.Deps.Find (findLinkedPrs, findPriorRefs)
 import Dfreview.Gates.Deps.Settings (compileDepsSettings)
-import Dfreview.Gates.Deps.Types (DepsFacts (..), DepsSettings, LinkedPr (..), PriorIssue (..), PriorRef (..))
-import Dfreview.Gates.Facts (readBlockers, readIssueFor, readLinkedPr, readOpenPulls, sectionTextOf)
+import Dfreview.Gates.Deps.Types (DepsFacts (..), DepsSettings (..), PriorIssue (..), PriorRef (..))
+import Dfreview.Gates.Facts (readBlockers, readIssueFor, readLinkedPrs, readOpenPulls, sectionTextOf)
 import Dfreview.Gates.Vote (voteGate)
 import Dfreview.Gates.Vote.Types (VoteFacts (..))
 import Dfreview.GitHub (Comment, GitHub, Issue (..), Pull (..), getPull)
 import Dfreview.Text (failureLine)
 import Dfreview.Types.Gate (GateResult (..), unknownGate)
-import Dfreview.Types.Milestone (Criterion (..), Proposal (..), ReportComment (..), Spec (..), reportTime)
+import Dfreview.Types.Milestone (Criterion (..), Proposal (..), ReportComment, Spec (..), reportTime)
 import Dfreview.Types.People (People)
 import System.Directory (doesFileExist)
 
@@ -166,16 +166,18 @@ depsFactsOf env = do
       openPulls <- readOpenPulls (gateGitHub env)
       blockers <- readBlockers (gateGitHub env) (issueNumber (gateIssue env))
       priors <- mapM (priorRead env) (priorRefsOf env settings)
-      linked <- mapM (linkedRead env) (linkedLinksOf env settings)
+      let spec = gateSpec env
+          found = findLinkedPrs settings (specProposal spec) (map criterionText (specCriteria spec)) (gateDelivery env)
+      linked <- readLinkedPrs (gateGitHub env) (depsMaxPrLinks settings) found
       pure
         DepsFacts
           { depsFactIssue = gateIssue env
-          , depsFactProposal = specProposal (gateSpec env)
+          , depsFactProposal = specProposal spec
           , depsFactOpenPulls = openPulls
           , depsFactPriors = priors
           , depsFactBlockers = blockers
           , depsFactLinked = linked
-          , depsFactCriteria = specCriteria (gateSpec env)
+          , depsFactCriteria = specCriteria spec
           , depsFactReports = gateDelivery env
           }
 
@@ -230,24 +232,3 @@ toPriorIssue issue =
     , priorIssueState = if issueOpen issue then "open" else "closed"
     , priorIssueLabels = issueLabels issue
     }
-
--- | The PR addresses in the milestone's criteria and delivery report.
-linkedLinksOf :: GateEnv -> DepsSettings -> [(Text, Text, Int, Bool)]
-linkedLinksOf env settings = findLinkedPrs settings lines'
-  where
-    lines' =
-      map criterionText (specCriteria (gateSpec env))
-        ++ concatMap (T.lines . reportBody) (gateDelivery env)
-
--- | One linked PR address, with GitHub's answer for it.
-linkedRead :: GateEnv -> (Text, Text, Int, Bool) -> IO (Text, Either Text [LinkedPr])
-linkedRead env (owner, repo, number, onCriterionLine) = do
-  answer <- readLinkedPr (gateGitHub env) owner repo number
-  let placed = case answer of
-        Left why -> Left why
-        Right pr ->
-          Right [pr{linkedPrInCriteria = onCriterionLine, linkedPrOnCriterionLine = onCriterionLine}]
-  pure
-    ( owner <> "/" <> repo <> "#" <> T.pack (show number)
-    , placed
-    )

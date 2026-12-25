@@ -27,14 +27,16 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..))
-import Dfreview.Agent.Tools.Answers (checksAnswer, ecosystemOf, filesAnswer, milestoneAnswer, pageAnswer, releasesAnswer, reportAnswer, runLogAnswer, scanAnswerOf, searchAnswer, unreadRepository, versionsAnswer)
+import Dfreview.Agent.Tools.Answers (checksAnswer, ecosystemOf, filesAnswer, listCap, milestoneAnswer, pageAnswer, pageCap, releasesAnswer, reportAnswer, runLogAnswer, scanAnswerOf, searchAnswer, unreadRepository, versionsAnswer)
 import Dfreview.Agent.Tools.Common (block, textField, toolOf, window)
 import Dfreview.Agent.Wire (failure)
-import Dfreview.Markdown (visible, withoutEndMarks)
+import Dfreview.Markdown (shownFile, visible, withoutEndMarks)
 import Dfreview.Regex (allMatches, captures, regex)
+import Dfreview.Text (sentenceList)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
-import Dfreview.Verify.Claims.Common (markdownPath)
+import Dfreview.Verify.Claims.Common (treePath)
 import Dfreview.Verify.Sources (Facts (..), fundThread, sourceFile, sourceFiles, sourcePage, sourceReleases, sourceScan, sourceSearch, sourceVersions)
+import Dfreview.Workspace (searchCap, skipFolders)
 import Text.Read (readMaybe)
 
 -- | The read tools, in the order the prompts name them.
@@ -96,9 +98,7 @@ listFilesTool =
     (\state input -> pure (state, filesAnswer (agentSources state) (textField input "repo") (textField input "prefix")))
 
 -- | Numbered lines of a file at the delivered commit, as GitHub shows the
--- file: a Markdown file without its hidden text, which is taken out before
--- the lines are numbered, and any other file with its HTML comments, which
--- GitHub shows in code, but without the characters a reader does not see.
+-- file ('shownFile').
 readFileTool :: Tool AgentState
 readFileTool =
   toolOf
@@ -107,12 +107,14 @@ readFileTool =
     ["repo", "path", "start_line", "end_line"]
     False
     ( \state input -> do
-        let repo = textField input "repo"
+        let sources = agentSources state
+            repo = textField input "repo"
             path = textField input "path"
-        content <- sourceFile (agentSources state) repo (T.unpack path)
+            own = treePath sources repo (T.unpack path)
+        content <- sourceFile sources repo own
         pure $ (,) state $ case content of
           Nothing -> failure ("could not read " <> path <> " of " <> repo)
-          Just text -> case window input (if markdownPath path then visible text else text) of
+          Just text -> case window input (shownFile (T.pack own) text) of
             Left why -> failure why
             Right shown -> object ["repo" .= repo, "path" .= path, "lines" .= block "code" shown]
     )
@@ -122,7 +124,7 @@ searchCodeTool :: Tool AgentState
 searchCodeTool =
   toolOf
     "search_code"
-    "At most 100 lines of a delivered repository that hold the words, without case, with a search id a NOT_VERIFIABLE claim can cite."
+    ("At most " <> T.pack (show listCap) <> " lines of a delivered repository that hold the words, without case, with a search id a NOT_VERIFIABLE claim can cite. hit_count says how many there are, and a search stops at " <> T.pack (show searchCap) <> ". Files in folders named " <> sentenceList (map T.pack skipFolders) <> " are not searched.")
     ["repo", "words"]
     False
     ( \state input -> do
@@ -141,7 +143,7 @@ registryVersionsTool :: Tool AgentState
 registryVersionsTool =
   toolOf
     "registry_versions"
-    "At most 100 published versions of a package with their publish times, from the registry's own record. The ecosystem is npm, crates or pypi."
+    ("At most " <> T.pack (show listCap) <> " published versions of a package with their publish times, newest first, from the registry's own record. version_count says how many there are. The ecosystem is npm, crates or pypi.")
     ["ecosystem", "name"]
     False
     ( \state input -> do
@@ -174,7 +176,7 @@ readPageTool :: Tool AgentState
 readPageTool =
   toolOf
     "read_page"
-    "Read a web page whose https address appears whole in the issue, the proposal, the delivery report or a page already read, and is not another issue, pull request or discussion of the Fund or a GitHub API address of its repository."
+    ("Read a web page whose https address appears whole in the issue, the proposal, the delivery report or a page already read, and is not another issue, pull request or discussion of the Fund or a GitHub API address of its repository. At most its first " <> T.pack (show pageCap) <> " characters are shown.")
     ["url"]
     False
     ( \state input -> do

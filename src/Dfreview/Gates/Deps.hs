@@ -4,9 +4,10 @@
 -- proposal PR is not merged; an open PR changes the proposal's file; a
 -- prior milestone shows no sign of acceptance; a GitHub @blocked by@ link
 -- points at an open issue; and a PR that the milestone's criteria or the
--- report's merge lines link is not merged. The gate flags when any check
--- flags, is unknown when one could not be read, and otherwise passes; its
--- summary joins what the checks that did not pass say.
+-- report's merge lines link is not merged, but for a closed one when only the
+-- report has such lines and each of them calls it closed. The gate flags when
+-- any check flags, is unknown when one could not be read, and otherwise
+-- passes; its summary joins what the checks say.
 --
 -- The decisions are pure: each check takes what was read ('DepsFacts') and
 -- answers a level, a sentence and the links it read. The reads themselves
@@ -30,6 +31,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
 import Dfreview.Gates.Config (GateEntry (..))
+import Dfreview.Gates.Deps.Find (sectionRead)
 import Dfreview.Gates.Deps.Settings (compileDepsSettings)
 import Dfreview.Gates.Deps.Types
   ( Blocker (..)
@@ -41,9 +43,10 @@ import Dfreview.Gates.Deps.Types
   , PriorIssue (..)
   , PriorRef (..)
   )
+import Dfreview.GitHub (PullState (..))
 import Dfreview.Text (day, plural, sentenceList)
 import Dfreview.Types.Gate (GateLink (..), GateResult (..), Level (..), unknownGate)
-import Dfreview.Types.Milestone (Proposal (..))
+import Dfreview.Types.Milestone (Proposal (..), ReportComment)
 
 -- The checks ---------------------------------------------------------------
 
@@ -152,37 +155,29 @@ checkBlockedBy answer = case answer of
         links = [gateLink (blockerUrl b) "blocking issue" | b <- open]
      in checkOutcome level sentences links
 
--- | Linked PRs: one the milestone's criteria link, or one on a line about
--- merging, is a dependency; an unmerged dependency flags, one the bot
--- could not read leaves the check unknown, and more than the cap of links
--- does too.
-checkLinkedPrs :: DepsSettings -> Bool -> Either Text [LinkedPr] -> CheckOutcome
-checkLinkedPrs _settings sectionRead answer = case answer of
-  Left why -> unknown ("The linked PRs could not be read: " <> why <> ".")
-  Right linked ->
-    let dependencies = [p | p <- linked, isDependency p]
-        unmerged = [p | p <- dependencies, linkedPrMerged p == Just False]
-        unread = [p | p <- dependencies, isNothing (linkedPrMerged p)]
-        level
-          | not (null unmerged) = GateFlag
-          | not (null unread) = GateUnknown
-          | otherwise = GatePass
-        sentences
-          | not (null unmerged) =
-              [ "A PR this milestone depends on is not merged: "
-                  <> sentenceList [linkedPrRepo p <> "#" <> T.pack (show (linkedPrNumber p)) | p <- unmerged]
-                  <> "."
-              ]
-          | not (null unread) = ["The bot could not read a PR this milestone depends on."]
-          | null dependencies = ["No PR outside the Fund repository is linked."]
-          | otherwise = ["Every PR this milestone depends on is merged."]
-        links = [gateLink (linkedPrUrl p) "linked PR" | p <- unmerged]
-     in checkOutcome level sentences links
+-- | Linked PRs: one that is not merged flags, but for a closed one that the
+-- report's own lines call closed, as they say themselves that it did not land.
+-- One that was not read leaves the check unknown. With no dependency the
+-- sentence says where one was looked for.
+checkLinkedPrs :: [ReportComment] -> Maybe Proposal -> [LinkedPr] -> CheckOutcome
+checkLinkedPrs reports proposal linked
+  | not (null unmerged) =
+      checkOutcome
+        GateFlag
+        ["A PR this milestone depends on is not merged: " <> namesOf unmerged <> "."]
+        [gateLink (linkedPrUrl p) "linked PR" | p <- unmerged]
+  | not (null unread) = unknown ("A PR this milestone depends on was not read: " <> namesOf unread <> ".")
+  | null dependencies = checkOutcome GatePass [noDependency] []
+  | otherwise = checkOutcome GatePass ["Every PR this milestone depends on is merged."] []
   where
-    -- Without the milestone's section, every cited PR counts: the bot
-    -- cannot tell which the milestone needs.
-    isDependency p =
-      (sectionRead && (linkedPrInCriteria p || linkedPrOnCriterionLine p)) || not sectionRead
+    dependencies = [p | p <- linked, not (linkedPrState p == Just PullClosed && linkedPrCalledClosed p)]
+    unmerged = [p | p <- dependencies, maybe False (/= PullMerged) (linkedPrState p)]
+    unread = [p | p <- dependencies, isNothing (linkedPrState p)]
+    namesOf prs = sentenceList [linkedPrRepo p <> "#" <> T.pack (show (linkedPrNumber p)) | p <- prs]
+    noDependency
+      | null reports = noLine <> "the criteria links a PR this milestone depends on, and no delivery report was read."
+      | otherwise = noLine <> "the criteria or the delivery report links a PR this milestone depends on."
+    noLine = if sectionRead proposal then "No line about merging in " else "No line of "
 
 -- The gate ---------------------------------------------------------------
 
@@ -198,19 +193,12 @@ runChecks settings facts = map outcome (dedupe (depsChecks settings))
       "prior-milestones" -> Just (checkPriorMilestones settings (depsFactPriors facts))
       "blocked-by" -> Just (checkBlockedBy (depsFactBlockers facts))
       "linked-prs" ->
-        Just (checkLinkedPrs settings (sectionReadOf facts) (Right (concatMap sndOf (depsFactLinked facts))))
+        Just (checkLinkedPrs (depsFactReports facts) (depsFactProposal facts) (depsFactLinked facts))
       _ -> Nothing
-    sndOf (_, Right prs) = prs
-    sndOf (_, Left _) = []
     dedupe = nub
 
-sectionReadOf :: DepsFacts -> Bool
-sectionReadOf facts = case depsFactProposal facts of
-  Just proposal -> isJust (proposalSection proposal)
-  Nothing -> False
-
 -- | The gate: flags when any check flags, unknown when one is unknown,
--- else passes; the summary joins what the checks that did not pass say.
+-- else passes; the summary joins what the checks say.
 decide :: DepsSettings -> DepsFacts -> GateResult
 decide settings facts =
   GateResult

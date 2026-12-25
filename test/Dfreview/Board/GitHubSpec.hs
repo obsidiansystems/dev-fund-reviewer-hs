@@ -9,11 +9,12 @@ import Control.Monad (forM_)
 import Data.Aeson (Value (..), object, (.=))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Dfreview.Board (BoardDecision (..), BoardReason (..), decideStatus)
+import Data.Time (TimeOfDay (..), UTCTime (..), fromGregorian, timeOfDayToTime)
+import Dfreview.Board (BoardDecision (..), BoardReason (..), BoardView (..), StatusChange (..), decideStatus)
 import Dfreview.Board.GitHub (BoardIds (..), readBoard, setStatus)
 import Dfreview.Board.TestAnswers (board, boardData, boardDataWith, boardItemId, boardWith, bot, columns, fundBoardId, graphql, isStatusWrite, issueData, issueDataWith, item, onBoard, optionId, otherField, person, projectData, statusChange, statusField, statusFieldId, statusWrites, wholeBoard)
 import Dfreview.Config (BoardConfig (..), Root (..), loadBoardConfig)
-import Dfreview.StandIn (answering)
+import Dfreview.StandIn (answering, recordedAnswer)
 import Dfreview.Types.Writes (BoardOutcome (..))
 import Test.Hspec
 
@@ -33,6 +34,33 @@ spec = do
           changed = statusChange fundBoardId
       decided [changed "2026-12-01T10:00:00Z" bot, changed "2026-12-01T11:00:00Z" person, statusChange "PVT_other" "2026-12-01T12:00:00Z" bot] `shouldReturn` Leave SetByPerson
       decided [changed "2026-12-01T10:00:00Z" person, changed "2026-12-01T11:00:00Z" bot] `shouldReturn` SetStatus "Ready for Milestone Review"
+
+    it "reads the answers that GitHub gave about a board like the Fund's: its ids, the item's Status, who changed it last, and when the bot did" $ do
+      project <- recordedAnswer "board/project"
+      issue <- recordedAnswer "board/item"
+      (gh, _) <- answering (board project issue)
+      let options =
+            [ ("In Progress", "c739d827")
+            , ("Ready for evidence", "bd5db4f3")
+            , ("Ready for Milestone Review", "6fe2aaac")
+            , ("Ready for Vote", "d3fb664d")
+            , ("Milestone Approved", "748ff9c3")
+            , ("Payment under way", "55a62420")
+            , ("Done", "76a7502d")
+            ]
+          botChangedAt = UTCTime (fromGregorian 2026 12 23) (timeOfDayToTime (TimeOfDay 16 25 29))
+          view =
+            BoardView
+              { viewIssueOpen = True
+              , viewMilestoneIssue = True
+              , viewOnBoard = True
+              , viewArchived = False
+              , viewCurrentStatus = Just "Ready for evidence"
+              , viewLastStatusChange = Just StatusChange{statusChangeAt = botChangedAt, statusChangeBy = Just "dev-fund-reviewer", statusChangeByBot = True, statusChangeAutomated = False}
+              , viewBotWroteAt = Just botChangedAt
+              , viewReportChangedAt = Nothing
+              }
+      readBoard gh config 7 `shouldReturn` Right (ids{idsOptions = Map.fromList options}, view)
 
     it "reads no further when the project, its title, its Status field or an option does not resolve, or the project is closed, and says which" $ do
       let reading wanted answer = do

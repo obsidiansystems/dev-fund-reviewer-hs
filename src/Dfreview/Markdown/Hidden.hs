@@ -1,19 +1,26 @@
 -- | What a text holds that a reader does not see, and the view without it.
 --
--- REF-HIDDEN reports each HTML comment and each invisible character with
--- its line, never with the words it hides. The model is shown 'visible':
--- the same text with each CRLF made LF, those spans blanked and the line
--- numbers kept. Code and logs, where GitHub shows an HTML comment, go
--- through 'shownChars' only.
+-- REF-HIDDEN reports each HTML comment and the invisible characters that
+-- 'invisibleWhat' names, with their lines, never with the words they hide.
+-- The model is shown 'visible': the same text with each CRLF made LF, the
+-- comments and every invisible character taken out and the line numbers
+-- kept. Code and logs, where GitHub shows an HTML comment, go through
+-- 'shownChars' only. 'shownFile' picks one of the two by the path of a file.
 module Dfreview.Markdown.Hidden
   ( Hidden (..)
   , hidden
   , visible
+  , isHiddenChar
   , shownChars
+  , shownFile
+  , renderedPath
+  , markdownPath
   , htmlTextOf
   ) where
 
 import CMarkGFM (NodeType (..))
+import Data.Char (GeneralCategory (..), generalCategory, isAscii, isSymbol)
+import Data.Ix (inRange)
 import Data.List (find, intercalate, isPrefixOf, mapAccumL, sortOn)
 import Data.Maybe (isJust)
 import Data.Text (Text)
@@ -25,7 +32,8 @@ data Hidden = Hidden {hiddenLine :: Int, hiddenWhat :: Text}
   deriving stock (Eq, Show)
 
 -- | HTML comments, and zero-width, bidirectional-control and Unicode tag
--- characters, in a text without CRLF.
+-- characters, in a text without CRLF. The joiner of a composed emoji is a
+-- part of what a reader sees, and is left out.
 hidden :: Text -> [Hidden]
 hidden text = sortOn hiddenLine (commentHiddens <> characterHiddens)
   where
@@ -39,10 +47,21 @@ hidden text = sortOn hiddenLine (commentHiddens <> characterHiddens)
       | (offset, c) <- zip [0 ..] (T.unpack text)
       , Just what <- [invisibleWhat c]
       , not (any (any (inside offset) . commentLines) comments)
+      , not (c == '\x200D' && joinsPictographs (T.take offset text) (T.drop (offset + 1) text))
       ]
     inside offset (from, to) = offset >= from && offset < to
 
--- | The text with each CRLF made LF and what 'hidden' finds blanked out, keeping line numbers. The model reads Markdown only through this.
+-- | Whether a joiner between two texts composes an emoji: a pictograph, a
+-- symbol outside ASCII, stands on both sides of it. The one before can be a
+-- skin tone, or have a variation selector after it.
+joinsPictographs :: Text -> Text -> Bool
+joinsPictographs before after = pictograph (T.takeEnd 1 (T.dropWhileEnd (== '\xFE0F') before)) && pictograph (T.take 1 after)
+  where
+    pictograph = T.any (\c -> isSymbol c && not (isAscii c))
+
+-- | The text with each CRLF made LF, without its HTML comments and the
+-- characters 'shownChars' leaves out, keeping line numbers. The model reads
+-- Markdown only through this.
 visible :: Text -> Text
 visible text = shownChars (T.concat (outside 0 lfText (concatMap commentLines (allComments lfText))))
   where
@@ -50,9 +69,33 @@ visible text = shownChars (T.concat (outside 0 lfText (concatMap commentLines (a
     outside _ rest [] = [rest]
     outside at rest ((from, to) : more) = T.take (from - at) rest : outside to (T.drop (to - at) rest) more
 
--- | Whether a character is one a reader does not see. Line endings and tabs stay.
+-- | Whether a character is one a reader does not see: one that REF-HIDDEN
+-- names, any other format character, or one of 'unseenRanges'. Line endings
+-- and tabs stay.
 isHiddenChar :: Char -> Bool
-isHiddenChar = isJust . invisibleWhat
+isHiddenChar c
+  -- printable ASCII first, since a search asks this of every character of the code
+  | c >= ' ' && c <= '~' = False
+  | otherwise = isJust (invisibleWhat c) || generalCategory c == Format || any (`inRange` c) unseenRanges
+
+-- | The other characters that show nothing: the C1 control characters, and
+-- what Unicode calls default-ignorable, such as variation selectors and
+-- Hangul fillers. REF-HIDDEN names no variation selector, since an ordinary
+-- emoji holds one.
+unseenRanges :: [(Char, Char)]
+unseenRanges =
+  [ ('\x0080', '\x009F')
+  , ('\x034F', '\x034F')
+  , ('\x115F', '\x1160')
+  , ('\x17B4', '\x17B5')
+  , ('\x180B', '\x180F')
+  , ('\x2065', '\x2065')
+  , ('\x3164', '\x3164')
+  , ('\xFE00', '\xFE0F')
+  , ('\xFFA0', '\xFFA0')
+  , ('\xFFF0', '\xFFF8')
+  , ('\xE0000', '\xE0FFF')
+  ]
 
 -- | A text without the characters a reader does not see, such as a
 -- zero-width space or a right-to-left override, which could hide words or
@@ -60,6 +103,37 @@ isHiddenChar = isJust . invisibleWhat
 shownChars :: Text -> Text
 shownChars = T.filter (not . isHiddenChar)
 
+-- | A file of a repository, by its path, as GitHub shows it: a Markdown file
+-- without its hidden text, and any other file with its HTML comments, which
+-- GitHub shows in code, but without the characters a reader does not see.
+shownFile :: Text -> Text -> Text
+shownFile path = if markdownPath path then visible else shownChars
+
+-- | Whether a path names a file that GitHub renders as a page.
+renderedPath :: Text -> Bool
+renderedPath = endsIn renderedEndings
+
+-- | The endings, in lower case, of the files GitHub renders as a page, as
+-- its github/markup lists them: Markdown first, then the other formats.
+renderedEndings :: [Text]
+renderedEndings =
+  markdownEndings
+    <> [".rst", ".adoc", ".asciidoc", ".asc", ".org", ".textile", ".rdoc", ".creole", ".mediawiki", ".wiki", ".pod"]
+
+-- | The endings of the files GitHub renders as Markdown.
+markdownEndings :: [Text]
+markdownEndings = [".md", ".markdown", ".mdown", ".mdwn", ".mkd", ".mkdn", ".mdx", ".litcoffee"]
+
+-- | Whether a path names a file that GitHub renders as Markdown, which it
+-- shows without its HTML comments.
+markdownPath :: Text -> Bool
+markdownPath = endsIn markdownEndings
+
+-- | Whether a path ends in one of these, in any letter case.
+endsIn :: [Text] -> Text -> Bool
+endsIn endings path = any (`T.isSuffixOf` T.toLower path) endings
+
+-- | What REF-HIDDEN calls an invisible character that it reports.
 invisibleWhat :: Char -> Maybe Text
 invisibleWhat c
   | c == '\x00AD' = Just "a soft hyphen"
@@ -99,7 +173,10 @@ data Comment = Comment
 -- | Every HTML comment in a text without CRLF. A comment left open runs to
 -- the end of its node.
 allComments :: Text -> [Comment]
-allComments given = snd (mapAccumL place 0 comments)
+allComments given
+  -- parsing is slow, and a search asks this of every Markdown file
+  | not ("<!--" `T.isInfixOf` given) = []
+  | otherwise = snd (mapAccumL place 0 comments)
   where
     -- cmark-gfm ends a line at a lone CR too, reads a NUL character as
     -- U+FFFD and gives a comment LF line ends

@@ -8,6 +8,7 @@
 -- network: every field is already on disk.
 module Dfreview.Post.Input
   ( ReviewData (..)
+  , reportRead
   , outcomeOf
   , wasRefunded
   ) where
@@ -22,6 +23,7 @@ import Dfreview.Types.Artifacts
   , StaticAnalysisArtifact (..)
   )
 import Dfreview.Types.Evidence (Completeness (..))
+import Dfreview.Types.Milestone (contextDelivery)
 import Dfreview.Types.Run (Mode (..))
 import Dfreview.Types.Sandbox (SandboxResult)
 import Dfreview.Types.Writes (BoardOutcome (..), StartArtifact (..))
@@ -49,6 +51,11 @@ data ReviewData = ReviewData
   -- ^ How many runs a grantee may start per day (@config/limits.json@),
   -- which the comment tells them.
   }
+
+-- | Whether the review read a delivery report. Without one no check looked
+-- at the delivery, and the comment says so.
+reportRead :: ReviewData -> Bool
+reportRead = not . null . contextDelivery . checksContext . reviewChecks
 
 -- | The board outcome of a run: a measurement moves nothing, a review the
 -- evidence check stopped for wants the evidence-incomplete column, and a

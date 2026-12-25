@@ -169,8 +169,12 @@ spec = do
       map checkUrl checks
         `shouldBe` [Just "https://github.com/canton-foundation/canton-dev-fund/issues/1#issuecomment-11"]
 
-    it "names the author of several comments once" $
-      map checkDetail (deliveryCheck [] [report "We delivered." (at 5 10), report "The docs too." (at 6 10)])
+    it "names the author of several comments once, with the days of the first and of the last" $
+      map checkDetail (deliveryCheck [] [report "We delivered." (at 5 10), report "The docs too." (at 6 10), report "The tests too." (at 6 12), report "All of it is merged." (at 9 10)])
+        `shouldBe` ["4 delivery comments by acme, first on 2026-01-05 and last on 2026-01-09"]
+
+    it "gives one day for several comments of the same day" $
+      map checkDetail (deliveryCheck [] [report "We delivered." (at 5 10), report "The docs too." (at 5 12)])
         `shouldBe` ["2 delivery comments by acme, first on 2026-01-05"]
 
     it "names no account outside the grant beside a report of the grantee set" $
@@ -186,7 +190,7 @@ spec = do
           checks = specChecks filled
       map checkStatus checks `shouldBe` [Pass]
       map checkDetail checks
-        `shouldBe` ["2 deliverables and 1 acceptance criterion of its own, read from the proposal"]
+        `shouldBe` ["2 deliverables and 1 acceptance criterion, read from the proposal"]
 
     it "names the issue body when the criteria were read from it" $ do
       let fromIssue =
@@ -196,12 +200,12 @@ spec = do
               }
           checks = specChecks fromIssue
       map checkDetail checks
-        `shouldBe` ["0 deliverables and 1 acceptance criterion of its own, read from the issue body, because the proposal has no section for this milestone"]
+        `shouldBe` ["0 deliverables and 1 acceptance criterion, read from the issue body, because the proposal has no section for this milestone"]
 
     it "counts a lowercase-d criterion as a deliverable" $ do
       let filled = emptySpec{specCriteria = [criterion "d1" "The SDK."]}
       map checkDetail (specChecks filled)
-        `shouldBe` ["1 deliverable and 0 acceptance criteria of its own, read from the proposal"]
+        `shouldBe` ["1 deliverable and 0 acceptance criteria, read from the proposal"]
 
     it "is unverified when no list was found" $ do
       map checkStatus (specChecks emptySpec) `shouldBe` [Unverified]

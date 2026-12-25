@@ -5,6 +5,7 @@ module Dfreview.StandIn
   ( Call (..)
   , Answers
   , answering
+  , recordedAnswer
   , answeringAfter
   , unreadable
   , errorStarting
@@ -25,7 +26,7 @@ module Dfreview.StandIn
   ) where
 
 import Control.Exception (IOException)
-import Data.Aeson (Value (..), decodeStrict', eitherDecode, encode, object, toJSON, (.=))
+import Data.Aeson (Value (..), decodeStrict', eitherDecode, eitherDecodeFileStrict', encode, object, toJSON, (.=))
 import Data.Aeson.Types (Pair)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -112,6 +113,11 @@ webReader gh = Http{httpManager = gitHubManager gh, httpMaxBytes = 100_000, http
 -- | An answer recorded as JSON text.
 recorded :: BL.ByteString -> Value
 recorded = either error id . eitherDecode
+
+-- | The JSON that GitHub or a command answered, from the file of this name in
+-- @test\/fixtures@.
+recordedAnswer :: FilePath -> IO Value
+recordedAnswer name = eitherDecodeFileStrict' ("test/fixtures/" <> name <> ".json") >>= either fail pure
 
 -- | The request that stands in the bytes a client wrote.
 callOf :: ByteString -> Call
