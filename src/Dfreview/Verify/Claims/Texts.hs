@@ -14,23 +14,24 @@ import Data.Char (isDigit)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config (fundRepo)
-import Dfreview.Markdown (visible)
+import Dfreview.Markdown (shownChars, visible)
 import Dfreview.Types.Claim (ClaimInput (..), Reason (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..), notVerifiable, reasonCode)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..), commentName, commentWithId)
 import Dfreview.Verify.Claims.Common
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
 
 -- | A quote on a page. The quote is 12 to 200 characters and the page must
--- hold it, read with white space collapsed and case kept.
+-- hold it, read with white space collapsed and case kept. Both are read
+-- without the characters a reader does not see, as read_page shows a page.
 verifyUrlText :: Sources -> Facts -> ClaimInput -> Text -> Text -> IO (Either Text VerifiedClaim)
 verifyUrlText sources facts input url quote
-  | T.length quote < 12 || T.length quote > 200 = pure (Left "a quote is 12 to 200 characters")
+  | T.length shown < 12 || T.length shown > 200 = pure (Left "a quote is 12 to 200 characters")
   | otherwise = do
       answer <- sourcePage sources url
       case answer of
         -- without the reason, which can repeat words of the page's server; read_page shows it in a data block
         Left _ -> pure (Left "the page could not be read")
-        Right (answered, page) -> case quoteSpan quote page of
+        Right (answered, page) -> case quoteSpan shown (shownChars page) of
           Nothing -> pure (Left ("the quote is not on the page " <> url))
           Just span' -> do
             trust <- pageTrust sources facts url answered
@@ -46,6 +47,8 @@ verifyUrlText sources facts input url quote
                       [url]
                   )
               )
+  where
+    shown = shownChars quote
 
 -- | Lines of a delivery comment, or of a later comment by the grantee. The
 -- summary names the comment by its 'commentName'.

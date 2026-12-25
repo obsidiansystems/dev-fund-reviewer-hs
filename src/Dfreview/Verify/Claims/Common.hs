@@ -18,12 +18,13 @@ module Dfreview.Verify.Claims.Common
   , standingAt
   , runStarted
   , buildCommand
-  , markdownPath
   , wholeWordHits
   , quoteSpan
   , jsonPointer
   , scalarText
   , normalizePath
+  , ownPath
+  , treePath
   , chosenWords
   ) where
 
@@ -36,15 +37,17 @@ import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Vector qualified as V
+import Dfreview.Markdown (renderedPath, shownChars)
 import Dfreview.Regex (Regex, matches, regex, regexI)
 import Dfreview.Text (lineRange)
 import Dfreview.Types.Claim (ClaimInput, Standing (..), Trust (..), VerifiedClaim (..), claimIdOf)
 import Dfreview.Types.Milestone (Context (..), Target (..), contextRepos)
 import Dfreview.Types.Sandbox (RunRecord (..))
-import Dfreview.Verify.Sources (Facts (..), Sources)
+import Dfreview.Verify.Sources (Facts (..), Sources (..))
 import Dfreview.Verify.Trust (fileRef, holdsRef, trustOfUrl)
 import Dfreview.Verify.Wording (checkPhrase)
 import Dfreview.Workspace (Hit (..))
+import System.FilePath (splitDirectories, (</>))
 import Text.Read (readMaybe)
 
 -- | A claim code has read and confirmed.
@@ -76,29 +79,9 @@ blobUrl repo sha path range =
     <> encoded
     <> maybe "" (\(from, to) -> plainView <> "#" <> linesAnchor from to) range
   where
-    plainView = if endsIn renderedEndings path then "?plain=1" else ""
+    plainView = if renderedPath path then "?plain=1" else ""
     encoded = T.intercalate "/" (map encodePart (T.splitOn "/" path))
     encodePart part = T.replace "#" "%23" (T.replace "?" "%3F" (T.replace " " "%20" part))
-
--- | The endings, in lower case, of the files GitHub renders as a page, as
--- its github/markup lists them: Markdown first, then the other formats.
-renderedEndings :: [Text]
-renderedEndings =
-  markdownEndings
-    <> [".rst", ".adoc", ".asciidoc", ".asc", ".org", ".textile", ".rdoc", ".creole", ".mediawiki", ".wiki", ".pod"]
-
--- | The endings of the files GitHub renders as Markdown.
-markdownEndings :: [Text]
-markdownEndings = [".md", ".markdown", ".mdown", ".mdwn", ".mkd", ".mkdn", ".mdx", ".litcoffee"]
-
--- | Whether a path names a file that GitHub renders as Markdown, which it
--- shows without its HTML comments.
-markdownPath :: Text -> Bool
-markdownPath = endsIn markdownEndings
-
--- | Whether a path ends in one of these, in any letter case.
-endsIn :: [Text] -> Text -> Bool
-endsIn endings path = any (`T.isSuffixOf` T.toLower path) endings
 
 -- | GitHub's page of a folder at a commit.
 treeUrl :: Text -> Text -> Text
@@ -273,6 +256,25 @@ normalizePath given
     withoutDots = stripDots text
     plain = T.unpack (T.dropWhileEnd (== '/') withoutDots)
     stripDots value = maybe value stripDots (T.stripPrefix "./" value)
+
+-- | The path of a file or folder in a tree of these files, for its path as
+-- a reader sees it, or 'Nothing' when nothing in the tree looks like it. A
+-- name can hold a character that shows nothing, such as the variation
+-- selector after an emoji, and the model reads it without ('shownChars'). A
+-- path that is in the tree comes before one that only looks like it.
+ownPath :: [FilePath] -> FilePath -> Maybe FilePath
+ownPath files path
+  | path `elem` paths = Just path
+  | otherwise = find ((== shown path) . shown) paths
+  where
+    -- each file, after the folders it lies in
+    paths = concatMap (scanl1 (</>) . splitDirectories) files
+    shown = shownChars . T.pack
+
+-- | 'ownPath' in a delivered repository, for reading a file. A path that
+-- nothing in the tree looks like stays as it is.
+treePath :: Sources -> Text -> FilePath -> FilePath
+treePath sources repo path = fromMaybe path ((`ownPath` path) =<< sourceFiles sources repo)
 
 -- | Whether words the model chose, such as what an absence names, may stand
 -- among a claim's sources, where the comment shows them. They are no

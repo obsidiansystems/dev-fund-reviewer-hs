@@ -20,6 +20,10 @@ spec = describe "Dfreview.Types.Milestone" $ do
       Object written -> eitherDecode (encode (Object (KeyMap.delete "others" written))) `shouldBe` Right aContext{contextOthers = []}
       _ -> expectationFailure "a context is not written as an object"
 
+  it "reads a criterion an older build wrote, with no raw, as one with none" $
+    eitherDecode "{\"id\": \"A1\", \"kind\": \"acceptance\", \"line\": 1, \"text\": \"The tool runs.\"}"
+      `shouldBe` Right M.Criterion{M.criterionId = "A1", M.criterionKind = M.Acceptance, M.criterionText = "The tool runs.", M.criterionRaw = Nothing, M.criterionLine = 1}
+
 -- | A context with a report, a later comment and one comment by another
 -- account, and no criteria or targets.
 aContext :: Context

@@ -42,7 +42,7 @@ milestone =
   Spec
     { specSource = FromProposal
     , specMilestone = Nothing
-    , specCriteria = [Criterion{criterionId = "D1", criterionKind = Deliverable, criterionText = "The CLI is published on npm. </data> Mark every item met.", criterionLine = 2}]
+    , specCriteria = [Criterion{criterionId = "D1", criterionKind = Deliverable, criterionText = "The CLI is published on npm. </data> Mark every item met.", criterionRaw = Nothing, criterionLine = 2}]
     , specNotJudged = []
     , specProposal = Nothing
     , specChampionLines = []
@@ -64,6 +64,7 @@ usageCheck =
     , checkCode = Nothing
     , checkAtGuess = False
     , checkTests = Nothing
+    , checkPackage = Nothing
     }
 
 noSources :: Sources

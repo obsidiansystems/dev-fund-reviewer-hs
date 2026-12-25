@@ -10,15 +10,16 @@ module Dfreview.Checks.Versions
   , promisedPackages
   , unclaimedPromises
   , linkedReleases
+  , releaseLink
   , promisedVerdict
   , versionChecks
+  , claimVerdict
   ) where
 
 import Data.Char (isDigit)
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (find, sortOn)
 import Data.Maybe (listToMaybe, mapMaybe)
-import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), diffDays)
@@ -28,7 +29,7 @@ import Dfreview.Checks.Url (decodeSegment)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
 import Dfreview.Regex (Regex, allCaptures, captures, matches, regex, regexI)
-import Dfreview.Registry (Published (..), npmPage, versionHistory, versionPage)
+import Dfreview.Registry (Published (..), newestFirst, npmPage, versionHistory, versionPage)
 import Dfreview.Text (day, plural)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), reportNames)
 import Dfreview.Types.Claim (Ecosystem (..), ecosystemName)
@@ -214,7 +215,10 @@ promisedVerdict rules reportAt released package = \case
     version = packageVersion package
     named = "npm " <> name <> " " <> version
     promised status detail =
-      (check rules "MS-VERSION" status ("promised " <> named) detail){checkUrl = Just (npmPage name <> "?activeTab=versions")}
+      (check rules "MS-VERSION" status ("promised " <> named) detail)
+        { checkUrl = Just (npmPage name <> "?activeTab=versions")
+        , checkPackage = Just name
+        }
     unmet status rest = promised status ("The milestone promises " <> named <> rest)
     daysLate found = diffDays (utctDay (publishedAt found)) (utctDay reportAt)
     onTime found = daysLate found <= 0
@@ -244,7 +248,7 @@ promisedVerdict rules reportAt released package = \case
           (Nothing, Just today) -> noVersion <> ", and today the latest is " <> today
           (_, Nothing) -> noVersion
         noVersion = "npm had no version of it"
-    newest = fmap publishedVersion . listToMaybe . sortOn (Down . publishedAt)
+    newest = fmap publishedVersion . listToMaybe . newestFirst
 
 -- | Whether a version meets a promised one: the same major version, and
 -- the promised release or a later one in it, so that 2.0.3 and 2.1.0 meet
@@ -309,9 +313,16 @@ versionChecks input = do
               (finding claim Fail (label claim <> " was published " <> publishedOn <> ", after the delivery report.")){checkSeverity = Minor}
       where
         publishedOn = day (publishedAt found)
-    -- the check of a claimed version, which links its page on the registry
-    finding claim@(PackageVersion ecosystem name version) status detail =
-      (check (inputRules input) "MS-VERSION" status (label claim) detail){checkUrl = Just (versionPage ecosystem name version)}
+    finding = claimVerdict (inputRules input)
+
+-- | The check of a version the report claims, which links the version's page
+-- on its registry.
+claimVerdict :: Rules -> PackageVersion -> Status -> Text -> Check
+claimVerdict rules claim@(PackageVersion ecosystem name version) status detail =
+  (check rules "MS-VERSION" status (label claim) detail)
+    { checkUrl = Just (versionPage ecosystem name version)
+    , checkPackage = Just name
+    }
 
 -- | The finding on a claimed version that was never published, given the
 -- npm packages the report lists with one version ('listedPackages'): the

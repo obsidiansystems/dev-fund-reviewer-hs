@@ -1,17 +1,17 @@
 -- | Shared pieces of claim checking. They decide which delivered commit a
 -- claim names, the address that opens a file, how many lines a claim
--- reads, which file is Markdown, which run shows that the code builds,
--- where a quote is on a page, which value a pointer names and which path a
--- file claim checks.
+-- reads, which run shows that the code builds, where a quote is on a page,
+-- which value a pointer names and which path a file claim checks.
 module Dfreview.Verify.Claims.CommonSpec (spec) where
 
 import Data.Aeson (Value (..), object, (.=))
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Agent.Canned (noSources)
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), Spec (..), SpecSource (..), Target (..))
-import Dfreview.Verify.Claims.Common (blobUrl, buildCommand, jsonPointer, lineSlice, markdownPath, normalizePath, quoteSpan, quoteText, targetOf, wholeWordHits)
-import Dfreview.Verify.Sources (Facts (..))
+import Dfreview.Verify.Claims.Common (blobUrl, buildCommand, jsonPointer, lineSlice, normalizePath, ownPath, quoteSpan, quoteText, targetOf, treePath, wholeWordHits)
+import Dfreview.Verify.Sources (Facts (..), Sources (..))
 import Dfreview.Workspace (Hit (..))
 import Test.Hspec hiding (Spec)
 import Test.Hspec qualified as H
@@ -52,11 +52,6 @@ spec = do
     it "gives no quote for blank text, and cuts a quote at 1,500 characters" $ do
       quoteText " \n " `shouldBe` Nothing
       quoteText (T.replicate 1501 "a") `shouldBe` Just (T.replicate 1500 "a")
-
-  describe "markdownPath" $
-    it "knows a file by each extension GitHub renders as Markdown, in any letter case, and no other file" $ do
-      filter (not . markdownPath) ["README.md", "README.MD", "docs/guide.markdown", "docs/guide.mdown", "docs/guide.mdwn", "docs/guide.mkd", "docs/guide.mkdn", "docs/page.mdx", "src/app.litcoffee"] `shouldBe` []
-      filter markdownPath ["src/main.rs", "docs/notes.txt", "docs/guide.rst", "public/page.html"] `shouldBe` []
 
   describe "wholeWordHits" $ do
     it "reads a dot in the name as a dot, not as any character" $
@@ -134,6 +129,18 @@ spec = do
       normalizePath "../README.md" `shouldBe` Nothing
       normalizePath "docs/../../README.md" `shouldBe` Nothing
       normalizePath "/README.md" `shouldBe` Nothing
+
+  describe "ownPath" $
+    it "finds a file or folder by its path as a reader sees it, the one of that very path first" $ do
+      let files = ["docs/\x2699\xFE0F.md", "docs/\x2699.md", "src/a\x200B/main.rs"]
+      map (ownPath files) ["docs/\x2699.md", "src/a", "src/a/main.rs", "src/b"]
+        `shouldBe` [Just "docs/\x2699.md", Just "src/a\x200B", Just "src/a\x200B/main.rs", Nothing]
+
+  describe "treePath" $
+    it "keeps a path that nothing in the tree looks like, and any path when the code was not read" $ do
+      let tree = noSources{sourceFiles = const (Just ["src/a\x200B/main.rs"])}
+      map (treePath tree "acme/widget") ["src/a/main.rs", "src/b.rs"] `shouldBe` ["src/a\x200B/main.rs", "src/b.rs"]
+      treePath noSources "acme/widget" "src/b.rs" `shouldBe` "src/b.rs"
 
 -- A review whose only delivered repository is acme/widget.
 facts :: Facts

@@ -24,7 +24,7 @@ The same reasoning recurs, so it is stated once here:
 
 - **What it did:** `held.ts` (1,525), `page.ts` (825), `pages.ts`, the page recorder and watcher (485) and an emoji table. For every text the model reads, the bot fetched GitHub's HTML of it, aligned its own reading word by word with the page, and removed words the page does not show.
 - **Why extraneous:** this was a check of the hand-written parser against the real renderer. With GitHub's own parser there is nothing left to check against. It also cost a rendering request per text and depended on the exact HTML GitHub emits, which changes without notice: the recorder and watcher existed to detect that.
-- **What covers the risk:** REF-HIDDEN still reports hidden text, now from the source (`Checks.Hidden`): HTML comments and invisible characters. Text reaches the model with those removed.
+- **What covers the risk:** REF-HIDDEN still reports hidden text, now from the source (`Checks.Hidden`): HTML comments and the invisible characters it names. Markdown reaches the model without its HTML comments, and every text without its invisible characters.
 - **What would change this:** the same evidence as entry 1.
 
 ## 3. Deferred runs, gates-only refreshes and merging cancelled runs
@@ -68,7 +68,7 @@ The same reasoning recurs, so it is stated once here:
 - **What they did:** `verify/wording.ts` (1,176 lines) checked each sentence the bot writes: a table of look-alike Unicode characters, grammar to tell "works" the verb from "works" the noun, dash rules and guards against slow regular expressions. `verify/absence.ts` (949 lines) proved a name absent from code using per-language comment lexers, down to JavaScript regex literals.
 - **Why extraneous:** the rule is P: "The report never recommends approval." The threat is that hidden text makes the model write a recommendation that slips past a word list by using look-alike letters. That requires the model to follow an injected instruction and to encode its output, in a sentence of at most 200 characters, shown beside its sources, to a reviewer who knows the bot does not decide. FTP's triage rates the file as 25% essential and calls the rest "adversarial paranoia".
 - **What covers the risk:** a list of banned words and phrases, a ban on links and mentions, and escaping of everything posted. C6 of the parity plan adds Unicode NFKC folding, which covers most look-alikes in a few lines.
-- **For the absence search:** a name that appears only in a comment is still reported as present, with its line. The reviewer sees where. Lexing eleven languages to say "absent" more often adds little.
+- **For the absence search:** a name that appears only in a comment a reader sees is still reported as present, with its line. The reviewer sees where. Lexing eleven languages to say "absent" more often adds little.
 - **What would change this:** a posted report in which a banned word got through.
 
 ## 9. Per-language comment masking, Git LFS and `export-ignore` in the README-settings check
@@ -112,7 +112,7 @@ The same reasoning recurs, so it is stated once here:
 
 The prototype has 222,000 lines of tests, 2.4 times its source. Most of them pin the features above: exact wording of notes, the parser against recorded pages, each refusal string. They do not transfer, because the code they pin is gone. The Haskell tests (8,200 lines) cover pure functions whose behaviour a caller would notice.
 
-That is not an argument that the Haskell bot is tested enough; it is not. The missing tests are of a different kind: parsers against answers GitHub really sends, and the sandbox against real logs. Phases B and E of the parity plan produce them.
+That is not an argument that the Haskell bot is tested enough; it is not. The missing tests are of a different kind: more parsers against answers GitHub really sends, and the sandbox against real logs. Phases B and E of the parity plan produce them.
 
 ## 16. The cited line of a requested run — back in its cheap form
 

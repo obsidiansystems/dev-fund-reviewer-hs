@@ -15,6 +15,8 @@ module Dfreview.Agent.Tools.Answers
   , pageAnswer
   , scanAnswerOf
   , runLogAnswer
+  , listCap
+  , pageCap
   ) where
 
 import Data.Aeson (Value (..), object, (.=))
@@ -23,8 +25,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Tools.Common (block, checksOrigin, teamText, textField, window)
 import Dfreview.Agent.Wire (failure, jsonText)
-import Dfreview.Markdown (visible)
-import Dfreview.Registry (Published (..))
+import Dfreview.Markdown (shownChars, visible)
+import Dfreview.Registry (Published (..), newestFirst)
 import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
@@ -75,16 +77,22 @@ checksAnswer facts = object ["checks" .= map checkOf (factsChecks facts)]
         , "detail" .= block checksOrigin (checkDetail check)
         ]
 
--- | The paths of a repository that start with the prefix, as a JSON list
--- in a data block.
+-- | The paths of a repository that start with the prefix, both as a reader
+-- sees them, as a JSON list in a data block.
 filesAnswer :: Sources -> Text -> Text -> Value
 filesAnswer sources repo prefix = case sourceFiles sources repo of
   Nothing -> unreadRepository repo
-  Just paths -> object ["repo" .= repo, "paths" .= block "code" (jsonText (filter (prefix `T.isPrefixOf`) (map T.pack paths)))]
+  Just paths -> object ["repo" .= repo, "paths" .= block "code" (jsonText (listed paths))]
+  where
+    listed = filter (shownChars prefix `T.isPrefixOf`) . map (shownChars . T.pack)
 
 -- | The answer about a repository whose files the review did not read.
 unreadRepository :: Text -> Value
 unreadRepository repo = failure ("the review read no repository named " <> repo)
+
+-- | The most hits of a search, or versions of a package, that an answer lists.
+listCap :: Int
+listCap = 100
 
 -- | The first 100 hits of a search, as one data block, with the id that names it.
 searchAnswer :: Text -> [Hit] -> Value
@@ -92,13 +100,14 @@ searchAnswer ident hits =
   object
     [ "search_id" .= ident
     , "hit_count" .= length hits
-    , "hits" .= block "code" (visible (T.unlines (map hitRow (take 100 hits))))
+    , "hits" .= block "code" (T.unlines (map hitRow (take listCap hits)))
     ]
   where
     hitRow hit = T.pack (hitPath hit) <> ":" <> T.pack (show (hitLine hit)) <> ": " <> hitText hit
 
--- | The versions a registry has, each in a data block as the team's word,
--- with their publish times.
+-- | The newest 100 versions of a package, newest first, with their publish
+-- times and the count of all its versions. Each version is in a data block,
+-- as the team's word.
 versionsAnswer :: Text -> Text -> Either Text [Published] -> Value
 versionsAnswer eco name history = case history of
   Left why -> failure why
@@ -106,8 +115,11 @@ versionsAnswer eco name history = case history of
     object
       [ "ecosystem" .= eco
       , "name" .= name
-      , "versions" .= [object ["version" .= block "team" (publishedVersion p), "published" .= publishedAt p] | p <- take 100 published]
+      , "version_count" .= length published
+      , "versions" .= map versionRow (take listCap (newestFirst published))
       ]
+  where
+    versionRow p = object ["version" .= block "team" (publishedVersion p), "published" .= publishedAt p]
 
 -- | The releases and tags GitHub lists, each tag in a data block as the
 -- team's word.
@@ -120,13 +132,17 @@ releasesAnswer repo history = case history of
       , "releases" .= [object ["tag" .= block "team" (releaseTag r), "published" .= releaseAt r, "release" .= releaseIsRelease r] | r <- releases]
       ]
 
+-- | The most characters of a page that an answer shows.
+pageCap :: Int
+pageCap = 20_000
+
 -- | A page's text, cut at 20,000 characters, in a data block. Why a page
 -- could not be read is in one too, since it can repeat the address and the
 -- media type that the page's server gave.
 pageAnswer :: Text -> Either Text Text -> Value
 pageAnswer url page = case page of
   Left why -> failure (block "web" why)
-  Right text -> object ["url" .= url, "text" .= block "web" (visible (T.take 20000 text))]
+  Right text -> object ["url" .= url, "text" .= block "web" (visible (T.take pageCap text))]
 
 -- | A Scan answer as JSON in a data block, or why it could not be read. A
 -- reader sees JSON as it is written, so what looks like an HTML comment stays.
