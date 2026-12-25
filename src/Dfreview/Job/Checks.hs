@@ -16,6 +16,7 @@ module Dfreview.Job.Checks
 
 import Control.Exception (SomeException, try)
 import Control.Monad (forM)
+import Data.Containers.ListUtils (nubOrdOn)
 import Data.List (partition)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -49,6 +50,7 @@ import Dfreview.Types.Milestone
   , SpecSource (..)
   , Target (..)
   , reportAuthors
+  , reportTime
   )
 import Dfreview.Verify.Sources (configuredScan)
 import Dfreview.Workspace (openWorkspace, workspaceProblems)
@@ -172,8 +174,8 @@ readChecks input =
 -- | MS-DELIVERY: the delivery report is posted on the milestone issue. Only
 -- a report of the grantee set counts. Without one, the check names, as
 -- code, the accounts not linked to the grant that posted a report, in the
--- words of the review's header. A report of several comments gives the day
--- of the first, and of the last when it is another.
+-- words of the review's header. A report gives the day of its first comment,
+-- and those of its last comment and of its last edit when they are later.
 deliveryCheck :: [Text] -> [ReportComment] -> [Check]
 deliveryCheck unlinked [] =
   [ Check
@@ -203,9 +205,8 @@ deliveryCheck _ reports@(first : _) =
           plural (length reports) "delivery comment"
             <> " by "
             <> sentenceList (reportAuthors reports)
-            <> ", first on "
-            <> firstDay
-            <> (if lastDay == firstDay then "" else " and last on " <> lastDay)
+            <> ", "
+            <> sentenceList (map (uncurry (<>)) days)
       , checkSeverity = Major
       , checkUrl = Just (reportUrl first)
       , checkLine = Nothing
@@ -216,8 +217,14 @@ deliveryCheck _ reports@(first : _) =
       }
   ]
   where
-    firstDay = day (reportCreatedAt first)
-    lastDay = day (maximum (map reportCreatedAt reports))
+    -- a day that several of these share is given as the first of them
+    days =
+      nubOrdOn
+        snd
+        [ ("first on ", day (reportCreatedAt first))
+        , ("last on ", day (maximum (map reportCreatedAt reports)))
+        , ("last edited on ", day (maximum (map reportTime reports)))
+        ]
 
 -- | MS-SPEC: the milestone's deliverables and acceptance criteria can be
 -- read, with how many of each and where they were read from.
