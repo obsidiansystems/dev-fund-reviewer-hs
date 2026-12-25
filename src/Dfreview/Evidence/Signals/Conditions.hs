@@ -13,9 +13,9 @@ import Data.Text qualified as T
 import Dfreview.Checks.Usage (splitSentences)
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
-import Dfreview.Evidence.Kinds (beforeNoun, docsWords, ledgerStep, namesPackage, negationWords, numeral, ownProduction, ownValidators, sharedNetworks, usedByCount, userNouns, verbsOfUse, withoutAdoption)
+import Dfreview.Evidence.Kinds (beforeNoun, docsWords, ledgerStep, namesPackage, negationWords, numeral, ownProduction, ownValidators, saidIn, sharedNetworks, usedByCount, userNouns, verbsOfUse, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Evidence.Signals.Live (article, registries, saysLive, takenFrom)
+import Dfreview.Evidence.Signals.Live (article, openCode, registries, saysLive, takenFrom)
 import Dfreview.Regex (Regex, allCaptures, matches, regexI, regexSource, replaceAll)
 import Dfreview.Spec.Reference (milestoneWord, numKey, numberPattern, shortWord)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
@@ -86,13 +86,16 @@ onlyEvidence facts = any deadPathsOnly (criteriaIn [NoEvidence] facts)
       any isPath (artifactsIn text) && all isPath (artifactsIn text)
     isPath artifact = artifactKind artifact == KindPath
 
--- | The report says a package is published, a criterion promises one, or
--- the checks looked one up.
+-- | The report says a package is published, by its version or in words, a
+-- criterion promises one, or the checks looked one up.
 publishesPackage :: Facts -> Bool
 publishesPackage facts =
   anyCriterion (matches publishPattern) facts
-    || matches packageClaimPattern (allText facts)
+    || matches packageClaimPattern text
+    || saidIn publishedPattern (withoutMarks text)
     || not (null (checksOf facts "MS-VERSION"))
+  where
+    text = allText facts
 
 -- | The words that say a package is published on a registry. npm and
 -- Maven as the tool that builds it say nothing of that, but Maven does as
@@ -101,9 +104,14 @@ publishPattern :: Regex
 publishPattern =
   anyOf
     [ "\\b(?!" <> buildTool <> ")(?:" <> registries <> ")\\b"
-    , "\\b(?:to |" <> takenFrom <> ")" <> article <> "maven\\b"
+    , "\\b" <> beforeRegistry <> "maven\\b"
     , "\\bpublish\\w*\\s+(?:v\\d+|version\\s+\\d+)\\.\\d+"
     ]
+
+-- | The words before the registry that a package goes to or is taken from,
+-- as in "to npm" and "on the public npm registry".
+beforeRegistry :: Text
+beforeRegistry = "(?:to |" <> takenFrom <> ")" <> article
 
 -- | npm and Maven as the tool that builds, not the registry: npm with one
 -- of its commands or its own major version ("npm ci", "npm 10"), not with
@@ -113,6 +121,24 @@ buildTool :: Text
 buildTool =
   "npm\\s+(?:ci|i|install|test|t|run|start|audit|exec|pack|scripts?|workspaces?|(?:version )?(?:[v>=≥]+ ?)?\\d+)\\b(?!\\.\\w)"
     <> "|maven\\b(?!\\s+(?:central|packages?|artifacts?)\\b)"
+
+-- | The words that say a package, a component, a binary, a library, a
+-- crate or an image was published or released, or anything on a registry:
+-- the two in one sentence with at most two words between, as "the DPM
+-- component is published", and no negation among them. Code released under
+-- a licence or as open source is none, unless its sentence goes on to a
+-- scope or a registry, as in "published under our scope on npm".
+publishedPattern :: Regex
+publishedPattern =
+  anyOf
+    [ release <> between <> beforeRegistry <> "(?:" <> registries <> ")"
+    , "(?:" <> release <> between <> package <> "|" <> package <> between <> release <> ")\\b(?!" <> opened <> ")"
+    ]
+  where
+    release = "\\b(?:publish|releas)\\w*"
+    package = "(?:packages?|components?|binar(?:y|ies)|librar(?:y|ies)|crates?|images?)"
+    between = "(?: (?!(?:" <> negationWords <> ")\\b)\\S*[^\\s.]){0,2} "
+    opened = "(?:" <> openCode <> ")(?!(?:[^.\\n]|\\.\\d)*\\b(?:scope|" <> registries <> ")\\b)"
 
 -- | The criteria promise a version: a package, or a version named beside
 -- the words for publishing or releasing it. A package that only the

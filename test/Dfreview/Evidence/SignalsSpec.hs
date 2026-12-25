@@ -471,11 +471,24 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter saysReproducible ["Getting started guide for the API is published", "CN Quick Start", "Runs on the cn-quickstart", "reproducible defects"]
         `shouldBe` []
 
-  describe "the condition that the milestone publishes a package" $
+  describe "the condition that the milestone publishes a package" $ do
     it "holds for a package on a registry, and not where npm or Maven is the tool that builds or tests" $ do
       filter (not . publishesPackage) ["Publish the SDK to npm, tested on Node 22.14", "The package is on npm", "Publish the SDK to npm v1.0.0", "Published on Maven Central", "A Maven Central release of the bindings", "Publish the bindings to Maven", "Publish the Maven artifacts", "Helm charts in a helm registry", "Publish v1.0 of the SDK", "Publish it on npm" <> T.replicate 5_000 " " <> "today"]
         `shouldBe` []
       filter publishesPackage ["npm ci && npm test passes", "npm ci && npm run build && npm test passes on Node.js 22", "CI runs npm audit", "Works with npm 10", "Works with npm version 10", "Works with npm >= 10", "Works with npm ≥ 10", "The project builds with Maven"]
+        `shouldBe` []
+
+    it "holds for a report that names a package version, or says a package was published or released, by each word for one, or anything on a registry" $ do
+      reportsPackage "Install `@acme-labs/core@1.2.3`." `shouldBe` True
+      filter (not . reportsPackage) [word <> " published" | word <- ["package", "packages", "component", "components", "binary", "binaries", "library", "libraries", "crate", "crates", "image", "images"]]
+        `shouldBe` []
+      filter (not . reportsPackage) ["The **DPM component** is published for all three platforms.", "The team released the CLI binaries.", "We released notarized binaries.", "The SDK is published to the **npm** registry.", "Released on PyPI under the MIT licence.", "The packages are published under the `@acme` scope.", "The library is released under the Apache 2.0 licence on npm."]
+        `shouldBe` []
+
+    it "does not hold for a report that says a package is not published, nor for steps in a README, an npm command or code opened under a licence" $ do
+      filter reportsPackage ["The package is **not** published yet.", "The package cannot be published yet.", "The package was never published.", "The package isn't published yet.", "The package isn\x2019t published yet.", "No package was published.", "It ships without a published package.", "It is neither built nor published as a package.", "The unpublished package is in the repository."]
+        `shouldBe` []
+      filter reportsPackage ["Published steps for every library in the README.", "- The docs are published\n- The library is released under the MIT licence\n- The tests run with npm", "Before a release run `npm test`.", "The library is **released** under the MIT licence. Its tests run with npm.", "The library is released under the MIT licence and is built with pnpm.", "All packages are published as open source.", "The library is released under MIT. Components are listed in the README."]
         `shouldBe` []
 
   describe "the signals that ask for a link beside an audit, a performance run and a usage number" $
@@ -966,7 +979,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "takes the tree of a tag, a file of a release, and a page on NuGet or Maven Central, which also says in any letter case that a package is published, but no branch's tree and no other page there" $ do
       let given = isYes . answerTo SignalPackagePublished
       ["https://github.com/acme/sdk/tree/v1.2", "https://github.com/acme/sdk/releases/download/v1.2.0/sdk.tgz", "https://www.nuget.org/packages/Acme.Sdk/1.0.0", "https://central.sonatype.com/artifact/com.acme/sdk/1.0.0", "https://repo1.maven.org/maven2/com/acme/sdk/1.0.0/", "https://repo.maven.apache.org/maven2/com/acme/sdk/1.0.0/"] `shouldSatisfy` all given
-      condition CondPublishesPackage (factsOf (reviewOf [] "The SDK is at https://www.NuGet.org/packages/Acme.Sdk." []) []) `shouldBe` True
+      reportsPackage "The SDK is at https://www.NuGet.org/packages/Acme.Sdk." `shouldBe` True
       filter given ["https://github.com/acme/sdk/tree/main", "https://www.nuget.org/profiles/acme"] `shouldBe` []
 
     it "counts the failure of a package the criteria do not name only when they name none, no other version passed and no release is linked" $ do
@@ -1005,6 +1018,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     namesOutputs criterion = holds CondCriteriaNameOutputs [criterion]
     saysReproducible criterion = holds CondCriteriaSayReproducible [criterion]
     publishesPackage criterion = holds CondPublishesPackage [criterion]
+    -- whether a report that says only this publishes a package
+    reportsPackage body = condition CondPublishesPackage (factsOf (reviewOf [] body []) [])
     promisesVersion criterion = holds CondCriteriaPromiseVersion [criterion]
     saysLive criterion = holds CondCriteriaSayLive [criterion]
     namesNetwork criterion = holds CondCriteriaNameNetwork [criterion]

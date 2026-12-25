@@ -1,7 +1,8 @@
--- | The words that say the delivery is live, and those for the places a
--- package or code is taken from.
+-- | The words that say the delivery is live, and those for opening code
+-- and for the places a package or code is taken from.
 module Dfreview.Evidence.Signals.Live
   ( saysLive
+  , openCode
   , registries
   , takenFrom
   , article
@@ -81,9 +82,11 @@ livePattern =
     -- a registry, a code host or a package, which may also follow
     -- "publicly available" with no word between
     package = article <> "(?:" <> codeHost <> "|(?:packages?|crates?|librar(?:y|ies)|source code)\\b)"
-    -- the words for opening code: "under the MIT licence", "as open source"
-    openCode = " under\\b| as open[- ]source"
     codeHost = registries <> "|crates|github|gitlab|registr(?:y|ies)|repos?\\b|repositor(?:y|ies)"
+
+-- | The words for opening code: "under the MIT licence", "as open source".
+openCode :: Text
+openCode = " under\\b| as open[- ]source"
 
 -- | The registries a package or an image is published on.
 registries :: Text

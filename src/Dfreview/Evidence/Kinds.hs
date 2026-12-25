@@ -8,6 +8,7 @@
 -- types no milestone.
 module Dfreview.Evidence.Kinds
   ( milestoneKinds
+  , saidIn
   , leadOf
   , ownProduction
   , withoutAdoption
@@ -302,7 +303,7 @@ otherClause =
   ",|\\bwhich\\b|\\b(?:and|but)\\s+(?:the|a|an|our|its|their|this|these|those|we|it|they)\\s+(?:[\\w-]{1,40}\\s+){0,3}?"
     <> "(?:runs?|is|are|was|were|has|have|had|serves?|operates?|stays?|remains?|goes|went|lives?)\\b"
 
--- | Whether the criteria name a package version, which makes the delivery
+-- | Whether the text names a package version, which makes the delivery
 -- code however the words read.
 namesPackage :: Text -> Bool
 namesPackage = matches packageInBackticks
