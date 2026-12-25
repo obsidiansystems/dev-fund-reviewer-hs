@@ -36,7 +36,7 @@ import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Sandbox (Network (..), PlannedRun (..), Rerun (..), RunRecord (..))
 import System.Directory (createDirectoryIfMissing, doesPathExist)
 import System.Environment (getEnv)
-import System.FilePath ((</>))
+import System.FilePath (takeDirectory, (</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Posix.Files (fileMode, getFileStatus, intersectFileModes, otherWriteMode, setFileMode)
 import System.Timeout (timeout)
@@ -226,6 +226,21 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
   it "does not blame the memory for a run that failed when Docker killed no process of its container, or does not answer about it" $ \dir -> do
     (records, _) <- session dir [container "-test" (answer 1 "error: boom"), inspected "-a2-test" (answer 1 "")] [planned "a1" Nothing, planned "a2" Nothing]
     map recordDetail records `shouldBe` replicate 2 "the run's command did not end cleanly, for a reason the log does not show: error: boom"
+
+  it "says why it could not make a run's folder, and goes on with the next run" $ \dir -> do
+    blockFolder dir "a1"
+    (records, calls) <- session dir [] [planned "a1" Nothing, planned "a2" Nothing]
+    unstarted records `shouldBe` [("a1", "not run: its folder could not be made: File exists")]
+    started calls `shouldBe` ["a2-fetch", "a2-test"]
+    leftOver calls `shouldBe` []
+
+  it "says why it could not write a run's log, leaves no part of it, and keeps the results of the runs before and after it" $ \dir -> do
+    let logFile = dir </> "logs" </> "a2.log"
+    createDirectoryIfMissing True logFile
+    (records, _) <- session dir [] [planned "a1" Nothing, planned "a2" Nothing, planned "a3" Nothing]
+    map recordStatus records `shouldBe` [Pass, Unverified, Pass]
+    unstarted records `shouldBe` [("a2", "not run: its commands ended, but its log could not be written: Is a directory")]
+    doesPathExist logFile `shouldReturn` False
 
   it "says why Docker did not create a run's container, and goes on with the next run" $ \dir -> do
     let refused = "docker: Error response from daemon: pull access denied for sha256, repository does not exist."
@@ -490,6 +505,15 @@ sessionIn dir = do
 sessionDisk :: FilePath -> FilePath
 sessionDisk dir = mountPoint (dir </> "session")
 
+-- | Put a plain file on that disk where the session makes a folder of this
+-- name, which then fails.
+blockFolder :: FilePath -> FilePath -> IO ()
+blockFolder dir folder = do
+  createDirectoryIfMissing True (takeDirectory path)
+  TIO.writeFile path ""
+  where
+    path = sessionDisk dir </> folder
+
 -- | The id of a session of review 554. Its subnets are numbered 129, so
 -- the Postgres address in the probe's lines is this session's own.
 sessionName :: Text
@@ -511,7 +535,7 @@ planned ident localnet =
     , plannedSkip = Nothing
     }
 
--- | The runs that never started, each with the reason its record gives.
+-- | The runs that are not run, each with the reason its record gives.
 unstarted :: [RunRecord] -> [(Text, Text)]
 unstarted records = [(recordId record, recordDetail record) | record <- records, isNothing (recordLog record)]
 

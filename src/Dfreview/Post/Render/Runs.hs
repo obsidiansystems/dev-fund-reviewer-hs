@@ -27,7 +27,7 @@ runsSection issue review = case maybe [] resultRuns (reviewResult review) of
 
 -- | One run's line: its id, its command and its commit when it has them,
 -- the line its step cites, the network it had, how it ended, its counts,
--- and where its log is. A run that never started says why in place of the
+-- and where its log is. A run with no log says why in place of the
 -- network and the rest.
 runLine :: Int -> ReviewData -> RunRecord -> Text
 runLine issue review record =

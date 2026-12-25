@@ -40,13 +40,13 @@ import System.IO (hPutStrLn, stderr)
 --
 -- Each run fetches its dependencies on the session's network, through the
 -- proxy, and then builds and tests with no network, or on the session's one
--- LocalNet when the run asked for it. A run that cannot start gets a record
--- that says why, and the other runs go on. No session opens on a runtime
--- that is not gVisor's, and none runs anything when its proxy did not start
--- with the check of TLS names. The session ends at 'sessionEnd': no step
--- starts after that, and a step still running then reaches its time limit.
--- No step starts either once the session has used up 'testCpuMinutes' or
--- 'testDownloadGiB'.
+-- LocalNet when the run asked for it. A run that cannot start, or whose log
+-- cannot be written, gets a record that says why, and the other runs go on.
+-- No session opens on a runtime that is not gVisor's, and none runs anything
+-- when its proxy did not start with the check of TLS names. The session ends
+-- at 'sessionEnd': no step starts after that, and a step still running then
+-- reaches its time limit. No step starts either once the session has used up
+-- 'testCpuMinutes' or 'testDownloadGiB'.
 runSession :: Commands -> SessionConfig -> [PlannedRun] -> IO [RunRecord]
 runSession commands config runs = do
   runtime <- runtimeName

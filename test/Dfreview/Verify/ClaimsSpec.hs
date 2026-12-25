@@ -283,8 +283,8 @@ spec = do
       summaryWith Nothing `shouldReturn` "run a1 (cargo test), with no network, exit 0"
     it "refuses a run the review does not have" $ do
       refused =<< verifyClaim sources facts (RunResult "a9")
-    it "refuses a run that did not start" $ do
-      refused =<< verifyClaim sources factsWithUnstartedRun (RunResult "a1")
+    it "refuses a run that has no log" $
+      verifyClaim sources factsWithUnstartedRun (RunResult "a1") `shouldReturn` Left "run a1 has no log, so it has no result to cite"
 
   describe "RUN_LINES" $ do
     it "reads lines of the run's log as the team's word" $ do
@@ -305,8 +305,8 @@ spec = do
       refused =<< verifyClaim sources facts (RunLines "a1" 40 42)
     it "refuses a run the review does not have" $ do
       refused =<< verifyClaim sources facts (RunLines "a9" 1 2)
-    it "refuses a run that did not start" $ do
-      refused =<< verifyClaim sources factsWithUnstartedRun (RunLines "a1" 1 2)
+    it "refuses a run that has no log" $
+      verifyClaim sources factsWithUnstartedRun (RunLines "a1" 1 2) `shouldReturn` Left "run a1 has no log"
     it "refuses lines of a log that is not there" $ do
       refused =<< verifyClaim sources facts (RunLines "a2" 1 2)
 

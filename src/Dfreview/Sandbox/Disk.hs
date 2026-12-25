@@ -25,6 +25,7 @@ import Control.Monad (unless, void, when)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Process (Cmd, Finished (..), cmd, render, run, succeeds)
+import Dfreview.Steps (orWhy)
 import System.Directory
   ( createDirectoryIfMissing
   , doesPathExist
@@ -148,11 +149,11 @@ removeSessionDir sessionDir = do
 
 -- | Remove a folder and everything in it, without following a link. What
 -- this user may not delete is left behind, and standard error names the
--- folder.
+-- folder and says why.
 removeFolder :: FilePath -> IO ()
-removeFolder folder = try (removePathForcibly folder) >>= either leftBehind pure
+removeFolder folder = orWhy (T.pack folder <> " could not be removed whole") (removePathForcibly folder) >>= either say pure
   where
-    leftBehind (_ :: IOException) = hPutStrLn stderr ("dfreview: " <> folder <> " could not be removed whole")
+    say why = hPutStrLn stderr (T.unpack ("dfreview: " <> why))
 
 -- | Run an action and ignore a failure to touch the file system.
 quietly :: IO () -> IO ()

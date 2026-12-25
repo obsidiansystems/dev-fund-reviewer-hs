@@ -127,6 +127,7 @@ import Dfreview.Spec.SentencesSpec qualified
 import Dfreview.SpecSpec qualified
 import Dfreview.StandInSpec qualified
 import Dfreview.StateSpec qualified
+import Dfreview.StepsSpec qualified
 import Dfreview.TextSpec qualified
 import Dfreview.Trigger.CommandsSpec qualified
 import Dfreview.Trigger.FactsSpec qualified
@@ -277,6 +278,7 @@ main = hspec $ do
   Dfreview.SpecSpec.spec
   Dfreview.StandInSpec.spec
   Dfreview.StateSpec.spec
+  Dfreview.StepsSpec.spec
   Dfreview.TextSpec.spec
   Dfreview.Trigger.CommandsSpec.spec
   Dfreview.Trigger.FactsSpec.spec

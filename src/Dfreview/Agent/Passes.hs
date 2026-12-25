@@ -46,7 +46,7 @@ import Dfreview.Types.Claim (VerifiedClaim (..), claimInput, claimType)
 import Dfreview.Types.Milestone (Context (..), Criterion (..), Spec (..), SpecSource (..))
 import Dfreview.Types.Sandbox (QueuedRun (..), RunRecord (..), networkWords)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Verdict (..), notReached, notRefuted)
-import Dfreview.Verify.Claims.Common (runStarted)
+import Dfreview.Verify.Claims.Common (hasLog)
 import Dfreview.Verify.Sources (Facts (..))
 
 -- | The tools of the first pass: the reads, the claims, request_run, set_verdict and finish.
@@ -137,7 +137,7 @@ sourceOf spec = case specSource spec of
   FromProposal -> "the approved proposal"
   FromIssue why -> "the issue body, because " <> why
 
--- | The runs pass's message: what ran, what did not start, what was asked
+-- | The runs pass's message: what ran, what has no log, what was asked
 -- for and came back with no record, and the verdicts as they stand.
 -- 'Nothing' when no run was asked for and none has a record. Every review
 -- has code checks, the delivery check at least, so they alone are no sign
@@ -158,7 +158,7 @@ runsFirst facts checks queued runs standing =
         <> ["The code checks (get_code_checks; cite them as CODE_CHECK):"]
         <> [block checksOrigin (T.intercalate "\n" (map checkRow checks))]
         <> section "The runs, this review's own and the ones you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):" (map recordLine started)
-        <> section ("The runs that did not start" <> noResult) (map recordLine unstarted)
+        <> section ("The runs that did not start or left no log" <> noResult) (map recordLine unstarted)
         <> section ("The runs you asked for that came back with no record" <> noResult) (map queuedLine unrecorded)
         <> ["The verdicts the earlier pass gave, which stand unless a run changes them:"]
         <> ["  " <> standingLine v | v <- Map.elems standing]
@@ -166,11 +166,11 @@ runsFirst facts checks queued runs standing =
   where
     context = factsContext facts
     issue = contextIssue context
-    (started, unstarted) = partition runStarted runs
+    (started, unstarted) = partition hasLog runs
     unrecorded = [run | run <- queued, queuedId run `notElem` map recordId runs]
     checkRow check = findingId check <> " " <> checkSubject check <> ": " <> enumWord (checkStatus check)
     -- how the heading of runs with nothing to cite ends
-    noResult = ", so with no result or log (for an item that rests on one, cite a NOT_VERIFIABLE claim RUN_NOT_AVAILABLE):"
+    noResult = ", so with no result (for an item that rests on one, cite a NOT_VERIFIABLE claim RUN_NOT_AVAILABLE):"
 
 -- | A heading with its rows indented under it, or nothing when there are no rows.
 section :: Text -> [Text] -> [Text]
@@ -178,7 +178,7 @@ section _ [] = []
 section heading rows = heading : map ("  " <>) rows
 
 -- | One run as the runs pass's message lists it: how it ended, or why it
--- never started. A run that did not pass says why, as the test host
+-- has no result. A run that did not pass says why, as the test host
 -- judged it: a build before the tests can fail a run whose own command
 -- exited 0.
 recordLine :: RunRecord -> Text

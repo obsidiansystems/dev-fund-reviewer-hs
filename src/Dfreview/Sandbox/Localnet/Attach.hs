@@ -44,6 +44,7 @@ import Dfreview.Process (cmd)
 import Dfreview.Sandbox.Docker (Commands (..), InternalNetwork (..), containerRemoveArgs, inTime, readLog, runDocker, windowEnded)
 import Dfreview.Sandbox.Localnet.Provision (Provisioned, localnetEnv, parseProvision, provisionEnv)
 import Dfreview.Sandbox.Names (Labels, labelArgs, projectFilter, sliceName)
+import Dfreview.Steps (andThen)
 import System.Directory (copyFile, createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.Posix.Files (setFileMode)
@@ -280,9 +281,3 @@ attachLocalnet commands end config = case runHosts (internalSubnet network) of
 -- container matched.
 singleId :: Text -> Bool
 singleId found = not (T.null found) && length (T.words found) == 1
-
--- | Go on with the next step when this one worked.
-andThen :: IO (Either Text a) -> (a -> IO (Either Text b)) -> IO (Either Text b)
-andThen step next = step >>= either (pure . Left) next
-
-infixr 1 `andThen`

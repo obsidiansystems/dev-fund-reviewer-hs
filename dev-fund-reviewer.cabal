@@ -272,6 +272,7 @@ library
     Dfreview.Spec.Title
     Dfreview.Spec.Walk
     Dfreview.Spec.Wide
+    Dfreview.Steps
     Dfreview.Text.Letters
     Dfreview.Toml
     Dfreview.Trigger
@@ -465,6 +466,7 @@ test-suite spec
     Dfreview.StandIn
     Dfreview.StandInSpec
     Dfreview.StateSpec
+    Dfreview.StepsSpec
     Dfreview.TextSpec
     Dfreview.Trigger.CommandsSpec
     Dfreview.Trigger.FactsSpec
