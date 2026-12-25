@@ -256,7 +256,7 @@ commandPattern =
   regexI
     ( "\\b(?:dpm|daml)\\s+(?:build|test|sandbox|start)\\b"
         <> "|\\b(?:pnpm|npm|yarn|bun)\\s+(?:-r\\s+|--filter\\s+\\S+\\s+)?(?:build|test|t|run\\s+[\\w:.-]+)\\b"
-        <> "|\\bdeno\\s+(?:test|task\\s+[\\w:.-]+)\\b"
+        <> "|\\bdeno\\s+(?:test|run|task\\s+[\\w:.-]+)\\b"
         <> "|\\bcargo\\s+(?:build|test|run|nextest)\\b"
         <> "|\\bgo\\s+(?:test|build|run)\\b"
         <> "|\\bpython3?\\s+(?:-m\\s+pytest|[\\w/.-]+\\.py)\\b|\\bpytest\\b"

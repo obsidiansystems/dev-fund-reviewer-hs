@@ -86,7 +86,7 @@ Three scripts in `localnet/` are still shell: `probe.sh`, `provision.sh` and `fo
 
 A session starts at most one LocalNet, on a network of its own (`10.232.N.0/24`). No run joins that network. The session makes a second internal network, the run network (`10.233.N.0/24`, bridge `dfrlrN`), and connects LocalNet's `canton`, `splice` and `nginx` containers to it at `.11`, `.12` and `.13`. Postgres and the web UIs stay on LocalNet's own network. Docker gives a run an address from the upper half of the run network only.
 
-Before any run, two containers of the run image run on the run network under gVisor (`Dfreview.Sandbox.Localnet.Attach`):
+Before any run on it, two containers of the run image run on the run network under gVisor (`Dfreview.Sandbox.Localnet.Attach`):
 
 1. `probe.sh` checks that the three services answer, and that Postgres, the network's gateway, the host and the internet do not. If any check fails, no run uses the LocalNet, and each run that asked for one is reported as not run. Its output is kept as `localnet-probe.log`.
 2. `provision.sh` creates the test parties and gives them Canton Coin. Its output is kept as `localnet-provision.log`.

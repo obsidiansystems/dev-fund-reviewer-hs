@@ -5,7 +5,7 @@
 -- fails or throws. The stand-in answers in the forms of Docker, Squid and
 -- LocalNet's probe and provisioning scripts, unless a rule of the example
 -- says otherwise.
-module Dfreview.Sandbox.SessionSpec (spec) where
+module Dfreview.Sandbox.SessionSpec (spec, cantonWas, planned, sessionIn, standIn) where
 
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.MVar (newEmptyMVar, readMVar, tryPutMVar)
@@ -20,7 +20,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
-import Data.Time (addUTCTime, getCurrentTime)
+import Data.Time (UTCTime, addUTCTime, getCurrentTime)
 import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Environment (withVariable)
 import Dfreview.Process (Cmd (..))
@@ -32,7 +32,7 @@ import Dfreview.Sandbox.PlanSpec (limits)
 import Dfreview.Sandbox.Proxy (HostGroups (..))
 import Dfreview.Sandbox.Session (SessionConfig (..), runSession)
 import Dfreview.Types.Check (Status (..))
-import Dfreview.Types.Sandbox (Network (..), PlannedRun (..), RunRecord (..))
+import Dfreview.Types.Sandbox (Network (..), PlannedRun (..), Rerun (..), RunRecord (..))
 import System.Directory (createDirectoryIfMissing)
 import System.Environment (getEnv)
 import System.FilePath ((</>))
@@ -77,20 +77,21 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     started calls `shouldBe` ["a2-fetch", "a2-test"]
 
   it "starts no run after the test environment's minutes for the review, and says so for each run" $ \dir -> do
-    let over config = config{sessionLimits = limits{testMinutesPerReview = 0}}
-        why = "not run: time limit: the review's run window ended before the run could start"
-    (records, calls) <- sessionWith over dir [] [planned "a1" Nothing, planned "a2" Nothing]
+    let why = "not run: time limit: the review's run window ended before the run could start"
+    (records, calls) <- sessionWith (lasting 0) dir [] [planned "a1" Nothing, planned "a2" Nothing]
     unstarted records `shouldBe` [("a1", why), ("a2", why)]
     started calls `shouldBe` []
     leftOver calls `shouldBe` []
 
   it "starts no test step and no run after the review's deadline, though its minutes are not over" $ \dir -> do
-    deadline <- addUTCTime 1.5 <$> getCurrentTime
-    let ending config = config{sessionDeadline = deadline}
-        fetchPastDeadline = do
-          now <- getCurrentTime
-          if now < deadline then threadDelay 10_000 >> fetchPastDeadline else answer 0 ""
-    (records, calls) <- sessionWith ending dir [container "-a1-fetch" fetchPastDeadline] [planned "a1" Nothing, planned "a2" Nothing]
+    fetched <- newIORef False
+    -- the CPU time is read before each step, so its reading after the fetch
+    -- holds the test step until the deadline is over
+    let rules deadline =
+          [ container "-a1-fetch" (writeIORef fetched True >> answer 0 "")
+          , cpuUsed (readIORef fetched >>= (`when` waitUntil deadline) >> pure 0)
+          ]
+    (records, calls) <- sessionToDeadline dir rules [planned "a1" Nothing, planned "a2" Nothing]
     unstarted records `shouldBe` [("a1", "not run: its dependencies were fetched, but the review's run window ended before its command could run"), ("a2", "not run: time limit: the review's run window ended before the run could start")]
     started calls `shouldBe` ["a1-fetch"]
     leftOver calls `shouldBe` []
@@ -121,17 +122,15 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     passesWithReadings dir (answer 1 "") (answer 0 "usage_usec 0\n")
 
   it "kills a container that still runs at the review's deadline, and again each second until the kill takes" $ \dir -> do
-    deadline <- addUTCTime 1 <$> getCurrentTime
     gone <- newEmptyMVar
     kills <- newIORef (0 :: Int)
-    let ending config = config{sessionDeadline = deadline}
-        hang = container "-a1-fetch" (readMVar gone >> answer 137 "")
+    let hang = container "-a1-fetch" (readMVar gone >> answer 137 "")
         kill = on ["docker", "kill"] $ do
           tries <- atomicModifyIORef' kills (\n -> (n + 1, n + 1))
           if tries < 2
             then answer 1 "Error response from daemon: container is not running"
             else tryPutMVar gone () >> answer 0 ""
-    (records, calls) <- inTime (sessionWith ending dir [hang, kill] [planned "a1" Nothing])
+    (records, calls) <- inTime (sessionToDeadline dir (const [hang, kill]) [planned "a1" Nothing])
     map recordDetail records `shouldBe` ["the fetch reached its time limit before it ended"]
     killed calls `shouldBe` ["a1-fetch", "a1-fetch"]
     leftOver calls `shouldBe` []
@@ -206,6 +205,7 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
   describe "with a LocalNet" $ do
     let runs = [planned "a1" Nothing, planned "a2" (Just "0.9.3")]
         withoutLocalnet why = [("a2", "not run: its LocalNet 0.9.3 could not be used: " <> why)]
+        own ident = (planned ident Nothing){plannedRerun = Just (RerunOn "0.9.3")}
 
     it "probes and provisions LocalNet before the runs, runs on it the run that asked for it, and takes it down" $ \dir -> do
       (records, calls) <- session dir [] runs
@@ -218,6 +218,84 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
       (records, _) <- session dir [container "-test" (answer 101 "failures:\n---- holdings stdout ----\nerror sending request for url (http://scan.localhost:4000/registry/holdings/v1/list)\nfailures:\ntest result: FAILED. 0 passed; 1 failed; 0 ignored")] runs
       map recordStatus records `shouldBe` [Unverified, Fail]
 
+    it "runs no run on it that asked for another Splice version, and names both versions" $ \dir -> do
+      (records, calls) <- session dir [] [planned "a1" (Just "0.9.3"), planned "a2" (Just "0.9.4")]
+      unstarted records `shouldBe` [("a2", "not run: this review's LocalNet is Splice 0.9.3; this run wants Splice 0.9.4")]
+      started calls `shouldBe` ["ln-probe", "ln-provision", "a1-fetch", "a1-test"]
+      leftOver calls `shouldBe` []
+
+    it "gives a rerun's place only to a run whose tests lacked a node, while places are left" $ \dir -> do
+      let one config = config{sessionReruns = 1}
+      (records, _) <- sessionWith one dir [container "-repo-2-test" (answer 101 cargoNeededNode), container "-repo-3-test" (answer 101 cargoNeededNode)] [own "repo-1", own "repo-2", own "repo-3"]
+      map recordId records `shouldBe` ["repo-1", "repo-2", "repo-3", "repo-2-localnet"]
+
+    it "runs once more on it, after the other runs, a run of the delivery whose tests lacked a node, and keeps both records" $ \dir -> do
+      (records, calls) <- session dir [container "-repo-1-test" (answer 101 cargoNeededNode), container "-repo-2-test" (answer 101 cargoFailed)] [own "repo-1", own "repo-2"]
+      map (\record -> (recordId record, recordStatus record, recordNetwork record)) records
+        `shouldBe` [("repo-1", Unverified, Offline), ("repo-2", Fail, Offline), ("repo-1-localnet", Pass, Localnet)]
+      map recordDetail (drop 2 records)
+        `shouldBe` ["the project's own tests passed: 3 passed, 0 of them printed that they skipped their work; a rerun of repo-1, whose tests needed a running service"]
+      started calls `shouldBe` ["repo-1-fetch", "repo-1-test", "repo-2-fetch", "repo-2-test", "ln-probe", "ln-provision", "repo-1-localnet-fetch", "repo-1-localnet-test"]
+      leftOver calls `shouldBe` []
+
+    it "runs a rerun on the LocalNet that another run asked for, and not one that wants another Splice version" $ \dir -> do
+      (records, calls) <- session dir [container "-repo-1-test" (answer 101 cargoNeededNode), container "-repo-2-test" (answer 101 cargoNeededNode)] ([own "repo-1", (own "repo-2"){plannedRerun = Just (RerunOn "0.9.4")}] <> runs)
+      unstarted records `shouldBe` [("repo-2-localnet", "not run: this review's LocalNet is Splice 0.9.3; this run wants Splice 0.9.4; a rerun of repo-2, whose tests needed a running service")]
+      take 2 (started calls) `shouldBe` ["ln-probe", "ln-provision"]
+      drop 10 (started calls) `shouldBe` ["repo-1-localnet-fetch", "repo-1-localnet-test"]
+      leftOver calls `shouldBe` []
+
+    it "says of a rerun that the plan has no LocalNet version for why it is not run, and starts no LocalNet for it" $ \dir -> do
+      (records, calls) <- session dir [container "-repo-1-test" (answer 101 cargoNeededNode)] [(own "repo-1"){plannedRerun = Just (NoRerun "the bot pins no images and compose tree for LocalNet 0.7.0")}]
+      unstarted records `shouldBe` [("repo-1-localnet", "not run: the bot pins no images and compose tree for LocalNet 0.7.0; a rerun of repo-1, whose tests needed a running service")]
+      started calls `shouldBe` ["repo-1-fetch", "repo-1-test"]
+
+    it "says of a rerun whose LocalNet did not start why it is not run, and which run it was to rerun" $ \dir -> do
+      (records, _) <- session dir [container "-repo-1-test" (answer 101 cargoNeededNode), composeUp (answer 1 "no space left on device")] [own "repo-1"]
+      unstarted records `shouldBe` [("repo-1-localnet", "not run: its LocalNet 0.9.3 could not be used: docker compose did not bring it up: no space left on device; a rerun of repo-1, whose tests needed a running service")]
+
+    it "says of a rerun, too, why it is not run when the LocalNet that another run asked for did not start" $ \dir -> do
+      let why = "docker compose did not bring it up: no space left on device"
+      (records, _) <- session dir [container "-repo-1-test" (answer 101 cargoNeededNode), composeUp (answer 1 "no space left on device")] (own "repo-1" : runs)
+      unstarted records `shouldBe` withoutLocalnet why <> [("repo-1-localnet", "not run: its LocalNet 0.9.3 could not be used: " <> why <> "; a rerun of repo-1, whose tests needed a running service")]
+
+    it "starts no LocalNet for a rerun once the session has used up the CPU time of one review, and names the limit" $ \dir -> do
+      used <- newIORef 500
+      let busy = container "-repo-1-test" (modifyIORef' used (+ 240) >> answer 101 cargoNeededNode)
+      (records, calls) <- session dir [cpuUsed (readIORef used), busy] [own "repo-1"]
+      unstarted records `shouldBe` [("repo-1-localnet", "not run: the test environment's limit of 240 minutes of CPU time for one review was reached before the run could start; a rerun of repo-1, whose tests needed a running service")]
+      filter (["docker", "compose"] `isPrefixOf`) calls `shouldBe` []
+
+    it "leaves a run on it unverified that did not pass when LocalNet was down after it or Docker did not answer, and says so before the run's own reason" $ \dir ->
+      forM_
+        [ (on ["docker", "inspect", "--format"] (answer 0 (cantonWas "exited false")), "was down after the run: canton exited")
+        , (on ["docker", "inspect", "--format"] (answer 0 (cantonWas "running true")), "was down after the run: canton had a process killed at its memory limit")
+        , (on ["docker", "ps", "-aq"] (answer 0 ""), "was down after the run: canton is gone, splice is gone, nginx is gone, postgres is gone")
+        , (on ["docker", "ps", "-aq"] (answer 1 ""), "could not be read after the run: Docker did not answer")
+        , (on ["docker", "inspect", "--format"] (answer 1 ""), "could not be read after the run: Docker did not answer")
+        ]
+        $ \(rule, said) -> do
+          (records, _) <- session dir [container "-test" (answer 101 cargoFailed), rule] runs
+          map recordStatus records `shouldBe` [Fail, Unverified]
+          map recordDetail (drop 1 records) `shouldBe` ["LocalNet 0.9.3 " <> said <> ", so the run's result does not count: the project's own tests failed: assertion failed: amount > 0"]
+
+    it "leaves a rerun unverified that failed when LocalNet was down after it, and says both" $ \dir -> do
+      (records, _) <- session dir [container "-repo-1-test" (answer 101 cargoNeededNode), container "-repo-1-localnet-test" (answer 101 cargoFailed), on ["docker", "ps", "-aq"] (answer 0 "")] [own "repo-1"]
+      map recordStatus records `shouldBe` [Unverified, Unverified]
+      map recordDetail (drop 1 records) `shouldSatisfy` all ("LocalNet 0.9.3 was down after the run: canton is gone" `T.isInfixOf`)
+      map recordDetail (drop 1 records) `shouldSatisfy` all ("; a rerun of repo-1, whose tests needed a running service" `T.isSuffixOf`)
+
+    it "keeps a run on it that passed, without asking Docker, and one that failed while LocalNet ran" $ \dir -> do
+      (passed, calls) <- session dir [on ["docker", "inspect", "--format"] (answer 0 (cantonWas "exited false"))] runs
+      map recordStatus passed `shouldBe` [Pass, Pass]
+      filter (["docker", "ps", "-aq"] `isPrefixOf`) calls `shouldBe` []
+      (failed, _) <- session dir [container "-a2-test" (answer 101 cargoFailed)] runs
+      map recordStatus failed `shouldBe` [Pass, Fail]
+
+    it "asks Docker, after a run on it that failed, only for the containers of this session's LocalNet" $ \dir -> do
+      (_, calls) <- session dir [container "-a2-test" (answer 101 cargoFailed)] runs
+      filter (["docker", "ps", "-aq"] `isPrefixOf`) calls `shouldBe` [["docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=dfr-ln-sd44066b319cb"]]
+
     it "starts no LocalNet from a compose tree that differs from its pins, and runs the other runs" $ \dir -> do
       TIO.writeFile (treeDir (dir </> "bundle") "0.9.3" </> "compose.yaml") "services: {evil: {}}\n"
       (records, calls) <- session dir [] runs
@@ -225,6 +303,26 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
       started calls `shouldBe` ["a1-fetch", "a1-test"]
       filter (["docker", "compose"] `isPrefixOf`) calls `shouldBe` []
       leftOver calls `shouldBe` []
+
+    it "starts no LocalNet and makes no network for it when the session has no time left, and says so for a run that asked for one" $ \dir -> do
+      (records, calls) <- sessionWith (lasting 0) dir [] [planned "a2" (Just "0.9.3")]
+      unstarted records `shouldBe` withoutLocalnet "the review's run window ended before it could start"
+      length (filter (["docker", "network", "create"] `isPrefixOf`) calls) `shouldBe` 1
+      filter (["docker", "compose"] `isPrefixOf`) calls `shouldBe` []
+      leftOver calls `shouldBe` []
+
+    it "gives compose five minutes to bring LocalNet up and its docker command six, and neither longer than the session has left" $ \dir -> do
+      let given minutes = do
+            (commands, _) <- standIn healthy
+            config <- sessionIn dir
+            limitsOfUp <- newIORef []
+            let docker cap added args seconds logFile = do
+                  modifyIORef' limitsOfUp ([(read wait :: Int, seconds) | ("--wait-timeout", wait) <- zip args (drop 1 args)] <>)
+                  commandsDocker commands cap added args seconds logFile
+            _ <- runSession commands{commandsDocker = docker} (lasting minutes config) runs
+            readIORef limitsOfUp
+      given 60 `shouldReturn` [(300, 360)]
+      map (\(wait, seconds) -> max wait seconds <= 60) <$> given 1 `shouldReturn` [True]
 
     it "takes LocalNet down when compose does not bring it up, and quotes compose's error" $ \dir -> do
       let unhealthy = "dependency failed to start: container dfr-ln-sd44066b319cb-canton-1 is unhealthy"
@@ -319,6 +417,24 @@ sessionWith change dir rules runs = do
   ran <- calls
   pure (records, ran)
 
+-- | The session's settings with this many minutes for the review.
+lasting :: Int -> SessionConfig -> SessionConfig
+lasting minutes config = config{sessionLimits = limits{testMinutesPerReview = minutes}}
+
+-- | 'session' with a deadline three seconds from now, which the rules are
+-- given. No fetch is to end near the deadline: a step gets whole seconds, so
+-- on a slow machine its own time limit could end it first.
+sessionToDeadline :: FilePath -> (UTCTime -> [Rule]) -> [PlannedRun] -> IO ([RunRecord], [[String]])
+sessionToDeadline dir rules runs = do
+  deadline <- addUTCTime 3 <$> getCurrentTime
+  sessionWith (\config -> config{sessionDeadline = deadline}) dir (rules deadline) runs
+
+-- | Wait until the clock shows this moment.
+waitUntil :: UTCTime -> IO ()
+waitUntil moment = do
+  now <- getCurrentTime
+  when (now < moment) (threadDelay 10_000 >> waitUntil moment)
+
 -- | A session of review 554, in a folder of its own, with an hour left
 -- before the review's deadline.
 sessionIn :: FilePath -> IO SessionConfig
@@ -334,6 +450,7 @@ sessionIn dir = do
       , sessionLogDir = dir </> "logs"
       , sessionHostGroups = HostGroups (Map.fromList [("source", ["github.com"]), ("rust", ["index.crates.io", "static.crates.io"])])
       , sessionRepository = dir </> "repo"
+      , sessionReruns = 2
       }
 
 -- | The id of a session of review 554. Its subnets are numbered 129, so
@@ -353,6 +470,7 @@ planned ident localnet =
     , plannedTest = "cargo test --offline --workspace -- --show-output"
     , plannedSources = ["source", "rust"]
     , plannedLocalnet = localnet
+    , plannedRerun = Nothing
     , plannedSkip = Nothing
     }
 
@@ -510,8 +628,9 @@ squidLogs :: [String] -> Maybe FilePath
 squidLogs args = listToMaybe [T.unpack folder | arg <- args, Just folder <- [T.stripSuffix ":/var/log/squid" (T.pack arg)]]
 
 -- | A host where everything works: Docker answers in its own form, Squid
--- starts with the check of TLS names and runs on, and LocalNet's probe and
--- provisioning print what they print when every step passes.
+-- starts with the check of TLS names and runs on, LocalNet's probe and
+-- provisioning print what they print when every step passes, and LocalNet
+-- stays up.
 healthy :: [Rule]
 healthy =
   [ on ["docker", "start"] (proxyWrote "cache.log" squidStarted (answer 0 ""))
@@ -519,6 +638,8 @@ healthy =
   , on ["docker", "container", "inspect"] (answer 0 "2026-12-12T17:21:40.505771366Z false")
   , on ["docker", "network", "inspect"] (answer 0 "true true")
   , on ["docker", "ps", "-q"] (answer 0 "3f2a1b0c9d8e")
+  , on ["docker", "ps", "-aq"] (answer 0 "3f2a1b0c9d8e\n4a3b2c1d0e9f\n5b4c3d2e1f0a\n6c5d4e3f2a1b")
+  , on ["docker", "inspect", "--format"] (answer 0 (cantonWas "running false"))
   , on ["docker", "inspect", "-f"] (answer 0 "10.232.129.6")
   , on ["ip", "-4", "route", "get"] (answer 0 "1.1.1.1 via 192.0.2.1 dev eth0 src 192.0.2.10 uid 0\n    cache")
   , cpuUsed (pure 500)
@@ -527,6 +648,12 @@ healthy =
   , container "-fetch" (answer 0 "SHA=0123456789abcdef0123456789abcdef01234567\n")
   , container "-test" (answer 0 cargoPassed)
   ]
+
+-- | What @docker inspect@ prints of LocalNet's four services, each with its
+-- state and whether a process of it was killed at its memory limit:
+-- canton's as given, and the others running.
+cantonWas :: Text -> Text
+cantonWas state = T.unlines ["canton " <> state, "splice running false", "postgres running false", "nginx running false"]
 
 -- | What Squid writes to its cache log when it starts and checks the TLS
 -- names of its tunnels.
@@ -600,6 +727,36 @@ cargoFetchFailed =
     , "    Updating crates.io index"
     , "warning: spurious network error (3 tries remaining): [35] SSL connect error (TLS connect error)"
     , "error: failed to get `serde` as a dependency of package `widget v0.1.0 (/w/src)`"
+    ]
+
+-- | What phase 2 of a Rust run printed when a node refused the connection
+-- of each of its two tests, the first of which does not name the address.
+cargoNeededNode :: Text
+cargoNeededNode =
+  T.unlines
+    [ "running 2 tests"
+    , "test submits_a_command ... FAILED"
+    , "test opens_the_wallet ... FAILED"
+    , "failures:"
+    , "---- submits_a_command stdout ----"
+    , "called `Result::unwrap()` on an `Err` value: Os { code: 111, kind: ConnectionRefused, message: \"Connection refused\" }"
+    , "---- opens_the_wallet stdout ----"
+    , "the participant at 127.0.0.1:3975 did not answer: Connection refused (os error 111)"
+    , "failures:"
+    , "test result: FAILED. 0 passed; 2 failed; 0 ignored"
+    ]
+
+-- | What phase 2 of a Rust run printed when its test failed an assertion.
+cargoFailed :: Text
+cargoFailed =
+  T.unlines
+    [ "running 1 test"
+    , "test parses_amounts ... FAILED"
+    , "failures:"
+    , "---- parses_amounts stdout ----"
+    , "assertion failed: amount > 0"
+    , "failures:"
+    , "test result: FAILED. 0 passed; 1 failed; 0 ignored"
     ]
 
 -- | What phase 2 of a Rust run printed when its three tests passed.

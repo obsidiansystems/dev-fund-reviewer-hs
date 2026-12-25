@@ -2,6 +2,7 @@
 -- here and to the test suite of the cabal file.
 module Main (main) where
 
+import Dfreview.Agent.BudgetSpec qualified
 import Dfreview.Agent.LoopSpec qualified
 import Dfreview.Agent.ModelSpec qualified
 import Dfreview.Agent.PassesSpec qualified
@@ -82,6 +83,7 @@ import Dfreview.KindSpec qualified
 import Dfreview.MarkdownSpec qualified
 import Dfreview.Marks.IssueSpec qualified
 import Dfreview.MarksSpec qualified
+import Dfreview.MonthlyTotalsSpec qualified
 import Dfreview.PageSpec qualified
 import Dfreview.PeopleSpec qualified
 import Dfreview.Post.EscapeSpec qualified
@@ -94,6 +96,7 @@ import Dfreview.RegistrySpec qualified
 import Dfreview.Sandbox.DockerSpec qualified
 import Dfreview.Sandbox.ImagesSpec qualified
 import Dfreview.Sandbox.Localnet.AttachSpec qualified
+import Dfreview.Sandbox.Localnet.HealthSpec qualified
 import Dfreview.Sandbox.Localnet.ProvisionSpec qualified
 import Dfreview.Sandbox.Localnet.TreeSpec qualified
 import Dfreview.Sandbox.LocalnetSpec qualified
@@ -108,6 +111,7 @@ import Dfreview.Sandbox.OutputSpec qualified
 import Dfreview.Sandbox.PlanSpec qualified
 import Dfreview.Sandbox.Proxy.LogsSpec qualified
 import Dfreview.Sandbox.ProxySpec qualified
+import Dfreview.Sandbox.Session.RunSpec qualified
 import Dfreview.Sandbox.Session.UsageSpec qualified
 import Dfreview.Sandbox.SessionSpec qualified
 import Dfreview.Sandbox.SigningSpec qualified
@@ -130,6 +134,7 @@ import Dfreview.Trigger.PayloadSpec qualified
 import Dfreview.Trigger.RedecideSpec qualified
 import Dfreview.Trigger.StatusSpec qualified
 import Dfreview.TriggerSpec qualified
+import Dfreview.Types.ArtifactsSpec qualified
 import Dfreview.Types.EvidenceSpec qualified
 import Dfreview.Types.FindingsSpec qualified
 import Dfreview.Types.MilestoneSpec qualified
@@ -147,6 +152,7 @@ import Test.Hspec (hspec)
 
 main :: IO ()
 main = hspec $ do
+  Dfreview.Agent.BudgetSpec.spec
   Dfreview.Agent.LoopSpec.spec
   Dfreview.Agent.ModelSpec.spec
   Dfreview.Agent.PassesSpec.spec
@@ -227,6 +233,7 @@ main = hspec $ do
   Dfreview.MarkdownSpec.spec
   Dfreview.Marks.IssueSpec.spec
   Dfreview.MarksSpec.spec
+  Dfreview.MonthlyTotalsSpec.spec
   Dfreview.PageSpec.spec
   Dfreview.PeopleSpec.spec
   Dfreview.Post.EscapeSpec.spec
@@ -240,6 +247,7 @@ main = hspec $ do
   Dfreview.Sandbox.ImagesSpec.spec
   Dfreview.Sandbox.LocalnetSpec.spec
   Dfreview.Sandbox.Localnet.AttachSpec.spec
+  Dfreview.Sandbox.Localnet.HealthSpec.spec
   Dfreview.Sandbox.Localnet.ProvisionSpec.spec
   Dfreview.Sandbox.Localnet.TreeSpec.spec
   Dfreview.Sandbox.NamesSpec.spec
@@ -253,6 +261,7 @@ main = hspec $ do
   Dfreview.Sandbox.PlanSpec.spec
   Dfreview.Sandbox.Proxy.LogsSpec.spec
   Dfreview.Sandbox.ProxySpec.spec
+  Dfreview.Sandbox.Session.RunSpec.spec
   Dfreview.Sandbox.Session.UsageSpec.spec
   Dfreview.Sandbox.SessionSpec.spec
   Dfreview.Sandbox.SigningSpec.spec
@@ -275,6 +284,7 @@ main = hspec $ do
   Dfreview.Trigger.RedecideSpec.spec
   Dfreview.Trigger.StatusSpec.spec
   Dfreview.TriggerSpec.spec
+  Dfreview.Types.ArtifactsSpec.spec
   Dfreview.Types.EvidenceSpec.spec
   Dfreview.Types.FindingsSpec.spec
   Dfreview.Types.MilestoneSpec.spec

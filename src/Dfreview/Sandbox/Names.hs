@@ -11,6 +11,7 @@ module Dfreview.Sandbox.Names
   , proxyContainer
   , runContainer
   , localnetProject
+  , projectFilter
 
     -- * Labels
   , Labels (..)
@@ -87,6 +88,11 @@ runContainer tag runId phase = sessionNetwork tag <> "-" <> runId <> "-" <> phas
 -- the LocalNet's own network.
 localnetProject :: Text -> Text
 localnetProject tag = ownedPrefix <> "ln-" <> tag
+
+-- | The arguments with which @docker ps@ lists the containers of this
+-- compose project only.
+projectFilter :: Text -> [String]
+projectFilter project = ["--filter", "label=com.docker.compose.project=" <> T.unpack project]
 
 -- | Every container and network of the test environment has a name that
 -- starts with this. Cleanup removes nothing whose name does not.

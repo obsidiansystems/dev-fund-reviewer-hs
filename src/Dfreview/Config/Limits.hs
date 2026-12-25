@@ -1,6 +1,6 @@
 -- | The limits of one review, read from @config/limits.json@. They say how long
 -- a review may take, how much it reads, what the test environment gives a run,
--- and what the model passes may spend.
+-- and what the model passes may spend. 'MonthLimits' are those of a month.
 module Dfreview.Config.Limits
   ( ReviewLimits (..)
   , ReadLimits (..)
@@ -9,6 +9,7 @@ module Dfreview.Config.Limits
   , PassCaps (..)
   , ModelLimits (..)
   , Tolerance (..)
+  , MonthLimits (..)
   , Limits (..)
   , loadLimits
   ) where
@@ -103,6 +104,18 @@ data Tolerance = Tolerance
 
 instance FromJSON Tolerance where parseJSON = genericParseJSON (recordOptions "tolerance")
 
+-- | What the reviews of one UTC month may add up to before a re-scope with
+-- the committee is due. No review stops at these limits.
+data MonthLimits = MonthLimits
+  { monthReviews :: Int
+  , monthBuilds :: Int
+  -- ^ Runs in the test environment.
+  , monthModelUsd :: Double
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance FromJSON MonthLimits where parseJSON = genericParseJSON (recordOptions "month")
+
 -- | @config/limits.json@
 data Limits = Limits
   { limitsReview :: ReviewLimits
@@ -110,6 +123,7 @@ data Limits = Limits
   , limitsTestEnvironment :: TestLimits
   , limitsModel :: ModelLimits
   , limitsTolerance :: Tolerance
+  , limitsMonth :: MonthLimits
   }
   deriving stock (Eq, Show, Generic)
 

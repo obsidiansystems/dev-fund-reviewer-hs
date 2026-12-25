@@ -14,6 +14,8 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Config.Rules (check)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..), Signal (..))
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
+import Dfreview.Evidence.Signals.Conditions (namesPublishedVersion)
+import Dfreview.Evidence.Signals.Facts (criteriaMarkdown, withoutMarks)
 import Dfreview.Spec.Draft (draft, numbered)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone
@@ -32,6 +34,18 @@ import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Evidence.Signals" $ do
+  describe "criteriaMarkdown" $
+    it "gives the Markdown of each criterion, where code keeps its backticks and a link its address, and nothing for a criterion that an older build wrote without it" $ do
+      let written = ["The CLI prints `balance`.", "The SDK is at [acme/sdk](https://github.com/acme/sdk)."]
+          review = reviewOf written "" []
+          older = review{contextSpec = (contextSpec review){M.specCriteria = [criterion{M.criterionRaw = Nothing} | criterion <- M.specCriteria (contextSpec review)]}}
+      [criteriaMarkdown (factsOf given []) | given <- [review, older]] `shouldBe` [written, []]
+
+  describe "withoutMarks" $
+    it "takes off the marks of bold and of code alone, so that a number reads as one without them and a link keeps its address" $
+      map withoutMarks ["Rust **1.88**", "It settled `1.2 million` transactions.", "[1,200 users](https://acme.io/active_users)"]
+        `shouldBe` ["Rust 1.88", "It settled 1.2 million transactions.", "[1,200 users](https://acme.io/active_users)"]
+
   describe "the condition that a criterion names what a program prints" $ do
     it "holds when a criterion names an output field" $
       condition CondCriteriaNameOutputs (factsOf (reviewOf ["The CLI prints the `balance` and `owner` fields."] "" []) [])
@@ -188,9 +202,9 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "finds a pnpm command run across a workspace" $
       steps "Validation: `pnpm -r build` runs clean." `shouldBe` Yes "a build or test command (pnpm -r build)"
 
-    it "finds a task or a test that deno runs" $
-      map steps ["Run `deno task test:unit` before a release.", "Then deno test."]
-        `shouldBe` [Yes "a build or test command (deno task test:unit)", Yes "a build or test command (deno test)"]
+    it "finds a task, a test or a program that deno runs" $
+      map steps ["Run `deno task test:unit` before a release.", "Then deno test.", "Then deno run main.ts."]
+        `shouldBe` [Yes "a build or test command (deno task test:unit)", Yes "a build or test command (deno test)", Yes "a build or test command (deno run)"]
 
     it "finds the commands of other tools in a code span or a code block" $ do
       [steps ("Run `" <> command <> "`.") | command <- ["make test", "sbt test", "npx hardhat test", "forge test", "./scripts/test.sh", "bash scripts/run.sh", "docker compose -f docker/compose.yml up -d"]]
@@ -471,12 +485,30 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter saysReproducible ["Getting started guide for the API is published", "CN Quick Start", "Runs on the cn-quickstart", "reproducible defects"]
         `shouldBe` []
 
-  describe "the condition that the milestone publishes a package" $
+  describe "the condition that the milestone publishes a package" $ do
     it "holds for a package on a registry, and not where npm or Maven is the tool that builds or tests" $ do
       filter (not . publishesPackage) ["Publish the SDK to npm, tested on Node 22.14", "The package is on npm", "Publish the SDK to npm v1.0.0", "Published on Maven Central", "A Maven Central release of the bindings", "Publish the bindings to Maven", "Publish the Maven artifacts", "Helm charts in a helm registry", "Publish v1.0 of the SDK", "Publish it on npm" <> T.replicate 5_000 " " <> "today"]
         `shouldBe` []
       filter publishesPackage ["npm ci && npm test passes", "npm ci && npm run build && npm test passes on Node.js 22", "CI runs npm audit", "Works with npm 10", "Works with npm version 10", "Works with npm >= 10", "Works with npm ≥ 10", "The project builds with Maven"]
         `shouldBe` []
+
+    it "holds for a report that names a package version, or says a package was published or released, by each word for one, or anything on a registry" $ do
+      reportsPackage "Install `@acme-labs/core@1.2.3`." `shouldBe` True
+      filter (not . reportsPackage) [word <> " published" | word <- ["package", "packages", "component", "components", "binary", "binaries", "library", "libraries", "crate", "crates", "image", "images"]]
+        `shouldBe` []
+      filter (not . reportsPackage) ["The **DPM component** is published for all three platforms.", "The team released the CLI binaries.", "We released notarized binaries.", "The SDK is published to the **npm** registry.", "Released on PyPI under the MIT licence.", "The packages are published under the `@acme` scope.", "The library is released under the Apache 2.0 licence on npm."]
+        `shouldBe` []
+
+    it "does not hold for a report that says a package is not published, nor for steps in a README, an npm command or code opened under a licence" $ do
+      filter reportsPackage ["The package is **not** published yet.", "The package cannot be published yet.", "The package was never published.", "The package isn't published yet.", "The package isn\x2019t published yet.", "No package was published.", "It ships without a published package.", "It is neither built nor published as a package.", "The unpublished package is in the repository."]
+        `shouldBe` []
+      filter reportsPackage ["Published steps for every library in the README.", "- The docs are published\n- The library is released under the MIT licence\n- The tests run with npm", "Before a release run `npm test`.", "The library is **released** under the MIT licence. Its tests run with npm.", "The library is released under the MIT licence and is built with pnpm.", "All packages are published as open source.", "The library is released under MIT. Components are listed in the README."]
+        `shouldBe` []
+
+  describe "namesPublishedVersion" $
+    it "is true for the delivery's own version beside a word for publishing it, and not for a licence's, the platform's or a line of versions" $
+      map namesPublishedVersion ["Version 1.2.0 is published on npm.", "The SDK was released as v0.4.", "v1.0.0-rc.1 is published on npm.", "Released under Apache 2.0.", "Published with support for Canton 3.4.", "Released for the 3.4.x line."]
+        `shouldBe` [True, True, True, False, False, False]
 
   describe "the signals that ask for a link beside an audit, a performance run and a usage number" $
     it "count a link, in any letter case, in the paragraph of the first two and on the line of a usage number, and none further on" $ do
@@ -508,15 +540,41 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       answerTo SignalSampleOutput "The CLI prints the balance and owner of each holding."
         `shouldBe` No "No sample run, output or screenshot is given."
 
-  describe "the signal that the report shows the wallet flow working" $
-    it "takes a wallet the report names, and no flow that only works with any wallet" $ do
-      let onDevNet flow = answerTo SignalWalletShown (flow <> ": Connect and sign on DevNet.")
+  describe "the signal that the report shows the wallet flow working" $ do
+    let onDevNet flow = answerTo SignalWalletShown (flow <> ": Connect and sign on DevNet.")
+        namesNone flow = onDevNet flow == No "A wallet flow is described, but the report does not say which wallet it was tested with."
+
+    it "takes a wallet the report names, and no flow that only works or was only tested with any wallet" $ do
       filter (not . isYes . onDevNet) ["Tested with the Acme wallet", "The dApp works with the Acme wallet", "Tested with all three wallets: Acme, Beta and Gamma", "The dApp works with any CIP-0103 wallet (tested with the Acme wallet)"]
         `shouldBe` []
-      filter ((/= No "A wallet flow is described, but the report does not say which wallet it was tested with.") . onDevNet) ["The dApp works with " <> wallets | wallets <- ["any wallet", "**any** wallet", "every wallet", "each wallet", "all wallets", "any CIP-0103 wallet", "any CIP-0103 compatible wallet", "any wallet (TestNet)"]]
+      filter (not . namesNone) [flow <> wallets | flow <- ["The dApp works with ", "Tested with "], wallets <- ["any wallet", "**any** wallet", "every wallet", "each wallet", "all wallets", "any CIP-0103 wallet", "any CIP-0103 compatible wallet", "any wallet (TestNet)"]]
         `shouldBe` []
       answerTo SignalWalletShown "Tested with the Acme wallet."
         `shouldBe` No "The report says which wallet the flow was tested with, but the same paragraph does not say on which network or show connect, sign and the result."
+
+    it "takes the wallets listed after the word for one, and what a wallet or its flow was tested with" $ do
+      filter (not . isYes . onDevNet) ["The dApp writes through a CIP-0103 wallet (Loop, Console, WalletConnect)", "It connects a wallet (`acme-gateway`, `Loop`, `beta-gateway`, `Console`)", "Wallets: [Acme-Pay Mobile](https://acme.io) and **Éclair**", "- DevNet\n    - Wallets: Cipher & Loop", "The wallet, verified with Loop", "Wallets tested: Loop, Console", "**Wallets Demonstrated With**: Loop"]
+        `shouldBe` []
+      filter (not . isYes . onDevNet) ["The wallet " <> between <> " tested with Loop" | between <- ["flow is", "flows are", "integration was", "integrations were", "support has been", "connection was", "signatures have been"]]
+        `shouldBe` []
+
+    it "takes no network, CIP, tool, step of the flow, hook, list of examples or single name for a wallet, and nothing that other work was tested with" $ do
+      filter (not . namesNone) ["Any CIP-0103 wallet (e.g. Loop, Console)", "The wallet hook useWallet (React, Vue)", "Any wallet (CIP-0103, WalletConnect)", "Any wallet (CIP0103, WalletConnect)", "The wallet (Phase 2)", "The wallet: Connect, Send, Settle", "The wallet: Signing, Settling", "The wallet was tested with DevNet", "The wallet page was tested with Node 22", "The wallet flow was tested with Node 22", "The wallet flow was tested with Playwright", "It works with any wallet. Tested with Node 22", "It works with any wallet. Integration was tested with Node 22", "- Connect a wallet\n- Tested with Node 22"]
+        `shouldBe` []
+      filter (not . namesNone) ["Any wallet: " <> opening <> " Loop, Console" | opening <- ["For example", "such as", "Like", "Including"]]
+        `shouldBe` []
+
+    it "asks for the network, and for connect, sign or a recording, in the paragraph that names the wallet" $ do
+      let shown = answerTo SignalWalletShown
+          withAcme = map ("Tested with the Acme wallet" <>)
+      filter (not . isYes . shown) (withAcme [" on DevNet: connect.", " on DevNet: sign.", " on DevNet: https://www.loom.com/share/abc123"])
+        `shouldBe` []
+      filter ((/= No "The report says which wallet the flow was tested with, but the same paragraph does not say on which network or show connect, sign and the result.") . shown) ("It connects a wallet (Loop, Console)." : withAcme [": connect and sign.", " on DevNet by design.", ".\n\nConnect and sign on DevNet."])
+        `shouldBe` []
+
+    it "says that no wallet is named where the report has no word for one" $
+      answerTo SignalWalletShown "The SDK is published."
+        `shouldBe` No "The report does not say which wallet the flow was tested with, or show it."
 
   describe "the signal that the report gives a video or screenshots of the flows" $
     it "takes a video attached to a GitHub comment, and no sentence that only says what the app does" $ do
@@ -702,7 +760,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
   describe "the signal that the steps that need a node ran" $ do
     it "takes no CI run whose paragraph says nothing of the node" $
       nodeSteps "Bring up LocalNet, then run `cargo test --test live`.\n\nThe unit tests need no node: https://github.com/acme/streams/actions/runs/90612"
-        `shouldBe` No "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
+        `shouldBe` No "The report names the network and a command (cargo test), but no log, CI run or update IDs show that steps that need a node ran."
 
     it "takes a CI run that its own words, its heading or a later comment's own words tie to the node, and no other" $ do
       let run = "https://github.com/acme/kit/actions/runs/7"
@@ -712,7 +770,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       filter (isYes . nodeSteps) ["## LocalNet\n\nBring it up.\n\n## Unit tests\n\nAll green: " <> run, "- LocalNet: `make e2e`\n- Unit tests: " <> run, "> The live suite: " <> run, "All green: https://github.com/acme/localnet-kit/actions/runs/7", "All green: Https://github.com/acme/localnet-kit/actions/runs/7", "Bring up LocalNet.\n## Unit tests\nAll green: " <> run, "Bring up LocalNet:\n```\nmake up\n```\nUnit tests: " <> run]
         `shouldBe` []
       followed "The SDK is delivered." ("The live suite: " <> run) `shouldBe` Yes "a CI run for the steps that need a node"
-      filter (/= No "No log, CI run or update IDs show that steps that need a node ran.") [followed ("All green: " <> run) "It ran on LocalNet.", followed "## LocalNet" ("All green: " <> run)] `shouldBe` []
+      filter (/= noNodeCommand) [followed ("All green: " <> run) "It ran on LocalNet.", followed "## LocalNet" ("All green: " <> run)] `shouldBe` []
 
     it "takes a pasted run only where its block, its heading or the paragraph before it names the node" $ do
       filter ((/= Yes "a log for the steps that need a node") . nodeSteps) ["The live suite against LocalNet:\n\n```\ntest result: ok. 12 passed; 0 failed\n```", "The output:\n\n```\n$ kit --network localnet\n12 passed\n```", "## LocalNet\n\n```\n12 passed\n```", "The live suite against LocalNet:\n\n```\n$ kit start\n```\n\n```\n12 passed\n```", "## LocalNet\n\n```\nok  \tgithub.com/acme/sdk\t0.012s\n```"]
@@ -721,9 +779,17 @@ spec = describe "Dfreview.Evidence.Signals" $ do
         `shouldBe` []
 
     it "takes a count of passed tests for a log only in code" $ do
-      filter ((/= No "No log, CI run or update IDs show that steps that need a node ran.") . nodeSteps) ["On LocalNet, 42 passed.", "- Suites:\n    - On LocalNet, 42 passed."]
+      filter ((/= noNodeCommand) . nodeSteps) ["On LocalNet, 42 passed.", "- Suites:\n    - On LocalNet, 42 passed."]
         `shouldBe` []
       nodeSteps "On LocalNet, `42 passed`." `shouldBe` Yes "a log for the steps that need a node"
+
+    it "quotes the command of the steps that need a node rather than one of the tests that need none" $
+      nodeSteps "The unit tests need no node: `npm test`.\n\nBring up LocalNet, then run `cargo test --test live`."
+        `shouldBe` No "The report names the network and a command (cargo test), but no log, CI run or update IDs show that steps that need a node ran."
+
+    it "says that no build or test command is given where the report names a network and none, or only a command of the delivery's own tool" $
+      filter ((/= noNodeCommand) . nodeSteps) ["The release brings up a LocalNet.", "Run `dpm localnet token create` on the LocalNet."]
+        `shouldBe` []
 
     it "ties a table row to the node by its own words, not by another row's" $
       nodeSteps "| Part | Evidence |\n| --- | --- |\n| Validator count | `localnet.yaml` |\n| Smoke test | `cargo test --test smoke`, https://github.com/acme/kit/actions/runs/7 |"
@@ -733,12 +799,12 @@ spec = describe "Dfreview.Evidence.Signals" $ do
       nodeSteps "Featured Apps run the SDK on MainNet.\n\nTo upgrade the bindings, run `cargo test`, as in the README."
         `shouldBe` No "No log, CI run or update IDs show that steps that need a node ran."
       nodeSteps "Bring up LocalNet, then run `make e2e`, as in the README."
-        `shouldBe` No "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
+        `shouldBe` No "The report names the network and a command (make e2e), but no log, CI run or update IDs show that steps that need a node ran."
       nodeSteps "The live suite: `cargo test --test live`."
         `shouldBe` No "No network, steps, log or update IDs are given for the steps that need a node."
       filter ((/= CannotTell) . nodeSteps) ["LocalNet is set up as in the README.", "The README runs `cargo test`."] `shouldBe` []
       signal SignalNodeSteps (factsOf (reviewOf [] "LocalNet is set up as in the README." []) []){factsReadmes = Map.singleton "acme/sdk" "Run `make e2e`."}
-        `shouldBe` No "No log, CI run or update IDs show that steps that need a node ran."
+        `shouldBe` noNodeCommand
 
     it "takes a deployment that a DevNet line links" $
       nodeSteps "Bring up LocalNet, then run `cargo test --test live`.\n\n[streams.acme.org](https://streams.acme.org) - Live on DevNet"
@@ -966,7 +1032,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "takes the tree of a tag, a file of a release, and a page on NuGet or Maven Central, which also says in any letter case that a package is published, but no branch's tree and no other page there" $ do
       let given = isYes . answerTo SignalPackagePublished
       ["https://github.com/acme/sdk/tree/v1.2", "https://github.com/acme/sdk/releases/download/v1.2.0/sdk.tgz", "https://www.nuget.org/packages/Acme.Sdk/1.0.0", "https://central.sonatype.com/artifact/com.acme/sdk/1.0.0", "https://repo1.maven.org/maven2/com/acme/sdk/1.0.0/", "https://repo.maven.apache.org/maven2/com/acme/sdk/1.0.0/"] `shouldSatisfy` all given
-      condition CondPublishesPackage (factsOf (reviewOf [] "The SDK is at https://www.NuGet.org/packages/Acme.Sdk." []) []) `shouldBe` True
+      reportsPackage "The SDK is at https://www.NuGet.org/packages/Acme.Sdk." `shouldBe` True
       filter given ["https://github.com/acme/sdk/tree/main", "https://www.nuget.org/profiles/acme"] `shouldBe` []
 
     it "counts the failure of a package the criteria do not name only when they name none, no other version passed and no release is linked" $ do
@@ -981,6 +1047,27 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     it "names the promised version that was not published, beside a claimed one that was" $
       signal SignalPackagePublished (factsOf (reviewOf ["Publish @acme/sdk 1.0 on npm."] "" []) [versionOf "@acme/sdk" Pass "@acme/sdk 0.9.0 was published 2026-07-20, by the day of the delivery report.", versionOf "@acme/sdk" Fail "The milestone promises npm @acme/sdk 1.0, but no such version has been published."])
         `shouldBe` No "The milestone promises npm @acme/sdk 1.0, but no such version has been published."
+
+    it "says which of a registry URL and a version the report leaves out, and cannot tell when it gives both" $ do
+      let published = answerTo SignalPackagePublished
+      published "The DPM component is published for all three platforms."
+        `shouldBe` No "No registry URL or package version is given."
+      filter ((/= No "A package version is given, but no registry URL.") . published) ["The CLI is published to npm (0.14.0).", "The CLI is released at v1.2.", "The DPM component 0.4.1 is published for all three platforms.", "Run `npm install @acme/cli@12.0.3`.", "Run `go install github.com/acme/cli@v1.2.3`.", "Run `pip install acme==1.2.0`."]
+        `shouldBe` []
+      filter ((/= No "A registry URL is given, but no package version.") . published) ["Run `dpm add component oci://registry.acme.io/cli:latest`.", "Run `docker pull ghcr.io/acme/cli`.", "The image is docker.io/acme/cli.", "Image: https://Hub.Docker.com/r/acme/cli"]
+        `shouldBe` []
+      filter ((/= CannotTell) . published) ["Run `dpm add component oci://ghcr.io/acme/cli:12.0.3`.", "Run `docker pull ghcr.io/acme/cli:v1.2`.", "The image ghcr.io/acme/cli is released at v1.2.0.", "Run `helm install cli oci://ghcr.io/acme/cli --version 1.2.0`.", "Run `helm install cli oci://ghcr.io/acme/cli --version=1.2.0`."]
+        `shouldBe` []
+
+    it "takes a page of the package or of its release for both, and cannot tell where a check could not read the registry" $ do
+      filter ((/= Yes "a registry page or release") . answerTo SignalPackagePublished) ["The SDK: https://www.npmjs.com/package/@acme/sdk", "Release: https://github.com/acme/sdk/releases/tag/v2.0.0"]
+        `shouldBe` []
+      signal SignalPackagePublished (factsOf (reviewOf [] "Run `npm install @acme/sdk@1.0.0`." []) [versionOf "@acme/sdk" Unverified "The npm registry could not be read for @acme/sdk."])
+        `shouldBe` CannotTell
+
+    it "takes neither a version of the platform nor a number of two parts beside a release word for the package's version" $
+      filter ((/= No "No registry URL or package version is given.") . answerTo SignalPackagePublished) ["The CLI is published to npm, pinned per release (Splice 0.6.6 in this build).", "The library is released with 98.75 percent coverage."]
+        `shouldBe` []
 
   describe "the signals that the files the report names are delivered and the versions it names are published" $
     it "give the failed check as the reason, not a passing one before it" $
@@ -1005,6 +1092,8 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     namesOutputs criterion = holds CondCriteriaNameOutputs [criterion]
     saysReproducible criterion = holds CondCriteriaSayReproducible [criterion]
     publishesPackage criterion = holds CondPublishesPackage [criterion]
+    -- whether a report that says only this publishes a package
+    reportsPackage body = condition CondPublishesPackage (factsOf (reviewOf [] body []) [])
     promisesVersion criterion = holds CondCriteriaPromiseVersion [criterion]
     saysLive criterion = holds CondCriteriaSayLive [criterion]
     namesNetwork criterion = holds CondCriteriaNameNetwork [criterion]
@@ -1019,6 +1108,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     versionsWithReadme text body = signal SignalVersionsStated (factsOf (reviewOf [] body []) []){factsReadmes = Map.fromList [("acme/sdk", text)]}
     deploymentUrl criterion body = signal SignalDeploymentUrl (factsOf (reviewOf [criterion] body []) [])
     nodeSteps = answerTo SignalNodeSteps
+    noNodeCommand = No "The report gives no build or test command, log, CI run or update IDs for the steps that need a node."
     usage = answerTo SignalUsageSources
     docsEntry criteria body = signal SignalDocsEntry (factsOf (reviewOf criteria body [guessed]) [])
     docsMatch readmes checks = signal SignalDocsMatch (factsOf (reviewOf [] "" []) checks){factsReadmes = Map.fromList readmes}

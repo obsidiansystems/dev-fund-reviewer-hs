@@ -25,7 +25,7 @@ import Dfreview.Sandbox.Docker (Commands (..), runDockerCapped)
 import Dfreview.Sandbox.Images (Pinned (..), findImages, loadImages)
 import Dfreview.Sandbox.Localnet (loadVersions)
 import Dfreview.Sandbox.Names (sandboxRoot, sessionDirName, sessionTag)
-import Dfreview.Sandbox.Plan (planAll)
+import Dfreview.Sandbox.Plan (planAll, rerunPlaces)
 import Dfreview.Sandbox.Project (ProjectFiles, filesFound, wantedFiles)
 import Dfreview.Sandbox.Proxy (loadHostGroups)
 import Dfreview.Sandbox.Session (SessionConfig (..), runSession)
@@ -113,6 +113,7 @@ sandboxJob env secretKey = do
               , sessionImages = loaded
               , sessionHostGroups = groups
               , sessionRepository = rootDir
+              , sessionReruns = rerunPlaces limits planned
               }
       sessionRecords <- runSession Commands{commandsDocker = runDockerCapped, commandsOutput = output} config planned
       pure (sessionRecords <> failedTargets)

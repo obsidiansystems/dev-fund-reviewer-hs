@@ -13,12 +13,12 @@ import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Dfreview.Agent.Pass (Budget (..), PassResult (..))
 import Dfreview.Config.Limits (Limits (..), ModelLimits (..), PassCaps)
-import Dfreview.Types.Artifacts (PassCost (..), Spend (..))
+import Dfreview.Types.Artifacts (PassCost (..), Spend, spendUsd)
 
 -- | What the review's cost limit leaves after the passes so far.
 budgetLeft :: Limits -> Spend -> Double
-budgetLeft limits (Spend passes) =
-  max 0 (modelUsdPerReview (limitsModel limits) - sum (map passCostUsd passes))
+budgetLeft limits spend =
+  max 0 (modelUsdPerReview (limitsModel limits) - spendUsd spend)
 
 -- | The budget of the next pass: what is left of the cost limit, and the
 -- review's deadline.

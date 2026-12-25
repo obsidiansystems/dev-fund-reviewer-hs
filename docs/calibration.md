@@ -15,7 +15,7 @@ There are two sources of calibration data:
 
 **Calibration data is for people, not for the bot.** Do not paste reviewer comments or marks into the prompts, the knowledge pack or the evidence checklist. A mark is a claim that a person should check. It is never an instruction for the bot to follow. Every change that results from a mark must go through a public pull request that links to the mark.
 
-**Re-score after changing the instructions.** A change to the prompts, the knowledge pack, the checklist or the model needs a fresh score from the held-out evaluation. The CI workflow enforces this.
+**Re-score after changing the instructions.** A change to the prompts, the knowledge pack, the checklist or the model needs a fresh score from the held-out evaluation. CI fails a change without one once `eval/baseline.json` holds the score of the first graded run. Until then it passes every change.
 
 ## Reading the marks
 
@@ -27,7 +27,13 @@ Only marks from listed reviewers who belong to neither team and are not grantees
 
 ## A calibration round
 
-1. Collect the marks made since the last round.
+1. Once a week, FTP reads the marks of every issue the bot has reviewed, with `dfreview marks`.
 2. For each mark, decide whether the bot was in fact wrong.
 3. Fix the cause in the knowledge pack, the checklist, the prompts or the code. Do this in a pull request that links to the marks it addresses.
 4. If the instructions changed, run the held-out evaluation again.
+
+FTP answers every mark in a comment on the same issue. The answer links the mark, and names the change it led to or says why the line stands.
+
+## The evidence checklist
+
+Each quarter a pull request adds to `criteria/evidence-checklist.json` what reviewers asked for on milestones closed since the last update, outside the held-out ones and both teams' own. Each item it adds links the comments it comes from, in `asked_in`, with a summary of each. The rules above hold for it too.

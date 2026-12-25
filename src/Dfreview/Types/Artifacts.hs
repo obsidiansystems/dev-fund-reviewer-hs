@@ -7,6 +7,7 @@ module Dfreview.Types.Artifacts
   , Spend (..)
   , noSpend
   , addPass
+  , spendUsd
 
     -- * One file per job
   , StaticAnalysisArtifact (..)
@@ -60,6 +61,10 @@ noSpend = Spend []
 -- | Add one pass's cost to the spend.
 addPass :: PassCost -> Spend -> Spend
 addPass pass (Spend passes) = Spend (passes <> [pass])
+
+-- | What the passes cost together, in US dollars.
+spendUsd :: Spend -> Double
+spendUsd = sum . map passCostUsd . spendPasses
 
 -- | @checks.json@: everything decided without a model.
 data StaticAnalysisArtifact = StaticAnalysisArtifact

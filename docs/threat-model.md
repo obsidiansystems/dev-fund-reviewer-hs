@@ -107,7 +107,7 @@ From the outside in:
 **T4. Someone forges or edits the bot's state.**
 - Mitigation: the state is read only from the oldest comment by the App's login that starts with the marker, and only when its line parses and names the issue. When the state cannot be used, the start rebuilds the issue's run count from the run history; when that cannot be read either, no review starts.
 - Where: `State.findBotComment`, `State.readState`; `Trigger.History.rebuiltState`, `Job.Start.withinDailyLimits`.
-- Left: people with write access can edit the bot comment and keep the line valid, or delete the comment, for example to reset the run count. They can already start uncharged manual runs. A rebuilt state holds only the runs: a listed reviewer has to link accounts again, the daily pass can review an unchanged report once more, and the bot can tag the same people again.
+- Left: people with write access can edit the bot comment and keep the line valid, or delete the comment, for example to reset the run count. They can already start uncharged manual runs. A rebuilt state holds only the runs: a listed reviewer or the milestone's champion has to link accounts again, the daily pass can review an unchanged report once more, and the bot can tag the same people again.
 
 **T5. Text from an event reaches a shell.**
 - Mitigation: event text reaches scripts only through environment variables, never through a `${{ }}` expression in a `run:` script. The review workflow checks every input's shape before using it (issue and comment ids are numbers, the cutoff is an ISO time, the starter is a GitHub login), and takes the trigger and starter from the inputs only when `github-actions[bot]` dispatched the run.
@@ -244,7 +244,7 @@ From the outside in:
 
 ## Fails closed
 
-- The board writes nothing when a name does not resolve, a read fails or is incomplete, or the issue has more than one item on the board.
+- The board writes nothing when a name does not resolve, a read fails or is incomplete, or the issue has no item on the board or more than one. The `publish` job then fails, with the review posted.
 - A model without a price is never called.
 - A session does not open when the runtime is not gVisor's.
 - A session runs nothing unless Squid's cache log shows that it started with the check of TLS names.
@@ -307,3 +307,15 @@ The test host:
 | Run and proxy images | image ids and identities in `sandbox/images.json` | built with Nix by `dfreview-host setup images` |
 | LocalNet | `sandbox/localnet/` | pinned Splice versions with their bundles and image digests |
 | The host, the App, the environments | settings outside the repositories | not set up |
+
+## Result of the review
+
+**The Security SIG has not reviewed the workflow yet.** When it has, a pull request fills in this table.
+
+| What | Result |
+|---|---|
+| The commit of this repository that was reviewed | none yet |
+| Who reviewed it for the SIG | nobody yet |
+| Where the SIG published its result | nowhere yet |
+| What the SIG asked for | nothing yet |
+| What was changed for it, and in which commit | nothing yet |

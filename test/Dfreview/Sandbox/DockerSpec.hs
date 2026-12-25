@@ -6,7 +6,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BC
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time (addUTCTime)
+import Data.Time (addUTCTime, getCurrentTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Config.Limits (ContainerLimits (..))
 import Dfreview.Environment (withVariable)
@@ -50,6 +50,13 @@ spec = describe "Dfreview.Sandbox.Docker" $ do
     stepSeconds end (addUTCTime (-90.5) end) 900 `shouldBe` Just 91
     stepSeconds end end 900 `shouldBe` Nothing
     stepSeconds end (addUTCTime 1 end) 900 `shouldBe` Nothing
+
+  describe "inTime" $
+    it "runs a step with the seconds it may take, and gives the reason instead of running it once the session has ended" $ do
+      now <- getCurrentTime
+      let given end = inTime end 900 "the review's run window ended" (pure . Right)
+      given (addUTCTime 3600 now) `shouldReturn` Right 900
+      given now `shouldReturn` Left "the review's run window ended"
 
   it "kills a command that does not end when it is asked to" $ do
     let deaf = (proc "sh" ["-c", "trap '' TERM; echo ready; while :; do sleep 1; done"]){std_out = CreatePipe}

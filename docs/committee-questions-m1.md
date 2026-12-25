@@ -14,7 +14,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 5. **Human moves.** Default (`Board.decideStatus`): when a person moved the item after the bot's last write, the bot leaves it alone until the report changes again. If a person set Ready for evidence and the team then fixed the report, the bot may move the item to Ready for Milestone Review. Agreed?
 6. **Failed gates.** Default: a gate reports and never stops a review or holds the board. Should a failed gate hold the item at Ready for evidence instead?
 7. **Not met.** Default: a "Not met" verdict never changes the board. People decide. Agreed?
-8. **Items missing from the board.** Default: the bot says so and does not add them. Agreed?
+8. **Items missing from the board.** Default (`Write.Main.writeBoard`): the bot posts its review and does not add the item. The run then shows as failed in the Actions tab and says why. The issue says nothing of it. Agreed?
 
 ## Evidence and stops
 
@@ -23,9 +23,9 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## People and tags
 
-11. **Listed reviewers.** The proposal names SIG members and Foundation and Digital Asset staff, listed in the Fund's `reviewers.yml`. Committee members who are not in a SIG are not on the list. Should they be added?
+11. **Listed reviewers.** The proposal names SIG members and Foundation and Digital Asset staff, listed in the Fund's `reviewers.yml`. Default (`fund/reviewers.example.yml`): the draft of that list also holds the committee's binding voters and alternates, in a SIG or not. Agreed, and is anyone missing?
 12. **Tagging list.** Default (`Post.Policy.chooseTags`): the bot tags the milestone's champion, plus people from `tagging.yml` for the criterion's area or topic, at most `max_tags` (three) in all, and only when a criterion needs their attention. Who should be on the list for each area?
-13. **Grantee.** Default (`Grantees`): the grantee set is the merged proposal PR's author and commit authors, the people `grantees.yml` lists for the grant, and any account that a listed reviewer links with `/verify @login` and whose report on the issue the review would then read. A listed reviewer from the grant's own organization counts as a grantee, not as a reviewer. Unlike in the prototype, a report author who committed to a linked repository is not a grantee unless a reviewer links them. Is anyone else a grantee for the purpose of the run limit?
+13. **Grantee.** Default (`Grantees`): the grantee set is the merged proposal PR's author and commit authors, the people `grantees.yml` lists for the grant, and any account that a listed reviewer or the milestone's champion links with `/verify @login` and whose report on the issue the review would then read. A listed reviewer from the grant's own organization counts as a grantee, not as a reviewer. Unlike in the prototype, a report author who committed to a linked repository is not a grantee unless a listed reviewer or the milestone's champion links them. Is anyone else a grantee for the purpose of the run limit?
 
 ## Verdicts and the report
 
@@ -54,7 +54,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## Monthly limits
 
-24. **Monthly limits.** Default (`docs/design.md`, section 7): a month above 35 reviews, 420 builds or USD 525 of model spend triggers a re-scope with the committee. Are these numbers right? This version tracks each review's spend (`Agent.Budget`) and each review's time, but keeps no monthly total. Should it, and should measurement runs and eval reruns count?
+24. **Monthly limits.** Default (`docs/design.md`, section 7): a month above 35 reviews, 420 builds or USD 525 of model spend triggers a re-scope with the committee. Are these numbers right? `dfreview costs` adds a month up from the manifests of its runs, with measurement runs on a line of their own, outside the totals. Should measurement runs and eval reruns count?
 
 ## Milestone issues opened by hand
 
@@ -67,3 +67,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 ## Staff notes
 
 27. **Foundation staff without reviewers.yml.** The vote gate reads only the vote app's comments and labels. It does not read notes that Foundation staff post after a vote opens, such as a payment note. Should it, once `reviewers.yml` lists Foundation staff?
+
+## Reports that a reviewer posts
+
+28. **A report that a listed reviewer posts.** The proposal says that a review starts when the grantee or a listed reviewer posts or edits a delivery report. Default (`Trigger.Decision.reportChange`): a listed reviewer's edit of the grantee's report starts one. A report that a listed reviewer posts starts none and is not read as the delivery, since its words do not tell it from a reviewer's remark on the evidence with two links. A reviewer from the grantee's own organization, or one that `grantees.yml` lists for the grant, counts as a grantee, so their report is read. Is that enough? If not, which first line should mark a report that a reviewer posts for the grantee?

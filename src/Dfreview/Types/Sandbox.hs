@@ -12,6 +12,7 @@ module Dfreview.Types.Sandbox
   , queuedIdOf
   , Plan (..)
   , PlannedRun (..)
+  , Rerun (..)
   , RunRecord (..)
   , runText
   , LogFile (..)
@@ -107,6 +108,18 @@ data Plan = Plan
 instance ToJSON Plan where toJSON = genericToJSON (recordOptions "plan")
 instance FromJSON Plan where parseJSON = genericParseJSON (recordOptions "plan")
 
+-- | Whether a run of the delivery runs once more on LocalNet, when its
+-- failed tests needed what one can give.
+data Rerun
+  = -- | It does, on a LocalNet of this Splice version.
+    RerunOn Text
+  | -- | It does not, for this reason.
+    NoRerun Text
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON Rerun
+instance FromJSON Rerun
+
 -- | One run as the host planned it: two shell commands for two containers.
 data PlannedRun = PlannedRun
   { plannedId :: Text
@@ -123,6 +136,8 @@ data PlannedRun = PlannedRun
   -- ^ The groups of approved hosts phase 1 may reach: @npm@, @rust@.
   , plannedLocalnet :: Maybe Text
   -- ^ The Splice version of the LocalNet that phase 2 runs on, if any.
+  , plannedRerun :: Maybe Rerun
+  -- ^ Only a run of the delivery has one.
   , plannedSkip :: Maybe Text
   -- ^ Why the run is not started at all, if it is not: for example a
   -- project that needs a toolchain the test environment does not have.

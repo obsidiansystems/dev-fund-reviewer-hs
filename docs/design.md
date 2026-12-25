@@ -27,13 +27,13 @@ A review is a sequence of jobs. All the jobs of one review share a folder, calle
 | sandbox | `sandbox.json` | The test host builds and tests the delivered code and returns a signed result. |
 | assess | `assess.json` | One model pass reads the results of the builds and tests. A second pass tries to disprove each verdict. |
 | verify | `final.json`, `final.md`, `verdicts.json`, and `full.md` when the comment is cut | Opens every cited location again, writes the comment, and applies the posting policy. No model is involved. |
-| write publish | (GitHub comments, board Status) | The writer posts the comment and sets the Status on the project board. If verify did not finish, or GitHub refuses the comment, it says on the issue that the run could not finish. |
+| write publish | (GitHub comments, board Status) | The writer posts the comment and sets the Status on the project board. If verify did not finish, or GitHub refuses the comment, it says on the issue that the run could not finish. If it cannot set the Status, the job fails after everything else is written. |
 | manifest | `manifest.json` | Records what happened in the run. |
 
 The bot is split into three programs because each one is trusted with something different:
 
 - **`dfreview`** runs every job above except the two that write to GitHub. It never holds a write credential.
-- **`dfreview-write`** is the writer. It is the only program that runs with the GitHub App's token. It calls no model. It posts the contents of `start.json` and `final.json` after checking them again. For a delivery report by an account not linked to the grant, it writes the status line itself, from the issue and the account that the events workflow takes from its event, and whether a listed reviewer's `/verify` would link the account.
+- **`dfreview-write`** is the writer. It is the only program that runs with the GitHub App's token. It calls no model. It posts the contents of `start.json` and `final.json` after checking them again. For a delivery report by an account not linked to the grant, it writes the status line itself, from the issue and the account that the events workflow takes from its event, and whether a `/verify` by a listed reviewer or the milestone's champion would link the account.
 - **`dfreview-host`** is the service that runs on the test host. It holds the key that signs test results and no GitHub credential. The same program sets up and checks the host it runs on; those commands run as root, as the service does.
 
 ### Terms
@@ -55,7 +55,7 @@ The bot is split into three programs because each one is trusted with something 
 | The division of a verdict into "parts", "gaps" and "overlaps", and the comparison against the code as it was when the grant was approved | The proposal asks for one verdict and a one-line reason for each criterion. |
 | The grammar that detected "decision words", the tables of look-alike characters, and the per-language comment lexers | A simpler check enforces the same rule: one plain sentence, with no links and no words that judge quality or recommend a decision. |
 | The rules MS-DEADLINE, REF-QUOTE and RULES-STALE, the coverage report, and the local Markdown report | These were heuristics used only in local runs, or are now covered by the model's `URL_TEXT` claims, which code re-opens. |
-| Treating a report's author as a grantee because they committed to a linked repository | A listed reviewer can link an author to the grant with `/verify @login`. |
+| Treating a report's author as a grantee because they committed to a linked repository | A listed reviewer or the milestone's champion can link an author to the grant with `/verify @login`. |
 | The test host re-planning the shell commands it was sent and comparing the two | The plan sent to the host no longer contains any commands (see section 5). |
 | The on-disk HTTP cache, the JSON Schemas generated from zod, the `check-step` command, and the pre-flight checks | These were either reimplementations of standard library features or developer tooling that is not part of a review. |
 | The BLS pairing check of the randomness beacon (600 lines) | The rewrite requires two relays to agree and checks that `randomness = sha256(signature)`. |
@@ -134,6 +134,7 @@ All modules are under `src/Dfreview/`.
 | `Post/` | Re-checks every cited source, writes the comment, and applies the posting policy. | `Job.Verify.verifyJob` |
 | `Write/`, `Board` (in `writer/`) | The writer, and the code that sets the Status on the project board. | `Write.Main` |
 | `Marks` | Counts the `/wrong` marks that reviewers leave on a report. | `Marks.summarize` |
+| `MonthlyTotals` | Adds up the reviews, builds and model spend of each month from the run manifests. | `MonthlyTotals.costLines` |
 | `Eval/` | The held-out evaluation. | `eval/METHOD.md` |
 
 ## 5. Design decisions that differ from the prototype
@@ -147,7 +148,7 @@ All modules are under `src/Dfreview/`.
 
 The verdict rules look only at standing and, for the outcome of a run, at whether the run could show anything of the delivery. A "Met" verdict needs at least one `Observed` claim and no `Failed` or `Unverifiable` claims. A "Can't verify" verdict needs an `Unverifiable` claim. "Partly met" and "Not met" cannot rest on something that the review itself was unable to run, or on `Unverifiable` claims alone.
 
-**A delivered commit must be shown to predate the report.** Commit dates are set by the committer and prove nothing. For each delivered commit, the bot looks for a time recorded by GitHub (a push, a check suite or a merge) that shows the commit existed when the report was posted. The result is stored in `Target.targetBeforeReport`. If no such time is found, claims about that commit are `Stated` rather than `Observed`, so they cannot support a "Met" verdict.
+**A delivered commit must be shown to predate the report.** Commit dates are set by the committer and prove nothing. For each delivered commit, the bot looks for a time recorded by GitHub (a push, a check suite or a merge) that shows the commit existed when the report was posted or last edited. The result is stored in `Target.targetBeforeReport`. If no such time is found, claims about that commit are `Stated` rather than `Observed`, so they cannot support a "Met" verdict.
 
 **The plan sent to the test host contains no commands.** The jobs on GitHub send the test host only the delivered commits and the runs the model asked for. Each requested run is a template name plus arguments (`QueuedRun`). The host builds every command itself (`Sandbox.Plan`). The prototype sent shell commands and had the host rebuild and compare them; that step is no longer needed.
 
@@ -178,8 +179,8 @@ The approved proposal leaves the agent framework, the tolerance and the monthly 
 
 **The tolerance is 5 percentage points of agreement.** The evaluation gate in CI fails a change to the bot's instructions or model when agreement per criterion is more than 5 points below the baseline, or when the bot catches at least 2 fewer sent-back milestones. The baseline is set from the first graded run of the evaluation. Until then the gate has nothing to compare a change with. The numbers are in `config/limits.json`, and section 8 of `eval/METHOD.md` describes the gate.
 
-**One review is limited to 120 minutes and USD 15 of model spend.** It may also make at most 12 runs on the test host, 8 that the bot plans and 4 that the model asks for. `config/limits.json` holds these and the other limits of a review. All its values are provisional until measured ones replace them.
+**One review is limited to 120 minutes and USD 15 of model spend.** It may also make at most 12 runs on the test host, 8 that the bot plans and 4 that the model asks for. `config/limits.json` holds these and the other limits of a review. They are provisional until measured ones replace them.
 
-**The provisional monthly limits are 35 reviews, 420 builds and USD 525 of model spend.** A month with more reviews (the proposal calls them runs), builds or model spend triggers a re-scope with the committee. The proposal names only runs and builds, and the limit on model spend is the prototype's addition. The numbers come from the prototype's design: 35 is the top of its estimate of 20 to 35 reviews a month, and the other two are 35 times the 12 runs and the USD 15 of one review, where each run counts as one build. They stay provisional until the committee answers question 24 of `docs/committee-questions-m1.md`, which also asks whether measurement runs and reruns of the evaluation count.
+**The provisional monthly limits are 35 reviews, 420 builds and USD 525 of model spend.** They stand under `month` in `config/limits.json`. A month with more reviews (the proposal calls them runs), builds or model spend triggers a re-scope with the committee. The proposal names only runs and builds, and the limit on model spend is the prototype's addition. The numbers come from the prototype's design: 35 is the top of its estimate of 20 to 35 reviews a month, and the other two are 35 times the 12 runs and the USD 15 of one review, where each run counts as one build. They stay provisional until the committee answers question 24 of `docs/committee-questions-m1.md`, which also asks whether measurement runs and reruns of the evaluation count.
 
-**A month is counted from the run manifests.** Each review leaves a `manifest.json` with its number of builds, its model spend and how it ended, and the review workflow keeps it for 90 days. Its number of builds also counts the runs that the test host recorded as not run. No report adds the manifests up yet (`TODO.md`), and the bot does not stop at the monthly limits.
+**A month is counted from the run manifests.** Each review leaves a `manifest.json` with its number of builds, its model spend and how it ended, and the review workflow keeps it for 90 days. Its number of builds also counts the runs that the test host recorded as not run. `dfreview costs` adds the manifests up by the UTC month in which each run started, and says when a total is above its limit (`docs/deploy.md`). Every run counts as a review, however it ended, except a measurement, which has a line of its own. The bot does not stop at the monthly limits.

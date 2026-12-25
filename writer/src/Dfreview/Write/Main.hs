@@ -22,7 +22,7 @@ import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Artifact (Digests, Name (..), digestsFromEnv, fileName, inGitHubActions, readArtifact, writeArtifact)
-import Dfreview.Board (BoardDecision (..), BoardView (..), decideStatus, describeReason)
+import Dfreview.Board (BoardDecision (..), BoardReason (..), BoardView (..), decideStatus, describeReason)
 import Dfreview.Board.GitHub (readBoard, setStatus)
 import Dfreview.Config (BoardConfig (..), findRoot, loadBoardConfig)
 import Dfreview.GitHub (Comment (..), GhError, GitHub (..), describeError)
@@ -151,7 +151,8 @@ writeStart gh dir = do
 -- | Write what @final.json@ holds, or @start.json@'s body for a failed run
 -- when GitHub refuses the review's comment (and the job then fails) or
 -- when verify did not finish. After an error of the cc comment the job goes
--- on to the reaction and the Status, and then fails. Always writes
+-- on to the reaction and the Status, and then fails. It also fails, after
+-- every other write, when it could not set the Status. Always writes
 -- @publish.json@.
 writePublish :: GitHub -> FilePath -> IO PublishRecord
 writePublish gh dir = do
@@ -256,8 +257,10 @@ publishRefused err writeFailure = do
   fail (T.unpack (T.intercalate "; " (("the review's comment was refused: " <> describeError err) : instead)))
 
 -- | The board write, with its own token. What it answered is recorded in words.
--- It comes last: without that token a run that asks for a Status stops here,
--- with its review on the issue.
+-- It comes last, so that a run that stops here has its review on the issue. A
+-- run that asks for a Status stops when that token is missing, the board cannot
+-- be read, the issue has no item on it or the write is not confirmed. A Status
+-- left as it is for another reason, such as a person's move, stops nothing.
 writeBoard :: GitHub -> BoardConfig -> FinalArtifact -> IO Text
 writeBoard gh config final = case finalBoard final of
   Nothing -> pure "The run leaves the Status as it is."
@@ -267,17 +270,14 @@ writeBoard gh config final = case finalBoard final of
       Nothing -> fail "the run asks for a Status, and DFREVIEW_BOARD_TOKEN was not given"
       Just value -> do
         let boardGh = gh{gitHubToken = Just (T.pack value)}
-        answer <- readBoard boardGh config (finalIssue final)
-        case answer of
-          Left why -> pure ("The board was not written: " <> why <> ".")
-          -- a person's move of the Status stands until the report changes after it
-          Right (ids, seen) -> case decideStatus config seen{viewReportChangedAt = finalReportChangedAt final} (Just wanted) of
-            Leave reason -> pure ("The Status was left as it is: " <> describeReason reason <> ".")
-            SetStatus target -> do
-              result <- setStatus boardGh config ids target
-              pure $ case result of
-                Right () -> "The Status was set to \"" <> target <> "\"."
-                Left why -> "The Status was not confirmed: " <> why <> "."
+        (ids, seen) <- readBoard boardGh config (finalIssue final) >>= checkOrFail "the board was not written"
+        -- a person's move of the Status stands until the report changes after it
+        case decideStatus config seen{viewReportChangedAt = finalReportChangedAt final} (Just wanted) of
+          Leave NotOnBoard -> fail (T.unpack ("the Status was not set: " <> describeReason NotOnBoard))
+          Leave reason -> pure ("The Status was left as it is: " <> describeReason reason <> ".")
+          SetStatus target -> do
+            setStatus boardGh config ids target >>= checkOrFail "the Status was not confirmed"
+            pure ("The Status was set to \"" <> target <> "\".")
 
 -- | Refuse unless the reaction's comment is the one that started the run.
 ensureReaction :: StartArtifact -> Reaction -> IO ()
@@ -332,7 +332,8 @@ writeCc gh bot issue cc = do
       | any (\c -> T.toLower (commentAuthor c) == T.toLower bot && commentBody c == cc) found -> pure (Right [])
       | otherwise -> fmap (: []) <$> tryComment gh issue CommentWrite{commentWriteId = Nothing, commentWriteBody = cc} "the cc comment"
 
-checkOrFail :: Text -> Either Text () -> IO ()
+-- | The value, or an error that gives this label and the reason.
+checkOrFail :: Text -> Either Text a -> IO a
 checkOrFail label result = either (fail . T.unpack . ((label <> ": ") <>)) pure result
 
 -- | A +1 on a comment whose first line is a @\/wrong@ mark, a confused

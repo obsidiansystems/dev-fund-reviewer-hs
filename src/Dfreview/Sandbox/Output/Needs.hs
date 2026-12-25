@@ -12,6 +12,7 @@ module Dfreview.Sandbox.Output.Needs
   ( Need (..)
   , testsNeed
   , logNeed
+  , localnetNeeds
   ) where
 
 import Control.Monad (guard)

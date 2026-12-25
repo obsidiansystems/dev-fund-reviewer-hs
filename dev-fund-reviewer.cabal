@@ -185,6 +185,7 @@ library
     Dfreview.Markdown.Node
     Dfreview.Marks
     Dfreview.Marks.Issue
+    Dfreview.MonthlyTotals
     Dfreview.Page
     Dfreview.People
     Dfreview.People.Lists
@@ -213,6 +214,7 @@ library
     Dfreview.Sandbox.Images
     Dfreview.Sandbox.Localnet
     Dfreview.Sandbox.Localnet.Attach
+    Dfreview.Sandbox.Localnet.Health
     Dfreview.Sandbox.Localnet.Provision
     Dfreview.Sandbox.Localnet.Tree
     Dfreview.Sandbox.Names
@@ -331,6 +333,7 @@ test-suite spec
   -- as the programs are: without it no time limit ends a wait for a process
   ghc-options:     -threaded
   other-modules:
+    Dfreview.Agent.BudgetSpec
     Dfreview.Agent.Canned
     Dfreview.Agent.LoopSpec
     Dfreview.Agent.ModelSpec
@@ -417,6 +420,7 @@ test-suite spec
     Dfreview.MarkdownSpec
     Dfreview.Marks.IssueSpec
     Dfreview.MarksSpec
+    Dfreview.MonthlyTotalsSpec
     Dfreview.PageSpec
     Dfreview.PeopleSpec
     Dfreview.Post.EscapeSpec
@@ -430,6 +434,7 @@ test-suite spec
     Dfreview.Sandbox.ImagesSpec
     Dfreview.Sandbox.LocalnetSpec
     Dfreview.Sandbox.Localnet.AttachSpec
+    Dfreview.Sandbox.Localnet.HealthSpec
     Dfreview.Sandbox.Localnet.ProvisionSpec
     Dfreview.Sandbox.Localnet.TreeSpec
     Dfreview.Sandbox.NamesSpec
@@ -443,6 +448,7 @@ test-suite spec
     Dfreview.Sandbox.PlanSpec
     Dfreview.Sandbox.Proxy.LogsSpec
     Dfreview.Sandbox.ProxySpec
+    Dfreview.Sandbox.Session.RunSpec
     Dfreview.Sandbox.Session.UsageSpec
     Dfreview.Sandbox.SessionSpec
     Dfreview.Sandbox.SigningSpec
@@ -467,6 +473,7 @@ test-suite spec
     Dfreview.Trigger.StatusSpec
     Dfreview.Trigger.TestWho
     Dfreview.TriggerSpec
+    Dfreview.Types.ArtifactsSpec
     Dfreview.Types.EvidenceSpec
     Dfreview.Types.FindingsSpec
     Dfreview.Types.MilestoneSpec

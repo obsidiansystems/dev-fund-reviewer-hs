@@ -5,16 +5,16 @@
 # and CODEOWNERS (@canton-foundation/admins) reviews every change. The bot reads
 # it from the default branch only.
 #
-# When an acceptance criterion likely needs someone's sign-off, the bot tags the
-# milestone's champion first, then the people listed for the proposal's SIG
-# area, then the people whose topic matches the criterion. It tags at most
-# max_tags people per run, and never more than 3. The posting job removes any
-# tag of a login that is neither the champion nor listed here.
+# When a criterion gets a heads-up, the bot tags the milestone's champion first,
+# then the people listed for the proposal's SIG area, then the people whose
+# topic matches the criterion. It tags at most max_tags people per run, never
+# more than 3, and never a grantee. The posting job refuses a comment that tags
+# anyone who is neither the champion nor listed here.
 #
 # Every entry below is a draft taken from public evidence on GitHub on
 # 2026-10-28: who was tagged on past milestones, or who reviewed them. Each entry
 # says why. Foundation staff and the people listed confirm each entry, then
-# delete "draft: true". Regular expressions use JavaScript syntax and match
+# delete "draft: true". Regular expressions use Perl syntax (PCRE2) and match
 # without case.
 
 version: 1
@@ -22,7 +22,7 @@ draft: true
 max_tags: 3
 
 # Keys are the SIG labels in SIG_LABELS of .github/workflows/sig-label-check.yml.
-# The bot takes the proposal's "Label:" line, else the proposal PR's SIG labels.
+# The bot goes by those that the proposal PR carries.
 areas:
   daml-tooling:
     - {login: hrischuk-da, why: "champion of Daml tooling proposals; tagged for DPM reviews"}
