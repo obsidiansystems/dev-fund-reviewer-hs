@@ -24,12 +24,13 @@ import Data.Text qualified as T
 import Dfreview.Checks.Delivered (CitedRef (..), linkCitations, taggedName, treeVersion)
 import Dfreview.Checks.Paths (testPath)
 import Dfreview.Checks.Url (sameRepo)
-import Dfreview.Checks.Versions (releaseLink)
+import Dfreview.Checks.Versions (releaseLink, semver)
 import Dfreview.Config (fundRepo)
 import Dfreview.Evidence.Kinds (sharedNetworks)
+import Dfreview.Evidence.Signals.Conditions (namesPublishedVersion)
 import Dfreview.Evidence.Signals.Facts
 import Dfreview.Markdown (Link (..), links)
-import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI, regexSource)
+import Dfreview.Regex (Regex, allMatches, firstMatch, literal, matches, regex, regexI, regexSource, replaceAll)
 import Dfreview.Spec.Draft (Draft (..), proseDrafts)
 import Dfreview.Spec.Page (Line (..), classify, lineAt, lineCount, pageOf)
 import Dfreview.Spec.Reference (numKey)
@@ -299,7 +300,9 @@ namedFiles facts
 -- published: an MS-VERSION failure says which were not, and one pass says
 -- what was. Only the failure of a package the criteria name counts. When
 -- they name none of the packages, any may be theirs, so a failure counts
--- where no other version passed and the report links no release.
+-- where no other version passed and the report links no release. With no
+-- check, registry page or release, the answer says which of a registry URL
+-- and a version the report leaves out. Code cannot tell when it gives both.
 packagePublished :: Facts -> Answer
 packagePublished facts
   | Just why <- failureAmong promised = No why
@@ -307,11 +310,21 @@ packagePublished facts
   | null promised, not (matches releasePattern text), Just why <- failureAmong checks = No why
   | matches registryPagePattern text = Yes "a registry page or release"
   | not (null checks) = CannotTell
-  | otherwise = No "No registry URL or package version is given."
+  | otherwise = case (not (null addresses), hasVersion) of
+      (False, False) -> No "No registry URL or package version is given."
+      (False, True) -> No "A package version is given, but no registry URL."
+      (True, False) -> No "A registry URL is given, but no package version."
+      (True, True) -> CannotTell
   where
     text = allText facts
     checks = checksOf facts "MS-VERSION"
     promised = [check | check <- checks, Just package <- [checkPackage check], namesWhole package (criteriaText facts)]
+    addresses = allMatches registryAddressPattern text
+    -- 'namesPublishedVersion' reads a version before the word only with its v
+    hasVersion =
+      namesPublishedVersion (replaceAll semver "v$1" (replaceAll shortNumberPattern "a number" text))
+        || matches installedVersionPattern text
+        || any (matches versionTagPattern) addresses
 
 -- | A package page on a registry, or a release.
 registryPagePattern :: Regex
@@ -320,6 +333,25 @@ registryPagePattern = regexI (registryPages <> "|" <> regexSource releasePattern
 -- | A release on GitHub, by its page, one of its files or the tree of its tag.
 releasePattern :: Regex
 releasePattern = regexI (regexSource releaseLink <> "|github\\.com/[\\w.-]+/[\\w.-]+/tree/" <> treeVersion)
+
+-- | An address on an OCI or a container registry, as a dpm component is
+-- installed from.
+registryAddressPattern :: Regex
+registryAddressPattern = regexI "(?:oci:/|(?:ghcr|docker)\\.io|hub\\.docker\\.com)/\\S*"
+
+-- | A version as the tag of such an address, @:1.2.0@ and not @:latest@.
+versionTagPattern :: Regex
+versionTagPattern = regex ":v?\\d+\\.\\d+"
+
+-- | The version in an install line, as in "npm install acme\@1.2.3", "pip
+-- install acme==1.2.0" or "helm install acme --version 1.2.0".
+installedVersionPattern :: Regex
+installedVersionPattern = regex "(?:\\w@|==|--version[ =])v?\\d+\\.\\d+"
+
+-- | A number of two parts with no v before it, as in "98.75 percent". EC-04
+-- asks for the exact version, which has three.
+shortNumberPattern :: Regex
+shortNumberPattern = regex "(?<![\\w.])\\d+\\.\\d+\\b(?!\\.\\d)"
 
 -- | A code fence or a screenshot or video link, which shows a run or its
 -- output.

@@ -1,9 +1,14 @@
 -- | The conditions of the evidence checklist: whether an item applies to
 -- this milestone at all. Most read the words of the criteria, as does
 -- whether they count apps or validators, which the adopters signal asks.
+-- The signal of a published package finds a version in the report as the
+-- promise of one is found in a criterion ('namesPublishedVersion'), and
+-- that of the wallet flow takes no tool for a wallet ('toolNames').
 module Dfreview.Evidence.Signals.Conditions
   ( condition
   , criteriaCountApps
+  , namesPublishedVersion
+  , toolNames
   ) where
 
 import Data.Map.Strict qualified as Map
@@ -13,9 +18,9 @@ import Data.Text qualified as T
 import Dfreview.Checks.Usage (splitSentences)
 import Dfreview.Evidence.Artifacts (Artifact (..), ArtifactKind (..), artifactsIn)
 import Dfreview.Evidence.Checklist.Words (Condition (..), Kind (..))
-import Dfreview.Evidence.Kinds (beforeNoun, docsWords, ledgerStep, namesPackage, negationWords, numeral, ownProduction, ownValidators, sharedNetworks, usedByCount, userNouns, verbsOfUse, withoutAdoption)
+import Dfreview.Evidence.Kinds (beforeNoun, docsWords, ledgerStep, namesPackage, negationWords, numeral, ownProduction, ownValidators, saidIn, sharedNetworks, usedByCount, userNouns, verbsOfUse, withoutAdoption)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Evidence.Signals.Live (article, registries, saysLive, takenFrom)
+import Dfreview.Evidence.Signals.Live (article, openCode, registries, saysLive, takenFrom)
 import Dfreview.Regex (Regex, allCaptures, matches, regexI, regexSource, replaceAll)
 import Dfreview.Spec.Reference (milestoneWord, numKey, numberPattern, shortWord)
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
@@ -86,13 +91,16 @@ onlyEvidence facts = any deadPathsOnly (criteriaIn [NoEvidence] facts)
       any isPath (artifactsIn text) && all isPath (artifactsIn text)
     isPath artifact = artifactKind artifact == KindPath
 
--- | The report says a package is published, a criterion promises one, or
--- the checks looked one up.
+-- | The report says a package is published, by its version or in words, a
+-- criterion promises one, or the checks looked one up.
 publishesPackage :: Facts -> Bool
 publishesPackage facts =
   anyCriterion (matches publishPattern) facts
-    || matches packageClaimPattern (allText facts)
+    || matches packageClaimPattern text
+    || saidIn publishedPattern (withoutMarks text)
     || not (null (checksOf facts "MS-VERSION"))
+  where
+    text = allText facts
 
 -- | The words that say a package is published on a registry. npm and
 -- Maven as the tool that builds it say nothing of that, but Maven does as
@@ -101,9 +109,14 @@ publishPattern :: Regex
 publishPattern =
   anyOf
     [ "\\b(?!" <> buildTool <> ")(?:" <> registries <> ")\\b"
-    , "\\b(?:to |" <> takenFrom <> ")" <> article <> "maven\\b"
+    , "\\b" <> beforeRegistry <> "maven\\b"
     , "\\bpublish\\w*\\s+(?:v\\d+|version\\s+\\d+)\\.\\d+"
     ]
+
+-- | The words before the registry that a package goes to or is taken from,
+-- as in "to npm" and "on the public npm registry".
+beforeRegistry :: Text
+beforeRegistry = "(?:to |" <> takenFrom <> ")" <> article
 
 -- | npm and Maven as the tool that builds, not the registry: npm with one
 -- of its commands or its own major version ("npm ci", "npm 10"), not with
@@ -114,6 +127,24 @@ buildTool =
   "npm\\s+(?:ci|i|install|test|t|run|start|audit|exec|pack|scripts?|workspaces?|(?:version )?(?:[v>=≥]+ ?)?\\d+)\\b(?!\\.\\w)"
     <> "|maven\\b(?!\\s+(?:central|packages?|artifacts?)\\b)"
 
+-- | The words that say a package, a component, a binary, a library, a
+-- crate or an image was published or released, or anything on a registry:
+-- the two in one sentence with at most two words between, as "the DPM
+-- component is published", and no negation among them. Code released under
+-- a licence or as open source is none, unless its sentence goes on to a
+-- scope or a registry, as in "published under our scope on npm".
+publishedPattern :: Regex
+publishedPattern =
+  anyOf
+    [ release <> between <> beforeRegistry <> "(?:" <> registries <> ")"
+    , "(?:" <> release <> between <> package <> "|" <> package <> between <> release <> ")\\b(?!" <> opened <> ")"
+    ]
+  where
+    release = "\\b(?:publish|releas)\\w*"
+    package = "(?:packages?|components?|binar(?:y|ies)|librar(?:y|ies)|crates?|images?)"
+    between = "(?: (?!(?:" <> negationWords <> ")\\b)\\S*[^\\s.]){0,2} "
+    opened = "(?:" <> openCode <> ")(?!(?:[^.\\n]|\\.\\d)*\\b(?:scope|" <> registries <> ")\\b)"
+
 -- | The criteria promise a version: a package, or a version named beside
 -- the words for publishing or releasing it. A package that only the
 -- report names is no promise, nor is one whose registry page stands only
@@ -123,18 +154,25 @@ buildTool =
 criteriaPromiseVersion :: Facts -> Bool
 criteriaPromiseVersion facts = any namesPackage (criteriaMarkdown facts) || anyCriterion versioned facts
   where
-    versioned criterion =
-      matches packageClaimPattern criterion
-        || matches promiseVersionPattern (replaceAll platformPattern "the platform" (replaceAll licencePattern "the licence" criterion))
+    versioned criterion = matches packageClaimPattern criterion || namesPublishedVersion criterion
+
+-- | Whether the text names the delivery's version beside the words for
+-- publishing or releasing it, a licence's and the platform's left out.
+namesPublishedVersion :: Text -> Bool
+namesPublishedVersion =
+  matches promiseVersionPattern
+    . replaceAll platformPattern "the platform"
+    . replaceAll licencePattern "the licence"
 
 -- | A version named beside the words for publishing or releasing it,
--- after them or before, or before the registry it is taken from. A line
--- of versions ("3.4.x") promises no one version.
+-- after them or before, or before the registry it is taken from. That of a
+-- pre-release ("v1.0.0-rc.1") counts, and a line of versions ("3.4.x")
+-- promises no one version.
 promiseVersionPattern :: Regex
 promiseVersionPattern =
   regexI
     ( "\\b(?:publish\\w*|releas\\w*)\\b[^.\\n]{0,60}\\bv?\\d+\\.\\d+(?:\\.\\d+)?\\b(?!\\.x)"
-        <> "|\\b(?:v|version\\s+)\\d+\\.\\d+(?:\\.\\d+)?\\b[^.\\n]{0,40}\\b(?:publish\\w*|releas\\w*|"
+        <> "|\\b(?:v|version\\s+)\\d+\\.\\d+(?:\\.\\d+)?(?:-[\\w.]*\\w)?\\b[^.\\n]{0,40}\\b(?:publish\\w*|releas\\w*|"
         <> takenFrom
         <> article
         <> "(?:"
@@ -166,10 +204,10 @@ platformPattern =
         <> "[\\s>=≥-]*v?\\d+(?:\\.\\d+)*\\b"
     )
 
--- | The tools, languages and standards a delivery is built with or
--- follows. Their versions are not its own.
+-- | The tools, languages and standards a delivery is built or tested with
+-- or follows. Their versions are not its own.
 toolNames :: Text
-toolNames = "Node(?:\\.?js)?|Java|JDK|Kotlin|Scala|Go|Rust|Python|TypeScript|\\.NET|Docker|OpenAPI|JSON-RPC|OAuth|TLS"
+toolNames = "Node(?:\\.?js)?|Java|JDK|Kotlin|Scala|Go|Rust|Python|TypeScript|\\.NET|Docker|Playwright|OpenAPI|JSON-RPC|OAuth|TLS"
 
 -- | A sentence names an audit as the delivery, with no word that says the
 -- audit is only being prepared for or is no part of this milestone, and

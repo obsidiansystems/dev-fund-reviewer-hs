@@ -20,9 +20,9 @@ import Dfreview.Checks.Url (bareUrlPattern, isWeb, sameRepo)
 import Dfreview.Evidence.Artifacts (showsTestLog, updatePattern)
 import Dfreview.Evidence.Checklist.Words (Condition (..))
 import Dfreview.Evidence.Kinds (docsWords, sharedNetworks)
-import Dfreview.Evidence.Signals.Conditions (condition)
+import Dfreview.Evidence.Signals.Conditions (condition, toolNames)
 import Dfreview.Evidence.Signals.Facts
-import Dfreview.Markdown (Heading (..), Link (..), Outline (..), codeSpans, links, outline, ownText, tableRowLines)
+import Dfreview.Markdown (Heading (..), Link (..), Outline (..), codeSpans, links, outline, ownText, plain, tableRowLines)
 import Dfreview.Regex (Regex, allMatches, matches, regex, regexI, replaceAll)
 import Dfreview.Text (lineRange, sentenceList)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
@@ -30,7 +30,8 @@ import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
 -- | The steps that need a node: update IDs, a CI run or log tied to the
 -- network words, or a deployment on a shared network. Without them, the
 -- answer says the report names the network and a command only where a
--- command stands in a part tied to the node.
+-- command stands in a part tied to the node, and quotes that command.
+-- Where the report names a network and no command at all, it says so.
 nodeSteps :: Facts -> Answer
 nodeSteps facts
   | matches updatePattern text = Yes "update IDs for the steps that need a node"
@@ -48,8 +49,10 @@ nodeSteps facts
     noProof
       | not namesNetwork =
           "No network, steps, log or update IDs are given for the steps that need a node."
-      | isJust (stepsIn tied) =
-          "The report names the network and a command, but no log, CI run or update IDs show that steps that need a node ran."
+      | Just command <- stepsIn tied =
+          "The report names the network and a command (" <> command <> "), but no log, CI run or update IDs show that steps that need a node ran."
+      | not namesBoth =
+          "The report gives no build or test command, log, CI run or update IDs for the steps that need a node."
       | otherwise =
           "No log, CI run or update IDs show that steps that need a node ran."
 
@@ -180,26 +183,69 @@ guidePattern =
 walletShown :: Facts -> Answer
 walletShown facts
   | Just one <- firstMaybe good = Yes one
-  | matches walletTestedPattern text = No "The report says which wallet the flow was tested with, but the same paragraph does not say on which network or show connect, sign and the result."
-  | matches walletWordPattern text = No "A wallet flow is described, but the report does not say which wallet it was tested with."
-  | otherwise = No "The report does not say which wallet the flow was tested with, or show it."
+  | not (null naming) =
+      No "The report says which wallet the flow was tested with, but the same paragraph does not say on which network or show connect, sign and the result."
+  | matches walletWordPattern text =
+      No "A wallet flow is described, but the report does not say which wallet it was tested with."
+  | otherwise =
+      No "The report does not say which wallet the flow was tested with, or show it."
   where
     text = allText facts
+    naming = filter namesWallet (T.splitOn "\n\n" text)
     good =
       [ paragraph
-      | paragraph <- T.splitOn "\n\n" text
-      , matches walletTestedPattern paragraph
+      | paragraph <- naming
       , matches networkWordPattern paragraph
-      , matches (regexI "\\bconnect\\w*|\\bsign\\w*") paragraph || matches videoPattern paragraph
+      , matches flowStepPattern paragraph || matches videoPattern paragraph
       ]
 
+-- | Whether a paragraph says which wallet the flow was tested with. A name
+-- after the word for a wallet may be in bold, in code marks or linked, so
+-- each line is read as a reader sees it, and alone, since one item of a
+-- list says nothing of the next.
+namesWallet :: Text -> Bool
+namesWallet paragraph =
+  matches walletTestedPattern paragraph || any (matches walletNamePattern . shown) (T.lines paragraph)
+  where
+    -- with its indent, a nested item would be code
+    shown = plain . T.stripStart
+
 -- | The report says a flow was tested with a wallet, or works with one.
--- A flow that works with any, every, each or all wallets names none.
+-- A flow that was tested or works with any, every, each or all wallets
+-- names none.
 walletTestedPattern :: Regex
 walletTestedPattern =
-  regexI ("\\b(?:tested|verified|demonstrated|works? with(?!" <> anyWallet <> "))\\b[^.\\n]{0,80}\\bwallets?\\b")
+  regexI ("\\b(?:" <> testedWords <> "|works? with)\\b(?!(?: with)?" <> anyWallet <> ")[^.\\n]{0,80}\\bwallets?\\b")
   where
     anyWallet = "[\\s*_]+(?:any|every|each|all)[\\s*_]+(?:[\\w-]+[\\s*_]+){0,2}wallets?\\b"
+
+-- | The words that say a flow was tested.
+testedWords :: Text
+testedWords = "tested|verified|demonstrated"
+
+-- | The name of a wallet after the word for one: in a list of two or more,
+-- as in "a CIP-0103 wallet (Acme, Beta)", or as what the wallet was tested
+-- with, as in "the wallet flow was tested with Acme". A name starts with a
+-- capital, though others in the list may not. A network, a tool, a CIP, a
+-- step of the flow and a word before examples are none.
+walletNamePattern :: Regex
+walletNamePattern =
+  regex ("(?i:\\bwallets?)(?:" <> listed <> "|" <> testedWith <> ")\\s+" <> name)
+  where
+    -- also after a label such as "Wallets tested:"
+    listed = "(?i:\\s+(?:" <> testedWords <> "))?\\s*[:(]\\s*(?:" <> small <> ",\\s+)*" <> name <> "(?:,\\s+" <> small <> ")*(?:,|\\s+(?:and|&))"
+    testedWith = "(?i:(?:[^\\w.]+(?:" <> flowWords <> "))*[^\\w.]+(?:" <> testedWords <> ")\\s+with:?)"
+    flowWords = flowSteps <> "|flows?|integrations?|support|is|are|was|were|has|have|been"
+    name = "(?!(?i:" <> nodeWords <> "|" <> toolNames <> "|CIP\\d*|" <> flowSteps <> "|like|including)\\b)\\p{Lu}[\\w-]*(?: \\p{Lu}[\\w-]*)*"
+    small = "\\p{Ll}[\\w-]*"
+
+-- | The steps of a wallet flow: connect and sign.
+flowStepPattern :: Regex
+flowStepPattern = regexI ("\\b(?:" <> flowSteps <> ")")
+
+-- | The words for the steps of a wallet flow.
+flowSteps :: Text
+flowSteps = "connect\\w*|sign\\w*"
 
 -- | A word for a wallet.
 walletWordPattern :: Regex
