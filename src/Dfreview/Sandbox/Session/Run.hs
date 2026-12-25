@@ -22,6 +22,7 @@ import Data.Time (UTCTime)
 import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Json (sha256Hex)
 import Dfreview.Process (cmd)
+import Dfreview.Sandbox.Disk (removeFolder)
 import Dfreview.Sandbox.Docker
 import Dfreview.Sandbox.Images (Images (..))
 import Dfreview.Sandbox.Localnet.Attach (Attached (..), localnetPrelude)
@@ -90,10 +91,14 @@ labelsOf config = Labels{labelsSession = tagOf config, labelsDeadline = sessionD
 -- that the session's end or limits left no room for, is not run. A run with
 -- no test command stops after phase 1. A run that asked for a LocalNet runs
 -- its phase 2 on the LocalNet given, and any other run with no network.
+--
+-- All runs share the session's disk, so a run's folder is removed when the
+-- run ends, also when it throws. Nothing needs it later: the logs are in
+-- 'sessionLogDir', and a rerun has a folder of its own ('rerunOf').
 oneRun :: Open -> Maybe Attached -> PlannedRun -> IO RunRecord
 oneRun open localnet run
   | Just why <- plannedSkip run = pure (notRun run why)
-  | otherwise = do
+  | otherwise = (`finally` removeFolder (folderOf open run)) $ do
       let network = networkPlanOf open localnet run
           hasTest = not (T.null (plannedTest run))
           reach = if T.null (networkTest network) then Offline else Localnet
@@ -126,6 +131,11 @@ oneRun open localnet run
                   }
   where
     config = openConfig open
+
+-- | A run's folder on the session's disk, which its two containers mount at
+-- @\/w@.
+folderOf :: Open -> PlannedRun -> FilePath
+folderOf open run = openWork open </> T.unpack (plannedId run)
 
 -- | The networks one run gets: the session's for its fetch, and the
 -- LocalNet run network for its test when the run asked for a LocalNet.
@@ -173,7 +183,7 @@ startPhase :: Open -> NetworkPlan -> PlannedRun -> Phase -> Int -> IO (Either Te
 startPhase open network run phase seconds = do
   let config = openConfig open
       commands = openCommands open
-      dir = openWork open </> T.unpack (plannedId run)
+      dir = folderOf open run
       logFile = sessionLogDir config </> T.unpack (plannedId run <> "-" <> phaseName phase <> ".log")
       container =
         Container

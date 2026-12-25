@@ -24,6 +24,7 @@ import Data.Time (UTCTime, addUTCTime, getCurrentTime)
 import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Environment (withVariable)
 import Dfreview.Process (Cmd (..))
+import Dfreview.Sandbox.Disk (mountPoint)
 import Dfreview.Sandbox.Docker (Commands (..))
 import Dfreview.Sandbox.Images (Images (..))
 import Dfreview.Sandbox.Localnet.Tree (imagesFile, pinsDir, sumsFile, treeDir, treeSums)
@@ -33,7 +34,7 @@ import Dfreview.Sandbox.Proxy (HostGroups (..))
 import Dfreview.Sandbox.Session (SessionConfig (..), runSession)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Sandbox (Network (..), PlannedRun (..), Rerun (..), RunRecord (..))
-import System.Directory (createDirectoryIfMissing)
+import System.Directory (createDirectoryIfMissing, doesPathExist)
 import System.Environment (getEnv)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -181,6 +182,19 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     ran <- calls
     started ran `shouldBe` ["a1-fetch", "a1-test"]
     leftOver ran `shouldBe` []
+
+  it "removes a run's folder when the run ends, before the next one starts, also when the run throws" $ \dir -> do
+    there <- newIORef []
+    let look reply = doesPathExist (sessionDisk dir </> "a1") >>= \is -> modifyIORef' there (is :) >> reply
+        runs = [planned "a1" Nothing, planned "a2" Nothing]
+    _ <- session dir [container "-a1-test" (look (answer 0 cargoPassed)), container "-a2-fetch" (look (answer 0 ""))] runs
+    session dir [container "-a1-test" (look (ioError (userError "the host's disk is full"))), on ["docker", "network", "rm"] (look (answer 0 ""))] runs `shouldThrow` anyIOException
+    reverse <$> readIORef there `shouldReturn` [True, False, True, False]
+
+  it "keeps the result of a run whose folder cannot be removed" $ \dir -> do
+    let locked = container "-a1-test" (setFileMode (sessionDisk dir) 0o555 >> answer 0 cargoPassed)
+    (records, _) <- session dir [locked] [planned "a1" Nothing]
+    map recordStatus records `shouldBe` [Pass]
 
   it "asks Docker nothing about a container whose command and build step ended with 0, or that reached its time limit" $ \dir -> do
     (_, calls) <- session dir [container "-a1-test" (answer 0 "[dfreview] build exited 0\n# pass 3\n# fail 0\n"), container "-a2-test" (answer 124 "")] [planned "a1" Nothing, planned "a2" Nothing]
@@ -452,6 +466,10 @@ sessionIn dir = do
       , sessionRepository = dir </> "repo"
       , sessionReruns = 2
       }
+
+-- | The disk of that session, where each run has a folder.
+sessionDisk :: FilePath -> FilePath
+sessionDisk dir = mountPoint (dir </> "session")
 
 -- | The id of a session of review 554. Its subnets are numbered 129, so
 -- the Postgres address in the probe's lines is this session's own.

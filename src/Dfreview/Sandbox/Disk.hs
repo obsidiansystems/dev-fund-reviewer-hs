@@ -16,6 +16,7 @@ module Dfreview.Sandbox.Disk
   , createDisk
   , destroyDisk
   , removeSessionDir
+  , removeFolder
   ) where
 
 import Control.Exception (IOException, bracket, finally, try)
@@ -135,14 +136,22 @@ destroyDisk sessionDir = do
     unmounted <- succeeds (cmd "umount" [mountPoint sessionDir])
     unless unmounted (void (run (cmd "umount" ["-l", mountPoint sessionDir])))
   quietly (removeFile (imageFile sessionDir))
-  quietly (removePathForcibly (mountPoint sessionDir))
+  removeFolder (mountPoint sessionDir)
 
 -- | Remove a session's disk and then its whole folder. Files that this
 -- user may not delete are left behind.
 removeSessionDir :: FilePath -> IO ()
 removeSessionDir sessionDir = do
   destroyDisk sessionDir
-  quietly (removePathForcibly sessionDir)
+  removeFolder sessionDir
+
+-- | Remove a folder and everything in it, without following a link. What
+-- this user may not delete is left behind, and standard error names the
+-- folder.
+removeFolder :: FilePath -> IO ()
+removeFolder folder = try (removePathForcibly folder) >>= either leftBehind pure
+  where
+    leftBehind (_ :: IOException) = hPutStrLn stderr ("dfreview: " <> folder <> " could not be removed whole")
 
 -- | Run an action and ignore a failure to touch the file system.
 quietly :: IO () -> IO ()
