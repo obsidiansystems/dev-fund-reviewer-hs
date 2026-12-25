@@ -139,7 +139,7 @@ refused = \case
   Right () -> False
 
 criteria :: [Criterion]
-criteria = [Criterion "D1" Deliverable "The widget works." 1]
+criteria = [Criterion{criterionId = "D1", criterionKind = Deliverable, criterionText = "The widget works.", criterionRaw = Nothing, criterionLine = 1}]
 
 verdict :: Verdict -> [VerifiedClaim] -> Either Text ()
 verdict kind cited = checkVerdict criteria runs claims (item kind (map claimId cited))
