@@ -5,6 +5,7 @@ module Dfreview.Post.RenderSpec (spec) where
 
 import Control.Monad (forM_)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (mapMaybe)
 import Data.Set (Set)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -324,6 +325,15 @@ spec = do
       let skipped = AssessArtifact{assessAssessment = Nothing, assessAiSkipped = Just "the model's API answered 401", assessSandboxRefused = Nothing, assessSpend = memptySpend}
           comment checked = renderComment (review Open []){reviewEvidence = Just checked{evidenceStop = False}, reviewAssess = Just skipped} (rechecked [])
           because why = T.isInfixOf ("The AI review did not run (" <> why <> "), so no criterion has a verdict.")
+          -- what follows these words on an issue in this state, with these champions and reports
+          afterwards state champions reports =
+            mapMaybe (T.stripPrefix "The AI review did not run (the model's API answered 401), so no criterion has a verdict.") $
+              notices
+                (review state [])
+                  { reviewStart = start{startChampions = champions}
+                  , reviewChecks = (checks state){checksContext = (checksContext (checks state)){contextDelivery = reports}}
+                  , reviewAssess = Just skipped
+                  }
 
       it "says why the AI review did not run, and calls no criterion Can't verify" $ do
         comment evidence `shouldSatisfy` because "the model's API answered 401"
@@ -331,7 +341,16 @@ spec = do
         comment evidence `shouldSatisfy` (not . T.isInfixOf "Can't verify")
 
       it "says that the daily pass does not repeat the review and that `/verify` does" $
-        comment evidence `shouldSatisfy` T.isInfixOf "), so no criterion has a verdict. The daily pass starts no new review while the report is unchanged; `/verify` does."
+        afterwards Open [] [report "Delivered."] `shouldBe` [" The daily pass starts no new review while the report is unchanged; `/verify` does."]
+
+      it "says that the daily pass skips a closed issue, and who can start a review there" $ do
+        afterwards Closed [] [report "Delivered."]
+          `shouldBe` [" The daily pass skips closed issues; a listed reviewer can start a review with `/verify`."]
+        afterwards Closed ["champ-one"] [report "Delivered."]
+          `shouldBe` [" The daily pass skips closed issues; a listed reviewer or the milestone's champion can start a review with `/verify`."]
+
+      it "says nothing of another review when no report was read" $
+        [afterwards state [] [] | state <- [Open, Closed]] `shouldBe` [[""], [""]]
 
       it "gives the evidence check's reason first, unless that check found no report" $ do
         let noKey = evidence{evidenceAiSkipped = Just "no model credentials"}
