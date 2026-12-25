@@ -151,6 +151,22 @@ spec = do
       visible kept `shouldBe` kept
       hidden "Ready \x2764\xFE0F\n" `shouldBe` []
 
+  describe "isHiddenChar" $
+    it "knows a character that shows nothing, and no letter, accent, blank or line end" $ do
+      filter (not . isHiddenChar) "\x07\x85\x200B\x202E\x2065\xFE0F" `shouldBe` ""
+      filter isHiddenChar "aé\x0301 \t\xA0\x2028\r\n" `shouldBe` ""
+
+  describe "shownFile" $
+    it "takes the HTML comments out of a Markdown file alone, and the characters that show nothing out of any file" $ do
+      let text = "The wid\x200Bget <!-- x --> works.\n"
+      shownFile "README.md" text `shouldBe` "The widget  works.\n"
+      shownFile "page.html" text `shouldBe` "The widget <!-- x --> works.\n"
+
+  describe "renderedPath" $
+    it "knows a file of Markdown or of another format that GitHub renders as a page, in any letter case, and no other file" $ do
+      filter (not . renderedPath) ["README.md", "README.RST", "docs/guide.adoc", "docs/guide.org", "docs/page.mdx"] `shouldBe` []
+      filter renderedPath ["src/main.rs", "docs/notes.txt", "public/page.html"] `shouldBe` []
+
   describe "markdownPath" $
     it "knows a file by each extension GitHub renders as Markdown, in any letter case, and no other file" $ do
       filter (not . markdownPath) ["README.md", "README.MD", "docs/guide.markdown", "docs/guide.mdown", "docs/guide.mdwn", "docs/guide.mkd", "docs/guide.mkdn", "docs/page.mdx", "src/app.litcoffee"] `shouldBe` []

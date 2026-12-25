@@ -4,7 +4,7 @@
 module Dfreview.WorkspaceSpec (spec) where
 
 import Data.Text qualified as T
-import Dfreview.Workspace (Hit (..), localWorkspace, workspaceFiles, workspaceRead, workspaceSearch)
+import Dfreview.Workspace (Hit (..), localWorkspace, skippedFolders, workspaceFiles, workspaceRead, workspaceSearch)
 import System.Directory (createDirectoryIfMissing, createFileLink)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -87,3 +87,8 @@ spec = describe "a workspace over a folder on disk" $ do
   it "stops at 200 hits of all files, and does not count one in an HTML comment of a Markdown file" $
     searching "hello" [("README.md", "<!-- hello -->\n\n" <> T.replicate 199 "hello\n"), ("main.rs", "hello\nhello\n")]
       `shouldReturn` [Hit "README.md" n "hello" | n <- [3 .. 201]] <> [Hit "main.rs" 1 "hello"]
+
+  describe "skippedFolders" $
+    it "names each folder of a path that a search skips, at any depth, and no file of such a name or folder of a longer one" $
+      map skippedFolders ["app/node_modules/pkg/dist/index.js", "vendor/lib.go", "scripts/build", "builds/notes.txt", "README.md"]
+        `shouldBe` [["node_modules", "dist"], ["vendor"], [], [], []]

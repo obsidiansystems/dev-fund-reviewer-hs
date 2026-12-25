@@ -1,10 +1,10 @@
 -- | What a consumer notices of 'Dfreview.Registry': the address part a
--- package name takes, the names a registry's rule refuses, and when a
--- registry's answer says each version was published.
+-- package name takes, the names a registry's rule refuses, when a
+-- registry's answer says each version was published, and their order.
 module Dfreview.RegistrySpec (spec) where
 
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Registry (Published (..), packagePath, parseHistory)
+import Dfreview.Registry (Published (..), newestFirst, packagePath, parseHistory)
 import Dfreview.Types.Claim (Ecosystem (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 
@@ -42,6 +42,11 @@ spec = do
       packagePath Npm "" `shouldBe` Nothing
       packagePath Crates "" `shouldBe` Nothing
       packagePath Pypi "" `shouldBe` Nothing
+
+  describe "newestFirst" $
+    it "puts the version that was published last first, whatever its number" $
+      newestFirst [Published "1.0.0" (onDay 1), Published "0.9.9" (onDay 6), Published "1.1.0" (onDay 3)]
+        `shouldBe` [Published "0.9.9" (onDay 6), Published "1.1.0" (onDay 3), Published "1.0.0" (onDay 1)]
 
   describe "parseHistory" $ do
     it "takes each version of npm's times as published then, and not the record's own created and modified" $
