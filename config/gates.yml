@@ -1,14 +1,13 @@
 # The committee gates of the Milestone Review Bot.
 #
-# The gate script runs these gates in this order, before any model call. A
-# gate never stops the review. Each result is pass, flag or unknown, and the
-# review shows it with the links the gate used. A gate the bot does not
-# know, settings it cannot read, or a read from GitHub that fails give
-# unknown.
+# The bot runs these gates in this order, before any model call. A gate never
+# stops the review. Each result is pass, flag or unknown, and the review shows
+# it with the gate's sources. A gate the bot does not know, settings
+# it cannot read, or a read from GitHub that fails give unknown.
 #
 # The committee changes this file by pull request. Names in quotes are exact
-# names read from GitHub on 2026-10-28. Regular expressions use JavaScript
-# syntax and match without case. The bot only reads: it never posts a GitVote
+# names read from GitHub on 2026-10-28. Regular expressions use Perl syntax
+# (PCRE2) and match without case. The bot only reads: it never posts a GitVote
 # command, never reacts to a vote and never changes a label.
 #
 # No issue or PR number of the Fund repository is written here, not even in
@@ -34,7 +33,7 @@ gates:
   #   champion is in the grantee set.
   #
   # Reading the board needs Projects read access. Without it the gate uses
-  # the comments only, and its sentence says so.
+  # the comments only, and a flag says so.
   - id: champion-endorsement
     title: "Champion's endorsement of this delivery"
     endorsed_status: "Ready for Vote"
@@ -43,12 +42,10 @@ gates:
   # Gate 2. Votes run on GitVote, in the milestone issue itself. The terms of
   # each vote are read from its own "## Vote created" comment, not from
   # today's GitVote config: the duration and the early close changed over
-  # time. When no comment of the vote app was read, the gitvote labels give
-  # the state; a label that disagrees with the comments flags.
+  # time. The vote app's comments give the state, and gitvote labels that
+  # disagree with them flag.
   #
-  # The gate reports the state and never infers acceptance. It reads the
-  # result of the champion's endorsement gate, so it comes after that gate
-  # in this list.
+  # The gate reports the state and never infers acceptance.
   - id: open-vote
     title: "GitVote vote on this milestone"
     app: "git-vote[bot]"

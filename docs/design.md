@@ -33,7 +33,7 @@ A review is a sequence of jobs. All the jobs of one review share a folder, calle
 The bot is split into three programs because each one is trusted with something different:
 
 - **`dfreview`** runs every job above except the two that write to GitHub. It never holds a write credential.
-- **`dfreview-write`** is the writer. It is the only program that runs with the GitHub App's token. It calls no model. It posts the contents of `start.json` and `final.json` after checking them again. For a delivery report by an account not linked to the grant, it writes the status line itself, from the issue and the account that the events workflow takes from its event, and whether a listed reviewer's `/verify` would link the account.
+- **`dfreview-write`** is the writer. It is the only program that runs with the GitHub App's token. It calls no model. It posts the contents of `start.json` and `final.json` after checking them again. For a delivery report by an account not linked to the grant, it writes the status line itself, from the issue and the account that the events workflow takes from its event, and whether a `/verify` by a listed reviewer or the milestone's champion would link the account.
 - **`dfreview-host`** is the service that runs on the test host. It holds the key that signs test results and no GitHub credential. The same program sets up and checks the host it runs on; those commands run as root, as the service does.
 
 ### Terms
@@ -55,7 +55,7 @@ The bot is split into three programs because each one is trusted with something 
 | The division of a verdict into "parts", "gaps" and "overlaps", and the comparison against the code as it was when the grant was approved | The proposal asks for one verdict and a one-line reason for each criterion. |
 | The grammar that detected "decision words", the tables of look-alike characters, and the per-language comment lexers | A simpler check enforces the same rule: one plain sentence, with no links and no words that judge quality or recommend a decision. |
 | The rules MS-DEADLINE, REF-QUOTE and RULES-STALE, the coverage report, and the local Markdown report | These were heuristics used only in local runs, or are now covered by the model's `URL_TEXT` claims, which code re-opens. |
-| Treating a report's author as a grantee because they committed to a linked repository | A listed reviewer can link an author to the grant with `/verify @login`. |
+| Treating a report's author as a grantee because they committed to a linked repository | A listed reviewer or the milestone's champion can link an author to the grant with `/verify @login`. |
 | The test host re-planning the shell commands it was sent and comparing the two | The plan sent to the host no longer contains any commands (see section 5). |
 | The on-disk HTTP cache, the JSON Schemas generated from zod, the `check-step` command, and the pre-flight checks | These were either reimplementations of standard library features or developer tooling that is not part of a review. |
 | The BLS pairing check of the randomness beacon (600 lines) | The rewrite requires two relays to agree and checks that `randomness = sha256(signature)`. |
@@ -147,7 +147,7 @@ All modules are under `src/Dfreview/`.
 
 The verdict rules look only at standing and, for the outcome of a run, at whether the run could show anything of the delivery. A "Met" verdict needs at least one `Observed` claim and no `Failed` or `Unverifiable` claims. A "Can't verify" verdict needs an `Unverifiable` claim. "Partly met" and "Not met" cannot rest on something that the review itself was unable to run, or on `Unverifiable` claims alone.
 
-**A delivered commit must be shown to predate the report.** Commit dates are set by the committer and prove nothing. For each delivered commit, the bot looks for a time recorded by GitHub (a push, a check suite or a merge) that shows the commit existed when the report was posted. The result is stored in `Target.targetBeforeReport`. If no such time is found, claims about that commit are `Stated` rather than `Observed`, so they cannot support a "Met" verdict.
+**A delivered commit must be shown to predate the report.** Commit dates are set by the committer and prove nothing. For each delivered commit, the bot looks for a time recorded by GitHub (a push, a check suite or a merge) that shows the commit existed when the report was posted or last edited. The result is stored in `Target.targetBeforeReport`. If no such time is found, claims about that commit are `Stated` rather than `Observed`, so they cannot support a "Met" verdict.
 
 **The plan sent to the test host contains no commands.** The jobs on GitHub send the test host only the delivered commits and the runs the model asked for. Each requested run is a template name plus arguments (`QueuedRun`). The host builds every command itself (`Sandbox.Plan`). The prototype sent shell commands and had the host rebuild and compare them; that step is no longer needed.
 

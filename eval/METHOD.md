@@ -137,7 +137,7 @@ The bar is 85%, computed in integers as `correct * 100 >= total * 85`. A report 
 
 The measurement scores this grant's own delivery and at least ten milestones of other grants, three of them with LocalNet steps that the bot ran (REQ-2 in `docs/requirements-m1.md`). Held-out milestones, their twins and the two teams' own milestones (the ledger's `team` and `teamAffiliated`) other than this grant's do not count. Twins count once, through one with LocalNet steps where there is one; the scorer knows an issue's milestone from `eval/labels.json`, or else from an entry of the ledger that names the issue.
 
-The grader, or someone outside both teams whom the grader names, starts each run with the command of section 6 and `--actor` with their GitHub login. A run that names nobody, whose starter the Fund's lists make staff of either team, or whose start does not record whether staff started it, does not count, and the Milestone 1 totals leave it out.
+The grader, or someone outside both teams whom the grader names, starts each run in the Fund's repository, or on a machine of their own with the command of section 6 and `--actor` with their GitHub login (`eval/GRADER.md`, step 2). A run that names nobody, whose starter the Fund's lists make staff of either team, or whose start does not record whether staff started it, does not count, and the Milestone 1 totals leave it out.
 
 The one exception is this grant's own milestone, issue 1141 (Milestone 1): it is graded from the review the bot posted on its issue, whoever started that review. The ledger lists it under pull request 912 with 1142 and 1143, Milestones 2 and 3, and the scorer counts a scored run of any of the three as the own delivery.
 
@@ -151,6 +151,8 @@ The one exception is this grant's own milestone, issue 1141 (Milestone 1): it is
 The gate refuses to compare a score that was computed on different milestones or with different weights than the baseline.
 
 A change needs a fresh score if it touches `prompts/`, `knowledge/`, `criteria/`, `src/Dfreview/Agent/`, or `config/` (other than `config/test-host.json`, `config/board.json` and `config/gates.yml`).
+
+While `eval/baseline.json` holds no score, the gate passes every change. The score of the first graded run is written there by hand, in a pull request of its own.
 
 ## 9. The guard
 
