@@ -1,7 +1,7 @@
 -- | What a review takes of the test host's signature: a result signed by a
 -- listed key for this plan is taken; a tampered, foreign, unsigned or
 -- unknown-key one is refused.
-module Dfreview.Sandbox.SigningSpec (spec) where
+module Dfreview.Sandbox.SigningSpec (spec, samplePlan) where
 
 import Crypto.Error (eitherCryptoError)
 import Crypto.PubKey.Ed25519 qualified as Ed
@@ -84,6 +84,7 @@ samplePlan =
     , planAttempt = 1
     , planDeadline = UTCTime (fromGregorian 2026 1 1) (secondsToDiffTime 0)
     , planTargets = [Target "owner/name" "abc123" "the report names it" False True]
+    , planPackages = []
     , planQueued = []
     }
 

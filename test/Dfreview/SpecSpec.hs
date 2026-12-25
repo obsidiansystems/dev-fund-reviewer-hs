@@ -27,16 +27,29 @@ fund merged call = case callPath call of
   where
     day = UTCTime (fromGregorian 2026 10 28) 0
     address = "https://github.com/canton-foundation/canton-dev-fund/pull/12" :: Text
-    proposal = "**Organisation:** Acme\n**Champion:** @reviewer-one\n\n## Milestone 2\n\n### Deliverables\n\n- A command line client\n"
+    proposal =
+      T.unlines
+        [ "**Organisation:** Acme\n**Champion:** @reviewer-one\n"
+        , "### Milestone 1: Alpha\n- **Deliverables:** A wallet for every user.\n"
+        , "### Milestone 2: Beta\n- **Deliverables:** A command line client.\n"
+        , "## Acceptance Criteria\n\n- All code is published under Apache 2.0."
+        ]
     pull = proposalPull 12 (concat [["state" .= String "closed", "merged_at" .= day, "merge_commit_sha" .= String "b0b0"] | merged])
 
+-- | What the bot reads of that milestone.
+specOf :: Bool -> IO M.Spec
+specOf merged = do
+  (gh, _) <- answering (fund merged)
+  Right issue <- getIssue gh "canton-foundation/canton-dev-fund" 7
+  loadSpec gh Nothing issue
+
 spec :: Spec
-spec = describe "loadSpec" $
+spec = describe "loadSpec" $ do
   it "takes the champion and the organization of a merged proposal, and neither of one that nobody has approved" $ do
-    let named merged = do
-          (gh, _) <- answering (fund merged)
-          Right issue <- getIssue gh "canton-foundation/canton-dev-fund" 7
-          found <- loadSpec gh Nothing issue
-          pure (M.specChampionLines found, M.specOrganization found)
+    let named merged = (\found -> (M.specChampionLines found, M.specOrganization found)) <$> specOf merged
     named True `shouldReturn` (["@reviewer-one"], Just "Acme")
     named False `shouldReturn` ([], Nothing)
+
+  it "names the criteria that the proposal sets for the whole grant, at its last milestone" $ do
+    found <- specOf True
+    M.proposalGrant <$> M.specProposal found `shouldBe` Just ["A1"]

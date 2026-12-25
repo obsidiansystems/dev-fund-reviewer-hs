@@ -25,14 +25,14 @@ import Dfreview.Gates.Deps.Types
   , DepsSettings (..)
   , LinkedPr (..)
   , OpenPull (..)
-  , PriorIssue (..)
+  , Prior (..)
   , PriorRef (..)
   )
 import Dfreview.Gates.Facts (readLinkedPrs)
 import Dfreview.GitHub (Issue (..), PullState (..))
 import Dfreview.Regex (Regex, compileRegex)
-import Dfreview.StandIn (Answers, Call (..), asking, proposalPull)
-import Dfreview.Types.Gate (GateResult (..), Level (..))
+import Dfreview.StandIn (Answers, Call (..), asking, issueAddress, proposalPull)
+import Dfreview.Types.Gate (GateLink (..), GateResult (..), Level (..))
 import Dfreview.Types.Milestone (Proposal (..), ReportComment (..))
 import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldReturn)
 
@@ -42,10 +42,14 @@ spec = do
   describe "checkProposalPr" $ do
     it "passes when the proposal PR is merged" $ do
       checkLevel (checkProposalPr (Just mergedProposal)) `shouldBe` GatePass
-    it "flags when the proposal PR is open" $ do
-      checkLevel (checkProposalPr (Just openProposal)) `shouldBe` GateFlag
-    it "is unknown when the issue names no proposal PR" $ do
-      checkLevel (checkProposalPr Nothing) `shouldBe` GateUnknown
+    it "flags a proposal PR that is not merged, and does not say whether it is open" $ do
+      let outcome = checkProposalPr (Just openProposal)
+      checkLevel outcome `shouldBe` GateFlag
+      checkSentences outcome `shouldBe` ["Proposal PR #12 is not merged."]
+    it "is unknown when the proposal is not known, and does not say that the issue names none" $ do
+      let outcome = checkProposalPr Nothing
+      checkLevel outcome `shouldBe` GateUnknown
+      checkSentences outcome `shouldBe` ["The proposal is not known, so the bot could not check that its PR is merged."]
 
   describe "checkOpenAmendments" $ do
     it "flags an open PR that changes the proposal's file" $ do
@@ -61,16 +65,31 @@ spec = do
   describe "checkPriorMilestones" $ do
     it "passes when the milestone names no prior milestone" $ do
       checkLevel (checkPriorMilestones settings []) `shouldBe` GatePass
-    it "accepts a prior milestone whose issue carries an accepted label" $ do
-      let outcome = checkPriorMilestones settings [Right (issueRef "#5", [acceptedIssue])]
-       in checkLevel outcome `shouldBe` GatePass
-    it "flags a prior milestone whose issue is open with no accepted label" $ do
-      let outcome = checkPriorMilestones settings [Right (issueRef "#5", [openIssue])]
-       in do
-            checkLevel outcome `shouldBe` GateFlag
-            "shows no sign of acceptance" `T.isInfixOf` T.unwords (checkSentences outcome) `shouldBe` True
-    it "is unknown when the prior issue could not be read" $ do
-      checkLevel (checkPriorMilestones settings [Left "GitHub answered 500"]) `shouldBe` GateUnknown
+    it "accepts a prior milestone whose issue carries an accepted label or is closed, and names and links each" $ do
+      let labelled = Prior (issueRef "#5") (Right [openIssue{issueLabels = ["GitVote/Passed"]}])
+          outcome = checkPriorMilestones settings [labelled, Prior (issueRef "Milestone 1") (Right [closedIssue])]
+      checkLevel outcome `shouldBe` GatePass
+      checkSentences outcome `shouldBe` ["The prior milestones this one names show signs of acceptance: #5 and Milestone 1."]
+      map gateLinkUrl (checkLinks outcome) `shouldBe` [issueUrl openIssue, issueUrl closedIssue]
+    it "flags a prior milestone when one of its issues is open with no accepted label, though another is closed" $ do
+      let outcome = checkPriorMilestones settings [Prior (issueRef "Milestone 1") (Right [closedIssue, openIssue])]
+      checkLevel outcome `shouldBe` GateFlag
+      checkSentences outcome `shouldBe` ["This milestone depends on Milestone 1, and not every issue of it shows a sign of acceptance."]
+      map gateLinkUrl (checkLinks outcome) `shouldBe` [issueUrl openIssue]
+    it "is unknown when no issue was found or it could not be looked up, and says so" $ do
+      let outcome = checkPriorMilestones settings [Prior (issueRef "Milestone 1") (Right []), unreadPrior]
+      checkLevel outcome `shouldBe` GateUnknown
+      checkSentences outcome
+        `shouldBe` [ "This milestone depends on Milestone 1, and the bot found no issue for it."
+                   , "This milestone depends on #5, which could not be looked up: GitHub answered 500."
+                   ]
+    it "flags when one prior milestone is not accepted and another one could not be looked up, and says both" $ do
+      let outcome = checkPriorMilestones settings [unreadPrior, Prior (issueRef "Milestone 1") (Right [openIssue])]
+      checkLevel outcome `shouldBe` GateFlag
+      checkSentences outcome
+        `shouldBe` [ "This milestone depends on #5, which could not be looked up: GitHub answered 500."
+                   , "This milestone depends on Milestone 1, which shows no sign of acceptance."
+                   ]
 
   describe "checkBlockedBy" $ do
     it "passes with no blockers" $ do
@@ -83,8 +102,14 @@ spec = do
   describe "checkLinkedPrs" $ do
     it "flags an unmerged PR the criteria link" $ do
       checkLevel (checkLinkedPrs [] (Just mergedProposal) [openLinked]) `shouldBe` GateFlag
-    it "passes when every linked dependency is merged" $ do
-      checkLevel (checkLinkedPrs [] (Just mergedProposal) [mergedLinked]) `shouldBe` GatePass
+    it "passes when every linked dependency is merged, and names it" $ do
+      let outcome = checkLinkedPrs [] (Just mergedProposal) [mergedLinked]
+      checkLevel outcome `shouldBe` GatePass
+      checkSentences outcome `shouldBe` ["Every PR this milestone depends on is merged: other/repo#3."]
+    it "links in a pass each PR it read, one that the report calls closed too" $ do
+      let closed = (linked (Just PullClosed)){linkedPrNumber = 4, linkedPrUrl = pull 4, linkedPrCalledClosed = True}
+      map gateLinkUrl (checkLinks (checkLinkedPrs [report] (Just mergedProposal) [mergedLinked, closed]))
+        `shouldBe` [pull 3, pull 4]
     it "is unknown when a dependency could not be read" $ do
       checkLevel (checkLinkedPrs [] (Just mergedProposal) [unreadLinked]) `shouldBe` GateUnknown
     it "counts a PR on any line when there is no proposal or its section was not read, and says that no line links one when there is none" $
@@ -111,7 +136,7 @@ spec = do
     it "passes a line that calls one PR closed and names the merged one, and flags the closed one when only the next line has that word" $ do
       let asked = "On " <> pull 3 <> " we were asked for another source. "
       gateOnLinked settings [] [asked <> "That PR was closed. " <> pull 5 <> " was merged."]
-        `shouldReturn` (GatePass, "Every PR this milestone depends on is merged.")
+        `shouldReturn` (GatePass, "Every PR this milestone depends on is merged: other/repo#5. A PR that the delivery report calls closed was not counted: other/repo#3.")
       gateOnLinked settings [] [asked <> pull 5 <> " was merged.", "The first PR was closed."]
         `shouldReturn` (GateFlag, "A PR this milestone depends on is not merged: other/repo#3.")
     it "still counts an open PR, and one it could not read, on a line that calls another one closed" $ do
@@ -123,11 +148,12 @@ spec = do
     it "is unknown when the lines link more PRs than the gate may read" $ do
       gateOnLinked settings{depsMaxPrLinks = 1} [] ["Merged upstream: " <> pull 5 <> " and " <> pull 4 <> "."]
         `shouldReturn` (GateUnknown, "A PR this milestone depends on was not read: other/repo#4.")
-    it "leaves out a closed PR that its own line calls closed, also when no section was read" $ do
+    it "leaves out a closed PR that its own line calls closed, and says so, also when no section was read" $ do
+      let notCounted = " A PR that the delivery report calls closed was not counted: other/repo#3."
       gateOnLinked settings [] [pull 3 <> " was closed unmerged."]
-        `shouldReturn` (GatePass, "No line about merging in the criteria or the delivery report links a PR this milestone depends on.")
+        `shouldReturn` (GatePass, "No line about merging in the criteria or the delivery report links a PR this milestone depends on." <> notCounted)
       linkedGate settings Nothing [] [pull 3 <> " was closed."]
-        `shouldReturn` (GatePass, "No line of the criteria or the delivery report links a PR this milestone depends on.")
+        `shouldReturn` (GatePass, "No line of the criteria or the delivery report links a PR this milestone depends on." <> notCounted)
     it "still flags a closed PR that a criterion links when the report calls it closed" $ do
       gateOnLinked settings [pull 3 <> " is merged upstream"] [pull 3 <> " was closed unmerged."]
         `shouldReturn` (GateFlag, "A PR this milestone depends on is not merged: other/repo#3.")
@@ -144,16 +170,32 @@ spec = do
           found = Find.findLinkedPrs settings (Just mergedProposal) [] [report{reportBody = T.unlines lines'}]
        in map linkedPrUrl found `shouldBe` ["https://github.com/Other/Repo/pull/3", "https://github.com/other/repo/pull/4"]
 
+  describe "sectionRead" $
+    it "holds only for a proposal whose section on the milestone was read, not for one without it nor where there is no proposal" $
+      map Find.sectionRead [Just mergedProposal, Just mergedProposal{proposalSection = Nothing}, Nothing]
+        `shouldBe` [True, False, False]
+
   describe "findPriorRefs" $ do
     it "finds an issue reference and a milestone number, skipping payment lines" $ do
       let text =
             T.unlines
               [ "Prior milestone: #5 must be accepted."
               , "We are paid for milestone 1." -- skipped: a payment line
-              , "After successful acceptance of M2, this milestone starts."
+              , "After successful acceptance of M1, this milestone starts."
               ]
-          refs = Find.findPriorRefs settings [("issue", text)]
-       in map priorKey refs `shouldBe` ["#5", "Milestone 2"]
+          refs = Find.findPriorRefs settings milestoneIssue [("issue", text)]
+       in map priorKey refs `shouldBe` ["#5", "Milestone 1"]
+    it "finds each of two milestones that one line names, and a milestone once that two lines name" $ do
+      let lines' = ["Starts after delivery of Milestone 1 and after acceptance of M2.", "Due a month after delivery of milestone 01."]
+          refs = Find.findPriorRefs settings milestoneIssue{issueTitle = "Milestone 3"} [("proposal", T.unlines lines')]
+       in map priorKey refs `shouldBe` ["Milestone 1", "Milestone 2"]
+    it "leaves out the issue itself, its own milestones and later ones" $ do
+      let numbered = ["Support starts after delivery of Milestone " <> number <> "." | number <- ["1", "2", "3", "4"]]
+          refs = Find.findPriorRefs settings milestoneIssue{issueTitle = "Milestones 2-3"} [("issue", T.unlines ("Prior milestone: #1" : numbered))]
+       in map priorKey refs `shouldBe` ["Milestone 1"]
+    it "keeps every milestone that a text names when the issue's title names none" $ do
+      let refs = Find.findPriorRefs settings milestoneIssue{issueTitle = "Some grant"} [("issue", "Starts after delivery of Milestone 2.")]
+       in map priorKey refs `shouldBe` ["Milestone 2"]
 
   describe "runChecks" $ do
     it "runs the listed checks in order and combines their levels" $ do
@@ -170,7 +212,7 @@ spec = do
 
 factsWithFlag, factsWithUnknown, factsAllPass :: DepsFacts
 factsWithFlag = baseFacts{depsFactOpenPulls = Right [amendment]}
-factsWithUnknown = baseFacts{depsFactPriors = [Left "GitHub answered 500"]}
+factsWithUnknown = baseFacts{depsFactPriors = [unreadPrior]}
 factsAllPass = baseFacts
 
 baseFacts :: DepsFacts
@@ -179,7 +221,7 @@ baseFacts =
     { depsFactIssue = milestoneIssue
     , depsFactProposal = Just mergedProposal
     , depsFactOpenPulls = Right []
-    , depsFactPriors = [Right (issueRef "#5", [acceptedIssue])]
+    , depsFactPriors = [Prior (issueRef "#5") (Right [closedIssue])]
     , depsFactBlockers = Right []
     , depsFactLinked = [mergedLinked]
     , depsFactCriteria = []
@@ -215,6 +257,7 @@ mergedProposal =
     , proposalSection = Just (1, 2)
     , proposalParts = []
     , proposalOutside = Nothing
+    , proposalGrant = []
     }
 openProposal = mergedProposal{proposalMergedAt = Nothing}
 
@@ -232,9 +275,12 @@ issueRef key =
     , priorMilestone = Nothing
     }
 
-acceptedIssue, openIssue :: PriorIssue
-acceptedIssue = PriorIssue 5 "https://github.com/canton-foundation/canton-dev-fund/issues/5" "closed" ["gitvote/passed"]
-openIssue = PriorIssue 5 "https://github.com/canton-foundation/canton-dev-fund/issues/5" "open" []
+unreadPrior :: Prior
+unreadPrior = Prior (issueRef "#5") (Left "GitHub answered 500")
+
+openIssue, closedIssue :: Issue
+openIssue = milestoneIssue{issueNumber = 5, issueUrl = issueAddress 5}
+closedIssue = openIssue{issueNumber = 6, issueOpen = False, issueUrl = issueAddress 6}
 
 openBlocker :: Blocker
 openBlocker =

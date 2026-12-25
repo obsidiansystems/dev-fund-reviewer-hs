@@ -7,6 +7,7 @@
 -- pytest.
 module Dfreview.Sandbox.Plan.Python
   ( pythonPlan
+  , wheelPlan
   , declaredRequirements
   , requirementLines
   , isRequirement
@@ -79,6 +80,24 @@ usesPytest files =
     || hasFile "pytest.ini" files
     || hasFile "conftest.py" files
 
+-- | The plan that downloads requirements as wheels and installs them
+-- offline, given the minor version of Python 3.
+wheelPlan :: Int -> [Text] -> LangPlan
+wheelPlan minor requirements =
+  emptyPlan
+    { langEnv = pythonToolchain minor
+    , langSources = ["python"]
+    , -- from /w, not the repository: python -m looks for modules in the current folder first, and pip takes a requirement that names a file there as that file
+      langFetch = ["cd /w", "python -m pip download --only-binary=:all: --dest /w/wheels " <> wanted]
+    , langSetup = ["python -m venv /w/venv", ". /w/venv/bin/activate", offlineInstall <> " " <> wanted]
+    }
+  where
+    wanted = T.unwords (map shellQuote requirements)
+
+-- | The start of an install from the downloaded wheels alone.
+offlineInstall :: Text
+offlineInstall = "pip install --no-index --find-links /w/wheels"
+
 -- | The plan for a Python project, given the tag or commit that is
 -- delivered.
 --
@@ -88,26 +107,19 @@ usesPytest files =
 -- it looks like one.
 pythonPlan :: ProjectFiles -> Text -> LangPlan
 pythonPlan files ref =
-  emptyPlan
-    { langEnv = pythonToolchain (pythonMinor (filesOf "pyproject.toml" files >>= parseToml))
-    , langSources = ["python"]
-    , -- from /w, not the repository: python -m looks for modules in the current folder first, and pip takes a requirement that names a file there as that file
-      langFetch = ["cd /w", "python -m pip download --only-binary=:all: --dest /w/wheels " <> T.unwords (map shellQuote wanted)]
-    , langSetup =
-        [ "python -m venv /w/venv"
-        , ". /w/venv/bin/activate"
-        , offlineInstall <> " " <> T.unwords (map shellQuote wanted)
-        ]
+  wheels
+    { langSetup =
+        langSetup wheels
           <> ["export SETUPTOOLS_SCM_PRETEND_VERSION=" <> shellQuote (versionOf ref) | versionFromGit]
           <> [offlineInstall <> " --no-build-isolation .", setupDone]
     , langTest = ["python -m pytest --verbosity=0" | pytest]
     , langCommand = "pytest"
     }
   where
+    wheels = wheelPlan (pythonMinor (filesOf "pyproject.toml" files >>= parseToml)) wanted
     pytest = usesPytest files
     declared = declaredRequirements files
     wanted = nub (declared <> ["pytest" | pytest])
-    offlineInstall = "pip install --no-index --find-links /w/wheels"
     versionFromGit = any (\requirement -> any (`T.isInfixOf` requirement) ["setuptools-scm", "setuptools_scm", "hatch-vcs"]) declared
 
 -- | The version a tag names: @v1.2.3@ gives @1.2.3@. Anything that does

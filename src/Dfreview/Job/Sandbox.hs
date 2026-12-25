@@ -13,15 +13,14 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as TE
 import Dfreview.Artifact (Name (..))
+import Dfreview.Checks.Input (reportText)
+import Dfreview.Checks.Versions (claimedPackages)
 import Dfreview.Config (Root (..))
 import Dfreview.Config.Limits (Limits (..))
 import Dfreview.GitHub (GhError (..), describeError, ghRaw)
 import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
-import Dfreview.Json (sha1Hex)
-import Dfreview.Process (output)
-import Dfreview.Sandbox.Docker (Commands (..), runDockerCapped)
+import Dfreview.Sandbox.Docker (hostCommands)
 import Dfreview.Sandbox.Images (Pinned (..), findImages, loadImages)
 import Dfreview.Sandbox.Localnet (loadVersions)
 import Dfreview.Sandbox.Names (sandboxRoot, sessionDirName, sessionTag)
@@ -34,7 +33,7 @@ import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Milestone (Context (..), Target (..))
 import Dfreview.Types.Run (RunInfo (..))
-import Dfreview.Types.Sandbox (Network (..), Plan (..), PlannedRun (..), QueuedRun (..), RunRecord (..), SandboxResult (..), Signed)
+import Dfreview.Types.Sandbox (Network (..), Plan (..), PlannedRun (..), QueuedRun (..), RunRecord (..), SandboxResult (..), Signed, ownIdOf, subjectOf)
 import Dfreview.Types.Writes (StartArtifact (..))
 import System.Directory (makeAbsolute)
 import System.FilePath ((</>))
@@ -48,9 +47,12 @@ planOf start checks queued =
     , planRun = runId (startRun start)
     , planAttempt = runAttempt (startRun start)
     , planDeadline = startDeadline start
-    , planTargets = contextTargets (checksContext checks)
+    , planTargets = contextTargets context
+    , planPackages = claimedPackages (reportText context)
     , planQueued = queued
     }
+  where
+    context = checksContext checks
 
 -- | The files of one target's build, read at its commit from GitHub. A file
 -- GitHub does not have is simply absent; any other failed read is an error
@@ -89,7 +91,7 @@ sandboxJob env secretKey = do
         Just (Right files) -> Just files
         _ -> Nothing
       imageSdks = either (const []) pinnedDamlSdks images
-      planned = planAll limits versions imageSdks filesOf' targets (planQueued plan)
+      planned = planAll limits versions imageSdks filesOf' plan
       unread = [(target, problem) | (target, Left problem) <- zip targets readFiles]
       failedTargets = [unreadRecord target problem | (target, problem) <- unread]
   -- The test host keeps every session under one folder, where its reaper
@@ -115,7 +117,7 @@ sandboxJob env secretKey = do
               , sessionRepository = rootDir
               , sessionReruns = rerunPlaces limits planned
               }
-      sessionRecords <- runSession Commands{commandsDocker = runDockerCapped, commandsOutput = output} config planned
+      sessionRecords <- runSession hostCommands config planned
       pure (sessionRecords <> failedTargets)
     Left problem ->
       pure (map (notStart ("the test environment's images are not there: " <> problem)) planned <> failedTargets)
@@ -153,8 +155,8 @@ notStart why run =
 unreadRecord :: Target -> Text -> RunRecord
 unreadRecord target problem =
   RunRecord
-    { recordId = "repo-" <> T.take 8 (sha1Hex (TE.encodeUtf8 (targetRepo target <> " at " <> targetSha target)))
-    , recordRepo = targetRepo target <> " at " <> targetSha target
+    { recordId = ownIdOf "repo" subject
+    , recordRepo = subject
     , recordSha = targetSha target
     , recordCommand = ""
     , recordStatus = Unverified
@@ -165,6 +167,8 @@ unreadRecord target problem =
     , recordTests = Nothing
     , recordLog = Nothing
     }
+  where
+    subject = subjectOf target
 
 -- | The notes a result carries: what the review's reader must know about
 -- the runs it names.

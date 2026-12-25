@@ -42,7 +42,8 @@ import System.FilePath ((</>))
 -- images it runs, and the hosts its proxy may reach.
 data SessionConfig = SessionConfig
   { sessionId :: Text
-  -- ^ A name for the session, made from the review it serves.
+  -- ^ A name for the session, made from the review it serves, or from the
+  -- time a person opened it.
   , sessionDir :: FilePath
   -- ^ The session's own folder, under the host's folder of sessions.
   , sessionLimits :: TestLimits
@@ -51,8 +52,8 @@ data SessionConfig = SessionConfig
   -- ('Dfreview.Sandbox.Session.sessionEnd').
   , sessionImages :: Images
   , sessionLogDir :: FilePath
-  -- ^ Where each run's log is kept: the @logs@ folder of the run folder,
-  -- where the jobs that read a log look for it.
+  -- ^ Where each run's log is kept. For a review it is the @logs@ folder of
+  -- the run folder, where the jobs that read a log look for it.
   , sessionHostGroups :: HostGroups
   , sessionRepository :: FilePath
   -- ^ The bot's repository, whose @sandbox\/localnet\/@ holds the pins.

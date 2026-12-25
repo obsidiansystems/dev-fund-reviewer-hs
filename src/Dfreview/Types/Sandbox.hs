@@ -1,15 +1,18 @@
 -- | Builds and tests of the delivered code in the test environment.
 --
 -- The review's jobs on GitHub never send the test host a shell command.
--- They send /what/ to run: the delivered commits, and the runs the model
--- asked for as a template with arguments. The host plans the commands
--- itself, with the code at the commit the Fund pins.
+-- They send /what/ to run: the delivered commits, the package versions the
+-- delivery report claims, and the runs the model asked for as a template
+-- with arguments. The host plans the commands itself, with the code at the
+-- commit the Fund pins.
 module Dfreview.Types.Sandbox
   ( Network (..)
   , networkWords
   , RunTemplate (..)
   , QueuedRun (..)
   , queuedIdOf
+  , ownIdOf
+  , subjectOf
   , Plan (..)
   , PlannedRun (..)
   , Rerun (..)
@@ -24,10 +27,12 @@ module Dfreview.Types.Sandbox
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Time (UTCTime)
-import Dfreview.Json (enumOptions, recordOptions)
+import Dfreview.Json (enumOptions, recordOptions, sha1Hex)
 import Dfreview.Types.Check (Status, TestCounts, testWords)
-import Dfreview.Types.Milestone (Target)
+import Dfreview.Types.Claim (PackageVersion)
+import Dfreview.Types.Milestone (Target (..))
 import GHC.Generics (Generic)
 
 -- | What the build-and-test phase of a run could reach. The fetch phase
@@ -91,6 +96,16 @@ instance FromJSON QueuedRun where parseJSON = genericParseJSON (recordOptions "q
 queuedIdOf :: Int -> Text
 queuedIdOf n = T.pack ("a" <> show n)
 
+-- | The id of a run that the review makes by itself: the kind of its
+-- subject and the start of the subject's digest, such as @repo-1a2b3c4d@.
+ownIdOf :: Text -> Text -> Text
+ownIdOf kind subject = kind <> "-" <> T.take 8 (sha1Hex (TE.encodeUtf8 subject))
+
+-- | What a run of a delivered repository names as its subject: the
+-- repository at its commit, @owner\/name at sha@.
+subjectOf :: Target -> Text
+subjectOf target = targetRepo target <> " at " <> targetSha target
+
 -- | What a review asks the test host to run. The host's result names the
 -- plan by its digest, so a result made for another review, or another
 -- attempt of this one, is not taken for this one.
@@ -101,6 +116,9 @@ data Plan = Plan
   , planDeadline :: UTCTime
   -- ^ No step starts after it.
   , planTargets :: [Target]
+  , planPackages :: [PackageVersion]
+  -- ^ The package versions the delivery report claims, as MS-VERSION
+  -- reads them.
   , planQueued :: [QueuedRun]
   }
   deriving stock (Eq, Show, Generic)
@@ -128,8 +146,8 @@ data PlannedRun = PlannedRun
   , plannedCommand :: Text
   -- ^ The project's own command, as the comment shows it: @cargo test@.
   , plannedFetch :: Text
-  -- ^ Phase 1, through the proxy: clone at the commit and download
-  -- dependencies without running their scripts.
+  -- ^ Phase 1, through the proxy: clone at the commit, or make an empty
+  -- project, and download dependencies without running their scripts.
   , plannedTest :: Text
   -- ^ Phase 2, with no route out: build and test.
   , plannedSources :: [Text]
@@ -137,7 +155,7 @@ data PlannedRun = PlannedRun
   , plannedLocalnet :: Maybe Text
   -- ^ The Splice version of the LocalNet that phase 2 runs on, if any.
   , plannedRerun :: Maybe Rerun
-  -- ^ Only a run of the delivery has one.
+  -- ^ Only a run that the review makes by itself has one.
   , plannedSkip :: Maybe Text
   -- ^ Why the run is not started at all, if it is not: for example a
   -- project that needs a toolchain the test environment does not have.

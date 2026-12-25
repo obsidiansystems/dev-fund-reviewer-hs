@@ -22,12 +22,12 @@ gates:
   # and ready for voting members". Nothing else records the champion's review.
   #
   # pass: the champion moved the milestone into the endorsed column or past
-  #   it, or commented after the latest delivery report. The bot does not
-  #   judge what the comment says, and only a move on the board is called an
-  #   endorsement.
+  #   it, or commented after the delivery report's last change. The bot does
+  #   not judge what the comment says, and only a move on the board is called
+  #   an endorsement.
   # flag: the board shows the endorsed column or a later one, set by someone
-  #   else, and the champion has not commented since the report; or there is
-  #   no sign of the champion at all.
+  #   else, and the champion has not commented since the report's last
+  #   change; or there is no sign of the champion at all.
   # unknown: no champion is known, or no delivery report was found to
   #   compare the champion's comments with. The sentence says when a
   #   champion is in the grantee set.
@@ -64,7 +64,8 @@ gates:
     levels: {none: pass, open: flag, passed: pass, failed: flag, closed: unknown, cancelled: pass}
     # Each of these makes the gate flag, whatever the state's level. A
     # condition the bot does not know makes the gate unknown, and is named
-    # in its sentence.
+    # in its sentence. So does one it could not read, unless the gate flags
+    # already.
     also_flag:
       - opened_before_delivery_report
       - labels_disagree_with_comments
@@ -78,7 +79,11 @@ gates:
   #   open-amendments: an open PR of the Fund repository changes the
   #     proposal's file, so this milestone's words may change with it.
   #   prior-milestones: the milestone names a prior milestone that shows no
-  #     sign of acceptance: an accepted label, or the issue closed.
+  #     sign of acceptance: an accepted label, or the issue closed. One that
+  #     is named by its number is looked for among the milestone issues of
+  #     the same proposal. Each issue found must show a sign, and the check
+  #     is unknown when none is found. The issue's own milestones and later
+  #     ones are left out. At most 20 are looked up.
   #   blocked-by: GitHub "blocked by" links to open issues.
   #   linked-prs: a PR the milestone's criteria or the report's lines about
   #     merging link is not merged, but for a closed one when only the report

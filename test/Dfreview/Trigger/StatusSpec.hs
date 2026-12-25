@@ -5,7 +5,7 @@ import Data.Text (Text)
 import Data.Time.Calendar (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Dfreview.Config (commentMarker)
-import Dfreview.Trigger.Status (reviewRunning, statusLine, statusLineOf, unlinkedLine, withStatusLine)
+import Dfreview.Trigger.Status (reviewRunning, reviewerOrChampion, statusLine, statusLineOf, unlinkedLine, whoCanVerify, withStatusLine)
 import Dfreview.Types.Run (Mode (..), RunInfo (..), Trigger (..))
 import Test.Hspec
 
@@ -48,13 +48,18 @@ spec = do
         `shouldBe` "**Status:** Review started by `grantee` (delivery report) at 2026-10-28 10:01 UTC, run 9, a local run outside GitHub Actions."
 
   describe "unlinkedLine" $ do
-    it "says that a report by the account was found and is not linked, and how a listed reviewer links it, with the login and the command in code" $
-      unlinkedLine "outsider" True
-        `shouldBe` "A delivery report by `outsider` was found. This account is not linked to the grant. A listed reviewer or the milestone's champion can link it and start the review with `/verify @outsider`."
+    it "says that a report by the account was found and is not linked, and who can link it and how, with the login and the command in code" $
+      unlinkedLine "outsider" (Just "listed reviewer")
+        `shouldBe` "A delivery report by `outsider` was found. This account is not linked to the grant. A listed reviewer can link it and start the review with `/verify @outsider`."
 
     it "names no /verify when one would not link the account" $
-      unlinkedLine "outsider" False
+      unlinkedLine "outsider" Nothing
         `shouldBe` "A delivery report by `outsider` was found. This account is not linked to the grant."
+
+  describe "whoCanVerify" $
+    it "names the milestone's champion beside a listed reviewer only when one is known" $ do
+      whoCanVerify ["champ-one"] `shouldBe` reviewerOrChampion
+      whoCanVerify [] `shouldBe` "listed reviewer"
 
   describe "withStatusLine" $ do
     it "sets the line after the marker and the state line, keeping the report" $

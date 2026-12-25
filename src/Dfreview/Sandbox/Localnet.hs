@@ -24,13 +24,12 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Dfreview.Json (readJsonFile)
 import Dfreview.Markdown (visible)
 import Dfreview.Regex (Regex, filledGroups, regex, replaceAll)
 import Dfreview.Sandbox.Docker (Commands, InternalNetwork (..), networkCreateArgs, networkRemoveArgs, readLog, runDocker, runDockerWithEnv)
 import Dfreview.Sandbox.Localnet.Tree (imagesFile, notPinned, pinsDir, treeDir, treeProblem)
-import Dfreview.Sandbox.Names (Labels (..), sliceName)
+import Dfreview.Sandbox.Names (Labels (..), sliceName, unixSeconds)
 import Dfreview.Sandbox.Output (dockerError)
 import Dfreview.Sandbox.Project (ProjectFiles, filesOf)
 import Dfreview.Steps (andThen, orWhy)
@@ -191,7 +190,7 @@ composeEnv config =
   , ("PARTY_HINT", "localnet-localparty-1")
   , ("DOCKER_NETWORK", internalName (localnetNetwork config))
   , ("DFR_SESSION", labelsSession labels)
-  , ("DFR_DEADLINE", T.pack (show (floor (utcTimeToPOSIXSeconds (labelsDeadline labels)) :: Integer)))
+  , ("DFR_DEADLINE", unixSeconds (labelsDeadline labels))
   , ("DFR_CGROUP_PARENT", sliceName)
   , ("DFR_LN_PG_DATA", T.pack (localnetDataDir config))
   ]

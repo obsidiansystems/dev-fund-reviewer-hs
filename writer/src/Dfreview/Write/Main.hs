@@ -13,7 +13,7 @@ module Dfreview.Write.Main
   ) where
 
 import Control.Exception (SomeException, displayException, throwIO, try)
-import Control.Monad (mfilter, unless, when)
+import Control.Monad (guard, mfilter, unless, when)
 import Data.Aeson (FromJSON)
 import Data.Either (isLeft)
 import Data.IORef (modifyIORef', newIORef, readIORef)
@@ -28,7 +28,7 @@ import Dfreview.Config (BoardConfig (..), findRoot, loadBoardConfig)
 import Dfreview.GitHub (Comment (..), GhError, GitHub (..), describeError)
 import Dfreview.Regex (Regex, matches, regex)
 import Dfreview.State (findBotComment, readState)
-import Dfreview.Trigger.Status (reviewRunning, statusLineOf, unlinkedLine, withStatusAndState, withStatusLine)
+import Dfreview.Trigger.Status (reviewRunning, reviewerOrChampion, statusLineOf, unlinkedLine, withStatusAndState, withStatusLine)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..))
 import Dfreview.Types.State (BotState, emptyState)
 import Dfreview.Types.Writes (CommentWrite (..), FinalArtifact (..), PublishRecord (..), Reaction (..), StartArtifact (..), reviewWrite, writeLine)
@@ -395,7 +395,7 @@ unlinkedWrite bot report found = case findBotComment bot found of
   Nothing -> Right (CommentWrite Nothing (withStatusAndState (emptyState (unlinkedIssue report)) line ""))
   Just existing -> CommentWrite (Just (commentId existing)) <$> withLine (commentBody existing)
   where
-    line = unlinkedLine (unlinkedLogin report) (unlinkedLinkable report)
+    line = unlinkedLine (unlinkedLogin report) (reviewerOrChampion <$ guard (unlinkedLinkable report))
     withLine body
       | statusLineOf body == line = Left "the bot comment already shows the status line"
       | reviewRunning body = Left "the bot comment shows a review running"

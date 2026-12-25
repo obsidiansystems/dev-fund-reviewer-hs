@@ -83,11 +83,17 @@ data Proposal = Proposal
   , proposalOutside :: Maybe Text
   -- ^ What it says of this milestone in paragraphs outside its lists. They
   -- gave no criterion, so the comment shows them as not judged.
+  , proposalGrant :: [Text]
+  -- ^ The ids of the criteria that it sets for the whole grant, when this
+  -- is its last milestone, which is judged by them.
   }
   deriving stock (Eq, Show, Generic)
 
 instance ToJSON Proposal where toJSON = genericToJSON (recordOptions "proposal")
-instance FromJSON Proposal where parseJSON = genericParseJSON (recordOptions "proposal")
+
+-- | A proposal written by an older build has no @grant@; it reads as one
+-- with none.
+instance FromJSON Proposal where parseJSON = genericParseJSON (recordOptions "proposal") . emptyWhenMissing "grant"
 
 -- | Where the criteria were read from.
 data SpecSource

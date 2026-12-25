@@ -6,7 +6,7 @@ The host is a single Linux machine. It runs one service, `dfreview-host`, and it
 
 The host holds exactly one secret: the Ed25519 key that it signs results with. It holds no GitHub credential and has no access to the model.
 
-A review's `sandbox` job sends the host a *plan*: the commits to build and the test runs that the model asked for. The plan never contains shell commands; the host works out the commands itself. Each plan arrives with a short-lived GitHub Actions OIDC token. The token's audience contains the SHA-256 hash of the plan, which ties the token to that plan and nothing else. The host runs one plan at a time.
+A review's `sandbox` job sends the host a *plan*: the commits to build, the package versions the delivery report claims, and the test runs that the model asked for. The host installs the claimed versions of each registry (npm, crates.io, PyPI) into an empty project, one version of each package, in one run per registry. The plan never contains shell commands; the host works out the commands itself. Each plan arrives with a short-lived GitHub Actions OIDC token. The token's audience contains the SHA-256 hash of the plan, which ties the token to that plan and nothing else. The host runs one plan at a time.
 
 ## How a run is isolated
 
@@ -18,14 +18,14 @@ All runs of one review share a *session*. A session has:
 
 Each run is two containers from the same image. Both run under gVisor, as an unprivileged user, with no capabilities and a read-only root file system.
 
-1. The first container clones the repository and downloads dependencies, through the proxy.
+1. The first container clones the repository, or makes the empty project, and downloads dependencies, through the proxy.
 2. The second container builds, tests and runs with no network at all. A run that needs a node is instead on the session's *run network*, a second internal network that three services of the session's LocalNet join; see below.
 
 Every container is in the systemd slice `dfreview.slice`, whose limits cap what all runs together may use. Every container and network carries labels with its session and the session's deadline. A session removes everything it made when it ends. If the service is killed first, the *reaper*, which a timer runs every five minutes, removes what is left once the deadline has passed.
 
 ## The commands
 
-The same program that runs the service also sets up, checks and cleans the host. These commands replace the shell scripts of the prototype, so that the code that runs as root is typed, tested and reviewed like the rest of the bot.
+The same program that runs the service also sets up, checks and cleans the host, and starts a LocalNet like a review's for a person to enter. These commands replace the shell scripts of the prototype, so that the code that runs as root is typed, tested and reviewed like the rest of the bot.
 
 | Command | What it does |
 |---|---|
@@ -37,6 +37,7 @@ The same program that runs the service also sets up, checks and cleans the host.
 | `dfreview-host cleanup sessions\|all` | Removes every session's resources now; `all` also removes the units, the egress network and the images. |
 | `dfreview-host localnet pull <version>` | Downloads a pinned LocalNet version and checks it against its pins. |
 | `dfreview-host localnet pin <version> --checkout <dir>` | For maintainers: writes the pins of a new version into a checkout, for review. |
+| `dfreview-host localnet open <version> [--minutes <n>]` | Starts a pulled version as a review does, for a person to enter, and prints how to enter it. It goes after `<n>` minutes, 60 by default, or on Ctrl-C. |
 | `dfreview-host keygen <file>` | Makes a signing key, or reads an existing one, and prints its public entry. |
 
 Every command except `check` and `keygen` must be run as root. None of them restarts Docker. A change to Docker's settings is backed up, validated, and applied with a reload; afterwards the command checks that Docker is the same process and that no other container on the host was restarted.
@@ -92,5 +93,11 @@ Before any run on it, two containers of the run image run on the run network und
 2. `provision.sh` creates the test parties and gives them Canton Coin. Its output is kept as `localnet-provision.log`.
 
 A run on LocalNet then gets a read-only folder at `/dfr/localnet` with `localnet.env` (the endpoints, the party ids and the tokens) and `forwarders.sh`. Its command starts the forwarders and exports the variables first. gVisor keeps loopback inside each sandbox, so `localhost:3901` reaches LocalNet only because a forwarder in the run's own container listens there.
+
+LocalNet has no identity provider. `forwarders.sh` also answers on port 3980 as a token endpoint: a client that fetches its token with client credentials gets the token of LocalNet's admin user, whatever id and secret it sends. `localnet.env` names the address, an id, a secret and the audience (`LOCALNET_TOKEN_URL` and the variables beside it), so that a requested run can give them to the names the project's tests read. A step that needs a login in a browser, or a token signed by a key the project checks itself, still lacks what it needs.
+
+Provisioning uploads no DAR. A run has the admin token (`LOCALNET_ADMIN_TOKEN`), with which the project's own test or script uploads the DARs it needs. A step that only tells a person to deploy a DAR by hand is not carried out. No line of a log is read as a missing DAR, so a test that fails for want of one stands as a failed test, in a requested run as in a delivery's own run that runs once more on LocalNet.
+
+No port of a review's LocalNet is open outside its session, and the session is deleted at its end. To look at one, start the same on a host that is set up, with `dfreview-host localnet open 0.9.4`. It prints the command that enters the container where a run's commands run, with the same tools, addresses, parties and tokens. It goes after an hour, or on Ctrl-C. Until then its CPU time counts towards the limit of a review that the host runs.
 
 Sessions with LocalNet 0.9.3 have run on a test machine as this section describes. The pure parts have unit tests: the pins, the reading of what `probe.sh` and `provision.sh` print, and every Docker command line. The LocalNet commands of `dfreview-host` still need a first run on a test machine. See `TODO.md` in the repository root.

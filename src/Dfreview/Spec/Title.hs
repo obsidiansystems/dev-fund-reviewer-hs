@@ -2,16 +2,17 @@
 module Dfreview.Spec.Title
   ( MilestoneRef (..)
   , milestoneOf
+  , milestoneNumbers
   ) where
 
 import Control.Applicative ((<|>))
 import Data.List (unsnoc)
-import Data.Maybe (listToMaybe)
+import Data.Maybe (listToMaybe, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
 import Dfreview.Regex (Regex, captures, located, matches, regex, regexI)
-import Dfreview.Spec.Reference (Several (..), listAfter, milestoneWord, numberPattern, titleFrom)
+import Dfreview.Spec.Reference (Several (..), listAfter, milestoneWord, numKey, numberPattern, titleFrom)
 
 -- | The milestone a title names.
 data MilestoneRef = MilestoneRef
@@ -44,6 +45,13 @@ milestoneOf title = case afterPr of
     afterPr = listToMaybe =<< captures (regex "#\\d+(.*)\\z") seen
     hasWordInSeen = matches hasWord seen
     none = emptyRef{refUnread = hasWordInSeen}
+
+-- | The number of each milestone an issue's title names, as 'numKey' writes
+-- it: one, several, or none that the bot can read.
+milestoneNumbers :: Text -> [Text]
+milestoneNumbers title = map numKey (maybeToList (refNumber named) <> refSeveral named)
+  where
+    named = milestoneOf title
 
 -- | Every milestone word with its number and what follows it, skipping any
 -- milestone that falls inside the list of the one before it.

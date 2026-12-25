@@ -224,13 +224,13 @@ spec = describe "Dfreview.Eval.Sheet" $ do
     it "shows the evidence items the comment lists: those missing, and apart, after the title of their fold, those that do not stop a review" $
       [(botLineId l, botLineText l) | l <- botLines shown, botLineKind l == EvidenceLine]
         `shouldBe` [ ("evidence:EC-01", "Release link: missing. The report does not link the release. Add a link to the release.")
-                   , ("evidence:EC-04", "Reviewers have also asked for these on this kind of milestone. Release link: missing; it does not stop the review. The report does not link the release.")
+                   , ("evidence:EC-04", "Reviewers have also asked for these on this kind of milestone. Release link: missing; it does not stop the review. The report does not link the release. Add a link to the release.")
                    ]
 
     it "cuts why an evidence item is missing where the comment cuts it, in the fold too, and leaves it out where there is none" $ do
       let because why = [botLineText l | l <- botLines shown{recordEvidence = (\e -> e{evidenceCompleteness = (evidenceCompleteness e){completenessItems = [item{checkedWhy = why} | item <- completenessItems (evidenceCompleteness e)]}}) <$> recordEvidence shown}, botLineKind l == EvidenceLine]
       map (T.isInfixOf (T.replicate 399 "a" <> "….")) (because (Just (T.replicate 401 "a"))) `shouldBe` [True, True]
-      because Nothing `shouldBe` ["Release link: missing. Add a link to the release.", "Reviewers have also asked for these on this kind of milestone. Release link: missing; it does not stop the review."]
+      because Nothing `shouldBe` ["Release link: missing. Add a link to the release.", "Reviewers have also asked for these on this kind of milestone. Release link: missing; it does not stop the review. Add a link to the release."]
 
     it "shows under EC-G2 each criterion with no evidence, and an item asked only for criteria whose evidence went to the committee as Can't verify" $ do
       rec <- fixtureRecord
@@ -261,7 +261,7 @@ spec = describe "Dfreview.Eval.Sheet" $ do
           check status subject = Check{checkRule = "MS-REF", checkStatus = status, checkSubject = subject, checkDetail = "tag v1 is at a_b", checkSeverity = Minor, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing, checkPackage = Nothing}
           gated = rec{recordChecks = (\c -> c{checksGates = [vote], checksChecks = [check Fail "acme/tool", check Unverified "acme/app", check Pass "acme/lib"]}) <$> recordChecks rec}
       [botLineText l | l <- botLines gated, botLineKind l `elem` [GateLine, CheckLine]]
-        `shouldBe` [ "**Vote**: Pass. The vote passed \\(60.00% in favor\\). Sources: vote result `https://example.test/vote`."
+        `shouldBe` [ "**Vote**: Pass. The vote passed \\(60.00% in favor\\). Sources: [vote result](<https://example.test/vote>)."
                    , "Findings from the code checks, Minor. tag v1 is at a\\_b. MS-REF, a tool rule"
                    , "Checks that neither passed nor failed. **acme/app.** tag v1 is at a\\_b. MS-REF, a tool rule"
                    , "Passed checks. **acme/lib.** tag v1 is at a\\_b. MS-REF, a tool rule"
