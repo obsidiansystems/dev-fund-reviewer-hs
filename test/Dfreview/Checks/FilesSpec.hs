@@ -9,7 +9,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Files (fileChecks, licenseChecks, notAsked, pathChecks, servedAnswer, servedAt, servedChecks, servedDocuments)
 import Dfreview.Checks.Input (CheckInput (..))
-import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, licenseFile, pathInFiles, testPath)
+import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, libraryName, licenseFile, mayBeBuilt, pathInFiles, testPath)
 import Dfreview.Checks.TestInput (checkingCode, outcome, sdk)
 import Dfreview.Http (Response (..))
 import Dfreview.Regex (matches)
@@ -43,6 +43,10 @@ spec = do
         `shouldBe` ["src/Main.hs", "docs/guide.md", ".github/workflows/ci.yml"]
     it "drops a path that leads out of the repository, and a file under .well-known" $
       candidatePaths ["../src/Main.hs", ".well-known/security.txt"] `shouldBe` []
+  describe "mayBeBuilt" $
+    it "takes a file in a folder that a build or an install writes, at any depth and in any letter case, and such a folder itself, but no path where such a name is only part of another" $
+      map mayBeBuilt ["node_modules/pkg/index.js", "apps/web/Build/index.html", "apps/web/out", "src/build.rs", "src/layout/page.ts"]
+        `shouldBe` [True, True, True, False, False]
   describe "pathInFiles" $ do
     it "matches a path exactly" $
       pathInFiles ["src/Main.hs", "README.md"] "src/Main.hs" `shouldBe` True
@@ -82,6 +86,10 @@ spec = do
     it "takes a file in a tests folder and one named as a test, and not one with only a part of the word in its path" $
       map (matches testPath) ["crates/ledger/tests/live.rs", "integration_tests/live.rs", "src/__tests__/setup.ts", "src/env.test.ts", "src/env.spec.ts", "ledger_test.go", "test_ledger.py", "src/attest_ledger.py", "src/latest/env.ts"]
         `shouldBe` [True, True, True, True, True, True, True, False, False]
+  describe "libraryName" $
+    it "takes the name of a script that starts with a capital, such as Node.js, whatever the case of its ending, and not one in lower case, one in a folder or one with another ending" $
+      map (matches libraryName) ["Node.js", "Vue.JS", "server.js", "Pages/Main.js", "Config.json"]
+        `shouldBe` [True, True, False, False, False]
   describe "examplePath" $
     it "takes a file in a folder named example or examples at any depth, whatever its case, and not one where a folder or the file only holds the word in its name" $
       map (matches examplePath) ["examples/pay.ts", "crates/token/example/pay.rs", "Examples/live.ts", "src/counterexamples/pay.ts", "src/examples.ts"]

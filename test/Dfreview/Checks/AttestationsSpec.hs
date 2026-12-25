@@ -10,7 +10,7 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Attestations (Attestation (..), CiRun (..), LinkedRun (..), attestationChecks, commitVerdict, findAttestations, linkedRuns, missingCheck, runVerdict)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.TestInput (checking, checkingCode, outcome)
-import Dfreview.Checks.Trace (ciRunOf, ciRunPath, definedBy, logCommits, logTests, testIdent)
+import Dfreview.Checks.Trace (ciRunOf, ciRunPath, definedBy, logCommits, logTests, testIdent, testSource)
 import Dfreview.GitHub (GhError (..))
 import Dfreview.Markdown (Link (..))
 import Dfreview.StandIn (Call (..), commentAddress, issueAddress, issueAnswers, issueComment, issuesPath, milestoneIssue, proposalPull, recorded)
@@ -168,6 +168,10 @@ spec = do
     it "takes for a generated case the function it comes from too, and for another test, also in a module named like a case, its name alone" $
       map definedBy ["tests::add::case_1", "tests::add::case_01_zero", "tests::case_1::pays"]
         `shouldBe` [["case_1", "fn add"], ["case_01_zero", "fn add"], ["pays"]]
+  describe "testSource" $
+    it "takes any Rust or Python file and a Go file named as a test, but no other Go file, no test in another language and no document whose ending only starts like a Rust file's" $
+      map testSource ["src/lib.rs", "src/pay.py", "pay_test.go", "pay.go", "src/pay.test.ts", "docs/notes.rst"]
+        `shouldBe` [True, True, True, False, False, False]
   describe "ciRunOf" $ do
     it "reads a link to an Actions run, or to one of its jobs" $ do
       ciRunOf "https://github.com/acme/tool/actions/runs/123456" `shouldBe` Just ("acme/tool", 123456)
