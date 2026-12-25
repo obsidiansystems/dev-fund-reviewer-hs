@@ -228,14 +228,15 @@ unanswered ls =
 -- network serve them: its nodes' ports on the loopback address or a
 -- service's name, nginx's ports, and the @*.localhost@ names of its apps.
 -- Plain @localhost:4000@ is any web server's, so only the names count
--- there. Go prints the IPv6 loopback address in brackets, Node without.
--- Java puts a slash after a host's name, then its address or
--- @<unresolved>@, as in @localhost/[0:0:0:0:0:0:0:1]:3975@.
+-- there. Go prints the IPv6 loopback address in brackets, gRPC for Python
+-- with the brackets escaped, Node without. Java prints it in full and puts
+-- a slash after a host's name, then its address or @<unresolved>@, as in
+-- @localhost/[0:0:0:0:0:0:0:1]:3975@.
 localnetEndpoint :: Regex
 localnetEndpoint = regexI (service <> "|\\bnginx:(?:2000|3000|4000)\\b|\\b(?:" <> T.intercalate "|" loopbackNames <> ")\\.localhost\\b")
   where
     service = host <> "(?:/[\\w.:<>\\[\\]]+)?" <> beforePort <> "(?:[234](?:901|902|903|961|975)|5012|5014)\\b"
-    host = "(?:\\b(?:localhost|canton|splice)|127\\.0\\.0\\.1|\\[::1\\]|(?<![\\w:])::1)"
+    host = "(?:\\b(?:localhost|canton|splice)|127\\.0\\.0\\.1|\\[(?:::1|(?:0:){7}1)\\]|%5B::1%5D|(?<![\\w:])::1)"
 
 -- | What a client says when nothing answers at an address.
 noAnswer :: Regex
