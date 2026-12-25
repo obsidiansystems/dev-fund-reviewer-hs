@@ -307,3 +307,15 @@ The test host:
 | Run and proxy images | image ids and identities in `sandbox/images.json` | built with Nix by `dfreview-host setup images` |
 | LocalNet | `sandbox/localnet/` | pinned Splice versions with their bundles and image digests |
 | The host, the App, the environments | settings outside the repositories | not set up |
+
+## Result of the review
+
+**The Security SIG has not reviewed the workflow yet.** When it has, a pull request fills in this table.
+
+| What | Result |
+|---|---|
+| The commit of this repository that was reviewed | none yet |
+| Who reviewed it for the SIG | nobody yet |
+| Where the SIG published its result | nowhere yet |
+| What the SIG asked for | nothing yet |
+| What was changed for it, and in which commit | nothing yet |
