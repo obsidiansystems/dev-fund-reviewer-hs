@@ -150,7 +150,7 @@ The verdict rules look only at standing and, for the outcome of a run, at whethe
 
 **A delivered commit must be shown to predate the report.** Commit dates are set by the committer and prove nothing. For each delivered commit, the bot looks for a time recorded by GitHub (a push, a check suite or a merge) that shows the commit existed when the report was posted or last edited. The result is stored in `Target.targetBeforeReport`. If no such time is found, claims about that commit are `Stated` rather than `Observed`, so they cannot support a "Met" verdict.
 
-**The plan sent to the test host contains no commands.** The jobs on GitHub send the test host only the delivered commits and the runs the model asked for. Each requested run is a template name plus arguments (`QueuedRun`). The host builds every command itself (`Sandbox.Plan`). The prototype sent shell commands and had the host rebuild and compare them; that step is no longer needed.
+**The plan sent to the test host contains no commands.** The jobs on GitHub send the test host only the delivered commits, the package versions the report claims, and the runs the model asked for. Each requested run is a template name plus arguments (`QueuedRun`). The host builds every command itself (`Sandbox.Plan`). The prototype sent shell commands and had the host rebuild and compare them; that step is no longer needed.
 
 **Web pages are read through a single function.** The model's `read_page` tool and the claim checker both use `Sources.sourcePage`. The verify job reads each cited page again.
 
@@ -169,7 +169,7 @@ The design is meant to guarantee the following.
 - **The model cannot assert a fact.** It can only name a location. Code opens the location to confirm the fact, and the verify job opens it a second time before anything is posted.
 - **Text from a submission or from the model cannot inject content into the comment.** All such text is escaped. The comment begins with an HTML comment marker, so it cannot trigger a command in another bot. The main comment mentions nobody. Only the short "cc" comment tags people, and only the champion or people on the tagging list.
 - **The bot's write to the project board is narrow.** It is a single mutation of a single field. The bot never moves an item into or out of the columns that `config/board.json` forbids, and it never overrides a change that a person made after the bot's last write.
-- **The test host is never sent a command.** It receives only commits and template names, and it signs each result for one specific plan.
+- **The test host is never sent a command.** It receives only commits, package versions and template names, and it signs each result for one specific plan.
 
 ## 7. The agent framework, the tolerance and the limits
 

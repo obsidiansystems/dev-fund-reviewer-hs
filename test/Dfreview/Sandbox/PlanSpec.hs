@@ -13,8 +13,11 @@ import Dfreview.Sandbox.Plan.Daml (damlPackages)
 import Dfreview.Sandbox.Plan.Python (declaredRequirements, requirementLines)
 import Dfreview.Sandbox.Plan.Rust (ToolchainPin (..), toolchainPin)
 import Dfreview.Sandbox.Project
+import Dfreview.Sandbox.SigningSpec (samplePlan)
+import Dfreview.Types.Claim (Ecosystem (..), PackageVersion (..))
 import Dfreview.Types.Milestone (Target (..))
-import Dfreview.Types.Sandbox (PlannedRun (..), QueuedRun (..), Rerun (..), RunTemplate (..))
+import Dfreview.Types.Sandbox (Plan (planPackages, planTargets), PlannedRun (..), QueuedRun (..), Rerun (..), RunTemplate (..))
+import Dfreview.Types.Sandbox qualified as Sandbox
 import Test.Hspec
 
 spec :: Spec
@@ -69,8 +72,9 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedFetch run `shouldSatisfy` T.isSuffixOf "corepack pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile"
       plannedTest run `shouldSatisfy` T.isSuffixOf "echo '[dfreview] setup done' && corepack pnpm test"
 
-    it "only downloads the dependencies of a Node project with no build or test script" $ do
+    it "only downloads the dependencies of a Node project with no build or test script, with npm's install when it has no lock file" $ do
       [run] <- pure (planned [("package.json", "{\"name\": \"x\"}")])
+      plannedFetch run `shouldSatisfy` T.isSuffixOf "npm install --ignore-scripts --no-audit --no-fund"
       plannedTest run `shouldBe` ""
 
     it "runs go test with downloads and go test's own time limit switched off" $ do
@@ -125,7 +129,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
   describe "a run the model asked for" $ do
     let asked files template args = planQueued versions ["3.6.3"] target (filesWith files) (queued template args)
         -- all runs of a review of one cargo repository: its own run, then the ones asked for
-        allRuns = planAll limits versions [] (const (Just (filesWith [("Cargo.toml", "[package]\n")]))) [target]
+        allRuns = planAll limits versions [] (const (Just (filesWith [("Cargo.toml", "[package]\n")]))) . planWith [target] []
 
     it "clones and downloads like the repository's own run, then runs the template's command in the repository" $
       case asked [("Cargo.toml", "[package]\n")] CargoTest ["--features", "a,b"] of
@@ -197,11 +201,11 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       map plannedSha runs `shouldBe` [targetSha target, targetSha target, ""]
 
     it "names its command when it is not started, and none when its template refuses its arguments" $
-      map plannedCommand (planAll limits versions [] (const (Just emptyFiles)) [target] [queued GoTest [], queued CargoTest ["--no-such-flag"]])
+      map plannedCommand (planAll limits versions [] (const (Just emptyFiles)) (planWith [target] [] [queued GoTest [], queued CargoTest ["--no-such-flag"]]))
         `shouldBe` ["go test -v ./...", ""]
 
     it "is not started, and says why, when the build files of its repository could not be read" $
-      map plannedSkip (planAll limits versions [] (const Nothing) [target] [queued CargoTest []])
+      map plannedSkip (planAll limits versions [] (const Nothing) (planWith [target] [] [queued CargoTest []]))
         `shouldBe` [Just "the build files of the repository could not be read"]
 
     it "is not started, and says why, past the limit of runs" $ do
@@ -216,22 +220,63 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     wantedFiles `shouldSatisfy` elem "build.sbt"
 
   it "names for each of the delivery's own runs the LocalNet version it may run once more on, or why there is none, and nothing for a requested run" $ do
-    let reruns files = map plannedRerun (planAll limits versions [] (const (Just (filesWith files))) [target, target{targetRepo = "example/other"}] [queued CargoTest []])
+    let reruns files = map plannedRerun (planAll limits versions [] (const (Just (filesWith files))) (planWith [target, target{targetRepo = "example/other"}] [] [queued CargoTest []]))
         cargo = ("Cargo.toml", "[package]\n")
         notPinned = NoRerun "the bot pins no images and compose tree for LocalNet 0.7.0"
     reruns [cargo, (".env", "SPLICE_VERSION=0.9.4\n")] `shouldBe` [Just (RerunOn "0.9.4"), Just (RerunOn "0.9.4"), Nothing]
     reruns [cargo] `shouldBe` [Just (RerunOn "0.9.3"), Just (RerunOn "0.9.3"), Nothing]
     reruns [cargo, (".env", "SPLICE_VERSION=0.7.0\n")] `shouldBe` [Just notPinned, Just notPinned, Nothing]
 
-  it "leaves for reruns the places that the limit of runs leaves after the delivery's own runs" $ do
-    let requested = [queued CargoTest []]
-        plan most = planAll limits{testPlannedRuns = most} versions [] (const (Just (filesWith [("Cargo.toml", "[package]\n")]))) [target, target{targetRepo = "example/other"}] requested
-    [rerunPlaces limits{testPlannedRuns = most} (plan most) | most <- [8, 2, 1]] `shouldBe` [6, 0, 0]
+  it "leaves for reruns the places that the limit of runs leaves after the delivery's own runs and the runs that install the claimed versions" $ do
+    let plan most = planOfTwo most [PackageVersion Npm "left-pad" "1.3.0"] [queued CargoTest []]
+    [rerunPlaces limits{testPlannedRuns = most} (plan most) | most <- [8, 2, 1]] `shouldBe` [5, 0, 0]
 
   it "plans at most as many runs as the limits allow" $ do
     let files = filesWith [("Cargo.toml", "[package]\n")]
         targets = [target{targetRepo = "example/r" <> T.pack (show n)} | n <- [1 .. 12 :: Int]]
-    length (planAll limits versions [] (const (Just files)) targets []) `shouldBe` 8
+    length (planAll limits versions [] (const (Just files)) (planWith targets [] [])) `shouldBe` 8
+
+  describe "the runs that install the package versions the report claims" $ do
+    let installs packages = planAll limits versions [] (const Nothing) (planWith [] packages [])
+
+    it "installs each registry's packages in one run, each at one version, after the first repository's runs and before the others', within the limit" $ do
+      let claimed = [PackageVersion Npm "@acme/tool" "1.2.3", PackageVersion Crates "uuid" "1.10.0", PackageVersion Npm "uuid" "9.0.1", PackageVersion Npm "uuid" "10.0.0"]
+          subjects most = map plannedRepo (planOfTwo most claimed [])
+          own repo = repo <> " at " <> targetSha target
+      subjects 8 `shouldBe` [own "example/repo", "npm @acme/tool@1.2.3, uuid@9.0.1", "crates.io uuid@1.10.0", own "example/other"]
+      subjects 2 `shouldBe` [own "example/repo", "npm @acme/tool@1.2.3, uuid@9.0.1"]
+
+    it "leaves out a package whose name or version is not safe on a command line, or whose name is longer than 64 characters" $ do
+      let named size = PackageVersion Crates (T.replicate size "a") "1.0.0"
+      installs [named 65] `shouldBe` []
+      length (installs [named 64]) `shouldBe` 1
+      installs (PackageVersion Crates "serde" "1.0.0; rm -rf /" : [PackageVersion Npm name "1.0.0" | name <- ["-g", "evil/repo", "@acmé/tool", "@acme/-g", "acmé"]]) `shouldBe` []
+
+    it "leaves out an npm or Cargo version of fewer than three numbers, which they read as a range, but not a PyPI one" $
+      map plannedRepo (installs [PackageVersion Npm "left-pad" "1.3", PackageVersion Crates "serde" "1.0", PackageVersion Pypi "django" "5.0"]) `shouldBe` ["PyPI django@5.0"]
+
+    it "installs npm's versions exactly and without their scripts, then lists them offline" $ do
+      [run] <- pure (installs [PackageVersion Npm "@acme/tool" "1.2.3"])
+      plannedFetch run
+        `shouldBe` "exec 2>&1 && mkdir -p /w/src && cd /w/src && export PATH=/opt/toolchains/node22/bin:$PATH npm_config_nodedir=/opt/toolchains/node22 && npm init -y >/dev/null && npm install --ignore-scripts --no-audit --no-fund --save-exact '@acme/tool@1.2.3'"
+      plannedTest run `shouldSatisfy` T.isSuffixOf " && npm ls"
+      plannedSha run `shouldBe` ""
+      plannedSources run `shouldBe` ["npm"]
+      plannedCommand run `shouldBe` "npm ls"
+
+    it "builds a new crate that depends on the claimed crates, offline" $ do
+      [run] <- pure (installs [PackageVersion Crates "serde" "1.0.200", PackageVersion Crates "canton-ledger" "0.1.0"])
+      plannedFetch run `shouldBe` "exec 2>&1 && mkdir -p /w/src && cd /w/src && cargo init -q --vcs none --name dfreview-probe && cargo add 'serde@=1.0.200' 'canton-ledger@=0.1.0' && cargo fetch"
+      plannedTest run `shouldBe` inRepository <> "cargo build --offline"
+      plannedSources run `shouldBe` ["rust"]
+      plannedCommand run `shouldBe` "cargo build --offline"
+
+    it "downloads PyPI's versions as wheels, and installs them from those files alone" $ do
+      [run] <- pure (installs [PackageVersion Pypi "acme-tool" "0.4.1"])
+      plannedFetch run `shouldSatisfy` T.isSuffixOf " && python -m pip download --only-binary=:all: --dest /w/wheels 'acme-tool==0.4.1'"
+      plannedTest run `shouldSatisfy` T.isSuffixOf " && . /w/venv/bin/activate && pip install --no-index --find-links /w/wheels 'acme-tool==0.4.1'"
+      plannedSources run `shouldBe` ["python"]
+      plannedCommand run `shouldBe` "pip install --no-index"
 
   describe "reading build files" $ do
     it "reads a plain toolchain pin, old style and new" $ do
@@ -268,6 +313,16 @@ queued template args = QueuedRun{queuedId = "a1", queuedRepo = "example/repo", q
 
 filesWith :: [(FilePath, Text)] -> ProjectFiles
 filesWith files = ProjectFiles (Map.fromList files)
+
+-- | The plan of a review of two cargo repositories, which makes at most this
+-- many runs by itself, for these claimed packages and requested runs.
+planOfTwo :: Int -> [PackageVersion] -> [QueuedRun] -> [PlannedRun]
+planOfTwo most packages requested = planAll limits{testPlannedRuns = most} versions [] (const (Just (filesWith [("Cargo.toml", "[package]\n")]))) (planWith [target, target{targetRepo = "example/other"}] packages requested)
+
+-- | The plan of a review of these repositories, with these claimed packages
+-- and requested runs.
+planWith :: [Target] -> [PackageVersion] -> [QueuedRun] -> Plan
+planWith targets packages requested = samplePlan{planTargets = targets, planPackages = packages, Sandbox.planQueued = requested}
 
 -- | The limits of the test environment that the examples of a plan and of a
 -- session start from.

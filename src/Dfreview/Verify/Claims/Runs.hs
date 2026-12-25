@@ -109,7 +109,8 @@ runStanding facts record = case recordStatus record of
 -- plan does, @owner\/name at sha@, with a label such as @(Daml)@ after it
 -- for some of a repository's own runs. A repository's name has no space
 -- ("Dfreview.Sandbox.Shell" checks it), so the repository is the text
--- before the first space.
+-- before the first space. A run that installs the claimed package versions
+-- names their registry there and has no commit.
 runTarget :: Facts -> RunRecord -> Maybe Target
 runTarget facts record =
   find

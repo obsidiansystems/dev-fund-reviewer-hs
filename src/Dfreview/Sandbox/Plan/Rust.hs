@@ -12,12 +12,13 @@ module Dfreview.Sandbox.Plan.Rust
   , imageRust
   ) where
 
-import Data.Char (isAlphaNum, isAscii, isDigit)
+import Data.Char (isDigit)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Sandbox.Plan.Common
 import Dfreview.Sandbox.Project (ProjectFiles, filesOf, hasFile)
+import Dfreview.Sandbox.Shell (validName)
 import Dfreview.Toml (keysAt, parseToml, textAt, textsAt)
 import Text.Read (readMaybe)
 
@@ -34,17 +35,6 @@ data ToolchainPin = ToolchainPin
   , pinTargets :: [Text]
   }
   deriving stock (Eq, Show)
-
--- | Whether a text is safe to use as the name of a toolchain, a component
--- or a target on a command line: ASCII letters, digits, dots, dashes and
--- underscores, starting with a letter or a digit so that it is never read
--- as an option.
-validName :: Text -> Bool
-validName name =
-  not (T.null name)
-    && T.length name <= 64
-    && T.all (\c -> isAscii c && (isAlphaNum c || c `elem` ("._-" :: String))) name
-    && maybe False (\(first, _) -> isAscii first && isAlphaNum first) (T.uncons name)
 
 -- | Read a toolchain file. The older form is one line with the channel's
 -- name. The newer form is TOML with a @[toolchain]@ table.

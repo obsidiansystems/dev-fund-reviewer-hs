@@ -252,6 +252,9 @@ spec = do
     it "is Stated for a passing run at a commit that was not delivered" $ do
       claim <- runClaim passingRun{recordSha = T.replicate 40 "d"}
       claimStanding claim `shouldBe` Stated
+    it "is Stated for a passing run that installs the claimed versions, which has no delivered commit" $ do
+      claim <- runClaim passingRun{recordRepo = "crates.io acme-widget@1.0.0", recordSha = "", recordCommand = "cargo build --offline", recordTests = Nothing}
+      claimStanding claim `shouldBe` Stated
     it "is Stated for a run that could not be verified" $ do
       claim <- runClaim passingRun{recordStatus = Unverified}
       claimStanding claim `shouldBe` Stated

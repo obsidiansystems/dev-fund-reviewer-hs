@@ -77,6 +77,7 @@ import Dfreview.Job.ChecksSpec qualified
 import Dfreview.Job.ManifestSpec qualified
 import Dfreview.Job.RequirementsCollectionSpec qualified
 import Dfreview.Job.RouteSpec qualified
+import Dfreview.Job.SandboxSpec qualified
 import Dfreview.Job.StartSpec qualified
 import Dfreview.JsonSpec qualified
 import Dfreview.KindSpec qualified
@@ -226,6 +227,7 @@ main = hspec $ do
   Dfreview.Job.ManifestSpec.spec
   Dfreview.Job.RequirementsCollectionSpec.spec
   Dfreview.Job.RouteSpec.spec
+  Dfreview.Job.SandboxSpec.spec
   Dfreview.Job.StartSpec.spec
   Dfreview.JsonSpec.spec
   Dfreview.KindSpec.spec

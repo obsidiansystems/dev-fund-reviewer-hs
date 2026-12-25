@@ -237,6 +237,7 @@ library
     Dfreview.Sandbox.Plan.Go
     Dfreview.Sandbox.Plan.Jvm
     Dfreview.Sandbox.Plan.Node
+    Dfreview.Sandbox.Plan.Packages
     Dfreview.Sandbox.Plan.Python
     Dfreview.Sandbox.Plan.Rust
     Dfreview.Sandbox.Project
@@ -415,6 +416,7 @@ test-suite spec
     Dfreview.Job.ManifestSpec
     Dfreview.Job.RequirementsCollectionSpec
     Dfreview.Job.RouteSpec
+    Dfreview.Job.SandboxSpec
     Dfreview.Job.StartSpec
     Dfreview.JsonSpec
     Dfreview.KindSpec

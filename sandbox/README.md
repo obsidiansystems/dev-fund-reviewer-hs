@@ -6,7 +6,7 @@ The host is a single Linux machine. It runs one service, `dfreview-host`, and it
 
 The host holds exactly one secret: the Ed25519 key that it signs results with. It holds no GitHub credential and has no access to the model.
 
-A review's `sandbox` job sends the host a *plan*: the commits to build and the test runs that the model asked for. The plan never contains shell commands; the host works out the commands itself. Each plan arrives with a short-lived GitHub Actions OIDC token. The token's audience contains the SHA-256 hash of the plan, which ties the token to that plan and nothing else. The host runs one plan at a time.
+A review's `sandbox` job sends the host a *plan*: the commits to build, the package versions the delivery report claims, and the test runs that the model asked for. The host installs the claimed versions of each registry (npm, crates.io, PyPI) into an empty project, one version of each package, in one run per registry. The plan never contains shell commands; the host works out the commands itself. Each plan arrives with a short-lived GitHub Actions OIDC token. The token's audience contains the SHA-256 hash of the plan, which ties the token to that plan and nothing else. The host runs one plan at a time.
 
 ## How a run is isolated
 
@@ -18,7 +18,7 @@ All runs of one review share a *session*. A session has:
 
 Each run is two containers from the same image. Both run under gVisor, as an unprivileged user, with no capabilities and a read-only root file system.
 
-1. The first container clones the repository and downloads dependencies, through the proxy.
+1. The first container clones the repository, or makes the empty project, and downloads dependencies, through the proxy.
 2. The second container builds, tests and runs with no network at all. A run that needs a node is instead on the session's *run network*, a second internal network that three services of the session's LocalNet join; see below.
 
 Every container is in the systemd slice `dfreview.slice`, whose limits cap what all runs together may use. Every container and network carries labels with its session and the session's deadline. A session removes everything it made when it ends. If the service is killed first, the *reaper*, which a timer runs every five minutes, removes what is left once the deadline has passed.

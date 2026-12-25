@@ -55,7 +55,9 @@ runLine issue review record =
 -- A record names the repository as the plan does, @owner\/name at sha@,
 -- with a label such as @(Daml)@ after some, so the commit is left out of
 -- that name. A run the host refused has no commit, and its name is the one
--- the model wrote, line breaks included.
+-- the model wrote, line breaks included. A run that installs the claimed
+-- package versions has no commit either, and its name is their registry
+-- and the versions.
 repoOf :: RunRecord -> Text
 repoOf record
   | T.null sha = codeOf named
