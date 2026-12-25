@@ -1,8 +1,9 @@
 -- | The @### Criteria@ section: one line per criterion of the spec, with
 -- its verdict, its reason and the sources the verdict cites; then a
--- heads-up line for a criterion the review checked but did not judge, what
--- the proposal says of the milestone outside its lists, and the criteria of
--- the proposal that this milestone is not judged by.
+-- heads-up line for a criterion the review checked but did not judge, which
+-- of the criteria are the whole grant's, what the proposal says of the
+-- milestone outside its lists, and the criteria of the proposal that this
+-- milestone is not judged by.
 module Dfreview.Post.Render.Criteria (criteriaSection, judgedCriteria, verdictWords) where
 
 import Data.Map.Strict qualified as Map
@@ -14,6 +15,7 @@ import Dfreview.Post.Input (ReviewData (..))
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Post.Render.Sources (numberedSources, sourcesEnd)
+import Dfreview.Text (sentenceList)
 import Dfreview.Types.Artifacts (StaticAnalysisArtifact (..))
 import Dfreview.Types.Milestone (Criterion (..), Proposal (..), Spec (..), contextSpec)
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..), notReached, verdictLabel)
@@ -24,19 +26,25 @@ criteriaSection :: Int -> ReviewData -> Rechecked -> [Text]
 criteriaSection issue review rechecked =
   ["### Criteria", ""]
     <> map (uncurry (criterionTextLine issue rechecked)) (judgedCriteria review rechecked)
+    <> ofGrant
     <> outside
     <> notJudged
   where
     spec = contextSpec (checksContext (reviewChecks review))
+    ofGrant = case maybe [] proposalGrant (specProposal spec) of
+      [] -> []
+      idents -> ["", "The proposal sets these criteria for the whole grant, so they apply here, at its last milestone: " <> sentenceList idents <> "."]
     outside = case proposalOutside =<< specProposal spec of
       Nothing -> []
       Just text -> ["", "The proposal says this outside its lists of criteria, so it is not judged here: " <> plain 600 text]
     notJudged
       | null others = []
       | otherwise =
-          ["", "The proposal sets these criteria for another milestone or for the whole grant, so they are not judged here:", ""]
+          ["", "The proposal sets these criteria for another milestone" <> orGrant <> ", so they are not judged here:", ""]
             <> ["- " <> criterionWords other | other <- others]
     others = specNotJudged spec
+    -- the whole grant's criteria are among these where 'ofGrant' names none
+    orGrant = if null ofGrant then " or for the whole grant" else ""
 
 -- | The milestone's criteria in the order of its spec, each with the
 -- verdict the review gave it, if it reached it.

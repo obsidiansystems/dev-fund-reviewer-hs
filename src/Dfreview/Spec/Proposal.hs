@@ -238,6 +238,7 @@ makeProposal pull path commit txt =
           , proposalSection = Nothing
           , proposalParts = []
           , proposalOutside = Nothing
+          , proposalGrant = []
           }
     }
 

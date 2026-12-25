@@ -52,6 +52,7 @@ import Dfreview.Types.People (noTagging)
 import Dfreview.Types.Run (BotInfo (..), Mode (..), RunInfo (..), Trigger (..))
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), RunRecord (..), SandboxResult (..))
 import Dfreview.Types.State (BotState (..), RunEntry (..), emptyState)
+import Dfreview.Types.TestMilestone (openProposal)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), Refutation (..), Verdict (..))
 import Dfreview.Types.Writes (BoardOutcome (..), StartArtifact (..))
 import Dfreview.Write.Check (checkComment)
@@ -297,6 +298,9 @@ spec = do
         -- the comment of a review that read these reports, took these repositories as delivered and made these checks
         delivering reports targets found =
           renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextDelivery = reports, contextTargets = targets}, checksChecks = found}} (rechecked verdicts)
+        -- the comment of a review whose criteria were read from this proposal
+        proposing proposal =
+          renderComment (review Open verdicts){reviewChecks = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = specification{specProposal = Just proposal}}}} (rechecked verdicts)
         -- a review that read no report, when these accounts outside the grant posted one, and its whole comment
         unreadReview accounts = (review Open verdicts){reviewChecks = (checks Open){checksUnlinked = accounts, checksChecks = deliveryCheck accounts []}, reviewEvidence = Just noReport}
         unread accounts = wholeComment (unreadReview accounts) (rechecked verdicts)
@@ -467,11 +471,15 @@ spec = do
       body `shouldSatisfy` (not . T.isInfixOf "Overall")
 
     it "shows what the proposal says of the milestone outside its lists, before the criteria that are not judged here" $ do
-      let proposal = Proposal{proposalPr = 1, proposalPath = "proposals/tool.md", proposalCommit = "abc123", proposalText = "", proposalAuthor = "grantee-one", proposalMergedAt = Nothing, proposalSection = Nothing, proposalParts = [], proposalOutside = Just "A new user can run the *tool*."}
-          withProposal = (checks Open){checksContext = (checksContext (checks Open)){contextSpec = specification{specProposal = Just proposal}}}
-      renderComment (review Open verdicts){reviewChecks = withProposal} (rechecked verdicts)
+      proposing openProposal{proposalOutside = Just "A new user can run the *tool*."}
         `shouldSatisfy` T.isInfixOf "\n\nThe proposal says this outside its lists of criteria, so it is not judged here: A new user can run the \\*tool\\*.\n\nThe proposal sets these criteria"
       body `shouldSatisfy` (not . T.isInfixOf "outside its lists")
+
+    it "names under the criteria those that the proposal sets for the whole grant, when it has any" $ do
+      proposing openProposal{proposalGrant = ["A1", "A2"]}
+        `shouldSatisfy` T.isInfixOf "\n\nThe proposal sets these criteria for the whole grant, so they apply here, at its last milestone: A1 and A2.\n\nThe proposal sets these criteria for another milestone, so they are not judged here:\n\n- D9"
+      proposing openProposal `shouldSatisfy` (not . T.isInfixOf "so they apply here")
+      proposing openProposal `shouldSatisfy` T.isInfixOf "\n\nThe proposal sets these criteria for another milestone or for the whole grant, so they are not judged here:\n\n- D9"
 
     it "lists the criteria not judged at this milestone" $
       body `shouldSatisfy` T.isInfixOf "so they are not judged here:\n\n- D9"

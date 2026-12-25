@@ -134,7 +134,7 @@ The result is a `Reading` struct that separates criteria into distinct groups:
 
 - **`readingItems`** — the section's own criteria, plus proposal-wide entries that explicitly name this milestone.
 - **`readingGeneral`** — criteria the proposal declares hold for every milestone.
-- **`readingGrant`** — criteria for the whole grant, judged with the proposal's last milestone.
+- **`readingGrant`** — criteria for the whole grant, judged with the proposal's last milestone, where the comment names them.
 - **`readingNotJudged`** — proposal-wide criteria scoped to other milestones, listed but not checked.
 - **`readingProcess`** — sentences about how the Fund decides, numbered P1, P2, … and never judged.
 - **`readingOutside`** — paragraphs that stand outside the lists, in the section or in a proposal-wide section where they name this milestone. The comment shows them, and they are not judged.

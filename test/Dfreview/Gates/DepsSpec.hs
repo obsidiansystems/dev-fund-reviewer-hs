@@ -222,6 +222,7 @@ mergedProposal =
     , proposalSection = Just (1, 2)
     , proposalParts = []
     , proposalOutside = Nothing
+    , proposalGrant = []
     }
 openProposal = mergedProposal{proposalMergedAt = Nothing}
 
