@@ -12,7 +12,7 @@ A review's `sandbox` job sends the host a *plan*: the commits to build and the t
 
 All runs of one review share a *session*. A session has:
 
-- **A disk of a fixed size.** It is an ext4 file system inside a file, mounted for the session. A run that fills it gets "no space left on device" and cannot fill the host's disk. The folder of a run is removed when the run ends, before the next one starts.
+- **A disk of a fixed size.** It is an ext4 file system inside a file, mounted for the session. A run that fills it gets "no space left on device" and cannot fill the host's disk. Such a run is unverified, unless it ended cleanly. The folder of a run is removed when the run ends, before the next one starts.
 - **An internal network.** It has no route out, and the host has no address on it.
 - **A proxy.** It is the only container that is also on the *egress network*, which does have a route out. The proxy lets through HTTPS connections to the approved package sources in `egress/approved-hosts.json` and refuses everything else. Firewall rules on the host limit the egress network to DNS and to port 443 at public addresses.
 

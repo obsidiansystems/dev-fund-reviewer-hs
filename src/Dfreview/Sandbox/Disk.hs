@@ -6,7 +6,8 @@
 --
 -- Mounting needs root. The test host service runs as root, so its sessions
 -- are always capped. A developer who runs a session as another user gets a
--- plain folder with no cap, and a warning.
+-- plain folder with no cap, and a warning, and a failed run is then
+-- unverified when the disk of that developer's machine is full.
 module Dfreview.Sandbox.Disk
   ( Workspace (..)
   , withWorkspace

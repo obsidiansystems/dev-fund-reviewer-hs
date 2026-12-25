@@ -7,7 +7,7 @@ import Dfreview.Config (Root (..))
 import Dfreview.Config.Limits (Limits (..), TestLimits (..), loadLimits)
 import Dfreview.Process (cmd)
 import Dfreview.Sandbox.Docker (Commands (..))
-import Dfreview.Sandbox.Session.Usage (cpuUsage, limitReached, sliceCpu)
+import Dfreview.Sandbox.Session.Usage (cpuUsage, diskUsage, limitReached, sliceCpu)
 import Test.Hspec
 
 spec :: Spec
@@ -39,3 +39,9 @@ spec = describe "Dfreview.Sandbox.Session.Usage" $ do
       reached (Just 0) 16_106_127_360 `shouldBe` downloads
       reached Nothing 16_106_127_360 `shouldBe` downloads
       reached Nothing 0 `shouldBe` Nothing
+
+  describe "diskUsage" $
+    it "reads how full a disk is from what df prints, and nothing where df prints no number" $ do
+      diskUsage "Use%\n 100%" `shouldBe` Just 100
+      diskUsage "Use%\n   7%" `shouldBe` Just 7
+      mapMaybe diskUsage ["", "Use%", "Use%\n   -", "Use%\n  1x%", "Use%\n 100"] `shouldBe` []

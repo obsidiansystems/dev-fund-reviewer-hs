@@ -1,10 +1,10 @@
 -- | What a session does on a stand-in for Docker: which runs it starts,
 -- on which LocalNet, why a run does not start, how it kills a container
--- that outlives its time limit, which hosts its proxy refused, and that it
--- removes every container, network and LocalNet it made, also when a step
--- fails or throws. The stand-in answers in the forms of Docker, Squid and
--- LocalNet's probe and provisioning scripts, unless a rule of the example
--- says otherwise.
+-- that outlives its time limit, which hosts its proxy refused, when it asks
+-- how full its disk is, and that it removes every container, network,
+-- LocalNet and run's folder it made, also when a step fails or throws. The
+-- stand-in answers in the forms of Docker, Squid and LocalNet's probe and
+-- provisioning scripts, unless a rule of the example says otherwise.
 module Dfreview.Sandbox.SessionSpec (spec, cantonWas, planned, sessionIn, standIn) where
 
 import Control.Concurrent (threadDelay)
@@ -196,7 +196,19 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     (records, _) <- session dir [locked] [planned "a1" Nothing]
     map recordStatus records `shouldBe` [Pass]
 
-  it "asks Docker nothing about a container whose command and build step ended with 0, or that reached its time limit" $ \dir -> do
+  it "asks df how full the disk is after a phase that failed, not after one that ended well or reached its time limit, and cannot verify a run that filled it" $ \dir -> do
+    let ends = [container "-a1-fetch" (answer 101 cargoFetchFailed), container "-a2-test" (answer 101 cargoFailed), container "-a3-test" (answer 0 cargoFailed), container "-a4-test" (answer 124 "")]
+        used what = "the " <> what <> " used all the disk space the test environment gives one review"
+    (records, calls) <- session dir (on ["df"] (answer 0 "Use%\n 100%\n") : ends) [planned run Nothing | run <- ["a1", "a2", "a3", "a4"]]
+    map recordDetail records `shouldBe` [used "fetch", used "run", used "run", "the run reached its time limit before it ended"]
+    filter (["df"] `isPrefixOf`) calls `shouldBe` [["df", "--output=pcent", sessionDisk dir </> run] | run <- ["a1", "a2", "a3"]]
+
+  it "takes a disk that df does not show for one that is not full" $ \dir ->
+    forM_ [answer 0 "Use%\n    -\n", answer 1 ""] $ \unread -> do
+      (records, _) <- session dir [container "-a1-test" (answer 101 cargoFailed), on ["df"] unread] [planned "a1" Nothing]
+      map recordStatus records `shouldBe` [Fail]
+
+  it "asks Docker nothing about a container whose command and build step ended with 0 and whose tests passed, or that reached its time limit" $ \dir -> do
     (_, calls) <- session dir [container "-a1-test" (answer 0 "[dfreview] build exited 0\n# pass 3\n# fail 0\n"), container "-a2-test" (answer 124 "")] [planned "a1" Nothing, planned "a2" Nothing]
     filter (["docker", "container", "inspect"] `isPrefixOf`) calls `shouldBe` []
 

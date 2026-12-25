@@ -128,6 +128,17 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     classify Offline compiled{phaseExit = Just 137, phaseOomKilled = True} Nothing
       `shouldBe` (Unverified, "the fetch was stopped when it used all the memory one container has; the proxy refused telemetry.example.com")
 
+  it "cannot verify a fetch that filled the disk, whatever its log and docker say, names the hosts the proxy refused, and names a time limit or a missing tool before the disk" $ do
+    let rejected = "[error] /w/src/src/main/scala/App.scala:3:8: not found: object ledger"
+        fetched = (phase 1 rejected){phaseDiskUsed = Just 100}
+        said outcome = snd (classify Offline outcome Nothing)
+        diskFull = "the fetch used all the disk space the test environment gives one review"
+    classify Offline fetched Nothing `shouldBe` (Unverified, diskFull)
+    said fetched{phaseOomKilled = True, phaseRefused = ["telemetry.example.com"]} `shouldBe` diskFull <> "; the proxy refused telemetry.example.com"
+    said fetched{phaseTimedOut = True} `shouldBe` "the fetch reached its time limit before it ended"
+    said fetched{phaseExit = Just 127} `shouldBe` "the test environment's image does not have a tool the fetch needs"
+    classify Offline fetched{phaseDiskUsed = Just 94} Nothing `shouldBe` (Fail, "the delivered code did not compile: " <> rejected)
+
   it "does not take a build tool's warning or a finding of Maven's checkstyle plugin for why a fetch failed" $ do
     let fetched logText = classify Offline (phase 1 logText) Nothing
         afterWarning warned failure = fetched (warned <> "\n" <> failure) `shouldBe` (Unverified, "the fetch failed, so its dependencies could not be fetched: " <> T.strip failure)
@@ -172,6 +183,9 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     let fetched = phase 0 "ok"
         endedOn network code logText = classify network fetched (Just (phase code logText))
         ended = endedOn Offline
+        onDisk used code logText = classify Offline fetched (Just (phase code logText){phaseDiskUsed = Just used})
+        diskFull = (Unverified, "the run used all the disk space the test environment gives one review")
+        twoFailed = "assertion failed: tries == 2\ntest result: FAILED. 4 passed; 2 failed; 0 ignored"
         killed code logText = classify Offline fetched (Just (phase code logText){phaseOomKilled = True})
 
     it "fails when the delivered code does not compile" $ do
@@ -217,6 +231,25 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       -- the cut at 200 characters would fall inside the code
       killed 1 (failure <> "\ESC[31m!\nTests:       1 failed, 1 total")
         `shouldBe` (Fail, "the project's own tests failed: " <> failure <> "!; docker killed a process of the run for its memory")
+
+    it "cannot verify a run that filled the disk, whatever its log and docker say, from 95 percent on" $ do
+      -- the linker writes through a memory map, which ends it with a bus error when the disk is full
+      let notLinked = "error: linking with `cc` failed: exit status: 1\n  = note: ld-wrapper.sh: line 292: 22793 Bus error                  $PROG\n          collect2: error: ld returned 135 exit status\nerror: could not compile `datafusion-ffi` (lib test) due to 1 previous error"
+      onDisk 95 101 notLinked `shouldBe` diskFull
+      onDisk 94 101 notLinked `shouldBe` (Fail, "the delivered code did not compile: error: could not compile `datafusion-ffi` (lib test) due to 1 previous error")
+      forM_ [0, 101] $ \code -> do
+        onDisk 95 code twoFailed `shouldBe` diskFull
+        onDisk 94 code twoFailed `shouldBe` (Fail, "the project's own tests failed: assertion failed: tries == 2")
+      classify Offline fetched (Just fetched{phaseExit = Just 137, phaseOomKilled = True, phaseDiskUsed = Just 95}) `shouldBe` diskFull
+
+    it "names the time limit or the missing tool of a run that filled the disk as well" $ do
+      classify Offline fetched (Just fetched{phaseExit = Just 124, phaseTimedOut = True, phaseDiskUsed = Just 100})
+        `shouldBe` (Unverified, "the run reached its time limit before it ended")
+      onDisk 100 127 "sh: 1: dpm: not found" `shouldBe` (Unverified, "the test environment's image does not have a tool the run needs")
+
+    it "passes a run that ended well on a full disk, but not one whose build step failed there" $ do
+      fst (onDisk 100 0 "test result: ok. 3 passed; 0 failed; 0 ignored") `shouldBe` Pass
+      onDisk 100 0 "[dfreview] build exited 2\n# pass 3\n# fail 0" `shouldBe` diskFull
 
     it "does not blame the delivery when the log shows no cause" $
       fst (ended 1 "the job ended with status 1") `shouldBe` Unverified
@@ -785,6 +818,7 @@ nodeRefused :: Text
 nodeRefused = "io.grpc.netty.shaded.io.netty.channel.AbstractChannel$AnnotatedConnectException: finishConnect(..) failed: Connection refused: /127.0.0.1:3975"
 
 -- | A phase that ended by itself with this exit and this log, within its
--- time and its memory, and that asked for no host the proxy refused.
+-- time and its memory, that asked for no host the proxy refused, and after
+-- which the disk was not read.
 phase :: Int -> Text -> PhaseOutcome
-phase code logText = PhaseOutcome{phaseExit = Just code, phaseTimedOut = False, phaseOomKilled = False, phaseLog = logText, phaseRefused = []}
+phase code logText = PhaseOutcome{phaseExit = Just code, phaseTimedOut = False, phaseOomKilled = False, phaseDiskUsed = Nothing, phaseLog = logText, phaseRefused = []}

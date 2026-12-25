@@ -31,7 +31,7 @@ import Dfreview.Sandbox.Output
 import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Sandbox.Proxy (HostGroups)
 import Dfreview.Sandbox.Proxy.Logs (accessLogLines, accessLogSize, downloadedBytes, refusedHosts)
-import Dfreview.Sandbox.Session.Usage (limitReached, sliceCpu)
+import Dfreview.Sandbox.Session.Usage (diskUsed, limitReached, sliceCpu)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), PlannedRun (..), Rerun (..), RunRecord (..))
 import System.FilePath ((</>))
@@ -213,11 +213,15 @@ startPhase open network run phase seconds = do
     (code, timedOut) <- runOrKill commands (testContainer (sessionLimits config)) container seconds logFile
     logged <- readLog logFile
     -- asked before the container is removed, and not after a phase that ended
-    -- well or reached its time limit, where the answer is not used: whether
-    -- it started at all, and whether a process of it was killed for its
-    -- memory. An exit of 0 alone does not rule that out: a Node project's
-    -- tests run after its build, also after one that was killed.
-    inspected <- if timedOut || cleanExit code logged then pure Nothing else state
+    -- well or reached its time limit, where the answers are not used: whether
+    -- it started at all, whether a process of it was killed for its memory,
+    -- and how full the disk is. An exit of 0 alone rules out neither of the
+    -- last two: a Node project's tests run after its build, also after one
+    -- that was killed.
+    (inspected, used) <-
+      if timedOut || cleanExit code logged (testCounts logged)
+        then pure (Nothing, Nothing)
+        else (,) <$> state <*> diskUsed commands dir
     refused <- refusedHosts <$> accessLogLines (openProxyLog open) before
     let (startedAt, oomKilled) = case T.words <$> inspected of
           Just (started : rest) -> (Just started, rest == ["true"])
@@ -230,6 +234,7 @@ startPhase open network run phase seconds = do
             { phaseExit = code
             , phaseTimedOut = timedOut
             , phaseOomKilled = oomKilled
+            , phaseDiskUsed = used
             , phaseLog = logged
             , phaseRefused = refused
             }

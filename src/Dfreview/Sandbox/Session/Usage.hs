@@ -1,14 +1,18 @@
--- | What a session has used of the limits that hold for all of its runs
--- together: the CPU time of its containers, and its downloads, which
--- "Dfreview.Sandbox.Proxy.Logs" counts. "Dfreview.Sandbox.Session.Run" looks
--- at both before each phase, and starts no phase once a limit is reached.
+-- | What a session has used of what its runs share: the CPU time of its
+-- containers, its downloads, which "Dfreview.Sandbox.Proxy.Logs" counts, and
+-- its disk. "Dfreview.Sandbox.Session.Run" looks at the first two before each
+-- phase, and starts no phase once a limit is reached. It looks at the disk
+-- after a phase that neither ended well nor reached its time limit.
 module Dfreview.Sandbox.Session.Usage
   ( cpuUsage
   , sliceCpu
   , limitReached
+  , diskUsage
+  , diskUsed
   ) where
 
-import Data.Maybe (listToMaybe, mapMaybe)
+import Control.Monad (when)
+import Data.Maybe (isNothing, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config.Limits (TestLimits (..))
@@ -16,6 +20,7 @@ import Dfreview.Process (cmd)
 import Dfreview.Sandbox.Docker (Commands (..))
 import Dfreview.Sandbox.Names (sliceName)
 import Dfreview.Text (plural)
+import System.IO (hPutStrLn, stderr)
 import Text.Read (readMaybe)
 
 -- | The CPU time in microseconds that the text of a cgroup's @cpu.stat@
@@ -50,3 +55,19 @@ limitReached limits cpu downloaded
     limitMicroseconds = toInteger minutes * 60_000_000
     limitBytes = toInteger gib * 1024 * 1024 * 1024
     limitOf amount = "the test environment's limit of " <> amount <> " for one review was reached"
+
+-- | How many percent of a disk are in use, as @df --output=pcent@ prints it
+-- under the name of the column, or 'Nothing' when it prints no number there.
+diskUsage :: Text -> Maybe Int
+diskUsage text = case T.words text of
+  [_, used] -> T.stripSuffix "%" used >>= readMaybe . T.unpack
+  _ -> Nothing
+
+-- | 'diskUsage' of the disk that a folder is on. 'Nothing' when the host
+-- does not show it, which standard error says.
+diskUsed :: Commands -> FilePath -> IO (Maybe Int)
+diskUsed commands folder = do
+  used <- (>>= diskUsage) <$> commandsOutput commands (cmd "df" ["--output=pcent", folder])
+  when (isNothing used) $
+    hPutStrLn stderr "dfreview: df does not show how full the session's disk is, so it counts as not full"
+  pure used
