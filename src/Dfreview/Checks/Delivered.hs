@@ -29,6 +29,7 @@ module Dfreview.Checks.Delivered
   , citedTarget
   , unreadTarget
   , BranchHead (..)
+  , headAtReport
   , guessedTarget
   , whyGuessed
   , targetBeforeReport
@@ -431,7 +432,7 @@ headAtReport gh repo reportAt = do
         Right (commit : _) -> pure (Just BranchHead{headSha = commitAnswerSha commit, headPushed = False, headReportAt = reportAt})
         Right [] -> pure Nothing
         Left err ->
-          Nothing <$ logUnread ("the commits of " <> repo <> " up to the report") "none is taken as delivered" err
+          Nothing <$ logUnread ("the commits of " <> repo <> " up to the report") "the head of its default branch then is not known" err
 
 -- | What a branch held at the report, by GitHub's record of pushes to it:
 -- what the last push by then left there. 'Nothing' when the record holds no
