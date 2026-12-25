@@ -186,6 +186,7 @@ deliveryCheck unlinked [] =
       , checkCode = Nothing
       , checkAtGuess = False
       , checkTests = Nothing
+      , checkPackage = Nothing
       }
   ]
   where
@@ -209,6 +210,7 @@ deliveryCheck _ reports@(first : _) =
       , checkCode = Nothing
       , checkAtGuess = False
       , checkTests = Nothing
+      , checkPackage = Nothing
       }
   ]
 
@@ -236,6 +238,7 @@ specChecks spec
           , checkCode = Nothing
           , checkAtGuess = False
           , checkTests = Nothing
+          , checkPackage = Nothing
           }
       ]
   where
@@ -260,6 +263,7 @@ unverifiedSpec =
     , checkCode = Nothing
     , checkAtGuess = False
     , checkTests = Nothing
+    , checkPackage = Nothing
     }
 
 -- | Whether a criterion is a deliverable: its id names one (D1, D2, ...).

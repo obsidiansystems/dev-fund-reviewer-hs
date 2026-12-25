@@ -71,6 +71,7 @@ failedCheck rule subject =
     , checkCode = Nothing
     , checkAtGuess = False
     , checkTests = Nothing
+    , checkPackage = Nothing
     }
 
 target :: Text -> Bool -> Target

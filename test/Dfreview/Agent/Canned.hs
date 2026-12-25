@@ -64,6 +64,7 @@ usageCheck =
     , checkCode = Nothing
     , checkAtGuess = False
     , checkTests = Nothing
+    , checkPackage = Nothing
     }
 
 noSources :: Sources

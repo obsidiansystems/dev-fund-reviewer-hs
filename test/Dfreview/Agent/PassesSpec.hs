@@ -275,6 +275,7 @@ runCheck =
     , checkCode = Nothing
     , checkAtGuess = False
     , checkTests = Nothing
+    , checkPackage = Nothing
     }
 
 checks :: [Check]
