@@ -24,13 +24,13 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), diffDays)
-import Dfreview.Checks.Input (CheckInput (..), reportText)
+import Dfreview.Checks.Input (CheckInput (..), packageHistory, reportText)
 import Dfreview.Checks.Repos (sameRepo)
 import Dfreview.Checks.Url (decodeSegment)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Markdown (Row (..), Table (..), codeSpans, tables)
 import Dfreview.Regex (Regex, allCaptures, captures, matches, regex, regexI)
-import Dfreview.Registry (Published (..), newestFirst, npmPage, versionHistory, versionPage)
+import Dfreview.Registry (Published (..), newestFirst, npmPage, versionPage)
 import Dfreview.Text (day, plural)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), reportNames)
 import Dfreview.Types.Claim (Ecosystem (..), PackageVersion (..), ecosystemName)
@@ -244,7 +244,8 @@ promisedVerdict rules reportAt released package = \case
             <> "."
         newestAtReport = newest (filter onTime published)
         latest = case (newestAtReport, newest published) of
-          (Just atReport, Just today) -> "the latest was " <> atReport <> ", and today it is " <> today
+          (Just atReport, Just today) ->
+            "the latest was " <> atReport <> (if today == atReport then "" else ", and today it is " <> today)
           (Nothing, Just today) -> noVersion <> ", and today the latest is " <> today
           (_, Nothing) -> noVersion
         noVersion = "npm had no version of it"
@@ -292,7 +293,7 @@ versionChecks input = do
     report = reportText context
     claimed = claimedPackages report
     released = linkedReleases (map targetRepo (contextTargets context)) report
-    history package = versionHistory (inputHttp input) (packageEcosystem package) (packageName package)
+    history package = packageHistory input (packageEcosystem package) (packageName package)
     promise reportAt package = promisedVerdict (inputRules input) reportAt released package <$> history package
     one claim = registryVerdict input report claim <$> history claim
 

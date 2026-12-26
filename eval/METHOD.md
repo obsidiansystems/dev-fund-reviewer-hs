@@ -84,7 +84,7 @@ A held-out milestone is reviewed with this command:
 dfreview review <issue> --dry-run --mode measure --as-of <cutoff>
 ```
 
-The cutoff is the time of the issue's first delivery comment. The bot sees the issue's title and body and the comments posted up to the cutoff. It reads the proposal as it was at the cutoff, and it reads the delivered commit. It does not see later comments. The gates are not run, because they read the issue's current state. A measurement run posts nothing. The scorer refuses a run whose cutoff is not the one its step 1 sheet was made at or, where `eval/labels.json` records it, the time of the first delivery comment.
+The cutoff is the time of the issue's first delivery comment. The bot sees the issue's title and body and the comments posted up to the cutoff. It reads the proposal as it was at the cutoff, and it reads the delivered commit. It does not see later comments. Package versions and GitHub releases published after the cutoff are left out, but not a later tag, since GitHub's list of tags gives no time. The gates are not run, because they read the issue's current state. A measurement run posts nothing. The scorer refuses a run whose cutoff is not the one its step 1 sheet was made at or, where `eval/labels.json` records it, the time of the first delivery comment.
 
 **Limitations:**
 

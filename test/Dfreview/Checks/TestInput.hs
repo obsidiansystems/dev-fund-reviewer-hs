@@ -61,6 +61,7 @@ testInput gh report targets = do
       , inputWorkspace = workspace
       , inputGrantees = ["grantee-one"]
       , inputUnresolved = []
+      , inputAsOf = Nothing
       }
   where
     issue = 7

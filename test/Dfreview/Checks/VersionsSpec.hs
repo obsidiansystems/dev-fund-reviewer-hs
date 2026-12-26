@@ -7,9 +7,10 @@ import Data.Map.Strict qualified as Map
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput (..), reportText)
 import Dfreview.Checks.TestInput (checking, outcome)
-import Dfreview.Checks.Versions (claimVerdict, claimedPackages, linkedReleases, listedPackages, neverPublished, promisedPackages, promisedVerdict, registryVerdict, unclaimedPromises)
+import Dfreview.Checks.Versions (claimVerdict, claimedPackages, linkedReleases, listedPackages, neverPublished, promisedPackages, promisedVerdict, registryVerdict, unclaimedPromises, versionChecks)
 import Dfreview.Config.Rules (Rule (..))
 import Dfreview.Registry (Published (..))
+import Dfreview.StandIn (recorded)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
 import Dfreview.Types.Claim (Ecosystem (..), PackageVersion (..))
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
@@ -90,6 +91,9 @@ spec = do
     it "says when no release of the promised version was published, with the latest version on the day of the report and today" $
       checkDetail (verdict [] (npm "@acme/sdk" "2.0") (Right [Published "1.4.0" (onDay 2026 7 20), Published "1.5.0" (onDay 2026 8 19)]))
         `shouldBe` "The milestone promises npm @acme/sdk 2.0, but no such version has been published; on the delivery date the latest was 1.4.0, and today it is 1.5.0."
+    it "gives the latest version once when none came after the day of the report" $
+      checkDetail (verdict [] (npm "@acme/sdk" "2.0") (Right [Published "1.4.0" (onDay 2026 7 20)]))
+        `shouldBe` "The milestone promises npm @acme/sdk 2.0, but no such version has been published; on the delivery date the latest was 1.4.0."
     it "says that npm had no version of the package by the day of the report, for a release one day late and for one never published" $
       map checkDetail [verdict [] (npm "@acme/sdk" "1.0") (Right [Published "1.0.0" (onDay 2026 8 1)]), verdict [] (npm "@acme/sdk" "2.0") (Right [Published "1.0.0" (onDay 2026 8 19)])]
         `shouldBe` ["The milestone promises npm @acme/sdk 1.0; 1.0.0 was published 1 day after the delivery report, when npm had no version of it.", "The milestone promises npm @acme/sdk 2.0, but no such version has been published; on the delivery date npm had no version of it, and today the latest is 1.0.0."]
@@ -128,6 +132,13 @@ spec = do
         `shouldBe` ("npm @acme/sdk@1.0.0", Just "https://www.npmjs.com/package/@acme/sdk/v/1.0.0", Just "@acme/sdk")
       about (claimVerdict Map.empty (PackageVersion Pypi "acme-tool" "0.4.1") Pass "It is there.")
         `shouldBe` ("PyPI package acme-tool@0.4.1", Just "https://pypi.org/project/acme-tool/0.4.1/", Just "acme-tool")
+  describe "versionChecks" $
+    it "takes a claimed version published after the cutoff for one never published, and without a cutoff says that it came after the report" $ do
+      let answer = recorded "{\"time\": {\"1.0.0\": \"2026-01-04T00:00:00.000Z\", \"1.1.0\": \"2026-01-06T00:00:00.000Z\"}}"
+          upTo cutoff = map outcome . fst <$> checking (\input -> versionChecks input{inputAsOf = cutoff}) ["On npm as `@acme/sdk@1.0.0` and `@acme/sdk@1.1.0`."] [] (const (200, answer))
+          inTime = (Pass, "@acme/sdk 1.0.0 was published 2026-01-04, by the day of the delivery report.")
+      upTo (Just (onDay 2026 1 5)) `shouldReturn` [inTime, (Fail, "The delivery report names npm @acme/sdk@1.1.0, which was never published.")]
+      upTo Nothing `shouldReturn` [inTime, (Fail, "npm @acme/sdk@1.1.0 was published 2026-01-06, after the delivery report.")]
   where
     npm = PackageVersion Npm
     -- the check of a version that these comments of 5 January claim, when its registry gives this answer

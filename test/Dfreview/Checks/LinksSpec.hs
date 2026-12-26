@@ -10,7 +10,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Checks.Input (CheckInput)
+import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Links (Cited (..), Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
 import Dfreview.Checks.TestInput (checking, checkingCode, inputOnDisk, outcome)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkRepo, linksInto, needsRefNames, normaliseUrl, sectionOf, splitRef)
@@ -116,6 +116,11 @@ spec = do
               ]
         checks <- linkChecks =<< inputOf folder (map fst expected)
         [(url, [checkStatus c | c <- checks, checkSubject c == url]) | (url, _) <- expected] `shouldBe` expected
+    it "finds no package on a linked npm page when its only version came after the cutoff, and finds it without a cutoff" $ do
+      let answer = recorded "{\"time\": {\"1.0.0\": \"2026-01-06T00:00:00.000Z\"}}"
+          upTo cutoff = map outcome . fst <$> checking (\input -> linkChecks input{inputAsOf = cutoff}) ["See https://www.npmjs.com/package/@acme/sdk."] [] (const (200, answer))
+      upTo (Just (UTCTime (fromGregorian 2026 1 5) 0)) `shouldReturn` [(Fail, "The delivery report cites a package page on npm, which has no such package.")]
+      upTo Nothing `shouldReturn` [(Pass, "the package is on npm")]
     it "says how many files are attached to the report, as pictures or as links, and on which lines, opens none, and leaves out one that is only quoted" $ do
       let video = "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f"
           picture = "<img alt=\"Image\" src=\"https://github.com/user-attachments/assets/7d9c1e52-1a2b-4c3d-9e8f-0a1b2c3d4e5f\" />"

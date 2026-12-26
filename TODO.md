@@ -66,7 +66,7 @@ The candidates, grouped by the job they run in:
 
 - **Reading the proposal** (`Spec.Labels`, `Spec.Scope`; checks job, which holds no model key). This covers which labels and headings mean deliverables, acceptance criteria or something else, and which milestones a criterion's wording makes it apply to ("each milestone", "by Milestone 2", "the Milestone 4 adoption gate").
 - **Evidence signals** (`Evidence.Signals.*`, `Evidence.Kinds`; evidence job, which holds the key). This covers criterion conditions (security, preparation, publishing a version), the kind of evidence (deployed, wallet, audit, load test, "on request"), "remaining" or "todo", integration words and the negation window.
-- **Check rules** (`Checks.Report` delivery-claim words, `Checks.Names` "variable/env", `Checks.Links` "closed" or "superseded" beside a pull request, `Checks.Usage` nouns of a count, `Checks.Versions` the word npm and the words before it; checks job).
+- **Check rules** (`Checks.Report` delivery-claim words, `Checks.Names` "variable/env", `Checks.Links` "closed" or "superseded" beside a pull request, `Checks.Usage` nouns of a count, `Checks.Unfinished` TODO, TBD and TBA, `Checks.Versions` the word npm and the words before it; checks job).
 - **Deferred or changed work** (`Evidence.Artifacts.deferralWords`; evidence job).
 
 Decided (not yet started):

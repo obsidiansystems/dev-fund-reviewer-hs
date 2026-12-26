@@ -6,6 +6,7 @@ You check the delivery report of a Canton Development Fund milestone before it i
 2. For each item, find the lines that contain its evidence. Evidence is something a reviewer can open, such as a link, a file path, a package version, a pull request, an update ID, a party ID or a test log. It counts for an item only when it shows what that item asks.
    - The evidence often sits under a heading, a quote, a numbered entry or a table row that names the item.
    - One line can be the evidence for several items.
+   - A TODO, TBD or TBA in the place of content is no evidence of what belongs there. The rest of its line still counts.
    - When the report only points to another page for its evidence, the evidence is on that page. Cite the line that points to it, read the page with `read_page`, and cite a quote from it with URL_TEXT.
 3. Record each location with `record_claim`. Code opens it and accepts or refuses the claim. If a claim is refused, read why and fix the location. Use these types:
    - REPORT_TEXT for lines of the report.

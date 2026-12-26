@@ -39,7 +39,7 @@ import Data.Text qualified as T
 import Dfreview.Checks.Paths (candidatePaths, knownExtensions, libraryName, sharedEnding)
 import Dfreview.Checks.Url (LinkKind (..), bareUrlPattern, classifyLink, isWeb, normaliseUrl, sameRepo)
 import Dfreview.Config (fundRepo)
-import Dfreview.Markdown (Link (..), Outline (..), codeSpans, codeTexts, links, outline, ownText, visible, withoutEndMarks)
+import Dfreview.Markdown (Link (..), Outline (..), codeSpans, codeTexts, linesOutsideCode, links, outline, ownText, visible, withoutEndMarks)
 import Dfreview.Regex (Regex, captures, literal, located, matches, regex, regexI, regexSource, replaceAll)
 import Dfreview.Regex qualified as R
 import Dfreview.Sandbox.Output.Counts (testCounts)
@@ -205,9 +205,7 @@ withoutLinks = replaceAll bareUrlPattern " " . replaceAll markdownLink " "
 withoutCode :: Text -> Text
 withoutCode text = foldr (\(_, content) -> T.replace ("`" <> content <> "`") " ") prose (codeSpans text)
   where
-    prose = T.unlines [line | (n, line) <- zip [1 ..] (T.lines text), not (any (holds n) blocks)]
-    blocks = outlineCodeBlocks (outline text)
-    holds n (from, to) = from <= n && n <= to
+    prose = T.unlines (map snd (linesOutsideCode text))
 
 -- | The words right before the bare issue number at a place of the text, on
 -- the number's own line and without marks of emphasis.
