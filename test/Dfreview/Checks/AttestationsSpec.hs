@@ -122,13 +122,14 @@ spec = do
                        , (Fail, "The test log names tests that the delivered code does not define: TestAdd.")
                        , (Unverified, "No test name could be read in the posted test log.")
                        ]
-    it "looks up the first 50 tests of a posted log, and says how many it lists when there are more" $ do
+    it "looks up the first 50 tests of a posted log, says how many it lists when there are more, and names the first eight that the code does not define" $ do
       let names = ["Test" <> T.pack (show n) | n <- [1 .. 51 :: Int]]
           listed count defined = ofTests attestationChecks [["--- PASS: " <> name <> " (0.00s)" | name <- take count names]] [(delivered, [("tool_test.go", T.unlines (take defined names))])]
           onlyFirst = (Unverified, "The test log lists 51 tests, and only the first 50 were looked up in the delivered code.")
       listed 50 50 `shouldReturn` []
       listed 51 50 `shouldReturn` [onlyFirst]
       listed 51 49 `shouldReturn` [(Fail, "The test log names tests that the delivered code does not define: Test50."), onlyFirst]
+      listed 10 1 `shouldReturn` [(Fail, "The test log names tests that the delivered code does not define: Test2, Test3, Test4, Test5, Test6, Test7, Test8, Test9 and 1 more.")]
     it "leaves a test that the code read does not define unverified while the code of a repository is not known, and says nothing of a log's tests while no delivered commit is known" $ do
       let logs = [["--- PASS: TestAdd (0.00s)"]]
       ofTests (\input -> attestationChecks input{inputUnresolved = ["acme/cli"]}) logs [(delivered, [])]
