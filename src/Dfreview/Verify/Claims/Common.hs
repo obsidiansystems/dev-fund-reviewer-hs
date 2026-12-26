@@ -8,6 +8,7 @@ module Dfreview.Verify.Claims.Common
   , targetOf
   , blobUrl
   , treeUrl
+  , lineLimit
   , lineSlice
   , linesWords
   , linesAnchor
@@ -97,12 +98,16 @@ linesWords from to
 linesAnchor :: Int -> Int -> Text
 linesAnchor from to = "L" <> T.pack (show from) <> "-L" <> T.pack (show to)
 
+-- | The most lines one claim may cite.
+lineLimit :: Int
+lineLimit = 60
+
 -- | Lines @from@ to @to@ of a text, refusing a range that is not there or
--- is longer than 60 lines.
+-- is longer than 'lineLimit'.
 lineSlice :: Int -> Int -> Text -> Either Text Text
 lineSlice from to text
   | from < 1 || to < from = Left ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " are not a range that starts at 1")
-  | to - from + 1 > 60 = Left "a claim reads at most 60 lines: cite a shorter range"
+  | to - from + 1 > lineLimit = Left ("a claim reads at most " <> T.pack (show lineLimit) <> " lines: cite a shorter range")
   | otherwise = case lineRange from to text of
       Just sliced -> Right sliced
       Nothing -> Left ("lines " <> T.pack (show from) <> "-" <> T.pack (show to) <> " are not in that text")

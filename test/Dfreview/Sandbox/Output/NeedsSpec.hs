@@ -1,10 +1,13 @@
 -- | Which need a log shows, by the words of what lacked it on each network
--- and by the reports of its failed tests.
+-- and by the reports of its failed tests, and which of those tests failed
+-- for a reason of its own.
 module Dfreview.Sandbox.Output.NeedsSpec (spec) where
 
 import Data.Foldable (forM_)
 import Data.Text qualified as T
-import Dfreview.Sandbox.Output.Needs (Need (..), logNeed, testsNeed)
+import Dfreview.Sandbox.Output.Needs (Need (..), logNeed, ownFailure, testsNeed, withNeeds)
+import Dfreview.Sandbox.Output.Reports (Report (..), failedReports)
+import Dfreview.Sandbox.Output.Reports.Common (ofOne)
 import Dfreview.Types.Sandbox (Network (..))
 import Test.Hspec
 
@@ -118,18 +121,33 @@ spec = do
     it "reads what a failed cargo test wrote to stderr as a part of its one report" $ do
       let refused = "thread 'main' panicked at 'error sending request for url (http://scan.localhost:4000/registry/holdings/v1/list)', tests/live.rs:70:9"
           separate =
-            T.unlines
-              [ "failures:"
-              , "---- holdings stdout ----"
-              , "reading the holdings of alice"
-              , "---- holdings stderr ----"
-              , refused
-              , "failures:"
-              , "test result: FAILED. 0 passed; 1 failed; 0 ignored"
-              ]
-      testsNeed Offline 1 separate `shouldBe` Just Need{needWhat = "a running Canton node", needLine = refused}
+            [ "failures:"
+            , "---- holdings stdout ----"
+            , "reading the holdings of alice"
+            , "---- holdings stderr ----"
+            , refused
+            , "failures:"
+            , "test result: FAILED. 0 passed; 1 failed; 0 ignored"
+            ]
+      testsNeed 1 (withNeeds Offline (failedReports separate)) `shouldBe` Just Need{needWhat = "a running Canton node", needLine = refused}
 
     it "reads no need that was printed after the report of a failed vitest or jest test" $ do
       let refused = "Error: connect ECONNREFUSED 127.0.0.1:3975"
-      testsNeed Offline 1 (T.unlines [" FAIL  test/codec.test.ts > codec > rounds", "AssertionError: expected '1.0' to be '1.0000000000'", "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯", "⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯", refused, "      Tests  1 failed (1)"]) `shouldBe` Nothing
-      testsNeed Offline 1 (T.unlines ["FAIL test/codec.test.ts", "  ● codec › rounds", "    expect(received).toBe(expected)", "Test Suites: 1 failed, 1 total", "Tests:       1 failed, 1 total", refused]) `shouldBe` Nothing
+      testsNeed 1 (withNeeds Offline (failedReports [" FAIL  test/codec.test.ts > codec > rounds", "AssertionError: expected '1.0' to be '1.0000000000'", "⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯", "⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯", refused, "      Tests  1 failed (1)"])) `shouldBe` Nothing
+      testsNeed 1 (withNeeds Offline (failedReports ["FAIL test/codec.test.ts", "  ● codec › rounds", "    expect(received).toBe(expected)", "Test Suites: 1 failed, 1 total", "Tests:       1 failed, 1 total", refused])) `shouldBe` Nothing
+
+  describe "ownFailure" $ do
+    it "names the first failed test that needed nothing the network lacks, with its error, and passes over a report with no error or no name" $ do
+      let reports =
+            [ ofOne "submits" ["Error: connect ECONNREFUSED 127.0.0.1:3975"]
+            , ofOne "stops" []
+            , Report{reportTests = 1, reportName = Nothing, reportLines = ["exit status 3"]}
+            , ofOne "counts" ["AssertionError: 2 == 3"]
+            , ofOne "rounds" ["AssertionError: 1 == 2"]
+            ]
+      ownFailure (withNeeds Offline reports) `shouldBe` Just "counts: AssertionError: 2 == 3"
+      ownFailure (withNeeds Localnet reports) `shouldBe` Just "submits: Error: connect ECONNREFUSED 127.0.0.1:3975"
+
+    it "cuts a long name, so that the error stays in sight" $
+      ownFailure (withNeeds Offline [ofOne (T.replicate 121 "n") ["AssertionError: 2 == 3"]])
+        `shouldBe` Just (T.replicate 119 "n" <> "…: AssertionError: 2 == 3")

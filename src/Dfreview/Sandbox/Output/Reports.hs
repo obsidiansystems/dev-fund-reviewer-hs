@@ -13,20 +13,20 @@ module Dfreview.Sandbox.Output.Reports
   , failedReports
   ) where
 
-import Data.Char (isSpace)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (Regex, captures, firstMatch, matches, regex)
+import Dfreview.Regex (Regex, capture, captures, firstMatch, matches, regex)
 import Dfreview.Sandbox.Output.Counts (runnerPrefix)
-import Dfreview.Sandbox.Output.Counts.Cargo (startsTestOutput)
+import Dfreview.Sandbox.Output.Counts.Cargo (outputTest)
 import Dfreview.Sandbox.Output.Counts.Go (goResultLine, startedTest)
 import Dfreview.Sandbox.Output.Counts.Summary (framed)
-import Dfreview.Sandbox.Output.Reports.Common (Report (..), ofOne, parts, startsWith)
+import Dfreview.Sandbox.Output.Reports.Common (Report (..), namedParts, ofOne, parts, startsWith)
 import Dfreview.Sandbox.Output.Reports.Jvm (gradleReports, scalaTestReports, surefireReports)
 import Dfreview.Sandbox.Output.Reports.NodeTest (nodeReports)
+import Dfreview.Spec.Page (leadOf)
 
 -- | The report of each failed test in a log, given the log's lines without
 -- their colour codes.
@@ -62,9 +62,9 @@ byPackage ls = map reverse (Map.elems (Map.fromListWith (<>) (map split ls)))
 -- @--show-output@ prints, passed.
 cargoReports :: [Text] -> [Report]
 cargoReports ls =
-  [ ofOne report
+  [ ofOne test report
   | ("failures:", failures) <- parts (\l -> l == "successes:" || l == "failures:") ls
-  , (_, report) <- parts startsTestOutput failures
+  , (test, report) <- namedParts outputTest failures
   ]
 
 -- | go test's report of each failed test of a failed package
@@ -80,11 +80,11 @@ goReports ls = case break (matches goPackage) ls of
     | otherwise -> goReports rest
   where
     failedPackage printed = case failures printed of
-      [] -> [ofOne printed]
+      [] -> [Report{reportTests = 1, reportName = Nothing, reportLines = printed}]
       tests -> tests
     failures printed
       | any (isJust . startedTest) printed = goVerboseFailures printed
-      | otherwise = map ofOne (goFailures printed)
+      | otherwise = goFailures printed
 
 -- | Each failed test's lines in a go package's output without @-v@: those
 -- indented under its @--- FAIL:@ line, up to the next test's line. A test
@@ -93,17 +93,18 @@ goReports ls = case break (matches goPackage) ls of
 -- that are not a subtest's, and it has none when there are no such lines.
 -- Each line's indent is measured once, since a line is looked at again for
 -- each of the tests above it.
-goFailures :: [Text] -> [[Text]]
-goFailures ls = reports [(T.length (T.takeWhile isSpace l), l) | l <- ls]
+goFailures :: [Text] -> [Report]
+goFailures ls = reports [(leadOf l, l) | l <- ls]
   where
     reports [] = []
-    reports ((depth, line) : rest)
-      | not (failure line) = reports rest
-      | (deeper, next) : _ <- rest
-      , failure next
-      , deeper > depth =
-          [own | not (null own)] <> reports rest
-      | otherwise = map snd body : reports more
+    reports ((depth, line) : rest) = case failedGoTest line of
+      Nothing -> reports rest
+      Just test
+        | (deeper, next) : _ <- rest
+        , failure next
+        , deeper > depth ->
+            [ofOne test own | not (null own)] <> reports rest
+        | otherwise -> ofOne test (map snd body) : reports more
       where
         (body, more) = span (\(at, l) -> at > depth && not (failure l)) rest
         own =
@@ -122,7 +123,7 @@ goFailures ls = reports [(T.length (T.takeWhile isSpace l), l) | l <- ls]
 -- Lines that report several failures come once, with their number.
 goVerboseFailures :: [Text] -> [Report]
 goVerboseFailures ls =
-  [ Report{reportTests = share, reportLines = linesBy test}
+  [ Report{reportTests = share, reportName = Just test, reportLines = linesBy test}
   | test <- nubOrd reporters
   , Just share <- [Map.lookup test shares]
   ]
@@ -166,12 +167,17 @@ goPackage = regex "^(?:ok|FAIL|\\?)\\s+\\S+\\s+(?:[0-9.]+s\\b|\\(cached\\)|\\[)"
 vitestReports :: [Text] -> [Report]
 vitestReports [] = []
 vitestReports ls@(line : rest)
-  | heading line = Report{reportTests = length heads, reportLines = body} : vitestReports more
+  | Just test <- capture vitestTest line =
+      Report{reportTests = length heads, reportName = Just test, reportLines = body} : vitestReports more
   | otherwise = vitestReports rest
   where
-    (heads, after) = span heading ls
+    (heads, after) = span (matches vitestTest) ls
     (body, more) = break ("⎯" `T.isPrefixOf`) after
-    heading l = startsWith "FAIL " l && (" > " `T.isInfixOf` l || " [ " `T.isInfixOf` l)
+
+-- | vitest's line that names a failed test, or a file that failed outside
+-- its tests, whose path stands in the brackets once more.
+vitestTest :: Regex
+vitestTest = regex "^\\s*FAIL +(\\S.* > .*|\\S.*(?= \\[ ))"
 
 -- | jest's report of each failed test, and of each test file that did not
 -- run: the lines after a @●@ line, up to the next 'jestPart'. The blocks
@@ -179,10 +185,10 @@ vitestReports ls@(line : rest)
 -- prints after many files repeats the reports.
 jestReports :: [Text] -> [Report]
 jestReports ls =
-  [ ofOne report
+  [ ofOne test report
   | (line, report) <- parts (matches jestPart) (takeWhile (not . startsWith "Summary of all failing tests") ls)
-  , startsWith "● " line
-  , T.strip line `notElem` jestNotices
+  , Just test <- [T.stripPrefix "● " (T.strip line)]
+  , test `notElem` jestNotices
   ]
 
 -- | A line that starts a part of jest's output: a @●@ block, a file's
@@ -190,24 +196,27 @@ jestReports ls =
 jestPart :: Regex
 jestPart = regex "^\\s*(?:● |PASS |FAIL |Test Suites:)"
 
--- | The lines of the @●@ blocks that report no failure: a file's console
+-- | The names of the @●@ blocks that report no failure: a file's console
 -- output, and jest's own warnings about its configuration. They are
--- compared whole, since a test's line can start with the same words.
+-- compared whole, since a test's name can start with the same words.
 jestNotices :: [Text]
-jestNotices = ["● Console", "● Validation Warning:", "● Deprecation Warning:"]
+jestNotices = ["Console", "Validation Warning:", "Deprecation Warning:"]
 
 -- | mocha's report of each failed test, and of each failed hook, which it
 -- counts and lists among them: the entries of the numbered list after its
--- count of the failures, up to two blank lines in a row, each without the
+-- count of the failures, up to two blank lines in a row, each named by the
 -- titles that stand over its error.
 mochaReports :: [Text] -> [Report]
 mochaReports ls =
-  [ ofOne (dropWhile ("       " `T.isPrefixOf`) report)
+  [ ofOne (named (line : titles)) report
   | (_, list) <- parts (matches mochaFailing) ls
-  , (_, report) <- parts (matches mochaEntry) (upToTwoBlanks list)
+  , (line, body) <- parts (matches mochaEntry) (upToTwoBlanks list)
+  , let (titles, report) = span ("       " `T.isPrefixOf`) body
   ]
   where
     upToTwoBlanks = T.lines . fst . T.breakOn "\n\n\n" . T.unlines
+    -- without the entry's number and the colon after the last title
+    named = T.dropWhileEnd (== ':') . T.unwords . drop 1 . concatMap T.words
 
 -- | mocha's count of the failures.
 mochaFailing :: Regex
@@ -226,11 +235,10 @@ mochaEntry = regex "^  [0-9]+\\) "
 -- Where none starts with @E@, as for an exception group, all are read.
 pytestReports :: [Text] -> [Report]
 pytestReports ls =
-  [ ofOne (errorIn trace <> printed)
-  | (title, section) <- parts (isJust . framed) ls
-  , Just name <- [framed title]
+  [ ofOne test (errorIn trace <> printed)
+  | (name, section) <- namedParts framed ls
   , name == "FAILURES" || name == "ERRORS"
-  , (_, report) <- parts (matches pytestTest) section
+  , (test, report) <- namedParts (capture pytestTest) section
   , let (trace, printed) = break (matches pytestCaptured) report
   ]
   where
@@ -248,4 +256,4 @@ pytestCaptured = regex "^-+ Captured .* -+$"
 -- one on each side. The line @_ _ _ _@ between two parts of a traceback
 -- names none.
 pytestTest :: Regex
-pytestTest = regex "^_+ [^\\s_].* _+$"
+pytestTest = regex "^_+ ([^\\s_].*) _+$"

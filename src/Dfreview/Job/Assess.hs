@@ -71,7 +71,7 @@ assessJob env allowUnsigned = do
           deadline = startDeadline start
           transcript = envDir env </> "assess.transcript.jsonl"
       -- The runs pass only when a run was asked for or has a record; the refute pass always.
-      runsResult <- runsPass (envRoot env) model (budgetFor (envLimits env) deadline spend) runsCaps transcript (checksChecks checks) queued runs state0
+      runsResult <- runsPass (envRoot env) model (budgetFor (envLimits env) deadline spend) runsCaps transcript queued state0
       let afterRuns = maybe state0 resultState runsResult
           spendAfterRuns = maybe spend (\result -> addPass (passCostOf "runs" result) spend) runsResult
       refute <- refutePass (envRoot env) model (budgetFor (envLimits env) deadline spendAfterRuns) refuteCaps transcript afterRuns

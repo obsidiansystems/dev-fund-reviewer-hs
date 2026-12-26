@@ -165,6 +165,9 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
     it "finds nothing in a plain sentence" $
       artifactsIn (line 8) `shouldBe` []
 
+    it "takes a library named as a script for no file" $
+      artifactsIn "It runs on `Node.js`, as `src/App.js` shows." `shouldBe` [Artifact KindPath "src/App.js"]
+
     it "finds no Fund pull request, which is the proposal, and no link of its own" $
       artifactsIn "The proposal is at https://github.com/canton-foundation/canton-dev-fund/pull/7."
         `shouldBe` []

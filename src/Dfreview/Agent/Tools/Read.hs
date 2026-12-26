@@ -103,7 +103,7 @@ readFileTool :: Tool AgentState
 readFileTool =
   toolOf
     "read_file"
-    "Numbered lines of a file at the delivered commit: at most 400 lines from start_line. Leave end_line empty to read as far as that."
+    "Numbered lines of a file at the delivered commit: at most 400 lines, both ends included. Leave end_line empty to read 400 lines from start_line."
     ["repo", "path", "start_line", "end_line"]
     False
     ( \state input -> do
@@ -241,7 +241,7 @@ readRunLogTool :: Tool AgentState
 readRunLogTool =
   toolOf
     "read_run_log"
-    "Numbered lines of a run's log in the test environment, by the run's id: at most 400 lines from start_line. Leave end_line empty to read as far as that."
+    "Numbered lines of a run's log in the test environment, by the run's id: at most 400 lines, both ends included. Leave end_line empty to read 400 lines from start_line."
     ["run_id", "start_line", "end_line"]
     False
     (\state input -> (,) state <$> runLogAnswer (agentFacts state) (agentSources state) input)

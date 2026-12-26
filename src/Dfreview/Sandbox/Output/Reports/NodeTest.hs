@@ -14,6 +14,7 @@ module Dfreview.Sandbox.Output.Reports.NodeTest
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Regex (Regex, capture, regex)
 import Dfreview.Sandbox.Output.Reports.Common (Report (..), parts, startsWith)
 import Dfreview.Spec.Page (leadOf)
 
@@ -27,9 +28,25 @@ data Failure = Failure
   { failureDepth :: Int
   -- ^ How far the line is indented. A subtest's line is deeper than its
   -- parent's, and is printed before it.
+  , failureName :: Maybe Text
+  -- ^ The name of the test or the suite.
   , failureError :: [Text]
   -- ^ Its own error. There is none where only its subtests failed.
   }
+
+-- | The failure that a line names, with its own error.
+failureAt :: Text -> [Text] -> Failure
+failureAt line own = Failure{failureDepth = leadOf line, failureName = capture nodeTest line, failureError = own}
+
+-- | node's line that names a failed test or suite, in either output: the
+-- name stands after the mark, and the time and 'expectedFailure' can follow
+-- it.
+nodeTest :: Regex
+nodeTest = regex ("^\\s*(?:not ok \\d+ - |✖ )(.*?)(?: \\([\\d.]+ms\\))?(?:" <> expectedFailure <> ")?$")
+
+-- | The mark of a test that did not fail as it should.
+expectedFailure :: Text
+expectedFailure = " # EXPECTED FAILURE"
 
 -- | The reports of failures, given in the order printed. The tests that a
 -- parent cancelled, as a suite does when its hook fails, wait for the
@@ -40,10 +57,10 @@ data Failure = Failure
 reportsOf :: [Failure] -> [Report]
 reportsOf = reverse . snd . foldl' add ([], [])
   where
-    add (waiting, reports) Failure{failureDepth = depth, failureError = own}
+    add (waiting, reports) Failure{failureDepth = depth, failureName = name, failureError = own}
       | any (cancelledByParent `T.isInfixOf`) own = (depth : waiting, reports)
       | null own && null cancelled = (waiting, shared reports)
-      | otherwise = (others, Report{reportTests = 1 + length cancelled, reportLines = own} : reports)
+      | otherwise = (others, Report{reportTests = 1 + length cancelled, reportName = name, reportLines = own} : reports)
       where
         (cancelled, others) = span (> depth) waiting
     shared [] = []
@@ -58,7 +75,7 @@ cancelledByParent = "test did not finish before its parent and was cancelled"
 -- trace, unless only its subtests failed.
 tapFailures :: [Text] -> [Failure]
 tapFailures ls =
-  [ Failure{failureDepth = leadOf line, failureError = ownError (takeWhile (not . ends) details)}
+  [ failureAt line (ownError (takeWhile (not . ends) details))
   | (line, details) <- parts failed ls
   ]
   where
@@ -88,7 +105,7 @@ specFailures ls = zipWith runFailures (takeWhile (not . heading) ls : lists) lis
 -- when only its subtests failed.
 runFailures :: [Text] -> [Text] -> [Failure]
 runFailures tree list =
-  [ Failure{failureDepth = leadOf line, failureError = Map.findWithDefault [] (T.stripStart line) errors}
+  [ failureAt line (Map.findWithDefault [] (T.stripStart line) errors)
   | line <- tree
   , startsWith "✖ " line
   , not (stillToDo line)
@@ -96,7 +113,7 @@ runFailures tree list =
   where
     -- the mark after a test's time says why it is still to do, or that it
     -- did not fail as it should, which is counted as failed
-    stillToDo line = "ms) # " `T.isInfixOf` line && not (" # EXPECTED FAILURE" `T.isSuffixOf` line)
+    stillToDo line = "ms) # " `T.isInfixOf` line && not (expectedFailure `T.isSuffixOf` line)
     errors =
       Map.fromList
         [ (title, takeWhile ("  " `T.isPrefixOf`) body)

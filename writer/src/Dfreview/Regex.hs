@@ -15,6 +15,7 @@ module Dfreview.Regex
   , matches
   , firstMatch
   , allMatches
+  , capture
   , captures
   , firstGroups
   , allCaptures
@@ -97,6 +98,10 @@ firstMatch r = fmap NonEmpty.head . listToMaybe . regexCaptures r
 -- | Every match, whole, left to right.
 allMatches :: Regex -> Text -> [Text]
 allMatches r = map NonEmpty.head . regexCaptures r
+
+-- | The group of a pattern that has one, in the first match.
+capture :: Regex -> Text -> Maybe Text
+capture r text = listToMaybe =<< captures r text
 
 -- | The groups of the first match, without the whole match.
 captures :: Regex -> Text -> Maybe [Text]

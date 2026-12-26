@@ -23,7 +23,7 @@ module Dfreview.Agent.Passes
 import Data.List (partition)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isNothing)
+import Data.Maybe (fromMaybe, isNothing, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Instructions (instructionsOf, knowledgeOf)
@@ -32,14 +32,15 @@ import Dfreview.Agent.Model (Model)
 import Dfreview.Agent.Pass (Budget, Pass (..), PassResult (..), Tool)
 import Dfreview.Agent.Pass qualified as Pass
 import Dfreview.Agent.State (AgentState (..))
-import Dfreview.Agent.Tools.Common (block, checksOrigin, issueHeader)
+import Dfreview.Agent.Tools.Common (block, checksOrigin, issueHeader, readingOrigin)
 import Dfreview.Agent.Tools.Decide (finishTool, recordClaimTool, requestRunTool)
 import Dfreview.Agent.Tools.Read (readTools)
-import Dfreview.Agent.Tools.Verdicts (confirmVerdictTool, reviseVerdictTool, setVerdictTool)
+import Dfreview.Agent.Tools.Verdicts (confirmVerdictTool, criteriaOf, reviseVerdictTool, setVerdictTool)
 import Dfreview.Config (Root)
 import Dfreview.Config.Limits (PassCaps)
 import Dfreview.Json (enumWord)
 import Dfreview.Sandbox.Templates (templateCommand)
+import Dfreview.Text (cut)
 import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Check qualified as Check
 import Dfreview.Types.Claim (VerifiedClaim (..), claimInput, claimType)
@@ -94,13 +95,11 @@ runsPass
   -> Budget
   -> PassCaps
   -> FilePath
-  -> [Check]
   -> [QueuedRun]
-  -> [RunRecord]
   -> AgentState
   -> IO (Maybe (PassResult AgentState))
-runsPass root model budget caps transcript checks queued runs state =
-  case runsFirst (agentFacts state) checks queued runs (agentVerdicts state) of
+runsPass root model budget caps transcript queued state =
+  case runsFirst queued state of
     Nothing -> pure Nothing
     Just first -> do
       pass <- assessmentPass root "runs" caps transcript runsTools first
@@ -111,7 +110,7 @@ refutePass :: Root -> Model -> Budget -> PassCaps -> FilePath -> AgentState -> I
 refutePass root model budget caps transcript state
   | Map.null (agentVerdicts state) = pure Nothing
   | otherwise = do
-      pass <- assessmentPass root "refute" caps transcript refuteTools (refuteFirst (agentFacts state) (agentClaims state) (agentVerdicts state))
+      pass <- assessmentPass root "refute" caps transcript refuteTools (refuteFirst state)
       -- this pass sets no verdict of its own: it confirms or revises the ones it tried to break
       Just <$> runPass model budget pass{passLimitNote = "Tool call limit reached. Confirm or revise the verdicts you tried to break, then call finish."} state
 
@@ -143,29 +142,24 @@ sourceOf spec = case specSource spec of
 -- has code checks, the delivery check at least, so they alone are no sign
 -- that anything ran; a run asked for with no record still needs the pass,
 -- which can say that the run is not available.
-runsFirst
-  :: Dfreview.Verify.Sources.Facts
-  -> [Check]
-  -> [QueuedRun]
-  -> [RunRecord]
-  -> Map Text ItemVerdict
-  -> Maybe Text
-runsFirst _ _ [] [] _ = Nothing
-runsFirst facts checks queued runs standing =
-  Just . T.unlines $
-    ( [issueHeader issue]
+runsFirst :: [QueuedRun] -> AgentState -> Maybe Text
+runsFirst queued state
+  | null queued && null runs = Nothing
+  | otherwise = Just (T.unlines rows)
+  where
+    rows =
+      [issueHeader issue]
         <> ["The test environment has run " <> (if null unstarted && null unrecorded then "" else "some of ") <> "this review's builds and tests." | not (null started)]
         <> ["The code checks (get_code_checks; cite them as CODE_CHECK):"]
-        <> [block checksOrigin (T.intercalate "\n" (map checkRow checks))]
+        <> [block checksOrigin (T.intercalate "\n" (map checkRow (factsChecks facts)))]
         <> section "The runs, this review's own and the ones you asked for (read_run_log; cite them as RUN_RESULT or RUN_LINES):" (map recordLine started)
         <> section ("The runs that did not start or left no log" <> noResult) (map recordLine unstarted)
         <> section ("The runs you asked for that came back with no record" <> noResult) (map queuedLine unrecorded)
         <> ["The verdicts the earlier pass gave, which stand unless a run changes them:"]
-        <> ["  " <> standingLine v | v <- Map.elems standing]
-    )
-  where
-    context = factsContext facts
-    issue = contextIssue context
+        <> verdictLines state
+    facts = agentFacts state
+    issue = contextIssue (factsContext facts)
+    runs = factsRuns facts
     (started, unstarted) = partition hasLog runs
     unrecorded = [run | run <- queued, queuedId run `notElem` map recordId runs]
     checkRow check = findingId check <> " " <> checkSubject check <> ": " <> enumWord (checkStatus check)
@@ -210,38 +204,42 @@ recordLine run =
 queuedLine :: QueuedRun -> Text
 queuedLine run = queuedId run <> ": " <> either id id (templateCommand (queuedTemplate run) (queuedArgs run)) <> " on " <> queuedRepo run
 
--- | A verdict in one line: its item, the verdict as the model writes it in
--- set_verdict and revise_verdict, and its reason.
-standingLine :: ItemVerdict -> Text
-standingLine verdict =
-  verdictItem verdict <> ": " <> enumWord (verdictVerdict verdict) <> " — " <> verdictReason verdict
-
--- | The refute pass's message: each verdict with its claims.
-refuteFirst
-  :: Dfreview.Verify.Sources.Facts
-  -> Map Text VerifiedClaim
-  -> Map Text ItemVerdict
-  -> Text
-refuteFirst facts claims verdicts =
+-- | The refute pass's message: the runs, each as the runs pass's message
+-- lists it, and the verdicts as they stand.
+refuteFirst :: AgentState -> Text
+refuteFirst state =
   T.unlines
-    ( [ issueHeader issue
-      , "The verdicts to check, with the claims they cite. Confirm the ones that stand with confirm_verdict, and revise the rest with revise_verdict. Then call finish."
-      ]
-        <> [verdictLine claims v | v <- Map.elems verdicts]
+    ( [issueHeader (contextIssue (factsContext facts))]
+        <> section "The runs, this review's own and the ones the first pass asked for (read_run_log):" (map recordLine (factsRuns facts))
+        <> ["The verdicts to check, with the claims they cite. Try to break each one. Call confirm_verdict when it stands and revise_verdict when it does not. Then call finish."]
+        <> verdictLines state
     )
   where
-    issue = contextIssue (factsContext facts)
+    facts = agentFacts state
 
-verdictLine :: Map Text VerifiedClaim -> ItemVerdict -> Text
-verdictLine claims verdict =
-  T.unlines
-    [ standingLine verdict
-    , "  claims: " <> T.intercalate ", " (map claimLine (verdictClaims verdict))
-    ]
+-- | The verdicts as the first messages of the runs pass and the refute pass
+-- show them, in the order of the milestone's items. Each is given as the
+-- model writes it in set_verdict and revise_verdict, with its reason, and
+-- under it what a heads-up looked at, the item's own words and its claims.
+verdictLines :: AgentState -> [Text]
+verdictLines state =
+  concat [shown item verdict | item <- criteriaOf state, Just verdict <- [Map.lookup (criterionId item) (agentVerdicts state)]]
   where
-    claimLine ident = case Map.lookup ident claims of
-      Nothing -> ident
-      Just claim -> ident <> " (" <> claimType (claimInput claim) <> ")"
+    shown item verdict =
+      section
+        (verdictItem verdict <> ": " <> enumWord (verdictVerdict verdict) <> " — " <> verdictReason verdict)
+        ( ["checked: " <> checked | Just checked <- [verdictChecked verdict]]
+            <> ["the item's own words: " <> block "team" (criterionText item)]
+            <> map claimLine (mapMaybe (`Map.lookup` agentClaims state) (verdictClaims verdict))
+        )
+
+-- | A claim as a verdict's lines list it: its id, its type, its standing,
+-- and in a data block its summary and the start of its quote.
+claimLine :: VerifiedClaim -> Text
+claimLine claim =
+  claimId claim <> " (" <> claimType (claimInput claim) <> ", " <> enumWord (claimStanding claim) <> "): " <> block readingOrigin reading
+  where
+    reading = claimSummary claim <> maybe "" ((":\n" <>) . cut 300) (claimQuote claim)
 
 -- The pure end of the passes ----------------------------------------
 

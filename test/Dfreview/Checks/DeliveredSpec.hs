@@ -12,7 +12,7 @@ import Data.Text qualified as T
 import Data.Time (fromGregorian)
 import Data.Time.Clock (UTCTime (..))
 import Data.Time.Format.ISO8601 (iso8601ParseM)
-import Dfreview.Checks.Delivered (BranchHead (..), CitedRef (..), ResolvedRef (..), branchAt, chooseRef, citedRefs, citedTarget, deliveredTarget, foundCited, guessedTarget, noSuchRef, publishedVersions, pushShows, pushedHead, pushesTo, sectionsOf, statedRefs, suiteBeforeReport, taggedNames, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
+import Dfreview.Checks.Delivered (BranchHead (..), CitedRef (..), ResolvedRef (..), branchAt, chooseRef, citedRefs, citedTarget, deliveredTarget, foundCited, guessedTarget, headAtReport, noSuchRef, publishedVersions, pushShows, pushedHead, pushesTo, sectionsOf, statedRefs, suiteBeforeReport, taggedNames, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
 import Dfreview.Checks.TestInput (outcome)
 import Dfreview.GitHub (GhError (..), readAnswer)
 import Dfreview.StandIn (Call (..), answering, asking, recorded)
@@ -273,6 +273,17 @@ spec = do
 
     it "finds none when every check suite was created after the report" $
       fmap (suiteBeforeReport (at "2026-01-02T00:00:00Z")) (eitherDecode suites) `shouldBe` Right False
+
+  describe "headAtReport" $
+    it "takes the commit that the last push by the report left on the default branch, or else the last one that GitHub lists up to then, which no push shows, and none when GitHub lists none or its list cannot be read" $ do
+      let beforePushes = at "2026-01-01T12:00:00Z"
+          lastCommit = (200, recorded ("[{\"sha\": \"" <> whole "aaa" <> "\", \"commit\": {\"committer\": {\"date\": \"2026-01-01T00:00:00Z\"}}}]"))
+          listing commits call
+            | "/commits?until=" `T.isInfixOf` callPath call = commits
+            | otherwise = widget (404, Null) call
+          headAt (reportAt, commits) = fst <$> asking (listing commits) (\gh -> headAtReport gh "acme/widget" reportAt)
+      mapM headAt [(posted, lastCommit), (beforePushes, lastCommit), (beforePushes, (200, recorded "[]")), (beforePushes, (500, Null))]
+        `shouldReturn` [Just (BranchHead pushedSha True posted), Just (BranchHead (whole "aaa") False beforePushes), Nothing, Nothing]
 
   describe "pushedHead" $ do
     it "takes the commit the last push before the report left on the branch, whatever a later push did" $

@@ -18,8 +18,9 @@ import Data.Char (isSpace)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Dfreview.Regex (Regex, capture, regex)
 import Dfreview.Sandbox.Output.Counts.Jvm (failedGradleTest)
-import Dfreview.Sandbox.Output.Reports.Common (Report, ofOne, parts, startsWith)
+import Dfreview.Sandbox.Output.Reports.Common (Report, namedParts, ofOne, startsWith)
 
 -- | surefire's report of each test that failed or stopped on an error: the
 -- lines after the one that ends in its mark, up to a blank line. The line of
@@ -27,21 +28,23 @@ import Dfreview.Sandbox.Output.Reports.Common (Report, ofOne, parts, startsWith)
 -- names each test again, has none.
 surefireReports :: [Text] -> [Report]
 surefireReports ls =
-  [ ofOne (takeWhile (not . T.all isSpace) report)
-  | (_, report) <- parts (\l -> any (`T.isSuffixOf` l) surefireFailed) ls
+  [ ofOne test (takeWhile (not . T.all isSpace) report)
+  | (test, report) <- namedParts (capture surefireTest) ls
   ]
 
--- | surefire's marks at the end of the line of a failed test.
-surefireFailed :: [Text]
-surefireFailed = [" <<< FAILURE!", " <<< ERROR!"]
+-- | surefire's line that names a failed test, with its mark at the end. The
+-- time stands before the mark, after two hyphens or, as surefire 2 prints it,
+-- after blanks alone.
+surefireTest :: Regex
+surefireTest = regex "^(?:\\[ERROR\\] )?(.*?)(?: --| ?) Time elapsed: .* <<< (?:FAILURE|ERROR)!$"
 
 -- | Gradle's report of each failed test, @initializationError@ among them,
 -- its name for a class that failed outside its tests: the lines indented
 -- under the one that names it.
 gradleReports :: [Text] -> [Report]
 gradleReports ls =
-  [ ofOne (takeWhile blankOrIndented report)
-  | (_, report) <- parts failedGradleTest ls
+  [ ofOne test (takeWhile blankOrIndented report)
+  | (test, report) <- namedParts failedGradleTest ls
   ]
   where
     blankOrIndented = T.all isSpace . T.take 1
@@ -53,11 +56,12 @@ gradleReports ls =
 -- can stand among them, indented as an error is.
 scalaTestReports :: [Text] -> [Report]
 scalaTestReports ls =
-  [ ofOne (message <> filter (startsWith "Cause: ") rest)
-  | (_, report) <- parts (\l -> any (`T.isInfixOf` l) scalaTestFailed) (mapMaybe (T.stripPrefix "[info] ") ls)
+  [ ofOne test (message <> filter (startsWith "Cause: ") rest)
+  | (test, report) <- namedParts (capture scalaTest) (mapMaybe (T.stripPrefix "[info] ") ls)
   , let (message, rest) = splitAt 1 (takeWhile (not . T.isInfixOf " !!! CANCELED !!!") report)
   ]
 
--- | ScalaTest's marks of a test that failed and of a suite that stopped.
-scalaTestFailed :: [Text]
-scalaTestFailed = [" *** FAILED ***", " *** ABORTED ***"]
+-- | ScalaTest's line that names a test that failed, after a hyphen, or a
+-- suite that stopped.
+scalaTest :: Regex
+scalaTest = regex "^\\s*(?:- )?(\\S.*?) \\*\\*\\* (?:FAILED|ABORTED) \\*\\*\\*"
