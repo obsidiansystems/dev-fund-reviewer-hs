@@ -262,11 +262,13 @@ planFor imageSdks target files template args = case template of
 queuedIds :: [Text]
 queuedIds = map queuedIdOf [1 .. 99]
 
--- | The run of one template that the model asked for. Its phase 1 is the
--- same as that of the repository's own run in that language. Its phase 2
--- runs the template's command in place of the project's own test: a script
--- of @package.json@ as 'scriptRun' gives it, and a make target or a script of
--- the repository 'afterBuild'. 'Left' says why the run is refused.
+-- | The run of one template that the model asked for. Its phase 1 is
+-- that of the repository's own run in that language, with the Daml SDK that a
+-- script may need ('withDaml'). Its phase 2 runs the template's command in
+-- place of the project's own test: a script of @package.json@ as 'scriptRun'
+-- gives it, a make target or a script of the repository 'afterBuild', and a
+-- run in the root of a Daml project with the commands of its own plan. 'Left'
+-- says why the run is refused.
 --
 -- A run on LocalNet uses the Splice version the delivery asks for, or the
 -- one MainNet runs when the delivery names none, and only one the bot pins.
@@ -287,7 +289,10 @@ planQueued versions imageSdks target files queued
           maybe (Left ("the repository's package.json has no script " <> script)) Right (scriptRun files plan script)
         (MakeTarget, _) -> Right (command, afterBuild plan command)
         (RepoScript, _) -> Right (command, afterBuild plan command)
-        _ -> Right (command, command)
+        -- an SDK such as 3.4.11 builds a root with several packages with --all only
+        (DamlBuild, []) -> asShown (langBuild plan)
+        (DamlTest, []) -> Right (langCommand plan, chain (langTest plan))
+        _ -> asShown command
       localnet <- if queuedLocalnet queued then Just <$> versionToRun files versions else Right Nothing
       pure
         (plannedRun target (subjectOf target) plan shown (variables <> [own]))
@@ -297,6 +302,7 @@ planQueued versions imageSdks target files queued
   where
     template = queuedTemplate queued
     args = queuedArgs queued
+    asShown run = Right (run, run)
 
 -- | The runs that install the package versions the delivery report claims
 -- ('packagePlans'). Such a run names the registry and the versions in place

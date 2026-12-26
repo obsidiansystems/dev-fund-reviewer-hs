@@ -276,6 +276,15 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
         Left refusal -> expectationFailure (show refusal)
         Right run -> plannedTest run `shouldBe` inRepository <> "export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && dpm build && dpm test"
 
+    it "builds, or builds and tests, all packages of a Daml project when a run in its root is asked for, and one package alone when a run in its folder is" $ do
+      let project = [("multi-package.yaml", "packages:\n  - ./main\n  - ./test\n"), ("main/daml.yaml", "sdk-version: 3.6.3\n"), ("test/daml.yaml", "sdk-version: 3.6.3\n")]
+          commands template = (\run -> (plannedCommand run, plannedTest run)) <$> asked project template []
+      [own] <- pure (planned project)
+      plannedCommand <$> asked [("daml.yaml", "")] DamlBuild [] `shouldBe` Right "dpm build"
+      commands DamlBuild `shouldBe` Right ("dpm build --all", inRepository <> "export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && dpm build --all")
+      commands DamlTest `shouldBe` Right (plannedCommand own, plannedTest own)
+      [snd . T.breakOnEnd "$PATH && " . plannedTest <$> asked project template ["./main"] | template <- [DamlBuild, DamlTest]] `shouldBe` [Right "cd './main' && dpm build", Right "cd './main' && dpm build && dpm test"]
+
     it "runs a script of package.json with the project's own package manager, after its build when it has one" $ do
       let project = [("package.json", "{\"scripts\": {\"build\": \"tsc\", \"lint\": \"eslint .\"}}"), ("pnpm-lock.yaml", "")]
           commands args = (\run -> (plannedCommand run, snd (T.breakOnEnd "setup done' && " (plannedTest run)))) <$> asked project NodeScript args

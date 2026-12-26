@@ -32,7 +32,8 @@ maxArgs = 12
 
 -- | The command line of a template with its arguments, or one sentence with
 -- why the arguments are refused. A script of @package.json@ runs as
--- 'Dfreview.Sandbox.Plan.Node.scriptRun' gives it, and its line here is
+-- 'Dfreview.Sandbox.Plan.Node.scriptRun' gives it, and the root of a Daml
+-- project is built and tested as its own plan does. Their lines here are
 -- shown only for a run that the plan refuses or that came back with no
 -- record.
 templateCommand :: RunTemplate -> [Text] -> Either Text Text
@@ -174,8 +175,8 @@ describeTemplates =
     , "cargo_run: `cargo run --offline <flags>`, an example or a binary of the crate; flags: --all-features, --release, or --example, --bin, --features, -p, --package, --profile with one value."
     , "go_test: `go test -v <packages>`; packages are folders of the repository, or none for ./...."
     , "pytest: `python -m pytest -rs <path> --verbosity=0`; one test file or folder."
-    , "daml_test: `dpm build && dpm test`, in the root or in one package folder."
-    , "daml_build: `dpm build`, in the root or in one package folder."
+    , "daml_test: `dpm build && dpm test`, in one package folder, or in the root for all packages of the project."
+    , "daml_build: `dpm build`, in one package folder, or in the root for all packages of the project."
     , "maven_test: `mvn -B -ntp -o <goals>`; phases or goals of the build."
     , "gradle_test: `gradle --offline --no-daemon --console=plain <tasks>`; tasks of the build."
     , "sbt_task: `sbt -batch -no-colors <tasks>`; tasks such as test, run or core/test."
