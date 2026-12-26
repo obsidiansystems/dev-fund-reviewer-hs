@@ -95,7 +95,7 @@ Note that the Projects permission covers every board in the organization. Only t
 
 The test host is a single Linux machine with Docker and gVisor, hosted by Obsidian. `sandbox/README.md` explains how to set it up.
 
-The host runs `dfreview-host`. This service holds an Ed25519 signing key. It holds no GitHub credential and has no access to the model. When it starts, it prints its public key and the key's ID. Obsidian adds these to `config/test-host.json` in the bot's repository by pull request. Until a key is listed there, reviews on GitHub use no build or test results.
+The host runs `dfreview-host`. This service holds an Ed25519 signing key. It holds no GitHub credential and has no access to the model. When it starts, it prints its public key and the key's ID. `config/test-host.json` in the bot's repository lists both, and a review on GitHub uses only results that a key listed there signed.
 
 `DFREVIEW_HOST_URL` is the host's HTTPS address. `DFREVIEW_HOST_AUDIENCE` is the prefix of the audience that the host requires in identity tokens. It must match the value in the host's own settings.
 

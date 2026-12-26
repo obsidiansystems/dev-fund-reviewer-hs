@@ -224,7 +224,7 @@ From the outside in:
 **T27. Someone sends the host a plan, or the host forges a result.**
 - Mitigation: a plan needs a valid token whose audience carries the plan's digest. The host signs its result with its Ed25519 key over the result's canonical JSON with a fixed context, and the result names the issue, the run and the plan's digest. `assess` and `verify` use a result only when a key listed in `config/test-host.json` signed it for this plan.
 - Where: `Host.Server`, `Host.Oidc`; `Sandbox.Signing`; `Job.Verify`; `config/test-host.json`.
-- Left: `config/test-host.json` lists no key yet, so no result is used until a pinned commit lists the host's key. A host that is taken over can sign anything under its key.
+- Left: a host that is taken over can sign anything under its key.
 
 ### Supply chain and the bot's own code
 
