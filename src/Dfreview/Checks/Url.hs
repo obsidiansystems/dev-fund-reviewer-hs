@@ -21,6 +21,7 @@ module Dfreview.Checks.Url
   , dropScheme
   , afterHost
   , repoOf
+  , pagesRepo
   , sameRepo
   , linksInto
 
@@ -226,6 +227,16 @@ repoOf url = do
 -- | A repository's name without the @.git@ that ends it in a clone address.
 stripGit :: Text -> Text
 stripGit name = fromMaybe name (T.stripSuffix ".git" name)
+
+-- | The repository that publishes an address on GitHub Pages:
+-- @https:\/\/acme.github.io\/sdk\/start@ comes from @acme\/sdk@. The site
+-- of an account, @https:\/\/acme.github.io@, names no repository.
+pagesRepo :: Text -> Maybe Text
+pagesRepo url = do
+  owner <- T.stripSuffix ".github.io" (T.toLower host)
+  repoOf ("github.com/" <> owner <> path)
+  where
+    (host, path) = T.breakOn "/" (dropScheme url)
 
 -- | Whether two @owner/repo@ names are the same repository, without case.
 sameRepo :: Text -> Text -> Bool

@@ -1,8 +1,8 @@
 -- | Which repositories a delivery report delivers: of those it links as
--- code, the ones that something ties to the grant ('deliveredRepos'),
--- except the Fund's own repository and, in most cases, repositories of the
--- ecosystem's own organizations. Everything here is pure: the caller passes
--- the proposal, the issue and the links.
+-- code, or else by their sites on GitHub Pages, the ones that something ties
+-- to the grant ('deliveredRepos'), except the Fund's own repository and, in
+-- most cases, repositories of the ecosystem's own organizations. Everything
+-- here is pure: the caller passes the proposal, the issue and the links.
 module Dfreview.Checks.Repos
   ( -- * Repositories a text links
     reposOf
@@ -24,7 +24,7 @@ import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Delivered (pathCitations)
-import Dfreview.Checks.Url (afterHost, linksInto, pathParts, repoOf, sameRepo)
+import Dfreview.Checks.Url (afterHost, linksInto, pagesRepo, pathParts, repoOf, sameRepo)
 import Dfreview.Config (fundRepo)
 import Dfreview.Config.Limits (ReadLimits (..), readReposPerReport)
 import Dfreview.Markdown (codeSpans, linkUrl, links)
@@ -159,6 +159,10 @@ namedIn title repo = T.any (\c -> c == '-' || c == '_') name && sameTitle (Just 
 --    ('namedIn'). A link to its page alone is not enough: a report also
 --    links other parties' code as its evidence, and the proposal's text
 --    names such code too, so only the title's words count.
+--  * When no linked repository is the delivery, a link to a site on GitHub
+--    Pages stands for the repository that publishes it ('pagesRepo'), when
+--    the owner or the issue's title ties that one to the grant in the same
+--    way. A site of an upstream organization does not.
 --
 -- The caller caps the list with 'capRepos'; this returns all of them.
 deliveredRepos
@@ -172,9 +176,13 @@ deliveredRepos
   -> [Text]
   -- ^ The logins of the grantee set.
   -> [Text]
-deliveredRepos upstreams spec issue reportLinks grantees = filter isDelivered linked
+deliveredRepos upstreams spec issue reportLinks grantees = case filter isDelivered linked of
+  [] -> filter (\repo -> ownerIn owners repo || named repo) published
+  delivered -> delivered
   where
     linked = codeRepos reportLinks
+    published = filter (not . isUpstream upstreams) (nubOrdOn T.toLower (mapMaybe pagesRepo reportLinks))
+    named = namedIn (issueRefTitle issue)
     outsideUpstream = filter (not . isUpstream upstreams) linked
     proposal = maybe "" proposalText (specProposal spec)
     owners = grantees <> proposalOwners proposal
@@ -188,7 +196,7 @@ deliveredRepos upstreams spec issue reportLinks grantees = filter isDelivered li
       | otherwise =
           ownerIn owners repo
             || pinned
-            || (outsideUpstream == [repo] && (filesLinked || namedIn (issueRefTitle issue) repo))
+            || (outsideUpstream == [repo] && (filesLinked || named repo))
       where
         intoRepo = linksInto repo reportLinks
         filesLinked = any linksFile intoRepo
