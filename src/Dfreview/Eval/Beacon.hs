@@ -75,7 +75,7 @@ roundAt chain time
 -- | The round one day after a time: the seed's round for a freeze pull
 -- request merged at that time. Nobody can know a round's value before a
 -- threshold of the League's nodes signs it, so nobody knows the seed
--- before approval.
+-- when the freeze is merged.
 roundOneDayAfter :: Chain -> UTCTime -> Integer
 roundOneDayAfter chain time = roundAt chain (addUTCTime (24 * 3600) time)
 

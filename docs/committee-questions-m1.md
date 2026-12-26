@@ -39,7 +39,7 @@ Answers are recorded in [requirements-m1.md](requirements-m1.md), each with a li
 
 ## Measurement
 
-18. **Held-out eval.** After leaving out both teams' milestones and the ones the bot's notes use, very few closed milestones that were sent back remain. Default (`eval/METHOD.md`, `Eval.Draw`): hold out every eligible sent-back milestone, up to ten, and fill the twenty with accepted ones. Agreed?
+18. **Held-out eval.** After leaving out both teams' milestones and the ones the bot's notes use, very few closed milestones that were sent back remain. Default (`eval/METHOD.md`, `Eval.Draw`): hold out every eligible sent-back milestone, up to ten, and fill the twenty with accepted ones. Agreed? Of the milestones listed on 28 October 2026, one sent-back and 15 accepted ones are eligible, so twenty cannot be drawn yet, and until there is a draw no Milestone 1 measurement counts as enough (`Eval.Composition`). The sent-back one is eligible only under the exception that section 2 of `eval/METHOD.md` proposes, that what a team member reads as a voting member of the committee does not exclude a milestone. Is that exception agreed? Should the draw wait for more closed milestones, or hold out fewer?
 19. **Grader.** Who grades the Milestone 1 measurement? The grader records their own verdict on a blind sheet before seeing the bot's lines (`Eval.Sheet`, `Eval.Sheet.Reveal`).
 
 ## AI policy and installation

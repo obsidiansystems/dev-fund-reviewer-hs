@@ -4,7 +4,7 @@
   "method": "eval/METHOD.md",
   "sources": {
     "issues": "GET repos/canton-foundation/canton-dev-fund/issues?state=all on 2026-10-28",
-    "labels": "board research of 2026-10-28 (research note board.md section 4: rule in 4.1, medium-confidence accepted cases in 4.4, table in 4.7); rule restated in eval/METHOD.md section 2",
+    "labels": "board research of 2026-10-28 (research note board.md section 4: rule in 4.1, medium-confidence accepted cases in 4.4, table in 4.7); rule restated in eval/METHOD.md section 3",
     "delivery": "deliveryComments() in src/milestone/review.ts at 49fa9d2, run on the 2026-10-28 issue timelines; only the first delivery comment is kept; editedAfterT and editedAfterReply from the created_at and updated_at of the timeline comments",
     "excluded": "eval/exclusions.json"
   },
