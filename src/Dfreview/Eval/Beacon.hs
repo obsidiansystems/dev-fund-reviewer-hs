@@ -18,7 +18,6 @@ module Dfreview.Eval.Beacon
   , readBeacon
   ) where
 
-import Crypto.Hash (Digest, SHA256, hash)
 import Data.Aeson (FromJSON (..), eitherDecodeStrict', withObject, (.:), (.:?))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -27,6 +26,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime)
 import Data.Time.Clock.POSIX (utcTimeToPOSIXSeconds)
 import Dfreview.Http (Http (..), Response (..), httpGet)
+import Dfreview.Json (sha256Hex)
 
 -- | A League of Entropy chain: its id, when its rounds are numbered from,
 -- and how often one comes out.
@@ -118,10 +118,6 @@ fromHex text
     digitOf c
       | c >= 'a' = fromEnum c - fromEnum 'a' + 10
       | otherwise = fromEnum c - fromEnum '0'
-
--- | The bytes' sha256, as lower-case hex.
-sha256Hex :: ByteString -> Text
-sha256Hex bytes = T.pack (show (hash bytes :: Digest SHA256))
 
 -- | The two relays the round is read from: the League of Entropy's own and
 -- Cloudflare's.

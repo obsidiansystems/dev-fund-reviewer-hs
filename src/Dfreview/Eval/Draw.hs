@@ -14,7 +14,6 @@ module Dfreview.Eval.Draw
   , drawWithPlan
   ) where
 
-import Crypto.Hash (Digest, SHA256, hash)
 import Data.Aeson (FromJSON (..), ToJSON (..), object, withObject, (.:), (.=))
 import Data.List (sort, sortOn)
 import Data.Map.Strict qualified as Map
@@ -27,11 +26,12 @@ import Dfreview.Eval.Draw.Plan
 import Dfreview.Eval.Draw.Pool
 import Dfreview.Eval.Frame
 import Dfreview.Eval.Ledger
+import Dfreview.Json (sha256Hex)
 
 -- | The salted hash that orders a stratum: @sha256("\<seed\>:\<n\>")@, as
 -- lower-case hex.
 rank :: Text -> Int -> Text
-rank seed n = T.pack (show (hash (TE.encodeUtf8 (seed <> ":" <> T.pack (show n))) :: Digest SHA256))
+rank seed n = sha256Hex (TE.encodeUtf8 (seed <> ":" <> T.pack (show n)))
 
 -- | Issue numbers in draw order for a seed; ties, which do not happen in
 -- practice, go by issue number.

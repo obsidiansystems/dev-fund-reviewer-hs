@@ -195,7 +195,7 @@ traceChecks input = do
     commentTrace (text, blocks) = do
       let linked = take 10 (linkedRuns text)
       answers <- mapM (readRun input) linked
-      let runCommits = nubOrd [T.toLower (ciHeadSha run) | Right run <- answers]
+      let runCommits = nubOrd [ciHeadSha run | Right run <- answers]
           logs = [commitVerdict rules line targets unresolved (logCommits block) runCommits | (line, block) <- blocks]
       pure (zipWith (runVerdict rules targets unresolved) linked answers <> logs)
 
