@@ -30,13 +30,13 @@ import Dfreview.Post.Escape (plain)
 import Dfreview.Post.Recheck (Rechecked (..))
 import Dfreview.Post.Render.Checks (checkGroup, checkWords)
 import Dfreview.Post.Render.Criteria (verdictWords)
-import Dfreview.Post.Render.Evidence (alsoAskedTitle, askWords, itemWhy)
+import Dfreview.Post.Render.Evidence (alsoAskedTitle, askWords, itemWhy, undecidedTitle)
 import Dfreview.Post.Render.Gates (gateWords)
 import Dfreview.Post.Render.Sentence (sentence)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), StaticAnalysisArtifact (..))
 import Dfreview.Types.Check (findingId)
 import Dfreview.Types.Claim (VerifiedClaim (..))
-import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), alsoAskedItems, missingItems)
+import Dfreview.Types.Evidence (CheckedItem (..), Completeness (..), CriterionEvidence (..), CriterionState (..), ItemState (..), alsoAskedItems, missingItems, undecidedItems)
 import Dfreview.Types.Gate (GateResult (..))
 import Dfreview.Types.Milestone (Criterion (..), Spec (..), contextSpec)
 import Dfreview.Types.Verdict (Assessment (..), ItemVerdict (..), verdictLabel)
@@ -211,8 +211,8 @@ botLines rec =
       ]
     -- the items the comment's evidence check lists, in its order: those
     -- missing that stop the review, under EC-G2 the criteria with no
-    -- evidence, then those it can't verify, then those of its fold, missing
-    -- and not stopping it; none where no report was found
+    -- evidence, then those it can't verify, then those of its folds, missing
+    -- and not stopping it or not decided; none where no report was found
     evidenceLines =
       [ line
       | Just evidence <- [recordEvidence rec]
@@ -222,6 +222,7 @@ botLines rec =
           concatMap (missingLines completeness) (missingItems completeness)
             <> [evidenceLine (checkedId item) (itemText item "can't verify") | item <- completenessItems completeness, checkedState item == CantVerify]
             <> [askedLine (alsoAskedTitle <> ". ") item "missing; it does not stop the review" | item <- alsoAskedItems completeness]
+            <> [askedLine (undecidedTitle <> ". ") item "not decided" | item <- undecidedItems completeness]
       ]
     -- the words are escaped and cut as the comment shows them ('plain')
     missingLines completeness item =

@@ -131,6 +131,12 @@ shown =
         , checkedAsk = "Add a link to the release."
         }
 
+-- | The record with one evidence item alone, which code could not decide.
+withUndecided :: EvalRecord -> EvalRecord
+withUndecided rec = rec{recordEvidence = (\e -> e{evidenceCompleteness = (evidenceCompleteness e){completenessItems = [version]}}) <$> recordEvidence rec}
+  where
+    version = CheckedItem{checkedId = "EC-G1", checkedTitle = "The delivered version", checkedState = NotDecided, checkedBlocks = True, checkedWhy = Nothing, checkedAsk = "Name a release."}
+
 -- | A verdict of the bot that cites the one claim of 'shown'.
 botVerdict :: Text -> Verdict -> Text -> ItemVerdict
 botVerdict ident kind reason =
@@ -243,6 +249,11 @@ spec = describe "Dfreview.Eval.Sheet" $ do
                    , ("evidence:EC-08", "Evidence: can't verify. None is given.")
                    ]
 
+    it "shows an item that code could not decide after the title of its fold, with what to add" $ do
+      rec <- fixtureRecord
+      [(botLineId l, botLineText l) | l <- botLines (withUndecided rec), botLineKind l == EvidenceLine]
+        `shouldBe` [("evidence:EC-G1", "The evidence check did not decide these. The delivered version: not decided. Name a release.")]
+
     it "shows an item's title and words, and a criterion's words, escaped as the comment shows them" $ do
       rec <- fixtureRecord
       let item = CheckedItem{checkedId = "EC-G2", checkedTitle = "Evidence *each*", checkedState = Missing, checkedBlocks = True, checkedWhy = Just "It names a_b <here>.", checkedAsk = "Give it."}
@@ -274,9 +285,9 @@ spec = describe "Dfreview.Eval.Sheet" $ do
           passed = Check{checkRule = "MS-LICENSE", checkStatus = Pass, checkSubject = "acme/widget", checkDetail = "LICENSE is in acme/widget at a1b2c3d4e5f6.", checkSeverity = Info, checkUrl = Nothing, checkLine = Nothing, checkCode = Nothing, checkAtGuess = False, checkTests = Nothing, checkPackage = Nothing}
           gated = rec{recordChecks = (\c -> c{checksGates = [gate], checksChecks = [passed]}) <$> recordChecks rec}
           -- the verdict, the heads-up and the first evidence item of 'shown',
-          -- a gate and a code check; of a Can't verify the page gives only a
-          -- reason
-          written = take 3 (botLines shown) <> filter ((/= VerdictLine) . botLineKind) (botLines gated)
+          -- an item that code could not decide, a gate and a code check; of a
+          -- Can't verify the page gives only a reason
+          written = take 3 (botLines shown) <> filter ((/= VerdictLine) . botLineKind) (botLines (withUndecided gated))
           onPage field value = ("\"" <> field <> "\": " <> TL.toStrict (encodeToLazyText value)) `T.isInfixOf` page
       [l | l <- written, not (onPage "text" (botLineText l))] `shouldBe` []
       (("`" <> notRefuted <> "`") `T.isInfixOf` page) `shouldBe` True

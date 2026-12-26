@@ -15,6 +15,7 @@ module Dfreview.Types.Evidence
   , Completeness (..)
   , missingItems
   , alsoAskedItems
+  , undecidedItems
   , noReportFound
   ) where
 
@@ -147,6 +148,12 @@ missingItems c = [item | item <- completenessItems c, checkedState item == Missi
 -- | The missing items that do not stop the review.
 alsoAskedItems :: Completeness -> [CheckedItem]
 alsoAskedItems c = [item | item <- completenessItems c, checkedState item == Missing, not (checkedBlocks item)]
+
+-- | The items that would stop the review if they were missing, and that code
+-- left undecided. EC-G2 is left out: it waits for the evidence map, and the
+-- comment says so itself.
+undecidedItems :: Completeness -> [CheckedItem]
+undecidedItems c = [item | item <- completenessItems c, checkedState item == NotDecided, checkedBlocks item, checkedId item /= "EC-G2"]
 
 -- | What the evidence check says of an issue on which nobody posted a
 -- delivery report.
