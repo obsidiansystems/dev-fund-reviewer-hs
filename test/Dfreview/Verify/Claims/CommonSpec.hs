@@ -12,7 +12,7 @@ import Dfreview.Config (ThirdParties (..))
 import Dfreview.Host.QueueSpec (logFile, run)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), Spec (..), SpecSource (..), Target (..))
 import Dfreview.Types.Sandbox (RunRecord (..))
-import Dfreview.Verify.Claims.Common (blobUrl, buildCommand, hasLog, jsonPointer, lineSlice, normalizePath, ownPath, quoteSpan, quoteText, targetOf, treePath, wholeWordHits)
+import Dfreview.Verify.Claims.Common (blobUrl, buildCommand, hasLog, jsonPointer, lineSlice, normalizePath, ownPath, quoteSpan, quoteText, shownSource, targetOf, treePath, wholeWordHits)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
 import Dfreview.Workspace (Hit (..))
 import Test.Hspec hiding (Spec)
@@ -148,6 +148,12 @@ spec = do
       let tree = noSources{sourceFiles = const (Just ["src/a\x200B/main.rs"])}
       map (treePath tree "acme/widget") ["src/a/main.rs", "src/b.rs"] `shouldBe` ["src/a\x200B/main.rs", "src/b.rs"]
       treePath noSources "acme/widget" "src/b.rs" `shouldBe` "src/b.rs"
+
+  describe "shownSource" $
+    it "gives a Markdown file without what GitHub hides, any other file whole, and nothing for one that cannot be read" $ do
+      let sources = noSources{sourceFile = \_ path -> pure (if path == "gone.md" then Nothing else Just "The widget <!-- x --> works.\n")}
+      mapM (shownSource sources "acme/widget") ["README.md", "run.sh", "gone.md"]
+        `shouldReturn` [Just "The widget  works.\n", Just "The widget <!-- x --> works.\n", Nothing]
 
 -- A review whose only delivered repository is acme/widget.
 facts :: Facts

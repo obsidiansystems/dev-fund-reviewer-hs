@@ -30,12 +30,12 @@ import Dfreview.Agent.State (AgentState (..))
 import Dfreview.Agent.Tools.Answers (checksAnswer, ecosystemOf, filesAnswer, listCap, milestoneAnswer, pageAnswer, pageCap, releasesAnswer, reportAnswer, runLogAnswer, scanAnswerOf, searchAnswer, unreadRepository, versionsAnswer)
 import Dfreview.Agent.Tools.Common (block, textField, toolOf, window)
 import Dfreview.Agent.Wire (failure)
-import Dfreview.Markdown (shownFile, visible, withoutEndMarks)
+import Dfreview.Markdown (visible, withoutEndMarks)
 import Dfreview.Regex (allMatches, captures, regex)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
-import Dfreview.Verify.Claims.Common (treePath)
-import Dfreview.Verify.Sources (Facts (..), fundThread, sourceFile, sourceFiles, sourcePage, sourceReleases, sourceScan, sourceSearch, sourceVersions)
+import Dfreview.Verify.Claims.Common (shownSource)
+import Dfreview.Verify.Sources (Facts (..), fundThread, sourceFiles, sourcePage, sourceReleases, sourceScan, sourceSearch, sourceVersions)
 import Dfreview.Workspace (searchCap, skipFolders)
 import Text.Read (readMaybe)
 
@@ -98,7 +98,7 @@ listFilesTool =
     (\state input -> pure (state, filesAnswer (agentSources state) (textField input "repo") (textField input "prefix")))
 
 -- | Numbered lines of a file at the delivered commit, as GitHub shows the
--- file ('shownFile').
+-- file ('shownSource').
 readFileTool :: Tool AgentState
 readFileTool =
   toolOf
@@ -107,14 +107,12 @@ readFileTool =
     ["repo", "path", "start_line", "end_line"]
     False
     ( \state input -> do
-        let sources = agentSources state
-            repo = textField input "repo"
+        let repo = textField input "repo"
             path = textField input "path"
-            own = treePath sources repo (T.unpack path)
-        content <- sourceFile sources repo own
+        content <- shownSource (agentSources state) repo (T.unpack path)
         pure $ (,) state $ case content of
           Nothing -> failure ("could not read " <> path <> " of " <> repo)
-          Just text -> case window input (shownFile (T.pack own) text) of
+          Just text -> case window input text of
             Left why -> failure why
             Right shown -> object ["repo" .= repo, "path" .= path, "lines" .= block "code" shown]
     )

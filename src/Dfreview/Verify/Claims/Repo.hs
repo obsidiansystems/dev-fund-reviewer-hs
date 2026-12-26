@@ -11,7 +11,7 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Markdown (shownChars, shownFile)
+import Dfreview.Markdown (shownChars)
 import Dfreview.Text (sentenceList)
 import Dfreview.Types.Claim (ClaimInput (..), Trust (..), VerifiedClaim)
 import Dfreview.Types.Milestone (Target (..))
@@ -20,17 +20,17 @@ import Dfreview.Verify.Sources (Facts, Sources (..))
 import Dfreview.Workspace (Hit (..), searchCap, skippedFolders)
 
 -- | Lines of a file at the delivered commit, as GitHub shows the file
--- ('shownFile').
+-- ('shownSource').
 verifyText :: Sources -> Facts -> ClaimInput -> Text -> FilePath -> Int -> Int -> IO (Either Text VerifiedClaim)
 verifyText sources facts input repo path from to = case targetOf facts repo of
   Nothing -> pure (Left (repo <> " is not a delivered repository in this review"))
   Just target -> do
     let own = treePath sources (targetRepo target) path
-    content <- sourceFile sources (targetRepo target) own
+    content <- shownSource sources (targetRepo target) path
     pure $ case content of
       Nothing -> Left (T.pack path <> " is not readable in " <> targetRepo target <> " at " <> shortSha target)
       Just text -> do
-        sliced <- lineSlice from to (shownFile (T.pack own) text)
+        sliced <- lineSlice from to text
         pure
           ( verified
               input

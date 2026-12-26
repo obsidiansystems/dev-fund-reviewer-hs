@@ -66,7 +66,7 @@ spec = do
           T.unlines
             [ "# Widget"
             , "Run `cargo run --example transfer --features=demo`."
-            , "Then make demo <!-- or make deploy --> and make dev\x200Bnet."
+            , "Then make demo and make devnet."
             , "Or see it in a browser with `pnpm demo`."
             , "Test it with `go test ./...`, or with “make check”."
             ]
@@ -81,9 +81,6 @@ spec = do
       cited CargoRun ["--example", "trans"] 2 `shouldBe` notAWord "trans"
     it "names every word that the line lacks, the tool's name first" $
       cited MakeTarget ["deploy"] 1 `shouldBe` notAWord "make, deploy"
-    it "reads the line as a reader sees it: hidden text holds no argument and splits none" $ do
-      cited MakeTarget ["deploy"] 3 `shouldBe` notAWord "deploy"
-      cited MakeTarget ["devnet"] 3 `shouldBe` Right (onReadme 3)
     it "takes one line of a file of the run's repository, of the report or of the proposal, and nothing else" $ do
       let followed step = citedStep (run MakeTarget ["demo"]) step (Just "Steps:\nmake demo\n")
           citeOne = "give as step the one line that tells a reader to run this: a REPORT_TEXT claim, a SPEC_TEXT claim on the proposal or a TEXT_AT_REF claim on a file of this repository, with start_line and end_line the same"

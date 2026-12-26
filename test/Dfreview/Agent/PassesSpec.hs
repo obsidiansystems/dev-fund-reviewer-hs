@@ -324,10 +324,22 @@ spec = do
       map queuedId (agentQueued state) `shouldBe` ["a1"]
       agentSteps state `shouldBe` Map.empty
 
-    it "queues no run whose step is no claim, cites the issue's body, or cites a comment that is not one of the delivery's" $
-      forM_ ["", "make report", said (SpecText IssueBody 1 1), said (ReportText 3 1 1)] $ \step -> do
+    it "queues no run whose step is no claim, cites the issue's body, or cites a comment that is not one of the delivery's or a file that cannot be read" $
+      forM_ ["", "make report", said (SpecText IssueBody 1 1), said (ReportText 3 1 1), said (TextAtRef "acme/widget" "SETUP.md" 1 1)] $ \step -> do
         state <- request [("template", "make_target"), ("args", "report"), ("step", step)]
         agentQueued state `shouldBe` []
+
+    it "reads the cited line as a reader sees it: the hidden text of a Markdown file, the report or the proposal holds no argument, a character that shows nothing splits none, and a script hides nothing" $ do
+      let queued target step = map queuedArgs . agentQueued <$> request [("template", "make_target"), ("args", target), ("step", said step)]
+          readme = TextAtRef "acme/widget" "README.md" 2 2
+      forM_ [readme, ReportText 1 1 1, SpecText ProposalText 1 1] $ \step ->
+        queued "deploy" step `shouldReturn` []
+      queued "devnet" readme `shouldReturn` [["devnet"]]
+      queued "deploy" (TextAtRef "acme/widget" "demo.sh" 2 2) `shouldReturn` [["deploy"]]
+
+    it "finds a cited file by the path the model reads, which lacks a character that shows nothing" $ do
+      state <- request [("template", "make_target"), ("args", "tour"), ("step", said (TextAtRef "acme/widget" "docs/tour.md" 1 1))]
+      map queuedArgs (agentQueued state) `shouldBe` [["tour"]]
 
 criteria :: [Criterion]
 criteria =
@@ -425,14 +437,20 @@ callEvidenceTool name state fields =
   sequence [first agentFinished <$> toolRun tool state (object [key .= value | (key, value) <- fields]) | tool <- evidenceTools, toolName tool == name]
 
 -- | The state after the model asks for a run of acme/widget, or of the
--- repository the fields name, in a review of acme/widget whose README,
--- report, later comment and proposal name one make target each.
+-- repository the fields name, in a review of acme/widget whose files,
+-- report, later comment and proposal name make targets.
 request :: [(Key, Text)] -> IO AgentState
 request fields = fst <$> toolRun requestRunTool state (object [key .= value | (key, value) <- ("repo", "acme/widget") : fields])
   where
-    state = emptyState noSources{sourceFile = \repo path -> pure (lookup (repo, path) [(("acme/widget", "README.md"), "make file")])} facts{factsContext = delivered} True
-    delivered = (factsContext facts){contextSpec = milestone{Milestone.specProposal = Just openProposal{proposalText = "make proposal"}}, contextDelivery = [comment 1 "make report"], contextLater = [comment 2 "make later"], contextTargets = [widget]}
+    state = emptyState noSources{sourceFiles = Just . map fst . filesOf, sourceFile = \repo path -> pure (lookup path (filesOf repo))} facts{factsContext = delivered} True
+    delivered = (factsContext facts){contextSpec = milestone{Milestone.specProposal = Just openProposal{proposalText = "make proposal <!-- or make deploy -->"}}, contextDelivery = [comment 1 "make report <!-- or make deploy -->"], contextLater = [comment 2 "make later"], contextTargets = [widget]}
     widget = Target{targetRepo = "acme/widget", targetSha = "a1b2c3", targetHow = "", targetGuessed = False, targetBeforeReport = True, targetAlsoNamed = []}
+    filesOf repo = if repo == "acme/widget" then files else []
+    files =
+      [ ("README.md", "make file\nmake demo <!-- or make deploy --> and make dev\x200Bnet\n")
+      , ("demo.sh", "#!/bin/sh\nmake demo # <!-- or make deploy -->\n")
+      , ("docs/to\xFE0Fur.md", "make tour\n")
+      ]
     comment ident body = ReportComment{reportId = ident, reportAuthor = "acme", reportCreatedAt = UTCTime (fromGregorian 2026 1 5) 0, reportEditedAt = Nothing, reportUrl = "https://example.org", reportBody = body}
 
 -- | A pass's state: the criteria and claims above, and these verdicts.

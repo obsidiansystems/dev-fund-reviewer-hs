@@ -37,7 +37,7 @@ import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), Proposal (..), ReportComment (..), Spec (..), Target (..), commentWithId)
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
-import Dfreview.Verify.Claims.Common (lineLimit, targetOf)
+import Dfreview.Verify.Claims.Common (lineLimit, shownSource, targetOf)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
 
 -- The claim ----------------------------------------------------------
@@ -151,13 +151,14 @@ notRead repo = repo <> " is not a delivered repository that this review read"
 runNote :: Text
 runNote = "The run is queued: if it starts, the next pass reads its log with read_run_log and cites it with RUN_RESULT"
 
--- | The text a run's step cites, from where a claim on it reads: a file
--- of the run's repository, a delivery comment or the proposal.
+-- | The text a run's step cites, as a claim on it reads it and without
+-- what it hides from a reader: a file of the run's repository, a delivery
+-- comment or the proposal.
 stepText :: AgentState -> Text -> ClaimInput -> IO (Maybe Text)
 stepText state repo = \case
-  TextAtRef _ path _ _ -> sourceFile (agentSources state) repo path
-  ReportText comment _ _ -> pure (reportBody <$> commentWithId context comment)
-  SpecText ProposalText _ _ -> pure (proposalText <$> specProposal (contextSpec context))
+  TextAtRef _ path _ _ -> shownSource (agentSources state) repo path
+  ReportText comment _ _ -> pure (visible . reportBody <$> commentWithId context comment)
+  SpecText ProposalText _ _ -> pure (visible . proposalText <$> specProposal (contextSpec context))
   _ -> pure Nothing
   where
     context = factsContext (agentFacts state)
@@ -167,8 +168,8 @@ stepText state repo = \case
 -- Any other cites, as its step, one line of a file of the run's
 -- repository, of a delivery comment or of the proposal, numbered as a
 -- claim on that line is. One of its template's 'toolWords' and each
--- argument must be a word of that line as a reader sees it, without hidden
--- text. The text given is that file, comment or proposal.
+-- argument must be a word of that line. The text given is that file,
+-- comment or proposal, as 'stepText' reads it.
 citedStep :: QueuedRun -> Maybe ClaimInput -> Maybe Text -> Either Text (Maybe ClaimInput)
 citedStep run step text
   | null args = Right Nothing
@@ -177,7 +178,7 @@ citedStep run step text
         Just (from, to) | from == to -> Right from
         _ -> Left citeOne
       whole <- maybe (Left "the step cites a text this review has not read") Right text
-      line <- maybe (Left (noLine number)) Right (lineRange number number (visible whole))
+      line <- maybe (Left (noLine number)) Right (lineRange number number whole)
       let held = wordsOf line
           missing = [T.intercalate " or " names | names <- needed, all (`notElem` held) names]
       unless (null missing) $ Left (notHeld missing)
