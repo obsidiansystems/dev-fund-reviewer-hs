@@ -17,7 +17,7 @@ import Dfreview.Checks.Paths (testPath)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Regex (Regex, capture, filledGroups, matches, regex, regexI)
 import Dfreview.Spec.Page (leadOf)
-import Dfreview.Text (cut, firstWithin, linesOf, plural, sentenceList)
+import Dfreview.Text (cut, firstWithin, isAre, linesOf, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingDetail, foldedDetail)
 import Dfreview.Types.Milestone (Target (..))
 
@@ -60,10 +60,10 @@ data Skip = Skip
 
 -- | The check of the names a delivered repository's tests skip or stop
 -- early without, given those the docs do not give, with the line of the
--- first read as its address. The detail names the tests where it fits in
--- what the comment shows of it (a fold, for a check at a guessed commit);
--- otherwise it counts them by file, and where that does not fit either, in
--- all.
+-- first read as its address. Names that the same tests need stand together.
+-- The detail names the tests where it fits in what the comment shows of it (a
+-- fold, for a check at a guessed commit); otherwise it counts them by file,
+-- and where that does not fit either, in all.
 testsVerdict :: Rules -> Target -> [Skip] -> [Check]
 testsVerdict rules target skips =
   [ (check rules "MS-NAMES" Fail (targetRepo target <> ": environment its tests read") detail)
@@ -74,16 +74,16 @@ testsVerdict rules target skips =
   ]
   where
     names = nubOrd (map skipName skips)
-    tests = nubOrd [(skipPath skip, skipTest skip) | skip <- skips]
+    tests = testsAmong skips
+    testsAmong some = nubOrd [(skipPath skip, skipTest skip) | skip <- some]
+    testsNeeding name = testsAmong (filter ((== name) . skipName) skips)
     several = length names > 1
     them = if several then "them" else "it"
     shown = if targetGuessed target then foldedDetail else findingDetail
     detail = firstWithin shown [byFile True, byFile False] inAll
-    byFile named = T.intercalate "; " (map (testsOf named) names) <> notGiven
+    byFile named = T.intercalate "; " (map (testsOf named) (nubOrd (map testsNeeding names))) <> notGiven
     inAll =
-      sentenceList names
-        <> (if several then " are" else " is")
-        <> " needed by "
+      needed names
         <> plural (length tests) "test"
         <> " in "
         <> plural (length (nubOrd (map fst tests))) "file"
@@ -92,12 +92,14 @@ testsVerdict rules target skips =
     notRun
       | length tests == 1 = " the test skips or stops early, so a reader who follows those docs does not run it."
       | otherwise = " they skip or stop early, so a reader who follows those docs does not run them."
-    testsOf named name = name <> " is needed by " <> T.intercalate " and " (map ofFile (nubOrd (map skipPath needing)))
+    needed some = sentenceList some <> " " <> isAre (length some) <> " needed by "
+    testsOf named needing =
+      needed [name | name <- names, testsNeeding name == needing]
+        <> T.intercalate " and " (map ofFile (nubOrd (map fst needing)))
       where
-        needing = [skip | skip <- skips, skipName skip == name]
         ofFile path = plural (length found) "test" <> " of " <> T.pack path <> (if named then " (" <> T.intercalate ", " found <> ")" else "")
           where
-            found = [skipTest skip | skip <- needing, skipPath skip == path]
+            found = [test | (file, test) <- needing, file == path]
 
 -- | The language of a file whose tests are read: Rust, JavaScript or
 -- TypeScript, a Go test file, or a Python file of tests.

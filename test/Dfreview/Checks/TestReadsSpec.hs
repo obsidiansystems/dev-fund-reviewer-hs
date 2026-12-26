@@ -27,14 +27,14 @@ spec = do
       map checkSeverity found `shouldBe` [Major]
       map checkCode found `shouldBe` [Just Undocumented]
     it "counts the tests by file where naming them would not fit in a finding's line, and in all at a guessed commit, whose check a fold shows" $ do
-      let skips = [Skip name ("crates/ledger/tests/" <> T.unpack file <> ".rs") 1 ("a_test_that_needs_a_running_participant_node_" <> file) | name <- ["LEDGER_URL", "LEDGER_TOKEN"], file <- ["submit", "stream", "query", "admin"]]
+      let skips = [Skip name ("crates/ledger/tests/" <> T.unpack file <> ".rs") 1 ("a_test_that_needs_a_running_participant_node_and_a_party_" <> file) | (name, files) <- [("LEDGER_URL", ["submit", "stream", "query", "admin"]), ("LEDGER_TOKEN", ["submit", "stream", "query"])], file <- files]
       map checkDetail (testsVerdict Map.empty sdk skips <> testsVerdict Map.empty sdk{targetGuessed = True} skips)
-        `shouldBe` [ "LEDGER_URL is needed by 1 test of crates/ledger/tests/submit.rs and 1 test of crates/ledger/tests/stream.rs and 1 test of crates/ledger/tests/query.rs and 1 test of crates/ledger/tests/admin.rs; LEDGER_TOKEN is needed by 1 test of crates/ledger/tests/submit.rs and 1 test of crates/ledger/tests/stream.rs and 1 test of crates/ledger/tests/query.rs and 1 test of crates/ledger/tests/admin.rs, and neither the README nor the delivery report names them. Without them they skip or stop early, so a reader who follows those docs does not run them."
+        `shouldBe` [ "LEDGER_URL is needed by 1 test of crates/ledger/tests/submit.rs and 1 test of crates/ledger/tests/stream.rs and 1 test of crates/ledger/tests/query.rs and 1 test of crates/ledger/tests/admin.rs; LEDGER_TOKEN is needed by 1 test of crates/ledger/tests/submit.rs and 1 test of crates/ledger/tests/stream.rs and 1 test of crates/ledger/tests/query.rs, and neither the README nor the delivery report names them. Without them they skip or stop early, so a reader who follows those docs does not run them."
                    , "LEDGER_URL and LEDGER_TOKEN are needed by 4 tests in 4 files, and neither the README nor the delivery report names them. Without them they skip or stop early, so a reader who follows those docs does not run them."
                    ]
-    it "says that one test does not run without the names it needs, and that one name is needed by the tests it counts in all" $
+    it "says that one test does not run without the names it needs, which stand together, and that one name is needed by the tests it counts in all" $
       map checkDetail (testsVerdict Map.empty sdk [Skip name "tests/live.rs" 1 "reads_the_ledger" | name <- ["LEDGER_URL", "LEDGER_TOKEN"]] <> testsVerdict Map.empty sdk{targetGuessed = True} [Skip "LEDGER_URL" ("crates/ledger/tests/suite_" <> show n <> ".rs") 1 "reads_the_ledger" | n <- [1 .. 9 :: Int]])
-        `shouldBe` [ "LEDGER_URL is needed by 1 test of tests/live.rs (reads_the_ledger); LEDGER_TOKEN is needed by 1 test of tests/live.rs (reads_the_ledger), and neither the README nor the delivery report names them. Without them the test skips or stops early, so a reader who follows those docs does not run it."
+        `shouldBe` [ "LEDGER_URL and LEDGER_TOKEN are needed by 1 test of tests/live.rs (reads_the_ledger), and neither the README nor the delivery report names them. Without them the test skips or stops early, so a reader who follows those docs does not run it."
                    , "LEDGER_URL is needed by 9 tests in 9 files, and neither the README nor the delivery report names it. Without it they skip or stop early, so a reader who follows those docs does not run them."
                    ]
   where
