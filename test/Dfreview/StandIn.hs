@@ -7,6 +7,7 @@ module Dfreview.StandIn
   , answering
   , recordedAnswer
   , answeringAfter
+  , answeringPages
   , unreadable
   , errorStarting
   , asking
@@ -72,7 +73,21 @@ answering answer = answeringAfter (const answer)
 -- | As 'answering', for an answer that an earlier request changes: the
 -- function is also given the requests before this one, in order.
 answeringAfter :: ([Call] -> Answers) -> IO (GitHub, IO [Call])
-answeringAfter answer = do
+answeringAfter answer = replying (\earlier -> reply "" . answer earlier)
+
+-- | As 'answering', for a list that GitHub pages by a cursor: the function
+-- gives a page, and the path of the next one for the answer's @Link@ header.
+answeringPages :: (Call -> (Value, Maybe Text)) -> IO (GitHub, IO [Call])
+answeringPages page = replying $ \_ call ->
+  let (entries, next) = page call
+   in reply (foldMap linkTo next) (200, entries)
+  where
+    linkTo path = "Link: <https://api.github.com" <> TE.encodeUtf8 path <> ">; rel=\"next\"\r\n"
+
+-- | A client that answers each request with the bytes the function gives for
+-- the requests before it and the request.
+replying :: ([Call] -> Call -> ByteString) -> IO (GitHub, IO [Call])
+replying answer = do
   calls <- newIORef []
   let inMemory = pure (\_ _ _ -> connection calls)
   -- every request in memory, with TLS or without, and no proxy, which the
@@ -92,7 +107,7 @@ answeringAfter answer = do
                 call <- callOf <$> readIORef written
                 earlier <- reverse <$> readIORef calls
                 modifyIORef' calls (call :)
-                pure (reply (answer earlier call))
+                pure (answer earlier call)
       makeConnection receive (\bytes -> modifyIORef' written (<> bytes)) (pure ()) :: IO Connection
 
 -- | What an action gives when GitHub answers so, and the paths it asked
@@ -135,11 +150,12 @@ callOf bytes = case BC.words (BC.takeWhile (/= '\r') bytes) of
     body = BS.drop 4 rest
     token = listToMaybe (mapMaybe (T.stripPrefix "Authorization: Bearer ") (T.splitOn "\r\n" (TE.decodeUtf8Lenient headers)))
 
--- | An answer as it stands on the wire. A text alone is a file's or, for a
--- redirect, the address it leads to, since no answer of GitHub's API is one.
-reply :: (Int, Value) -> ByteString
-reply (status, value) =
-  "HTTP/1.1 " <> BC.pack (show status) <> " Answer\r\nConnection: close\r\n" <> location <> "Content-Length: " <> BC.pack (show (BS.length body)) <> "\r\n\r\n" <> body
+-- | An answer as it stands on the wire, with these header lines too. A text
+-- alone is a file's or, for a redirect, the address it leads to, since no
+-- answer of GitHub's API is one.
+reply :: ByteString -> (Int, Value) -> ByteString
+reply headers (status, value) =
+  "HTTP/1.1 " <> BC.pack (show status) <> " Answer\r\nConnection: close\r\n" <> headers <> location <> "Content-Length: " <> BC.pack (show (BS.length body)) <> "\r\n\r\n" <> body
   where
     body = case value of
       String text -> TE.encodeUtf8 text

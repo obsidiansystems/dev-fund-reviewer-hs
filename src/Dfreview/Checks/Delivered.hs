@@ -54,7 +54,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime, addUTCTime, defaultTimeLocale, formatTime)
 import Dfreview.Checks.Url (isHash, linksInto, repoOf)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.GitHub (ComparisonStatus (..), GhError (..), GitHub (..), comparisonPath, describeError, ghGet, logUnread)
+import Dfreview.GitHub (ComparisonStatus (..), GhError (..), GitHub (..), comparisonPath, describeError, ghGet, ghGetUntil, logUnread)
 import Dfreview.Http (escapedPart)
 import Dfreview.Markdown (Heading (..), Link (..), headings, links)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
@@ -426,7 +426,7 @@ data BranchHead = BranchHead
 -- the log says why.
 headAtReport :: GitHub -> Text -> UTCTime -> IO (Maybe BranchHead)
 headAtReport gh repo reportAt = do
-  pushes <- branchPushes gh repo
+  pushes <- branchPushes gh repo reportAt
   case pushedHead reportAt pushes of
     Just sha -> pure (Just BranchHead{headSha = sha, headPushed = True, headShown = True, headReportAt = reportAt})
     Nothing -> do
@@ -494,7 +494,7 @@ madeBy reportAt = maybe False (<= reportAt)
 -- last push by then left there ('pushedHead') is ahead of it.
 pushShows :: GitHub -> Text -> Text -> UTCTime -> IO Bool
 pushShows gh repo sha reportAt = do
-  pushes <- branchPushes gh repo
+  pushes <- branchPushes gh repo reportAt
   if any (\p -> pushAfter p == sha && madeBy reportAt (pushAt p)) pushes
     then pure True
     else maybe (pure False) aheadOfIt (pushedHead reportAt pushes)
@@ -506,20 +506,27 @@ pushShows gh repo sha reportAt = do
         Left err -> False <$ logUnread question "the commit does not count as there by then" err
     question = "whether the last push to " <> repo <> " before the report holds commit " <> T.take 12 sha
 
--- | GitHub's record of the newest pushes to a branch, or to the default
--- branch for @HEAD@, at most 100.
-pushesTo :: GitHub -> Text -> Text -> IO (Either GhError [PushAnswer])
-pushesTo gh repo branch = do
+-- | GitHub's record of the pushes to a branch, or to the default branch for
+-- @HEAD@: the newest ones, back to the page with the last push made by a
+-- time, or as far as 'pushPages' pages reach.
+pushesTo :: GitHub -> Text -> Text -> UTCTime -> IO (Either GhError [PushAnswer])
+pushesTo gh repo branch time = do
   named <- if branch == "HEAD" then defaultBranch gh repo else pure (Right branch)
   either (pure . Left) recordOf named
   where
-    recordOf name = ghGet gh ("repos/" <> repo <> "/activity?ref=" <> escapedPart ("refs/heads/" <> name) <> "&per_page=100")
+    recordOf name =
+      ghGetUntil gh pushPages (any (madeBy time . pushAt)) $
+        "repos/" <> repo <> "/activity?ref=" <> escapedPart ("refs/heads/" <> name) <> "&per_page=100"
 
--- | GitHub's record of the newest pushes to the default branch, at most
--- 100; none when it could not be read, and then the log says why.
-branchPushes :: GitHub -> Text -> IO [PushAnswer]
-branchPushes gh repo = do
-  answer <- pushesTo gh repo "HEAD"
+-- | The most pages of a record of pushes that are read, of 100 pushes each.
+pushPages :: Int
+pushPages = 10
+
+-- | GitHub's record of the pushes to the default branch, back to the report
+-- ('pushesTo'); none when it could not be read, and then the log says why.
+branchPushes :: GitHub -> Text -> UTCTime -> IO [PushAnswer]
+branchPushes gh repo reportAt = do
+  answer <- pushesTo gh repo "HEAD" reportAt
   case answer of
     Right pushes -> pure pushes
     Left err ->

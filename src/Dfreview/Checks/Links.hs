@@ -227,7 +227,8 @@ heldAtReport input cited target place
   -- a full commit hash is no branch
   | isHash 40 (placeRef place) = pure (Right Nothing)
   | otherwise = do
-      held <- branchAt (citedAt cited) <$> pushesTo (inputGitHub input) (placeRepo place) (placeRef place)
+      let posted = citedAt cited
+      held <- branchAt posted <$> pushesTo (inputGitHub input) (placeRepo place) (placeRef place) posted
       case held of
         Right (Just sha) | sha /= targetSha target -> do
           shown <- ghExists (inputGitHub input) (placeAddress place{placeRef = sha})

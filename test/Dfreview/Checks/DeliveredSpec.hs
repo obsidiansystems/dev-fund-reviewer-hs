@@ -4,7 +4,7 @@ module Dfreview.Checks.DeliveredSpec (spec) where
 
 import Control.Exception (evaluate)
 import Control.Monad (forM_)
-import Data.Aeson (Value (..), eitherDecode, object, (.=))
+import Data.Aeson (Value (..), eitherDecode, object, toJSON, (.=))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -15,7 +15,7 @@ import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Dfreview.Checks.Delivered (BranchHead (..), CitedRef (..), ResolvedRef (..), branchAt, chooseRef, citedRefs, citedTarget, deliveredTarget, foundCited, guessedTarget, headAtReport, noSuchRef, publishedVersions, pushShows, pushedHead, pushesTo, sectionsOf, statedRefs, suiteBeforeReport, taggedNames, unlinkedVersions, unreadTarget, versionsWithoutV, whyGuessed)
 import Dfreview.Checks.TestInput (outcome)
 import Dfreview.GitHub (GhError (..), readAnswer)
-import Dfreview.StandIn (Call (..), answering, asking, recorded)
+import Dfreview.StandIn (Call (..), answering, answeringPages, asking, recorded)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (ReportComment (..), Target (..))
 import System.Timeout (timeout)
@@ -411,13 +411,20 @@ spec = do
       mapM (shown "2026-01-05") ["bbb", "ddd", "ccc", "eee", "fff"] `shouldReturn` [True, True, False, False, False]
       shown "2026-01-01" "ddd" `shouldReturn` False
 
-  describe "pushesTo" $
+  describe "pushesTo" $ do
     it "gives the pushes to a branch, for HEAD those to the one that GitHub names as the default, and the error when it names none" $ do
-      let pushed answer branch = asking answer (\gh -> fmap (pushedHead (at "2026-01-05T00:00:00Z")) <$> pushesTo gh "acme/widget" branch)
+      let pushed answer branch = asking answer (\gh -> fmap (pushedHead posted) <$> pushesTo gh "acme/widget" branch posted)
           record = "/repos/acme/widget/activity?ref=refs%2Fheads%2Fmain&per_page=100"
       pushed (widget (404, Null)) "main" `shouldReturn` (Right (Just pushedSha), [record])
       pushed (widget (404, Null)) "HEAD" `shouldReturn` (Right (Just pushedSha), ["/repos/acme/widget", record])
       pushed (const (404, Null)) "HEAD" `shouldReturn` (Left GhNotFound, ["/repos/acme/widget"])
+
+    it "reads the record on, page by page, to the one with a push made by the time" $ do
+      let newer = toJSON [object ["after" .= (whole "ccc" :: Text), "timestamp" .= at "2026-01-09T00:00:00Z"]]
+          page call = if callPath call == "/older" then (recorded pushes, Just "/oldest") else (newer, Just "/older")
+      (gh, calls) <- answeringPages page
+      fmap (pushedHead posted) <$> pushesTo gh "acme/widget" "main" posted `shouldReturn` Right (Just pushedSha)
+      map callPath . drop 1 <$> calls `shouldReturn` ["/older"]
   where
     cites repo reportLinks = citedRefs repo reportLinks . sectionsOf
     pick name sha when' =
