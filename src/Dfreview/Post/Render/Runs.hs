@@ -26,7 +26,7 @@ runsSection issue review = case maybe [] resultRuns (reviewResult review) of
   [] -> []
   runs -> ["### Runs", "", lead, ""] <> map (runLine issue review) runs <> [""]
   where
-    lead = "The review's own runs in its test environment. Exit 0 means that a command reported no error."
+    lead = "The review's own runs in its test environment, which does not provide Docker. The exit is that of the last command that ran, and 0 means that it reported no error."
 
 -- | One run's line: its id, its command and its commit when it has them,
 -- the line its step cites, the network it had, how it ended, its counts,
