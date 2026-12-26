@@ -37,7 +37,7 @@ These are the decisions and changes from the review of December 2026 that a seco
 - **The Daml SDK list** now comes from `sandbox/images.json` (`pinnedDamlSdks`) instead of being assumed.
 - **A plan can now skip a run with a reason** (`plannedSkip`), for example Daml SDK 2. A run with no test command stops after phase 1 and passes if the download worked.
 
-The commands are tested as text. Plans for every language have also run in containers on a test machine.
+The commands are tested as text. Plans for every language have also run in containers on a test machine and on Obsidian's test host.
 
 ## The host commands
 

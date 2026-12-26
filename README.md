@@ -18,7 +18,7 @@ This repository is a Haskell rewrite of FTP's TypeScript prototype. `docs/design
 
 ## Status
 
-This is the bot for Milestone 1 of the grant. The code builds, the tests pass, and reviews have been run from start to finish on a single machine, with the model switched off and on. Both workflows have also run in a test repository, again with the model off and on. There the bot posted its comment, told the champion of a heads-up and set the Status on a test board. In other runs there a test host built and tested the delivered code. Nothing has been run in the Fund's repository or on Obsidian's test host.
+This is the bot for Milestone 1 of the grant. The code builds, the tests pass, and reviews have been run from start to finish on a single machine, with the model switched off and on. Both workflows have also run in a test repository, again with the model off and on. There the bot posted its comment, told the champion of a heads-up and set the Status on a test board. In other runs there a test host built and tested the delivered code. On Obsidian's test host the bot has built and tested projects in every language it supports, the code of one past milestone in a dry run with the model, and what a review in that test repository sent it (`sandbox/README.md`). Nothing has been run in the Fund's repository.
 
 ## Building
 
