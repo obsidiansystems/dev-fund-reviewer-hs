@@ -36,7 +36,7 @@ data Readme = Readme
 -- span elsewhere. Names every program or its toolchain sets or reads by
 -- itself, and words that only look like names, are left out.
 settingNames :: Text -> [Text]
-settingNames text = nubOrd (assignedNames text <> filter accepted (spanNames text))
+settingNames text = projectNames (nubOrd (assignedNames text <> filter accepted (spanNames text)))
 
 -- | The environment variable names a text gives a value or exports, in
 -- code blocks and spans, and the first column of a table about variables.
