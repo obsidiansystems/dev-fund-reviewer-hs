@@ -2,20 +2,16 @@
 -- to set, and of checking them and the names the delivered tests need.
 module Dfreview.Checks.NamesSpec (spec) where
 
-import Control.Monad (forM_)
+import Data.Aeson (Value (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.IO qualified as TIO
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Dfreview.Checks.Names (Readme (..), assignedNames, firstReads, holdsWord, nameChecks, namesVerdict, reportVerdict, settingNames, undocumented, unreadVerdict)
-import Dfreview.Checks.TestInput (inputOnDisk, outcome, sdk)
+import Dfreview.Checks.TestInput (checkingCode, outcome, sdk)
 import Dfreview.Config.Rules (Rule (..))
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..))
 import Dfreview.Types.Milestone (ReportComment (..), Target (..))
-import System.Directory (createDirectoryIfMissing)
-import System.FilePath (takeDirectory, (</>))
-import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
@@ -184,12 +180,7 @@ checksWith readmeWords = checksOf [(sdk, [("README.md", readmeWords), configFile
 -- | What 'nameChecks' says of these repositories, each with its files,
 -- whose report gives this setting a value.
 checksOf :: [(Target, [(FilePath, Text)])] -> Text -> IO [(Status, Text)]
-checksOf delivered asked = withSystemTempDirectory "dfreview-names" $ \dir -> do
-  let folderOf target = dir </> T.unpack (targetRepo target)
-  forM_ [(folderOf target </> path, text) | (target, files) <- delivered, (path, text) <- files] $ \(file, text) -> do
-    createDirectoryIfMissing True (takeDirectory file)
-    TIO.writeFile file text
-  map outcome <$> (nameChecks =<< inputOnDisk [reportBody (comment asked)] [(target, folderOf target) | (target, _) <- delivered])
+checksOf delivered asked = map outcome . fst <$> checkingCode nameChecks [reportBody (comment asked)] delivered (const (404, Null))
 
 -- | A comment of the delivery report that gives this setting a value.
 comment :: Text -> ReportComment

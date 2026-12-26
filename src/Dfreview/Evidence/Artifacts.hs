@@ -36,7 +36,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Paths (candidatePaths, knownExtensions)
+import Dfreview.Checks.Paths (candidatePaths, knownExtensions, libraryName)
 import Dfreview.Checks.Url (LinkKind (..), bareUrlPattern, classifyLink, isWeb, normaliseUrl, sameRepo)
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (Link (..), Outline (..), codeSpans, codeTexts, linesOutsideCode, links, outline, ownText, visible, withoutEndMarks)
@@ -237,6 +237,7 @@ artifactsIn text =
       | groups <- groupsOf pathPattern text
       , Just p <- [firstFull groups]
       , not (matches notAPath p)
+      , not (matches libraryName p)
       ]
     packageArtifacts =
       [Artifact KindPackage p | groups <- groupsOf packagePattern text, Just p <- [firstFull groups]]

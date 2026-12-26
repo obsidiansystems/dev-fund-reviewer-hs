@@ -2,14 +2,21 @@
 -- and of checking them in the delivered trees.
 module Dfreview.Checks.FilesSpec (spec) where
 
+import Data.Aeson (Value (..), object, toJSON, (.=))
+import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict qualified as Map
-import Dfreview.Checks.Files (licenseChecks, notAsked, pathChecks, servedAnswer, servedAt, servedChecks, servedDocuments)
-import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, licenseFile, pathInFiles, testPath)
+import Data.Text (Text)
+import Data.Text qualified as T
+import Dfreview.Checks.Files (fileChecks, licenseChecks, notAsked, pathChecks, servedAnswer, servedAt, servedChecks, servedDocuments)
+import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, libraryName, licenseFile, mayBeBuilt, pathInFiles, testPath)
+import Dfreview.Checks.TestInput (checkingCode, outcome, sdk)
 import Dfreview.Http (Response (..))
 import Dfreview.Regex (matches)
-import Dfreview.Types.Check (Check (..), Status (..))
+import Dfreview.StandIn (Answers, Call (..))
+import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingId)
 import Dfreview.Types.Milestone (Target (..))
-import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
 spec = do
@@ -36,6 +43,10 @@ spec = do
         `shouldBe` ["src/Main.hs", "docs/guide.md", ".github/workflows/ci.yml"]
     it "drops a path that leads out of the repository, and a file under .well-known" $
       candidatePaths ["../src/Main.hs", ".well-known/security.txt"] `shouldBe` []
+  describe "mayBeBuilt" $
+    it "takes a file in a folder that a build or an install writes, at any depth and in any letter case, and such a folder itself, but no path where such a name is only part of another" $
+      map mayBeBuilt ["node_modules/pkg/index.js", "apps/web/Build/index.html", "apps/web/out", "src/build.rs", "src/layout/page.ts"]
+        `shouldBe` [True, True, True, False, False]
   describe "pathInFiles" $ do
     it "matches a path exactly" $
       pathInFiles ["src/Main.hs", "README.md"] "src/Main.hs" `shouldBe` True
@@ -75,6 +86,10 @@ spec = do
     it "takes a file in a tests folder and one named as a test, and not one with only a part of the word in its path" $
       map (matches testPath) ["crates/ledger/tests/live.rs", "integration_tests/live.rs", "src/__tests__/setup.ts", "src/env.test.ts", "src/env.spec.ts", "ledger_test.go", "test_ledger.py", "src/attest_ledger.py", "src/latest/env.ts"]
         `shouldBe` [True, True, True, True, True, True, True, False, False]
+  describe "libraryName" $
+    it "takes the name of a script that starts with a capital, such as Node.js, whatever the case of its ending, and not one in lower case, one in a folder or one with another ending" $
+      map (matches libraryName) ["Node.js", "Vue.JS", "server.js", "Pages/Main.js", "Config.json"]
+        `shouldBe` [True, True, False, False, False]
   describe "examplePath" $
     it "takes a file in a folder named example or examples at any depth, whatever its case, and not one where a folder or the file only holds the word in its name" $
       map (matches examplePath) ["examples/pay.ts", "crates/token/example/pay.rs", "Examples/live.ts", "src/counterexamples/pay.ts", "src/examples.ts"]
@@ -120,6 +135,18 @@ spec = do
     it "names with the found paths each tree that holds any of them, and no other" $
       map checkDetail (pathChecks Map.empty ["proto/version.go", "src/main.rs"] [] [(delivered "acme/sdk", Just ["proto/version.go"]), (delivered "acme/cli", Just ["src/main.rs"]), (delivered "acme/docs", Just ["README.md"])])
         `shouldBe` ["proto/version.go and src/main.rs found in acme/sdk at 0123456789ab and acme/cli at 0123456789ab."]
+    it "gives the missing paths a check with an id of its own, also when as many paths were found" $
+      length (nubOrd (map findingId (pathChecks Map.empty ["README.md", "src/main.rs"] [] [(delivered "acme/sdk", Just ["README.md"])])))
+        `shouldBe` 2
+    it "leaves a file in a folder that a build or an install writes, and such a folder, unverified rather than missing" $
+      map (\c -> (checkStatus c, checkSubject c, checkDetail c)) (pathChecks Map.empty ["dist/index.js", "node_modules/pkg/index.js", "apps/web/Out", "build.rs"] [] [(delivered "acme/sdk", Just ["README.md"])])
+        `shouldBe` [ (Fail, "1 path missing", "The delivery report names build.rs, which is not in acme/sdk at 0123456789ab.")
+                   , (Unverified, "3 paths not known", "The delivery report names dist/index.js, node_modules/pkg/index.js and apps/web/Out, which are not in acme/sdk at 0123456789ab; such a file may be one a build or an install writes.")
+                   ]
+    it "gives GitHub's list of files as the reason why a path, also one in a folder that a build writes, is not known only when the code of every repository was read" $ do
+      let why others = map checkDetail (pathChecks Map.empty ["src/main.rs", "dist/index.js"] ["acme/sdk"] ((delivered "acme/sdk", Just ["README.md"]) : others))
+      why [] `shouldBe` ["The delivery report names src/main.rs and dist/index.js, which are not in acme/sdk at 0123456789ab; GitHub's lists of the files of acme/sdk, at the delivered commit and at the report, could not all be read whole."]
+      why [(delivered "acme/cli", Nothing)] `shouldBe` ["The delivery report names src/main.rs and dist/index.js, which are not in acme/sdk at 0123456789ab; the delivered code of acme/cli could not be read."]
   describe "servedDocuments" $
     it "gives the documents named in lower case with no folder that no tree holds, also one ending in .markdown, .TXT or .rst, and the other paths, and no document while a tree could not be read or where no repository was identified" $ do
       let named = ["scheme.md", "setup.md", "version.txt", "guide.markdown", "notes.TXT", "guide.rst", "README.md", "Änderungen.md", "docs/guide.md", "main.rs"]
@@ -156,6 +183,55 @@ spec = do
       map checkDetail (checked False ["version.txt"] []) `shouldBe` ["The delivery report names version.txt, which no delivered tree holds; such a document may be one a deployment serves or a build writes."]
       [checkAtGuess c | guessed <- [False, True], c <- checked guessed ["version.txt"] []] `shouldBe` [False, True]
       map checkDetail (checked False [] []) `shouldBe` []
+  describe "fileChecks" $ do
+    it "counts a script named like a library, such as Node.js, only where a tree holds it" $
+      (fst <$> said fileChecks sdk "It runs on `Node.js` and `Vue.JS`, and `App.js` is its page." (gitHub [] []))
+        `shouldReturn` [(Pass, "App.js found in acme/sdk at 0123456789ab.")]
+    it "asks GitHub for no list of files while an archive holds every named path, or while the code of a repository could not be read" $ do
+      said fileChecks sdk "The page is `App.js`." (gitHub [] [])
+        `shouldReturn` ([(Pass, "App.js found in acme/sdk at 0123456789ab.")], [])
+      said (\input -> fileChecks input{inputUnresolved = ["acme/cli"]}) sdk "The guide is `docs/usage.md`." (gitHub [] [])
+        `shouldReturn` ([(Unverified, "The delivery report names docs/usage.md, which is not in acme/sdk at 0123456789ab; the delivered code of acme/cli could not be read.")], [])
+    it "finds a path that the archive lacks, such as a submodule or a document that may be served, in GitHub's list of the commit's files" $
+      said fileChecks sdk "`App.js` calls the code in `vendor/dep/`, as `notes.md` says." (gitHub [] [(targetSha sdk, listOf ["src/App.js", "vendor/dep", "notes.md"])])
+        `shouldReturn` ([(Pass, "App.js, vendor/dep and notes.md found in acme/sdk at 0123456789ab.")], [listAt (targetSha sdk)])
+    it "reads GitHub's list of the files of each delivered commit" $ do
+      (checks, _) <- checkingCode fileChecks ["The guide is `docs/usage.md`."] [(target, [("src/App.js", "")]) | target <- [sdk, sdk{targetSha = laterSha}]] (gitHub [] [(targetSha sdk, listOf []), (laterSha, listOf ["docs/usage.md"])])
+      [checkDetail c | c <- checks, checkRule c == "MS-FILES"] `shouldBe` ["docs/usage.md found in acme/sdk at fedcba987654."]
+    it "looks for the license file in the archive alone, also when GitHub's list of the commit's files was read" $ do
+      (checks, _) <- checkingCode fileChecks ["The code is in `vendor/dep/`."] [(sdk, [("LICENSE", "")])] (gitHub [] [(targetSha sdk, listOf ["vendor/dep"])])
+      [checkStatus c | c <- checks, checkRule c == "MS-LICENSE"] `shouldBe` [Pass]
+    it "leaves a path that only the default branch held at the report unverified, and fails those that no list has, also names close to a library's, such as Config.json" $ do
+      let outcomes =
+            [ (Pass, "App.js found in acme/sdk at 0123456789ab.")
+            , (Fail, "The delivery report names server.js, Pages/Main.js and Config.json, which are not in acme/sdk at 0123456789ab.")
+            , (Unverified, "The delivery report names docs/usage.md, which is not in acme/sdk at 0123456789ab, but was in a commit of the default branch dated by the time of the report.")
+            ]
+      said fileChecks sdk "See `App.js`, `docs/usage.md`, `server.js`, `Pages/Main.js` and `Config.json`." (gitHub [laterSha] [(targetSha sdk, listOf ["src/App.js"]), (laterSha, listOf ["src/App.js", "docs/usage.md"])])
+        `shouldReturn` (outcomes, [listAt (targetSha sdk), "/repos/acme/sdk", pushes, listAt laterSha])
+    it "gives the paths that only the default branch held at the report, also a document that may be served, one check with an id of its own, and marks as absent only those that no list has" $ do
+      (checks, _) <- checkingCode fileChecks ["See `App.js`, `server.js`, `docs/usage.md` and `notes.md`."] [(sdk, [("src/App.js", "")])] (gitHub [laterSha] [(targetSha sdk, listOf ["src/App.js"]), (laterSha, listOf ["docs/usage.md", "notes.md"])])
+      [(checkSubject c, checkCode c, checkDetail c) | c <- checks, checkRule c == "MS-FILES"]
+        `shouldBe` [ ("1 path", Nothing, "App.js found in acme/sdk at 0123456789ab.")
+                   , ("1 path missing", Just Absent, "The delivery report names server.js, which is not in acme/sdk at 0123456789ab.")
+                   , ("2 paths only on the default branch", Nothing, "The delivery report names docs/usage.md and notes.md, which are not in acme/sdk at 0123456789ab, but were in a commit of the default branch dated by the time of the report.")
+                   ]
+    it "asks a linked deployment for a document that none of GitHub's lists has" $
+      said fileChecks sdk "The app is live at https://93.184.216.34/ and gives its version in `version.txt`." (gitHub [laterSha] [(sha, listOf []) | sha <- [targetSha sdk, laterSha]])
+        `shouldReturn` ( [(Unverified, "The delivery report names version.txt, which no delivered tree holds. 93.184.216.34/version.txt could not be read.")]
+                       , [listAt (targetSha sdk), "/repos/acme/sdk", pushes, listAt laterSha, "/version.txt"]
+                       )
+    it "fails a path by GitHub's list of the delivered commit alone when that commit was the default branch's head at the report, and asks for no head when the commit is a guess" $ do
+      let missing = [(Fail, "The delivery report names docs/usage.md, which is not in acme/sdk at 0123456789ab.")]
+          answers = gitHub [targetSha sdk] [(targetSha sdk, listOf ["src/App.js"])]
+      said fileChecks sdk "The guide is `docs/usage.md`." answers `shouldReturn` (missing, [listAt (targetSha sdk), "/repos/acme/sdk", pushes])
+      said fileChecks sdk{targetGuessed = True} "The guide is `docs/usage.md`." answers `shouldReturn` (missing, [listAt (targetSha sdk)])
+    it "leaves a path, also a document that may be served, unverified while GitHub cuts short its list of the delivered commit or of the default branch's head, or while that head is not known" $ do
+      let whole = (targetSha sdk, listOf [])
+          cutShort = object ["truncated" .= True, "tree" .= ([] :: [Value])]
+          unread = [gitHub [] [(targetSha sdk, cutShort)], gitHub [laterSha] [whole, (laterSha, cutShort)], gitHub [] [whole]]
+      mapM (fmap fst . said fileChecks sdk "See `docs/usage.md` and `notes.md`.") unread
+        `shouldReturn` replicate 3 [(Unverified, "The delivery report names docs/usage.md and notes.md, which are not in acme/sdk at 0123456789ab; GitHub's lists of the files of acme/sdk, at the delivered commit and at the report, could not all be read whole.")]
   describe "licenseChecks" $
     it "links the license file at the delivered commit, also one with a space in its name, and leaves the license of a delivered tree that could not be read unverified" $
       map (\c -> (checkStatus c, checkUrl c)) (licenseChecks Map.empty [(delivered "acme/sdk", Just ["LICENSE"]), (delivered "acme/web", Just ["LICENSE-Apache 2.0"]), (delivered "acme/cli", Nothing)])
@@ -169,3 +245,36 @@ spec = do
         , targetGuessed = False
         , targetBeforeReport = True
         }
+
+-- | What the check of the named paths says of a report with these words that
+-- delivers this commit, whose archive holds src/App.js, and what GitHub and
+-- the web are asked for besides the check runs.
+said :: (CheckInput -> IO [Check]) -> Target -> Text -> Answers -> IO ([(Status, Text)], [Text])
+said checks target report answers = do
+  (found, asked) <- checkingCode checks [report] [(target, [("src/App.js", "")])] answers
+  pure ([outcome c | c <- found, checkRule c == "MS-FILES"], filter (not . T.isInfixOf "/check-runs?") asked)
+
+-- | GitHub's answers about acme/sdk: the commits that a push before the
+-- report left as the head of its default branch, and the files of commits.
+gitHub :: [Text] -> [(Text, Value)] -> Answers
+gitHub heads lists call = case callPath call of
+  "/repos/acme/sdk" -> (200, object ["default_branch" .= String "main"])
+  path
+    | path == pushes -> (200, toJSON [object ["after" .= sha, "timestamp" .= String "2026-01-04T00:00:00Z"] | sha <- heads])
+    | otherwise -> maybe (404, Null) (200,) (lookup path [(listAt sha, list) | (sha, list) <- lists])
+
+-- | GitHub's list of the files of a commit.
+listOf :: [Text] -> Value
+listOf paths = object ["truncated" .= False, "tree" .= [object ["path" .= path] | path <- paths]]
+
+-- | Where GitHub gives the files of a commit of acme/sdk.
+listAt :: Text -> Text
+listAt sha = "/repos/acme/sdk/git/trees/" <> sha <> "?recursive=1"
+
+-- | Where GitHub gives the pushes to the default branch of acme/sdk.
+pushes :: Text
+pushes = "/repos/acme/sdk/activity?ref=refs%2Fheads%2Fmain&per_page=100"
+
+-- | A commit that acme/sdk's default branch got after the delivered one.
+laterSha :: Text
+laterSha = "fedcba9876543210"

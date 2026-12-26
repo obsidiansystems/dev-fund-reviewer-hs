@@ -9,17 +9,16 @@ import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Links (Cited (..), Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
-import Dfreview.Checks.TestInput (checking, inputOnDisk, outcome)
+import Dfreview.Checks.TestInput (checking, checkingCode, inputOnDisk, outcome)
 import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkRepo, linksInto, needsRefNames, normaliseUrl, sectionOf, splitRef)
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Http (Response (..))
 import Dfreview.Markdown (Link (..))
-import Dfreview.StandIn (Answers, Call (..), asking, commentAddress, issueAddress, issueComment, milestoneIssue, recorded)
+import Dfreview.StandIn (Answers, Call (..), commentAddress, issueAddress, issueComment, milestoneIssue, recorded)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Milestone (ReportComment (..), Target (..))
 import System.Directory (createDirectoryIfMissing)
@@ -403,10 +402,7 @@ inputOf folder cited =
 -- | The checks of the links in these lines of a report that delivers acme/tool
 -- with these files, when GitHub answers so, and the paths it was asked for.
 checksWith :: [(FilePath, Text)] -> Answers -> [Text] -> IO ([Check], [Text])
-checksWith files answer cited = withSystemTempDirectory "dfreview-links" $ \folder -> do
-  forM_ files $ \(path, text) -> TIO.writeFile (folder </> path) text
-  input <- inputOf folder cited
-  asking answer $ \gh -> linkChecks input{inputGitHub = gh}
+checksWith files answer cited = checkingCode linkChecks [T.unlines cited] [(tool, files)] answer
 
 -- | The delivered commit of acme/tool.
 tool :: Target

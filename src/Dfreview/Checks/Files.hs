@@ -1,47 +1,106 @@
 -- | MS-FILES, MS-LICENSE and MS-CI: the repository paths the delivery report
 -- names, a license file and the project's own CI, at each delivered commit.
--- The three are read from the same delivered tree and reported together. A
--- named document that no tree holds is asked for at the deployments the
--- report links.
+-- The three are reported together. A named document that no tree holds is
+-- asked for at the deployments the report links.
 module Dfreview.Checks.Files (fileChecks, pathChecks, servedDocuments, servedAt, servedAnswer, notAsked, servedChecks, licenseChecks) where
 
-import Data.Containers.ListUtils (nubOrdOn)
+import Control.Monad (forM, when)
+import Data.Aeson (FromJSON (..), withObject, (.:))
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.List (find, partition)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Time (UTCTime)
 import Dfreview.Checks.Attestations (isDelivered)
 import Dfreview.Checks.Ci (ciChecks)
+import Dfreview.Checks.Delivered (BranchHead (..), headAtReport)
 import Dfreview.Checks.Input (CheckInput (..), allTreesRead, deliveredTrees, fileUrl, markGuess, reportText, unreadRepos)
-import Dfreview.Checks.Paths (candidatePaths, licenseFile, mayBeServed, pathInFiles)
+import Dfreview.Checks.Paths (candidatePaths, libraryName, licenseFile, mayBeBuilt, mayBeServed, pathInFiles)
 import Dfreview.Checks.Url (dropScheme)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Evidence.Signals.Kinds (deploymentLinks)
+import Dfreview.GitHub (GitHub, ghGet, logUnread)
 import Dfreview.Http (Response (..), escapedPart, httpGet)
 import Dfreview.Markdown (codeSpans, ownText)
 import Dfreview.Page (answeredPage)
-import Dfreview.Regex (Regex, firstMatch, regex)
-import Dfreview.Text (isAre, mentioned, plural, sentenceList)
+import Dfreview.Regex (Regex, firstMatch, matches, regex)
+import Dfreview.Text (isAre, mentioned, plural, sentenceList, wasWere)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), reportNames)
-import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
+import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), contextReportTime)
 import Dfreview.Verify.Claims.Common (treeUrl)
 import Network.URI (URI (..), escapeURIString, isAllowedInURI, nullURI, parseURI, relativeTo)
 
--- | The file, license and CI checks of the delivery.
+-- | The file, license and CI checks of the delivery. While a named path is
+-- in none of the archives, GitHub's own lists of files are read too: at the
+-- delivered commits, then at the default branches' heads at the report.
 fileChecks :: CheckInput -> IO [Check]
 fileChecks input = do
-  let rules = inputRules input
-      unresolved = inputUnresolved input
-      trees = deliveredTrees input
-      (served, paths) = servedDocuments (reportPaths input) unresolved trees
-      (asked, total) = servedAt (reportText (inputContext input)) served
+  listed <- whileMissing archives (\target -> filesAt gh (targetRepo target) (targetSha target))
+  let trees = archives <> listed
+  later <- whileMissing trees (laterFiles gh (contextReportTime context))
+  let (added, others) = partition (\path -> heldBy later path && not (heldBy trees path)) named
+      unread = unreadRepos later unresolved
+      (served, paths) = servedDocuments others unread trees
+      (asked, total) = servedAt (reportText context) served
   answers <- mapM (\url -> servedAnswer (map fst trees) url <$> httpGet (inputHttp input) url) asked
   ci <- ciChecks input
   pure $
-    pathChecks rules paths unresolved trees
+    pathChecks rules paths unread trees
       <> servedChecks rules trees served (notAsked asked total <> answers)
-      <> licenseChecks rules trees
+      <> laterChecks rules trees added
+      <> licenseChecks rules archives
       <> ci
+  where
+    rules = inputRules input
+    gh = inputGitHub input
+    context = inputContext input
+    unresolved = inputUnresolved input
+    archives = deliveredTrees input
+    -- a library's name, such as Node.js, is a path only where an archive holds it
+    named = [path | path <- reportPaths input, not (matches libraryName path) || heldBy archives path]
+    -- reads only while every tree was read and a named path is in none of them
+    whileMissing trees list
+      | allTreesRead trees unresolved && not (all (heldBy trees) named) =
+          forM (contextTargets context) (\target -> (target,) <$> list target)
+      | otherwise = pure []
+
+-- | The files that GitHub lists at a commit, with the submodules, the
+-- symbolic links and the files that its archive leaves out. 'Nothing' when
+-- the list could not be read whole, and then the log says why.
+filesAt :: GitHub -> Text -> Text -> IO (Maybe [FilePath])
+filesAt gh repo sha = do
+  answer <- ghGet gh ("repos/" <> repo <> "/git/trees/" <> sha <> "?recursive=1")
+  case answer of
+    Right (TreeAnswer files) -> pure (Just files)
+    Left err ->
+      Nothing <$ logUnread ("the list of all files of " <> repo <> " at " <> T.take 12 sha) "no path is reported missing" err
+
+-- | GitHub's list of the files of a commit; one that it cut short is an
+-- error.
+newtype TreeAnswer = TreeAnswer [FilePath]
+
+instance FromJSON TreeAnswer where
+  parseJSON = withObject "tree" $ \o -> do
+    truncated <- o .: "truncated"
+    when truncated (fail "GitHub cut the list short")
+    TreeAnswer <$> (o .: "tree" >>= mapM (.: "path"))
+
+-- | The files of the default branch's head at the report, and none where
+-- that head is the delivered commit, as it is for a guessed one. 'Nothing'
+-- when the head is not known or its files could not be read.
+laterFiles :: GitHub -> Maybe UTCTime -> Target -> IO (Maybe [FilePath])
+laterFiles gh reportedAt target
+  | targetGuessed target = pure (Just [])
+  | otherwise = do
+      branchHead <- maybe (pure Nothing) (headAtReport gh repo) reportedAt
+      case headSha <$> branchHead of
+        Nothing -> pure Nothing
+        Just sha
+          | sha == targetSha target -> pure (Just [])
+          | otherwise -> filesAt gh repo sha
+  where
+    repo = targetRepo target
 
 -- | The paths the report names in code spans.
 reportPaths :: CheckInput -> [Text]
@@ -58,23 +117,20 @@ reportPaths input =
 -- tree could not be read, or the delivered commit of a repository is not
 -- known, a path the others do not hold may be in it, so it is unverified
 -- rather than missing. So is every path when no delivered repository was
--- identified.
+-- identified, and a file that a build or an install may write ('mayBeBuilt').
+-- GitHub's list of a commit's files is a tree beside the commit's archive.
 pathChecks :: Rules -> [Text] -> [Text] -> [(Target, Maybe [FilePath])] -> [Check]
 pathChecks rules named unresolved trees
   | null named = []
-  | allTreesRead trees unresolved = passChecks <> failChecks
+  | allTreesRead trees unresolved = passChecks <> failChecks <> builtChecks
   | otherwise = passChecks <> unreadChecks
   where
-    readable = [(target, files) | (target, Just files) <- trees]
     unread = unreadRepos trees unresolved
-    (found, missing) = partition holds named
-    holds path = any (\(_, files) -> inTree files path) readable
-    inTree files path = pathInFiles files (stripRepoPrefix path readable)
-    at = deliveredAt readable
+    (found, notFound) = partition (heldBy trees) named
+    (built, missing) = partition mayBeBuilt notFound
     -- the pass names the trees that hold a found path, not every tree
-    holding = [tree | tree@(_, files) <- readable, any (inTree files) found]
     passChecks =
-      [ check rules "MS-FILES" Pass (plural (length found) "path") (mentioned found <> " found in " <> deliveredAt holding <> ".")
+      [ check rules "MS-FILES" Pass (plural (length found) "path") (mentioned found <> " found in " <> deliveredAt (holding trees found) <> ".")
       | not (null found)
       ]
     failChecks =
@@ -82,28 +138,38 @@ pathChecks rules named unresolved trees
             rules
             "MS-FILES"
             Fail
-            (plural (length missing) "path")
-            (theReportNames missing <> ", which " <> isAre (length missing) <> " not in " <> at <> ".")
+            (plural (length missing) "path" <> " missing")
+            (notIn trees missing <> ".")
         )
           { checkCode = Just Absent
           }
       | not (null missing)
       ]
-    unreadChecks =
-      [ check rules "MS-FILES" Unverified (plural (length missing) "path" <> " not known") (theReportNames missing <> whyNotKnown)
-      | not (null missing)
+    builtChecks = notKnown built "; such a file may be one a build or an install writes."
+    unreadChecks = notKnown notFound whyNotKnown
+    notKnown paths why =
+      [ check rules "MS-FILES" Unverified (plural (length paths) "path" <> " not known") (notIn trees paths <> why)
+      | not (null paths)
       ]
     whyNotKnown
       | null unread = ", and no delivered repository was identified, so nothing was looked up."
-      | otherwise =
-          (if null readable then "" else ", which " <> isAre (length missing) <> " not in " <> at)
-            <> "; the delivered code of "
-            <> sentenceList unread
-            <> " could not be read."
+      | null noCode =
+          "; GitHub's lists of the files of " <> sentenceList noList <> ", at the delivered commit and at the report, could not all be read whole."
+      | otherwise = "; the delivered code of " <> sentenceList noCode <> " could not be read."
+    -- a repository whose archive was read lacks only GitHub's list of files
+    (noList, noCode) = partition (`elem` map (targetRepo . fst) (readTrees trees)) unread
 
 -- | The start of a sentence on paths of the report.
 theReportNames :: [Text] -> Text
 theReportNames = reportNames . mentioned
+
+-- | The start of a sentence on paths of the report that none of these trees
+-- holds. It names the trees that were read.
+notIn :: [(Target, Maybe [FilePath])] -> [Text] -> Text
+notIn trees paths =
+  theReportNames paths <> case readTrees trees of
+    [] -> ""
+    readable -> ", which " <> isAre (length paths) <> " not in " <> deliveredAt readable
 
 -- | The named documents that a deployment may serve ('mayBeServed') and that
 -- no tree holds, and the other paths. While a tree that may hold such a
@@ -113,8 +179,7 @@ servedDocuments named unresolved trees
   | allTreesRead trees unresolved = partition served named
   | otherwise = ([], named)
   where
-    served path = mayBeServed path && not (any (`pathInFiles` path) files)
-    files = [held | (_, Just held) <- trees]
+    served path = mayBeServed path && not (heldBy trees path)
 
 -- | The most addresses that are asked for the documents of one report: as
 -- many answers as the comment's line has room for.
@@ -177,9 +242,22 @@ servedChecks rules trees served answers =
   where
     ending = if null answers then "; such a document may be one a deployment serves or a build writes." else "."
 
+-- | The check of the paths that these trees lack and that the default
+-- branch held by the time of the report.
+laterChecks :: Rules -> [(Target, Maybe [FilePath])] -> [Text] -> [Check]
+laterChecks rules trees added =
+  [ check rules "MS-FILES" Unverified (plural (length added) "path" <> " only on the default branch") $
+      notIn trees added
+        <> ", but "
+        <> wasWere (length added)
+        <> " in a commit of the default branch dated by the time of the report."
+  | not (null added)
+  ]
+
+-- | The delivered commits of these trees, each once.
 deliveredAt :: [(Target, [FilePath])] -> Text
 deliveredAt trees =
-  sentenceList [targetRepo target <> " at " <> T.take 12 (targetSha target) | (target, _) <- trees]
+  sentenceList (nubOrd [targetRepo target <> " at " <> T.take 12 (targetSha target) | (target, _) <- trees])
 
 -- | A report may write @owner\/name\/src\/A.hs@; the tree holds @src\/A.hs@.
 stripRepoPrefix :: Text -> [(Target, [FilePath])] -> Text
@@ -189,6 +267,21 @@ stripRepoPrefix path trees =
     Nothing -> path
   where
     prefixOf prefix text = (prefix <> "/") `T.isPrefixOf` text
+
+-- | The trees that were read, each with its files.
+readTrees :: [(Target, Maybe [FilePath])] -> [(Target, [FilePath])]
+readTrees trees = [(target, files) | (target, Just files) <- trees]
+
+-- | The trees that hold one of these paths of the report.
+holding :: [(Target, Maybe [FilePath])] -> [Text] -> [(Target, [FilePath])]
+holding trees paths = [tree | tree@(_, files) <- readable, any (pathInFiles files) stripped]
+  where
+    readable = readTrees trees
+    stripped = [stripRepoPrefix path readable | path <- paths]
+
+-- | Whether one of these trees holds a path of the report.
+heldBy :: [(Target, Maybe [FilePath])] -> Text -> Bool
+heldBy trees path = not (null (holding trees [path]))
 
 -- | The root license file of each delivered tree; unverified for a tree
 -- that could not be read.

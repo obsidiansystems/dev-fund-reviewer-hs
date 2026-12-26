@@ -1,11 +1,14 @@
 -- | What the code checks read of a review, and what they say of it, for the
 -- specs. A review is a delivery report and the delivered commits, and a
 -- GitHub in memory answers the reads of GitHub and of the web.
-module Dfreview.Checks.TestInput (checking, inputOnDisk, sdk, outcome) where
+module Dfreview.Checks.TestInput (checking, checkingCode, inputOnDisk, sdk, outcome) where
 
+import Control.Monad (forM_)
 import Data.Aeson (Value (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.IO qualified as TIO
 import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Config.Limits (ReadLimits (..))
@@ -14,12 +17,25 @@ import Dfreview.StandIn (Answers, answering, asking, commentAddress, issueAddres
 import Dfreview.Types.Check (Check (..), Status)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), ReportComment (..), Spec (..), SpecSource (..), Target (..))
 import Dfreview.Workspace (localWorkspace)
+import System.Directory (createDirectoryIfMissing)
+import System.FilePath (takeDirectory, (</>))
+import System.IO.Temp (withSystemTempDirectory)
 
 -- | What these checks give for a review whose delivery report is these
 -- comments and which delivers these commits, when GitHub and the web answer
 -- so, and the paths they asked for.
 checking :: (CheckInput -> IO a) -> [Text] -> [Target] -> Answers -> IO (a, [Text])
 checking checks report targets answer = asking answer $ \gh -> checks =<< testInput gh report targets
+
+-- | The same for a review whose delivered code is on disk: each delivered
+-- commit comes with its files, each a path and its text.
+checkingCode :: (CheckInput -> IO a) -> [Text] -> [(Target, [(FilePath, Text)])] -> Answers -> IO (a, [Text])
+checkingCode checks report delivered answer = withSystemTempDirectory "dfreview-checks" $ \dir -> do
+  let folderOf target = dir </> T.unpack (targetRepo target)
+  forM_ [(folderOf target </> path, text) | (target, files) <- delivered, (path, text) <- files] $ \(file, text) -> do
+    createDirectoryIfMissing True (takeDirectory file)
+    TIO.writeFile file text
+  checking (\input -> checks =<< onDisk input [(target, folderOf target) | (target, _) <- delivered]) report (map fst delivered) answer
 
 -- | The input of the checks of a review whose delivery report is these
 -- comments, which grantee-one posted on 5 January 2026, and which delivers
@@ -65,6 +81,11 @@ inputOnDisk :: [Text] -> [(Target, FilePath)] -> IO CheckInput
 inputOnDisk report delivered = do
   (gh, _) <- answering (const (404, Null))
   input <- testInput gh report (map fst delivered)
+  onDisk input delivered
+
+-- | An input with the code of each of these delivered commits in a folder.
+onDisk :: CheckInput -> [(Target, FilePath)] -> IO CheckInput
+onDisk input delivered = do
   workspace <- localWorkspace "" [(targetRepo target, folder) | (target, folder) <- delivered]
   pure input{inputWorkspace = workspace}
 

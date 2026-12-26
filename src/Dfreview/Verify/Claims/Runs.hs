@@ -42,7 +42,7 @@ verifyRunResult _ facts input runId = pure $ case runOf facts runId of
               ["run " <> runId]
           )
 
--- | Lines of the log a run kept, at most 60.
+-- | Lines of the log a run kept, at most 'lineLimit'.
 verifyRunLines :: Sources -> Facts -> ClaimInput -> Text -> Int -> Int -> IO (Either Text VerifiedClaim)
 verifyRunLines sources facts input runId from to = case runOf facts runId of
   Nothing -> pure (Left ("no run " <> runId <> " in this review"))

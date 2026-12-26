@@ -179,11 +179,10 @@ settled j = j{jvmSbt = addCounts (jvmSbt j) (jvmScalaTest j), jvmScalaTest = emp
 
 -- | One line of a Gradle test's result, @<class> > <method> > [n] <result>@.
 gradleResult :: Jvm -> Text -> Jvm
-gradleResult j l = case resultSuffix l of
+gradleResult j l = case testResult l of
   Nothing -> j
-  Just (result, suffix) ->
+  Just (name, result) ->
     let (key, task) = taskAt j (jvmTask j)
-        name = T.dropEnd (T.length suffix) l
         known = Map.member name (taskLast task)
         (lastMap, more, names)
           | known = (Map.insert name result (taskLast task), taskMore task, jvmNames j)
@@ -240,12 +239,12 @@ taskAt j name =
 emptyTask :: Task
 emptyTask = Task emptyCounts Map.empty emptyCounts Nothing
 
--- | The suffix that states a test's result, and the result itself.
-resultSuffix :: Text -> Maybe (TestResult, Text)
-resultSuffix l
-  | " PASSED" `T.isSuffixOf` l = Just (ResultPassed, " PASSED")
-  | " FAILED" `T.isSuffixOf` l = Just (ResultFailed, " FAILED")
-  | " SKIPPED" `T.isSuffixOf` l = Just (ResultSkipped, " SKIPPED")
+-- | The test whose result a line states at its end, and the result.
+testResult :: Text -> Maybe (Text, TestResult)
+testResult l
+  | Just test <- T.stripSuffix " PASSED" l = Just (test, ResultPassed)
+  | Just test <- T.stripSuffix " FAILED" l = Just (test, ResultFailed)
+  | Just test <- T.stripSuffix " SKIPPED" l = Just (test, ResultSkipped)
   | otherwise = Nothing
 
 -- | The third word of @> Task :test@, which is the task's name.
@@ -254,12 +253,12 @@ taskName l = case drop 2 (T.splitOn " " l) of
   (name : _) -> name
   [] -> ""
 
--- | Whether the line says that a Gradle test failed, as
+-- | The Gradle test that a line names as failed, as
 -- @LedgerTest > submits() FAILED@ does.
-failedGradleTest :: Text -> Bool
-failedGradleTest l = case resultSuffix l of
-  Just (ResultFailed, _) -> gradleTestLine l
-  _ -> False
+failedGradleTest :: Text -> Maybe Text
+failedGradleTest l = case testResult l of
+  Just (test, ResultFailed) | gradleTestLine l -> Just test
+  _ -> Nothing
 
 -- | Whether the line names a Gradle test, with its result or with an output
 -- of its own after it.
