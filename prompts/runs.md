@@ -12,7 +12,7 @@ You read the results of the test environment and set again the verdicts a run ch
    - A run supports `met` when it passed, it counted tests or built the code, and `record_claim` returns its `standing` as `observed`.
    - A passed test that only prints an empty answer, a zero or a skip shows only that it ended.
 3. Set a verdict again with `set_verdict` in these cases, and in no other:
-   - A run changes the verdict. A failed run of the review's own counts under each item that asks for a build, tests or a working part it covers.
+   - A run changes the verdict. A failed run of the review's own counts under each item that asks for a build, for tests or for the part whose own code failed. When only a test file or another part failed, the run lowers no other item.
    - The reason of the verdict speaks of a run as queued or still to come, or leaves out a part of the item that a run shows, such as tests that pass. The verdict itself may stay the same.
 
    Cite the RUN_RESULT or RUN_LINES claim of that run when it has a result. For `cannot_verify`, also cite a NOT_VERIFIABLE claim. When a run is the cause, the `reason` of that claim is one of these names alone:
