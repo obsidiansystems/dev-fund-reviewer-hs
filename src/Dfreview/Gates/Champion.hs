@@ -149,7 +149,7 @@ entryMove columns = listToMaybe . stayMoves columns
 --   6. Otherwise there is no sign of the champion: flag.
 decide :: ChampionSettings -> ChampionFacts -> GateResult
 decide settings facts
-  | null champions = answer GateUnknown "The bot could not tell who the champion is: no source names one." []
+  | null champions = answer GateUnknown "The bot could not tell which account is the champion's." []
   | Just move <- championMove
   , Just mover <- boardMoveBy move =
       answer

@@ -123,8 +123,11 @@ spec = do
               }
        in gateLevel (decide settings facts) `shouldBe` GatePass
 
-    it "is unknown when no champion is known" $ do
-      gateLevel (decide settings factsWith{champChampions = []}) `shouldBe` GateUnknown
+    it "is unknown when no champion is known, and says so" $ do
+      let result = decide settings factsWith{champChampions = []}
+       in do
+            gateLevel result `shouldBe` GateUnknown
+            gateSummary result `shouldBe` "The bot could not tell which account is the champion's."
 
     it "is unknown when there is no delivery report and no board move" $ do
       let result = decide settings factsWith{champLatestReport = Nothing, champBoard = Just unreadableBoard}
