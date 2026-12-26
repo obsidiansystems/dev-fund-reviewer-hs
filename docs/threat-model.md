@@ -133,7 +133,7 @@ From the outside in:
 - Left: the writer's own packages and nixpkgs (T28) and the pinned commit (T30) are trusted as much as the writer itself. The prototype ran its writer from a sparse checkout of five files with no packages installed. The `issues: write` permission also allows editing and deleting comments, changing labels and closing issues.
 
 **T10. The model key is stolen or misused.**
-- Mitigation: the key is a secret of `dfreview-model`, which only the three model jobs name. Setting `DFREVIEW_AGENT=off` runs them without the model.
+- Mitigation: the key is a secret of `dfreview-model`, which only the three model jobs name, each in the one step that runs the model. Setting `DFREVIEW_AGENT=off` runs them without the model.
 - Where: `Agent.Model.modelFromEnv`; the model jobs of `dfreview-review.yml`.
 - Left: a stored key lasts until it is rotated, and code in a model job (a compromised dependency or commit) can read it and spend up to the workspace's limits. The prototype avoided a stored key with workload identity federation.
 
