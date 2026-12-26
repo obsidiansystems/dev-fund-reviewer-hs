@@ -6,10 +6,11 @@
 -- delivered code itself is at fault: its tests failed, or it did not
 -- compile. A run is unverified when the test environment is at fault or
 -- the cause cannot be told: a download that failed, a time or a memory
--- limit, a tool or a toolchain version the image lacks, or a node, Docker,
--- a browser, credentials, the network or another service that the run or
--- each of its failed tests needed ("Dfreview.Sandbox.Output.Needs"). What
--- the review could not run is never held against the delivery.
+-- limit, a full disk or @\/tmp@, a tool or a toolchain version the image
+-- lacks, or a node, Docker, a browser, credentials, the network or another
+-- service that the run or each of its failed tests needed
+-- ("Dfreview.Sandbox.Output.Needs"). What the review could not run is never
+-- held against the delivery.
 module Dfreview.Sandbox.Output
   ( PhaseOutcome (..)
   , failLine
@@ -45,6 +46,10 @@ data PhaseOutcome = PhaseOutcome
   -- its memory, as docker says: the log is the delivery's own and can say
   -- anything. Docker is not asked after a phase that ended well or reached
   -- its time limit.
+  , phaseDiskUsed :: Maybe Int
+  -- ^ How many percent of the session's disk were in use after the phase,
+  -- or 'Nothing' when that could not be read. It is not read after a phase
+  -- that docker is not asked about.
   , phaseLog :: Text
   , phaseRefused :: [Text]
   -- ^ Hosts the proxy refused, which the fetch phase names.
@@ -178,10 +183,12 @@ buildExit logText = case reverse [code | Just [code] <- map (captures buildDoneL
   code : _ -> readMaybe (T.unpack code)
   [] -> Nothing
 
--- | Whether a phase ended well: its command exited 0, and so did the
--- project's build step, when it had one.
-cleanExit :: Maybe Int -> Text -> Bool
-cleanExit exit logText = exit == Just 0 && not (buildFailed logText)
+-- | Whether a phase ended well: its command exited 0, so did the project's
+-- build step, when it had one, and no test failed. A project can have its
+-- test runner exit 0 all the same, as Maven's @testFailureIgnore@ does. It
+-- is given the phase's log and what 'testCounts' reads in it.
+cleanExit :: Maybe Int -> Text -> Maybe TestCounts -> Bool
+cleanExit exit logText counts = exit == Just 0 && not (buildFailed logText) && maybe 0 testsFailed counts == 0
 
 -- | Whether the log says that the project's build step did not exit 0.
 buildFailed :: Text -> Bool
@@ -206,8 +213,9 @@ classify network fetch test = case test of
     | otherwise -> fetchFailed fetch
   Just outcome
     | Just result <- timeOrTool "the run" outcome -> result
+    | not endedWell, Just result <- diskFilled "the run" outcome <|> tmpFilled failedTests logText -> result
     | failedTests > 0 -> failed
-    | cleanExit (phaseExit outcome) (phaseLog outcome) -> passed
+    | endedWell -> passed
     | Just result <- memoryOrCompiler "the run" compileError outcome -> result
     | Just need <- logNeed network logText ->
         (Unverified, "the run needs " <> notProvided need)
@@ -217,8 +225,9 @@ classify network fetch test = case test of
         (Unverified, "the run's command did not end cleanly, for a reason the log does not show: " <> failLine logText)
     where
       logText = shownLog outcome
-      counts = testCounts logText
+      counts = testCounts (phaseLog outcome)
       failedTests = maybe 0 testsFailed counts
+      endedWell = cleanExit (phaseExit outcome) (phaseLog outcome) counts
       reports = withNeeds network (failedReports (linesOf logText))
       failed = case testsNeed failedTests reports of
         Nothing ->
@@ -293,7 +302,10 @@ fetchFailed fetch
       (Unverified, "the fetch failed, so its dependencies could not be fetched: " <> failLine (shownLog fetch))
   where
     -- what stopped the fetch, when it was more than a failed download
-    stopped = timeOrTool "the fetch" fetch <|> memoryOrCompiler "the fetch" (firstError jvmErrors . linesOf) fetch
+    stopped =
+      timeOrTool "the fetch" fetch
+        <|> diskFilled "the fetch" fetch
+        <|> memoryOrCompiler "the fetch" (firstError jvmErrors . linesOf) fetch
     -- the hosts the proxy refused, if it refused any
     hosts = case phaseRefused fetch of
       [] -> Nothing
@@ -309,6 +321,62 @@ timeOrTool phase outcome
   | phaseExit outcome == Just 127 =
       Just (Unverified, "the test environment's image does not have a tool " <> phase <> " needs")
   | otherwise = Nothing
+
+-- | The result of a phase that did not end well and left the session's disk
+-- full: its failed tests, a killed process and a compiler's error can all
+-- follow from that.
+diskFilled :: Text -> PhaseOutcome -> Maybe (Status, Text)
+diskFilled phase outcome
+  | full (phaseDiskUsed outcome) =
+      Just (Unverified, phase <> " used all the disk space the test environment gives one review")
+  | otherwise = Nothing
+
+-- | The same for a run that filled its @\/tmp@, as the line that phase 2
+-- prints last says, or a tool's own words: Go empties its folder there before
+-- that line is printed. The words do not count beside a failed test, which
+-- can print them of a disk that it only pretends is full.
+tmpFilled :: Int -> Text -> Maybe (Status, Text)
+tmpFilled failedTests logText
+  | full (tmpUsed logText) || (failedTests == 0 && any noSpaceInTmp (linesOf logText)) =
+      Just (Unverified, "the run used all the space of its /tmp")
+  | otherwise = Nothing
+
+-- | Whether a file system is full, by how many percent of it are in use. A
+-- number that could not be read counts as not full.
+full :: Maybe Int -> Bool
+full = maybe False (>= fullPercent)
+
+-- | How many percent of a file system are in use when it counts as full. It
+-- is not 100, since a tool that found no space has often removed the file
+-- that it could not write.
+fullPercent :: Int
+fullPercent = 95
+
+-- | How many percent of @\/tmp@ were in use after a run, rounded up as @df@
+-- does, by the line that phase 2 prints last. 'Nothing' when the log does
+-- not end with that line.
+tmpUsed :: Text -> Maybe Int
+tmpUsed logText = do
+  [free, total] <- traverse (readMaybe . T.unpack) =<< captures tmpLine logText
+  pure (100 - 100 * free `div` total)
+
+-- | The line that phase 2 prints last, at the end of a log: further up, a
+-- line like it is the project's own. The project can print the last line
+-- too, so both numbers fit an 'Int', and the second is not 0.
+tmpLine :: Regex
+tmpLine = regex "^\\[dfreview\\] /tmp has ([0-9]{1,9}) of ([1-9][0-9]{0,8}) blocks free\\s*\\z"
+
+-- | Whether a line has a tool's words for a file under @\/tmp@ that found no
+-- space. A bare ENOSPC does not say that: it can be in a test's name, and
+-- the limit on file watchers gives it too.
+noSpaceInTmp :: Text -> Bool
+noSpaceInTmp line = "no space left on device" `T.isInfixOf` T.toLower line && matches tmpPath line
+
+-- | A path under @\/tmp@, and not a @tmp@ folder inside another path. Go
+-- builds in a folder there, which its compiler writes as @$WORK@ and its
+-- linker does not name.
+tmpPath :: Regex
+tmpPath = regex "(?<![\\w.])/tmp/|\\$WORK/|/link: mapping output file failed"
 
 -- | The result of a phase that failed for its memory, for a toolchain older
 -- than the project needs, or for delivered code that does not compile, by

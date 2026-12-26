@@ -9,8 +9,10 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Canned (noSources)
 import Dfreview.Config (ThirdParties (..))
+import Dfreview.Host.QueueSpec (logFile, run)
 import Dfreview.Types.Milestone (Context (..), IssueRef (..), IssueState (..), Spec (..), SpecSource (..), Target (..))
-import Dfreview.Verify.Claims.Common (blobUrl, buildCommand, jsonPointer, lineSlice, normalizePath, ownPath, quoteSpan, quoteText, targetOf, treePath, wholeWordHits)
+import Dfreview.Types.Sandbox (RunRecord (..))
+import Dfreview.Verify.Claims.Common (blobUrl, buildCommand, hasLog, jsonPointer, lineSlice, normalizePath, ownPath, quoteSpan, quoteText, targetOf, treePath, wholeWordHits)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
 import Dfreview.Workspace (Hit (..))
 import Test.Hspec hiding (Spec)
@@ -52,6 +54,11 @@ spec = do
     it "gives no quote for blank text, and cuts a quote at 1,500 characters" $ do
       quoteText " \n " `shouldBe` Nothing
       quoteText (T.replicate 1501 "a") `shouldBe` Just (T.replicate 1500 "a")
+
+  describe "hasLog" $
+    it "holds for a run whose log was kept, also for one that reached its time limit, and not for one without a log" $
+      map hasLog [run (Just logFile), (run (Just logFile)){recordExit = Just 124, recordTimedOut = True}, run Nothing]
+        `shouldBe` [True, True, False]
 
   describe "wholeWordHits" $ do
     it "reads a dot in the name as a dot, not as any character" $

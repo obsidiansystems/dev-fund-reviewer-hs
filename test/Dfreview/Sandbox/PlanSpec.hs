@@ -356,6 +356,7 @@ limits :: TestLimits
 limits =
   TestLimits
     { testMinutesPerReview = 60
+    , testMinutesForVerdicts = 30
     , testMinutesPerStep = 15
     , testPlannedRuns = 8
     , testAgentRuns = 4

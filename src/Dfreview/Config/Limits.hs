@@ -12,11 +12,15 @@ module Dfreview.Config.Limits
   , MonthLimits (..)
   , Limits (..)
   , loadLimits
+  , minutesAfter
+  , testsEndBy
+  , hostDeadline
   ) where
 
 import Data.Aeson (FromJSON (..), genericParseJSON)
 import Data.Map.Strict (Map)
 import Data.Text (Text)
+import Data.Time (UTCTime, addUTCTime)
 import Dfreview.Config (Root, loadJson)
 import Dfreview.Json (recordOptions)
 import GHC.Generics (Generic)
@@ -54,6 +58,9 @@ instance FromJSON ContainerLimits where parseJSON = genericParseJSON (recordOpti
 
 data TestLimits = TestLimits
   { testMinutesPerReview :: Int
+  , testMinutesForVerdicts :: Int
+  -- ^ How long before the review's deadline its tests end at the latest, so
+  -- that the passes after them have this time for the verdicts.
   , testMinutesPerStep :: Int
   , testPlannedRuns :: Int
   , testAgentRuns :: Int
@@ -132,3 +139,17 @@ instance FromJSON Limits where parseJSON = genericParseJSON (recordOptions "limi
 -- | @config/limits.json@.
 loadLimits :: Root -> IO Limits
 loadLimits root = loadJson root "config/limits.json"
+
+-- | The time that is this many minutes after another.
+minutesAfter :: Int -> UTCTime -> UTCTime
+minutesAfter minutes = addUTCTime (fromIntegral (minutes * 60))
+
+-- | When the tests of a review with this deadline end at the latest.
+testsEndBy :: TestLimits -> UTCTime -> UTCTime
+testsEndBy limits = minutesAfter (negate (testMinutesForVerdicts limits))
+
+-- | Until when a review with this deadline waits for the test host: five
+-- minutes after its tests end at the latest, in which the host removes the
+-- session and signs the result.
+hostDeadline :: TestLimits -> UTCTime -> UTCTime
+hostDeadline limits = minutesAfter 5 . testsEndBy limits

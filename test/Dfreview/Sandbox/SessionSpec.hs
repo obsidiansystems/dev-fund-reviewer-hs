@@ -1,10 +1,10 @@
 -- | What a session does on a stand-in for Docker: which runs it starts,
 -- on which LocalNet, why a run does not start, how it kills a container
--- that outlives its time limit, which hosts its proxy refused, and that it
--- removes every container, network and LocalNet it made, also when a step
--- fails or throws. The stand-in answers in the forms of Docker, Squid and
--- LocalNet's probe and provisioning scripts, unless a rule of the example
--- says otherwise.
+-- that outlives its time limit, which hosts its proxy refused, when it asks
+-- how full its disk is, and that it removes every container, network,
+-- LocalNet and run's folder it made, also when a step fails or throws. The
+-- stand-in answers in the forms of Docker, Squid and LocalNet's probe and
+-- provisioning scripts, unless a rule of the example says otherwise.
 module Dfreview.Sandbox.SessionSpec (spec, cantonWas, planned, sessionIn, standIn) where
 
 import Control.Concurrent (threadDelay)
@@ -20,22 +20,23 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as TIO
-import Data.Time (UTCTime, addUTCTime, getCurrentTime)
-import Dfreview.Config.Limits (TestLimits (..))
+import Data.Time (UTCTime, addUTCTime, diffUTCTime, getCurrentTime)
+import Dfreview.Config.Limits (TestLimits (..), minutesAfter)
 import Dfreview.Environment (withVariable)
 import Dfreview.Process (Cmd (..))
+import Dfreview.Sandbox.Disk (mountPoint)
 import Dfreview.Sandbox.Docker (Commands (..))
 import Dfreview.Sandbox.Images (Images (..))
 import Dfreview.Sandbox.Localnet.Tree (imagesFile, pinsDir, sumsFile, treeDir, treeSums)
 import Dfreview.Sandbox.Names (localnetProject, localnetRunNetwork, sessionNetwork, sessionTag)
 import Dfreview.Sandbox.PlanSpec (limits)
 import Dfreview.Sandbox.Proxy (HostGroups (..))
-import Dfreview.Sandbox.Session (SessionConfig (..), runSession)
+import Dfreview.Sandbox.Session (SessionConfig (..), runSession, sessionEnd)
 import Dfreview.Types.Check (Status (..))
 import Dfreview.Types.Sandbox (Network (..), PlannedRun (..), Rerun (..), RunRecord (..))
-import System.Directory (createDirectoryIfMissing)
+import System.Directory (createDirectoryIfMissing, doesPathExist)
 import System.Environment (getEnv)
-import System.FilePath ((</>))
+import System.FilePath (takeDirectory, (</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Posix.Files (fileMode, getFileStatus, intersectFileModes, otherWriteMode, setFileMode)
 import System.Timeout (timeout)
@@ -83,13 +84,19 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     started calls `shouldBe` []
     leftOver calls `shouldBe` []
 
-  it "starts no test step and no run after the review's deadline, though its minutes are not over" $ \dir -> do
+  it "lasts its whole hour when it opens 90 minutes or more before the review's deadline, and otherwise until half an hour before that deadline" $ \dir -> do
+    config <- sessionIn dir
+    let minutesBefore left = minutesAfter (negate left) (sessionDeadline config)
+        lasts opened = diffUTCTime (sessionEnd config opened) opened / 60
+    map (lasts . minutesBefore) [120, 90, 75, 30] `shouldBe` [60, 60, 45, 0]
+
+  it "starts no test step and no run in the half hour before the review's deadline, though its minutes are not over" $ \dir -> do
     fetched <- newIORef False
     -- the CPU time is read before each step, so its reading after the fetch
-    -- holds the test step until the deadline is over
-    let rules deadline =
+    -- holds the test step until the session's end is over
+    let rules end =
           [ container "-a1-fetch" (writeIORef fetched True >> answer 0 "")
-          , cpuUsed (readIORef fetched >>= (`when` waitUntil deadline) >> pure 0)
+          , cpuUsed (readIORef fetched >>= (`when` waitUntil end) >> pure 0)
           ]
     (records, calls) <- sessionToDeadline dir rules [planned "a1" Nothing, planned "a2" Nothing]
     unstarted records `shouldBe` [("a1", "not run: its dependencies were fetched, but the review's run window ended before its command could run"), ("a2", "not run: time limit: the review's run window ended before the run could start")]
@@ -121,7 +128,7 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
   it "runs a run whose CPU time can be read before its steps and could not be when the session opened" $ \dir ->
     passesWithReadings dir (answer 1 "") (answer 0 "usage_usec 0\n")
 
-  it "kills a container that still runs at the review's deadline, and again each second until the kill takes" $ \dir -> do
+  it "kills a container that still runs half an hour before the review's deadline, and again each second until the kill takes" $ \dir -> do
     gone <- newEmptyMVar
     kills <- newIORef (0 :: Int)
     let hang = container "-a1-fetch" (readMVar gone >> answer 137 "")
@@ -182,7 +189,32 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
     started ran `shouldBe` ["a1-fetch", "a1-test"]
     leftOver ran `shouldBe` []
 
-  it "asks Docker nothing about a container whose command and build step ended with 0, or that reached its time limit" $ \dir -> do
+  it "removes a run's folder when the run ends, before the next one starts, also when the run throws" $ \dir -> do
+    there <- newIORef []
+    let look reply = doesPathExist (sessionDisk dir </> "a1") >>= \is -> modifyIORef' there (is :) >> reply
+        runs = [planned "a1" Nothing, planned "a2" Nothing]
+    _ <- session dir [container "-a1-test" (look (answer 0 cargoPassed)), container "-a2-fetch" (look (answer 0 ""))] runs
+    session dir [container "-a1-test" (look (ioError (userError "the host's disk is full"))), on ["docker", "network", "rm"] (look (answer 0 ""))] runs `shouldThrow` anyIOException
+    reverse <$> readIORef there `shouldReturn` [True, False, True, False]
+
+  it "keeps the result of a run whose folder cannot be removed" $ \dir -> do
+    let locked = container "-a1-test" (setFileMode (sessionDisk dir) 0o555 >> answer 0 cargoPassed)
+    (records, _) <- session dir [locked] [planned "a1" Nothing]
+    map recordStatus records `shouldBe` [Pass]
+
+  it "asks df how full the disk is after a phase that failed, not after one that ended well or reached its time limit, and cannot verify a run that filled it" $ \dir -> do
+    let ends = [container "-a1-fetch" (answer 101 cargoFetchFailed), container "-a2-test" (answer 101 cargoFailed), container "-a3-test" (answer 0 cargoFailed), container "-a4-test" (answer 124 "")]
+        used what = "the " <> what <> " used all the disk space the test environment gives one review"
+    (records, calls) <- session dir (on ["df"] (answer 0 "Use%\n 100%\n") : ends) [planned run Nothing | run <- ["a1", "a2", "a3", "a4"]]
+    map recordDetail records `shouldBe` [used "fetch", used "run", used "run", "the run reached its time limit before it ended"]
+    filter (["df"] `isPrefixOf`) calls `shouldBe` [["df", "--output=pcent", sessionDisk dir </> run] | run <- ["a1", "a2", "a3"]]
+
+  it "takes a disk that df does not show for one that is not full" $ \dir ->
+    forM_ [answer 0 "Use%\n    -\n", answer 1 ""] $ \unread -> do
+      (records, _) <- session dir [container "-a1-test" (answer 101 cargoFailed), on ["df"] unread] [planned "a1" Nothing]
+      map recordStatus records `shouldBe` [Fail]
+
+  it "asks Docker nothing about a container whose command and build step ended with 0 and whose tests passed, or that reached its time limit" $ \dir -> do
     (_, calls) <- session dir [container "-a1-test" (answer 0 "[dfreview] build exited 0\n# pass 3\n# fail 0\n"), container "-a2-test" (answer 124 "")] [planned "a1" Nothing, planned "a2" Nothing]
     filter (["docker", "container", "inspect"] `isPrefixOf`) calls `shouldBe` []
 
@@ -194,6 +226,21 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
   it "does not blame the memory for a run that failed when Docker killed no process of its container, or does not answer about it" $ \dir -> do
     (records, _) <- session dir [container "-test" (answer 1 "error: boom"), inspected "-a2-test" (answer 1 "")] [planned "a1" Nothing, planned "a2" Nothing]
     map recordDetail records `shouldBe` replicate 2 "the run's command did not end cleanly, for a reason the log does not show: error: boom"
+
+  it "says why it could not make a run's folder, and goes on with the next run" $ \dir -> do
+    blockFolder dir "a1"
+    (records, calls) <- session dir [] [planned "a1" Nothing, planned "a2" Nothing]
+    unstarted records `shouldBe` [("a1", "not run: its folder could not be made: File exists")]
+    started calls `shouldBe` ["a2-fetch", "a2-test"]
+    leftOver calls `shouldBe` []
+
+  it "says why it could not write a run's log, leaves no part of it, and keeps the results of the runs before and after it" $ \dir -> do
+    let logFile = dir </> "logs" </> "a2.log"
+    createDirectoryIfMissing True logFile
+    (records, _) <- session dir [] [planned "a1" Nothing, planned "a2" Nothing, planned "a3" Nothing]
+    map recordStatus records `shouldBe` [Pass, Unverified, Pass]
+    unstarted records `shouldBe` [("a2", "not run: its commands ended, but its log could not be written: Is a directory")]
+    doesPathExist logFile `shouldReturn` False
 
   it "says why Docker did not create a run's container, and goes on with the next run" $ \dir -> do
     let refused = "docker: Error response from daemon: pull access denied for sha256, repository does not exist."
@@ -303,6 +350,19 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
       started calls `shouldBe` ["a1-fetch", "a1-test"]
       filter (["docker", "compose"] `isPrefixOf`) calls `shouldBe` []
       leftOver calls `shouldBe` []
+
+    it "runs nothing on a LocalNet whose folders or files cannot be written, says which, takes it down and runs the other runs" $ \dir ->
+      forM_
+        [ (blockFolder dir "localnet-pg", "its data folder could not be made: File exists")
+        , (blockFolder dir "localnet", "the scripts that check it could not be copied: Not a directory")
+        , (createDirectoryIfMissing True (sessionDisk dir </> "localnet/run/localnet.env"), "the files that a run on it reads could not be written: Is a directory")
+        ]
+        $ \(block, why) -> do
+          block
+          (records, calls) <- session dir [] runs
+          map recordStatus records `shouldBe` [Pass, Unverified]
+          unstarted records `shouldBe` withoutLocalnet why
+          leftOver calls `shouldBe` []
 
     it "starts no LocalNet and makes no network for it when the session has no time left, and says so for a run that asked for one" $ \dir -> do
       (records, calls) <- sessionWith (lasting 0) dir [] [planned "a2" (Just "0.9.3")]
@@ -427,13 +487,14 @@ sessionWith change dir rules runs = do
 lasting :: Int -> SessionConfig -> SessionConfig
 lasting minutes config = config{sessionLimits = limits{testMinutesPerReview = minutes}}
 
--- | 'session' with a deadline three seconds from now, which the rules are
--- given. No fetch is to end near the deadline: a step gets whole seconds, so
--- on a slow machine its own time limit could end it first.
+-- | 'session' that has to end three seconds from now, half an hour before
+-- the review's deadline. The rules are given its end. No fetch is to end
+-- near it: a step gets whole seconds, so on a slow machine its own time
+-- limit could end it first.
 sessionToDeadline :: FilePath -> (UTCTime -> [Rule]) -> [PlannedRun] -> IO ([RunRecord], [[String]])
 sessionToDeadline dir rules runs = do
-  deadline <- addUTCTime 3 <$> getCurrentTime
-  sessionWith (\config -> config{sessionDeadline = deadline}) dir (rules deadline) runs
+  end <- addUTCTime 3 <$> getCurrentTime
+  sessionWith (\config -> config{sessionDeadline = minutesAfter (testMinutesForVerdicts limits) end}) dir (rules end) runs
 
 -- | Wait until the clock shows this moment.
 waitUntil :: UTCTime -> IO ()
@@ -459,6 +520,19 @@ sessionIn dir = do
       , sessionReruns = 2
       }
 
+-- | The disk of that session, where each run has a folder.
+sessionDisk :: FilePath -> FilePath
+sessionDisk dir = mountPoint (dir </> "session")
+
+-- | Put a plain file on that disk where the session makes a folder of this
+-- name, which then fails.
+blockFolder :: FilePath -> FilePath -> IO ()
+blockFolder dir folder = do
+  createDirectoryIfMissing True (takeDirectory path)
+  TIO.writeFile path ""
+  where
+    path = sessionDisk dir </> folder
+
 -- | The id of a session of review 554. Its subnets are numbered 129, so
 -- the Postgres address in the probe's lines is this session's own.
 sessionName :: Text
@@ -480,7 +554,7 @@ planned ident localnet =
     , plannedSkip = Nothing
     }
 
--- | The runs that never started, each with the reason its record gives.
+-- | The runs that are not run, each with the reason its record gives.
 unstarted :: [RunRecord] -> [(Text, Text)]
 unstarted records = [(recordId record, recordDetail record) | record <- records, isNothing (recordLog record)]
 

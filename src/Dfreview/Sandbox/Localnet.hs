@@ -32,6 +32,7 @@ import Dfreview.Sandbox.Localnet.Tree (imagesFile, notPinned, pinsDir, treeDir, 
 import Dfreview.Sandbox.Names (Labels (..), sliceName, unixSeconds)
 import Dfreview.Sandbox.Output (dockerError)
 import Dfreview.Sandbox.Project (ProjectFiles, filesOf)
+import Dfreview.Steps (andThen, orWhy)
 import System.Directory (createDirectoryIfMissing, doesFileExist)
 import System.FilePath (takeExtension, (</>))
 
@@ -222,12 +223,9 @@ bringUpSeconds = composeWait + 60
 -- first, so a LocalNet never starts from files the bot's repository does
 -- not vouch for.
 withLocalnet :: Commands -> Int -> LocalnetConfig -> IO a -> IO (Either Text a)
-withLocalnet commands seconds config action = do
-  problem <- treeProblem (pinsDir (localnetRepository config)) (localnetBundles config) (localnetVersion config)
-  case problem of
-    Just why -> pure (Left why)
-    Nothing -> do
-      createDirectoryIfMissing True (localnetDataDir config)
+withLocalnet commands seconds config action =
+  pinned `andThen` \() ->
+    orWhy "its data folder could not be made" (createDirectoryIfMissing True (localnetDataDir config)) `andThen` \() -> do
       (made, _) <- runDocker commands (networkCreateArgs (localnetLabels config) (localnetNetwork config)) 60 "/dev/null"
       if made /= Just 0
         then pure (Left "its network could not be created")
@@ -240,6 +238,8 @@ withLocalnet commands seconds config action = do
               printed <- readLog (localnetLog config)
               pure (Left (composeProblem timedOut printed))
             else Right <$> (action `finally` close commands config)
+  where
+    pinned = maybe (Right ()) Left <$> treeProblem (pinsDir (localnetRepository config)) (localnetBundles config) (localnetVersion config)
 
 -- | Take the LocalNet down, with its volumes, and remove its network.
 close :: Commands -> LocalnetConfig -> IO ()

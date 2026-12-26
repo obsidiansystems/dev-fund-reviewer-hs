@@ -48,7 +48,7 @@ open root@(Root repository) minutes version = do
           { sessionId = session
           , sessionDir = sessions </> sessionDirName tag
           , sessionLogDir = temporary </> T.unpack session
-          , sessionLimits = limits{testMinutesPerStep = minutes + 1, testMinutesPerReview = whole}
+          , sessionLimits = limits{testMinutesPerStep = minutes + 1, testMinutesPerReview = whole, testMinutesForVerdicts = 0}
           , sessionDeadline = addUTCTime (fromIntegral (60 * whole)) now
           , sessionImages = images
           , sessionHostGroups = groups

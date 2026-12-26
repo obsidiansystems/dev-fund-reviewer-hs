@@ -181,7 +181,8 @@ data RunRecord = RunRecord
   , recordNetwork :: Network
   , recordTests :: Maybe TestCounts
   , recordLog :: Maybe LogFile
-  -- ^ 'Nothing' for a run that never started.
+  -- ^ 'Nothing' for a run that never started, or whose log could not be
+  -- written.
   }
   deriving stock (Eq, Show, Generic)
 
