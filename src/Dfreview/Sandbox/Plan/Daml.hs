@@ -98,7 +98,7 @@ damlPlan imageSdks files = case (damlSdks files, newest imageSdks) of
     (sdkPlan imageSdks imageSdk pinned)
       { langBuild = build
       , langTest = ownCommands
-      , langCommand = "dpm test"
+      , langCommand = build <> " && dpm test"
       }
   where
     packages = fromMaybe [] (damlPackages =<< filesOf "multi-package.yaml" files)

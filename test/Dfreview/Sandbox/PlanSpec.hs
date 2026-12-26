@@ -240,15 +240,15 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedFetch run `shouldSatisfy` T.isInfixOf " && for f in 'services/api/.cargo/config' 'services/api/.cargo/config.toml' 'services/api/.npmrc' "
       plannedFetch run `shouldSatisfy` T.isSuffixOf " && cd 'services/api' && go mod download"
       plannedTest run `shouldSatisfy` T.isSuffixOf " && cd 'services/api' && export GOFLAGS='-mod=mod -timeout=0' GOPROXY=off GOSUMDB=off && go test -v ./..."
-      map plannedCommand (listed [] [("a/daml.yaml", ""), ("a/pom.xml", ""), ("b/go.mod", "module x\n"), ("b/pom.xml", "")]) `shouldBe` ["dpm test", "mvn test", "go test"]
+      map plannedCommand (listed [] [("a/daml.yaml", ""), ("a/pom.xml", ""), ("b/go.mod", "module x\n"), ("b/pom.xml", "")]) `shouldBe` ["dpm build --all && dpm test", "mvn test", "go test"]
 
     it "builds the Daml packages of folders beside a build in the root, and then no other project of a folder" $
-      map plannedCommand (listed [] [("Cargo.toml", "[package]\n"), ("a/daml.yaml", ""), ("b/go.mod", "module x\n")]) `shouldBe` ["cargo test", "dpm test"]
+      map plannedCommand (listed [] [("Cargo.toml", "[package]\n"), ("a/daml.yaml", ""), ("b/go.mod", "module x\n")]) `shouldBe` ["cargo test", "dpm build --all && dpm test"]
 
     it "gives a repository with two builds two runs with different ids" $ do
       let runs = planned [("Cargo.toml", "[package]\n"), ("daml.yaml", "sdk-version: 3.6.3\n")]
           different ids = length ids == 2 && take 1 ids /= drop 1 ids
-      map plannedCommand runs `shouldBe` ["cargo test", "dpm test"]
+      map plannedCommand runs `shouldBe` ["cargo test", "dpm build && dpm test"]
       map plannedId runs `shouldSatisfy` different
       map plannedId (listed [] [("Daml/daml.yaml", ""), ("Daml/go.mod", "module x\n")]) `shouldSatisfy` different
 
