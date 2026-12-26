@@ -15,7 +15,7 @@ import Test.Hspec
 
 spec :: Spec
 spec = describe "Dfreview.Evidence.Kinds" $ do
-  it "reads no audit from a criterion that says the work is not audited" $ do
+  it "reads no audit from a criterion that says the work is not audited, or that asks for a threat model" $ do
     filter (Set.member Audit . kindsOf) notAudited `shouldBe` []
     Set.member Audit (kindsOf "An independent audit of the wallet adapter by an outside firm") `shouldBe` True
 
@@ -55,7 +55,8 @@ spec = describe "Dfreview.Evidence.Kinds" $ do
 kindsOf :: Text -> Set Kind
 kindsOf criterion = milestoneKinds [criterion] "" []
 
--- | Criteria that say the work is not audited, short and long.
+-- | Criteria that say the work is not audited, short and long, and one that
+-- asks for a threat model, which the team writes itself.
 notAudited :: [Text]
 notAudited =
   [ "The code has not yet been audited."
@@ -64,6 +65,7 @@ notAudited =
   , "Reference templates, which are explicitly not production-audited integrations"
   , "A wallet adapter with no audit"
   , "Non-audited example apps"
+  , "An architecture note and an initial threat model"
   ]
 
 -- | Criteria that say other teams use the work in production.
