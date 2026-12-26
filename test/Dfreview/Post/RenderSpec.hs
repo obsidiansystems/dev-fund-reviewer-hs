@@ -75,7 +75,7 @@ specification =
   Milestone.Spec
     { specSource = FromProposal
     , specMilestone = Just "1"
-    , specCriteria = [criterion "A1" "The tool runs.", criterion "A2" "Errors are explained."]
+    , specCriteria = [criterion "A1" "The tool runs;", criterion "A2" "Errors are explained."]
     , specNotJudged = ["D9"]
     , specProposal = Nothing
     , specChampionLines = []
@@ -327,11 +327,16 @@ spec = do
       let bare = (verdict "A1" CannotVerify "The review did not reach this criterion."){verdictClaims = []}
       renderComment (review Open [bare]) (rechecked [bare]) `shouldSatisfy` T.isInfixOf "**Can't verify**. The review did not reach this criterion.\n"
 
-    it "says of a criterion with no verdict that the review did not reach it" $
-      renderComment (review Open []) (rechecked []) `shouldSatisfy` T.isInfixOf "**No verdict**. The review did not reach this criterion.\n"
+    it "says of a criterion with no verdict only that" $
+      renderComment (review Open []) (rechecked []) `shouldSatisfy` T.isInfixOf "** The tool runs: **No verdict**.\n"
 
     it "writes a heads-up line with what the review checked and what it found" $
-      body `shouldSatisfy` T.isInfixOf "**Heads-up**. Checked: README.md at the delivered commit. Found: The parser reports errors."
+      body `shouldSatisfy` T.isInfixOf "Errors are explained: **Heads-up**. Checked: README.md at the delivered commit. Found: The parser reports errors."
+
+    it "says under the criteria what a heads-up is, when there is one" $ do
+      let said = T.isInfixOf "\n\nA heads-up gives no verdict: the criterion needs a person's quality call.\n"
+      body `shouldSatisfy` said
+      renderComment (review Open []) (rechecked []) `shouldSatisfy` (not . said)
 
     describe "when the assess job made no assessment" $ do
       let skipped = AssessArtifact{assessAssessment = Nothing, assessAiSkipped = Just "the model's API answered 401", assessSandboxRefused = Nothing, assessSpend = memptySpend}
