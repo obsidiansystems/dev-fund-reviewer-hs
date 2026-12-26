@@ -100,6 +100,10 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     failLine "npm error code EUSAGE\nnpm error A complete log of this run can be found in: /w/home/.npm/_logs/debug-0.log"
       `shouldBe` "npm error code EUSAGE"
 
+  it "quotes the last line of a failed log that has no error line, not an earlier one that starts with Missing" $
+    failLine "Missing optional dependency 'tables'.\nTraceback (most recent call last):\n  File \"pay.py\", line 3, in <module>\nKeyError: 'amount'"
+      `shouldBe` "KeyError: 'amount'"
+
   it "quotes the last error of a failed Maven log, not the lines after it that say where to read more or how to resume" $ do
     let quotes failure pointers = failLine (T.unlines (failure : pointers)) `shouldBe` failure
         surefire version = "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:" <> version <> ":test (default-test) on project b: There are test failures."
@@ -268,6 +272,9 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "passes a run whose log has a digit outside ASCII after build exited" $
       fst (ended 0 "[dfreview] build exited \1634\ntest result: ok. 2 passed; 0 failed; 0 ignored") `shouldBe` Pass
 
+    it "fails when a Node build fails, though a line after it says that a build ended with 0" $
+      fst (ended 0 "src/a.ts(1,1): error TS1005: ';' expected.\n[dfreview] build exited 2\n[dfreview] build exited 0\n# pass 3\n# fail 0") `shouldBe` Fail
+
     it "quotes the words of a Daml error, up to the next error or to damlc's own line" $
       forM_ ["File:     daml/Other.daml", "damlc: Error when running Shake build system:"] $ \next ->
         ended 1 ("File:     daml/Main.daml\nSeverity: DsError\nMessage: \n  daml/Main.daml:10:5: error:\n    Variable not in scope: total\n" <> next)
@@ -378,12 +385,17 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "does not blame the delivery when the log shows no cause" $
       fst (ended 1 "the job ended with status 1") `shouldBe` Unverified
 
-    it "says that the build step failed when a Node build shows no cause, though the tests then passed" $
-      ended 0 "Build failed: no space left on device\n[dfreview] build exited 1\n# pass 3\n# fail 0"
-        `shouldBe` (Unverified, "the project's build step did not end cleanly, for a reason the log does not show: Build failed: no space left on device")
+    it "says that the build step failed when a Node build shows no cause, though the tests then passed, and quotes a line of the build, whatever the tests printed" $
+      forM_ [("Build failed: no space left on device", ""), ("Missing protobuf source (tried: /w/src/protobuf)", "\n  Or set PROTOBUF_VERSION."), ("Error: no such schema: ledger.json", "\nMissing files are listed in build.log.")] $ \(line, later) ->
+        ended 0 (line <> later <> "\n[dfreview] build exited 1\nSyntaxError: Unexpected end of JSON input\nconnect ECONNREFUSED 127.0.0.1:3975\nok 1 - gives the error of a refused call\n# pass 3\n# fail 0\n# duration_ms 1464.9")
+          `shouldBe` (Unverified, "the project's build step did not end cleanly, for a reason the log does not show: " <> line)
 
     it "passes a run whose tests passed after a Node build that ended with 0, though it printed a compiler's error" $
       fst (ended 0 "src/a.ts(1,1): error TS1005: ';' expected.\n[dfreview] build exited 0\n# pass 3\n# fail 0") `shouldBe` Pass
+
+    it "does not count the tests of the build before a requested script" $
+      ended 0 "      Tests  1 failed | 4 passed (5)\n[dfreview] the build before this script exited 1"
+        `shouldBe` (Pass, "the project's own command exited 0")
 
     it "passes a run that printed a compiler's warning-like line but ended cleanly" $
       fst (ended 0 "note: error[E0425] is explained in the docs\ntest result: ok. 2 passed; 0 failed; 0 ignored") `shouldBe` Pass

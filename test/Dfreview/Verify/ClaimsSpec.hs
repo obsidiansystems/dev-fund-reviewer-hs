@@ -246,6 +246,11 @@ spec = do
     it "accepts a passing run whose record carries the label of its plan" $ do
       claim <- runClaim passingRun{recordRepo = "acme/widget at " <> sha <> " (Daml)"}
       claimStanding claim `shouldBe` Observed
+    it "accepts a passing run of a Node project's build, which counts no test, but not one of tests after the build, of another script or of an install" $ do
+      let standing command = fmap claimStanding <$> verifyClaim sources facts{factsRuns = [passingRun{recordCommand = command, recordTests = Nothing}]} (RunResult "a1")
+          builds = ["npm run build", "npm run 'build'", "corepack pnpm run build", "corepack pnpm run 'build'", "corepack yarn run build", "corepack yarn run 'build'"]
+      mapM standing builds `shouldReturn` (Right Observed <$ builds)
+      mapM standing ["npm run build; npm test", "npm run 'lint'", "npm install"] `shouldReturn` replicate 3 (Right Stated)
     it "is Stated for a passing run at a commit not shown to be there at the report" $ do
       claim <- runClaim passingRun{recordRepo = "acme/late at " <> T.replicate 40 "b", recordSha = T.replicate 40 "b"}
       claimStanding claim `shouldBe` Stated

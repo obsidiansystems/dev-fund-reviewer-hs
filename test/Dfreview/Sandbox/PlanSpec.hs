@@ -72,7 +72,10 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
           <> "export PATH=/opt/toolchains/node22/bin:$PATH npm_config_nodedir=/opt/toolchains/node22"
           <> " && npm rebuild && npm run --if-present prepare && echo '[dfreview] setup done'"
           <> " && { npm run build; echo '[dfreview] build exited' $?; } && npm test"
+      plannedCommand run `shouldBe` "npm run build; npm test"
       plannedSources run `shouldBe` ["source", "npm"]
+      [shrinkwrapped] <- pure (planned [("package.json", "{}"), ("npm-shrinkwrap.json", "{}")])
+      plannedFetch shrinkwrapped `shouldSatisfy` T.isInfixOf " && { npm ci "
 
     it "installs with the settings of the project's .npmrc that lay out node_modules, and with no line that moves a download or runs code" $ do
       [run] <- pure (planned [("package.json", "{}")])
@@ -89,10 +92,42 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedFetch run `shouldSatisfy` T.isSuffixOf "corepack pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile"
       plannedTest run `shouldSatisfy` T.isSuffixOf "echo '[dfreview] setup done' && corepack pnpm test"
 
-    it "only downloads the dependencies of a Node project with no build or test script, with npm's install when it has no lock file" $ do
+    it "installs with the Yarn release that .yarnrc.yml points at, through corepack, when package.json names none" $ do
+      let releases =
+            [ ("yarnPath: .yarn/releases/yarn-4.1.0.cjs\n", "4.1.0", "--mode=skip-build")
+            , ("yarnPath: .yarn/releases/yarn-4.0.0-rc.50.cjs\n", "4.0.0-rc.50", "--mode=skip-build")
+            , ("nodeLinker: node-modules\n\nyarnPath: \"./.yarn/releases/yarn-2.4.3.cjs\"\n", "2.4.3", "--skip-builds")
+            , ("yarnPath: .yarn/releases/yarn-2.0.0-rc.29.js\n", "2.0.0-rc.29", "--skip-builds")
+            ]
+      forM_ releases $ \(settings, release, noScripts) -> do
+        [run] <- pure (planned [("package.json", "{\"scripts\": {\"test\": \"jest\"}}"), ("yarn.lock", ""), (".yarnrc.yml", settings)])
+        plannedFetch run `shouldSatisfy` T.isInfixOf (" && corepack install -g yarn@" <> release <> " && ")
+        plannedFetch run `shouldSatisfy` T.isSuffixOf (" && corepack yarn install --immutable " <> noScripts)
+        plannedTest run `shouldSatisfy` T.isSuffixOf " && corepack yarn install --immutable && echo '[dfreview] setup done' && corepack yarn test"
+        plannedSources run `shouldBe` ["source", "npm", "yarn"]
+
+    it "takes the Yarn release that package.json names before the one of .yarnrc.yml, and npm for Yarn 1, for a project of npm's, or when neither names a release" $ do
+      let commands field release = [(plannedCommand run, "corepack install" `T.isInfixOf` plannedFetch run) | run <- planned [("package.json", "{" <> field <> "\"scripts\": {\"test\": \"jest\"}}"), (".yarnrc.yml", "yarnPath: .yarn/releases/yarn-" <> release <> ".cjs\n")]]
+      commands "\"packageManager\": \"yarn@4.6.0\", " "4.1.0" `shouldBe` [("corepack yarn test", False)]
+      commands "\"packageManager\": \"yarn@1.22.22\", " "4.1.0" `shouldBe` [("npm test", False)]
+      map (commands "") ["1.22.22", "berry"] `shouldBe` replicate 2 [("npm test", False)]
+      commands "\"packageManager\": \"npm@10.9.0\", " "4.1.0" `shouldBe` [("npm test", False)]
+      map plannedCommand (planned [("package.json", "{\"scripts\": {\"test\": \"jest\"}}"), ("package-lock.json", "{}"), (".yarnrc.yml", "yarnPath: .yarn/releases/yarn-4.1.0.cjs\n")]) `shouldBe` ["npm test"]
+
+    it "installs with the pnpm or the Yarn that package.json names, and by no lock file when the project has none" $ do
+      let installs manager = [snd (T.breakOnEnd " && " (plannedFetch run)) | run <- planned [("package.json", "{\"packageManager\": \"" <> manager <> "\"}")]]
+      installs "pnpm@9.15.0" `shouldBe` ["corepack pnpm install --ignore-scripts --ignore-pnpmfile"]
+      installs "yarn@4.6.0" `shouldBe` ["corepack yarn install --no-immutable --mode=skip-build"]
+
+    it "only builds a Node project with no test script or the one that npm init writes, and only downloads the dependencies of one with no build script either" $ do
+      [built] <- pure (planned [("package.json", "{\"scripts\": {\"build\": \"tsc\"}}")])
+      plannedCommand built `shouldBe` "npm run build"
+      plannedTest built `shouldSatisfy` T.isSuffixOf "echo '[dfreview] setup done' && npm run build"
+      map plannedCommand (planned [("package.json", "{\"scripts\": {\"build\": \"tsc\", \"test\": \"echo \\\"Error: no test specified\\\" && exit 1\"}}")]) `shouldBe` ["npm run build"]
       [run] <- pure (planned [("package.json", "{\"name\": \"x\"}")])
       plannedFetch run `shouldSatisfy` T.isSuffixOf "npm install --ignore-scripts --no-audit --no-fund"
       plannedTest run `shouldBe` ""
+      plannedCommand run `shouldBe` "npm install"
 
     it "runs go test with downloads and go test's own time limit switched off" $ do
       [run] <- pure (planned [("go.mod", "module example.com/x\n\ngo 1.26\n")])
@@ -220,6 +255,14 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
         Left refusal -> expectationFailure (show refusal)
         Right run -> plannedTest run `shouldBe` inRepository <> "export DPM_HOME=/opt/dpm/3.6.3 PATH=/opt/dpm/3.6.3/bin:$PATH && dpm build && dpm test"
 
+    it "runs a script of package.json with the project's own package manager, after its build when it has one" $ do
+      let project = [("package.json", "{\"scripts\": {\"build\": \"tsc\", \"lint\": \"eslint .\"}}"), ("pnpm-lock.yaml", "")]
+          commands args = (\run -> (plannedCommand run, snd (T.breakOnEnd "setup done' && " (plannedTest run)))) <$> asked project NodeScript args
+      commands ["lint"] `shouldBe` Right ("corepack pnpm run 'lint'", "{ corepack pnpm run build; echo '[dfreview] the build before this script exited' $?; } && corepack pnpm run 'lint'")
+      commands ["build"] `shouldBe` Right ("corepack pnpm run 'build'", "corepack pnpm run 'build'")
+      commands ["e2e"] `shouldBe` Left "the repository's package.json has no script e2e"
+      plannedCommand <$> asked [("package.json", "{\"scripts\": {\"lint\": \"eslint .\"}}")] NodeScript ["lint"] `shouldBe` Right "npm run 'lint'"
+
     it "refuses a template for a language the repository does not have" $
       asked [("Cargo.toml", "[package]\n")] GoTest [] `shouldBe` Left "the repository has no readable go.mod at the delivered commit"
 
@@ -310,9 +353,9 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
     folderFiles (Set.fromList (map package ['a' .. 'k'])) `shouldBe` map package ['a' .. 'j']
 
   it "reads at most three other projects of folders when the root holds no build, the fewest path parts first, none inside another and no Node project without its lock file" $ do
-    let paths = Set.fromList ["README.md", "api/go.mod", "api/sub/go.mod", "api2/site/package.json", "api2/site/package-lock.json", "lib/package.json", "tools/cli/Cargo.toml", "web/package.json", "web/package-lock.json"]
+    let paths = Set.fromList ["README.md", "api/go.mod", "api/sub/go.mod", "api2/site/package.json", "api2/site/yarn.lock", "api2/site/.yarnrc.yml", "lib/package.json", "tools/cli/Cargo.toml", "web/package.json", "web/package-lock.json"]
     projectFolders paths `shouldBe` ["api", "web", "api2/site"]
-    folderFiles paths `shouldBe` ["api/go.mod", "web/package.json", "web/package-lock.json", "api2/site/package.json", "api2/site/package-lock.json"]
+    folderFiles paths `shouldBe` ["api/go.mod", "web/package.json", "web/package-lock.json", "api2/site/package.json", "api2/site/yarn.lock", "api2/site/.yarnrc.yml"]
     [projectFolders (Set.insert root paths) | root <- ["package.json", "pyproject.toml", "daml.yaml"]] `shouldBe` [[], [], []]
 
   it "says why it runs nothing of a repository, calling it the repository: a name it does not clone, nothing it builds, folders GitHub did not list, or runs past the limit, though a run of it was asked for and refused" $ do

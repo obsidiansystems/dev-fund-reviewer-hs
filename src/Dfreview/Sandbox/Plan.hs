@@ -12,7 +12,9 @@
 --   ("Dfreview.Sandbox.Plan.Packages"), which says what to download and
 --   how to build and test;
 -- * for a run the model asked for, the command of its template
---   ("Dfreview.Sandbox.Templates") in place of the project's own test.
+--   ("Dfreview.Sandbox.Templates"), or a script of @package.json@ as
+--   "Dfreview.Sandbox.Plan.Node" runs it, in place of the project's own
+--   test.
 --
 -- Nothing in a command is taken from text that a grantee or the model
 -- wrote, except through checks that allow only safe characters
@@ -41,7 +43,7 @@ import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, exports)
 import Dfreview.Sandbox.Plan.Daml (damlPlan, foldersPlan)
 import Dfreview.Sandbox.Plan.Go (goPlan)
 import Dfreview.Sandbox.Plan.Jvm (gradlePlan, mavenPlan, sbtPlan)
-import Dfreview.Sandbox.Plan.Node (nodePlan)
+import Dfreview.Sandbox.Plan.Node (nodePlan, scriptRun)
 import Dfreview.Sandbox.Plan.Packages (packagePlans)
 import Dfreview.Sandbox.Plan.Python (pythonPlan)
 import Dfreview.Sandbox.Plan.Rust (rustPlan)
@@ -261,8 +263,9 @@ queuedIds = map queuedIdOf [1 .. 99]
 
 -- | The run of one template that the model asked for. Its phase 1 is the
 -- same as that of the repository's own run in that language. Its phase 2
--- runs the template's command in place of the project's own test. 'Left'
--- says why the run is refused.
+-- runs the template's command, or for a script of @package.json@ what
+-- 'scriptRun' gives, in place of the project's own test. 'Left' says why
+-- the run is refused.
 --
 -- A run on LocalNet uses the Splice version the delivery asks for, or the
 -- one MainNet runs when the delivery names none, and only one the bot pins.
@@ -275,15 +278,22 @@ planQueued versions imageSdks target files queued
   | not (cloneable target) = Left (notCloned <> ": " <> targetRepo target)
   | not (queuedLocalnet queued) && not (null (queuedEnv queued)) = Left "only a run on LocalNet sets variables"
   | otherwise = do
-      command <- templateCommand (queuedTemplate queued) (queuedArgs queued)
-      plan <- planFor imageSdks target files (queuedTemplate queued) (queuedArgs queued)
+      command <- templateCommand template args
+      plan <- planFor imageSdks target files template args
       variables <- localnetExports (queuedEnv queued)
+      (shown, own) <- case (template, args) of
+        (NodeScript, [script]) ->
+          maybe (Left ("the repository's package.json has no script " <> script)) Right (scriptRun files script)
+        _ -> Right (command, command)
       localnet <- if queuedLocalnet queued then Just <$> versionToRun files versions else Right Nothing
       pure
-        (plannedRun target (subjectOf target) plan command (variables <> [command]))
+        (plannedRun target (subjectOf target) plan shown (variables <> [own]))
           { plannedId = queuedId queued
           , plannedLocalnet = localnet
           }
+  where
+    template = queuedTemplate queued
+    args = queuedArgs queued
 
 -- | The runs that install the package versions the delivery report claims
 -- ('packagePlans'). Such a run names the registry and the versions in place

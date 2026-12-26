@@ -159,7 +159,7 @@ hasLog = isJust . recordLog
 
 -- | Whether a command is one whose exit 0 alone shows that the code builds.
 buildCommand :: Text -> Bool
-buildCommand command = any (`T.isPrefixOf` plain) ["cargo build --offline", "npm run 'build'", "corepack pnpm run 'build'", "dpm build"]
+buildCommand command = any (`T.isPrefixOf` plain) ["cargo build --offline", "dpm build"] || plain `elem` nodeBuilds
   where
     afterExport = case T.stripPrefix "export " command of
       Just rest -> case T.breakOn " && " rest of
@@ -170,6 +170,12 @@ buildCommand command = any (`T.isPrefixOf` plain) ["cargo build --offline", "npm
       (before, rest)
         | not (T.null rest), "cd '" `T.isPrefixOf` before -> T.drop 4 rest
         | otherwise -> afterExport
+
+-- | A Node project's build as a run's record shows it, from the
+-- repository's own run or as a script that the model asked for. It is the
+-- whole command: tests that run after the build have an exit of their own.
+nodeBuilds :: [Text]
+nodeBuilds = [manager <> " run " <> script | manager <- ["npm", "corepack pnpm", "corepack yarn"], script <- ["build", "'build'"]]
 
 -- | The hits that hold the name as a whole word: not joined to another
 -- letter, digit or underscore.

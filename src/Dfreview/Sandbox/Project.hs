@@ -87,7 +87,8 @@ plannerFiles :: [FilePath]
 plannerFiles = "package.json" : lockFiles <> buildFiles <> others
   where
     others =
-      [ "Cargo.lock"
+      [ ".yarnrc.yml"
+      , "Cargo.lock"
       , "rust-toolchain"
       , "rust-toolchain.toml"
       , "requirements.txt"
