@@ -232,7 +232,7 @@ startPhase open network run phase seconds = do
     -- last two: a Node project's tests run after its build, also after one
     -- that was killed.
     (inspected, used) <-
-      if timedOut || cleanExit code logged (testCounts logged)
+      if timedOut || cleanExit code (failedBuild logged) (testCounts logged)
         then pure (Nothing, Nothing)
         else (,) <$> state <*> diskUsed commands dir
     refused <- refusedHosts <$> accessLogLines (openProxyLog open) before

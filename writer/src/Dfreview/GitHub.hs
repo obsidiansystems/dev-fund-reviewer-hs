@@ -22,6 +22,8 @@ module Dfreview.GitHub
   , ghExists
   , comparisonPath
   , ComparisonStatus (..)
+  , TreeAnswer (..)
+  , getTree
   , graphqlWaits
   , retrying
   , readAnswer
@@ -43,6 +45,7 @@ module Dfreview.GitHub
 import Control.Applicative (optional)
 import Control.Concurrent (threadDelay)
 import Control.Exception (IOException, SomeException, fromException, throwIO, try)
+import Control.Monad (when)
 import Data.Aeson (FromJSON (..), ToJSON, Value, decode', eitherDecode', encode, genericParseJSON, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, parseMaybe)
 import Data.ByteString qualified as BS
@@ -353,6 +356,22 @@ data ComparisonStatus = Ahead | Behind | Identical | Diverged
   deriving stock (Eq, Show, Generic)
 
 instance FromJSON ComparisonStatus where parseJSON = genericParseJSON (enumOptions "" '-')
+
+-- | GitHub's list of the paths of a tree, with its folders, its submodules
+-- and its symbolic links. One that it cut short is an error, never a partial
+-- list.
+newtype TreeAnswer = TreeAnswer [FilePath]
+  deriving stock (Eq, Show)
+
+instance FromJSON TreeAnswer where
+  parseJSON = withObject "tree" $ \o -> do
+    cutShort <- o .: "truncated"
+    when cutShort (fail "GitHub cut the list short")
+    TreeAnswer <$> (mapM (withObject "entry" (.: "path")) =<< o .: "tree")
+
+-- | The paths of a repository at a commit.
+getTree :: GitHub -> Text -> Text -> IO (Either GhError TreeAnswer)
+getTree gh repo sha = ghGet gh ("repos/" <> repo <> "/git/trees/" <> sha <> "?recursive=1")
 
 -- Records ----------------------------------------------------------------
 

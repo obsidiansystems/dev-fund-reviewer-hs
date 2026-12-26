@@ -7,13 +7,14 @@ module Dfreview.GitHubSpec (spec) where
 import Control.Exception (AsyncException (..), SomeException, throwIO, toException)
 import Control.Monad (forM_)
 import Data.Aeson (Value (..), decode, encode, object, toJSON, (.=))
+import Data.Bifunctor (first)
 import Data.ByteString.Lazy (ByteString)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.GitHub (ComparisonStatus (..), GhError, GitHub (..), GraphqlAnswer (..), describeError, ghGet, ghGetUntil, graphqlWaits, issueCommentPath, readAnswer, retrying)
-import Dfreview.StandIn (Call (..), answeringPages)
+import Dfreview.GitHub (ComparisonStatus (..), GhError, GitHub (..), GraphqlAnswer (..), TreeAnswer (..), describeError, getTree, ghGet, ghGetUntil, graphqlWaits, issueCommentPath, readAnswer, retrying)
+import Dfreview.StandIn (Call (..), answeringPages, asking)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec
 
@@ -184,6 +185,14 @@ spec = do
       map decode ["\"ahead\"", "\"behind\"", "\"identical\"", "\"diverged\"", "\"unrelated\""]
         `shouldBe` [Just Ahead, Just Behind, Just Identical, Just Diverged, Nothing]
 
+  describe "getTree" $
+    it "asks for every path of a commit, and gives an error for a list that GitHub cut short" $ do
+      let listing cutShort _ = (200, object ["truncated" .= cutShort, "tree" .= [object ["path" .= ("api/go.mod" :: Text)]]])
+          tree cutShort = asking (listing cutShort) (\gh -> first describeError <$> getTree gh "acme/sdk" "0123abc")
+      tree False `shouldReturn` (Right (TreeAnswer ["api/go.mod"]), ["/repos/acme/sdk/git/trees/0123abc?recursive=1"])
+      (answer, _) <- tree True
+      answer `shouldSatisfy` either (T.isInfixOf "GitHub cut the list short") (const False)
+
   describe "issueCommentPath" $
     it "gives GitHub's path for a comment from its repository and its id, without the number of its issue" $
       map (uncurry issueCommentPath) [("acme/sdk", 42), ("acme/cli", 7)]
@@ -208,7 +217,7 @@ scripted answers = do
         next <- readIORef left
         case next of
           [] -> fail "the script has no more answers"
-          first : rest -> writeIORef left rest >> first
+          page : rest -> writeIORef left rest >> page
   pure (send, readIORef sent)
 
 -- | 'retrying' whose reports nobody reads.

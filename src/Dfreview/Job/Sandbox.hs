@@ -5,12 +5,13 @@
 module Dfreview.Job.Sandbox
   ( planOf
   , sandboxJob
+  , filesAt
   ) where
 
 import Crypto.PubKey.Ed25519 qualified as Ed
-import Data.Either (fromRight, lefts)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Artifact (Name (..))
@@ -18,14 +19,15 @@ import Dfreview.Checks.Input (reportText)
 import Dfreview.Checks.Versions (claimedPackages)
 import Dfreview.Config (Root (..))
 import Dfreview.Config.Limits (Limits (..))
-import Dfreview.GitHub (GhError (..), describeError, ghRaw)
+import Dfreview.GitHub (GhError (..), GitHub, TreeAnswer (..), describeError, getTree, ghRaw, logUnread)
 import Dfreview.Job.Env (Env (..), readInput, readOptionalInput, writeResult)
 import Dfreview.Sandbox.Docker (hostCommands)
 import Dfreview.Sandbox.Images (Pinned (..), findImages, loadImages)
 import Dfreview.Sandbox.Localnet (loadVersions)
 import Dfreview.Sandbox.Names (sandboxRoot, sessionDirName, sessionTag)
-import Dfreview.Sandbox.Plan (planAll, rerunPlaces)
-import Dfreview.Sandbox.Project (ProjectFiles, filesFound, wantedFiles)
+import Dfreview.Sandbox.Plan (cloneable, planAll, rerunPlaces, unbuilt)
+import Dfreview.Sandbox.Plan.Daml (packageFiles)
+import Dfreview.Sandbox.Project (ProjectFiles (..), emptyFiles, filesFound, folderFiles, wantedFiles)
 import Dfreview.Sandbox.Proxy (loadHostGroups)
 import Dfreview.Sandbox.Session (SessionConfig (..), runSession)
 import Dfreview.Sandbox.Signing (planDigest, signResult)
@@ -54,18 +56,31 @@ planOf start checks queued =
   where
     context = checksContext checks
 
--- | The files of one target's build, read at its commit from GitHub. A file
+-- | The files of one target's build, read at its commit from GitHub: those
+-- of its root and those in its folders that GitHub's list of its paths
+-- shows ('Dfreview.Sandbox.Project.folderFiles'), then the ones its Daml
+-- packages keep in their own folders. No file is asked for that the list
+-- does not show. When GitHub gives no whole list, only the root's files and
+-- those of the packages its @multi-package.yaml@ lists are read. A file
 -- GitHub does not have is simply absent; any other failed read is an error
 -- the target's record names.
-filesAt :: Env -> Target -> IO (Either Text ProjectFiles)
-filesAt env target = do
-  found <- mapM readOne wantedFiles
-  pure $ case lefts found of
-    (problem : _) -> Left problem
-    [] -> Right (filesFound [(path, fromRight Nothing result) | (path, result) <- zip wantedFiles found])
+filesAt :: GitHub -> Target -> IO (Either Text ProjectFiles)
+filesAt gh target = do
+  answer <- getTree gh (targetRepo target) (targetSha target)
+  tree <- case answer of
+    Right (TreeAnswer paths) -> pure (Just (Set.fromList paths))
+    Left problem ->
+      Nothing <$ logUnread ("the list of the files of " <> targetRepo target) "the review runs no project in its folders" problem
+  let listed = filter (\path -> maybe True (Set.member path) tree)
+  found <- readAll (listed wantedFiles <> maybe [] folderFiles tree)
+  packages <- either (pure . Left) (readAll . listed . packageFiles . filesFound) found
+  pure $ do
+    files <- (<>) <$> found <*> packages
+    pure (filesFound files){projectPaths = tree}
   where
+    readAll paths = fmap (zip paths) . sequence <$> mapM readOne paths
     readOne path = do
-      answer <- ghRaw (envGitHub env) (targetRepo target) (targetSha target) path
+      answer <- ghRaw gh (targetRepo target) (targetSha target) path
       pure $ case answer of
         Right text -> Right (Just text)
         Left GhNotFound -> Right Nothing
@@ -82,7 +97,7 @@ sandboxJob env secretKey = do
       targets = planTargets plan
       limits = limitsTestEnvironment (envLimits env)
       rootDir = case envRoot env of Root dir -> dir
-  readFiles <- mapM (filesAt env) targets
+  readFiles <- mapM (\target -> if cloneable target then filesAt (envGitHub env) target else pure (Right emptyFiles)) targets
   versions <- loadVersions rootDir
   images <- loadImages (envRoot env)
   groups <- loadHostGroups rootDir
@@ -92,8 +107,9 @@ sandboxJob env secretKey = do
         _ -> Nothing
       imageSdks = either (const []) pinnedDamlSdks images
       planned = planAll limits versions imageSdks filesOf' plan
-      unread = [(target, problem) | (target, Left problem) <- zip targets readFiles]
-      failedTargets = [unreadRecord target problem | (target, problem) <- unread]
+      -- why the review runs nothing of a target, when it runs nothing of it
+      untested target = either (Just . ("its build files could not be read: " <>)) (unbuilt limits imageSdks planned target)
+      untestedTargets = [targetRecord target why | (target, files) <- zip targets readFiles, Just why <- [untested target files]]
   -- The test host keeps every session under one folder, where its reaper
   -- looks for what a crashed session left. A developer's unsigned run keeps
   -- its session in the run folder. Docker reads a relative path as the
@@ -118,9 +134,9 @@ sandboxJob env secretKey = do
               , sessionReruns = rerunPlaces limits planned
               }
       sessionRecords <- runSession hostCommands config planned
-      pure (sessionRecords <> failedTargets)
+      pure (sessionRecords <> untestedTargets)
     Left problem ->
-      pure (map (notStart ("the test environment's images are not there: " <> problem)) planned <> failedTargets)
+      pure (map (notStart ("the test environment's images are not there: " <> problem)) planned <> untestedTargets)
   let result =
         SandboxResult
           { resultPlanSha256 = planDigest plan
@@ -150,17 +166,17 @@ notStart why run =
     , recordLog = Nothing
     }
 
--- | One target whose build files could not be read, before any run of it
--- was planned.
-unreadRecord :: Target -> Text -> RunRecord
-unreadRecord target problem =
+-- | One target that the review runs nothing of, and why: its build files
+-- could not be read, or what 'unbuilt' says.
+targetRecord :: Target -> Text -> RunRecord
+targetRecord target why =
   RunRecord
     { recordId = ownIdOf "repo" subject
     , recordRepo = subject
     , recordSha = targetSha target
     , recordCommand = ""
     , recordStatus = Unverified
-    , recordDetail = "not run: its build files could not be read: " <> problem
+    , recordDetail = "not run: " <> why
     , recordExit = Nothing
     , recordTimedOut = False
     , recordNetwork = Offline

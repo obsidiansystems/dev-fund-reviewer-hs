@@ -31,7 +31,10 @@ maxArgs :: Int
 maxArgs = 12
 
 -- | The command line of a template with its arguments, or one sentence with
--- why the arguments are refused.
+-- why the arguments are refused. A script of @package.json@ runs as
+-- 'Dfreview.Sandbox.Plan.Node.scriptRun' gives it, and its line here is
+-- shown only for a run that the plan refuses or that came back with no
+-- record.
 templateCommand :: RunTemplate -> [Text] -> Either Text Text
 templateCommand template args
   | length args > maxArgs = Left ("the run takes at most " <> count <> " arguments")
@@ -165,7 +168,7 @@ describeTemplates :: Text
 describeTemplates =
   T.intercalate
     "\n"
-    [ "node_script: `npm run <script>`, one script name of package.json."
+    [ "node_script: one script name of package.json, run by the project's own package manager after the project's build script, when it has one."
     , "cargo_test: `cargo test --offline <flags> -- --show-output`; flags: --workspace, --all-features, or --features, -p, --package, --test, --profile, -j with one value."
     , "cargo_build: `cargo build --offline <flags>`; the same flags."
     , "cargo_run: `cargo run --offline <flags>`, an example or a binary of the crate; flags: --all-features, --release, or --example, --bin, --features, -p, --package, --profile with one value."

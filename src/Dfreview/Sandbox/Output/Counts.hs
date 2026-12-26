@@ -17,10 +17,11 @@
 --
 -- A log is read one line at a time, and a count starts afresh at the line
 -- that says @[dfreview] setup done@ and at the line that says
--- @[dfreview] build exited 2@, so that the setup's or the build's own
--- summary never adds to the tests' count. Blank lines and lines over 500
--- characters are not read, and a runner's prefix is taken off each line, so
--- that the packages of @pnpm -r test@ count together.
+-- @[dfreview] build exited 2@ or @[dfreview] the build before this script
+-- exited 2@, so that the setup's or the build's own summary never adds to
+-- the tests' count. Blank lines and lines over 500 characters are not read,
+-- and a runner's prefix is taken off each line, so that the packages of
+-- @pnpm -r test@ count together.
 --
 -- The counts are what the log says. A project writes its own log, so a count
 -- never decides that a run passed: the run's exit status decides that
@@ -28,6 +29,8 @@
 module Dfreview.Sandbox.Output.Counts
   ( testCounts
   , buildDoneLine
+  , ownBuild
+  , buildBeforeScript
   , saysSkipped
   , clean
   , runnerPrefix
@@ -203,10 +206,18 @@ counted l = T.length l <= 500 && not (T.null (T.strip l))
 withoutRunner :: Text -> Text
 withoutRunner = replaceAll runnerPrefix ""
 
--- | A line that ends with @[dfreview] build exited <code>@. The words stand
--- after the build's own last line when that has no line end.
+-- | The names that a planned command gives a project's build in the line with
+-- its exit code: the build of the repository's own run, and the one before a
+-- script that the model asked for.
+ownBuild, buildBeforeScript :: Text
+ownBuild = "build"
+buildBeforeScript = "the build before this script"
+
+-- | A line that ends with @[dfreview] build exited <code>@, or the same of
+-- the build before a requested script: its name for the build, and the code.
+-- The words stand after the build's own last line when that has no line end.
 buildDoneLine :: Regex
-buildDoneLine = regex "\\[dfreview\\] build exited ([0-9]+)$"
+buildDoneLine = regex ("\\[dfreview\\] (" <> ownBuild <> "|" <> buildBeforeScript <> ") exited ([0-9]+)$")
 
 -- | The prefix a runner of several packages' scripts puts before a line.
 runnerPrefix :: Regex

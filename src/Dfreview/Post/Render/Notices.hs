@@ -1,10 +1,11 @@
 -- | The notices a comment carries before its sections: that a measurement
 -- posts nothing, that the issue is closed, that the AI review did not run or
--- stopped early, that the test host's result was not used, and that the
--- review stopped at the evidence check. Each notice is its own paragraph.
+-- stopped early, that the test host's result was not used or that it gave
+-- none, and that the review stopped at the evidence check. Each notice is
+-- its own paragraph.
 module Dfreview.Post.Render.Notices (notices) where
 
-import Data.Maybe (isJust, maybeToList)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Post.Escape (plain)
@@ -37,7 +38,11 @@ notices review = concatMap withBlank (concat [measure, closed, aiSkipped, stoppe
       Just why ->
         ["The AI review stopped early (" <> plain 200 why <> "). A criterion it did not reach is Can't verify."]
       Nothing -> []
-    sandbox = maybeToList (reviewSandboxNote review)
+    sandbox = case reviewSandboxNote review of
+      Just why -> ["The test host's result was not used: " <> plain 200 why <> "."]
+      -- the verify job refused no result; the assess job notes why when the
+      -- test host gave none
+      Nothing -> [why <> " " <> untestedLine | Just why <- [reviewAssess review >>= assessSandboxRefused]]
 
 -- | Why the AI review did not run, when it did not: the evidence check's
 -- word first, unless it found no report, then the assess job's.
@@ -67,3 +72,8 @@ measureLine =
 closedLine :: Text
 closedLine =
   "This issue is closed, so this review is retrospective: it tags nobody and leaves the board as it is."
+
+-- | What a review with no result of the test host says of the delivered
+-- code.
+untestedLine :: Text
+untestedLine = "This review built and tested nothing of the delivered code."

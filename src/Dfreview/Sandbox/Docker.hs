@@ -119,7 +119,7 @@ commonEnv =
   , -- corepack runs the manager the plan picked, whatever packageManager names, and leaves package.json as delivered
     ("COREPACK_ENABLE_STRICT", "0")
   , ("COREPACK_ENABLE_AUTO_PIN", "0")
-  , -- phase 2 runs the Yarn release phase 1 ran, not the project's own one that yarnPath in .yarnrc.yml names
+  , -- phase 2 runs the Yarn that corepack gave phase 1, not the file of the repository that yarnPath in .yarnrc.yml names
     ("YARN_IGNORE_PATH", "1")
   , -- the same Yarn cache in both phases, though only phase 2 has .yarnrc.yml, which can name another
     ("YARN_ENABLE_GLOBAL_CACHE", "false")

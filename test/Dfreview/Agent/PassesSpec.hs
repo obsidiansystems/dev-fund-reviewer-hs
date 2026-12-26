@@ -10,8 +10,8 @@
 -- checked, and only the runs pass refuses a change that cites no run; no
 -- pass takes a Not met on a run that could show nothing; the
 -- evidence pass maps the milestone's criteria and nothing else, and ends
--- only once each that needs evidence has a status; a run is queued with
--- the line that its step cites.
+-- only once each that needs evidence has a status; a run is queued only
+-- for a delivered repository, with the line that its step cites.
 module Dfreview.Agent.PassesSpec (spec) where
 
 import Control.Monad (forM_)
@@ -37,7 +37,7 @@ import Dfreview.Job.Checks (deliveryCheck)
 import Dfreview.Types.Check (Check (..), Severity (..), Status (..), findingId)
 import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), Standing (..), Trust (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
-import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), IssueState (..), Proposal (..), ReportComment (..), SpecSource (..))
+import Dfreview.Types.Milestone (Context (..), Criterion (..), CriterionKind (..), IssueRef (..), IssueState (..), Proposal (..), ReportComment (..), SpecSource (..), Target (..))
 import Dfreview.Types.Milestone qualified as Milestone
 import Dfreview.Types.Sandbox (LogFile (..), Network (..), QueuedRun (..), RunRecord (..), RunTemplate (..))
 import Dfreview.Types.TestMilestone (openProposal)
@@ -304,6 +304,15 @@ spec = do
       finished ["D1", "A1"] `shouldReturn` [(True, accepted)]
 
   describe "request_run" $ do
+    it "queues a run of a delivered repository, named in any letter case, and of no other" $ do
+      let queuedOf repo fields = map queuedRepo . agentQueued <$> request (("repo", repo) : fields)
+      queuedOf "ACME/Widget" [("template", "make_target"), ("args", "file"), ("step", said (TextAtRef "acme/widget" "README.md" 1 1))] `shouldReturn` ["acme/widget"]
+      queuedOf "other/project" [("template", "cargo_test")] `shouldReturn` []
+
+    it "reads localnet as true or false in any letter case, an empty one as false, and refuses another word" $ do
+      let localnetOf word = map queuedLocalnet . agentQueued <$> request [("template", "cargo_test"), ("localnet", word)]
+      mapM localnetOf ["true", "True", "false", "", "yes"] `shouldReturn` [[True], [True], [False], [False], []]
+
     it "queues a run with the line that its step cites, of a file, the report, a later comment or the proposal" $
       forM_ [("file", TextAtRef "Acme/Widget" "README.md" 1 1), ("report", ReportText 1 1 1), ("later", ReportText 2 1 1), ("proposal", SpecText ProposalText 1 1)] $ \(target, step) -> do
         state <- request [("template", "make_target"), ("args", target), ("step", said step)]
@@ -415,14 +424,15 @@ callEvidenceTool :: Text -> AgentState -> [(Key, Text)] -> IO [(Bool, Value)]
 callEvidenceTool name state fields =
   sequence [first agentFinished <$> toolRun tool state (object [key .= value | (key, value) <- fields]) | tool <- evidenceTools, toolName tool == name]
 
--- | The state after the model asks for a run of acme/widget with these
--- fields, in a review whose README, report, later comment and proposal name
--- one make target each.
+-- | The state after the model asks for a run of acme/widget, or of the
+-- repository the fields name, in a review of acme/widget whose README,
+-- report, later comment and proposal name one make target each.
 request :: [(Key, Text)] -> IO AgentState
 request fields = fst <$> toolRun requestRunTool state (object [key .= value | (key, value) <- ("repo", "acme/widget") : fields])
   where
     state = emptyState noSources{sourceFile = \repo path -> pure (lookup (repo, path) [(("acme/widget", "README.md"), "make file")])} facts{factsContext = delivered} True
-    delivered = (factsContext facts){contextSpec = milestone{Milestone.specProposal = Just openProposal{proposalText = "make proposal"}}, contextDelivery = [comment 1 "make report"], contextLater = [comment 2 "make later"]}
+    delivered = (factsContext facts){contextSpec = milestone{Milestone.specProposal = Just openProposal{proposalText = "make proposal"}}, contextDelivery = [comment 1 "make report"], contextLater = [comment 2 "make later"], contextTargets = [widget]}
+    widget = Target{targetRepo = "acme/widget", targetSha = "a1b2c3", targetHow = "", targetGuessed = False, targetBeforeReport = True, targetAlsoNamed = []}
     comment ident body = ReportComment{reportId = ident, reportAuthor = "acme", reportCreatedAt = UTCTime (fromGregorian 2026 1 5) 0, reportEditedAt = Nothing, reportUrl = "https://example.org", reportBody = body}
 
 -- | A pass's state: the criteria and claims above, and these verdicts.

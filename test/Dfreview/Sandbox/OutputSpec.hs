@@ -122,9 +122,15 @@ spec = describe "Dfreview.Sandbox.Output" $ do
   it "gives no counts when no runner printed a summary" $
     testCounts "hello world" `shouldBe` Nothing
 
-  it "quotes the last error line of a failed log" $ do
+  it "quotes the last error line of a failed log, and not npm's pointer to its own log" $ do
     failLine (T.unlines ["[dfreview] setup done", "npm ERR! Test failed. See above.", "exit 1"])
       `shouldSatisfy` T.isInfixOf "Test failed"
+    failLine "npm error code EUSAGE\nnpm error A complete log of this run can be found in: /w/home/.npm/_logs/debug-0.log"
+      `shouldBe` "npm error code EUSAGE"
+
+  it "quotes the last line of a failed log that has no error line, not an earlier one that starts with Missing" $
+    failLine "Missing optional dependency 'tables'.\nTraceback (most recent call last):\n  File \"pay.py\", line 3, in <module>\nKeyError: 'amount'"
+      `shouldBe` "KeyError: 'amount'"
 
   it "quotes the last error of a failed Maven log, not the lines after it that say where to read more or how to resume" $ do
     let quotes failure pointers = failLine (T.unlines (failure : pointers)) `shouldBe` failure
@@ -274,8 +280,11 @@ spec = describe "Dfreview.Sandbox.Output" $ do
         killed code logText = classify Offline fetched (Just (phase code logText){phaseOomKilled = True})
 
     it "fails when the delivered code does not compile" $ do
-      ended 101 "   Compiling demo v0.1.0\nerror[E0425]: cannot find value `x` in this scope\nerror: could not compile `demo`"
-        `shouldBe` (Fail, "the delivered code did not compile: error[E0425]: cannot find value `x` in this scope")
+      ended 101 "   Compiling demo v0.1.0\nerror[E0425]: cannot find value `x` in this scope\nerror: could not compile `demo` (lib) due to 1 previous error"
+        `shouldBe` (Fail, "the delivered code did not compile: in demo, error[E0425]: cannot find value `x` in this scope")
+      -- an error without a code is told by cargo's own line, which names its crate
+      ended 101 "error: expected expression, found `}`\nerror: could not compile `demo` (lib) due to 1 previous error\nwarning: build failed, waiting for other jobs to finish...\nerror: could not compile `demo-cli` (bin \"demo\") due to 1 previous error"
+        `shouldBe` (Fail, "the delivered code did not compile: error: could not compile `demo` (lib) due to 1 previous error")
       fst (ended 2 "src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.") `shouldBe` Fail
       fst (ended 1 "./main.go:5:2: undefined: missing") `shouldBe` Fail
       fst (ended 1 "File:     daml/Main.daml\nRange:    10:5-10:8\nSource:   typecheck\nSeverity: DsError\nMessage: Variable not in scope") `shouldBe` Fail
@@ -291,10 +300,38 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "passes a run whose log has a digit outside ASCII after build exited" $
       fst (ended 0 "[dfreview] build exited \1634\ntest result: ok. 2 passed; 0 failed; 0 ignored") `shouldBe` Pass
 
+    it "fails when a Node build fails, though a line after it says that a build ended with 0" $
+      fst (ended 0 "src/a.ts(1,1): error TS1005: ';' expected.\n[dfreview] build exited 2\n[dfreview] build exited 0\n# pass 3\n# fail 0") `shouldBe` Fail
+
+    it "quotes the words of a Daml error, up to the next error or to damlc's own line" $
+      forM_ ["File:     daml/Other.daml", "damlc: Error when running Shake build system:"] $ \next ->
+        ended 1 ("File:     daml/Main.daml\nSeverity: DsError\nMessage: \n  daml/Main.daml:10:5: error:\n    Variable not in scope: total\n" <> next)
+          `shouldBe` (Fail, "the delivered code did not compile: daml/Main.daml:10:5: error: Variable not in scope: total")
+
+    it "names the package of a pnpm or npm workspace whose build fails, unless the compiler's line names it" $ do
+      ended 0 "src/a.test.ts(34,7): error TS2722: Cannot invoke an object which is possibly 'undefined'.\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  acme-examples@1.0.3 build: `tsc`\n[dfreview] build exited 2\n# pass 3\n# fail 0"
+        `shouldBe` (Fail, "the delivered code did not compile: in acme-examples@1.0.3, src/a.test.ts(34,7): error TS2722: Cannot invoke an object which is possibly 'undefined'.")
+      ended 1 "packages/sdk build: src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.\n ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  acme-sdk@1.0.3 build: `tsc`"
+        `shouldBe` (Fail, "the delivered code did not compile: packages/sdk build: src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.")
+      -- npm goes on with the other packages after one that failed
+      ended 1 "npm error workspace acme-docs@1.0.3\nsrc/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.\nnpm error workspace acme-sdk@1.0.3"
+        `shouldBe` (Fail, "the delivered code did not compile: in acme-sdk@1.0.3, src/index.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.")
+
     it "does not blame the delivery for a toolchain the image lacks" $ do
       let (status, why) = ended 101 "error: package `demo v0.1.0` cannot be built because it requires rustc 1.99 or newer\nerror[E0658]: use of unstable library feature"
       status `shouldBe` Unverified
       why `shouldSatisfy` T.isInfixOf "newer toolchain"
+
+    it "does not blame the delivery for a Daml SDK that is not installed, and says the test environment lacks it" $ do
+      let missing = "the test environment does not have a Daml SDK that the project pins: "
+      ended 1 "Source:   compiler\nSeverity: DsError\nMessage: \n\"Couldn't resolve package /w/src/main:\\nSDK_NOT_INSTALLED: target dpm-sdk version not installed.\""
+        `shouldBe` (Unverified, missing <> "\"Couldn't resolve package /w/src/main:\\nSDK_NOT_INSTALLED: target dpm-sdk version not installed.\"")
+      ended 1 "Error: SDK version 3.4.11 is not installed"
+        `shouldBe` (Unverified, missing <> "Error: SDK version 3.4.11 is not installed")
+
+    it "does not blame the delivery for a DAR that the repository does not hold" $
+      ended 1 "damlc: .lib/splice-api-token-metadata-v1-1.0.0.dar: openBinaryFile: does not exist (No such file or directory)\nSeverity: DsError\nMessage: \nFailed to build package at /w/src/main."
+        `shouldBe` (Unverified, "the build needs .lib/splice-api-token-metadata-v1-1.0.0.dar, which is not in the delivered repository")
 
     it "does not take a build tool's warning for a compiler's error or for a toolchain the image lacks" $ do
       ended 1 "w: file:///w/src/src/main/kotlin/App.kt:12:5 Variable 'x' is never used\nthe job ended with status 1"
@@ -376,12 +413,17 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "does not blame the delivery when the log shows no cause" $
       fst (ended 1 "the job ended with status 1") `shouldBe` Unverified
 
-    it "says that the build step failed when a Node build shows no cause, though the tests then passed" $
-      ended 0 "Build failed: no space left on device\n[dfreview] build exited 1\n# pass 3\n# fail 0"
-        `shouldBe` (Unverified, "the project's build step did not end cleanly, for a reason the log does not show: Build failed: no space left on device")
+    it "says that the build step failed when a Node build shows no cause, though the tests then passed, and quotes a line of the build, whatever the tests printed" $
+      forM_ [("Build failed: no space left on device", ""), ("Missing protobuf source (tried: /w/src/protobuf)", "\n  Or set PROTOBUF_VERSION."), ("Error: no such schema: ledger.json", "\nMissing files are listed in build.log.")] $ \(line, later) ->
+        ended 0 (line <> later <> "\n[dfreview] build exited 1\nSyntaxError: Unexpected end of JSON input\nconnect ECONNREFUSED 127.0.0.1:3975\nok 1 - gives the error of a refused call\n# pass 3\n# fail 0\n# duration_ms 1464.9")
+          `shouldBe` (Unverified, "the project's build step did not end cleanly, for a reason the log does not show: " <> line)
 
     it "passes a run whose tests passed after a Node build that ended with 0, though it printed a compiler's error" $
       fst (ended 0 "src/a.ts(1,1): error TS1005: ';' expected.\n[dfreview] build exited 0\n# pass 3\n# fail 0") `shouldBe` Pass
+
+    it "does not count the tests of the build before a requested script" $
+      ended 0 "      Tests  1 failed | 4 passed (5)\n[dfreview] the build before this script exited 1"
+        `shouldBe` (Pass, "the project's own command exited 0")
 
     it "passes a run that printed a compiler's warning-like line but ended cleanly" $
       fst (ended 0 "note: error[E0425] is explained in the docs\ntest result: ok. 2 passed; 0 failed; 0 ignored") `shouldBe` Pass

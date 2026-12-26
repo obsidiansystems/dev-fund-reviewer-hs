@@ -7,14 +7,15 @@
 -- compile. A run is unverified when the test environment is at fault or
 -- the cause cannot be told: a download that failed, a time or a memory
 -- limit, a full disk or @\/tmp@, a tool or a toolchain version the image
--- lacks, or a node, Docker, a browser, credentials, the network or another
--- service that the run or each of its failed tests needed
--- ("Dfreview.Sandbox.Output.Needs"). What the review could not run is never
--- held against the delivery.
+-- lacks, a DAR the repository does not hold, or a node, Docker, a browser,
+-- credentials, the network or another service that the run or each of its
+-- failed tests needed ("Dfreview.Sandbox.Output.Needs"). What the review
+-- could not run is never held against the delivery.
 module Dfreview.Sandbox.Output
   ( PhaseOutcome (..)
   , failLine
   , dockerError
+  , failedBuild
   , cleanExit
   , classify
   , localnetNeedOf
@@ -22,13 +23,14 @@ module Dfreview.Sandbox.Output
   ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (guard)
+import Control.Monad (guard, mfilter)
 import Data.Char (isSpace)
-import Data.List (dropWhileEnd, find)
+import Data.List (find)
+import Data.Maybe (fromMaybe, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Regex (Regex, captures, matches, regex, regexI, replaceAll)
-import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, testCounts)
+import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, ownBuild, runnerPrefix, testCounts)
 import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, ownFailure, testsNeed, withNeeds)
 import Dfreview.Sandbox.Output.Reports (failedReports)
 import Dfreview.Sandbox.Plan.Jvm (jdks)
@@ -56,13 +58,15 @@ data PhaseOutcome = PhaseOutcome
   }
   deriving stock (Eq, Show)
 
--- | The lines a run's harness printed, docker's hint to its help and those
--- of 'mavenPointer', which never count as a failure.
+-- | The lines a run's harness printed, docker's hint to its help, npm's
+-- pointer to its own log and those of 'mavenPointer', which never count as a
+-- failure.
 noise :: Text -> Bool
 noise line =
   T.isPrefixOf "[dfreview]" line
     || T.isPrefixOf "SHA=" line
     || T.isInfixOf "'docker run --help'" line
+    || T.isPrefixOf "npm error A complete log of this run" line
     || matches mavenPointer line
     || T.all isSpace line
 
@@ -83,39 +87,55 @@ failLine = quoted . errorLine
 dockerError :: Text -> Text
 dockerError = T.takeEnd 300 . errorLine
 
--- | The one line of a failed log most worth quoting: the last error line of
--- the main command's own output. A runner's own summary says only that
--- something failed, so the line naming the failed test or the compile error
--- is preferred over it.
+-- | The one line of a failed log most worth quoting, from the main command's
+-- own output: the last that speaks of an error, else the one that says what
+-- is missing, when only indented hints follow it, else the last of all. A
+-- runner's own summary says only that something failed, so the line naming
+-- the failed test or the compile error is preferred over it.
 errorLine :: Text -> Text
-errorLine logText = chosen
+errorLine logText = fromMaybe "no output" (find (matches errorWord) fromLast <|> missing <|> listToMaybe fromLast)
   where
-    lines_ = filter (not . noise) (linesOf logText)
-    errorish l = matches (regex "(?i)\\b(?:error|failed|exception|fatal)\\b") l
-    summaryLine l =
-      matches
-        (regex "(?i)^(?:test result:|tests:|tests run:|[0-9]+ (?:passed|failed|passing|failing)|=+\\s|> Task )")
-        (T.stripStart l)
-    ownLines = filter (not . summaryLine) lines_
-    chosen = case [l | l <- ownLines, errorish l] of
-      [] -> case reverse ownLines of
-        (lastLine : _) -> lastLine
-        [] -> "no output"
-      found -> case reverse found of
-        (lastLine : _) -> lastLine
-        [] -> "no output"
+    missing = mfilter (matches missingThing) (find (\line -> T.stripStart line == line) fromLast)
+    fromLast = reverse [line | line <- linesOf logText, not (noise line), not (matches summaryLine (T.stripStart line))]
+
+-- | A word of an error.
+errorWord :: Regex
+errorWord = regexI "\\b(?:error|failed|exception|fatal)\\b"
+
+-- | The start of a line that names what a command did not find.
+missingThing :: Regex
+missingThing = regexI "^\\s*missing\\b"
+
+-- | The start of a line in which a runner sums up its tests or its tasks.
+summaryLine :: Regex
+summaryLine = regexI "^(?:test result:|tests:|tests run:|[0-9]+ (?:passed|failed|passing|failing)|=+\\s|> Task )"
 
 -- | The first line where a compiler rejects the project's own source:
--- Rust, TypeScript, Java, Kotlin, Scala, Go, Daml and Python.
+-- Rust, TypeScript, Java, Kotlin, Scala, Go, Daml and Python. It names the
+-- crate, or the package of a workspace, that the line is about, when the log
+-- does. A Daml error is a block of fields, so its words are those after
+-- @Message:@, up to the next block or to damlc's own line.
 compileError :: Text -> Maybe Text
-compileError logText = firstError (jvmErrors <> patterns) (filter (not . noise) (linesOf logText))
+compileError logText = case fromError (damlError : jvmErrors <> patterns) (filter (not . noise) (linesOf logText)) of
+  line : rest
+    | matches damlError line -> Just (messageOf rest)
+    | otherwise -> Just (inPackage line rest)
+  [] -> Nothing
   where
+    messageOf = T.strip . snd . T.breakOnEnd "Message:" . T.unwords . map T.strip . takeWhile (not . afterMessage)
+    afterMessage line = any (`T.isPrefixOf` line) ["File: ", "damlc: "]
+    -- the first package named after the line; a line that pnpm printed with
+    -- its package's prefix, or cargo's own, names the package itself
+    inPackage line rest
+      | not (any (`matches` line) [runnerPrefix, failedPackage])
+      , Just [name] <- captures failedPackage (T.unlines rest) =
+          "in " <> name <> ", " <> T.strip line
+      | otherwise = line
     patterns =
       [ regex "\\berror\\[E\\d+\\]"
       , regex "\\berror: could not compile\\b"
       , regex "\\berror TS\\d+\\b"
       , regex "^\\S+\\.go:\\d+:\\d+: "
-      , regex "^\\s*Severity:\\s+DsError\\b"
       , regex "^\\s*(?:SyntaxError|IndentationError): "
       ]
 
@@ -129,6 +149,31 @@ jvmErrors =
   , regex "\\.(?:java|kt|scala):\\d+:(?: error:|\\d+:? )(?!.* \\[\\w+\\]$)"
   ]
 
+-- | The package that did not compile: the crate, which cargo names after the
+-- compiler's errors, or the package of a workspace whose script failed, which
+-- @pnpm -r@ and npm's @--workspaces@ name after the script's own output. A
+-- script runs in its package's folder, and a compiler names files from there.
+failedPackage :: Regex
+failedPackage = regex "(?:ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL\\s+|npm error workspace\\s+|error: could not compile `)([^\\s`]+)"
+
+-- | The field of a Daml error's block that comes before its message.
+damlError :: Regex
+damlError = regex "^\\s*Severity:\\s+DsError\\b"
+
+-- | A line that says a Daml SDK that the project pins is not installed, by
+-- dpm's code for that or in words. That SDK can be older than the image's
+-- as well as newer.
+sdkMissing :: Text -> Maybe Text
+sdkMissing = firstError [regex "SDK_NOT_INSTALLED", regexI "sdk version \\S+ is not installed"] . linesOf
+
+-- | The DAR a Daml package is built against that is not there. A project
+-- often fetches such files with a step of its own, which the review does
+-- not run, so the delivery is not at fault for the failed build.
+missingDar :: Text -> Maybe Text
+missingDar logText = case T.breakOn ".dar: openBinaryFile: does not exist" logText of
+  (before, rest) | not (T.null rest) -> Just (T.takeWhileEnd (not . isSpace) before <> ".dar")
+  _ -> Nothing
+
 -- | A line that says the project needs a newer compiler, runtime or build
 -- tool than the test environment's image has. The errors that follow are
 -- then the image's shortfall, not the delivery's.
@@ -140,7 +185,6 @@ toolchainTooOld logText = firstError (javaTooOld <> patterns) (linesOf logText)
       , regex "invalid (?:source|target) release|Unsupported class file major version|class file has wrong version \\d|release version \\d+ not supported"
       , regex "go\\.mod requires go >= |requires go1\\.\\d+"
       , regex "The engine \"node\" is incompatible|Unsupported engine"
-      , regex "(?i)sdk version \\S+ is not installed"
       ]
 
 -- | The lines in which a Java build asks for a newer Java or Maven than the
@@ -164,7 +208,11 @@ newerJava = "(?:" <> T.intercalate "|" [T.pack (show java) | java <- [maximum jd
 -- | The first of some lines that one of the patterns matches and that no
 -- build tool printed as a warning.
 firstError :: [Regex] -> [Text] -> Maybe Text
-firstError patterns = find (\line -> not (warning line) && any (`matches` line) patterns)
+firstError patterns = listToMaybe . fromError patterns
+
+-- | Some lines from their 'firstError' on.
+fromError :: [Regex] -> [Text] -> [Text]
+fromError patterns = dropWhile (\line -> warning line || not (any (`matches` line) patterns))
 
 -- | A line a build tool prints as a warning: Maven's, sbt's, Kotlin's,
 -- npm's or pnpm's. It can name a line of a file as an error does, or an
@@ -172,27 +220,29 @@ firstError patterns = find (\line -> not (warning line) && any (`matches` line) 
 warning :: Text -> Bool
 warning = matches (regexI "^\\s*(?:\\[?warn(?:ing)?[\\]: ]|npm warn |w: )")
 
--- | The exit code of a project's build step, when the planned command
--- printed it between the build and the tests (see
--- "Dfreview.Sandbox.Plan.Node"). The tests run whatever the build did, so
--- the command's own exit code does not show a failed build. The log is read
--- as the container wrote it: 'clean' would take the words' first bracket for
--- the end of a colour code that the build left unfinished.
-buildExit :: Text -> Maybe Int
-buildExit logText = case reverse [code | Just [code] <- map (captures buildDoneLine) (linesOf logText)] of
-  code : _ -> readMaybe (T.unpack code)
-  [] -> Nothing
+-- | What a project's build step printed, when it did not exit 0: the lines
+-- up to the one with its exit code, which the planned command prints between
+-- the build and the tests (see "Dfreview.Sandbox.Plan.Node"). The tests run
+-- whatever the build did, so the command's own exit code does not show a
+-- failed build, and a later line with a 0, which the tests can print, takes
+-- nothing back. The log is read as the container wrote it: 'clean' would
+-- take the words' first bracket for the end of a colour code that the build
+-- left unfinished.
+failedBuild :: Text -> Maybe Text
+failedBuild logText = case break failed (linesOf logText) of
+  (before, line : _) -> Just (T.unlines (before <> [line]))
+  (_, []) -> Nothing
+  where
+    failed line = case captures buildDoneLine line of
+      Just [name, code] -> name == ownBuild && code /= "0"
+      _ -> False
 
 -- | Whether a phase ended well: its command exited 0, so did the project's
 -- build step, when it had one, and no test failed. A project can have its
 -- test runner exit 0 all the same, as Maven's @testFailureIgnore@ does. It
--- is given the phase's log and what 'testCounts' reads in it.
-cleanExit :: Maybe Int -> Text -> Maybe TestCounts -> Bool
-cleanExit exit logText counts = exit == Just 0 && not (buildFailed logText) && maybe 0 testsFailed counts == 0
-
--- | Whether the log says that the project's build step did not exit 0.
-buildFailed :: Text -> Bool
-buildFailed logText = maybe False (/= 0) (buildExit logText)
+-- is given what 'failedBuild' and 'testCounts' read in the phase's log.
+cleanExit :: Maybe Int -> Maybe Text -> Maybe TestCounts -> Bool
+cleanExit exit buildLog counts = exit == Just 0 && isNothing buildLog && maybe 0 testsFailed counts == 0
 
 -- | The status of one run, from its two phases, and one sentence that
 -- says why. The module's header states the rule.
@@ -216,18 +266,23 @@ classify network fetch test = case test of
     | not endedWell, Just result <- diskFilled "the run" outcome <|> tmpFilled failedTests logText -> result
     | failedTests > 0 -> failed
     | endedWell -> passed
-    | Just result <- memoryOrCompiler "the run" compileError outcome -> result
-    | Just need <- logNeed network logText ->
+    | Just result <- memoryOrCompiler "the run" compileError unclean -> result
+    | Just need <- logNeed network uncleanLog ->
         (Unverified, "the run needs " <> notProvided need)
-    | phaseExit outcome == Just 0 ->
-        (Unverified, "the project's build step did not end cleanly, for a reason the log does not show: " <> failLine logText)
     | otherwise ->
-        (Unverified, "the run's command did not end cleanly, for a reason the log does not show: " <> failLine logText)
+        (Unverified, step <> " did not end cleanly, for a reason the log does not show: " <> failLine uncleanLog)
     where
+      buildLog = failedBuild (phaseLog outcome)
+      -- what did not end cleanly, with its own part of the log: the build
+      -- alone when the command exited 0, as the tests after it then passed
+      (step, unclean) = case buildLog of
+        Just printed | phaseExit outcome == Just 0 -> ("the project's build step", outcome{phaseLog = printed})
+        _ -> ("the run's command", outcome)
+      uncleanLog = shownLog unclean
       logText = shownLog outcome
       counts = testCounts (phaseLog outcome)
       failedTests = maybe 0 testsFailed counts
-      endedWell = cleanExit (phaseExit outcome) (phaseLog outcome) counts
+      endedWell = cleanExit (phaseExit outcome) buildLog counts
       reports = withNeeds network (failedReports (linesOf logText))
       failed = case testsNeed failedTests reports of
         Nothing ->
@@ -378,15 +433,20 @@ noSpaceInTmp line = "no space left on device" `T.isInfixOf` T.toLower line && ma
 tmpPath :: Regex
 tmpPath = regex "(?<![\\w.])/tmp/|\\$WORK/|/link: mapping output file failed"
 
--- | The result of a phase that failed for its memory, for a toolchain older
--- than the project needs, or for delivered code that does not compile, by
+-- | The result of a phase that failed for its memory, for a Daml SDK or a
+-- newer toolchain that the image does not have, for a DAR that the
+-- repository does not hold, or for delivered code that does not compile, by
 -- the line of the compiler's error that the given function finds in the log.
 memoryOrCompiler :: Text -> (Text -> Maybe Text) -> PhaseOutcome -> Maybe (Status, Text)
 memoryOrCompiler phase compilerError outcome
   | phaseOomKilled outcome =
       Just (Unverified, phase <> " was stopped when it used all the memory one container has")
+  | Just line <- sdkMissing logText =
+      Just (Unverified, "the test environment does not have a Daml SDK that the project pins: " <> quoted line)
   | Just line <- toolchainTooOld logText =
       Just (Unverified, "the project needs a newer toolchain than the test environment has: " <> quoted line)
+  | Just dar <- missingDar logText =
+      Just (Unverified, "the build needs " <> quoted dar <> ", which is not in the delivered repository")
   | Just line <- compilerError logText =
       Just (Fail, "the delivered code did not compile: " <> quoted line)
   | otherwise = Nothing
@@ -394,15 +454,11 @@ memoryOrCompiler phase compilerError outcome
     logText = shownLog outcome
 
 -- | What stopped the project's build step, when it failed, as its own part
--- of the log shows: the lines up to its exit code, without what the tests
--- after it printed.
+-- of the log shows.
 buildStopped :: PhaseOutcome -> Maybe (Status, Text)
 buildStopped outcome = do
-  guard (buildFailed logText)
+  buildLog <- failedBuild (phaseLog outcome)
   memoryOrCompiler "the run" compileError outcome{phaseLog = buildLog}
-  where
-    logText = phaseLog outcome
-    buildLog = T.unlines (dropWhileEnd (not . matches buildDoneLine) (linesOf logText))
 
 -- | A phase's log without the codes that colour it, as its tests are
 -- counted: a code hides a compiler's error or a tool's warning, and the cut

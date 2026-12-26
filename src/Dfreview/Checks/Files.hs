@@ -5,8 +5,7 @@
 -- path is never missing.
 module Dfreview.Checks.Files (fileChecks, pathChecks, looseChecks, heldByNone, servedAt, servedAnswer, askedNote, servedChecks, licenseChecks) where
 
-import Control.Monad (forM, when)
-import Data.Aeson (FromJSON (..), withObject, (.:))
+import Control.Monad (forM)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (isLeft)
 import Data.List (find, partition)
@@ -22,7 +21,7 @@ import Dfreview.Checks.Paths (candidatePaths, libraryName, licenseFile, looseNam
 import Dfreview.Checks.Url (dropScheme)
 import Dfreview.Config.Rules (Rules, check)
 import Dfreview.Evidence.Signals.Kinds (deploymentLinks)
-import Dfreview.GitHub (GitHub, ghGet, logUnread)
+import Dfreview.GitHub (GitHub, TreeAnswer (..), getTree, logUnread)
 import Dfreview.Http (Response (..), escapedPart, httpGet)
 import Dfreview.Markdown (codeSpans, ownText)
 import Dfreview.Page (answeredPage)
@@ -81,21 +80,11 @@ fileChecks input = do
 -- the list could not be read whole, and then the log says why.
 filesAt :: GitHub -> Text -> Text -> IO (Maybe [FilePath])
 filesAt gh repo sha = do
-  answer <- ghGet gh ("repos/" <> repo <> "/git/trees/" <> sha <> "?recursive=1")
+  answer <- getTree gh repo sha
   case answer of
     Right (TreeAnswer files) -> pure (Just files)
     Left err ->
       Nothing <$ logUnread ("the list of all files of " <> repo <> " at " <> T.take 12 sha) "no path is reported missing" err
-
--- | GitHub's list of the files of a commit; one that it cut short is an
--- error.
-newtype TreeAnswer = TreeAnswer [FilePath]
-
-instance FromJSON TreeAnswer where
-  parseJSON = withObject "tree" $ \o -> do
-    truncated <- o .: "truncated"
-    when truncated (fail "GitHub cut the list short")
-    TreeAnswer <$> (o .: "tree" >>= mapM (.: "path"))
 
 -- | The files of the default branch's head at the report, and none where
 -- that head is the delivered commit, as it is for a guessed one. 'Nothing'

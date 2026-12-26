@@ -12,7 +12,9 @@
 --   ("Dfreview.Sandbox.Plan.Packages"), which says what to download and
 --   how to build and test;
 -- * for a run the model asked for, the command of its template
---   ("Dfreview.Sandbox.Templates") in place of the project's own test.
+--   ("Dfreview.Sandbox.Templates"), or a script of @package.json@ as
+--   "Dfreview.Sandbox.Plan.Node" runs it, in place of the project's own
+--   test.
 --
 -- Nothing in a command is taken from text that a grantee or the model
 -- wrote, except through checks that allow only safe characters
@@ -21,6 +23,8 @@ module Dfreview.Sandbox.Plan
   ( planAll
   , rerunPlaces
   , planRepo
+  , unbuilt
+  , cloneable
   , planQueued
   , cloneCommand
   , heldFiles
@@ -36,26 +40,29 @@ import Data.Text qualified as T
 import Dfreview.Config.Limits (TestLimits (..))
 import Dfreview.Sandbox.Localnet (Versions, versionToRun)
 import Dfreview.Sandbox.Plan.Common (LangPlan (..), chain, emptyPlan, exports)
-import Dfreview.Sandbox.Plan.Daml (damlPlan)
+import Dfreview.Sandbox.Plan.Daml (damlPlan, foldersPlan)
 import Dfreview.Sandbox.Plan.Go (goPlan)
 import Dfreview.Sandbox.Plan.Jvm (gradlePlan, mavenPlan, sbtPlan)
-import Dfreview.Sandbox.Plan.Node (nodePlan)
+import Dfreview.Sandbox.Plan.Node (nodePlan, scriptRun)
 import Dfreview.Sandbox.Plan.Packages (packagePlans)
 import Dfreview.Sandbox.Plan.Python (pythonPlan)
 import Dfreview.Sandbox.Plan.Rust (rustPlan)
-import Dfreview.Sandbox.Project (ProjectFiles, filesOf, hasFile)
+import Dfreview.Sandbox.Project (ProjectFiles (..), damlFiles, filesIn, filesOf, hasFile, projectFolders)
 import Dfreview.Sandbox.Shell (shellQuote, validRef, validRepo, validSha)
 import Dfreview.Sandbox.Templates (definesTarget, localnetExports, templateCommand)
+import Dfreview.Text (plural)
 import Dfreview.Types.Claim (PackageVersion)
 import Dfreview.Types.Milestone (Target (..))
 import Dfreview.Types.Sandbox (Plan (planPackages, planTargets), PlannedRun (..), QueuedRun (..), Rerun (..), RunTemplate (..), ownIdOf, queuedIdOf, subjectOf)
 import Dfreview.Types.Sandbox qualified as Sandbox
+import System.FilePath (splitDirectories, (</>))
 
 -- | Configuration files that a repository may contain and that tell a
 -- package manager where to download from, or make it run code of the
 -- repository. Phase 1 moves them aside, so that downloads go only where
 -- the plan sends them and no code of the repository runs while the network
--- is reachable. Phase 2 puts them back.
+-- is reachable. Phase 2 puts them back. Of an @.npmrc@ the install gets its
+-- layout settings ("Dfreview.Sandbox.Plan.Node").
 heldFiles :: [Text]
 heldFiles =
   [ ".cargo/config"
@@ -73,7 +80,7 @@ heldFiles =
 -- @\/w\/src@, print the commit that was checked out, and move the
 -- 'heldFiles' aside. It leaves the shell in @\/w\/src@.
 cloneCommand :: Text -> Text -> Text
-cloneCommand repo ref = chain (["exec 2>&1"] <> fetchRef <> [holdConfig])
+cloneCommand repo ref = chain (["exec 2>&1"] <> fetchRef <> [holdIn ""])
   where
     url = shellQuote ("https://github.com/" <> repo <> ".git")
     fetchRef
@@ -91,10 +98,14 @@ cloneCommand repo ref = chain (["exec 2>&1"] <> fetchRef <> [holdConfig])
           , "echo \"SHA=$(git rev-parse HEAD)\""
           , "git checkout -q HEAD"
           ]
-    holdConfig =
-      "for f in "
-        <> T.unwords heldFiles
-        <> "; do if [ -e \"$f\" ]; then mkdir -p \"/w/held/$(dirname \"$f\")\" && mv \"$f\" \"/w/held/$f\"; fi; done"
+
+-- | Move the 'heldFiles' of a folder aside to the same path under
+-- @\/w\/held@. The root is the folder with an empty path.
+holdIn :: FilePath -> Text
+holdIn folder =
+  "for f in "
+    <> T.unwords [shellQuote (T.pack (folder </> T.unpack file)) | file <- heldFiles]
+    <> "; do if [ -e \"$f\" ]; then mkdir -p \"/w/held/$(dirname \"$f\")\" && mv \"$f\" \"/w/held/$f\"; fi; done"
 
 -- | The start of phase 1 of a run that clones nothing: an empty
 -- @\/w\/src@. It leaves the shell there, as 'cloneCommand' does.
@@ -113,13 +124,13 @@ testCommand :: LangPlan -> [Text] -> Text
 testCommand plan own =
   chain (["cd /w/src", "if [ -d /w/held ]; then cp -a /w/held/. /w/src/; fi"] <> exports (langEnv plan) <> langSetup plan <> own)
 
--- | Every build of a repository that the review runs by itself, each with
+-- | Every build of a repository's root that the review runs, each with
 -- a label that tells its run apart: the first of Node, Rust, Python and Go
--- that the repository has, then Daml, then one JVM build.
+-- that the root has, then Daml, then one JVM build.
 ownPlans :: [Text] -> Target -> ProjectFiles -> [(Text, LangPlan)]
 ownPlans imageSdks target files =
   take 1 (concat [node, has ["Cargo.toml"] (rustPlan files), python, has ["go.mod"] (goPlan files)])
-    <> [(" (Daml)", damlPlan imageSdks files) | hasAny ["daml.yaml", "multi-package.yaml"]]
+    <> [(" (Daml)", damlPlan imageSdks files) | hasAny damlFiles]
     <> take 1 (concat [gradle, maven, sbt])
   where
     hasAny = any (`hasFile` files)
@@ -130,20 +141,65 @@ ownPlans imageSdks target files =
     maven = [(" (Maven)", mavenPlan files) | hasAny ["pom.xml"]]
     sbt = [(" (sbt)", sbtPlan) | hasAny ["build.sbt"]]
 
--- | The runs the review makes of one delivered repository by itself. A
--- repository or commit whose name is not safe to put on a command line
--- gets none.
+-- | The runs the review makes of one delivered repository by itself: those
+-- of its root, one of the Daml packages in its folders when its root holds
+-- no Daml project, and one in each folder that
+-- 'Dfreview.Sandbox.Project.projectFolders' takes, which moves that
+-- folder's held files aside as well. A repository or commit whose name is
+-- not safe to put on a command line gets none.
 planRepo :: [Text] -> Target -> ProjectFiles -> [PlannedRun]
 planRepo imageSdks target files
   | not (cloneable target) = []
   | otherwise =
       [ run{plannedId = ownIdOf "repo" (plannedRepo run)}
-      | (label, plan) <- ownPlans imageSdks target files
+      | (label, plan) <- ownPlans imageSdks target files <> daml <> folders
       , let run = plannedRun target (subjectOf target <> label) plan (langCommand plan) (langTest plan)
       ]
+  where
+    -- the name of a folder that is taken holds no blank, so none has this label
+    daml = [(" (Daml packages)", plan) | plan <- maybeToList (foldersPlan imageSdks files)]
+    folders =
+      [ (" (" <> T.pack folder <> ")", inFolder folder plan)
+      | folder <- maybe [] projectFolders (projectPaths files)
+      , (_, plan) <- take 1 (ownPlans imageSdks target (filesIn folder files))
+      ]
+    -- Cargo and Yarn also read the settings of every folder above the one
+    -- they run in, so the held files of each folder down to the project's
+    -- go aside too.
+    inFolder folder plan =
+      plan
+        { langFetch = map holdIn (scanl1 (</>) (splitDirectories folder)) <> [enter] <> langFetch plan
+        , langSetup = enter : langSetup plan
+        }
+      where
+        enter = "cd " <> shellQuote (T.pack folder)
 
+-- | Why the review runs nothing of a delivered repository by itself, when it
+-- runs nothing, given every run of the review's plan. A run the model asked
+-- for that the plan refused has no command for either phase, and runs
+-- nothing of it. The reason calls it the repository: the line of its record
+-- names it and its commit.
+unbuilt :: TestLimits -> [Text] -> [PlannedRun] -> Target -> ProjectFiles -> Maybe Text
+unbuilt limits imageSdks planned target files
+  | not (cloneable target) = Just notCloned
+  | any ofTarget planned = Nothing
+  | not (null (planRepo imageSdks target files)) =
+      Just ("the review's limit of " <> plural (testPlannedRuns limits) "run" <> " was reached before any run of the repository")
+  | isNothing (projectPaths files) = Just ("GitHub did not list the folders of the repository, and its root holds no " <> kinds)
+  | otherwise = Just ("neither the root nor the folders of the repository hold a " <> kinds)
+  where
+    -- a planned run is named by its repository and commit, a refused one by its repository alone
+    ofTarget run = plannedSha run == targetSha target && subjectOf target `T.isPrefixOf` plannedRepo run
+    kinds = "project that the review builds by itself, of Node, Rust, Python, Go, Daml, Maven, Gradle or sbt"
+
+-- | Whether the repository and the commit have names that are safe to put on
+-- a command line, so that the test environment clones them.
 cloneable :: Target -> Bool
 cloneable target = validRepo (targetRepo target) && validRef (targetSha target)
+
+-- | Why the review runs nothing of a repository that is not 'cloneable'.
+notCloned :: Text
+notCloned = "the repository or its commit is not one the test environment clones"
 
 -- | One run: the two commands for a language plan and the commands to run
 -- as the test. A plan that says why it is not run gives a run that is
@@ -188,15 +244,15 @@ planFor imageSdks target files template args = case template of
   RepoScript -> Right repositoryPlan
   where
     rust = needs ["Cargo.toml"] (rustPlan files)
-    daml = needs ["daml.yaml", "multi-package.yaml"] (damlPlan imageSdks files)
+    daml = needs damlFiles (damlPlan imageSdks files)
     missing path = Left ("the repository has no readable " <> path <> " at the delivered commit")
     needs paths plan
       | not (any (`hasFile` files) paths) = missing (T.intercalate " or " (map T.pack paths))
       | Just why <- langSkip plan = Left why
       | otherwise = Right plan
     -- A Makefile or a script may use any of the repository's toolchains.
-    -- It gets the setup of the repository's own first run, or none when
-    -- the review plans no run of the repository by itself.
+    -- It gets the setup of the first run of the repository's root, or none
+    -- when the review runs no build of its root.
     repositoryPlan = case [plan | (_, plan) <- ownPlans imageSdks target files, isNothing (langSkip plan)] of
       plan : _ -> plan
       [] -> emptyPlan
@@ -207,8 +263,9 @@ queuedIds = map queuedIdOf [1 .. 99]
 
 -- | The run of one template that the model asked for. Its phase 1 is the
 -- same as that of the repository's own run in that language. Its phase 2
--- runs the template's command in place of the project's own test. 'Left'
--- says why the run is refused.
+-- runs the template's command, or for a script of @package.json@ what
+-- 'scriptRun' gives, in place of the project's own test. 'Left' says why
+-- the run is refused.
 --
 -- A run on LocalNet uses the Splice version the delivery asks for, or the
 -- one MainNet runs when the delivery names none, and only one the bot pins.
@@ -218,18 +275,25 @@ queuedIds = map queuedIdOf [1 .. 99]
 planQueued :: Versions -> [Text] -> Target -> ProjectFiles -> QueuedRun -> Either Text PlannedRun
 planQueued versions imageSdks target files queued
   | queuedId queued `notElem` queuedIds = Left "the run's id is not one of a1 to a99"
-  | not (cloneable target) = Left ("the repository or its commit is not one the test environment clones: " <> targetRepo target)
+  | not (cloneable target) = Left (notCloned <> ": " <> targetRepo target)
   | not (queuedLocalnet queued) && not (null (queuedEnv queued)) = Left "only a run on LocalNet sets variables"
   | otherwise = do
-      command <- templateCommand (queuedTemplate queued) (queuedArgs queued)
-      plan <- planFor imageSdks target files (queuedTemplate queued) (queuedArgs queued)
+      command <- templateCommand template args
+      plan <- planFor imageSdks target files template args
       variables <- localnetExports (queuedEnv queued)
+      (shown, own) <- case (template, args) of
+        (NodeScript, [script]) ->
+          maybe (Left ("the repository's package.json has no script " <> script)) Right (scriptRun files script)
+        _ -> Right (command, command)
       localnet <- if queuedLocalnet queued then Just <$> versionToRun files versions else Right Nothing
       pure
-        (plannedRun target (subjectOf target) plan command (variables <> [command]))
+        (plannedRun target (subjectOf target) plan shown (variables <> [own]))
           { plannedId = queuedId queued
           , plannedLocalnet = localnet
           }
+  where
+    template = queuedTemplate queued
+    args = queuedArgs queued
 
 -- | The runs that install the package versions the delivery report claims
 -- ('packagePlans'). Such a run names the registry and the versions in place
