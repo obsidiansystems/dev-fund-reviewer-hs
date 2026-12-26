@@ -4,13 +4,16 @@ module Dfreview.Checks.VersionsSpec (spec) where
 
 import Data.Map.Strict qualified as Map
 import Data.Time (UTCTime (..), fromGregorian)
-import Dfreview.Checks.Versions (claimVerdict, claimedPackages, linkedReleases, listedPackages, neverPublished, promisedPackages, promisedVerdict, unclaimedPromises)
+import Dfreview.Checks.Input (CheckInput (..))
+import Dfreview.Checks.TestInput (checking, outcome)
+import Dfreview.Checks.Versions (claimVerdict, claimedPackages, linkedReleases, listedPackages, neverPublished, promisedPackages, promisedVerdict, unclaimedPromises, versionChecks)
 import Dfreview.Config.Rules (Rule (..))
 import Dfreview.Registry (Published (..))
+import Dfreview.StandIn (recorded)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..))
 import Dfreview.Types.Claim (Ecosystem (..), PackageVersion (..))
 import Dfreview.Types.Milestone (Criterion (..), CriterionKind (..))
-import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
 spec = do
@@ -100,6 +103,13 @@ spec = do
         `shouldBe` ("npm @acme/sdk@1.0.0", Just "https://www.npmjs.com/package/@acme/sdk/v/1.0.0", Just "@acme/sdk")
       about (claimVerdict Map.empty (PackageVersion Pypi "acme-tool" "0.4.1") Pass "It is there.")
         `shouldBe` ("PyPI package acme-tool@0.4.1", Just "https://pypi.org/project/acme-tool/0.4.1/", Just "acme-tool")
+  describe "versionChecks" $
+    it "takes a claimed version published after the cutoff for one never published, and without a cutoff says that it came after the report" $ do
+      let answer = recorded "{\"time\": {\"1.0.0\": \"2026-01-04T00:00:00.000Z\", \"1.1.0\": \"2026-01-06T00:00:00.000Z\"}}"
+          upTo cutoff = map outcome . fst <$> checking (\input -> versionChecks input{inputAsOf = cutoff}) ["On npm as `@acme/sdk@1.0.0` and `@acme/sdk@1.1.0`."] [] (const (200, answer))
+          inTime = (Pass, "@acme/sdk 1.0.0 was published 2026-01-04, by the day of the delivery report.")
+      upTo (Just (onDay 2026 1 5)) `shouldReturn` [inTime, (Fail, "The delivery report names npm @acme/sdk@1.1.0, which was never published.")]
+      upTo Nothing `shouldReturn` [inTime, (Fail, "npm @acme/sdk@1.1.0 was published 2026-01-06, after the delivery report.")]
   where
     npm = PackageVersion Npm
     criterion ident text = Criterion{criterionId = ident, criterionKind = Acceptance, criterionText = text, criterionRaw = Nothing, criterionLine = 1}

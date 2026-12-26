@@ -116,6 +116,11 @@ spec = do
               ]
         checks <- linkChecks =<< inputOf folder (map fst expected)
         [(url, [checkStatus c | c <- checks, checkSubject c == url]) | (url, _) <- expected] `shouldBe` expected
+    it "finds no package on a linked npm page when its only version came after the cutoff, and finds it without a cutoff" $ do
+      let answer = recorded "{\"time\": {\"1.0.0\": \"2026-01-06T00:00:00.000Z\"}}"
+          upTo cutoff = map outcome . fst <$> checking (\input -> linkChecks input{inputAsOf = cutoff}) ["See https://www.npmjs.com/package/@acme/sdk."] [] (const (200, answer))
+      upTo (Just (UTCTime (fromGregorian 2026 1 5) 0)) `shouldReturn` [(Fail, "The delivery report cites a package page on npm, which has no such package.")]
+      upTo Nothing `shouldReturn` [(Pass, "the package is on npm")]
     it "says of a cited issue that it is open, and judges one that GitHub gives as a pull request as that" $ do
       let issue = milestoneIssue (UTCTime (fromGregorian 2026 1 4) 0) 60 "The widget fails."
           cited answer = do
