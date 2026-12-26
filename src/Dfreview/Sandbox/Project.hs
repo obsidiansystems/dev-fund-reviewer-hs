@@ -12,6 +12,7 @@ module Dfreview.Sandbox.Project
   , damlFiles
   , packageCap
   , insideRepository
+  , holds
   , folderFiles
   , projectFolders
   ) where
@@ -181,9 +182,9 @@ insideRepository path =
     && not (T.isPrefixOf "/" path)
     && not (T.isInfixOf ".." path)
 
--- | Whether a folder is the other one, or inside it.
+-- | Whether the second path is the first one, or inside it.
 holds :: FilePath -> FilePath -> Bool
-holds outer folder = splitDirectories outer `isPrefixOf` splitDirectories folder
+holds outer path = splitDirectories outer `isPrefixOf` splitDirectories path
 
 -- | Whether a folder holds a file of that name, given every path of a
 -- repository.

@@ -183,6 +183,14 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       map plannedSkip (listed [] packages)
         `shouldBe` [Just "a Daml package takes k/.daml/dist/k-1.0.0.dar, which comes from a package that the review does not build"]
 
+    it "does not run a Daml package whose source the repository does not hold, in the root or in a folder, when GitHub listed its paths" $ do
+      let absent = [Just "a Daml package's source is daml, which the repository does not hold at the delivered commit"]
+          root source = [("daml.yaml", "source: " <> source <> "\n")]
+      map plannedSkip (listed ["src/cli.ts", "daml.config.js"] (root "daml")) `shouldBe` absent
+      map plannedSkip (listed [] [("pool/daml.yaml", "source: ../daml\n")]) `shouldBe` absent
+      map (map plannedSkip . listed ["daml/Main.daml"] . root) ["daml", "./daml/Main.daml", "."] `shouldBe` [[Nothing], [Nothing], [Nothing]]
+      map plannedSkip (planned (root "daml")) `shouldBe` [Nothing]
+
     it "does not run a project that pins Daml SDK 2, and says why" $ do
       [run] <- pure (planned [("daml.yaml", "sdk-version: 2.10.0\n")])
       plannedSkip run `shouldBe` Just "the project pins Daml SDK 2.10.0, and the test environment runs SDK 3 only"
