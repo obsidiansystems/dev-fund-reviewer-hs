@@ -1,5 +1,5 @@
 -- | The seed of the draw, from the drand beacon (eval/METHOD.md section
--- 6). The round is computed from the time of the freeze pull request's
+-- 4). The round is computed from the time of the freeze pull request's
 -- merge; the round is read from two relays that must both serve it and
 -- agree; and the randomness must be sha256 of the signature. The
 -- signature itself is not verified (docs/design.md section 2): two

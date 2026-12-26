@@ -99,7 +99,7 @@ spec = describe "Dfreview.Eval.Draw" $ do
     it "refuses a seed that is not 64 lower-case hex digits" $ do
       f <- frame
       l <- ledger
-      draw "not a seed" f l `shouldBe` Left "no seed: the draw needs the published beacon value (eval/METHOD.md section 6)"
+      draw "not a seed" f l `shouldBe` Left "no seed: the draw needs the published beacon value (eval/METHOD.md section 4)"
 
     it "is deterministic in the seed and disjoint from the ledger" $ do
       f <- frame
