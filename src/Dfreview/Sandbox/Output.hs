@@ -1,6 +1,6 @@
--- | What one run's output means: the counts of its test runner, the one
--- line of a failed log worth quoting, and the status the run's two phases
--- give.
+-- | What one run's output means: the counts of its test runner, the failed
+-- test or the one line of a failed log worth quoting, and the status the
+-- run's two phases give.
 --
 -- The rule for the status is this. A run fails when the log shows that the
 -- delivered code itself is at fault: its tests failed, or it did not
@@ -26,9 +26,11 @@ import Data.Char (isSpace)
 import Data.List (dropWhileEnd, find)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Regex (Regex, captures, matches, regex, regexI)
+import Dfreview.Regex (Regex, captures, matches, regex, regexI, replaceAll)
 import Dfreview.Sandbox.Output.Counts (buildDoneLine, clean, testCounts)
-import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, testsNeed)
+import Dfreview.Sandbox.Output.Needs (Need (..), localnetNeeds, logNeed, ownFailure, testsNeed, withNeeds)
+import Dfreview.Sandbox.Output.Reports (failedReports)
+import Dfreview.Sandbox.Plan.Jvm (jdks)
 import Dfreview.Text (linesOf)
 import Dfreview.Types.Check (Status (..), TestCounts (..))
 import Dfreview.Types.Sandbox (Network)
@@ -49,14 +51,23 @@ data PhaseOutcome = PhaseOutcome
   }
   deriving stock (Eq, Show)
 
--- | The lines a run's harness printed, and docker's hint to its help, which
--- never count as a failure.
+-- | The lines a run's harness printed, docker's hint to its help and those
+-- of 'mavenPointer', which never count as a failure.
 noise :: Text -> Bool
 noise line =
   T.isPrefixOf "[dfreview]" line
     || T.isPrefixOf "SHA=" line
     || T.isInfixOf "'docker run --help'" line
+    || matches mavenPointer line
     || T.all isSpace line
+
+-- | A line that Maven prints after its errors to say where to read more or
+-- how to resume the build, or an empty one between them.
+mavenPointer :: Regex
+mavenPointer =
+  regex
+    "^\\[ERROR\\]\\s*(?:$|(?:-> )?\\[Help \\d+\\]|mvn .* -rf \
+    \|(?:See|To see|Please refer to|Re-run Maven|For more information|After correcting the problems,) )"
 
 -- | A failed log's 'errorLine', as a run's reason quotes it.
 failLine :: Text -> Text
@@ -113,11 +124,11 @@ jvmErrors =
   , regex "\\.(?:java|kt|scala):\\d+:(?: error:|\\d+:? )(?!.* \\[\\w+\\]$)"
   ]
 
--- | A line that says the project needs a newer compiler or runtime than
--- the test environment's image has. The errors that follow are then the
--- image's shortfall, not the delivery's.
+-- | A line that says the project needs a newer compiler, runtime or build
+-- tool than the test environment's image has. The errors that follow are
+-- then the image's shortfall, not the delivery's.
 toolchainTooOld :: Text -> Maybe Text
-toolchainTooOld logText = firstError patterns (linesOf logText)
+toolchainTooOld logText = firstError (javaTooOld <> patterns) (linesOf logText)
   where
     patterns =
       [ regex "requires rustc \\d|rustc [\\d.]+ is not supported"
@@ -126,6 +137,24 @@ toolchainTooOld logText = firstError patterns (linesOf logText)
       , regex "The engine \"node\" is incompatible|Unsupported engine"
       , regex "(?i)sdk version \\S+ is not installed"
       ]
+
+-- | The lines in which a Java build asks for a newer Java or Maven than the
+-- image has. Maven's enforcer names the range that the project allows. The
+-- run may be on an older JDK than the image's newest, so a range of JDKs
+-- counts only when it starts with a 'newerJava'. The image has one Maven, so
+-- a range of Mavens counts when it has no upper end. A rule that only warns
+-- prints its line without @[ERROR]@. Gradle names the version that it did
+-- not find among the image's.
+javaTooOld :: [Regex]
+javaTooOld =
+  [ regex ("^\\[ERROR\\] Detected JDK .* not in the allowed range [\\[(]" <> newerJava)
+  , regex "^\\[ERROR\\] Detected Maven Version: .* not in the allowed range [\\[(][\\w.-]+,\\)"
+  , regex ("\\{languageVersion=" <> newerJava)
+  ]
+
+-- | The number of a Java newer than each of the image's 'jdks'.
+newerJava :: Text
+newerJava = "(?:" <> T.intercalate "|" [T.pack (show java) | java <- [maximum jdks + 1 .. 99]] <> ")"
 
 -- | The first of some lines that one of the patterns matches and that no
 -- build tool printed as a warning.
@@ -190,15 +219,17 @@ classify network fetch test = case test of
       logText = shownLog outcome
       counts = testCounts logText
       failedTests = maybe 0 testsFailed counts
-      failed = case testsNeed network failedTests logText of
+      reports = withNeeds network (failedReports (linesOf logText))
+      failed = case testsNeed failedTests reports of
         Nothing ->
-          (Fail, "the project's own tests failed: " <> failLine logText <> memoryKill)
+          (Fail, "the project's own tests failed: " <> failure <> memoryKill)
         Just need
           -- what stopped the build comes before what the tests that ran
           -- after it lacked
           | Just result <- buildStopped outcome -> result
           | otherwise ->
               (Unverified, testsNeedWords <> notProvided need <> memoryKill)
+      failure = maybe (failLine logText) quoted (ownFailure reports)
       memoryKill = if phaseOomKilled outcome then "; docker killed a process of the run for its memory" else ""
       passed = case counts of
         Just c ->
@@ -318,6 +349,12 @@ notProvided :: Need -> Text
 notProvided need = needWhat need <> ", which the test environment does not provide: " <> quoted (needLine need)
 
 -- | A line of a log as a run's reason quotes it: without the blanks around
--- it, and at most its first 200 characters.
+-- it and the path in 'refusedJdk', and at most its first 200 characters.
 quoted :: Text -> Text
-quoted = T.take 200 . T.strip
+quoted = T.take 200 . replaceAll refusedJdk "$1" . T.strip
+
+-- | How the line starts in which Maven's enforcer refuses a JDK: its words,
+-- and the JDK's path in the image's store, which is so long that the cut
+-- could take the versions after it.
+refusedJdk :: Regex
+refusedJdk = regex "^(\\[ERROR\\] Detected JDK) \\S+(?= is version )"

@@ -277,7 +277,7 @@ spec = around inFolder $ describe "Dfreview.Sandbox.Session" $ do
         $ \(rule, said) -> do
           (records, _) <- session dir [container "-test" (answer 101 cargoFailed), rule] runs
           map recordStatus records `shouldBe` [Fail, Unverified]
-          map recordDetail (drop 1 records) `shouldBe` ["LocalNet 0.9.3 " <> said <> ", so the run's result does not count: the project's own tests failed: assertion failed: amount > 0"]
+          map recordDetail (drop 1 records) `shouldBe` ["LocalNet 0.9.3 " <> said <> ", so the run's result does not count: the project's own tests failed: parses_amounts: assertion failed: amount > 0"]
 
     it "leaves a rerun unverified that failed when LocalNet was down after it, and says both" $ \dir -> do
       (records, _) <- session dir [container "-repo-1-test" (answer 101 cargoNeededNode), container "-repo-1-localnet-test" (answer 101 cargoFailed), on ["docker", "ps", "-aq"] (answer 0 "")] [own "repo-1"]

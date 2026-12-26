@@ -11,7 +11,7 @@ import Data.Maybe (listToMaybe, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Markdown qualified as Md
-import Dfreview.Regex (Regex, captures, located, matches, regex, regexI)
+import Dfreview.Regex (Regex, capture, located, matches, regex, regexI)
 import Dfreview.Spec.Reference (Several (..), listAfter, milestoneWord, numKey, numberPattern, titleFrom)
 
 -- | The milestone a title names.
@@ -42,7 +42,7 @@ milestoneOf title = case afterPr of
       | otherwise -> maybe none milestoneFromHead (findMilestone True seen)
   where
     seen = Md.plain title
-    afterPr = listToMaybe =<< captures (regex "#\\d+(.*)\\z") seen
+    afterPr = capture afterNumber seen
     hasWordInSeen = matches hasWord seen
     none = emptyRef{refUnread = hasWordInSeen}
 
@@ -95,6 +95,10 @@ milestoneFromHead (number, rest, list) = case list of
   Nothing ->
     let name = if matches titleStart rest then titleFrom rest else ""
      in emptyRef{refNumber = Just number, refTitle = if T.null name then Nothing else Just name}
+
+-- | What follows the number of the proposal's pull request in a title.
+afterNumber :: Regex
+afterNumber = regex "#\\d+(.*)\\z"
 
 milestoneWithNumber :: Regex
 milestoneWithNumber = regexI ("\\b(" <> milestoneWord <> ")\\s*#?\\s*(" <> numberPattern <> ")\\+?(?=\\W|\\z)")

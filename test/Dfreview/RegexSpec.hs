@@ -24,6 +24,10 @@ spec = describe "Dfreview.Regex" $ do
     matches (regexI "\\bmilestone\\b") "Milestone 2" `shouldBe` True
     matches (regex "\\bmilestone\\b") "Milestone 2" `shouldBe` False
 
+  it "gives the group of the first match, and none for a text without a match" $ do
+    capture (regex "#(\\d+)") "see a/b#1 and c/d#22" `shouldBe` Just "1"
+    capture (regex "#(\\d+)") "see a/b" `shouldBe` Nothing
+
   it "gives the groups of every match" $
     allCaptures (regex "(\\w+)/(\\w+)#(\\d+)") "see a/b#1 and c/d#22" `shouldBe` [["a", "b", "1"], ["c", "d", "22"]]
 

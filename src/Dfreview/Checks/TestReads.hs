@@ -8,13 +8,13 @@ module Dfreview.Checks.TestReads (Skip (..), envNames, projectNames, skippingTes
 
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.List (find, isSuffixOf)
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (fileUrl)
 import Dfreview.Checks.Paths (testPath)
 import Dfreview.Config.Rules (Rules, check)
-import Dfreview.Regex (Regex, captures, filledGroups, matches, regex, regexI)
+import Dfreview.Regex (Regex, capture, filledGroups, matches, regex, regexI)
 import Dfreview.Spec.Page (leadOf)
 import Dfreview.Text (cut, firstWithin, linesOf, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), findingDetail, foldedDetail)
@@ -172,12 +172,10 @@ units language = go Nothing
 -- only the tests are read, each by its title.
 headOf :: Language -> Bool -> Text -> Maybe (Text, Bool)
 headOf language marked body = case language of
-  Rust -> (,marked) <$> named rustFn
-  Go -> (\name -> (name, "Test" `T.isPrefixOf` name && name /= "TestMain")) <$> named goFunc
-  Python -> (\name -> (name, "test" `T.isPrefixOf` name)) <$> named pythonDef
-  Script -> (\title -> (cut 80 title, True)) <$> named scriptTest
-  where
-    named pattern = listToMaybe =<< captures pattern body
+  Rust -> (,marked) <$> capture rustFn body
+  Go -> (\name -> (name, "Test" `T.isPrefixOf` name && name /= "TestMain")) <$> capture goFunc body
+  Python -> (\name -> (name, "test" `T.isPrefixOf` name)) <$> capture pythonDef body
+  Script -> (\title -> (cut 80 title, True)) <$> capture scriptTest body
 
 -- | The code lines of a function, its head and marks first, then each
 -- statement of its body: a statement starts at a line no deeper than the

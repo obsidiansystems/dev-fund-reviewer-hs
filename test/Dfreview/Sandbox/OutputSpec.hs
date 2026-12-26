@@ -91,6 +91,24 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     failLine (T.unlines ["[dfreview] setup done", "npm ERR! Test failed. See above.", "exit 1"])
       `shouldSatisfy` T.isInfixOf "Test failed"
 
+  it "quotes the last error of a failed Maven log, not the lines after it that say where to read more or how to resume" $ do
+    let quotes failure pointers = failLine (T.unlines (failure : pointers)) `shouldBe` failure
+        surefire version = "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:" <> version <> ":test (default-test) on project b: There are test failures."
+        readMore =
+          [ "[ERROR] "
+          , "[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch."
+          , "[ERROR] Re-run Maven using the -X switch to enable full debug logging."
+          , "[ERROR] "
+          , "[ERROR] For more information about the errors and possible solutions, please read the following articles:"
+          , "[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException"
+          ]
+    quotes (checkstyleViolation <> " -> [Help 1]") readMore
+    quotes (surefire "3.5.2") (["[ERROR] ", "[ERROR] See /w/repo/b/target/surefire-reports for the individual test results.", "[ERROR] -> [Help 1]"] <> readMore)
+    quotes (surefire "2.22.2") $
+      ["[ERROR] ", "[ERROR] Please refer to /w/repo/b/target/surefire-reports for the individual test results.", "[ERROR] -> [Help 1]"]
+        <> readMore
+        <> ["[ERROR] ", "[ERROR] After correcting the problems, you can resume the build with the command", "[ERROR]   mvn <args> -rf :b"]
+
   it "does not blame the delivery for a fetch the proxy refused, and names the hosts it refused" $ do
     let refused = (phase 1 ""){phaseRefused = ["registry.example.com"]}
     classify Offline refused Nothing
@@ -118,6 +136,34 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: [error] Unsupported class file major version 69; the proxy refused repo.example.com")
     classify Offline tooOld{phaseLog = "[ERROR] /w/src/src/main/java/App.java:[3,16] cannot access com.acme.Ledger\n  bad class file: /w/home/.m2/repository/com/acme/ledger/1.0/ledger-1.0.jar(com/acme/Ledger.class)\n    class file has wrong version 65.0, should be 61.0"} Nothing
       `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: class file has wrong version 65.0, should be 61.0")
+
+  it "says that a Java project needs a newer toolchain where Maven's enforcer or Gradle does, without the path of the JDK that the enforcer refused" $ do
+    let needsNewer logText line =
+          classify Offline (phase 1 logText) Nothing
+            `shouldBe` (Unverified, "the project needs a newer toolchain than the test environment has: " <> line)
+        newerMaven = "[ERROR] Detected Maven Version: 3.9.12 is not in the allowed range [3.9.16,)."
+        quotedWhole =
+          [ "[ERROR] Detected JDK Version: 17.0.20 is not in the allowed range (30,)."
+          , "[ERROR] Detected Maven Version: 3.9.12 is not in the allowed range (3.9.12,)."
+          , "> No matching toolchains found for requested specification: {languageVersion=26, vendor=any, implementation=vendor-specific} for LINUX on x86_64."
+          ]
+    needsNewer (refusedJdk "[21,22),[25,26),[26,27)" <> "\n" <> newerMaven) newerMaven
+    needsNewer (refusedJdk "[26,27)") "[ERROR] Detected JDK is version 17.0.20-1 which is not in the allowed range [26,27)."
+    forM_ quotedWhole $ \line -> needsNewer line line
+
+  it "does not say so when the image has the Java asked for, when its Maven is too new, or when Maven's enforcer only warned" $ do
+    let fetchFailed logText line =
+          classify Offline (phase 1 logText) Nothing
+            `shouldBe` (Unverified, "the fetch failed, so its dependencies could not be fetched: " <> line)
+        quotedWhole =
+          [ "[ERROR] Detected JDK Version: 17.0.20 is not in the allowed range [25,)."
+          , "[ERROR] Detected Maven Version: 3.9.12 is not in the allowed range [3.6.0,3.9.0)."
+          , "Detected JDK Version: 17.0.20 is not in the allowed range [26,)."
+          , "Detected Maven Version: 3.9.12 is not in the allowed range [3.9.16,)."
+          , "> No matching toolchains found for requested specification: {languageVersion=25, vendor=any, implementation=vendor-specific} for LINUX on x86_64."
+          ]
+    fetchFailed (refusedJdk "[21,22)") "[ERROR] Detected JDK is version 17.0.20-1 which is not in the allowed range [21,22)."
+    forM_ quotedWhole $ \line -> fetchFailed line line
 
   it "does not blame the delivery for a fetch that reached its time limit, lacked a tool or was killed for its memory, though a compiler rejected the code before that" $ do
     let compiled = (phase 1 "[ERROR] /w/src/src/main/java/App.java:[12,5] cannot find symbol"){phaseRefused = ["telemetry.example.com"]}
@@ -259,7 +305,9 @@ spec = describe "Dfreview.Sandbox.Output" $ do
       ended 1 "connection refused\nwhile connecting to localhost:5012"
         `shouldBe` (Unverified, "the run needs a running Canton node, which the test environment does not provide: while connecting to localhost:5012")
       let nodes = ["127.0.0.1:" <> node <> port | node <- ["2", "3", "4"], port <- ["901", "902", "903", "961", "975"]]
-      forM_ (["canton/10.233.1.11:3975", "splice:5012", "nginx:2000", "nginx:3000", "nginx:4000", "127.0.0.1:5012", "127.0.0.1:5014", "::1:3975", "[::1]:3975", "localhost/[0:0:0:0:0:0:0:1]:3975", "localhost/<unresolved>:3975"] <> nodes) $ \address ->
+          services = ["canton/10.233.1.11:3975", "splice:5012", "nginx:2000", "nginx:3000", "nginx:4000"]
+          loopback = ["127.0.0.1:5012", "127.0.0.1:5014", "::1:3975", "[::1]:3975", "ipv6:%5B::1%5D:3975", "/[0:0:0:0:0:0:0:1]:3975", "localhost/[0:0:0:0:0:0:0:1]:3975", "localhost/<unresolved>:3975"]
+      forM_ (nodes <> services <> loopback) $ \address ->
         snd (endedOn Localnet 1 ("java.net.ConnectException: Connection refused: " <> address)) `shouldSatisfy` T.isPrefixOf "the run's command did not end cleanly, "
 
     it "names what a failed Node build needed though the tests then passed, and passes a run that ended well whatever its log says it needed" $ do
@@ -718,6 +766,18 @@ spec = describe "Dfreview.Sandbox.Output" $ do
     it "fails tests that a summary counts with no report of their own, whatever the log says they needed" $
       fst (ended 1 "Cannot connect to the Docker daemon at unix:///var/run/docker.sock\nTests:       2 failed, 2 total") `shouldBe` Fail
 
+    it "quotes the first failed test that failed for a reason of its own, its name and its error, cut to 200 characters" $ do
+      let vitest failure = " FAIL  test/ledger.test.ts > submits\nError: connect ECONNREFUSED 127.0.0.1:3975\n⎯⎯⎯⎯[1/2]⎯\n FAIL  test/ledger.test.ts > counts\n" <> failure <> "\n⎯⎯⎯⎯[2/2]⎯\n      Tests  2 failed (2)"
+      ended 1 (vitest "AssertionError: 2 == 3") `shouldBe` (Fail, "the project's own tests failed: test/ledger.test.ts > counts: AssertionError: 2 == 3")
+      ended 1 (vitest (T.replicate 300 "x")) `shouldBe` (Fail, "the project's own tests failed: test/ledger.test.ts > counts: " <> T.replicate 170 "x")
+
+    it "quotes the log's last error when no report gives a failed test with its error, as of MUnit or of a go test that panicked" $ do
+      let logs =
+            [ "==> X FeeSuite.counts  0.039s munit.ComparisonFailException: src/test/scala/FeeSuite.scala:3\n[error] Failed: Total 1, Failed 1, Errors 0, Passed 0"
+            , "--- FAIL: TestCounts (0.00s)\npanic: runtime error: index out of range [3] with length 3\nFAIL\texample.com/x/ledger\t0.039s"
+            ]
+      forM_ logs $ \logText -> ended 1 logText `shouldBe` (Fail, "the project's own tests failed: " <> failLine logText)
+
     -- Ten seconds is far above what reading these three logs takes, and far
     -- below what reading a shared line again for each failed test takes.
     it "reads once the lines that many failed tests share, so that a log takes a time that grows with its length" $ do
@@ -779,6 +839,12 @@ checkstyleFindings =
 -- | The error that Maven ends with after findings of that plugin.
 checkstyleViolation :: Text
 checkstyleViolation = "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check (validate) on project app: You have 1 Checkstyle violation."
+
+-- | The line in which Maven's enforcer refuses the JDK of a run, for the range
+-- of versions that a project allows.
+refusedJdk :: Text -> Text
+refusedJdk range =
+  "[ERROR] Detected JDK /nix/store/gg0wn4a2sg7l0s2jd9jh8haqrgn4avnh-openjdk-headless-17.0.20.1+1/lib/openjdk is version 17.0.20-1 which is not in the allowed range " <> range <> "."
 
 -- | What a Java client says when nothing answers at the port of a node.
 nodeRefused :: Text

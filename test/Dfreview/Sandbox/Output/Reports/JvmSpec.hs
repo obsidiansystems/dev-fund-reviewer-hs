@@ -7,7 +7,7 @@ import Test.Hspec
 
 spec :: Spec
 spec = do
-  describe "surefireReports" $
+  describe "surefireReports" $ do
     it "reads the lines under each failed test's line up to a blank one, and not the class's own line or the results that name the test again" $
       surefireReports
         [ "[ERROR] Tests run: 3, Failures: 1, Errors: 1, Skipped: 0, Time elapsed: 0.077 s <<< FAILURE! -- in com.acme.LedgerTest"
@@ -22,9 +22,13 @@ spec = do
         , "[ERROR] Failures: "
         , "[ERROR]   LedgerTest.counts:19 expected: <3> but was: <2>"
         ]
-        `shouldBe` [ ofOne ["io.grpc.StatusRuntimeException: UNAVAILABLE: io exception", "Caused by: java.net.ConnectException: finishConnect(..) failed: Connection refused"]
-                   , ofOne ["org.opentest4j.AssertionFailedError: expected: <3> but was: <2>"]
+        `shouldBe` [ ofOne "com.acme.LedgerTest.submitsACommand" ["io.grpc.StatusRuntimeException: UNAVAILABLE: io exception", "Caused by: java.net.ConnectException: finishConnect(..) failed: Connection refused"]
+                   , ofOne "com.acme.LedgerTest.counts" ["org.opentest4j.AssertionFailedError: expected: <3> but was: <2>"]
                    ]
+
+    it "names a test whose time follows its name with no hyphens, as surefire 2 prints it" $
+      surefireReports ["[ERROR] counts(com.acme.LedgerTest)  Time elapsed: 0.005 s  <<< FAILURE!", "java.lang.AssertionError: expected:<3> but was:<2>"]
+        `shouldBe` [ofOne "counts(com.acme.LedgerTest)" ["java.lang.AssertionError: expected:<3> but was:<2>"]]
 
   describe "gradleReports" $
     it "reads the lines indented under each failed test's line, and not what another test printed" $
@@ -43,8 +47,8 @@ spec = do
         , ""
         , "4 tests completed, 2 failed"
         ]
-        `shouldBe` [ ofOne ["    io.grpc.StatusRuntimeException: UNAVAILABLE: io exception", "", "        Caused by:", "        java.net.ConnectException: finishConnect(..) failed: Connection refused", ""]
-                   , ofOne ["    org.opentest4j.AssertionFailedError: expected: <3> but was: <2>", ""]
+        `shouldBe` [ ofOne "LedgerTest > submitsACommand()" ["    io.grpc.StatusRuntimeException: UNAVAILABLE: io exception", "", "        Caused by:", "        java.net.ConnectException: finishConnect(..) failed: Connection refused", ""]
+                   , ofOne "LedgerTest > counts()" ["    org.opentest4j.AssertionFailedError: expected: <3> but was: <2>", ""]
                    ]
 
   describe "scalaTestReports" $
@@ -65,6 +69,6 @@ spec = do
         , "[info]   Cause: java.net.ConnectException: finishConnect(..) failed: Connection refused"
         , "[info] *** 1 SUITE ABORTED ***"
         ]
-        `shouldBe` [ ofOne ["  org.scalatest.exceptions.TestFailedException was thrown. (LedgerSpec.scala:22)"]
-                   , ofOne ["  java.lang.IllegalStateException: could not open the wallet", "  Cause: io.grpc.StatusRuntimeException: UNAVAILABLE: io exception", "  Cause: java.net.ConnectException: finishConnect(..) failed: Connection refused"]
+        `shouldBe` [ ofOne "should say that the participant is unreachable" ["  org.scalatest.exceptions.TestFailedException was thrown. (LedgerSpec.scala:22)"]
+                   , ofOne "com.acme.WalletSpec" ["  java.lang.IllegalStateException: could not open the wallet", "  Cause: io.grpc.StatusRuntimeException: UNAVAILABLE: io exception", "  Cause: java.net.ConnectException: finishConnect(..) failed: Connection refused"]
                    ]
