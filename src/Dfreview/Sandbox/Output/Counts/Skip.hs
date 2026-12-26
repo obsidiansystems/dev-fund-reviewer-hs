@@ -11,7 +11,7 @@
 -- so @skip_serializing@ is not a skip, and @go test@'s place of a logged
 -- line, as in @main_test.go:12: @, is not read. The line is read a word at
 -- a time, so a line of any length costs no more than the words in it.
-module Dfreview.Sandbox.Output.Counts.Skip (saysSkipped) where
+module Dfreview.Sandbox.Output.Counts.Skip (goPlace, saysSkipped) where
 
 import Data.Char (isDigit, isSpace)
 import Data.Text (Text)
@@ -59,6 +59,7 @@ wordPattern = regex "[\\p{L}\\p{N}_]+"
 countSeparator :: Regex
 countSeparator = regex "^\\s*[:=]?\\s*$"
 
--- | The place go test prints before a line that a test logged.
+-- | The place go test prints before a line that a test logged. The further
+-- lines of the same message stand deeper under it.
 goPlace :: Regex
 goPlace = regex "^\\s*[\\w.-]+\\.go:\\d+: "
