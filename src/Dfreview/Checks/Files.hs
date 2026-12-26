@@ -3,16 +3,17 @@
 -- The three are reported together. A named document that no tree holds is
 -- asked for at the deployments the report links, and a name that may be no
 -- path is never missing.
-module Dfreview.Checks.Files (fileChecks, pathChecks, looseChecks, heldByNone, servedAt, servedAnswer, notAsked, servedChecks, licenseChecks) where
+module Dfreview.Checks.Files (fileChecks, pathChecks, looseChecks, heldByNone, servedAt, servedAnswer, askedNote, servedChecks, licenseChecks) where
 
 import Control.Monad (forM, when)
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
+import Data.Either (isLeft)
 import Data.List (find, partition)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time (UTCTime)
+import Data.Time (UTCTime, getCurrentTime)
 import Dfreview.Checks.Attestations (isDelivered)
 import Dfreview.Checks.Ci (ciChecks)
 import Dfreview.Checks.Delivered (BranchHead (..), headAtReport)
@@ -26,7 +27,7 @@ import Dfreview.Http (Response (..), escapedPart, httpGet)
 import Dfreview.Markdown (codeSpans, ownText)
 import Dfreview.Page (answeredPage)
 import Dfreview.Regex (Regex, firstMatch, matches, regex)
-import Dfreview.Text (isAre, mentioned, plural, sentenceList, wasWere)
+import Dfreview.Text (day, isAre, mentioned, plural, sentenceList, wasWere)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Severity (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..), contextReportTime)
 import Dfreview.Verify.Claims.Common (treeUrl)
@@ -47,13 +48,14 @@ fileChecks input = do
       (served, paths) = partition (\path -> mayBeServed path && unheld path) others
       (nowhere, loose) = partition unheld (looseIn trees)
       (asked, total) = servedAt (reportText context) served
+  now <- getCurrentTime
   answers <- mapM (\url -> servedAnswer (map fst trees) url <$> httpGet (inputHttp input) url) asked
   ci <- ciChecks input
   pure $
     -- the folders and patterns first, as the check names eight paths at most
     pathChecks rules (loose <> paths) unread trees
       -- at a guessed commit they are marked, as another commit may hold the names
-      <> map (markGuess trees) (looseChecks rules nowhere <> servedChecks rules served (notAsked asked total <> answers))
+      <> map (markGuess trees) (looseChecks rules nowhere <> servedChecks rules served (map Left (askedNote now asked total) <> answers))
       <> laterChecks rules trees added
       <> licenseChecks rules archives
       <> ci
@@ -179,6 +181,11 @@ notIn trees paths =
     [] -> ""
     readable -> ", which " <> isAre (length paths) <> " not in " <> deliveredAt readable
 
+-- | The start of a sentence on names of the report that no delivered tree
+-- holds.
+heldNowhere :: [Text] -> Text
+heldNowhere names = theReportNames names <> ", which no delivered tree holds"
+
 -- | Whether none of the delivered trees holds a name of the report. While
 -- one that may hold it could not be read, that is not known, and so not said.
 heldByNone :: [Text] -> [(Target, Maybe [FilePath])] -> Text -> Bool
@@ -193,7 +200,7 @@ heldFiles trees = concat [files | (_, Just files) <- trees]
 looseChecks :: Rules -> [Text] -> [Check]
 looseChecks rules unheld =
   [ check rules "MS-FILES" Unverified (plural (length unheld) "name" <> " not in the delivered code") $
-      theReportNames unheld <> ", which no delivered tree holds; such a name may be a branch's or a package's."
+      heldNowhere unheld <> "; such a name may be a branch's or a package's."
   | not (null unheld)
   ]
 
@@ -215,18 +222,19 @@ servedAt report documents = (take askedAtMost addresses, length addresses)
     -- in lower case, since nothing after the host and its port is used
     readAddress = parseURI . escapeURIString isAllowedInURI . T.unpack . T.toLower
 
--- | What an address answered for a document, in one sentence, and whether
--- the commit it gives is one of the delivered commits. A web page is no such
--- document: a deployment may give its own for every address.
-servedAnswer :: [Target] -> Text -> Either Text Response -> Text
-servedAnswer targets url answer =
-  dropScheme url <> case answer of
-    Right response
-      | not ("html" `T.isInfixOf` T.toLower (responseContentType response))
-      , Right (_, text) <- answeredPage response ->
-          maybe " is there, and the review found no commit in it." given (firstMatch commitPattern text)
-    _ -> " could not be read."
+-- | What an address gave for a document, in one sentence that says whether
+-- the commit in it is one of the delivered commits, or 'Left' that it gave
+-- none. A web page is no such document: a deployment may give its own for
+-- every address.
+servedAnswer :: [Target] -> Text -> Either Text Response -> Either Text Text
+servedAnswer targets url = \case
+  Right response
+    | not ("html" `T.isInfixOf` T.toLower (responseContentType response))
+    , Right (_, text) <- answeredPage response ->
+        Right (named <> maybe " is there, and the review found no commit in it." given (firstMatch commitPattern text))
+  _ -> Left (named <> " could not be read.")
   where
+    named = dropScheme url
     given commit =
       " gives commit "
         <> T.take 12 commit
@@ -237,20 +245,24 @@ servedAnswer targets url answer =
 commitPattern :: Regex
 commitPattern = regex "(?<![\\w-])(?=[0-9]*[a-f])(?:[0-9a-f]{40}|[0-9a-f]{7,12})(?![\\w-])"
 
--- | How many of the addresses were asked, where not all were.
-notAsked :: [Text] -> Int -> [Text]
-notAsked asked total =
-  [ "Only the first " <> T.pack (show count) <> " of " <> T.pack (show total) <> " addresses were asked."
-  | let count = length asked
-  , count < total
-  ]
+-- | How many of the addresses were asked, where not all were, and the day,
+-- since a site may have been deployed again since the report.
+askedNote :: UTCTime -> [Text] -> Int -> [Text]
+askedNote now asked total =
+  ["Only the first " <> T.pack (show count) <> " of " <> T.pack (show total) <> " addresses were asked." | count < total]
+    <> ["The answers are of " <> day now <> ", and a site may have been deployed again since the report." | count > 0]
+  where
+    count = length asked
 
--- | The check of the documents a deployment may serve, with the answers, or
--- with where such a document may be when no deployment was asked.
-servedChecks :: Rules -> [Text] -> [Text] -> [Check]
+-- | The check of the documents a deployment may serve, with the sentences
+-- of 'askedNote' and of the answers first. Where none is 'Right', no address
+-- gave a document, and the check adds that no delivered tree holds them, with
+-- where such a document may be when no deployment was asked. It never passes,
+-- as the grantee writes what a site gives.
+servedChecks :: Rules -> [Text] -> [Either Text Text] -> [Check]
 servedChecks rules served answers =
-  [ check rules "MS-FILES" Unverified (plural (length served) "document" <> " not in the delivered code") $
-      T.unwords ((theReportNames served <> ", which no delivered tree holds" <> ending) : answers)
+  [ check rules "MS-FILES" Unverified (plural (length served) "document" <> " a deployment may serve") $
+      T.unwords (map (either id id) answers <> [heldNowhere served <> ending | all isLeft answers])
   | not (null served)
   ]
   where

@@ -3,11 +3,13 @@
 module Dfreview.Checks.FilesSpec (spec) where
 
 import Data.Aeson (Value (..), object, toJSON, (.=))
+import Data.Bifunctor (bimap)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Files (fileChecks, heldByNone, licenseChecks, looseChecks, notAsked, pathChecks, servedAnswer, servedAt, servedChecks)
+import Data.Time (UTCTime (..), fromGregorian)
+import Dfreview.Checks.Files (askedNote, fileChecks, heldByNone, licenseChecks, looseChecks, pathChecks, servedAnswer, servedAt, servedChecks)
 import Dfreview.Checks.Input (CheckInput (..))
 import Dfreview.Checks.Paths (candidatePaths, containerFile, exactPathInFiles, examplePath, isCodePath, isReadme, libraryName, licenseFile, looseNames, mayBeBuilt, mayBeServed, pathInFiles, testPath)
 import Dfreview.Checks.TestInput (checkingCode, outcome, sdk)
@@ -183,22 +185,31 @@ spec = do
       let targets = [delivered "acme/sdk", (delivered "acme/cli"){targetSha = "fedcba9876543210fedcba9876543210fedcba98"}]
           page = Response{responseStatus = 200, responseBody = "", responseCut = False, responseUrl = "", responseContentType = "text/plain"}
           answers =
-            [ (Right page{responseBody = "build=20261203\nsha=0123456789abcdef0123456789abcdef01234567"}, "gives commit 0123456789ab, a delivered commit.")
-            , (Right page{responseBody = "{\"commit\":\"fedcba9\"}", responseContentType = "application/json"}, "gives commit fedcba9, a delivered commit.")
-            , (Right page{responseBody = "abcdef0"}, "gives commit abcdef0, not a delivered commit.")
-            , (Right page{responseBody = "1.2.0 550e8400-e29b-41d4-a716-44665544000a 64f1c2ab34cd56ef78ab90cd"}, "is there, and the review found no commit in it.")
-            , (Right page{responseStatus = 404}, "could not be read.")
-            , (Right page{responseBody = "fedcba9", responseContentType = "Text/HTML"}, "could not be read.")
-            , (Left "no answer", "could not be read.")
+            [ (Right page{responseBody = "build=20261203\nsha=0123456789abcdef0123456789abcdef01234567"}, Right "gives commit 0123456789ab, a delivered commit.")
+            , (Right page{responseBody = "{\"commit\":\"fedcba9\"}", responseContentType = "application/json"}, Right "gives commit fedcba9, a delivered commit.")
+            , (Right page{responseBody = "abcdef0"}, Right "gives commit abcdef0, not a delivered commit.")
+            , (Right page{responseBody = "1.2.0 550e8400-e29b-41d4-a716-44665544000a 64f1c2ab34cd56ef78ab90cd"}, Right "is there, and the review found no commit in it.")
+            , (Right page{responseStatus = 404}, Left "could not be read.")
+            , (Right page{responseBody = "fedcba9", responseContentType = "Text/HTML"}, Left "could not be read.")
+            , (Left "no answer", Left "could not be read.")
             ]
-      map (servedAnswer targets "https://app.acme.io/version.txt" . fst) answers
-        `shouldBe` map (("app.acme.io/version.txt " <>) . snd) answers
+          named = ("app.acme.io/version.txt " <>)
+      map (servedAnswer targets "https://app.acme.io/version.txt" . fst) answers `shouldBe` map (bimap named named . snd) answers
+  describe "askedNote" $
+    it "says how many addresses were asked where not all were, then of which day the answers are, and nothing where none was asked" $ do
+      let note = askedNote (UTCTime (fromGregorian 2026 1 5) 0)
+          ofDay = "The answers are of 2026-01-05, and a site may have been deployed again since the report."
+      note ["a", "b", "c"] 4 `shouldBe` ["Only the first 3 of 4 addresses were asked.", ofDay]
+      note ["a", "b", "c"] 3 `shouldBe` [ofDay]
+      note [] 0 `shouldBe` []
   describe "servedChecks" $
-    it "leaves the documents unverified, adds how many addresses were asked and what they answered, says without an answer where such a document may be, and gives nothing without a document" $ do
+    it "leaves the documents unverified, starts with the sentences it is given, says that no delivered tree holds them only when no address gave one, says where they may be when none was asked, and gives nothing without a document" $ do
       let checked = servedChecks Map.empty
-      map (\c -> (checkStatus c, checkSubject c, checkDetail c)) (checked ["version.txt"] (notAsked ["a", "b", "c"] 4 <> ["app.acme.io/version.txt could not be read."]))
-        `shouldBe` [(Unverified, "1 document not in the delivered code", "The delivery report names version.txt, which no delivered tree holds. Only the first 3 of 4 addresses were asked. app.acme.io/version.txt could not be read.")]
-      notAsked ["a", "b", "c"] 3 `shouldBe` []
+          unread = Left "app.acme.io/version.txt could not be read."
+          given = "beta.acme.io/version.txt gives commit abcdef0, not a delivered commit."
+      map (\c -> (checkStatus c, checkSubject c, checkDetail c)) (checked ["version.txt"] [Left "The answers are of 2026-01-05.", unread])
+        `shouldBe` [(Unverified, "1 document a deployment may serve", "The answers are of 2026-01-05. app.acme.io/version.txt could not be read. The delivery report names version.txt, which no delivered tree holds.")]
+      map checkDetail (checked ["version.txt"] [unread, Right given]) `shouldBe` ["app.acme.io/version.txt could not be read. " <> given]
       map checkDetail (checked ["version.txt"] []) `shouldBe` ["The delivery report names version.txt, which no delivered tree holds; such a document may be one a deployment serves or a build writes."]
       checked [] [] `shouldBe` []
   describe "fileChecks" $ do
@@ -248,11 +259,10 @@ spec = do
                    , ("1 path missing", Just Absent, "The delivery report names server.js, which is not in acme/sdk at 0123456789ab.")
                    , ("2 paths only on the default branch", Nothing, "The delivery report names docs/usage.md and notes.md, which are not in acme/sdk at 0123456789ab, but were in a commit of the default branch dated by the time of the report.")
                    ]
-    it "asks a linked deployment for a document that none of GitHub's lists has" $
-      said fileChecks sdk "The app is live at https://93.184.216.34/ and gives its version in `version.txt`." (gitHub [laterSha] [(sha, listOf []) | sha <- [targetSha sdk, laterSha]])
-        `shouldReturn` ( [(Unverified, "The delivery report names version.txt, which no delivered tree holds. 93.184.216.34/version.txt could not be read.")]
-                       , [listAt (targetSha sdk), "/repos/acme/sdk", pushes, listAt laterSha, "/version.txt"]
-                       )
+    it "asks a linked deployment for a document that none of GitHub's lists has" $ do
+      (found, asked) <- said fileChecks sdk "The app is live at https://93.184.216.34/ and gives its version in `version.txt`." (gitHub [laterSha] [(sha, listOf []) | sha <- [targetSha sdk, laterSha]])
+      map (T.isInfixOf " since the report. 93.184.216.34/version.txt could not be read." . snd) found `shouldBe` [True]
+      asked `shouldBe` [listAt (targetSha sdk), "/repos/acme/sdk", pushes, listAt laterSha, "/version.txt"]
     it "fails a path by GitHub's list of the delivered commit alone when that commit was the default branch's head at the report, and asks for no head when the commit is a guess" $ do
       let missing = [(Fail, "The delivery report names docs/usage.md, which is not in acme/sdk at 0123456789ab.")]
           answers = gitHub [targetSha sdk] [(targetSha sdk, listOf ["src/App.js"])]
