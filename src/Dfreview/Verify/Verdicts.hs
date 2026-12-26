@@ -11,7 +11,7 @@ import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Types.Check (Status (..))
-import Dfreview.Types.Claim (ClaimInput (..), Reason (..), Standing (..), VerifiedClaim (..), isReportText, isRunLimit)
+import Dfreview.Types.Claim (ClaimInput (..), Reason (..), Standing (..), VerifiedClaim (..), isReportText, isRunLimit, reasonOf)
 import Dfreview.Types.Milestone (Criterion (..))
 import Dfreview.Types.Sandbox (Network (..), RunRecord (..))
 import Dfreview.Types.Verdict (ItemVerdict (..), Verdict (..))
@@ -95,11 +95,6 @@ checkHeadsUp verdict cited
         | all isSpecText cited ->
             Left "a heads-up needs a fact about the delivered work, not only the task's own text"
         | otherwise -> checkSentence checked
-
-reasonOf :: VerifiedClaim -> Maybe Reason
-reasonOf claim = case claimInput claim of
-  NotVerifiable reason _ -> Just reason
-  _ -> Nothing
 
 isSpecText :: VerifiedClaim -> Bool
 isSpecText claim = case claimInput claim of

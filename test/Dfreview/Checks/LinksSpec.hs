@@ -13,7 +13,7 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Dfreview.Checks.Input (CheckInput)
 import Dfreview.Checks.Links (Cited (..), Place (..), issueState, linkChecks, notCheckedDetail, placeAddress, pullCode, pullVerdict, reportLinks, untilDeadline, webFindings, wholeRepository)
 import Dfreview.Checks.TestInput (checking, checkingCode, inputOnDisk, outcome)
-import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkRepo, linksInto, needsRefNames, normaliseUrl, sectionOf, splitRef)
+import Dfreview.Checks.Url (LinkKind (..), classifyLink, isWeb, linkRepo, linksInto, needsRefNames, normaliseUrl, pagesRepo, sectionOf, splitRef)
 import Dfreview.Config.Rules (check)
 import Dfreview.GitHub (PullState (..))
 import Dfreview.Http (Response (..))
@@ -46,6 +46,10 @@ spec = do
     it "names the repository of an address on GitHub, and none for a file attached to a comment or a package page" $
       map (linkRepo . classifyLink) ["https://github.com/acme/widget/actions/runs/7", "https://github.com/acme/widget/wiki/Setup", "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f", "https://www.npmjs.com/package/@acme/widget"]
         `shouldBe` [Just "acme/widget", Just "acme/widget", Nothing, Nothing]
+  describe "pagesRepo" $
+    it "names the repository that publishes a project's GitHub Pages site, and none for the site of an account or for another address" $
+      map pagesRepo ["https://acme.github.io/widget/", "https://ACME.github.io/widget/docs/setup.html", "https://acme.github.io/", "https://docs.acme.example/widget/"]
+        `shouldBe` [Just "acme/widget", Just "acme/widget", Nothing, Nothing]
   describe "linksInto" $
     it "takes the links into a repository, its name in any letter case, and no others" $
       linksInto "acme/tool" ["https://github.com/Acme/Tool/issues/7", "https://github.com/acme/cli", "https://acme.example/tool"]
@@ -61,12 +65,13 @@ spec = do
     it "leaves a file link's last part to the path, though a branch ends there" $
       splitRef False ["docs", "guide"] ["docs/guide"] `shouldBe` Right ("docs", "guide")
     it "does not split a path that more than one branch or tag starts" $
-      splitRef False ["release", "v1", "docs", "guide.md"] ["release", "release/v1"] `shouldSatisfy` isLeft
+      splitRef False ["release", "v1", "docs", "guide.md"] ["release", "release/v1"]
+        `shouldBe` Left "the bot cannot tell which branch or tag the link names: more than one fits"
     it "does not split a path with a \"..\" part, whatever branch starts it" $
       splitRef False ["main", "..", "src", "Main.hs"] ["main"] `shouldSatisfy` isLeft
     it "does not split a path that no branch, tag or commit hash starts, and gives that as the reason" $
       splitRef False ["feature", "src", "Main.hs"] ["feature-old"]
-        `shouldBe` Left "where the link's ref ends is not known: no branch or tag of the repository starts the link's path, and it does not start with a commit hash"
+        `shouldBe` Left "the link names no branch, tag or commit of the repository"
   describe "needsRefNames" $ do
     it "reads no branches or tags where the address alone ends the ref" $
       map (needsRefNames False) [["main", "README.md"], ["0123456789abcdef0123456789abcdef01234567", "src", "Main.hs"], ["HEAD", "src", "Main.hs"], ["main", "src", "Main.hs"]]

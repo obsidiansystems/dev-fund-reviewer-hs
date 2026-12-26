@@ -8,7 +8,6 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Data.Text qualified as T
 import Dfreview.Config (ThirdParties (..))
 import Dfreview.GitHub (newGitHub)
 import Dfreview.Http (newHttp)
@@ -172,12 +171,18 @@ spec = do
         [kept] -> verdictVerdict kept `shouldBe` Met
         other -> expectationFailure ("expected one verdict, got " <> show (length other))
 
-    it "demotes a verdict whose claim was dropped, naming the claim" $
+    it "demotes a verdict whose claim was dropped, and says that a source changed" $
       case recheckWith [] [Dropped "abc123" "the source changed"] of
         [demoted] -> do
           verdictVerdict demoted `shouldBe` CannotVerify
-          verdictReason demoted `shouldSatisfy` T.isInfixOf "abc123"
+          verdictReason demoted `shouldBe` sourceChanged
         other -> expectationFailure ("expected one verdict, got " <> show (length other))
+
+    it "demotes a verdict that lost one of its two claims, and keeps the other" $ do
+      let citesTwo = assessment{assessmentVerdicts = [(verdict (Just Confirmed)){verdictClaims = ["abc123", "def456"]}]}
+          rechecked = applyRecheck [criterion] [] citesTwo (Map.fromList [("abc123", claim)]) [Dropped "def456" "the source changed"]
+      map (\demoted -> (verdictVerdict demoted, verdictReason demoted, verdictClaims demoted)) (recheckedVerdicts rechecked)
+        `shouldBe` [(CannotVerify, sourceChanged, ["abc123"])]
 
     it "demotes a verdict the refute pass never looked at" $
       case recheckedVerdicts (applyRecheck [criterion] [] (assessment{assessmentVerdicts = [verdict Nothing]}) (Map.fromList [("abc123", claim)]) []) of

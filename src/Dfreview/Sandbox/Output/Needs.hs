@@ -147,12 +147,15 @@ noNode =
     near = ".{0,160}?"
 
 -- | The words of a line that shows that no Docker daemon answered, as
--- Docker's own client, Go programs and Testcontainers print it.
+-- Docker's own client, Go programs, Testcontainers and scripts print it, or
+-- that there is no @docker@ program, as Go, a shell, Node and Python say it.
 noDocker :: [Regex]
 noDocker =
   [ regexI "Cannot connect to the Docker daemon"
   , regexI "/var/run/docker\\.sock"
   , regexI "Could not find a valid Docker environment"
+  , regexI "Docker daemon (?:is )?not (?:reachable|running)"
+  , regexI "\\bdocker\"?: (?:executable file |command )?not found|spawn docker ENOENT|No such file or directory: 'docker'"
   ]
 
 -- | The words of a line that shows that a browser is not installed, as

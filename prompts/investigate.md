@@ -22,11 +22,13 @@ A line after each tool result says how many turns the pass has left. A turn is o
   - Such a fact supports `met` when `record_claim` returns its `standing` as `observed`. Examples are the delivered code, a registry version or a release published by the day of the report, and a passing code check that observes the work.
   - The grantee's words are the report, the pages of its repositories and a page only the grantee could have written. `record_claim` returns whose word a claim is as its `trust`.
   - A document in the delivered code is the grantee's word on what the code does. Show that in the code itself.
+  - An item that asks for a flow on a network, such as minting a token on LocalNet, is `met` only when a run, a log or an update ID shows that flow there. When only the code and tests that reach no ledger show it, the verdict is `cannot_verify`, and the reason names the step that the review did not run.
 - `partly`: some of the item is shown, and some is missing or different. The reason says what is delivered and what is not.
-  - Before you write that something is missing, look in every delivered repository for it and for what the work has in its place.
+  - Before you write that something is missing, look in every delivered repository for it and for what the work has in its place. The reason names both.
   - Describe a gap by saying what the work cannot do.
   - Name as missing only what the item asks for.
-- `not_met`: the evidence shows that the item was not delivered as written.
+  - A page is read without its scripts. What the report says the page shows and its text lacks was not seen, and is not missing.
+- `not_met`: the evidence shows that the item was not delivered as written. The report's silence alone does not show that. When nothing else speaks against the item, the verdict is `cannot_verify`. What the work has in place of the item, such as an earlier version of a package, is no part of it.
 - `cannot_verify`: you could not establish whether the item was delivered as written. Record a NOT_VERIFIABLE claim. Its `reason` is one of these names alone: NEEDS_DEVICE, NEEDS_SHARED_NETWORK, LOCALNET_LACKS, NEEDS_CREDENTIALS, PRIVATE_REPOSITORY, PRIVATE_DATA, LOGIN_OR_BOT_WALL, USAGE_OR_AFFILIATION, NOT_FOUND_AFTER_SEARCH or RUN_NOT_AVAILABLE.
   - With LOCALNET_LACKS, the reason of the verdict names what is missing.
   - With NOT_FOUND_AFTER_SEARCH, `searched` holds the ids of your searches.
@@ -44,6 +46,7 @@ A line after each tool result says how many turns the pass has left. A turn is o
 - What came after the day of the report does not count as delivered. Say when it came. An item with no other part shown is `not_met`.
 - When you write that something did not run, say who did not run it: the review, or the grantee with the source that says so.
 - Describe a failed run by its failure, such as its exit code.
+- When the report or a source states a limit or a condition for what the item asks, the reason says so.
 - People read a reason after every run has ended. Never write that a run is queued or still to come. Say what is not shown without it.
 
 # Writing

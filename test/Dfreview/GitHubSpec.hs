@@ -6,14 +6,15 @@ module Dfreview.GitHubSpec (spec) where
 
 import Control.Exception (AsyncException (..), SomeException, throwIO, toException)
 import Control.Monad (forM_)
-import Data.Aeson (Value (..), decode, encode, object, (.=))
+import Data.Aeson (Value (..), decode, encode, object, toJSON, (.=))
 import Data.Bifunctor (first)
 import Data.ByteString.Lazy (ByteString)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.GitHub (ComparisonStatus (..), GhError, GitHub (..), GraphqlAnswer (..), TreeAnswer (..), describeError, getTree, ghGet, graphqlWaits, issueCommentPath, readAnswer, retrying)
-import Dfreview.StandIn (asking)
+import Dfreview.GitHub (ComparisonStatus (..), GhError, GitHub (..), GraphqlAnswer (..), TreeAnswer (..), describeError, getTree, ghGet, ghGetUntil, graphqlWaits, issueCommentPath, readAnswer, retrying)
+import Dfreview.StandIn (Call (..), answeringPages, asking)
 import Network.HTTP.Client qualified as Client
 import Test.Hspec
 
@@ -109,6 +110,24 @@ spec = do
       answer <- ghGet GitHub{gitHubManager = manager, gitHubToken = Nothing} "repos/acme/widget"
       wordsOf answer `shouldBe` Just "the read from GitHub failed: TlsNotSupported"
 
+  describe "ghGetUntil" $
+    it "reads a list from page to page, up to the one that holds what is needed, the last one or the most pages it may read, and gives the error of a page that cannot be read" $ do
+      let pages =
+            [ ("/numbers", (toJSON [1 :: Int, 2], Just "/numbers?after=a"))
+            , ("/numbers?after=a", (toJSON [3 :: Int, 4], Just "/numbers?after=b"))
+            , ("/numbers?after=b", (toJSON [5 :: Int], Nothing))
+            , ("/broken", (toJSON [1 :: Int], Just "/lost"))
+            ]
+          reading most needed path = do
+            (gh, calls) <- answeringPages (\call -> fromMaybe (Null, Nothing) (lookup (callPath call) pages))
+            numbers <- ghGetUntil gh most (elem (needed :: Int)) path
+            asked <- length <$> calls
+            pure (either (const Nothing) Just numbers, asked)
+      reading 5 3 "numbers" `shouldReturn` (Just [1, 2, 3, 4], 2)
+      reading 5 9 "numbers" `shouldReturn` (Just [1, 2, 3, 4, 5], 3)
+      reading 2 9 "numbers" `shouldReturn` (Just [1, 2, 3, 4], 2)
+      reading 5 9 "broken" `shouldReturn` (Nothing, 2)
+
   describe "readAnswer" $ do
     it "names a refused request by its status and GitHub's message" $
       wordsOf (readAnswer 403 "{\"message\": \"Resource not accessible by integration\", \"documentation_url\": \"https://docs.github.com/rest\", \"status\": \"403\"}")
@@ -198,7 +217,7 @@ scripted answers = do
         next <- readIORef left
         case next of
           [] -> fail "the script has no more answers"
-          first : rest -> writeIORef left rest >> first
+          page : rest -> writeIORef left rest >> page
   pure (send, readIORef sent)
 
 -- | 'retrying' whose reports nobody reads.

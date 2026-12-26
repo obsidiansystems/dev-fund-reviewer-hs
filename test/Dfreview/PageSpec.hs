@@ -17,18 +17,21 @@ spec = do
 
 htmlToTextSpec :: Spec
 htmlToTextSpec = do
-  it "keeps the words a reader sees and drops head, script and style" $
+  it "keeps the title and the words a reader sees, and drops script and style" $
     htmlToText "<html><head><title>T</title></head><body><h1>Title</h1><p>Some   words &amp; more</p><script>bad()</script><style>p{}</style>tail</body></html>"
-      `shouldBe` "Title\nSome words & more\ntail"
+      `shouldBe` "T\nTitle\nSome words & more\ntail"
+  it "keeps the title of a page that a script builds" $
+    htmlToText "<title>Go workshop - YouTube</title>Loading<div id=\"player\"></div><script>load()</script>"
+      `shouldBe` "Go workshop - YouTube\nLoading"
   it "reads a page whose head has no closing tag like one whose head has" $
     map
       htmlToText
       [ "<html><head><title>Docs</title></head><body><p>Install with npm.</p>"
       , "<html><head><title>Docs</title><body><p>Install with npm.</p>"
-      , "<html><head><script>load()</script><body><p>Install with npm.</p>"
+      , "<html><head><script>load()</script><title>Docs</title><body><p>Install with npm.</p>"
       , "<html><head><title>Docs</title><p>Install with npm.</p>"
       ]
-      `shouldBe` replicate 4 "Install with npm."
+      `shouldBe` replicate 4 "Docs\nInstall with npm."
   it "puts each list item and each table cell on its own line" $
     htmlToText "<ul><li>one</li><li>two</li></ul><table><tr><td>a</td><td>b</td></tr></table>"
       `shouldBe` "one\ntwo\na\nb"

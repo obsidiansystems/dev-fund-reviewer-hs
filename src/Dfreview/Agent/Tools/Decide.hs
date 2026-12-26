@@ -30,7 +30,7 @@ import Dfreview.Checks.Repos (sameRepo)
 import Dfreview.Evidence.Artifacts (judgeMapping)
 import Dfreview.Markdown (visible, withoutEndMarks)
 import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
-import Dfreview.Spec.Process (isProcess)
+import Dfreview.Spec.Process (isProcess, restatesDeliverables)
 import Dfreview.Text (lineRange, sentenceList)
 import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..), claimType, reasonCode)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
@@ -345,10 +345,15 @@ finishMapTool = finishTool{toolRun = finish}
       items -> pure (state, refusal ("no status yet for " <> sentenceList items <> ": call set_evidence for each, with status none where the report gives nothing"))
 
 -- | The ids of the criteria that a map gives no status yet. One that only
--- says how the Fund decides needs none.
+-- says how the Fund decides, or only asks for the deliverables that the
+-- milestone lists, needs none.
 unmapped :: [Criterion] -> [Mapping] -> [Text]
 unmapped criteria mappings =
-  [criterionId c | c <- criteria, criterionId c `notElem` map mappingItem mappings, not (isProcess (criterionText c))]
+  [ criterionId c
+  | c <- criteria
+  , criterionId c `notElem` map mappingItem mappings
+  , not (isProcess (criterionText c) || restatesDeliverables criteria c)
+  ]
 
 -- | End the pass.
 finishTool :: Tool AgentState

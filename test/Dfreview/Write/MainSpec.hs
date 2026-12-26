@@ -247,7 +247,7 @@ unlinkedWriteSpec = do
       `shouldBe` Right CommentWrite{commentWriteId = Nothing, commentWriteBody = firstBody "**Status:** A delivery report by `outsider` was found. This account is not linked to the grant."}
 
   it "sets the line in place of the status line of a bot comment that holds no review, such as a first run's that could not finish" $
-    written [botComment ["**Status:** The latest run (9) could not finish. An earlier review, if any, stays below."], report]
+    written [botComment ["**Status:** Run 9 could not finish; `/verify` repeats it. Any earlier review is below."], report]
       `shouldBe` Right CommentWrite{commentWriteId = Just 55, commentWriteBody = botBody [line]}
 
   it "sets the line above a posted review, and keeps the bot comment's state and the review" $
@@ -388,7 +388,7 @@ started :: Text
 started = "**Status:** Review started by `reviewer-one`."
 
 failed :: Text
-failed = "**Status:** The latest run (7) could not finish."
+failed = "**Status:** Run 7 could not finish."
 
 cc :: Text
 cc = "cc @reviewer-one\nA heads-up on A1."

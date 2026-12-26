@@ -11,7 +11,9 @@
 -- It reads these lines, among others:
 --
 -- * dpm: @daml/Main.daml:main: ok, 12 active contracts@, one line for each
---   Daml Script that passed, and @...: failed@ for one that did not.
+--   Daml Script that passed, and @...: failed@ for one that did not. Of the
+--   scripts that it runs on a ledger, @Main:main SUCCESS@ and
+--   @Main:main FAILURE (...)@.
 --
 -- A log is read one line at a time, and a count starts afresh at the line
 -- that says @[dfreview] setup done@ and at the line that says
@@ -34,6 +36,7 @@ module Dfreview.Sandbox.Output.Counts
   , runnerPrefix
   ) where
 
+import Control.Applicative ((<|>))
 import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -137,7 +140,8 @@ feed c raw =
 
 -- | Add up the runners that the log showed. Go's line for each test and its
 -- line for each package are two readings of one run, so only one of them is
--- used. The printed skips are at most the passed tests.
+-- used, and a package that failed with no failed test is in both. The
+-- printed skips are at most the passed tests.
 finish :: Counting -> Maybe TestCounts
 finish c
   | null parts = Nothing
@@ -162,18 +166,26 @@ finish c
     said = (if cargoSeen cargo then cargoSaidTotal cargo else 0) + goSaid
     printed = if said > 0 && testsPassed total > 0 then min said (testsPassed total) else 0
 
--- | dpm's line for one Daml Script: the file, the script and what became
--- of it, as in @daml/Main.daml:main: ok, 12 active contracts@.
+-- | dpm's line for one Daml Script and what became of it: a script that
+-- @dpm test@ ran, or one that @dpm script@ ran on a ledger.
 dpmLine :: TestCounts -> Text -> TestCounts
-dpmLine c l = case captures damlScript l of
-  Just ["ok"] -> c{testsPassed = testsPassed c + 1}
+dpmLine c l = case captures damlScript l <|> captures ledgerScript l of
+  Just ["ok"] -> passed
+  Just ["SUCCESS"] -> passed
   Just [_failed] -> c{testsFailed = testsFailed c + 1}
   _ -> c
+  where
+    passed = c{testsPassed = testsPassed c + 1}
 
 -- | A file that ends in @.daml@, a script and its result. Neither name
 -- holds a blank, and the result is a whole word.
 damlScript :: Regex
 damlScript = regex "^\\S+\\.daml:\\S+: (ok|failed|FAILED)(?!\\w)"
+
+-- | A module, a script and its result, with the error in brackets after a
+-- failure.
+ledgerScript :: Regex
+ledgerScript = regex "^[A-Z][\\w.]*:[\\w']+ (SUCCESS|FAILURE)(?: \\(|$)"
 
 -- | The text without its terminal's colour and cursor sequences, one that
 -- a cut left without its end included, and with each carriage return that

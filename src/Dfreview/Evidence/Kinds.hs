@@ -67,7 +67,7 @@ kindPattern = \case
       ( "\\b(audit(?:s|ed)?(?![\\s-]+(?:trails?|logs?|logging|views?|metadata|records?|references?"
           <> "|events?|entries|history|pipelines?|attestations?|schemas?|status(?:es)?|badges?)\\b)"
           <> "|auditors?(?![\\s-]+(?:identit(?:y|ies)|signatures?|keys?|onboarding)\\b)"
-          <> "|security review|penetration test\\w*|pen-?test\\w*|threat model\\w*)\\b"
+          <> "|security review|penetration test\\w*|pen-?test\\w*)\\b"
       )
   Usage ->
     regexI

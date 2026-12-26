@@ -28,7 +28,7 @@ import Dfreview.Types.People (People (..), Person (..), Role (..))
 --    grantees, who are listed reviewers with role committee or foundation.
 --
 -- Fails when those assignees cannot be read, since the champion gate would
--- otherwise say that no source names a champion.
+-- otherwise say that the bot could not tell the champion's account.
 findChampions :: GitHub -> People -> [Text] -> Spec -> IO [Text]
 findChampions gh people grantees spec =
   case championOf people grantees spec of

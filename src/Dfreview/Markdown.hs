@@ -91,9 +91,10 @@ followable node = case typeOf node of
   LINK _ _ -> node : concatMap followable (childrenOf node)
   _ -> concatMap followable (childrenOf node)
 
--- | An address or a word without the full stops, commas, colons,
--- semicolons, question marks, exclamation marks and marks of emphasis that
--- end one in a text. GitHub leaves them out when it links a bare address.
+-- | An address, a word or a sentence without the full stops, commas,
+-- colons, semicolons, question marks, exclamation marks and marks of
+-- emphasis that end one in a text. GitHub leaves them out when it links a
+-- bare address.
 withoutEndMarks :: Text -> Text
 withoutEndMarks = T.dropWhileEnd (`elem` (".,:;!?*_~" :: String))
 

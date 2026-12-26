@@ -21,6 +21,7 @@ module Dfreview.Checks.Url
   , dropScheme
   , afterHost
   , repoOf
+  , pagesRepo
   , sameRepo
   , linksInto
 
@@ -120,8 +121,8 @@ splitRef folder parts names
       [k] -> Right (refAt k)
       []
         | any (isHash 7) (take 1 parts) -> Right (refAt 1)
-        | otherwise -> Left "where the link's ref ends is not known: no branch or tag of the repository starts the link's path, and it does not start with a commit hash"
-      _ -> Left "where the link's ref ends is not known: the link's path starts with more than one branch or tag of the repository"
+        | otherwise -> Left "the link names no branch, tag or commit of the repository"
+      _ -> Left "the bot cannot tell which branch or tag the link names: more than one fits"
   where
     refAt k = (joinPath (take k parts), joinPath (drop k parts))
 
@@ -226,6 +227,16 @@ repoOf url = do
 -- | A repository's name without the @.git@ that ends it in a clone address.
 stripGit :: Text -> Text
 stripGit name = fromMaybe name (T.stripSuffix ".git" name)
+
+-- | The repository that publishes an address on GitHub Pages:
+-- @https:\/\/acme.github.io\/sdk\/start@ comes from @acme\/sdk@. The site
+-- of an account, @https:\/\/acme.github.io@, names no repository.
+pagesRepo :: Text -> Maybe Text
+pagesRepo url = do
+  owner <- T.stripSuffix ".github.io" (T.toLower host)
+  repoOf ("github.com/" <> owner <> path)
+  where
+    (host, path) = T.breakOn "/" (dropScheme url)
 
 -- | Whether two @owner/repo@ names are the same repository, without case.
 sameRepo :: Text -> Text -> Bool

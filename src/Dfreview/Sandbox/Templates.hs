@@ -182,12 +182,12 @@ describeTemplates =
     , "make_target: `make <target>`; one target that the Makefile in the repository's root defines."
     , "repo_script: `bash <script> <arguments>`; the path of a shell script that is in the repository, then its own arguments."
     , "cargo_run, sbt_task, make_target and repo_script are for the build, test and demo steps the team describes: ask for what the report or the repository's documentation tells a reader to run."
-    , "Every argument is a word of letters, digits and _@./:+=,-; at most 12. A run has no network, or only the review's LocalNet."
+    , "Every argument is a word of letters, digits and _@./:+=,-; at most 12. A run has no Docker, and no network or only the review's LocalNet."
     , "step: for a run with arguments, the one line of the report, a later comment of the team's, the proposal or a file of the repository that tells a reader to run it, with a name of its tool, for a shell script its path, and each argument as words of that line: the JSON of a REPORT_TEXT claim, a SPEC_TEXT claim on the proposal or a TEXT_AT_REF claim, with start_line and end_line the same. A run without arguments needs none."
     , "localnet: true runs the command on a Splice LocalNet started for this review and shared by all its runs on LocalNet, with three participants, Scan, and test parties that hold Canton Coin. Its endpoints are on localhost and *.localhost as LocalNet documents them, and the variables of localnet.env are set."
     , "LocalNet has no identity provider, but LOCALNET_TOKEN_URL answers a request with client credentials with the token of its admin user. A run with that token shows how the code asks for one, not a login at a provider."
     , "No DAR is uploaded to LocalNet: the project's own test or script must upload the DARs it needs, with LOCALNET_ADMIN_TOKEN."
     , "env: for a run on LocalNet, NAME=VARIABLE pairs separated by spaces, which give a variable the project's code reads the value of a variable of localnet.env, for example LEDGER_URL=LOCALNET_APP_PROVIDER_JSON_API_URL. The variables: "
         <> T.intercalate ", " localnetVariables
-        <> ". LOCALNET_SYNCHRONIZER_ID is the synchronizer's logical id (name::fingerprint), not the physical one that Canton's admin API wants."
+        <> ". LOCALNET_SYNCHRONIZER_ID is the synchronizer's logical id (name::fingerprint), not the physical one that Canton's admin API wants: leave a variable for that one out."
     ]

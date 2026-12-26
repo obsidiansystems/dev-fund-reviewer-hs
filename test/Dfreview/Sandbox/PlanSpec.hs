@@ -136,10 +136,10 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedTest run `shouldBe` ""
       plannedCommand run `shouldBe` "npm install"
 
-    it "runs go test with downloads and go test's own time limit switched off" $ do
+    it "runs go test with a line for each test, and with downloads, checksum lookups and go test's own time limit switched off" $ do
       [run] <- pure (planned [("go.mod", "module example.com/x\n\ngo 1.26\n")])
       plannedFetch run `shouldSatisfy` T.isSuffixOf "export PATH=/opt/toolchains/go126/bin:$PATH GOTOOLCHAIN=auto GOWORK=off && go mod download"
-      plannedTest run `shouldSatisfy` T.isSuffixOf "export GOFLAGS='-mod=mod -timeout=0' GOPROXY=off && go test ./..."
+      plannedTest run `shouldSatisfy` T.isSuffixOf "export GOFLAGS='-mod=mod -timeout=0' GOPROXY=off GOSUMDB=off && go test -v ./..."
 
     it "downloads a Python project's declared requirements as wheels, and installs them offline" $ do
       [run] <- pure (planned [("pyproject.toml", "[project]\ndependencies = [\"pydantic>=2\"]\n[project.optional-dependencies]\ntest = [\"pytest\"]\n")])
@@ -239,7 +239,7 @@ spec = describe "Dfreview.Sandbox.Plan" $ do
       plannedFetch run `shouldSatisfy` T.isInfixOf " && for f in 'services/.cargo/config' 'services/.cargo/config.toml' 'services/.npmrc' "
       plannedFetch run `shouldSatisfy` T.isInfixOf " && for f in 'services/api/.cargo/config' 'services/api/.cargo/config.toml' 'services/api/.npmrc' "
       plannedFetch run `shouldSatisfy` T.isSuffixOf " && cd 'services/api' && go mod download"
-      plannedTest run `shouldSatisfy` T.isSuffixOf " && cd 'services/api' && export GOFLAGS='-mod=mod -timeout=0' GOPROXY=off && go test ./..."
+      plannedTest run `shouldSatisfy` T.isSuffixOf " && cd 'services/api' && export GOFLAGS='-mod=mod -timeout=0' GOPROXY=off GOSUMDB=off && go test -v ./..."
       map plannedCommand (listed [] [("a/daml.yaml", ""), ("a/pom.xml", ""), ("b/go.mod", "module x\n"), ("b/pom.xml", "")]) `shouldBe` ["dpm test", "mvn test", "go test"]
 
     it "builds the Daml packages of folders beside a build in the root, and then no other project of a folder" $

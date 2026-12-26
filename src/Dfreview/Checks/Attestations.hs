@@ -32,7 +32,7 @@ import Dfreview.Config.Rules (Rules, check)
 import Dfreview.GitHub (Comment (..), GhError (..), GitHub, Issue (..), Pull (..), describeError, getComment, getComments, getIssue, getPull, ghGet)
 import Dfreview.Markdown (Link (..), codeBlocks, lineOfLink, links, ownText)
 import Dfreview.Regex (Regex, allCaptures, filledGroups, matches, regex, regexI)
-import Dfreview.Text (isAre, plural, sentenceList)
+import Dfreview.Text (isAre, mentioned, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
 import Dfreview.Types.Milestone (Context (..), NamedCommit (..), ReportComment (..), Target (..))
 import Dfreview.Types.Run (runUrl)
@@ -390,7 +390,7 @@ missingCheck rules line unread missing =
         "Test names"
         ( "The test log names tests that the delivered code "
             <> notDefined
-            <> sentenceList (take 8 missing)
+            <> mentioned missing
             <> ending
         )
     )

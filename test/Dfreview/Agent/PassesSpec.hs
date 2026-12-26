@@ -293,11 +293,11 @@ spec = do
   describe "set_evidence" $
     it "refuses an item that is no criterion of the milestone, and names those there are" $ do
       let mapped item = callEvidenceTool "set_evidence" (stateWith Map.empty) [("item", item), ("status", "none")]
-      mapped "A9" `shouldReturn` [(False, refusal "no criterion A9 among the items to map (D1, A1 and A2)")]
+      mapped "A9" `shouldReturn` [(False, refusal "no criterion A9 among the items to map (D1, A1, A2 and A3)")]
       mapped "A1" `shouldReturn` [(False, accepted)]
 
   describe "finish of the evidence pass" $
-    it "is refused while a criterion has no status, and names it, but asks none for one that says how the Fund decides" $ do
+    it "is refused while a criterion has no status, and names it, but asks none for one that says how the Fund decides or only asks for the deliverables" $ do
       let finished items = callEvidenceTool "finish" (stateWith Map.empty){agentMappings = [Mapping item MapNone [] | item <- items]} []
       finished ["D1"]
         `shouldReturn` [(False, refusal "no status yet for A1: call set_evidence for each, with status none where the report gives nothing")]
@@ -490,7 +490,11 @@ milestone =
   Milestone.Spec
     { specSource = FromProposal
     , specMilestone = Just "2"
-    , specCriteria = criteria <> [Criterion{criterionId = "A2", criterionKind = Acceptance, criterionText = "The Tech & Ops Committee accepts each milestone against the criteria above.", criterionRaw = Nothing, criterionLine = 3}]
+    , specCriteria =
+        criteria
+          <> [ Criterion{criterionId = "A2", criterionKind = Acceptance, criterionText = "The Tech & Ops Committee accepts each milestone against the criteria above.", criterionRaw = Nothing, criterionLine = 3}
+             , Criterion{criterionId = "A3", criterionKind = Acceptance, criterionText = "Deliverables completed as specified for each milestone.", criterionRaw = Nothing, criterionLine = 4}
+             ]
     , specNotJudged = []
     , specProposal = Nothing
     , specChampionLines = []

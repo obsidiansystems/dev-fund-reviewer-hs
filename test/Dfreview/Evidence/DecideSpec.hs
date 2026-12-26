@@ -297,6 +297,16 @@ spec = describe "Dfreview.Evidence.Decide" $ do
         mapped = aFinishedMap{evidenceMapMappings = [Mapping{mappingItem = "D1", mappingStatus = MapEvidence, mappingClaims = ["d1e001"]}]}
     missingItems (decide list context [] (Just mapped)) `shouldBe` []
 
+  it "decides a criterion that only asks for the deliverables: beside them it needs no evidence, and alone it does" $ do
+    list <- theChecklist
+    let completed = criterion "A1" Acceptance "Deliverables completed as specified for each milestone"
+        decided criteria = decide list theContext{contextSpec = theSpec{M.specCriteria = criteria}} [] (Just aFinishedMap)
+        states criteria = [criterionEvidenceState evidence | evidence <- completenessCriteria (decided criteria)]
+        beside = take 1 theCriteria <> [completed]
+    states beside `shouldBe` [HasEvidence, Restated]
+    missingItems (decided beside) `shouldBe` []
+    states [completed] `shouldBe` [NoEvidence]
+
   it "decides node steps asked only for a criterion whose evidence went to the committee: EC-08 is CantVerify and nothing blocks" $ do
     list <- theChecklist
     let onTestNet = criterion "A1" Acceptance "The demo runs on TestNet."
@@ -328,10 +338,11 @@ spec = describe "Dfreview.Evidence.Decide" $ do
         complete = decide list theContext{contextTargets = [aGuessedTarget]} [] (Just private)
     [(checkedState item, checkedBlocks item) | item <- completenessItems complete, checkedId item == "EC-G1"] `shouldBe` [(Missing, True)]
 
-  it "counts in EC-G2's reason no criterion that only says how the Fund decides" $ do
+  it "counts in EC-G2's reason no criterion that only says how the Fund decides or only asks for the deliverables" $ do
     list <- theChecklist
     let accepts = criterion "A2" Acceptance "The committee accepts the milestone."
-        context = theContext{contextSpec = theSpec{M.specCriteria = theCriteria <> [accepts]}}
+        aligned = criterion "A3" Acceptance "Alignment with stated value metrics."
+        context = theContext{contextSpec = theSpec{M.specCriteria = theCriteria <> [accepts, aligned]}}
     [checkedWhy item | item <- completenessItems (decide list context [] (Just aFinishedMap)), checkedId item == "EC-G2"]
       `shouldBe` [Just "No evidence is given for 1 of 2 criteria."]
 

@@ -38,6 +38,13 @@ spec = do
       needed "Docker" noDocker
       needed "Docker" "dial unix /var/run/docker.sock: connect: no such file or directory"
       needed "Docker" "java.lang.IllegalStateException: Could not find a valid Docker environment. Please see logs and check configuration"
+      needed "Docker" "[x] Docker daemon not reachable. Start Docker first"
+      needed "Docker" "ERROR: the Docker daemon is not running"
+      needed "Docker" "exec: \"docker\": executable file not found in $PATH"
+      needed "Docker" "sh: 1: docker: not found"
+      needed "Docker" "bash: line 3: docker: command not found"
+      needed "Docker" "Error: spawn docker ENOENT"
+      needed "Docker" "FileNotFoundError: [Errno 2] No such file or directory: 'docker'"
       needed "a browser" "browserType.launch: Executable doesn't exist at /w/home/.cache/ms-playwright/chromium-1140/chrome-linux/chrome"
       needed "a browser" "Run \"playwright install chrome\""
       needed "a browser" "Error: Could not find Chrome (ver. 131.0.6778.85)."
