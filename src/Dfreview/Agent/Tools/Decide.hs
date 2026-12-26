@@ -22,7 +22,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Pass (Tool (..))
 import Dfreview.Agent.State (AgentState (..), nextRunId, queueRun, setEvidence)
-import Dfreview.Agent.Tools.Common (accepted, block, jsonField, textField, toolOf)
+import Dfreview.Agent.Tools.Common (accepted, block, jsonField, readingOrigin, textField, toolOf)
 import Dfreview.Agent.Tools.Read (pageRefusal)
 import Dfreview.Agent.Tools.Verdicts (criteriaOf)
 import Dfreview.Agent.Wire (failure, refusal)
@@ -32,11 +32,12 @@ import Dfreview.Markdown (visible, withoutEndMarks)
 import Dfreview.Sandbox.Templates (describeTemplates, localnetExports, scriptPath, templateCommand)
 import Dfreview.Spec.Process (isProcess)
 import Dfreview.Text (lineRange, sentenceList)
-import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..), claimType)
+import Dfreview.Types.Claim (ClaimInput (..), SpecDoc (..), VerifiedClaim (..), claimType, reasonCode)
 import Dfreview.Types.Evidence (MapStatus (..), Mapping (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), Proposal (..), ReportComment (..), Spec (..), commentWithId)
 import Dfreview.Types.Sandbox (QueuedRun (..), RunTemplate (..))
 import Dfreview.Verify.Claims (onlySearchesMade, verifyClaim)
+import Dfreview.Verify.Claims.Common (lineLimit)
 import Dfreview.Verify.Sources (Facts (..), Sources (..))
 
 -- The claim ----------------------------------------------------------
@@ -46,20 +47,23 @@ import Dfreview.Verify.Sources (Facts (..), Sources (..))
 -- forms from, so the description of @record_claim@ shows them all.
 claimForms :: [(Text, Text)]
 claimForms =
-  [ ("Lines of a file at the delivered commit", "{\"type\":\"TEXT_AT_REF\",\"repo\":\"owner/name\",\"path\":\"src/lib.rs\",\"start_line\":10,\"end_line\":24}")
+  [ (mostLinesOf "a file at the delivered commit", "{\"type\":\"TEXT_AT_REF\",\"repo\":\"owner/name\",\"path\":\"src/lib.rs\",\"start_line\":10,\"end_line\":24}")
   , ("A path that is, or is not, in the delivered commit", "{\"type\":\"FILE_AT_REF\",\"repo\":\"owner/name\",\"path\":\"LICENSE\",\"present\":true}")
   , ("A name that occurs, or occurs nowhere, in the delivered code", "{\"type\":\"NAME_AT_REF\",\"repo\":\"owner/name\",\"name\":\"submit_and_wait\",\"present\":true}")
   , ("A version on a registry (npm, crates or pypi)", "{\"type\":\"PACKAGE_AT_DATE\",\"ecosystem\":\"crates\",\"name\":\"serde\",\"version\":\"1.0.0\"}")
   , ("A release or tag that a delivered repository has, or has not", "{\"type\":\"RELEASE_AT_DATE\",\"repo\":\"owner/name\",\"tag\":\"v0.1.0\",\"present\":true}")
   , ("The outcome of a run in the test environment, by its id", "{\"type\":\"RUN_RESULT\",\"run_id\":\"a1\"}")
-  , ("Lines of a run's log", "{\"type\":\"RUN_LINES\",\"run_id\":\"a1\",\"start_line\":120,\"end_line\":140}")
+  , (mostLinesOf "a run's log", "{\"type\":\"RUN_LINES\",\"run_id\":\"a1\",\"start_line\":120,\"end_line\":140}")
   , ("A quote on a web page you read", "{\"type\":\"URL_TEXT\",\"url\":\"https://example.org/docs\",\"quote\":\"the words as the page shows them\"}")
-  , ("Lines of a delivery comment, by the comment's id (0 is the issue body)", "{\"type\":\"REPORT_TEXT\",\"comment\":0,\"start_line\":13,\"end_line\":15}")
-  , ("Lines of the issue body or of the proposal (source: issue or proposal)", "{\"type\":\"SPEC_TEXT\",\"source\":\"proposal\",\"start_line\":40,\"end_line\":44}")
+  , (mostLinesOf "a delivery comment, by the comment's id (0 is the issue body)", "{\"type\":\"REPORT_TEXT\",\"comment\":0,\"start_line\":13,\"end_line\":15}")
+  , (mostLinesOf "the issue body or of the proposal (source: issue or proposal)", "{\"type\":\"SPEC_TEXT\",\"source\":\"proposal\",\"start_line\":40,\"end_line\":44}")
   , ("A value in a Scan answer, by request path and JSON pointer", "{\"type\":\"SCAN_FACT\",\"path\":\"/v0/dso\",\"pointer\":\"/dso_party_id\"}")
   , ("A code check, by its finding id", "{\"type\":\"CODE_CHECK\",\"finding\":\"1e4bb1\"}")
-  , ("Why an item cannot be verified, with the ids of the searches you made", "{\"type\":\"NOT_VERIFIABLE\",\"reason\":\"NEEDS_SHARED_NETWORK\",\"searched\":[]}")
+  , ("Why an item cannot be verified (reason: " <> reasons <> "), with the ids of the searches you made", "{\"type\":\"NOT_VERIFIABLE\",\"reason\":\"NEEDS_SHARED_NETWORK\",\"searched\":[]}")
   ]
+  where
+    mostLinesOf source = "At most " <> T.pack (show lineLimit) <> " lines, both ends included, of " <> source
+    reasons = T.intercalate ", " (map reasonCode [minBound .. maxBound])
 
 -- | Record a fact the model will rely on; code opens the source and accepts or refuses it.
 recordClaimTool :: Tool AgentState
@@ -86,7 +90,7 @@ recordClaimTool =
                   , "type" .= claimType (claimInput verified)
                   , "trust" .= claimTrust verified
                   , "standing" .= claimStanding verified
-                  , "summary" .= block "the bot's reading of the source, which may quote it" (claimSummary verified)
+                  , "summary" .= block readingOrigin (claimSummary verified)
                   ]
               )
     )

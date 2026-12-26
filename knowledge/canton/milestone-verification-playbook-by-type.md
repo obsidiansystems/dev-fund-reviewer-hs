@@ -38,7 +38,7 @@ Purpose: how Dev Fund reviewers checked milestone deliveries per deliverable typ
   - Packages: `splice-api-token-{metadata,holding,transfer-instruction,allocation,allocation-request,allocation-instruction}-v1`. V2 packages exist for all but metadata and are being validated on a temporary Token Standard V2 DevNet. [https://github.com/canton-network/splice/tree/main/token-standard]
   - `HoldingView`: `owner`, `instrumentId` (`admin`, `id`), `amount`, `lock`, `meta`. [https://github.com/canton-network/splice/blob/main/token-standard/splice-api-token-holding-v1/daml/Splice/Api/Token/HoldingV1.daml]
   - Look for `interface instance` declarations and data-dependencies on these packages.
-- **Accepted evidence:** reviewer-reproduced build and test output. Green CI on the tagged commit is the team's own CI (MS-CI), which shows which named jobs ran and never carries Met.
+- **Accepted evidence:** reviewer-reproduced build and test output. Green CI on the tagged commit is the team's own CI (MS-CI), which shows which named jobs ran and never supports `met`.
 - **Can't verify? Ask for:** tag or SHA, and a CI log showing node-dependent tests actually ran.
 
 ### 3.2 SDK or package publish (npm, crates.io, Go, PyPI, VS Code Marketplace, model hubs)
