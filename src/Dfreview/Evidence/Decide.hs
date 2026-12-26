@@ -6,7 +6,8 @@
 -- Each item of the checklist is then answered by its signals
 -- ("Dfreview.Evidence.Signals"). A missing item whose condition says it
 -- blocks stops the review until the report changes or a listed reviewer
--- reruns it.
+-- reruns it. One that does not block is an ask to the team, which the
+-- model may drop.
 module Dfreview.Evidence.Decide
   ( -- * The checklist
     Checklist (..)
@@ -16,11 +17,14 @@ module Dfreview.Evidence.Decide
     -- * The decision
   , decide
   , decideWith
+  , Ask (..)
+  , asksOf
   , stopsReview
   ) where
 
 import Data.List (find)
 import Data.Map.Strict qualified as Map
+import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Evidence.Artifacts (citedClaims, deadEvidence)
 import Dfreview.Evidence.Checklist
@@ -41,10 +45,12 @@ import Dfreview.Types.Evidence
   , Completeness (..)
   , CriterionEvidence (..)
   , CriterionState (..)
+  , DroppedAsk (..)
   , EvidenceMap (..)
   , ItemState (..)
   , MapStatus (..)
   , Mapping (..)
+  , alsoAskedItems
   , missingItems
   , needsEvidence
   , noReportFound
@@ -75,6 +81,23 @@ decideWith checklist facts
     kinds = milestoneKinds (criteriaTexts facts) (allText facts) (contextRepos (factsContext facts))
     criteria = criterionStates facts
     decided = facts{factsKinds = kinds, factsCriteria = criteria}
+
+-- | What a review asks the team to add though it does not stop for it: the
+-- checklist's item, and why code found it missing.
+data Ask = Ask
+  { askItem :: ChecklistItem
+  , askWhy :: Maybe Text
+  }
+  deriving stock (Eq, Show)
+
+-- | The asks of a decision, for the model to look at once more.
+asksOf :: Checklist -> Completeness -> [Ask]
+asksOf checklist complete =
+  [ Ask{askItem = item, askWhy = checkedWhy asked}
+  | asked <- alsoAskedItems complete
+  , item <- checklistItems checklist
+  , itemId item == checkedId asked
+  ]
 
 -- | Whether the review stops at the evidence check: an item that blocks
 -- is missing, and the run is a review that was not forced. A forced run
@@ -152,18 +175,20 @@ criterionStates facts = map stateOf criteria
 -- that would block only for criteria whose evidence went to the committee
 -- is Can't verify, and blocks nothing. The item that asks the report to
 -- declare such evidence is never missing: with none declared, it does not
--- apply.
+-- apply. Nor is one that blocks nothing and that the model's pass dropped.
 checkedItem :: Facts -> ChecklistItem -> CheckedItem
 checkedItem facts item
   | not applies = result NotApplicable Nothing False
   | (_ : _) <- [found | Yes found <- answers] = result Present Nothing False
   | itemBlocks item == CondCantVerify = result NotApplicable Nothing False
+  | not blocks && itemId item `elem` dropped = result Present Nothing False
   | why : _ <- [why | No why <- answers] = missing why
   | otherwise = result NotDecided Nothing blocks
   where
     applies = any (scopeHolds (factsKinds facts)) (itemAppliesTo item) && maybe True (`condition` facts) (itemTrigger item)
     answers = map (`signal` facts) (itemPresentIf item)
     blocks = condition (itemBlocks item) facts
+    dropped = map droppedItem (foldMap evidenceMapDropped (factsMap facts))
     missing why
       | blocks && not (null blockingStates) && all (== PrivateEvidence) blockingStates = result CantVerify (Just why) False
       | otherwise = result Missing (Just why) blocks

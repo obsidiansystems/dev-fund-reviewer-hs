@@ -270,7 +270,7 @@ deciding made items criteria = evidence{evidenceMap = made, evidenceCompleteness
 
 -- | An evidence map that did not finish.
 unfinished :: EvidenceMap
-unfinished = EvidenceMap{evidenceMapFinished = False, evidenceMapMappings = [], evidenceMapClaims = []}
+unfinished = EvidenceMap{evidenceMapFinished = False, evidenceMapMappings = [], evidenceMapClaims = [], evidenceMapDropped = []}
 
 -- | A criterion whose evidence no evidence map decided.
 undecided :: Text -> CriterionEvidence

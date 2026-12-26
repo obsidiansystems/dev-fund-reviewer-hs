@@ -4,6 +4,7 @@ module Dfreview.Types.Evidence
   ( -- * The model's map from criteria to report lines
     MapStatus (..)
   , Mapping (..)
+  , DroppedAsk (..)
   , EvidenceMap (..)
 
     -- * What code decides
@@ -21,7 +22,7 @@ module Dfreview.Types.Evidence
 
 import Data.Aeson (FromJSON (..), ToJSON (..), genericParseJSON, genericToJSON)
 import Data.Text (Text)
-import Dfreview.Json (enumOptions, recordOptions)
+import Dfreview.Json (emptyWhenMissing, enumOptions, recordOptions)
 import Dfreview.Types.Claim (VerifiedClaim)
 import GHC.Generics (Generic)
 
@@ -53,21 +54,36 @@ data Mapping = Mapping
 instance ToJSON Mapping where toJSON = genericToJSON (recordOptions "mapping")
 instance FromJSON Mapping where parseJSON = genericParseJSON (recordOptions "mapping")
 
+-- | An item of the checklist that the model found the report need not add,
+-- and the claims that show why.
+data DroppedAsk = DroppedAsk
+  { droppedItem :: Text
+  , droppedClaims :: [Text]
+  }
+  deriving stock (Eq, Show, Generic)
+
+instance ToJSON DroppedAsk where toJSON = genericToJSON (recordOptions "dropped")
+instance FromJSON DroppedAsk where parseJSON = genericParseJSON (recordOptions "dropped")
+
 data EvidenceMap = EvidenceMap
   { evidenceMapFinished :: Bool
   -- ^ The pass ended by its own @finish@. Only then does a criterion with
   -- no mapping count as one with no evidence.
   , evidenceMapMappings :: [Mapping]
   , evidenceMapClaims :: [VerifiedClaim]
+  , evidenceMapDropped :: [DroppedAsk]
+  -- ^ Each cites its own claims, so it counts also when the pass did not
+  -- finish.
   }
   deriving stock (Eq, Show, Generic)
 
 instance ToJSON EvidenceMap where toJSON = genericToJSON (recordOptions "evidenceMap")
-instance FromJSON EvidenceMap where parseJSON = genericParseJSON (recordOptions "evidenceMap")
+instance FromJSON EvidenceMap where parseJSON = genericParseJSON (recordOptions "evidenceMap") . emptyWhenMissing "dropped"
 
 -- | The state of one item of the evidence checklist.
 data ItemState
-  = Present
+  = -- | The report gives it, or the model showed that it need not.
+    Present
   | Missing
   | -- | Code could not tell either way.
     NotDecided

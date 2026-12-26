@@ -1,6 +1,7 @@
 -- | The evidence job: is the delivery report worth a review? It reads the
 -- start and the code checks, calls the model pass that maps each
--- criterion to the report lines that hold its evidence, and decides every
+-- criterion to the report lines that hold its evidence and looks once more
+-- at what code alone would ask the team to add, and decides every
 -- checklist item. When the evidence falls short in an ordinary review,
 -- the review stops here and posts what is missing.
 module Dfreview.Job.Evidence (evidenceJob) where
@@ -12,11 +13,12 @@ import Data.Text (Text)
 import Dfreview.Agent.EvidencePass (runEvidencePass)
 import Dfreview.Agent.Model (modelFromEnv)
 import Dfreview.Agent.Pass (Budget (..))
+import Dfreview.Agent.State (AgentState (..), emptyState)
 import Dfreview.Artifact (Name (..), writeOutput)
 import Dfreview.Checks.Paths (isReadme)
 import Dfreview.Config (ThirdParties, loadThirdParties)
 import Dfreview.Config.Limits (Limits (..), ModelLimits (..))
-import Dfreview.Evidence.Decide (decideWith, stopsReview)
+import Dfreview.Evidence.Decide (Ask, asksOf, decideWith, stopsReview)
 import Dfreview.Evidence.Signals (Facts (..), factsOf)
 import Dfreview.Job.Env (Env (..), passSources, readInput, writeResult)
 import Dfreview.Types.Artifacts (EvidenceArtifact (..), Spend (..), StaticAnalysisArtifact (..), noSpend)
@@ -37,10 +39,11 @@ evidenceJob env = do
       everyCheck = checksChecks checks
   let checklist = checksChecklist checks
   thirdParties <- loadThirdParties (envRoot env)
-  (maybeMap, aiSkipped, spend) <- theMap env start (reviewFacts thirdParties context everyCheck)
   (readmes, unread) <- readReadmes env context
-  let facts = (factsOf context everyCheck){factsReadmes = readmes, factsUnreadReadmes = unread, factsMap = maybeMap}
-      complete = decideWith checklist facts
+  let byCode = (factsOf context everyCheck){factsReadmes = readmes, factsUnreadReadmes = unread}
+      asks = asksOf checklist (decideWith checklist byCode)
+  (maybeMap, aiSkipped, spend) <- theMap env start (reviewFacts thirdParties context everyCheck) asks
+  let complete = decideWith checklist byCode{factsMap = maybeMap}
       stop = stopsReview (startRun start) complete
       artifact =
         EvidenceArtifact
@@ -55,10 +58,10 @@ evidenceJob env = do
   pure artifact
 
 -- | The model's map of the criteria to the report lines that hold their
--- evidence. Without a model, or without a report and criteria to map, the
--- code decides alone.
-theMap :: Env -> StartArtifact -> Dfreview.Verify.Sources.Facts -> IO (Maybe EvidenceMap, Maybe Text, Spend)
-theMap env start facts = do
+-- evidence, with the asks that it dropped. Without a model the code decides
+-- alone.
+theMap :: Env -> StartArtifact -> Dfreview.Verify.Sources.Facts -> [Ask] -> IO (Maybe EvidenceMap, Maybe Text, Spend)
+theMap env start facts asks = do
   model <- modelFromEnv (envRoot env) (envLimits env)
   case model of
     Left why -> pure (Nothing, Just why, noSpend)
@@ -71,8 +74,7 @@ theMap env start facts = do
           model'
           Budget{budgetUsd = modelUsdPerReview (limitsModel (envLimits env)), budgetDeadline = startDeadline start}
           (envDir env </> "evidence.transcript.jsonl")
-          sources
-          facts
+          (emptyState sources facts False){agentAsks = asks}
       pure (Just evidenceMap', Nothing, Spend{spendPasses = [passCost]})
 
 -- | What the review already knows, which the model's claims may point into.

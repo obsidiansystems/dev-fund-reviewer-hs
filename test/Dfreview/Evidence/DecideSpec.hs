@@ -1,13 +1,14 @@
 -- | The evidence decision: the no-report case, the criteria's evidence
--- states from the map, and the checklist items from their signals — the
--- cases that decide whether the review stops.
+-- states from the map, the checklist items from their signals — the cases
+-- that decide whether the review stops — and the asks that the model looks
+-- at once more.
 module Dfreview.Evidence.DecideSpec (spec) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Config.Rules (check)
-import Dfreview.Evidence.Checklist (Checklist (..), loadChecklist)
-import Dfreview.Evidence.Decide (decide, stopsReview)
+import Dfreview.Evidence.Checklist (Checklist (..), ChecklistItem (..), loadChecklist)
+import Dfreview.Evidence.Decide (Ask (..), asksOf, decide, stopsReview)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
 import Dfreview.Types.Claim (ClaimInput (..), VerifiedClaim (..))
 import Dfreview.Types.Evidence
@@ -15,6 +16,7 @@ import Dfreview.Types.Evidence
   , Completeness (..)
   , CriterionEvidence (..)
   , CriterionState (..)
+  , DroppedAsk (..)
   , EvidenceMap (..)
   , ItemState (..)
   , MapStatus (..)
@@ -153,6 +155,7 @@ aFinishedMap =
         ]
     , evidenceMapClaims =
         [aClaim "d1e001" (ReportText 0 2 2), aClaim "a1s001" (ReportText 0 4 4)]
+    , evidenceMapDropped = []
     }
 
 -- | An unfinished map.
@@ -315,7 +318,7 @@ spec = describe "Dfreview.Evidence.Decide" $ do
             { contextSpec = theSpec{M.specCriteria = [onTestNet]}
             , contextDelivery = [aComment{reportBody = "The TestNet run and its logs went to the committee only."}]
             }
-        private = EvidenceMap{evidenceMapFinished = True, evidenceMapMappings = [Mapping{mappingItem = "A1", mappingStatus = MapPrivate, mappingClaims = []}], evidenceMapClaims = []}
+        private = EvidenceMap{evidenceMapFinished = True, evidenceMapMappings = [Mapping{mappingItem = "A1", mappingStatus = MapPrivate, mappingClaims = []}], evidenceMapClaims = [], evidenceMapDropped = []}
         complete = decide list context [] (Just private)
     [checkedState item | item <- completenessItems complete, checkedId item == "EC-08"] `shouldBe` [CantVerify]
     missingItems complete `shouldBe` []
@@ -329,12 +332,12 @@ spec = describe "Dfreview.Evidence.Decide" $ do
             { contextSpec = theSpec{M.specCriteria = [onTestNet, accepts]}
             , contextDelivery = [aComment{reportBody = "The TestNet run and its logs went to the committee only."}]
             }
-        private = EvidenceMap{evidenceMapFinished = True, evidenceMapMappings = [Mapping{mappingItem = "A1", mappingStatus = MapPrivate, mappingClaims = []}], evidenceMapClaims = []}
+        private = EvidenceMap{evidenceMapFinished = True, evidenceMapMappings = [Mapping{mappingItem = "A1", mappingStatus = MapPrivate, mappingClaims = []}], evidenceMapClaims = [], evidenceMapDropped = []}
     [checkedState item | item <- completenessItems (decide list context [] (Just private)), checkedId item == "EC-08"] `shouldBe` [CantVerify]
 
   it "decides a guessed target when every criterion's evidence went to the committee: EC-G1, asked of every milestone, still blocks" $ do
     list <- theChecklist
-    let private = EvidenceMap{evidenceMapFinished = True, evidenceMapMappings = [Mapping{mappingItem = ident, mappingStatus = MapPrivate, mappingClaims = []} | ident <- ["D1", "A1"]], evidenceMapClaims = []}
+    let private = EvidenceMap{evidenceMapFinished = True, evidenceMapMappings = [Mapping{mappingItem = ident, mappingStatus = MapPrivate, mappingClaims = []} | ident <- ["D1", "A1"]], evidenceMapClaims = [], evidenceMapDropped = []}
         complete = decide list theContext{contextTargets = [aGuessedTarget]} [] (Just private)
     [(checkedState item, checkedBlocks item) | item <- completenessItems complete, checkedId item == "EC-G1"] `shouldBe` [(Missing, True)]
 
@@ -363,6 +366,16 @@ spec = describe "Dfreview.Evidence.Decide" $ do
         checkedState item `shouldBe` Missing
         checkedBlocks item `shouldBe` True
       [] -> expectationFailure "no EC-G1"
+
+  it "asks no more for what the model dropped, but still stops for a missing item that blocks" $ do
+    list <- theChecklist
+    let guessed = theContext{contextTargets = [aGuessedTarget]}
+        dropping items = decide list guessed [] (Just aFinishedMap{evidenceMapDropped = [DroppedAsk{droppedItem = item, droppedClaims = ["d1e001"]} | item <- items]})
+        asked = map (itemId . askItem) . asksOf list
+        stopping = map checkedId . missingItems
+    asked (dropping []) `shouldBe` ["EC-01", "EC-02", "EC-06"]
+    asked (dropping ["EC-02"]) `shouldBe` ["EC-01", "EC-06"]
+    stopping (dropping ["EC-G1"]) `shouldBe` stopping (dropping [])
 
   it "decides an item whose kind does not apply as NotApplicable" $ do
     list <- theChecklist
