@@ -15,7 +15,7 @@ The jobs of the two workflows in `fund/workflows/` hold these credentials (`docs
 
 Every other job's workflow token has read scopes at most.
 
-A step holds no write credential: it never names the environment `dfreview-write`, and its workflow token has read scopes at most. It gets no OIDC token and no `actions: write` either. A step that calls a model runs in `dfreview-model`, as the three model jobs do: it then holds the model key, and still nothing that writes.
+A step holds no write credential: it never names the environment `dfreview-write`, and its workflow token has read scopes at most. It gets no OIDC token and no `actions: write` either. A step that calls a model runs in `dfreview-model` and gives the key only to the command that runs the model, as the three model jobs do. It still holds nothing that writes.
 
 ## What a step reads
 

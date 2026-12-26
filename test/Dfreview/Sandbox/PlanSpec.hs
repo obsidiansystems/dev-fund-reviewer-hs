@@ -332,7 +332,7 @@ isLeft = \case
   Right _ -> False
 
 target :: Target
-target = Target{targetRepo = "example/repo", targetSha = "0123456789abcdef0123456789abcdef01234567", targetHow = "", targetGuessed = False, targetBeforeReport = True}
+target = Target{targetRepo = "example/repo", targetSha = "0123456789abcdef0123456789abcdef01234567", targetHow = "", targetGuessed = False, targetBeforeReport = True, targetAlsoNamed = []}
 
 queued :: RunTemplate -> [Text] -> QueuedRun
 queued template args = QueuedRun{queuedId = "a1", queuedRepo = "example/repo", queuedTemplate = template, queuedArgs = args, queuedLocalnet = False, queuedEnv = []}
@@ -356,6 +356,7 @@ limits :: TestLimits
 limits =
   TestLimits
     { testMinutesPerReview = 60
+    , testMinutesForVerdicts = 30
     , testMinutesPerStep = 15
     , testPlannedRuns = 8
     , testAgentRuns = 4

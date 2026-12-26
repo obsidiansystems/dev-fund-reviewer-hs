@@ -14,6 +14,7 @@
   },
   "testEnvironment": {
     "minutesPerReview": 60,
+    "minutesForVerdicts": 30,
     "minutesPerStep": 15,
     "plannedRuns": 8,
     "agentRuns": 4,
@@ -27,7 +28,7 @@
     "diskGiB": 30,
     "cpuMinutes": 240,
     "downloadGiB": 15,
-    "comment": "Limits on the builds and tests of one review. They all run in one session, with at most one LocalNet and one disk of diskGiB. No step starts after the session has ended, and a step that is still running at that point is stopped. cpuMinutes: the CPU time that all containers of the session may use together, the proxy's and LocalNet's included. It is what one container at its limit of cpus uses in minutesPerReview. downloadGiB: how much the session's runs may download through the proxy. It is half of the disk, since what they download takes about twice its size once it is unpacked. Both are read before each step, and no step starts once one of them is used up."
+    "comment": "Limits on the builds and tests of one review. They all run in one session, with at most one LocalNet and one disk of diskGiB. The session ends after minutesPerReview, or minutesForVerdicts before the review's deadline if that comes first, so that the verdicts that follow the tests have that time. No step starts after the session has ended, and a step that is still running at that point is stopped. cpuMinutes: the CPU time that all containers of the session may use together, the proxy's and LocalNet's included. It is what one container at its limit of cpus uses in minutesPerReview. downloadGiB: how much the session's runs may download through the proxy. It is enough for a Daml SDK, about 1 GB, in each of the twelve runs that plannedRuns and agentRuns allow. Both are read before each step, and no step starts once one of them is used up."
   },
   "model": {
     "name": "claude-opus-5-5",

@@ -11,6 +11,7 @@
 module Dfreview.Sandbox.Session
   ( SessionConfig (..)
   , runSession
+  , sessionEnd
   ) where
 
 import Control.Exception (bracket)
@@ -18,8 +19,8 @@ import Control.Monad (forM_, join, when)
 import Data.Maybe (catMaybes, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time (UTCTime, addUTCTime, getCurrentTime)
-import Dfreview.Config.Limits (TestLimits (..))
+import Data.Time (UTCTime, getCurrentTime)
+import Dfreview.Config.Limits (TestLimits (..), minutesAfter, testsEndBy)
 import Dfreview.Sandbox.Disk (Workspace (..), withWorkspace)
 import Dfreview.Sandbox.Docker
 import Dfreview.Sandbox.Images (Images (..))
@@ -40,13 +41,13 @@ import System.IO (hPutStrLn, stderr)
 --
 -- Each run fetches its dependencies on the session's network, through the
 -- proxy, and then builds and tests with no network, or on the session's one
--- LocalNet when the run asked for it. A run that cannot start gets a record
--- that says why, and the other runs go on. No session opens on a runtime
--- that is not gVisor's, and none runs anything when its proxy did not start
--- with the check of TLS names. The session ends at 'sessionEnd': no step
--- starts after that, and a step still running then reaches its time limit.
--- No step starts either once the session has used up 'testCpuMinutes' or
--- 'testDownloadGiB'.
+-- LocalNet when the run asked for it. A run that cannot start, or whose log
+-- cannot be written, gets a record that says why, and the other runs go on.
+-- No session opens on a runtime that is not gVisor's, and none runs anything
+-- when its proxy did not start with the check of TLS names. The session ends
+-- at 'sessionEnd': no step starts after that, and a step still running then
+-- reaches its time limit. No step starts either once the session has used up
+-- 'testCpuMinutes' or 'testDownloadGiB'.
 runSession :: Commands -> SessionConfig -> [PlannedRun] -> IO [RunRecord]
 runSession commands config runs = do
   runtime <- runtimeName
@@ -87,10 +88,13 @@ runSession commands config runs = do
     noneRun why = map (`notRun` why) runs
 
 -- | When a session that opened at the given time ends: when the test
--- environment's minutes for a review are over, or at the review's deadline
--- when that comes first.
+-- environment's minutes for a review are over, or as long before the
+-- review's deadline as the verdicts need ('testsEndBy') when that comes
+-- first.
 sessionEnd :: SessionConfig -> UTCTime -> UTCTime
-sessionEnd config opened = min (sessionDeadline config) (addUTCTime (fromIntegral (testMinutesPerReview (sessionLimits config) * 60)) opened)
+sessionEnd config opened = min (testsEndBy limits (sessionDeadline config)) (minutesAfter (testMinutesPerReview limits) opened)
+  where
+    limits = sessionLimits config
 
 -- | The session's proxy: on the session's network at its fixed address,
 -- allowing the package sources that the runs' fetch commands use, with its
@@ -118,9 +122,10 @@ proxyOf config runtime number work runs =
 --
 -- A run that asked for a LocalNet joins the session's run network, where
 -- only three of LocalNet's services are ("Dfreview.Sandbox.Localnet.Attach").
--- When the LocalNet does not start, or the checks of its run network
--- fail, the runs that asked for one are not run, and the others run as
--- usual. A run that asked for another version is not run.
+-- When the LocalNet does not start, its folders or files cannot be written,
+-- or the checks of its run network fail, the runs that asked for one are not
+-- run, and the others run as usual. A run that asked for another version is
+-- not run.
 --
 -- The run network is created before the LocalNet and removed after it,
 -- since a network cannot be removed while LocalNet's containers are on it.

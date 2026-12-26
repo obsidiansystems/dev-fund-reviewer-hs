@@ -147,7 +147,7 @@ data Sizes = Sizes
 instance ToJSON Sizes where toJSON = genericToJSON (recordOptions "sizes")
 instance FromJSON Sizes where parseJSON = genericParseJSON (recordOptions "sizes")
 
--- | The stratum sizes for the eligible counts (METHOD section 4). Left
+-- | The stratum sizes for the eligible counts (METHOD section 3). Left
 -- when the pool cannot fill the plan, or holds too few sent-back issues.
 sizes :: Plan -> Sizes -> Either Text Sizes
 sizes plan eligible
@@ -157,7 +157,7 @@ sizes plan eligible
             <> count (sizesSentBack eligible)
             <> " eligible sent-back issues; the draw needs at least "
             <> count (planSentBackMin plan)
-            <> ", or the eval has no catch share. See eval/METHOD.md section 5."
+            <> ", or the eval has no catch share. See eval/METHOD.md section 3."
         )
   | accepted > sizesAccepted eligible =
       Left
@@ -171,7 +171,7 @@ sizes plan eligible
             <> count sentBack
             <> " sent-back and "
             <> count accepted
-            <> " accepted). See eval/METHOD.md section 5."
+            <> " accepted). See eval/METHOD.md section 3."
         )
   | otherwise = Right Sizes{sizesAccepted = accepted, sizesSentBack = sentBack}
   where

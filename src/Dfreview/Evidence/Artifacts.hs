@@ -36,11 +36,11 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Dfreview.Checks.Paths (candidatePaths, knownExtensions, libraryName)
+import Dfreview.Checks.Paths (candidatePaths, knownExtensions, libraryName, sharedEnding)
 import Dfreview.Checks.Url (LinkKind (..), bareUrlPattern, classifyLink, isWeb, normaliseUrl, sameRepo)
 import Dfreview.Config (fundRepo)
 import Dfreview.Markdown (Link (..), Outline (..), codeSpans, codeTexts, linesOutsideCode, links, outline, ownText, visible, withoutEndMarks)
-import Dfreview.Regex (Regex, captures, literal, located, matches, regex, regexI, replaceAll)
+import Dfreview.Regex (Regex, captures, literal, located, matches, regex, regexI, regexSource, replaceAll)
 import Dfreview.Regex qualified as R
 import Dfreview.Sandbox.Output.Counts (testCounts)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), countedTests, findingId)
@@ -138,9 +138,10 @@ rootFolders =
   ]
 
 -- | A path that names no file or folder a reviewer opens: a package name
--- with a version, an address with a dot in its host.
+-- with a version, an address with a dot in its host, the ending of many
+-- files' names.
 notAPath :: Regex
-notAPath = regexI "[\\w.-]+\\.(?:com|io|org|net|dev|xyz)/|@[\\w-]+$"
+notAPath = regexI ("[\\w.-]+\\.(?:com|io|org|net|dev|xyz)/|@[\\w-]+$|" <> regexSource sharedEnding)
 
 -- | A package version in backticks: @npm name@1.2.3@, @crate name@1.2.3@,
 -- or @name@1.2.3@.

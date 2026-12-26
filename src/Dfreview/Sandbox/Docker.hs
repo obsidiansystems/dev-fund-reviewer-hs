@@ -97,8 +97,8 @@ runtimeRefusal runtime
   | runtime == "runsc" || "runsc-" `T.isPrefixOf` runtime = Nothing
   | otherwise = Just ("the container runtime " <> runtime <> " is not gVisor's, and only gVisor may run delivered code")
 
--- | The last step of phase 2 prints how much space @\/tmp@ has left, which
--- shows when a run filled it.
+-- | The last step of phase 2 prints how much space @\/tmp@ has left, by
+-- which 'Dfreview.Sandbox.Output.classify' tells that a run filled it.
 tmpFree :: Text
 tmpFree = "printf '\\n[dfreview] /tmp has %s free\\n' \"$(/bin/stat -f -c '%a of %b blocks' /tmp 2>/dev/null)\""
 

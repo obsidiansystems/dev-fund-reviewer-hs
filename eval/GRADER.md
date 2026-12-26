@@ -63,14 +63,14 @@ You, or somebody from outside both teams whom you name, start the run in the Fun
 
 The run posts nothing and may take up to 120 minutes (`config/limits.json`). It does not count when staff of either team started it, or when the Fund's list of reviewers, `.github/dev-fund-reviewer/reviewers.yml`, is not there or names nobody, as nothing then shows who is staff.
 
-When it has ended, download from its page the artifacts `dfreview-start`, `dfreview-checks`, `dfreview-evidence`, `dfreview-sandbox`, `dfreview-assess` and `dfreview-final`. There is no `dfreview-sandbox` when the test host gave no result. GitHub keeps them for 90 days (`fund/workflows/dfreview-review.yml`). Put the archives in the folder `bot` and unpack them all into the run folder. The archives of every run have the same names, so the loop removes each one once it is unpacked:
+When it has ended, download from its page the artifacts `dfreview-start`, `dfreview-checks`, `dfreview-evidence`, `dfreview-sandbox`, `dfreview-assess` and `dfreview-final`. There is no `dfreview-sandbox` when the test host gave no result. Without a `dfreview-final` the review failed, so start it again. GitHub keeps them for 90 days (`fund/workflows/dfreview-review.yml`). Put the archives in the folder `bot` and unpack them all into the run folder. The archives of every run have the same names, so the loop removes each one once it is unpacked:
 
 ```
 mkdir -p runs/554
 for name in start checks evidence sandbox assess final; do unzip dfreview-$name.zip -d runs/554 && rm dfreview-$name.zip; done
 ```
 
-The run folder `runs/554` holds the bot's verdicts, and `final.md` there is the comment it would post. Do not open these files. Steps 3 and 5 show you what you need, in the right order.
+The run folder `runs/554` holds the bot's verdicts, and `final.md` there is the comment it would post. Do not open these files. Steps 3 and 5 show you what you need, in the right order. But first run `grep -c '"model": ""' runs/554/verdicts.json`. If it prints `1`, the model gave no verdicts, for example because the key had reached its spending limit, and the run has to be started again.
 
 ### On a machine of your own
 
@@ -108,7 +108,7 @@ A criterion from `test/fixtures/eval-run/checks.json`, as step 1 gives it, and a
 {"id": "A1", "kind": "acceptance", "line": 1, "note": "", "text": "The tool runs.", "verdict": "met", "checkable": true, "qualityCall": false}
 ```
 
-Your marks decide when the bot agrees with you (`eval/METHOD.md`, section 7). It agrees when the criterion needs a quality call and it gave a heads-up, or when the criterion could not have been checked and it said "Can't verify", or else when it gave your verdict.
+Your marks decide when the bot agrees with you (`eval/METHOD.md`, section 7). It agrees when the criterion needs a quality call and it gave a heads-up, or when the criterion could not have been checked and it said "Can't verify", or when the criterion needs no quality call and it gave the same "Met", "Partly met" or "Not met" as you.
 
 When `stratum` is `sent-back`, list in `problems` the problems that the reviewers raised. Read their comments after the delivery comment. The `target` of a problem is the id of a criterion, or of an item of the evidence checklist (`criteria/evidence-checklist.json`). From `test/Dfreview/Eval/ScoreSpec.hs`:
 

@@ -6,7 +6,8 @@
 --
 -- Mounting needs root. The test host service runs as root, so its sessions
 -- are always capped. A developer who runs a session as another user gets a
--- plain folder with no cap, and a warning.
+-- plain folder with no cap, and a warning, and a failed run is then
+-- unverified when the disk of that developer's machine is full.
 module Dfreview.Sandbox.Disk
   ( Workspace (..)
   , withWorkspace
@@ -16,6 +17,7 @@ module Dfreview.Sandbox.Disk
   , createDisk
   , destroyDisk
   , removeSessionDir
+  , removeFolder
   ) where
 
 import Control.Exception (IOException, bracket, finally, try)
@@ -23,6 +25,7 @@ import Control.Monad (unless, void, when)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Process (Cmd, Finished (..), cmd, render, run, succeeds)
+import Dfreview.Steps (orWhy)
 import System.Directory
   ( createDirectoryIfMissing
   , doesPathExist
@@ -135,14 +138,22 @@ destroyDisk sessionDir = do
     unmounted <- succeeds (cmd "umount" [mountPoint sessionDir])
     unless unmounted (void (run (cmd "umount" ["-l", mountPoint sessionDir])))
   quietly (removeFile (imageFile sessionDir))
-  quietly (removePathForcibly (mountPoint sessionDir))
+  removeFolder (mountPoint sessionDir)
 
 -- | Remove a session's disk and then its whole folder. Files that this
 -- user may not delete are left behind.
 removeSessionDir :: FilePath -> IO ()
 removeSessionDir sessionDir = do
   destroyDisk sessionDir
-  quietly (removePathForcibly sessionDir)
+  removeFolder sessionDir
+
+-- | Remove a folder and everything in it, without following a link. What
+-- this user may not delete is left behind, and standard error names the
+-- folder and says why.
+removeFolder :: FilePath -> IO ()
+removeFolder folder = orWhy (T.pack folder <> " could not be removed whole") (removePathForcibly folder) >>= either say pure
+  where
+    say why = hPutStrLn stderr (T.unpack ("dfreview: " <> why))
 
 -- | Run an action and ignore a failure to touch the file system.
 quietly :: IO () -> IO ()

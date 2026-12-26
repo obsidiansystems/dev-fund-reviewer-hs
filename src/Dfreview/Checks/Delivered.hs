@@ -60,7 +60,7 @@ import Dfreview.Markdown (Heading (..), Link (..), headings, links)
 import Dfreview.Regex (Regex, allCaptures, matches, regex, regexI)
 import Dfreview.Text (day, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
-import Dfreview.Types.Milestone (ReportComment (..), Target (..))
+import Dfreview.Types.Milestone (NamedCommit (..), ReportComment (..), Target (..))
 
 -- | A tag or commit the report names, and how the report says it:
 -- @release v1.2.0@, @commit abc012345678@, @tag v1.2.0@, or @version 1.2.0@
@@ -589,10 +589,21 @@ deliveredTarget rules gh reportAt repo reportLinks reportText reports = do
     Just pick -> do
       let sha = resolvedSha pick
       shown <- if reportNamesSha reports sha then pure True else commitShownBeforeReport gh reportAt repo sha
-      pure (citedTarget rules repo unread pick shown)
+      let (target, refCheck) = citedTarget rules repo unread pick shown
+      pure (target{targetAlsoNamed = namedBeside sha resolved}, refCheck)
     Nothing
       | null unread -> guessedTarget rules repo cited (foundCited cited resolved) <$> headAtReport gh repo reportAt
       | otherwise -> pure (unreadTarget rules repo unread)
+
+-- | The other commits among the citations the repository has, each once, by
+-- the first words the report has for it.
+namedBeside :: Text -> [ResolvedRef] -> [NamedCommit]
+namedBeside delivered resolved =
+  [ NamedCommit{namedSha = sha, namedHow = citedRefHow (resolvedCited ref)}
+  | ref <- nubOrdOn resolvedSha resolved
+  , let sha = resolvedSha ref
+  , sha /= delivered
+  ]
 
 -- | The citations the repository has. A tag found without its leading v has
 -- the citation's words and stands for it, and what the report only states
@@ -612,7 +623,8 @@ reportNamesSha reports sha =
 -- | The target and check for a citation the repository has. The flag says
 -- whether something other than the commit's own date shows it was there
 -- by the time of the report. A citation GitHub could not be read for may
--- be a later delivery, so the check is then unverified.
+-- be a later delivery, so the check is then unverified. The other commits
+-- the report names are left to 'deliveredTarget'.
 citedTarget :: Rules -> Text -> [(CitedRef, Text)] -> ResolvedRef -> Bool -> (Target, Check)
 citedTarget rules repo unread pick shown =
   ( Target
@@ -621,6 +633,7 @@ citedTarget rules repo unread pick shown =
       , targetHow = chosen
       , targetGuessed = False
       , targetBeforeReport = shown
+      , targetAlsoNamed = []
       }
   , check rules "MS-REF" (if shown && null unread then Pass else Unverified) repo (named <> evidence <> later)
   )
@@ -652,6 +665,7 @@ unreadTarget rules repo unread =
       , targetHow = "the delivered version could not be looked up"
       , targetGuessed = False
       , targetBeforeReport = False
+      , targetAlsoNamed = []
       }
   , check rules "MS-REF" Unverified repo $
       reportNames (notLookedUp repo unread "the delivered version is not known and its code was not checked")
@@ -715,6 +729,7 @@ guessedTarget rules repo cited resolved = \case
         , targetHow = how
         , targetGuessed = True
         , targetBeforeReport = shown
+        , targetAlsoNamed = []
         }
 
 -- | Why the report's citations do not fix the delivered code: there are

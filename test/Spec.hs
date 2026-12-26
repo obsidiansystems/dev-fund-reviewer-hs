@@ -33,6 +33,7 @@ import Dfreview.Checks.TestReadsSpec qualified
 import Dfreview.Checks.UnfinishedSpec qualified
 import Dfreview.Checks.UsageSpec qualified
 import Dfreview.Checks.VersionsSpec qualified
+import Dfreview.Config.LimitsSpec qualified
 import Dfreview.EnvironmentSpec qualified
 import Dfreview.Eval.BeaconSpec qualified
 import Dfreview.Eval.CliSpec qualified
@@ -95,6 +96,7 @@ import Dfreview.Post.RecheckSpec qualified
 import Dfreview.Post.RenderSpec qualified
 import Dfreview.RegexSpec qualified
 import Dfreview.RegistrySpec qualified
+import Dfreview.Sandbox.DiskSpec qualified
 import Dfreview.Sandbox.DockerSpec qualified
 import Dfreview.Sandbox.ImagesSpec qualified
 import Dfreview.Sandbox.Localnet.AttachSpec qualified
@@ -130,6 +132,7 @@ import Dfreview.Spec.SentencesSpec qualified
 import Dfreview.SpecSpec qualified
 import Dfreview.StandInSpec qualified
 import Dfreview.StateSpec qualified
+import Dfreview.StepsSpec qualified
 import Dfreview.TextSpec qualified
 import Dfreview.Trigger.CommandsSpec qualified
 import Dfreview.Trigger.FactsSpec qualified
@@ -144,6 +147,7 @@ import Dfreview.Types.FindingsSpec qualified
 import Dfreview.Types.MilestoneSpec qualified
 import Dfreview.Types.SandboxSpec qualified
 import Dfreview.Verify.Claims.CommonSpec qualified
+import Dfreview.Verify.Claims.RunsSpec qualified
 import Dfreview.Verify.ClaimsSpec qualified
 import Dfreview.Verify.SourcesSpec qualified
 import Dfreview.Verify.TrustSpec qualified
@@ -188,6 +192,7 @@ main = hspec $ do
   Dfreview.Checks.UnfinishedSpec.spec
   Dfreview.Checks.UsageSpec.spec
   Dfreview.Checks.VersionsSpec.spec
+  Dfreview.Config.LimitsSpec.spec
   Dfreview.EnvironmentSpec.spec
   Dfreview.Eval.BeaconSpec.spec
   Dfreview.Eval.CliSpec.spec
@@ -250,6 +255,7 @@ main = hspec $ do
   Dfreview.Post.RenderSpec.spec
   Dfreview.RegexSpec.spec
   Dfreview.RegistrySpec.spec
+  Dfreview.Sandbox.DiskSpec.spec
   Dfreview.Sandbox.DockerSpec.spec
   Dfreview.Sandbox.ImagesSpec.spec
   Dfreview.Sandbox.LocalnetSpec.spec
@@ -285,6 +291,7 @@ main = hspec $ do
   Dfreview.SpecSpec.spec
   Dfreview.StandInSpec.spec
   Dfreview.StateSpec.spec
+  Dfreview.StepsSpec.spec
   Dfreview.TextSpec.spec
   Dfreview.Trigger.CommandsSpec.spec
   Dfreview.Trigger.FactsSpec.spec
@@ -299,6 +306,7 @@ main = hspec $ do
   Dfreview.Types.MilestoneSpec.spec
   Dfreview.Types.SandboxSpec.spec
   Dfreview.Verify.Claims.CommonSpec.spec
+  Dfreview.Verify.Claims.RunsSpec.spec
   Dfreview.Verify.ClaimsSpec.spec
   Dfreview.Verify.SourcesSpec.spec
   Dfreview.Verify.TrustSpec.spec

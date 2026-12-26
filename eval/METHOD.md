@@ -30,7 +30,9 @@ On 2026-10-28 the pool contained 15 accepted issues (208, 209, 210, 243, 245, 24
 
 ## 2. The exclusion ledger
 
-An issue goes on the ledger as soon as anyone on either team runs the bot on it or reads the review comments under its delivery report. This includes every issue cited in the knowledge pack or the evidence checklist, and every milestone of the two teams' own grants.
+An issue goes on the ledger as soon as anyone on either team runs the bot on it or reads the review comments under its delivery report. This includes every issue cited in the knowledge pack or the evidence checklist, and every milestone of the two teams' own grants. Reading the comments only to set a label in `eval/labels.json` (section 3) does not count, if the reader writes nothing outside `eval/`.
+
+One exception is proposed and not decided yet: what a team member reads or comments on as a voting member of the committee does not go on the ledger, if that member writes nothing that goes into the bot and sets no label before the freeze (section 4). Without this exception issue 250, the only eligible sent-back one, is out.
 
 The ledger only grows. An issue stays excluded even if the text that cited it is later removed, because what was learned from it remains in the bot.
 
@@ -39,6 +41,8 @@ Two issues for the same milestone are called *twins*. Excluding one issue also k
 ## 3. Strata and sizes
 
 The pool is divided into two strata: accepted milestones and sent-back milestones. Only labels with high confidence are used.
+
+A milestone was *sent back* when, between its delivery comment and its acceptance, a reviewer asked for a fix because something was missing, not met or could not be checked, or held the vote or the issue or voted against the milestone for a reason that lies in the delivery, and the team then changed something or the milestone was never accepted. A reviewer is Foundation staff, a voting member of the committee or their alternate, the champion, or someone who reviews for Digital Asset or the Security SIG. Every other accepted milestone is *accepted*. A label has high confidence when the case is clear: a sent-back milestone was accepted only after the fix or never, and an accepted one was taken as it stood, with no criterion waived and nothing put off.
 
 Twenty milestones are held out. The draw takes every eligible sent-back issue, up to ten, and fills the remainder with accepted issues.
 
@@ -51,9 +55,9 @@ With the pool as it stood on 2026-10-28 (one sent-back issue and 15 accepted), t
 
 ## 4. The seed
 
-The draw is determined by a seed that nobody can know or influence before the grant is approved. The seed comes from the public randomness beacon drand (the `quicknet` chain).
+The draw is determined by a seed that nobody can know or influence before the frame and the ledger are fixed for it. The seed comes from the public randomness beacon drand (the `quicknet` chain).
 
-Let `M` be the time at which the proposal's pull request was merged. The round used is the first `quicknet` round at or after `M` plus 24 hours:
+The *freeze* is the pull request that adds the milestones closed since 2026-10-28 to the frame, with their labels, and brings the ledger up to date. Only the first freeze counts, and the draw is made from the frame and the ledger as its merge leaves them. Let `M` be the time of that merge. The round used is the first `quicknet` round at or after `M` plus 24 hours:
 
 ```
 R = ceil((t - 1692803367) / 3) + 1      where t = M + 24 hours, in Unix seconds
@@ -101,7 +105,7 @@ The bot agrees with the grader on a criterion when:
 
 - the criterion needs a quality judgement and the bot gave a heads-up; or
 - the criterion could not have been checked and the bot said "Can't verify"; or
-- in any other case, the bot gave the same verdict as the grader.
+- the criterion needs no quality judgement and the bot gave the same "Met", "Partly met" or "Not met" as the grader.
 
 A criterion for which the bot gave no verdict never counts as agreement.
 

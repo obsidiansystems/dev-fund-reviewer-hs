@@ -20,7 +20,6 @@ module Dfreview.Agent.Tools.Answers
   ) where
 
 import Data.Aeson (Value (..), object, (.=))
-import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Agent.Tools.Common (block, checksOrigin, teamText, textField, window)
@@ -30,7 +29,7 @@ import Dfreview.Registry (Published (..), newestFirst)
 import Dfreview.Types.Check (Check (..), findingId)
 import Dfreview.Types.Claim (Ecosystem (..))
 import Dfreview.Types.Milestone (Context (..), Criterion (..), IssueRef (..), Proposal (..), ReportComment (..), Spec (..))
-import Dfreview.Types.Sandbox (LogFile (..), RunRecord (..))
+import Dfreview.Verify.Claims.Runs (runLog, runOf)
 import Dfreview.Verify.Sources (Facts (..), Release (..), Sources (..))
 import Dfreview.Workspace (Hit (..))
 
@@ -153,16 +152,12 @@ scanAnswerOf path answer = case answer of
 
 -- | The log of a run, numbered as it is written, at most 400 lines at a time.
 runLogAnswer :: Facts -> Sources -> Value -> IO Value
-runLogAnswer facts sources input = case find ((== runId) . recordId) (factsRuns facts) of
+runLogAnswer facts sources input = case runOf facts runId of
   Nothing -> pure (failure ("no run " <> runId))
-  Just record -> case recordLog record of
-    Nothing -> pure (failure ("run " <> runId <> " has no log"))
-    Just logFile -> do
-      content <- sourceLog sources (logName logFile)
-      pure $ case content of
-        Nothing -> failure ("the log of run " <> runId <> " is not there")
-        Just text -> case window input text of
-          Left why -> failure why
-          Right shown -> object ["run" .= runId, "lines" .= block "log" shown]
+  Just record -> do
+    content <- runLog sources record
+    pure $ case window input =<< content of
+      Left why -> failure why
+      Right shown -> object ["run" .= runId, "lines" .= block "log" shown]
   where
     runId = textField input "run_id"

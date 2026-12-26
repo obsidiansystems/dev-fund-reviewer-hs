@@ -276,6 +276,7 @@ library
     Dfreview.Spec.Title
     Dfreview.Spec.Walk
     Dfreview.Spec.Wide
+    Dfreview.Steps
     Dfreview.Text.Letters
     Dfreview.Toml
     Dfreview.Trigger
@@ -372,6 +373,7 @@ test-suite spec
     Dfreview.Checks.UnfinishedSpec
     Dfreview.Checks.UsageSpec
     Dfreview.Checks.VersionsSpec
+    Dfreview.Config.LimitsSpec
     Dfreview.Environment
     Dfreview.EnvironmentSpec
     Dfreview.Eval.BeaconSpec
@@ -436,6 +438,7 @@ test-suite spec
     Dfreview.Post.RenderSpec
     Dfreview.RegexSpec
     Dfreview.RegistrySpec
+    Dfreview.Sandbox.DiskSpec
     Dfreview.Sandbox.DockerSpec
     Dfreview.Sandbox.ImagesSpec
     Dfreview.Sandbox.LocalnetSpec
@@ -472,6 +475,7 @@ test-suite spec
     Dfreview.StandIn
     Dfreview.StandInSpec
     Dfreview.StateSpec
+    Dfreview.StepsSpec
     Dfreview.TextSpec
     Dfreview.Trigger.CommandsSpec
     Dfreview.Trigger.FactsSpec
@@ -488,6 +492,7 @@ test-suite spec
     Dfreview.Types.SandboxSpec
     Dfreview.Types.TestMilestone
     Dfreview.Verify.Claims.CommonSpec
+    Dfreview.Verify.Claims.RunsSpec
     Dfreview.Verify.ClaimsSpec
     Dfreview.Verify.SourcesSpec
     Dfreview.Verify.TrustSpec

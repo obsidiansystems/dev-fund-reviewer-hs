@@ -143,7 +143,7 @@ spec = do
 
     it "asks for RUN_RESULT or RUN_LINES only of a run that started, and names one that did not start apart" $ do
       let shown = runsFirst [] (stateAfter (deliveryCheck [] []) [runRecord, unstartedRun])
-          parts = T.breakOn "The runs that did not start"
+          parts = T.breakOn "The runs that did not start or left no log"
       fmap (T.isInfixOf "\n  a1: " . fst . parts) shown `shouldBe` Just True
       fmap (T.isInfixOf "\n  a2: " . fst . parts) shown `shouldBe` Just False
       fmap (T.isInfixOf "\n  a2: " . snd . parts) shown `shouldBe` Just True

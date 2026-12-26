@@ -1,5 +1,5 @@
 -- | The seed of the draw, from the drand beacon (eval/METHOD.md section
--- 6). The round is computed from the time of the freeze pull request's
+-- 4). The round is computed from the time of the freeze pull request's
 -- merge; the round is read from two relays that must both serve it and
 -- agree; and the randomness must be sha256 of the signature. The
 -- signature itself is not verified (docs/design.md section 2): two
@@ -75,7 +75,7 @@ roundAt chain time
 -- | The round one day after a time: the seed's round for a freeze pull
 -- request merged at that time. Nobody can know a round's value before a
 -- threshold of the League's nodes signs it, so nobody knows the seed
--- before approval.
+-- when the freeze is merged.
 roundOneDayAfter :: Chain -> UTCTime -> Integer
 roundOneDayAfter chain time = roundAt chain (addUTCTime (24 * 3600) time)
 

@@ -6,6 +6,8 @@ module Dfreview.Verify.Claims.Runs
   ( verifyRunResult
   , verifyRunLines
   , verifyCodeCheck
+  , runOf
+  , runLog
   ) where
 
 import Data.List (find)
@@ -30,7 +32,7 @@ verifyRunResult :: Sources -> Facts -> ClaimInput -> Text -> IO (Either Text Ver
 verifyRunResult _ facts input runId = pure $ case runOf facts runId of
   Nothing -> Left ("no run " <> runId <> " in this review")
   Just record
-    | not (runStarted record) -> Left ("run " <> runId <> " did not start, so it has no result to cite")
+    | not (hasLog record) -> Left (noLog runId <> ", so it has no result to cite")
     | otherwise ->
         Right
           ( verified
@@ -46,16 +48,12 @@ verifyRunResult _ facts input runId = pure $ case runOf facts runId of
 verifyRunLines :: Sources -> Facts -> ClaimInput -> Text -> Int -> Int -> IO (Either Text VerifiedClaim)
 verifyRunLines sources facts input runId from to = case runOf facts runId of
   Nothing -> pure (Left ("no run " <> runId <> " in this review"))
-  Just record -> case recordLog record of
-    Nothing -> pure (Left ("run " <> runId <> " did not start, so it has no log"))
-    Just logFile -> do
-      content <- sourceLog sources (logName logFile)
-      pure $ case content of
-        Nothing -> Left ("the log of run " <> runId <> " is not there with the digest the test host signed")
-        Just text -> do
-          (summary, quote) <- quotedLines from to ("the log of run " <> runId) text
-          -- a runner's colour codes would show in the quote as text such as [90m
-          pure (verified input Grantee Stated summary (quoteText . clean =<< quote) ["run " <> runId <> " log " <> linesAnchor from to])
+  Just record -> do
+    content <- runLog sources record
+    pure $ do
+      (summary, quote) <- quotedLines from to ("the log of run " <> runId) =<< content
+      -- a runner's colour codes would show in the quote as text such as [90m
+      pure (verified input Grantee Stated summary (quoteText . clean =<< quote) ["run " <> runId <> " log " <> linesAnchor from to])
 
 -- | One code check, by the id the comment gives it. Its summary names
 -- what the check is about after its rule and status and before what it
@@ -87,8 +85,22 @@ shortSubject subject
   | T.length subject <= 44 = subject
   | otherwise = cut 20 subject <> T.takeEnd 24 subject
 
+-- | The record of a run of this review, by its id.
 runOf :: Facts -> Text -> Maybe RunRecord
 runOf facts runId = find ((== runId) . recordId) (factsRuns facts)
+
+-- | The log of a run, or why it cannot be read.
+runLog :: Sources -> RunRecord -> IO (Either Text Text)
+runLog sources record = case recordLog record of
+  Nothing -> pure (Left (noLog runId))
+  Just logFile -> maybe (Left notThere) Right <$> sourceLog sources (logName logFile)
+  where
+    runId = recordId record
+    notThere = "the log of run " <> runId <> " is not there with the digest the test host signed"
+
+-- | What is said of a run whose record has no log, by its id.
+noLog :: Text -> Text
+noLog runId = "run " <> runId <> " has no log"
 
 -- | A run can carry a Met only when it passed, counted tests or built the
 -- code, and its commit was there when the report was posted.

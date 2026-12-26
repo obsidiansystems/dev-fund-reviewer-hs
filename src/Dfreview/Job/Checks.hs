@@ -292,11 +292,13 @@ isDeliverable _ = False
 -- the delivery: it is marked and turned unverified. A check of a guessed
 -- repository's tree has the repository as its subject up to a blank or a
 -- colon, as MS-CI's "acme/sdk CI at 0123456789ab" does, and a link check
--- of a file or a folder in it has a link into it as its subject; the
--- checks of the delivered trees that name no repository are marked when
--- every target is a guess. A check of another repository, or of a pull
--- request, a release or a package, was not made at the guessed commit, so
--- its failure stands.
+-- of a file or a folder in it has a link into it as its subject, as the
+-- check of a linked CI run has the run's address. The checks of a posted
+-- test log are marked when one target is a guess, as the log may be of that
+-- repository; the other checks of the delivered trees that name no
+-- repository are marked when every target is. A check of another
+-- repository, or of a pull request, a release or a package, was not made at
+-- the guessed commit, so its failure stands.
 -- MS-REF fails on what the report cites, not on the guessed commit, so
 -- its failure stands.
 atGuess :: [Target] -> Check -> Check
@@ -313,6 +315,8 @@ atGuess targets c
     madeInGuessedRepo = case (checkRule c, classifyLink (checkSubject c)) of
       ("MS-EVIDENCE", LinkBlob repo _ _) -> isGuessed repo
       ("MS-EVIDENCE", LinkTree repo _ _) -> isGuessed repo
+      ("AT-TRACE", LinkActionRun repo _) -> isGuessed repo
+      ("AT-TRACE", _) -> not (null guessed)
       _ -> readsTree && isGuessed (T.takeWhile (\char -> char /= ' ' && char /= ':') (checkSubject c))
     everyTargetGuessed = not (null targets) && all targetGuessed targets
     unverified found = found{checkStatus = Unverified}

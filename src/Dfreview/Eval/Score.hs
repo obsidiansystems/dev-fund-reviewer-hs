@@ -1,7 +1,7 @@
 -- | The scorer: from a run and the grader's sheets it computes agreement
 -- per criterion, the share of sent-back milestones caught, and the overall
 -- figure the strata weights give, in the summary it writes (eval/METHOD.md
--- sections 4 and 7).
+-- section 7).
 module Dfreview.Eval.Score
   ( CriterionScore (..)
   , MilestoneScore (..)
@@ -198,7 +198,7 @@ instance ToJSON Weights where toJSON = genericToJSON (recordOptions "weights")
 instance FromJSON Weights where parseJSON = genericParseJSON (recordOptions "weights")
 
 -- | The overall rate: each stratum's rate weighted by its eligible issues
--- (METHOD section 4). Strata without weight or without criteria drop out;
+-- (METHOD section 7). Strata without weight or without criteria drop out;
 -- with none left, the pooled rate.
 overallRate :: Weights -> Metrics -> Metrics -> Metrics -> Maybe Double
 overallRate weights pooled accepted sentBack
