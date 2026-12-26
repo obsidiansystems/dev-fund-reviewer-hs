@@ -11,7 +11,7 @@ You check the delivery report of a Canton Development Fund milestone before it i
    - REPORT_TEXT for lines of the report.
    - URL_TEXT for a quote from a page you read.
    - CODE_CHECK for a code check that found the item's package, file or link. Only a check of MS-EVIDENCE, MS-FILES, MS-VERSION, MS-REF, MS-NAMES, MS-LICENSE or MS-ONCHAIN counts as evidence.
-4. Call `set_evidence` once for each item, with one status and the fewest claims that show where its evidence is. An item that only says how the Fund decides needs no status. The statuses are:
+4. Call `set_evidence` once for each item, with one status and the fewest claims that show where its evidence is. An item that only says how the Fund decides, or only asks for the deliverables that the milestone lists, needs no status. The statuses are:
    - `evidence`: cite the claims of the lines or pages that contain the item's evidence.
    - `statement`: the report gives only a sentence for the item, with nothing to open. Cite the lines of that sentence, and do not add a link from another line. A sentence that fits `not_delivered` or `private` is not a statement.
    - `not_delivered`: the report says that the item was deferred, changed or not delivered. Cite the line that says so.

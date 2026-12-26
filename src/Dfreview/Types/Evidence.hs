@@ -10,6 +10,7 @@ module Dfreview.Types.Evidence
   , ItemState (..)
   , CheckedItem (..)
   , CriterionState (..)
+  , needsEvidence
   , CriterionEvidence (..)
   , Completeness (..)
   , missingItems
@@ -104,10 +105,17 @@ data CriterionState
   | -- | The criterion only says how the Fund decides, so nothing is
     -- delivered for it.
     Process
+  | -- | The criterion only asks for the milestone's deliverables, and each
+    -- of them has a state of its own.
+    Restated
   deriving stock (Eq, Ord, Show, Enum, Bounded, Generic)
 
 instance ToJSON CriterionState where toJSON = genericToJSON (enumOptions "" '_')
 instance FromJSON CriterionState where parseJSON = genericParseJSON (enumOptions "" '_')
+
+-- | Whether a criterion in this state asks for evidence of its own.
+needsEvidence :: CriterionState -> Bool
+needsEvidence state = state /= Process && state /= Restated
 
 data CriterionEvidence = CriterionEvidence
   { criterionEvidenceItem :: Text
