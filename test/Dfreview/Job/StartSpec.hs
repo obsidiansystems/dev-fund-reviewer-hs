@@ -344,8 +344,8 @@ spec = do
 
   describe "startArtifact on an earlier review that nearly fills a comment" $ do
     let passed = "- `256042` **A package link.** The package is on crates.io. MS-EVIDENCE, a tool rule"
-        review = replicate 750 passed <> ["", "**Counts per verdict:** Met 1.", "", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"]
-        -- a bot comment of 63,915 characters, which the writer takes; with a status line it is over 64,000
+        review = replicate 751 passed <> ["", "<sub>To mark a line wrong, comment `/wrong <id>` on this issue.</sub>"]
+        -- a bot comment of 63,968 characters, which the writer takes; with a status line it is over 64,000
         long = botComment{commentBody = T.intercalate "\n" (commentMarker : oldStateLine : review)}
         started = startArtifact facts{startFactsBotComment = Just long} (Start reportRequest)
         closed = Refusal{refusalCode = CodeClosed, refusalReason = "The issue is closed. The grantee can start a review only on an open issue.", refusalReaction = Nothing}

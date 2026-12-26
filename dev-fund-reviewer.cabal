@@ -208,6 +208,7 @@ library
     Dfreview.Post.Render.Runs
     Dfreview.Post.Render.Sentence
     Dfreview.Post.Render.Sources
+    Dfreview.Post.Render.Summary
     Dfreview.Process
     Dfreview.Registry
     Dfreview.Sandbox.Disk
