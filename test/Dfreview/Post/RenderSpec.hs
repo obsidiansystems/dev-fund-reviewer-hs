@@ -357,14 +357,14 @@ spec = do
         T.count "**No verdict**" (comment evidence) `shouldBe` 2
         comment evidence `shouldSatisfy` (not . T.isInfixOf "Can't verify")
 
-      it "says that the daily pass does not repeat the review and that `/verify` does" $
-        afterwards Open [] [report "Delivered."] `shouldBe` [" The daily pass starts no new review while the report is unchanged; `/verify` does."]
+      it "says that a new review starts when the report changes or on `/verify`" $
+        afterwards Open [] [report "Delivered."] `shouldBe` [" The bot starts a new review when the report changes, or on `/verify`."]
 
-      it "says that the daily pass skips a closed issue, and who can start a review there" $ do
+      it "says who can start a new review on a closed issue" $ do
         afterwards Closed [] [report "Delivered."]
-          `shouldBe` [" The daily pass skips closed issues; a listed reviewer can start a review with `/verify`."]
+          `shouldBe` [" A listed reviewer can start a new review with `/verify`."]
         afterwards Closed ["champ-one"] [report "Delivered."]
-          `shouldBe` [" The daily pass skips closed issues; a listed reviewer or the milestone's champion can start a review with `/verify`."]
+          `shouldBe` [" A listed reviewer or the milestone's champion can start a new review with `/verify`."]
 
       it "says nothing of another review when no report was read" $
         [afterwards state [] [] | state <- [Open, Closed]] `shouldBe` [[""], [""]]
@@ -466,6 +466,9 @@ spec = do
       body `shouldSatisfy` T.isInfixOf "1 failed"
       body `shouldSatisfy` T.isInfixOf "1 skipped"
       body `shouldSatisfy` T.isInfixOf "1 more passed but only printed that they skipped their work"
+
+    it "says above the runs whose they are and what exit 0 means" $
+      body `shouldSatisfy` T.isInfixOf "### Runs\n\nThe review's own runs in its test environment. Exit 0 means that a command reported no error.\n\n- `"
 
     it "gives the network, the exit and the log of a run that started" $
       body `shouldSatisfy` T.isInfixOf "`cargo test` on `example/repo` at `0123456789ab`, with no network: exit 0, 2 passed, 1 failed, 1 skipped, and 1 more passed but only printed that they skipped their work. Log: `a1.log`, sha256 `0123456789ab`, "

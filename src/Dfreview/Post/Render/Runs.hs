@@ -1,6 +1,7 @@
--- | The @### Runs@ section: one line per run of the test host's accepted
--- result, with its command, its commit, the line of the team's it follows,
--- the network it had, how it ended and where its log is.
+-- | The @### Runs@ section: whose runs these are, then one line per run of
+-- the test host's accepted result, with its command, its commit, the line
+-- of the team's it follows, the network it had, how it ended and where its
+-- log is.
 module Dfreview.Post.Render.Runs (runsSection, runArtifact) where
 
 import Data.Map.Strict qualified as Map
@@ -23,7 +24,9 @@ import Dfreview.Types.Writes (StartArtifact (..))
 runsSection :: Int -> ReviewData -> [Text]
 runsSection issue review = case maybe [] resultRuns (reviewResult review) of
   [] -> []
-  runs -> ["### Runs", ""] <> map (runLine issue review) runs <> [""]
+  runs -> ["### Runs", "", lead, ""] <> map (runLine issue review) runs <> [""]
+  where
+    lead = "The review's own runs in its test environment. Exit 0 means that a command reported no error."
 
 -- | One run's line: its id, its command and its commit when it has them,
 -- the line its step cites, the network it had, how it ended, its counts,

@@ -229,12 +229,10 @@ decide settings facts
           <> boardMoveTo move
           <> " on "
           <> day (boardMoveAt move)
-          <> " and is not the champion ("
-          <> sentenceList champions
-          <> ")."
-          <> noComment
+          <> championIs
       Nothing ->
-        "The board shows " <> status <> ", and the bot found no record of who set it. The champion is " <> sentenceList champions <> "." <> noComment
+        "The board shows " <> status <> ", and the bot found no record of who set it" <> championIs
+    championIs = ". The champion is " <> sentenceList champions <> "." <> noComment
     noComment = case champLatestReport facts of
       Just _ -> " No champion has commented on the delivery since the report's last change."
       Nothing -> ""

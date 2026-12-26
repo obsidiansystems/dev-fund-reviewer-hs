@@ -92,8 +92,18 @@ spec = do
           result = decide settings facts
        in do
             gateLevel result `shouldBe` GateFlag
-            "someone-else moved the milestone to Ready for Vote on 2026-11-01 and is not the champion" `T.isInfixOf` gateSummary result `shouldBe` True
+            "someone-else moved the milestone to Ready for Vote on 2026-11-01. The champion is champion." `T.isInfixOf` gateSummary result `shouldBe` True
             "No champion has commented on the delivery since the report's last change." `T.isInfixOf` gateSummary result `shouldBe` True
+
+    it "names the champion after a move whose account the board does not give, and does not say that someone else made it" $ do
+      let facts = factsWith{champBoard = Just readableBoard{boardStatus = Just "Ready for Vote", boardMoves = [unnamedMove]}}
+       in gateSummary (decide settings facts)
+            `shouldBe` "The board shows Ready for Vote. Someone the bot cannot name moved the milestone to Ready for Vote on 2026-11-01. The champion is champion. No champion has commented on the delivery since the report's last change."
+
+    it "passes when a champion moved it on after a move whose account the board does not give" $ do
+      let onward = move "2026-11-04T10:00:00Z" "Ready for Vote" "Milestone Approved" "champion"
+          facts = factsWith{champBoard = Just readableBoard{boardStatus = Just "Milestone Approved", boardMoves = [unnamedMove, onward]}}
+       in gateLevel (decide settings facts) `shouldBe` GatePass
 
     it "passes on a champion's comment even when someone else moved the milestone" $ do
       let facts =
@@ -257,6 +267,10 @@ unreadableBoard =
 move :: Text -> Text -> Text -> Text -> BoardMove
 move at_ from to by =
   BoardMove{boardMoveAt = at at_, boardMoveBy = Just by, boardMoveFrom = Just from, boardMoveTo = to}
+
+-- | A move into the endorsed column whose account the board does not give.
+unnamedMove :: BoardMove
+unnamedMove = (move "2026-11-01T10:00:00Z" "In Progress" "Ready for Vote" ""){boardMoveBy = Nothing}
 
 at :: Text -> UTCTime
 at stamp = parseTimeOrError True defaultTimeLocale "%FT%TZ" (T.unpack stamp)

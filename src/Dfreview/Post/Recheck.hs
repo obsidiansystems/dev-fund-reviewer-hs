@@ -7,7 +7,7 @@
 -- than the model pass recorded, is dropped, and so is a Scan fact whose
 -- value is not the one the model pass recorded. A verdict that lost a claim, or
 -- that no longer passes the verdict rules on the claims that passed,
--- becomes Can't verify with the ids that are gone. A verdict the refute
+-- becomes Can't verify, and its reason says so. A verdict the refute
 -- pass never looked at is Can't verify too, whatever its claims say. The
 -- verdict of a criterion no pass reached keeps the reason that says so.
 module Dfreview.Post.Recheck
@@ -19,8 +19,8 @@ module Dfreview.Post.Recheck
   , applyRecheck
   ) where
 
+import Data.Containers.ListUtils (nubOrd)
 import Data.Either (lefts)
-import Data.List (nub, sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -49,20 +49,10 @@ data Rechecked = Rechecked
   , recheckedDropped :: [Dropped]
   }
 
--- | What the verdict rules say a Can't verify means, with the ids of the
--- claims that are gone. At most five are named; the rest are counted.
-sourceChanged :: [Text] -> Text
-sourceChanged ids =
-  "A source changed or could not be read again at the final check ("
-    <> shown
-    <> more
-    <> ")."
-  where
-    named = sort (nub ids)
-    shown = T.intercalate ", " (take 5 named)
-    more
-      | length named > 5 = " and " <> T.pack (show (length named - 5)) <> " more"
-      | otherwise = ""
+-- | The reason of a verdict that lost a claim. It names no claim, since
+-- the comment shows no claim's id.
+sourceChanged :: Text
+sourceChanged = "A source changed or could not be read again at the final check."
 
 -- | The verdict's cited claims that a reason of the model depends on,
 -- for a verdict the refute pass never reached: such a reason is kept as
@@ -78,7 +68,7 @@ keptClaims cited dropped = [ident | ident <- cited, ident `notElem` map droppedI
 -- recorded.
 recheck :: Sources -> Facts -> [Criterion] -> Assessment -> IO Rechecked
 recheck sources facts criteria assessment = do
-  let cited = nub (concatMap verdictClaims (assessmentVerdicts assessment))
+  let cited = nubOrd (concatMap verdictClaims (assessmentVerdicts assessment))
   checked <- mapM (reread (assessmentClaims assessment)) cited
   let dropped = lefts checked
       confirmed = [(claimId claim, claim) | Right claim <- checked]
@@ -135,22 +125,14 @@ applyRecheck criteria runs assessment passed dropped =
     , recheckedDropped = dropped
     }
   where
-    cited = nub (concatMap verdictClaims (assessmentVerdicts assessment))
+    cited = nubOrd (concatMap verdictClaims (assessmentVerdicts assessment))
     droppedIds = map droppedId dropped
     verdict v
       | Nothing <- verdictRefutation v = demoted v (if verdictReason v == notReached then notReached else notRefuted)
-      | lost <- [ident | ident <- verdictClaims v, ident `elem` droppedIds]
-      , not (null lost) =
-          demoted v (sourceChanged lost)
+      | any (`elem` droppedIds) (verdictClaims v) = demoted v sourceChanged
       | otherwise = case checkVerdict criteria runs (keptOf v) v of
-          Right () ->
-            v
-              { verdictClaims = [ident | ident <- verdictClaims v, ident `notElem` droppedIds]
-              }
-          Left why
-            | null [ident | ident <- verdictClaims v, ident `elem` droppedIds] ->
-                demoted v ("The verdict did not pass the final check by code: " <> why)
-            | otherwise -> demoted v (sourceChanged (verdictClaims v))
+          Right () -> v
+          Left why -> demoted v ("The verdict did not pass the final check by code: " <> why)
     keptOf v = Map.filterWithKey (\ident _ -> ident `elem` verdictClaims v) passed
     demoted v why =
       ItemVerdict

@@ -213,7 +213,7 @@ spec = do
         Just write -> do
           commentWriteId write `shouldBe` Just 55
           statusLineOf (bodyOf write)
-            `shouldBe` "The latest run (9) could not finish. An earlier review, if any, stays below."
+            `shouldBe` "Run 9 could not finish; `/verify` repeats it. Any earlier review is below."
 
   describe "startArtifact of a measurement" $ do
     let artifact = startArtifact facts (Start measurementRequest)

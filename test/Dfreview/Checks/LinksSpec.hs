@@ -61,12 +61,13 @@ spec = do
     it "leaves a file link's last part to the path, though a branch ends there" $
       splitRef False ["docs", "guide"] ["docs/guide"] `shouldBe` Right ("docs", "guide")
     it "does not split a path that more than one branch or tag starts" $
-      splitRef False ["release", "v1", "docs", "guide.md"] ["release", "release/v1"] `shouldSatisfy` isLeft
+      splitRef False ["release", "v1", "docs", "guide.md"] ["release", "release/v1"]
+        `shouldBe` Left "the bot cannot tell which branch or tag the link names: more than one fits"
     it "does not split a path with a \"..\" part, whatever branch starts it" $
       splitRef False ["main", "..", "src", "Main.hs"] ["main"] `shouldSatisfy` isLeft
     it "does not split a path that no branch, tag or commit hash starts, and gives that as the reason" $
       splitRef False ["feature", "src", "Main.hs"] ["feature-old"]
-        `shouldBe` Left "where the link's ref ends is not known: no branch or tag of the repository starts the link's path, and it does not start with a commit hash"
+        `shouldBe` Left "the link names no branch, tag or commit of the repository"
   describe "needsRefNames" $ do
     it "reads no branches or tags where the address alone ends the ref" $
       map (needsRefNames False) [["main", "README.md"], ["0123456789abcdef0123456789abcdef01234567", "src", "Main.hs"], ["HEAD", "src", "Main.hs"], ["main", "src", "Main.hs"]]

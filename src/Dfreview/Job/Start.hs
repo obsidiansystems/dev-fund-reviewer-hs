@@ -252,9 +252,9 @@ started facts request =
       | posting = Just CommentWrite{commentWriteId = botCommentId, commentWriteBody = cutToFit (withStatusAndState state status oldBody)}
       | otherwise = Nothing
     failureText =
-      "The latest run ("
+      "Run "
         <> T.pack (show (optRunId options))
-        <> ") could not finish. An earlier review, if any, stays below."
+        <> " could not finish; `/verify` repeats it. Any earlier review is below."
     reaction = do
       word <- reactionWord <$> requestReaction request
       cid <- requestCommentId request
