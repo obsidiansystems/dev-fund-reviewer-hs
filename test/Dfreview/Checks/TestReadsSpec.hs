@@ -75,6 +75,21 @@ skippingSpec = do
   it "reads no function of a Go or a Python test file that is not named as a test" $
     map (uncurry skippingTests) [("ledger_test.go", "func dial(t *testing.T) *Ledger {\n\turl := os.Getenv(\"LEDGER_URL\")\n\tif url == \"\" {\n\t\tt.Skip(\"no ledger\")\n\t}\n\treturn open(url)\n}\n"), ("tests/test_ledger.py", "def ledger_url():\n    if not os.getenv(\"LEDGER_URL\"):\n        return None\n    return os.environ[\"LEDGER_URL\"]\n")]
       `shouldBe` [[], []]
+  it "counts a name handed to a function that skips without it, also through one function more, for the test that calls it, and none under a condition" $
+    skippingTests "ledger_test.go" "func envOrSkip(t *testing.T, key string) string {\n\tvalue := os.Getenv(key)\n\tif value == \"\" {\n\t\tt.Skipf(\"set %s\", key)\n\t}\n\treturn value\n}\n\nfunc ledgerURL(t *testing.T) string {\n\treturn envOrSkip(t, \"LEDGER_URL\")\n}\n\nfunc TestParty(t *testing.T) {\n\turl := ledgerURL(t)\n\tparty := envOrSkip(t, \"LEDGER_PARTY\")\n\topen(url).read(party)\n}\n\nfunc TestLive(t *testing.T) {\n\tif !testing.Short() {\n\t\tledgerURL(t)\n\t}\n}\n"
+      `shouldBe` [Skip "LEDGER_PARTY" "ledger_test.go" 15 "TestParty", Skip "LEDGER_URL" "ledger_test.go" 10 "TestParty"]
+  it "takes each of these ways in which Go, Python and Rust write that such a function finds no value" $ do
+    let go found = ("ledger_test.go", "func need(t *testing.T, key string) {\n\tif " <> found <> " {\n\t\tt.Skip(\"set it\")\n\t}\n}\n\nfunc TestLedger(t *testing.T) {\n\tneed(t, \"LEDGER_URL\")\n}\n")
+        python found = ("tests/test_ledger.py", "def need(name):\n    if " <> found <> ":\n        pytest.skip(\"set it\")\n\ndef test_ledger():\n    need(\"LEDGER_URL\")\n")
+        rust found = ("tests/ledger.rs", "fn need(name: &str) {\n    " <> found <> " {\n        return;\n    };\n}\n\n#[test]\nfn ledger() {\n    need(\"LEDGER_URL\");\n}\n")
+    map (map skipName . uncurry skippingTests) (map go ["os.Getenv(key) == \"\"", "_, ok := os.LookupEnv(key); !ok"] <> map python ["not os.getenv(name)", "os.environ.get(name) is None", "not os.environ.get(name, '')"] <> map rust ["if env::var(name).is_err()", "if env::var(&name).is_err()", "if env::var_os(name).is_none()", "let Ok(_) = env::var(name) else", "let Some(_) = env::var_os(name)\n        .map(PathBuf::from)\n    else"])
+      `shouldBe` replicate 10 ["LEDGER_URL"]
+  it "counts a name handed to a function that returns without it only for a test that does nothing else" $
+    skippingTests "tests/bindings.rs" "fn check(dar: &str) {\n    let Ok(path) = env::var(dar) else {\n        return;\n    };\n    assert!(read(&path));\n}\n\n#[test]\nfn amulet() {\n    check(\n        \"AMULET_DAR\",\n    );\n}\n\n#[test]\nfn wallet() {\n    check(\"WALLET_DAR\");\n    assert!(open());\n}\n"
+      `shouldBe` [Skip "AMULET_DAR" "tests/bindings.rs" 10 "amulet"]
+  it "counts no name that a CI service sets, and none handed to a function that skips where the name is set or that looks up another, or within an expression" $
+    skippingTests "tests/test_ledger.py" "def need(name):\n    if not os.getenv(name):\n        pytest.skip(f\"set {name}\")\n\ndef unless(name):\n    if os.getenv(name):\n        pytest.skip(f\"unset {name}\")\n\ndef load(path):\n    for name in lines(path):\n        if not os.getenv(name):\n            pytest.skip(f\"set {name}\")\n\ndef test_ledger():\n    need(\"GITHUB_TOKEN\")\n    unless(\"FAST_TESTS\")\n    load(\"LEDGER_NAMES\")\n    url = cached or need(\"CACHE_URL\")\n    need(\"LEDGER_URL\")\n"
+      `shouldBe` [Skip "LEDGER_URL" "tests/test_ledger.py" 19 "test_ledger"]
   it "leaves out a name Node or Go reads by itself, and not a project's own name that starts as theirs do" $
     map (uncurry skippingTests) [("test/node.test.ts", "it(\"reads the node\", async () => {\n  if (process.env.NODE_ENV === \"production\") return;\n  if (!process.env.NODE_URL) return;\n});\n"), ("governance_test.go", "func TestVote(t *testing.T) {\n\tif os.Getenv(\"GOOS\") == \"windows\" {\n\t\tt.Skip(\"not on windows\")\n\t}\n\tif os.Getenv(\"GOVERNANCE_PARTY\") == \"\" {\n\t\tt.Skip(\"set GOVERNANCE_PARTY\")\n\t}\n}\n")]
       `shouldBe` [[Skip "NODE_URL" "test/node.test.ts" 3 "reads the node"], [Skip "GOVERNANCE_PARTY" "governance_test.go" 5 "TestVote"]]
