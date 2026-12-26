@@ -413,6 +413,9 @@ data BranchHead = BranchHead
   -- ^ GitHub's record of pushes says so. Where the record does not reach
   -- back to the report or could not be read, this is the one commit GitHub
   -- lists up to then, which goes by the date its committer set.
+  , headShown :: Bool
+  -- ^ A time the team cannot set shows the commit was there by the report:
+  -- the push that made it the head, or a check suite GitHub created for it.
   , headReportAt :: UTCTime
   -- ^ When the report was posted or last edited.
   }
@@ -425,11 +428,14 @@ headAtReport :: GitHub -> Text -> UTCTime -> IO (Maybe BranchHead)
 headAtReport gh repo reportAt = do
   pushes <- branchPushes gh repo
   case pushedHead reportAt pushes of
-    Just sha -> pure (Just BranchHead{headSha = sha, headPushed = True, headReportAt = reportAt})
+    Just sha -> pure (Just BranchHead{headSha = sha, headPushed = True, headShown = True, headReportAt = reportAt})
     Nothing -> do
       answer <- ghGet gh ("repos/" <> repo <> "/commits?until=" <> isoOf reportAt <> "&per_page=1")
       case answer of
-        Right (commit : _) -> pure (Just BranchHead{headSha = commitAnswerSha commit, headPushed = False, headReportAt = reportAt})
+        Right (commit : _) -> do
+          let sha = commitAnswerSha commit
+          shown <- suiteShows gh repo sha reportAt
+          pure (Just BranchHead{headSha = sha, headPushed = False, headShown = shown, headReportAt = reportAt})
         Right [] -> pure Nothing
         Left err ->
           Nothing <$ logUnread ("the commits of " <> repo <> " up to the report") "the head of its default branch then is not known" err
@@ -458,16 +464,20 @@ branchAt time = \case
 -- team's word, so it shows nothing.
 commitShownBeforeReport :: GitHub -> UTCTime -> Text -> Text -> IO Bool
 commitShownBeforeReport gh reportAt repo sha = do
-  suites <-
-    ghGet gh ("repos/" <> repo <> "/commits/" <> sha <> "/check-suites?per_page=100")
-      :: IO (Either GhError SuitePage)
-  suitesShown <- case suites of
+  checked <- suiteShows gh repo sha reportAt
+  if checked
+    then pure True
+    else pushShows gh repo sha reportAt
+
+-- | Whether a check suite GitHub created for the commit shows it was in the
+-- repository before the report.
+suiteShows :: GitHub -> Text -> Text -> UTCTime -> IO Bool
+suiteShows gh repo sha reportAt = do
+  suites <- ghGet gh ("repos/" <> repo <> "/commits/" <> sha <> "/check-suites?per_page=100")
+  case suites of
     Right page -> pure (suiteBeforeReport reportAt page)
     Left err ->
       False <$ logUnread ("the check suites of commit " <> T.take 12 sha <> " of " <> repo) "the review does without them" err
-  if suitesShown
-    then pure True
-    else pushShows gh repo sha reportAt
 
 -- | Whether GitHub created one of the commit's check suites by the time
 -- of the report.
@@ -672,10 +682,9 @@ notLookedUp repo unread consequence =
 
 -- | The target and check when no citation fixes the code: the head of the
 -- default branch at the time of the report, if it could be read, and
--- whether GitHub's record of pushes shows it was the head then. A push is a
--- time GitHub records, so it shows the commit was there by the report; the
--- date its committer set shows nothing. The words on the commit give the day
--- the report was last changed.
+-- whether GitHub's record of pushes shows it was the head then, or a check
+-- suite that the commit was there. The words on the commit give the day the
+-- report was last changed.
 --
 -- The check fails when the report cites tags or commits and the
 -- repository has none of them, which no guess changes; its words then say
@@ -690,13 +699,13 @@ guessedTarget rules repo cited resolved = \case
     ( guess "" "no commit before the report could be read" False
     , check rules "MS-REF" Unverified repo "No commit of the repository before the delivery report could be read."
     )
-  Just BranchHead{headSha = sha, headPushed = pushed, headReportAt = reportAt} ->
+  Just BranchHead{headSha = sha, headPushed = pushed, headShown = shown, headReportAt = reportAt} ->
     let lastChange = "the delivery report's last change on " <> day reportAt
         how =
           if pushed
             then "head of the default branch at " <> lastChange
             else "last commit its committer dated before " <> lastChange
-     in ( guess sha how pushed
+     in ( guess sha how shown
         , if absent
             then (check rules "MS-REF" Fail repo (whyGuessed repo answered resolved)){checkCode = Just Absent}
             else check rules "MS-REF" Unverified repo (why <> " Checks use the " <> how <> ", " <> T.take 12 sha <> ".")

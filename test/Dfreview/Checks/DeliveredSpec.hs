@@ -274,16 +274,24 @@ spec = do
     it "finds none when every check suite was created after the report" $
       fmap (suiteBeforeReport (at "2026-01-02T00:00:00Z")) (eitherDecode suites) `shouldBe` Right False
 
-  describe "headAtReport" $
+  describe "headAtReport" $ do
+    let beforePushes = at "2026-01-01T12:00:00Z"
+        lastCommit = (200, recorded ("[{\"sha\": \"" <> whole "aaa" <> "\", \"commit\": {\"committer\": {\"date\": \"2026-01-01T00:00:00Z\"}}}]"))
+        listing commits call
+          | "/commits?until=" `T.isInfixOf` callPath call = commits
+          | otherwise = widget (404, Null) call
+
     it "takes the commit that the last push by the report left on the default branch, or else the last one that GitHub lists up to then, which no push shows, and none when GitHub lists none or its list cannot be read" $ do
-      let beforePushes = at "2026-01-01T12:00:00Z"
-          lastCommit = (200, recorded ("[{\"sha\": \"" <> whole "aaa" <> "\", \"commit\": {\"committer\": {\"date\": \"2026-01-01T00:00:00Z\"}}}]"))
-          listing commits call
-            | "/commits?until=" `T.isInfixOf` callPath call = commits
-            | otherwise = widget (404, Null) call
-          headAt (reportAt, commits) = fst <$> asking (listing commits) (\gh -> headAtReport gh "acme/widget" reportAt)
+      let headAt (reportAt, commits) = fst <$> asking (listing commits) (\gh -> headAtReport gh "acme/widget" reportAt)
       mapM headAt [(posted, lastCommit), (beforePushes, lastCommit), (beforePushes, (200, recorded "[]")), (beforePushes, (500, Null))]
-        `shouldReturn` [Just (BranchHead pushedSha True posted), Just (BranchHead (whole "aaa") False beforePushes), Nothing, Nothing]
+        `shouldReturn` [Just (BranchHead pushedSha True True posted), Just (BranchHead (whole "aaa") False False beforePushes), Nothing, Nothing]
+
+    it "shows that the last commit GitHub lists was there by the report when GitHub created a check suite for it by then, but not when the suite came later" $ do
+      let checkedAt created call
+            | "/check-suites" `T.isInfixOf` callPath call = (200, object ["check_suites" .= [object ["created_at" .= (created :: Text)]]])
+            | otherwise = listing lastCommit call
+          shownBy created = fmap headShown . fst <$> asking (checkedAt created) (\gh -> headAtReport gh "acme/widget" beforePushes)
+      mapM shownBy ["2026-01-01T12:00:00Z", "2026-01-01T12:00:01Z"] `shouldReturn` [Just True, Just False]
 
   describe "pushedHead" $ do
     it "takes the commit the last push before the report left on the branch, whatever a later push did" $
@@ -368,17 +376,17 @@ spec = do
       delivered "1.3" `shouldReturn` (pushedSha, Unverified)
 
   describe "guessedTarget" $ do
-    it "takes a branch head GitHub's record of pushes shows at the report as there by the report, and not the last commit its committer dated before it" $
-      map ((\target -> (targetHow target, targetBeforeReport target)) . fst . guessedTarget Map.empty "acme/sdk" [] [] . Just) [BranchHead "bbb0123456789abcdef0123456789abcdef01234" True posted, BranchHead "aaa0123456789abcdef0123456789abcdef01234" False posted]
-        `shouldBe` [("head of the default branch at the delivery report's last change on 2026-01-05", True), ("last commit its committer dated before the delivery report's last change on 2026-01-05", False)]
+    it "takes a branch head as there by the report when a time of GitHub's own shows it, by a push or a check suite, and not when only the date its committer set does" $
+      map ((\target -> (targetHow target, targetBeforeReport target)) . fst . guessedTarget Map.empty "acme/sdk" [] [] . Just) [BranchHead pushedSha True True posted, BranchHead (whole "aaa") False True posted, BranchHead (whole "aaa") False False posted]
+        `shouldBe` [("head of the default branch at the delivery report's last change on 2026-01-05", True), ("last commit its committer dated before the delivery report's last change on 2026-01-05", True), ("last commit its committer dated before the delivery report's last change on 2026-01-05", False)]
 
     it "says in the check why the version is not fixed and which commit the checks use, with the day of the report" $
-      checkDetail (snd (guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "aaa0123456789abcdef0123456789abcdef01234" False posted))))
+      checkDetail (snd (guessedTarget Map.empty "acme/sdk" [] [] (Just (BranchHead "aaa0123456789abcdef0123456789abcdef01234" False False posted))))
         `shouldBe` "The delivery report names no tag or commit that acme/sdk had by the time of the report, so the delivered version is not fixed. Checks use the last commit its committer dated before the delivery report's last change on 2026-01-05, aaa012345678."
 
     it "fails the check when the repository has none of the tags and commits the report cites, and still takes the branch head, but not when no commit of it could be read" $ do
       let cited = [CitedRef "v1.4.0" "tag v1.4.0"]
-          (target, refCheck) = guessedTarget Map.empty "acme/sdk" cited [] (Just (BranchHead "bbb0123456789abcdef0123456789abcdef01234" True posted))
+          (target, refCheck) = guessedTarget Map.empty "acme/sdk" cited [] (Just (BranchHead "bbb0123456789abcdef0123456789abcdef01234" True True posted))
       (targetSha target, targetGuessed target) `shouldBe` ("bbb0123456789abcdef0123456789abcdef01234", True)
       (checkStatus refCheck, checkCode refCheck, checkDetail refCheck) `shouldBe` (Fail, Just Absent, "The delivery report names tag v1.4.0, which acme/sdk does not have.")
       checkStatus (snd (guessedTarget Map.empty "acme/sdk" cited [] Nothing)) `shouldBe` Unverified
@@ -386,12 +394,12 @@ spec = do
     it "leaves the check unverified when the repository has one of the tags the report cites, though from after the report" $ do
       let cited = [CitedRef "v1.4.0" "tag v1.4.0", CitedRef "v1.3.0" "tag v1.3.0"]
           after = pick "v1.4.0" "ccc" (at "2026-01-10T00:00:00Z")
-          refCheck = snd (guessedTarget Map.empty "acme/sdk" cited [after] (Just (BranchHead "bbb0123456789abcdef0123456789abcdef01234" True posted)))
+          refCheck = snd (guessedTarget Map.empty "acme/sdk" cited [after] (Just (BranchHead "bbb0123456789abcdef0123456789abcdef01234" True True posted)))
       outcome refCheck `shouldBe` (Unverified, "The delivery report names tag v1.4.0, but the commit there was made after the report. Checks use the head of the default branch at the delivery report's last change on 2026-01-05, bbb012345678.")
 
     it "neither fails the check on a release link to a tag the repository lacks, which MS-EVIDENCE fails as a link that does not open, nor names it when the check fails on another citation" $ do
       let release = CitedRef "v1.4.0" "release v1.4.0"
-          branchHead = Just (BranchHead "bbb0123456789abcdef0123456789abcdef01234" True posted)
+          branchHead = Just (BranchHead "bbb0123456789abcdef0123456789abcdef01234" True True posted)
       checkStatus (snd (guessedTarget Map.empty "acme/sdk" [release] [] branchHead)) `shouldBe` Unverified
       checkDetail (snd (guessedTarget Map.empty "acme/sdk" [release, CitedRef "v1.3.0" "tag v1.3.0"] [] branchHead))
         `shouldBe` "The delivery report names tag v1.3.0, which acme/sdk does not have."
