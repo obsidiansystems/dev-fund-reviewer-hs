@@ -427,7 +427,7 @@ checksWith files answer cited = checkingCode linkChecks [T.unlines cited] [(tool
 
 -- | The delivered commit of acme/tool.
 tool :: Target
-tool = Target{targetRepo = "acme/tool", targetSha = "0123456789abcdef0123456789abcdef01234567", targetHow = "", targetGuessed = False, targetBeforeReport = True}
+tool = Target{targetRepo = "acme/tool", targetSha = "0123456789abcdef0123456789abcdef01234567", targetHow = "", targetGuessed = False, targetBeforeReport = True, targetAlsoNamed = []}
 
 -- | Another commit of acme/tool.
 pushedSha :: Text

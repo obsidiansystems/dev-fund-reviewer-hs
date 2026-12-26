@@ -15,7 +15,7 @@ import Dfreview.GitHub (GhError (..))
 import Dfreview.Markdown (Link (..))
 import Dfreview.StandIn (Call (..), commentAddress, issueAddress, issueAnswers, issueComment, issuesPath, milestoneIssue, proposalPull, recorded)
 import Dfreview.Types.Check (Check (..), Status (..))
-import Dfreview.Types.Milestone (Target (..))
+import Dfreview.Types.Milestone (NamedCommit (..), Target (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
@@ -189,6 +189,8 @@ spec = do
         `shouldBe` [LinkedRun "acme/tool" 7 1, LinkedRun "acme/tool" 8 3]
   describe "runVerdict" $ do
     let verdict = checkStatus . runVerdict Map.empty [delivered] [] (LinkedRun "acme/tool" 7 3)
+        -- what the check says of a run at this commit that ended so
+        said targets unresolved sha how = outcome (runVerdict Map.empty targets unresolved (LinkedRun "acme/tool" 7 3) (Right CiRun{ciHeadSha = sha, ciConclusion = how}))
     it "passes a run that GitHub records at a delivered commit and as a success" $
       verdict (Right CiRun{ciHeadSha = targetSha delivered, ciConclusion = Just "success"}) `shouldBe` Pass
     it "fails a run at another commit" $
@@ -196,14 +198,19 @@ spec = do
     it "fails a run at the delivered commit that did not succeed" $
       verdict (Right CiRun{ciHeadSha = targetSha delivered, ciConclusion = Just "failure"}) `shouldBe` Fail
     it "says at which commit a run ran and why it does not pass, and leaves one at the delivered commit that has not finished unverified" $ do
-      let said targets unresolved sha how = outcome (runVerdict Map.empty targets unresolved (LinkedRun "acme/tool" 7 3) (Right CiRun{ciHeadSha = sha, ciConclusion = how}))
-          other = "ffffffffffffffffffffffffffffffffffffffff"
+      let other = "ffffffffffffffffffffffffffffffffffffffff"
       [said [delivered] [] (targetSha delivered) Nothing, said [delivered] [] (targetSha delivered) (Just "timed_out"), said [delivered] [] other Nothing, said [delivered] ["acme/tool"] other Nothing, said [] [] other Nothing]
         `shouldBe` [ (Unverified, "GitHub records that the linked CI run ran at commit 0123456789ab, a delivered commit, but it has not finished.")
                    , (Fail, "GitHub records that the linked CI run ran at commit 0123456789ab, a delivered commit, but it ended as \"timed_out\".")
                    , (Fail, "GitHub records that the linked CI run ran at commit ffffffffffff, which is not a delivered commit.")
                    , (Unverified, "GitHub records that the linked CI run ran at commit ffffffffffff, and the delivered commit of acme/tool is not known.")
                    , (Unverified, "GitHub records that the linked CI run ran at commit ffffffffffff, and no delivered commit is known.")
+                   ]
+    it "leaves a run at another version that the report names unverified, by the report's words for it, and says how it ended" $
+      map (said [delivered{targetAlsoNamed = [earlier]}] [] (namedSha earlier)) [Just "success", Just "failure", Nothing]
+        `shouldBe` [ (Unverified, "GitHub records that the linked CI run ran at release v1.1.0, which the delivery report names beside the delivered version, and succeeded.")
+                   , (Unverified, "GitHub records that the linked CI run ran at release v1.1.0, which the delivery report names beside the delivered version, but it ended as \"failure\".")
+                   , (Unverified, "GitHub records that the linked CI run ran at release v1.1.0, which the delivery report names beside the delivered version, but it has not finished.")
                    ]
     it "leaves a run that cannot be read unverified" $
       verdict (Left GhNotFound) `shouldBe` Unverified
@@ -224,6 +231,12 @@ spec = do
       verdict [] ["ffffffffffffffffffffffffffffffffffffffff"] `shouldBe` Fail
     it "takes the commit the log names before any run's" $
       verdict ["ffffffff"] [targetSha delivered] `shouldBe` Fail
+    it "leaves a log at another version that the report names unverified by the report's words for it, whether the log gives the commit, short, or the CI run linked beside it, also while the delivered commit of a repository is not known" $ do
+      let said unresolved named runCommits = outcome (commitVerdict Map.empty 5 [delivered{targetAlsoNamed = [earlier]}] unresolved named runCommits)
+      [said [] [T.take 7 (namedSha earlier)] [], said ["acme/cli"] [] ["dddddddddddddddddddddddddddddddddddddddd", namedSha earlier]]
+        `shouldBe` [ (Unverified, "The test log names release v1.1.0, which the delivery report names beside the delivered version.")
+                   , (Unverified, "The posted test log names no commit. The CI run linked beside it ran at release v1.1.0, which the delivery report names beside the delivered version.")
+                   ]
     it "leaves a log with no commit and no linked run unverified" $
       verdict [] [] `shouldBe` Unverified
     it "leaves a log unverified when no delivered commit is known" $
@@ -233,6 +246,10 @@ spec = do
   describe "missingCheck" $
     it "leaves tests unverified, not undefined, while a delivered tree could not be read" $
       map checkStatus (missingCheck Map.empty 5 ["acme/cli"] ["test_pay"]) `shouldBe` [Unverified]
+
+-- | A release that the report names beside the delivered commit.
+earlier :: NamedCommit
+earlier = NamedCommit{namedSha = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", namedHow = "release v1.1.0"}
 
 -- | What these checks say of the tests that the posted logs of a report list,
 -- each log given by its lines, when this code is delivered.
@@ -252,6 +269,7 @@ delivered =
     , targetHow = "tag v1.0.0 named in the report"
     , targetGuessed = False
     , targetBeforeReport = True
+    , targetAlsoNamed = []
     }
 
 -- | The day before the report, on which these issues and comments were posted.

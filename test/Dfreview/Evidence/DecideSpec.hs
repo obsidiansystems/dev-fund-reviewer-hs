@@ -113,6 +113,7 @@ aTarget =
     , targetHow = "release v1.0.0 linked in the report"
     , targetGuessed = False
     , targetBeforeReport = True
+    , targetAlsoNamed = []
     }
 
 -- | A guessed target: the report names no version.
@@ -124,6 +125,7 @@ aGuessedTarget =
     , targetHow = "the branch head at the report"
     , targetGuessed = True
     , targetBeforeReport = False
+    , targetAlsoNamed = []
     }
 
 -- | A claim code accepted, citing the report's lines.

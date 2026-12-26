@@ -286,6 +286,7 @@ spec = do
         , targetHow = "tag v1.0.0 named in the delivery report"
         , targetGuessed = False
         , targetBeforeReport = True
+        , targetAlsoNamed = []
         }
 
 -- | What the check of the named paths says of a report with these words that

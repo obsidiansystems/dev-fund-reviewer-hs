@@ -83,7 +83,7 @@ samplePlan =
     , planRun = 1
     , planAttempt = 1
     , planDeadline = UTCTime (fromGregorian 2026 1 1) (secondsToDiffTime 0)
-    , planTargets = [Target "owner/name" "abc123" "the report names it" False True]
+    , planTargets = [Target "owner/name" "abc123" "the report names it" False True []]
     , planPackages = []
     , planQueued = []
     }

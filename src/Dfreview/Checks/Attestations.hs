@@ -20,6 +20,7 @@ import Data.Aeson (FromJSON (..), withObject, (.:), (.:?))
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (partitionEithers)
 import Data.List (find, nub)
+import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Dfreview.Checks.Input (CheckInput (..), deliveredTrees, unreadRepos)
@@ -33,7 +34,7 @@ import Dfreview.Markdown (Link (..), codeBlocks, lineOfLink, links, ownText)
 import Dfreview.Regex (Regex, allCaptures, filledGroups, matches, regex, regexI)
 import Dfreview.Text (isAre, plural, sentenceList)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..), reportNames)
-import Dfreview.Types.Milestone (Context (..), ReportComment (..), Target (..))
+import Dfreview.Types.Milestone (Context (..), NamedCommit (..), ReportComment (..), Target (..))
 import Dfreview.Types.Run (runUrl)
 import Dfreview.Workspace (workspaceRead)
 
@@ -245,11 +246,28 @@ readRun input run = ghGet (inputGitHub input) (ciRunPath (linkedRepo run) (linke
 
 -- | Whether a commit, full or short, is one of the delivered commits.
 isDelivered :: [Target] -> Text -> Bool
-isDelivered targets sha = any (\target -> T.toLower sha `T.isPrefixOf` T.toLower (targetSha target)) targets
+isDelivered targets sha = any (\target -> isShortOf (targetSha target) sha) targets
+
+-- | What to say of the first of these commits that the report names beside a
+-- delivered one, by the report's words for it, such as an earlier release.
+alsoNamed :: [Target] -> [Text] -> Maybe Text
+alsoNamed targets commits =
+  listToMaybe
+    [ namedHow named <> ", which the delivery report names beside the delivered version"
+    | sha <- commits
+    , named <- concatMap targetAlsoNamed targets
+    , isShortOf (namedSha named) sha
+    ]
+
+-- | Whether a commit, full or short, is the one with this full hash.
+isShortOf :: Text -> Text -> Bool
+isShortOf full sha = T.toLower sha `T.isPrefixOf` T.toLower full
 
 -- | Whether a linked Actions run ran at a delivered commit and succeeded. A
 -- run of a repository whose delivered commit is not known may have run at
--- that commit, so it does not fail, nor does an unfinished run at a known one.
+-- that commit, so it does not fail, nor does an unfinished run at a known
+-- one. A run at another version the report names shows that version and not
+-- the delivered one, so it neither passes nor fails.
 runVerdict :: Rules -> [Target] -> [Text] -> LinkedRun -> Either GhError CiRun -> Check
 runVerdict rules targets unresolved linked answer =
   (check rules "AT-TRACE" status url detail){checkLine = Just (linkedLine linked), checkUrl = Just url}
@@ -261,23 +279,29 @@ runVerdict rules targets unresolved linked answer =
       Left err -> (Unverified, "The linked CI run could not be read: " <> describeError err)
       Right run
         | null targets ->
-            (Unverified, ranAt run <> ", and no delivered commit is known.")
-        | isDelivered targets (ciHeadSha run) -> ended run
+            (Unverified, atCommit <> ", and no delivered commit is known.")
+        | isDelivered targets (ciHeadSha run) ->
+            (delivered, atCommit <> ", a delivered commit, " <> ending)
         | any (sameRepo repo) unresolved ->
-            (Unverified, ranAt run <> ", and the delivered commit of " <> repo <> " is not known.")
+            (Unverified, atCommit <> ", and the delivered commit of " <> repo <> " is not known.")
+        | Just version <- alsoNamed targets [ciHeadSha run] ->
+            (Unverified, ranAt version <> ", " <> ending)
         | otherwise ->
-            (Fail, ranAt run <> ", which is not a delivered commit.")
-    -- a run at a delivered commit, by how it ended
-    ended run = case ciConclusion run of
-      Just "success" -> (Pass, ranAt run <> ", a delivered commit, and succeeded.")
-      Just how -> (Fail, ranAt run <> ", a delivered commit, but it ended as \"" <> how <> "\".")
-      Nothing -> (Unverified, ranAt run <> ", a delivered commit, but it has not finished.")
-    ranAt run = "GitHub records that the linked CI run ran at commit " <> T.take 12 (ciHeadSha run)
+            (Fail, atCommit <> ", which is not a delivered commit.")
+        where
+          atCommit = ranAt ("commit " <> T.take 12 (ciHeadSha run))
+          -- the verdict on a run at a delivered commit, and how any run ended
+          (delivered, ending) = case ciConclusion run of
+            Just "success" -> (Pass, "and succeeded.")
+            Just how -> (Fail, "but it ended as \"" <> how <> "\".")
+            Nothing -> (Unverified, "but it has not finished.")
+    ranAt place = "GitHub records that the linked CI run ran at " <> place
 
 -- | Whether a test log belongs to a delivered commit: one of the commits
 -- it names or, when it names none, one of the commits GitHub records for
--- the CI runs linked beside it. While a repository is unresolved, another
--- commit may be its delivered one.
+-- the CI runs linked beside it. A log at another version the report names
+-- neither passes nor fails, as a run at one does not. While a repository is
+-- unresolved, another commit may be its delivered one.
 commitVerdict :: Rules -> Int -> [Target] -> [Text] -> [Text] -> [Text] -> Check
 commitVerdict rules line targets unresolved named runCommits =
   (check rules "AT-TRACE" status "Test log" detail){checkLine = Just line}
@@ -289,6 +313,7 @@ commitVerdict rules line targets unresolved named runCommits =
       _ | null commits -> (Unverified, "The posted test log names no commit.")
       _ | null targets -> (Unverified, subject <> sentenceList (map (T.take 12) commits) <> ", and no delivered commit is known.")
       commit : _ -> (Pass, subject <> "commit " <> T.take 12 commit <> ", which is a delivered commit.")
+      [] | Just version <- alsoNamed targets commits -> (Unverified, subject <> version <> ".")
       [] | not (null unresolved) -> (Unverified, subject <> sentenceList (map (T.take 12) commits) <> ", and the delivered commit of " <> sentenceList unresolved <> " is not known.")
       [] ->
         ( Fail

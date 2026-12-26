@@ -1126,7 +1126,7 @@ spec = describe "Dfreview.Evidence.Signals" $ do
     appsAfterLater bodies = signal SignalAdopters (factsOf (reviewOf ["At least 5 Featured Apps use the SDK."] "Featured Apps using the SDK: [Acme Pay](https://acme.io), [Beta Wallet](https://beta.example)" []){contextLater = zipWith commentOf [2 ..] bodies} [])
 
 guessed :: Target
-guessed = Target{targetRepo = "acme/sdk", targetSha = "fedcba9876543210fedcba9876543210fedcba98", targetHow = "guessed", targetGuessed = True, targetBeforeReport = False}
+guessed = Target{targetRepo = "acme/sdk", targetSha = "fedcba9876543210fedcba9876543210fedcba98", targetHow = "guessed", targetGuessed = True, targetBeforeReport = False, targetAlsoNamed = []}
 
 -- | A context with the given criteria, report text and targets. The
 -- criteria are given as Markdown, and the text of each is what a reader

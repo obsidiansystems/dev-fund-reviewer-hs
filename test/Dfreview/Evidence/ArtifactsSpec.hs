@@ -85,6 +85,7 @@ aTarget repo =
     , targetHow = "tag v1.0.0 named in the report"
     , targetGuessed = False
     , targetBeforeReport = True
+    , targetAlsoNamed = []
     }
 
 -- | The lines of comment 0, from 1 to 10.
