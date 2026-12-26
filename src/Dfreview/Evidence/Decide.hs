@@ -33,7 +33,7 @@ import Dfreview.Evidence.Checklist
   , loadChecklist
   , scopeHolds
   )
-import Dfreview.Evidence.Checklist.Words (Condition (..))
+import Dfreview.Evidence.Checklist.Words (Condition (..), Signal (..))
 import Dfreview.Evidence.Kinds (milestoneKinds)
 import Dfreview.Evidence.Signals (Answer (..), Facts (..), condition, factsOf, signal)
 import Dfreview.Evidence.Signals.Facts (allText, claimsOf, criteriaOf, criteriaTexts, mappingsOf)
@@ -90,14 +90,22 @@ data Ask = Ask
   }
   deriving stock (Eq, Show)
 
--- | The asks of a decision, for the model to look at once more.
+-- | The asks of a decision, for the model to look at once more. One that a
+-- code check settled is not among them.
 asksOf :: Checklist -> Completeness -> [Ask]
 asksOf checklist complete =
   [ Ask{askItem = item, askWhy = checkedWhy asked}
   | asked <- alsoAskedItems complete
   , item <- checklistItems checklist
   , itemId item == checkedId asked
+  , not (any (`elem` settledByChecks) (itemPresentIf item))
   ]
+
+-- | What the code checks settle: whether the links open, whether the files
+-- and packages that the report names exist, and whether the documents agree
+-- with the code. The model has no say in these.
+settledByChecks :: [Signal]
+settledByChecks = [SignalLinksOpen, SignalNamedFiles, SignalPackagePublished, SignalDocsMatch]
 
 -- | Whether the review stops at the evidence check: an item that blocks
 -- is missing, and the run is a review that was not forced. A forced run

@@ -377,6 +377,13 @@ spec = describe "Dfreview.Evidence.Decide" $ do
     asked (dropping ["EC-02"]) `shouldBe` ["EC-01", "EC-06"]
     stopping (dropping ["EC-G1"]) `shouldBe` stopping (dropping [])
 
+  it "asks the model about every missing item that does not block, but for the four that a code check settles" $ do
+    list <- theChecklist
+    let missed item = CheckedItem{checkedId = itemId item, checkedTitle = itemTitle item, checkedState = Missing, checkedBlocks = False, checkedWhy = Nothing, checkedAsk = itemAsk item}
+        everyMiss = Completeness{completenessNoReport = False, completenessItems = map missed (checklistItems list), completenessCriteria = [], completenessChecklist = checklistVersion list}
+        shown = map (itemId . askItem) (asksOf list everyMiss)
+    [itemId item | item <- checklistItems list, itemId item `notElem` shown] `shouldBe` ["EC-G3", "EC-03", "EC-04", "EC-07"]
+
   it "decides an item whose kind does not apply as NotApplicable" $ do
     list <- theChecklist
     -- EC-12 asks for a docs entry, and this milestone delivers no docs.
