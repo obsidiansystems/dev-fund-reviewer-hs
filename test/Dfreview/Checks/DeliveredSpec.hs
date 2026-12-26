@@ -17,7 +17,7 @@ import Dfreview.Checks.TestInput (outcome)
 import Dfreview.GitHub (GhError (..), readAnswer)
 import Dfreview.StandIn (Call (..), answering, asking, recorded)
 import Dfreview.Types.Check (Check (..), CheckCode (..), Status (..))
-import Dfreview.Types.Milestone (ReportComment (..), Target (..))
+import Dfreview.Types.Milestone (NamedCommit (..), ReportComment (..), Target (..))
 import System.Timeout (timeout)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
 
@@ -312,6 +312,16 @@ spec = do
       ((target, refCheck), paths) <- delivering (commitAt "2026-01-02T00:00:00Z") "2026-01-05T00:00:00Z"
       (targetSha target, targetBeforeReport target, checkStatus refCheck) `shouldBe` (suiteSha, True, Pass)
       paths `shouldBe` ["/repos/acme/widget/commits/v1.2.0", "/repos/acme/widget/commits/" <> suiteSha <> "/check-suites?per_page=100"]
+
+    it "keeps the commit of each other version the report names beside the newest one, once, with the first words the report has for it, and none when it names no other" $ do
+      let versions call
+            | any (`T.isSuffixOf` callPath call) ["/commits/v1.1.0", "/commits/eee0123456789abcdef0123456789abcdef01234"] =
+                (200, recorded "{\"sha\": \"eee0123456789abcdef0123456789abcdef01234\", \"commit\": {\"committer\": {\"date\": \"2026-01-01T00:00:00Z\"}}}")
+            | otherwise = widget (commitAt "2026-01-02T00:00:00Z") call
+          beside names = targetAlsoNamed . fst . fst <$> asking versions (\gh -> deliveredTarget Map.empty gh (at "2026-01-05T00:00:00Z") "acme/widget" (map ("https://github.com/acme/widget/" <>) names) "" [])
+      beside ["releases/tag/v1.1.0", "releases/tag/v1.2.0", "commit/eee0123456789abcdef0123456789abcdef01234"]
+        `shouldReturn` [NamedCommit{namedSha = "eee0123456789abcdef0123456789abcdef01234", namedHow = "release v1.1.0"}]
+      beside ["releases/tag/v1.2.0"] `shouldReturn` []
 
     it "leaves the check unverified for a commit its committer dated before the report but GitHub first saw after it, by a check suite and a push, as when a tag is moved" $ do
       ((target, refCheck), _) <- delivering (commitAt "2026-01-01T00:00:00Z") "2026-01-02T12:00:00Z"

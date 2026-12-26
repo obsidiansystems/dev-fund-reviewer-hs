@@ -85,6 +85,7 @@ aTarget repo =
     , targetHow = "tag v1.0.0 named in the report"
     , targetGuessed = False
     , targetBeforeReport = True
+    , targetAlsoNamed = []
     }
 
 -- | The lines of comment 0, from 1 to 10.
@@ -147,7 +148,7 @@ spec = describe "Dfreview.Evidence.Artifacts" $ do
       let paths name = map artifactRef (artifactsIn ("It is in `" <> name <> "`."))
           files = ["src/Main.hs", "guide.rst", "docs/index.adoc", "notes.TXT", "flake.nix", "LICENSE", "LICENSE-MIT", "Makefile", "docker/Dockerfile.dashboard", "docs/", "examples/ledger_app", "./pkg/crypto/x509"]
       map paths files `shouldBe` map pure files
-      map paths ["acme/sdk", "github.com/acme/sdk/blob/main/README.md", "packages/cli@next", "application/json", "tools/list", "license", "examples"] `shouldBe` replicate 7 []
+      map paths ["acme/sdk", "github.com/acme/sdk/blob/main/README.md", "packages/cli@next", "application/json", "tools/list", "license", "examples", "_test.go"] `shouldBe` replicate 8 []
 
     it "finds a short pull request reference" $
       artifactsIn (line 4) `shouldBe` [Artifact KindPull "acme/other#7"]

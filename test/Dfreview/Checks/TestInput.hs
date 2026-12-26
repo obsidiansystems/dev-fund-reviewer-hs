@@ -90,7 +90,7 @@ onDisk input delivered = do
 
 -- | A delivered commit of acme/sdk, named in the report by its release.
 sdk :: Target
-sdk = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True}
+sdk = Target{targetRepo = "acme/sdk", targetSha = "0123456789abcdef", targetHow = "release v1.0.0 named in the delivery report", targetGuessed = False, targetBeforeReport = True, targetAlsoNamed = []}
 
 -- | The status and the sentence of a check.
 outcome :: Check -> (Status, Text)
